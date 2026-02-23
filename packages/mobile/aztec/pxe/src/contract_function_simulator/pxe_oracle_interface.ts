@@ -1,16 +1,12 @@
 import type { L1_TO_L2_MSG_TREE_HEIGHT } from '@aztec/constants';
 import { timesParallel } from '@aztec/foundation/collection';
-import { Fr, Point } from '@aztec/foundation/fields';
+import { Fr } from '@aztec/foundation/curves/bn254';
+import { Point } from '@aztec/foundation/curves/grumpkin';
 import { createLogger } from '@aztec/foundation/log';
 import type { KeyStore } from '@aztec/key-store';
-import {
-  EventSelector,
-  type FunctionArtifactWithContractName,
-  FunctionSelector,
-  getFunctionArtifact,
-} from '@aztec/stdlib/abi';
+import { EventSelector, type FunctionArtifactWithContractName, FunctionSelector } from '@aztec/stdlib/abi';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import type { InBlock, L2Block, L2BlockNumber } from '@aztec/stdlib/block';
+import type { BlockParameter, DataInBlock, L2Block } from '@aztec/stdlib/block';
 import type { CompleteAddress, ContractInstance } from '@aztec/stdlib/contract';
 import { computeUniqueNoteHash, siloNoteHash, siloNullifier, siloPrivateLog } from '@aztec/stdlib/hash';
 import { type AztecNode, MAX_RPC_LEN } from '@aztec/stdlib/interfaces/client';
@@ -26,6 +22,7 @@ import {
 } from '@aztec/stdlib/logs';
 import { getNonNullifiedL1ToL2MessageWitness } from '@aztec/stdlib/messaging';
 import { Note, type NoteStatus } from '@aztec/stdlib/note';
+import { NoteDao } from '@aztec/stdlib/note';
 import { MerkleTreeId, type NullifierMembershipWitness, PublicDataWitness } from '@aztec/stdlib/trees';
 import type { BlockHeader } from '@aztec/stdlib/tx';
 import { TxHash } from '@aztec/stdlib/tx';
@@ -36,7 +33,6 @@ import { ORACLE_VERSION } from '../oracle_version.js';
 import type { AddressDataProvider } from '../storage/address_data_provider/address_data_provider.js';
 import type { CapsuleDataProvider } from '../storage/capsule_data_provider/capsule_data_provider.js';
 import type { ContractDataProvider } from '../storage/contract_data_provider/contract_data_provider.js';
-import { NoteDao } from '../storage/note_data_provider/note_dao.js';
 import type { NoteDataProvider } from '../storage/note_data_provider/note_data_provider.js';
 import type { PrivateEventDataProvider } from '../storage/private_event_data_provider/private_event_data_provider.js';
 import type { SyncDataProvider } from '../storage/sync_data_provider/sync_data_provider.js';
@@ -54,18 +50,11 @@ import { LogRetrievalRequest } from './noir-structs/log_retrieval_request.js';
 import { LogRetrievalResponse } from './noir-structs/log_retrieval_response.js';
 import { NoteValidationRequest } from './noir-structs/note_validation_request.js';
 import type { ProxiedNode } from './proxied_node.js';
-import { perfLog } from '../utils/perf_logger.js';
 
 /**
  * A data layer that provides and stores information needed for simulating/proving a transaction.
  */
 export class PXEOracleInterface implements ExecutionDataProvider {
-  /** Per-transaction cache for getPublicStorageAt calls to avoid duplicate network requests */
-  private publicStorageCache: Map<string, Promise<Fr>> = new Map();
-
-  /** Instance ID for debugging cache issues */
-  private instanceId = `PXEOracle-${Math.random().toString(36).substr(2, 9)}`;
-
   constructor(
     private aztecNode: AztecNode | ProxiedNode,
     private keyStore: KeyStore,
@@ -77,22 +66,7 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     private addressDataProvider: AddressDataProvider,
     private privateEventDataProvider: PrivateEventDataProvider,
     private log = createLogger('pxe:pxe_oracle_interface'),
-  ) {
-    perfLog.cache(`[Cache][DEBUG] 🆕 Created new PXEOracleInterface instance: ${this.instanceId}`);
-  }
-
-  /**
-   * Clear the public storage cache at the start of each transaction.
-   * This ensures clean state per transaction and prevents stale data.
-   */
-  public clearTransactionCache(): void {
-    const cacheSize = this.publicStorageCache.size;
-    this.publicStorageCache.clear();
-    perfLog.cache(
-      `[Cache][DEBUG] 🧹 clearTransactionCache() called on ${this.instanceId} (cleared ${cacheSize} entries)`,
-    );
-    perfLog.cache('[Cache][DEBUG] Stack trace for clearTransactionCache()');
-  }
+  ) {}
 
   getKeyValidationRequest(pkMHash: Fr, contractAddress: AztecAddress): Promise<KeyValidationRequest> {
     return this.keyStore.getKeyValidationRequest(pkMHash, contractAddress);
@@ -103,7 +77,7 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     if (!completeAddress) {
       throw new Error(
         `No public key registered for address ${account}.
-        Register it by calling pxe.addAccount(...).\nSee docs for context: https://docs.aztec.network/developers/reference/debugging/aztecnr-errors#simulation-error-no-public-key-registered-for-address-0x0-register-it-by-calling-pxeregisterrecipient-or-pxeregisteraccount`,
+        Register it by calling pxe.addAccount(...).\nSee docs for context: https://docs.aztec.network/developers/resources/debugging/aztecnr-errors#simulation-error-no-public-key-registered-for-address-0x0-register-it-by-calling-pxeregisterrecipient-or-pxeregisteraccount`,
       );
     }
     return completeAddress;
@@ -117,23 +91,34 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     return instance;
   }
 
-  async getNotes(contractAddress: AztecAddress, storageSlot: Fr, status: NoteStatus, scopes?: AztecAddress[]) {
+  async getNotes(
+    contractAddress: AztecAddress,
+    owner: AztecAddress | undefined,
+    storageSlot: Fr,
+    status: NoteStatus,
+    scopes?: AztecAddress[],
+  ) {
     const noteDaos = await this.noteDataProvider.getNotes({
       contractAddress,
+      owner,
       storageSlot,
       status,
       scopes,
     });
-    return noteDaos.map(({ contractAddress, storageSlot, noteNonce, note, noteHash, siloedNullifier, index }) => ({
-      contractAddress,
-      storageSlot,
-      noteNonce,
-      note,
-      noteHash,
-      siloedNullifier,
-      // PXE can use this index to get full MembershipWitness
-      index,
-    }));
+    return noteDaos.map(
+      ({ contractAddress, owner, storageSlot, randomness, noteNonce, note, noteHash, siloedNullifier, index }) => ({
+        contractAddress,
+        owner,
+        storageSlot,
+        randomness,
+        noteNonce,
+        note,
+        noteHash,
+        siloedNullifier,
+        // PXE can use this index to get full MembershipWitness
+        index,
+      }),
+    );
   }
 
   async getFunctionArtifact(
@@ -149,18 +134,6 @@ export class PXEOracleInterface implements ExecutionDataProvider {
       ...artifact,
       debug,
     };
-  }
-
-  async getFunctionArtifactByName(
-    contractAddress: AztecAddress,
-    functionName: string,
-  ): Promise<FunctionArtifactWithContractName | undefined> {
-    const instance = await this.contractDataProvider.getContractInstance(contractAddress);
-    if (!instance) {
-      return;
-    }
-    const artifact = await this.contractDataProvider.getContractArtifact(instance.currentContractClassId);
-    return artifact && getFunctionArtifact(artifact, functionName);
   }
 
   /**
@@ -191,15 +164,12 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     return await this.#findLeafIndex('latest', MerkleTreeId.NULLIFIER_TREE, nullifier);
   }
 
-  async #findLeafIndex(blockNumber: L2BlockNumber, treeId: MerkleTreeId, leafValue: Fr): Promise<bigint | undefined> {
-    const t0 = Date.now();
+  async #findLeafIndex(blockNumber: BlockParameter, treeId: MerkleTreeId, leafValue: Fr): Promise<bigint | undefined> {
     const [leafIndex] = await this.aztecNode.findLeavesIndexes(blockNumber, treeId, [leafValue]);
-    const t1 = Date.now();
-    perfLog.oracle(`[Perf][Oracle][Node] findLeavesIndexes (${MerkleTreeId[treeId]}): ${t1 - t0}ms`);
     return leafIndex?.data;
   }
 
-  public async getMembershipWitness(blockNumber: number, treeId: MerkleTreeId, leafValue: Fr): Promise<Fr[]> {
+  public async getMembershipWitness(blockNumber: BlockParameter, treeId: MerkleTreeId, leafValue: Fr): Promise<Fr[]> {
     const witness = await this.#tryGetMembershipWitness(blockNumber, treeId, leafValue);
     if (!witness) {
       throw new Error(`Leaf value ${leafValue} not found in tree ${MerkleTreeId[treeId]} at block ${blockNumber}`);
@@ -207,28 +177,23 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     return witness;
   }
 
-  async #tryGetMembershipWitness(blockNumber: number, treeId: MerkleTreeId, value: Fr): Promise<Fr[] | undefined> {
-    const t0 = Date.now();
-    let result: Fr[] | undefined;
+  async #tryGetMembershipWitness(
+    blockNumber: BlockParameter,
+    treeId: MerkleTreeId,
+    value: Fr,
+  ): Promise<Fr[] | undefined> {
     switch (treeId) {
       case MerkleTreeId.NULLIFIER_TREE:
-        result = (await this.aztecNode.getNullifierMembershipWitness(blockNumber, value))?.withoutPreimage().toFields();
-        break;
+        return (await this.aztecNode.getNullifierMembershipWitness(blockNumber, value))?.withoutPreimage().toFields();
       case MerkleTreeId.NOTE_HASH_TREE:
-        result = (await this.aztecNode.getNoteHashMembershipWitness(blockNumber, value))?.toFields();
-        break;
+        return (await this.aztecNode.getNoteHashMembershipWitness(blockNumber, value))?.toFields();
       case MerkleTreeId.PUBLIC_DATA_TREE:
-        result = (await this.aztecNode.getPublicDataWitness(blockNumber, value))?.withoutPreimage().toFields();
-        break;
+        return (await this.aztecNode.getPublicDataWitness(blockNumber, value))?.withoutPreimage().toFields();
       case MerkleTreeId.ARCHIVE:
-        result = (await this.aztecNode.getArchiveMembershipWitness(blockNumber, value))?.toFields();
-        break;
+        return (await this.aztecNode.getArchiveMembershipWitness(blockNumber, value))?.toFields();
       default:
         throw new Error('Not implemented');
     }
-    const t1 = Date.now();
-    perfLog.oracle(`[Perf][Oracle][Node] getMembershipWitness (${MerkleTreeId[treeId]}): ${t1 - t0}ms`);
-    return result;
   }
 
   public async getNullifierMembershipWitnessAtLatestBlock(nullifier: Fr) {
@@ -237,81 +202,49 @@ export class PXEOracleInterface implements ExecutionDataProvider {
   }
 
   public getNullifierMembershipWitness(
-    blockNumber: number,
+    blockNumber: BlockParameter,
     nullifier: Fr,
   ): Promise<NullifierMembershipWitness | undefined> {
     return this.aztecNode.getNullifierMembershipWitness(blockNumber, nullifier);
   }
 
   public async getLowNullifierMembershipWitness(
-    blockNumber: number,
+    blockNumber: BlockParameter,
     nullifier: Fr,
   ): Promise<NullifierMembershipWitness | undefined> {
     const header = await this.getAnchorBlockHeader();
-    if (blockNumber > header.globalVariables.blockNumber) {
+    if (blockNumber !== 'latest' && blockNumber > header.globalVariables.blockNumber) {
       throw new Error(`Block number ${blockNumber} is higher than current block ${header.globalVariables.blockNumber}`);
     }
     return this.aztecNode.getLowNullifierMembershipWitness(blockNumber, nullifier);
   }
 
-  public async getBlock(blockNumber: number): Promise<L2Block | undefined> {
+  public async getBlock(blockNumber: BlockParameter): Promise<L2Block | undefined> {
     const header = await this.getAnchorBlockHeader();
-    if (blockNumber > header.globalVariables.blockNumber) {
+    if (blockNumber !== 'latest' && blockNumber > header.globalVariables.blockNumber) {
       throw new Error(`Block number ${blockNumber} is higher than current block ${header.globalVariables.blockNumber}`);
     }
     return await this.aztecNode.getBlock(blockNumber);
   }
 
-  public async getPublicDataWitness(blockNumber: number, leafSlot: Fr): Promise<PublicDataWitness | undefined> {
+  public async getPublicDataWitness(blockNumber: BlockParameter, leafSlot: Fr): Promise<PublicDataWitness | undefined> {
     const header = await this.getAnchorBlockHeader();
-    if (blockNumber > header.globalVariables.blockNumber) {
+    if (blockNumber !== 'latest' && blockNumber > header.globalVariables.blockNumber) {
       throw new Error(`Block number ${blockNumber} is higher than current block ${header.globalVariables.blockNumber}`);
     }
     return await this.aztecNode.getPublicDataWitness(blockNumber, leafSlot);
   }
 
-  public async getPublicStorageAt(blockNumber: number, contract: AztecAddress, slot: Fr): Promise<Fr> {
+  public async getPublicStorageAt(blockNumber: BlockParameter, contract: AztecAddress, slot: Fr): Promise<Fr> {
     const header = await this.getAnchorBlockHeader();
-    if (blockNumber > header.globalVariables.blockNumber) {
+    if (blockNumber !== 'latest' && blockNumber > header.globalVariables.blockNumber) {
       throw new Error(`Block number ${blockNumber} is higher than current block ${header.globalVariables.blockNumber}`);
     }
-
-    // Check cache first
-    const cacheKey = `${blockNumber}:${contract.toString()}:${slot.toString()}`;
-    perfLog.cache(
-      `[Cache][DEBUG] getPublicStorageAt() on ${this.instanceId} | blockNum=${blockNumber} | slot=${slot
-        .toString()
-        .slice(0, 10)}... | cacheKey=${cacheKey.slice(0, 50)}... | cacheSize=${this.publicStorageCache.size}`,
-    );
-
-    if (this.publicStorageCache.has(cacheKey)) {
-      perfLog.cache(`[Cache] ✅ HIT: slot=${slot.toString().slice(0, 10)}... on ${this.instanceId}`);
-      return await this.publicStorageCache.get(cacheKey)!;
-    }
-
-    // Cache miss - fetch and cache the PROMISE (not the value!)
-    perfLog.cache(
-      `[Cache] ❌ MISS: slot=${slot.toString().slice(0, 10)}... (fetching from node) on ${this.instanceId}`,
-    );
-    const t0 = Date.now();
-    const promise = this.aztecNode.getPublicStorageAt(blockNumber, contract, slot);
-    this.publicStorageCache.set(cacheKey, promise); // Cache the promise!
-    perfLog.cache(`[Cache][DEBUG] Stored in cache. New cacheSize=${this.publicStorageCache.size}`);
-
-    const result = await promise;
-    const t1 = Date.now();
-    perfLog.oracle(`[Perf][Oracle][Node] getPublicStorageAt: ${t1 - t0}ms`);
-    perfLog.storage(
-      `[StorageRead][SIMULATION] contract=${contract.toString().slice(0, 10)}... slot=${slot
-        .toString()
-        .slice(0, 10)}... value=${result.toString().slice(0, 10)}...`,
-    );
-    return result;
+    return await this.aztecNode.getPublicStorageAt(blockNumber, contract, slot);
   }
 
-  async getAnchorBlockHeader(): Promise<BlockHeader> {
-    const header = await this.syncDataProvider.getBlockHeader();
-    return header;
+  getAnchorBlockHeader(): Promise<BlockHeader> {
+    return this.syncDataProvider.getBlockHeader();
   }
 
   public assertCompatibleOracleVersion(version: number): void {
@@ -481,7 +414,6 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     pendingTaggedLogArrayBaseSlot: Fr,
     scopes?: AztecAddress[],
   ) {
-    const t_total_start = Date.now();
     this.log.verbose('Searching for tagged logs', { contract: contractAddress });
 
     const maxBlockNumber = await this.syncDataProvider.getBlockNumber();
@@ -492,24 +424,11 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     // know how many logs we will get back. Furthermore, these logs are of undetermined
     // length, since we don't really know the note they correspond to until we decrypt them.
 
-    const t_setup_start = Date.now();
     const recipients = scopes ? scopes : await this.keyStore.getAccounts();
     const contractName = await this.contractDataProvider.getDebugContractName(contractAddress);
-    const t_setup_end = Date.now();
-    perfLog.oracle(`[Perf][syncTaggedLogs] Setup (recipients): ${t_setup_end - t_setup_start}ms`);
-
-    let totalGetSecretsTime = 0;
-    let totalComputeTagsTime = 0;
-    let totalFetchLogsTime = 0;
-    let totalStoreLogsTime = 0;
-    let totalStoreIndexesTime = 0;
-
     for (const recipient of recipients) {
       // Get all the secrets for the recipient and sender pairs (#9365)
-      const t_secrets_start = Date.now();
       const indexedSecrets = await this.#getLastUsedTaggingIndexesForSenders(contractAddress, recipient);
-      const t_secrets_end = Date.now();
-      totalGetSecretsTime += t_secrets_end - t_secrets_start;
 
       // We fetch logs for a window of indexes in a range:
       //    <latest_log_index - WINDOW_HALF_SIZE, latest_log_index + WINDOW_HALF_SIZE>.
@@ -543,15 +462,12 @@ export class PXEOracleInterface implements ExecutionDataProvider {
       const initialIndexesMap = getInitialIndexesMap(indexedSecrets);
 
       while (secretsAndWindows.length > 0) {
-        const t_compute_tags_start = Date.now();
         const preTagsForTheWholeWindow = getPreTagsForTheWindow(secretsAndWindows);
         const tagsForTheWholeWindow = await Promise.all(
           preTagsForTheWholeWindow.map(async preTag => {
             return SiloedTag.compute(await Tag.compute(preTag), contractAddress);
           }),
         );
-        const t_compute_tags_end = Date.now();
-        totalComputeTagsTime += t_compute_tags_end - t_compute_tags_start;
 
         // We store the new largest indexes we find in the iteration in the following map to later on construct
         // a new set of secrets and windows to fetch logs for.
@@ -561,19 +477,12 @@ export class PXEOracleInterface implements ExecutionDataProvider {
         // TODO: The following conversion is unfortunate and we should most likely just type the #getPrivateLogsByTags
         // to accept SiloedTag[] instead of Fr[]. That would result in a large change so I didn't do it yet.
         const tagsForTheWholeWindowAsFr = tagsForTheWholeWindow.map(tag => tag.value);
-        const t_fetch_logs_start = Date.now();
         const logsByTags = await this.#getPrivateLogsByTags(tagsForTheWholeWindowAsFr);
-        const t_fetch_logs_end = Date.now();
-        totalFetchLogsTime += t_fetch_logs_end - t_fetch_logs_start;
-
         this.log.debug(`Found ${logsByTags.filter(logs => logs.length > 0).length} logs as recipient ${recipient}`, {
           recipient,
           contractName,
           contractAddress,
         });
-
-        // Collect all logs for batched storage (Phase 2 optimization)
-        const allLogsToStore: TxScopedL2Log[] = [];
 
         for (let logIndex = 0; logIndex < logsByTags.length; logIndex++) {
           const logsByTag = logsByTags[logIndex];
@@ -581,8 +490,13 @@ export class PXEOracleInterface implements ExecutionDataProvider {
             // We filter out the logs that are newer than the anchor block number of the tx currently being constructed
             const filteredLogsByBlockNumber = logsByTag.filter(l => l.blockNumber <= maxBlockNumber);
 
-            // Collect logs for batched storage
-            allLogsToStore.push(...filteredLogsByBlockNumber);
+            // We store the logs in capsules (to later be obtained in Noir)
+            await this.#storePendingTaggedLogs(
+              contractAddress,
+              pendingTaggedLogArrayBaseSlot,
+              recipient,
+              filteredLogsByBlockNumber,
+            );
 
             // We retrieve the pre tag corresponding to the log as I need that to evaluate whether
             // a new largest index have been found.
@@ -607,19 +521,6 @@ export class PXEOracleInterface implements ExecutionDataProvider {
               );
             }
           }
-        }
-
-        // Store all logs in ONE batched call (instead of sequential per-log calls)
-        if (allLogsToStore.length > 0) {
-          const t_store_logs_start = Date.now();
-          await this.#storePendingTaggedLogs(contractAddress, pendingTaggedLogArrayBaseSlot, recipient, allLogsToStore);
-          const t_store_logs_end = Date.now();
-          totalStoreLogsTime += t_store_logs_end - t_store_logs_start;
-          perfLog.oracle(
-            `[Perf][syncTaggedLogs] ✅ BATCHED storePendingTaggedLogs: ${t_store_logs_end - t_store_logs_start}ms (${
-              allLogsToStore.length
-            } logs in one call)`,
-          );
         }
 
         // Now based on the new largest indexes we found, we will construct a new secrets and windows set to fetch logs
@@ -654,25 +555,13 @@ export class PXEOracleInterface implements ExecutionDataProvider {
       // At this point we have processed all the logs for the recipient so we store the last used indexes in the db.
       // newLargestIndexMapToStore contains "next" indexes to look for (one past the last found), so subtract 1 to get
       // last used.
-      const t_store_indexes_start = Date.now();
       await this.taggingDataProvider.setLastUsedIndexesAsRecipient(
         Object.entries(newLargestIndexMapToStore).map(([directionalAppTaggingSecret, index]) => ({
           secret: DirectionalAppTaggingSecret.fromString(directionalAppTaggingSecret),
           index: index - 1,
         })),
       );
-      const t_store_indexes_end = Date.now();
-      totalStoreIndexesTime += t_store_indexes_end - t_store_indexes_start;
     }
-
-    const t_total_end = Date.now();
-    perfLog.oracle(`[Perf][syncTaggedLogs] TOTAL: ${t_total_end - t_total_start}ms`);
-    perfLog.oracle(`[Perf][syncTaggedLogs] ├─ Setup: ${t_setup_end - t_setup_start}ms`);
-    perfLog.oracle(`[Perf][syncTaggedLogs] ├─ Get secrets: ${totalGetSecretsTime}ms`);
-    perfLog.oracle(`[Perf][syncTaggedLogs] ├─ Compute tags: ${totalComputeTagsTime}ms`);
-    perfLog.oracle(`[Perf][syncTaggedLogs] ├─ Fetch logs (Node RPC): ${totalFetchLogsTime}ms`);
-    perfLog.oracle(`[Perf][syncTaggedLogs] ├─ Store logs (DB): ${totalStoreLogsTime}ms`);
-    perfLog.oracle(`[Perf][syncTaggedLogs] └─ Store indexes (DB): ${totalStoreIndexesTime}ms`);
   }
 
   async #storePendingTaggedLogs(
@@ -682,7 +571,6 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     privateLogs: TxScopedL2Log[],
   ) {
     // Build all pending tagged logs upfront with their tx effects
-    const t_get_tx_effects_start = Date.now();
     const pendingTaggedLogs = await Promise.all(
       privateLogs.map(async scopedLog => {
         // TODO(#9789): get these effects along with the log
@@ -702,24 +590,8 @@ export class PXEOracleInterface implements ExecutionDataProvider {
         return pendingTaggedLog.toFields();
       }),
     );
-    const t_get_tx_effects_end = Date.now();
 
-    const t_append_start = Date.now();
-    const result = await this.capsuleDataProvider.appendToCapsuleArray(
-      contractAddress,
-      capsuleArrayBaseSlot,
-      pendingTaggedLogs,
-    );
-    const t_append_end = Date.now();
-
-    perfLog.oracle(
-      `[Perf][storePendingTaggedLogs] getTxEffect (Node RPC): ${t_get_tx_effects_end - t_get_tx_effects_start}ms (${
-        privateLogs.length
-      } logs)`,
-    );
-    perfLog.storage(`[Perf][storePendingTaggedLogs] appendToCapsuleArray (DB): ${t_append_end - t_append_start}ms`);
-
-    return result;
+    return this.capsuleDataProvider.appendToCapsuleArray(contractAddress, capsuleArrayBaseSlot, pendingTaggedLogs);
   }
 
   public async validateEnqueuedNotesAndEvents(
@@ -740,7 +612,9 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     const noteDeliveries = noteValidationRequests.map(request =>
       this.deliverNote(
         request.contractAddress,
+        request.owner,
         request.storageSlot,
+        request.randomness,
         request.noteNonce,
         request.content,
         request.noteHash,
@@ -770,7 +644,9 @@ export class PXEOracleInterface implements ExecutionDataProvider {
 
   async deliverNote(
     contractAddress: AztecAddress,
+    owner: AztecAddress,
     storageSlot: Fr,
+    randomness: Fr,
     noteNonce: Fr,
     content: Fr[],
     noteHash: Fr,
@@ -804,6 +680,20 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     const uniqueNoteHash = await computeUniqueNoteHash(noteNonce, await siloNoteHash(contractAddress, noteHash));
     const siloedNullifier = await siloNullifier(contractAddress, nullifier);
 
+    const txEffect = await this.aztecNode.getTxEffect(txHash);
+    if (!txEffect) {
+      throw new Error(`Could not find tx effect for tx hash ${txHash}`);
+    }
+
+    if (txEffect.l2BlockNumber > syncedBlockNumber) {
+      throw new Error(`Could not find tx effect for tx hash ${txHash} as of block number ${syncedBlockNumber}`);
+    }
+
+    const noteInTx = txEffect.data.noteHashes.some(nh => nh.equals(uniqueNoteHash));
+    if (!noteInTx) {
+      throw new Error(`Note hash ${noteHash} (uniqued as ${uniqueNoteHash}) is not present in tx ${txHash}`);
+    }
+
     // We store notes by their index in the global note hash tree, which has the convenient side effect of validating
     // note existence in said tree. We concurrently also check if the note's nullifier exists, performing all node
     // queries in a single round-trip.
@@ -821,17 +711,19 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     const noteDao = new NoteDao(
       new Note(content),
       contractAddress,
+      owner,
       storageSlot,
+      randomness,
       noteNonce,
       noteHash,
       siloedNullifier,
       txHash,
-      uniqueNoteHashTreeIndexInBlock?.l2BlockNumber,
-      uniqueNoteHashTreeIndexInBlock?.l2BlockHash.toString(),
-      uniqueNoteHashTreeIndexInBlock?.data,
-      recipient,
+      uniqueNoteHashTreeIndexInBlock.l2BlockNumber,
+      uniqueNoteHashTreeIndexInBlock.l2BlockHash.toString(),
+      uniqueNoteHashTreeIndexInBlock.data,
     );
 
+    // The note was found by `recipient`, so we use that as the scope when storing the note.
     await this.noteDataProvider.addNotes([noteDao], recipient);
     this.log.verbose('Added note', {
       index: noteDao.index,
@@ -894,7 +786,7 @@ export class PXEOracleInterface implements ExecutionDataProvider {
             privateLog.firstNullifierInTx,
           );
         } else {
-          null;
+          return null;
         }
       }),
     );
@@ -916,15 +808,32 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     content: Fr[],
     eventCommitment: Fr,
     txHash: TxHash,
-    recipient: AztecAddress,
+    scope: AztecAddress,
   ): Promise<void> {
     // While using 'latest' block number would be fine for private events since they cannot be accessed from Aztec.nr
     // (and thus we're less concerned about being ahead of the synced block), we use the synced block number to
     // maintain consistent behavior in the PXE. Additionally, events should never be ahead of the synced block here
     // since `fetchTaggedLogs` only processes logs up to the synced block.
-    const syncedBlockNumber = await this.syncDataProvider.getBlockNumber();
+    const [syncedBlockNumber, siloedEventCommitment, txEffect] = await Promise.all([
+      this.syncDataProvider.getBlockNumber(),
+      siloNullifier(contractAddress, eventCommitment),
+      this.aztecNode.getTxEffect(txHash),
+    ]);
 
-    const siloedEventCommitment = await siloNullifier(contractAddress, eventCommitment);
+    if (!txEffect) {
+      throw new Error(`Could not find tx effect for tx hash ${txHash}`);
+    }
+
+    if (txEffect.l2BlockNumber > syncedBlockNumber) {
+      throw new Error(`Could not find tx effect for tx hash ${txHash} as of block number ${syncedBlockNumber}`);
+    }
+
+    const eventInTx = txEffect.data.nullifiers.some(n => n.equals(siloedEventCommitment));
+    if (!eventInTx) {
+      throw new Error(
+        `Event commitment ${eventCommitment} (siloed as ${siloedEventCommitment}) is not present in tx ${txHash}`,
+      );
+    }
 
     const [nullifierIndex] = await this.aztecNode.findLeavesIndexes(syncedBlockNumber, MerkleTreeId.NULLIFIER_TREE, [
       siloedEventCommitment,
@@ -937,13 +846,16 @@ export class PXEOracleInterface implements ExecutionDataProvider {
     }
 
     return this.privateEventDataProvider.storePrivateEventLog(
-      contractAddress,
-      recipient,
       selector,
       content,
-      txHash,
       Number(nullifierIndex.data), // Index of the event commitment in the nullifier tree
-      nullifierIndex.l2BlockNumber, // Block in which the event was emitted
+      {
+        contractAddress,
+        scope,
+        txHash,
+        l2BlockNumber: nullifierIndex.l2BlockNumber, // Block number in which the event was emitted
+        l2BlockHash: nullifierIndex.l2BlockHash, // Block hash in which the event was emitted
+      },
     );
   }
 
@@ -1030,20 +942,16 @@ export class PXEOracleInterface implements ExecutionDataProvider {
    * @param contractAddress - The contract whose notes should be checked and nullified.
    */
   public async syncNoteNullifiers(contractAddress: AztecAddress) {
-    const t_total_start = Date.now();
     this.log.verbose('Searching for nullifiers of known notes', { contract: contractAddress });
 
-    const t_setup_start = Date.now();
     const syncedBlockNumber = await this.syncDataProvider.getBlockNumber();
+
     const contractNotes = await this.noteDataProvider.getNotes({ contractAddress });
-    const t_setup_end = Date.now();
 
     if (contractNotes.length === 0) {
-      perfLog.oracle(`[Perf][syncNoteNullifiers] No notes to check`);
       return;
     }
 
-    const t_batch_start = Date.now();
     const nullifiersToCheck = contractNotes.map(note => note.siloedNullifier);
     const nullifierBatches = nullifiersToCheck.reduce(
       (acc, nullifier) => {
@@ -1056,9 +964,6 @@ export class PXEOracleInterface implements ExecutionDataProvider {
       },
       [[]] as Fr[][],
     );
-    const t_batch_end = Date.now();
-
-    const t_find_indexes_start = Date.now();
     const nullifierIndexes = (
       await Promise.all(
         nullifierBatches.map(batch =>
@@ -1066,20 +971,16 @@ export class PXEOracleInterface implements ExecutionDataProvider {
         ),
       )
     ).flat();
-    const t_find_indexes_end = Date.now();
 
-    const t_apply_start = Date.now();
     const foundNullifiers = nullifiersToCheck
       .map((nullifier, i) => {
         if (nullifierIndexes[i] !== undefined) {
-          return { ...nullifierIndexes[i], ...{ data: nullifier } } as InBlock<Fr>;
+          return { ...nullifierIndexes[i], ...{ data: nullifier } } as DataInBlock<Fr>;
         }
       })
-      .filter(nullifier => nullifier !== undefined) as InBlock<Fr>[];
+      .filter(nullifier => nullifier !== undefined) as DataInBlock<Fr>[];
 
     const nullifiedNotes = await this.noteDataProvider.applyNullifiers(foundNullifiers);
-    const t_apply_end = Date.now();
-
     nullifiedNotes.forEach(noteDao => {
       this.log.verbose(`Removed note for contract ${noteDao.contractAddress} at slot ${noteDao.storageSlot}`, {
         contract: noteDao.contractAddress,
@@ -1087,21 +988,6 @@ export class PXEOracleInterface implements ExecutionDataProvider {
         nullifier: noteDao.siloedNullifier.toString(),
       });
     });
-
-    const t_total_end = Date.now();
-    perfLog.oracle(`[Perf][syncNoteNullifiers] TOTAL: ${t_total_end - t_total_start}ms`);
-    perfLog.oracle(`[Perf][syncNoteNullifiers] ├─ Setup (get notes): ${t_setup_end - t_setup_start}ms`);
-    perfLog.oracle(`[Perf][syncNoteNullifiers] ├─ Batch preparation: ${t_batch_end - t_batch_start}ms`);
-    perfLog.oracle(
-      `[Perf][syncNoteNullifiers] ├─ findLeavesIndexes (Node RPC): ${t_find_indexes_end - t_find_indexes_start}ms (${
-        nullifierBatches.length
-      } batches, ${nullifiersToCheck.length} nullifiers)`,
-    );
-    perfLog.oracle(
-      `[Perf][syncNoteNullifiers] └─ Apply nullifiers (DB): ${t_apply_end - t_apply_start}ms (${
-        foundNullifiers.length
-      } found)`,
-    );
   }
 
   storeCapsule(contractAddress: AztecAddress, slot: Fr, capsule: Fr[]): Promise<void> {

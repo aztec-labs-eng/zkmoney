@@ -127,7 +127,7 @@ export function TransactionItem({
 
   // Generate payment link using PayToEmailService
   const generatePaylink = (
-    escrowSecret: string,
+    payToEmailSecret: string,
     obsidionAccountAddress: string,
     partialAddress: string,
     tokenAddress: string,
@@ -139,7 +139,7 @@ export function TransactionItem({
 
     try {
       return payToEmailService.generatePaymentLink(
-        escrowSecret,
+        payToEmailSecret,
         obsidionAccountAddress,
         partialAddress,
         tokenAddress,
@@ -162,7 +162,7 @@ export function TransactionItem({
 
               // Generate and copy the payment link directly
               if (
-                tx.escrowSecret &&
+                tx.payToEmailSecret &&
                 tx.obsidionAccountAddress &&
                 tx.partialAddress &&
                 tx.tokenAddress
@@ -172,7 +172,7 @@ export function TransactionItem({
 
                 if (payToEmailService) {
                   paylink = generatePaylink(
-                    tx.escrowSecret,
+                    tx.payToEmailSecret,
                     tx.obsidionAccountAddress,
                     tx.partialAddress,
                     tx.tokenAddress,
@@ -181,7 +181,7 @@ export function TransactionItem({
                   // Fallback to direct URL construction if service not available
                   const baseUrl = window.location.origin
                   const params = new URLSearchParams()
-                  params.append("secret", tx.escrowSecret)
+                  params.append("secret", tx.payToEmailSecret)
                   params.append("sender", tx.obsidionAccountAddress)
                   params.append("partial", tx.partialAddress)
                   const queryString = params.toString()
@@ -227,7 +227,7 @@ export function TransactionItem({
               e.stopPropagation()
               console.log("[Transactions] Refund payment button clicked in dropdown", {
                 txHash: tx.txHash,
-                hasEscrowSecret: !!tx.escrowSecret,
+                hasEscrowSecret: !!tx.payToEmailSecret,
                 hasPartialAddress: !!tx.partialAddress,
                 hasKernelAccountAddress: !!tx.obsidionAccountAddress,
               })

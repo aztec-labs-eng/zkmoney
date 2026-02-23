@@ -9,8 +9,12 @@
     "build": "pnpm clean && pnpm build:sdk",
     "build:sdk": "pnpm --prefix ../aztec-contracts build",
     "clean": "rm -rf ./dist .tsbuildinfo",
-    "deploy": "vite-node --config vite.config.ts --env-file=.env ./index.ts",
-    "test": "vitest run"
+    "run:deploy": "rm -rf pxe-* && tsx scripts/deploy.ts",
+    "run:deploy:sandbox": "rm -rf pxe-* && tsx scripts/deploy.ts --network sandbox",
+    "run:deploy:testnet": "rm -rf pxe-* && tsx scripts/deploy.ts --network testnet",
+    "deploy:legacy": "rm -rf pxe-* && vite-node --config vite.config.ts --env-file=.env ./index.ts",
+    "test": "vitest run",
+    "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts"
   },
   "dependencies": {
     "@aztec/accounts": "3.0.0-devnet.20251212",
@@ -33,6 +37,7 @@
     "typescript": "5.7.3",
     "update": "^0.7.4",
     "viem": "npm:@aztec/viem@2.38.2",
+    "tsx": "^4.7.0",
     "vite": "^6.3.0",
     "vite-node": "^3.1.1",
     "vitest": "^2.1.5"

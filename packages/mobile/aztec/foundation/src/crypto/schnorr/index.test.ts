@@ -1,5 +1,5 @@
 // import { GrumpkinScalar } from '@aztec/foundation/fields';
-import { GrumpkinScalar } from '../../fields/index.js';
+import { GrumpkinScalar } from '../../curves/grumpkin/index.js';
 
 import { TextEncoder } from 'util';
 

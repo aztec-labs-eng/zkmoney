@@ -1,7 +1,7 @@
 import { createContext, useContext, ReactNode } from "react"
 import { useAsset } from "../hooks/useAsset"
 import { assert } from "ts-essentials"
-import { UseCommunicator } from "src/hooks"
+// import { UseCommunicator } from "src/hooks"
 
 type AssetContextProps = ReturnType<typeof useAsset>
 
@@ -9,12 +9,13 @@ const AssetContext = createContext<AssetContextProps | undefined>(undefined)
 
 export const AssetProvider = ({
   children,
-  useCommunicator,
-}: {
+}: // useCommunicator,
+{
   children: ReactNode
-  useCommunicator: UseCommunicator
+  // useCommunicator: UseCommunicator
 }) => {
-  const asset = useAsset(useCommunicator)
+  // const asset = useAsset(useCommunicator)
+  const asset = useAsset()
 
   return <AssetContext.Provider value={asset}>{children}</AssetContext.Provider>
 }

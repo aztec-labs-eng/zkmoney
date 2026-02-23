@@ -1,27 +1,36 @@
+import { NitroModules } from 'react-native-nitro-modules';
+import type { BBRN } from '../specs/BBRN.nitro.js';
 import { Fr, Point, Buffer32 } from '../types/index.js';
-import { NativeModules } from 'react-native';
 
-// Initialize JSI module
-try {
-  const BBRN = NativeModules.BBRN;
-  if (BBRN) {
-    BBRN.install();
-    // console.log('[native.ts] ✅ BBRN installed');
-  } else {
-    console.error('[native.ts] ❌ BBRN not found!');
-  }
-} catch (error) {
-  console.error('[native.ts] ❌ Error during JSI initialization:', error);
-  if (error instanceof Error) {
-    console.error('[native.ts]    Error message:', error.message);
-    console.error('[native.ts]    Error stack:', error.stack);
-  }
-}
+/**
+ * Get the Nitro HybridObject for Barretenberg operations.
+ *
+ * This replaces the legacy `globalThis.__bbnative` JSI binding with
+ * Nitro's type-safe, auto-generated bridge.
+ *
+ * Key benefits:
+ * - Zero-copy ArrayBuffer access (no more slice() calls)
+ * - Type-safe interface (generated from BBRN.nitro.ts)
+ * - Built-in Promise handling with background dispatch
+ */
+const bbrn = NitroModules.createHybridObject<BBRN>('BBRN');
 
-// JSI bridge reference (zero-copy ArrayBuffer bridge)
-const jsi = (globalThis as any).__bbnative;
-// console.log('[native.ts]    JSI bridge available:', jsi ? '✅ YES' : '❌ NO');
+/**
+ * Helper to cast ArrayBufferLike to ArrayBuffer.
+ * TypeScript's Uint8Array.buffer returns ArrayBufferLike (which includes SharedArrayBuffer),
+ * but Nitro expects ArrayBuffer. This cast is safe since we never use SharedArrayBuffer.
+ */
+const toAB = (buf: ArrayBufferLike): ArrayBuffer => buf as ArrayBuffer;
 
+/**
+ * BarretenbergApiNative - TypeScript API for native Barretenberg operations.
+ *
+ * This class wraps the Nitro HybridObject and provides a type-safe API
+ * for callers (foundation, prover, etc.).
+ *
+ * NOTE: With Nitro, we no longer need `buffer.slice()` calls!
+ * Nitro handles ArrayBuffer zero-copy access natively.
+ */
 export class BarretenbergApiNative {
   async pedersenCommit(inputsBuffer: Fr[], ctxIndex: number): Promise<Point> {
     // Concatenate Fr buffers
@@ -29,44 +38,34 @@ export class BarretenbergApiNative {
     for (let i = 0; i < inputsBuffer.length; i++) {
       inputBytes.set(inputsBuffer[i].toBuffer(), i * 32);
     }
-    const { buffer, byteOffset, byteLength } = inputBytes;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
 
-    const resultAB = await jsi.pedersenCommit(inputAB, ctxIndex);
+    // Pass ArrayBuffer directly — Nitro handles zero-copy!
+    const resultAB = await bbrn.pedersenCommit(toAB(inputBytes.buffer), ctxIndex);
     return Point.fromBuffer(Buffer.from(new Uint8Array(resultAB)));
   }
 
   async pedersenHash(inputsBuffer: Fr[], hashIndex: number): Promise<Fr> {
-    // Concatenate Fr buffers
     const inputBytes = new Uint8Array(inputsBuffer.length * 32);
     for (let i = 0; i < inputsBuffer.length; i++) {
       inputBytes.set(inputsBuffer[i].toBuffer(), i * 32);
     }
-    const { buffer, byteOffset, byteLength } = inputBytes;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
 
-    const resultAB = await jsi.pedersenHash(inputAB, hashIndex);
+    const resultAB = await bbrn.pedersenHash(toAB(inputBytes.buffer), hashIndex);
     return Fr.fromBuffer(Buffer.from(new Uint8Array(resultAB)));
   }
 
   async pedersenHashes(inputsBuffer: Fr[], hashIndex: number): Promise<Fr> {
-    // Concatenate Fr buffers
     const inputBytes = new Uint8Array(inputsBuffer.length * 32);
     for (let i = 0; i < inputsBuffer.length; i++) {
       inputBytes.set(inputsBuffer[i].toBuffer(), i * 32);
     }
-    const { buffer, byteOffset, byteLength } = inputBytes;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
 
-    const resultAB = await jsi.pedersenHashes(inputAB, hashIndex);
+    const resultAB = await bbrn.pedersenHashes(toAB(inputBytes.buffer), hashIndex);
     return Fr.fromBuffer(Buffer.from(new Uint8Array(resultAB)));
   }
 
   async pedersenHashBuffer(inputBuffer: Uint8Array, hashIndex: number): Promise<Fr> {
-    const { buffer, byteOffset, byteLength } = inputBuffer;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-
-    const resultAB = await jsi.pedersenHashBuffer(inputAB, hashIndex);
+    const resultAB = await bbrn.pedersenHashBuffer(toAB(inputBuffer.buffer), hashIndex);
     return Fr.fromBuffer(Buffer.from(new Uint8Array(resultAB)));
   }
 
@@ -75,9 +74,8 @@ export class BarretenbergApiNative {
     for (let i = 0; i < inputsBuffer.length; i++) {
       inputBytes.set(inputsBuffer[i].toBuffer(), i * 32);
     }
-    const { buffer, byteOffset, byteLength } = inputBytes;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-    const resultAB = await jsi.poseidon2Hash(inputAB);
+
+    const resultAB = await bbrn.poseidon2Hash(toAB(inputBytes.buffer));
     return Fr.fromBuffer(Buffer.from(new Uint8Array(resultAB)));
   }
 
@@ -86,9 +84,8 @@ export class BarretenbergApiNative {
     for (let i = 0; i < inputsBuffer.length; i++) {
       inputBytes.set(inputsBuffer[i].toBuffer(), i * 32);
     }
-    const { buffer, byteOffset, byteLength } = inputBytes;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-    const resultAB = await jsi.poseidon2Hashes(inputAB);
+
+    const resultAB = await bbrn.poseidon2Hashes(toAB(inputBytes.buffer));
     return Fr.fromBuffer(Buffer.from(new Uint8Array(resultAB)));
   }
 
@@ -97,10 +94,10 @@ export class BarretenbergApiNative {
     for (let i = 0; i < inputsBuffer.length; i++) {
       inputBytes.set(inputsBuffer[i].toBuffer(), i * 32);
     }
-    const { buffer, byteOffset, byteLength } = inputBytes;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-    const resultAB = await jsi.poseidon2Permutation(inputAB);
+
+    const resultAB = await bbrn.poseidon2Permutation(toAB(inputBytes.buffer));
     const resultBytes = new Uint8Array(resultAB);
+
     // Parse: 4-byte length + Fr elements (32 bytes each)
     const count = new DataView(resultBytes.buffer, resultBytes.byteOffset, 4).getUint32(0, false);
     const frs: Fr[] = [];
@@ -112,108 +109,72 @@ export class BarretenbergApiNative {
   }
 
   async poseidon2HashAccumulate(inputsBuffer: Fr[]): Promise<Fr> {
-    // Note: This uses poseidon2Hash internally, no separate JSI binding needed
+    // Note: This uses poseidon2Hash internally
     return this.poseidon2Hash(inputsBuffer);
   }
 
   async blake2s(data: Uint8Array): Promise<Buffer32> {
-    const { buffer, byteOffset, byteLength } = data;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-    const resultAB = await jsi.blake2s(inputAB);
+    // blake2s is synchronous in Nitro (fast operation)
+    const resultAB = bbrn.blake2s(toAB(data.buffer));
     return Buffer32.fromBuffer(Buffer.from(new Uint8Array(resultAB)));
   }
 
   async blake2sToField(data: Uint8Array): Promise<Fr> {
-    const { buffer, byteOffset, byteLength } = data;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-    const resultAB = await jsi.blake2sToField(inputAB);
+    // blake2sToField is synchronous in Nitro (fast operation)
+    const resultAB = bbrn.blake2sToField(toAB(data.buffer));
     return Fr.fromBuffer(Buffer.from(new Uint8Array(resultAB)));
   }
 
-  async aesEncryptBufferCbc(input: Uint8Array, iv: Uint8Array, key: Uint8Array, length: number): Promise<Uint8Array> {
-    const { buffer: buf1, byteOffset: off1, byteLength: len1 } = input;
-    const inputAB = buf1.slice(off1, off1 + len1);
-    const { buffer: buf2, byteOffset: off2, byteLength: len2 } = iv;
-    const ivAB = buf2.slice(off2, off2 + len2);
-    const { buffer: buf3, byteOffset: off3, byteLength: len3 } = key;
-    const keyAB = buf3.slice(off3, off3 + len3);
-    const resultAB = await jsi.aesEncryptBufferCbc(inputAB, ivAB, keyAB);
+  async aesEncryptBufferCbc(input: Uint8Array, iv: Uint8Array, key: Uint8Array, _length: number): Promise<Uint8Array> {
+    const resultAB = await bbrn.aesEncryptBufferCbc(toAB(input.buffer), toAB(iv.buffer), toAB(key.buffer));
     return new Uint8Array(resultAB);
   }
 
-  async aesDecryptBufferCbc(input: Uint8Array, iv: Uint8Array, key: Uint8Array, length: number): Promise<Uint8Array> {
-    const { buffer: buf1, byteOffset: off1, byteLength: len1 } = input;
-    const inputAB = buf1.slice(off1, off1 + len1);
-    const { buffer: buf2, byteOffset: off2, byteLength: len2 } = iv;
-    const ivAB = buf2.slice(off2, off2 + len2);
-    const { buffer: buf3, byteOffset: off3, byteLength: len3 } = key;
-    const keyAB = buf3.slice(off3, off3 + len3);
-    const resultAB = await jsi.aesDecryptBufferCbc(inputAB, ivAB, keyAB);
+  async aesDecryptBufferCbc(input: Uint8Array, iv: Uint8Array, key: Uint8Array, _length: number): Promise<Uint8Array> {
+    const resultAB = await bbrn.aesDecryptBufferCbc(toAB(input.buffer), toAB(iv.buffer), toAB(key.buffer));
     return new Uint8Array(resultAB);
   }
 
   // MARK: BN254 Functions
   async bn254FrSqrt(fr: Uint8Array): Promise<Uint8Array> {
-    const { buffer, byteOffset, byteLength } = fr;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-    const resultAB = await jsi.bn254FrSqrt(inputAB);
+    const resultAB = await bbrn.bn254FrSqrt(toAB(fr.buffer));
     return new Uint8Array(resultAB);
   }
 
   // MARK: Grumpkin Functions
   async eccGrumpkinMul(point: Buffer, scalar: Uint8Array): Promise<Uint8Array> {
-    const { buffer: buf1, byteOffset: off1, byteLength: len1 } = point;
-    const pointAB = buf1.slice(off1, off1 + len1);
-    const { buffer: buf2, byteOffset: off2, byteLength: len2 } = scalar;
-    const scalarAB = buf2.slice(off2, off2 + len2);
-    const resultAB = await jsi.eccGrumpkinMul(pointAB, scalarAB);
+    const resultAB = await bbrn.eccGrumpkinMul(toAB(point.buffer), toAB(scalar.buffer));
     return new Uint8Array(resultAB);
   }
 
   async eccGrumpkinAdd(point1: Buffer, point2: Buffer): Promise<Uint8Array> {
-    const { buffer: buf1, byteOffset: off1, byteLength: len1 } = point1;
-    const point1AB = buf1.slice(off1, off1 + len1);
-    const { buffer: buf2, byteOffset: off2, byteLength: len2 } = point2;
-    const point2AB = buf2.slice(off2, off2 + len2);
-    const resultAB = await jsi.eccGrumpkinAdd(point1AB, point2AB);
+    const resultAB = await bbrn.eccGrumpkinAdd(toAB(point1.buffer), toAB(point2.buffer));
     return new Uint8Array(resultAB);
   }
 
   async eccGrumpkinBatchMul(points: Buffer, scalars: Uint8Array, length: number): Promise<Uint8Array> {
-    const { buffer: buf1, byteOffset: off1, byteLength: len1 } = points;
-    const pointsAB = buf1.slice(off1, off1 + len1);
-    const { buffer: buf2, byteOffset: off2, byteLength: len2 } = scalars;
-    const scalarsAB = buf2.slice(off2, off2 + len2);
-    const resultAB = await jsi.eccGrumpkinBatchMul(pointsAB, scalarsAB, length);
+    const resultAB = await bbrn.eccGrumpkinBatchMul(toAB(points.buffer), toAB(scalars.buffer), length);
     return new Uint8Array(resultAB);
   }
 
   async eccGrumpkinGetRandomScalarModCircuitModulus(): Promise<Uint8Array> {
-    const resultAB = await jsi.eccGrumpkinGetRandomScalarModCircuitModulus();
+    const resultAB = await bbrn.eccGrumpkinGetRandomScalarModCircuitModulus();
     return new Uint8Array(resultAB);
   }
 
   async eccGrumpkinReduce512BufferModCircuitModulus(uint512Buf: Uint8Array): Promise<Uint8Array> {
-    const { buffer, byteOffset, byteLength } = uint512Buf;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-    const resultAB = await jsi.eccGrumpkinReduce512BufferModCircuitModulus(inputAB);
+    const resultAB = await bbrn.eccGrumpkinReduce512BufferModCircuitModulus(toAB(uint512Buf.buffer));
     return new Uint8Array(resultAB);
   }
 
   // MARK: ECDSA Functions
   async ecdsaComputePublicKey(privateKey: Uint8Array): Promise<Uint8Array> {
-    const { buffer, byteOffset, byteLength } = privateKey;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-    const resultAB = await jsi.ecdsaComputePublicKey(inputAB);
+    const resultAB = await bbrn.ecdsaComputePublicKey(toAB(privateKey.buffer));
     return new Uint8Array(resultAB);
   }
 
   async ecdsaConstructSignature(msg: Uint8Array, privateKey: Uint8Array): Promise<Uint8Array> {
-    const { buffer: buf1, byteOffset: off1, byteLength: len1 } = msg;
-    const msgAB = buf1.slice(off1, off1 + len1);
-    const { buffer: buf2, byteOffset: off2, byteLength: len2 } = privateKey;
-    const keyAB = buf2.slice(off2, off2 + len2);
-    const resultAB = await jsi.ecdsaConstructSignature(msgAB, keyAB);
+    const resultAB = await bbrn.ecdsaConstructSignature(toAB(msg.buffer), toAB(privateKey.buffer));
     return new Uint8Array(resultAB);
   }
 
@@ -223,14 +184,13 @@ export class BarretenbergApiNative {
     sigS: Uint8Array,
     sigV: Uint8Array,
   ): Promise<Uint8Array> {
-    const { buffer: buf1, byteOffset: off1, byteLength: len1 } = msg;
-    const msgAB = buf1.slice(off1, off1 + len1);
-    const { buffer: buf2, byteOffset: off2, byteLength: len2 } = sigR;
-    const rAB = buf2.slice(off2, off2 + len2);
-    const { buffer: buf3, byteOffset: off3, byteLength: len3 } = sigS;
-    const sAB = buf3.slice(off3, off3 + len3);
     const v = sigV[0]; // Extract single byte
-    const resultAB = await jsi.ecdsaRecoverPublicKeyFromSignature(msgAB, rAB, sAB, v);
+    const resultAB = await bbrn.ecdsaRecoverPublicKeyFromSignature(
+      toAB(msg.buffer),
+      toAB(sigR.buffer),
+      toAB(sigS.buffer),
+      v,
+    );
     return new Uint8Array(resultAB);
   }
 
@@ -241,32 +201,24 @@ export class BarretenbergApiNative {
     sigS: Uint8Array,
     sigV: Uint8Array,
   ): Promise<boolean> {
-    const { buffer: buf1, byteOffset: off1, byteLength: len1 } = msg;
-    const msgAB = buf1.slice(off1, off1 + len1);
-    const { buffer: buf2, byteOffset: off2, byteLength: len2 } = publicKey;
-    const pkAB = buf2.slice(off2, off2 + len2);
-    const { buffer: buf3, byteOffset: off3, byteLength: len3 } = sigR;
-    const rAB = buf3.slice(off3, off3 + len3);
-    const { buffer: buf4, byteOffset: off4, byteLength: len4 } = sigS;
-    const sAB = buf4.slice(off4, off4 + len4);
     const v = sigV[0]; // Extract single byte
-    return await jsi.ecdsaVerifySignature(msgAB, pkAB, rAB, sAB, v);
+    return await bbrn.ecdsaVerifySignature(
+      toAB(msg.buffer),
+      toAB(publicKey.buffer),
+      toAB(sigR.buffer),
+      toAB(sigS.buffer),
+      v,
+    );
   }
 
   // MARK: Schnorr Functions
   async schnorrComputePublicKey(privateKey: Uint8Array): Promise<Uint8Array> {
-    const { buffer, byteOffset, byteLength } = privateKey;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-    const resultAB = await jsi.schnorrComputePublicKey(inputAB);
+    const resultAB = await bbrn.schnorrComputePublicKey(toAB(privateKey.buffer));
     return new Uint8Array(resultAB);
   }
 
   async schnorrConstructSignature(msg: Uint8Array, privateKey: Uint8Array): Promise<Uint8Array> {
-    const { buffer: buf1, byteOffset: off1, byteLength: len1 } = msg;
-    const msgAB = buf1.slice(off1, off1 + len1);
-    const { buffer: buf2, byteOffset: off2, byteLength: len2 } = privateKey;
-    const keyAB = buf2.slice(off2, off2 + len2);
-    const resultAB = await jsi.schnorrConstructSignature(msgAB, keyAB);
+    const resultAB = await bbrn.schnorrConstructSignature(toAB(msg.buffer), toAB(privateKey.buffer));
     return new Uint8Array(resultAB);
   }
 
@@ -276,38 +228,31 @@ export class BarretenbergApiNative {
     sigS: Uint8Array,
     sigE: Uint8Array,
   ): Promise<boolean> {
-    const { buffer: buf1, byteOffset: off1, byteLength: len1 } = msg;
-    const msgAB = buf1.slice(off1, off1 + len1);
-    const { buffer: buf2, byteOffset: off2, byteLength: len2 } = publicKey;
-    const pkAB = buf2.slice(off2, off2 + len2);
-    const { buffer: buf3, byteOffset: off3, byteLength: len3 } = sigS;
-    const sAB = buf3.slice(off3, off3 + len3);
-    const { buffer: buf4, byteOffset: off4, byteLength: len4 } = sigE;
-    const eAB = buf4.slice(off4, off4 + len4);
-    return await jsi.schnorrVerifySignature(msgAB, pkAB, sAB, eAB);
+    return await bbrn.schnorrVerifySignature(
+      toAB(msg.buffer),
+      toAB(publicKey.buffer),
+      toAB(sigS.buffer),
+      toAB(sigE.buffer),
+    );
   }
 
   // MARK: Secp256k1 Functions
   async eccSecp256k1Mul(point: Uint8Array, scalar: Uint8Array): Promise<Uint8Array> {
-    const { buffer: buf1, byteOffset: off1, byteLength: len1 } = point;
-    const pointAB = buf1.slice(off1, off1 + len1);
-    const { buffer: buf2, byteOffset: off2, byteLength: len2 } = scalar;
-    const scalarAB = buf2.slice(off2, off2 + len2);
-    const resultAB = await jsi.eccSecp256k1Mul(pointAB, scalarAB);
+    const resultAB = await bbrn.eccSecp256k1Mul(toAB(point.buffer), toAB(scalar.buffer));
     return new Uint8Array(resultAB);
   }
 
   async eccSecp256k1GetRandomScalarModCircuitModulus(): Promise<Uint8Array> {
-    const resultAB = await jsi.eccSecp256k1GetRandomScalarModCircuitModulus();
+    const resultAB = await bbrn.eccSecp256k1GetRandomScalarModCircuitModulus();
     return new Uint8Array(resultAB);
   }
 
   async eccSecp256k1Reduce512BufferModCircuitModulus(uint512Buf: Uint8Array): Promise<Uint8Array> {
-    const { buffer, byteOffset, byteLength } = uint512Buf;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-    const resultAB = await jsi.eccSecp256k1Reduce512BufferModCircuitModulus(inputAB);
+    const resultAB = await bbrn.eccSecp256k1Reduce512BufferModCircuitModulus(toAB(uint512Buf.buffer));
     return new Uint8Array(resultAB);
   }
+
+  // MARK: SRS Functions
 
   /**
    * Initialize BN254 SRS from bundled .local file
@@ -315,10 +260,8 @@ export class BarretenbergApiNative {
    * @param numPoints - Number of points to use
    */
   async srsInitSrs(bundlePath: string, numPoints: number): Promise<void> {
-    const tStart = Date.now();
-    jsi.srsInitSrs(bundlePath, numPoints);
-    const tEnd = Date.now();
-    // console.log(`[BarretenbergApiNative][Perf][SRS] ✅ srsInitSrs total=${tEnd - tStart}ms`);
+    // srsInitSrs is synchronous in Nitro
+    bbrn.srsInitSrs(bundlePath, numPoints);
   }
 
   /**
@@ -327,14 +270,14 @@ export class BarretenbergApiNative {
    * @param numPoints - Number of points to use
    */
   async srsInitGrumpkinSrs(bundlePath: string, numPoints: number): Promise<void> {
-    const tStart = Date.now();
-    jsi.srsInitGrumpkinSrs(bundlePath, numPoints);
-    const tEnd = Date.now();
-    // console.log(`[BarretenbergApiNative][Perf][SRS] ✅ srsInitGrumpkinSrs total=${tEnd - tStart}ms`);
+    // srsInitGrumpkinSrs is synchronous in Nitro
+    bbrn.srsInitGrumpkinSrs(bundlePath, numPoints);
   }
 
+  // MARK: Proving (Chonk)
+
   /**
-   * OPTIMIZED Aztec Client IVC Proving
+   * OPTIMIZED Aztec Client IVC Proving (Chonk)
    *
    * This version eliminates ~4 seconds of JS overhead by performing all
    * witness processing natively in Rust:
@@ -346,25 +289,13 @@ export class BarretenbergApiNative {
    * @returns [proof, vk] tuple
    */
   async acirProveAztecClient(rawStepsMsgpack: Uint8Array): Promise<[Uint8Array, Uint8Array]> {
-    // console.log(`[BarretenbergApiNative] 🚀 acirProveAztecClient (native witness processing)`);
-    const startTime = Date.now();
-
-    const { buffer, byteOffset, byteLength } = rawStepsMsgpack;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-
-    const [proofAB, vkAB] = await jsi.acirProveAztecClient(inputAB);
-
-    const duration = Date.now() - startTime;
-    // console.log(`[BarretenbergApiNative] ✅ acirProveAztecClient returned after ${duration}ms`);
-
+    // Direct buffer pass — Nitro handles zero-copy!
+    const [proofAB, vkAB] = await bbrn.chonkProve(toAB(rawStepsMsgpack.buffer));
     return [new Uint8Array(proofAB), new Uint8Array(vkAB)];
   }
 
   async acirVkAsFieldsMegaHonk(vkBuf: Uint8Array): Promise<Fr[]> {
-    const { buffer, byteOffset, byteLength } = vkBuf;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-
-    const resultAB = await jsi.acirVkAsFieldsMegaHonk(inputAB);
+    const resultAB = await bbrn.vkAsFieldsMegaHonk(toAB(vkBuf.buffer));
     const resultBuf = new Uint8Array(resultAB);
 
     // Parse: 4-byte length + Fr elements (32 bytes each)
@@ -378,17 +309,178 @@ export class BarretenbergApiNative {
   }
 
   async acirGatesAztecClient(ivcInputsBuf: Uint8Array): Promise<Uint8Array> {
-    // console.log(`[BarretenbergApiNative] acirGatesAztecClient called with ${ivcInputsBuf.length} bytes`);
-    const startTime = Date.now();
-
-    const { buffer, byteOffset, byteLength } = ivcInputsBuf;
-    const inputAB = buffer.slice(byteOffset, byteOffset + byteLength);
-
-    const gatesAB = await jsi.acirGatesAztecClient(inputAB);
-
-    const duration = Date.now() - startTime;
-    // console.log(`[BarretenbergApiNative] ✅ acirGatesAztecClient returned after ${duration}ms`);
-
+    // IMPORTANT: Create a copy to ensure we pass only the actual data, not the entire underlying buffer.
+    // The msgpack Encoder may return a Uint8Array view into a larger reused buffer, so passing
+    // .buffer directly would include stale/garbage data outside the view's bounds.
+    const inputCopy = new Uint8Array(ivcInputsBuf);
+    const gatesAB = await bbrn.chonkGates(inputCopy.buffer);
     return new Uint8Array(gatesAB);
+  }
+
+  // MARK: ECDSA secp256r1 (Phase C)
+
+  /**
+   * ECDSA compute public key (secp256r1)
+   * @param privateKey Private key (32 bytes)
+   * @returns Public key (64 bytes)
+   */
+  async ecdsaSecp256r1ComputePublicKey(privateKey: Uint8Array): Promise<Uint8Array> {
+    const resultAB = await bbrn.ecdsaSecp256r1ComputePublicKey(toAB(privateKey.buffer));
+    return new Uint8Array(resultAB);
+  }
+
+  /**
+   * ECDSA construct signature (secp256r1)
+   * @param message Message to sign
+   * @param privateKey Private key (32 bytes)
+   * @returns Signature (65 bytes: r + s + v)
+   */
+  async ecdsaSecp256r1ConstructSignature(message: Uint8Array, privateKey: Uint8Array): Promise<Uint8Array> {
+    const resultAB = await bbrn.ecdsaSecp256r1ConstructSignature(toAB(message.buffer), toAB(privateKey.buffer));
+    return new Uint8Array(resultAB);
+  }
+
+  /**
+   * ECDSA recover public key from signature (secp256r1)
+   * @param message Original message
+   * @param signature Signature (65 bytes: r + s + v)
+   * @returns Public key (64 bytes)
+   */
+  async ecdsaSecp256r1RecoverPublicKey(message: Uint8Array, signature: Uint8Array): Promise<Uint8Array> {
+    const resultAB = await bbrn.ecdsaSecp256r1RecoverPublicKey(toAB(message.buffer), toAB(signature.buffer));
+    return new Uint8Array(resultAB);
+  }
+
+  /**
+   * ECDSA verify signature (secp256r1)
+   * @param message Original message
+   * @param publicKey Public key (64 bytes)
+   * @param signature Signature (65 bytes: r + s + v)
+   * @returns true if valid
+   */
+  async ecdsaSecp256r1VerifySignature(
+    message: Uint8Array,
+    publicKey: Uint8Array,
+    signature: Uint8Array,
+  ): Promise<boolean> {
+    return bbrn.ecdsaSecp256r1VerifySignature(toAB(message.buffer), toAB(publicKey.buffer), toAB(signature.buffer));
+  }
+
+  // ============================================================================
+  // BN254 Fq Field (Phase C)
+  // ============================================================================
+
+  /**
+   * BN254 Fq (base field) square root
+   * @param input Fq element (32 bytes)
+   * @returns [exists, sqrt] where exists is boolean and sqrt is Fq (32 bytes), or null if no sqrt
+   */
+  async bn254FqSqrt(input: Uint8Array): Promise<{ exists: boolean; sqrt: Uint8Array }> {
+    const resultAB = await bbrn.bn254FqSqrt(toAB(input.buffer));
+    const resultBytes = new Uint8Array(resultAB);
+    const exists = resultBytes[0] === 1;
+    const sqrt = resultBytes.slice(1, 33);
+    return { exists, sqrt };
+  }
+
+  // ============================================================================
+  // BN254 G1 ECC (Phase C)
+  // ============================================================================
+
+  /**
+   * BN254 G1 point multiplication
+   * @param point G1 point (64 bytes)
+   * @param scalar Fr scalar (32 bytes)
+   * @returns G1 point (64 bytes)
+   */
+  async eccBn254G1Mul(point: Uint8Array, scalar: Uint8Array): Promise<Uint8Array> {
+    const resultAB = await bbrn.eccBn254G1Mul(toAB(point.buffer), toAB(scalar.buffer));
+    return new Uint8Array(resultAB);
+  }
+
+  /**
+   * BN254 G1 point addition
+   * @param pointA First G1 point (64 bytes)
+   * @param pointB Second G1 point (64 bytes)
+   * @returns G1 point (64 bytes)
+   */
+  async eccBn254G1Add(pointA: Uint8Array, pointB: Uint8Array): Promise<Uint8Array> {
+    const resultAB = await bbrn.eccBn254G1Add(toAB(pointA.buffer), toAB(pointB.buffer));
+    return new Uint8Array(resultAB);
+  }
+
+  /**
+   * BN254 G1 point negation
+   * @param point G1 point (64 bytes)
+   * @returns Negated G1 point (64 bytes)
+   */
+  async eccBn254G1Neg(point: Uint8Array): Promise<Uint8Array> {
+    const resultAB = await bbrn.eccBn254G1Neg(toAB(point.buffer));
+    return new Uint8Array(resultAB);
+  }
+
+  /**
+   * BN254 G1 point equality check
+   * @param pointA First G1 point (64 bytes)
+   * @param pointB Second G1 point (64 bytes)
+   * @returns true if equal
+   */
+  async eccBn254G1Eq(pointA: Uint8Array, pointB: Uint8Array): Promise<boolean> {
+    return bbrn.eccBn254G1Eq(toAB(pointA.buffer), toAB(pointB.buffer));
+  }
+
+  /**
+   * Check if a point is on the BN254 G1 curve
+   * @param point G1 point (64 bytes)
+   * @returns true if on curve
+   */
+  async eccBn254G1IsOnCurve(point: Uint8Array): Promise<boolean> {
+    return bbrn.eccBn254G1IsOnCurve(toAB(point.buffer));
+  }
+
+  // ============================================================================
+  // BN254 G2 ECC (Phase C)
+  // ============================================================================
+
+  /**
+   * BN254 G2 point multiplication
+   * @param point G2 point (128 bytes)
+   * @param scalar Fr scalar (32 bytes)
+   * @returns G2 point (128 bytes)
+   */
+  async eccBn254G2Mul(point: Uint8Array, scalar: Uint8Array): Promise<Uint8Array> {
+    const resultAB = await bbrn.eccBn254G2Mul(toAB(point.buffer), toAB(scalar.buffer));
+    return new Uint8Array(resultAB);
+  }
+
+  /**
+   * BN254 G2 point addition
+   * @param pointA First G2 point (128 bytes)
+   * @param pointB Second G2 point (128 bytes)
+   * @returns G2 point (128 bytes)
+   */
+  async eccBn254G2Add(pointA: Uint8Array, pointB: Uint8Array): Promise<Uint8Array> {
+    const resultAB = await bbrn.eccBn254G2Add(toAB(pointA.buffer), toAB(pointB.buffer));
+    return new Uint8Array(resultAB);
+  }
+
+  /**
+   * BN254 G2 point negation
+   * @param point G2 point (128 bytes)
+   * @returns Negated G2 point (128 bytes)
+   */
+  async eccBn254G2Neg(point: Uint8Array): Promise<Uint8Array> {
+    const resultAB = await bbrn.eccBn254G2Neg(toAB(point.buffer));
+    return new Uint8Array(resultAB);
+  }
+
+  /**
+   * BN254 G2 point equality check
+   * @param pointA First G2 point (128 bytes)
+   * @param pointB Second G2 point (128 bytes)
+   * @returns true if equal
+   */
+  async eccBn254G2Eq(pointA: Uint8Array, pointB: Uint8Array): Promise<boolean> {
+    return bbrn.eccBn254G2Eq(toAB(pointA.buffer), toAB(pointB.buffer));
   }
 }

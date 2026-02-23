@@ -162,8 +162,8 @@ export type PrivateCircuitPublicInputs = {
   min_revertible_side_effect_counter: u32;
   is_fee_payer: boolean;
   include_by_timestamp: u64;
-  note_hash_read_requests: ClaimedLengthArray<16, Counted<Field>>;
-  nullifier_read_requests: ClaimedLengthArray<16, Counted<Field>>;
+  note_hash_read_requests: ClaimedLengthArray<16, Scoped<Counted<Field>>>;
+  nullifier_read_requests: ClaimedLengthArray<16, Scoped<Counted<Field>>>;
   key_validation_requests_and_generators: ClaimedLengthArray<16, KeyValidationRequestAndGenerator>;
   note_hashes: ClaimedLengthArray<16, Counted<Field>>;
   nullifiers: ClaimedLengthArray<16, Counted<Nullifier>>;
@@ -175,6 +175,8 @@ export type PrivateCircuitPublicInputs = {
   contract_class_logs_hashes: ClaimedLengthArray<1, Counted<LogHash>>;
   start_side_effect_counter: u32;
   end_side_effect_counter: u32;
+  expected_non_revertible_side_effect_counter: u32;
+  expected_revertible_side_effect_counter: u32;
   anchor_block_header: BlockHeader;
   tx_context: TxContext;
 };
@@ -248,6 +250,7 @@ export type PrivateKernelCircuitPublicInputs = {
   include_by_timestamp: u64;
   is_private_only: boolean;
   claimed_first_nullifier: Field;
+  claimed_revertible_counter: u32;
 };
 
 export type PrivateTxConstantData = {
@@ -261,7 +264,6 @@ export type PrivateValidationRequests = {
   note_hash_read_requests: ClaimedLengthArray<64, Scoped<Counted<Field>>>;
   nullifier_read_requests: ClaimedLengthArray<64, Scoped<Counted<Field>>>;
   scoped_key_validation_requests_and_generators: ClaimedLengthArray<64, Scoped<KeyValidationRequestAndGenerator>>;
-  split_counter: Option;
 };
 
 export type PrivateAccumulatedData = {
@@ -306,7 +308,6 @@ export type PrivateKernelResetHints<
   nullifier_read_request_hints: ReadRequestHints<C, D, NullifierLeafPreimage>;
   key_validation_hints: FixedLengthArray<KeyValidationHint, E>;
   transient_data_squashing_hints: FixedLengthArray<TransientDataSquashingHint, F>;
-  min_revertible_side_effect_counter: u32;
 };
 
 export type ReadRequestHints<A extends number, B extends number, C> = {
@@ -811,6 +812,7 @@ export type PrivateKernelInitInputType = {
   private_call: PrivateCallDataWithoutPublicInputs;
   is_private_only: boolean;
   first_nullifier_hint: Field;
+  revertible_counter_hint: u32;
   app_public_inputs: PrivateCircuitPublicInputs;
 };
 

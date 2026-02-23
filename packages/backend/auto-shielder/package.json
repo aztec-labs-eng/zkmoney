@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
     "dev": "bun run --watch app.ts",
-    "start": "bun run app.ts",
+    "start": "rm -rf pxe-* && bun run app.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },

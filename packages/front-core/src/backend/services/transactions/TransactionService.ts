@@ -119,7 +119,7 @@ export class TransactionService {
       zkId?: string
       token?: TokenInTxService
       recipient?: string
-      escrowSecret?: string
+      payToEmailSecret?: string
       obsidionAccountAddress?: string
       partialAddress?: string
       tokenAddress?: string
@@ -133,7 +133,7 @@ export class TransactionService {
       zkId,
       token,
       recipient,
-      escrowSecret,
+      payToEmailSecret,
       obsidionAccountAddress,
       partialAddress,
       tokenAddress,
@@ -225,7 +225,7 @@ export class TransactionService {
           actionType as EmailPaymentAction,
           token,
           recipient,
-          escrowSecret,
+          payToEmailSecret,
           obsidionAccountAddress,
           partialAddress,
           tokenAddress,

@@ -80,6 +80,7 @@ import { PrivateEventDataProvider } from './storage/private_event_data_provider/
 import { SyncDataProvider } from './storage/sync_data_provider/sync_data_provider.js';
 import { TaggingDataProvider } from './storage/tagging_data_provider/tagging_data_provider.js';
 import { Synchronizer } from './synchronizer/index.js';
+import { perfLog } from './utils/perf_logger.js';
 
 export type PackedPrivateEvent = InTx & {
   packedEvent: Fr[];
@@ -182,7 +183,10 @@ export class PXE {
 
   // Internal methods
 
-  #getSimulatorForTx(overrides?: { contracts?: ContractOverrides }) {
+  #getSimulatorForTx(overrides?: { contracts?: ContractOverrides }): {
+    simulator: ContractFunctionSimulator;
+    executionDataProvider: PXEOracleInterface;
+  } {
     const pxeOracleInterface = new PXEOracleInterface(
       ProxiedNodeFactory.create(this.node),
       this.keyStore,
@@ -195,7 +199,10 @@ export class PXE {
       this.privateEventDataProvider,
       this.log,
     );
-    return new ContractFunctionSimulator(pxeOracleInterface, this.simulator);
+    return {
+      simulator: new ContractFunctionSimulator(pxeOracleInterface, this.simulator),
+      executionDataProvider: pxeOracleInterface,
+    };
   }
 
   #contextualizeError(err: Error, ...context: string[]): Error {
@@ -283,10 +290,18 @@ export class PXE {
   // functions that might arise.
   async #executePrivate(
     contractFunctionSimulator: ContractFunctionSimulator,
+    executionDataProvider: PXEOracleInterface,
     txRequest: TxExecutionRequest,
     scopes?: AztecAddress[],
   ): Promise<PrivateExecutionResult> {
     const { origin: contractAddress, functionSelector } = txRequest;
+
+    // Clear both caches at transaction start
+    // Phase 4: artifact cache
+    this.contractDataProvider.clearTransactionCache();
+
+    // Phase 1: executionDataProvider cache
+    executionDataProvider.clearTransactionCache();
 
     try {
       const result = await contractFunctionSimulator.run(
@@ -369,6 +384,7 @@ export class PXE {
    * @param txExecutionRequest - The transaction request to be simulated and proved.
    * @param proofCreator - The proof creator to use for proving the execution.
    * @param privateExecutionResult - The result of the private execution
+   * @param executionDataProvider - The execution data provider (for cache access during kernel proving)
    * @param config - The configuration for the kernel execution prover.
    * @returns An object that contains the output of the kernel execution, including the ChonkProof if proving is enabled.
    */
@@ -376,6 +392,7 @@ export class PXE {
     txExecutionRequest: TxExecutionRequest,
     proofCreator: PrivateKernelProver,
     privateExecutionResult: PrivateExecutionResult,
+    executionDataProvider: PXEOracleInterface,
     config: PrivateKernelExecutionProverConfig,
   ): Promise<PrivateKernelExecutionProofOutput<PrivateKernelTailCircuitPublicInputs>> {
     const simulationAnchorBlock = privateExecutionResult.getSimulationAnchorBlockNumber();
@@ -383,6 +400,7 @@ export class PXE {
       this.contractDataProvider,
       this.keyStore,
       this.node,
+      executionDataProvider, // Pass executionDataProvider to leverage cache from simulation
       simulationAnchorBlock,
     );
     const kernelTraceProver = new PrivateKernelExecutionProver(kernelOracle, proofCreator, !this.proverEnabled);
@@ -693,25 +711,43 @@ export class PXE {
     // computationally demanding that it'd be rare for someone to try to do it concurrently regardless.
     return this.#putInJobQueue(async () => {
       const totalTimer = new Timer();
+      const t0 = Date.now();
       try {
         const syncTimer = new Timer();
+        const t1 = Date.now();
         await this.synchronizer.sync();
-        const syncTime = syncTimer.ms();
-        const contractFunctionSimulator = this.#getSimulatorForTx();
-        privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest);
+        const t2 = Date.now();
+        perfLog.proveTx(`1️⃣ sync ms=${t2 - t1} (${(((t2 - t1) / (t2 - t0)) * 100).toFixed(1)}%)`);
 
+        const syncTime = syncTimer.ms();
+        const { simulator: contractFunctionSimulator, executionDataProvider } = this.#getSimulatorForTx();
+        privateExecutionResult = await this.#executePrivate(
+          contractFunctionSimulator,
+          executionDataProvider,
+          txRequest,
+        );
+        const t3 = Date.now();
+        perfLog.proveTx(`2️⃣ #executePrivate ms=${t3 - t2}`);
+
+        const tProveStart = Date.now();
         const {
           publicInputs,
           chonkProof,
           executionSteps,
           timings: { proving } = {},
-        } = await this.#prove(txRequest, this.proofCreator, privateExecutionResult, {
+        } = await this.#prove(txRequest, this.proofCreator, privateExecutionResult, executionDataProvider, {
           simulate: false,
           skipFeeEnforcement: false,
           profileMode: 'none',
         });
+        const tProveEnd = Date.now();
+        perfLog.proveTx(
+          `3️⃣ #prove (total) ms=${tProveEnd - tProveStart} (${(((tProveEnd - tProveStart) / (tProveEnd - t0)) * 100).toFixed(1)}%)`,
+        );
 
         const totalTime = totalTimer.ms();
+        const tTotal = Date.now();
+        perfLog.proveTx(`✅ TOTAL proveTx ms=${tTotal - t0}`);
 
         const perFunction = executionSteps.map(({ functionName, timings: { witgen, oracles } }) => ({
           functionName,
@@ -786,13 +822,18 @@ export class PXE {
         await this.synchronizer.sync();
         const syncTime = syncTimer.ms();
 
-        const contractFunctionSimulator = this.#getSimulatorForTx();
-        const privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest);
+        const { simulator: contractFunctionSimulator, executionDataProvider } = this.#getSimulatorForTx();
+        const privateExecutionResult = await this.#executePrivate(
+          contractFunctionSimulator,
+          executionDataProvider,
+          txRequest,
+        );
 
         const { executionSteps, timings: { proving } = {} } = await this.#prove(
           txRequest,
           this.proofCreator,
           privateExecutionResult,
+          executionDataProvider,
           {
             simulate: skipProofGeneration,
             skipFeeEnforcement: false,
@@ -886,14 +927,19 @@ export class PXE {
         await this.synchronizer.sync();
         const syncTime = syncTimer.ms();
 
-        const contractFunctionSimulator = this.#getSimulatorForTx(overrides);
+        const { simulator: contractFunctionSimulator, executionDataProvider } = this.#getSimulatorForTx(overrides);
         // Temporary: in case there are overrides, we have to skip the kernels or validations
         // will fail. Consider handing control to the user/wallet on whether they want to run them
         // or not.
         const skipKernels = overrides?.contracts !== undefined && Object.keys(overrides.contracts ?? {}).length > 0;
 
         // Execution of private functions only; no proving, and no kernel logic.
-        const privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest, scopes);
+        const privateExecutionResult = await this.#executePrivate(
+          contractFunctionSimulator,
+          executionDataProvider,
+          txRequest,
+          scopes,
+        );
 
         let publicInputs: PrivateKernelTailCircuitPublicInputs | undefined;
         let executionSteps: PrivateExecutionStep[] = [];
@@ -911,11 +957,17 @@ export class PXE {
           ));
         } else {
           // Kernel logic, plus proving of all private functions and kernels.
-          ({ publicInputs, executionSteps } = await this.#prove(txRequest, this.proofCreator, privateExecutionResult, {
-            simulate: true,
-            skipFeeEnforcement,
-            profileMode: 'none',
-          }));
+          ({ publicInputs, executionSteps } = await this.#prove(
+            txRequest,
+            this.proofCreator,
+            privateExecutionResult,
+            executionDataProvider,
+            {
+              simulate: true,
+              skipFeeEnforcement,
+              profileMode: 'none',
+            },
+          ));
         }
 
         const privateSimulationResult = new PrivateSimulationResult(privateExecutionResult, publicInputs);
@@ -1015,7 +1067,7 @@ export class PXE {
         await this.synchronizer.sync();
         const syncTime = syncTimer.ms();
         const functionTimer = new Timer();
-        const contractFunctionSimulator = this.#getSimulatorForTx();
+        const { simulator: contractFunctionSimulator } = this.#getSimulatorForTx();
         const executionResult = await this.#simulateUtility(contractFunctionSimulator, call, authwits ?? [], scopes);
         const functionTime = functionTimer.ms();
 

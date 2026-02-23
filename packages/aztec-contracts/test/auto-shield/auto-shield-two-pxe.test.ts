@@ -15,8 +15,7 @@ import { afterAll, describe, expect, it } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { ContractInstanceWithAddress, DeployOptions } from "@aztec/aztec.js/contracts"
-import { TxStatus } from "@aztec/stdlib/tx"
+import { ContractInstanceWithAddress, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { NoteDao } from "@aztec/stdlib/note"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 
@@ -34,7 +33,7 @@ import {
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
-} from "../../src/services/modules/EcdsaK256AuthenticatorService.js"
+} from "../../src/services/modules/auth/EcdsaK256AuthenticatorService.js"
 import { AutoShielderService } from "../../src/services/modules/AutoShielderService.js"
 import { EcdsaK256ModuleContract } from "../../src/artifacts/index.js"
 import { AUTH_TYPE } from "../../src/utils/types.js"
@@ -42,10 +41,7 @@ import {
   TIMEOUT,
   setupTest,
   setupAdditionalPXE,
-  deployToken,
-  getTokenArtifact,
-  shouldProfile,
-  profile,
+  deployTestToken,
   TestSetupResult,
 } from "../utils/index.js"
 import { deployEcdsaAuthenticatorContract, createAuthenticator } from "../account/utils.js"
@@ -78,13 +74,13 @@ describe("Two-PXE AutoShielder Test", () => {
   let userEcdsaService: EcdsaK256AuthenticatorService
   let userEcdsaContract: EcdsaK256ModuleContract
   let userAuthenticator: ObsidionAuthenticatorInterface
-  let userFeePaymentMethod: SponsoredFeePaymentMethod
+  let userSponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let userDeployer: AccountWithSecretKey
-  let userDeployOptions: DeployOptions
+  let userDeployerOptions: SendInteractionOptions
 
   // Admin's PXE context (from setupAdditionalPXE)
   let adminWallet: ObsidionWalletTest
-  let adminDeployOptions: DeployOptions
+  let adminDeployerOptions: SendInteractionOptions
 
   // Shared contracts (deployed by user, registered on both PXEs)
   let tokenContract: TokenContract
@@ -95,7 +91,6 @@ describe("Two-PXE AutoShielder Test", () => {
   let tokenInstance: ContractInstanceWithAddress | undefined
   let autoShielderInstance: ContractInstanceWithAddress | undefined
   let userAccountInstance: ContractInstanceWithAddress | undefined
-  let ecdsaModuleInstance: ContractInstanceWithAddress | undefined
 
   // Notes to transfer from user PXE to admin PXE
   let isInitializedNote: NoteDao
@@ -110,8 +105,11 @@ describe("Two-PXE AutoShielder Test", () => {
         userSetup = await setupTest()
         userWallet = userSetup.wallet
         userDeployer = userSetup.accounts[0]
-        userFeePaymentMethod = userSetup.feePaymentMethod
-        userDeployOptions = userSetup.deployOptions
+        userSponsoredFeePaymentMethod = userSetup.sponsoredFeePaymentMethod
+        userDeployerOptions = {
+          from: userDeployer.getAddress(),
+          fee: { paymentMethod: userSponsoredFeePaymentMethod },
+        }
 
         console.log("User PXE created")
         console.log("User deployer:", userDeployer.getAddress().toString())
@@ -130,15 +128,8 @@ describe("Two-PXE AutoShielder Test", () => {
 
         // Deploy ECDSA authenticator module
         console.log("Deploying ECDSA authenticator contract...")
-        userEcdsaContract = await deployEcdsaAuthenticatorContract(
-          userEcdsaService,
-          userDeployOptions,
-        )
+        userEcdsaContract = await deployEcdsaAuthenticatorContract(userEcdsaService)
         console.log("ECDSA authenticator:", userEcdsaContract.address.toString())
-
-        // Get instance for later registration on admin PXE
-        ecdsaModuleInstance = await userWallet.pxe.getContractInstance(userEcdsaContract.address)
-
         // Create authenticator
         userAuthenticator = await createAuthenticator(userEcdsaService)
 
@@ -159,16 +150,11 @@ describe("Two-PXE AutoShielder Test", () => {
 
         // Deploy token
         console.log("Deploying token contract...")
-        const tokenResult = await deployToken(
+        const tokenResult = await deployTestToken(
           userWallet,
           userDeployer.getAddress(),
           userAccount.getAddress(),
           0n,
-          undefined,
-          "TestToken",
-          "TT",
-          18n,
-          userDeployOptions,
         )
         tokenContract = tokenResult.contract as TokenContract
         tokenInstance = tokenResult.instance
@@ -176,16 +162,14 @@ describe("Two-PXE AutoShielder Test", () => {
 
         // Mint tokens to user's PUBLIC balance
         console.log("Minting tokens to user's public balance...")
-        await tokenContract
-          .withWallet(userWallet)
-          .methods.mint_to_public(userAccount.getAddress(), INITIAL_PUBLIC_BALANCE)
-          .send(userDeployOptions)
+        await tokenContract.methods
+          .mint_to_public(userAccount.getAddress(), INITIAL_PUBLIC_BALANCE)
+          .send(userDeployerOptions)
           .wait()
 
         // Verify public balance
-        const publicBalance = await tokenContract
-          .withWallet(userWallet)
-          .methods.balance_of_public(userAccount.getAddress())
+        const publicBalance = await tokenContract.methods
+          .balance_of_public(userAccount.getAddress())
           .simulate({ from: userAccount.getAddress() })
         console.log("User public balance:", publicBalance.toString())
         expect(publicBalance).toBe(INITIAL_PUBLIC_BALANCE)
@@ -193,10 +177,7 @@ describe("Two-PXE AutoShielder Test", () => {
         // Deploy AutoShielder with userDeployer as admin
         console.log("Deploying AutoShielder contract...")
         autoShielderService = new AutoShielderService(userWallet, userDeployer)
-        autoShielderContract = await autoShielderService.deployModule(
-          userDeployer.getAddress(),
-          userDeployOptions,
-        )
+        autoShielderContract = await autoShielderService.deployModule()
         autoShielderInstance = await userWallet.pxe.getContractInstance(
           autoShielderContract.address,
         )
@@ -210,28 +191,13 @@ describe("Two-PXE AutoShielder Test", () => {
       async () => {
         console.log("\n=== User installing auto-shield ===")
 
-        // Build setup payload (enable module + install for token)
-        const setupPayload = await autoShielderService.buildSetupPayload(
-          userAccount,
-          tokenContract.address,
-        )
+        // Use setup() service method
+        const result = await autoShielderService.setup(userAccount, tokenContract.address)
 
-        console.log(
-          "Setup payload created:",
-          setupPayload?.calls.length ?? 0,
-          "calls:",
-          setupPayload?.calls.map((c) => c.name),
-        )
-        expect(setupPayload).toBeDefined()
-
-        if (!setupPayload) {
-          throw new Error("Setup payload is undefined")
-        }
-
-        // Send the setup transaction
-        const tx = await userAccount.sendTxWithFee(setupPayload, userFeePaymentMethod)
-        expect(tx.status).toBe(TxStatus.SUCCESS)
-        console.log("Setup transaction hash:", tx.txHash.toString())
+        // Await the transaction promise
+        const txResult = await result.txPromise
+        console.log("Setup transaction hash:", txResult.txHash)
+        expect(txResult.txHash).toBeDefined()
 
         // Now that account is deployed, get its instance for later registration on admin PXE
         userAccountInstance = await userWallet.pxe.getContractInstance(userAccount.getAddress())
@@ -293,7 +259,10 @@ describe("Two-PXE AutoShielder Test", () => {
 
         const adminSetup = await setupAdditionalPXE(userSetup.node)
         adminWallet = adminSetup.wallet
-        adminDeployOptions = adminSetup.deployOptions
+        adminDeployerOptions = {
+          from: adminSetup.accounts[0].getAddress(),
+          fee: { paymentMethod: adminSetup.sponsoredFeePaymentMethod },
+        }
 
         console.log("Admin PXE created")
       },
@@ -306,7 +275,9 @@ describe("Two-PXE AutoShielder Test", () => {
         console.log("\n=== Registering contracts on Admin PXE ===")
 
         // Register Token contract
-        const tokenArtifact = await getTokenArtifact()
+        const tokenArtifact = await ContractService.getInstance().getArtifactForContract(
+          DEFAULT_CONTRACTS.DAI,
+        )
 
         if (!tokenInstance) {
           throw new Error("Token instance is undefined")
@@ -330,23 +301,6 @@ describe("Two-PXE AutoShielder Test", () => {
           artifact: autoShielderArtifact,
         })
         console.log("AutoShielder registered on admin PXE")
-
-        // // Register ECDSA Module contract
-        // const ecdsaArtifactJson = await ContractService.getInstance().getArtifactForContract(
-        //   DEFAULT_CONTRACTS.ecdsaK256Module,
-        // )
-        // const ecdsaArtifact = loadContractArtifact(
-        //   ecdsaArtifactJson as unknown as NoirCompiledContract,
-        // )
-
-        // if (!ecdsaModuleInstance) {
-        //   throw new Error("ECDSA module instance is undefined")
-        // }
-        // await adminWallet.pxe.registerContract({
-        //   instance: ecdsaModuleInstance,
-        //   artifact: ecdsaArtifact,
-        // })
-        // console.log("ECDSA Module registered on admin PXE")
 
         // Register User's ObsidionAccount contract
         const obsidionAccountArtifact = await ContractService.getInstance().getArtifactForContract(
@@ -395,37 +349,29 @@ describe("Two-PXE AutoShielder Test", () => {
         console.log("  token:", tokenContract.address.toString())
         console.log("  amount:", SHIELD_AMOUNT.toString())
 
-        // Get AutoShielder contract instance on admin's wallet
-        const autoShielderArtifact = await ContractService.getInstance().getArtifactForContract(
-          DEFAULT_CONTRACTS.autoShielder,
-        )
-
         if (!autoShielderInstance) {
           throw new Error("AutoShielder instance is undefined")
         }
-        const autoShielderOnAdmin = AutoShielderContract.at(
-          autoShielderInstance.address,
-          autoShielderArtifact,
+
+        // Create AutoShielderService on admin wallet
+        // Note: We need to get the admin deployer account from adminDeployerOptions
+        const adminDeployer = { getAddress: () => adminDeployerOptions.from! } as AccountWithSecretKey
+        const adminAutoShielderService = new AutoShielderService(
           adminWallet,
+          adminDeployer,
+          autoShielderInstance.address,
         )
-        // Execute auto-shield from admin's PXE
-        const executeMethod = autoShielderOnAdmin.methods.execute_auto_shield(
+
+        // Use executeAutoShield() service method
+        console.log("Sending execute_auto_shield transaction from admin PXE...")
+        const { txHash } = await adminAutoShielderService.executeAutoShield(
           userAccount.getAddress(),
           tokenContract.address,
           SHIELD_AMOUNT,
         )
 
-        // Profile the execution if enabled
-        if (shouldProfile()) {
-          await profile(executeMethod, adminDeployOptions)
-        }
-
-        console.log("Sending execute_auto_shield transaction from admin PXE...")
-        const tx = await executeMethod.send(adminDeployOptions).wait()
-
-        console.log("Execute tx status:", tx.status)
-        console.log("Execute tx hash:", tx.txHash.toString())
-        expect(tx.status).toBe(TxStatus.SUCCESS)
+        console.log("Execute tx hash:", txHash)
+        expect(txHash).toBeDefined()
 
         console.log("=== Auto-shield executed successfully from Admin PXE! ===")
       },
@@ -439,18 +385,15 @@ describe("Two-PXE AutoShielder Test", () => {
       async () => {
         console.log("\n=== Verifying balances on User PXE ===")
 
-        const tokenArtifact = await getTokenArtifact()
-        const tokenAsUser = TokenContract.at(tokenContract.address, tokenArtifact, userWallet)
-
         // User's public balance should have decreased
-        const userPublicBalance = await tokenAsUser.methods
+        const userPublicBalance = await tokenContract.methods
           .balance_of_public(userAccount.getAddress())
           .simulate({ from: userAccount.getAddress() })
         console.log("User public balance after:", userPublicBalance.toString())
         expect(userPublicBalance).toBe(INITIAL_PUBLIC_BALANCE - SHIELD_AMOUNT)
 
         // User's private balance should have increased
-        const userPrivateBalance = await tokenAsUser.methods
+        const userPrivateBalance = await tokenContract.methods
           .balance_of_private(userAccount.getAddress())
           .simulate({ from: userAccount.getAddress() })
         console.log("User private balance after:", userPrivateBalance.toString())

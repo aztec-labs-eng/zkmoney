@@ -1,6 +1,7 @@
 import {
   CompleteAddress,
   ContractInstanceWithAddress,
+  getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
 import {
@@ -34,11 +35,62 @@ export class ObsidionAccountContractManager {
   private completeAddress: CompleteAddress | null = null
   private readonly secretKey: Fr
 
+  /**
+   * Create a new ObsidionAccountContractManager.
+   * For NEW accounts: use this method (derives address from current artifact)
+   * For EXISTING accounts: use createFromCompleteAddress instead (uses stored address)
+   */
   public static async create(secretKey: Fr, register: boolean = false) {
     const manager = new ObsidionAccountContractManager(secretKey)
 
     // Pre-compute instance
     await manager.getContractInstance()
+
+    // Register if requested
+    if (register) {
+      manager.contractRegistration = manager.contractService
+        .registerUserAccount(manager.instance!, secretKey)
+        .catch((error) => {
+          console.error("Error during account registration:", error)
+        })
+    }
+
+    return manager
+  }
+
+  /**
+   * Create from an existing CompleteAddress (for existing accounts).
+   * This avoids re-deriving the address from the artifact, which may have changed.
+   * The stored CompleteAddress already has the correct address computed from the original artifact.
+   */
+  public static async createFromCompleteAddress(
+    secretKey: Fr,
+    completeAddress: CompleteAddress,
+    register: boolean = false,
+  ) {
+    const manager = new ObsidionAccountContractManager(secretKey)
+
+    // Use the provided complete address directly (already has correct address)
+    manager.completeAddress = completeAddress
+
+    // Build instance from complete address to support contract operations
+    // We use the current artifact for currentContractClassId (for upgrades)
+    // but the address is already correct from the stored completeAddress
+    const artifact = await manager.getContractArtifact()
+    const contractClass = await getContractClassFromArtifact(artifact)
+
+    manager.instance = {
+      version: 1,
+      salt: DEFAULT_ACCOUNT_SALT,
+      deployer: AztecAddress.ZERO,
+      currentContractClassId: contractClass.id,
+      // Note: originalContractClassId would ideally be stored, but we don't need it for address
+      // since we're using the pre-computed address from completeAddress
+      originalContractClassId: contractClass.id,
+      initializationHash: Fr.ZERO, // Will be computed if needed
+      publicKeys: completeAddress.publicKeys,
+      address: completeAddress.address,
+    }
 
     // Register if requested
     if (register) {
@@ -76,6 +128,7 @@ export class ObsidionAccountContractManager {
   async getContractInstance(): Promise<ContractInstanceWithAddress> {
     if (this.instance) return this.instance
 
+    // TODO: should try to get from pxe first?, pxe.getContractInstance()
     // TODO: original class id should be fetched using the correct v1 artifact.
     // getContractInstanceFromInstantiationParams() doesn't work that way now.
     this.instance = await getContractInstanceFromInstantiationParams(

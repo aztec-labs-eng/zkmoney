@@ -6,9 +6,12 @@ type SQLiteDB = ReturnType<typeof open>;
 import { hash } from 'ohash';
 import { Encoder } from 'msgpackr';
 
-import type { Key, Range, Value } from './interfaces/common.js';
-import type { AztecAsyncMap } from './interfaces/map.js';
+import type { AztecAsyncMap, Range } from '@aztec/kv-store/interfaces';
 import { ensureBuffers } from './utils.js';
+
+/** The key type for use with the kv-store */
+type Key = string | number | Uint8Array | Array<string | number>;
+type Value = NonNullable<any>;
 
 // Shared encoder instance for all maps to reduce memory overhead
 const SHARED_ENCODER = new Encoder();

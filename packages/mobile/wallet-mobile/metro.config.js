@@ -135,7 +135,6 @@ config.resolver.blockList = exclusionList([
   ...[
     "../aztec/foundation",
     "../aztec/pxe",
-    "../aztec/simulator",
     "../noir/acvm_rn_js",
     "../noir/noirc_abi_rn",
     "../aztec/bb-rn.js",
@@ -168,7 +167,6 @@ config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
  * pnpm.overrides: {
  *   "@aztec/foundation": "workspace:*",
  *   "@aztec/pxe": "workspace:*",
- *   "@aztec/simulator": "workspace:*",
  *   "@aztec/noir-acvm_js": "workspace:*",
  *   "@aztec/noir-noirc_abi": "workspace:*",
  *   "@aztec/bb.js": "workspace:*",
@@ -220,13 +218,13 @@ config.watchFolders = [
   path.resolve(__dirname, "../aztec/foundation"),
   path.resolve(__dirname, "../aztec/bb-rn.js"),
   path.resolve(__dirname, "../aztec/pxe"),
-  path.resolve(__dirname, "../aztec/simulator"),
   path.resolve(__dirname, "../noir/acvm_rn_js"),
   path.resolve(__dirname, "../noir/noirc_abi_rn"),
   // Mobile wrapper packages
   path.resolve(__dirname, "../obsidion/front-core-mobile"),
   path.resolve(__dirname, "../obsidion/aztec-contracts-mobile"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),
+  path.resolve(__dirname, "../obsidion/aztec-react-native-simulator"),
   path.resolve(__dirname, "../obsidion/aztec-sqlite-store"),
   path.resolve(__dirname, "../obsidion/react-native-keys"),
   // Main workspace packages (linked via link: protocol from wrappers)

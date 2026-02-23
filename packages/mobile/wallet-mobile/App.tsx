@@ -18,7 +18,7 @@ import {
 
 // Import React Native native prover and SQLite store
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
-import { ACVMRNSimulator } from "@aztec/simulator/client"
+import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 
@@ -26,7 +26,7 @@ import { createLogger } from "@aztec/foundation/log"
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/backend"
 
 // Import hooks
-import { useAuthenticator, useCommunicator } from "./src/hooks"
+import { useAuthenticator } from "./src/hooks"
 
 // Import screens
 import { HomeScreen } from "./src/screens/HomeScreen"
@@ -70,7 +70,7 @@ function AppInner() {
           storeLogger,
         )
 
-        await initializePXE(prover, store)
+        await initializePXE(prover, store, simulator)
         console.log("✅ [App.tsx] PXE initialized with native prover and SQLite store")
       }
     }
@@ -86,7 +86,6 @@ function AppInner() {
       registryUrl={EMAIL_REGISTRY_URL}
       googleClientId={""}
       useAuthenticator={useAuthenticator}
-      useCommunicator={useCommunicator}
     >
       <NavigationContainer>
         <Tab.Navigator
@@ -134,18 +133,19 @@ export default function App() {
   console.log("🚀 [App.tsx] App starting...")
   try {
     const envValue = "production"
-    // const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
-    // const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
-    const useHardcodedArtifact = true
-    const useLocalArtifactForToken = true
+
+    // Contract service options for mobile - use hardcoded artifacts
+    const contractServiceOptions = {
+      useHardcodedArtifact: true,
+      useLocalArtifactForToken: true,
+    }
 
     return (
       <ObsidionCoreProvider
         env={envValue || "development"}
         storageAdapter={asyncStorageAdapter}
         contractServiceStorage={contractServiceStorage}
-        useHardcodedArtifact={useHardcodedArtifact}
-        useLocalArtifactForToken={useLocalArtifactForToken}
+        contractServiceOptions={contractServiceOptions}
         useWindowDimensions={useWindowDimensions}
         useThemeSystem={useThemeSystem}
       >

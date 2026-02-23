@@ -486,6 +486,74 @@ bool bb_ecdsa_verify_signature(
     size_t signature_len
 );
 
+// ========== ECDSA secp256r1 ==========
+
+/**
+ * ECDSA secp256r1 compute public key
+ * @param private_key_ptr Pointer to private key (32 bytes)
+ * @param private_key_len Length of private key (must be 32)
+ * @param out Output buffer (64 bytes for public key)
+ * @return true on success
+ */
+bool bb_ecdsa_r_compute_public_key(
+    const uint8_t* private_key_ptr,
+    size_t private_key_len,
+    uint8_t* out
+);
+
+/**
+ * ECDSA secp256r1 construct signature
+ * @param message_ptr Pointer to message
+ * @param message_len Length of message
+ * @param private_key_ptr Pointer to private key (32 bytes)
+ * @param private_key_len Length of private key (must be 32)
+ * @param out Output buffer (65 bytes: r + s + v)
+ * @return true on success
+ */
+bool bb_ecdsa_r_construct_signature(
+    const uint8_t* message_ptr,
+    size_t message_len,
+    const uint8_t* private_key_ptr,
+    size_t private_key_len,
+    uint8_t* out
+);
+
+/**
+ * ECDSA secp256r1 recover public key from signature
+ * @param message_ptr Pointer to message
+ * @param message_len Length of message
+ * @param signature_ptr Pointer to signature (65 bytes: r + s + v)
+ * @param signature_len Length of signature (must be 65)
+ * @param out Output buffer (64 bytes for public key)
+ * @return true on success
+ */
+bool bb_ecdsa_r_recover_public_key_from_signature(
+    const uint8_t* message_ptr,
+    size_t message_len,
+    const uint8_t* signature_ptr,
+    size_t signature_len,
+    uint8_t* out
+);
+
+/**
+ * ECDSA secp256r1 verify signature
+ * @param message_ptr Pointer to message
+ * @param message_len Length of message
+ * @param public_key_ptr Pointer to public key (64 bytes)
+ * @param public_key_len Length of public key (must be 64)
+ * @param signature_ptr Pointer to signature (65 bytes: r + s + v)
+ * @param signature_len Length of signature (must be 65)
+ * @return true if signature is valid
+ */
+bool bb_ecdsa_r_verify_signature(
+    const uint8_t* message_ptr,
+    size_t message_len,
+    const uint8_t* public_key_ptr,
+    size_t public_key_len,
+    const uint8_t* signature_ptr,
+    size_t signature_len
+);
+
 // ========== Schnorr ==========
 
 /**
@@ -599,6 +667,166 @@ bool bb_acir_vk_as_fields_mega_honk(
     size_t vk_len,
     uint8_t** out_ptr,
     size_t* out_len
+);
+
+// ============================================================================
+// BN254 Field Operations (Phase C)
+// ============================================================================
+
+/**
+ * BN254 Fq (base field) square root
+ * @param input_ptr Pointer to Fq element (32 bytes)
+ * @param input_len Length of input (must be 32)
+ * @param out Output buffer (33 bytes: 1 byte bool + 32 bytes Fq)
+ * @return true on success
+ */
+bool bb_bn254_fq_sqrt(
+    const uint8_t* input_ptr,
+    size_t input_len,
+    uint8_t* out
+);
+
+// ============================================================================
+// BN254 G1 Curve Operations (Phase C)
+// ============================================================================
+
+/**
+ * BN254 G1 point multiplication
+ * @param point_ptr Pointer to G1 point (64 bytes)
+ * @param point_len Length of point (must be 64)
+ * @param scalar_ptr Pointer to scalar Fr (32 bytes)
+ * @param scalar_len Length of scalar (must be 32)
+ * @param out Output buffer (64 bytes for G1 point)
+ * @return true on success
+ */
+bool bb_ecc_bn254_g1_mul(
+    const uint8_t* point_ptr,
+    size_t point_len,
+    const uint8_t* scalar_ptr,
+    size_t scalar_len,
+    uint8_t* out
+);
+
+/**
+ * BN254 G1 point addition
+ * @param point_a_ptr Pointer to first G1 point (64 bytes)
+ * @param point_a_len Length of first point (must be 64)
+ * @param point_b_ptr Pointer to second G1 point (64 bytes)
+ * @param point_b_len Length of second point (must be 64)
+ * @param out Output buffer (64 bytes for G1 point)
+ * @return true on success
+ */
+bool bb_ecc_bn254_g1_add(
+    const uint8_t* point_a_ptr,
+    size_t point_a_len,
+    const uint8_t* point_b_ptr,
+    size_t point_b_len,
+    uint8_t* out
+);
+
+/**
+ * BN254 G1 point negation
+ * @param point_ptr Pointer to G1 point (64 bytes)
+ * @param point_len Length of point (must be 64)
+ * @param out Output buffer (64 bytes for G1 point)
+ * @return true on success
+ */
+bool bb_ecc_bn254_g1_neg(
+    const uint8_t* point_ptr,
+    size_t point_len,
+    uint8_t* out
+);
+
+/**
+ * BN254 G1 point equality check
+ * @param point_a_ptr Pointer to first G1 point (64 bytes)
+ * @param point_a_len Length of first point (must be 64)
+ * @param point_b_ptr Pointer to second G1 point (64 bytes)
+ * @param point_b_len Length of second point (must be 64)
+ * @return true if points are equal
+ */
+bool bb_ecc_bn254_g1_eq(
+    const uint8_t* point_a_ptr,
+    size_t point_a_len,
+    const uint8_t* point_b_ptr,
+    size_t point_b_len
+);
+
+/**
+ * Check if a point is on the BN254 G1 curve
+ * @param point_ptr Pointer to G1 point (64 bytes)
+ * @param point_len Length of point (must be 64)
+ * @return true if point is on curve
+ */
+bool bb_ecc_bn254_g1_is_on_curve(
+    const uint8_t* point_ptr,
+    size_t point_len
+);
+
+// ============================================================================
+// BN254 G2 Curve Operations (Phase C)
+// ============================================================================
+
+/**
+ * BN254 G2 point multiplication
+ * @param point_ptr Pointer to G2 point (128 bytes)
+ * @param point_len Length of point (must be 128)
+ * @param scalar_ptr Pointer to scalar Fr (32 bytes)
+ * @param scalar_len Length of scalar (must be 32)
+ * @param out Output buffer (128 bytes for G2 point)
+ * @return true on success
+ */
+bool bb_ecc_bn254_g2_mul(
+    const uint8_t* point_ptr,
+    size_t point_len,
+    const uint8_t* scalar_ptr,
+    size_t scalar_len,
+    uint8_t* out
+);
+
+/**
+ * BN254 G2 point addition
+ * @param point_a_ptr Pointer to first G2 point (128 bytes)
+ * @param point_a_len Length of first point (must be 128)
+ * @param point_b_ptr Pointer to second G2 point (128 bytes)
+ * @param point_b_len Length of second point (must be 128)
+ * @param out Output buffer (128 bytes for G2 point)
+ * @return true on success
+ */
+bool bb_ecc_bn254_g2_add(
+    const uint8_t* point_a_ptr,
+    size_t point_a_len,
+    const uint8_t* point_b_ptr,
+    size_t point_b_len,
+    uint8_t* out
+);
+
+/**
+ * BN254 G2 point negation
+ * @param point_ptr Pointer to G2 point (128 bytes)
+ * @param point_len Length of point (must be 128)
+ * @param out Output buffer (128 bytes for G2 point)
+ * @return true on success
+ */
+bool bb_ecc_bn254_g2_neg(
+    const uint8_t* point_ptr,
+    size_t point_len,
+    uint8_t* out
+);
+
+/**
+ * BN254 G2 point equality check
+ * @param point_a_ptr Pointer to first G2 point (128 bytes)
+ * @param point_a_len Length of first point (must be 128)
+ * @param point_b_ptr Pointer to second G2 point (128 bytes)
+ * @param point_b_len Length of second point (must be 128)
+ * @return true if points are equal
+ */
+bool bb_ecc_bn254_g2_eq(
+    const uint8_t* point_a_ptr,
+    size_t point_a_len,
+    const uint8_t* point_b_ptr,
+    size_t point_b_len
 );
 
 #ifdef __cplusplus

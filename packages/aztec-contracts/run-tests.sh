@@ -11,10 +11,11 @@ YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
-# Default exclude options
+# Default options
 EXCLUDE_CONTRACT_SERVICE=false
 EXCLUDE_ZK_PASSPORT=false
 USE_LOCAL_ARTIFACT=${USE_LOCAL_ARTIFACT:-"false"}
+ENABLE_PROFILING=true  # Profiling enabled by default
 
 # Parse command line arguments
 while [[ $# -gt 0 ]]; do
@@ -40,6 +41,14 @@ while [[ $# -gt 0 ]]; do
             USE_LOCAL_ARTIFACT="false"
             shift
             ;;
+        --no-profile)
+            ENABLE_PROFILING=false
+            shift
+            ;;
+        --profile)
+            ENABLE_PROFILING=true
+            shift
+            ;;
         -h|--help)
             echo "Usage: $0 [OPTIONS]"
             echo "Options:"
@@ -47,6 +56,8 @@ while [[ $# -gt 0 ]]; do
             echo "  --exclude-zk-passport         Skip zkPassport tests"
             echo "  --use-local-artifacts         Use local contract artifacts instead of remote ones"
             echo "  --use-remote-artifacts        Use remote contract artifacts (default)"
+            echo "  --profile                     Enable profiling for tests (default: enabled)"
+            echo "  --no-profile                  Disable profiling for tests"
             echo "  -h, --help                    Show this help message"
             exit 0
             ;;
@@ -75,9 +86,9 @@ print_error() {
     echo -e "${RED}[ERROR]${NC} $1"
 }
 
-# Print exclude status
+# Print configuration status
 if [ "$EXCLUDE_CONTRACT_SERVICE" = true ]; then
-    print_warning "Contract service tests will be excluded (testnet PXE will be skipped)"
+    print_warning "Contract service tests will be excluded"
 fi
 if [ "$EXCLUDE_ZK_PASSPORT" = true ]; then
     print_warning "zkPassport tests will be excluded"
@@ -85,7 +96,12 @@ fi
 if [ "$USE_LOCAL_ARTIFACT" = "true" ]; then
     print_warning "Using local contract artifacts"
 else
-    print_warning "Using remote contract artifacts"
+    print_status "Using remote contract artifacts"
+fi
+if [ "$ENABLE_PROFILING" = true ]; then
+    print_status "Profiling is ENABLED (gate counts will be logged)"
+else
+    print_status "Profiling is DISABLED"
 fi
 
 # Function to cleanup background processes
@@ -94,14 +110,15 @@ cleanup() {
     
     # Stop Aztec processes
     pkill -f "aztec start" || true
-    
-    # Stop any running Aztec Docker containers
-    docker ps --filter "name=aztec-start" --format "{{.ID}}" | xargs -r docker stop || true
-    docker ps --filter "name=aztec-start" --format "{{.ID}}" | xargs -r docker rm || true
+    pkill -f "aztec-nargo" || true
     
     # Kill the email registry backend process
+    pkill -f "bun.*email-registry" || true
     pkill -f "bun run app.ts" || true
     pkill -f "tsx app.ts" || true
+    
+    # Kill the auto-shielder backend process
+    pkill -f "bun.*auto-shielder" || true
     
     # Kill any other remaining background processes
     jobs -p | xargs -r kill || true
@@ -122,19 +139,11 @@ check_port() {
     fi
 }
 
-# Function to clean up existing Aztec containers
-cleanup_aztec_containers() {
-    print_status "Cleaning up existing Aztec containers..."
-    docker ps --filter "name=aztec-start" --format "{{.ID}}" | xargs -r docker stop 2>/dev/null || true
-    docker ps --filter "name=aztec-start" --format "{{.ID}}" | xargs -r docker rm 2>/dev/null || true
-    sleep 2
-}
-
 # Function to wait for a service to be ready on a port
 wait_for_port() {
     local port=$1
     local service_name=$2
-    local max_attempts=30
+    local max_attempts=${3:-60}  # Default 60 attempts (2 minutes)
     local attempt=1
     
     print_status "Waiting for $service_name to be ready on port $port..."
@@ -142,7 +151,30 @@ wait_for_port() {
     # First wait for port to be listening
     while [ $attempt -le $max_attempts ]; do
         if lsof -Pi :"$port" -sTCP:LISTEN -t >/dev/null 2>&1; then
-            print_status "Port $port is listening, waiting 10 seconds for service to be ready..."
+            print_status "Port $port is listening, waiting for service to be fully ready..."
+            sleep 5
+            print_success "$service_name is ready on port $port"
+            return 0
+        fi
+        sleep 2
+        attempt=$((attempt + 1))
+    done
+    
+    print_error "$service_name failed to start listening on port $port after $max_attempts attempts"
+    return 1
+}
+
+# Function to wait for Aztec network to be fully ready (responds to RPC calls)
+wait_for_aztec_ready() {
+    local port=$1
+    local max_attempts=${2:-90}  # Default 90 attempts (3 minutes)
+    local attempt=1
+    
+    print_status "Waiting for Aztec network to be fully initialized on port $port..."
+    
+    # First wait for port to be listening
+    while [ $attempt -le $max_attempts ]; do
+        if lsof -Pi :"$port" -sTCP:LISTEN -t >/dev/null 2>&1; then
             break
         fi
         sleep 2
@@ -150,60 +182,59 @@ wait_for_port() {
     done
     
     if [ $attempt -gt $max_attempts ]; then
-        print_error "$service_name failed to start listening on port $port after $max_attempts attempts"
+        print_error "Aztec network failed to start listening on port $port"
         return 1
     fi
     
-    # Wait 10 seconds for the service to be fully ready
-    sleep 10
-    print_success "$service_name is ready on port $port"
-    return 0
+    print_status "Port $port is listening, waiting for Aztec to respond to RPC calls..."
+    
+    # Now wait for RPC to actually respond (indicates full initialization)
+    attempt=1
+    while [ $attempt -le $max_attempts ]; do
+        # Try a simple RPC call to check if Aztec is ready
+        if curl -s -X POST -H "Content-Type: application/json" \
+            --data '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
+            "http://localhost:$port" 2>/dev/null | grep -q "result"; then
+            print_success "Aztec network is fully ready on port $port"
+            # Give it a bit more time for all services to stabilize
+            sleep 5
+            return 0
+        fi
+        sleep 2
+        attempt=$((attempt + 1))
+    done
+    
+    print_error "Aztec network failed to respond to RPC calls after $max_attempts attempts"
+    return 1
 }
 
-# Function to stop a specific PXE process
-stop_pxe() {
+# Function to stop a process using a specific port
+stop_service_on_port() {
     local port=$1
     local service_name=$2
     
     print_status "Stopping $service_name on port $port..."
     
-    # Stop Docker containers associated with this port
-    local containers
-    containers=$(docker ps --filter "publish=$port" --format "{{.ID}}" 2>/dev/null || true)
-    if [ -n "$containers" ]; then
-        echo "$containers" | xargs docker stop 2>/dev/null || true
-        echo "$containers" | xargs docker rm 2>/dev/null || true
-        print_success "Docker containers for $service_name stopped"
-    fi
-    
-    # Also try to kill any processes using the port (for non-Docker processes)
     local pids
     pids=$(lsof -ti :"$port" 2>/dev/null || true)
     if [ -n "$pids" ]; then
         echo "$pids" | xargs kill -9 2>/dev/null || true
-        print_success "Processes for $service_name stopped"
+        print_success "$service_name stopped"
     fi
     
     # Wait for the port to be fully released
-    print_status "Waiting for port $port to be fully released..."
-    sleep 5
-    
-    # Additional check to ensure port is free
-    local max_wait=30
+    local max_wait=15
     local wait_count=0
     while [ $wait_count -lt $max_wait ]; do
         if ! lsof -Pi :"$port" -sTCP:LISTEN -t >/dev/null 2>&1; then
             print_success "Port $port is now free"
-            break
+            return 0
         fi
-        print_status "Port $port still in use, waiting 2 more seconds... ($((wait_count + 1))/$max_wait)"
-        sleep 2
+        sleep 1
         wait_count=$((wait_count + 1))
     done
     
-    if [ $wait_count -eq $max_wait ]; then
-        print_warning "Port $port may still be in use after waiting"
-    fi
+    print_warning "Port $port may still be in use after waiting"
 }
 
 # Check if required tools are available
@@ -221,66 +252,107 @@ check_requirements() {
         exit 1
     fi
     
-    # Check if Docker is running
-    if ! docker info >/dev/null 2>&1; then
-        print_error "Docker is not running. Please start Docker Desktop or the Docker daemon first."
+    if ! command -v bun &> /dev/null; then
+        print_error "bun is not installed. Please install it first."
         exit 1
     fi
-    
-    # Clean up existing Aztec containers
-    cleanup_aztec_containers
     
     # Check and clear ports that might be in use
     check_port 8080
     check_port 8081
     check_port 8082
-    check_port 40400
-    check_port 40401
-    check_port 40402
-    check_port 12345
+    check_port 5010
+    check_port 3456  # Auto-shielder port
     
     print_success "All requirements met"
 }
 
 # Get Aztec version from environment or use default
-AZTEC_VERSION=${AZTEC_VERSION:-"2.0.3"}
+AZTEC_VERSION=${AZTEC_VERSION:-"3.0.0-devnet.20251212"}
 print_status "Using Aztec version: $AZTEC_VERSION"
 
 # Check requirements
 check_requirements
 
+# ===== Shutdown existing services =====
+print_status "Shutting down any existing services..."
+
+# Kill email registry processes
+pkill -f "bun.*email-registry" 2>/dev/null || true
+pkill -f "bun run app.ts" 2>/dev/null || true
+pkill -f "tsx app.ts" 2>/dev/null || true
+
+# Kill auto-shielder processes
+pkill -f "bun.*auto-shielder" 2>/dev/null || true
+
+# Kill Aztec processes
+pkill -f "aztec start" 2>/dev/null || true
+pkill -f "aztec-nargo" 2>/dev/null || true
+
+# Stop any docker containers using our ports
+docker ps -q --filter "publish=8080" 2>/dev/null | xargs -r docker stop 2>/dev/null || true
+docker stop $(docker ps -q --filter "ancestor=aztecprotocol/aztec" 2>/dev/null) 2>/dev/null || true
+
+# Kill any remaining processes on the ports we need
+for port in 5010 3456 8080 8081 8082; do
+    pids=$(lsof -ti :"$port" 2>/dev/null || true)
+    if [ -n "$pids" ]; then
+        echo "$pids" | xargs kill -9 2>/dev/null || true
+    fi
+done
+
+# Wait for ports to be released
+sleep 3
+
+print_success "Existing services shutdown complete"
+
 # Start email registry backend first (needed for all tests)
 print_status "Starting email registry backend..."
 cd ../backend/email-registry
-bun install
-SILENT_MODE=true bun run app.ts &
+chmod +x run.sh
+SILENT_MODE=true ./run.sh &
 EMAIL_REGISTRY_PID=$!
 print_status "Email registry backend started with PID: $EMAIL_REGISTRY_PID"
-
-# Wait for email registry to be ready
-print_status "Waiting for email registry backend to be ready..."
-sleep 5
 
 # Navigate back to the aztec-contracts directory for running tests
 cd ../../aztec-contracts
 
-# ----- PHASE 1: Run Sandbox -----
+# Wait for email registry to be ready
+wait_for_port 5010 "Email Registry Backend" 120
 
-# Start Aztec Sandbox at port 8080
-print_status "Starting Aztec Sandbox at port 8080..."
-VERSION=$AZTEC_VERSION LOG_LEVEL=silent aztec start --sandbox &
-AZTEC_SANDBOX_PID=$!
-print_status "Aztec Sandbox started with PID: $AZTEC_SANDBOX_PID"
+# ===== PHASE 1: Start Local Network =====
+print_status "=== PHASE 1: Starting Aztec Local Network ==="
 
-# Wait for sandbox to be ready
-print_status "Waiting for Aztec Sandbox to be ready..."
-sleep 45
+# Start Aztec local network (includes node + PXE at port 8080)
+print_status "Starting Aztec local network at port 8080..."
+VERSION=$AZTEC_VERSION LOG_LEVEL=silent aztec start --local-network &
+AZTEC_LOCAL_NETWORK_PID=$!
+print_status "Aztec local network started with PID: $AZTEC_LOCAL_NETWORK_PID"
 
-# Check if sandbox is running
-if ! kill -0 $AZTEC_SANDBOX_PID 2>/dev/null; then
-    print_error "Aztec Sandbox failed to start"
+# Wait for local network to be fully ready (not just listening, but responding to RPC)
+wait_for_aztec_ready 8080 120
+
+# Check if local network is running
+if ! kill -0 $AZTEC_LOCAL_NETWORK_PID 2>/dev/null; then
+    print_error "Aztec local network failed to start"
     exit 1
 fi
+
+print_success "Aztec local network is ready!"
+
+# Start auto-shielder backend (needed for auto-shield tests)
+print_status "Starting auto-shielder backend..."
+cd ../backend/auto-shielder
+chmod +x run.sh
+SILENT_MODE=true ./run.sh &
+AUTO_SHIELDER_PID=$!
+print_status "Auto-shielder backend started with PID: $AUTO_SHIELDER_PID"
+
+# Navigate back to the aztec-contracts directory
+cd ../../aztec-contracts
+
+# Wait for auto-shielder to be ready
+wait_for_port 3456 "Auto-Shielder Backend" 120
 
 # Function to run a test and handle errors
 run_test() {
@@ -288,8 +360,17 @@ run_test() {
     local test_file="$2"
     
     print_status "Running $test_name..."
-    # Run test with console logs suppressed but test results visible
-    if USE_LOCAL_ARTIFACT=$USE_LOCAL_ARTIFACT HIDE_CONSOLE_LOGS=true pnpm test -- "$test_file"; then
+    
+    # Build environment variables for the test
+    local env_vars="USE_LOCAL_ARTIFACT=$USE_LOCAL_ARTIFACT HIDE_CONSOLE_LOGS=true"
+    
+    # Add profiling if enabled
+    if [ "$ENABLE_PROFILING" = true ]; then
+        env_vars="$env_vars PROFILE=true"
+    fi
+    
+    # Run test with configured environment
+    if eval "$env_vars pnpm test -- \"$test_file\""; then
         print_success "$test_name completed successfully"
     else
         print_error "$test_name failed"
@@ -297,79 +378,79 @@ run_test() {
     fi
 }
 
-# ===== PHASE 2: Run Contract Service Test with Testnet PXE (if not excluded) =====
+# ===== PHASE 2: Run Contract Service Test with Testnet (if not excluded) =====
 if [ "$EXCLUDE_CONTRACT_SERVICE" = false ]; then
-    print_status "=== PHASE 2: Running Contract Service Test with Testnet PXE ==="
-
-    # Start PXE on Testnet at port 8082
-    print_status "Starting PXE on Testnet at port 8082..."
-    VERSION=$AZTEC_VERSION LOG_LEVEL=silent aztec start --port 8082 --pxe --pxe.nodeUrl=https://aztec-testnet-fullnode.zkv.xyz --l1-chain-id 11155111 --l1-rpc-urls=https://eth-sepolia.public.blastapi.io &
-    AZTEC_PXE_TESTNET_PID=$!
-    print_status "Testnet PXE started with PID: $AZTEC_PXE_TESTNET_PID"
-
-    # Wait for testnet PXE to be ready
-    wait_for_port 8082 "Testnet PXE"
-
-    # Run contract service test
+    print_status "=== PHASE 2: Running Contract Service Test with Testnet ==="
+    
+    # Run contract service test (connects to testnet via PXE)
     print_status "Running contract service tests..."
-    run_test "Contract Service Tests" "contractServiceTestnet.test.ts"
-
-    # Stop testnet PXE
-    stop_pxe 8082 "Testnet PXE"
+    run_test "Contract Service Tests" "contractService/contractServiceTestnet.test.ts"
 else
     print_status "=== PHASE 2: Skipping Contract Service Tests (excluded) ==="
 fi
 
-# ===== PHASE 3: Run All Other Tests with Sandbox =====
-print_status "=== PHASE 3: Running All Other Tests with Sandbox ==="
+# ===== PHASE 3: Run All Other Tests with Local Network =====
+print_status "=== PHASE 3: Running All Other Tests with Local Network ==="
 
-# Start second PXE on Sandbox at port 8081
-print_status "Starting second PXE on Sandbox at port 8081..."
-VERSION=$AZTEC_VERSION LOG_LEVEL=silent aztec start --port 8081 --pxe --pxe.nodeUrl=http://host.docker.internal:8080/  --pxe.proverEnabled=false &
-AZTEC_PXE_SANDBOX_PID=$!
-print_status "Second PXE - Sandbox started with PID: $AZTEC_PXE_SANDBOX_PID"
-
-# Wait for second PXE to be ready
-wait_for_port 8081 "Second Sandbox PXE"
-
-# Run all other tests in the same order as CI (excluding specified tests)
+# Run email tests
 print_status "Running email registry tests..."
-run_test "Email Registry Tests" "emailRegistry.test.ts"
+run_test "Email Registry Tests" "email/emailRegistry.test.ts"
 
 print_status "Running email registry obsidion account tests..."
-run_test "Email Registry Obsidion Account Tests" "emailRegistryObsidionAccount.test.ts"
-
-print_status "Running account email tests..."
-run_test "Account Email Tests" "accountEmail.test.ts"
+run_test "Email Registry Obsidion Account Tests" "email/emailRegistryObsidionAccount.test.ts"
 
 # Run zkPassport tests only if not excluded
 if [ "$EXCLUDE_ZK_PASSPORT" = false ]; then
     print_status "Running identity registry tests..."
-    run_test "Identity Registry Tests" "identityRegistry.test.ts"
+    run_test "Identity Registry Tests" "zkPassport/identityRegistry.test.ts"
     
     print_status "Running zkPassport helper tests..."
-    run_test "ZkPassport Helper Tests" "zkPassportHelper.test.ts"
+    run_test "ZkPassport Helper Tests" "zkPassport/zkPassportHelper.test.ts"
 else
-    print_status "Skipping zkPassport tests (identity registry and zkPassport helper excluded)"
+    print_status "Skipping zkPassport tests (excluded)"
 fi
 
-print_status "Running obsidion tests..."
-run_test "Obsidion Tests" "obsidion.test.ts"
+# Run account tests
+print_status "Running account tests..."
+run_test "Account Tests" "account/account.test.ts"
 
+# Run authenticator tests
 print_status "Running Webauthn Module tests..."
-run_test "Webauthn Module Tests" "webauthn.test.ts"
+run_test "Webauthn Module Tests" "authenticators/webauthn.test.ts"
 
+# Run token service tests
 print_status "Running token service tests..."
-run_test "Token Service Tests" "tokenService.test.ts"
+run_test "Token Service Tests" "token/token.test.ts"
 
-print_status "Running burner escrow tests..."
-run_test "Burner Escrow Tests" "escrow_ac_hp.test.ts"
+print_status "Running dripper tests..."
+run_test "Dripper Tests" "token/dripper.test.ts"
 
-print_status "Running two PXE escrow tests..."
-run_test "Two PXE Escrow Tests" "escrow_ac_two_pxe.test.ts"
+# Run pay to email tests
+print_status "Running pay to email tests..."
+run_test "Pay to Email Tests" "payToEmail/payToEmail.test.ts"
 
-print_status "Running pay to email service tests..."
-run_test "Pay to Email Service Tests" "paytoEmailService.test.ts"
+print_status "Running two PXE pay to email tests..."
+run_test "Two PXE Pay to Email Tests" "payToEmail/payToEmailTwoPXE.test.ts"
+
+# Run auto-shield tests
+print_status "Running auto-shield tests..."
+run_test "Auto-Shield Tests" "auto-shield/auto-shield.test.ts"
+
+print_status "Running auto-shield server tests..."
+run_test "Auto-Shield Server Tests" "auto-shield/auto-shield-server.test.ts"
+
+print_status "Running auto-shield two PXE tests..."
+run_test "Auto-Shield Two PXE Tests" "auto-shield/auto-shield-two-pxe.test.ts"
+
+# Run recovery tests
+print_status "Running recovery tests..."
+run_test "Recovery Tests" "recovery/recovery.test.ts"
+
+print_status "Running MPK JWT method unit tests..."
+run_test "MPK JWT Method Unit Tests" "recovery/mpk_jwt_method.unit.test.ts"
+
+print_status "Running recovery payload unit tests..."
+run_test "Recovery Payload Unit Tests" "recovery/recovery_payload.unit.test.ts"
 
 print_success "All tests completed successfully!"
 print_status "Cleaning up background processes..."

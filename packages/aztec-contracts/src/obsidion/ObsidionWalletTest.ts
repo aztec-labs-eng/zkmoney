@@ -1,15 +1,21 @@
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
 import { EcdsaKAccountContract, EcdsaRAccountContract } from "@aztec/accounts/ecdsa"
 import { AccountManager, SendOptions } from "@aztec/aztec.js/wallet"
-import { type AccountContract, type Salt } from "@aztec/aztec.js/account"
+import { Account, type AccountContract, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { ExecutionPayload, OffchainEffect, ProvingStats, Tx } from "@aztec/stdlib/tx"
 import { NoteDao, NotesFilter } from "@aztec/stdlib/note"
-import { ObsidionWallet } from "./ObsidionWallet.js"
+import { FeePaymentOptions, ObsidionWallet } from "./ObsidionWallet.js"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { SentTx } from "@aztec/aztec.js/contracts"
+import { SendInteractionOptions, SentTx } from "@aztec/aztec.js/contracts"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
+import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/index.js"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
+import type { FeeOptions } from "@aztec/wallet-sdk/base-wallet"
+import type { FieldsOf } from "@aztec/foundation/types"
 
 /**
  * Test-only wallet extension with unsafe utilities.
@@ -28,6 +34,14 @@ export class ObsidionWalletTest extends ObsidionWallet {
 
   constructor(pxe: PXE, node: AztecNode) {
     super(pxe, node)
+  }
+
+
+  // Heper to add non-obsidion accounts to the wallet, e.g. test accounts.
+  async setAccounts(accounts: Account[]) {
+    for (const account of accounts) {
+      this.addAccount(account.getAddress(), account)
+    }
   }
 
   static async create(
@@ -105,6 +119,58 @@ export class ObsidionWalletTest extends ObsidionWallet {
     await this.registerContract(instance, artifact, accountManager.getSecretKey())
     this.addAccount(accountManager.address, await accountManager.getAccount())
     return accountManager
+  }
+
+  /**
+   * NOTE: Use aztec's SponsoredFeePaymentMethod by default.
+   * Get the default send options for the wallet.
+   * @param from - The address to send from
+   * @returns The default send options
+   */
+
+  override async getDefaultSendOptions(from: AztecAddress, options?: FeePaymentOptions): Promise<SendInteractionOptions> {
+
+    if (options) {
+      return await super.getDefaultSendOptions(from, options)
+    }
+
+    return {
+      from,
+      fee: {
+        paymentMethod: await getSponsoredFeePaymentMethod(this.pxe),
+        gasSettings: await this.getGasSettings(),
+      },
+    }
+  }
+
+  /**
+   * Override completeFeeOptions to automatically inject sponsored fee payment
+   * when no fee payment method is provided.
+   *
+   * This allows tests to call `contract.methods.foo().send({ from: address })`
+   * without explicitly passing fee options - the sponsored fee will be used by default.
+   */
+  protected override async completeFeeOptions(
+    from: AztecAddress,
+    feePayer?: AztecAddress,
+    gasSettings?: Partial<FieldsOf<GasSettings>>,
+  ): Promise<FeeOptions> {
+    // If no fee payer is provided (i.e., no fee payment method was embedded),
+    // inject the sponsored fee payment method automatically
+    if (!feePayer) {
+      const sponsoredPaymentMethod = await getSponsoredFeePaymentMethod(this.pxe)
+      const maxFeesPerGas = gasSettings?.maxFeesPerGas ?? (await this.node.getCurrentBaseFees())
+      const fullGasSettings = GasSettings.default({ ...gasSettings, maxFeesPerGas })
+
+      return {
+        gasSettings: fullGasSettings,
+        walletFeePaymentMethod: sponsoredPaymentMethod,
+        accountFeePaymentMethodOptions: AccountFeePaymentMethodOptions.EXTERNAL,
+      }
+    }
+
+    // If fee payer is provided, use the default behavior from BaseWallet
+    return super.completeFeeOptions(from, feePayer, gasSettings)
   }
 
   // -- Simulated Simulations Toggle --

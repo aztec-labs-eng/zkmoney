@@ -14,5 +14,10 @@ export default defineConfig({
     deps: {
       inline: [/@zkpassport\/utils/, /@obsidion\/sdk/],
     },
+    server: {
+      deps: {
+        inline: [/@aztec\/accounts/],
+      },
+    },
   },
 })

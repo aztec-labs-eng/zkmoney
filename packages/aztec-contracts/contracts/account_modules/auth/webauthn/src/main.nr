@@ -287,4 +287,38 @@ contract WebauthnModule {
         }
         is_match
     }
+
+    #[external("utility")]
+    unconstrained fn validate_unconstrained(outer_hash: Field, account: AztecAddress) -> pub bool {
+        debug_log("[WebAuthnModule] validate...");
+
+        let sender = account;
+        let this_address = self.context.this_address();
+
+        debug_log_format("validate.this_address (module): {}", [this_address.to_field()]);
+        debug_log_format("validate.sender (account): {}", [sender.to_field()]);
+
+        // Load auth witness
+        // Safety: witness is validated below by signature verification
+        let witness: WebauthnAuthWitness = unsafe { get_webauthn_auth_witness(outer_hash) };
+
+        debug_log_format("validate.pubkey_index: {}", [witness.pubkey_index]);
+
+        // Read the public key from storage.
+        // This will fail if the key was never installed at this index.
+        // Note: Keys cannot be uninstalled - see storage comment.
+        let public_key = self.storage.index_to_public_keys.at(witness.pubkey_index).at(sender).view_note();
+        debug_log_format("public_key x: {}", u8_32_to_field_array(public_key.x));
+        debug_log_format("public_key y: {}", u8_32_to_field_array(public_key.y));
+
+        debug_log("calling validate_signature...");
+        validate_signature(
+            public_key,
+            outer_hash,
+            witness.authenticator_data,
+            witness.client_data_json,
+            witness.client_data_json_len,
+            witness.signature
+        )
+    }
 }

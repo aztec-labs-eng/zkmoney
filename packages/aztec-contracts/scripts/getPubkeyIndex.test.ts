@@ -1,5 +1,5 @@
 import { describe, it } from "vitest"
-import { ContractService, getObsidionDeployerFPCWallet } from "../src/services/index.js"
+import { ContractService } from "../src/services/index.js"
 import {
   AztecAddress,
   createAztecNodeClient,

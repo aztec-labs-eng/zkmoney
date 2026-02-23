@@ -4,9 +4,11 @@
 import { open } from '@op-engineering/op-sqlite';
 type SQLiteDB = ReturnType<typeof open>;
 
-import type { Key, Range } from './interfaces/common.js';
-import type { AztecAsyncSet } from './interfaces/set.js';
+import type { AztecAsyncSet, Range } from '@aztec/kv-store/interfaces';
 import { OPSqliteAztecMap } from './map.js';
+
+/** The key type for use with the kv-store */
+type Key = string | number | Uint8Array | Array<string | number>;
 
 export class OPSqliteAztecSet<K extends Key> implements AztecAsyncSet<K> {
   #map: OPSqliteAztecMap<K, boolean>;

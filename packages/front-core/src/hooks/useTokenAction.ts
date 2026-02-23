@@ -62,7 +62,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       setIsLoading(true)
 
       const sentTx = await tokenService.sendToken(
-        token,
+        AztecAddress.fromString(token.address),
         AztecAddress.fromString(to),
         amount,
         sourceView as Visibility,

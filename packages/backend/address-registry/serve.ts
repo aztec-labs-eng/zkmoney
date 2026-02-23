@@ -1,6 +1,7 @@
 import express from "express"
+import cors from "cors"
 import { readFileSync } from "fs"
-import { ContractInfoByVersion } from "../index.js"
+import { ContractInfoByVersion } from "../src/deploy.types.js"
 
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./serve.ts
 // rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./address-registry/ ubuntu@18.143.122.241:/home/ubuntu/address-registry/
@@ -8,6 +9,9 @@ import { ContractInfoByVersion } from "../index.js"
 function serve() {
   // Start Express server
   const app = express()
+
+  // Enable CORS for all origins (needed for local development)
+  app.use(cors())
 
   // Endpoint to expose the contract address
   app.get(`/*`, (req, res) => {

@@ -96,12 +96,11 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
     options: ObsidionEntrypointOptions,
   ): Promise<TxExecutionRequest> {
     const { isSetup, setupParams } = options
-
     // Initial request with calls, authWitnesses and capsules
     const { calls, authWitnesses, capsules, extraHashedArgs } = exec
 
     console.log(
-      "[ObsidionAccountEntrypoint] exec.calls: ",
+      "[Entrypoint] exec.calls: ",
       calls.map((c) => c.name),
     )
 
@@ -130,6 +129,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       ]
 
       abi = this.getEntrypointWithIntentAbi(entrypointType)
+
       const abiArgs = this.buildArgsWithIntent(
         appEncodedCalls,
         feePaymentMethodOptions,
@@ -139,7 +139,8 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         setupParams,
       )
 
-      entrypointHashedArgs = await HashedValues.fromArgs(encodeArguments(abi, abiArgs))
+      const encodedArgs = encodeArguments(abi, abiArgs)
+      entrypointHashedArgs = await HashedValues.fromArgs(encodedArgs)
 
       // Capsule format: [app_hash, intent0, intent1, intent2, intent3]
       capsules.push(
@@ -153,6 +154,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       )
     } else {
       abi = this.getEntrypointAbi(entrypointType)
+
       const abiArgs = this.buildArgs(
         appEncodedCalls,
         feePaymentMethodOptions,
@@ -160,32 +162,33 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
         isSetup,
         setupParams,
       )
-
-      entrypointHashedArgs = await HashedValues.fromArgs(encodeArguments(abi, abiArgs))
-
+      const encodedArgs = encodeArguments(abi, abiArgs)
+      entrypointHashedArgs = await HashedValues.fromArgs(encodedArgs)
       payloadHash = appEncodedCallsHash
     }
 
     const combinedPayloadAuthWitness = await this.authenticator.createAuthWit(payloadHash)
 
-    console.log(
-      "combinedPayloadAuthWitness requestHash: ",
-      combinedPayloadAuthWitness.requestHash.toString(),
-    )
+    try {
+      const txContext = new TxContext(this.chainId, this.version, gasSettings)
 
-    // Assemble the tx request
-    const txRequest = TxExecutionRequest.from({
-      firstCallArgsHash: entrypointHashedArgs.hash,
-      origin: this.address,
-      functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
-      txContext: new TxContext(this.chainId, this.version, gasSettings),
-      argsOfCalls: [...appEncodedCalls.hashedArguments, entrypointHashedArgs, ...extraHashedArgs],
-      authWitnesses: [...authWitnesses, combinedPayloadAuthWitness],
-      capsules,
-      salt: Fr.random(),
-    })
+      const txRequest = TxExecutionRequest.from({
+        firstCallArgsHash: entrypointHashedArgs.hash,
+        origin: this.address,
+        functionSelector: await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters),
+        txContext,
+        argsOfCalls: [...appEncodedCalls.hashedArguments, entrypointHashedArgs, ...extraHashedArgs],
+        authWitnesses: [...authWitnesses, combinedPayloadAuthWitness],
+        capsules,
+        salt: Fr.random(),
+      })
 
-    return txRequest
+      return txRequest
+    } catch (txError: any) {
+      console.error("[Entrypoint] ERROR creating TxExecutionRequest:", txError?.message ?? txError)
+      console.error("[Entrypoint] ERROR stack:", txError?.stack)
+      throw txError
+    }
   }
 
   /**

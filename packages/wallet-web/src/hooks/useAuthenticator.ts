@@ -14,17 +14,15 @@ import {
   AccountStorage,
   DevModeAuthenticatorServiceStorageBrowser,
   NETWORK,
-  NetworkStorage,
 } from "@obsidion/front-core"
 import { WebAuthnAPIBrowser, WebAuthnAuthenticatorServiceStorageWeb } from "src/backend"
-import { BaseAccount } from "@aztec/aztec.js/account"
 
 const storeSecretKeyToLocalStorage =
   import.meta.env.VITE_STORE_SECRET_KEY_TO_LOCAL_STORAGE === "true"
 
 export const useAuthenticator = () => {
   const { obsidionWallet, currentNetwork } = useAztecContext()
-  const { contractService, obsidionDeployer, getObsidionDeployer } = useContractServiceContext()
+  const { contractService } = useContractServiceContext()
   const [webAuthnAuthenticatorService, setWebAuthnService] =
     useState<WebAuthnAuthenticatorService | null>(null)
   const [devModeAuthenticatorService, setDevModeAuthenticatorService] =
@@ -36,13 +34,10 @@ export const useAuthenticator = () => {
   >(undefined)
 
   useEffect(() => {
+    if (!obsidionWallet) return
     const initWebAuthnService = async () => {
       if (webAuthnAuthenticatorService) return
-      if (currentNetwork?.type === NETWORK.SANDBOX) {
-        if (!obsidionDeployer) return
-      } else {
-        if (!contractService) return
-      }
+      if (currentNetwork?.type !== NETWORK.SANDBOX && !contractService) return
 
       const service = createWebAuthnAuthenticatorService(
         {
@@ -50,29 +45,29 @@ export const useAuthenticator = () => {
           webauthnAPI: new WebAuthnAPIBrowser(),
         },
         obsidionWallet,
-        obsidionDeployer,
+        undefined, // No deployer in frontend - deployment happens in backend
       )
       setWebAuthnService(service)
+
+      obsidionWallet.registerAuthenticatorService(AUTH_TYPE.WEB_AUTHN, service)
     }
     const initDevModeAuthenticatorService = async () => {
       if (devModeAuthenticatorService) return
-      if (currentNetwork?.type === NETWORK.SANDBOX) {
-        if (!obsidionDeployer) return
-      } else {
-        if (!contractService) return
-      }
-      const service = createDevModeAuthenticatorService({
-        wallet: obsidionWallet,
-        deployer: obsidionDeployer,
-        browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
-      })
+      if (currentNetwork?.type !== NETWORK.SANDBOX && !contractService) return
+
+      const service = createDevModeAuthenticatorService(
+        obsidionWallet,
+        undefined, // No deployer in frontend - deployment happens in backend
+        new DevModeAuthenticatorServiceStorageBrowser(),
+      )
       setDevModeAuthenticatorService(service)
+      obsidionWallet.registerAuthenticatorService(AUTH_TYPE.DEV, service)
     }
 
     initWebAuthnService()
     initDevModeAuthenticatorService()
   }, [
-    obsidionDeployer,
+    obsidionWallet,
     contractService,
     currentNetwork,
     webAuthnAuthenticatorService,
@@ -83,14 +78,11 @@ export const useAuthenticator = () => {
     const initAuthenticatorService = async () => {
       if (!obsidionWallet || !webAuthnAuthenticatorService || !devModeAuthenticatorService) return
 
-      if (currentNetwork?.type === NETWORK.SANDBOX) {
-        if (!obsidionDeployer) return
-      } else {
-        if (!contractService) return
-      }
+      if (currentNetwork?.type !== NETWORK.SANDBOX && !contractService) return
+
       const currentAccount = await AccountStorage.get().getCurrentAccount()
       if (!currentAccount) return
-      getAuthenticatorService(currentAccount.signKeyConfig.type, obsidionWallet, obsidionDeployer)
+      getAuthenticatorService(currentAccount.signKeyConfig.type, obsidionWallet)
     }
     initAuthenticatorService()
   }, [
@@ -98,21 +90,11 @@ export const useAuthenticator = () => {
     devModeAuthenticatorService,
     obsidionWallet,
     currentNetwork,
-    obsidionDeployer,
     contractService,
   ])
 
-  async function getAuthenticatorService(
-    authType: AUTH_TYPE,
-    obsidionWallet: ObsidionWallet,
-    obsidionDeployer?: BaseAccount,
-  ) {
+  async function getAuthenticatorService(authType: AUTH_TYPE, obsidionWallet: ObsidionWallet) {
     let service
-
-    const network = await NetworkStorage.get().getNetwork()
-    if (network?.type === NETWORK.SANDBOX && !obsidionDeployer) {
-      obsidionDeployer = await getObsidionDeployer(obsidionWallet)
-    }
 
     if (authType === AUTH_TYPE.WEB_AUTHN) {
       service =
@@ -125,16 +107,16 @@ export const useAuthenticator = () => {
             webauthnAPI: new WebAuthnAPIBrowser(),
           },
           obsidionWallet,
-          obsidionDeployer,
+          undefined, // No deployer in frontend - deployment happens in backend
         )
     } else if (authType === AUTH_TYPE.DEV) {
       service =
         devModeAuthenticatorService ??
-        createDevModeAuthenticatorService({
-          wallet: obsidionWallet,
-          deployer: obsidionDeployer,
-          browserStorage: new DevModeAuthenticatorServiceStorageBrowser(),
-        })
+        createDevModeAuthenticatorService(
+          obsidionWallet,
+          undefined, // No deployer in frontend - deployment happens in backend
+          new DevModeAuthenticatorServiceStorageBrowser(),
+        )
     }
     setAuthenticatorService(service)
     return service

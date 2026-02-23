@@ -12,10 +12,9 @@ import {
   ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
-import { OBSIDION_DEPLOYER_SECRET_KEY } from "../../fee/fpcDeployer.js"
 import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../../utils/constants.js"
 import {
-  ArtifactOptions,
+  ContractServiceOptions,
   ContractName,
   IContractServiceStorage,
   NetworkType,
@@ -24,7 +23,6 @@ import {
 import {
   DEFAULT_CONTRACTS,
   DEFAULT_CONTRACTS_NAME,
-  MYSC_CONTRACTS_DATA,
   networks,
 } from "./constants.js"
 import { getHardcodedArtifact } from "./utils.js"
@@ -42,8 +40,7 @@ export class ContractService {
   private storage: IContractServiceStorage
   private addressRegistryURL: string
   private artifactRegistryURL: string
-  private contracts: ContractName[]
-  private artifactOptions: ArtifactOptions
+  private options: ContractServiceOptions
   private fetch: FetchFunction
   // Singleton instance
   private static instance: ContractService | null = null
@@ -55,36 +52,34 @@ export class ContractService {
    * @param node - Aztec node instance
    * @param pxe - PXE instance
    * @param network - Network type (testnet, sandbox, mainnet)
-   * @param artifactOptions - Artifact configuration options
+   * @param options - Contract service options (includes artifact/address config and fetch function)
    * @param addressRegistryURL - URL for the address registry
    * @param artifactRegistryURL - URL for the artifact registry
-   * @param contracts - List of contract names to manage
-   * @param fetchFunction - Custom fetch function (useful for different environments like React Native)
    *
    * @example
    * // Browser/Node.js (uses global fetch)
-   * const service = ContractService.getInstance(node, pxe, network)
+   * const service = ContractService.getInstance(storage, node, pxe, network, {
+   *   useHardcodedArtifact: false,
+   *   useLocalArtifactForToken: false,
+   * })
    *
    * @example
-   * // React Native with custom fetch
+   * // React Native with custom fetch and hardcoded artifacts
    * import { fetch } from 'react-native-fetch-api'
-   * const service = ContractService.getInstance(node, pxe, network, undefined, undefined, undefined, undefined, fetch)
-   *
-   * @example
-   * // Testing with mock fetch
-   * const mockFetch = jest.fn()
-   * const service = ContractService.getInstance(node, pxe, network, undefined, undefined, undefined, undefined, mockFetch)
+   * const service = ContractService.getInstance(storage, node, pxe, network, {
+   *   useHardcodedArtifact: true,
+   *   useLocalArtifactForToken: true,
+   *   fetchFunction: fetch,
+   * })
    */
   public static getInstance(
     storage?: IContractServiceStorage,
     node?: AztecNode,
     pxe?: PXE,
     network?: NetworkType,
-    artifactOptions?: ArtifactOptions,
+    options?: ContractServiceOptions,
     addressRegistryURL: string = ADDRESS_REGISTRY_URL,
     artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
-    contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
-    fetchFunction?: FetchFunction,
   ): ContractService {
     if (!ContractService.instance) {
       if (!storage) {
@@ -97,16 +92,18 @@ export class ContractService {
         throw new Error("First call to getInstance requires pxe parameter")
       }
 
+      // Use local registry for sandbox, remote for other networks
+      const resolvedAddressRegistryURL =
+        addressRegistryURL || (network === "sandbox" ? "http://localhost:8081/addresses" : ADDRESS_REGISTRY_URL)
+
       ContractService.instance = new ContractService(
         storage,
         node,
         pxe,
         network,
-        addressRegistryURL,
+        resolvedAddressRegistryURL,
         artifactRegistryURL,
-        contracts,
-        artifactOptions,
-        fetchFunction,
+        options,
       )
       console.log("ContractService instance created")
     }
@@ -127,23 +124,21 @@ export class ContractService {
     network: NetworkType = "testnet",
     addressRegistryURL: string,
     artifactRegistryURL: string,
-    contracts: ContractName[] = [...DEFAULT_CONTRACTS_NAME],
-    artifactOptions?: ArtifactOptions,
-    fetchFunction?: FetchFunction,
+    options?: ContractServiceOptions,
   ) {
     this.storage = storage
     this.node = node
     this.pxe = pxe
     this.network = network
+    this.storage.switchNetwork(network)  
     this.addressRegistryURL = addressRegistryURL
     this.artifactRegistryURL = artifactRegistryURL
-    this.contracts = contracts
-    this.artifactOptions = artifactOptions || {
+    this.options = options || {
       useHardcodedArtifact: false,
       useLocalArtifactForToken: false,
     }
     // Use provided fetch function or default to global fetch
-    this.fetch = fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
+    this.fetch = this.options.fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
   }
 
   /**
@@ -153,24 +148,12 @@ export class ContractService {
     return this.network
   }
 
-  public getPXE(): PXE {
-    return this.pxe
-  }
-
-  public getNode(): AztecNode {
-    return this.node
-  }
-
   public getAddressRegistryURL(): string {
     return this.addressRegistryURL
   }
 
   public getArtifactRegistryURL(): string {
     return this.artifactRegistryURL
-  }
-
-  public getContracts(): ContractName[] {
-    return this.contracts
   }
 
   public async getVersion(): Promise<string> {
@@ -196,26 +179,26 @@ export class ContractService {
     this.artifactRegistryURL = url
   }
 
-  public setContracts(contracts: ContractName[]): void {
-    this.contracts = contracts
-  }
-
   public async setVersion(version: string): Promise<void> {
     await this.storage.setLocalVersion(version)
   }
 
   /**
-   * Get the current artifact options
+   * Get the current options
    */
-  public getArtifactOptions(): ArtifactOptions {
-    return { ...this.artifactOptions }
+  public getOptions(): ContractServiceOptions {
+    return { ...this.options }
   }
 
   /**
-   * Set the artifact options
+   * Set the options
    */
-  public setArtifactOptions(options: ArtifactOptions): void {
-    this.artifactOptions = { ...options }
+  public setOptions(options: ContractServiceOptions): void {
+    this.options = { ...options }
+    // Update fetch function if provided
+    if (options.fetchFunction) {
+      this.fetch = options.fetchFunction
+    }
     // Clear artifact cache when options change
     this.clearArtifactCache()
   }
@@ -252,7 +235,7 @@ export class ContractService {
   private fetchAddressPromise: Promise<void> | null = null
 
   /**
-   * Fetch registry data from the Obsidion registry
+   * Fetch registry data from the Obsidion registry or use hardcoded addresses
    */
   public async fetchAddressesForRegistry(): Promise<void> {
     if (this.fetchAddressPromise) {
@@ -260,9 +243,6 @@ export class ContractService {
     }
 
     console.log(`fetchAddressesForRegistry...`)
-
-    // (useHardcodedArtifact === true && network === sandbox) means we are using local contracts and artifacts
-    if (this.artifactOptions.useHardcodedArtifact && this.network === "sandbox") return
 
     // Create and store the promise to prevent duplicate fetches
     this.fetchAddressPromise = (async () => {
@@ -274,7 +254,9 @@ export class ContractService {
         }
 
         const data = await response.json()
+        console.log("data: ", data)
         const contractsData = data[await this.storage.getLocalVersion()]
+        console.log("contractsData: ", contractsData)
         if (!contractsData) {
           // throw new Error(`No data found for version ${this.storage.getLocalVersion()} in registry`)
           console.log(
@@ -284,11 +266,18 @@ export class ContractService {
         }
 
         // Set the contract addresses into map
-        for (const contract of this.contracts) {
+        for (const contract of DEFAULT_CONTRACTS_NAME) {
           const contractData = contractsData[contract]
+          if (!contractData) continue
+
+          if (!contractData) {
+            console.log(`No data found for contract ${contract} in registry`)
+            continue
+          }
 
           // address is a nested object in the registry
           const rawAddress = contractData.address?.[this.network]
+          console.log("rawAddress: ", rawAddress, "for", contract, "on network", this.network)
           if (rawAddress && typeof rawAddress === "string") {
             try {
               const address = AztecAddress.fromString(rawAddress)
@@ -301,15 +290,6 @@ export class ContractService {
           const artifactHash = contractData.artifactHash
           if (artifactHash) {
             await this.storage.setArtifactHashCache(contract, artifactHash)
-          }
-
-          // special cases
-          const obsidionDeployerFPCSigningKey = contractData.signingKey?.[this.network]
-          if (obsidionDeployerFPCSigningKey) {
-            await this.setMyscContractData(
-              MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey,
-              obsidionDeployerFPCSigningKey,
-            )
           }
         }
       } catch (error) {
@@ -333,15 +313,16 @@ export class ContractService {
    */
   public async setContractAddress(name: ContractName, address: AztecAddress): Promise<void> {
     console.log(`Registering local contract "${name}" at address ${address.toString()}`)
+
     // Store in the contract address map
     await this.storage.setContractAddress(name, address)
   }
 
   private async loadContractsIfNeeded(): Promise<void> {
     const hasAnyContractAddress = (await this.storage.getContractAddressMap()).size > 0
-    const hasContract = this.contracts
-      .filter((contract) => contract !== "obsidionAccount" && contract !== "sendToEmail")
-      .every(async (contract) => await this.storage.getContractAddress(contract))
+    const hasContract = DEFAULT_CONTRACTS_NAME.filter(
+      (contract) => contract !== DEFAULT_CONTRACTS.obsidionAccount && contract !== DEFAULT_CONTRACTS.sendToEmail,
+    ).every(async (contract) => await this.storage.getContractAddress(contract))
 
     if (!hasAnyContractAddress || !hasContract) {
       // console.log(`Contract address map is empty, loading addresses first...`)
@@ -382,7 +363,7 @@ export class ContractService {
       const artifact = await this.getArtifactForContract(contract)
 
       // Create the contract instance
-      return (await Contract.at(contractAddress, artifact, account)) as unknown as ContractBase
+      return Contract.at(contractAddress, artifact, account) as unknown as ContractBase
     } catch (error) {
       console.error(`Error getting contract ${contract}:`, error)
       throw error
@@ -394,10 +375,9 @@ export class ContractService {
     account: BaseWallet,
     artifact: ContractArtifact,
   ): Promise<any> {
-    return (await Contract.at(contractAddress, artifact, account)) as unknown as ContractBase
+    return Contract.at(contractAddress, artifact, account) as unknown as ContractBase
   }
 
-  // maybe not needed
   public async getContractInstance(contract: ContractName): Promise<ContractInstanceWithAddress> {
     const address = await this.getContractAddress(contract)
     if (!address) {
@@ -410,88 +390,67 @@ export class ContractService {
   public async getContractInstanceWithAddress(
     address: AztecAddress,
   ): Promise<ContractInstanceWithAddress> {
-    const instanceCache = await this.storage.getInstanceCache()
-    const cachedInstance = instanceCache.get(address)
-    if (cachedInstance) {
-      console.log(`Using cached instance for contract at ${address}`)
-      return cachedInstance
-    }
-
     try {
-      const instance = await this.node.getContract(address)
+      // First try to get from PXE (which has its own caching)
+      const pxeInstance = await this.getContractInstanceFromPXE(address)
+      if (pxeInstance) {
+        return pxeInstance
+      }
 
-      if (!instance) {
+      // Fallback to node
+      const nodeInstance = await this.getContractInstanceFromNode(address)
+      if (!nodeInstance) {
         throw new Error(`Could not get contract instance for contract at ${address.toString()}`)
       }
 
-      await this.storage.setInstanceCache(address, instance)
-      return instance
+      return nodeInstance
     } catch (error) {
       console.error(`Error getting contract instance for contract ${address.toString()}:`, error)
       throw error
     }
   }
 
-  /**
-   * Get the class ID for a contract
-   */
-  public async getClassIdForContract(contract: ContractName): Promise<Fr> {
-    // First get the address
+  private async getContractInstanceFromPXE(address: AztecAddress): Promise<ContractInstanceWithAddress | undefined> {
     try {
-      const address = await this.getContractAddress(contract)
-      if (!address) {
-        throw new Error(`No address found for contract ${contract}`)
+      const contractInstance = await this.pxe.getContractInstance(address)
+      if (contractInstance) {
+        return contractInstance
       }
-      return await this.getClassIdForContractAddress(address)
     } catch (error) {
-      console.error(`Failed to get class ID for contract ${contract}:`, error)
+      console.error(`Error getting contract instance for contract ${address.toString()}:`, error)
       throw error
     }
   }
 
-  /**
-   * Get the class ID for a contract address
-   */
-  private async getClassIdForContractAddress(address: AztecAddress): Promise<Fr> {
+
+  private async getContractInstanceFromNode(address: AztecAddress): Promise<ContractInstanceWithAddress | undefined> {
     try {
-      const instance = await this.getContractInstanceWithAddress(address)
-      const classId = instance?.originalContractClassId || undefined
-
-      if (!classId) {
-        throw new Error(`Could not get class ID for contract at ${address}`)
+      const contractInstance = await this.node.getContract(address)
+      if (contractInstance) {
+        return contractInstance
       }
-
-      return classId
     } catch (error) {
-      console.error(`Failed to get class ID for contract at ${address}:`, error)
+      console.error(`Error getting contract instance for contract ${address.toString()}:`, error)
       throw error
     }
+    return undefined
   }
-
-  // TODO: how to optionally load hardcoded artifacts?
-  // also, in sandbox, you wanna load the artifact with the class id deployed on testnet.
-  // how to handle this?
-
+  
   /**
    * Try to get artifact from PXE cache first before fetching from server
    */
-  private async tryGetArtifactFromPXE(address: AztecAddress): Promise<ContractArtifact | null> {
+  private async tryGetArtifactFromPXE(address: AztecAddress): Promise<ContractArtifact | undefined> {
     try {
-      const contractMetadata = await this.pxe.getContractMetadata(address)
+      const contractInstance = await this.getContractInstanceFromPXE(address)
 
-      if (contractMetadata.contractInstance) {
+      if (contractInstance) {
         // Then get the artifact using the class ID
         const classMetadata = await this.pxe.getContractClassMetadata(
-          contractMetadata.contractInstance.currentContractClassId,
+          contractInstance.currentContractClassId,
           true,
         )
 
-        if (classMetadata.artifact) {
-          // console.log(
-          //   `Found artifact in PXE cache for address ${address.toString().slice(0, 6)}...`,
-          // )
-          return classMetadata.artifact
-        }
+        return classMetadata.artifact
       }
     } catch (error) {
       // If PXE doesn't have the artifact, we'll fall back to server fetch
@@ -502,115 +461,89 @@ export class ContractService {
       )
     }
 
-    return null
+    return undefined
+  }
+
+  /**
+   * Core artifact fetching logic - handles both name-based and address-based lookups
+   * Priority: 1) Hardcoded artifacts, 2) PXE cache, 3) Server fetch
+   */
+  private async fetchArtifact(options: {
+    contractName?: ContractName
+    address?: AztecAddress
+  }): Promise<ContractArtifact> {
+    const { contractName, address } = options
+
+    // 1. Try to resolve contract name from address (if not provided)
+    let resolvedName = contractName
+    if (!resolvedName && address) {
+      const contractAddressMap = await this.storage.getContractAddressMap()
+      for (const [name, addr] of contractAddressMap.entries()) {
+        if (addr.equals(address)) {
+          resolvedName = name
+          break
+        }
+      }
+    }
+
+    // 2. Hardcoded artifacts (requires contract name)
+    if (this.options.useHardcodedArtifact && resolvedName) {
+      console.log("using hardcoded artifact for contract", resolvedName)
+      const artifact = await getHardcodedArtifact(resolvedName, this.options)
+      if (artifact) return artifact
+    }
+
+    // 3. Try PXE cache (requires address)
+    const resolvedAddress = address ?? (resolvedName ? await this.getContractAddress(resolvedName) : undefined)
+    if (resolvedAddress) {
+      const pxeArtifact = await this.tryGetArtifactFromPXE(resolvedAddress)
+      if (pxeArtifact) return pxeArtifact
+    }
+
+    // 4. Server fetch - by name (artifact hash) or by address (class ID)
+    if (resolvedName) {
+      const artifactHash = await this.getArtifactHashForContract(resolvedName)
+      if (artifactHash) {
+        return this.getArtifactByHash(artifactHash)
+      }
+    }
+
+    if (resolvedAddress) {
+      const instance = await this.getContractInstanceWithAddress(resolvedAddress)
+      const artifactHash = await this.getArtifactHashByClassId(instance.currentContractClassId)
+      return this.getArtifactByHash(artifactHash)
+    }
+
+    throw new Error(`Cannot fetch artifact: no contract name or address provided`)
   }
 
   public async getArtifactForContract(contract: ContractName): Promise<ContractArtifact> {
     // Check if already cached
-    const cachedArtifactPromise = await this.storage.getArtifactCache().get(contract)
-    if (cachedArtifactPromise) {
-      // console.log(`Using cached artifact for ${contract}`)
-      return await cachedArtifactPromise
-    }
+    const cached = this.storage.getArtifactCache().get(contract)
+    if (cached) return cached
 
-    // if useHardcodedArtifact is true, load the artifact from the local path
-    if (this.artifactOptions.useHardcodedArtifact) {
-      console.log("using hardcoded artifact for contract", contract)
-      const artifact = await getHardcodedArtifact(contract, this.artifactOptions)
-      if (!artifact) {
-        throw new Error(`No hardcoded artifact found for contract ${contract}`)
-      }
+    // Create and cache promise immediately to prevent duplicate fetches
+    const promise = this.fetchArtifact({ contractName: contract })
+    this.storage.setArtifactCache(contract, promise)
 
-      await this.storage.setArtifactCache(contract, Promise.resolve(artifact))
-      return artifact
-    }
+    // Clear cache on failure so retry is possible
+    promise.catch(() => this.storage.getArtifactCache().delete(contract))
 
-    try {
-      // Create a new promise for fetching the artifact
-      const artifactPromise = (async () => {
-        try {
-          // First, try to get the contract address and check PXE cache
-          const contractAddress = await this.getContractAddress(contract)
-          if (contractAddress) {
-            const pxeArtifact = await this.tryGetArtifactFromPXE(contractAddress)
-            if (pxeArtifact) {
-              return pxeArtifact
-            }
-          }
-
-          // If not found in PXE, fall back to server fetch
-          const artifactHash = await this.getArtifactHashForContract(contract)
-          if (!artifactHash) {
-            throw new Error(`No artifact hash found for contract ${contract}`)
-          }
-          return await this.getArtifactByHash(artifactHash)
-        } catch (error) {
-          console.error(`Error getting artifact for contract ${contract}:`, error)
-          throw error
-        }
-      })()
-
-      await this.storage.setArtifactCache(contract, artifactPromise)
-
-      return artifactPromise
-    } catch (error) {
-      console.error(`Error getting artifact for contract ${contract}:`, error)
-      throw error
-    }
+    return promise
   }
 
-  // Add a cache for artifacts by address
-  private artifactByAddressCache: Map<string, Promise<ContractArtifact>> = new Map()
-
-  // how to optionally load hardcoded artifacts?
   public async getArtifactForAddress(address: AztecAddress): Promise<ContractArtifact> {
-    const addressKey = address.toString()
-    // Check cache first
-    if (this.artifactByAddressCache.has(addressKey)) {
-      return await this.artifactByAddressCache.get(addressKey)!
+    // Reverse lookup: find contract name by address
+    const contractAddressMap = await this.storage.getContractAddressMap()
+    for (const [name, addr] of contractAddressMap.entries()) {
+      if (addr.equals(address)) {
+        // Delegate to name-based method (which has its own cache)
+        return this.getArtifactForContract(name)
+      }
     }
 
-    // Otherwise, load and cache
-    const artifactPromise = (async () => {
-      try {
-        // Reverse lookup: find contract name by address
-        const contractAddressMap = await this.storage.getContractAddressMap()
-        let contractName: ContractName | undefined = undefined
-        for (const [name, addr] of contractAddressMap.entries()) {
-          if (addr.equals(address)) {
-            contractName = name
-            break
-          }
-        }
-
-        // If useHardcodedArtifact and contract name found, use getHardcodedArtifact
-        if (this.artifactOptions.useHardcodedArtifact && contractName) {
-          const artifact = await getHardcodedArtifact(contractName, this.artifactOptions)
-          if (!artifact) {
-            throw new Error(`No hardcoded artifact found for contract at address ${addressKey}`)
-          }
-          return artifact
-        }
-
-        // First, try to get artifact from PXE cache
-        const pxeArtifact = await this.tryGetArtifactFromPXE(address)
-        if (pxeArtifact) {
-          return pxeArtifact
-        }
-
-        // Fallback to existing logic - fetch from server
-        const instance = await this.getContractInstanceWithAddress(address)
-        const classId = instance.currentContractClassId
-        const artifactHash = await this.getArtifactHashByClassId(classId)
-        return await this.getArtifactByHash(artifactHash)
-      } catch (error) {
-        console.error(`Error getting artifact for address ${addressKey}:`, error)
-        throw error
-      }
-    })()
-
-    this.artifactByAddressCache.set(addressKey, artifactPromise)
-    return artifactPromise
+    // Unknown address - fetch directly (no caching, rare case)
+    return this.fetchArtifact({ address })
   }
 
   private async getArtifactByHash(artifactHash: string): Promise<ContractArtifact> {
@@ -675,9 +608,15 @@ export class ContractService {
     return undefined
   }
 
-  // patch: to use old artifact registry and fetch artifact by artifact hash instead of class id.
+
   private async getArtifactHashByClassId(classId: Fr): Promise<string> {
     try {
+
+      const classMetadata = await this.pxe.getContractClassMetadata(classId, true)
+      if (classMetadata && classMetadata.contractClass) {
+        return classMetadata.contractClass?.artifactHash.toString()
+      }
+
       // TODO: artifact hash should be cached too. so that we don't have to fetch it from the node every time.
       const contractClass = await this.node.getContractClass(classId)
       if (!contractClass || !contractClass.artifactHash) {
@@ -688,25 +627,6 @@ export class ContractService {
     } catch (error) {
       console.error(`Error getting artifact hash for class ID ${classId}:`, error)
       throw error
-    }
-  }
-
-  /**
-   * Register all contracts for the current network
-   */
-  public async registerAllContracts(): Promise<void> {
-    // Make sure addresses are loaded
-    await this.loadContractsIfNeeded()
-
-    for (const contract of this.contracts) {
-      const cachedAddress = await this.storage.getContractAddress(contract)
-      if (cachedAddress) {
-        try {
-          await this.registerContractWithName(contract)
-        } catch (error) {
-          console.error(`Error registering ${contract}:`, error)
-        }
-      }
     }
   }
 
@@ -735,20 +655,14 @@ export class ContractService {
     contractName?: ContractName,
   ): Promise<void> {
     try {
-      let classMetadata: ContractClassMetadata | null = null
-
-      const contractMetadata = await this.pxe.getContractMetadata(contractAddress)
-
-      const isObsidionDeployerFPC = await this.isObsidionDeployerFPC(contractAddress)
-
-      if (contractMetadata.contractInstance) {
-        classMetadata = await this.pxe.getContractClassMetadata(
-          contractMetadata.contractInstance.currentContractClassId,
+      // Check if already registered
+      const contractInstanceFromPXE = await this.getContractInstanceFromPXE(contractAddress)
+      if (contractInstanceFromPXE) {
+        const classMetadata = await this.pxe.getContractClassMetadata(
+          contractInstanceFromPXE.currentContractClassId,
           true,
         )
-
-        // if instance and artifact are present, we can skip registration unless it's obsidion deployer fpc
-        if (classMetadata && classMetadata.artifact && !isObsidionDeployerFPC) {
+        if (classMetadata.artifact) {
           console.log(
             `Contract ${
               contractName ?? contractAddress.toString().slice(0, 6) + "..."
@@ -758,67 +672,22 @@ export class ContractService {
         }
       }
 
-      const contractInstance: ContractInstanceWithAddress | null =
-        await this.getContractInstanceWithAddress(contractAddress)
-
-      if (!contractInstance) {
+      // Get contract instance
+      const contractInstanceFromNode = await this.getContractInstanceFromNode(contractAddress)
+      if (!contractInstanceFromNode) {
         throw new Error(`Contract instance not found for contract at ${contractAddress.toString()}`)
       }
-      // Get the artifact for this address
-      let artifact: ContractArtifact
-      if (contractName) {
-        artifact = await this.getArtifactForContract(contractName)
-      } else {
-        // assert(
-        //   this.network == "testnet",
-        //   `Fetching artifact for class id only for contracts on ${this.network}`,
-        // )
-        if (this.network !== "testnet") {
-          console.log(`Fetching artifact for class id only for contracts on ${this.network}`)
-          return
-        }
-        const contractClass = await this.node.getContractClass(
-          contractInstance.currentContractClassId,
-        )
 
-        if (!contractClass || !contractClass.artifactHash) {
-          throw new Error(
-            `No artifact hash found for contract instance ${contractInstance.currentContractClassId}`,
-          )
-        }
-        const contractAddressMap = await this.storage.getContractAddressMap()
-        const contractName = Array.from(contractAddressMap.entries()).find(([key, value]) => {
-          return value.equals(contractAddress)
-        })?.[0]
-
-        if (!contractName) {
-          // First try PXE cache before fetching from server
-          const pxeArtifact = await this.tryGetArtifactFromPXE(contractAddress)
-          if (pxeArtifact) {
-            artifact = pxeArtifact
-          } else {
-            artifact = await this.getArtifactByHash(contractClass.artifactHash.toString())
-          }
-        } else {
-          artifact = await this.getArtifactForContract(contractName)
-        }
-      }
-
-      // Register Account if the contract is obsidionDeployerFPC
-      if (isObsidionDeployerFPC) {
-        await this.registerObsidionDeployerAccount(contractAddress, contractInstance)
-
-        // if instance and artifact are present, we can skip registration obsidion deployer fpc
-        if (contractMetadata.contractInstance && classMetadata?.artifact) {
-          console.log(`Contract ObsidionDeployerFPC is already registered`)
-          return
-        }
-      }
+      // Get artifact using unified fetchArtifact
+      const artifact = await this.fetchArtifact({
+        contractName,
+        address: contractAddress,
+      })
 
       // Register the contract with PXE
       await this.pxe.registerContract({
-        instance: contractInstance,
-        artifact: artifact,
+        instance: contractInstanceFromNode,
+        artifact,
       })
 
       console.log(
@@ -827,41 +696,6 @@ export class ContractService {
     } catch (error) {
       console.error(`Error registering contract at ${contractAddress.toString()}:`, error)
       throw error
-    }
-  }
-
-  private async isObsidionDeployerFPC(contractAddress: AztecAddress): Promise<boolean> {
-    const obsidionDeployerFPCAddress = await this.storage.getContractAddress(
-      DEFAULT_CONTRACTS.obsidionDeployerFPC,
-    )
-    return obsidionDeployerFPCAddress?.equals(contractAddress) ?? false
-  }
-
-  /**
-   * Helper to register the obsidion deployer account
-   */
-  // if instance not provided, which means contract is registered.
-  private async registerObsidionDeployerAccount(
-    address: AztecAddress,
-    instance: ContractInstanceWithAddress,
-  ): Promise<void> {
-    console.log(`registerObsidionDeployerAccount...`)
-    try {
-      // Check if the account is already registered
-      const registeredAccounts = await this.pxe.getRegisteredAccounts()
-      if (registeredAccounts.some((acc: CompleteAddress) => acc.address.equals(address))) {
-        console.log(`Account ObsidionDeployerFPC is already registered`)
-        return
-      }
-
-      await this.pxe.registerAccount(
-        Fr.fromString(OBSIDION_DEPLOYER_SECRET_KEY),
-        await computePartialAddress(instance),
-      )
-      console.log(`Successfully registered obsidion deployer account`)
-    } catch (error) {
-      console.error(`Error registering obsidion deployer account:`, error)
-      // Don't throw - this is not critical for sandbox mode
     }
   }
 
@@ -878,6 +712,7 @@ export class ContractService {
     try {
       const address = instance.address
       const contractMetadata = await this.pxe.getContractMetadata(address)
+
       if (!contractMetadata || !contractMetadata.contractInstance) {
         const artifact = await this.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount)
 
@@ -918,39 +753,6 @@ export class ContractService {
     }
   }
 
-  public async getMyscContractData(key: string): Promise<string | boolean | null> {
-    const data = await this.storage.getMyscContractData()
-
-    if (key === MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey && data) {
-      return data.obsidionDeployerFPCSigningKey
-    } else if (key === MYSC_CONTRACTS_DATA.burnerContract && data) {
-      return data.burnerContract
-    }
-
-    return null
-  }
-
-  public async setMyscContractData(key: string, data: string | boolean): Promise<void> {
-    let myscContractData = await this.storage.getMyscContractData()
-
-    if (!myscContractData) {
-      myscContractData = {
-        obsidionDeployerFPCSigningKey: "",
-        burnerContract: false,
-      }
-    }
-
-    if (key === MYSC_CONTRACTS_DATA.obsidionDeployerFPCSigningKey && myscContractData) {
-      myscContractData.obsidionDeployerFPCSigningKey = data as string
-    } else if (key === MYSC_CONTRACTS_DATA.burnerContract && myscContractData) {
-      myscContractData.burnerContract = data as boolean
-    }
-
-    if (myscContractData) {
-      await this.storage.setMyscContractData(myscContractData)
-    }
-  }
-
   public async removeContract(name: ContractName): Promise<void> {
     await this.storage.removeContract(name)
     const currentNetwork = this.network
@@ -978,11 +780,6 @@ export class ContractService {
 
   public async clearContractAddressMap(): Promise<void> {
     await this.storage.clearContractAddressMap()
-  }
-
-  public async clearInstanceCache(): Promise<void> {
-    const instanceCache = await this.storage.getInstanceCache()
-    instanceCache.clear()
   }
 
   public async forceClearAllCache(): Promise<void> {

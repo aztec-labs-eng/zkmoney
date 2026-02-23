@@ -24,7 +24,6 @@ export type SignKeyConfig = {
 export type AccountState = {
   name: string
   completeAddress: string
-  salt: string
   signKeyConfig: SignKeyConfig
   transactions: Transaction[]
 }

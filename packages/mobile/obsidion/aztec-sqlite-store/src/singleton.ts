@@ -6,9 +6,10 @@ type SQLiteDB = ReturnType<typeof open>;
 import { hash } from 'ohash';
 import { Encoder } from 'msgpackr';
 
-import type { AztecAsyncSingleton } from './interfaces/singleton.js';
-import type { Value } from './interfaces/common.js';
+import type { AztecAsyncSingleton } from '@aztec/kv-store/interfaces';
 import { ensureBuffers } from './utils.js';
+
+type Value = NonNullable<any>;
 
 const SHARED_ENCODER = new Encoder();
 

@@ -2,6 +2,7 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { NetworkType } from "@obsidion/sdk"
 import { NETWORK_STORAGE_KEY } from "./constants"
 import { IStorageAdapter } from "./adapter"
+import { BlockNumber } from "@aztec/foundation/branded-types"
 
 // this is the old testnet node url. shouldn't be used anymore
 const OLD_TESTNET_NODE_URL1 = "https://registry.obsidion.xyz/node"
@@ -9,7 +10,7 @@ const OLD_TESTNET_NODE_URL2 = "https://full-node.alpha-testnet.aztec.network"
 
 export const DEFAULT_TESTNET_NAME = "testnet"
 export const DEFAULT_SANDBOX_NAME = "sandbox"
-export const DEFAULT_TESTNET_NODE_URL = "https://devnet.aztec-labs.com"
+export const DEFAULT_TESTNET_NODE_URL = "https://next.devnet.aztec-labs.com"
 export const DEFAULT_TESTNET_L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
 
 export const NETWORK = {
@@ -233,7 +234,7 @@ export class NetworkStorage {
     const node = createAztecNodeClient(nodeUrl)
 
     try {
-      const firstBlock = await node.getBlock(1)
+      const firstBlock = await node.getBlock(BlockNumber(1))
       if (!firstBlock) {
         throw new Error("Failed to get first block")
       }

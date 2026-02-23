@@ -1,16 +1,13 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
-import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
-import { ContractName, IContractServiceStorage, MyscContractData, NetworkType } from "./types.js"
+import { ContractName, IContractServiceStorage, NetworkType } from "./types.js"
 
 // NodeContractServiceStorage.ts
 export class NodeContractServiceStorage implements IContractServiceStorage {
   // top‐level maps, keyed by network
   private artifactHashCache = new Map<ContractName, string>()
-  private instanceCache = new Map<NetworkType, Map<AztecAddress, ContractInstanceWithAddress>>()
   private contractAddressMap = new Map<NetworkType, Map<ContractName, AztecAddress>>()
   private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
-  private myscContractData = new Map<NetworkType, MyscContractData>()
 
   constructor(private version: string, private network: NetworkType = "testnet") {}
 
@@ -39,13 +36,6 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
       this.contractAddressMap.set(this.network, new Map())
     }
     return this.contractAddressMap.get(this.network)!
-  }
-
-  private ensureInstanceCache(): Map<AztecAddress, ContractInstanceWithAddress> {
-    if (!this.instanceCache.has(this.network)) {
-      this.instanceCache.set(this.network, new Map())
-    }
-    return this.instanceCache.get(this.network)!
   }
 
   //--- Artifact Hash Cache –––
@@ -78,32 +68,12 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
     this.ensureAddressMap().clear()
   }
 
-  //––– Instance cache –––
-  async getInstanceCache(): Promise<Map<AztecAddress, ContractInstanceWithAddress>> {
-    return this.ensureInstanceCache()
-  }
-  async setInstanceCache(
-    address: AztecAddress,
-    instance: ContractInstanceWithAddress,
-  ): Promise<void> {
-    this.ensureInstanceCache().set(address, instance)
-  }
-
-  async getMyscContractData(): Promise<MyscContractData | null> {
-    return this.myscContractData.get(this.network) ?? null
-  }
-  async setMyscContractData(data: MyscContractData): Promise<void> {
-    this.myscContractData.set(this.network, data)
-  }
-
   async removeContract(name: ContractName): Promise<void> {
     const address = await this.getContractAddress(name)
     if (!address) return
     this.artifactHashCache.delete(name)
     this.ensureArtifactCache().delete(name)
     this.ensureAddressMap().delete(name)
-    this.ensureInstanceCache().delete(address)
-    this.myscContractData.delete(this.network)
   }
 
   //––– Clear everything for *this* network –––
@@ -112,8 +82,6 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
     this.artifactHashCache.clear()
     this.ensureArtifactCache().clear()
     this.ensureAddressMap().clear()
-    this.ensureInstanceCache().clear()
-    this.myscContractData.delete(this.network)
   }
 
   async clearAll(): Promise<void> {
@@ -121,7 +89,5 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
     this.artifactHashCache = new Map()
     this.artifactCache = new Map()
     this.contractAddressMap = new Map()
-    this.instanceCache = new Map()
-    this.myscContractData = new Map()
   }
 }

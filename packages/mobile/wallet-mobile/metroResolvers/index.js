@@ -11,7 +11,6 @@
  *       "overrides": {
  *         "@aztec/foundation": "workspace:*",
  *         "@aztec/pxe": "workspace:*",
- *         "@aztec/simulator": "workspace:*",
  *         "@aztec/noir-acvm_js": "workspace:*",
  *         "@aztec/noir-noirc_abi": "workspace:*",
  *         "@aztec/bb.js": "workspace:*",

@@ -1,5 +1,5 @@
 import { createContext, ReactNode, useContext } from "react"
-import { useAccount, UseCommunicator } from "../hooks/useAccount"
+import { useAccount } from "../hooks/useAccount"
 import { UseAuthenticator } from "src/hooks"
 import { assert } from "ts-essentials"
 
@@ -10,15 +10,16 @@ const AccountContext = createContext<AccountContextProps | undefined>(undefined)
 export interface AccountProviderProps {
   children: ReactNode
   useAuthenticator: UseAuthenticator
-  useCommunicator: UseCommunicator
+  // useCommunicator: UseCommunicator
 }
 
 export const AccountProvider = ({
   children,
   useAuthenticator,
-  useCommunicator,
-}: AccountProviderProps) => {
-  const account = useAccount(useAuthenticator, useCommunicator)
+}: // useCommunicator,
+AccountProviderProps) => {
+  // const account = useAccount(useAuthenticator, useCommunicator)
+  const account = useAccount(useAuthenticator)
   return <AccountContext.Provider value={account}>{children}</AccountContext.Provider>
 }
 

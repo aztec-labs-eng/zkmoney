@@ -1,6 +1,6 @@
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 
-import type { ExtendedViemWalletClient } from "@aztec/ethereum"
+import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { L1_CHAIN_ID, ObsidionWallet } from "@obsidion/sdk"
 import { assert } from "ts-essentials"
 import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
@@ -11,6 +11,7 @@ import { createLogger } from "@aztec/foundation/log"
 import { isBrowserEnvironment } from "src/utils"
 import type { PrivateKernelProver } from "@aztec/stdlib/interfaces/client"
 import type { AztecAsyncKVStore } from "@aztec/kv-store"
+import type { CircuitSimulator } from "@aztec/simulator/client"
 
 interface AztecContextProps {
   obsidionWallet: ObsidionWallet | undefined
@@ -26,6 +27,7 @@ interface AztecContextProps {
   initializePXE: (
     prover?: PrivateKernelProver,
     store?: AztecAsyncKVStore,
+    simulator?: CircuitSimulator,
   ) => Promise<PXE | undefined>
 }
 
@@ -65,6 +67,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
   const initializePXE = async (
     customProver?: PrivateKernelProver,
     customStore?: AztecAsyncKVStore,
+    customSimulator?: CircuitSimulator,
   ) => {
     // if (pxe) return // Already initialized
 
@@ -95,7 +98,8 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
         // Create browser-compatible PXE using client/lazy (imported at top)
         // Workaround: Browser environments have proving issues, so we disable it
         // Mobile environments work fine, so we enable proving in production
-        const proverEnabled = isBrowserEnvironment() ? false : isProd
+        // const proverEnabled = isBrowserEnvironment() ? false : isProd
+        const proverEnabled = isProd
 
         const pxeConfig = Object.assign(getPXEConfig(), {
           proverEnabled,
@@ -115,6 +119,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
           },
           prover: customProver,
           store: customStore,
+          simulator: customSimulator,
         })
         newPxe = obsidionWallet.pxe
         setObsidionWallet(obsidionWallet)

@@ -8,9 +8,7 @@
  * 4. Authwit flows for setup and normal entrypoints
  */
 import { beforeAll, it, describe, expect } from "vitest"
-import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   ObsidionAccount,
   ObsidionAuthenticatorInterface,
@@ -19,17 +17,18 @@ import {
 import {
   createEcdsaK256AuthenticatorService,
   type EcdsaK256AuthenticatorService,
-} from "../../src/services/modules/EcdsaK256AuthenticatorService.js"
+} from "../../src/services/modules/auth/EcdsaK256AuthenticatorService.js"
 import {
   DepositContract,
   EcdsaK256ModuleContract,
   TokenContract,
 } from "../../src/artifacts/index.js"
-import { TIMEOUT, deployToken, profile, shouldProfile } from "../../test/utils/index.js"
+import { TIMEOUT, deployTestToken, profile, shouldProfile } from "../../test/utils/index.js"
 import { AUTH_TYPE } from "../../src/utils/types.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   createAuthenticator,
+  createAuthenticatorWithAddress,
   deployDepositContract,
   deployEcdsaAuthenticatorContract,
 } from "./utils"
@@ -37,11 +36,11 @@ import { setupTest } from "../utils/helper.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxStatus } from "@aztec/stdlib/tx"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 
 // pnpm test test/account/account.test.ts
 
-let feePaymentMethod: SponsoredFeePaymentMethod
-let deployOption: DeployOptions
+let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 let deployer: BaseAccount
 let tokenContract: TokenContract
 
@@ -57,28 +56,20 @@ let secretKey: Fr
 
 beforeAll(async () => {
   const {
-    node: _node,
-    pxe: _pxe,
     wallet,
     accounts: _accounts,
-    contractService: _contractService,
-    feePaymentMethod: _feePaymentMethod,
-    deployOptions: _deployOptions,
+    sponsoredFeePaymentMethod: _sponsoredFeePaymentMethod,
   } = await setupTest(false)
 
   obsidionWallet = wallet
   deployer = _accounts[0]
-  feePaymentMethod = _feePaymentMethod
-  deployOption = _deployOptions
+  sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
   ecdsaK256Service = createEcdsaK256AuthenticatorService(obsidionWallet, deployer)
   obsidionWallet.registerAuthenticatorService(AUTH_TYPE.ECDSA_K256, ecdsaK256Service)
 
   console.log("deploying ecdsa authenticator contract via service...")
-  ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(
-    ecdsaK256Service,
-    deployOption,
-  )
+  ecdsaAuthenticatorContract = await deployEcdsaAuthenticatorContract(ecdsaK256Service)
 
   console.log("ecdsaAuthenticator: ", ecdsaAuthenticatorContract.address.toString())
 }, TIMEOUT)
@@ -109,19 +100,11 @@ describe("Account setup flow (nuke-lazy)", () => {
       // Verify pubkey index is 0 (setup mode installs at index 0)
       expect(ecdsaAuthWitnessProvider.getPubkeyIndex()).toBe(0n)
 
-      const tokenResult = await deployToken(
+      const tokenResult = await deployTestToken(
         obsidionWallet,
         deployer.getAddress(),
         obsidionAccount.getAddress(),
         BigInt(10e18),
-        undefined,
-        "TestToken",
-        "TT",
-        18n,
-        {
-          from: deployer.getAddress(),
-          fee: { paymentMethod: feePaymentMethod },
-        },
       )
 
       expect(tokenResult.contract).toBeDefined()
@@ -139,36 +122,26 @@ describe("Account setup flow (nuke-lazy)", () => {
     async () => {
       // Deploy token as first tx - this should use entrypoint_setup
 
-      const balanceBefore = await tokenContract
-        .withWallet(obsidionWallet)
-        .methods.balance_of_private(obsidionAccount.getAddress())
+      const balanceBefore = await tokenContract.methods
+        .balance_of_private(obsidionAccount.getAddress())
         .simulate({ from: obsidionAccount.getAddress() })
       console.log("balanceBefore: ", balanceBefore)
 
-      const method = tokenContract
-        .withWallet(obsidionWallet)
-        .methods.transfer_private_to_private(
-          obsidionAccount.getAddress(),
-          await AztecAddress.random(),
-          1e18,
-          0,
-        )
+      const method = tokenContract.methods.transfer_private_to_private(
+        obsidionAccount.getAddress(),
+        await AztecAddress.random(),
+        1e18,
+        0,
+      )
 
-      if (shouldProfile())
-        await profile(method, {
-          from: obsidionAccount.getAddress(),
-          fee: { paymentMethod: feePaymentMethod },
-        })
+      if (shouldProfile()) await profile(method, { from: obsidionAccount.getAddress() })
 
-      const tx = await method
-        .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })
-        .wait()
+      const tx = await method.send({ from: obsidionAccount.getAddress() }).wait()
 
       expect(tx.status).toBe(TxStatus.SUCCESS)
 
-      const balanceAfter = await tokenContract
-        .withWallet(obsidionWallet)
-        .methods.balance_of_private(obsidionAccount.getAddress())
+      const balanceAfter = await tokenContract.methods
+        .balance_of_private(obsidionAccount.getAddress())
         .simulate({ from: obsidionAccount.getAddress() })
       console.log("balanceAfter: ", balanceAfter)
 
@@ -207,21 +180,17 @@ describe("Account setup flow (nuke-lazy)", () => {
         ecdsaAuthWitnessProvider,
       )
 
-      const method = tokenContract
-        .withWallet(obsidionWallet)
-        .methods.transfer_private_to_private(
-          obsidionAccount.getAddress(),
-          await AztecAddress.random(),
-          1e18,
-          0,
-        )
+      const method = tokenContract.methods.transfer_private_to_private(
+        obsidionAccount.getAddress(),
+        await AztecAddress.random(),
+        1e18,
+        0,
+      )
 
       // Try to deploy another token - should fail with "account already initialized"
-      await expect(
-        method
-          .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })
-          .wait(),
-      ).rejects.toThrow(/Existing nullifier/)
+      await expect(method.send({ from: obsidionAccount.getAddress() }).wait()).rejects.toThrow(
+        /Existing nullifier/,
+      )
     },
     TIMEOUT,
   )
@@ -230,10 +199,7 @@ describe("Account setup flow (nuke-lazy)", () => {
     "should switch to normal mode after initialization",
     async () => {
       // Switch authenticator - should detect initialized and use normal mode
-      await obsidionAccount.switchAuthenticator(ecdsaAuthWitnessProvider, {
-        from: obsidionAccount.getAddress(),
-        fee: { paymentMethod: feePaymentMethod },
-      })
+      await obsidionAccount.switchAuthenticator(ecdsaAuthWitnessProvider)
 
       // Verify account is now initialized and pubkey index is set
       const isInitialized = await obsidionAccount.getIsInitializedCached()
@@ -247,24 +213,16 @@ describe("Account setup flow (nuke-lazy)", () => {
     "should send normal tx after setup",
     async () => {
       // Deploy a token with the account in normal mode
-      const method = tokenContract
-        .withWallet(obsidionWallet)
-        .methods.transfer_private_to_private(
-          obsidionAccount.getAddress(),
-          await AztecAddress.random(),
-          1e18,
-          0,
-        )
+      const method = tokenContract.methods.transfer_private_to_private(
+        obsidionAccount.getAddress(),
+        await AztecAddress.random(),
+        1e18,
+        0,
+      )
 
-      if (shouldProfile())
-        await profile(method, {
-          from: obsidionAccount.getAddress(),
-          fee: { paymentMethod: feePaymentMethod },
-        })
+      if (shouldProfile()) await profile(method, { from: obsidionAccount.getAddress() })
 
-      const tx = await method
-        .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })
-        .wait()
+      const tx = await method.send({ from: obsidionAccount.getAddress() }).wait()
 
       expect(tx.status).toBe(TxStatus.SUCCESS)
     },
@@ -286,17 +244,17 @@ describe("Authenticator switching after setup", () => {
   )
 
   it(
-    "should switch to new authenticator (enables + installs)",
+    "should switch to new key on same module (install only)",
     async () => {
-      // Switch to second authenticator - should enable and install pubkey
-      const txHash = await obsidionAccount.switchAuthenticator(secondAuthenticator, {
-        from: obsidionAccount.getAddress(),
-        fee: { paymentMethod: feePaymentMethod },
-      })
+      // Switch to second authenticator - same module is already enabled, only installs new pubkey
+      const result = await obsidionAccount.switchAuthenticator(secondAuthenticator, {profile: true})
 
       // A tx should have been sent for enable + install
-      expect(txHash).toBeDefined()
-      console.log("Switch authenticator tx hash:", txHash?.toString())
+      expect(result).toBeDefined()
+      console.log("Switch authenticator tx hash:", (await result!.txHash).toString())
+
+      // Wait for the transaction to complete before checking state
+      await result!.txPromise
 
       // Verify authenticator is now enabled
       const authStatus = await obsidionAccount.getModuleStatus(secondAuthenticator.getAddress())
@@ -321,18 +279,14 @@ describe("Authenticator switching after setup", () => {
   it(
     "should send tx with new authenticator",
     async () => {
-      const method = tokenContract
-        .withWallet(obsidionWallet)
-        .methods.transfer_private_to_private(
-          obsidionAccount.getAddress(),
-          await AztecAddress.random(),
-          1e18,
-          0,
-        )
+      const method = tokenContract.methods.transfer_private_to_private(
+        obsidionAccount.getAddress(),
+        await AztecAddress.random(),
+        1e18,
+        0,
+      )
 
-      const tx = await method
-        .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })
-        .wait()
+      const tx = await method.send({ from: obsidionAccount.getAddress() }).wait()
       expect(tx.status).toBe(TxStatus.SUCCESS)
     },
     TIMEOUT,
@@ -342,27 +296,101 @@ describe("Authenticator switching after setup", () => {
     "should switch back to original authenticator (no enable/install needed)",
     async () => {
       // Switch back to original authenticator
-      const txHash = await obsidionAccount.switchAuthenticator(ecdsaAuthWitnessProvider, {
-        from: obsidionAccount.getAddress(),
-        fee: { paymentMethod: feePaymentMethod },
-      })
+      const result = await obsidionAccount.switchAuthenticator(ecdsaAuthWitnessProvider)
 
-      // No tx should be needed since already enabled and installed
-      // (though implementation might still check)
+      expect(result).toBeUndefined()
 
       // Verify we can still send tx
-      const method = tokenContract
-        .withWallet(obsidionWallet)
-        .methods.transfer_private_to_private(
-          obsidionAccount.getAddress(),
-          await AztecAddress.random(),
-          1e18,
-          0,
-        )
+      const method = tokenContract.methods.transfer_private_to_private(
+        obsidionAccount.getAddress(),
+        await AztecAddress.random(),
+        1e18,
+        0,
+      )
 
-      const tx = await method
-        .send({ from: obsidionAccount.getAddress(), fee: { paymentMethod: feePaymentMethod } })
-        .wait()
+      const tx = await method.send({ from: obsidionAccount.getAddress() }).wait()
+      expect(tx.status).toBe(TxStatus.SUCCESS)
+    },
+    TIMEOUT,
+  )
+})
+
+// ============================================================================
+// Switching to a new authenticator module (enable_module + install)
+// ============================================================================
+describe("Switching to new authenticator module", () => {
+  let secondModuleContract: EcdsaK256ModuleContract
+  let authenticatorWithNewModule: ObsidionAuthenticatorInterface
+
+  it(
+    "should deploy second authenticator module contract",
+    async () => {
+      // Deploy a completely new module contract (different address)
+      secondModuleContract = await deployEcdsaAuthenticatorContract(ecdsaK256Service)
+
+      console.log("Second module contract:", secondModuleContract.address.toString())
+      console.log("First module contract:", ecdsaAuthenticatorContract.address.toString())
+
+      // Verify it's a different address
+      expect(secondModuleContract.address.toString()).not.toEqual(
+        ecdsaAuthenticatorContract.address.toString(),
+      )
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "should switch to new module (enable_module + install)",
+    async () => {
+      // Create authenticator with the NEW module contract address
+      authenticatorWithNewModule = createAuthenticatorWithAddress(secondModuleContract.address)
+
+      // Verify the new module is NOT yet enabled
+      const moduleStatusBefore = await obsidionAccount.getModuleStatus(secondModuleContract.address)
+      expect(moduleStatusBefore).toBe(false)
+
+      // Switch to new module - should trigger both enable_module AND install
+      const result = await obsidionAccount.switchAuthenticator(authenticatorWithNewModule, {
+        profile: true,
+      })
+
+      // A tx should have been sent
+      expect(result).toBeDefined()
+      console.log("Switch to new module tx hash:", (await result!.txHash).toString())
+
+      // Wait for the transaction to complete
+      await result!.txPromise
+
+      // Verify the new module is now enabled
+      const moduleStatusAfter = await obsidionAccount.getModuleStatus(secondModuleContract.address)
+      expect(moduleStatusAfter).toBe(true)
+
+      // Verify pubkey is installed on the new module
+      const [pubkeyX, pubkeyY] = await authenticatorWithNewModule.getPubkeys()
+      const installedIndex = await ecdsaK256Service.getPubkeyIndex(
+        obsidionAccount.getAddress(),
+        pubkeyX,
+        pubkeyY,
+        secondModuleContract.address,
+      )
+      console.log("installedIndex on new module:", installedIndex)
+      expect(installedIndex).toBeDefined()
+      expect(installedIndex! >= 0n).toBe(true)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "should send tx with new module authenticator",
+    async () => {
+      const method = tokenContract.methods.transfer_private_to_private(
+        obsidionAccount.getAddress(),
+        await AztecAddress.random(),
+        1e18,
+        0,
+      )
+
+      const tx = await method.send({ from: obsidionAccount.getAddress() }).wait()
       expect(tx.status).toBe(TxStatus.SUCCESS)
     },
     TIMEOUT,
@@ -407,30 +435,18 @@ describe("Authwit flow - setup entrypoint", () => {
     "should deploy token and deposit contract for authwit test",
     async () => {
       // Deploy token with initial balance to authwit account
-      const tokenResult = await deployToken(
+      const tokenResult = await deployTestToken(
         obsidionWallet,
         deployer.getAddress(),
         authwitAccount.getAddress(),
         BigInt(10e18),
-        undefined,
-        "AuthwitToken",
-        "AWT",
-        18n,
-        {
-          from: deployer.getAddress(),
-          fee: { paymentMethod: feePaymentMethod },
-        },
       )
 
       authwitToken = tokenResult.contract as TokenContract
       console.log("Authwit token deployed at:", authwitToken.address.toString())
 
       // Deploy deposit contract
-      depositContract = await deployDepositContract(
-        obsidionWallet,
-        deployer.getAddress(),
-        feePaymentMethod,
-      )
+      depositContract = await deployDepositContract(obsidionWallet, deployer.getAddress())
       console.log("Deposit contract deployed at:", depositContract.address.toString())
     },
     TIMEOUT,
@@ -440,22 +456,19 @@ describe("Authwit flow - setup entrypoint", () => {
     "should execute authwit tx with setup entrypoint (entrypoint_setup_with_intent)",
     async () => {
       // Get balance before
-      const balanceBefore = await authwitToken
-        .withWallet(obsidionWallet)
-        .methods.balance_of_private(authwitAccount.getAddress())
+      const balanceBefore = await authwitToken.methods
+        .balance_of_private(authwitAccount.getAddress())
         .simulate({ from: authwitAccount.getAddress() })
       console.log("balanceBefore:", balanceBefore)
 
       // Create the deposit call
       const nonce = Fr.random()
-      const depositCall = depositContract
-        .withWallet(obsidionWallet)
-        .methods.deposit_private(
-          authwitAccount.getAddress(),
-          BigInt(1e18),
-          nonce,
-          authwitToken.address,
-        )
+      const depositCall = depositContract.methods.deposit_private(
+        authwitAccount.getAddress(),
+        BigInt(1e18),
+        nonce,
+        authwitToken.address,
+      )
 
       // Create the intent action - what the deposit contract will do on our behalf
       const intentAction = {
@@ -478,7 +491,6 @@ describe("Authwit flow - setup entrypoint", () => {
       // Send tx with authwit - this should use entrypoint_setup_with_intent
       const options = {
         from: authwitAccount.getAddress(),
-        fee: { paymentMethod: feePaymentMethod },
         authWitnesses: [new AuthWitness(requestHash, [])],
       }
 
@@ -490,9 +502,8 @@ describe("Authwit flow - setup entrypoint", () => {
       expect(tx.status).toBe(TxStatus.SUCCESS)
 
       // Verify balance decreased
-      const balanceAfter = await authwitToken
-        .withWallet(obsidionWallet)
-        .methods.balance_of_private(authwitAccount.getAddress())
+      const balanceAfter = await authwitToken.methods
+        .balance_of_private(authwitAccount.getAddress())
         .simulate({ from: authwitAccount.getAddress() })
       console.log("balanceAfter:", balanceAfter)
 
@@ -509,10 +520,7 @@ describe("Authwit flow - setup entrypoint", () => {
     "should switch to normal mode after authwit setup",
     async () => {
       // Switch authenticator to detect initialized state
-      await authwitAccount.switchAuthenticator(authwitAuthenticator, {
-        from: authwitAccount.getAddress(),
-        fee: { paymentMethod: feePaymentMethod },
-      })
+      await authwitAccount.switchAuthenticator(authwitAuthenticator, {profile: true})
 
       // Verify account is now initialized and pubkey index is set
       const isInitialized = await authwitAccount.getIsInitializedCached()
@@ -526,22 +534,19 @@ describe("Authwit flow - setup entrypoint", () => {
     "should execute authwit tx with normal entrypoint (entrypoint_with_intent)",
     async () => {
       // Get balance before
-      const balanceBefore = await authwitToken
-        .withWallet(obsidionWallet)
-        .methods.balance_of_private(authwitAccount.getAddress())
+      const balanceBefore = await authwitToken.methods
+        .balance_of_private(authwitAccount.getAddress())
         .simulate({ from: authwitAccount.getAddress() })
       console.log("balanceBefore:", balanceBefore)
 
       // Create the deposit call
       const nonce = Fr.random()
-      const depositCall = depositContract
-        .withWallet(obsidionWallet)
-        .methods.deposit_private(
-          authwitAccount.getAddress(),
-          BigInt(1e18),
-          nonce,
-          authwitToken.address,
-        )
+      const depositCall = depositContract.methods.deposit_private(
+        authwitAccount.getAddress(),
+        BigInt(1e18),
+        nonce,
+        authwitToken.address,
+      )
 
       // Create the intent action
       const intentAction = {
@@ -564,7 +569,6 @@ describe("Authwit flow - setup entrypoint", () => {
       // Send tx with authwit - this should use entrypoint_with_intent (normal mode)
       const options = {
         from: authwitAccount.getAddress(),
-        fee: { paymentMethod: feePaymentMethod },
         authWitnesses: [new AuthWitness(requestHash, [])],
       }
 
@@ -576,9 +580,8 @@ describe("Authwit flow - setup entrypoint", () => {
       expect(tx.status).toBe(TxStatus.SUCCESS)
 
       // Verify balance decreased
-      const balanceAfter = await authwitToken
-        .withWallet(obsidionWallet)
-        .methods.balance_of_private(authwitAccount.getAddress())
+      const balanceAfter = await authwitToken.methods
+        .balance_of_private(authwitAccount.getAddress())
         .simulate({ from: authwitAccount.getAddress() })
       console.log("balanceAfter:", balanceAfter)
 

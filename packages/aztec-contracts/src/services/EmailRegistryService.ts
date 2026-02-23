@@ -1,4 +1,3 @@
-import { EventEmitter } from "eventemitter3"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { EmailRegistryContract } from "../artifacts/EmailRegistry.js"
 import {
@@ -11,117 +10,66 @@ import {
   JwtInput,
   encodeJwtInput,
 } from "../email/index.js"
-import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 import {
   TESTNET_TIMEOUT,
-  createAsyncTransaction,
   EmailTransactionResult,
   EmailRemoveTransactionResult,
-  QueueStatus,
-  TransactionProgress,
 } from "../utils/index.js"
-import { ContractService, DEFAULT_CONTRACTS } from "./index.js"
+import { DEFAULT_CONTRACTS } from "./index.js"
+import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { assert } from "ts-essentials"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { SendInteractionOptions, SentTx } from "@aztec/aztec.js/contracts"
+import { DeployOptions, SentTx } from "@aztec/aztec.js/contracts"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 
 export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
-let contractRegistrationInProgress = false
-export class EmailRegistryService extends EventEmitter {
-  private contractService: ContractService = ContractService.getInstance()
-  private wallet: ObsidionWallet
-  private admin: BaseAccount
+
+export class EmailRegistryService extends ServiceContractBase {
   private emailRegistryStoreClient: EmailRegistryStoreClient
   private googleClientId: string
-  public emailRegistryAddress: AztecAddress | undefined
-  private emailRegistryContract: EmailRegistryContract | undefined
-  private contractRegistrationPromise: Promise<void> | null = null
 
   constructor(
     wallet: ObsidionWallet,
-    admin: BaseAccount,
+    deployer: BaseAccount | undefined,
     backendUrl: string,
     googleClientId: string,
     networkId: string,
     emailRegistryAddress?: AztecAddress,
   ) {
-    super()
-    this.wallet = wallet
-    this.admin = admin
-    this.emailRegistryAddress = emailRegistryAddress
+    super(DEFAULT_CONTRACTS.emailRegistry, wallet, emailRegistryAddress, deployer)
     this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl, networkId)
     this.googleClientId = googleClientId
-    //try to get ContractService singleton Instance
-    try {
-      if (!contractRegistrationInProgress) {
-        contractRegistrationInProgress = true
-        this.contractRegistrationPromise = this.contractService
-          .registerContractWithName(DEFAULT_CONTRACTS.emailRegistry)
-          .catch((error) => {
-            console.error("Error registering email registry contract:", error)
-          })
-      }
-    } catch (error) {
-      console.error("Error getting ContractService instance:", error)
-    }
   }
 
-  private async ensureContractsRegistered(): Promise<void> {
-    if (this.contractRegistrationPromise) {
-      await this.contractRegistrationPromise
-    }
-  }
-
-  public async getEmailRegistry(): Promise<EmailRegistryContract> {
-    if (this.emailRegistryContract) {
-      await this.ensureContractsRegistered()
-      return this.emailRegistryContract
-    }
-
-    const contract = (await this.contractService.getContract(
-      DEFAULT_CONTRACTS.emailRegistry,
-      this.wallet,
-    )) as EmailRegistryContract
-    if (!contract) {
-      throw new Error("Failed to get EmailRegistryContract")
-    }
-
-    this.emailRegistryContract = contract
-
-    await this.ensureContractsRegistered()
-    return this.emailRegistryContract
+  public async getEmailRegistryContract(): Promise<EmailRegistryContract> {
+    return (await this.getContract()) as EmailRegistryContract
   }
 
   public async registerEmail(
     input: JwtInput,
     preEmailHash: bigint,
     subHash: bigint,
-    account: ObsidionAccount | BaseAccount,
-    options?: SendInteractionOptions,
-    emailTxRequest?: TxExecutionRequest,
+    account: Account,
+    options?: MethodOptions<{
+      emailTxRequest?: TxExecutionRequest
+    }>,
   ): Promise<EmailTransactionResult> {
-    const emailRegistry = await this.getEmailRegistry()
+    const emailRegistry = await this.getEmailRegistryContract()
 
     console.log("Email registry:", emailRegistry.address.toString())
     assert(emailRegistry, "Email registry not found")
 
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
+    this.emitInit()
 
     try {
       console.log("Updating JWK IDs...")
       await this.updateContractJWK_ID(false)
 
       console.log("JWK IDs updated, retrying validation...")
-      // Try the validation again
-      this.emit("status", QueueStatus.SIMULATING, TransactionProgress.SIMULATING)
-
-      let isNowValid
-
-      isNowValid = await this.simulatePublicIsValidJwk(Fr.fromString(input.jwk_id))
+      const isNowValid = await this.getIsValidJwk(Fr.fromString(input.jwk_id))
       console.log(`Rechecked JWK ID ${input.jwk_id} - Valid: ${isNowValid}`)
 
       if (!isNowValid) {
@@ -138,339 +86,171 @@ export class EmailRegistryService extends EventEmitter {
       throw error
     }
 
-    try {
-      console.log("Starting email registration...")
+    console.log("Starting email registration...")
+    const email = await this.decodeEmail(input)
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
+    console.log("sendOptions", sendOptions)
 
-      // Decode the email being registered
-      const email = await this.decodeEmail(input)
-
-      // Send transaction to register email in contract
-      const sendOptions =
-        options ?? (await this.wallet.getDefaultPaymentOptions(account.getAddress(), false))
-      console.log("sendOptions", sendOptions)
-
-      return createAsyncTransaction(
-        // Initialize and send transaction
-        async () => {
-          try {
-            let txResponse: SentTx
-
-            // Emit proving status
-            // TODO: this status isn't showing up in account creation w/ email flow...
-            this.emit(
-              "status",
-              QueueStatus.PROVING_AND_SENDING,
-              TransactionProgress.PROVING_AND_SENDING,
-            )
-            if (emailTxRequest) {
-              // TODO: should think if its good to allow email registry to have access to proveTx here.
-              const provenTx = await this.wallet.pxe.proveTx(emailTxRequest)
-              const tx = await provenTx.toTx()
-              await this.wallet.node.sendTx(tx)
-              txResponse = new SentTx(this.wallet.node, async () => tx.getTxHash())
-            } else {
-              console.log("calling add_email...")
-              const call = emailRegistry
-                .withWallet(this.wallet)
-                .methods.add_email(encodeJwtInput(input))
-
-              console.log("calling send...")
-              txResponse = call.send(sendOptions)
-            }
-
-            // Get transaction hash immediately
-            const txHash = (await txResponse.getTxHash()).toString()
-            console.log("txHash: ", txHash.toString())
-
-            return { tx: txResponse, txHash, email }
-          } catch (error: unknown) {
-            if (error instanceof Error && error.message?.includes("authenticator not installed")) {
-              throw new Error(
-                "This account needs to be set up with authentication before registering an email. Please create a new account first.",
-              )
-            }
-            console.error("Email registration initialization failed:", error)
-            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-            throw error
-          }
-        },
-        // Wait for transaction completion
-        async ({ tx, txHash, email }) => {
-          try {
-            // Mining step
-            this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-
-            await tx.wait({
-              timeout: TESTNET_TIMEOUT,
-            })
-
-            this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-
-            await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
-
-            return { txHash, email }
-          } catch (error) {
-            console.error("Email registration failed during wait:", error)
-            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-            throw new Error(error instanceof Error ? error.message : "Email registration failed")
-          }
-        },
-      )
-    } catch (error) {
-      console.error("Email registration failed:", error)
-      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-      throw new Error(error instanceof Error ? error.message : "Email registration failed")
+    // Handle the case where we have a pre-built TxRequest (can't use sendAndWait pattern)
+    if (options?.emailTxRequest) {
+      this.emitProveAndSend()
+      const provenTx = await this.wallet.pxe.proveTx(options.emailTxRequest)
+      const txObj = await provenTx.toTx()
+      await this.wallet.node.sendTx(txObj)
+      const tx = new SentTx(this.wallet.node, async () => txObj.getTxHash())
+      const txHash = (await tx.getTxHash()).toString()
+      this.emitMining()
+      await tx.wait({ timeout: TESTNET_TIMEOUT })
+      this.emitSuccess(txHash)
+      await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
+      return { txPromise: Promise.resolve({ txHash, email }), txHash: Promise.resolve(txHash) }
     }
+
+    const initFn = async () => {
+      console.log("calling add_email...")
+      const interaction = emailRegistry.methods.add_email(encodeJwtInput(input))
+      return { interaction, email }
+    }
+
+    const buildResult = async ({ txHash, email }: Record<string, unknown>) => {
+      await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
+      return { txHash: txHash as string, email: email as string }
+    }
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   public async changeEmail(
     currentEmail: string,
-    input: JwtInput, // TODO: add type,
+    input: JwtInput,
     preEmailHash: bigint,
     subHash: bigint,
-    account: ObsidionAccount | BaseAccount,
-    options?: SendInteractionOptions,
+    account: Account,
+    options?: MethodOptions,
   ): Promise<EmailTransactionResult> {
-    const emailRegistry = await this.getEmailRegistry()
+    const emailRegistry = await this.getEmailRegistryContract()
 
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
+    this.emitInit()
+
+    console.log("Starting email change...")
+    console.log("Account address:", account.getAddress().toString())
 
     const oldEmailHash = await this.getEmailHash(currentEmail)
+    const email = await this.decodeEmail(input)
 
-    try {
-      console.log("Starting email change...")
-      console.log("Account address:", account.getAddress().toString())
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
-      const sendOptions =
-        options ?? (await this.wallet.getDefaultPaymentOptions(account.getAddress(), false))
-
-      // Decode the new email being registered
-      const email = await this.decodeEmail(input)
-
-      return createAsyncTransaction(
-        // Initialize and send transaction
-        async () => {
-          try {
-            //this should get the status from the service
-            const call = emailRegistry
-              .withWallet(this.wallet)
-              .methods.change_email(oldEmailHash, encodeJwtInput(input))
-
-            this.emit(
-              "status",
-              QueueStatus.PROVING_AND_SENDING,
-              TransactionProgress.PROVING_AND_SENDING,
-            )
-
-            const txResponse = call.send({ ...sendOptions })
-
-            const txHash = (await txResponse.getTxHash()).toString()
-
-            return { tx: txResponse, txHash, email }
-          } catch (error) {
-            console.error("Email change initialization failed:", error)
-            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-            throw new Error(error instanceof Error ? error.message : "Email change failed")
-          }
-        },
-        // Wait for transaction completion
-        async ({ tx, txHash, email }) => {
-          try {
-            // Wait for transaction to be included in a block
-            this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-
-            await tx.wait({
-              timeout: TESTNET_TIMEOUT,
-            })
-
-            this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-
-            console.log("Updating email in registry...")
-            await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
-
-            return { txHash, email }
-          } catch (error) {
-            console.error("Email change failed during wait:", error)
-            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-            throw new Error(error instanceof Error ? error.message : "Email change failed")
-          }
-        },
-      )
-    } catch (error) {
-      console.error("Email change failed:", error)
-      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-      throw new Error(error instanceof Error ? error.message : "Email change failed")
+    const initFn = async () => {
+      const interaction = emailRegistry.methods.change_email(oldEmailHash, encodeJwtInput(input))
+      return { interaction, email }
     }
+
+    const buildResult = async ({ txHash, email }: Record<string, unknown>) => {
+      console.log("Updating email in registry...")
+      await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
+      return { txHash: txHash as string, email: email as string }
+    }
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   public async removeEmail(
     email: string,
-    account: ObsidionAccount | BaseAccount,
-    options?: SendInteractionOptions,
+    account: Account,
+    options?: MethodOptions,
   ): Promise<EmailRemoveTransactionResult> {
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
+    this.emitInit()
 
-    try {
-      const emailRegistry = await this.getEmailRegistry()
+    const emailRegistry = await this.getEmailRegistryContract()
+    const emailHash = await this.getEmailHash(email)
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
 
-      const emailHash = await this.getEmailHash(email)
-
-      const sendOptions =
-        options ?? (await this.wallet.getDefaultPaymentOptions(account.getAddress(), false))
-
-      this.emit("status", QueueStatus.SIMULATING, TransactionProgress.SIMULATING)
-
-      return createAsyncTransaction(
-        // Initialize and send transaction
-        async () => {
-          try {
-            const removeEmailCall = emailRegistry
-              .withWallet(this.wallet)
-              .methods.remove_email(emailHash)
-
-            this.emit(
-              "status",
-              QueueStatus.PROVING_AND_SENDING,
-              TransactionProgress.PROVING_AND_SENDING,
-            )
-
-            const txResponse = removeEmailCall.send({ ...sendOptions })
-
-            // Get transaction hash immediately
-            const txHash = (await txResponse.getTxHash()).toString()
-
-            return { tx: txResponse, txHash }
-          } catch (error) {
-            console.error("Failed to remove email initialization:", error)
-            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-            throw new Error(error instanceof Error ? error.message : "Failed to remove email")
-          }
-        },
-        // Wait for transaction completion
-        async ({ tx, txHash }) => {
-          try {
-            this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-
-            await tx.wait({
-              timeout: TESTNET_TIMEOUT,
-            })
-
-            this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-
-            return { txHash }
-          } catch (error) {
-            console.error("Failed to remove email during wait:", error)
-            this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-            throw new Error(error instanceof Error ? error.message : "Failed to remove email")
-          }
-        },
-      )
-    } catch (err) {
-      console.error("Failed to remove email:", err)
-      this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-      throw err
+    const initFn = async () => {
+      const interaction = emailRegistry.methods.remove_email(emailHash)
+      return { interaction }
     }
+
+    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   public async removeEmailWithProof(
     input: JwtInput,
-    account: ObsidionAccount | BaseAccount,
-    options?: SendInteractionOptions,
+    account: Account,
+    options?: MethodOptions,
   ): Promise<EmailRemoveTransactionResult> {
-    const emailRegistry = await this.getEmailRegistry()
+    const emailRegistry = await this.getEmailRegistryContract()
 
-    this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
+    this.emitInit()
 
-    const sendOptions =
-      options ?? (await this.wallet.getDefaultPaymentOptions(account.getAddress(), false))
+    const sendOptions = await this.getSendOptions(account.getAddress(), options)
     console.log("sendOptions", sendOptions)
 
-    return createAsyncTransaction(
-      async () => {
-        try {
-          const call = emailRegistry
-            .withWallet(this.wallet)
-            .methods.remove_email_with_proof(encodeJwtInput(input))
-          // Emit proving status
-          this.emit(
-            "status",
-            QueueStatus.PROVING_AND_SENDING,
-            TransactionProgress.PROVING_AND_SENDING,
-          )
+    const initFn = async () => {
+      const interaction = emailRegistry.methods.remove_email_with_proof(encodeJwtInput(input))
+      return { interaction }
+    }
 
-          const txResponse = call.send({ ...sendOptions })
+    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
-          // Get transaction hash immediately
-          const txHash = (await txResponse.getTxHash()).toString()
-
-          return { tx: txResponse, txHash }
-        } catch (error) {
-          console.error("Failed to remove email with proof initialization:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, undefined)
-          throw new Error(
-            error instanceof Error ? error.message : "Failed to remove email with proof",
-          )
-        }
-      },
-      // Wait for transaction completion
-      async ({ tx, txHash }) => {
-        try {
-          // Mining step
-          this.emit("status", QueueStatus.MINING, TransactionProgress.MINING)
-
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
-
-          this.emit("status", QueueStatus.SUCCESS, TransactionProgress.SUCCESS, txHash)
-
-          return { txHash }
-        } catch (error) {
-          console.error("Email registration failed during wait:", error)
-          this.emit("status", QueueStatus.FAILED, TransactionProgress.FAILED, txHash)
-          throw new Error(error instanceof Error ? error.message : "Email registration failed")
-        }
-      },
-    )
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   public async getRegisteredAddress(
     email: string,
-    account: ObsidionAccount | BaseAccount,
+    account: Account,
   ): Promise<string | null> {
     console.log("getRegisteredAddress: ", email, account.getAddress().toString())
     try {
-      const emailRegistry = await this.getEmailRegistry()
-
-      console.log("emailRegistry: ", emailRegistry.address.toString())
-
       // Hash the email using the same method as in the contract
       const emailHash: Fr = (await this.getEmailHash(email)) as unknown as Fr
-      //TODO: This is gross and there is no way it works
       console.log("emailHash: ", emailHash.toString())
 
-      // Query the registry
-      const preassociatedAddress = await emailRegistry.methods
-        .get_associated_address(emailHash)
-        .simulate({ from: account.getAddress() })
+      const emailRegistry = await this.getEmailRegistryContract()
+      const call = await emailRegistry.methods.get_associated_address(emailHash).getFunctionCall()
+      const preassociatedAddress = await this.wallet.simulatePublicCall(call, 'address')
+      console.log("preassociatedAddress: ", preassociatedAddress.toString())
 
-      console.log("preassociatedAddress: ", preassociatedAddress)
-
-      // Check if address has 10 or more leading zeros
+      // Check if address has 10 or more leading zeros (essentially zero address)
       const addrStr = preassociatedAddress.toString()
-      console.log("addrStr: ", addrStr)
       if (addrStr.startsWith("0x") && addrStr.slice(2).startsWith("0".repeat(10))) {
         return null
       }
 
-      const associatedAddress = preassociatedAddress ? preassociatedAddress.toString() : null
-
-      console.log("associatedAddress: ", associatedAddress)
-
-      return associatedAddress
+      return preassociatedAddress.toString()
     } catch (error) {
-      console.error("Failed to get address from registry:", error)
-      return null
+      console.log("simulatePublicCalls failed, falling back to contract instance method:", error)
+      // Fallback to contract instance method
+      try {
+        const emailRegistry = await this.getEmailRegistryContract()
+        const emailHash: Fr = (await this.getEmailHash(email)) as unknown as Fr
+
+        const preassociatedAddress = await emailRegistry.methods
+          .get_associated_address(emailHash)
+          .simulate({ from: account.getAddress() })
+
+        const addrStr = preassociatedAddress.toString()
+        if (addrStr.startsWith("0x") && addrStr.slice(2).startsWith("0".repeat(10))) {
+          return null
+        }
+        return preassociatedAddress ? preassociatedAddress.toString() : null
+      } catch (fallbackError) {
+        console.error("Fallback also failed:", fallbackError)
+        return null
+      }
     }
   }
 
@@ -490,22 +270,29 @@ export class EmailRegistryService extends EventEmitter {
     if (shouldUpdate) await this.updateContractJWK_ID(false)
   }
 
-  public async updateContractJWK_ID(init?: boolean, options?: SendInteractionOptions) {
+  public async updateContractJWK_ID(init?: boolean, options?: MethodOptions) {
     console.log("updateContractJWK_ID...")
     const hashFields = await this.fetchGooglePublicKeys()
-    const emailRegistry = await this.getEmailRegistry()
+    const emailRegistry = await this.getEmailRegistryContract()
+
+    const deployer = this.getDeployer()
+    const sendOptions = await this.getSendOptions(deployer, options)
 
     // Check each hash and add if not already whitelisted
     for (const hash of hashFields) {
       let valid = false
 
-      valid = await this.simulatePublicIsValidJwk(hash)
+      valid = await this.getIsValidJwk(hash)
 
       if (!valid) {
-        const tx = emailRegistry
-          .withWallet(this.wallet)
-          .methods.add_jwk(hash)
-          .send({ from: this.admin.getAddress(), ...options })
+        const interaction = emailRegistry.methods.add_jwk(hash)
+
+        // Profile if requested
+        if (options?.profile) {
+          await this.profileInteraction(interaction, { from: deployer })
+        }
+
+        const tx = interaction.send(sendOptions)
 
         await tx.wait({
           timeout: TESTNET_TIMEOUT,
@@ -519,7 +306,7 @@ export class EmailRegistryService extends EventEmitter {
 
     if (!init) {
       // After adding new keys, check and remove old ones
-      await this.removeOldJWK_ID(hashFields)
+      await this.removeOldJWK_ID(hashFields, options)
     }
   }
 
@@ -538,16 +325,7 @@ export class EmailRegistryService extends EventEmitter {
     await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
   }
 
-  public async is_valid_jwk(jwkId: Fr): Promise<boolean> {
-    const emailRegistry = await this.getEmailRegistry()
-    let valid
-
-    valid = await this.simulatePublicIsValidJwk(jwkId)
-
-    return valid
-  }
-
-  private async removeOldJWK_ID(googlePublicKeys: Fr[], account?: ObsidionAccount) {
+  private async removeOldJWK_ID(googlePublicKeys: Fr[], options?: MethodOptions) {
     console.log("removeOldJWK_ID...")
     const convertedCurrentGoogleKeys = googlePublicKeys.map((key) => `${key.toString()}`)
     console.log("currentGoogleKeys", convertedCurrentGoogleKeys)
@@ -564,18 +342,25 @@ export class EmailRegistryService extends EventEmitter {
     // Check each stored JWK ID and remove only the outdated ones
     for (const storedJwkId of storedJwkIds) {
       if (!convertedCurrentGoogleKeys.includes(storedJwkId)) {
-        const emailRegistry = await this.getEmailRegistry()
+        const emailRegistry = await this.getEmailRegistryContract()
 
         let isStillValid: boolean
 
-        isStillValid = await this.simulatePublicIsValidJwk(Fr.fromString(storedJwkId))
+        isStillValid = await this.getIsValidJwk(Fr.fromString(storedJwkId))
+
+        const deployer = this.getDeployer()
+        const sendOptions = await this.getSendOptions(deployer, options)
 
         if (isStillValid) {
           console.log("removing", storedJwkId)
-          const tx = emailRegistry
-            .withWallet(this.wallet)
-            .methods.remove_jwk(Fr.fromString(storedJwkId))
-            .send({ from: this.admin.getAddress() })
+          const interaction = emailRegistry.methods.remove_jwk(Fr.fromString(storedJwkId))
+
+          // Profile if requested
+          if (options?.profile) {
+            await this.profileInteraction(interaction, { from: deployer })
+          }
+
+          const tx = interaction.send(sendOptions)
 
           await tx.wait({
             timeout: TESTNET_TIMEOUT,
@@ -594,24 +379,30 @@ export class EmailRegistryService extends EventEmitter {
     })
   }
 
-  public async addAudToContract(options?: SendInteractionOptions) {
+  public async addAudToContract(options?: MethodOptions) {
     console.log("addAudToContract...")
-    //check if aud is already in the contract
     const audHashFr = Fr.fromString(processAud(this.googleClientId))
-    const emailRegistry = await this.getEmailRegistry()
+
+    const deployer = this.getDeployer()
+    const sendOptions = await this.getSendOptions(deployer, options)
 
     try {
-      const isAudInContract = await emailRegistry.methods
-        .is_aud_allowed(audHashFr)
-        .simulate({ from: this.admin.getAddress() })
+      const isAudInContract = await this.getIsAudAllowed(audHashFr)
+
       if (isAudInContract) {
         console.log("Aud already in contract")
         return
       }
 
-      const tx = emailRegistry.methods
-        .add_aud(audHashFr)
-        .send({ from: this.admin.getAddress(), ...options })
+      const emailRegistry = await this.getEmailRegistryContract()
+      const interaction = emailRegistry.methods.add_aud(audHashFr)
+
+      // Profile if requested
+      if (options?.profile) {
+        await this.profileInteraction(interaction, { from: deployer })
+      }
+
+      const tx = interaction.send(sendOptions)
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
       })
@@ -621,13 +412,20 @@ export class EmailRegistryService extends EventEmitter {
     }
   }
 
-  public async removeAudFromContract(aud: string) {
-    const emailRegistry = await this.getEmailRegistry()
+  public async removeAudFromContract(aud: string, options?: MethodOptions) {
+    const emailRegistry = await this.getEmailRegistryContract()
 
+    const deployer = this.getDeployer()
+    const sendOptions = await this.getSendOptions(deployer, options)
     try {
-      const tx = emailRegistry.methods
-        .remove_aud(Fr.fromString(processAud(aud)))
-        .send({ from: this.admin.getAddress() })
+      const interaction = emailRegistry.methods.remove_aud(Fr.fromString(processAud(aud)))
+
+      // Profile if requested
+      if (options?.profile) {
+        await this.profileInteraction(interaction, { from: deployer })
+      }
+
+      const tx = interaction.send(sendOptions)
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
       })
@@ -643,38 +441,18 @@ export class EmailRegistryService extends EventEmitter {
     return publicKeys.map((key) => Fr.fromString(key.hash))
   }
 
-  // no need for fee options as admin has fees
-  async deployEmailRegistry(options?: SendInteractionOptions) {
+  // no need for fee options as deployer has fees
+  public async deployEmailRegistry(options?: DeployOptions) {
     console.log("Deploying new registry contract...")
-
-    const artifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.emailRegistry,
-    )
-
-    const contract = EmailRegistryContract.deploy(this.wallet, artifact, this.admin.getAddress())
-
-    const deployed = await contract
-      .send({
-        from: this.admin.getAddress(),
-        ...options,
-      })
-      .deployed({
-        timeout: TESTNET_TIMEOUT,
-      })
-    this.emailRegistryAddress = deployed.address
-    console.log("Email registry deployed to address:", deployed.address)
-
-    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.emailRegistry, deployed.address)
-
-    this.emailRegistryContract = deployed
-    return deployed
+    const deployed = await this.deployContract([this.getDeployer()], options)
+    console.log("Email registry deployed to address:", deployed?.address)
+    return deployed as EmailRegistryContract
   }
 
-  async deployEmailRegistryAndInitialize(options?: SendInteractionOptions) {
+  public async deployEmailRegistryAndInitialize(options?: MethodOptions) {
     console.log("Deploying and initializing Email Registry contract...")
     // Deploy the contract
-    const emailRegistry = await this.deployEmailRegistry(options)
-    this.emailRegistryAddress = emailRegistry.address
+    const emailRegistry = await this.deployEmailRegistry(options?.sendOptions)
 
     // Initialize with Google keys
     console.log("Adding JWT keys to contract...")
@@ -696,24 +474,36 @@ export class EmailRegistryService extends EventEmitter {
     return emailHash
   }
 
-  async getPreEmailHash(email: string) {
-    const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
-    const emailFields = bytesToFields(emailBytes)
-    const preEmailHash = poseidon2Hash(emailFields)
-    return preEmailHash
+  public async getIsValidJwk(jwkId: Fr): Promise<boolean> {
+    console.log("getIsValidJwk: ", jwkId.toString())
+    const emailRegistry = await this.getEmailRegistryContract()
+    try {
+      const call = await emailRegistry.methods.is_valid_jwk(jwkId).getFunctionCall()
+      const valid = await this.wallet.simulatePublicCall(call, 'bool')
+      console.log("valid: ", valid)
+      return valid
+    } catch (error) {
+      console.log("simulatePublicCall failed, falling back:", error)
+      const valid = await emailRegistry.methods
+        .is_valid_jwk(jwkId)
+        .simulate({ from: this.getDeployer() })
+      console.log("valid (fallback): ", valid)
+      return valid
+    }
   }
 
-  private async simulatePublicIsValidJwk(jwkId: Fr): Promise<boolean> {
-    console.log("simulatePublicIsValidJwk: ", jwkId.toString())
-    const emailRegistry = await this.getEmailRegistry()
-
-    console.log("emailRegistry: ", emailRegistry.address.toString())
-
-    const valid = await emailRegistry.methods
-      .is_valid_jwk(jwkId)
-      .simulate({ from: this.admin.getAddress() })
-    console.log("valid: ", valid)
-    return valid
+  public async getIsAudAllowed(audHash: Fr): Promise<boolean> {
+    const emailRegistry = await this.getEmailRegistryContract()
+    try {
+      const call = await emailRegistry.methods.is_aud_allowed(audHash).getFunctionCall()
+      return await this.wallet.simulatePublicCall(call, 'bool')
+    } catch (error) {
+      console.log("simulatePublicCall failed, falling back:", error)
+      const result = await emailRegistry.methods
+        .is_aud_allowed(audHash)
+        .simulate({ from: this.getDeployer() })
+      return result !== 0n
+    }
   }
 
   public async decodeEmail(processedJwt: JwtInput) {
@@ -722,5 +512,12 @@ export class EmailRegistryService extends EventEmitter {
     const cleanBytes =
       nullIndex === -1 ? processedJwt.email_bytes : processedJwt.email_bytes.slice(0, nullIndex)
     return decoder.decode(cleanBytes)
+  }
+
+  private async getPreEmailHash(email: string) {
+    const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
+    const emailFields = bytesToFields(emailBytes)
+    const preEmailHash = poseidon2Hash(emailFields)
+    return preEmailHash
   }
 }

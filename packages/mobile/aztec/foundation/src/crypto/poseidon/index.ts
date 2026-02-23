@@ -1,6 +1,6 @@
 // bb-rn.js implementation - calls bb-swift via CLI for testing
 import { Buffer } from 'buffer';
-import { Fr } from '../../fields/fields.js';
+import { Fr } from '../../curves/bn254/field.js';
 import { type Fieldable, serializeToFields } from '../../serialize/serialize.js';
 import { BarretenbergNative, Fr as FrBarretenberg } from '@aztec/bb.js';
 

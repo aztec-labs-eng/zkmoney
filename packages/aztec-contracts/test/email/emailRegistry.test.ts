@@ -1,14 +1,16 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
-import { GasSettings } from "@aztec/stdlib/gas"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import path from "path"
 import {
-  setupFetchInterceptor,
   restoreFetch,
-  generateJwks,
-  generateJwt,
-  loadKeyPairs,
   setupTest,
+  GOOGLE_CLIENT_ID,
+  BACKEND_URL,
+  createJwtPayload,
+  createSecondJwtPayload,
+  createThirdJwtPayload,
+  setupJwtMocking,
+  generateMultipleJwts,
+  shouldProfile,
 } from "../utils"
 import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
@@ -20,13 +22,13 @@ import {
   JwtInput,
   prepareJwtFromGoogle,
 } from "../../src/email/utils"
-import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { EmailRegistryContract } from "../../src/artifacts/EmailRegistry"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService } from "../../src"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+
+const profile = shouldProfile()
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -49,17 +51,10 @@ const expectEmailRegistrationToFail = async (
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,
-  options?: SendInteractionOptions,
 ): Promise<SafeRegistrationResult> => {
   try {
     // Directly call the method but ensure we catch any errors immediately
-    const result = await emailRegistryService.registerEmail(
-      input,
-      preEmailHash,
-      subHash,
-      account,
-      options,
-    )
+    const result = await emailRegistryService.registerEmail(input, preEmailHash, subHash, account)
     // Must await the txPromise to see if the transaction actually succeeds or fails
     await result.txPromise
     console.log("result: ", result)
@@ -70,10 +65,6 @@ const expectEmailRegistrationToFail = async (
     return { success: false, error }
   }
 }
-
-const GOOGLE_CLIENT_ID =
-  process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
-const BACKEND_URL = "http://localhost:5010/email"
 
 // pnpm test test/email/emailRegistry.test.ts
 
@@ -98,91 +89,42 @@ describe("EmailRegistryContract", () => {
   let subHash1: bigint
   let subHash2: bigint
   let subHash3: bigint
-  let deployedAccount: BaseAccount
-  let deployedAddress: AztecAddress
   let calculatedSubHash1: string
-  let subHashBigInt1: bigint
-  let calculatedSubHash2: string
-  let subHashBigInt2: bigint
-  let calculatedSubHash3: string
-  let subHashBigInt3: bigint
-  let wallets: ObsidionAccount[]
   let contractService: ContractService
   let node: AztecNode
   let email1: string
   let email2: string
-  let deployOptions: DeployOptions
-  let userOptions: SendInteractionOptions
-  let gasSettings: GasSettings
-  let paymentMethod: SponsoredFeePaymentMethod
 
   beforeAll(async () => {
-    // JWT to sign
+    // Create JWT payloads using shared utilities
+    const jwtPayload1 = createJwtPayload()
+    const jwtPayload2 = createSecondJwtPayload(jwtPayload1)
+    // jwtPayload2 needs additional overrides for the specific test case (different issuer/iat)
     const now = Math.floor(Date.now() / 1000)
-    const jwtPayload1 = {
-      iat: now,
-      exp: now + 86400,
-      azp: "123456789-abc123.apps.googleusercontent.com",
-      picture: "https://obsidion.xyz/obsidion-logo.png",
-      jti: "abcdef123456789abcdef123456789abcdef1234",
-      iss: "https://accounts.google.com",
-      email_verified: true,
-      sub: "123456789",
-      aud: GOOGLE_CLIENT_ID,
-      email: "johnny@obsidion.xyz",
-      name: "Johnny Silverhand",
-      family_name: "Silverhand",
-      given_name: "Johnny",
-      nonce: "42",
-    }
-    const jwtPayload2 = {
-      ...jwtPayload1,
-      nonce: "69",
-      email: "goober@gmail.com",
-      name: "Goober",
-      family_name: "Goober",
-      given_name: "Goober",
-      sub: "123457890",
-      aud: GOOGLE_CLIENT_ID,
+    const jwtPayload2WithOverrides = {
+      ...jwtPayload2,
       iat: now - 1000000,
-      exp: now + 86400,
       iss: "https://accounts.googles.com",
-      email_verified: true,
-      picture: "https://obsidion.xyz/obsidion-logo.png",
-      jti: "abcdef123456789abcdef123456789abcdef1234",
     }
-    const jwtPayload3 = {
-      ...jwtPayload1,
-      nonce: "69",
-      email: "goober@gmail.com",
-    }
+    const jwtPayload3 = createThirdJwtPayload(jwtPayload1)
 
-    // Load keypairs and JWKS
-    const keyFilePath = path.join(__dirname, "../fixtures/jwks.json")
-    const keyPairs = loadKeyPairs(keyFilePath)
-    const jwks = generateJwks(keyPairs)
-    // Use the first key pair for signing
-    const signingKeyPair = keyPairs[0]
-    // Generate JWT tokens
-    jwt = generateJwt(jwtPayload1, signingKeyPair)
-    jwt2 = generateJwt(jwtPayload2, signingKeyPair)
-    jwt3 = generateJwt(jwtPayload3, signingKeyPair)
+    // Set up JWT mocking (loads keypairs, generates JWKS, intercepts Google certs)
+    const { jwt: jwt1, keyPairs } = setupJwtMocking(jwtPayload1)
+    jwt = jwt1
 
-    // Set up the fetch interceptor to intercept the google certs request
-    setupFetchInterceptor({
-      shouldIntercept: (url) => url === "https://www.googleapis.com/oauth2/v3/certs",
-      mockResponse: jwks,
-      statusCode: 200,
-    })
+    // Generate additional JWTs with the same signing key
+    const [generatedJwt2, generatedJwt3] = generateMultipleJwts(
+      [jwtPayload2WithOverrides, jwtPayload3],
+      keyPairs,
+    )
+    jwt2 = generatedJwt2
+    jwt3 = generatedJwt3
 
     const {
       node: _node,
-      pxe: _pxe,
       wallet: _wallet,
       accounts: _accounts,
       contractService: _contractService,
-      feePaymentMethod: _feePaymentMethod,
-      deployOptions: _deployOptions,
     } = await setupTest()
 
     node = _node
@@ -190,14 +132,6 @@ describe("EmailRegistryContract", () => {
     contractService = _contractService
     deployerAccount = _accounts[0]
     userAccount = _accounts[1]
-    paymentMethod = _feePaymentMethod
-    deployOptions = _deployOptions
-    userOptions = {
-      from: userAccount.getAddress(),
-      fee: {
-        paymentMethod,
-      },
-    }
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
@@ -233,11 +167,6 @@ describe("EmailRegistryContract", () => {
     subHash3 = processedJwt3Result.subHash
 
     calculatedSubHash1 = subHash1.toString()
-    subHashBigInt1 = BigInt(subHash1)
-    calculatedSubHash2 = subHash2.toString()
-    subHashBigInt2 = BigInt(subHash2)
-    calculatedSubHash3 = subHash3.toString()
-    subHashBigInt3 = BigInt(subHash3)
   })
 
   // Restore the original fetch after all tests
@@ -258,7 +187,6 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
-      deployOptions,
     )
 
     console.log("result: ", result)
@@ -282,7 +210,6 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
-      deployOptions,
     )
 
     console.log("result: ", result)
@@ -303,7 +230,6 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
-      deployOptions,
     )
 
     console.log("result: ", result)
@@ -327,7 +253,6 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
-      deployOptions,
     )
 
     console.log("result: ", result)
@@ -351,7 +276,6 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
-      deployOptions,
     )
 
     console.log("result: ", result)
@@ -375,7 +299,6 @@ describe("EmailRegistryContract", () => {
       updatedProcessedJwt,
       preEmailHash1,
       subHash1,
-      deployOptions,
     )
     console.log("result: ", result)
 
@@ -388,7 +311,7 @@ describe("EmailRegistryContract", () => {
       preEmailHash1,
       subHash1,
       userAccount,
-      userOptions,
+      { profile },
     )
 
     await result.txPromise
@@ -412,7 +335,6 @@ describe("EmailRegistryContract", () => {
       processedJwt,
       preEmailHash1,
       subHash1,
-      userOptions,
     )
     expect(result.success).toBe(false)
     if (!result.success) {
@@ -435,7 +357,7 @@ describe("EmailRegistryContract", () => {
       preEmailHash3,
       subHash3,
       userAccount,
-      userOptions,
+      { profile },
     )
     await change.txPromise
     email2 = (await change.txPromise).email
@@ -450,7 +372,7 @@ describe("EmailRegistryContract", () => {
     const address = await emailRegistryService.getRegisteredAddress(email2, userAccount)
     expect(address?.toString()).toBe(userAccount.getAddress().toString())
 
-    const remove = await emailRegistryService.removeEmail(email2, userAccount, userOptions)
+    const remove = await emailRegistryService.removeEmail(email2, userAccount, { profile })
     await remove.txPromise
 
     // Check the email is removed
@@ -467,7 +389,7 @@ describe("EmailRegistryContract", () => {
       preEmailHash1,
       subHash1,
       userAccount,
-      userOptions,
+      { profile },
     )
     await result.txPromise
     console.log("result", result)
@@ -480,9 +402,8 @@ describe("EmailRegistryContract", () => {
     // Calculate final hash using the same subHashBigInt
     const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash])
 
-    const address = await emailRegistryContract
-      .withWallet(wallet)
-      .methods.get_associated_address(finalEmailHash)
+    const address = await emailRegistryContract.methods
+      .get_associated_address(finalEmailHash)
       .simulate({ from: userAccount.getAddress() })
     console.log("address", address.toString())
     expect(address.toString()).toBe(userAccount.getAddress().toString())
@@ -500,7 +421,7 @@ describe("EmailRegistryContract", () => {
 
   //   //check first if the email is registered
   //   const address = await emailRegistryContract!
-  //     .withWallet(wallet)
+  //
   //     .methods.get_associated_address(finalEmailHash)
   //     .simulate({ from: new_account.getAddress() })
   //   console.log("address", address.toString())
@@ -512,7 +433,6 @@ describe("EmailRegistryContract", () => {
   //   //check the email is removed
   //   await expect(
   //     emailRegistryContract!
-  //       .withWallet(new_account)
   //       .methods.get_associated_address(finalEmailHash)
   //       .simulate({ from: new_account.getAddress() }),
   //   ).rejects.toThrow()
@@ -529,10 +449,9 @@ describe("EmailRegistryContract", () => {
     // Verify each key is valid in the contract
     for (const hash of hashFields) {
       // const isValid = await emailRegistryContract!
-      //   .withWallet(registryDeployer)
       //   .methods.is_valid_jwk(hash)
       //   .simulate()
-      const isValid = await emailRegistryService.is_valid_jwk(hash)
+      const isValid = await emailRegistryService.getIsValidJwk(hash)
       expect(isValid).toBe(true)
     }
   })
