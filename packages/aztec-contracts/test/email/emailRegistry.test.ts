@@ -20,6 +20,7 @@ import {
   bytesToFields,
   emailToFixedByteArray,
   JwtInput,
+  prepareJwtFromApple,
   prepareJwtFromGoogle,
 } from "../../src/email/utils"
 import { EmailRegistryContract } from "../../src/artifacts/EmailRegistry"
@@ -27,6 +28,8 @@ import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService } from "../../src"
 import { AztecNode } from "@aztec/aztec.js/node"
+import { generateAppleSignInFixture } from "../payToEmail/appleJwtGenerator"
+import { Fr } from "@aztec/aztec.js/fields"
 
 const profile = shouldProfile()
 
@@ -77,12 +80,14 @@ describe("EmailRegistryContract", () => {
   let jwt: string
   let jwt2: string
   let jwt3: string
+  let mockApple: any
   let publicKeyRegistry: PublicKeyRegistry
   let emailRegistryService: EmailRegistryService
   let emailRegistryAddress: AztecAddress
   let processedJwt: any
   let processedJwt2: any
   let processedJwt3: any
+  let processedAppleJwt: any
   let preEmailHash1: bigint
   let preEmailHash2: bigint
   let preEmailHash3: bigint
@@ -94,6 +99,7 @@ describe("EmailRegistryContract", () => {
   let node: AztecNode
   let email1: string
   let email2: string
+  let appleAccount: AccountWithSecretKey
 
   beforeAll(async () => {
     // Create JWT payloads using shared utilities
@@ -108,8 +114,14 @@ describe("EmailRegistryContract", () => {
     }
     const jwtPayload3 = createThirdJwtPayload(jwtPayload1)
 
-    // Set up JWT mocking (loads keypairs, generates JWKS, intercepts Google certs)
-    const { jwt: jwt1, keyPairs } = setupJwtMocking(jwtPayload1)
+    // Generate mock Apple JWT and keys
+    mockApple = generateAppleSignInFixture("test@apple.com")
+
+    console.log("mockApple aud", mockApple.aud)
+
+    // Set up JWT mocking (loads keypairs, generates JWKS, intercepts Google and Apple certs)
+    // Pass Apple JWKS so the Apple endpoint returns the correct keys
+    const { jwt: jwt1, keyPairs } = setupJwtMocking(jwtPayload1, undefined, mockApple.jwks)
     jwt = jwt1
 
     // Generate additional JWTs with the same signing key
@@ -132,6 +144,7 @@ describe("EmailRegistryContract", () => {
     contractService = _contractService
     deployerAccount = _accounts[0]
     userAccount = _accounts[1]
+    appleAccount = _accounts[2]
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
@@ -140,7 +153,7 @@ describe("EmailRegistryContract", () => {
       wallet,
       deployerAccount,
       BACKEND_URL,
-      GOOGLE_CLIENT_ID,
+      [GOOGLE_CLIENT_ID, mockApple.aud],
       networkID.toString(),
     )
 
@@ -156,6 +169,7 @@ describe("EmailRegistryContract", () => {
     const processedJwt1 = await prepareJwtFromGoogle(jwt, publicKeyRegistry)
     const processedJwt2Result = await prepareJwtFromGoogle(jwt2, publicKeyRegistry)
     const processedJwt3Result = await prepareJwtFromGoogle(jwt3, publicKeyRegistry)
+
     processedJwt = processedJwt1.input
     processedJwt2 = processedJwt2Result.input
     processedJwt3 = processedJwt3Result.input
@@ -172,6 +186,39 @@ describe("EmailRegistryContract", () => {
   // Restore the original fetch after all tests
   afterAll(() => {
     restoreFetch()
+  })
+
+  it.only("processes Apple JWT", async () => {
+    processedAppleJwt = await prepareJwtFromApple(
+      mockApple.fixture.authorizationCode,
+      mockApple.fixture.identityToken,
+      publicKeyRegistry,
+    )
+  })
+
+  it.only("adds the Apple JWT to the contract", async () => {
+    // Check if the jwk_id is in the contract (should have been added during deployment)
+    const jwkId = processedAppleJwt.input.jwk_id
+
+    const isJwkIdInContract = await emailRegistryService.getIsValidJwk(Fr.fromString(jwkId!))
+    expect(isJwkIdInContract).toBe(true)
+
+    const result = await emailRegistryService.registerEmail(
+      processedAppleJwt.input,
+      processedAppleJwt.emailHash,
+      processedAppleJwt.subHash,
+      appleAccount,
+      { profile },
+    )
+    await result.txPromise
+    expect(result).toBeDefined()
+
+    const address = await emailRegistryService.getRegisteredAddress(
+      processedAppleJwt.email,
+      appleAccount,
+    )
+    console.log("address", address?.toString())
+    expect(address?.toString()).toBe(appleAccount.getAddress().toString())
   })
 
   it("rejects fake email for the email bytes", async () => {
@@ -444,7 +491,7 @@ describe("EmailRegistryContract", () => {
   // Add tests to verify Google public key management
   it("has valid Google public keys", async () => {
     // Get the current Google public keys
-    const hashFields = await emailRegistryService.fetchGooglePublicKeys()
+    const hashFields = await emailRegistryService.fetchPublicKeys()
 
     // Verify each key is valid in the contract
     for (const hash of hashFields) {

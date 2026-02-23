@@ -7,8 +7,6 @@ use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
 use crate::jwt::helpers::bytes_to_fields;
 use dep::aztec::oracle::debug_log::debug_log_format;
 
-// Note: keep in sync with JS
-// TODO(security): if sub is too long, account is lost
 global JWT_SUB_MAX_LEN: u32 = 64; // UUID is 36 chars but we add some buffer to be safe
 // Note: keep in sync with JS
 global JWT_NONCE_LEN: u32 = 64; // 32 bytes
@@ -19,20 +17,20 @@ global JWT_ISS_MAX_LEN: u32 = 32;
 comptime global JWT_PAYLOAD_JSON_MAX_LEN: u32 = 768;
 global JWT_PAYLOAD_MAX_LEN: u32 = comptime { nodash::div_ceil(JWT_PAYLOAD_JSON_MAX_LEN, 3) * 4 };
 
-global AUD_BYTES: [u8; JWT_AUD_MAX_LEN] = [
-    // "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
-    49, 48, 51, 52, 48, 56, 53, 53, 51, 56, 48, 53, 49, 45, 104, 108, 117, 51, 100, 100, 54, 108,
-    48, 103, 103, 117, 111, 115, 53, 50, 112, 106, 106, 107, 110, 115, 50, 104, 48, 114, 106, 111,
-    116, 104, 113, 105, 46, 97, 112, 112, 115, 46, 103, 111, 111, 103, 108, 101, 117, 115, 101, 114,
-    99, 111, 110, 116, 101, 110, 116, 46, 99, 111, 109, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0,
-];
-
+// With Multiple, does this need to be hardcoded, or stored as hash
+// hardcode as hash is cleaner anyway
 global GOOGLE_ISS_BYTES: [u8; JWT_ISS_MAX_LEN] = [
     104, 116, 116, 112, 115, 58, 47, 47, 97, 99, 99, 111, 117, 110, 116, 115, 46, 103, 111, 111,
     103, 108, 101, 46, 99, 111, 109, 0, 0, 0, 0, 0,
 ];
+
+global APPLE_ISS_BYTES: [u8; JWT_ISS_MAX_LEN] = [
+  104, 116, 116, 112, 115,  58,  47,  47,
+   97, 112, 112, 108, 101, 105, 100,  46,
+   97, 112, 112, 108, 101,  46,  99, 111,
+  109,   0,   0,   0,   0,   0,   0,   0
+];
+
 
 //TODO: global APPLE_ISS_BYTES
 
@@ -71,18 +69,10 @@ pub fn assert_verify_jwt_payload<let N: u32>(
     let haystack: string_search::StringBody1024 =
         string_search::StringBody::new(payload_json_padded, payload_json_padded.len());
 
-    //another option is to assert the iss domain to make sure that it comes from google or apple.
     {
         let iss_bytes: [u8; JWT_ISS_MAX_LEN] = extract_jwt_payload_field_str(haystack, "iss");
-        assert(iss_bytes == GOOGLE_ISS_BYTES, "iss mismatch");
+        assert((iss_bytes == GOOGLE_ISS_BYTES) | (iss_bytes == APPLE_ISS_BYTES), "iss mismatch");
     }
-
-    //assert the aud is ours, just to make it permissioned from us in the contract
-    //we can have this option where it is hardcoded or we can allow other people to use it
-    // {
-    //     let check_aud_bytes: [u8; JWT_AUD_MAX_LEN] = extract_jwt_payload_field_str(haystack, "aud");
-    //     assert(check_aud_bytes == AUD_BYTES, "aud mismatch");
-    // }
 
     {
         //verify email
@@ -167,6 +157,8 @@ pub fn compute_aud_hash<let N: u32>(payload_json_padded: [u8; N]) -> Field {
     let aud_hash = dep::poseidon::poseidon2::Poseidon2::hash(aud_fields, JWT_AUD_MAX_LEN);
     aud_hash
 }
+
+
 
 fn extract_jwt_payload_field_str<let N: u32, let H: u32>(
     haystack: string_search::StringBody1024,

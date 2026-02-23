@@ -14,9 +14,17 @@ import {
   setupJwtMocking,
   GOOGLE_CLIENT_ID,
   BACKEND_URL,
+  APPLE_AUD,
 } from "../utils"
 import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, Visibility } from "../../src"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  prepareJwtFromApple,
+  PublicKeyRegistry,
+  TokenService,
+  Visibility,
+} from "../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkParams, PaylinkService } from "../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -28,6 +36,7 @@ import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
+import { generateAppleSignInFixture } from "../payToEmail/appleJwtGenerator"
 
 describe("e2e Email Paylink Service", () => {
   let wallet: ObsidionWalletTest
@@ -50,14 +59,24 @@ describe("e2e Email Paylink Service", () => {
   let tokenArtifact: ContractArtifact
   let jwt: string
   let commitment: FieldLike
+  let processedAppleJwt: any
+  let generatedAppleFixture: ReturnType<typeof generateAppleSignInFixture>
 
   const recipientEmail = "johnny@obsidion.xyz"
 
   beforeAll(async () => {
     // Setup JWT mocking before wallet/account setup
     const jwtPayload = createJwtPayload(recipientEmail)
-    const { jwt: _jwt } = setupJwtMocking(jwtPayload)
+    generatedAppleFixture = generateAppleSignInFixture("test@apple.com")
+
+    const { jwt: _jwt } = setupJwtMocking(jwtPayload, undefined, generatedAppleFixture.jwks)
     jwt = _jwt
+
+    processedAppleJwt = await prepareJwtFromApple(
+      generatedAppleFixture.fixture.authorizationCode,
+      generatedAppleFixture.fixture.identityToken,
+      new PublicKeyRegistry(),
+    )
 
     const {
       wallet: _wallet,
@@ -97,7 +116,7 @@ describe("e2e Email Paylink Service", () => {
       wallet,
       deployerAccount,
       BACKEND_URL,
-      GOOGLE_CLIENT_ID,
+      [GOOGLE_CLIENT_ID, APPLE_AUD],
       networkID.toString(),
     )
 
@@ -113,6 +132,23 @@ describe("e2e Email Paylink Service", () => {
       contractService,
       emailRegistryAddress,
       paylinkStorageClient,
+    )
+
+    // Set up the receiver PXE and paylink service
+    const receiverSetup = await setupAdditionalPXE(node)
+    recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
+    receiverWallet = receiverSetup.wallet
+    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount)
+    await receiverWallet.pxe.registerContract({
+      instance: tokenInstance,
+      artifact: tokenArtifact,
+    })
+    receiverPaylinkService = new PaylinkService(
+      receiverWallet,
+      recipientAccount,
+      receiverTokenService,
+      contractService,
+      emailRegistryAddress,
     )
 
     // Mint tokens for the sender
@@ -155,28 +191,6 @@ describe("e2e Email Paylink Service", () => {
   })
 
   it("parses the paylink url", async () => {
-    const receiverSetup = await setupAdditionalPXE(node)
-    recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
-    receiverWallet = receiverSetup.wallet
-
-    // Create a new token service for the receiver
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount)
-
-    // Register the token in the receiver's PXE
-    await receiverWallet.pxe.registerContract({
-      instance: tokenInstance,
-      artifact: tokenArtifact,
-    })
-
-    // Create the receiver's paylink service (with email registry address)
-    receiverPaylinkService = new PaylinkService(
-      receiverWallet,
-      recipientAccount,
-      receiverTokenService,
-      contractService,
-      emailRegistryAddress,
-    )
-
     decryptedParams = await PaylinkService.parsePaylinkUrl(paymentLink)
     expect(decryptedParams).toBeDefined()
   })
@@ -197,7 +211,10 @@ describe("e2e Email Paylink Service", () => {
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.sendToEmail,
       decryptedParams,
-      jwt,
+      {
+        provider: "google",
+        jwt: jwt,
+      },
       token,
     )
 
@@ -206,5 +223,64 @@ describe("e2e Email Paylink Service", () => {
 
     console.log("claimResult: ", claimResult)
     expect(claimResult).toBeDefined()
+  })
+
+  it("creates the paylink contract with Apple JWT", async () => {
+    const appleCommitment = await paylinkService.computeCommitmentHash(
+      DEFAULT_CONTRACTS.sendToEmail,
+      { email: "test@apple.com" },
+    )
+    expect(appleCommitment).toBeDefined()
+    const applePaylinkParams = await paylinkService.createPaylinkContract(
+      {
+        amount: 1000000n,
+        hash: appleCommitment,
+        token: token,
+        registry_address: emailRegistryAddress,
+        from_claimable: BigInt(Math.floor(Date.now() / 1000)),
+        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+      },
+      DEFAULT_CONTRACTS.sendToEmail,
+    )
+    expect(applePaylinkParams).toBeDefined()
+    const applePaymentLink = await paylinkService.generatePaymentLink(applePaylinkParams)
+    expect(applePaymentLink).toBeDefined()
+
+    // parse the apple paylink url
+    const appleDecryptedParams = await PaylinkService.parsePaylinkUrl(applePaymentLink)
+    expect(appleDecryptedParams).toBeDefined()
+
+    console.log("processedAppleJWT: ", processedAppleJwt.input)
+
+    // receiver balance
+    const receiverBalance = await receiverTokenService.getPrivateBalance(
+      token,
+      recipientAccount.getAddress(),
+    )
+
+    // claim the apple paylink
+    const appleClaimResult = await receiverPaylinkService.claimPaylink(
+      DEFAULT_CONTRACTS.sendToEmail,
+      appleDecryptedParams,
+      {
+        provider: "apple",
+        jwt: generatedAppleFixture.fixture.identityToken,
+        authorizationCode: generatedAppleFixture.fixture.authorizationCode,
+      },
+      token,
+    )
+    expect(appleClaimResult).toBeDefined()
+    await appleClaimResult.txHash
+    await appleClaimResult.txPromise
+    console.log("appleClaimResult: ", appleClaimResult)
+    expect(appleClaimResult).toBeDefined()
+
+    // balance after the claim
+    const balanceAfter = await receiverTokenService.getPrivateBalance(
+      token,
+      recipientAccount.getAddress(),
+    )
+
+    expect(balanceAfter).toBeGreaterThan(receiverBalance)
   })
 })

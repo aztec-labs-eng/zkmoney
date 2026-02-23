@@ -10,10 +10,12 @@ import { setupFetchInterceptor } from "./customizableFetchInterceptor.js"
 
 export const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
+export const APPLE_AUD = process.env.APPLE_AUD || "signin.obsidion.xyz"
 
 export const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
 
 export const GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
+export const APPLE_CERTS_URL = "https://appleid.apple.com/auth/keys"
 
 export const LONG_TIMEOUT = 300_000 // 5 minutes for cross-PXE operations
 
@@ -97,17 +99,20 @@ export interface JwtMockingResult {
   jwt: string
   keyPairs: KeyPair[]
   jwks: { keys: any[] }
+  restoreFetch: () => void
 }
 
 /**
  * Sets up JWT mocking for tests - loads keypairs, generates JWKS, and intercepts Google certs requests
  * @param jwtPayload - The JWT payload to sign
  * @param fixturesDir - Optional custom fixtures directory (defaults to test/fixtures)
- * @returns The generated JWT string, keypairs, and JWKS
+ * @param appleJwks - Optional Apple JWKS to return for Apple certs endpoint
+ * @returns The generated JWT string, keypairs, JWKS, and restore function
  */
 export const setupJwtMocking = (
   jwtPayload: JwtPayload,
   fixturesDir?: string,
+  appleJwks?: { keys: any[] },
 ): JwtMockingResult => {
   const keyFilePath = fixturesDir
     ? path.join(fixturesDir, "jwks.json")
@@ -118,23 +123,26 @@ export const setupJwtMocking = (
   const signingKeyPair = keyPairs[0]
   const jwt = generateJwt(jwtPayload, signingKeyPair)
 
-  setupFetchInterceptor({
-    shouldIntercept: (url) => url === GOOGLE_CERTS_URL,
-    mockResponse: jwks,
+  const { restoreFetch } = setupFetchInterceptor({
+    shouldIntercept: (url) => url === GOOGLE_CERTS_URL || url === APPLE_CERTS_URL,
+    mockResponse: (url: any) => {
+      // Return Apple keys if URL is Apple and appleJwks is provided, otherwise return Google keys
+      if (url === APPLE_CERTS_URL && appleJwks) {
+        return appleJwks
+      }
+      return jwks
+    },
     statusCode: 200,
   })
 
-  return { jwt, keyPairs, jwks }
+  return { jwt, keyPairs, jwks, restoreFetch }
 }
 
 /**
  * Generates multiple JWT tokens from payloads using the same signing key
  * Useful when tests need multiple JWTs with different payloads
  */
-export const generateMultipleJwts = (
-  payloads: JwtPayload[],
-  keyPairs: KeyPair[],
-): string[] => {
+export const generateMultipleJwts = (payloads: JwtPayload[], keyPairs: KeyPair[]): string[] => {
   const signingKeyPair = keyPairs[0]
   return payloads.map((payload) => generateJwt(payload, signingKeyPair))
 }

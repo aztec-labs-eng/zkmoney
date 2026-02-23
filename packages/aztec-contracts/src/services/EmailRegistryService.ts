@@ -29,19 +29,19 @@ export const JWK_UPDATE_INTERVAL = 60 * 60 * 1000 // 1 hour
 
 export class EmailRegistryService extends ServiceContractBase {
   private emailRegistryStoreClient: EmailRegistryStoreClient
-  private googleClientId: string
+  private audIds: string[]
 
   constructor(
     wallet: ObsidionWallet,
     deployer: BaseAccount | undefined,
     backendUrl: string,
-    googleClientId: string,
+    audIds: string[],
     networkId: string,
     emailRegistryAddress?: AztecAddress,
   ) {
     super(DEFAULT_CONTRACTS.emailRegistry, wallet, emailRegistryAddress, deployer)
     this.emailRegistryStoreClient = new EmailRegistryStoreClient(backendUrl, networkId)
-    this.googleClientId = googleClientId
+    this.audIds = audIds
   }
 
   public async getEmailRegistryContract(): Promise<EmailRegistryContract> {
@@ -209,10 +209,7 @@ export class EmailRegistryService extends ServiceContractBase {
     })
   }
 
-  public async getRegisteredAddress(
-    email: string,
-    account: Account,
-  ): Promise<string | null> {
+  public async getRegisteredAddress(email: string, account: Account): Promise<string | null> {
     console.log("getRegisteredAddress: ", email, account.getAddress().toString())
     try {
       // Hash the email using the same method as in the contract
@@ -221,7 +218,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
       const emailRegistry = await this.getEmailRegistryContract()
       const call = await emailRegistry.methods.get_associated_address(emailHash).getFunctionCall()
-      const preassociatedAddress = await this.wallet.simulatePublicCall(call, 'address')
+      const preassociatedAddress = await this.wallet.simulatePublicCall(call, "address")
       console.log("preassociatedAddress: ", preassociatedAddress.toString())
 
       // Check if address has 10 or more leading zeros (essentially zero address)
@@ -272,7 +269,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
   public async updateContractJWK_ID(init?: boolean, options?: MethodOptions) {
     console.log("updateContractJWK_ID...")
-    const hashFields = await this.fetchGooglePublicKeys()
+    const hashFields = await this.fetchPublicKeys()
     const emailRegistry = await this.getEmailRegistryContract()
 
     const deployer = this.getDeployer()
@@ -381,32 +378,33 @@ export class EmailRegistryService extends ServiceContractBase {
 
   public async addAudToContract(options?: MethodOptions) {
     console.log("addAudToContract...")
-    const audHashFr = Fr.fromString(processAud(this.googleClientId))
-
     const deployer = this.getDeployer()
     const sendOptions = await this.getSendOptions(deployer, options)
 
     try {
-      const isAudInContract = await this.getIsAudAllowed(audHashFr)
+      for (const aud of this.audIds) {
+        const audHashFr = Fr.fromString(processAud(aud))
+        const isInContract = await this.getIsAudAllowed(audHashFr)
+        if (isInContract) {
+          console.log(`Aud ${aud} already in contract, skipping`)
+          continue
+        }
 
-      if (isAudInContract) {
-        console.log("Aud already in contract")
-        return
+        const emailRegistry = await this.getEmailRegistryContract()
+        const interaction = emailRegistry.methods.add_aud(audHashFr)
+
+        // Profile if requested
+        if (options?.profile) {
+          await this.profileInteraction(interaction, { from: deployer })
+        }
+
+        const tx = interaction.send(sendOptions)
+        await tx.wait({
+          timeout: TESTNET_TIMEOUT,
+        })
+        console.log(`Aud added: ${aud}`)
       }
-
-      const emailRegistry = await this.getEmailRegistryContract()
-      const interaction = emailRegistry.methods.add_aud(audHashFr)
-
-      // Profile if requested
-      if (options?.profile) {
-        await this.profileInteraction(interaction, { from: deployer })
-      }
-
-      const tx = interaction.send(sendOptions)
-      await tx.wait({
-        timeout: TESTNET_TIMEOUT,
-      })
-      console.log("Aud added to contract")
+      console.log("Aud(s) updated in contract", this.audIds.length)
     } catch (error) {
       console.error("Error adding aud to contract:", error)
     }
@@ -435,10 +433,10 @@ export class EmailRegistryService extends ServiceContractBase {
     }
   }
 
-  public async fetchGooglePublicKeys(): Promise<Fr[]> {
+  public async fetchPublicKeys(): Promise<Fr[]> {
     const publicKeyRegistry = new PublicKeyRegistry()
     const publicKeys = await publicKeyRegistry.getPublicKeys()
-    return publicKeys.map((key) => Fr.fromString(key.hash))
+    return publicKeys.map((key) => Fr.fromString(key.jwk_id!))
   }
 
   // no need for fee options as deployer has fees
@@ -479,7 +477,7 @@ export class EmailRegistryService extends ServiceContractBase {
     const emailRegistry = await this.getEmailRegistryContract()
     try {
       const call = await emailRegistry.methods.is_valid_jwk(jwkId).getFunctionCall()
-      const valid = await this.wallet.simulatePublicCall(call, 'bool')
+      const valid = await this.wallet.simulatePublicCall(call, "bool")
       console.log("valid: ", valid)
       return valid
     } catch (error) {
@@ -496,7 +494,7 @@ export class EmailRegistryService extends ServiceContractBase {
     const emailRegistry = await this.getEmailRegistryContract()
     try {
       const call = await emailRegistry.methods.is_aud_allowed(audHash).getFunctionCall()
-      return await this.wallet.simulatePublicCall(call, 'bool')
+      return await this.wallet.simulatePublicCall(call, "bool")
     } catch (error) {
       console.log("simulatePublicCall failed, falling back:", error)
       const result = await emailRegistry.methods
