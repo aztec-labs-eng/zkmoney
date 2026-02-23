@@ -261,7 +261,7 @@ export const useIdentityRegistry = () => {
           return false
         }
         // Initialize queue service
-        const newQueueId = await transactionService.startTrackingTx(
+        newQueueId = await transactionService.startTrackingTx(
           IDAction.ADD,
           await getEstTime(),
           identityRegistryService,
@@ -334,7 +334,7 @@ export const useIdentityRegistry = () => {
           return false
         }
         // Initialize queue service
-        const newQueueId = await transactionService.startTrackingTx(
+        newQueueId = await transactionService.startTrackingTx(
           IDAction.REMOVE_ADDRESS,
           await getEstTime(),
           identityRegistryService,

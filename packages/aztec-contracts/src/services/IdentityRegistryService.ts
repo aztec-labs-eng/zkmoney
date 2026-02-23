@@ -152,23 +152,13 @@ export class IdentityRegistryService extends EventEmitter {
     }
   }
 
-  public async checkOtherUserZkID(address: AztecAddress): Promise<boolean> {
-    const identityRegistry = await this.getIdentityRegistry()
-    if (!identityRegistry) {
-      throw new Error("Identity registry not found")
-    }
-    const args = [address.toField()]
-    const valid = await this.simulateIsValidAddress(args, identityRegistry.address)
-    return valid
-  }
-
-  public async checkExistingzkID(account: ObsidionAccount): Promise<boolean> {
+  public async checkExistingzkID(address: AztecAddress): Promise<boolean> {
     const identityRegistry = await this.getIdentityRegistry()
     if (!identityRegistry) {
       throw new Error("Identity registry not found")
     }
     try {
-      const args = [account.getAddress().toField()]
+      const args = [address.toField()]
       const valid = await this.simulateIsValidAddress(args, identityRegistry.address)
       return valid
     } catch (error) {
