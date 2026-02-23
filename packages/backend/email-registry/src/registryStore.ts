@@ -3,7 +3,12 @@ import { Result, ok, err } from "neverthrow"
 import { db } from "./db/index.js"
 import { jwkIds, subHashMappings } from "./db/schema.js"
 import { logger } from "./utils/logger.js"
-import { jwkIdSchema, subHashMappingSchema, getSubHashMappingSchema, bigIntStringSchema } from "./utils/validationHelper"
+import {
+  jwkIdSchema,
+  subHashMappingSchema,
+  getSubHashMappingSchema,
+  bigIntStringSchema,
+} from "./utils/validationHelper"
 
 type JwkId = {
   id: bigint
@@ -24,7 +29,7 @@ export type RegistryStoreError = {
 }
 
 // TODO: make sure that the schema is using bigints and not strings
-class RegistryStore2 {
+class RegistryStore {
   static async addJwkId(
     jwkId: bigint,
     networkId: string,
@@ -184,7 +189,11 @@ class RegistryStore2 {
       })
     }
 
-    const { emailHash: validatedEmailHash, subHash: validatedSubHash, networkId: validatedNetworkId } = validationResult.data
+    const {
+      emailHash: validatedEmailHash,
+      subHash: validatedSubHash,
+      networkId: validatedNetworkId,
+    } = validationResult.data
 
     logger.log(`Adding subHash mapping to store for network ${validatedNetworkId.slice(0, 8)}:`, {
       emailHash: validatedEmailHash,
@@ -320,7 +329,9 @@ class RegistryStore2 {
 
       const exists = results.length > 0
       logger.log(
-        `EmailHash ${validatedEmailHash} ${exists ? "exists" : "does not exist"} on network ${validatedNetworkId.slice(0, 8)}`,
+        `EmailHash ${validatedEmailHash} ${
+          exists ? "exists" : "does not exist"
+        } on network ${validatedNetworkId.slice(0, 8)}`,
       )
 
       return ok(exists)
@@ -335,4 +346,4 @@ class RegistryStore2 {
   }
 }
 
-export default RegistryStore2
+export default RegistryStore

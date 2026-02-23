@@ -1,5 +1,10 @@
 // Remove an audience (AUD) from the Email Registry contract
-import { ObsidionWallet } from "../../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
+// Deploy and initialize the Email Registry contract with initial AUD and JWKs
+
+import dotenv from "dotenv"
+dotenv.config()
+
+import type { ObsidionWalletTest } from "../../../../aztec-contracts/src/index.js"
 import type { ContractService } from "../../../../aztec-contracts/src/services/contractService/ContractService.js"
 import { EmailRegistryServer } from "../services/EmailRegistryServer.js"
 import { placeholder } from "./placeholder.js"
@@ -19,13 +24,12 @@ async function main(): Promise<void> {
   }
 
   // TODO: This will be replaced by the fee wallet, which we will initialize
-  const { wallet, adminAccount, contractService } = await placeholder()
+  const { wallet, adminAccount } = await placeholder()
 
   const emailRegistry = new EmailRegistryServer(
-    wallet as unknown as ObsidionWallet,
+    wallet as unknown as ObsidionWalletTest,
     adminAccount,
     networkId,
-    contractService as unknown as ContractService,
   )
 
   try {

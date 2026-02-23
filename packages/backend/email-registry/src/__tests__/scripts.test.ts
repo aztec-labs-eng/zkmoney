@@ -10,6 +10,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { processAud } from "../../../../aztec-contracts/src/email/utils.js"
 import { placeholder } from "../scripts/placeholder.js"
 import type { ContractService } from "../../../../aztec-contracts/src/services/contractService/ContractService.js"
+import { JWKSyncService } from "../services/JWKSyncService.js"
 
 // Test configuration
 const GOOGLE_CLIENT_ID = "test-client-id.apps.googleusercontent.com"
@@ -22,6 +23,8 @@ describe("Email Registry Scripts", () => {
   let adminAccount: AccountWithSecretKey
   let emailRegistryServer: EmailRegistryServer
   let contractService: ContractService
+  let jwkSyncService: JWKSyncService
+
   beforeAll(async () => {
     // Setup Aztec node and wallet
     const {
@@ -40,6 +43,8 @@ describe("Email Registry Scripts", () => {
       NETWORK_ID,
       contractService,
     )
+
+    jwkSyncService = new JWKSyncService(emailRegistryServer)
   }, 120000)
 
   afterAll(async () => {
@@ -124,14 +129,14 @@ describe("Email Registry Scripts", () => {
 
     it("should update JWK IDs from Google public keys (update_jwk.ts)", async () => {
       // Fetch current Google public keys
-      const googleKeys = await emailRegistryServer.fetchGooglePublicKeys()
+      const googleKeys = await jwkSyncService.fetchGooglePublicKeys(false)
       expect(googleKeys.length).toBeGreaterThan(0)
 
       // Update the contract with current keys
-      await emailRegistryServer.updateContractJWK_ID(false)
+      await jwkSyncService.syncJwkKeys()
 
       // Verify at least one key is valid in the contract
-      const isValid = await emailRegistryServer.simulatePublicIsValidJwk(googleKeys[0])
+      const isValid = await emailRegistryServer.simulatePublicIsValidJwk(BigInt(googleKeys[0]))
       expect(isValid).toBe(true)
     }, 180000)
 
@@ -148,7 +153,7 @@ describe("Email Registry Scripts", () => {
       await addTx.wait({ timeout: 120000 })
 
       // Verify it was added
-      let isValid = await emailRegistryServer.simulatePublicIsValidJwk(testJwkId)
+      let isValid = await emailRegistryServer.simulatePublicIsValidJwk(BigInt(testJwkId.toString()))
       expect(isValid).toBe(true)
 
       // Now remove it (simulating the remove_jwk.ts script)
@@ -160,7 +165,7 @@ describe("Email Registry Scripts", () => {
       await removeTx.wait({ timeout: 120000 })
 
       // Verify it was removed
-      isValid = await emailRegistryServer.simulatePublicIsValidJwk(testJwkId)
+      isValid = await emailRegistryServer.simulatePublicIsValidJwk(BigInt(testJwkId.toString()))
       expect(isValid).toBe(false)
     }, 180000)
   })

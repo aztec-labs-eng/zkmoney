@@ -3,7 +3,13 @@
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { ContractService, DEFAULT_CONTRACTS, EmailRegistryContract, ObsidionWallet, ObsidionWalletTest, processAud, TESTNET_TIMEOUT } from "../../../../aztec-contracts/src"
+import { ObsidionWallet } from "../../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
+import { ObsidionWalletTest } from "../../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { ContractService } from "../../../../aztec-contracts/src/services/contractService/ContractService.js"
+import { DEFAULT_CONTRACTS } from "../../../../aztec-contracts/src/services/contractService/constants.js"
+import { EmailRegistryContract } from "../../../../aztec-contracts/src/artifacts/EmailRegistry.js"
+import { processAud } from "../../../../aztec-contracts/src/email/utils.js"
+import { TESTNET_TIMEOUT } from "../../../../aztec-contracts/src/utils/constants.js"
 
 // This will include the admin functions, such as deployment, updating the contract, adding and removing JWKs / AUDs.
 
@@ -12,7 +18,6 @@ import { ContractService, DEFAULT_CONTRACTS, EmailRegistryContract, ObsidionWall
 
 // I suppose the reason we have the store of the keys in the DB is to know which
 // ones to remove, otherwise you would not know how to access them,
-
 
 let contractRegistrationInProgress = false
 
@@ -166,9 +171,7 @@ export class EmailRegistryServer {
     const audHash = processAud(aud)
 
     try {
-      const tx = emailRegistry.methods
-        .remove_aud(audHash)
-        .send({ from: this.admin.getAddress() })
+      const tx = emailRegistry.methods.remove_aud(audHash).send({ from: this.admin.getAddress() })
       await tx.wait({
         timeout: TESTNET_TIMEOUT,
       })
@@ -182,7 +185,7 @@ export class EmailRegistryServer {
    * Deploys a new instance of the Email Registry contract
    * @param options - The payment options to use for the transaction
    */
-  async deployEmailRegistry(options?: SendInteractionOptions) : Promise<EmailRegistryContract> {
+  async deployEmailRegistry(options?: SendInteractionOptions): Promise<EmailRegistryContract> {
     console.log("Deploying new registry contract...")
 
     const artifact = await this.contractService.getArtifactForContract(
@@ -225,6 +228,5 @@ export class EmailRegistryServer {
     return emailRegistry
   }
 
- // TODO: Add upgrade logic
+  // TODO: Add upgrade logic
 }
-

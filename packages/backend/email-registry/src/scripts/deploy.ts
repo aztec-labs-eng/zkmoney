@@ -1,6 +1,10 @@
 // Deploy and initialize the Email Registry contract with initial AUD and JWKs
 
+import dotenv from "dotenv"
+dotenv.config()
+
 import { ObsidionWallet } from "../../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
+import type { ContractService } from "../../../../aztec-contracts/src/services/contractService/ContractService.js"
 import { EmailRegistryServer } from "../services/EmailRegistryServer.js"
 import { placeholder } from "./placeholder.js"
 // TODO: This will be replaced by the fee wallet
@@ -18,12 +22,13 @@ async function main(): Promise<void> {
   }
 
   // TODO: This will be replaced by the fee wallet, which we will initialize
-  const { wallet, adminAccount } = await placeholder()
+  const { wallet, adminAccount, contractService } = await placeholder()
 
   const emailRegistry = new EmailRegistryServer(
     wallet as unknown as ObsidionWallet,
     adminAccount,
     networkId,
+    contractService as unknown as ContractService,
   )
 
   try {

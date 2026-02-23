@@ -1,6 +1,6 @@
 import { EmailRegistryServer } from "./EmailRegistryServer"
 import { PublicKeyRegistry } from "@obsidion/sdk"
-import RegistryStore2 from "../registryStore.js"
+import RegistryStore from "../registryStore.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
 type SortedKeys = {
@@ -94,7 +94,7 @@ export class JWKSyncService {
 
   // Get the keys from the db
   public async fetchKeysFromDb(): Promise<bigint[]> {
-    const keysResult = await RegistryStore2.getJwkIds(this.emailRegistryServer.networkId)
+    const keysResult = await RegistryStore.getJwkIds(this.emailRegistryServer.networkId)
     console.log(keysResult)
     if (keysResult.isErr()) {
       throw new Error(keysResult.error.message)
@@ -134,7 +134,7 @@ export class JWKSyncService {
         await this.emailRegistryServer.addJWK(key, options)
 
         // Add the key to the db once added to the contract
-        const addResult = await RegistryStore2.addJwkId(key, this.emailRegistryServer.networkId)
+        const addResult = await RegistryStore.addJwkId(key, this.emailRegistryServer.networkId)
         if (addResult.isErr()) {
           console.log("Error adding JWK ID to db:", addResult.error)
           // TODO: early return or throw some error?
@@ -162,7 +162,7 @@ export class JWKSyncService {
 
         // Remove the key from the db
         // TODO: figure out if string or bigint
-        const removeResult = await RegistryStore2.removeJwkId(
+        const removeResult = await RegistryStore.removeJwkId(
           key,
           this.emailRegistryServer.networkId,
         )

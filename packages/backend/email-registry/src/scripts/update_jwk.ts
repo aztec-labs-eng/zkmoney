@@ -1,4 +1,7 @@
 // Update JWK IDs from Google public keys - adds new keys and removes outdated ones
+import dotenv from "dotenv"
+dotenv.config()
+
 import { ObsidionWallet } from "../../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
 import type { ContractService } from "../../../../aztec-contracts/src/services/contractService/ContractService.js"
 import { EmailRegistryServer } from "../services/EmailRegistryServer.js"

@@ -1,4 +1,5 @@
 // Remove a specific JWK ID from the Email Registry contract
+// TODO: do we need to include the address in the script?
 
 import { ObsidionWallet } from "../../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
 import { EmailRegistryServer } from "../services/EmailRegistryServer.js"
@@ -20,13 +21,12 @@ async function main(): Promise<void> {
   }
 
   // TODO: This will be replaced by the fee wallet, which we will initialize
-  const { wallet, adminAccount, contractService } = await placeholder()
+  const { wallet, adminAccount } = await placeholder()
 
   const emailRegistry = new EmailRegistryServer(
     wallet as unknown as ObsidionWallet,
     adminAccount,
     networkId,
-    contractService as unknown as ContractService,
   )
 
   try {
