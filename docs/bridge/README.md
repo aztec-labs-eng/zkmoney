@@ -622,6 +622,15 @@ combining both signatures into one:
 - Gas price circuit breakers
 - Token allowlists
 
+### 6. Deposit From EVM L2s (Auto-Sweep → Bridge to L1 → Aztec)
+
+Extend the relayer + EIP-7702 “delegated EOA” pattern to supported **EVM L2s** (starting with
+Arbitrum/Base): users send funds to the **same deposit address** on L2, the L2 relayer auto-sweeps to
+bridge **L2→L1** back to that same address, and then the existing L1 relayer completes the
+L1→Aztec flow.
+
+See `DEPOSIT-FROM-L2.md`.
+
 ---
 
 ## Repository Structure

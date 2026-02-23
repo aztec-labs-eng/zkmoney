@@ -1,6 +1,7 @@
 # Paylink Internals and Flavor-Specific Behavior
 
 This document explains how paylinks work in this codebase, based on:
+
 - Integration and e2e tests in `packages/aztec-contracts/test/payToEmail`
 - The paylink service layer in `packages/aztec-contracts/src/services`
 - Paylink processor architecture in `packages/aztec-contracts/src/services/paylink`
@@ -8,11 +9,13 @@ This document explains how paylinks work in this codebase, based on:
 ## Scope
 
 The paylink system supports 3 commitment/verification flavors:
+
 - `email` -> `sendToEmail` contract
 - `zkp_name` -> `zkpEscrow` contract
 - `twitter` -> `twitter_tls` contract
 
 At a high level, all flavors follow the same lifecycle:
+
 1. Compute a commitment hash from user identity data.
 2. Create escrow-like contract state funded with tokens.
 3. Build a sharable paylink URL that contains only a storage key + AES key.
@@ -25,6 +28,7 @@ At a high level, all flavors follow the same lifecycle:
 ### 1) Commitment computation
 
 `PaylinkService.computeCommitmentHash(type, input)` delegates to a processor:
+
 - `EmailPaylinkProcessor`
 - `NamePaylinkProcessor`
 - `TwitterPaylinkProcessor`
@@ -34,6 +38,7 @@ Processor selection is handled by `PaylinkProcessorFactory`.
 ### 2) Contract creation
 
 `PaylinkService.createPaylinkContract(...)`:
+
 - Resolves contract artifact by flavor.
 - Builds/registers a contract instance using a random secret.
 - Creates token transfer auth witness so constructor can transfer funds.
@@ -45,6 +50,7 @@ Processor selection is handled by `PaylinkProcessorFactory`.
 ### 3) Link generation and backend storage
 
 `PaylinkService.generatePaymentLink(params)`:
+
 - AES-128-CBC encrypts JSON payload (with random IV).
 - Hashes encrypted blob with SHA-256 and truncates to 14 bytes (112 bits).
 - Stores encrypted blob in paylink storage backend under truncated hash key.
@@ -52,11 +58,13 @@ Processor selection is handled by `PaylinkProcessorFactory`.
   - `https://claim.zk.money/{encodedHash}#{encodedAesKey}`
 
 Important detail:
+
 - `toBase58`/`fromBase58` are currently base64url placeholders, not true base58.
 
 ### 4) Link parse and decryption
 
 `PaylinkService.parsePaylinkUrl(url)`:
+
 - Parses path hash + fragment key.
 - Fetches encrypted payload by hash from storage backend.
 - Recomputes truncated hash to detect tampering.
@@ -65,6 +73,7 @@ Important detail:
 ### 5) Claim status model (shared pattern)
 
 A paylink is treated as claimed if its paylink note nullifier exists in nullifier tree:
+
 1. Read constructor tx effect.
 2. Take first note hash (`noteHashes[0]`) as paylink note hash.
 3. Derive app nullifier key from contract secret + contract address.
@@ -98,6 +107,7 @@ If leaf exists: claimed. If not: unclaimed.
 ### Tested behavior
 
 From `payToEmail.test.ts`:
+
 - Sender can create pay-to-email escrow and balance decreases by expected amount.
 - Registered recipient can receive direct send.
 - Wrong person claim attempt fails.
@@ -131,6 +141,7 @@ From `payToEmail.test.ts`:
 ### Tested behavior
 
 From `ZKPEscrow.test.ts`:
+
 - Name formatting and disclose mask/bytes are validated.
 - Parameter commitment (name hash) is computed and used in constructor.
 - Escrow creation path proves/sends constructor and captures ciphertext.
@@ -167,6 +178,7 @@ From `ZKPEscrow.test.ts`:
 ### Tested behavior
 
 From `twitterZKTLS.test.ts`:
+
 - Valid fixture attestation parses and verifies.
 - Incorrect attestation fails claim simulation (`Incorrect ID to Claim Payment`).
 - Correct attestation claims successfully.
@@ -174,6 +186,7 @@ From `twitterZKTLS.test.ts`:
 - Claim status flips from `false` to `true` after claim.
 
 From `e2ePaylinkService.test.ts`:
+
 - End-to-end for `twitter` flavor includes:
   - commitment creation,
   - paylink contract creation,
@@ -185,21 +198,23 @@ From `e2ePaylinkService.test.ts`:
 
 ## Flavor Comparison
 
-| Flavor | Identity committed | Hash/commitment primitive | Registry needed | Claim proof |
-|---|---|---|---|---|
-| `email` | Email address | Poseidon2(email bytes) | Yes | JWT-derived proof |
-| `zkp_name` | Name (`LAST<<FIRST`) | zkPassport disclose parameter commitment | Yes | zkPassport proof bundle |
-| `twitter` | Username (`"name"`) | SHA-256(quoted username) | No | zkTLS attestation |
+| Flavor     | Identity committed   | Hash/commitment primitive                | Registry needed | Claim proof             |
+| ---------- | -------------------- | ---------------------------------------- | --------------- | ----------------------- |
+| `email`    | Email address        | Poseidon2(email bytes)                   | Yes             | JWT-derived proof       |
+| `zkp_name` | Name (`LAST<<FIRST`) | zkPassport disclose parameter commitment | Yes             | zkPassport proof bundle |
+| `twitter`  | Username (`"name"`)  | SHA-256(quoted username)                 | No              | zkTLS attestation       |
 
 ## Current Implementation Gaps and Caveats
 
 These are important for anyone extending this flow:
 
 1. `PaylinkService.getClaimService(...)` currently routes only `twitter`.
-2. `CONTRACT_CLASS_IDS` in `PaylinkService` has real class ID only for `twitter`; `email` and `zkp_name` are placeholder `0x0`.
+2. `CONTRACT_CLASS_IDS` in `PaylinkService` has real class ID only for `twitter`; `email` and
+   `zkp_name` are placeholder `0x0`.
 3. `toBase58`/`fromBase58` are base64url placeholders.
 4. `appAttest` in `PaylinkParams` is still `"TODO"`.
-5. Some older tests and newer service signatures are not fully aligned (legacy param shapes remain in places).
+5. Some older tests and newer service signatures are not fully aligned (legacy param shapes remain
+   in places).
 
 ## Key Files
 

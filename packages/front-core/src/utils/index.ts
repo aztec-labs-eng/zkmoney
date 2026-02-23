@@ -3,6 +3,7 @@ export * from "./constants"
 export * from "./compAddrToAztecAddr"
 export * from "./faucet"
 export * from "./environment"
+export * from "./validate"
 
 export function isDefined<T>(value: T, name: string): value is NonNullable<T> {
   if (value === undefined || value === null) {
