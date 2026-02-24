@@ -14,10 +14,7 @@ import { NoteLiveness, type NoteFacts } from "./types.js"
 // ---------------------------------------------------------------------------
 
 export interface NoteLogSource {
-  getNotes(filter: {
-    token: AztecAddress
-    scope: AztecAddress
-  }): Promise<NoteFacts[]>
+  getNotes(filter: { token: AztecAddress; scope: AztecAddress }): Promise<NoteFacts[]>
 
   getNoteByHash?(
     noteHashInner: string,
@@ -34,9 +31,7 @@ function decodeUintNote(dao: NoteDao): {
 } {
   const items = dao.note.items
   if (items.length < 1) {
-    throw new Error(
-      `UintNote expected ≥1 items, got ${items.length} (index=${dao.index})`,
-    )
+    throw new Error(`UintNote expected ≥1 items, got ${items.length} (index=${dao.index})`)
   }
   return {
     amount: items[0]!.toBigInt(),
@@ -51,15 +46,9 @@ function decodeUintNote(dao: NoteDao): {
  * previously-annotated notes have been spent.
  */
 export class PxeDataSource implements NoteLogSource {
-  constructor(
-    private readonly pxe: PXE,
-    private readonly storageSlot?: Fr,
-  ) {}
+  constructor(private readonly pxe: PXE, private readonly storageSlot?: Fr) {}
 
-  async getNotes(filter: {
-    token: AztecAddress
-    scope: AztecAddress
-  }): Promise<NoteFacts[]> {
+  async getNotes(filter: { token: AztecAddress; scope: AztecAddress }): Promise<NoteFacts[]> {
     const activeNotes = await this.pxe.getNotes({
       contractAddress: filter.token,
       scopes: [filter.scope],
@@ -142,9 +131,7 @@ export class FakeDataSource implements NoteLogSource {
   private notes: NoteFacts[] = []
 
   addNote(note: NoteFacts): void {
-    const existing = this.notes.findIndex(
-      (n) => n.noteIndex === note.noteIndex,
-    )
+    const existing = this.notes.findIndex((n) => n.noteIndex === note.noteIndex)
     if (existing >= 0) {
       this.notes[existing] = note
     } else {
@@ -168,11 +155,7 @@ export class FakeDataSource implements NoteLogSource {
   }
 
   /** Simulate a note reappearing at a new tree index after reorg re-inclusion. */
-  reappearNoteAtNewIndex(
-    oldIndex: bigint,
-    newIndex: bigint,
-    newBlockNumber?: number,
-  ): void {
+  reappearNoteAtNewIndex(oldIndex: bigint, newIndex: bigint, newBlockNumber?: number): void {
     const note = this.notes.find((n) => n.noteIndex === oldIndex)
     if (note) {
       note.noteIndex = newIndex

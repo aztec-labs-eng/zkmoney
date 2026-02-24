@@ -249,8 +249,10 @@ export class LocalLedgerDb {
    * Mark a note as a change note (authoritative, self-produced).
    *
    * Requires a `recipientNoteHashInner` linking to a previously recorded `TransactionRecord`.
-   * Performs an accounting audit: `inputTotal === transferAmount + changeAmount`.
-   * Also verifies that input notes have been nullified (best-effort).
+   * Performs:
+   *  1. Hash match: if `record.changeNoteHashInner` is set (precomputed), verify exact match.
+   *  2. Amount check: `note.amount === expectedChange`.
+   *  3. Input nullification check (best-effort).
    */
   async markNoteChangeNote(args: {
     noteIndex: bigint
@@ -263,6 +265,12 @@ export class LocalLedgerDb {
 
     const note = await this.findNoteOrThrow(args.noteIndex)
 
+    if (record.changeNoteHashInner && note.noteHashInner !== record.changeNoteHashInner) {
+      throw new Error(
+        `Change note hash mismatch: expected=${record.changeNoteHashInner} actual=${note.noteHashInner}`,
+      )
+    }
+
     const expectedChange = BigInt(record.expectedChange)
     if (note.amount !== expectedChange) {
       throw new Error(
@@ -270,20 +278,7 @@ export class LocalLedgerDb {
       )
     }
 
-    // Best-effort: verify input notes are nullified (requires getNoteByHash)
-    if (this.noteSource.getNoteByHash) {
-      for (const inputHash of record.inputNoteHashes) {
-        const inputNote = await this.noteSource.getNoteByHash(inputHash, {
-          token: this.opts.token!,
-          scope: this.opts.scope!,
-        })
-        if (inputNote && inputNote.status !== NoteLiveness.Nullified) {
-          throw new Error(
-            `Input note not nullified: hash=${inputHash} status=${inputNote.status}`,
-          )
-        }
-      }
-    }
+    await this.verifyInputsNullified(record)
 
     const annotation: NoteAnnotation = {
       noteHashInner: note.noteHashInner,
@@ -298,10 +293,24 @@ export class LocalLedgerDb {
       await this.transactions.set(transactionKey(args.recipientNoteHashInner), {
         ...record,
         status: TransferVerificationStatus.Verified,
-        changeNoteHashInner: note.noteHashInner,
         verifiedAtBlock: note.l2BlockNumber,
       })
     })
+  }
+
+  private async verifyInputsNullified(record: TransactionRecord): Promise<void> {
+    if (!this.noteSource.getNoteByHash) return
+    for (const inputHash of record.inputNoteHashes) {
+      const inputNote = await this.noteSource.getNoteByHash(inputHash, {
+        token: this.opts.token!,
+        scope: this.opts.scope!,
+      })
+      if (inputNote && inputNote.status !== NoteLiveness.Nullified) {
+        throw new Error(
+          `Input note not nullified: hash=${inputHash} status=${inputNote.status}`,
+        )
+      }
+    }
   }
 
   // -----------------------------------------------------------------------
@@ -310,8 +319,14 @@ export class LocalLedgerDb {
 
   /**
    * Process all `TransactionRecord` entries with `status === "pending"`.
-   * For each, find a matching unannotated change note candidate and run
-   * the full `markNoteChangeNote` validation.
+   *
+   * Three paths:
+   *  1. **Zero-change** (`expectedChange === "0"` and no `changeNoteHashInner`):
+   *     verify input notes are nullified, then auto-verify. No annotation written.
+   *  2. **Hash-match** (`changeNoteHashInner` is set): find active note with that
+   *     exact hash, then run full `markNoteChangeNote` validation.
+   *  3. **Legacy fallback** (no `changeNoteHashInner`): amount-matching heuristic
+   *     for records created before the shared-randomness refactor.
    *
    * Call on app launch / resume to verify change notes whose transactions
    * mined while the app was closed.
@@ -327,14 +342,64 @@ export class LocalLedgerDb {
       }
     }
 
-    // Track which noteHashInners have been claimed during this reconciliation
-    // pass to avoid matching the same change note to two pending records.
     const claimed = new Set<string>()
 
     for (const record of pendingRecords) {
       const expectedChange = BigInt(record.expectedChange)
 
-      // Find unannotated active notes matching expectedChange that have no receipt
+      // --- Path 1: zero-change (no change note expected) ---
+      if (expectedChange === 0n && !record.changeNoteHashInner) {
+        try {
+          await this.verifyInputsNullified(record)
+
+          const nullifiedInput = allNotes.find(
+            (n) =>
+              record.inputNoteHashes.includes(n.noteHashInner) &&
+              n.status === NoteLiveness.Nullified,
+          )
+
+          await this.transactions.set(transactionKey(record.recipientNoteHashInner), {
+            ...record,
+            status: TransferVerificationStatus.Verified,
+            verifiedAtBlock: nullifiedInput?.l2BlockNumber,
+          })
+          result.verified++
+        } catch {
+          result.stillPending++
+        }
+        continue
+      }
+
+      // --- Path 2: hash-match (precomputed changeNoteHashInner) ---
+      if (record.changeNoteHashInner) {
+        const match = allNotes.find(
+          (n) =>
+            n.status === NoteLiveness.Active &&
+            n.noteHashInner === record.changeNoteHashInner &&
+            !claimed.has(n.noteHashInner),
+        )
+        if (!match) {
+          result.stillPending++
+          continue
+        }
+        try {
+          await this.markNoteChangeNote({
+            noteIndex: match.noteIndex,
+            recipientNoteHashInner: record.recipientNoteHashInner,
+          })
+          claimed.add(match.noteHashInner)
+          result.verified++
+        } catch {
+          await this.transactions.set(transactionKey(record.recipientNoteHashInner), {
+            ...record,
+            status: TransferVerificationStatus.Failed,
+          })
+          result.failed++
+        }
+        continue
+      }
+
+      // --- Path 3: legacy fallback (amount-matching) ---
       const candidates = []
       for (const note of allNotes) {
         if (note.status !== NoteLiveness.Active) continue
@@ -355,10 +420,9 @@ export class LocalLedgerDb {
         continue
       }
 
-      // Disambiguation: prefer candidate whose block contains a nullified input
       let match = candidates[0]!
       if (candidates.length > 1) {
-        const betterMatch = candidates.find((c) => {
+        const betterMatch = candidates.find(() => {
           return allNotes.some(
             (n) =>
               record.inputNoteHashes.includes(n.noteHashInner) &&
@@ -416,7 +480,6 @@ export class LocalLedgerDb {
           await this.transactions.set(key, {
             ...record,
             status: TransferVerificationStatus.Pending,
-            changeNoteHashInner: undefined,
             verifiedAtBlock: undefined,
           })
         }

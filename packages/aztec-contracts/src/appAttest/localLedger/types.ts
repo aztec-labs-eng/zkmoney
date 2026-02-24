@@ -9,8 +9,7 @@ export const AuthoritativeStatus = {
   NonAuthoritative: "non_authoritative",
   Authoritative: "authoritative",
 } as const
-export type AuthoritativeStatus =
-  (typeof AuthoritativeStatus)[keyof typeof AuthoritativeStatus]
+export type AuthoritativeStatus = (typeof AuthoritativeStatus)[keyof typeof AuthoritativeStatus]
 
 export const ProvenanceType = {
   Deposit: "deposit",
@@ -30,8 +29,7 @@ export const VerificationStatus = {
   Valid: "valid",
   Invalid: "invalid",
 } as const
-export type VerificationStatus =
-  (typeof VerificationStatus)[keyof typeof VerificationStatus]
+export type VerificationStatus = (typeof VerificationStatus)[keyof typeof VerificationStatus]
 
 export const TransferVerificationStatus = {
   Pending: "pending",
@@ -118,7 +116,7 @@ export interface BalanceResult {
 /**
  * Tracks an outgoing transfer initiated by the sender.
  * Persisted at send time (before mining) so it survives app restarts.
- * Used by `markNoteChangeNote` to verify the change note amount.
+ * Used by `markNoteChangeNote` to verify the change note via hash matching.
  */
 export interface TransactionRecord {
   txHash: string
@@ -133,9 +131,14 @@ export interface TransactionRecord {
   /** Decimal string — expected change (inputTotal - transferAmount). */
   expectedChange: string
   status: TransferVerificationStatus
-  /** Fr hex — set after verification succeeds. */
+  /**
+   * Fr hex — precomputed at record time via `computeUintNoteHashInner` using
+   * the shared `noteRandomness` and the sender's address.
+   * `undefined` when `expectedChange === "0"` (no change note created).
+   * Never cleared by rollback (it is a deterministic precomputation).
+   */
   changeNoteHashInner?: string
-  /** L2 block — set after verification, used for reorg rollback. */
+  /** L2 block — set after verification, cleared on rollback. */
   verifiedAtBlock?: number
 }
 
@@ -154,10 +157,7 @@ const authoritativeStatusValues = Object.values(AuthoritativeStatus) as [
   AuthoritativeStatus,
   ...AuthoritativeStatus[],
 ]
-const provenanceTypeValues = Object.values(ProvenanceType) as [
-  ProvenanceType,
-  ...ProvenanceType[],
-]
+const provenanceTypeValues = Object.values(ProvenanceType) as [ProvenanceType, ...ProvenanceType[]]
 const verificationStatusValues = Object.values(VerificationStatus) as [
   VerificationStatus,
   ...VerificationStatus[],

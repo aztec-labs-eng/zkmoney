@@ -226,7 +226,11 @@ The contract does **not** have public state for total supply (removed to simplif
 ### 5.2 Contract execution
 
 1. Validate caller authwit and `from != to`.
-2. `_decrease_private_balance(from, amount)` — nullify sender's input notes, create change note.
+2. `_decrease_private_balance_with_change_randomness(from, amount, max_notes, note_randomness)` —
+   nullify sender's input notes, create change note using the **same** `note_randomness` as the
+   recipient note (shared randomness — see §7.1). When change is zero, `add_with_randomness` is a
+   no-op (no note created). `burn_private` continues to call the original
+   `_decrease_private_balance` which uses internal randomness, keeping its ABI unchanged.
 3. `_increase_private_balance_with_randomness(to, amount, randomness)` — create recipient note
    using caller-provided randomness via inlined `create_and_deliver_note_with_randomness`.
 4. Load capsule: `capsules::load(self.address, note_randomness)` → `[Field; 10]`.
@@ -511,6 +515,47 @@ owner-specific fields, the second round incorporates the note value). It is impl
 and delegates to inlined `create_and_deliver_note_with_randomness()`, which replaces the standard
 `PrivateSet::insert()` flow.
 
+### 7.1 Shared randomness for change notes
+
+The same `noteRandomness` is reused for **both** the recipient note and the sender's change note.
+This enables the sender to precompute `changeNoteHashInner` before execution:
+
+```typescript
+changeNoteHashInner = computeUintNoteHashInner({
+  amount: inputTotal - transferAmount,  // expectedChange
+  owner: senderAddress,
+  storageSlot: PRIVATE_BALANCES_SLOT,
+  randomness: noteRandomness,           // shared with recipient note
+})
+```
+
+The contract uses `_decrease_private_balance_with_change_randomness` (an internal function) which
+passes `note_randomness` through to `add_with_randomness` for the change note. `burn_private`
+continues to use the original `_decrease_private_balance` with internally-generated randomness.
+
+**Collision safety**: although both the recipient note and the change note use the same
+`randomness`, their `noteHashInner` values differ because `owner` is a distinct input to
+`poseidon2_hash_with_separator` — the recipient's `owner` is `to` while the change note's
+`owner` is `from`, and `from != to` is asserted.
+
+**Privacy trade-off**: a recipient who learns the sender's address and the shared `noteRandomness`
+(both obtainable from the encrypted event and block data) could brute-force the sender's
+`inputTotal` by iterating candidate amounts and checking if the resulting `changeNoteHashInner`
+appears in the note hash tree. This is an acceptable information leak because:
+
+1. In most transfers the input notes are already visible to the sender and are nullified publicly.
+2. The recipient already knows the transfer amount (it is in the receipt).
+3. The brute-force space is bounded by practical `UintNote` values.
+
+This trade-off was considered acceptable for the simplicity it provides: no additional ABI
+parameter, no separate randomness generation, and deterministic `changeNoteHashInner`
+precomputation using a single `Fr`.
+
+**Zero-change case**: when `expectedChange === 0`, no change note is created (the contract's
+`add_with_randomness` is a no-op for zero). `TransactionRecord.changeNoteHashInner` is stored as
+`undefined`, and reconciliation verifies zero-change records solely by checking that input notes
+are nullified — no annotation is written.
+
 ### Inlined aztec-nr code
 
 Two files are inlined from aztec-nr due to `pub(crate)` visibility on `NewNote` and
@@ -565,8 +610,10 @@ interface TransactionRecord {
   transferAmount: string         // decimal string — amount sent to recipient
   expectedChange: string         // decimal string — inputTotal - transferAmount
   status: TransferVerificationStatus  // "pending" | "verified" | "failed"
-  changeNoteHashInner?: string   // Fr hex — set after verification succeeds
-  verifiedAtBlock?: number       // L2 block — set after verification, used for reorg rollback
+  changeNoteHashInner?: string   // Fr hex — precomputed at record time using shared randomness;
+                                 //   undefined when expectedChange === "0" (no change note).
+                                 //   Never cleared by rollback (deterministic precomputation).
+  verifiedAtBlock?: number       // L2 block — set after verification, cleared on rollback
 }
 ```
 
@@ -629,23 +676,27 @@ structural and replay impossible by construction (one `noteHashInner` can have a
   verification. Provenance type = `deposit`. In production, this would verify L1 event binding.
 
 - **Change notes**: `markNoteChangeNote({ noteIndex, recipientNoteHashInner })` — marks as
-  `change_derived` after a full accounting audit against a `TransactionRecord`. The
+  `change_derived` after hash matching and an accounting audit against a `TransactionRecord`. The
   `recipientNoteHashInner` links to the outgoing transfer that produced this change note.
 
   **Change note verification flow:**
 
   1. **Transaction record lookup**: find `TransactionRecord` by `recipientNoteHashInner`. Throw if missing.
   2. **Note lookup**: find note by `noteIndex` in PXE. Throw if missing.
-  3. **Accounting audit**: `note.amount === BigInt(record.expectedChange)`. Rejects inflated change.
-  4. **Input nullification check** (best-effort): for each `inputNoteHash` in the record, verify the
+  3. **Hash match** (primary check): if `record.changeNoteHashInner` is set (precomputed via shared
+     randomness), verify `note.noteHashInner === record.changeNoteHashInner`. Throw on mismatch.
+  4. **Amount check**: `note.amount === BigInt(record.expectedChange)`. Rejects inflated change.
+  5. **Input nullification check** (best-effort): for each `inputNoteHash` in the record, verify the
      note is `Nullified` via `NoteLogSource.getNoteByHash()`. Skipped if the data source doesn't
      support hash lookup.
-  5. **Write annotation**: keyed by `noteHashInner`, provenance = `change_derived`.
-  6. **Update record**: set `status = "verified"`, `changeNoteHashInner`, `verifiedAtBlock`.
+  6. **Write annotation**: keyed by `noteHashInner`, provenance = `change_derived`.
+  7. **Update record**: set `status = "verified"` and `verifiedAtBlock`. (`changeNoteHashInner` is
+     already set from record creation time and is not modified.)
 
   The sender app calls `recordOutgoingTransfer(record)` at send time (before `wait()`), persisting
-  the `TransactionRecord` with `status = "pending"`. After the tx mines, `markNoteChangeNote` runs
-  the audit. If the app closes before mining, `reconcilePendingTransfers()` catches up on relaunch.
+  the `TransactionRecord` with `status = "pending"` and a precomputed `changeNoteHashInner` (or
+  `undefined` for zero-change). After the tx mines, `markNoteChangeNote` runs the audit. If the app
+  closes before mining, `reconcilePendingTransfers()` catches up on relaunch.
 
 ### 8.4a `recordOutgoingTransfer`
 
@@ -662,20 +713,27 @@ Validates and persists the record keyed by `recipientNoteHashInner`. Must be cal
 async reconcilePendingTransfers(): Promise<ReconcileResult>
 ```
 
-Processes all `TransactionRecord` entries with `status === "pending"`:
+Processes all `TransactionRecord` entries with `status === "pending"` through three paths:
 
-1. Fetch all sender notes.
-2. For each pending record, find unannotated active notes matching `expectedChange` that have no
-   associated receipt (i.e., no receipt keyed by their `noteHashInner`).
-3. If a match is found, call `markNoteChangeNote` (runs full validation).
-4. If no match: tx may not have mined yet — leave record as `pending`.
-5. If validation fails: mark record as `failed`.
+**Path 1 — Zero-change** (`expectedChange === "0"` and `changeNoteHashInner` is `undefined`):
+verify input notes are nullified, then auto-verify. No annotation is written (no change note
+exists). `verifiedAtBlock` is set from the nullified input note's block number.
+
+**Path 2 — Hash-match** (`changeNoteHashInner` is set, precomputed via shared randomness):
+find an active note with that exact `noteHashInner`, then call `markNoteChangeNote` for full
+validation (hash check, amount check, input nullification). This is the primary path for new
+records created after the shared-randomness refactor.
+
+**Path 3 — Legacy fallback** (no `changeNoteHashInner`, non-zero `expectedChange`):
+amount-matching heuristic for records created before the shared-randomness refactor. Finds
+unannotated active notes matching `expectedChange` with no receipt, then calls
+`markNoteChangeNote`.
 
 Returns `{ verified, stillPending, failed }`.
 
-**Ambiguity handling**: when multiple pending records share the same `expectedChange`, prefer
-matching a candidate whose block contains a nullified input note from that record. If still
-ambiguous, defer until one record can be uniquely resolved.
+**Ambiguity handling** (legacy path only): when multiple pending records share the same
+`expectedChange`, prefer matching a candidate whose block contains a nullified input note from
+that record. Hash-match records do not have ambiguity by construction.
 
 ### 8.5 Balance computation
 
@@ -727,10 +785,11 @@ async rollbackToBlock(blockNumber: number): Promise<void> {
       delete annotations[key]
 
   // Reset verified transaction records above cutoff back to pending.
+  // changeNoteHashInner is preserved — it is a deterministic precomputation,
+  // not derived from chain state.
   for each [key, record] in transactions:
     if record.status === "verified" && record.verifiedAtBlock > blockNumber:
       record.status = "pending"
-      record.changeNoteHashInner = undefined
       record.verifiedAtBlock = undefined
 
   // Receipts and transaction records are NOT deleted — they are pre-chain metadata.
@@ -871,10 +930,14 @@ event stream. The app layer must implement this hook.
 ### 13.5 Sender-side accounting audit — implemented
 
 The sender-side accounting audit is now implemented via `TransactionRecord` + `markNoteChangeNote`.
-Before sending, the app records `{ inputTotal, transferAmount, expectedChange }`. After the
-transaction mines, `markNoteChangeNote` verifies `note.amount === expectedChange` and checks that
-input notes have been nullified. If the app closes before mining, `reconcilePendingTransfers()`
-catches up on relaunch. This catches contract/SDK bugs that would inflate the sender's change note.
+Before sending, the app records `{ inputTotal, transferAmount, expectedChange, changeNoteHashInner }`
+where `changeNoteHashInner` is precomputed using the shared `noteRandomness` and the sender's
+address. After the transaction mines, `markNoteChangeNote` performs a hash match (primary) and
+amount check (secondary), and verifies that input notes have been nullified. If the app closes before
+mining, `reconcilePendingTransfers()` catches up on relaunch using the deterministic hash for
+unambiguous matching. Zero-change transfers (full-amount sends) are verified purely by input
+nullification — no change note annotation is needed. This catches contract/SDK bugs that would
+inflate the sender's change note.
 
 ### 13.6 Signature and key extraction — residual risk
 
@@ -895,7 +958,7 @@ addressed by other means:
 | Threat | Status | Mitigation |
 |---|---|---|
 | **Threat 1: skip nullification (free-mint)** | Not a real inflation problem | Replaying the same `noteHashInner` doesn't create new value; recipient deduplicates, sender sees a stale non-nullified balance at worst. |
-| **Threat 2: inflate change note** | Mitigated | Sender-side `TransactionRecord` accounting audit verifies `expectedChange === actual`, checks `receipt_id = 0`, confirms inputs are nullified (§8.4). |
+| **Threat 2: inflate change note** | Mitigated | Sender-side `TransactionRecord` accounting audit: hash-based change note matching (`changeNoteHashInner`), verifies `expectedChange === actual`, confirms inputs are nullified (§8.4). |
 
 Secure Enclave ECIES encryption of the receipt crypto fields (described in `SIGNATURE_SECURITY.md`)
 remains a potential defense-in-depth layer but is **no longer the primary mitigation** and is not
@@ -923,7 +986,8 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
   - **Threat 1 (skip nullification)**: not a real inflation problem — replaying identical
     `noteHashInner` doesn't create new value.
   - **Threat 2 (inflate change note)**: mitigated by the sender-side `TransactionRecord` accounting
-    audit (§8.4), which verifies `expectedChange === actual` and confirms input nullification.
+    audit (§8.4), which performs hash-based change note matching (via precomputed
+    `changeNoteHashInner`), verifies `expectedChange === actual`, and confirms input nullification.
 - **Defense layers** (in order of priority):
   1. **Sender-side accounting audit** — `TransactionRecord` + `markNoteChangeNote` verification.
      Catches contract/SDK bugs and blocks change-note inflation. Implemented.
@@ -954,13 +1018,13 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
 | `docs/state-migration/SIGNATURE_SECURITY.md` | Signature extraction threat analysis and SE encryption mitigation |
 | `test/localLedger/localLedgerIntegration.test.ts` | Full E2E integration test (two-PXE sandbox) |
 | `test/localLedger/benchmark.test.ts` | Gate count comparison: Wonderland vs. ObsidionToken |
-| `src/appAttest/localLedger/LocalLedgerDb.test.ts` | Unit tests with `FakeDataSource` (33 tests including reorg, reconciliation, change note audit) |
+| `src/appAttest/localLedger/LocalLedgerDb.test.ts` | Unit tests with `FakeDataSource` (37 tests including reorg, reconciliation, hash-based change note matching, zero-change) |
 
 ---
 
 ## 16. Test coverage
 
-### 16.1 Unit tests (`LocalLedgerDb.test.ts`) — 33 tests
+### 16.1 Unit tests (`LocalLedgerDb.test.ts`) — 37 tests
 
 | # | Test | Category |
 |---|---|---|
@@ -968,15 +1032,15 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
 | 2 | Wrong key → signature rejection | Core |
 | 3 | `noteHashInner` mismatch → rejection | Binding |
 | 4 | Deposit note (caller intent) | Annotation |
-| 5 | Change note with accounting audit (`TransactionRecord`) | Change note |
+| 5 | Change note with hash match + accounting audit | Change note |
 | 6 | Receipt upsert idempotency | Receipts |
 | 7 | Nullified notes excluded from balances | Balances |
 | 8 | Un-annotated notes: `uxSpendable` but not `authoritativeSpendable` | Balances |
 | 9 | `recipientUserId` mismatch → rejection | Validation |
 | 10 | Amount mismatch → rejection | Validation |
 | 11 | `senderKeyHash` inconsistency → rejection | Validation |
-| 12 | ~~REMOVED~~ — `receiptId` cross-validation no longer applicable (receipts keyed by `noteHashInner`) | — |
-| 13 | ~~REMOVED~~ — replay guard no longer applicable (implicit via `noteHashInner` keying) | — |
+| 12 | ~~REMOVED~~ — `receiptId` cross-validation no longer applicable | — |
+| 13 | ~~REMOVED~~ — replay guard no longer applicable | — |
 | 14 | Receipt not found → error | Error |
 | 15 | Note not found → error | Error |
 | 16 | Already-annotated with different receipt → rejection | Guard |
@@ -992,13 +1056,17 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
 | 26 | ~~REMOVED~~ — `receipt_id` field no longer exists on notes | — |
 | 27 | Input notes not nullified → rejected | Change note |
 | 28 | `computeBalances` deduplicates `noteHashInner` in `authoritativeSpendable` | Balances |
-| 29 | `reconcilePendingTransfers` verifies matching change note | Reconcile |
-| 30 | `reconcilePendingTransfers` leaves record pending when no match | Reconcile |
-| 31 | `rollbackToBlock` resets verified transaction records above cutoff | Reorg |
+| 29 | `reconcilePendingTransfers` verifies change note via hash match | Reconcile |
+| 30 | `reconcilePendingTransfers` leaves record pending when hash-matched note absent | Reconcile |
+| 31 | `rollbackToBlock` resets verified records but preserves `changeNoteHashInner` | Reorg |
 | 32 | Re-verification after reorg via `reconcilePendingTransfers` | Reorg |
 | 33 | Transaction records survive `rollbackToBlock` | Reorg |
+| 34 | Change note hash mismatch → rejection | Change note |
+| 35 | Zero-change auto-verification via reconcile (inputs nullified) | Zero-change |
+| 36 | Zero-change stays pending when inputs still active | Zero-change |
+| 37 | Zero-change re-verifies after reorg via reconcile | Zero-change |
 
-### 16.2 Integration tests (`localLedgerIntegration.test.ts`) — 14 tests
+### 16.2 Integration tests (`localLedgerIntegration.test.ts`) — 15 tests
 
 | # | Test | Validates |
 |---|---|---|
@@ -1007,8 +1075,9 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
 | 3 | Transfer → recipient sees note with correct `noteHashInner` | Note hash precomputation round-trip |
 | 4 | Transfer → encrypted receipt event discovery + ECDSA P256 signature verification | Full event pipeline |
 | 5 | Transfer → full E2E: fetch event → store → annotate → authoritative balance | Complete recipient flow |
-| 6 | Sender → change note verified via `TransactionRecord` accounting audit | Change note verification |
+| 6 | Sender → change note verified via precomputed hash match + accounting audit | Change note hash-match verification |
 | 7 | Un-annotated note → `uxSpendable` but not `authoritativeSpendable` | Fresh ledger behavior |
+| 8 | Zero-change transfer: mint → full-amount send → reconcile auto-verifies | Zero-change E2E |
 | F1–F7 | Failure cases: wrong key, tampered amount, hash mismatch, userId mismatch, no receipt, bad noteIndex, re-annotation | Receipt rejection |
 
 ### 16.3 Benchmark tests (`benchmark.test.ts`)
@@ -1045,9 +1114,11 @@ Profiles gate count for Wonderland Token vs. ObsidionToken `transfer_private_to_
 | Change note annotation | Blind `markNoteChangeNote({ noteIndex })` | `markNoteChangeNote({ noteIndex, recipientNoteHashInner })` with `TransactionRecord` accounting audit |
 | Sender-side tracking | Not planned | `TransactionRecord` KV map + `recordOutgoingTransfer` + `reconcilePendingTransfers` |
 | `computeBalances` dedup | Not planned | `noteHashInner` dedup via `Set<string>` for `authoritativeSpendable` |
-| `rollbackToBlock` scope | Annotations only | Annotations + verified `TransactionRecord` reset to pending |
+| `rollbackToBlock` scope | Annotations only | Annotations + verified `TransactionRecord` reset to pending (preserves `changeNoteHashInner`) |
+| Change note identification | Not planned | Hash-based matching via `changeNoteHashInner` precomputed with shared `noteRandomness` (§7.1) |
+| Zero-change handling | Not planned | Auto-verification via input nullification check, no annotation needed |
 | `NoteLogSource` interface | `getNotes` only | `getNotes` + optional `getNoteByHash` for input nullification check |
-| Test count (unit) | 8 planned | 33 implemented |
+| Test count (unit) | 8 planned | 37 implemented |
 | `noteHash.ts` | Not planned | Implements `computeUintNoteHashInner` (two-round Poseidon2 for `UintNote`) |
 | `RECEIPT_FLOW.md` | Not planned | Created (detailed encryption/discovery reference) |
 | `REORG_HANDLING.md` | Not planned | Created (reorg refactor plan and correctness proofs) |

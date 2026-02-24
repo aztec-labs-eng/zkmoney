@@ -163,8 +163,20 @@ async rollbackToBlock(blockNumber: number): Promise<void> {
         await this.annotations.delete(key)
       }
     }
+
+    // Reset verified TransactionRecords above cutoff back to pending.
+    // changeNoteHashInner is preserved — it is a deterministic precomputation
+    // (derived from shared noteRandomness + sender address), not chain state.
+    for await (const [key, record] of this.transactions.entriesAsync()) {
+      if (record.status === "verified" && record.verifiedAtBlock > blockNumber) {
+        record.status = "pending"
+        record.verifiedAtBlock = undefined
+        // changeNoteHashInner is NOT cleared — it enables hash-based
+        // re-matching in reconcilePendingTransfers after re-sync.
+      }
+    }
   })
-  // Receipts are NOT deleted — they're signed artifacts, reorg-independent.
+  // Receipts and transaction records are NOT deleted — they're pre-chain metadata.
 }
 ```
 

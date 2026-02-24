@@ -93,6 +93,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
   const noteRandomness = Fr.random()
   let recipientUserId: Fr
   let precomputedNoteHashInner: Fr
+  let precomputedChangeNoteHashInner: Fr
   let transferBlockNumber: number
   let originalSigHex: string
   let senderInputNoteHashes: string[]
@@ -255,6 +256,15 @@ describe("LocalLedgerDb integration (on-chain)", () => {
       })
 
       logger.info(`Precomputed note_hash_inner: ${precomputedNoteHashInner}`)
+
+      // ===== STEP 1a: Precompute change note hash (shared randomness) =====
+      precomputedChangeNoteHashInner = await computeUintNoteHashInner({
+        amount: MINT_AMOUNT - TRANSFER_AMOUNT,
+        owner: senderAddress,
+        storageSlot: PRIVATE_BALANCES_SLOT,
+        randomness: noteRandomness,
+      })
+      logger.info(`Precomputed change_note_hash_inner: ${precomputedChangeNoteHashInner}`)
 
       // ===== STEP 1b: Fetch L1 block number =====
       const l1Client = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
@@ -454,9 +464,9 @@ describe("LocalLedgerDb integration (on-chain)", () => {
       TIMEOUT,
     )
 
-    // 6. Sender sees change note and verifies via TransactionRecord
+    // 6. Sender sees change note and verifies via TransactionRecord with hash match
     it(
-      "sender verifies change note with accounting audit via TransactionRecord",
+      "sender verifies change note with precomputed hash match and accounting audit",
       async () => {
         const noteSource = new PxeDataSource(senderWallet.pxe)
         const notes = await noteSource.getNotes({
@@ -470,6 +480,9 @@ describe("LocalLedgerDb integration (on-chain)", () => {
         )
         expect(changeNote).toBeDefined()
 
+        // The precomputed hash (using shared noteRandomness) must match the on-chain note
+        expect(changeNote!.noteHashInner).toBe(precomputedChangeNoteHashInner.toString())
+
         const db = new LocalLedgerDb(senderStore, noteSource, {
           scope: senderAddress,
           token: token.address,
@@ -482,6 +495,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
           inputTotal: MINT_AMOUNT.toString(),
           transferAmount: TRANSFER_AMOUNT.toString(),
           expectedChange: (MINT_AMOUNT - TRANSFER_AMOUNT).toString(),
+          changeNoteHashInner: precomputedChangeNoteHashInner.toString(),
           status: TransferVerificationStatus.Pending,
         }
         await db.recordOutgoingTransfer(txRecord)
@@ -496,7 +510,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
 
         const storedRecord = await db.getTransactionRecord(precomputedNoteHashInner.toString())
         expect(storedRecord?.status).toBe(TransferVerificationStatus.Verified)
-        expect(storedRecord?.changeNoteHashInner).toBe(changeNote!.noteHashInner)
+        expect(storedRecord?.changeNoteHashInner).toBe(precomputedChangeNoteHashInner.toString())
         expect(storedRecord?.verifiedAtBlock).toBe(changeNote!.l2BlockNumber)
       },
       TIMEOUT,
@@ -805,4 +819,123 @@ describe("LocalLedgerDb integration (on-chain)", () => {
     },
     TIMEOUT,
   )
+
+  // =======================================================================
+  // 8. Zero-change transfer: sender sends exact balance, no change note
+  // =======================================================================
+  describe("zero-change transfer", () => {
+    const ZERO_CHANGE_MINT = 500n
+    const zeroChangeRandomness = Fr.random()
+
+    it(
+      "mint fresh tokens, transfer full amount, reconcile verifies zero-change record",
+      async () => {
+        // Mint a fresh amount to sender
+        const tokenAsMinter = ObsidionTokenContract.at(token.address, artifact, senderWallet)
+        await tokenAsMinter.methods
+          .mint_to_private(senderAddress, ZERO_CHANGE_MINT)
+          .send({ from: senderAddress, fee: { paymentMethod: senderFee } })
+          .wait()
+
+        // Snapshot sender notes after mint
+        const preSendSource = new PxeDataSource(senderWallet.pxe)
+        const preSendNotes = await preSendSource.getNotes({
+          token: token.address,
+          scope: senderAddress,
+        })
+        const activeBeforeSend = preSendNotes.filter((n) => n.status === NoteLiveness.Active)
+
+        // Find the freshly minted note (500n)
+        const freshNote = activeBeforeSend.find((n) => n.amount === ZERO_CHANGE_MINT)
+        expect(freshNote).toBeDefined()
+
+        // Precompute recipient note hash
+        const recipientNoteHash = await computeUintNoteHashInner({
+          amount: ZERO_CHANGE_MINT,
+          owner: recipientAddress,
+          storageSlot: PRIVATE_BALANCES_SLOT,
+          randomness: zeroChangeRandomness,
+        })
+
+        // Build receipt + capsule (reuse outer-scope p256 signer and precomputed hashes)
+        const l1Client = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
+        const blockNum = await l1Client.getBlockNumber()
+
+        const payload = buildReceiptPayload({
+          noteHashInner: recipientNoteHash,
+          amount: ZERO_CHANGE_MINT,
+          recipientUserId,
+          senderTpkMHash,
+          senderKeyHash,
+          l1BlockNumber: blockNum,
+        })
+        const sig = await signReceipt(payload, p256Signer.privateKey)
+
+        const capsuleData = encodeReceiptForCapsule({
+          noteHashInner: recipientNoteHash,
+          amount: ZERO_CHANGE_MINT,
+          recipientUserId,
+          senderTpkMHash,
+          l1BlockNumber: blockNum,
+          senderPubKey: p256Signer.publicKey,
+          ecdsaSig: sig,
+        })
+        const capsule = new Capsule(token.address, zeroChangeRandomness, capsuleData)
+
+        // Record sender input notes (the freshly minted note)
+        const inputHashes = [freshNote!.noteHashInner]
+
+        // Execute transfer (sends full 500n → zero change)
+        const tokenAsSender = ObsidionTokenContract.at(token.address, artifact, senderWallet)
+        await tokenAsSender.methods
+          .transfer_private_to_private(
+            senderAddress,
+            recipientAddress,
+            ZERO_CHANGE_MINT,
+            zeroChangeRandomness,
+            0n,
+          )
+          .send({
+            from: senderAddress,
+            fee: { paymentMethod: senderFee },
+            capsules: [capsule],
+          })
+          .wait()
+
+        // Record transaction with zero change
+        const zcStore = await AztecIndexedDBStore.open(logger, "zc-ledger", true)
+        try {
+          const noteSource = new PxeDataSource(senderWallet.pxe)
+          const db = new LocalLedgerDb(zcStore, noteSource, {
+            scope: senderAddress,
+            token: token.address,
+          })
+
+          const txRecord: TransactionRecord = {
+            txHash: Fr.random().toString(),
+            recipientNoteHashInner: recipientNoteHash.toString(),
+            inputNoteHashes: inputHashes,
+            inputTotal: ZERO_CHANGE_MINT.toString(),
+            transferAmount: ZERO_CHANGE_MINT.toString(),
+            expectedChange: "0",
+            status: TransferVerificationStatus.Pending,
+          }
+          await db.recordOutgoingTransfer(txRecord)
+
+          // Reconcile should auto-verify (inputs nullified, zero change)
+          const result = await db.reconcilePendingTransfers()
+          expect(result.verified).toBe(1)
+          expect(result.stillPending).toBe(0)
+          expect(result.failed).toBe(0)
+
+          const stored = await db.getTransactionRecord(recipientNoteHash.toString())
+          expect(stored?.status).toBe(TransferVerificationStatus.Verified)
+          expect(stored?.changeNoteHashInner).toBeUndefined()
+        } finally {
+          await zcStore.delete()
+        }
+      },
+      TIMEOUT,
+    )
+  })
 })

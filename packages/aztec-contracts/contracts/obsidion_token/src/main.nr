@@ -69,8 +69,9 @@ pub contract ObsidionToken {
 
     /// Transfer tokens from private balance to another private balance.
     ///
-    /// `note_randomness`: caller-provided randomness for the recipient's note so the sender can
-    /// precompute `note_hash_inner` and bind it into a receipt signed before execution.
+    /// `note_randomness`: caller-provided randomness reused for both the recipient note and
+    /// the change note, so the sender can precompute both `note_hash_inner` values and bind
+    /// the recipient's into a receipt signed before execution.
     /// Also used as the capsule slot key for the encrypted receipt data.
     #[external("private")]
     fn transfer_private_to_private(
@@ -87,7 +88,7 @@ pub contract ObsidionToken {
         _validate_from_private::<5>(self.context, from);
         assert(!from.eq(to), "no self-send");
 
-        self.internal._decrease_private_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
+        self.internal._decrease_private_balance_with_change_randomness(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES, note_randomness);
         self.internal._increase_private_balance_with_randomness(
             to, amount, note_randomness,
         );
@@ -197,6 +198,23 @@ pub contract ObsidionToken {
 
         let change = subtracted - amount;
         self.storage.private_balances.at(account).add(change).deliver(MessageDelivery.CONSTRAINED_ONCHAIN);
+    }
+
+    /// Like `_decrease_private_balance` but creates the change note with caller-provided
+    /// randomness so the sender can precompute `changeNoteHashInner` for accounting verification.
+    /// `add_with_randomness` is a no-op when change == 0 (no note created).
+    #[internal("private")]
+    fn _decrease_private_balance_with_change_randomness(
+        account: AztecAddress,
+        amount: u128,
+        max_notes: u32,
+        change_randomness: Field,
+    ) {
+        let subtracted = self.storage.private_balances.at(account).try_sub(amount, max_notes);
+        assert(subtracted >= amount, "Balance too low");
+
+        let change = subtracted - amount;
+        self.storage.private_balances.at(account).add_with_randomness(change, change_randomness);
     }
 
     /// Validates that the caller possesses authwit from the `from` address or the caller is the `from` address.

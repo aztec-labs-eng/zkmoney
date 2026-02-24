@@ -261,9 +261,9 @@ describe("LocalLedgerDb", () => {
   })
 
   // -----------------------------------------------------------------------
-  // 5. Change note (with TransactionRecord accounting audit)
+  // 5. Change note (with TransactionRecord accounting audit + hash match)
   // -----------------------------------------------------------------------
-  it("marks a change note as authoritative with accounting audit", async () => {
+  it("marks a change note as authoritative with hash match and accounting audit", async () => {
     const recipientNoteHashInner = Fr.random().toString()
     const inputHash = Fr.random().toString()
     const inputNote = makeNote({
@@ -288,6 +288,7 @@ describe("LocalLedgerDb", () => {
       inputTotal: "100",
       transferAmount: "50",
       expectedChange: "50",
+      changeNoteHashInner: changeNote.noteHashInner,
     })
     await db.recordOutgoingTransfer(record)
     await db.markNoteChangeNote({ noteIndex: 5n, recipientNoteHashInner })
@@ -874,9 +875,9 @@ describe("LocalLedgerDb", () => {
   // =======================================================================
 
   // -----------------------------------------------------------------------
-  // 29. reconcilePendingTransfers happy path
+  // 29. reconcilePendingTransfers happy path (hash-match)
   // -----------------------------------------------------------------------
-  it("reconcilePendingTransfers verifies a matching change note", async () => {
+  it("reconcilePendingTransfers verifies a matching change note via hash", async () => {
     const recipientNoteHashInner = Fr.random().toString()
     const inputHash = Fr.random().toString()
     const inputNote = makeNote({
@@ -900,6 +901,7 @@ describe("LocalLedgerDb", () => {
       inputTotal: "100",
       transferAmount: "50",
       expectedChange: "50",
+      changeNoteHashInner: changeNote.noteHashInner,
     })
     await db.recordOutgoingTransfer(record)
 
@@ -916,13 +918,14 @@ describe("LocalLedgerDb", () => {
   })
 
   // -----------------------------------------------------------------------
-  // 30. reconcilePendingTransfers — no match yet
+  // 30. reconcilePendingTransfers — no match yet (hash present but note absent)
   // -----------------------------------------------------------------------
-  it("reconcilePendingTransfers leaves record pending when no match exists", async () => {
+  it("reconcilePendingTransfers leaves record pending when hash-matched note is absent", async () => {
     const recipientNoteHashInner = Fr.random().toString()
     const record = makeTxRecord({
       recipientNoteHashInner,
       expectedChange: "50",
+      changeNoteHashInner: Fr.random().toString(),
     })
     await db.recordOutgoingTransfer(record)
 
@@ -941,7 +944,7 @@ describe("LocalLedgerDb", () => {
   // -----------------------------------------------------------------------
   // 31. rollbackToBlock resets verified transaction records
   // -----------------------------------------------------------------------
-  it("rollbackToBlock resets verified transaction records above cutoff", async () => {
+  it("rollbackToBlock resets verified records but preserves precomputed changeNoteHashInner", async () => {
     const recipientNoteHashInner = Fr.random().toString()
     const inputHash = Fr.random().toString()
     const inputNote = makeNote({
@@ -966,6 +969,7 @@ describe("LocalLedgerDb", () => {
       inputTotal: "100",
       transferAmount: "50",
       expectedChange: "50",
+      changeNoteHashInner: changeNote.noteHashInner,
     })
     await db.recordOutgoingTransfer(record)
     await db.markNoteChangeNote({ noteIndex: 231n, recipientNoteHashInner })
@@ -974,15 +978,13 @@ describe("LocalLedgerDb", () => {
     expect(txRecord?.status).toBe(TransferVerificationStatus.Verified)
     expect(txRecord?.verifiedAtBlock).toBe(5)
 
-    // Rollback to block 3 — the verified record at block 5 should reset
     await db.rollbackToBlock(3)
 
     txRecord = await db.getTransactionRecord(recipientNoteHashInner)
     expect(txRecord?.status).toBe(TransferVerificationStatus.Pending)
-    expect(txRecord?.changeNoteHashInner).toBeUndefined()
+    expect(txRecord?.changeNoteHashInner).toBe(changeNote.noteHashInner)
     expect(txRecord?.verifiedAtBlock).toBeUndefined()
 
-    // Annotation should also be gone
     const annotation = await db.getAnnotation(changeNote.noteHashInner)
     expect(annotation).toBeUndefined()
   })
@@ -1016,6 +1018,7 @@ describe("LocalLedgerDb", () => {
       inputTotal: "100",
       transferAmount: "50",
       expectedChange: "50",
+      changeNoteHashInner: changeNote.noteHashInner,
     })
     await db.recordOutgoingTransfer(record)
     await db.markNoteChangeNote({ noteIndex: 241n, recipientNoteHashInner })
@@ -1057,5 +1060,154 @@ describe("LocalLedgerDb", () => {
     const stored = await db.getTransactionRecord(recipientNoteHashInner)
     expect(stored).toBeDefined()
     expect(stored!.recipientNoteHashInner).toBe(recipientNoteHashInner)
+  })
+
+  // =======================================================================
+  // Change note hash-match and zero-change
+  // =======================================================================
+
+  // -----------------------------------------------------------------------
+  // 34. Change note hash mismatch → rejection
+  // -----------------------------------------------------------------------
+  it("rejects change note when noteHashInner does not match precomputed hash", async () => {
+    const recipientNoteHashInner = Fr.random().toString()
+    const changeNote = makeNote({
+      noteIndex: 250n,
+      amount: 50n,
+    })
+    noteSource.addNote(changeNote)
+
+    const record = makeTxRecord({
+      recipientNoteHashInner,
+      expectedChange: "50",
+      changeNoteHashInner: Fr.random().toString(),
+    })
+    await db.recordOutgoingTransfer(record)
+
+    await expect(
+      db.markNoteChangeNote({ noteIndex: 250n, recipientNoteHashInner }),
+    ).rejects.toThrow("Change note hash mismatch")
+  })
+
+  // -----------------------------------------------------------------------
+  // 35. Zero-change happy path via reconcile
+  // -----------------------------------------------------------------------
+  it("reconcilePendingTransfers auto-verifies zero-change record when inputs are nullified", async () => {
+    const recipientNoteHashInner = Fr.random().toString()
+    const inputHash = Fr.random().toString()
+    const inputNote = makeNote({
+      noteIndex: 260n,
+      noteHashInner: inputHash,
+      amount: 100n,
+      status: NoteLiveness.Nullified,
+      l2BlockNumber: 4,
+    })
+    noteSource.addNote(inputNote)
+
+    const record = makeTxRecord({
+      recipientNoteHashInner,
+      inputNoteHashes: [inputHash],
+      inputTotal: "100",
+      transferAmount: "100",
+      expectedChange: "0",
+    })
+    await db.recordOutgoingTransfer(record)
+
+    const result = await db.reconcilePendingTransfers()
+    expect(result.verified).toBe(1)
+    expect(result.stillPending).toBe(0)
+    expect(result.failed).toBe(0)
+
+    const txRecord = await db.getTransactionRecord(recipientNoteHashInner)
+    expect(txRecord?.status).toBe(TransferVerificationStatus.Verified)
+    expect(txRecord?.verifiedAtBlock).toBe(4)
+  })
+
+  // -----------------------------------------------------------------------
+  // 36. Zero-change stays pending when inputs are not yet nullified
+  // -----------------------------------------------------------------------
+  it("reconcilePendingTransfers leaves zero-change record pending when inputs are still active", async () => {
+    const recipientNoteHashInner = Fr.random().toString()
+    const inputHash = Fr.random().toString()
+    const inputNote = makeNote({
+      noteIndex: 270n,
+      noteHashInner: inputHash,
+      amount: 100n,
+      status: NoteLiveness.Active,
+      l2BlockNumber: 4,
+    })
+    noteSource.addNote(inputNote)
+
+    const record = makeTxRecord({
+      recipientNoteHashInner,
+      inputNoteHashes: [inputHash],
+      inputTotal: "100",
+      transferAmount: "100",
+      expectedChange: "0",
+    })
+    await db.recordOutgoingTransfer(record)
+
+    const result = await db.reconcilePendingTransfers()
+    expect(result.verified).toBe(0)
+    expect(result.stillPending).toBe(1)
+
+    const txRecord = await db.getTransactionRecord(recipientNoteHashInner)
+    expect(txRecord?.status).toBe(TransferVerificationStatus.Pending)
+  })
+
+  // -----------------------------------------------------------------------
+  // 37. Zero-change + reorg: rollback resets, re-verify via reconcile
+  // -----------------------------------------------------------------------
+  it("zero-change record re-verifies after reorg via reconcilePendingTransfers", async () => {
+    const recipientNoteHashInner = Fr.random().toString()
+    const inputHash = Fr.random().toString()
+    const inputNote = makeNote({
+      noteIndex: 280n,
+      noteHashInner: inputHash,
+      amount: 100n,
+      status: NoteLiveness.Nullified,
+      l2BlockNumber: 5,
+    })
+    noteSource.addNote(inputNote)
+
+    const record = makeTxRecord({
+      recipientNoteHashInner,
+      inputNoteHashes: [inputHash],
+      inputTotal: "100",
+      transferAmount: "100",
+      expectedChange: "0",
+    })
+    await db.recordOutgoingTransfer(record)
+
+    const r1 = await db.reconcilePendingTransfers()
+    expect(r1.verified).toBe(1)
+
+    let txRecord = await db.getTransactionRecord(recipientNoteHashInner)
+    expect(txRecord?.status).toBe(TransferVerificationStatus.Verified)
+    expect(txRecord?.verifiedAtBlock).toBe(5)
+
+    // Reorg to block 3 — the verified zero-change record resets
+    await db.rollbackToBlock(3)
+
+    txRecord = await db.getTransactionRecord(recipientNoteHashInner)
+    expect(txRecord?.status).toBe(TransferVerificationStatus.Pending)
+
+    // Input re-nullified on new chain at block 6
+    noteSource.removeNote(280n)
+    const reappearedInput = makeNote({
+      noteIndex: 281n,
+      noteHashInner: inputHash,
+      amount: 100n,
+      status: NoteLiveness.Nullified,
+      l2BlockNumber: 6,
+    })
+    noteSource.addNote(reappearedInput)
+
+    const r2 = await db.reconcilePendingTransfers()
+    expect(r2.verified).toBe(1)
+
+    txRecord = await db.getTransactionRecord(recipientNoteHashInner)
+    expect(txRecord?.status).toBe(TransferVerificationStatus.Verified)
+    expect(txRecord?.verifiedAtBlock).toBe(6)
   })
 })
