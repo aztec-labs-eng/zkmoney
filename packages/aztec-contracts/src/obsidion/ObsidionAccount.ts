@@ -1,5 +1,5 @@
 import { SendInteractionOptions, toSendOptions } from "@aztec/aztec.js/contracts"
-import { Account, ChainInfo } from "@aztec/aztec.js/account"
+import { Account, AuthWitnessProvider, ChainInfo } from "@aztec/aztec.js/account"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
   ObsidionAccountEntrypoint,

@@ -17,14 +17,12 @@ import { ExecutionPayload, mergeExecutionPayloads, TxSimulationResult } from "@a
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Aliased } from "@aztec/aztec.js/wallet"
-import { Account, BaseAccount, SignerlessAccount } from "@aztec/aztec.js/account"
+import { Account, SignerlessAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { FunctionCall } from "@aztec/stdlib/abi"
 import { createTxFromPublicCalls, FEE_MULTIPLIER, isNodeJS } from "../utils/index.js"
-import { getStubAccountContractArtifact, createStubAccount } from "@aztec/accounts/stub/lazy"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import type { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { AUTH_TYPE } from "../utils/types.js"
 import { GasSettings } from "@aztec/stdlib/gas"
@@ -426,24 +424,24 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
-  /**
-   * Creates fake account data for simulation purposes.
-   * Uses stub accounts to simulate transactions without requiring actual account keys.
-   */
-  private async getFakeAccountDataFor(address: AztecAddress) {
-    const originalAccount = await this.getAccountFromAddress(address)
-    const originalAddress = originalAccount.getCompleteAddress()
-    const contractInstance = await this.pxe.getContractInstance(originalAddress.address)
-    if (!contractInstance) {
-      throw new Error(`No contract instance found for address: ${originalAddress.address}`)
-    }
-    const stubAccount = createStubAccount(originalAddress)
-    const StubAccountContractArtifact = await getStubAccountContractArtifact()
-    const instance = await getContractInstanceFromInstantiationParams(StubAccountContractArtifact, {
-      salt: Fr.random(),
-    })
-    return { account: stubAccount, instance, artifact: StubAccountContractArtifact }
-  }
+  // /**
+  //  * Creates fake account data for simulation purposes.
+  //  * Uses stub accounts to simulate transactions without requiring actual account keys.
+  //  */
+  // private async getFakeAccountDataFor(address: AztecAddress) {
+  //   const originalAccount = await this.getAccountFromAddress(address)
+  //   const originalAddress = originalAccount.getCompleteAddress()
+  //   const contractInstance = await this.pxe.getContractInstance(originalAddress.address)
+  //   if (!contractInstance) {
+  //     throw new Error(`No contract instance found for address: ${originalAddress.address}`)
+  //   }
+  //   const stubAccount = createStubAccount(originalAddress)
+  //   const StubAccountContractArtifact = await getStubAccountContractArtifact()
+  //   const instance = await getContractInstanceFromInstantiationParams(StubAccountContractArtifact, {
+  //     salt: Fr.random(),
+  //   })
+  //   return { account: stubAccount, instance, artifact: StubAccountContractArtifact }
+  // }
 
   /**
    * Simulates a transaction using stub accounts for production-ready behavior.
@@ -460,20 +458,21 @@ export class ObsidionWallet extends BaseWallet {
           opts.fee?.gasSettings,
         )
       : await this.completeFeeOptions(opts.from, executionPayload.feePayer, opts.fee?.gasSettings)
+
     const feeExecutionPayload = await feeOptions.walletFeePaymentMethod?.getExecutionPayload()
     const executionOptions: DefaultAccountEntrypointOptions = {
       txNonce: Fr.random(),
       cancellable: this.cancellableTransactions,
       feePaymentMethodOptions: feeOptions.accountFeePaymentMethodOptions,
     }
+
     const finalPayload = feeExecutionPayload
       ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
       : executionPayload
-    const { account, instance, artifact } = await this.getFakeAccountDataFor(opts.from)
 
-    await this.pxe.registerContract({ instance, artifact })
-
-    const txRequest = await account.createTxExecutionRequest(
+    // Use REAL account to create the tx request (with correct auth witnesses)
+    const realAccount = await this.getAccountFromAddress(opts.from)
+    const txRequest = await realAccount.createTxExecutionRequest(
       finalPayload,
       feeOptions.gasSettings,
       await this.getChainInfo(),

@@ -14,7 +14,7 @@ import {
   SimulateInteractionOptions,
   NO_WAIT,
 } from "@aztec/aztec.js/contracts"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { Account } from "@aztec/aztec.js/account"
 import { ExecutionPayload, TxExecutionRequest, TxReceipt, TxHash } from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
 import { FieldsOf } from "@aztec/foundation/types"
@@ -473,13 +473,13 @@ export abstract class ServiceContractBase extends ServiceBase {
   protected contractAddress: AztecAddress | undefined
   protected contractName: ContractName
   protected contract: ContractBase | undefined
-  protected deployer?: BaseAccount
+  protected deployer?: Account
 
   constructor(
     contractName: ContractName,
     wallet: ObsidionWallet,
     contractAddress?: AztecAddress,
-    deployer?: BaseAccount,
+    deployer?: Account,
   ) {
     super(wallet)
     this.contractName = contractName

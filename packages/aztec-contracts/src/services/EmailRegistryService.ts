@@ -19,7 +19,7 @@ import { DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { assert } from "ts-essentials"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { Account, BaseAccount } from "@aztec/aztec.js/account"
+import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"
@@ -33,7 +33,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
   constructor(
     wallet: ObsidionWallet,
-    deployer: BaseAccount | undefined,
+    deployer: Account,
     backendUrl: string,
     audIds: string[],
     networkId: string,
@@ -111,6 +111,8 @@ export class EmailRegistryService extends ServiceContractBase {
     const initFn = async () => {
       console.log("calling add_email...")
       const interaction = emailRegistry.methods.add_email(encodeJwtInput(input))
+      const sim = await interaction.simulate({ from: account.getAddress() })
+      console.log("sim: ", sim)
       return { interaction, email }
     }
 

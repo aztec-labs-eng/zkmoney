@@ -1,7 +1,7 @@
 // This is an MVP for a service that will be used for all the repeatable
 // boilerplate code for all the different paylink types
 
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { Account, AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { TokenService } from "./TokenService.js"
@@ -47,6 +47,8 @@ import { PayToEmailService } from "./PayToEmailService.js"
 import { ZKPEscrowService } from "./ZKPEscrowService.js"
 import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
 import { hashAndTruncate } from "../utils/helper.js"
+import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
+import { Base } from "ox/Transaction"
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -498,7 +500,7 @@ export class PaylinkService extends ServiceBase {
     await escrowContract.methods.process_message!(
       ciphertext,
       messageContext.toNoirStruct(),
-    ).simulate({ from: this.sender.getAddress() })
+    ).simulate({ from: escrowContract.address })
   }
 
   public async proveAndExtractCiphertext(

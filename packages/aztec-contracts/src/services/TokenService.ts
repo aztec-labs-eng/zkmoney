@@ -2,7 +2,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
-import { Account, BaseAccount } from "@aztec/aztec.js/account"
+import { Account, AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { formatUnits, parseUnits } from "viem"
 import { TESTNET_TIMEOUT, EMAIL_REGISTRY_URL, Visibility } from "../utils/index.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
@@ -501,7 +501,7 @@ export class TokenService extends ServiceBase {
     decimals: number,
     options?: MethodOptions<{
       minter?: AztecAddress
-      deployerAccount?: BaseAccount
+      deployerAccount?: BaseAccount | AccountWithSecretKey
     }>,
   ): Promise<TokenContract> {
     await this.ensureContractsRegistered()
