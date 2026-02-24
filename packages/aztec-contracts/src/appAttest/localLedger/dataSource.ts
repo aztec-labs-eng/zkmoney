@@ -18,25 +18,28 @@ export interface NoteLogSource {
     token: AztecAddress
     scope: AztecAddress
   }): Promise<NoteFacts[]>
+
+  getNoteByHash?(
+    noteHashInner: string,
+    filter: { token: AztecAddress; scope: AztecAddress },
+  ): Promise<NoteFacts | undefined>
 }
 
 // ---------------------------------------------------------------------------
 // PXE adapter (production)
 // ---------------------------------------------------------------------------
 
-function decodeObsidionTransferNote(dao: NoteDao): {
+function decodeUintNote(dao: NoteDao): {
   amount: bigint
-  receiptId: string
 } {
   const items = dao.note.items
-  if (items.length < 2) {
+  if (items.length < 1) {
     throw new Error(
-      `ObsidionTransferNote expected ≥2 items, got ${items.length} (index=${dao.index})`,
+      `UintNote expected ≥1 items, got ${items.length} (index=${dao.index})`,
     )
   }
   return {
     amount: items[0]!.toBigInt(),
-    receiptId: items[1]!.toString(),
   }
 }
 
@@ -80,12 +83,11 @@ export class PxeDataSource implements NoteLogSource {
       if (seen.has(dao.index)) continue
       seen.add(dao.index)
 
-      const { amount, receiptId } = decodeObsidionTransferNote(dao)
+      const { amount } = decodeUintNote(dao)
       results.push({
         noteIndex: dao.index,
         noteHashInner: dao.noteHash.toString(),
         amount,
-        receiptId,
         l2BlockNumber: dao.l2BlockNumber,
         status: activeIndexes.has(dao.index) ? NoteLiveness.Active : NoteLiveness.Nullified,
       })
@@ -94,13 +96,21 @@ export class PxeDataSource implements NoteLogSource {
     return results
   }
 
+  async getNoteByHash(
+    noteHashInner: string,
+    filter: { token: AztecAddress; scope: AztecAddress },
+  ): Promise<NoteFacts | undefined> {
+    const notes = await this.getNotes(filter)
+    return notes.find((n) => n.noteHashInner === noteHashInner)
+  }
+
   /**
-   * Fetch and decode the single `ReceiptEvent` matching `receiptId`.
+   * Fetch and decode the single `ReceiptEvent` matching `noteHashInner`.
    *
    * Returns `undefined` when no matching event is found in the given range.
    */
   async getReceiptEvent(opts: {
-    receiptId: Fr
+    noteHashInner: Fr
     contractAddress: AztecAddress
     fromBlock: number
     toBlock: number
@@ -116,7 +126,7 @@ export class PxeDataSource implements NoteLogSource {
 
     for (const e of events) {
       const decoded = decodeReceiptFromFields(e.packedEvent)
-      if (decoded.receiptId.equals(opts.receiptId)) {
+      if (decoded.noteHashInner.equals(opts.noteHashInner)) {
         return decoded
       }
     }
@@ -151,7 +161,50 @@ export class FakeDataSource implements NoteLogSource {
     this.notes = this.notes.filter((n) => n.noteIndex !== noteIndex)
   }
 
+  /** Simulate PXE un-nullifying a note (reorg reverted its spend). */
+  reactivateNote(noteIndex: bigint): void {
+    const note = this.notes.find((n) => n.noteIndex === noteIndex)
+    if (note) note.status = NoteLiveness.Active
+  }
+
+  /** Simulate a note reappearing at a new tree index after reorg re-inclusion. */
+  reappearNoteAtNewIndex(
+    oldIndex: bigint,
+    newIndex: bigint,
+    newBlockNumber?: number,
+  ): void {
+    const note = this.notes.find((n) => n.noteIndex === oldIndex)
+    if (note) {
+      note.noteIndex = newIndex
+      if (newBlockNumber !== undefined) note.l2BlockNumber = newBlockNumber
+    }
+  }
+
+  /**
+   * Simulate PXE's `rollbackNotesAndNullifiers(blockNumber)`:
+   * - Delete active notes created after `blockNumber`.
+   * - Un-nullify notes whose nullification block would be > blockNumber
+   *   (simplified: just reactivate all nullified notes created ≤ blockNumber).
+   */
+  simulateReorg(blockNumber: number): void {
+    this.notes = this.notes.filter((n) => {
+      if (n.status === NoteLiveness.Active && n.l2BlockNumber > blockNumber) {
+        return false
+      }
+      return true
+    })
+    for (const note of this.notes) {
+      if (note.status === NoteLiveness.Nullified && note.l2BlockNumber <= blockNumber) {
+        note.status = NoteLiveness.Active
+      }
+    }
+  }
+
   async getNotes(): Promise<NoteFacts[]> {
     return [...this.notes]
+  }
+
+  async getNoteByHash(noteHashInner: string): Promise<NoteFacts | undefined> {
+    return this.notes.find((n) => n.noteHashInner === noteHashInner)
   }
 }

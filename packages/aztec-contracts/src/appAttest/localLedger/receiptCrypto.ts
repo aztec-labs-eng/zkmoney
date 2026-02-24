@@ -4,7 +4,7 @@ import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import type { Fieldable } from "@aztec/foundation/serialize"
 
-const DOMAIN_SEPARATOR = Buffer.from("OBSIDION_RECEIPT_V0", "ascii")
+const DOMAIN_SEPARATOR = Buffer.from("OBSIDION_RECEIPT_V2", "ascii")
 
 // ---------------------------------------------------------------------------
 // P256 mock signer
@@ -44,26 +44,26 @@ export function computeUserId(tpkMHash: Fr, keyHash: Fr): Promise<Fr> {
 // ---------------------------------------------------------------------------
 
 /**
- * Build the canonical RECEIPT_PAYLOAD_V0 byte buffer.
+ * Build the canonical RECEIPT_PAYLOAD_V2 byte buffer.
  *
  * Layout:
- *   "OBSIDION_RECEIPT_V0"           (19 bytes, ASCII domain separator)
- *   || receipt_id.toBuffer()        (32 bytes)
+ *   "OBSIDION_RECEIPT_V2"           (19 bytes, ASCII domain separator)
  *   || note_hash_inner.toBuffer()   (32 bytes)
  *   || amount (u128 BE)             (16 bytes)
  *   || recipient_user_id.toBuffer() (32 bytes)
  *   || sender_tpk_m_hash.toBuffer() (32 bytes)
  *   || sender_key_hash.toBuffer()   (32 bytes)
+ *   || l1_block_number (u64 BE)     (8 bytes)
  *
- * Total: 195 bytes
+ * Total: 171 bytes
  */
 export function buildReceiptPayload(fields: {
-  receiptId: Fr
   noteHashInner: Fr
   amount: bigint
   recipientUserId: Fr
   senderTpkMHash: Fr
   senderKeyHash: Fr
+  l1BlockNumber: bigint
 }): Buffer {
   const amountBuf = Buffer.alloc(16)
   let remaining = fields.amount
@@ -72,14 +72,21 @@ export function buildReceiptPayload(fields: {
     remaining >>= 8n
   }
 
+  const l1BlockBuf = Buffer.alloc(8)
+  let blockRemaining = fields.l1BlockNumber
+  for (let i = 7; i >= 0; i--) {
+    l1BlockBuf[i] = Number(blockRemaining & 0xffn)
+    blockRemaining >>= 8n
+  }
+
   return Buffer.concat([
     DOMAIN_SEPARATOR,
-    fields.receiptId.toBuffer(),
     fields.noteHashInner.toBuffer(),
     amountBuf,
     fields.recipientUserId.toBuffer(),
     fields.senderTpkMHash.toBuffer(),
     fields.senderKeyHash.toBuffer(),
+    l1BlockBuf,
   ])
 }
 
@@ -174,11 +181,11 @@ const CRYPTO_BLOB_LEN = 129
 const CRYPTO_FIELD_COUNT = Math.ceil(CRYPTO_BLOB_LEN / BYTES_PER_FIELD) // 5
 
 export interface DecodedReceiptEvent {
-  receiptId: Fr
   noteHashInner: Fr
   amount: bigint
   recipientUserId: Fr
   senderTpkMHash: Fr
+  l1BlockNumber: bigint
   senderPubKey: Buffer
   ecdsaSig: EcdsaSignature
 }
@@ -190,19 +197,19 @@ export interface DecodedReceiptEvent {
  * 5 fields at 31 bytes each to avoid BN254 modular reduction.
  *
  * Layout:
- *   [0]    receiptId
- *   [1]    noteHashInner
- *   [2]    amount (as Fr)
- *   [3]    recipientUserId
- *   [4]    senderTpkMHash
+ *   [0]    noteHashInner
+ *   [1]    amount (as Fr)
+ *   [2]    recipientUserId
+ *   [3]    senderTpkMHash
+ *   [4]    l1BlockNumber (as Fr)
  *   [5..9] packed crypto blob (pubkey_x || pubkey_y || sig_r || sig_s || sig_v)
  */
 export function encodeReceiptForCapsule(fields: {
-  receiptId: Fr
   noteHashInner: Fr
   amount: bigint
   recipientUserId: Fr
   senderTpkMHash: Fr
+  l1BlockNumber: bigint
   senderPubKey: Buffer
   ecdsaSig: EcdsaSignature
 }): Fr[] {
@@ -214,11 +221,11 @@ export function encodeReceiptForCapsule(fields: {
   ])
 
   return [
-    fields.receiptId,
     fields.noteHashInner,
     new Fr(fields.amount),
     fields.recipientUserId,
     fields.senderTpkMHash,
+    new Fr(fields.l1BlockNumber),
     ...packBytesToFields(cryptoBlob),
   ]
 }
@@ -231,11 +238,11 @@ export function encodeReceiptForCapsule(fields: {
  * fields written by {@link encodeReceiptForCapsule}.
  */
 export function decodeReceiptFromFields(logFields: Fr[]): DecodedReceiptEvent {
-  const receiptId = logFields[0]!
-  const noteHashInner = logFields[1]!
-  const amount = logFields[2]!.toBigInt()
-  const recipientUserId = logFields[3]!
-  const senderTpkMHash = logFields[4]!
+  const noteHashInner = logFields[0]!
+  const amount = logFields[1]!.toBigInt()
+  const recipientUserId = logFields[2]!
+  const senderTpkMHash = logFields[3]!
+  const l1BlockNumber = logFields[4]!.toBigInt()
 
   const cryptoFields = logFields.slice(5, 5 + CRYPTO_FIELD_COUNT)
   const cryptoBlob = unpackFieldsToBytes(cryptoFields, CRYPTO_BLOB_LEN)
@@ -247,11 +254,11 @@ export function decodeReceiptFromFields(logFields: Fr[]): DecodedReceiptEvent {
   const ecdsaSig = new EcdsaSignature(sigR, sigS, sigV)
 
   return {
-    receiptId,
     noteHashInner,
     amount,
     recipientUserId,
     senderTpkMHash,
+    l1BlockNumber,
     senderPubKey,
     ecdsaSig,
   }

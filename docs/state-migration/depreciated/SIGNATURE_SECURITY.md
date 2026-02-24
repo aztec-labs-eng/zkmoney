@@ -15,14 +15,27 @@ receipt to include input-note hashes, nullifiers, or change-note details does no
 under soundness failure the attacker can emit arbitrary nullifiers that satisfy the check, and the
 recipient cannot independently verify nullifier derivation without the sender's secret key; the
 privacy cost (leaking the sender's balance, note denominations, and spending history) is also
-unacceptable. The recommended mitigation is a second encryption layer using the recipient's iOS
-Secure Enclave P256 key (ECIES: ephemeral ECDH + AES-256-GCM), applied client-side before the
-capsule is packed, so the on-chain log carries an opaque SE-encrypted blob that only the recipient's
-physical device can decrypt — making signature extraction impossible even for the attacker who
-controls the recipient account, at zero additional Noir gate cost. Key exchange for the recipient's
-SE public key piggybacks on the existing note-discovery relay server that Obsidion already plans to
-operate. Defense-in-depth layers (on-chain receipt nullification, off-chain backend nullification)
-are also recommended alongside the primary SE encryption mitigation.
+unacceptable. For **direct transfers** (known recipient at send time), the recommended mitigation is
+a second encryption layer using the recipient's iOS Secure Enclave P256 key (ECIES: ephemeral ECDH +
+AES-256-GCM), applied client-side before the capsule is packed, so the on-chain log carries an
+opaque SE-encrypted blob that only the recipient's physical device can decrypt — making signature
+extraction impossible even for the attacker who controls the recipient account, at zero additional
+Noir gate cost. Key exchange for the recipient's SE public key piggybacks on the existing
+note-discovery relay server that Obsidion already plans to operate.
+
+**However, SE encryption is fundamentally incompatible with the paylink system.** Paylinks have no
+known recipient at creation time — the whole point is that an arbitrary claimant proves their
+identity after the fact (via JWT, zkPassport, or zkTLS). There is no recipient SE public key to
+encrypt to. Worse, the paylink creator is the attacker in the threat model: they already hold a
+legitimate signing key, they control the escrow creation flow, and they can claim their own paylink
+to extract any attestation data. Signing over more specific paylink parameters does not help under
+soundness failure because the attacker controls all those parameters. This is an **open problem** —
+no proposed mitigation (SE encryption, backend attestation, on-chain nullification) cleanly solves
+signature security for paylinks without introducing fundamental trade-offs. The paylink provenance
+model may require a different architecture entirely.
+
+Defense-in-depth layers (on-chain receipt nullification, off-chain backend nullification) are
+recommended alongside SE encryption for direct transfers.
 
 ---
 
@@ -35,6 +48,7 @@ are also recommended alongside the primary SE encryption mitigation.
 5. [Defense-in-depth measures (partial mitigations)](#5-defense-in-depth-measures-partial-mitigations)
 6. [Mitigation: Secure Enclave encryption of the receipt log](#6-mitigation-secure-enclave-encryption-of-the-receipt-log)
 7. [Alternative mitigations considered](#7-alternative-mitigations-considered)
+8. [Paylink incompatibility — open problem](#8-paylink-incompatibility--open-problem)
 
 ---
 
@@ -818,3 +832,119 @@ SE encryption is the only mitigation that is simultaneously:
 
 Its primary cost is key exchange complexity, which is addressed in Section 6 via the existing
 note-discovery server infrastructure.
+
+---
+
+## 8. Paylink incompatibility — open problem
+
+> **Status**: unresolved. This section documents a fundamental gap in the security model. None of
+> the mitigations described in Sections 5–7 cleanly extend to the paylink system. The paylink
+> provenance model may require a different architecture entirely.
+
+### 8.1 Why SE encryption does not apply to paylinks
+
+The SE encryption mitigation (Section 6) has a hard prerequisite: **a known recipient at send
+time** whose SE public key the sender can encrypt to. Paylinks violate this by design.
+
+In the paylink flow (see `PAYLINK_FLAVORS.md`), the sender creates an escrow contract and publishes
+a shareable link. The recipient is unknown until claim time — that is the entire point of the
+product. The recipient proves their identity (email via JWT, name via zkPassport, Twitter handle via
+zkTLS) to claim. There is no Aztec address, no `userId`, and no SE public key available when the
+paylink is created.
+
+SE encryption requires:
+
+1. Sender looks up recipient's SE public key → **impossible** (no recipient yet)
+2. Sender encrypts signature fields to that key → **impossible**
+3. Only recipient's physical device can decrypt → **not applicable**
+
+This is not a timing issue or an implementation gap — it is a structural incompatibility between SE
+encryption and the open-recipient design of paylinks.
+
+### 8.2 The attacker IS the paylink creator
+
+For direct transfers, the threat model is: attacker (sender) extracts a signature to later forge
+authoritative notes targeting a victim (recipient). The receipt system provides an orthogonal check
+— WHO authorized — and SE encryption protects the signature from extraction.
+
+For paylinks, the threat model collapses. The attacker is the paylink creator. They:
+
+- Already hold a legitimate App Attest signing key (they are a registered Obsidion user)
+- Control the escrow creation flow (they choose amount, commitment, all parameters)
+- Can sign any receipt/attestation the app asks them to sign — it is their own device
+- Can claim their own paylink to extract any attestation data from the claim flow
+
+Under soundness failure, the attack is:
+
+1. Attacker creates a paylink using the Obsidion app. The app signs an attestation.
+2. The soundness bug allows the escrow contract to be created without actually locking tokens
+   (no nullification of input notes) or with an inflated change note.
+3. The attestation is genuine — it came from a real Obsidion client.
+4. A victim claims the paylink. Their `LocalLedgerDb` (if extended to cover paylinks) would
+   see a valid attestation and mark the claimed tokens as authoritative.
+5. The victim received fabricated tokens that pass all provenance checks.
+
+The attacker did not need to extract a signature from anyone else. They used their own legitimate
+signing key to attest to a transaction that was malicious at the ZK level. The receipt proves "a
+registered Obsidion client created this paylink" — which is true, but irrelevant, because the
+attacker *is* a registered client.
+
+### 8.3 Self-claim extraction makes it worse
+
+Even if the paylink attestation were somehow protected (e.g., encrypted to a backend key), the
+attacker can claim their own paylink to observe the full claim flow:
+
+- For `email` flavor: create paylink to their own email, claim with their own JWT
+- For `zkp_name` flavor: create paylink to their own name, claim with their own zkPassport proof
+- For `twitter` flavor: create paylink to their own handle, claim with their own zkTLS attestation
+
+The claim process must deliver enough data for the claimant to verify and spend the tokens. If any
+attestation or signature is part of that data, the attacker-as-claimant obtains it.
+
+For the Twitter flavor specifically, the paylink URL may be posted publicly, which further widens
+the exposure surface — though the self-claim attack already makes this moot.
+
+### 8.4 Signing over more specific data does not help
+
+An intuitive reaction: "make the paylink attestation sign over more specific data — the commitment
+hash, the escrow contract address, the flavor type." This does not help under soundness failure for
+the same reason extended receipts don't help for direct transfers (Section 3): the attacker controls
+all the signed parameters. They create the paylink, they choose the commitment, they choose the
+amount. The attestation is internally consistent with the malicious transaction because the attacker
+constructed both.
+
+### 8.5 Comparison of transfer types
+
+| Property | Direct transfer | Paylink |
+|---|---|---|
+| Recipient known at send time | Yes | No |
+| SE encryption applicable | Yes | **No** |
+| Attacker must extract signature | Yes (self-transfer) | **No** (attacker is creator) |
+| Receipt proves something useful | WHO authorized | Only that creator used Obsidion app |
+| Backend attestation viable | Yes (sender reports) | Partially (see below) |
+
+### 8.6 Directions considered (none fully satisfactory)
+
+**Backend attestation of paylink creation**: The Obsidion backend could independently verify the
+paylink creation transaction (check that the escrow was properly funded, value conservation holds in
+the tx effects) and sign its own attestation. The claimant's app would check the backend attestation
+before marking claimed tokens as authoritative. This is outside the ZK trust domain — a soundness
+bug cannot forge the backend's signature. However: the backend is verifying the tx effects produced
+by the same ZK system that might have a soundness bug, so its verification is only as good as the
+proof it is checking. The backend would need to re-execute or independently verify the transaction,
+not just trust the on-chain proof — which is a significant engineering and trust challenge.
+Additionally, the attacker could self-MITM to suppress the backend report (same limitation as
+Section 5.2).
+
+**Lower trust tier for paylink-received funds**: Accept that paylinks have a weaker security model.
+Paylink-claimed tokens count toward `uxSpendable` but not `authoritativeSpendable` (or at a lower
+tier). This is honest but reduces the utility of paylinks for any flow that requires authoritative
+balance (withdrawal, migration).
+
+**Amount caps and rate limits**: Limit paylink value to reduce blast radius. Does not solve the
+problem but contains damage. Practical as a compensating control.
+
+**None of these are satisfactory as a primary defense.** The fundamental issue is that in the
+paylink flow, the attacker and the attestor are the same entity. Any attestation the app produces is
+a genuine attestation of a potentially malicious transaction. This may require rethinking the
+provenance model for paylinks at a more fundamental level.
