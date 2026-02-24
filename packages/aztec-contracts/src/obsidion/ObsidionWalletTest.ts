@@ -53,9 +53,10 @@ export class ObsidionWalletTest extends ObsidionWallet {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
       ...overridePXEConfig,
     })
+    // TODO: change this, this is a 200ms roundtrip to the node
     const l1Contracts = await node.getL1ContractAddresses()
     const rollupAddress = l1Contracts.rollupAddress
-    pxeConfig.dataDirectory = `pxe-${rollupAddress}`
+    pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
     const pxe = await createPXE(node, pxeConfig, options)
     return new ObsidionWalletTest(pxe, node)

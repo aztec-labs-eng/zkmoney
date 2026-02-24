@@ -83,15 +83,12 @@ describe("Account setup flow (nuke-lazy)", () => {
 
       // Create a new secret key
       secretKey = Fr.random()
-      console.log("secretKey: ", secretKey.toString())
 
       // Create obsidion account - should have pubkey index 0 (setup mode)
       obsidionAccount = await obsidionWallet.createObsidionAccount(
         secretKey,
         ecdsaAuthWitnessProvider,
       )
-
-      console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
 
       // Verify account is not yet initialized (no tx sent yet)
       const isInitialized = await obsidionAccount.getIsInitialized()
@@ -108,7 +105,6 @@ describe("Account setup flow (nuke-lazy)", () => {
       )
 
       expect(tokenResult.contract).toBeDefined()
-      console.log("Token deployed at:", tokenResult.contract.address.toString())
 
       tokenContract = tokenResult.contract as TokenContract
     },

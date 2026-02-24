@@ -5,7 +5,7 @@ export const CAPSULE_SLOT = 1234
 // Keep in sync with contracts/authenticators/recovery/src/recovery_authwit.nr
 export const MPK_JWT_CAPSULE_SLOT = 0x42f0dc5an // 1123986106 == keccak256("mpkJwtRecoveryCapsuleSlot")[0:4]
 export const MAX_RECOVERY_WITNESS_LEN = 3
-export const JWK_SERIALIZED_LEN = 2235
+export const JWK_SERIALIZED_LEN = 1339
 export const TESTNET_TIMEOUT = 300000
 export const FEE_MULTIPLIER = 3
 export const DEFAULT_DECIMALS = 18

@@ -1,5 +1,6 @@
 import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
-import { ObsidionAuthenticatorService, ContractService, DEFAULT_CONTRACTS, FPCPaymentType, getFPCContractName } from "../services/index.js"
+import { ObsidionAuthenticatorService } from "../services/modules/auth/interfaces.js"
+import { ContractService, DEFAULT_CONTRACTS, FPCPaymentType, getFPCContractName } from "../services/contractService/index.js"
 import { publishContractClass } from "@aztec/aztec.js/deployment"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
@@ -88,6 +89,7 @@ export class ObsidionWallet extends BaseWallet {
   public getAuthenticatorService(type: AUTH_TYPE): ObsidionAuthenticatorService | undefined {
     return this.authenticatorServices.get(type)
   }
+
 
   /**
    * Register a recovery module service for a specific recovery type.
@@ -271,18 +273,18 @@ export class ObsidionWallet extends BaseWallet {
   ): Promise<SendInteractionOptions> {
     const contractService = ContractService.getInstance()
     const gas = options?.gasSettings || (await this.getGasSettings())
-  
+
     // Default to sponsored FPC if no payment type specified
     const paymentType = options?.fpcPaymentType ?? FPCPaymentType.SPONSOR_FPC
     const contractName = getFPCContractName(paymentType)
     const fpcAddress = await contractService.getContractAddress(contractName)
-  
+
     if (!fpcAddress) {
       throw new Error(`FPC address not found for payment type: ${paymentType}`)
     }
-  
+
     let paymentMethod: FeePaymentMethod
-  
+
     // For sponsored FPC, use ObsidionFeeJuicePaymentMethod
     // This means ObsidionWallet doesn't accept Aztec's SponsoredFPC.
     if (paymentType === FPCPaymentType.SPONSOR_FPC) {
@@ -296,7 +298,7 @@ export class ObsidionWallet extends BaseWallet {
         paymentMethod = new PublicFeePaymentMethod(fpcAddress, from, this, gas)
       }
     }
-  
+
     return {
       from,
       fee: {

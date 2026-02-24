@@ -1,5 +1,6 @@
 import { type AztecAddress } from "@aztec/stdlib/aztec-address"
 import { JwtInput } from "../email/utils.js"
+import { Fr } from "@aztec/aztec.js/fields"
 
 export enum AUTH_TYPE {
   WEB_AUTHN = 1,
@@ -93,6 +94,9 @@ export type PayToEmailCreateTransactionResult = {
   partialAddress: string
   email: string
   tokenAddress: string
+  initHash: string
+  classID: string
+  ciphertext: Fr[]
 }
 
 export type PayToEmailClaimTransactionResult = {
@@ -122,5 +126,53 @@ export type RecoveryTransactionResult = {
 
 export type AccountTransactionResult = {
   txPromise: Promise<BaseTransactionResult>
+  txHash: Promise<string>
+}
+
+/**
+ * ZKP Escrow transaction results
+ */
+export type ZKPEscrowCreateResult = BaseTransactionResult & {
+  zkpEscrowSecret: string
+  senderAddress: string
+  partialAddress: string
+  firstName: string
+  lastName: string
+  tokenAddress: string
+  nameHash: string
+}
+
+export type ZKPEscrowClaimResult = BaseTransactionResult
+export type ZKPEscrowRefundResult = BaseTransactionResult
+
+export type ZKPEscrowCreateTransactionResult = {
+  txPromise: Promise<ZKPEscrowCreateResult>
+  txHash: Promise<string>
+  zkpEscrowSecret: string
+  senderAddress: string
+  partialAddress: string
+  firstName: string
+  lastName: string
+  tokenAddress: string
+  nameHash: string
+}
+
+export type ZKPEscrowClaimTransactionResult = {
+  txPromise: Promise<ZKPEscrowClaimResult>
+  txHash: Promise<string>
+}
+
+export type ZKPEscrowRefundTransactionResult = {
+  txPromise: Promise<ZKPEscrowRefundResult>
+  txHash: Promise<string>
+}
+
+/**
+ * Twitter TLS transaction results
+ */
+export type TwitterTLSRefundResult = BaseTransactionResult
+
+export type TwitterTLSRefundTransactionResult = {
+  txPromise: Promise<TwitterTLSRefundResult>
   txHash: Promise<string>
 }

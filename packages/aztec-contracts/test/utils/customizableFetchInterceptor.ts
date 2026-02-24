@@ -93,6 +93,9 @@ export function setupFetchInterceptor(config: InterceptorConfig = {}) {
       headers: currentConfig.headers || { "Content-Type": "application/json" },
     })
   }
+
+  // Return the restore function
+  return { restoreFetch }
 }
 
 /**
