@@ -23,11 +23,10 @@
   "pnpm": {
     "peerDependencyRules": {
       "allowedVersions": {
-        "viem": "npm:@aztec/viem@2.38.2"
+        "viem": "npm:@aztec/viem@2.9.16"
       }
     },
     "overrides": {
-      "@aztec/pxe": "workspace:*",
       "react": "18.3.1",
       "react-dom": "18.3.1"
     }

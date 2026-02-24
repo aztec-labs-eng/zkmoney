@@ -5,7 +5,6 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
-  '@aztec/pxe': workspace:*
   react: 18.3.1
   react-dom: 18.3.1
 
@@ -49,14 +48,14 @@ importers:
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
       '@aztec/pxe':
-        specifier: workspace:*
-        version: link:../pxe
+        specifier: v4.0.0-devnet.2-patch.1
+        version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)
       '@aztec/stdlib':
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
       '@aztec/wallet-sdk':
         specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
+        version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)
       '@mach-34/noir-bignum-paramgen':
         specifier: ^1.1.2
         version: 1.1.2
@@ -164,8 +163,8 @@ importers:
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
       '@aztec/pxe':
-        specifier: workspace:*
-        version: link:../pxe
+        specifier: v4.0.0-devnet.2-patch.1
+        version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)
       '@aztec/stdlib':
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
@@ -243,8 +242,8 @@ importers:
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
       '@aztec/pxe':
-        specifier: workspace:*
-        version: link:../../pxe
+        specifier: v4.0.0-devnet.2-patch.1
+        version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)
       '@aztec/stdlib':
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
@@ -459,8 +458,8 @@ importers:
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
       '@aztec/pxe':
-        specifier: workspace:*
-        version: link:../pxe
+        specifier: v4.0.0-devnet.2-patch.1
+        version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)
       '@aztec/simulator':
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)
@@ -617,8 +616,8 @@ importers:
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1
       '@aztec/pxe':
-        specifier: workspace:*
-        version: link:../pxe
+        specifier: v4.0.0-devnet.2-patch.1
+        version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)
       '@aztec/stdlib':
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
@@ -753,8 +752,8 @@ importers:
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1
       '@aztec/pxe':
-        specifier: workspace:*
-        version: link:../pxe
+        specifier: v4.0.0-devnet.2-patch.1
+        version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)
       '@aztec/stdlib':
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
@@ -1232,6 +1231,11 @@ packages:
   '@aztec/protocol-contracts@4.0.0-devnet.2-patch.1':
     resolution: {integrity: sha512-7gcHZvqD2RgdtSp28KWS3Xsr7PbiYNj1GP3tcHtmCzCCFJnTCiruNdDWpW1Z4zojlcAWlddUG95enrjTliI8ZA==}
     engines: {node: '>=20.10'}
+
+  '@aztec/pxe@4.0.0-devnet.2-patch.1':
+    resolution: {integrity: sha512-AJcBsKQhYxitn8QM5HN1Rwoz7D5dCuYh2U5T6VIFRyGC4c0hp+lFoY20/5D2rG04O2JdUx1cDJDhg2R7ZVw+vQ==}
+    engines: {node: '>=20.10'}
+    hasBin: true
 
   '@aztec/simulator@4.0.0-devnet.2-patch.1':
     resolution: {integrity: sha512-etecxwltlKQ9vdSPtC1iByNcWrWfSLFQZeXviFpBV8Uj67v0H3nJ+86wgG9ivJ0yreWo+pgTKeX7GRyz+W/J6g==}
@@ -11129,6 +11133,39 @@ snapshots:
       - typescript
       - utf-8-validate
 
+  '@aztec/pxe@4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)':
+    dependencies:
+      '@aztec/bb-prover': 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)
+      '@aztec/bb.js': 4.0.0-devnet.2-patch.1
+      '@aztec/builder': 4.0.0-devnet.2-patch.1(typescript@5.7.3)
+      '@aztec/constants': 4.0.0-devnet.2-patch.1
+      '@aztec/ethereum': 4.0.0-devnet.2-patch.1(typescript@5.7.3)
+      '@aztec/foundation': 4.0.0-devnet.2-patch.1
+      '@aztec/key-store': 4.0.0-devnet.2-patch.1(typescript@5.7.3)
+      '@aztec/kv-store': 4.0.0-devnet.2-patch.1(typescript@5.7.3)
+      '@aztec/noir-protocol-circuits-types': 4.0.0-devnet.2-patch.1(typescript@5.7.3)
+      '@aztec/noir-types': 4.0.0-devnet.2-patch.1
+      '@aztec/protocol-contracts': 4.0.0-devnet.2-patch.1(typescript@5.7.3)
+      '@aztec/simulator': 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)
+      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(typescript@5.7.3)
+      koa: 2.16.3
+      koa-router: 13.1.1
+      lodash.omit: 4.5.0
+      sha3: 2.1.4
+      tslib: 2.8.1
+      viem: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@3.23.8)'
+    transitivePeerDependencies:
+      - '@types/pg'
+      - aws-crt
+      - bufferutil
+      - debug
+      - encoding
+      - pg-native
+      - supports-color
+      - typescript
+      - utf-8-validate
+      - zod
+
   '@aztec/simulator@4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)':
     dependencies:
       '@aztec/constants': 4.0.0-devnet.2-patch.1
@@ -11257,13 +11294,13 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/wallet-sdk@4.0.0-devnet.2-patch.1(typescript@5.7.3)':
+  '@aztec/wallet-sdk@4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)':
     dependencies:
       '@aztec/aztec.js': 4.0.0-devnet.2-patch.1(typescript@5.7.3)
       '@aztec/constants': 4.0.0-devnet.2-patch.1
       '@aztec/entrypoints': 4.0.0-devnet.2-patch.1(typescript@5.7.3)
       '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/pxe': link:packages/pxe
+      '@aztec/pxe': 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)
       '@aztec/stdlib': 4.0.0-devnet.2-patch.1(typescript@5.7.3)
     transitivePeerDependencies:
       - '@types/pg'
@@ -11275,6 +11312,7 @@ snapshots:
       - supports-color
       - typescript
       - utf-8-validate
+      - zod
 
   '@aztec/world-state@4.0.0-devnet.2-patch.1(typescript@5.7.3)':
     dependencies:
