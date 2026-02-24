@@ -1,63 +1,63 @@
 //! # Utils - Single-Signature Authwit Flow
 //!
 //! This module implements the authorization witness (authwit) flow for ObsidionAccount.
-//! 
+//!
 //! ## Design Rationale
-//! 
+//!
 //! **Primary Goal: Reduce User Signatures**
-//! 
+//!
 //! Before this design, users had to sign TWICE per transaction with authwits:
 //! 1. Sign the app_payload hash (main transaction)
 //! 2. Sign each authwit hash (e.g., token transfer authorization)
-//! 
+//!
 //! With `combined_payloads_and_intents_hash` ( = outer_hash ), users sign ONCE:
 //! - `combined_payloads_and_intents_hash = H(app_payload.hash(), intent_hashes[...])`
 //! - One signature covers both the transaction and all authwit authorizations
-//! 
+//!
 //! **Side Effect: Authorization Binding**
-//! 
+//!
 //! By combining app_payload and intent_hashes into one signed hash, the signature
 //! cryptographically proves which authwits the user approved for this transaction.
-//! 
+//!
 //! ## Security: Avoid dangling authorization on revert
-//! 
+//!
 //! With the refactor, we commit `intents_hash` (hash of authorized intents) **after setup**
 //! in the account contract (app phase), so if app logic reverts, the commitment is reverted too.
 //! This prevents the "setup committed but app reverted" case from leaving behind an authorization
 //! record that could be reused in a later tx attempt.
-//! 
+//!
 //! One-shot consumption is enforced by the consuming contract (e.g. token) emitting an authwit
 //! nullifier after successful verification.
-//! 
+//!
 //! Note: Full tx replay is not a concern due to protocol-level tx_nonce uniqueness
 //! and the requirement for attacker to possess signing keys.
-//! 
+//!
 //! ## Key Components
-//! 
+//!
 //! - `combined_payloads_and_intents_hash` ( = outer_hash ): Combined hash for single-signature authorization (signed/verified)
 //! - `intents_hash`: Hash of authorized intent hashes (committed in app phase)
 //! - `capsule`: Client-side data containing intent hashes (used to prove inner_hash membership)
 
-use dep::aztec::{
+use aztec::{
     authwit::{
-        auth::compute_authwit_message_hash, 
+        auth::compute_authwit_message_hash,
         account::AccountFeePaymentMethodOptions
     },
     context::PrivateContext,
     oracle::{
-        debug_log::{debug_log, debug_log_format},
+        logging::{debug_log, debug_log_format},
         notes::set_sender_for_tags
     },
-    protocol_types::{
-        constants::{GENERATOR_INDEX__COMBINED_PAYLOAD, GENERATOR_INDEX__TX_NULLIFIER},
+    protocol::{
+        constants::DOM_SEP__TX_NULLIFIER,
         hash::poseidon2_hash_with_separator,
         address::AztecAddress,
         traits::Hash,
     },
 };
 
-use dep::aztec::oracle::capsules;
-use dep::obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
+use aztec::oracle::capsules;
+use obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
 use crate::payloads::AppPayload;
 
 /// Capsule slot for storing authwit-related data.
@@ -78,7 +78,7 @@ global COMBINED_PAYLOADS_AND_INTENTS_HASH_INPUT_LEN: u32 = 5;
 pub global INTENT_HASHES_LEN: u32 = 4;
 
 /// TODO: should be keccak256("obsidion_account_authwit_intents")
-global GENERATOR_INDEX__COMBINED_INTENTS: Field = 1235;
+global DOM_SEP__COMBINED_INTENTS: Field = 1235;
 
 // NOTE: this must be at the beginning of entrypoint methods, otherwise it fails with an error below
 // "Assertion failed: Sender for tags is not set when emitting a private log. Set it by calling `set_sender_for_tags(...)"
@@ -114,7 +114,7 @@ pub fn push_tx_nullifier_if_cancellable(context: &mut PrivateContext, cancellabl
     if cancellable {
         let tx_nullifier = poseidon2_hash_with_separator(
             [tx_nonce],
-            GENERATOR_INDEX__TX_NULLIFIER,
+            DOM_SEP__TX_NULLIFIER,
         );
         context.push_nullifier(tx_nullifier);
     }
@@ -135,66 +135,66 @@ pub fn compute_combined_payloads_and_intents_hash(
         hashes[1 + i] = intent_hashes[i];
     }
 
-    poseidon2_hash_with_separator(hashes, GENERATOR_INDEX__COMBINED_PAYLOAD)
+    poseidon2_hash_with_separator(hashes, DOM_SEP__COMBINED_INTENTS)
 }
 
 /// Computes the intents_hash (hash of the authorized intent hashes).
-/// 
+///
 /// ## Purpose
-/// 
+///
 /// @param intent_hashes Array of authorized intent (authwit) message hashes
 /// @return The intents_hash commitment
 pub fn compute_intents_hash(intent_hashes: [Field; INTENT_HASHES_LEN]) -> Field {
-    poseidon2_hash_with_separator(intent_hashes, GENERATOR_INDEX__COMBINED_INTENTS)
+    poseidon2_hash_with_separator(intent_hashes, DOM_SEP__COMBINED_INTENTS)
 }
 
 /// Reconstructs the intents_hash from an inner_hash during verify_private_authwit.
-/// 
+///
 /// ## Purpose
-/// 
+///
 /// When an external contract calls verify_private_authwit(inner_hash), this function
 /// reconstructs the `intents_hash` (hash of authorized intent hashes) and returns it.
-/// 
+///
 /// ## Process
-/// 
+///
 /// 1. Compute `message_hash = H(msg_sender, chain_id, version, inner_hash)`
 ///    - This "silos" the inner_hash with the caller, ensuring only the intended
 ///      consumer (msg_sender) can use this authorization
-/// 
+///
 /// 2. Load capsule data and extract intent hashes
 ///    - In this refactor we only use indices 1..4 from a `[Field; 5]` capsule.
-/// 
+///
 /// 3. Verify message_hash exists in the capsuled intent hashes
 ///    - If not found, the intent was never authorized -> revert
-/// 
+///
 /// 4. Compute intents_hash from capsuled intent hashes
 ///    - The account contract commits this intents_hash in app phase (after setup).
-/// 
+///
 /// ## Security: Capsule Manipulation Resistance
-/// 
+///
 /// The capsule is loaded via `unsafe { capsules::load(...) }`, meaning the data is
 /// client-provided (from PXE). However, this doesn't enable attacks because:
-/// 
+///
 /// 1. The caller controls their transaction's capsule data
 /// 2. But the subsequent storage check (`get_note()` in verify_private_authwit)
 ///    validates against committed state
 /// 3. For the storage check to pass, a matching note must exist
 /// 4. That note can only be created by _entrypoint_with_intent with user's signature
-/// 
+///
 /// An attacker injecting fake capsule data would fail at the storage check because
 /// the corresponding intents_hash was never committed.
-/// 
+///
 /// @param context The private execution context
 /// @param inner_hash The inner hash representing the action being authorized
 /// @return The reconstructed intents_hash
 pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_hash: Field) -> Field {
     debug_log("action.compute_intents_hash_from_inner_hash()...");
-    
+
     // Compute message_hash(intent_hash) by siloing inner_hash with msg_sender.
     // This ensures only the intended contract (msg_sender) can consume this authorization.
     // E.g., if Token contract is the msg_sender, only Token can verify this authwit.
     let intent_hash = compute_authwit_message_hash(
-        context.msg_sender().unwrap(),
+        context.maybe_msg_sender().unwrap(),
         context.chain_id(),
         context.version(),
         inner_hash,
@@ -204,14 +204,14 @@ pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_
 
     // Load capsule data populated by the account's entrypoint.
     // Current expected format: [reserved, intent_hash_0, intent_hash_1, intent_hash_2, intent_hash_3]
-    // 
+    //
     // Safety: Capsule data is client-provided but validated by:
     // 1. Checking intent_hash exists in the capsule (below)
     // 2. Checking resulting intents_hash exists in storage (in verify_private_authwit)
     // Capsule format: [reserved, intent_hash_0, intent_hash_1, intent_hash_2, intent_hash_3]
     let capsule: [Field; COMBINED_PAYLOADS_AND_INTENTS_HASH_INPUT_LEN] = unsafe { capsules::load(context.this_address(), CAPSULE_SLOT).unwrap() };
     let capsuled_intent_hashes: [Field; INTENT_HASHES_LEN] = [capsule[1], capsule[2], capsule[3], capsule[4]];
-    
+
     // Verify the intent_hash was authorized (exists in capsule's intent positions)
     let mut intent_hash_exists = false;
     for i in 0..INTENT_HASHES_LEN {

@@ -1,30 +1,30 @@
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 
 #[aztec]
 pub contract TwitterTLS {
 
-  use dep::aztec::{
+  use aztec::{
     macros::{
         functions::{external, initializer, internal,},
         storage::storage,
     },
     messages::message_delivery::MessageDelivery,
-    protocol_types::{
+    protocol::{
         address::AztecAddress,
         traits::ToField,
     },
-    state_vars::{SinglePrivateImmutable, state_variable::StateVariable},
+    state_vars::{SinglePrivateImmutable, StateVariable},
     utils::comparison::Comparator,
   };
-  use dep::token::Token;
-  use dep::poseidon::poseidon2::Poseidon2;
-  use dep::paylink_note::{
+  use token::Token;
+  use poseidon::poseidon2::Poseidon2;
+  use paylink_note::{
     PaylinkNote, pack_data, unpack_data, _get_note,
     execute_refund_deposit,
     execute_refund_grace_period,
   };
-  use dep::att_verifier_lib::{verify_attestation_hashing};
-  use router::utils::privately_check_timestamp; // used in claim
+  use att_verifier_lib::{verify_attestation_hashing};
+  use public_checks::utils::privately_check_timestamp; // used in claim
 
 
 
@@ -51,7 +51,7 @@ pub contract TwitterTLS {
     from_claimable: u64,
     until_claimable: u64,
   ){
-    let sender = self.msg_sender().unwrap();
+    let sender = self.msg_sender();
     let sender_hash = Poseidon2::hash([sender.to_field()], 1);
     let data = pack_data(amount, from_claimable, until_claimable);
 
@@ -63,7 +63,7 @@ pub contract TwitterTLS {
 
     // Emit the note
     self.storage.twitter_tls_note.initialize(twitter_tls_note).deliver(
-        MessageDelivery.UNCONSTRAINED_OFFCHAIN, // This is just offchain in the new version
+        MessageDelivery.OFFCHAIN,
     );
 
     Token::at(token).transfer_private_to_private(sender, self.address, amount, 0).call(self.context);
@@ -98,7 +98,7 @@ pub contract TwitterTLS {
         plain_json_response_content,
     );
 
-    let sender = self.msg_sender().unwrap();
+    let sender = self.msg_sender();
 
     assert(allowed_url_match == TWITTER_URL, "Incorrect URL to Claim Payment");
 
@@ -120,7 +120,7 @@ pub contract TwitterTLS {
   /// Refund the deposit after the claim window has closed (now > until_claimable)
   #[external("private")]
   fn refund_deposit(token: AztecAddress) {
-    let sender = self.msg_sender().unwrap();
+    let sender = self.msg_sender();
     let storage_slot = self.storage.twitter_tls_note.get_storage_slot();
     execute_refund_deposit(sender, self.address, storage_slot, token, self.context);
   }
@@ -128,7 +128,7 @@ pub contract TwitterTLS {
   /// Refund the deposit during the grace period, before the claim window opens (now < from_claimable)
   #[external("private")]
   fn refund_grace_period(token: AztecAddress) {
-    let sender = self.msg_sender().unwrap();
+    let sender = self.msg_sender();
     let storage_slot = self.storage.twitter_tls_note.get_storage_slot();
     execute_refund_grace_period(sender, self.address, storage_slot, token, self.context);
   }

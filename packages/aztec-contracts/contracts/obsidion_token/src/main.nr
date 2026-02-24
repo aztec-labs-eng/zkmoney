@@ -1,4 +1,4 @@
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 
 mod notes;
 mod balance_set_receipt;
@@ -8,15 +8,17 @@ mod note_with_randomness;
 pub contract ObsidionToken {
     use compressed_string::FieldCompressedString;
 
-    use dep::aztec::{
+    use aztec::{
         authwit::auth::assert_current_call_valid_authwit,
         context::PrivateContext,
         macros::{events::event, functions::{external, initializer, internal, view}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::capsules,
-        protocol_types::{address::AztecAddress, debug_log::debug_log_format, traits::{FromField, ToField}},
-        state_vars::{Owned, public_immutable::PublicImmutable},
+        protocol::{address::AztecAddress, traits::ToField},
+        state_vars::{Owned, PublicImmutable},
+        oracle::logging::debug_log_format,
     };
+
 
     use crate::balance_set_receipt::BalanceSetReceipt;
 
@@ -128,7 +130,7 @@ pub contract ObsidionToken {
             crypto_e: receipt_data[9],
         };
 
-        self.emit(receipt_event).deliver_to(to, MessageDelivery.UNCONSTRAINED_ONCHAIN);
+        self.emit(receipt_event).deliver_to(to, MessageDelivery.ONCHAIN_UNCONSTRAINED);
 
         debug_log_format("[TRANSFER] emitted encrypted receipt event, counter: {}", [self.context.side_effect_counter as Field]);
 
@@ -140,7 +142,7 @@ pub contract ObsidionToken {
     /// `receipt_id` can be 0 for non-transfer mints.
     #[external("private")]
     fn mint_to_private(to: AztecAddress, amount: u128, receipt_id: Field) {
-        _validate_minter(self.msg_sender().unwrap(), self.storage.minter.read());
+        _validate_minter(self.msg_sender(), self.storage.minter.read());
 
         self.internal._increase_private_balance(to, amount, receipt_id);
     }
@@ -192,7 +194,7 @@ pub contract ObsidionToken {
     #[internal("private")]
     fn _increase_private_balance(to: AztecAddress, amount: u128, receipt_id: Field) {
         self.storage.private_balances.at(to).add(amount, receipt_id).deliver(
-            MessageDelivery.CONSTRAINED_ONCHAIN,
+            MessageDelivery.ONCHAIN_CONSTRAINED,
         );
     }
 
@@ -214,13 +216,13 @@ pub contract ObsidionToken {
 
         let change = subtracted - amount;
         // Change note uses receipt_id=0.
-        self.storage.private_balances.at(account).add(change, 0).deliver(MessageDelivery.CONSTRAINED_ONCHAIN);
+        self.storage.private_balances.at(account).add(change, 0).deliver(MessageDelivery.ONCHAIN_CONSTRAINED);
     }
 
     /// Validates that the caller possesses authwit from the `from` address or the caller is the `from` address.
     #[contract_library_method]
     fn _validate_from_private<let N: u32>(context: &mut PrivateContext, from: AztecAddress) {
-        if (!from.eq(context.msg_sender().unwrap())) {
+        if (!from.eq(context.maybe_msg_sender().unwrap())) {
             assert_current_call_valid_authwit::<N>(context, from);
         }
     }

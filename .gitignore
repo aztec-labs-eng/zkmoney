@@ -15,6 +15,7 @@ dest
 # package-specific ignores
 packages/aztec-contracts/test/test.test.ts
 packages/aztec-contracts/contracts/**/*/target/
+packages/aztec-contracts/test/**/debug-*.json
 packages/aztec-contracts/src/artifacts/target/
 packages/backend/email-registry/data/*.json
 packages/wallet-web/public/*.wasm

@@ -1,34 +1,34 @@
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 mod utils;
 mod base64;
 mod webauthn_authwit;
 
 /// WebAuthn authenticator module.
-/// 
+///
 /// After nuke-lazy refactor:
 /// - validate_lazy removed (lazy mode eliminated)
 /// - install_and_validate added for setup entrypoints
 /// - Index 0 is now valid (no longer reserved for lazy)
-/// 
+///
 /// After abandon-disable refactor:
 /// - uninstall removed (keys cannot be revoked)
 /// - Public nullification methods removed
 #[aztec]
 contract WebauthnModule {
-    use dep::aztec::{
+    use aztec::{
         macros::{functions::{external, view}, storage::storage},
         messages::message_delivery::MessageDelivery,
-        oracle::debug_log::{debug_log, debug_log_format},
-        protocol_types::{
+        oracle::logging::{debug_log, debug_log_format},
+        protocol::{
             address::AztecAddress,
             traits::ToField,
         },
         state_vars::{Map, PrivateImmutable, Owned},
     };
 
-    use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
-    use dep::sha256::sha256_var;
-    use dep::parser::{u8_32_to_field_array, u8_43_to_field_array};
+    use ecdsa_public_key_note::EcdsaPublicKeyNote;
+    use sha256::sha256_var;
+    use parser::{u8_32_to_field_array, u8_43_to_field_array};
 
     use crate::webauthn_authwit::{WebauthnAuthWitness, get_webauthn_auth_witness, AUTHENTICATOR_DATA_LEN, CHALLENGE_LEN, MAX_CLIENT_DATA_JSON_LEN, SIGNATURE_LEN};
     use crate::base64::base64_encode_url_safe_no_pad;
@@ -38,7 +38,7 @@ contract WebauthnModule {
     struct Storage<Context> {
         /// Maps pubkey_index -> account -> pubkey note.
         /// Uses `Owned` for account isolation, so the key is just `pubkey_index`.
-        /// 
+        ///
         /// Note: Uninstalling (revoking) keys is NOT supported due to the "devil's proof"
         /// problem in private state verification. See private-state-security-analysis.md.
         /// If a key is compromised, users must migrate to a new account.
@@ -46,13 +46,13 @@ contract WebauthnModule {
     }
 
     /// Install a public key at the given index for the calling account.
-    /// 
+    ///
     /// After nuke-lazy refactor: index 0 is now valid (no longer reserved for lazy).
     /// First key is typically installed at index 0 via entrypoint_setup.
     #[external("private")]
     fn install(pub_key_x: [u8; 32], pub_key_y: [u8; 32], pubkey_index: Field) {
         debug_log("[WebAuthnModule] install...");
-        let sender = self.context.msg_sender().unwrap();
+        let sender = self.msg_sender();
 
         debug_log_format("install.sender (account): {}", [sender.to_field()]);
         debug_log_format("install.pubkey_index: {}", [pubkey_index]);
@@ -63,7 +63,7 @@ contract WebauthnModule {
         // Key is pubkey_index, Owned provides account isolation via sender.
         // Fails if already initialized at this index for this account.
         self.storage.index_to_public_keys.at(pubkey_index).at(sender).initialize(pubkey_note).deliver(
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+            MessageDelivery.ONCHAIN_UNCONSTRAINED,
         );
 
         debug_log("[WebAuthnModule] install done");
@@ -75,23 +75,23 @@ contract WebauthnModule {
     // If a key is compromised, users must migrate to a new account.
 
     /// Install a pubkey at index 0 AND validate signature in a single call.
-    /// 
+    ///
     /// This saves one kernel call (~107k gates) compared to separate install() + validate().
     /// Only used by entrypoint_setup where the first key is always installed at index 0.
-    /// 
+    ///
     /// Security: The pubkey comes from signed entrypoint parameters, and the signature
     /// verification proves the user has the corresponding private key.
     #[external("private")]
     fn install_and_validate(pub_key_x: [u8; 32], pub_key_y: [u8; 32], outer_hash: Field) -> bool {
         debug_log("[WebAuthnModule] install_and_validate...");
-        let sender = self.context.msg_sender().unwrap();
+        let sender = self.msg_sender();
 
         debug_log_format("install_and_validate.sender (account): {}", [sender.to_field()]);
 
         // 1. Install at index 0 (setup always uses index 0)
         let pubkey_note = EcdsaPublicKeyNote { x: pub_key_x, y: pub_key_y };
         self.storage.index_to_public_keys.at(0).at(sender).initialize(pubkey_note).deliver(
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+            MessageDelivery.ONCHAIN_UNCONSTRAINED,
         );
 
         debug_log("[WebAuthnModule] install done, validating...");
@@ -117,7 +117,7 @@ contract WebauthnModule {
     }
 
     /// Validate a signature by reading the public key from storage.
-    /// 
+    ///
     /// This works for both setup and normal entrypoints because:
     /// - Setup entrypoint calls install() BEFORE validation, so the note exists
     /// - Normal entrypoint requires the key to already be installed
@@ -125,7 +125,7 @@ contract WebauthnModule {
     fn validate(outer_hash: Field) -> bool {
         debug_log("[WebAuthnModule] validate...");
 
-        let sender = self.context.msg_sender().unwrap();
+        let sender = self.msg_sender();
         let this_address = self.context.this_address();
 
         debug_log_format("validate.this_address (module): {}", [this_address.to_field()]);
@@ -218,7 +218,7 @@ contract WebauthnModule {
 
     /// Returns the next available pubkey index for an account.
     /// Scans indices 0..30 and returns the first uninitialized slot.
-    /// 
+    ///
     /// After nuke-lazy refactor: starts from 0 (was 1 when index 0 was reserved).
     #[external("utility")]
     unconstrained fn get_latest_pubkey_index(account: AztecAddress) -> pub Field {
@@ -237,10 +237,10 @@ contract WebauthnModule {
 
     /// Returns the pubkey index for a specific pubkey.
     /// Scans indices 0..100 to find a matching pubkey.
-    /// 
+    ///
     /// Returns a tuple with found: bool and index: Field.
     /// If not found, returns (false, 0).
-    /// 
+    ///
     /// Note: After nuke-lazy, 0 is a valid index, so we return a tuple
     /// instead of using 0 as sentinel.
     #[external("utility")]
@@ -251,7 +251,7 @@ contract WebauthnModule {
 
         for i in 0..100 as u16 {
             let is_initialized = self.storage.index_to_public_keys.at(i as Field).at(account).is_initialized();
-     
+
             // Check if this slot is initialized
             if (is_initialized) {
                 let pubkey_note = self.storage.index_to_public_keys.at(i as Field).at(account).view_note();
@@ -276,7 +276,7 @@ contract WebauthnModule {
     #[contract_library_method]
     fn compare_pubkeys(pubkey_note: EcdsaPublicKeyNote, pubkey_x: [u8; 32], pubkey_y: [u8; 32]) -> bool {
         let mut is_match = true;
-        
+
         for i in 0..32 {
             if pubkey_note.x[i] != pubkey_x[i] {
                 is_match = false;

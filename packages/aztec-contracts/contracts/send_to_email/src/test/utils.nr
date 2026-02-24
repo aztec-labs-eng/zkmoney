@@ -1,6 +1,6 @@
 use crate::AccountEscrow;
-use dep::aztec::{
-    protocol_types::address::AztecAddress,
+use aztec::{
+    protocol::address::AztecAddress,
     test::helpers::test_environment::TestEnvironment,
 };
 
@@ -11,7 +11,7 @@ pub unconstrained fn deploy_contract(mut env: TestEnvironment, amount: u128, ema
 
   let sender = env.create_light_account();
 
-  dep::std::println(sender);
+  std::println(sender);
 
   // can u deploy without initializer, then call the initializer, to make sure its registered
   env.deploy("AccountEscrow").without_initializer();

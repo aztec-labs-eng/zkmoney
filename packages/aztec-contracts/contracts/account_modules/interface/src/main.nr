@@ -1,16 +1,16 @@
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 
 /// AuthModule interface contract.
-/// 
+///
 /// This stub defines the interface that all auth modules must implement.
 /// It is used for cross-contract calls from the account contract.
-/// 
+///
 /// After the private control-plane refactor, `assert_pubkey_not_nullified` is removed
 /// because revocation is now handled entirely through private note nullification.
 #[aztec]
 pub contract Module {
-    use dep::aztec::macros::functions::external;
-    use dep::aztec::protocol_types::address::AztecAddress;
+    use aztec::macros::functions::external;
+    use aztec::protocol::address::AztecAddress;
 
     #[external("private")]
     fn install(pub_key_x: [u8; 32], pub_key_y: [u8; 32], pubkey_index: Field) {}

@@ -1,7 +1,7 @@
 mod config;
 mod utils;
 
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 
 // From aztec-packages:
 // TODO: Swap out for the wonderland token contract standard
@@ -15,10 +15,12 @@ use dep::aztec::macros::aztec;
 #[aztec]
 pub contract FPC {
     use crate::{config::Config, utils::safe_cast_to_u128};
-    use dep::uint_note::uint_note::PartialUintNote;
     use aztec::{
-        macros::{functions::{external, initializer, nophasecheck, only_self}, storage::storage},
-        protocol_types::address::AztecAddress,
+        macros::{
+            functions::{allow_phase_change, external, initializer, only_self},
+            storage::storage,
+        },
+        protocol::address::AztecAddress,
         state_vars::PublicImmutable,
     };
     use token::Token;
@@ -80,11 +82,11 @@ pub contract FPC {
     /// - the asset which was used to make the payment.
     // docs:start:fee_entrypoint_private
     #[external("private")]
-    #[nophasecheck]
+    #[allow_phase_change]
     fn fee_entrypoint_private(max_fee: u128, authwit_nonce: Field) {
         let accepted_asset = self.storage.config.read().accepted_asset;
 
-        let user = self.msg_sender().unwrap();
+        let user = self.msg_sender();
         let token = Token::at(accepted_asset);
 
         // TODO(#10805): Here we should check that `max_fee` converted to fee juice is enough to cover the tx
@@ -158,14 +160,14 @@ pub contract FPC {
     /// Protocol-enshrined fee-payment phase:
     /// 4. The protocol deducts the actual fee denominated in fee juice from the FPC's balance.
     #[external("private")]
-    #[nophasecheck]
+    #[allow_phase_change]
     fn fee_entrypoint_public(max_fee: u128, authwit_nonce: Field) {
         let config = self.storage.config.read();
 
         // We pull the max fee from the user's balance of the accepted asset to this contract.
         // docs:start:public_call
         self.enqueue(Token::at(config.accepted_asset).transfer_public_to_public(
-            self.msg_sender().unwrap(),
+            self.msg_sender(),
             self.address,
             max_fee,
             authwit_nonce,
@@ -173,7 +175,7 @@ pub contract FPC {
         // docs:end:public_call
 
         self.set_as_teardown(FPC::at(self.address)._pay_refund(
-            self.msg_sender().unwrap(),
+            self.msg_sender(),
             max_fee,
             config.accepted_asset,
         ));
@@ -210,7 +212,7 @@ pub contract FPC {
     fn pull_funds(to: AztecAddress) {
         let config = self.storage.config.read();
 
-        assert(self.msg_sender().unwrap() == config.admin, "Only admin can pull funds");
+        assert(self.msg_sender() == config.admin, "Only admin can pull funds");
 
         let token = Token::at(config.accepted_asset);
 

@@ -1,6 +1,6 @@
-use dep::aztec::{
+use aztec::{
     macros::notes::note,
-    protocol_types::traits::{Deserialize, Hash, Packable, Serialize, ToField},
+    protocol::traits::{Deserialize, Hash, Packable, Serialize, ToField},
 };
 
 #[derive(Eq, Serialize, Packable, Deserialize)]

@@ -4,7 +4,7 @@
 
 use crate::{assert_verify_jwt, GOOGLE_ISS_BYTES, APPLE_ISS_BYTES, JWT_ISS_MAX_LEN, bytes_to_fields, emailHashFromBytes, derive_JWK};
 use crate::jwt_lib::{JwtPayload, parse_decimal_field};
-use dep::aztec::protocol_types::{address::AztecAddress, traits::{Deserialize, Serialize, ToField}};
+use aztec::protocol::{address::AztecAddress, traits::{Deserialize, Serialize, ToField}};
 use base64::BASE64_URL_DECODER;
 
 global JWT_HEADER_MAX_LEN: u32 = 256;

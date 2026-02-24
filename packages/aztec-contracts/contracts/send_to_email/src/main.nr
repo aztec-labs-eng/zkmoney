@@ -1,37 +1,31 @@
-// VERSION=2.0.3 aztec-nargo compile
-// rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../src/artifacts
-use dep::aztec::macros::aztec;
-
-// TODO: Porco
-// should we add unconstrained is_claimable() and is_refundable() functions?
-// which would help reduce time wasted in sending txs which will revert
+use aztec::macros::aztec;
 
 #[aztec]
 contract SendToEmail {
-    use dep::aztec::{
+    use aztec::{
         macros::{
             functions::{external, initializer},
             storage::storage,
         },
         messages::message_delivery::MessageDelivery,
-        protocol_types::{
+        protocol::{
             address::AztecAddress,
             traits::ToField,
         },
-        state_vars::{SinglePrivateImmutable, state_variable::StateVariable},
+        state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
     };
-    use dep::token::Token;
-    use dep::paylink_note::{
+    use token::Token;
+    use paylink_note::{
         PaylinkNote, pack_data, unpack_data, _get_note, execute_refund_deposit, execute_refund_grace_period,
     };
-    use dep::email_registry::EmailRegistry;
-    use dep::jwt::{
+    use email_registry::EmailRegistry;
+    use jwt::{
         verifyJwt::{JWTInput, verify_jwt},
     };
 
-    use router::utils::privately_check_timestamp; // used in claim
-    use dep::poseidon::poseidon2::Poseidon2; // used in constructor
+    use public_checks::utils::privately_check_timestamp; // used in claim
+    use poseidon::poseidon2::Poseidon2; // used in constructor
 
 
     // TODO: hardcode the email_registry_address
@@ -64,7 +58,7 @@ contract SendToEmail {
         until_claimable: u64,
     ) {
         // The sender of the transaction
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
 
         // assert(from_claimable < until_claimable, "invalid claim window ordering");
@@ -94,7 +88,7 @@ contract SendToEmail {
 
         // Emit the note
         self.storage.send_to_email_note.initialize(send_to_email_note).deliver(
-            MessageDelivery.UNCONSTRAINED_OFFCHAIN, // This is just offchain in the new version
+            MessageDelivery.OFFCHAIN,
         );
 
         //5. transfer the tokens to the account escrow
@@ -113,7 +107,7 @@ contract SendToEmail {
     #[external("private")]
     fn claim(jwt: JWTInput, token: AztecAddress, email_registry_address: AztecAddress) {
 
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
 
         // 2. Verify the JWT
         let claims = verify_jwt(jwt, sender);
@@ -146,7 +140,7 @@ contract SendToEmail {
     // Refund the deposit after the claim window has closed (now > until_claimable)
     #[external("private")]
     fn refund_deposit(token: AztecAddress) {
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
         let storage_slot = self.storage.send_to_email_note.get_storage_slot();
         execute_refund_deposit(sender, self.address, storage_slot, token, self.context);
     }
@@ -154,7 +148,7 @@ contract SendToEmail {
     // Refund the deposit during the grace period, before the claim window opens (now < from_claimable)
     #[external("private")]
     fn refund_grace_period(token: AztecAddress) {
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
         let storage_slot = self.storage.send_to_email_note.get_storage_slot();
         execute_refund_grace_period(sender, self.address, storage_slot, token, self.context);
     }

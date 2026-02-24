@@ -1,6 +1,6 @@
-use dep::aztec::{
+use aztec::{
     macros::notes::note,
-    protocol_types::traits::{Deserialize, Packable, Serialize},
+    protocol::traits::{Deserialize, Packable, Serialize},
 };
 
 /// Obsidion-specific transfer note: minimal variant of `UintNote` that carries a join key (`receipt_id`)

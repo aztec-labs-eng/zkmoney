@@ -1,8 +1,6 @@
-
-
-use aztec::protocol_types::address::AztecAddress;
+use aztec::protocol::address::AztecAddress;
 use crate::{verifyJwt::{VerifiedJwtClaims, verify_jwt}};
-use aztec::protocol_types::traits::FromField;
+use aztec::protocol::traits::FromField;
 use crate::tests::utils::setup_jwt_input;
 use crate::verifyJwt::JWTInput;
 

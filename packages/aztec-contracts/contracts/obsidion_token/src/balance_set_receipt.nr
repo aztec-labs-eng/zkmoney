@@ -1,19 +1,19 @@
-use dep::aztec::{
+use aztec::{
     context::{PrivateContext, UtilityContext},
     note::{
         note_getter_options::{NoteGetterOptions, SortOrder},
         note_interface::NoteProperties,
-        note_message::MaybeNoteMessage,
+        MaybeNoteMessage,
         note_viewer_options::NoteViewerOptions,
-        retrieved_note::RetrievedNote,
+        HintedNote,
     },
-    protocol_types::{
+    protocol::{
         address::AztecAddress,
         constants::MAX_NOTE_HASH_READ_REQUESTS_PER_CALL,
-        debug_log::debug_log_format,
         traits::{Packable, ToField},
     },
-    state_vars::{owned_state_variable::OwnedStateVariable, PrivateSet},
+    state_vars::{OwnedStateVariable, PrivateSet},
+    oracle::logging::debug_log_format,
 };
 use std::ops::Add;
 
@@ -116,9 +116,9 @@ impl BalanceSetReceipt<&mut PrivateContext> {
 }
 
 pub fn preprocess_notes_min_sum(
-    notes: [Option<RetrievedNote<ObsidionTransferNote>>; MAX_NOTE_HASH_READ_REQUESTS_PER_CALL],
+    notes: [Option<HintedNote<ObsidionTransferNote>>; MAX_NOTE_HASH_READ_REQUESTS_PER_CALL],
     min_sum: u128,
-) -> [Option<RetrievedNote<ObsidionTransferNote>>; MAX_NOTE_HASH_READ_REQUESTS_PER_CALL] {
+) -> [Option<HintedNote<ObsidionTransferNote>>; MAX_NOTE_HASH_READ_REQUESTS_PER_CALL] {
     let mut selected = [Option::none(); MAX_NOTE_HASH_READ_REQUESTS_PER_CALL];
     let mut sum = 0 as u128;
     for i in 0..notes.len() {

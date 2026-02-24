@@ -1,9 +1,9 @@
-use dep::aztec::{
-    protocol_types::{address::AztecAddress, traits::FromField},
+use aztec::{
+    protocol::{address::AztecAddress, traits::FromField},
     oracle::auth_witness::get_auth_witness,
 };
-use dep::constants::{MAX_WITNESS_LEN, MODULE_ADDRESS_INDEX, PUBKEY_INDEX_INDEX};
-use dep::obsidion_authwit::ObsidionAuthWitness;
+use constants::{MAX_WITNESS_LEN, MODULE_ADDRESS_INDEX, PUBKEY_INDEX_INDEX};
+use obsidion_authwit::ObsidionAuthWitness;
 
 /// Simplified witness layout after nuke-lazy refactor.
 /// Signature now starts at index 2 (was 67).
@@ -11,7 +11,7 @@ pub global SIGNATURE_INDEX: u32 = 2;
 pub global SIGNATURE_LEN: u32 = 64;
 
 /// EcdsaAuthWitness with simplified layout.
-/// 
+///
 /// New layout:
 ///   [0]: authmod_address
 ///   [1]: pubkey_index

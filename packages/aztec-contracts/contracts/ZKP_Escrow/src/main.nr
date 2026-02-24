@@ -2,35 +2,34 @@
 // rm codegenCache.json && VERSION=2.0.3 aztec codegen ./ -o ../../src/artifacts
 mod types;
 mod utils;
-use dep::aztec::macros::aztec;
-
+use aztec::macros::aztec;
 
 #[aztec]
 contract ZKPEscrow {
     use crate::types::{OuterProofInputs};
-    use dep::aztec::{
+    use aztec::{
         macros::{
             functions::{external, initializer},
             storage::storage,
         },
         messages::message_delivery::MessageDelivery,
-        protocol_types::{
+        protocol::{
             address::AztecAddress,
             traits::ToField,
         },
-        state_vars::{SinglePrivateImmutable, state_variable::StateVariable},
+        state_vars::{ SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
     };
-    use dep::token::Token;
-    use dep::poseidon::poseidon2::Poseidon2;
-    use dep::paylink_note::{
+    use token::Token;
+    use poseidon::poseidon2::Poseidon2;
+    use paylink_note::{
         PaylinkNote, pack_data, unpack_data, _get_note, execute_refund_deposit, execute_refund_grace_period,
     };
 
     // use the utils functions
     use crate::utils::verify_subproofs;
 
-    use router::utils::privately_check_timestamp; // used in claim
+    use public_checks::utils::privately_check_timestamp; // used in claim
 
 
 
@@ -66,7 +65,7 @@ contract ZKPEscrow {
         until_claimable: u64,
     ) {
         // The sender of the transaction
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
 
         // assert(from_claimable < until_claimable, "invalid claim window ordering");
@@ -96,7 +95,7 @@ contract ZKPEscrow {
 
         // Emit the note
         self.storage.zkp_name_note.initialize(zkp_name_note).deliver(
-            MessageDelivery.UNCONSTRAINED_OFFCHAIN, // This is just offchain in the new version
+            MessageDelivery.OFFCHAIN,
         );
 
         //5. transfer the tokens to the account escrow
@@ -117,7 +116,7 @@ contract ZKPEscrow {
 
         verify_subproofs(circuitInputs);
 
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
 
         // // This acts as the note getter, not using the lib function so we can destory the note later.
         let note = _get_note(self.context, self.storage.zkp_name_note.get_storage_slot());
@@ -147,7 +146,7 @@ contract ZKPEscrow {
     /// Refund the deposit after the claim window has closed (now > until_claimable)
     #[external("private")]
     fn refund_deposit(token: AztecAddress) {
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
         let storage_slot = self.storage.zkp_name_note.get_storage_slot();
         execute_refund_deposit(sender, self.address, storage_slot, token, self.context);
     }
@@ -155,7 +154,7 @@ contract ZKPEscrow {
     /// Refund the deposit during the grace period, before the claim window opens (now < from_claimable)
     #[external("private")]
     fn refund_grace_period(token: AztecAddress) {
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
         let storage_slot = self.storage.zkp_name_note.get_storage_slot();
         execute_refund_grace_period(sender, self.address, storage_slot, token, self.context);
     }
