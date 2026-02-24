@@ -9,14 +9,14 @@ import { DEFAULT_CONTRACTS } from "./constants.js"
 import ObsidionAccountContractArtifactJson from '../../artifacts/target/account/obsidion_account-ObsidionAccount.json' with { type: 'json' };
 import WebauthnModuleContractArtifactJson from '../../artifacts/target/webauthn/webauthn_authenticator-WebauthnModule.json' with { type: 'json' };
 import DevModuleContractArtifactJson from '../../artifacts/target/dev/dev_authenticator-DevModule.json' with { type: 'json' };
-// import MpkJwtRecoveryModuleContractArtifactJson from '../../artifacts/target/mpkjwt/mpk_jwt_recovery_module-MpkJwtRecoveryModule.json' with { type: 'json' };
+import MpkJwtRecoveryModuleContractArtifactJson from '../../artifacts/target/mpkjwt/mpk_jwt_recovery_module-MpkJwtRecoveryModule.json' with { type: 'json' };
 import AutoShielderContractArtifactJson from '../../artifacts/target/auto_shielder/auto_shielder-AutoShielder.json' with { type: 'json' };
 import EcdsaK256ModuleContractArtifactJson from '../../artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json' with { type: 'json' };
-// import EmailRegistryContractArtifactJson from '../../artifacts/target/email_registry/email_registry-EmailRegistry.json' with { type: 'json' };
+import EmailRegistryContractArtifactJson from '../../artifacts/target/email_registry/email_registry-EmailRegistry.json' with { type: 'json' };
 import IdentityRegistryContractArtifactJson from '../../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json' with { type: 'json' };
 import TokenContractArtifactJson from '../../artifacts/target/wonderland_token/token_contract-Token.json' with { type: 'json' };
 import DripperContractArtifactJson from '../../artifacts/target/dripper/dripper-Dripper.json' with { type: 'json' };
-// import SendToEmailContractArtifactJson from '../../artifacts/target/send_to_email/send_to_email-SendToEmail.json' with { type: 'json' };
+import SendToEmailContractArtifactJson from '../../artifacts/target/send_to_email/send_to_email-SendToEmail.json' with { type: 'json' };
 import SponsorFPCContractArtifactJson from '../../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json' with { type: 'json' };
 import FPCContractArtifactJson from '../../artifacts/target/fpc_contract/fpc_contract-FPC.json' with { type: 'json' };
 import ZKPEscrowContractArtifactJson from '../../artifacts/target/zkp_escrow/zkp_escrow-ZKPEscrow.json' with { type: 'json' };
@@ -123,15 +123,15 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   if (contract === DEFAULT_CONTRACTS.ecdsaK256Module) {
     artifactJson = EcdsaK256ModuleContractArtifactJson
   }
-  // if (contract === DEFAULT_CONTRACTS.mpkJwtRecoveryModule) {
-  //   artifactJson = MpkJwtRecoveryModuleContractArtifactJson
-  // }
+  if (contract === DEFAULT_CONTRACTS.mpkJwtRecoveryModule) {
+    artifactJson = MpkJwtRecoveryModuleContractArtifactJson
+  }
   if (contract === DEFAULT_CONTRACTS.autoShielder) {
     artifactJson = AutoShielderContractArtifactJson
   }
-  // if (contract === DEFAULT_CONTRACTS.emailRegistry) {
-  //     artifactJson = EmailRegistryContractArtifactJson
-  // }
+  if (contract === DEFAULT_CONTRACTS.emailRegistry) {
+      artifactJson = EmailRegistryContractArtifactJson
+  }
   if (contract === DEFAULT_CONTRACTS.identityRegistry) {
     artifactJson = IdentityRegistryContractArtifactJson
   }
@@ -158,9 +158,9 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
       // return DripperContractArtifact as ContractArtifact
     // }
   }
-  // if (contract === DEFAULT_CONTRACTS.sendToEmail) {
-  //   artifactJson = SendToEmailContractArtifactJson
-  // }
+  if (contract === DEFAULT_CONTRACTS.sendToEmail) {
+    artifactJson = SendToEmailContractArtifactJson
+  }
   if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
     artifactJson = SponsorFPCContractArtifactJson
   }

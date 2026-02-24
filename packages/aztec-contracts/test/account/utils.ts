@@ -7,7 +7,11 @@ import {
   EcdsaK256ModuleContract,
   ObsidionAccountContract,
 } from "../../src"
-import { EcdsaKAuthenticator, ObsidionAccount, ObsidionWalletTest } from "../../src/obsidion/index.js"
+import {
+  EcdsaKAuthenticator,
+  ObsidionAccount,
+  ObsidionWalletTest,
+} from "../../src/obsidion/index.js"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
@@ -95,11 +99,7 @@ export async function deployDepositContract(
   )
   const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
 
-  const depositContract = (
-    await DepositContract.deploy(obsidionWallet, artifact)
-      .send({ from })
-      .wait()
-  ).contract
+  const depositContract = await DepositContract.deploy(obsidionWallet, artifact).send({ from })
 
   return depositContract
 }

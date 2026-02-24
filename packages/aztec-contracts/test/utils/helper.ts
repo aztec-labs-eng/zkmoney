@@ -265,7 +265,7 @@ export async function mintTokensToPrivate(
     throw new Error("Token contract methods not available")
   }
 
-  await (tokenAsMinter.methods as any).mint_to_private(recipient, amount).send(options).wait()
+  await (tokenAsMinter.methods as any).mint_to_private(recipient, amount).send(options)
 }
 
 export function calculateTotalGates(profileResult: any): number {
