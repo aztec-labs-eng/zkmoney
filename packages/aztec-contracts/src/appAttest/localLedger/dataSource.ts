@@ -4,7 +4,7 @@ import { NoteStatus } from "@aztec/stdlib/note"
 import type { PXE } from "@aztec/pxe/server"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { BlockNumber } from "@aztec/foundation/branded-types"
-import { createPublicClient, http, type Chain, type PublicClient } from "viem"
+import { createPublicClient, http, parseAbiItem, type Chain, type PublicClient } from "viem"
 
 import { ObsidionTokenContract } from "../../artifacts/ObsidionToken.js"
 import {
@@ -14,7 +14,7 @@ import {
   type DecodedReceiptEvent,
   type DecodedSenderChangeEvent,
 } from "./receiptCrypto.js"
-import { NoteLiveness, type NoteFacts } from "./types.js"
+import { NoteLiveness, type NoteFacts, type L1DepositEvent } from "./types.js"
 
 // ---------------------------------------------------------------------------
 // Interface
@@ -176,11 +176,15 @@ export class PxeDataSource implements NoteLogSource {
 // L1 data source
 // ---------------------------------------------------------------------------
 
+const DEPOSIT_TO_AZTEC_PRIVATE_EVENT = parseAbiItem(
+  "event DepositToAztecPrivate(uint256 amount, bytes32 secretHashForL2MessageConsumption, bytes32 key, uint256 index)",
+)
+
 /**
  * Wraps a viem `PublicClient` for L1 queries.
  *
- * Currently exposes `getBlockNumber`; future additions may include
- * revocation-registry lookups, deposit-event scanning, etc.
+ * Exposes `getBlockNumber` and `getPrivateDepositEvents` for scanning
+ * L1 `DepositToAztecPrivate` events from a TokenPortal contract.
  */
 export class L1DataSource {
   private readonly client: PublicClient
@@ -191,6 +195,34 @@ export class L1DataSource {
 
   async getBlockNumber(): Promise<bigint> {
     return this.client.getBlockNumber()
+  }
+
+  /**
+   * Scan L1 for `DepositToAztecPrivate` events emitted by a TokenPortal.
+   *
+   * Each event carries `(amount, secretHashForL2MessageConsumption, key, index)`
+   * where `(key, index)` is a globally unique identifier for the L1→L2 message.
+   */
+  async getPrivateDepositEvents(opts: {
+    portalAddress: `0x${string}`
+    fromBlock?: bigint
+    toBlock?: bigint
+  }): Promise<L1DepositEvent[]> {
+    const logs = await this.client.getLogs({
+      address: opts.portalAddress,
+      event: DEPOSIT_TO_AZTEC_PRIVATE_EVENT,
+      fromBlock: opts.fromBlock ?? 0n,
+      toBlock: opts.toBlock ?? "latest",
+    })
+
+    return logs.map((log) => ({
+      amount: log.args.amount!,
+      secretHashForL2MessageConsumption: log.args.secretHashForL2MessageConsumption!,
+      messageKey: log.args.key!,
+      messageLeafIndex: log.args.index!,
+      l1BlockNumber: log.blockNumber,
+      l1TxHash: log.transactionHash,
+    }))
   }
 }
 

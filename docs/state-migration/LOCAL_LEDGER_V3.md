@@ -38,6 +38,7 @@ Last updated: 2026-02-24
   - [8.4a `markChangeNoteAuthoritativeBySenderChangeEvent`](#84a-markchangenoteauthoritativebysenderchangeevent)
   - [8.4b `rehydrateSenderChangeNotes`](#84b-rehydratesenderchangenotes)
   - [8.4c `auditTxConservation`](#84c-audittxconservation)
+  - [8.4d L1-anchored deposit provenance](#84d-l1-anchored-deposit-provenance)
   - [8.5 Balance computation](#85-balance-computation)
 - [9. Reorg handling](#9-reorg-handling)
   - [9.1 PXE reorg behavior](#91-pxe-reorg-behavior)
@@ -643,10 +644,25 @@ interface ReceiptRecord {
 }
 ```
 
+#### `DepositRecord` (keyed by `messageKey:messageLeafIndex`)
+
+```typescript
+interface DepositRecord {
+  depositKey: string             // composite key: "${messageKey}:${messageLeafIndex}"
+  l1BlockNumber: string          // decimal string — L1 block of deposit tx
+  amount: string                 // decimal string — deposit amount
+  messageKey: string             // bytes32 hex — Inbox message key
+  messageLeafIndex: string       // decimal string — Inbox leaf index
+  claimSecretHash: string        // hex — secret hash for L2 message consumption
+  l2ClaimTxHash?: string         // hex — L2 claim tx hash (set after claiming)
+  noteHashInner?: string         // hex — linked note hash (set after matching)
+}
+```
+
 > **Note**: `TransactionRecord` was removed in this version. Sender-side change note annotation
 > is now derived entirely from on-chain `SenderChangeEvent`s (see §8.4a below).
 
-Both stored types have Zod schemas for runtime validation of values loaded from the KV store.
+All stored types have Zod schemas for runtime validation of values loaded from the KV store.
 
 #### `NoteFacts` (runtime, not stored)
 
@@ -704,13 +720,13 @@ structural and replay impossible by construction (one `noteHashInner` can have a
 
 ### 8.4 Deposit and change note annotation
 
-- **Deposits**: `markNoteAuthoritativeDeposit({ noteIndex })` — marks by caller intent. No signature
-  verification. Provenance type = `deposit`. In production, this would verify L1 event binding.
+- **Deposits**: `markNoteAuthoritativeDeposit({ noteIndex, depositKey? })` — marks by caller intent.
+  Provenance type = `deposit`. When `depositKey` is provided, the linked `DepositRecord` is updated
+  with the matched `noteHashInner` for traceability back to the L1 event. For full-reload recovery,
+  see §8.4d below.
 
-- **Change notes**: `markNoteChangeNote({ noteIndex, recipientNoteHashInner })` — marks as
-  `change_derived` after hash matching and an accounting audit against a `TransactionRecord`. The
-  Change note annotation is now derived from on-chain `SenderChangeEvent`s rather than local-only
-  `TransactionRecord`s. See §8.4a below.
+- **Change notes**: Change note annotation is derived from on-chain `SenderChangeEvent`s rather
+  than local-only `TransactionRecord`s. See §8.4a below.
 
 ### 8.4a `markChangeNoteAuthoritativeBySenderChangeEvent`
 
@@ -761,6 +777,59 @@ Throws on violation. This catches "inflated change" bugs even if the sender sign
 
 **Zero-change transfers**: no `SenderChangeEvent` is emitted when change == 0. Rehydrate logic
 must handle "transfer with no sender event = zero change" by verifying input nullification only.
+
+### 8.4d L1-anchored deposit provenance
+
+Deposit notes originate from an L1 `DepositToAztecPrivate` event on the TokenPortal contract,
+followed by an L2 claim transaction that calls `claim_private` on the TokenBridge, which
+internally mints a private note to the recipient.
+
+**Stored type: `DepositRecord`** (KV-serializable, keyed by `depositKey = ${messageKey}:${messageLeafIndex}`):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `depositKey` | string | Composite primary key (globally unique) |
+| `l1BlockNumber` | string | L1 block number of deposit tx |
+| `amount` | string | Deposit amount (decimal) |
+| `messageKey` | string | Inbox message key (bytes32 hex) |
+| `messageLeafIndex` | string | Inbox leaf index (decimal) |
+| `claimSecretHash` | string | Secret hash for L2 message consumption |
+| `l2ClaimTxHash?` | string | L2 claim tx hash, set after claiming |
+| `noteHashInner?` | string | Linked note hash, set after matching |
+
+**Runtime type: `L1DepositEvent`** (returned from `L1DataSource.getPrivateDepositEvents`):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `amount` | bigint | Deposit amount |
+| `secretHashForL2MessageConsumption` | string | Secret hash (hex) |
+| `messageKey` | string | Inbox key (hex) |
+| `messageLeafIndex` | bigint | Inbox leaf index |
+| `l1BlockNumber` | bigint | L1 block number |
+| `l1TxHash` | string | L1 transaction hash (hex) |
+
+**Initial flow** (client knows the full deposit lifecycle):
+
+1. Bridge tokens on L1 → receive `(messageKey, messageLeafIndex, claimSecret, claimSecretHash)`.
+2. `upsertDeposit(record)` to persist the deposit metadata.
+3. Make message consumable on L2 (2 blocks of rollup progress).
+4. Call `claim_private` on L2 → note minted → `linkDepositToClaimTx(key, l2ClaimTxHash)`.
+5. Find the newly-minted note by amount/txHash → `markNoteAuthoritativeDeposit({ noteIndex, depositKey })`.
+
+**Full-reload recovery** (`rehydrateDepositNotes`):
+
+When the KV store is wiped, annotations and deposit records are lost. Recovery uses a heuristic:
+
+1. Scan L1 for `DepositToAztecPrivate` events via `L1DataSource.getPrivateDepositEvents()`.
+2. Fetch all active, un-annotated L2 notes.
+3. Group both sets by amount, sort chronologically (L1 by `l1BlockNumber`, L2 by `l2BlockNumber`).
+4. Pair events to notes 1:1 within each amount group, earliest first.
+5. For each pair: create a `DepositRecord`, annotate the note as `Deposit`.
+
+**Limitations**: the heuristic can mismatch if multiple deposits of the same amount exist and
+one failed to claim, or if notes from different provenance (e.g., a transfer for the exact same
+amount) are present. In production, the Obsidion portal emits a richer `DepositToAztec` event
+with `recipientHash` and a secret, enabling deterministic matching.
 
 ### 8.5 Balance computation
 
@@ -1029,16 +1098,18 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
 | `contracts/obsidion_token/src/notes.nr` | Re-exports `UintNote` from `aztec-nr/uint-note` |
 | `contracts/obsidion_token/src/note_with_randomness.nr` | Inlined note creation with caller-provided randomness |
 | `contracts/obsidion_token/src/balance_set_receipt.nr` | Balance set with `add_with_randomness()` |
-| `src/appAttest/localLedger/types.ts` | `NoteAnnotation`, `ReceiptRecord`, `NoteFacts`, `BalanceResult`, `RehydrateResult` types + Zod schemas |
-| `src/appAttest/localLedger/LocalLedgerDb.ts` | Local ledger: receipt storage, sender-change-event annotation, conservation audit, rehydration, `rollbackToBlock` |
-| `src/appAttest/localLedger/dataSource.ts` | `PxeDataSource` (notes + receipt events + sender-change events), `NoteLogSource` interface, `FakeDataSource`, `L1DataSource` |
+| `src/appAttest/localLedger/types.ts` | `NoteAnnotation`, `ReceiptRecord`, `DepositRecord`, `L1DepositEvent`, `NoteFacts`, `BalanceResult`, `RehydrateResult`, `RehydrateDepositResult` types + Zod schemas |
+| `src/appAttest/localLedger/LocalLedgerDb.ts` | Local ledger: receipt storage, deposit storage, sender-change-event annotation, L1-deposit annotation + rehydration, conservation audit, `rollbackToBlock` |
+| `src/appAttest/localLedger/dataSource.ts` | `PxeDataSource` (notes + receipt events + sender-change events), `NoteLogSource` interface, `FakeDataSource`, `L1DataSource` (block number + deposit event scanning) |
 | `src/appAttest/localLedger/receiptCrypto.ts` | P256 signer, receipt + sender-change payload construction, signing, verification, byte-safe packing, merged `encodeTransferCapsule` |
 | `src/appAttest/localLedger/noteHash.ts` | `computeUintNoteHashInner` for client-side precomputation (two-round Poseidon2) |
 | `src/appAttest/localLedger/RECEIPT_FLOW.md` | Detailed reference for encryption/discovery pipeline |
 | `src/appAttest/localLedger/REORG_HANDLING.md` | Refactor plan for `noteHashInner` re-keying and `rollbackToBlock` |
 | `docs/state-migration/SIGNATURE_SECURITY.md` | Signature extraction threat analysis and SE encryption mitigation |
 | `test/localLedger/localLedgerIntegration.test.ts` | Full E2E integration test (two-PXE sandbox, receipt + sender-change events) |
+| `test/localLedger/depositIntegration.test.ts` | Cross-chain deposit integration test (L1 deposit → L2 claim → annotate → rehydrate) |
 | `test/localLedger/benchmark.test.ts` | Gate count comparison: Wonderland vs. ObsidionToken (1 merged capsule + 2 events) |
+| `test/aztec/cross_chain_test_harness.ts` | L1/L2 bridge test harness (token portal + bridge deployment, L1 minting, message passing) |
 | `src/appAttest/localLedger/LocalLedgerDb.test.ts` | Unit tests with `FakeDataSource` (31 tests: receipt, sender-change event, rehydrate, conservation audit, reorg) |
 
 ---
@@ -1071,7 +1142,17 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
 | 8 | Zero-change transfer: mint → full-amount send → no SenderChangeEvent emitted | Zero-change behavior |
 | F1–F7 | Failure cases: wrong key, tampered amount, hash mismatch, userId mismatch, no receipt, bad noteIndex, re-annotation | Receipt rejection |
 
-### 16.3 Benchmark tests (`benchmark.test.ts`)
+### 16.3 Deposit integration tests (`depositIntegration.test.ts`) — 5 tests
+
+| # | Test | Validates |
+|---|---|---|
+| 1 | L1 deposit → L2 claim private | Cross-chain bridge flow via `CrossChainTestHarness` |
+| 2 | `PxeDataSource` sees claimed deposit note | Note visibility after L2 claim |
+| 3 | `L1DataSource.getPrivateDepositEvents` returns deposit | L1 event scanning |
+| 4 | `upsertDeposit` + `markNoteAuthoritativeDeposit` with `depositKey` | Initial deposit annotation flow |
+| 5 | `rehydrateDepositNotes` matches L1 events to un-annotated L2 notes | Full-reload recovery heuristic |
+
+### 16.4 Benchmark tests (`benchmark.test.ts`)
 
 Profiles gate count for Wonderland Token vs. ObsidionToken `transfer_private_to_private`.
 Obsidion case uses a single **merged** capsule (16 fields) and **two** event emissions.

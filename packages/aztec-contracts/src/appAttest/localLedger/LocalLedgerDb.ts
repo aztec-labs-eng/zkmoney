@@ -17,6 +17,9 @@ import {
 import {
   AuthoritativeStatus,
   type BalanceResult,
+  type DepositRecord,
+  DepositRecordSchema,
+  type L1DepositEvent,
   type NoteAnnotation,
   NoteAnnotationSchema,
   NoteLiveness,
@@ -24,6 +27,7 @@ import {
   ProvenanceType,
   type ReceiptRecord,
   ReceiptRecordSchema,
+  type RehydrateDepositResult,
   type RehydrateResult,
 } from "./types.js"
 
@@ -37,6 +41,10 @@ function annotationKey(noteHashInner: string): string {
 
 function receiptKey(noteHashInner: string): string {
   return noteHashInner
+}
+
+function depositKey(messageKey: string, messageLeafIndex: bigint | string): string {
+  return `${messageKey}:${messageLeafIndex}`
 }
 
 // ---------------------------------------------------------------------------
@@ -54,6 +62,7 @@ export interface LocalLedgerDbOpts {
 export class LocalLedgerDb {
   private readonly annotations: AztecAsyncMap<string, NoteAnnotation>
   private readonly receipts: AztecAsyncMap<string, ReceiptRecord>
+  private readonly deposits: AztecAsyncMap<string, DepositRecord>
 
   constructor(
     private readonly store: AztecAsyncKVStore,
@@ -65,6 +74,7 @@ export class LocalLedgerDb {
 
     this.annotations = store.openMap<string, NoteAnnotation>(`ll:note_annotations:${prefix}`)
     this.receipts = store.openMap<string, ReceiptRecord>(`ll:receipts:${prefix}`)
+    this.deposits = store.openMap<string, DepositRecord>(`ll:deposits:${prefix}`)
   }
 
   // -----------------------------------------------------------------------
@@ -200,10 +210,15 @@ export class LocalLedgerDb {
   }
 
   /**
-   * Mark a note as authoritative deposit (by caller intent).
-   * For v0, no L1 event binding is required.
+   * Mark a note as authoritative deposit.
+   *
+   * If `depositKey` is provided, the corresponding `DepositRecord` is updated
+   * with the linked `noteHashInner` for traceability back to the L1 event.
    */
-  async markNoteAuthoritativeDeposit(args: { noteIndex: bigint }): Promise<void> {
+  async markNoteAuthoritativeDeposit(args: {
+    noteIndex: bigint
+    depositKey?: string
+  }): Promise<void> {
     const note = await this.findNoteOrThrow(args.noteIndex)
 
     const annotation: NoteAnnotation = {
@@ -213,7 +228,120 @@ export class LocalLedgerDb {
       decidedAtCheckpoint: note.l2BlockNumber,
       noteIndex: note.noteIndex.toString(),
     }
-    await this.annotations.set(annotationKey(note.noteHashInner), annotation)
+
+    await this.store.transactionAsync(async () => {
+      await this.annotations.set(annotationKey(note.noteHashInner), annotation)
+
+      if (args.depositKey) {
+        const existing = await this.deposits.getAsync(args.depositKey)
+        if (existing) {
+          await this.deposits.set(args.depositKey, { ...existing, noteHashInner: note.noteHashInner })
+        }
+      }
+    })
+  }
+
+  // -----------------------------------------------------------------------
+  // Deposits
+  // -----------------------------------------------------------------------
+
+  /** Store or update a deposit record. Keyed by `depositKey` (messageKey:messageLeafIndex). */
+  async upsertDeposit(record: DepositRecord): Promise<void> {
+    DepositRecordSchema.parse(record)
+    await this.deposits.set(record.depositKey, record)
+  }
+
+  async getDeposit(key: string): Promise<DepositRecord | undefined> {
+    const raw = await this.deposits.getAsync(key)
+    if (!raw) return undefined
+    return DepositRecordSchema.parse(raw)
+  }
+
+  /** Update the L2 claim tx hash on an existing deposit record. */
+  async linkDepositToClaimTx(key: string, l2ClaimTxHash: string): Promise<void> {
+    const record = await this.deposits.getAsync(key)
+    if (!record) throw new Error(`Deposit not found: ${key}`)
+    await this.deposits.set(key, { ...record, l2ClaimTxHash })
+  }
+
+  /**
+   * Re-annotate deposit notes from L1 `DepositToAztecPrivate` events.
+   *
+   * Heuristic matching: for each L1 deposit event, find an un-annotated L2 note
+   * with matching amount, paired chronologically (earliest L1 event → earliest L2 note).
+   *
+   * Designed for full-reload scenarios where stored `DepositRecord`s may be lost.
+   */
+  async rehydrateDepositNotes(args: {
+    l1Events: L1DepositEvent[]
+  }): Promise<RehydrateDepositResult> {
+    const result: RehydrateDepositResult = { matched: 0, unmatched: 0, alreadyAnnotated: 0 }
+    const allNotes = await this.fetchNotes()
+
+    const activeUnannotated: NoteFacts[] = []
+    for (const note of allNotes) {
+      if (note.status !== NoteLiveness.Active) continue
+      const ann = await this.annotations.getAsync(annotationKey(note.noteHashInner))
+      if (ann) {
+        continue
+      }
+      activeUnannotated.push(note)
+    }
+
+    // Group L1 events by amount, sorted by l1BlockNumber within each group
+    const eventsByAmount = new Map<string, L1DepositEvent[]>()
+    for (const evt of [...args.l1Events].sort((a, b) => Number(a.l1BlockNumber - b.l1BlockNumber))) {
+      const key = evt.amount.toString()
+      if (!eventsByAmount.has(key)) eventsByAmount.set(key, [])
+      eventsByAmount.get(key)!.push(evt)
+    }
+
+    // Group un-annotated notes by amount, sorted by l2BlockNumber within each group
+    const notesByAmount = new Map<string, NoteFacts[]>()
+    for (const note of [...activeUnannotated].sort((a, b) => a.l2BlockNumber - b.l2BlockNumber)) {
+      const key = note.amount.toString()
+      if (!notesByAmount.has(key)) notesByAmount.set(key, [])
+      notesByAmount.get(key)!.push(note)
+    }
+
+    // Pair 1:1 by amount, chronological order
+    for (const [amountStr, events] of eventsByAmount) {
+      const notes = notesByAmount.get(amountStr) ?? []
+
+      for (let i = 0; i < events.length; i++) {
+        const evt = events[i]!
+        const note = notes[i]
+        if (!note) {
+          result.unmatched++
+          continue
+        }
+
+        const dKey = depositKey(evt.messageKey, evt.messageLeafIndex)
+        const depositRec: DepositRecord = {
+          depositKey: dKey,
+          l1BlockNumber: evt.l1BlockNumber.toString(),
+          amount: evt.amount.toString(),
+          messageKey: evt.messageKey,
+          messageLeafIndex: evt.messageLeafIndex.toString(),
+          claimSecretHash: evt.secretHashForL2MessageConsumption,
+          noteHashInner: note.noteHashInner,
+        }
+        await this.deposits.set(dKey, depositRec)
+
+        const annotation: NoteAnnotation = {
+          noteHashInner: note.noteHashInner,
+          authoritativeStatus: AuthoritativeStatus.Authoritative,
+          provenanceType: ProvenanceType.Deposit,
+          decidedAtCheckpoint: note.l2BlockNumber,
+          noteIndex: note.noteIndex.toString(),
+        }
+        await this.annotations.set(annotationKey(note.noteHashInner), annotation)
+        result.matched++
+      }
+
+    }
+
+    return result
   }
 
   // -----------------------------------------------------------------------

@@ -234,13 +234,13 @@ EXECUTION PROFILE:  [ 'transfer_private_to_private' ]
 │   2 │ private_kernel_init                  │       53128 │
 │   3 │ SponsoredFPC:sponsor_unconditionally │        5609 │
 │   4 │ private_kernel_inner                 │      107186 │
-│   5 │ ObsidionToken:transfer_private_to_private │       91774 │
+│   5 │ ObsidionToken:transfer_private_to_private │       89024 │
 │   6 │ private_kernel_inner                 │      107186 │
 │   7 │ private_kernel_reset                 │      125079 │
 │   8 │ private_kernel_tail                  │       47219 │
 │   9 │ hiding_kernel                        │       39338 │
 ├─────┼──────────────────────────────────────┼─────────────┤
-│     │ TOTAL                                │      630960 │
+│     │ TOTAL                                │      628210 │
 └─────┴──────────────────────────────────────┴─────────────┘
 ================================================================================
 

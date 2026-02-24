@@ -118,6 +118,48 @@ export interface RehydrateResult {
   failed: number
 }
 
+/** Summary returned by `rehydrateDepositNotes`. */
+export interface RehydrateDepositResult {
+  matched: number
+  unmatched: number
+  alreadyAnnotated: number
+}
+
+// ---------------------------------------------------------------------------
+// L1 deposit types
+// ---------------------------------------------------------------------------
+
+/**
+ * Decoded L1 `DepositToAztecPrivate` event, returned from `L1DataSource`.
+ * Contains enough info to match to an L2 note after claiming.
+ */
+export interface L1DepositEvent {
+  amount: bigint
+  secretHashForL2MessageConsumption: string
+  /** Inbox message key (bytes32 hex). Together with `messageLeafIndex` forms a globally unique ID. */
+  messageKey: string
+  messageLeafIndex: bigint
+  l1BlockNumber: bigint
+  l1TxHash: string
+}
+
+/**
+ * Stored record of an L1 deposit, keyed by `depositKey` = `${messageKey}:${messageLeafIndex}`.
+ * All fields are JSON-safe strings.
+ */
+export interface DepositRecord {
+  depositKey: string
+  l1BlockNumber: string
+  amount: string
+  messageKey: string
+  messageLeafIndex: string
+  claimSecretHash: string
+  /** L2 claim tx hash, set when the L2 claim is executed. */
+  l2ClaimTxHash?: string
+  /** Inner note hash of the resulting L2 note, set after matching. */
+  noteHashInner?: string
+}
+
 // ---------------------------------------------------------------------------
 // Zod schemas (runtime validation for values loaded from KV store)
 // ---------------------------------------------------------------------------
@@ -150,5 +192,16 @@ export const ReceiptRecordSchema = z.object({
   l1BlockNumber: z.string(),
   verificationStatus: z.enum(verificationStatusValues),
   verificationError: z.string().optional(),
+})
+
+export const DepositRecordSchema = z.object({
+  depositKey: z.string(),
+  l1BlockNumber: z.string(),
+  amount: z.string(),
+  messageKey: z.string(),
+  messageLeafIndex: z.string(),
+  claimSecretHash: z.string(),
+  l2ClaimTxHash: z.string().optional(),
+  noteHashInner: z.string().optional(),
 })
 
