@@ -41,7 +41,7 @@ import { AztecNode } from "@aztec/aztec.js/node"
 
 import { deriveMasterNullifierSecretKey, computeAppNullifierSecretKey } from "@aztec/stdlib/keys"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
-import { GeneratorIndex } from "@aztec/constants"
+import { GeneratorIndex } from "@aztec/stdlib/generators"
 import { siloNullifier } from "@aztec/stdlib/hash"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"

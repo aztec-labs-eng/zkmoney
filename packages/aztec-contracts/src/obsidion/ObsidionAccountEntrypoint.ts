@@ -6,16 +6,16 @@ import {
   TxContext,
   TxExecutionRequest,
 } from "@aztec/stdlib/tx"
-import { GeneratorIndex } from "@aztec/constants"
-import { EntrypointInterface } from "@aztec/entrypoints/interfaces"
+import { ChainInfo, EntrypointInterface } from "@aztec/entrypoints/interfaces"
 import { CAPSULE_SLOT } from "../utils/constants.js"
 import { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
-import { encodeArguments, FunctionAbi, FunctionSelector } from "@aztec/stdlib/abi"
+import { encodeArguments, FunctionAbi, FunctionCall, FunctionSelector } from "@aztec/stdlib/abi"
 import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { DomainSeparator } from "@aztec/constants"
 
 /** Default L1 chain ID to use when constructing txs (matches hardhat and anvil's default). */
 export const DEFAULT_CHAIN_ID = 31337
@@ -93,6 +93,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
   async createTxExecutionRequest(
     exec: ExecutionPayload,
     gasSettings: GasSettings,
+    chainInfo: ChainInfo, // TODO: i dont want this here
     options: ObsidionEntrypointOptions,
   ): Promise<TxExecutionRequest> {
     const { isSetup, setupParams } = options
@@ -150,7 +151,7 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
       // Payload hash binds the tx app call hash and the intent hashes into one signature challenge.
       payloadHash = await poseidon2HashWithSeparator(
         [appEncodedCallsHash, ...intentHashes],
-        GeneratorIndex.COMBINED_PAYLOAD,
+        DomainSeparator.SIGNATURE_PAYLOAD,
       )
     } else {
       abi = this.getEntrypointAbi(entrypointType)
@@ -218,6 +219,105 @@ export class ObsidionAccountEntrypoint implements EntrypointInterface {
 
     // entrypoint: (app_payload, fee_payment_method, cancellable)
     return baseArgs
+  }
+
+  async wrapExecutionPayload(
+    exec: ExecutionPayload,
+    options: DefaultAccountEntrypointOptions,
+  ): Promise<ExecutionPayload> {
+    const { authWitnesses, capsules, extraHashedArgs, feePayer } = exec
+    const callData = await this.buildEntrypointCallData(exec, options)
+
+    // Build the entrypoint function call
+    const entrypointCall = FunctionCall.from({
+      name: callData.abi.name,
+      to: this.address,
+      selector: callData.functionSelector,
+      type: callData.abi.functionType,
+      hideMsgSender: false,
+      isStatic: callData.abi.isStatic,
+      args: callData.encodedArgs,
+      returnTypes: callData.abi.returnTypes,
+    })
+
+    return new ExecutionPayload(
+      [entrypointCall],
+      [callData.payloadAuthWitness, ...authWitnesses],
+      capsules,
+      [...callData.encodedCalls.hashedArguments, ...extraHashedArgs],
+      feePayer ?? this.address,
+    )
+  }
+
+  // **
+  //  * Builds the shared data needed for both creating a tx execution request and wrapping an execution payload.
+  //  * This includes encoding calls, building entrypoint arguments, and creating the authwitness.
+  //  */
+  private async buildEntrypointCallData(
+    exec: ExecutionPayload,
+    options: DefaultAccountEntrypointOptions,
+  ) {
+    const { calls, authWitnesses } = exec
+    const { cancellable, txNonce, feePaymentMethodOptions } = options
+
+    // Encode the calls for the app
+    const encodedCalls = await EncodedAppEntrypointCalls.create(calls, txNonce)
+    const appEncodedCallsHash = await encodedCalls.hash()
+
+    // Determine if we have intents
+    const hasIntents = authWitnesses.length > 0
+
+    // For wrapExecutionPayload, we're wrapping an existing payload, so isSetup should be false
+    // (setup only happens in createTxExecutionRequest)
+    const isSetup = false
+    const entrypointType = this.getEntrypointType(hasIntents, isSetup)
+
+    let abi: FunctionAbi
+    let args: any[]
+    let payloadHash: Fr
+
+    if (hasIntents) {
+      const rawIntentHashes = authWitnesses?.map((aw) => aw.requestHash) ?? []
+      const intentHashes = [
+        ...rawIntentHashes,
+        ...Array(INTENT_HASHES_LEN - rawIntentHashes.length).fill(Fr.ZERO),
+      ]
+
+      abi = this.getEntrypointWithIntentAbi(entrypointType)
+      args = this.buildArgsWithIntent(
+        encodedCalls,
+        feePaymentMethodOptions,
+        intentHashes,
+        !!cancellable,
+        false, // isSetup
+      )
+
+      payloadHash = await poseidon2HashWithSeparator(
+        [appEncodedCallsHash, ...intentHashes],
+        DomainSeparator.SIGNATURE_PAYLOAD,
+      )
+    } else {
+      abi = this.getEntrypointAbi(entrypointType)
+      args = this.buildArgs(
+        encodedCalls,
+        feePaymentMethodOptions,
+        !!cancellable,
+        false, // isSetup
+      )
+      payloadHash = appEncodedCallsHash
+    }
+
+    const encodedArgs = encodeArguments(abi, args)
+    const functionSelector = await FunctionSelector.fromNameAndParameters(abi.name, abi.parameters)
+    const payloadAuthWitness = await this.authenticator.createAuthWit(payloadHash)
+
+    return {
+      encodedCalls,
+      abi,
+      encodedArgs,
+      functionSelector,
+      payloadAuthWitness,
+    }
   }
 
   /**

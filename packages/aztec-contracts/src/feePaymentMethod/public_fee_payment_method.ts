@@ -3,7 +3,13 @@ import { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Wallet } from "@aztec/aztec.js/wallet"
 import { Fr } from "@aztec/foundation/curves/bn254"
-import { type FunctionAbi, FunctionSelector, FunctionType, decodeFromAbi } from "@aztec/stdlib/abi"
+import {
+  type FunctionAbi,
+  FunctionCall,
+  FunctionSelector,
+  FunctionType,
+  decodeFromAbi,
+} from "@aztec/stdlib/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
@@ -135,7 +141,7 @@ export class PublicFeePaymentMethod implements FeePaymentMethod {
 
     const intent = {
       caller: this.paymentContract,
-      call: {
+      call: FunctionCall.from({
         name: "transfer_public_to_public",
         args: [this.sender.toField(), this.paymentContract.toField(), maxFee, txNonce],
         selector: await FunctionSelector.fromSignature(
@@ -147,7 +153,7 @@ export class PublicFeePaymentMethod implements FeePaymentMethod {
           false /** The target function performs an authwit check, so msg_sender is needed */,
         to: await this.getAsset(),
         returnTypes: [],
-      },
+      }),
     }
 
     const setPublicAuthWitInteraction = await SetPublicAuthwitContractInteraction.create(
@@ -160,7 +166,7 @@ export class PublicFeePaymentMethod implements FeePaymentMethod {
     return new ExecutionPayload(
       [
         ...(await setPublicAuthWitInteraction.request()).calls,
-        {
+        FunctionCall.from({
           name: "fee_entrypoint_public",
           to: this.paymentContract,
           selector: await FunctionSelector.fromSignature("fee_entrypoint_public(u128,Field)"),
@@ -169,7 +175,7 @@ export class PublicFeePaymentMethod implements FeePaymentMethod {
           isStatic: false,
           args: [maxFee, txNonce],
           returnTypes: [],
-        },
+        }),
       ],
       [],
       [],

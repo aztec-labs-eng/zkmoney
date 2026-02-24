@@ -144,7 +144,7 @@ export class MpkJwtRecoveryModuleService extends ServiceContractBase {
     const mod = await this.getModuleContract()
     try {
       const call = await mod.methods.is_nullified(recoverySlot).getFunctionCall()
-      return await this.wallet.simulatePublicCall(call, 'bool')
+      return await this.wallet.simulatePublicCall(call, "bool")
     } catch (error) {
       console.log("simulatePublicCall failed, falling back:", error)
       const isNullified = await mod.methods.is_nullified(recoverySlot).simulate({ from: account })
@@ -206,7 +206,7 @@ export class MpkJwtRecoveryModuleService extends ServiceContractBase {
 
     return this.sendAndWaitPayload(
       async () => account.sendPayload(setupPayload, feePaymentMethod),
-      ({ txHash }) => ({ txHash }),
+      ({ txHash }) => ({ txHash: txHash.toString() }),
       {
         profile: options?.profile,
         payloadForProfile: setupPayload,
@@ -785,7 +785,7 @@ export class MpkJwtRecoveryModuleService extends ServiceContractBase {
   }> {
     const nodeInfo = await this.wallet.node.getNodeInfo()
     const gasSettings = GasSettings.default({
-      maxFeesPerGas: await this.wallet.node.getCurrentBaseFees(),
+      maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
     })
     return {
       l1ChainId: nodeInfo.l1ChainId,

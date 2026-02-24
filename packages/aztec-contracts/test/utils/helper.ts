@@ -220,7 +220,7 @@ export async function deployTestToken(
 
   let contract: TokenContract
   try {
-    contract = (await deployment.send(sendOptions).deployed()) as TokenContract
+    contract = (await deployment.send(sendOptions)) as TokenContract
   } catch (err) {
     console.error("DEPLOY SEND FAILED\n", err instanceof Error ? err.stack : err)
     throw err
@@ -282,19 +282,20 @@ export function calculateTotalGates(profileResult: any): number {
   return totalGates
 }
 
-
 export const deployEcdsaK256ModuleAndCreateObsidionAccount = async (
   wallet: ObsidionWalletTest,
   adminAddress: AztecAddress,
-): Promise<{obsidionAccount: ObsidionAccount, ecdsaAuthenticatorContract: EcdsaK256ModuleContract}> => {
+): Promise<{
+  obsidionAccount: ObsidionAccount
+  ecdsaAuthenticatorContract: EcdsaK256ModuleContract
+}> => {
   const ecdsaArtifact = await ContractService.getInstance().getArtifactForContract(
     "ecdsaK256Module",
   )
-  const ecdsaAuthenticatorContract = (
-    await EcdsaK256ModuleContract.deploy(wallet, ecdsaArtifact)
-      .send({ from: adminAddress })
-      .wait()
-  ).contract
+  const ecdsaAuthenticatorContract = await EcdsaK256ModuleContract.deploy(
+    wallet,
+    ecdsaArtifact,
+  ).send({ from: adminAddress })
 
   // Create a random signing key
   const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
@@ -309,5 +310,5 @@ export const deployEcdsaK256ModuleAndCreateObsidionAccount = async (
 
   const obsidionAccount = await wallet.createObsidionAccount(secretKey, ecdsaAuthWitnessProvider)
 
-  return {obsidionAccount, ecdsaAuthenticatorContract}
+  return { obsidionAccount, ecdsaAuthenticatorContract }
 }

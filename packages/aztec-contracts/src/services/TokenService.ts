@@ -526,19 +526,15 @@ export class TokenService extends ServiceBase {
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const deploy = await deployMethod
-      .send({
-        contractAddressSalt: Fr.random(),
-        universalDeploy: true,
-        ...sendOptions,
-      })
-      .wait({
-        timeout: TESTNET_TIMEOUT,
-      })
+    const deploy = await deployMethod.send({
+      contractAddressSalt: Fr.random(),
+      universalDeploy: true,
+      ...sendOptions,
+    })
 
-    await this.contractService.setContractAddress(symbol as ContractName, deploy.contract.address)
+    await this.contractService.setContractAddress(symbol as ContractName, deploy.address)
 
-    return deploy.contract as TokenContract
+    return deploy as TokenContract
   }
 
   /**
@@ -568,20 +564,15 @@ export class TokenService extends ServiceBase {
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const dripper = await deployMethod
-      .send({
-        ...sendOptions,
-        contractAddressSalt: Fr.random(),
-        universalDeploy: true,
-      })
-      .wait({ timeout: TESTNET_TIMEOUT })
+    const dripper = await deployMethod.send({
+      ...sendOptions,
+      contractAddressSalt: Fr.random(),
+      universalDeploy: true,
+    })
 
-    await this.contractService.setContractAddress(
-      DEFAULT_CONTRACTS.tokenDripper,
-      dripper.contract.address,
-    )
+    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.tokenDripper, dripper.address)
 
-    return dripper.contract as DripperContract
+    return dripper
   }
 
   // ============================================================
