@@ -37,7 +37,6 @@
     "@aztec/pxe": "v4.0.0-devnet.2-patch.1",
     "@aztec/stdlib": "v4.0.0-devnet.2-patch.1",
     "@aztec/wallet-sdk": "v4.0.0-devnet.2-patch.1",
-    "@mach-34/noir-bignum-paramgen": "^1.1.2",
     "@noble/curves": "^1.9.7",
     "@noble/hashes": "^1.4.0",
     "@noble/secp256k1": "^3.0.0",

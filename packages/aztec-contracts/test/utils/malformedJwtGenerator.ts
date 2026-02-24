@@ -1,16 +1,19 @@
 import { fileURLToPath } from "node:url"
 import { generateKeyPair, generateJwt, type KeyPair } from "./jwt"
 import crypto from "crypto"
-import {
-  bnToLimbStrArray as bnToLimbStr,
-  bnToRedcLimbStrArray,
-} from "@mach-34/noir-bignum-paramgen"
 import fs from "fs"
 import path from "path"
 import { Base64, Bytes, Hex } from "ox"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
-import { JWT_HEADER_MAX_LEN, JWT_PAYLOAD_MAX_LEN, toBoundedVec } from "../../src"
+import {
+  bnToLimbStrArray,
+  computeBarrettReductionParameter,
+  JWT_HEADER_MAX_LEN,
+  JWT_PAYLOAD_MAX_LEN,
+  splitInto120BitLimbs,
+  toBoundedVec,
+} from "../../src"
 import { Fr } from "@aztec/aztec.js/fields"
 
 // Use the same static key as Apple JWT generator for consistency
@@ -58,7 +61,7 @@ function extractJwtInputData(jwt: string, nonce_preimage: bigint, keyPair: KeyPa
       ? Buffer.concat([Buffer.alloc(256 - sigBytes.length, 0), sigBytes])
       : sigBytes
   const sigBigInt = BigInt("0x" + sigPadded.toString("hex"))
-  const signature_limbs = bnToLimbStr(sigBigInt)
+  const signature_limbs = bnToLimbStrArray(sigBigInt)
 
   // Extract public key modulus from PEM using crypto.createPublicKey
   const publicKeyObject = crypto.createPublicKey(keyPair.publicKey)
@@ -68,9 +71,14 @@ function extractJwtInputData(jwt: string, nonce_preimage: bigint, keyPair: KeyPa
   const nBytes = Buffer.from(jwk.n, "base64url")
   const nBigInt = BigInt("0x" + nBytes.toString("hex"))
 
-  // Use the proper bignum functions to generate limbs
-  const public_key_limbs = bnToLimbStr(nBigInt)
-  const public_key_redc_limbs = bnToRedcLimbStrArray(nBigInt)
+  // Use the proper bignum functions to generate limbs (18 limbs for 2048-bit RSA)
+  const NUM_BITS = 2048
+  const public_key_limbs = bnToLimbStrArray(nBigInt, NUM_BITS)
+  // Compute Barrett reduction parameter correctly for 2048-bit RSA (18 limbs)
+  const barrettParam = computeBarrettReductionParameter(nBigInt, NUM_BITS)
+  const public_key_redc_limbs = splitInto120BitLimbs(barrettParam, NUM_BITS).map(
+    (limb) => "0x" + limb.toString(16),
+  )
 
   return {
     header_and_payload,

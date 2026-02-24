@@ -2,7 +2,7 @@
 // adapted from https://github.com/shield-labs/zklogin
 // and https://github.com/zkemail/noir-jwt
 
-use crate::{assert_verify_jwt, GOOGLE_ISS_BYTES, APPLE_ISS_BYTES, JWT_ISS_MAX_LEN, bytes_to_fields, emailHashFromBytes, derive_JWK};
+use crate::{assert_verify_jwt, GOOGLE_ISS_BYTES, APPLE_ISS_BYTES, JWT_ISS_MAX_LEN, bytes_to_fields, emailHashFromBytes, derive_JWK, LIMBS_LEN};
 use crate::jwt_lib::{JwtPayload, parse_decimal_field};
 use aztec::protocol::{address::AztecAddress, traits::{Deserialize, Serialize, ToField}};
 use base64::BASE64_URL_DECODER;
@@ -15,6 +15,7 @@ pub global JWT_AUD_MAX_LEN: u32 = 128;
 pub global EMAIL_LEN: u32 = 64;
 // BN254 field element is at most 77 decimal digits; 80 gives comfortable padding.
 global JWT_NONCE_STR_LEN: u32 = 80;
+
 
 /// JWT input for Noir circuit verification.
 ///
@@ -30,10 +31,10 @@ pub struct JWTInput {
     /// Byte offset into `header_and_payload` where the payload base64url starts
     /// (i.e. the index immediately after the '.' separator).
     pub base64_decode_offset: u32,
-    pub signature_limbs: [u128; 18],
+    pub signature_limbs: [u128; LIMBS_LEN],
     pub public_key_e: u128,
-    pub public_key_limbs: [u128; 18],
-    pub public_key_redc_limbs: [u128; 18],
+    pub public_key_limbs: [u128; LIMBS_LEN],
+    pub public_key_redc_limbs: [u128; LIMBS_LEN],
     /// Random preimage r such that poseidon2(r, address) equals the JWT nonce claim.
     pub nonce_preimage: Field,
 }

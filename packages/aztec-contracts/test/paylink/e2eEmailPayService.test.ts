@@ -16,7 +16,7 @@ import {
   BACKEND_URL,
   APPLE_AUD,
 } from "../utils"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService, Visibility } from "../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkParams, PaylinkService } from "../../src/services/PaylinkService"
@@ -34,9 +34,9 @@ import { computeNonce } from "../../src/email"
 
 describe("e2e Email Paylink Service", () => {
   let wallet: ObsidionWalletTest
-  let deployerAccount: AccountWithSecretKey
-  let senderAccount: AccountWithSecretKey
-  let recipientAccount: AccountWithSecretKey
+  let deployerAccount: BaseAccount
+  let senderAccount: BaseAccount
+  let recipientAccount: BaseAccount
   let contractService: ContractService
   let token: AztecAddress
   let tokenService: TokenService
@@ -119,6 +119,9 @@ describe("e2e Email Paylink Service", () => {
     emailRegistryAddress = emailRegistryContract.address
     await emailRegistryService.addAudToContract()
 
+    // Ensure senderAccount is registered with the wallet
+    await wallet.setAccounts([senderAccount])
+
     // Create the sender's paylink service (with email registry address)
     paylinkService = new PaylinkService(
       wallet,
@@ -138,6 +141,9 @@ describe("e2e Email Paylink Service", () => {
       instance: tokenInstance,
       artifact: tokenArtifact,
     })
+    // Ensure recipientAccount is registered with receiverWallet
+    await receiverWallet.setAccounts([recipientAccount])
+
     receiverPaylinkService = new PaylinkService(
       receiverWallet,
       recipientAccount,

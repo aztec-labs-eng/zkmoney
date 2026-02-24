@@ -45,7 +45,7 @@ type SafeRegistrationResult =
  */
 const expectEmailRegistrationToFail = async (
   emailRegistryService: EmailRegistryService,
-  account: ObsidionAccount | BaseAccount,
+  account: ObsidionAccount | BaseAccount | AccountWithSecretKey,
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,
@@ -70,8 +70,8 @@ describe("EmailRegistryContract", () => {
   // let pxe: PXE
   let wallet: ObsidionWalletTest
   let emailRegistryContract: EmailRegistryContract
-  let userAccount: AccountWithSecretKey
-  let deployerAccount: AccountWithSecretKey
+  let userAccount: BaseAccount
+  let deployerAccount: BaseAccount
   let jwt: string
   let jwt2: string
   let jwt3: string
@@ -96,7 +96,7 @@ describe("EmailRegistryContract", () => {
   let node: AztecNode
   let email1: string
   let email2: string
-  let appleAccount: AccountWithSecretKey
+  let appleAccount: BaseAccount
   let appleNonce: string
   let appleNoncePreimage: bigint
   let userJwt1Preimage: bigint
@@ -243,6 +243,9 @@ describe("EmailRegistryContract", () => {
 
     const isJwkIdInContract = await emailRegistryService.getIsValidJwk(Fr.fromString(jwkId!))
     expect(isJwkIdInContract).toBe(true)
+
+    // Ensure appleAccount is registered with the wallet
+    await wallet.setAccounts([appleAccount])
 
     const result = await emailRegistryService.registerEmail(
       processedAppleJwt.input,

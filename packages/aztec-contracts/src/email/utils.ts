@@ -4,11 +4,11 @@ import { assert } from "ts-essentials"
 import { z } from "zod"
 import { PublicKeyRegistry } from "./PublicKeyRegistry.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { bnToLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { encodeArguments, FunctionAbi } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
+import { bnToLimbStrArray } from "./BigNumParamGen.js"
 
 // JWT structure constants - keep in sync with Noir JWTInput struct
 export const JWT_NONCE_LEN = 64

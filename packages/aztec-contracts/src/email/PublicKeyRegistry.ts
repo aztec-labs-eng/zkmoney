@@ -1,8 +1,12 @@
-import { bnToLimbStrArray, bnToRedcLimbStrArray } from "@mach-34/noir-bignum-paramgen"
 import { decodeAppleJwt, decodeJwt } from "./utils.js"
 import { Base64, Bytes } from "ox"
 import { z } from "zod"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
+import {
+  bnToLimbStrArray,
+  computeBarrettReductionParameter,
+  splitInto120BitLimbs,
+} from "./BigNumParamGen.js"
 
 export type PublicKey = {
   kid: string
@@ -22,6 +26,20 @@ export type EmailRegistryInfo = {
 }
 
 export class PublicKeyRegistry {
+  /**
+   * Compute correct Barrett reduction parameter for 2048-bit RSA (35 limbs of 120 bits)
+   * Matches the updated noir_rsa v0.10.0 implementation
+   * Barrett parameter is 2*NUM_BITS + OVERFLOW_BITS long
+   */
+  private computeBarrettRedcLimbs(modulus: bigint): string[] {
+    const NUM_BITS = 2048
+    // Compute Barrett reduction parameter
+    const barrettParam = computeBarrettReductionParameter(modulus, NUM_BITS)
+    const limbs = splitInto120BitLimbs(barrettParam, NUM_BITS)
+    console.log("limbs: ", limbs.length)
+    return limbs.map((limb) => "0x" + limb.toString(16))
+  }
+
   // used in emailRegistry.ts
   public async getPublicKeyByJwt(jwt: string) {
     const decoded = decodeJwt(jwt)
@@ -59,8 +77,8 @@ export class PublicKeyRegistry {
     const publicKey = Bytes.toBigInt(n)
     const eBigInt = Bytes.toBigInt(e)
     const limbs = {
-      public_key_limbs: bnToLimbStrArray(publicKey),
-      public_key_redc_limbs: bnToRedcLimbStrArray(publicKey),
+      public_key_limbs: bnToLimbStrArray(publicKey, 2048),
+      public_key_redc_limbs: this.computeBarrettRedcLimbs(publicKey),
     }
 
     // Convert all limbs to bigints and concatenate with e
@@ -107,8 +125,8 @@ export class PublicKeyRegistry {
     const keys = res.keys.map(async (key) => {
       const publicKey = Bytes.toBigInt(Base64.toBytes(key.n))
       const limbs = {
-        public_key_limbs: bnToLimbStrArray(publicKey),
-        public_key_redc_limbs: bnToRedcLimbStrArray(publicKey),
+        public_key_limbs: bnToLimbStrArray(publicKey, 2048),
+        public_key_redc_limbs: this.computeBarrettRedcLimbs(publicKey),
       }
       const jwk_id = await this.deriveJwkId(Base64.toBytes(key.n), Base64.toBytes(key.e))
       return {

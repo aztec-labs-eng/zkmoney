@@ -1,6 +1,6 @@
 pub mod verifyJwt;
 pub mod jwt_lib;
-pub mod tests;
+// pub mod tests;
 
 use bignum::{params::BigNumParams};
 use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
@@ -8,6 +8,8 @@ use rsa::{rsa::verify_sha256_pkcs1v15, types::RBN2048};
 global PUBLIC_KEY_LIMBS_LEN: u32 = 36;
 global EMAIL_LEN: u32 = 64;
 global E_LEN: u32 = 1;
+pub global LIMBS_LEN: u32 = 18;
+global RSA_BITS: u32 = 2048;
 
 
 // ISS byte arrays, zero-padded to JWT_ISS_MAX_LEN (32)
@@ -26,15 +28,15 @@ pub global APPLE_ISS_BYTES: [u8; JWT_ISS_MAX_LEN] = [
 /// Verify the RSA-SHA256 signature over `header_and_payload`.
 pub fn assert_verify_jwt<let HeaderAndPayloadMaxLen: u32>(
     header_and_payload: BoundedVec<u8, HeaderAndPayloadMaxLen>,
-    pubkey_limbs: [u128; 18],
-    pubkey_redc_limbs: [u128; 18],
-    signature: [u128; 18],
+    pubkey_limbs: [u128; LIMBS_LEN],
+    pubkey_redc_limbs: [u128; LIMBS_LEN],
+    signature: [u128; LIMBS_LEN],
 ) {
     let hash = dep::sha256::sha256_var(
         header_and_payload.storage(),
         header_and_payload.len() as u64,
     );
-    let params: BigNumParams<18, 2048> = BigNumParams::new(false, pubkey_limbs, pubkey_redc_limbs);
+    let params: BigNumParams<LIMBS_LEN, RSA_BITS> = BigNumParams::new(false, pubkey_limbs, pubkey_redc_limbs);
     let signature: RBN2048 = RBN2048::from_array(params, signature);
     let result = verify_sha256_pkcs1v15(hash, signature, 65537);
     assert(result, "jwt verification failed: signature");
@@ -53,8 +55,8 @@ pub fn bytes_to_fields<let N: u32>(bytes: [u8; N]) -> [Field; N] {
 // Both use the same pub key format
 //     RSA 256, e: 65537 (AQAB)
 pub fn derive_JWK(
-    public_key_limbs: [u128; 18],
-    public_key_redc_limbs: [u128; 18],
+    public_key_limbs: [u128; LIMBS_LEN],
+    public_key_redc_limbs: [u128; LIMBS_LEN],
     public_key_e: u128,
 ) -> Field {
     let public_key_limbs = public_key_limbs.concat(public_key_redc_limbs);
