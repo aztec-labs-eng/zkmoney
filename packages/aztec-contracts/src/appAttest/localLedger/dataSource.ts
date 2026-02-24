@@ -4,11 +4,13 @@ import { NoteStatus } from "@aztec/stdlib/note"
 import type { PXE } from "@aztec/pxe/server"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { BlockNumber } from "@aztec/foundation/branded-types"
+import { createPublicClient, http, type Chain, type PublicClient } from "viem"
 
 import { ObsidionTokenContract } from "../../artifacts/ObsidionToken.js"
 import {
   decodeReceiptFromFields,
   decodeSenderChangeFromFields,
+  isSentinelSenderChangeEvent,
   type DecodedReceiptEvent,
   type DecodedSenderChangeEvent,
 } from "./receiptCrypto.js"
@@ -166,7 +168,29 @@ export class PxeDataSource implements NoteLogSource {
           l2BlockNumber: e.l2BlockNumber,
         },
       }))
-      .filter((e) => e.decoded.transferAmount !== 0n)
+      .filter((e) => !isSentinelSenderChangeEvent(e.decoded))
+  }
+}
+
+// ---------------------------------------------------------------------------
+// L1 data source
+// ---------------------------------------------------------------------------
+
+/**
+ * Wraps a viem `PublicClient` for L1 queries.
+ *
+ * Currently exposes `getBlockNumber`; future additions may include
+ * revocation-registry lookups, deposit-event scanning, etc.
+ */
+export class L1DataSource {
+  private readonly client: PublicClient
+
+  constructor(rpcUrl: string, chain: Chain) {
+    this.client = createPublicClient({ chain, transport: http(rpcUrl) })
+  }
+
+  async getBlockNumber(): Promise<bigint> {
+    return this.client.getBlockNumber()
   }
 }
 

@@ -86,7 +86,7 @@ pub contract ObsidionToken {
     /// `note_randomness`: caller-provided randomness reused for both the recipient note and
     /// the change note, so the sender can precompute both `note_hash_inner` values and bind
     /// the recipient's into a receipt signed before execution.
-    /// Also used as the capsule slot key for the encrypted receipt data.
+    /// Also used as the capsule slot key for the merged 16-field transfer capsule.
     #[external("private")]
     fn transfer_private_to_private(
         from: AztecAddress,
@@ -109,60 +109,51 @@ pub contract ObsidionToken {
 
         // Safety: capsule data is unconstrained oracle input; correctness is enforced by the
         // app's "only honor if note + receipt both exist and match" policy.
-        let receipt_data: [Field; 10] = unsafe {
-            let opt: Option<[Field; 10]> = capsules::load(self.address, note_randomness);
-            assert(opt.is_some(), "missing receipt capsule");
+        //
+        // Single merged capsule (16 fields) at slot = note_randomness.
+        // Layout: [0] noteHashInner, [1] amount, [2] recipientUserId, [3] noteRandomness,
+        //         [4] senderTpkMHash, [5] l1BlockNumber, [6-10] receipt crypto, [11-15] sender crypto.
+        // For zero-change transfers, [11-15] are all zeros (sentinel).
+        let data: [Field; 16] = unsafe {
+            let opt: Option<[Field; 16]> = capsules::load(self.address, note_randomness);
+            assert(opt.is_some(), "missing transfer capsule");
             opt.unwrap()
         };
 
         let receipt_event = ReceiptEvent {
-            note_hash_inner: receipt_data[0],
-            amount: receipt_data[1],
-            recipient_user_id: receipt_data[2],
-            sender_tpk_m_hash: receipt_data[3],
-            l1_block_number: receipt_data[4],
-            crypto_a: receipt_data[5],
-            crypto_b: receipt_data[6],
-            crypto_c: receipt_data[7],
-            crypto_d: receipt_data[8],
-            crypto_e: receipt_data[9],
+            note_hash_inner: data[0],
+            amount: data[1],
+            recipient_user_id: data[2],
+            sender_tpk_m_hash: data[4],
+            l1_block_number: data[5],
+            crypto_a: data[6],
+            crypto_b: data[7],
+            crypto_c: data[8],
+            crypto_d: data[9],
+            crypto_e: data[10],
         };
 
         self.emit(receipt_event).deliver_to(to, MessageDelivery.UNCONSTRAINED_ONCHAIN);
 
         debug_log_format("[TRANSFER] emitted encrypted receipt event, counter: {}", [self.context.side_effect_counter as Field]);
 
-        // Safety: best-effort cleanup to prevent accidental reuse.
-        unsafe { capsules::delete(self.address, note_randomness) };
-
-        // Emit SenderChangeEvent unconditionally to avoid conditional side effects
-        // in the circuit (which break kernel counter validation).
-        // When change > 0, the TS SDK attaches a capsule at k_sender = note_randomness + 1.
-        // When change == 0, no capsule is stored; the oracle returns None and we emit
-        // an all-zeros sentinel that the TS layer filters out (transfer_amount == 0).
-        let k_sender = note_randomness + 1;
-        let sender_data: [Field; 10] = unsafe {
-            let opt: Option<[Field; 10]> = capsules::load(self.address, k_sender);
-            if opt.is_some() { opt.unwrap() } else { [0; 10] }
-        };
-
         let sender_event = SenderChangeEvent {
-            recipient_note_hash_inner: sender_data[0],
-            transfer_amount: sender_data[1],
-            note_randomness: sender_data[2],
-            sender_tpk_m_hash: sender_data[3],
-            l1_block_number: sender_data[4],
-            crypto_a: sender_data[5],
-            crypto_b: sender_data[6],
-            crypto_c: sender_data[7],
-            crypto_d: sender_data[8],
-            crypto_e: sender_data[9],
+            recipient_note_hash_inner: data[0],
+            transfer_amount: data[1],
+            note_randomness: data[3],
+            sender_tpk_m_hash: data[4],
+            l1_block_number: data[5],
+            crypto_a: data[11],
+            crypto_b: data[12],
+            crypto_c: data[13],
+            crypto_d: data[14],
+            crypto_e: data[15],
         };
 
         self.emit(sender_event).deliver_to(from, MessageDelivery.UNCONSTRAINED_ONCHAIN);
 
-        // Best-effort cleanup (no-op if slot was empty).
-        unsafe { capsules::delete(self.address, k_sender) };
+        // Safety: best-effort cleanup to prevent accidental reuse.
+        unsafe { capsules::delete(self.address, note_randomness) };
     }
 
     /// Mint tokens to a private balance. Intended for bridge usage.

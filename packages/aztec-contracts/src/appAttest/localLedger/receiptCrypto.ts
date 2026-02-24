@@ -197,52 +197,98 @@ export interface DecodedReceiptEvent {
   ecdsaSig: EcdsaSignature
 }
 
-/**
- * Encode a signed receipt into an array of 10 `Fr` fields for capsule transport.
- *
- * The P256 public key (64 bytes) and ECDSA signature (65 bytes) are packed into
- * 5 fields at 31 bytes each to avoid BN254 modular reduction.
- *
- * Layout:
- *   [0]    noteHashInner
- *   [1]    amount (as Fr)
- *   [2]    recipientUserId
- *   [3]    senderTpkMHash
- *   [4]    l1BlockNumber (as Fr)
- *   [5..9] packed crypto blob (pubkey_x || pubkey_y || sig_r || sig_s || sig_v)
- */
-export function encodeReceiptForCapsule(fields: {
-  noteHashInner: Fr
-  amount: bigint
-  recipientUserId: Fr
+export interface DecodedSenderChangeEvent {
+  recipientNoteHashInner: Fr
+  transferAmount: bigint
+  noteRandomness: Fr
   senderTpkMHash: Fr
   l1BlockNumber: bigint
   senderPubKey: Buffer
   ecdsaSig: EcdsaSignature
+}
+
+/**
+ * Check whether a decoded sender-change event is a zero-change sentinel
+ * (all-zero crypto blob emitted unconditionally by the contract when there
+ * is no actual change note).
+ */
+export function isSentinelSenderChangeEvent(decoded: DecodedSenderChangeEvent): boolean {
+  return decoded.senderPubKey.every((b) => b === 0)
+}
+
+// ---------------------------------------------------------------------------
+// Merged transfer capsule (16 fields)
+// ---------------------------------------------------------------------------
+
+function buildCryptoBlob(pubKey: Buffer, sig: EcdsaSignature): Buffer {
+  return Buffer.concat([pubKey, sig.r, sig.s, sig.v])
+}
+
+function decodeCryptoBlob(fields: Fr[]): { pubKey: Buffer; sig: EcdsaSignature } {
+  const blob = unpackFieldsToBytes(fields, CRYPTO_BLOB_LEN)
+  const pubKey = Buffer.from(blob.subarray(0, 64))
+  const sigR = Buffer.from(blob.subarray(64, 96))
+  const sigS = Buffer.from(blob.subarray(96, 128))
+  const sigV = Buffer.from(blob.subarray(128, 129))
+  return { pubKey, sig: new EcdsaSignature(sigR, sigS, sigV) }
+}
+
+/**
+ * Encode a signed receipt **and** sender-change event into a single 16-field
+ * `Fr[]` for capsule transport at slot `noteRandomness`.
+ *
+ * Layout:
+ *   [0]     noteHashInner              (shared)
+ *   [1]     amount (as Fr)             (shared = transferAmount)
+ *   [2]     recipientUserId            (receipt-only)
+ *   [3]     noteRandomness             (sender-change-only)
+ *   [4]     senderTpkMHash             (shared)
+ *   [5]     l1BlockNumber (as Fr)      (shared)
+ *   [6..10] receipt crypto blob        (pubkey 64 || receipt sig 65)
+ *   [11..15] sender crypto blob        (pubkey 64 || sender sig 65)
+ *                                       — all zeros for zero-change transfers
+ *
+ * For zero-change transfers, omit `senderPubKey` and `senderSig`; the sender
+ * crypto fields default to zero, producing a sentinel `SenderChangeEvent`
+ * that `PxeDataSource` filters out.
+ */
+export function encodeTransferCapsule(fields: {
+  noteHashInner: Fr
+  amount: bigint
+  recipientUserId: Fr
+  noteRandomness: Fr
+  senderTpkMHash: Fr
+  l1BlockNumber: bigint
+  receiptPubKey: Buffer
+  receiptSig: EcdsaSignature
+  senderPubKey?: Buffer
+  senderSig?: EcdsaSignature
 }): Fr[] {
-  const cryptoBlob = Buffer.concat([
-    fields.senderPubKey,   // 64 bytes
-    fields.ecdsaSig.r,     // 32 bytes
-    fields.ecdsaSig.s,     // 32 bytes
-    fields.ecdsaSig.v,     // 1 byte
-  ])
+  const receiptBlob = buildCryptoBlob(fields.receiptPubKey, fields.receiptSig)
+
+  const senderBlob =
+    fields.senderPubKey && fields.senderSig
+      ? buildCryptoBlob(fields.senderPubKey, fields.senderSig)
+      : Buffer.alloc(CRYPTO_BLOB_LEN)
 
   return [
-    fields.noteHashInner,
-    new Fr(fields.amount),
-    fields.recipientUserId,
-    fields.senderTpkMHash,
-    new Fr(fields.l1BlockNumber),
-    ...packBytesToFields(cryptoBlob),
+    fields.noteHashInner,               // [0]
+    new Fr(fields.amount),              // [1]
+    fields.recipientUserId,             // [2]
+    fields.noteRandomness,              // [3]
+    fields.senderTpkMHash,              // [4]
+    new Fr(fields.l1BlockNumber),       // [5]
+    ...packBytesToFields(receiptBlob),  // [6-10]
+    ...packBytesToFields(senderBlob),   // [11-15]
   ]
 }
 
 /**
- * Decode a receipt from a Field array (either raw capsule fields or decrypted
- * private-event packed fields).
+ * Decode a receipt from a Field array (decrypted private-event packed fields).
  *
- * The P256 public key and ECDSA signature are reconstructed from 5 packed
- * fields written by {@link encodeReceiptForCapsule}.
+ * The on-chain `ReceiptEvent` has 10 fields:
+ *   [0] noteHashInner, [1] amount, [2] recipientUserId,
+ *   [3] senderTpkMHash, [4] l1BlockNumber, [5-9] crypto blob
  */
 export function decodeReceiptFromFields(logFields: Fr[]): DecodedReceiptEvent {
   const noteHashInner = logFields[0]!
@@ -251,14 +297,9 @@ export function decodeReceiptFromFields(logFields: Fr[]): DecodedReceiptEvent {
   const senderTpkMHash = logFields[3]!
   const l1BlockNumber = logFields[4]!.toBigInt()
 
-  const cryptoFields = logFields.slice(5, 5 + CRYPTO_FIELD_COUNT)
-  const cryptoBlob = unpackFieldsToBytes(cryptoFields, CRYPTO_BLOB_LEN)
-
-  const senderPubKey = Buffer.from(cryptoBlob.subarray(0, 64))
-  const sigR = Buffer.from(cryptoBlob.subarray(64, 96))
-  const sigS = Buffer.from(cryptoBlob.subarray(96, 128))
-  const sigV = Buffer.from(cryptoBlob.subarray(128, 129))
-  const ecdsaSig = new EcdsaSignature(sigR, sigS, sigV)
+  const { pubKey: senderPubKey, sig: ecdsaSig } = decodeCryptoBlob(
+    logFields.slice(5, 5 + CRYPTO_FIELD_COUNT),
+  )
 
   return {
     noteHashInner,
@@ -308,55 +349,12 @@ export function buildSenderChangePayload(fields: {
   ])
 }
 
-export interface DecodedSenderChangeEvent {
-  recipientNoteHashInner: Fr
-  transferAmount: bigint
-  noteRandomness: Fr
-  senderTpkMHash: Fr
-  l1BlockNumber: bigint
-  senderPubKey: Buffer
-  ecdsaSig: EcdsaSignature
-}
-
 /**
- * Encode a signed sender-change event into 10 `Fr` fields for capsule transport.
+ * Decode a sender-change event from a Field array (decrypted private event).
  *
- * Layout:
- *   [0] recipientNoteHashInner
- *   [1] transferAmount (as Fr)
- *   [2] noteRandomness
- *   [3] senderTpkMHash
- *   [4] l1BlockNumber (as Fr)
- *   [5..9] packed crypto blob (pubkey 64 || sig 65)
- */
-export function encodeSenderChangeForCapsule(fields: {
-  recipientNoteHashInner: Fr
-  transferAmount: bigint
-  noteRandomness: Fr
-  senderTpkMHash: Fr
-  l1BlockNumber: bigint
-  senderPubKey: Buffer
-  ecdsaSig: EcdsaSignature
-}): Fr[] {
-  const cryptoBlob = Buffer.concat([
-    fields.senderPubKey,
-    fields.ecdsaSig.r,
-    fields.ecdsaSig.s,
-    fields.ecdsaSig.v,
-  ])
-
-  return [
-    fields.recipientNoteHashInner,
-    new Fr(fields.transferAmount),
-    fields.noteRandomness,
-    fields.senderTpkMHash,
-    new Fr(fields.l1BlockNumber),
-    ...packBytesToFields(cryptoBlob),
-  ]
-}
-
-/**
- * Decode a sender-change event from a Field array (capsule or decrypted event).
+ * The on-chain `SenderChangeEvent` has 10 fields:
+ *   [0] recipientNoteHashInner, [1] transferAmount, [2] noteRandomness,
+ *   [3] senderTpkMHash, [4] l1BlockNumber, [5-9] crypto blob
  */
 export function decodeSenderChangeFromFields(logFields: Fr[]): DecodedSenderChangeEvent {
   const recipientNoteHashInner = logFields[0]!
@@ -365,14 +363,9 @@ export function decodeSenderChangeFromFields(logFields: Fr[]): DecodedSenderChan
   const senderTpkMHash = logFields[3]!
   const l1BlockNumber = logFields[4]!.toBigInt()
 
-  const cryptoFields = logFields.slice(5, 5 + CRYPTO_FIELD_COUNT)
-  const cryptoBlob = unpackFieldsToBytes(cryptoFields, CRYPTO_BLOB_LEN)
-
-  const senderPubKey = Buffer.from(cryptoBlob.subarray(0, 64))
-  const sigR = Buffer.from(cryptoBlob.subarray(64, 96))
-  const sigS = Buffer.from(cryptoBlob.subarray(96, 128))
-  const sigV = Buffer.from(cryptoBlob.subarray(128, 129))
-  const ecdsaSig = new EcdsaSignature(sigR, sigS, sigV)
+  const { pubKey: senderPubKey, sig: ecdsaSig } = decodeCryptoBlob(
+    logFields.slice(5, 5 + CRYPTO_FIELD_COUNT),
+  )
 
   return {
     recipientNoteHashInner,

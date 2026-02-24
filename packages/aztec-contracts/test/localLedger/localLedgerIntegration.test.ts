@@ -30,8 +30,7 @@ import {
   computeTpkMHash,
   computeUserId,
   createMockP256Signer,
-  encodeReceiptForCapsule,
-  encodeSenderChangeForCapsule,
+  encodeTransferCapsule,
   pubKeyToHex,
   ecdsaSigToHex,
   signReceipt,
@@ -41,9 +40,9 @@ import {
   type DecodedSenderChangeEvent,
 } from "../../src/appAttest/localLedger/receiptCrypto.js"
 import { computeUintNoteHashInner } from "../../src/appAttest/localLedger/noteHash.js"
+import { L1DataSource } from "../../src/appAttest/localLedger/dataSource.js"
 import { setupTest, setupAdditionalPXE } from "../utils/helper.js"
 import { TIMEOUT, L1_RPC_URL } from "../utils/constants.js"
-import { createPublicClient, http } from "viem"
 import { foundry } from "viem/chains"
 
 // ---------------------------------------------------------------------------
@@ -97,7 +96,6 @@ describe("LocalLedgerDb integration (on-chain)", () => {
   let precomputedChangeNoteHashInner: Fr
   let transferBlockNumber: number
   let originalSigHex: string
-  let senderInputNoteHashes: string[]
   let l1BlockNumber: bigint
 
   // P256 mock signers (populated in beforeAll)
@@ -268,8 +266,8 @@ describe("LocalLedgerDb integration (on-chain)", () => {
       logger.info(`Precomputed change_note_hash_inner: ${precomputedChangeNoteHashInner}`)
 
       // ===== STEP 1b: Fetch L1 block number =====
-      const l1Client = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
-      l1BlockNumber = await l1Client.getBlockNumber()
+      const l1 = new L1DataSource(L1_RPC_URL, foundry)
+      l1BlockNumber = await l1.getBlockNumber()
       logger.info(`L1 block number at send time: ${l1BlockNumber}`)
 
       // ===== STEP 2: Build and sign the receipt (ECDSA P256) =====
@@ -285,19 +283,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
 
       originalSigHex = ecdsaSigToHex(sig)
 
-      // ===== STEP 3: Encode signed receipt into capsule field array =====
-      const capsuleData = encodeReceiptForCapsule({
-        noteHashInner: precomputedNoteHashInner,
-        amount: TRANSFER_AMOUNT,
-        recipientUserId,
-        senderTpkMHash,
-        l1BlockNumber,
-        senderPubKey: p256Signer.publicKey,
-        ecdsaSig: sig,
-      })
-      const receiptCapsule = new Capsule(token.address, noteRandomness, capsuleData)
-
-      // ===== STEP 3b: Build + sign sender-change event (second signature) =====
+      // ===== STEP 3: Build + sign sender-change event (second signature) =====
       const senderChangePayload = buildSenderChangePayload({
         recipientNoteHashInner: precomputedNoteHashInner,
         transferAmount: TRANSFER_AMOUNT,
@@ -308,28 +294,20 @@ describe("LocalLedgerDb integration (on-chain)", () => {
       })
       const senderChangeSig = await signReceipt(senderChangePayload, p256Signer.privateKey)
 
-      const senderChangeCapsuleData = encodeSenderChangeForCapsule({
-        recipientNoteHashInner: precomputedNoteHashInner,
-        transferAmount: TRANSFER_AMOUNT,
+      // ===== STEP 3b: Encode merged transfer capsule (16 fields) =====
+      const capsuleData = encodeTransferCapsule({
+        noteHashInner: precomputedNoteHashInner,
+        amount: TRANSFER_AMOUNT,
+        recipientUserId,
         noteRandomness,
         senderTpkMHash,
         l1BlockNumber,
+        receiptPubKey: p256Signer.publicKey,
+        receiptSig: sig,
         senderPubKey: p256Signer.publicKey,
-        ecdsaSig: senderChangeSig,
+        senderSig: senderChangeSig,
       })
-      const kSender = noteRandomness.add(new Fr(1n))
-      const senderChangeCapsule = new Capsule(token.address, kSender, senderChangeCapsuleData)
-
-      // ===== STEP 3c: Record sender's input notes for change note verification =====
-      const preSenderNotes = new PxeDataSource(senderWallet.pxe)
-      const senderNotes = await preSenderNotes.getNotes({
-        token: token.address,
-        scope: senderAddress,
-      })
-      const activeInputs = senderNotes.filter(
-        (n) => n.status === NoteLiveness.Active,
-      )
-      senderInputNoteHashes = activeInputs.map((n) => n.noteHashInner)
+      const transferCapsule = new Capsule(token.address, noteRandomness, capsuleData)
 
       // ===== STEP 4: Execute the transfer on-chain =====
       const tokenAsSender = ObsidionTokenContract.at(token.address, artifact, senderWallet)
@@ -345,7 +323,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
         .send({
           from: senderAddress,
           fee: { paymentMethod: senderFee },
-          capsules: [receiptCapsule, senderChangeCapsule],
+          capsules: [transferCapsule],
         })
         .wait()
 
@@ -1081,8 +1059,9 @@ describe("LocalLedgerDb integration (on-chain)", () => {
   })
 
   // =======================================================================
-  // 9. Zero-change transfer: sentinel SenderChangeEvent emitted (all zeros),
-  //    PxeDataSource filters it out, so no real event is visible.
+  // 9. Zero-change transfer: merged capsule with sender crypto fields
+  //    all zeros. Contract emits a sentinel SenderChangeEvent which
+  //    PxeDataSource filters out (all-zero senderPubKey).
   // =======================================================================
   describe("zero-change transfer", () => {
     const ZERO_CHANGE_MINT = 500n
@@ -1104,8 +1083,8 @@ describe("LocalLedgerDb integration (on-chain)", () => {
           randomness: zeroChangeRandomness,
         })
 
-        const l1Client = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
-        const blockNum = await l1Client.getBlockNumber()
+        const l1 = new L1DataSource(L1_RPC_URL, foundry)
+        const blockNum = await l1.getBlockNumber()
 
         const payload = buildReceiptPayload({
           noteHashInner: recipientNoteHash,
@@ -1117,18 +1096,18 @@ describe("LocalLedgerDb integration (on-chain)", () => {
         })
         const sig = await signReceipt(payload, p256Signer.privateKey)
 
-        const capsuleData = encodeReceiptForCapsule({
+        // Merged capsule with no sender crypto (zero-change).
+        // Sender fields [11-15] default to all zeros.
+        const capsuleData = encodeTransferCapsule({
           noteHashInner: recipientNoteHash,
           amount: ZERO_CHANGE_MINT,
           recipientUserId,
+          noteRandomness: zeroChangeRandomness,
           senderTpkMHash,
           l1BlockNumber: blockNum,
-          senderPubKey: p256Signer.publicKey,
-          ecdsaSig: sig,
+          receiptPubKey: p256Signer.publicKey,
+          receiptSig: sig,
         })
-        // Only receipt capsule — no sender-change capsule.
-        // Contract emits an all-zeros sentinel SenderChangeEvent which
-        // PxeDataSource.getSenderChangeEvents() filters out (transferAmount == 0).
         const capsule = new Capsule(token.address, zeroChangeRandomness, capsuleData)
 
         const tokenAsSender = ObsidionTokenContract.at(token.address, artifact, senderWallet)
@@ -1147,7 +1126,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
           })
           .wait()
 
-        // PxeDataSource filters sentinel events (transferAmount == 0n),
+        // PxeDataSource filters sentinel events (all-zero senderPubKey),
         // so no real SenderChangeEvent should be visible for this transfer.
         const noteSource = new PxeDataSource(senderWallet.pxe)
         const senderEvents = await noteSource.getSenderChangeEvents({
@@ -1157,8 +1136,6 @@ describe("LocalLedgerDb integration (on-chain)", () => {
           scopes: [senderAddress],
         })
 
-        // May see events from earlier transfers in the same test suite, but
-        // none should reference our zeroChangeRandomness
         const zcEvents = senderEvents.filter(
           (e) => e.decoded.noteRandomness.toString() === zeroChangeRandomness.toString(),
         )

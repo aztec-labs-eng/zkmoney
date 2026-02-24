@@ -224,15 +224,13 @@ The contract does **not** have public state for total supply (removed to simplif
    storageSlot, randomness })` using two-round poseidon2 with `GENERATOR_INDEX__NOTE_HASH`.
 3. **Build and sign receipt** (signature 1): construct the canonical 171-byte receipt payload
    binding all receipt fields, `sha256(payload)`, sign with ECDSA P256.
-4. **Encode receipt capsule**: pack 10-field receipt (5 scalar + 5 packed crypto blob) into `Fr[]`.
-   Capsule slot key: `k_receipt = noteRandomness`.
-5. **Build and sign sender-change event** (signature 2, skip if zero-change): construct the
+4. **Build and sign sender-change event** (signature 2, skip if zero-change): construct the
    canonical 170-byte sender-change payload, `sha256(payload)`, sign with ECDSA P256.
-6. **Encode sender-change capsule**: pack 10-field sender-change (5 scalar + 5 packed crypto blob).
-   Capsule slot key: `k_sender = noteRandomness + 1`.
-7. **Submit transaction**: call `transfer_private_to_private(from, to, amount, noteRandomness, 0)`
-   with capsules `[receiptCapsule, senderChangeCapsule]` (or just `[receiptCapsule]` for
-   zero-change).
+5. **Encode merged transfer capsule**: pack all receipt + sender-change data into a single 16-field
+   `Fr[]` via `encodeTransferCapsule`. Capsule slot key: `k = noteRandomness`. For zero-change
+   transfers, the sender crypto fields `[11-15]` are all zeros (no sender signature needed).
+6. **Submit transaction**: call `transfer_private_to_private(from, to, amount, noteRandomness, 0)`
+   with `capsules: [transferCapsule]`.
 
 ### 5.2 Contract execution
 
@@ -244,13 +242,16 @@ The contract does **not** have public state for total supply (removed to simplif
    `_decrease_private_balance` which uses internal randomness, keeping its ABI unchanged.
 3. `_increase_private_balance_with_randomness(to, amount, randomness)` — create recipient note
    using caller-provided randomness via inlined `create_and_deliver_note_with_randomness`.
-4. Load receipt capsule: `capsules::load(self.address, note_randomness)` → `[Field; 10]`.
-5. Build `ReceiptEvent` from capsule fields.
+4. Load merged transfer capsule: `capsules::load(self.address, note_randomness)` → `[Field; 16]`.
+5. Build `ReceiptEvent` from fields `[0,1,2,4,5,6-10]`.
 6. Emit: `self.emit(receipt_event).deliver_to(to, MessageDelivery.UNCONSTRAINED_ONCHAIN)`.
-7. Cleanup: `capsules::delete(self.address, note_randomness)`.
-8. **Conditionally** load sender-change capsule at `k_sender = note_randomness + 1`.
-   If present (change > 0), build `SenderChangeEvent`, emit to `from`, and delete capsule.
-   If absent (zero-change transfer), skip — no sender event emitted.
+7. Build `SenderChangeEvent` from fields `[0,1,3,4,5,11-15]`.
+8. Emit: `self.emit(sender_event).deliver_to(from, MessageDelivery.UNCONSTRAINED_ONCHAIN)`.
+9. Cleanup: `capsules::delete(self.address, note_randomness)`.
+
+   Both events are emitted unconditionally. For zero-change transfers, the sender crypto blob
+   `[11-15]` is all zeros; `PxeDataSource.getSenderChangeEvents()` filters these sentinel events
+   by checking for an all-zero `senderPubKey`.
 
 ### 5.3 Recipient-side: discover, verify, annotate
 
@@ -364,7 +365,7 @@ post-simulation signing, which is undesirable (chicken-and-egg problem). Change 
 `(txHash, noteRandomness)` from PXE note metadata. The per-tx conservation audit (§8.4c) catches
 inflation that the signature cannot.
 
-**Capsule slot key**: `k_sender = note_randomness + 1` (collision-free with `k_receipt = note_randomness`).
+**Capsule slot key**: both events share a single merged capsule at `k = note_randomness`.
 
 Field `[4]` is the L1 block number the sender observed right before signing the receipt. It is
 included in the signed payload so tampering is detectable. The recipient uses it to verify that
@@ -594,9 +595,10 @@ parameter, no separate randomness generation, and deterministic `changeNoteHashI
 precomputation using a single `Fr`.
 
 **Zero-change case**: when `expectedChange === 0`, no change note is created (the contract's
-`add_with_randomness` is a no-op for zero). `TransactionRecord.changeNoteHashInner` is stored as
-`undefined`, and reconciliation verifies zero-change records solely by checking that input notes
-are nullified — no annotation is written.
+`add_with_randomness` is a no-op for zero). The merged capsule's sender crypto fields `[11-15]` are
+all zeros. The contract still emits a `SenderChangeEvent` with the zero crypto blob (sentinel).
+`PxeDataSource.getSenderChangeEvents()` filters these out by checking for an all-zero
+`senderPubKey`, so no annotation is written for the non-existent change note.
 
 ### Inlined aztec-nr code
 
@@ -884,9 +886,9 @@ Overhead:
   End-to-end total:  +10,949 gates (+1.8%)
 ```
 
-The ~11k gate overhead covers: capsule oracle load, inlined note-with-randomness logic
-(caller-provided randomness for `noteHashInner` precomputation), and unconstrained event plaintext
-construction + tagging.
+The gate overhead covers: single merged capsule oracle load (16 fields), inlined
+note-with-randomness logic (caller-provided randomness for `noteHashInner` precomputation), and
+unconstrained event plaintext construction + tagging for both receipt and sender-change events.
 
 For reference, with `CONSTRAINED_ONCHAIN` the contract function was 117,639 gates (+44,861 /
 +61.6% overhead). Switching to `UNCONSTRAINED_ONCHAIN` saved ~34k gates (~76% of the overhead
@@ -1004,16 +1006,16 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
   environments for paylink flows). However, the two attacks this enables are independently mitigated:
   - **Threat 1 (skip nullification)**: not a real inflation problem — replaying identical
     `noteHashInner` doesn't create new value.
-  - **Threat 2 (inflate change note)**: mitigated by the sender-side `TransactionRecord` accounting
-    audit (§8.4), which performs hash-based change note matching (via precomputed
-    `changeNoteHashInner`), verifies `expectedChange === actual`, and confirms input nullification.
+  - **Threat 2 (inflate change note)**: mitigated by the sender-side `SenderChangeEvent` +
+    `auditTxConservation` (§8.4), which locates change notes by `(txHash, noteRandomness)` and
+    verifies `sum(spentInputs) === sum(transfers) + sum(change)`.
 - **Defense layers** (in order of priority):
-  1. **Sender-side accounting audit** — `TransactionRecord` + `markNoteChangeNote` verification.
+  1. **Sender-side conservation audit** — `auditTxConservation` + `markChangeNoteAuthoritativeBySenderChangeEvent`.
      Catches contract/SDK bugs and blocks change-note inflation. Implemented.
-  2. **On-chain receipt nullification** — `push_nullifier(poseidon2(DOMAIN_SEP, receipt_id))` in
+  2. **On-chain receipt nullification** — `push_nullifier(poseidon2(DOMAIN_SEP, noteHashInner))` in
      contract. Cheap (~1 nullifier), blocks naive receipt replay. Not yet implemented.
-  3. **Off-chain backend nullification** — server-side receipt-ID tracking, independent of ZK trust
-     domain. Not yet implemented.
+  3. **Off-chain backend nullification** — server-side `noteHashInner` tracking, independent of ZK
+     trust domain. Not yet implemented.
   4. **Secure Enclave encryption** (optional) — ECIES double-encryption of crypto fields. No longer
      the primary mitigation; deferred past alpha. Does not help for paylinks or browser clients.
 
@@ -1023,20 +1025,20 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
 
 | File | Purpose |
 |---|---|
-| `contracts/obsidion_token/src/main.nr` | Contract: ReceiptEvent + SenderChangeEvent structs, transfer function, dual capsule loading, event emission |
+| `contracts/obsidion_token/src/main.nr` | Contract: ReceiptEvent + SenderChangeEvent structs, transfer function, single merged capsule loading, dual event emission |
 | `contracts/obsidion_token/src/notes.nr` | Re-exports `UintNote` from `aztec-nr/uint-note` |
 | `contracts/obsidion_token/src/note_with_randomness.nr` | Inlined note creation with caller-provided randomness |
 | `contracts/obsidion_token/src/balance_set_receipt.nr` | Balance set with `add_with_randomness()` |
 | `src/appAttest/localLedger/types.ts` | `NoteAnnotation`, `ReceiptRecord`, `NoteFacts`, `BalanceResult`, `RehydrateResult` types + Zod schemas |
 | `src/appAttest/localLedger/LocalLedgerDb.ts` | Local ledger: receipt storage, sender-change-event annotation, conservation audit, rehydration, `rollbackToBlock` |
-| `src/appAttest/localLedger/dataSource.ts` | `PxeDataSource` (notes + receipt events + sender-change events), `NoteLogSource` interface, `FakeDataSource` |
-| `src/appAttest/localLedger/receiptCrypto.ts` | P256 signer, receipt + sender-change payload construction, signing, verification, byte-safe packing, capsule encode/decode |
+| `src/appAttest/localLedger/dataSource.ts` | `PxeDataSource` (notes + receipt events + sender-change events), `NoteLogSource` interface, `FakeDataSource`, `L1DataSource` |
+| `src/appAttest/localLedger/receiptCrypto.ts` | P256 signer, receipt + sender-change payload construction, signing, verification, byte-safe packing, merged `encodeTransferCapsule` |
 | `src/appAttest/localLedger/noteHash.ts` | `computeUintNoteHashInner` for client-side precomputation (two-round Poseidon2) |
 | `src/appAttest/localLedger/RECEIPT_FLOW.md` | Detailed reference for encryption/discovery pipeline |
 | `src/appAttest/localLedger/REORG_HANDLING.md` | Refactor plan for `noteHashInner` re-keying and `rollbackToBlock` |
 | `docs/state-migration/SIGNATURE_SECURITY.md` | Signature extraction threat analysis and SE encryption mitigation |
 | `test/localLedger/localLedgerIntegration.test.ts` | Full E2E integration test (two-PXE sandbox, receipt + sender-change events) |
-| `test/localLedger/benchmark.test.ts` | Gate count comparison: Wonderland vs. ObsidionToken (2 capsules + 2 events) |
+| `test/localLedger/benchmark.test.ts` | Gate count comparison: Wonderland vs. ObsidionToken (1 merged capsule + 2 events) |
 | `src/appAttest/localLedger/LocalLedgerDb.test.ts` | Unit tests with `FakeDataSource` (31 tests: receipt, sender-change event, rehydrate, conservation audit, reorg) |
 
 ---
@@ -1072,7 +1074,7 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
 ### 16.3 Benchmark tests (`benchmark.test.ts`)
 
 Profiles gate count for Wonderland Token vs. ObsidionToken `transfer_private_to_private`.
-Obsidion case now includes **two** capsules (receipt + sender-change) and **two** event emissions.
+Obsidion case uses a single **merged** capsule (16 fields) and **two** event emissions.
 
 ---
 

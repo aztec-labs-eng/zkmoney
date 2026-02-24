@@ -17,8 +17,7 @@ import {
   computeTpkMHash,
   computeUserId,
   createMockP256Signer,
-  encodeReceiptForCapsule,
-  encodeSenderChangeForCapsule,
+  encodeTransferCapsule,
   signReceipt,
   buildReceiptPayload,
   buildSenderChangePayload,
@@ -137,14 +136,13 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
   )
 
   it(
-    "profiles obsidion transfer_private_to_private (2 capsules + 2 events + custom randomness)",
+    "profiles obsidion transfer_private_to_private (1 merged capsule + 2 events + custom randomness)",
     async () => {
       const noteRandomness = Fr.random()
 
       const noteHashInner = Fr.random()
       const l1BlockNumber = 1n
 
-      // Receipt capsule (existing)
       const receiptPayload = buildReceiptPayload({
         noteHashInner,
         amount: TRANSFER_AMOUNT,
@@ -155,19 +153,6 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
       })
       const receiptSig = await signReceipt(receiptPayload, p256Signer.privateKey)
 
-      const receiptCapsuleData = encodeReceiptForCapsule({
-        noteHashInner,
-        amount: TRANSFER_AMOUNT,
-        recipientUserId,
-        senderTpkMHash,
-        l1BlockNumber,
-        senderPubKey: p256Signer.publicKey,
-        ecdsaSig: receiptSig,
-      })
-      const kReceipt = noteRandomness
-      const receiptCapsule = new Capsule(obsidionToken.address, kReceipt, receiptCapsuleData)
-
-      // Sender-change capsule (new)
       const senderChangePayload = buildSenderChangePayload({
         recipientNoteHashInner: noteHashInner,
         transferAmount: TRANSFER_AMOUNT,
@@ -178,21 +163,19 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
       })
       const senderChangeSig = await signReceipt(senderChangePayload, p256Signer.privateKey)
 
-      const senderChangeCapsuleData = encodeSenderChangeForCapsule({
-        recipientNoteHashInner: noteHashInner,
-        transferAmount: TRANSFER_AMOUNT,
+      const capsuleData = encodeTransferCapsule({
+        noteHashInner,
+        amount: TRANSFER_AMOUNT,
+        recipientUserId,
         noteRandomness,
         senderTpkMHash,
         l1BlockNumber,
+        receiptPubKey: p256Signer.publicKey,
+        receiptSig,
         senderPubKey: p256Signer.publicKey,
-        ecdsaSig: senderChangeSig,
+        senderSig: senderChangeSig,
       })
-      const kSender = noteRandomness.add(new Fr(1n))
-      const senderChangeCapsule = new Capsule(
-        obsidionToken.address,
-        kSender,
-        senderChangeCapsuleData,
-      )
+      const transferCapsule = new Capsule(obsidionToken.address, noteRandomness, capsuleData)
 
       const interaction = obsidionToken.methods.transfer_private_to_private(
         senderAddress,
@@ -205,7 +188,7 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
       await profile(interaction, {
         from: senderAddress,
         fee: { paymentMethod: fee },
-        capsules: [receiptCapsule, senderChangeCapsule],
+        capsules: [transferCapsule],
       })
     },
     TIMEOUT,

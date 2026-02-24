@@ -11,6 +11,7 @@ import {
   verifyReceiptSignature,
   verifySenderKeyHashConsistency,
   computeSenderKeyHash,
+  isSentinelSenderChangeEvent,
   type DecodedSenderChangeEvent,
 } from "./receiptCrypto.js"
 import {
@@ -237,8 +238,8 @@ export class LocalLedgerDb {
   }): Promise<NoteFacts | undefined> {
     const { decoded, meta } = args
 
-    // Sentinel event from a zero-change transfer (all fields zero).
-    if (decoded.transferAmount === 0n) {
+    // Sentinel event from a zero-change transfer (all-zero crypto blob).
+    if (isSentinelSenderChangeEvent(decoded)) {
       return undefined
     }
 
