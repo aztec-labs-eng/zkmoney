@@ -56,7 +56,6 @@ pub fn create_and_deliver_note_with_randomness<Note>(
 
     let packed = note.pack();
     debug_log_format("[NOTE_W_RAND] packed[0] (value): {}", [packed[0]]);
-    debug_log_format("[NOTE_W_RAND] packed[1] (receipt_id): {}", [packed[1]]);
 
     notify_created_note(
         owner,

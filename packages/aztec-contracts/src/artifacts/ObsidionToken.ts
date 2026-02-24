@@ -10,11 +10,11 @@ import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
       export type ReceiptEvent = {
-        receipt_id: FieldLike
-note_hash_inner: FieldLike
+        note_hash_inner: FieldLike
 amount: FieldLike
 recipient_user_id: FieldLike
 sender_tpk_m_hash: FieldLike
+l1_block_number: FieldLike
 crypto_a: FieldLike
 crypto_b: FieldLike
 crypto_c: FieldLike
@@ -145,8 +145,8 @@ minter: {
     /** decimals() */
     decimals: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** mint_to_private(to: struct, amount: integer, receipt_id: field) */
-    mint_to_private: ((to: AztecAddressLike, amount: (bigint | number), receipt_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** mint_to_private(to: struct, amount: integer) */
+    mint_to_private: ((to: AztecAddressLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** name() */
     name: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -163,8 +163,8 @@ minter: {
     /** sync_private_state() */
     sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** transfer_private_to_private(from: struct, to: struct, amount: integer, receipt_id: field, note_randomness: field, _nonce: field) */
-    transfer_private_to_private: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), receipt_id: FieldLike, note_randomness: FieldLike, _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** transfer_private_to_private(from: struct, to: struct, amount: integer, note_randomness: field, _nonce: field) */
+    transfer_private_to_private: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), note_randomness: FieldLike, _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   
@@ -174,12 +174,6 @@ minter: {
         abiType: {
     "kind": "struct",
     "fields": [
-        {
-            "name": "receipt_id",
-            "type": {
-                "kind": "field"
-            }
-        },
         {
             "name": "note_hash_inner",
             "type": {
@@ -200,6 +194,12 @@ minter: {
         },
         {
             "name": "sender_tpk_m_hash",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "l1_block_number",
             "type": {
                 "kind": "field"
             }
@@ -238,7 +238,7 @@ minter: {
     "path": "ObsidionToken::ReceiptEvent"
 },
         eventSelector: EventSelector.fromString("0x42ac052a"),
-        fieldNames: ["receipt_id","note_hash_inner","amount","recipient_user_id","sender_tpk_m_hash","crypto_a","crypto_b","crypto_c","crypto_d","crypto_e"],
+        fieldNames: ["note_hash_inner","amount","recipient_user_id","sender_tpk_m_hash","l1_block_number","crypto_a","crypto_b","crypto_c","crypto_d","crypto_e"],
       }
     };
   }

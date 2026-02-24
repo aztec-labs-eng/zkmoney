@@ -1,5 +1,4 @@
 import { Fr } from "@aztec/aztec.js/fields"
-import { type AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { type SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
@@ -112,7 +111,7 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
     )
     obsidionToken = await oDeploy.send(sendOpts).deployed()
 
-    await obsidionToken.methods.mint_to_private(senderAddress, MINT_AMOUNT, 0).send(sendOpts).wait()
+    await obsidionToken.methods.mint_to_private(senderAddress, MINT_AMOUNT).send(sendOpts).wait()
 
     logger.info(`Obsidion token: ${obsidionToken.address}`)
   }, TIMEOUT)
@@ -138,35 +137,36 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
   it(
     "profiles obsidion transfer_private_to_private (capsule + event + custom randomness)",
     async () => {
-      const receiptId = Fr.random()
       const noteRandomness = Fr.random()
 
+      const noteHashInner = Fr.random()
+      const l1BlockNumber = 1n
+
       const payload = buildReceiptPayload({
-        receiptId,
-        noteHashInner: Fr.random(),
+        noteHashInner,
         amount: TRANSFER_AMOUNT,
         recipientUserId,
         senderTpkMHash,
         senderKeyHash,
+        l1BlockNumber,
       })
       const sig = await signReceipt(payload, p256Signer.privateKey)
 
       const capsuleData = encodeReceiptForCapsule({
-        receiptId,
-        noteHashInner: Fr.random(),
+        noteHashInner,
         amount: TRANSFER_AMOUNT,
         recipientUserId,
         senderTpkMHash,
+        l1BlockNumber,
         senderPubKey: p256Signer.publicKey,
         ecdsaSig: sig,
       })
-      const capsule = new Capsule(obsidionToken.address, receiptId, capsuleData)
+      const capsule = new Capsule(obsidionToken.address, noteRandomness, capsuleData)
 
       const interaction = obsidionToken.methods.transfer_private_to_private(
         senderAddress,
         recipientAddress,
         TRANSFER_AMOUNT,
-        receiptId,
         noteRandomness,
         0,
       )
@@ -183,26 +183,30 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
 
 /*
 
-=== Benchmark results ===
+=== Benchmark results (2026-02-23, receipt payload V2 with l1BlockNumber) ===
 
 Wonderland Token (baseline):
   Token:transfer_private_to_private    72,778 gates
   TOTAL                               603,194 gates
 
 ObsidionToken (UNCONSTRAINED_ONCHAIN — capsule + event + custom randomness):
-  ObsidionToken:transfer_private_to_private    83,727 gates
-  TOTAL                                       614,143 gates
+  ObsidionToken:transfer_private_to_private    79,399 gates
+  TOTAL                                       609,815 gates
 
 Overhead (unconstrained encryption):
-  Contract function: +10,949 gates (+15.0%)
-  End-to-end total:  +10,949 gates (+1.8%)
+  Contract function: +6,621 gates (+9.1%)
+  End-to-end total:  +6,621 gates (+1.1%)
+
+Previous run (V1 payload, pre-l1BlockNumber): contract function was 83,727 gates
+(+10,949 / +15.0%). The reduction is due to receipt payload V2 dropping receiptId
+from the capsule (it's already embedded in the note preimage).
 
 For reference, with CONSTRAINED_ONCHAIN the contract function was 117,639 gates
-(+44,861 / +61.6% overhead). Switching to UNCONSTRAINED_ONCHAIN saved 33,912 gates
+(+44,861 / +61.6% overhead). Switching to UNCONSTRAINED_ONCHAIN saved ~34k gates
 (~76% of the original overhead eliminated), since AES128 encryption is removed from
 the proving circuit via dead-code elimination.
 
-Remaining ~11k overhead covers: capsule oracle load, inlined note-with-randomness
+Remaining ~6.6k overhead covers: capsule oracle load, inlined note-with-randomness
 logic (caller-provided randomness for note_hash_inner precomputation), and the
 unconstrained event plaintext construction + tagging.
 

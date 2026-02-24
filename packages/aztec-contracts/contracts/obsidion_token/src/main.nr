@@ -22,11 +22,11 @@ pub contract ObsidionToken {
 
     #[event]
     struct ReceiptEvent {
-        receipt_id: Field,
         note_hash_inner: Field,
         amount: Field,
         recipient_user_id: Field,
         sender_tpk_m_hash: Field,
+        l1_block_number: Field,
         crypto_a: Field,
         crypto_b: Field,
         crypto_c: Field,
@@ -42,7 +42,7 @@ pub contract ObsidionToken {
         name: PublicImmutable<FieldCompressedString, Context>,
         symbol: PublicImmutable<FieldCompressedString, Context>,
         decimals: PublicImmutable<u8, Context>,
-        /// Private balances represented as a set of `ObsidionTransferNote`s.
+        /// Private balances represented as a set of `UintNote`s.
         private_balances: Owned<BalanceSetReceipt<Context>, Context>,
         /// Permissioned minter (expected to be the token bridge).
         minter: PublicImmutable<AztecAddress, Context>,
@@ -71,56 +71,41 @@ pub contract ObsidionToken {
     ///
     /// `note_randomness`: caller-provided randomness for the recipient's note so the sender can
     /// precompute `note_hash_inner` and bind it into a receipt signed before execution.
-    ///
-    /// `receipt_id`: join key linking the recipient's note to an encrypted receipt private log
-    /// loaded from PXE capsules.
+    /// Also used as the capsule slot key for the encrypted receipt data.
     #[external("private")]
     fn transfer_private_to_private(
         from: AztecAddress,
         to: AztecAddress,
         amount: u128,
-        receipt_id: Field,
         note_randomness: Field,
         _nonce: Field,
     ) {
-        debug_log_format("[TRANSFER] receipt_id arg: {}", [receipt_id]);
         debug_log_format("[TRANSFER] note_randomness arg: {}", [note_randomness]);
         debug_log_format("[TRANSFER] amount arg: {}", [amount as Field]);
         debug_log_format("[TRANSFER] to: {}", [to.to_field()]);
 
-        _validate_from_private::<6>(self.context, from);
+        _validate_from_private::<5>(self.context, from);
         assert(!from.eq(to), "no self-send");
 
         self.internal._decrease_private_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
         self.internal._increase_private_balance_with_randomness(
-            to, amount, receipt_id, note_randomness,
+            to, amount, note_randomness,
         );
 
         // Safety: capsule data is unconstrained oracle input; correctness is enforced by the
-        // app's "only honor if note + receipt both exist and match receipt_id" policy.
+        // app's "only honor if note + receipt both exist and match" policy.
         let receipt_data: [Field; 10] = unsafe {
-            let opt: Option<[Field; 10]> = capsules::load(self.address, receipt_id);
+            let opt: Option<[Field; 10]> = capsules::load(self.address, note_randomness);
             assert(opt.is_some(), "missing receipt capsule");
             opt.unwrap()
         };
 
-        debug_log_format("[TRANSFER] capsule field[0] (receiptId): {}", [receipt_data[0]]);
-        debug_log_format("[TRANSFER] capsule field[1] (noteHashInner): {}", [receipt_data[1]]);
-        debug_log_format("[TRANSFER] capsule field[2] (amount): {}", [receipt_data[2]]);
-        debug_log_format("[TRANSFER] capsule field[3] (recipientUserId): {}", [receipt_data[3]]);
-        debug_log_format("[TRANSFER] capsule field[4] (senderTpkMHash): {}", [receipt_data[4]]);
-        debug_log_format("[TRANSFER] capsule field[5] (crypto_a): {}", [receipt_data[5]]);
-        debug_log_format("[TRANSFER] capsule field[6] (crypto_b): {}", [receipt_data[6]]);
-        debug_log_format("[TRANSFER] capsule field[7] (crypto_c): {}", [receipt_data[7]]);
-        debug_log_format("[TRANSFER] capsule field[8] (crypto_d): {}", [receipt_data[8]]);
-        debug_log_format("[TRANSFER] capsule field[9] (crypto_e): {}", [receipt_data[9]]);
-
         let receipt_event = ReceiptEvent {
-            receipt_id: receipt_data[0],
-            note_hash_inner: receipt_data[1],
-            amount: receipt_data[2],
-            recipient_user_id: receipt_data[3],
-            sender_tpk_m_hash: receipt_data[4],
+            note_hash_inner: receipt_data[0],
+            amount: receipt_data[1],
+            recipient_user_id: receipt_data[2],
+            sender_tpk_m_hash: receipt_data[3],
+            l1_block_number: receipt_data[4],
             crypto_a: receipt_data[5],
             crypto_b: receipt_data[6],
             crypto_c: receipt_data[7],
@@ -133,16 +118,15 @@ pub contract ObsidionToken {
         debug_log_format("[TRANSFER] emitted encrypted receipt event, counter: {}", [self.context.side_effect_counter as Field]);
 
         // Safety: best-effort cleanup to prevent accidental reuse.
-        unsafe { capsules::delete(self.address, receipt_id) };
+        unsafe { capsules::delete(self.address, note_randomness) };
     }
 
     /// Mint tokens to a private balance. Intended for bridge usage.
-    /// `receipt_id` can be 0 for non-transfer mints.
     #[external("private")]
-    fn mint_to_private(to: AztecAddress, amount: u128, receipt_id: Field) {
+    fn mint_to_private(to: AztecAddress, amount: u128) {
         _validate_minter(self.msg_sender().unwrap(), self.storage.minter.read());
 
-        self.internal._increase_private_balance(to, amount, receipt_id);
+        self.internal._increase_private_balance(to, amount);
     }
 
     /// Burn tokens from a private balance.
@@ -190,8 +174,8 @@ pub contract ObsidionToken {
     * ======================================================== */
 
     #[internal("private")]
-    fn _increase_private_balance(to: AztecAddress, amount: u128, receipt_id: Field) {
-        self.storage.private_balances.at(to).add(amount, receipt_id).deliver(
+    fn _increase_private_balance(to: AztecAddress, amount: u128) {
+        self.storage.private_balances.at(to).add(amount).deliver(
             MessageDelivery.CONSTRAINED_ONCHAIN,
         );
     }
@@ -200,11 +184,10 @@ pub contract ObsidionToken {
     fn _increase_private_balance_with_randomness(
         to: AztecAddress,
         amount: u128,
-        receipt_id: Field,
         randomness: Field,
     ) {
-        debug_log_format("[INCREASE_W_RAND] to: {}, amount: {}, receipt_id: {}, randomness: {}", [to.to_field(), amount as Field, receipt_id, randomness]);
-        self.storage.private_balances.at(to).add_with_randomness(amount, receipt_id, randomness);
+        debug_log_format("[INCREASE_W_RAND] to: {}, amount: {}, randomness: {}", [to.to_field(), amount as Field, randomness]);
+        self.storage.private_balances.at(to).add_with_randomness(amount, randomness);
     }
 
     #[internal("private")]
@@ -213,8 +196,7 @@ pub contract ObsidionToken {
         assert(subtracted >= amount, "Balance too low");
 
         let change = subtracted - amount;
-        // Change note uses receipt_id=0.
-        self.storage.private_balances.at(account).add(change, 0).deliver(MessageDelivery.CONSTRAINED_ONCHAIN);
+        self.storage.private_balances.at(account).add(change).deliver(MessageDelivery.CONSTRAINED_ONCHAIN);
     }
 
     /// Validates that the caller possesses authwit from the `from` address or the caller is the `from` address.
@@ -230,4 +212,3 @@ pub contract ObsidionToken {
         assert(minter.eq(sender), "caller is not minter");
     }
 }
-
