@@ -31,14 +31,6 @@ export const VerificationStatus = {
 } as const
 export type VerificationStatus = (typeof VerificationStatus)[keyof typeof VerificationStatus]
 
-export const TransferVerificationStatus = {
-  Pending: "pending",
-  Verified: "verified",
-  Failed: "failed",
-} as const
-export type TransferVerificationStatus =
-  (typeof TransferVerificationStatus)[keyof typeof TransferVerificationStatus]
-
 // ---------------------------------------------------------------------------
 // Runtime types (in-memory, rich)
 // ---------------------------------------------------------------------------
@@ -58,6 +50,12 @@ export interface NoteFacts {
   l2BlockNumber: number
   /** Whether PXE considers this note active or nullified. */
   status: NoteLiveness
+  /** Transaction hash of the tx that created this note (`NoteDao.txHash`). */
+  txHash: string
+  /** Randomness used when creating the note (`NoteDao.randomness`). */
+  noteRandomness: string
+  /** Siloed nullifier for conservation audit (`NoteDao.siloedNullifier`). */
+  siloedNullifier: string
 }
 
 // ---------------------------------------------------------------------------
@@ -113,39 +111,10 @@ export interface BalanceResult {
   authoritativeSpendable: bigint
 }
 
-/**
- * Tracks an outgoing transfer initiated by the sender.
- * Persisted at send time (before mining) so it survives app restarts.
- * Used by `markNoteChangeNote` to verify the change note via hash matching.
- */
-export interface TransactionRecord {
-  txHash: string
-  /** Fr hex — precomputed noteHashInner of the recipient note (primary key). */
-  recipientNoteHashInner: string
-  /** Fr hex[] — noteHashInners of notes selected as inputs. */
-  inputNoteHashes: string[]
-  /** Decimal string — sum of input note amounts. */
-  inputTotal: string
-  /** Decimal string — amount sent to recipient. */
-  transferAmount: string
-  /** Decimal string — expected change (inputTotal - transferAmount). */
-  expectedChange: string
-  status: TransferVerificationStatus
-  /**
-   * Fr hex — precomputed at record time via `computeUintNoteHashInner` using
-   * the shared `noteRandomness` and the sender's address.
-   * `undefined` when `expectedChange === "0"` (no change note created).
-   * Never cleared by rollback (it is a deterministic precomputation).
-   */
-  changeNoteHashInner?: string
-  /** L2 block — set after verification, cleared on rollback. */
-  verifiedAtBlock?: number
-}
-
-/** Summary returned by `reconcilePendingTransfers`. */
-export interface ReconcileResult {
-  verified: number
-  stillPending: number
+/** Summary returned by `rehydrateSenderChangeNotes`. */
+export interface RehydrateResult {
+  annotated: number
+  pending: number
   failed: number
 }
 
@@ -162,11 +131,6 @@ const verificationStatusValues = Object.values(VerificationStatus) as [
   VerificationStatus,
   ...VerificationStatus[],
 ]
-const transferVerificationStatusValues = Object.values(TransferVerificationStatus) as [
-  TransferVerificationStatus,
-  ...TransferVerificationStatus[],
-]
-
 export const NoteAnnotationSchema = z.object({
   noteHashInner: z.string(),
   authoritativeStatus: z.enum(authoritativeStatusValues),
@@ -188,14 +152,3 @@ export const ReceiptRecordSchema = z.object({
   verificationError: z.string().optional(),
 })
 
-export const TransactionRecordSchema = z.object({
-  txHash: z.string(),
-  recipientNoteHashInner: z.string(),
-  inputNoteHashes: z.array(z.string()),
-  inputTotal: z.string(),
-  transferAmount: z.string(),
-  expectedChange: z.string(),
-  status: z.enum(transferVerificationStatusValues),
-  changeNoteHashInner: z.string().optional(),
-  verifiedAtBlock: z.number().optional(),
-})

@@ -34,6 +34,20 @@ pub contract ObsidionToken {
         crypto_e: Field,
     }
 
+    #[event]
+    struct SenderChangeEvent {
+        recipient_note_hash_inner: Field,
+        transfer_amount: Field,
+        note_randomness: Field,
+        sender_tpk_m_hash: Field,
+        l1_block_number: Field,
+        crypto_a: Field,
+        crypto_b: Field,
+        crypto_c: Field,
+        crypto_d: Field,
+        crypto_e: Field,
+    }
+
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
 
@@ -120,6 +134,35 @@ pub contract ObsidionToken {
 
         // Safety: best-effort cleanup to prevent accidental reuse.
         unsafe { capsules::delete(self.address, note_randomness) };
+
+        // Emit SenderChangeEvent unconditionally to avoid conditional side effects
+        // in the circuit (which break kernel counter validation).
+        // When change > 0, the TS SDK attaches a capsule at k_sender = note_randomness + 1.
+        // When change == 0, no capsule is stored; the oracle returns None and we emit
+        // an all-zeros sentinel that the TS layer filters out (transfer_amount == 0).
+        let k_sender = note_randomness + 1;
+        let sender_data: [Field; 10] = unsafe {
+            let opt: Option<[Field; 10]> = capsules::load(self.address, k_sender);
+            if opt.is_some() { opt.unwrap() } else { [0; 10] }
+        };
+
+        let sender_event = SenderChangeEvent {
+            recipient_note_hash_inner: sender_data[0],
+            transfer_amount: sender_data[1],
+            note_randomness: sender_data[2],
+            sender_tpk_m_hash: sender_data[3],
+            l1_block_number: sender_data[4],
+            crypto_a: sender_data[5],
+            crypto_b: sender_data[6],
+            crypto_c: sender_data[7],
+            crypto_d: sender_data[8],
+            crypto_e: sender_data[9],
+        };
+
+        self.emit(sender_event).deliver_to(from, MessageDelivery.UNCONSTRAINED_ONCHAIN);
+
+        // Best-effort cleanup (no-op if slot was empty).
+        unsafe { capsules::delete(self.address, k_sender) };
     }
 
     /// Mint tokens to a private balance. Intended for bridge usage.

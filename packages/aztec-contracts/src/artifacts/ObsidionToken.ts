@@ -9,6 +9,20 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
+      export type SenderChangeEvent = {
+        recipient_note_hash_inner: FieldLike
+transfer_amount: FieldLike
+note_randomness: FieldLike
+sender_tpk_m_hash: FieldLike
+l1_block_number: FieldLike
+crypto_a: FieldLike
+crypto_b: FieldLike
+crypto_c: FieldLike
+crypto_d: FieldLike
+crypto_e: FieldLike
+      }
+    
+
       export type ReceiptEvent = {
         note_hash_inner: FieldLike
 amount: FieldLike
@@ -168,9 +182,79 @@ minter: {
   };
 
   
-    public static get events(): { ReceiptEvent: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
+    public static get events(): { SenderChangeEvent: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, ReceiptEvent: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
     return {
-      ReceiptEvent: {
+      SenderChangeEvent: {
+        abiType: {
+    "kind": "struct",
+    "fields": [
+        {
+            "name": "recipient_note_hash_inner",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "transfer_amount",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "note_randomness",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "sender_tpk_m_hash",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "l1_block_number",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "crypto_a",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "crypto_b",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "crypto_c",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "crypto_d",
+            "type": {
+                "kind": "field"
+            }
+        },
+        {
+            "name": "crypto_e",
+            "type": {
+                "kind": "field"
+            }
+        }
+    ],
+    "path": "ObsidionToken::SenderChangeEvent"
+},
+        eventSelector: EventSelector.fromString("0x3e06dc63"),
+        fieldNames: ["recipient_note_hash_inner","transfer_amount","note_randomness","sender_tpk_m_hash","l1_block_number","crypto_a","crypto_b","crypto_c","crypto_d","crypto_e"],
+      },
+ReceiptEvent: {
         abiType: {
     "kind": "struct",
     "fields": [

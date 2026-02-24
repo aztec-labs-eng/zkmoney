@@ -20,24 +20,25 @@ import {
   AuthoritativeStatus,
   NoteLiveness,
   ProvenanceType,
-  TransferVerificationStatus,
   VerificationStatus,
   type NoteFacts,
-  type TransactionRecord,
 } from "../../src/appAttest/localLedger/types.js"
 import {
   buildReceiptPayload,
+  buildSenderChangePayload,
   computeSenderKeyHash,
   computeTpkMHash,
   computeUserId,
   createMockP256Signer,
   encodeReceiptForCapsule,
+  encodeSenderChangeForCapsule,
   pubKeyToHex,
   ecdsaSigToHex,
   signReceipt,
   verifyReceiptSignature,
   type P256Signer,
   type DecodedReceiptEvent,
+  type DecodedSenderChangeEvent,
 } from "../../src/appAttest/localLedger/receiptCrypto.js"
 import { computeUintNoteHashInner } from "../../src/appAttest/localLedger/noteHash.js"
 import { setupTest, setupAdditionalPXE } from "../utils/helper.js"
@@ -294,9 +295,32 @@ describe("LocalLedgerDb integration (on-chain)", () => {
         senderPubKey: p256Signer.publicKey,
         ecdsaSig: sig,
       })
-      const capsule = new Capsule(token.address, noteRandomness, capsuleData)
+      const receiptCapsule = new Capsule(token.address, noteRandomness, capsuleData)
 
-      // ===== STEP 3b: Record sender's input notes for change note verification =====
+      // ===== STEP 3b: Build + sign sender-change event (second signature) =====
+      const senderChangePayload = buildSenderChangePayload({
+        recipientNoteHashInner: precomputedNoteHashInner,
+        transferAmount: TRANSFER_AMOUNT,
+        noteRandomness,
+        senderTpkMHash,
+        senderKeyHash,
+        l1BlockNumber,
+      })
+      const senderChangeSig = await signReceipt(senderChangePayload, p256Signer.privateKey)
+
+      const senderChangeCapsuleData = encodeSenderChangeForCapsule({
+        recipientNoteHashInner: precomputedNoteHashInner,
+        transferAmount: TRANSFER_AMOUNT,
+        noteRandomness,
+        senderTpkMHash,
+        l1BlockNumber,
+        senderPubKey: p256Signer.publicKey,
+        ecdsaSig: senderChangeSig,
+      })
+      const kSender = noteRandomness.add(new Fr(1n))
+      const senderChangeCapsule = new Capsule(token.address, kSender, senderChangeCapsuleData)
+
+      // ===== STEP 3c: Record sender's input notes for change note verification =====
       const preSenderNotes = new PxeDataSource(senderWallet.pxe)
       const senderNotes = await preSenderNotes.getNotes({
         token: token.address,
@@ -321,7 +345,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
         .send({
           from: senderAddress,
           fee: { paymentMethod: senderFee },
-          capsules: [capsule],
+          capsules: [receiptCapsule, senderChangeCapsule],
         })
         .wait()
 
@@ -464,9 +488,9 @@ describe("LocalLedgerDb integration (on-chain)", () => {
       TIMEOUT,
     )
 
-    // 6. Sender sees change note and verifies via TransactionRecord with hash match
+    // 6. Sender fetches SenderChangeEvent, verifies, and annotates change note
     it(
-      "sender verifies change note with precomputed hash match and accounting audit",
+      "sender verifies change note via SenderChangeEvent (txHash + noteRandomness linkage)",
       async () => {
         const noteSource = new PxeDataSource(senderWallet.pxe)
         const notes = await noteSource.getNotes({
@@ -480,38 +504,54 @@ describe("LocalLedgerDb integration (on-chain)", () => {
         )
         expect(changeNote).toBeDefined()
 
-        // The precomputed hash (using shared noteRandomness) must match the on-chain note
         expect(changeNote!.noteHashInner).toBe(precomputedChangeNoteHashInner.toString())
 
+        // Fetch sender-change event from chain
+        const senderEvents = await noteSource.getSenderChangeEvents({
+          contractAddress: token.address,
+          fromBlock: transferBlockNumber,
+          toBlock: transferBlockNumber + 1,
+          scopes: [senderAddress],
+        })
+        expect(senderEvents.length).toBeGreaterThanOrEqual(1)
+
+        const senderEvent = senderEvents[0]!
+        expect(senderEvent.decoded.noteRandomness.toString()).toBe(noteRandomness.toString())
+        expect(senderEvent.decoded.transferAmount).toBe(TRANSFER_AMOUNT)
+
+        // Verify signature
+        const decodedKeyHash = await computeSenderKeyHash(senderEvent.decoded.senderPubKey)
+        const payload = buildSenderChangePayload({
+          recipientNoteHashInner: senderEvent.decoded.recipientNoteHashInner,
+          transferAmount: senderEvent.decoded.transferAmount,
+          noteRandomness: senderEvent.decoded.noteRandomness,
+          senderTpkMHash: senderEvent.decoded.senderTpkMHash,
+          senderKeyHash: decodedKeyHash,
+          l1BlockNumber: senderEvent.decoded.l1BlockNumber,
+        })
+        const sigValid = await verifyReceiptSignature(
+          payload,
+          senderEvent.decoded.senderPubKey,
+          senderEvent.decoded.ecdsaSig,
+        )
+        expect(sigValid).toBe(true)
+
+        // Annotate via LocalLedgerDb
         const db = new LocalLedgerDb(senderStore, noteSource, {
           scope: senderAddress,
           token: token.address,
         })
 
-        const txRecord: TransactionRecord = {
-          txHash: Fr.random().toString(),
-          recipientNoteHashInner: precomputedNoteHashInner.toString(),
-          inputNoteHashes: senderInputNoteHashes,
-          inputTotal: MINT_AMOUNT.toString(),
-          transferAmount: TRANSFER_AMOUNT.toString(),
-          expectedChange: (MINT_AMOUNT - TRANSFER_AMOUNT).toString(),
-          changeNoteHashInner: precomputedChangeNoteHashInner.toString(),
-          status: TransferVerificationStatus.Pending,
-        }
-        await db.recordOutgoingTransfer(txRecord)
-        await db.markNoteChangeNote({
-          noteIndex: changeNote!.noteIndex,
-          recipientNoteHashInner: precomputedNoteHashInner.toString(),
+        const matched = await db.markChangeNoteAuthoritativeBySenderChangeEvent({
+          decoded: senderEvent.decoded,
+          meta: { txHash: senderEvent.meta.txHash },
         })
+        expect(matched).toBeDefined()
+        expect(matched!.noteHashInner).toBe(changeNote!.noteHashInner)
 
         const annotation = await db.getAnnotation(changeNote!.noteHashInner)
         expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
         expect(annotation?.provenanceType).toBe(ProvenanceType.ChangeDerived)
-
-        const storedRecord = await db.getTransactionRecord(precomputedNoteHashInner.toString())
-        expect(storedRecord?.status).toBe(TransferVerificationStatus.Verified)
-        expect(storedRecord?.changeNoteHashInner).toBe(precomputedChangeNoteHashInner.toString())
-        expect(storedRecord?.verifiedAtBlock).toBe(changeNote!.l2BlockNumber)
       },
       TIMEOUT,
     )
@@ -821,35 +861,242 @@ describe("LocalLedgerDb integration (on-chain)", () => {
   )
 
   // =======================================================================
-  // 8. Zero-change transfer: sender sends exact balance, no change note
+  // 8. SenderChangeEvent failure cases (using real on-chain data from test 6)
+  // =======================================================================
+  describe("SenderChangeEvent failure cases", () => {
+    let senderNoteSource: PxeDataSource
+    let validSenderEvent: { decoded: DecodedSenderChangeEvent; meta: { txHash: string; l2BlockNumber: number } }
+
+    beforeAll(async () => {
+      senderNoteSource = new PxeDataSource(senderWallet.pxe)
+      const senderEvents = await senderNoteSource.getSenderChangeEvents({
+        contractAddress: token.address,
+        fromBlock: transferBlockNumber,
+        toBlock: transferBlockNumber + 1,
+        scopes: [senderAddress],
+      })
+      expect(senderEvents.length).toBeGreaterThanOrEqual(1)
+      validSenderEvent = senderEvents[0]!
+    }, TIMEOUT)
+
+    // F-SC1: SenderChangeEvent signed with a different P256 key
+    it(
+      "rejects SenderChangeEvent with wrong P256 key (signature mismatch)",
+      async () => {
+        const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-wrong-key", true)
+        try {
+          const wrongSigner = await createMockP256Signer()
+
+          const tampered: DecodedSenderChangeEvent = {
+            ...validSenderEvent.decoded,
+            senderPubKey: wrongSigner.publicKey,
+          }
+
+          const db = new LocalLedgerDb(failStore, senderNoteSource, {
+            scope: senderAddress,
+            token: token.address,
+          })
+
+          await expect(
+            db.markChangeNoteAuthoritativeBySenderChangeEvent({
+              decoded: tampered,
+              meta: { txHash: validSenderEvent.meta.txHash },
+            }),
+          ).rejects.toThrow("ECDSA P256 signature verification failed")
+        } finally {
+          await failStore.delete()
+        }
+      },
+      TIMEOUT,
+    )
+
+    // F-SC2: senderKeyHash consistency mismatch
+    it(
+      "rejects SenderChangeEvent when opts.senderKeyHash doesn't match pubkey",
+      async () => {
+        const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-keyhash", true)
+        try {
+          const wrongKeyHash = Fr.random()
+
+          const db = new LocalLedgerDb(failStore, senderNoteSource, {
+            scope: senderAddress,
+            token: token.address,
+            senderKeyHash: wrongKeyHash.toString(),
+          })
+
+          await expect(
+            db.markChangeNoteAuthoritativeBySenderChangeEvent({
+              decoded: validSenderEvent.decoded,
+              meta: { txHash: validSenderEvent.meta.txHash },
+            }),
+          ).rejects.toThrow("pubkey ↔ senderKeyHash consistency check failed")
+        } finally {
+          await failStore.delete()
+        }
+      },
+      TIMEOUT,
+    )
+
+    // F-SC3: change note already annotated as Deposit → cross-provenance conflict
+    it(
+      "rejects SenderChangeEvent on a change note already annotated as Deposit",
+      async () => {
+        const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-already-deposit", true)
+        try {
+          const db = new LocalLedgerDb(failStore, senderNoteSource, {
+            scope: senderAddress,
+            token: token.address,
+          })
+
+          const notes = await senderNoteSource.getNotes({
+            token: token.address,
+            scope: senderAddress,
+          })
+          const changeNote = notes.find(
+            (n) =>
+              n.amount === MINT_AMOUNT - TRANSFER_AMOUNT &&
+              n.status === NoteLiveness.Active,
+          )
+          expect(changeNote).toBeDefined()
+
+          await db.markNoteAuthoritativeDeposit({ noteIndex: changeNote!.noteIndex })
+
+          await expect(
+            db.markChangeNoteAuthoritativeBySenderChangeEvent({
+              decoded: validSenderEvent.decoded,
+              meta: { txHash: validSenderEvent.meta.txHash },
+            }),
+          ).rejects.toThrow("Note already annotated")
+        } finally {
+          await failStore.delete()
+        }
+      },
+      TIMEOUT,
+    )
+
+    // F-SC4: idempotent re-annotation with ChangeDerived succeeds
+    it(
+      "succeeds idempotently when change note already has ChangeDerived annotation",
+      async () => {
+        const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-idempotent", true)
+        try {
+          const db = new LocalLedgerDb(failStore, senderNoteSource, {
+            scope: senderAddress,
+            token: token.address,
+          })
+
+          const first = await db.markChangeNoteAuthoritativeBySenderChangeEvent({
+            decoded: validSenderEvent.decoded,
+            meta: { txHash: validSenderEvent.meta.txHash },
+          })
+          expect(first).toBeDefined()
+
+          const second = await db.markChangeNoteAuthoritativeBySenderChangeEvent({
+            decoded: validSenderEvent.decoded,
+            meta: { txHash: validSenderEvent.meta.txHash },
+          })
+          expect(second).toBeDefined()
+          expect(second!.noteHashInner).toBe(first!.noteHashInner)
+        } finally {
+          await failStore.delete()
+        }
+      },
+      TIMEOUT,
+    )
+
+    // F-SC5: conservation audit passes with real on-chain data
+    it(
+      "auditTxConservation passes with real on-chain transfer data",
+      async () => {
+        const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-conservation", true)
+        try {
+          const db = new LocalLedgerDb(failStore, senderNoteSource, {
+            scope: senderAddress,
+            token: token.address,
+          })
+
+          const notes = await senderNoteSource.getNotes({
+            token: token.address,
+            scope: senderAddress,
+          })
+
+          const txNullifiers = notes
+            .filter((n) => n.status === NoteLiveness.Nullified)
+            .map((n) => n.siloedNullifier)
+            .filter(Boolean)
+
+          await expect(
+            db.auditTxConservation({
+              txHash: validSenderEvent.meta.txHash,
+              senderEvents: [{ decoded: validSenderEvent.decoded }],
+              txNullifiers,
+            }),
+          ).resolves.toBeUndefined()
+        } finally {
+          await failStore.delete()
+        }
+      },
+      TIMEOUT,
+    )
+
+    // F-SC6: conservation audit fails with tampered transferAmount
+    it(
+      "auditTxConservation throws with inflated transferAmount",
+      async () => {
+        const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-inflate", true)
+        try {
+          const db = new LocalLedgerDb(failStore, senderNoteSource, {
+            scope: senderAddress,
+            token: token.address,
+          })
+
+          const notes = await senderNoteSource.getNotes({
+            token: token.address,
+            scope: senderAddress,
+          })
+
+          const txNullifiers = notes
+            .filter((n) => n.status === NoteLiveness.Nullified)
+            .map((n) => n.siloedNullifier)
+            .filter(Boolean)
+
+          const inflated: DecodedSenderChangeEvent = {
+            ...validSenderEvent.decoded,
+            transferAmount: validSenderEvent.decoded.transferAmount + 1n,
+          }
+
+          await expect(
+            db.auditTxConservation({
+              txHash: validSenderEvent.meta.txHash,
+              senderEvents: [{ decoded: inflated }],
+              txNullifiers,
+            }),
+          ).rejects.toThrow("Conservation violation")
+        } finally {
+          await failStore.delete()
+        }
+      },
+      TIMEOUT,
+    )
+  })
+
+  // =======================================================================
+  // 9. Zero-change transfer: sentinel SenderChangeEvent emitted (all zeros),
+  //    PxeDataSource filters it out, so no real event is visible.
   // =======================================================================
   describe("zero-change transfer", () => {
     const ZERO_CHANGE_MINT = 500n
     const zeroChangeRandomness = Fr.random()
 
     it(
-      "mint fresh tokens, transfer full amount, reconcile verifies zero-change record",
+      "mint fresh tokens, transfer full amount, no real SenderChangeEvent visible",
       async () => {
-        // Mint a fresh amount to sender
         const tokenAsMinter = ObsidionTokenContract.at(token.address, artifact, senderWallet)
         await tokenAsMinter.methods
           .mint_to_private(senderAddress, ZERO_CHANGE_MINT)
           .send({ from: senderAddress, fee: { paymentMethod: senderFee } })
           .wait()
 
-        // Snapshot sender notes after mint
-        const preSendSource = new PxeDataSource(senderWallet.pxe)
-        const preSendNotes = await preSendSource.getNotes({
-          token: token.address,
-          scope: senderAddress,
-        })
-        const activeBeforeSend = preSendNotes.filter((n) => n.status === NoteLiveness.Active)
-
-        // Find the freshly minted note (500n)
-        const freshNote = activeBeforeSend.find((n) => n.amount === ZERO_CHANGE_MINT)
-        expect(freshNote).toBeDefined()
-
-        // Precompute recipient note hash
         const recipientNoteHash = await computeUintNoteHashInner({
           amount: ZERO_CHANGE_MINT,
           owner: recipientAddress,
@@ -857,7 +1104,6 @@ describe("LocalLedgerDb integration (on-chain)", () => {
           randomness: zeroChangeRandomness,
         })
 
-        // Build receipt + capsule (reuse outer-scope p256 signer and precomputed hashes)
         const l1Client = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) })
         const blockNum = await l1Client.getBlockNumber()
 
@@ -880,14 +1126,13 @@ describe("LocalLedgerDb integration (on-chain)", () => {
           senderPubKey: p256Signer.publicKey,
           ecdsaSig: sig,
         })
+        // Only receipt capsule — no sender-change capsule.
+        // Contract emits an all-zeros sentinel SenderChangeEvent which
+        // PxeDataSource.getSenderChangeEvents() filters out (transferAmount == 0).
         const capsule = new Capsule(token.address, zeroChangeRandomness, capsuleData)
 
-        // Record sender input notes (the freshly minted note)
-        const inputHashes = [freshNote!.noteHashInner]
-
-        // Execute transfer (sends full 500n → zero change)
         const tokenAsSender = ObsidionTokenContract.at(token.address, artifact, senderWallet)
-        await tokenAsSender.methods
+        const zcReceipt = await tokenAsSender.methods
           .transfer_private_to_private(
             senderAddress,
             recipientAddress,
@@ -902,38 +1147,22 @@ describe("LocalLedgerDb integration (on-chain)", () => {
           })
           .wait()
 
-        // Record transaction with zero change
-        const zcStore = await AztecIndexedDBStore.open(logger, "zc-ledger", true)
-        try {
-          const noteSource = new PxeDataSource(senderWallet.pxe)
-          const db = new LocalLedgerDb(zcStore, noteSource, {
-            scope: senderAddress,
-            token: token.address,
-          })
+        // PxeDataSource filters sentinel events (transferAmount == 0n),
+        // so no real SenderChangeEvent should be visible for this transfer.
+        const noteSource = new PxeDataSource(senderWallet.pxe)
+        const senderEvents = await noteSource.getSenderChangeEvents({
+          contractAddress: token.address,
+          fromBlock: zcReceipt.blockNumber!,
+          toBlock: zcReceipt.blockNumber! + 1,
+          scopes: [senderAddress],
+        })
 
-          const txRecord: TransactionRecord = {
-            txHash: Fr.random().toString(),
-            recipientNoteHashInner: recipientNoteHash.toString(),
-            inputNoteHashes: inputHashes,
-            inputTotal: ZERO_CHANGE_MINT.toString(),
-            transferAmount: ZERO_CHANGE_MINT.toString(),
-            expectedChange: "0",
-            status: TransferVerificationStatus.Pending,
-          }
-          await db.recordOutgoingTransfer(txRecord)
-
-          // Reconcile should auto-verify (inputs nullified, zero change)
-          const result = await db.reconcilePendingTransfers()
-          expect(result.verified).toBe(1)
-          expect(result.stillPending).toBe(0)
-          expect(result.failed).toBe(0)
-
-          const stored = await db.getTransactionRecord(recipientNoteHash.toString())
-          expect(stored?.status).toBe(TransferVerificationStatus.Verified)
-          expect(stored?.changeNoteHashInner).toBeUndefined()
-        } finally {
-          await zcStore.delete()
-        }
+        // May see events from earlier transfers in the same test suite, but
+        // none should reference our zeroChangeRandomness
+        const zcEvents = senderEvents.filter(
+          (e) => e.decoded.noteRandomness.toString() === zeroChangeRandomness.toString(),
+        )
+        expect(zcEvents.length).toBe(0)
       },
       TIMEOUT,
     )

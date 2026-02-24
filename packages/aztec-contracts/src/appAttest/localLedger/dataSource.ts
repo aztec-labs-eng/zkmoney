@@ -6,7 +6,12 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import { BlockNumber } from "@aztec/foundation/branded-types"
 
 import { ObsidionTokenContract } from "../../artifacts/ObsidionToken.js"
-import { decodeReceiptFromFields, type DecodedReceiptEvent } from "./receiptCrypto.js"
+import {
+  decodeReceiptFromFields,
+  decodeSenderChangeFromFields,
+  type DecodedReceiptEvent,
+  type DecodedSenderChangeEvent,
+} from "./receiptCrypto.js"
 import { NoteLiveness, type NoteFacts } from "./types.js"
 
 // ---------------------------------------------------------------------------
@@ -20,6 +25,13 @@ export interface NoteLogSource {
     noteHashInner: string,
     filter: { token: AztecAddress; scope: AztecAddress },
   ): Promise<NoteFacts | undefined>
+
+  getSenderChangeEvents?(opts: {
+    contractAddress: AztecAddress
+    fromBlock: number
+    toBlock: number
+    scopes: AztecAddress[]
+  }): Promise<Array<{ decoded: DecodedSenderChangeEvent; meta: { txHash: string; l2BlockNumber: number } }>>
 }
 
 // ---------------------------------------------------------------------------
@@ -79,6 +91,9 @@ export class PxeDataSource implements NoteLogSource {
         amount,
         l2BlockNumber: dao.l2BlockNumber,
         status: activeIndexes.has(dao.index) ? NoteLiveness.Active : NoteLiveness.Nullified,
+        txHash: dao.txHash.toString(),
+        noteRandomness: dao.randomness.toString(),
+        siloedNullifier: dao.siloedNullifier.toString(),
       })
     }
 
@@ -121,6 +136,38 @@ export class PxeDataSource implements NoteLogSource {
     }
     return undefined
   }
+
+  /**
+   * Fetch and decode all `SenderChangeEvent`s in the given block range,
+   * encrypted to the sender (scoped addresses).
+   *
+   * Each result includes the decoded event and the PXE event metadata
+   * (`txHash`, `l2BlockNumber`, `l2BlockHash`).
+   */
+  async getSenderChangeEvents(opts: {
+    contractAddress: AztecAddress
+    fromBlock: number
+    toBlock: number
+    scopes: AztecAddress[]
+  }): Promise<Array<{ decoded: DecodedSenderChangeEvent; meta: { txHash: string; l2BlockNumber: number } }>> {
+    const { eventSelector } = ObsidionTokenContract.events.SenderChangeEvent
+    const events = await this.pxe.getPrivateEvents(eventSelector, {
+      contractAddress: opts.contractAddress,
+      fromBlock: BlockNumber(opts.fromBlock),
+      toBlock: BlockNumber(opts.toBlock),
+      scopes: opts.scopes,
+    })
+
+    return events
+      .map((e) => ({
+        decoded: decodeSenderChangeFromFields(e.packedEvent),
+        meta: {
+          txHash: e.txHash.toString(),
+          l2BlockNumber: e.l2BlockNumber,
+        },
+      }))
+      .filter((e) => e.decoded.transferAmount !== 0n)
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -129,6 +176,7 @@ export class PxeDataSource implements NoteLogSource {
 
 export class FakeDataSource implements NoteLogSource {
   private notes: NoteFacts[] = []
+  private senderChangeEvents: Array<{ decoded: DecodedSenderChangeEvent; meta: { txHash: string; l2BlockNumber: number } }> = []
 
   addNote(note: NoteFacts): void {
     const existing = this.notes.findIndex((n) => n.noteIndex === note.noteIndex)
@@ -137,6 +185,14 @@ export class FakeDataSource implements NoteLogSource {
     } else {
       this.notes.push(note)
     }
+  }
+
+  addSenderChangeEvent(event: { decoded: DecodedSenderChangeEvent; meta: { txHash: string; l2BlockNumber: number } }): void {
+    this.senderChangeEvents.push(event)
+  }
+
+  async getSenderChangeEvents(): Promise<Array<{ decoded: DecodedSenderChangeEvent; meta: { txHash: string; l2BlockNumber: number } }>> {
+    return [...this.senderChangeEvents]
   }
 
   nullifyNote(noteIndex: bigint): void {
