@@ -322,10 +322,12 @@ export class Fr extends BaseField {
    * @returns A square root of the field element (null if it does not exist).
    */
   async sqrt(): Promise<Fr | null> {
-    
     const api = await BarretenbergNative.initSingleton();
     const response = await api.bn254FrSqrt(this.toBuffer());
-    return Fr.fromBuffer(Buffer.from(response));
+    if (!response[0]) {
+      return null;
+    }
+    return Fr.fromBuffer(Buffer.from(response.subarray(1)));
   }
 
   toJSON() {
