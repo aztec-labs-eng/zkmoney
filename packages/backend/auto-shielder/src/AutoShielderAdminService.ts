@@ -213,7 +213,6 @@ export class AutoShielderAdminService {
     const tx = await mod.methods
       .execute_auto_shield(userAddress, tokenAddress, amount)
       .send(sendOpts)
-      .wait()
 
     return {
       txHash: tx.txHash.toString(),
