@@ -14,12 +14,12 @@ import {
   DEFAULT_CONTRACTS,
 } from "../../src"
 import { setupTest } from "../utils"
-import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 
 describe("WebAuthn Authenticator", () => {
-  let deployer: AccountWithSecretKey
+  let deployer: BaseAccount
   let contractService: ContractService
   let obsidionWallet: ObsidionWalletTest
   let webauthnAuthenticatorService: WebAuthnAuthenticatorService
