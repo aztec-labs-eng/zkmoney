@@ -57,6 +57,7 @@ export class TokenContract extends ContractBase {
     symbol: string,
     decimals: bigint | number,
     asset: AztecAddressLike,
+    vault_offset: bigint | number,
     upgrade_authority: AztecAddressLike,
   ) {
     return new DeployMethod<TokenContract>(
@@ -79,6 +80,7 @@ export class TokenContract extends ContractBase {
     symbol: string,
     decimals: bigint | number,
     asset: AztecAddressLike,
+    vault_offset: bigint | number,
     upgrade_authority: AztecAddressLike,
   ) {
     return new DeployMethod<TokenContract>(

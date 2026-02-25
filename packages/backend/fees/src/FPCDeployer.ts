@@ -2,9 +2,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import {
-  ObsidionWallet,
   FPCContract,
-  ContractService,
   FPCPaymentType,
   DEFAULT_CONTRACTS,
   SponsorFPCContract,
@@ -15,6 +13,8 @@ import {
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { ObsidionWallet } from "../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
+import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
 
 /**
  * Registered FPC contract details

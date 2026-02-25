@@ -11,11 +11,12 @@ import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { retryUntil } from "@aztec/foundation/retry"
-import { ObsidionWallet, sendEmptyTxs } from "@obsidion/sdk"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { ObsidionWallet } from "../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
+import { sendEmptyTxs } from "../../../aztec-contracts/src/utils/helper.js"
 
 /**
  * Result of bridging fee juice from L1 to L2
