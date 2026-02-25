@@ -7,7 +7,7 @@ import {
   setupTest,
   TEST_TOKEN,
 } from "../utils"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { Account, AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -29,9 +29,9 @@ import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 
 describe("e2e Twitter ZK TLS", () => {
   let wallet: ObsidionWalletTest
-  let deployerAccount: AccountWithSecretKey
-  let senderAccount: AccountWithSecretKey
-  let recipientAccount: AccountWithSecretKey
+  let deployerAccount: BaseAccount
+  let senderAccount: BaseAccount
+  let recipientAccount: BaseAccount
   let contractService: ContractService
   let paymentMethod: SponsoredFeePaymentMethod
   let token: AztecAddress

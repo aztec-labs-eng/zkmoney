@@ -57,7 +57,7 @@ export interface Point {
 export interface ParseConfig {
   maxResponseNum: number
   allowedUrls: string[]
-  grumpkinBatchSize?: number
+  grumpkinBatchSize?: number // only for commitment-based parsing
 }
 export interface ParsedHashingData {
   publicKeyX: number[]

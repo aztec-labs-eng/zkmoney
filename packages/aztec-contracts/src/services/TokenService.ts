@@ -501,7 +501,7 @@ export class TokenService extends ServiceBase {
     decimals: number,
     options?: MethodOptions<{
       minter?: AztecAddress
-      deployerAccount?: BaseAccount | AccountWithSecretKey
+      deployerAccount?: BaseAccount
     }>,
   ): Promise<TokenContract> {
     await this.ensureContractsRegistered()

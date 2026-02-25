@@ -58,12 +58,6 @@ export function parseHashingData(
   // Step 6: Parse attestation data
   const attDataParsed = JSON.parse(publicData.attestation.data)
 
-  if (!config.grumpkinBatchSize) {
-    throw new Error(
-      "grumpkinBatchSize is required for commitment-based parsing. Use parseHashingData for hash-based attestations.",
-    )
-  }
-
   // Generate random ID
   const id = Math.floor(Math.random() * 9999999999)
 

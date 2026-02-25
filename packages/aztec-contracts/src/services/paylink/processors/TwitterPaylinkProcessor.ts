@@ -3,13 +3,13 @@ import { BasePaylinkProcessor, PaylinkConstructorArgs } from "./BasePaylinkProce
 import { ContractName } from "../../contractService/types.js"
 import { DEFAULT_CONTRACTS } from "../../contractService/constants.js"
 import { CommitmentInput, TwitterCommitmentInput, ClaimInput, TwitterClaimInput } from "../types.js"
-import { sha256 } from "@noble/hashes/sha2"
 import { Buffer } from "buffer"
 import {
   ParsedHashingData,
   parseHashingData,
 } from "../../../twitter/att_verifier_parsing/src/index.js"
 import assert from "assert"
+import { sha256 } from "@aztec/foundation/crypto/sha256"
 
 const MAX_RESPONSE_NUM = 1
 const ALLOWED_URLS = ["https://api.x.com"]
@@ -39,7 +39,7 @@ export class TwitterPaylinkProcessor extends BasePaylinkProcessor {
 
     const usernameBytes = Buffer.from(username, "utf8")
     const usernameHash = sha256(usernameBytes)
-    const usernameFr = Fr.fromBuffer(Buffer.from(usernameHash))
+    const usernameFr = Fr.fromBufferReduce(Buffer.from(usernameHash))
     return usernameFr
   }
 
