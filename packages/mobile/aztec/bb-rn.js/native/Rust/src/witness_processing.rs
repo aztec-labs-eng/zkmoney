@@ -44,10 +44,10 @@ pub struct RawExecutionStep {
     pub vk: Vec<u8>,
 }
 
-/// Processed execution step ready for bb_rs prover
+/// Processed execution step ready for the chonk prover
 /// 
 /// After processing:
-/// - bytecode: decompressed (bb_rs expects raw bytecode)
+/// - bytecode: decompressed (barretenberg expects raw bytecode)
 /// - witness: serialized as ACIR WitnessStack (uncompressed)
 /// - vk: unchanged
 /// 
@@ -129,7 +129,7 @@ pub fn process_raw_step(raw: &RawExecutionStep) -> Result<ProcessedExecutionStep
             raw.function_name, e
         ))?;
     
-    // 4. Decompress witness (bb_rs expects uncompressed witness, like V1 did ungzip in JS!)
+    // 4. Decompress witness (barretenberg expects uncompressed witness, like V1 did ungzip in JS!)
     let mut decoder = GzDecoder::new(&witness_gzipped[..]);
     let mut witness = Vec::new();
     decoder.read_to_end(&mut witness)
@@ -157,69 +157,26 @@ pub fn process_raw_step(raw: &RawExecutionStep) -> Result<ProcessedExecutionStep
     })
 }
 
-/// Process all raw steps and generate proof
-/// 
+/// Parse raw steps and process them into execution steps ready for proving.
+///
 /// This is the main entry point that:
 /// 1. Unpacks MessagePack from JS
 /// 2. Processes all steps (converts witnesses, decompresses bytecode)
-/// 3. Re-packs for bb_rs
-/// 4. Calls the bb_rs prover
-/// 
+/// 3. Returns the processed steps (proving is done in lib.rs)
+///
 /// Expected savings: ~4 seconds vs JavaScript implementation
-pub fn process_and_prove(
-    raw_steps_msgpack: &[u8],
-    rs_acir_prove_aztec_client: unsafe fn(&[u8]) -> (Vec<u8>, Vec<u8>),
-) -> Result<(Vec<u8>, Vec<u8>), String> {
-    let t0 = std::time::Instant::now();
-    
+pub fn parse_and_process_steps(raw_steps_msgpack: &[u8]) -> Result<Vec<ProcessedExecutionStep>, String> {
     // 1. Unpack MessagePack (raw steps from JS)
     let raw_steps: Vec<RawExecutionStep> = rmp_serde::from_slice(raw_steps_msgpack)
         .map_err(|e| format!("Failed to deserialize MessagePack: {}", e))?;
-    let t1 = std::time::Instant::now();
-    // println!(
-    //     "[Perf][Rust] MessagePack unpack: {:.1}ms ({} steps)",
-    //     (t1 - t0).as_secs_f64() * 1000.0,
-    //     raw_steps.len()
-    // );
-    
+
     // 2. Process all steps (THIS IS WHERE WE SAVE 4+ SECONDS!)
-    // println!(
-    //     "[Perf][Rust] 🚀 Processing {} steps (native conversion)...",
-    //     raw_steps.len()
-    // );
     let processed_steps: Result<Vec<_>, _> = raw_steps
         .iter()
         .map(|step| process_raw_step(step))
         .collect();
-    let processed_steps = processed_steps?;
-    let t2 = std::time::Instant::now();
-    // println!(
-    //     "[Perf][Rust] ✅ Process all steps (NATIVE!): {:.1}ms (vs ~4000ms in JS!)",
-    //     (t2 - t1).as_secs_f64() * 1000.0
-    // );
-    
-    // 3. Re-pack for bb_rs (processed steps ready for prover)
-    // CRITICAL: Use to_vec_named to create maps (like JS Encoder), not tuples!
-    // C++ expects MessagePack maps with field names: {"bytecode": ..., "witness": ..., "vk": ..., "functionName": ...}
-    let ivc_inputs = rmp_serde::to_vec_named(&processed_steps)
-        .map_err(|e| format!("Failed to serialize processed steps: {}", e))?;
-    let t3 = std::time::Instant::now();
-    // println!(
-    //     "[Perf][Rust] Re-pack MessagePack: {:.1}ms (size: {:.2}MB)",
-    //     (t3 - t2).as_secs_f64() * 1000.0,
-    //     ivc_inputs.len() as f64 / 1024.0 / 1024.0
-    // );
-    
-    // 4. Call bb_rs prover (existing proven path)
-    println!("[Perf][Rust] 🔥 Calling bb_rs prover...");
-    let (proof, vk) = unsafe { rs_acir_prove_aztec_client(&ivc_inputs) };
-    let t4 = std::time::Instant::now();
-    println!(
-        "[Perf][Rust] ✅ bb_rs proving: {:.1}s",
-        (t4 - t3).as_secs_f64()
-    );
-    
-    Ok((proof, vk))
+
+    processed_steps
 }
 
 // ============================================================================

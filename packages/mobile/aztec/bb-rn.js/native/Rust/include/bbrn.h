@@ -137,6 +137,16 @@ bool bb_srs_init_grumpkin_srs(
  */
 void bb_free_buffer(uint8_t* ptr, size_t len);
 
+/**
+ * Get last error message from a failed operation.
+ * The returned string must be freed with bb_free_buffer.
+ * 
+ * @param out Output pointer for error string (caller must free with bb_free_buffer)
+ * @param len_out Output pointer for error string length
+ * @return true if an error message is available, false if no error
+ */
+bool bb_get_last_error(char** out, size_t* len_out);
+
 // ============================================================================
 // Cryptographic Primitives (JSI-optimized)
 // ============================================================================

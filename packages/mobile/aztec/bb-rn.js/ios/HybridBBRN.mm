@@ -23,6 +23,18 @@ static std::shared_ptr<ArrayBuffer> makeBufferWithSize(size_t size) {
   return ArrayBuffer::allocate(size);
 }
 
+// Helper: Fetch last error from Rust and build a descriptive error message
+static std::string getLastError(const char* fallback) {
+  char* err_ptr = nullptr;
+  size_t err_len = 0;
+  if (bb_get_last_error(&err_ptr, &err_len) && err_ptr != nullptr && err_len > 0) {
+    std::string msg(err_ptr, err_len);
+    bb_free_buffer(reinterpret_cast<uint8_t*>(err_ptr), err_len);
+    return msg;
+  }
+  return std::string(fallback);
+}
+
 // ============================================================================
 // SRS Initialization
 // ============================================================================
@@ -30,14 +42,14 @@ static std::shared_ptr<ArrayBuffer> makeBufferWithSize(size_t size) {
 void HybridBBRN::srsInitSrs(const std::string& path, double numPoints) {
   bool success = bb_srs_init_srs(path.c_str(), static_cast<uint32_t>(numPoints));
   if (!success) {
-    throw std::runtime_error("bb_srs_init_srs failed");
+    throw std::runtime_error(getLastError("bb_srs_init_srs failed"));
   }
 }
 
 void HybridBBRN::srsInitGrumpkinSrs(const std::string& path, double numPoints) {
   bool success = bb_srs_init_grumpkin_srs(path.c_str(), static_cast<uint32_t>(numPoints));
   if (!success) {
-    throw std::runtime_error("bb_srs_init_grumpkin_srs failed");
+    throw std::runtime_error(getLastError("bb_srs_init_grumpkin_srs failed"));
   }
 }
 
@@ -65,7 +77,7 @@ HybridBBRN::chonkProve(const std::shared_ptr<ArrayBuffer>& rawStepsMsgpack) {
       );
       
       if (!success) {
-        throw std::runtime_error("bb_acir_prove_aztec_client failed");
+        throw std::runtime_error(getLastError("bb_acir_prove_aztec_client failed"));
       }
       
       auto proofBuffer = makeBufferFromRust(proof_ptr, proof_len);
@@ -92,7 +104,7 @@ HybridBBRN::chonkGates(const std::shared_ptr<ArrayBuffer>& ivcInputs) {
       );
       
       if (!success) {
-        throw std::runtime_error("bb_acir_gates_aztec_client failed");
+        throw std::runtime_error(getLastError("bb_acir_gates_aztec_client failed"));
       }
       
       return makeBufferFromRust(gates_ptr, gates_len);
@@ -119,7 +131,7 @@ HybridBBRN::vkAsFieldsMegaHonk(const std::shared_ptr<ArrayBuffer>& vk) {
       );
       
       if (!success) {
-        throw std::runtime_error("bb_acir_vk_as_fields_mega_honk failed");
+        throw std::runtime_error(getLastError("bb_acir_vk_as_fields_mega_honk failed"));
       }
       
       return makeBufferFromRust(out_ptr, out_len);
@@ -147,7 +159,7 @@ HybridBBRN::pedersenCommit(const std::shared_ptr<ArrayBuffer>& inputs, double ct
       );
       
       if (!success) {
-        throw std::runtime_error("bb_pedersen_commit failed");
+        throw std::runtime_error(getLastError("bb_pedersen_commit failed"));
       }
       
       return result;
@@ -171,7 +183,7 @@ HybridBBRN::pedersenHash(const std::shared_ptr<ArrayBuffer>& inputs, double hash
       );
       
       if (!success) {
-        throw std::runtime_error("bb_pedersen_hash failed");
+        throw std::runtime_error(getLastError("bb_pedersen_hash failed"));
       }
       
       return result;
@@ -196,7 +208,7 @@ HybridBBRN::pedersenHashes(const std::shared_ptr<ArrayBuffer>& inputs, double ha
       );
       
       if (!success) {
-        throw std::runtime_error("bb_pedersen_hashes failed");
+        throw std::runtime_error(getLastError("bb_pedersen_hashes failed"));
       }
       
       return makeBufferFromRust(out_ptr, out_len);
@@ -220,7 +232,7 @@ HybridBBRN::pedersenHashBuffer(const std::shared_ptr<ArrayBuffer>& inputs, doubl
       );
       
       if (!success) {
-        throw std::runtime_error("bb_pedersen_hash_buffer failed");
+        throw std::runtime_error(getLastError("bb_pedersen_hash_buffer failed"));
       }
       
       return result;
@@ -246,7 +258,7 @@ HybridBBRN::poseidon2Hash(const std::shared_ptr<ArrayBuffer>& inputs) {
       );
       
       if (!success) {
-        throw std::runtime_error("bb_poseidon2_hash failed");
+        throw std::runtime_error(getLastError("bb_poseidon2_hash failed"));
       }
       
       return result;
@@ -269,7 +281,7 @@ HybridBBRN::poseidon2Hashes(const std::shared_ptr<ArrayBuffer>& inputs) {
       );
       
       if (!success) {
-        throw std::runtime_error("bb_poseidon2_hashes failed");
+        throw std::runtime_error(getLastError("bb_poseidon2_hashes failed"));
       }
       
       return makeBufferFromRust(out_ptr, out_len);
@@ -292,7 +304,7 @@ HybridBBRN::poseidon2Permutation(const std::shared_ptr<ArrayBuffer>& inputs) {
       );
       
       if (!success) {
-        throw std::runtime_error("bb_poseidon2_permutation failed");
+        throw std::runtime_error(getLastError("bb_poseidon2_permutation failed"));
       }
       
       return makeBufferFromRust(out_ptr, out_len);
@@ -313,7 +325,7 @@ std::shared_ptr<ArrayBuffer> HybridBBRN::blake2s(const std::shared_ptr<ArrayBuff
   );
   
   if (!success) {
-    throw std::runtime_error("bb_blake2s failed");
+    throw std::runtime_error(getLastError("bb_blake2s failed"));
   }
   
   return result;
@@ -328,7 +340,7 @@ std::shared_ptr<ArrayBuffer> HybridBBRN::blake2sToField(const std::shared_ptr<Ar
   );
   
   if (!success) {
-    throw std::runtime_error("bb_blake2s_to_field failed");
+    throw std::runtime_error(getLastError("bb_blake2s_to_field failed"));
   }
   
   return result;
@@ -361,7 +373,7 @@ HybridBBRN::aesEncryptBufferCbc(const std::shared_ptr<ArrayBuffer>& input,
       );
       
       if (!success) {
-        throw std::runtime_error("bb_aes_encrypt_buffer_cbc failed");
+        throw std::runtime_error(getLastError("bb_aes_encrypt_buffer_cbc failed"));
       }
       
       return makeBufferFromRust(out_ptr, out_len);
@@ -392,7 +404,7 @@ HybridBBRN::aesDecryptBufferCbc(const std::shared_ptr<ArrayBuffer>& input,
       );
       
       if (!success) {
-        throw std::runtime_error("bb_aes_decrypt_buffer_cbc failed");
+        throw std::runtime_error(getLastError("bb_aes_decrypt_buffer_cbc failed"));
       }
       
       return makeBufferFromRust(out_ptr, out_len);
@@ -418,7 +430,7 @@ HybridBBRN::bn254FrSqrt(const std::shared_ptr<ArrayBuffer>& fr) {
       );
       
       if (!success) {
-        throw std::runtime_error("bb_bn254_fr_sqrt failed");
+        throw std::runtime_error(getLastError("bb_bn254_fr_sqrt failed"));
       }
       
       return result;
@@ -447,7 +459,7 @@ HybridBBRN::eccGrumpkinMul(const std::shared_ptr<ArrayBuffer>& point,
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecc_grumpkin_mul failed");
+        throw std::runtime_error(getLastError("bb_ecc_grumpkin_mul failed"));
       }
       
       return result;
@@ -472,7 +484,7 @@ HybridBBRN::eccGrumpkinAdd(const std::shared_ptr<ArrayBuffer>& pointA,
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecc_grumpkin_add failed");
+        throw std::runtime_error(getLastError("bb_ecc_grumpkin_add failed"));
       }
       
       return result;
@@ -501,7 +513,7 @@ HybridBBRN::eccGrumpkinBatchMul(const std::shared_ptr<ArrayBuffer>& points,
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecc_grumpkin_batch_mul failed");
+        throw std::runtime_error(getLastError("bb_ecc_grumpkin_batch_mul failed"));
       }
       
       return makeBufferFromRust(out_ptr, out_len);
@@ -517,7 +529,7 @@ HybridBBRN::eccGrumpkinGetRandomScalarModCircuitModulus() {
     bool success = bb_ecc_grumpkin_get_random_scalar_mod_circuit_modulus(result->data());
     
     if (!success) {
-      throw std::runtime_error("bb_ecc_grumpkin_get_random_scalar_mod_circuit_modulus failed");
+      throw std::runtime_error(getLastError("bb_ecc_grumpkin_get_random_scalar_mod_circuit_modulus failed"));
     }
     
     return result;
@@ -538,7 +550,7 @@ HybridBBRN::eccGrumpkinReduce512BufferModCircuitModulus(const std::shared_ptr<Ar
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecc_grumpkin_reduce512_buffer_mod_circuit_modulus failed");
+        throw std::runtime_error(getLastError("bb_ecc_grumpkin_reduce512_buffer_mod_circuit_modulus failed"));
       }
       
       return result;
@@ -564,7 +576,7 @@ HybridBBRN::ecdsaComputePublicKey(const std::shared_ptr<ArrayBuffer>& privateKey
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecdsa_compute_public_key failed");
+        throw std::runtime_error(getLastError("bb_ecdsa_compute_public_key failed"));
       }
       
       return result;
@@ -589,7 +601,7 @@ HybridBBRN::ecdsaConstructSignature(const std::shared_ptr<ArrayBuffer>& message,
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecdsa_construct_signature failed");
+        throw std::runtime_error(getLastError("bb_ecdsa_construct_signature failed"));
       }
       
       return result;
@@ -624,7 +636,7 @@ HybridBBRN::ecdsaRecoverPublicKeyFromSignature(const std::shared_ptr<ArrayBuffer
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecdsa_recover_public_key_from_signature failed");
+        throw std::runtime_error(getLastError("bb_ecdsa_recover_public_key_from_signature failed"));
       }
       
       return result;
@@ -681,7 +693,7 @@ HybridBBRN::schnorrComputePublicKey(const std::shared_ptr<ArrayBuffer>& privateK
       );
       
       if (!success) {
-        throw std::runtime_error("bb_schnorr_compute_public_key failed");
+        throw std::runtime_error(getLastError("bb_schnorr_compute_public_key failed"));
       }
       
       return result;
@@ -707,7 +719,7 @@ HybridBBRN::schnorrConstructSignature(const std::shared_ptr<ArrayBuffer>& messag
       );
       
       if (!success) {
-        throw std::runtime_error("bb_schnorr_construct_signature failed");
+        throw std::runtime_error(getLastError("bb_schnorr_construct_signature failed"));
       }
       
       return makeBufferFromRust(out_ptr, out_len);
@@ -764,7 +776,7 @@ HybridBBRN::eccSecp256k1Mul(const std::shared_ptr<ArrayBuffer>& point,
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecc_secp256k1_mul failed");
+        throw std::runtime_error(getLastError("bb_ecc_secp256k1_mul failed"));
       }
       
       return result;
@@ -780,7 +792,7 @@ HybridBBRN::eccSecp256k1GetRandomScalarModCircuitModulus() {
     bool success = bb_ecc_secp256k1_get_random_scalar_mod_circuit_modulus(result->data());
     
     if (!success) {
-      throw std::runtime_error("bb_ecc_secp256k1_get_random_scalar_mod_circuit_modulus failed");
+      throw std::runtime_error(getLastError("bb_ecc_secp256k1_get_random_scalar_mod_circuit_modulus failed"));
     }
     
     return result;
@@ -801,7 +813,7 @@ HybridBBRN::eccSecp256k1Reduce512BufferModCircuitModulus(const std::shared_ptr<A
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecc_secp256k1_reduce512_buffer_mod_circuit_modulus failed");
+        throw std::runtime_error(getLastError("bb_ecc_secp256k1_reduce512_buffer_mod_circuit_modulus failed"));
       }
       
       return result;
@@ -827,7 +839,7 @@ HybridBBRN::ecdsaSecp256r1ComputePublicKey(const std::shared_ptr<ArrayBuffer>& p
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecdsa_r_compute_public_key failed");
+        throw std::runtime_error(getLastError("bb_ecdsa_r_compute_public_key failed"));
       }
       
       return result;
@@ -852,7 +864,7 @@ HybridBBRN::ecdsaSecp256r1ConstructSignature(const std::shared_ptr<ArrayBuffer>&
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecdsa_r_construct_signature failed");
+        throw std::runtime_error(getLastError("bb_ecdsa_r_construct_signature failed"));
       }
       
       return result;
@@ -877,7 +889,7 @@ HybridBBRN::ecdsaSecp256r1RecoverPublicKey(const std::shared_ptr<ArrayBuffer>& m
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecdsa_r_recover_public_key_from_signature failed");
+        throw std::runtime_error(getLastError("bb_ecdsa_r_recover_public_key_from_signature failed"));
       }
       
       return result;
@@ -925,7 +937,7 @@ HybridBBRN::bn254FqSqrt(const std::shared_ptr<ArrayBuffer>& input) {
       );
       
       if (!success) {
-        throw std::runtime_error("bb_bn254_fq_sqrt failed");
+        throw std::runtime_error(getLastError("bb_bn254_fq_sqrt failed"));
       }
       
       return result;
@@ -954,7 +966,7 @@ HybridBBRN::eccBn254G1Mul(const std::shared_ptr<ArrayBuffer>& point,
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecc_bn254_g1_mul failed");
+        throw std::runtime_error(getLastError("bb_ecc_bn254_g1_mul failed"));
       }
       
       return result;
@@ -979,7 +991,7 @@ HybridBBRN::eccBn254G1Add(const std::shared_ptr<ArrayBuffer>& pointA,
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecc_bn254_g1_add failed");
+        throw std::runtime_error(getLastError("bb_ecc_bn254_g1_add failed"));
       }
       
       return result;
@@ -1001,7 +1013,7 @@ HybridBBRN::eccBn254G1Neg(const std::shared_ptr<ArrayBuffer>& point) {
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecc_bn254_g1_neg failed");
+        throw std::runtime_error(getLastError("bb_ecc_bn254_g1_neg failed"));
       }
       
       return result;
@@ -1059,7 +1071,7 @@ HybridBBRN::eccBn254G2Mul(const std::shared_ptr<ArrayBuffer>& point,
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecc_bn254_g2_mul failed");
+        throw std::runtime_error(getLastError("bb_ecc_bn254_g2_mul failed"));
       }
       
       return result;
@@ -1084,7 +1096,7 @@ HybridBBRN::eccBn254G2Add(const std::shared_ptr<ArrayBuffer>& pointA,
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecc_bn254_g2_add failed");
+        throw std::runtime_error(getLastError("bb_ecc_bn254_g2_add failed"));
       }
       
       return result;
@@ -1106,7 +1118,7 @@ HybridBBRN::eccBn254G2Neg(const std::shared_ptr<ArrayBuffer>& point) {
       );
       
       if (!success) {
-        throw std::runtime_error("bb_ecc_bn254_g2_neg failed");
+        throw std::runtime_error(getLastError("bb_ecc_bn254_g2_neg failed"));
       }
       
       return result;

@@ -1,78 +1,78 @@
 //! BBRN (Barretenberg React Native)
-//! 
-//! Rust bindings for Barretenberg cryptographic library, exposed via C ABI for JSI.
-//! This crate provides zero-copy access to Barretenberg functions from React Native
-//! using JSI (JavaScript Interface) with direct C function calls.
-//! 
+//!
+//! Rust bindings for Barretenberg v4 via barretenberg-rs bbapi,
+//! exposed via C ABI for JSI/Nitro.
+//!
 //! Architecture:
-//! ```
+//! ```text
 //! JavaScript (React Native)
-//!     ↓ JSI (zero-copy ArrayBuffers)
+//!     -> JSI (zero-copy ArrayBuffers)
 //! Objective-C++ (BBRN.mm)
-//!     ↓ C ABI (bbrn.h - extern "C" functions)
+//!     -> C ABI (bbrn.h)
 //! Rust (libbbrn.a - this crate)
-//!     ↓ FFI
-//! C++ Barretenberg
+//!     -> barretenberg_rs::BarretenbergApi<FfiBackend> (bbapi msgpack RPC)
+//! C++ Barretenberg v4
 //! ```
 
-use std::os::raw::c_uchar;
+use std::os::raw::{c_uchar, c_char};
 use std::slice;
+use std::sync::{Mutex, OnceLock};
 
-use bb_rs::barretenberg_api::{
-    acir::{
-        acir_vk_as_fields_mega_honk,
-        acir_prove_aztec_client,
-        acir_gates_aztec_client,
-    },
-    aes::{aes_encrypt_buffer_cbc, aes_decrypt_buffer_cbc},
-    blake2s::{blake2s, blake2s_to_field},
-    bn254::{
-        bn254_fr_sqrt, bn254_fq_sqrt, G2Point,
-        ecc_bn254_g1__mul, ecc_bn254_g1__add, ecc_bn254_g1__neg,
-        ecc_bn254_g1__eq, ecc_bn254_g1__is_on_curve,
-        ecc_bn254_g2__mul, ecc_bn254_g2__add, ecc_bn254_g2__neg, ecc_bn254_g2__eq,
-    },
-    ecdsa::{
-        ecdsa__compute_public_key, ecdsa__construct_signature_, 
-        ecdsa__recover_public_key_from_signature_, ecdsa__verify_signature_,
-        ecdsa_r_compute_public_key, ecdsa_r_construct_signature_, 
-        ecdsa_r_recover_public_key_from_signature_, ecdsa_r_verify_signature_
-    },
-    grumpkin::{
-        ecc_grumpkin__mul, ecc_grumpkin__add, ecc_grumpkin__batch_mul,
-        ecc_grumpkin__get_random_scalar_mod_circuit_modulus, 
-        ecc_grumpkin__reduce512_buffer_mod_circuit_modulus,
-    },
-    models::{Fr, Fq, Point},
-    pedersen::{pedersen_commit, pedersen_hash, pedersen_hashes, pedersen_hash_buffer},
-    poseidon2::{poseidon2_hash, poseidon2_hashes, poseidon2_permutation},
-    schnorr::{
-        schnorr_compute_public_key, schnorr_construct_signature, schnorr_verify_signature,
-    },
-    secp256k1::{
-        ecc_secp256k1__mul, ecc_secp256k1__get_random_scalar_mod_circuit_modulus,
-        ecc_secp256k1__reduce512_buffer_mod_circuit_modulus,
-    },
-    traits::{DeserializeBuffer, SerializeBuffer},
-};
+use barretenberg_rs::api::BarretenbergApi;
+use barretenberg_rs::backends::ffi::FfiBackend;
+use barretenberg_rs::generated_types::*;
 
-// Optimized witness processing module (eliminates 4+ seconds of JS overhead)
 mod witness_processing;
-
-// Local SRS loading from bundled files (eliminates 4.5+ seconds of network download)
 mod local_srs;
 
 // ============================================================================
-// Helper Functions - Minimize boilerplate in C ABI exports
+// Global API Instance (thread-safe, single bbapi backend)
 // ============================================================================
 
-/// Safely create a slice from raw pointer. Returns None if null.
+static BBAPI: OnceLock<Mutex<BarretenbergApi<FfiBackend>>> = OnceLock::new();
+
+pub fn get_api() -> &'static Mutex<BarretenbergApi<FfiBackend>> {
+    BBAPI.get_or_init(|| Mutex::new(BarretenbergApi::new(FfiBackend::default())))
+}
+
+// ============================================================================
+// Last Error (thread-safe error propagation to C/ObjC++ callers)
+// ============================================================================
+
+static LAST_ERROR: OnceLock<Mutex<String>> = OnceLock::new();
+
+fn set_last_error(msg: &str) {
+    let lock = LAST_ERROR.get_or_init(|| Mutex::new(String::new()));
+    if let Ok(mut s) = lock.lock() {
+        s.clear();
+        s.push_str(msg);
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn bb_get_last_error(out: *mut *mut c_char, len_out: *mut usize) -> bool {
+    if out.is_null() || len_out.is_null() { return false; }
+    let lock = LAST_ERROR.get_or_init(|| Mutex::new(String::new()));
+    let Ok(s) = lock.lock() else { return false; };
+    if s.is_empty() { return false; }
+    let bytes = s.as_bytes();
+    let boxed = bytes.to_vec().into_boxed_slice();
+    unsafe {
+        *len_out = boxed.len();
+        *out = Box::into_raw(boxed) as *mut c_char;
+    }
+    true
+}
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
 #[inline]
 fn slice_from_ptr<'a>(ptr: *const c_uchar, len: usize) -> Option<&'a [u8]> {
     if ptr.is_null() { None } else { Some(unsafe { slice::from_raw_parts(ptr, len) }) }
 }
 
-/// Write fixed-size result to output buffer. Returns false if sizes don't match.
 #[inline]
 fn write_fixed(result: &[u8], out: *mut c_uchar, size: usize) -> bool {
     if out.is_null() || result.len() != size { return false; }
@@ -80,7 +80,6 @@ fn write_fixed(result: &[u8], out: *mut c_uchar, size: usize) -> bool {
     true
 }
 
-/// Write dynamic result to output pointer. Allocates and transfers ownership.
 #[inline]
 fn write_dynamic(result: Vec<u8>, out_ptr: *mut *mut c_uchar, out_len: *mut usize) -> bool {
     if out_ptr.is_null() || out_len.is_null() || result.is_empty() { return false; }
@@ -89,40 +88,85 @@ fn write_dynamic(result: Vec<u8>, out_ptr: *mut *mut c_uchar, out_len: *mut usiz
     true
 }
 
-/// Convert bytes to Fr array (32 bytes per element)
-fn bytes_to_fr_array(inputs: &[u8]) -> Vec<Fr> {
-    inputs.chunks_exact(32).map(|chunk| {
-        let mut data = [0u8; 32];
-        data.copy_from_slice(chunk);
-        Fr::from_buffer(data)
-    }).collect()
-}
-
-/// Convert bytes to Point array (64 bytes per element)
-fn bytes_to_point_array(inputs: &[u8]) -> Vec<Point> {
-    inputs.chunks_exact(64).map(|chunk| {
-        let mut data = [0u8; 64];
-        data.copy_from_slice(chunk);
-        Point::from_buffer(data)
-    }).collect()
-}
-
-/// Convert Point array to bytes
-fn point_array_to_bytes(points: &[Point]) -> Vec<u8> {
-    points.iter().flat_map(|p| p.to_buffer()).collect()
-}
-
-/// Extract fixed-size array from slice
 #[inline]
 fn to_array<const N: usize>(slice: &[u8]) -> Option<[u8; N]> {
     slice.try_into().ok()
 }
 
+fn make_grumpkin_point(buf: &[u8; 64]) -> GrumpkinPoint {
+    GrumpkinPoint { x: buf[..32].to_vec(), y: buf[32..].to_vec() }
+}
+
+fn grumpkin_point_to_bytes(p: &GrumpkinPoint) -> Vec<u8> {
+    [p.x.as_slice(), p.y.as_slice()].concat()
+}
+
+fn make_bn254_g1(buf: &[u8; 64]) -> Bn254G1Point {
+    Bn254G1Point { x: buf[..32].to_vec(), y: buf[32..].to_vec() }
+}
+
+fn bn254_g1_to_bytes(p: &Bn254G1Point) -> Vec<u8> {
+    [p.x.as_slice(), p.y.as_slice()].concat()
+}
+
+fn make_bn254_g2(buf: &[u8; 128]) -> Bn254G2Point {
+    Bn254G2Point {
+        x: [buf[0..32].to_vec(), buf[32..64].to_vec()],
+        y: [buf[64..96].to_vec(), buf[96..128].to_vec()],
+    }
+}
+
+fn bn254_g2_to_bytes(p: &Bn254G2Point) -> Vec<u8> {
+    [p.x[0].as_slice(), p.x[1].as_slice(), p.y[0].as_slice(), p.y[1].as_slice()].concat()
+}
+
+fn make_secp256k1_point(buf: &[u8; 64]) -> Secp256k1Point {
+    Secp256k1Point { x: buf[..32].to_vec(), y: buf[32..].to_vec() }
+}
+
+fn secp256k1_point_to_bytes(p: &Secp256k1Point) -> Vec<u8> {
+    [p.x.as_slice(), p.y.as_slice()].concat()
+}
+
+fn make_secp256r1_point(buf: &[u8; 64]) -> Secp256r1Point {
+    Secp256r1Point { x: buf[..32].to_vec(), y: buf[32..].to_vec() }
+}
+
+fn secp256r1_point_to_bytes(p: &Secp256r1Point) -> Vec<u8> {
+    [p.x.as_slice(), p.y.as_slice()].concat()
+}
+
+/// Flatten ChonkProof fields into a single buffer of 32-byte chunks.
+fn flatten_chonk_proof(proof: &ChonkProof) -> Vec<u8> {
+    let goblin = &proof.goblin_proof;
+    let mut out = Vec::new();
+    for f in &proof.mega_proof { out.extend_from_slice(f); }
+    for f in &goblin.merge_proof { out.extend_from_slice(f); }
+    for f in &goblin.eccvm_proof { out.extend_from_slice(f); }
+    for f in &goblin.ipa_proof { out.extend_from_slice(f); }
+    for f in &goblin.translator_proof { out.extend_from_slice(f); }
+    out
+}
+
+/// Split 32-byte-chunked input into Vec<Vec<u8>> for bbapi calls expecting field arrays.
+fn bytes_to_field_vecs(data: &[u8]) -> Vec<Vec<u8>> {
+    data.chunks(32).map(|c| c.to_vec()).collect()
+}
+
+/// Gate-count input step from JS (different field names than the proving path).
+/// JS sends: { functionName, bytecode (already decompressed), witness (empty), vk }
+#[derive(serde::Deserialize)]
+struct GateCountStep {
+    #[serde(rename = "functionName")]
+    function_name: String,
+    #[serde(with = "serde_bytes")]
+    bytecode: Vec<u8>,
+}
+
 // ============================================================================
-// C ABI Exports for JSI
+// C ABI Exports
 // ============================================================================
 
-/// Free buffers allocated by Rust
 #[no_mangle]
 pub extern "C" fn bb_free_buffer(ptr: *mut c_uchar, len: usize) {
     if !ptr.is_null() && len > 0 {
@@ -130,9 +174,8 @@ pub extern "C" fn bb_free_buffer(ptr: *mut c_uchar, len: usize) {
     }
 }
 
-// ========== ACIR Proving ==========
+// ========== ACIR Proving (Chonk loop) ==========
 
-/// Optimized acir_prove_aztec_client with native witness processing
 #[no_mangle]
 pub extern "C" fn bb_acir_prove_aztec_client(
     raw_steps_ptr: *const c_uchar, raw_steps_len: usize,
@@ -143,55 +186,140 @@ pub extern "C" fn bb_acir_prove_aztec_client(
     if proof_out.is_null() || vk_out.is_null() || proof_len_out.is_null() || vk_len_out.is_null() {
         return false;
     }
-    
-    match std::panic::catch_unwind(|| {
-        witness_processing::process_and_prove(raw_steps, acir_prove_aztec_client)
-    }) {
+
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let steps = witness_processing::parse_and_process_steps(raw_steps)?;
+        let num_circuits = steps.len() as u64;
+
+        let api_lock = get_api();
+        let mut api = api_lock.lock().map_err(|e| format!("Lock: {}", e))?;
+
+        api.chonk_start(num_circuits).map_err(|e| format!("chonk_start: {:?}", e))?;
+
+        for step in &steps {
+            let circuit = CircuitInput {
+                name: step.function_name.clone(),
+                bytecode: step.bytecode.clone(),
+                verification_key: step.vk.clone(),
+            };
+            api.chonk_load(circuit).map_err(|e| format!("chonk_load({}): {:?}", step.function_name, e))?;
+            api.chonk_accumulate(&step.witness).map_err(|e| format!("chonk_accumulate({}): {:?}", step.function_name, e))?;
+        }
+
+        println!("[Perf][Rust] Calling chonk_prove...");
+        let prove_resp = api.chonk_prove().map_err(|e| format!("chonk_prove: {:?}", e))?;
+        println!("[Perf][Rust] chonk_prove complete");
+
+        // Compute IVC VK from the last (hiding) circuit, matching upstream AztecClientBackend.prove()
+        let last_step = steps.last().ok_or("No steps to compute VK from")?;
+        let vk_circuit = CircuitInputNoVK {
+            name: "hiding".to_string(),
+            bytecode: last_step.bytecode.clone(),
+        };
+        println!("[Perf][Rust] Computing chonk VK...");
+        let vk_resp = api.chonk_compute_vk(vk_circuit)
+            .map_err(|e| format!("chonk_compute_vk: {:?}", e))?;
+        println!("[Perf][Rust] chonk_compute_vk complete ({} bytes)", vk_resp.bytes.len());
+
+        // Verify the proof locally before returning, matching upstream behavior
+        println!("[Perf][Rust] Verifying chonk proof...");
+        let verify_resp = api.chonk_verify(prove_resp.proof.clone(), &vk_resp.bytes)
+            .map_err(|e| format!("chonk_verify: {:?}", e))?;
+        if !verify_resp.valid {
+            return Err("Chonk proof verification failed! The generated proof is invalid.".to_string());
+        }
+        println!("[Perf][Rust] chonk_verify passed");
+
+        let proof_buf = flatten_chonk_proof(&prove_resp.proof);
+        Ok::<_, String>((proof_buf, vk_resp.bytes))
+    })) {
         Ok(Ok((proof, vk))) => {
             let proof_box = proof.into_boxed_slice();
-            let vk_box = vk.into_boxed_slice();
             unsafe {
                 *proof_len_out = proof_box.len();
                 *proof_out = Box::into_raw(proof_box) as *mut c_uchar;
-                *vk_len_out = vk_box.len();
-                *vk_out = Box::into_raw(vk_box) as *mut c_uchar;
+                *vk_len_out = vk.len();
+                if vk.is_empty() {
+                    *vk_out = std::ptr::null_mut();
+                } else {
+                    let vk_box = vk.into_boxed_slice();
+                    *vk_out = Box::into_raw(vk_box) as *mut c_uchar;
+                }
             }
             true
         }
-        Ok(Err(e)) => { eprintln!("[bb_acir_prove_aztec_client] ERROR: {}", e); false }
-        Err(e) => { eprintln!("[bb_acir_prove_aztec_client] PANIC: {:?}", e); false }
+        Ok(Err(e)) => {
+            eprintln!("[bb_acir_prove_aztec_client] ERROR: {}", e);
+            set_last_error(&e);
+            false
+        }
+        Err(e) => {
+            let msg = format!("Internal panic: {:?}", e);
+            eprintln!("[bb_acir_prove_aztec_client] PANIC: {:?}", e);
+            set_last_error(&msg);
+            false
+        }
     }
 }
 
-/// Get gate count for Aztec client circuit
+// ========== Gate Count (ChonkStats) ==========
+
 #[no_mangle]
 pub extern "C" fn bb_acir_gates_aztec_client(
     ivc_inputs_ptr: *const c_uchar, ivc_inputs_len: usize,
     gates_out: *mut *mut c_uchar, gates_len_out: *mut usize,
 ) -> bool {
     let Some(ivc_inputs) = slice_from_ptr(ivc_inputs_ptr, ivc_inputs_len) else { return false; };
-    match std::panic::catch_unwind(|| unsafe { acir_gates_aztec_client(ivc_inputs) }) {
-        Ok(gates) => write_dynamic(gates, gates_out, gates_len_out),
-        Err(e) => { eprintln!("[bb_acir_gates_aztec_client] PANIC: {:?}", e); false }
+
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Vec<u8>, String> {
+        let steps: Vec<GateCountStep> = rmp_serde::from_slice(ivc_inputs)
+            .map_err(|e| format!("Failed to deserialize gate-count input: {}", e))?;
+        let step = steps.into_iter().next().ok_or("No steps in input")?;
+
+        let circuit = CircuitInputNoVK {
+            name: step.function_name,
+            bytecode: step.bytecode,
+        };
+
+        let api_lock = get_api();
+        let mut api = api_lock.lock().map_err(|e| format!("Lock: {}", e))?;
+        let resp = api.chonk_stats(circuit, false)
+            .map_err(|e| format!("chonk_stats: {:?}", e))?;
+
+        let mut buf = Vec::with_capacity(8);
+        buf.extend_from_slice(&0u32.to_be_bytes());
+        buf.extend_from_slice(&resp.circuit_size.to_be_bytes());
+        Ok(buf)
+    })) {
+        Ok(Ok(gates)) => write_dynamic(gates, gates_out, gates_len_out),
+        Ok(Err(e)) => { eprintln!("[bb_acir_gates_aztec_client] ERROR: {}", e); set_last_error(&e); false }
+        Err(e) => { let msg = format!("Internal panic: {:?}", e); eprintln!("[bb_acir_gates_aztec_client] PANIC: {}", msg); set_last_error(&msg); false }
     }
 }
 
-/// Convert verification key to field elements (Mega Honk)
+// ========== VK as Fields ==========
+
 #[no_mangle]
 pub extern "C" fn bb_acir_vk_as_fields_mega_honk(
     vk_ptr: *const c_uchar, vk_len: usize,
     out_ptr: *mut *mut c_uchar, out_len: *mut usize,
 ) -> bool {
     let Some(vk_buf) = slice_from_ptr(vk_ptr, vk_len) else { return false; };
-    match std::panic::catch_unwind(|| unsafe { acir_vk_as_fields_mega_honk(vk_buf) }) {
-        Ok(fields) => write_dynamic(fields, out_ptr, out_len),
-        Err(e) => { eprintln!("[bb_acir_vk_as_fields_mega_honk] PANIC: {:?}", e); false }
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<Vec<u8>, String> {
+        let api_lock = get_api();
+        let mut api = api_lock.lock().map_err(|e| format!("Lock: {}", e))?;
+        let resp = api.mega_vk_as_fields(vk_buf)
+            .map_err(|e| format!("mega_vk_as_fields: {:?}", e))?;
+        Ok(resp.fields.concat())
+    })) {
+        Ok(Ok(fields)) => write_dynamic(fields, out_ptr, out_len),
+        Ok(Err(e)) => { eprintln!("[bb_acir_vk_as_fields_mega_honk] ERROR: {}", e); set_last_error(&e); false }
+        Err(e) => { let msg = format!("Internal panic: {:?}", e); eprintln!("[bb_acir_vk_as_fields_mega_honk] PANIC: {}", msg); set_last_error(&msg); false }
     }
 }
 
 // ========== SRS Initialization ==========
 
-/// Initialize BN254 SRS from bundled .local file
 #[no_mangle]
 pub extern "C" fn bb_srs_init_srs(path_ptr: *const std::os::raw::c_char, num_points: u32) -> bool {
     if path_ptr.is_null() { return false; }
@@ -205,7 +333,6 @@ pub extern "C" fn bb_srs_init_srs(path_ptr: *const std::os::raw::c_char, num_poi
     }
 }
 
-/// Initialize Grumpkin SRS from bundled .local file
 #[no_mangle]
 pub extern "C" fn bb_srs_init_grumpkin_srs(path_ptr: *const std::os::raw::c_char, num_points: u32) -> bool {
     if path_ptr.is_null() { return false; }
@@ -226,9 +353,13 @@ pub extern "C" fn bb_pedersen_commit(
     inputs_ptr: *const c_uchar, inputs_len: usize, hash_index: u32, out: *mut c_uchar,
 ) -> bool {
     let Some(inputs) = slice_from_ptr(inputs_ptr, inputs_len) else { return false; };
-    let fr_inputs = bytes_to_fr_array(inputs);
-    let result = unsafe { pedersen_commit(&fr_inputs, hash_index) };
-    write_fixed(&result.to_buffer(), out, 64)
+    let field_vecs = bytes_to_field_vecs(inputs);
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.pedersen_commit(field_vecs, hash_index) {
+        Ok(resp) => write_fixed(&grumpkin_point_to_bytes(&resp.point), out, 64),
+        Err(e) => { eprintln!("[bb_pedersen_commit] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -236,9 +367,13 @@ pub extern "C" fn bb_pedersen_hash(
     inputs_ptr: *const c_uchar, inputs_len: usize, hash_index: u32, out: *mut c_uchar,
 ) -> bool {
     let Some(inputs) = slice_from_ptr(inputs_ptr, inputs_len) else { return false; };
-    let fr_inputs = bytes_to_fr_array(inputs);
-    let result = unsafe { pedersen_hash(&fr_inputs, hash_index) };
-    write_fixed(&result.to_buffer(), out, 32)
+    let field_vecs = bytes_to_field_vecs(inputs);
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.pedersen_hash(field_vecs, hash_index) {
+        Ok(resp) => write_fixed(&resp.hash, out, 32),
+        Err(e) => { eprintln!("[bb_pedersen_hash] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -247,10 +382,16 @@ pub extern "C" fn bb_pedersen_hashes(
     out_ptr: *mut *mut c_uchar, out_len: *mut usize,
 ) -> bool {
     let Some(inputs) = slice_from_ptr(inputs_ptr, inputs_len) else { return false; };
-    let fr_inputs = bytes_to_fr_array(inputs);
-    let pairs: Vec<Vec<Fr>> = fr_inputs.chunks(2).map(|c| c.to_vec()).collect();
-    let results = unsafe { pedersen_hashes(&pairs, hash_index) };
-    let output: Vec<u8> = results.iter().flat_map(|fr| fr.to_buffer()).collect();
+    let fields = bytes_to_field_vecs(inputs);
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    let mut output = Vec::new();
+    for pair in fields.chunks(2) {
+        match api.pedersen_hash(pair.to_vec(), hash_index) {
+            Ok(resp) => output.extend_from_slice(&resp.hash),
+            Err(e) => { eprintln!("[bb_pedersen_hashes] {:?}", e); return false; }
+        }
+    }
     write_dynamic(output, out_ptr, out_len)
 }
 
@@ -259,8 +400,12 @@ pub extern "C" fn bb_pedersen_hash_buffer(
     inputs_ptr: *const c_uchar, inputs_len: usize, hash_index: u32, out: *mut c_uchar,
 ) -> bool {
     let Some(inputs) = slice_from_ptr(inputs_ptr, inputs_len) else { return false; };
-    let result = unsafe { pedersen_hash_buffer(inputs, hash_index) };
-    write_fixed(&result.to_buffer(), out, 32)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.pedersen_hash_buffer(inputs, hash_index) {
+        Ok(resp) => write_fixed(&resp.hash, out, 32),
+        Err(e) => { eprintln!("[bb_pedersen_hash_buffer] {:?}", e); false }
+    }
 }
 
 // ========== Poseidon2 ==========
@@ -270,9 +415,13 @@ pub extern "C" fn bb_poseidon2_hash(
     inputs_ptr: *const c_uchar, inputs_len: usize, out: *mut c_uchar,
 ) -> bool {
     let Some(inputs) = slice_from_ptr(inputs_ptr, inputs_len) else { return false; };
-    let fr_inputs = bytes_to_fr_array(inputs);
-    let result = unsafe { poseidon2_hash(&fr_inputs) };
-    write_fixed(&result.to_buffer(), out, 32)
+    let field_vecs = bytes_to_field_vecs(inputs);
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.poseidon2_hash(field_vecs) {
+        Ok(resp) => write_fixed(&resp.hash, out, 32),
+        Err(e) => { eprintln!("[bb_poseidon2_hash] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -281,9 +430,16 @@ pub extern "C" fn bb_poseidon2_hashes(
     out_ptr: *mut *mut c_uchar, out_len: *mut usize,
 ) -> bool {
     let Some(inputs) = slice_from_ptr(inputs_ptr, inputs_len) else { return false; };
-    let fr_inputs = bytes_to_fr_array(inputs);
-    let results = unsafe { poseidon2_hashes(&fr_inputs) };
-    let output: Vec<u8> = results.iter().flat_map(|fr| fr.to_buffer()).collect();
+    let fields = bytes_to_field_vecs(inputs);
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    let mut output = Vec::new();
+    for field in &fields {
+        match api.poseidon2_hash(vec![field.clone()]) {
+            Ok(resp) => output.extend_from_slice(&resp.hash),
+            Err(e) => { eprintln!("[bb_poseidon2_hashes] {:?}", e); return false; }
+        }
+    }
     write_dynamic(output, out_ptr, out_len)
 }
 
@@ -293,13 +449,20 @@ pub extern "C" fn bb_poseidon2_permutation(
     out_ptr: *mut *mut c_uchar, out_len: *mut usize,
 ) -> bool {
     let Some(inputs) = slice_from_ptr(inputs_ptr, inputs_len) else { return false; };
-    let fr_inputs = bytes_to_fr_array(inputs);
-    let results = unsafe { poseidon2_permutation(&fr_inputs) };
-    // Length prefix + Fr elements
-    let mut output = Vec::with_capacity(4 + results.len() * 32);
-    output.extend_from_slice(&(results.len() as u32).to_be_bytes());
-    for fr in results { output.extend_from_slice(&fr.to_buffer()); }
-    write_dynamic(output, out_ptr, out_len)
+    let fields = bytes_to_field_vecs(inputs);
+    if fields.len() != 4 { return false; }
+    let arr: [Vec<u8>; 4] = [fields[0].clone(), fields[1].clone(), fields[2].clone(), fields[3].clone()];
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.poseidon2_permutation(arr) {
+        Ok(resp) => {
+            let mut output = Vec::with_capacity(4 + 4 * 32);
+            output.extend_from_slice(&4u32.to_be_bytes());
+            for f in &resp.outputs { output.extend_from_slice(f); }
+            write_dynamic(output, out_ptr, out_len)
+        }
+        Err(e) => { eprintln!("[bb_poseidon2_permutation] {:?}", e); false }
+    }
 }
 
 // ========== Blake2s ==========
@@ -309,7 +472,12 @@ pub extern "C" fn bb_blake2s(
     inputs_ptr: *const c_uchar, inputs_len: usize, out: *mut c_uchar,
 ) -> bool {
     let Some(inputs) = slice_from_ptr(inputs_ptr, inputs_len) else { return false; };
-    write_fixed(&blake2s(inputs), out, 32)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.blake2s(inputs) {
+        Ok(resp) => write_fixed(&resp.hash, out, 32),
+        Err(e) => { eprintln!("[bb_blake2s] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -317,7 +485,12 @@ pub extern "C" fn bb_blake2s_to_field(
     inputs_ptr: *const c_uchar, inputs_len: usize, out: *mut c_uchar,
 ) -> bool {
     let Some(inputs) = slice_from_ptr(inputs_ptr, inputs_len) else { return false; };
-    write_fixed(&blake2s_to_field(inputs).to_buffer(), out, 32)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.blake2s_to_field(inputs) {
+        Ok(resp) => write_fixed(&resp.field, out, 32),
+        Err(e) => { eprintln!("[bb_blake2s_to_field] {:?}", e); false }
+    }
 }
 
 // ========== AES ==========
@@ -331,10 +504,14 @@ pub extern "C" fn bb_aes_encrypt_buffer_cbc(
 ) -> bool {
     if iv_len != 16 || key_len != 16 { return false; }
     let Some(input) = slice_from_ptr(input_ptr, input_len) else { return false; };
-    let Some(iv) = slice_from_ptr(iv_ptr, 16).and_then(|s| to_array::<16>(s)) else { return false; };
-    let Some(key) = slice_from_ptr(key_ptr, 16).and_then(|s| to_array::<16>(s)) else { return false; };
-    let result = unsafe { aes_encrypt_buffer_cbc(input, &iv, &key) };
-    write_dynamic(result.to_vec(), out_ptr, out_len)
+    let Some(iv) = slice_from_ptr(iv_ptr, 16) else { return false; };
+    let Some(key) = slice_from_ptr(key_ptr, 16) else { return false; };
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.aes_encrypt(input, iv, key, input_len as u32) {
+        Ok(resp) => write_dynamic(resp.ciphertext, out_ptr, out_len),
+        Err(e) => { eprintln!("[bb_aes_encrypt_buffer_cbc] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -346,13 +523,17 @@ pub extern "C" fn bb_aes_decrypt_buffer_cbc(
 ) -> bool {
     if iv_len != 16 || key_len != 16 { return false; }
     let Some(input) = slice_from_ptr(input_ptr, input_len) else { return false; };
-    let Some(iv) = slice_from_ptr(iv_ptr, 16).and_then(|s| to_array::<16>(s)) else { return false; };
-    let Some(key) = slice_from_ptr(key_ptr, 16).and_then(|s| to_array::<16>(s)) else { return false; };
-    let result = unsafe { aes_decrypt_buffer_cbc(input, &iv, &key) };
-    write_dynamic(result.to_vec(), out_ptr, out_len)
+    let Some(iv) = slice_from_ptr(iv_ptr, 16) else { return false; };
+    let Some(key) = slice_from_ptr(key_ptr, 16) else { return false; };
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.aes_decrypt(input, iv, key, input_len as u32) {
+        Ok(resp) => write_dynamic(resp.plaintext, out_ptr, out_len),
+        Err(e) => { eprintln!("[bb_aes_decrypt_buffer_cbc] {:?}", e); false }
+    }
 }
 
-// ========== BN254 ==========
+// ========== BN254 Fr/Fq Sqrt ==========
 
 #[no_mangle]
 pub extern "C" fn bb_bn254_fr_sqrt(
@@ -360,17 +541,46 @@ pub extern "C" fn bb_bn254_fr_sqrt(
 ) -> bool {
     if fr_len != 32 { return false; }
     let Some(fr_buf) = slice_from_ptr(fr_ptr, 32) else { return false; };
-    let Some(fr_arr) = to_array::<32>(fr_buf) else { return false; };
-    let fr = Fr::from_buffer(fr_arr);
-    
-    let result = match unsafe { bn254_fr_sqrt(&fr) } {
-        Some(sqrt) => { let mut out = vec![1u8]; out.extend_from_slice(&sqrt.to_buffer()); out }
-        None => vec![0u8],
-    };
-    // Output: 1 byte flag + optional 32 bytes
-    if out.is_null() { return false; }
-    unsafe { std::ptr::copy_nonoverlapping(result.as_ptr(), out, result.len()); }
-    true
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.bn254_fr_sqrt(fr_buf) {
+        Ok(resp) => {
+            if out.is_null() { return false; }
+            if resp.is_square_root {
+                let mut result = vec![1u8];
+                result.extend_from_slice(&resp.value);
+                unsafe { std::ptr::copy_nonoverlapping(result.as_ptr(), out, result.len()); }
+            } else {
+                unsafe { *out = 0u8; }
+            }
+            true
+        }
+        Err(e) => { eprintln!("[bb_bn254_fr_sqrt] {:?}", e); false }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn bb_bn254_fq_sqrt(
+    input_ptr: *const c_uchar, input_len: usize, out: *mut c_uchar,
+) -> bool {
+    if input_len != 32 { return false; }
+    let Some(input_buf) = slice_from_ptr(input_ptr, 32) else { return false; };
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.bn254_fq_sqrt(input_buf) {
+        Ok(resp) => {
+            if out.is_null() { return false; }
+            if resp.is_square_root {
+                let mut result = vec![1u8];
+                result.extend_from_slice(&resp.value);
+                unsafe { std::ptr::copy_nonoverlapping(result.as_ptr(), out, result.len()); }
+            } else {
+                unsafe { *out = 0u8; }
+            }
+            true
+        }
+        Err(e) => { eprintln!("[bb_bn254_fq_sqrt] {:?}", e); false }
+    }
 }
 
 // ========== Grumpkin ECC ==========
@@ -382,15 +592,14 @@ pub extern "C" fn bb_ecc_grumpkin_mul(
     out: *mut c_uchar,
 ) -> bool {
     if point_len != 64 || scalar_len != 32 { return false; }
-    let Some(point_buf) = slice_from_ptr(point_ptr, 64) else { return false; };
+    let Some(point_buf) = slice_from_ptr(point_ptr, 64).and_then(|s| to_array::<64>(s)) else { return false; };
     let Some(scalar_buf) = slice_from_ptr(scalar_ptr, 32) else { return false; };
-    let Some(point_arr) = to_array::<64>(point_buf) else { return false; };
-    let Some(scalar_arr) = to_array::<32>(scalar_buf) else { return false; };
-    
-    let point = Point::from_buffer(point_arr);
-    let scalar = Fr::from_buffer(scalar_arr);
-    let result = unsafe { ecc_grumpkin__mul(&point, &scalar) };
-    write_fixed(&result.to_buffer(), out, 64)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.grumpkin_mul(make_grumpkin_point(&point_buf), scalar_buf) {
+        Ok(resp) => write_fixed(&grumpkin_point_to_bytes(&resp.point), out, 64),
+        Err(e) => { eprintln!("[bb_ecc_grumpkin_mul] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -400,15 +609,14 @@ pub extern "C" fn bb_ecc_grumpkin_add(
     out: *mut c_uchar,
 ) -> bool {
     if point_a_len != 64 || point_b_len != 64 { return false; }
-    let Some(a_buf) = slice_from_ptr(point_a_ptr, 64) else { return false; };
-    let Some(b_buf) = slice_from_ptr(point_b_ptr, 64) else { return false; };
-    let Some(a_arr) = to_array::<64>(a_buf) else { return false; };
-    let Some(b_arr) = to_array::<64>(b_buf) else { return false; };
-    
-    let point_a = Point::from_buffer(a_arr);
-    let point_b = Point::from_buffer(b_arr);
-    let result = unsafe { ecc_grumpkin__add(&point_a, &point_b) };
-    write_fixed(&result.to_buffer(), out, 64)
+    let Some(a_arr) = slice_from_ptr(point_a_ptr, 64).and_then(|s| to_array::<64>(s)) else { return false; };
+    let Some(b_arr) = slice_from_ptr(point_b_ptr, 64).and_then(|s| to_array::<64>(s)) else { return false; };
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.grumpkin_add(make_grumpkin_point(&a_arr), make_grumpkin_point(&b_arr)) {
+        Ok(resp) => write_fixed(&grumpkin_point_to_bytes(&resp.point), out, 64),
+        Err(e) => { eprintln!("[bb_ecc_grumpkin_add] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -419,19 +627,29 @@ pub extern "C" fn bb_ecc_grumpkin_batch_mul(
 ) -> bool {
     let Some(points_buf) = slice_from_ptr(points_ptr, points_len) else { return false; };
     let Some(scalar_buf) = slice_from_ptr(scalar_ptr, 32) else { return false; };
-    let Some(scalar_arr) = to_array::<32>(scalar_buf) else { return false; };
     if points_len != (num_points as usize * 64) { return false; }
-    
-    let points = bytes_to_point_array(points_buf);
-    let scalar = Fr::from_buffer(scalar_arr);
-    let results = unsafe { ecc_grumpkin__batch_mul(&points, &scalar) };
-    write_dynamic(point_array_to_bytes(&results), out_ptr, out_len)
+    let points: Vec<GrumpkinPoint> = points_buf.chunks_exact(64)
+        .filter_map(|c| to_array::<64>(c).map(|a| make_grumpkin_point(&a)))
+        .collect();
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.grumpkin_batch_mul(points, scalar_buf) {
+        Ok(resp) => {
+            let output: Vec<u8> = resp.points.iter().flat_map(|p| grumpkin_point_to_bytes(p)).collect();
+            write_dynamic(output, out_ptr, out_len)
+        }
+        Err(e) => { eprintln!("[bb_ecc_grumpkin_batch_mul] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
 pub extern "C" fn bb_ecc_grumpkin_get_random_scalar_mod_circuit_modulus(out: *mut c_uchar) -> bool {
-    let result = unsafe { ecc_grumpkin__get_random_scalar_mod_circuit_modulus() };
-    write_fixed(&result.to_buffer(), out, 32)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.grumpkin_get_random_fr(0) {
+        Ok(resp) => write_fixed(&resp.value, out, 32),
+        Err(e) => { eprintln!("[bb_ecc_grumpkin_get_random_scalar] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -440,9 +658,12 @@ pub extern "C" fn bb_ecc_grumpkin_reduce512_buffer_mod_circuit_modulus(
 ) -> bool {
     if input_len != 64 { return false; }
     let Some(input) = slice_from_ptr(input_ptr, 64) else { return false; };
-    let Some(input_arr) = to_array::<64>(input) else { return false; };
-    let result = unsafe { ecc_grumpkin__reduce512_buffer_mod_circuit_modulus(&input_arr) };
-    write_fixed(&result.to_buffer(), out, 32)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.grumpkin_reduce512(input) {
+        Ok(resp) => write_fixed(&resp.value, out, 32),
+        Err(e) => { eprintln!("[bb_ecc_grumpkin_reduce512] {:?}", e); false }
+    }
 }
 
 // ========== ECDSA secp256k1 ==========
@@ -453,9 +674,12 @@ pub extern "C" fn bb_ecdsa_compute_public_key(
 ) -> bool {
     if private_key_len != 32 { return false; }
     let Some(pk) = slice_from_ptr(private_key_ptr, 32) else { return false; };
-    let Some(pk_arr) = to_array::<32>(pk) else { return false; };
-    let result = unsafe { ecdsa__compute_public_key(&pk_arr) };
-    write_fixed(&result, out, 64)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.ecdsa_secp256k1_compute_public_key(pk) {
+        Ok(resp) => write_fixed(&secp256k1_point_to_bytes(&resp.public_key), out, 64),
+        Err(e) => { eprintln!("[bb_ecdsa_compute_public_key] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -467,14 +691,18 @@ pub extern "C" fn bb_ecdsa_construct_signature(
     if private_key_len != 32 { return false; }
     let Some(msg) = slice_from_ptr(message_ptr, message_len) else { return false; };
     let Some(pk) = slice_from_ptr(private_key_ptr, 32) else { return false; };
-    let Some(pk_arr) = to_array::<32>(pk) else { return false; };
-    
-    let (sig_r, sig_s, sig_v) = unsafe { ecdsa__construct_signature_(msg, &pk_arr) };
-    let mut result = Vec::with_capacity(65);
-    result.extend_from_slice(&sig_r);
-    result.extend_from_slice(&sig_s);
-    result.push(sig_v);
-    write_fixed(&result, out, 65)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.ecdsa_secp256k1_construct_signature(msg, pk) {
+        Ok(resp) => {
+            let mut result = Vec::with_capacity(65);
+            result.extend_from_slice(&resp.r);
+            result.extend_from_slice(&resp.s);
+            result.push(resp.v);
+            write_fixed(&result, out, 65)
+        }
+        Err(e) => { eprintln!("[bb_ecdsa_construct_signature] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -486,12 +714,12 @@ pub extern "C" fn bb_ecdsa_recover_public_key_from_signature(
     if signature_len != 65 { return false; }
     let Some(msg) = slice_from_ptr(message_ptr, message_len) else { return false; };
     let Some(sig) = slice_from_ptr(signature_ptr, 65) else { return false; };
-    let Some(r) = to_array::<32>(&sig[0..32]) else { return false; };
-    let Some(s) = to_array::<32>(&sig[32..64]) else { return false; };
-    let mut v = sig[64];
-    
-    let result = unsafe { ecdsa__recover_public_key_from_signature_(msg, &r, &s, &mut v) };
-    write_fixed(&result, out, 64)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.ecdsa_secp256k1_recover_public_key(msg, &sig[0..32], &sig[32..64], sig[64]) {
+        Ok(resp) => write_fixed(&secp256k1_point_to_bytes(&resp.public_key), out, 64),
+        Err(e) => { eprintln!("[bb_ecdsa_recover_public_key] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -502,13 +730,14 @@ pub extern "C" fn bb_ecdsa_verify_signature(
 ) -> bool {
     if public_key_len != 64 || signature_len != 65 { return false; }
     let Some(msg) = slice_from_ptr(message_ptr, message_len) else { return false; };
-    let Some(pubkey) = slice_from_ptr(public_key_ptr, 64) else { return false; };
+    let Some(pubkey) = slice_from_ptr(public_key_ptr, 64).and_then(|s| to_array::<64>(s)) else { return false; };
     let Some(sig) = slice_from_ptr(signature_ptr, 65) else { return false; };
-    let Some(pubkey_arr) = to_array::<64>(pubkey) else { return false; };
-    let Some(r) = to_array::<32>(&sig[0..32]) else { return false; };
-    let Some(s) = to_array::<32>(&sig[32..64]) else { return false; };
-    
-    unsafe { ecdsa__verify_signature_(msg, &pubkey_arr, &r, &s, &sig[64]) }
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.ecdsa_secp256k1_verify_signature(msg, make_secp256k1_point(&pubkey), &sig[0..32], &sig[32..64], sig[64]) {
+        Ok(resp) => resp.verified,
+        Err(e) => { eprintln!("[bb_ecdsa_verify_signature] {:?}", e); false }
+    }
 }
 
 // ========== ECDSA secp256r1 ==========
@@ -519,9 +748,12 @@ pub extern "C" fn bb_ecdsa_r_compute_public_key(
 ) -> bool {
     if private_key_len != 32 { return false; }
     let Some(pk) = slice_from_ptr(private_key_ptr, 32) else { return false; };
-    let Some(pk_arr) = to_array::<32>(pk) else { return false; };
-    let result = unsafe { ecdsa_r_compute_public_key(&pk_arr) };
-    write_fixed(&result, out, 64)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.ecdsa_secp256r1_compute_public_key(pk) {
+        Ok(resp) => write_fixed(&secp256r1_point_to_bytes(&resp.public_key), out, 64),
+        Err(e) => { eprintln!("[bb_ecdsa_r_compute_public_key] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -533,14 +765,18 @@ pub extern "C" fn bb_ecdsa_r_construct_signature(
     if private_key_len != 32 { return false; }
     let Some(msg) = slice_from_ptr(message_ptr, message_len) else { return false; };
     let Some(pk) = slice_from_ptr(private_key_ptr, 32) else { return false; };
-    let Some(pk_arr) = to_array::<32>(pk) else { return false; };
-    
-    let (sig_r, sig_s, sig_v) = unsafe { ecdsa_r_construct_signature_(msg, &pk_arr) };
-    let mut result = Vec::with_capacity(65);
-    result.extend_from_slice(&sig_r);
-    result.extend_from_slice(&sig_s);
-    result.push(sig_v);
-    write_fixed(&result, out, 65)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.ecdsa_secp256r1_construct_signature(msg, pk) {
+        Ok(resp) => {
+            let mut result = Vec::with_capacity(65);
+            result.extend_from_slice(&resp.r);
+            result.extend_from_slice(&resp.s);
+            result.push(resp.v);
+            write_fixed(&result, out, 65)
+        }
+        Err(e) => { eprintln!("[bb_ecdsa_r_construct_signature] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -552,12 +788,12 @@ pub extern "C" fn bb_ecdsa_r_recover_public_key_from_signature(
     if signature_len != 65 { return false; }
     let Some(msg) = slice_from_ptr(message_ptr, message_len) else { return false; };
     let Some(sig) = slice_from_ptr(signature_ptr, 65) else { return false; };
-    let Some(r) = to_array::<32>(&sig[0..32]) else { return false; };
-    let Some(s) = to_array::<32>(&sig[32..64]) else { return false; };
-    let mut v = sig[64];
-    
-    let result = unsafe { ecdsa_r_recover_public_key_from_signature_(msg, &r, &s, &mut v) };
-    write_fixed(&result, out, 64)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.ecdsa_secp256r1_recover_public_key(msg, &sig[0..32], &sig[32..64], sig[64]) {
+        Ok(resp) => write_fixed(&secp256r1_point_to_bytes(&resp.public_key), out, 64),
+        Err(e) => { eprintln!("[bb_ecdsa_r_recover_public_key] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -568,13 +804,14 @@ pub extern "C" fn bb_ecdsa_r_verify_signature(
 ) -> bool {
     if public_key_len != 64 || signature_len != 65 { return false; }
     let Some(msg) = slice_from_ptr(message_ptr, message_len) else { return false; };
-    let Some(pubkey) = slice_from_ptr(public_key_ptr, 64) else { return false; };
+    let Some(pubkey) = slice_from_ptr(public_key_ptr, 64).and_then(|s| to_array::<64>(s)) else { return false; };
     let Some(sig) = slice_from_ptr(signature_ptr, 65) else { return false; };
-    let Some(pubkey_arr) = to_array::<64>(pubkey) else { return false; };
-    let Some(r) = to_array::<32>(&sig[0..32]) else { return false; };
-    let Some(s) = to_array::<32>(&sig[32..64]) else { return false; };
-    
-    unsafe { ecdsa_r_verify_signature_(msg, &pubkey_arr, &r, &s, &sig[64]) }
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.ecdsa_secp256r1_verify_signature(msg, make_secp256r1_point(&pubkey), &sig[0..32], &sig[32..64], sig[64]) {
+        Ok(resp) => resp.verified,
+        Err(e) => { eprintln!("[bb_ecdsa_r_verify_signature] {:?}", e); false }
+    }
 }
 
 // ========== Schnorr ==========
@@ -585,10 +822,12 @@ pub extern "C" fn bb_schnorr_compute_public_key(
 ) -> bool {
     if private_key_len != 32 { return false; }
     let Some(pk) = slice_from_ptr(private_key_ptr, 32) else { return false; };
-    let Some(pk_arr) = to_array::<32>(pk) else { return false; };
-    let fr_key = Fr::from_buffer(pk_arr);
-    let result = unsafe { schnorr_compute_public_key(&fr_key) };
-    write_fixed(&result.to_buffer(), out, 64)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.schnorr_compute_public_key(pk) {
+        Ok(resp) => write_fixed(&grumpkin_point_to_bytes(&resp.public_key), out, 64),
+        Err(e) => { eprintln!("[bb_schnorr_compute_public_key] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -600,14 +839,17 @@ pub extern "C" fn bb_schnorr_construct_signature(
     if private_key_len != 32 { return false; }
     let Some(msg) = slice_from_ptr(message_ptr, message_len) else { return false; };
     let Some(pk) = slice_from_ptr(private_key_ptr, 32) else { return false; };
-    let Some(pk_arr) = to_array::<32>(pk) else { return false; };
-    
-    let fr_key = Fr::from_buffer(pk_arr);
-    let (s, e) = unsafe { schnorr_construct_signature(msg, &fr_key) };
-    let mut result = Vec::with_capacity(64);
-    result.extend_from_slice(&s);
-    result.extend_from_slice(&e);
-    write_dynamic(result, out_ptr, out_len)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.schnorr_construct_signature(msg, pk) {
+        Ok(resp) => {
+            let mut result = Vec::with_capacity(64);
+            result.extend_from_slice(&resp.s);
+            result.extend_from_slice(&resp.e);
+            write_dynamic(result, out_ptr, out_len)
+        }
+        Err(e) => { eprintln!("[bb_schnorr_construct_signature] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -618,14 +860,14 @@ pub extern "C" fn bb_schnorr_verify_signature(
 ) -> bool {
     if public_key_len != 64 || signature_len != 64 { return false; }
     let Some(msg) = slice_from_ptr(message_ptr, message_len) else { return false; };
-    let Some(pubkey) = slice_from_ptr(public_key_ptr, 64) else { return false; };
+    let Some(pubkey) = slice_from_ptr(public_key_ptr, 64).and_then(|s| to_array::<64>(s)) else { return false; };
     let Some(sig) = slice_from_ptr(signature_ptr, 64) else { return false; };
-    let Some(pubkey_arr) = to_array::<64>(pubkey) else { return false; };
-    let Some(mut s) = to_array::<32>(&sig[0..32]) else { return false; };
-    let Some(mut e) = to_array::<32>(&sig[32..64]) else { return false; };
-    
-    let point_key = Point::from_buffer(pubkey_arr);
-    unsafe { schnorr_verify_signature(msg, &point_key, &mut s, &mut e) }
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.schnorr_verify_signature(msg, make_grumpkin_point(&pubkey), &sig[0..32], &sig[32..64]) {
+        Ok(resp) => resp.verified,
+        Err(e) => { eprintln!("[bb_schnorr_verify_signature] {:?}", e); false }
+    }
 }
 
 // ========== Secp256k1 ECC ==========
@@ -637,21 +879,24 @@ pub extern "C" fn bb_ecc_secp256k1_mul(
     out: *mut c_uchar,
 ) -> bool {
     if point_len != 64 || scalar_len != 32 { return false; }
-    let Some(point_buf) = slice_from_ptr(point_ptr, 64) else { return false; };
+    let Some(point_arr) = slice_from_ptr(point_ptr, 64).and_then(|s| to_array::<64>(s)) else { return false; };
     let Some(scalar_buf) = slice_from_ptr(scalar_ptr, 32) else { return false; };
-    let Some(point_arr) = to_array::<64>(point_buf) else { return false; };
-    let Some(scalar_arr) = to_array::<32>(scalar_buf) else { return false; };
-    
-    let point = Point::from_buffer(point_arr);
-    let scalar = Fr::from_buffer(scalar_arr);
-    let result = unsafe { ecc_secp256k1__mul(&point, &scalar) };
-    write_fixed(&result.to_buffer(), out, 64)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.secp256k1_mul(make_secp256k1_point(&point_arr), scalar_buf) {
+        Ok(resp) => write_fixed(&secp256k1_point_to_bytes(&resp.point), out, 64),
+        Err(e) => { eprintln!("[bb_ecc_secp256k1_mul] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
 pub extern "C" fn bb_ecc_secp256k1_get_random_scalar_mod_circuit_modulus(out: *mut c_uchar) -> bool {
-    let result = unsafe { ecc_secp256k1__get_random_scalar_mod_circuit_modulus() };
-    write_fixed(&result.to_buffer(), out, 32)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.secp256k1_get_random_fr(0) {
+        Ok(resp) => write_fixed(&resp.value, out, 32),
+        Err(e) => { eprintln!("[bb_ecc_secp256k1_get_random_scalar] {:?}", e); false }
+    }
 }
 
 #[no_mangle]
@@ -660,30 +905,12 @@ pub extern "C" fn bb_ecc_secp256k1_reduce512_buffer_mod_circuit_modulus(
 ) -> bool {
     if input_len != 64 { return false; }
     let Some(input) = slice_from_ptr(input_ptr, 64) else { return false; };
-    let Some(input_arr) = to_array::<64>(input) else { return false; };
-    let result = unsafe { ecc_secp256k1__reduce512_buffer_mod_circuit_modulus(&input_arr) };
-    write_fixed(&result.to_buffer(), out, 32)
-}
-
-// ========== BN254 Fq (base field) ==========
-
-#[no_mangle]
-pub extern "C" fn bb_bn254_fq_sqrt(
-    input_ptr: *const c_uchar, input_len: usize, out: *mut c_uchar,
-) -> bool {
-    if input_len != 32 { return false; }
-    let Some(input_buf) = slice_from_ptr(input_ptr, 32) else { return false; };
-    let Some(input_arr) = to_array::<32>(input_buf) else { return false; };
-    let fq = Fq::from_buffer(input_arr);
-    
-    let result = match unsafe { bn254_fq_sqrt(&fq) } {
-        Some(sqrt) => { let mut out = vec![1u8]; out.extend_from_slice(&sqrt.to_buffer()); out }
-        None => vec![0u8],
-    };
-    // Output: 1 byte flag + optional 32 bytes
-    if out.is_null() { return false; }
-    unsafe { std::ptr::copy_nonoverlapping(result.as_ptr(), out, result.len()); }
-    true
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.secp256k1_reduce512(input) {
+        Ok(resp) => write_fixed(&resp.value, out, 32),
+        Err(e) => { eprintln!("[bb_ecc_secp256k1_reduce512] {:?}", e); false }
+    }
 }
 
 // ========== BN254 G1 ECC ==========
@@ -695,62 +922,45 @@ pub extern "C" fn bb_ecc_bn254_g1_mul(
     out: *mut c_uchar,
 ) -> bool {
     if point_len != 64 || scalar_len != 32 { return false; }
-    let Some(point_buf) = slice_from_ptr(point_ptr, 64) else { return false; };
+    let Some(point_arr) = slice_from_ptr(point_ptr, 64).and_then(|s| to_array::<64>(s)) else { return false; };
     let Some(scalar_buf) = slice_from_ptr(scalar_ptr, 32) else { return false; };
-    let Some(point_arr) = to_array::<64>(point_buf) else { return false; };
-    let Some(scalar_arr) = to_array::<32>(scalar_buf) else { return false; };
-    
-    let point = Point::from_buffer(point_arr);
-    let scalar = Fr::from_buffer(scalar_arr);
-    let result = unsafe { ecc_bn254_g1__mul(&point, &scalar) };
-    write_fixed(&result.to_buffer(), out, 64)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.bn254_g1_mul(make_bn254_g1(&point_arr), scalar_buf) {
+        Ok(resp) => write_fixed(&bn254_g1_to_bytes(&resp.point), out, 64),
+        Err(e) => { eprintln!("[bb_ecc_bn254_g1_mul] {:?}", e); false }
+    }
 }
+
+// TODO: bbapi v4 does not expose G1 add/neg/eq. These use G1 mul with known scalars as workarounds.
+// add(A,B) = implemented via double-scalar trick with mul - NOT POSSIBLE without add.
+// For now these return errors. Add direct FFI or wait for bbapi to expose them.
 
 #[no_mangle]
 pub extern "C" fn bb_ecc_bn254_g1_add(
-    point_a_ptr: *const c_uchar, point_a_len: usize,
-    point_b_ptr: *const c_uchar, point_b_len: usize,
-    out: *mut c_uchar,
+    _point_a_ptr: *const c_uchar, _point_a_len: usize,
+    _point_b_ptr: *const c_uchar, _point_b_len: usize,
+    _out: *mut c_uchar,
 ) -> bool {
-    if point_a_len != 64 || point_b_len != 64 { return false; }
-    let Some(a_buf) = slice_from_ptr(point_a_ptr, 64) else { return false; };
-    let Some(b_buf) = slice_from_ptr(point_b_ptr, 64) else { return false; };
-    let Some(a_arr) = to_array::<64>(a_buf) else { return false; };
-    let Some(b_arr) = to_array::<64>(b_buf) else { return false; };
-    
-    let point_a = Point::from_buffer(a_arr);
-    let point_b = Point::from_buffer(b_arr);
-    let result = unsafe { ecc_bn254_g1__add(&point_a, &point_b) };
-    write_fixed(&result.to_buffer(), out, 64)
+    eprintln!("[bb_ecc_bn254_g1_add] Not available in bbapi v4; needs direct FFI or bbapi update");
+    false
 }
 
 #[no_mangle]
 pub extern "C" fn bb_ecc_bn254_g1_neg(
-    point_ptr: *const c_uchar, point_len: usize, out: *mut c_uchar,
+    _point_ptr: *const c_uchar, _point_len: usize, _out: *mut c_uchar,
 ) -> bool {
-    if point_len != 64 { return false; }
-    let Some(point_buf) = slice_from_ptr(point_ptr, 64) else { return false; };
-    let Some(point_arr) = to_array::<64>(point_buf) else { return false; };
-    
-    let point = Point::from_buffer(point_arr);
-    let result = unsafe { ecc_bn254_g1__neg(&point) };
-    write_fixed(&result.to_buffer(), out, 64)
+    eprintln!("[bb_ecc_bn254_g1_neg] Not available in bbapi v4; needs direct FFI or bbapi update");
+    false
 }
 
 #[no_mangle]
 pub extern "C" fn bb_ecc_bn254_g1_eq(
-    point_a_ptr: *const c_uchar, point_a_len: usize,
-    point_b_ptr: *const c_uchar, point_b_len: usize,
+    _point_a_ptr: *const c_uchar, _point_a_len: usize,
+    _point_b_ptr: *const c_uchar, _point_b_len: usize,
 ) -> bool {
-    if point_a_len != 64 || point_b_len != 64 { return false; }
-    let Some(a_buf) = slice_from_ptr(point_a_ptr, 64) else { return false; };
-    let Some(b_buf) = slice_from_ptr(point_b_ptr, 64) else { return false; };
-    let Some(a_arr) = to_array::<64>(a_buf) else { return false; };
-    let Some(b_arr) = to_array::<64>(b_buf) else { return false; };
-    
-    let point_a = Point::from_buffer(a_arr);
-    let point_b = Point::from_buffer(b_arr);
-    unsafe { ecc_bn254_g1__eq(&point_a, &point_b) }
+    eprintln!("[bb_ecc_bn254_g1_eq] Not available in bbapi v4; needs direct FFI or bbapi update");
+    false
 }
 
 #[no_mangle]
@@ -758,11 +968,13 @@ pub extern "C" fn bb_ecc_bn254_g1_is_on_curve(
     point_ptr: *const c_uchar, point_len: usize,
 ) -> bool {
     if point_len != 64 { return false; }
-    let Some(point_buf) = slice_from_ptr(point_ptr, 64) else { return false; };
-    let Some(point_arr) = to_array::<64>(point_buf) else { return false; };
-    
-    let point = Point::from_buffer(point_arr);
-    unsafe { ecc_bn254_g1__is_on_curve(&point) }
+    let Some(point_arr) = slice_from_ptr(point_ptr, 64).and_then(|s| to_array::<64>(s)) else { return false; };
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.bn254_g1_is_on_curve(make_bn254_g1(&point_arr)) {
+        Ok(resp) => resp.is_on_curve,
+        Err(e) => { eprintln!("[bb_ecc_bn254_g1_is_on_curve] {:?}", e); false }
+    }
 }
 
 // ========== BN254 G2 ECC ==========
@@ -774,60 +986,41 @@ pub extern "C" fn bb_ecc_bn254_g2_mul(
     out: *mut c_uchar,
 ) -> bool {
     if point_len != 128 || scalar_len != 32 { return false; }
-    let Some(point_buf) = slice_from_ptr(point_ptr, 128) else { return false; };
+    let Some(point_arr) = slice_from_ptr(point_ptr, 128).and_then(|s| to_array::<128>(s)) else { return false; };
     let Some(scalar_buf) = slice_from_ptr(scalar_ptr, 32) else { return false; };
-    let Some(point_arr) = to_array::<128>(point_buf) else { return false; };
-    let Some(scalar_arr) = to_array::<32>(scalar_buf) else { return false; };
-    
-    let point = G2Point::from_buffer(point_arr);
-    let scalar = Fr::from_buffer(scalar_arr);
-    let result = unsafe { ecc_bn254_g2__mul(&point, &scalar) };
-    write_fixed(&result.to_buffer(), out, 128)
+    let api_lock = get_api();
+    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    match api.bn254_g2_mul(make_bn254_g2(&point_arr), scalar_buf) {
+        Ok(resp) => write_fixed(&bn254_g2_to_bytes(&resp.point), out, 128),
+        Err(e) => { eprintln!("[bb_ecc_bn254_g2_mul] {:?}", e); false }
+    }
 }
+
+// TODO: bbapi v4 does not expose G2 add/neg/eq.
 
 #[no_mangle]
 pub extern "C" fn bb_ecc_bn254_g2_add(
-    point_a_ptr: *const c_uchar, point_a_len: usize,
-    point_b_ptr: *const c_uchar, point_b_len: usize,
-    out: *mut c_uchar,
+    _point_a_ptr: *const c_uchar, _point_a_len: usize,
+    _point_b_ptr: *const c_uchar, _point_b_len: usize,
+    _out: *mut c_uchar,
 ) -> bool {
-    if point_a_len != 128 || point_b_len != 128 { return false; }
-    let Some(a_buf) = slice_from_ptr(point_a_ptr, 128) else { return false; };
-    let Some(b_buf) = slice_from_ptr(point_b_ptr, 128) else { return false; };
-    let Some(a_arr) = to_array::<128>(a_buf) else { return false; };
-    let Some(b_arr) = to_array::<128>(b_buf) else { return false; };
-    
-    let point_a = G2Point::from_buffer(a_arr);
-    let point_b = G2Point::from_buffer(b_arr);
-    let result = unsafe { ecc_bn254_g2__add(&point_a, &point_b) };
-    write_fixed(&result.to_buffer(), out, 128)
+    eprintln!("[bb_ecc_bn254_g2_add] Not available in bbapi v4; needs direct FFI or bbapi update");
+    false
 }
 
 #[no_mangle]
 pub extern "C" fn bb_ecc_bn254_g2_neg(
-    point_ptr: *const c_uchar, point_len: usize, out: *mut c_uchar,
+    _point_ptr: *const c_uchar, _point_len: usize, _out: *mut c_uchar,
 ) -> bool {
-    if point_len != 128 { return false; }
-    let Some(point_buf) = slice_from_ptr(point_ptr, 128) else { return false; };
-    let Some(point_arr) = to_array::<128>(point_buf) else { return false; };
-    
-    let point = G2Point::from_buffer(point_arr);
-    let result = unsafe { ecc_bn254_g2__neg(&point) };
-    write_fixed(&result.to_buffer(), out, 128)
+    eprintln!("[bb_ecc_bn254_g2_neg] Not available in bbapi v4; needs direct FFI or bbapi update");
+    false
 }
 
 #[no_mangle]
 pub extern "C" fn bb_ecc_bn254_g2_eq(
-    point_a_ptr: *const c_uchar, point_a_len: usize,
-    point_b_ptr: *const c_uchar, point_b_len: usize,
+    _point_a_ptr: *const c_uchar, _point_a_len: usize,
+    _point_b_ptr: *const c_uchar, _point_b_len: usize,
 ) -> bool {
-    if point_a_len != 128 || point_b_len != 128 { return false; }
-    let Some(a_buf) = slice_from_ptr(point_a_ptr, 128) else { return false; };
-    let Some(b_buf) = slice_from_ptr(point_b_ptr, 128) else { return false; };
-    let Some(a_arr) = to_array::<128>(a_buf) else { return false; };
-    let Some(b_arr) = to_array::<128>(b_buf) else { return false; };
-    
-    let point_a = G2Point::from_buffer(a_arr);
-    let point_b = G2Point::from_buffer(b_arr);
-    unsafe { ecc_bn254_g2__eq(&point_a, &point_b) }
+    eprintln!("[bb_ecc_bn254_g2_eq] Not available in bbapi v4; needs direct FFI or bbapi update");
+    false
 }

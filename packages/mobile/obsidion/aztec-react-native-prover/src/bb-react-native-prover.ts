@@ -50,7 +50,7 @@ import {
   convertPrivateKernelTailOutputsFromWitnessMapWithAbi,
   convertPrivateKernelTailToPublicInputsToWitnessMapWithAbi,
 } from './noir-protocol-circuits-types/execution/client.js';
-import { foreignCallHandler, prepareStepsForNative, parseBigEndianU32Array, parseChonkProof } from './utils.js';
+import { foreignCallHandler, prepareStepsForNative, parseBigEndianU32Array } from './utils.js';
 
 /**
  * React Native Private Kernel Prover
@@ -351,26 +351,32 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     const rawStepsMessagePack = prepareStepsForNative(executionSteps);
     const tPrepare = Date.now();
 
-    const [proofMsgpack] = await this.api.acirProveAztecClient(rawStepsMessagePack);
+    let proofBuf: Uint8Array;
+    try {
+      [proofBuf] = await this.api.acirProveAztecClient(rawStepsMessagePack);
+    } catch (err: any) {
+      const msg: string = err?.message ?? String(err);
+      const isVerification = msg.includes('verification failed');
+      const phase = isVerification ? 'Proof verification' : 'Proof generation';
+      this.log.error(`${phase} failed: ${msg}`);
+      throw new Error(`${phase} failed: ${msg}`);
+    }
     const tProve = Date.now();
 
-    const frFields = parseChonkProof(proofMsgpack);
+    // Native returns a flat buffer of 32-byte field chunks
+    const proofBytes = new Uint8Array(proofBuf);
+    const numFields = proofBytes.byteLength / 32;
+    const fields: Uint8Array[] = new Array(numFields);
+    for (let i = 0; i < numFields; i++) {
+      fields[i] = proofBytes.subarray(i * 32, (i + 1) * 32);
+    }
     const tParse = Date.now();
 
-    console.log(
+    this.log.info(
       `[Perf][Proof] createChonkProof: total=${tParse - t0}ms (crs=${tCrs - t0}, prep=${tPrepare - tCrs}, prove=${tProve - tPrepare}, parse=${tParse - tProve})`,
     );
 
-    // SHOULD OPTIMIZE:
-    // total: 11.2 secs
-    // inner proving in rs_acir_prove_aztec_client: 10.2 secs
-    // diff: 1 secs
-    // breakdown:
-    // - ensure CRS initialized: 0.2 secs
-    // - prepare steps for native: 0.3 secs
-    // - call native prover: bridge / in-rust overhead: 0.5 secs
-
-    return new ChonkProofWithPublicInputs(frFields);
+    return ChonkProofWithPublicInputs.fromBufferArray(fields);
   }
 
   public async computeGateCountForCircuit(bytecode: Buffer, _circuitName?: string): Promise<number> {
@@ -383,10 +389,14 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
         vk: new Uint8Array(),
       },
     ]);
-    const countsBuf = await this.api.acirGatesAztecClient(packedSteps);
-    // Buffer format from C++: [4-byte byte_length][4-byte gate_count]
-    // Parse both u32 values and return the second one (actual gate count)
-    const counts = parseBigEndianU32Array(new Uint8Array(countsBuf));
-    return counts[1] ?? 0;
+    try {
+      const countsBuf = await this.api.acirGatesAztecClient(packedSteps);
+      const counts = parseBigEndianU32Array(new Uint8Array(countsBuf));
+      return counts[1] ?? 0;
+    } catch (err: any) {
+      const msg: string = err?.message ?? String(err);
+      this.log.error(`Gate count computation failed: ${msg}`);
+      throw new Error(`Gate count computation failed: ${msg}`);
+    }
   }
 }

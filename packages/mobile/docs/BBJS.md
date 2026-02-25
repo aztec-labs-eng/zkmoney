@@ -154,8 +154,12 @@ await api.clientIvcProve({}) // RPC call N
 **Our Pattern (Single JSI Call):**
 
 ```typescript
-const [proof] = await api.acirProveAztecClient(rawStepsMsgpack)
+const [proof, vk] = await api.acirProveAztecClient(rawStepsMsgpack)
 ```
+
+The single native call internally performs: decompress bytecode, serialize witnesses, run the full
+chonk loop (start/load/accumulate/prove), compute IVC VK, and verify the proof locally -- matching
+the upstream `AztecClientBackend.prove()` contract.
 
 Benefits:
 
@@ -163,6 +167,7 @@ Benefits:
 2. **Fewer bridge crossings**: Single call minimizes JSI overhead
 3. **Native witness processing**: Decompression and parsing happen in native Rust (~4s saved)
 4. **Simpler deployment**: No external `bb` binary or IPC setup needed
+5. **Built-in verification**: Proof is verified before returning, catching errors early
 
 ---
 

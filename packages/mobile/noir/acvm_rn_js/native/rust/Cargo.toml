@@ -19,13 +19,13 @@ serde_bytes = "0.11"
 
 # Pin to Noir monorepo commit
 # https://github.com/noir-lang/noir
-acvm = { git = "https://github.com/noir-lang/noir", rev = "1a930357477fc0c210dc5a8960680282d4cfa24e", package = "acvm" }
-acir = { git = "https://github.com/noir-lang/noir", rev = "1a930357477fc0c210dc5a8960680282d4cfa24e", package = "acir" }
-blackbox_solver = { git = "https://github.com/noir-lang/noir", rev = "1a930357477fc0c210dc5a8960680282d4cfa24e", package = "acvm_blackbox_solver" }
-bn254_blackbox_solver = { git = "https://github.com/noir-lang/noir", rev = "1a930357477fc0c210dc5a8960680282d4cfa24e", package = "bn254_blackbox_solver" }
-brillig = { git = "https://github.com/noir-lang/noir", rev = "1a930357477fc0c210dc5a8960680282d4cfa24e", package = "brillig" }
-brillig_vm = { git = "https://github.com/noir-lang/noir", rev = "1a930357477fc0c210dc5a8960680282d4cfa24e", package = "brillig_vm" }
-acir_field = { git = "https://github.com/noir-lang/noir", rev = "1a930357477fc0c210dc5a8960680282d4cfa24e", package = "acir_field" }
+acvm = { git = "https://github.com/noir-lang/noir.git", rev = "v1.0.0-beta.19", package = "acvm" }
+acir = { git = "https://github.com/noir-lang/noir.git", rev = "v1.0.0-beta.19", package = "acir" }
+blackbox_solver = { git = "https://github.com/noir-lang/noir.git", rev = "v1.0.0-beta.19", package = "acvm_blackbox_solver" }
+bn254_blackbox_solver = { git = "https://github.com/noir-lang/noir.git", rev = "v1.0.0-beta.19", package = "bn254_blackbox_solver" }
+brillig = { git = "https://github.com/noir-lang/noir.git", rev = "v1.0.0-beta.19", package = "brillig" }
+brillig_vm = { git = "https://github.com/noir-lang/noir.git", rev = "v1.0.0-beta.19", package = "brillig_vm" }
+acir_field = { git = "https://github.com/noir-lang/noir.git", rev = "v1.0.0-beta.19", package = "acir_field" }
 
 [profile.release]
 strip = "symbols"      # Remove debug symbols (smaller binary)

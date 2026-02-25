@@ -161,13 +161,13 @@ start_time=$(date +%s)
 
 # Set deployment target and build
 if [ "$BUILD_MODE" = "release" ]; then
-    eval "BUILD_NODEJS_MODULE=OFF AVM=OFF MOBILE=ON BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.85.0 cargo build \
+    eval "BUILD_NODEJS_MODULE=OFF AVM=OFF MOBILE=ON BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg BARRETENBERG_VERSION=4.0.0-devnet.2-patch.1 $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.89.0 cargo build \
         --manifest-path Rust/Cargo.toml \
         --target $RUST_TARGET \
         --release \
         --jobs $CONSERVATIVE_JOBS"
 else
-    eval "BUILD_NODEJS_MODULE=OFF AVM=OFF MOBILE=ON BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.85.0 cargo build \
+    eval "BUILD_NODEJS_MODULE=OFF AVM=OFF MOBILE=ON BB_DISABLE_TESTING=1 BB_DISABLE_WORLD_STATE=1 BB_BUILD_TARGET=barretenberg BARRETENBERG_VERSION=4.0.0-devnet.2-patch.1 $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.89.0 cargo build \
         --manifest-path Rust/Cargo.toml \
         --target $RUST_TARGET \
         --jobs $CONSERVATIVE_JOBS"
