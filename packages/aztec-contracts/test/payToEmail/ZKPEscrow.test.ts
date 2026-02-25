@@ -10,7 +10,7 @@ import {
   ZKPassportHelper,
 } from "../../src"
 import { setupTest, restoreFetch, shouldProfile } from "../utils"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ObsidionWalletTest, ProvenTx } from "../../src/obsidion/ObsidionWalletTest"
 import { bundleNameProofFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
@@ -51,10 +51,10 @@ describe("Pay to Email", () => {
   let wallet: ObsidionWalletTest
   let token: AztecAddress
   let mint_amount: number
-  let recipientAccount: AccountWithSecretKey
+  let recipientAccount: BaseAccount
   let tokenService: TokenService
-  let senderAccount: AccountWithSecretKey
-  let deployerAccount: AccountWithSecretKey
+  let senderAccount: BaseAccount
+  let deployerAccount: BaseAccount
   let paramCommitmentString: string
   let paramCommitment: bigint
   let contractService: ContractService
@@ -126,7 +126,6 @@ describe("Pay to Email", () => {
 
   it("processes the name proof for the contract", async () => {
     const { proof } = await bundleNameProofFromFixture()
-    console.log("proof: ", proof)
     expect(proof).toBeDefined()
     // Format proofs for contract
     const proofsArray = [proof.proof_a, proof.proof_b, proof.proof_c, proof.proof_d]
@@ -161,12 +160,10 @@ describe("Pay to Email", () => {
 
     // calculate the param commitment, this is the namehash for the contract
     paramCommitment = await getDiscloseParameterCommitment(name.discloseMask, name.disclosedBytes)
-    console.log("paramCommitment: ", paramCommitment)
     expect(paramCommitment).toBeDefined()
 
     // have the param commiment as a 0x string
     paramCommitmentString = "0x" + paramCommitment.toString(16)
-    console.log("paramCommitmentString: ", paramCommitmentString)
     expect(paramCommitmentString).toBeDefined()
   })
 
@@ -238,16 +235,22 @@ describe("Pay to Email", () => {
     const executionPayload = await interaction.request({ authWitnesses: [authwit] })
 
     const gasSettings = GasSettings.default({
-      maxFeesPerGas: await wallet.node.getCurrentBaseFees(),
+      maxFeesPerGas: await wallet.node.getCurrentMinFees(),
     })
 
-    const txRequest = await senderAccount.createTxExecutionRequest(executionPayload, gasSettings, {
-      txNonce: Fr.random(),
-      cancellable: false,
-      feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE,
-    })
+    const chainInfo = await wallet.getChainInfo()
+    const txRequest = await senderAccount.createTxExecutionRequest(
+      executionPayload,
+      gasSettings,
+      chainInfo,
+      {
+        txNonce: Fr.random(),
+        cancellable: false,
+        feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE,
+      },
+    )
 
-    const txProvingResult = await wallet.pxe.proveTx(txRequest)
+    const txProvingResult = await wallet.pxe.proveTx(txRequest, [senderAccount.getAddress()])
     const provenTx = new ProvenTx(
       wallet.node,
       await txProvingResult.toTx(),
@@ -264,10 +267,9 @@ describe("Pay to Email", () => {
     const firstEffect = offchainEffects[0]!
     ciphertext = firstEffect.data.slice(2, PRIVATE_LOG_CIPHERTEXT_LEN)
 
-    const sentTx = provenTx.send()
-    const tx = await sentTx.wait()
+    const sentTx = await provenTx.send()
 
-    const txHash = await sentTx.getTxHash()
+    const txHash = sentTx.txHash
 
     const txEffectData = (await wallet.node.getTxEffect(txHash))!.data
 
@@ -275,38 +277,39 @@ describe("Pay to Email", () => {
     messageContext = MessageContext.fromTxEffectAndRecipient(txEffectData, ZKPAddress)
 
     const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
-    console.log("balanceAfter: ", balanceAfter)
     expect(balanceAfter).toBeLessThan(mint_amount)
 
-    expect(tx).toBeDefined()
+    expect(sentTx).toBeDefined()
   })
 
   it("mr recipient can claim the escrow", async () => {
     // discovering the note
     await ptZKP.methods
       .process_message(ciphertext, messageContext.toNoirStruct())
-      .simulate({ from: recipientAccount.getAddress() })
+      .simulate({ from: ptZKP.address })
 
     const claimCall = ptZKP.methods.claim(formattedProof, token)
 
-    const profileResult = await claimCall.profile({
-      from: recipientAccount.getAddress(),
-      profileMode: "gates",
-      skipProofGeneration: true,
-    })
+    // const profileResult = await claimCall.profile({
+    //   from: recipientAccount.getAddress(),
+    //   profileMode: "gates",
+    //   skipProofGeneration: true,
+    // })
 
-    const executionNames = (await claimCall.request()).calls.map((call) => call.name)
-    console.log("Profile results:", profileResult.executionSteps, executionNames)
+    // const executionNames = (await claimCall.request()).calls.map((call) => call.name)
+    // console.log("executionNames: ", executionNames)
 
     await claimCall.simulate({ from: recipientAccount.getAddress() })
 
-    const tx = await claimCall.send({ from: recipientAccount.getAddress() }).wait()
+    const tx = await claimCall.send({ from: recipientAccount.getAddress() })
 
-    console.log("tx: ", tx)
     expect(tx).toBeDefined()
 
-    const balanceAfter = await tokenService.getPrivateBalance(token, recipientAccount.getAddress())
-    console.log("balanceAfter: ", balanceAfter)
+    const balanceAfter = await tokenService.getPrivateBalance(
+      token,
+      recipientAccount.getAddress(),
+      recipientAccount,
+    )
     expect(balanceAfter).toBeGreaterThan(0)
   })
 })

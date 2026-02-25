@@ -191,6 +191,8 @@ export class TokenService extends ServiceBase {
    * Get a raw private balance for a specific token and address
    * @param tokenAddress The token contract address
    * @param userAddress The user address to check the balance for
+   * @param userAccount The user account to use for the simulation, this needs to be explicit now due to the
+   * changes in the scopes for simulation
    * @returns The raw private balance as a bigint
    */
   public async getPrivateBalance(
