@@ -5,6 +5,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { ParsedHashingData } from "../twitter/att_verifier_parsing/src/types.js"
 import { ContractBase } from "@aztec/aztec.js/contracts"
+import { TxReceipt } from "@aztec/aztec.js/tx"
 import assert from "assert"
 
 export type TwitterZKTLSAsset = {
@@ -38,7 +39,7 @@ export interface TwitterAttestationData {
 }
 
 export interface TwitterZKTLSClaimTransactionResult {
-  txPromise: Promise<{ txHash: string }>
+  txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
   txHash: Promise<string>
 }
 
@@ -83,7 +84,10 @@ export class TwitterZKTLSService extends ServiceBase {
       return { interaction }
     }
 
-    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
+    const buildResult = ({ txHash, receipt }: Record<string, unknown>) => ({
+      txHash: txHash as string,
+      receipt: receipt as TxReceipt,
+    })
 
     return this.sendAndWait(initFn, buildResult, {
       sendOptions: { ...sendOptions, from: recipient.getAddress() },

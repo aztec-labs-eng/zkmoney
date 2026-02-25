@@ -19,7 +19,6 @@ import {
 import { Fr } from "@aztec/aztec.js/fields"
 import {
   computeAppNullifierHidingKey,
-  computeAddress,
   deriveKeys,
   deriveMasterNullifierHidingKey,
 } from "@aztec/stdlib/keys"
@@ -244,7 +243,10 @@ export class PaylinkService extends ServiceBase {
     claimParams: PaylinkParams,
     proof: ClaimInput,
     tokenAddress: AztecAddress, // TODO: this is a placeholder
-  ): Promise<{ txPromise: Promise<{ txHash: string }>; txHash: Promise<string> }> {
+  ): Promise<{
+    txPromise: Promise<{ txHash: string; receipt: import("@aztec/aztec.js/tx").TxReceipt }>
+    txHash: Promise<string>
+  }> {
     // Get contract name + artifact for this paylink type
 
     const contractInstance = await this.reconstructPaylinkContractAndConsumeNote(
@@ -434,19 +436,19 @@ export class PaylinkService extends ServiceBase {
   ): Promise<AztecAddress> {
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const classID = (await getContractClassFromArtifact(artifact)).id
-
-    const partialAddress = await poseidon2HashWithSeparator(
-      [classID, initHash],
-      DomainSeparator.PARTIAL_ADDRESS,
-    )
-
-    // Derive public keys from secret
     const publicKeys = (await deriveKeys(contractSecret)).publicKeys
 
-    // Compute contract address
-    const contractAddress = await computeAddress(publicKeys, partialAddress)
+    const preInstance: ContractInstance = {
+      currentContractClassId: classID,
+      originalContractClassId: classID,
+      initializationHash: initHash,
+      publicKeys,
+      salt: new Fr(0n),
+      deployer: AztecAddress.ZERO,
+      version: 1,
+    }
 
-    return contractAddress
+    return computeContractAddressFromInstance(preInstance)
   }
 
   // // Given: contract address, contract secret, constructor txHash
@@ -462,6 +464,7 @@ export class PaylinkService extends ServiceBase {
     // 1. Get note hash [0] from constructor transaction
     this.txEffect = (await this.wallet.node.getTxEffect(constructorTxHash))?.data
     const paylinkNoteHash = this.txEffect?.noteHashes[0] // First note hash is PaylinkNote!
+    // console.log("paylinkNoteHash: ", this.txEffect?.noteHashes)
 
     // 2. Derive nullifier using contract's keys
     const masterNullifierKey = deriveMasterNullifierHidingKey(contractSecret)

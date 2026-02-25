@@ -8,6 +8,7 @@ import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { ContractName, ContractService } from "./contractService/index.js"
 import { TokenService } from "./TokenService.js"
 import { Account } from "@aztec/aztec.js/account"
+import { TxReceipt } from "@aztec/aztec.js/tx"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractBase } from "@aztec/aztec.js/contracts"
 import assert from "assert"
@@ -127,7 +128,10 @@ export class PayToEmailService extends ServiceBase {
       return { interaction }
     }
 
-    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
+    const buildResult = ({ txHash, receipt }: Record<string, unknown>) => ({
+      txHash: txHash as string,
+      receipt: receipt as TxReceipt,
+    })
 
     return this.sendAndWait(initFn, buildResult, {
       sendOptions: { ...sendOptions, from: recipient.getAddress() },

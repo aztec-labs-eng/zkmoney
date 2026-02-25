@@ -6,6 +6,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { OuterCircuitInputs } from "../identity/OuterCircuitInputsHelper.js"
 import { ContractBase } from "@aztec/aztec.js/contracts"
+import { TxReceipt } from "@aztec/aztec.js/tx"
 import assert from "assert"
 
 export type ZKPEscrowAsset = {
@@ -63,7 +64,10 @@ export class ZKPEscrowService extends ServiceBase {
       return { interaction }
     }
 
-    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
+    const buildResult = ({ txHash, receipt }: Record<string, unknown>) => ({
+      txHash: txHash as string,
+      receipt: receipt as TxReceipt,
+    })
 
     return this.sendAndWait(initFn, buildResult, {
       sendOptions: { ...sendOptions, from: recipient.getAddress() },

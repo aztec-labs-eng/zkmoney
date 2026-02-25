@@ -255,4 +255,17 @@ describe("e2e Twitter ZK TLS", () => {
     console.log("balanceAfter: ", balanceAfter)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
+
+  it("checks if the paylink is claimed after the claim", async () => {
+    // reconstruct the contract address
+    const paylinkType = DEFAULT_CONTRACTS.twitterTLS
+    const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
+      paylinkType,
+      decryptedParams.initHash,
+      decryptedParams.secret,
+      new TxHash(Fr.fromString(decryptedParams.txHash)),
+    )
+    console.log("isClaimed: ", isClaimed)
+    expect(isClaimed).toBe(true)
+  })
 })

@@ -10,8 +10,14 @@ import {
   setupAdditionalPXE,
   TEST_TOKEN_TYPE,
 } from "../utils"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, Visibility } from "../../src"
+import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  sendEmptyTxs,
+  TokenService,
+  Visibility,
+} from "../../src"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkParams, PaylinkService } from "../../src/services/PaylinkService"
@@ -26,9 +32,9 @@ import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 
 describe("ZKP Name Paylink Service", () => {
   let wallet: ObsidionWalletTest
-  let deployerAccount: AccountWithSecretKey
-  let senderAccount: AccountWithSecretKey
-  let recipientAccount: AccountWithSecretKey
+  let deployerAccount: BaseAccount
+  let senderAccount: BaseAccount
+  let recipientAccount: BaseAccount
   let contractService: ContractService
   let paymentMethod: SponsoredFeePaymentMethod
   let token: AztecAddress
@@ -180,8 +186,18 @@ describe("ZKP Name Paylink Service", () => {
     await claimResult.txHash
     await claimResult.txPromise
 
+    const result = await claimResult.txPromise
+    console.log("receipt status: ", result.receipt.status)
+
     console.log("claimResult: ", claimResult)
     expect(claimResult).toBeDefined()
+
+    await sendEmptyTxs(wallet, senderAccount, 1)
+
+    //check the receipt after the tx is mined
+    const receipt = await node.getTxReceipt(result.receipt.txHash)
+    console.log("receipt: ", receipt)
+    expect(receipt).toBeDefined()
   })
 
   // IDEA, if you prove it has been claimed, we can remove the paylink from the db.
