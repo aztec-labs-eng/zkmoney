@@ -49,7 +49,7 @@ use aztec::{
         notes::set_sender_for_tags
     },
     protocol::{
-        constants::DOM_SEP__TX_NULLIFIER,
+        constants::{DOM_SEP__TX_NULLIFIER, DOM_SEP__SIGNATURE_PAYLOAD},
         hash::poseidon2_hash_with_separator,
         address::AztecAddress,
         traits::Hash,
@@ -77,8 +77,9 @@ global COMBINED_PAYLOADS_AND_INTENTS_HASH_INPUT_LEN: u32 = 5;
 /// Maximum number of intent hashes (authwits) that can be authorized in a single transaction
 pub global INTENT_HASHES_LEN: u32 = 4;
 
+/// Custom domain separator for intents_hash (internal to this contract, not matched by TS).
 /// TODO: should be keccak256("obsidion_account_authwit_intents")
-global DOM_SEP__COMBINED_INTENTS: Field = 1235;
+global DOM_SEP__INTENTS_HASH: Field = 1235;
 
 // NOTE: this must be at the beginning of entrypoint methods, otherwise it fails with an error below
 // "Assertion failed: Sender for tags is not set when emitting a private log. Set it by calling `set_sender_for_tags(...)"
@@ -135,7 +136,7 @@ pub fn compute_combined_payloads_and_intents_hash(
         hashes[1 + i] = intent_hashes[i];
     }
 
-    poseidon2_hash_with_separator(hashes, DOM_SEP__COMBINED_INTENTS)
+    poseidon2_hash_with_separator(hashes, DOM_SEP__SIGNATURE_PAYLOAD)
 }
 
 /// Computes the intents_hash (hash of the authorized intent hashes).
@@ -145,7 +146,7 @@ pub fn compute_combined_payloads_and_intents_hash(
 /// @param intent_hashes Array of authorized intent (authwit) message hashes
 /// @return The intents_hash commitment
 pub fn compute_intents_hash(intent_hashes: [Field; INTENT_HASHES_LEN]) -> Field {
-    poseidon2_hash_with_separator(intent_hashes, DOM_SEP__COMBINED_INTENTS)
+    poseidon2_hash_with_separator(intent_hashes, DOM_SEP__INTENTS_HASH)
 }
 
 /// Reconstructs the intents_hash from an inner_hash during verify_private_authwit.

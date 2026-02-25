@@ -41,7 +41,7 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 // pnpm test test/account/account.test.ts
 
 let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-let deployer: AccountWithSecretKey
+let deployer: BaseAccount
 let tokenContract: TokenContract
 
 // Single ECDSA K256 Service
@@ -65,10 +65,7 @@ beforeAll(async () => {
   deployer = _accounts[0]
   sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
-  ecdsaK256Service = createEcdsaK256AuthenticatorService(
-    obsidionWallet,
-    deployer as unknown as BaseAccount,
-  )
+  ecdsaK256Service = createEcdsaK256AuthenticatorService(obsidionWallet, deployer)
   obsidionWallet.registerAuthenticatorService(AUTH_TYPE.ECDSA_K256, ecdsaK256Service)
 
   console.log("deploying ecdsa authenticator contract via service...")
@@ -392,7 +389,7 @@ describe("Switching to new authenticator module", () => {
       )
 
       const tx = await method.send({ from: obsidionAccount.getAddress() })
-      expect(tx.status).toBe(TxStatus.PROVEN || TxStatus.CHECKPOINTED)
+      expect([TxStatus.PROVEN, TxStatus.CHECKPOINTED]).toContain(tx.status)
     },
     TIMEOUT,
   )
