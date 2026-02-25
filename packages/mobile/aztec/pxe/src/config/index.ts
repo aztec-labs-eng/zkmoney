@@ -8,7 +8,7 @@ import {
 import { type DataStoreConfig, dataConfigMappings } from '@aztec/kv-store/config';
 import { type ChainConfig, chainConfigMappings } from '@aztec/stdlib/config';
 
-export { getPackageInfo } from './package_info.js';
+// export { getPackageInfo } from './package_info.js';
 
 /**
  * Configuration settings for the prover factory

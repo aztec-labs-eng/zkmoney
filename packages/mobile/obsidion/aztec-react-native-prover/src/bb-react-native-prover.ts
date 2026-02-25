@@ -286,10 +286,18 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     const verificationKey = await this.artifactProvider.getCircuitVkByName(circuitType);
     const bytecode = Buffer.from(compiledCircuit.bytecode, 'base64');
 
+    const outputWitnessMap = outputWitness.witness;
+    // Phase 1 optimization: stash binary witness on the Map so it flows
+    // through the PXE into PrivateExecutionStep without type changes.
+    // prepareStepsForNative will pick it up and skip witnessMapToBytes.
+    if ((outputWitness as any).witnessBinary) {
+      (outputWitnessMap as any).__witnessBinary = (outputWitness as any).witnessBinary;
+    }
+
     const kernelOutput: PrivateKernelSimulateOutput<O> = {
       publicInputs: output,
       verificationKey,
-      outputWitness: outputWitness.witness,
+      outputWitness: outputWitnessMap,
       bytecode,
     };
     return kernelOutput;

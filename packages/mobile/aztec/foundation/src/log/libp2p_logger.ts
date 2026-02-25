@@ -1,45 +1,57 @@
 import type { ComponentLogger, Logger } from '@libp2p/interface';
 
 import type { LogLevel } from './log-levels.js';
-import { logger } from './pino-logger.js';
+import { type LoggerBindings, createLogger as createFoundationLogger } from './pino-logger.js';
 
 /**
- * Creates a libp2p compatible logger that wraps our simple mobile logger.
+ * Creates a libp2p compatible logger that wraps our foundation logger.
+ * This adapter implements the ComponentLogger interface required by libp2p.
+ * @param namespace - Base namespace for the logger
+ * @param bindings - Optional bindings to pass to the logger (actor, instanceId)
  */
-export function createLibp2pComponentLogger(namespace: string): ComponentLogger {
+export function createLibp2pComponentLogger(namespace: string, bindings?: LoggerBindings): ComponentLogger {
   return {
-    forComponent: (component: string) => createLibp2pLogger(`${namespace}:${component}`),
+    forComponent: (component: string) => createLibp2pLogger(`${namespace}:${component}`, bindings),
   };
 }
 
-function createLibp2pLogger(component: string): Logger {
-  const logIfEnabled = (level: LogLevel, message: string, ...args: unknown[]) => {
-    if (!logger.isLevelEnabled(level)) {
+function replaceFormatting(message: string) {
+  if (!message?.replace) {
+    return message;
+  }
+  return message.replace(/(%p|%a)/g, '%s');
+}
+
+function createLibp2pLogger(component: string, bindings?: LoggerBindings): Logger {
+  const log = createFoundationLogger(component, bindings);
+
+  const logIfEnabled = (level: LogLevel, message: string, ..._args: unknown[]) => {
+    if (!log.isLevelEnabled(level)) {
       return;
     }
-    logger[level](`[${component}] ${message}`, ...args);
+    log[level](replaceFormatting(message));
   };
 
-  const logFn = (message: string, ...args: unknown[]) => {
-    logIfEnabled('trace', message, ...args);
+  const logFn = (message: string, ..._args: unknown[]) => {
+    logIfEnabled('trace', message);
   };
 
   return Object.assign(logFn, {
-    enabled: logger.isLevelEnabled('debug'),
-    error(message: string, ...args: unknown[]) {
-      logIfEnabled('debug', `error: ${message}`, ...args);
+    enabled: log.isLevelEnabled('debug'),
+    error(message: string, ..._args: unknown[]) {
+      logIfEnabled('debug', `error: ${message}`);
     },
-    debug(message: string, ...args: unknown[]) {
-      logIfEnabled('debug', message, ...args);
+    debug(message: string, ..._args: unknown[]) {
+      logIfEnabled('debug', message);
     },
-    info(message: string, ...args: unknown[]) {
-      logIfEnabled('info', message, ...args);
+    info(message: string, ..._args: unknown[]) {
+      logIfEnabled('info', message);
     },
-    warn(message: string, ...args: unknown[]) {
-      logIfEnabled('warn', message, ...args);
+    warn(message: string, ..._args: unknown[]) {
+      logIfEnabled('warn', message);
     },
-    trace(message: string, ...args: unknown[]) {
-      logIfEnabled('trace', message, ...args);
+    trace(message: string, ..._args: unknown[]) {
+      logIfEnabled('trace', message);
     },
   });
 }

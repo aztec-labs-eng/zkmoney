@@ -42,7 +42,7 @@ export function prepareStepsForNative(steps: PrivateExecutionStep[]): Uint8Array
   const rawSteps: RawExecutionStep[] = steps.map(step => ({
     functionName: step.functionName,
     bytecodeGzipped: step.bytecode,
-    witnessMapBinary: witnessMapToBytes(step.witness),
+    witnessMapBinary: (step.witness as any).__witnessBinary ?? witnessMapToBytes(step.witness),
     vk: step.vk,
   }));
   return pack(rawSteps);
