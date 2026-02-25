@@ -6,7 +6,7 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { Account, AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   ContractService,
@@ -58,7 +58,7 @@ export interface TestSetupResult {
   node: AztecNode
   pxe: PXE
   wallet: ObsidionWalletTest
-  accounts: AccountWithSecretKey[]
+  accounts: BaseAccount[]
   contractService: ContractService
   /** Use this for direct contract.methods.foo() calls that aren't going through services */
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
@@ -76,13 +76,17 @@ export const setupTest = async (
   const accountsData = await getInitialTestAccountsData()
   const accounts = await Promise.all(
     accountsData.map(async (accountData) => {
-      const account = await (
-        await wallet.createSchnorrAccount(accountData.secret, accountData.salt)
-      ).getAccount()
-      await wallet.setAccounts([account])
-      return account
+      const manager = await wallet.createSchnorrAccount(
+        accountData.secret,
+        accountData.salt,
+        accountData.signingKey,
+      )
+      const completeAddress = await manager.getCompleteAddress()
+      return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
     }),
   )
+  // Register all accounts with the wallet at once
+  await wallet.setAccounts(accounts)
 
   const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
@@ -130,7 +134,7 @@ export const setupAdditionalPXE = async (
   dataDirectory?: string,
 ): Promise<{
   wallet: ObsidionWalletTest
-  accounts: AccountWithSecretKey[]
+  accounts: BaseAccount[]
   /** Use this for direct contract.methods.foo() calls that aren't going through services */
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }> => {
@@ -147,13 +151,17 @@ export const setupAdditionalPXE = async (
   const accountsData = await getInitialTestAccountsData()
   const accounts = await Promise.all(
     accountsData.map(async (accountData) => {
-      const account = await (
-        await wallet.createSchnorrAccount(accountData.secret, accountData.salt)
-      ).getAccount()
-      await wallet.setAccounts([account])
-      return account
+      const manager = await wallet.createSchnorrAccount(
+        accountData.secret,
+        accountData.salt,
+        accountData.signingKey,
+      )
+      const completeAddress = await manager.getCompleteAddress()
+      return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
     }),
   )
+  // Register all accounts with the wallet at once
+  await wallet.setAccounts(accounts)
 
   // Register sponsored FPC
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
