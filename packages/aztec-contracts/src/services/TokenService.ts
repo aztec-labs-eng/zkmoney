@@ -130,7 +130,7 @@ export class TokenService extends ServiceBase {
       const [privateBalance, publicBalance] = await Promise.all([
         onlyPrivateOrPublic === Visibility.PUBLIC
           ? 0
-          : this.getPrivateBalance(tokenAddress, account.getAddress())
+          : this.getPrivateBalance(tokenAddress, account)
               .then((raw) => Number(formatUnits(raw, tokenInfo.decimals)))
               .catch((err) => {
                 console.warn(`getPrivateBalance fetch failed: ${err.message}`)
@@ -190,21 +190,19 @@ export class TokenService extends ServiceBase {
   /**
    * Get a raw private balance for a specific token and address
    * @param tokenAddress The token contract address
-   * @param userAddress The user address to check the balance for
    * @param userAccount The user account to use for the simulation, this needs to be explicit now due to the
    * changes in the scopes for simulation
    * @returns The raw private balance as a bigint
    */
   public async getPrivateBalance(
     tokenAddress: AztecAddress,
-    userAddress: AztecAddress,
     userAccount: Account = this.account,
   ): Promise<bigint> {
     console.log("getPrivateBalance...")
     try {
       const tokenContract = await this.getTokenContract(tokenAddress)
       const rawPrivateBalance = await tokenContract.methods
-        .balance_of_private(userAddress)
+        .balance_of_private(userAccount.getAddress())
         .simulate({
           from: userAccount.getAddress(),
         })
@@ -262,6 +260,7 @@ export class TokenService extends ServiceBase {
 
       if (response.ok) {
         const data = await response.json()
+        console.log("data: ", data)
 
         // The response should be { lastUpdated: number, prices: { ethereum: { usd: number, usd_24h_change: number } } }
         if (data && data.prices) {

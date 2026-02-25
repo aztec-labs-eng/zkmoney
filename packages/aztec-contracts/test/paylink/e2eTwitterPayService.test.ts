@@ -212,7 +212,7 @@ describe("e2e Twitter ZK TLS", () => {
     expect(twitterPaylinkParams).toBeDefined()
 
     // balance before the refund
-    const balanceBefore = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    const balanceBefore = await tokenService.getPrivateBalance(token, senderAccount)
     console.log("balanceBefore: ", balanceBefore)
     expect(balanceBefore).toBeDefined()
 
@@ -251,7 +251,7 @@ describe("e2e Twitter ZK TLS", () => {
     expect(refundResult).toBeDefined()
 
     // balance after the refund
-    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount)
     console.log("balanceAfter: ", balanceAfter)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })

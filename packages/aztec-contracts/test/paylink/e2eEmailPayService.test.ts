@@ -16,7 +16,7 @@ import {
   BACKEND_URL,
   APPLE_AUD,
 } from "../utils"
-import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService, Visibility } from "../../src"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkParams, PaylinkService } from "../../src/services/PaylinkService"
@@ -253,10 +253,7 @@ describe("e2e Email Paylink Service", () => {
     expect(appleDecryptedParams).toBeDefined()
 
     // receiver balance
-    const receiverBalance = await receiverTokenService.getPrivateBalance(
-      token,
-      recipientAccount.getAddress(),
-    )
+    const receiverBalance = await receiverTokenService.getPrivateBalance(token, recipientAccount)
 
     // claim the apple paylink
     const appleClaimResult = await receiverPaylinkService.claimPaylink(
@@ -277,10 +274,7 @@ describe("e2e Email Paylink Service", () => {
     expect(appleClaimResult).toBeDefined()
 
     // balance after the claim
-    const balanceAfter = await receiverTokenService.getPrivateBalance(
-      token,
-      recipientAccount.getAddress(),
-    )
+    const balanceAfter = await receiverTokenService.getPrivateBalance(token, recipientAccount)
 
     expect(balanceAfter).toBeGreaterThan(receiverBalance)
   })
@@ -306,7 +300,7 @@ describe("e2e Email Paylink Service", () => {
     expect(applePaylinkParams).toBeDefined()
 
     // balance before the refund
-    const balanceBefore = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    const balanceBefore = await tokenService.getPrivateBalance(token, senderAccount)
     console.log("balanceBefore: ", balanceBefore)
     expect(balanceBefore).toBeDefined()
 
@@ -346,7 +340,7 @@ describe("e2e Email Paylink Service", () => {
     expect(refundResult).toBeDefined()
 
     // balance after the refund
-    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount)
     console.log("balanceAfter: ", balanceAfter)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
