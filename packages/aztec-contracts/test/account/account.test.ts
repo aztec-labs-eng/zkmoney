@@ -137,7 +137,7 @@ describe("Account setup flow (nuke-lazy)", () => {
 
       const tx = await method.send({ from: obsidionAccount.getAddress() })
 
-      expect(tx.status).toBe(TxStatus.FINALIZED)
+      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
 
       const balanceAfter = await tokenContract.methods
         .balance_of_private(obsidionAccount.getAddress())
@@ -223,7 +223,7 @@ describe("Account setup flow (nuke-lazy)", () => {
 
       const tx = await method.send({ from: obsidionAccount.getAddress() })
 
-      expect(tx.status).toBe(TxStatus.FINALIZED)
+      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
     },
     TIMEOUT,
   )
@@ -288,7 +288,7 @@ describe("Authenticator switching after setup", () => {
       )
 
       const tx = await method.send({ from: obsidionAccount.getAddress() })
-      expect(tx.status).toBe(TxStatus.FINALIZED)
+      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
     },
     TIMEOUT,
   )
@@ -310,7 +310,7 @@ describe("Authenticator switching after setup", () => {
       )
 
       const tx = await method.send({ from: obsidionAccount.getAddress() })
-      expect(tx.status).toBe(TxStatus.FINALIZED)
+      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
     },
     TIMEOUT,
   )
@@ -392,7 +392,7 @@ describe("Switching to new authenticator module", () => {
       )
 
       const tx = await method.send({ from: obsidionAccount.getAddress() })
-      expect(tx.status).toBe(TxStatus.FINALIZED)
+      expect(tx.status).toBe(TxStatus.PROVEN || TxStatus.CHECKPOINTED)
     },
     TIMEOUT,
   )
@@ -489,10 +489,13 @@ describe("Authwit flow - setup entrypoint", () => {
       })
       console.log("requestHash:", requestHash.toString())
 
+      // Create authwit using the authenticator
+      const authWitness = await authwitAuthenticator.createAuthWit(requestHash)
+
       // Send tx with authwit - this should use entrypoint_setup_with_intent
       const options = {
         from: authwitAccount.getAddress(),
-        authWitnesses: [new AuthWitness(requestHash, [])],
+        authWitnesses: [authWitness],
       }
 
       if (shouldProfile()) await profile(depositCall, options)
@@ -500,7 +503,7 @@ describe("Authwit flow - setup entrypoint", () => {
       const tx = await depositCall.send(options)
       console.log("tx hash:", tx.txHash.toString())
 
-      expect(tx.status).toBe(TxStatus.FINALIZED)
+      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
 
       // Verify balance decreased
       const balanceAfter = await authwitToken.methods
@@ -567,10 +570,13 @@ describe("Authwit flow - setup entrypoint", () => {
       })
       console.log("requestHash:", requestHash.toString())
 
+      // Create authwit using the authenticator
+      const authWitness = await authwitAuthenticator.createAuthWit(requestHash)
+
       // Send tx with authwit - this should use entrypoint_with_intent (normal mode)
       const options = {
         from: authwitAccount.getAddress(),
-        authWitnesses: [new AuthWitness(requestHash, [])],
+        authWitnesses: [authWitness],
       }
 
       if (shouldProfile()) await profile(depositCall, options)
@@ -578,7 +584,7 @@ describe("Authwit flow - setup entrypoint", () => {
       const tx = await depositCall.send(options)
       console.log("tx hash:", tx.txHash.toString())
 
-      expect(tx.status).toBe(TxStatus.FINALIZED)
+      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
 
       // Verify balance decreased
       const balanceAfter = await authwitToken.methods

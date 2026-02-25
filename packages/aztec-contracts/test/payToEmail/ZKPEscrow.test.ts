@@ -276,7 +276,7 @@ describe("Pay to Email", () => {
     // for this the user just needs the address and the txHash
     messageContext = MessageContext.fromTxEffectAndRecipient(txEffectData, ZKPAddress)
 
-    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount)
     expect(balanceAfter).toBeLessThan(mint_amount)
 
     expect(sentTx).toBeDefined()
@@ -305,11 +305,7 @@ describe("Pay to Email", () => {
 
     expect(tx).toBeDefined()
 
-    const balanceAfter = await tokenService.getPrivateBalance(
-      token,
-      recipientAccount.getAddress(),
-      recipientAccount,
-    )
+    const balanceAfter = await tokenService.getPrivateBalance(token, recipientAccount)
     expect(balanceAfter).toBeGreaterThan(0)
   })
 })

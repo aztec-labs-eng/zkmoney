@@ -27,7 +27,9 @@ export const L1_RPC_URL = {
 export const WALLET_URL = "https://app.obsidion.xyz"
 export const ADDRESS_REGISTRY_URL = "https://registry.obsidion.xyz/addresses"
 export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
-export const EMAIL_REGISTRY_URL = "https://registry.obsidion.xyz/email"
+// TODO: update this to the new email registry url
+// export const EMAIL_REGISTRY_URL = "https://registry.obsidion.xyz/email"
+export const EMAIL_REGISTRY_URL = "http://localhost:5010/email"
 export const TESTNET_NODE_URL = "https://next.devnet.aztec-labs.com"
 
 export const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL || "http://localhost:8080"

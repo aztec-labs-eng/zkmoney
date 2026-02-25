@@ -276,7 +276,7 @@ describe("Twitter ZK TLS", () => {
 
     txHash = sentTx.txHash
 
-    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount)
     console.log("balanceAfter: ", balanceAfter)
     expect(balanceAfter).toBeLessThan(mint_amount)
 
