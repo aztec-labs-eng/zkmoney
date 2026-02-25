@@ -43,10 +43,7 @@ export interface RegisteredFPC {
 export class FPCDeployer {
   private sponsoredFPCAddress: AztecAddress | null = null
 
-  constructor(
-    private wallet: ObsidionWallet,
-    private contractService: ContractService,
-  ) {}
+  constructor(private wallet: ObsidionWallet, private contractService: ContractService) {}
 
   /**
    * Deploy a new FPC contract
@@ -74,8 +71,7 @@ export class FPCDeployer {
       deployerAddress,
     ).send(deployOptions || { from: deployerAddress })
 
-    const fpc = await deployment.deployed()
-    const fpcAddress = fpc.address
+    const fpcAddress = deployment.address
 
     console.log(
       `FPC deployed for ${paymentType}: ${fpcAddress.toString()} (asset: ${assetAddress.toString()})`,
@@ -115,7 +111,10 @@ export class FPCDeployer {
    * @param sender - this is simulated, just for the sake of it :()
    * @returns Complete FPC details or undefined if not found
    */
-  async getFPC(paymentType: FPCPaymentType, sender: AztecAddress): Promise<RegisteredFPC | undefined> {
+  async getFPC(
+    paymentType: FPCPaymentType,
+    sender: AztecAddress,
+  ): Promise<RegisteredFPC | undefined> {
     // Get FPC address from ContractService
     const fpcContractName = getFPCContractName(paymentType)
     const fpcAddress = await this.contractService.getContractAddress(fpcContractName)
@@ -184,7 +183,7 @@ export class FPCDeployer {
     // Deploy the Sponsored FPC contract
     const deployment = SponsorFPCContract.deploy(this.wallet, artifact)
 
-    const sponsorFpc = await deployment.send(deployOptions || { from: deployerAddress }).deployed()
+    const sponsorFpc = await deployment.send(deployOptions || { from: deployerAddress })
     this.sponsoredFPCAddress = sponsorFpc.address
 
     // Get the contract instance
@@ -203,7 +202,10 @@ export class FPCDeployer {
     await this.wallet.pxe.registerContractClass(artifact)
 
     // Register with contract service for persistent storage
-    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, this.sponsoredFPCAddress)
+    await this.contractService.setContractAddress(
+      DEFAULT_CONTRACTS.sponsorFPC,
+      this.sponsoredFPCAddress,
+    )
 
     // Return the Sponsored FPC details
     return {
@@ -224,28 +226,28 @@ export class FPCDeployer {
 
   /**
    * Register Aztec's existing Sponsored FPC and get its payment method.
-   * 
+   *
    * This is used for bootstrapping on testnet/mainnet where we need to use
    * Aztec's existing Sponsored FPC to pay for deploying our own contracts
    * (including our own Sponsored FPC).
-   * 
+   *
    * Will be removed once Aztec stops deploying Sponsored FPC.
-   * Can't be usable in mainnet. 
-   * 
+   * Can't be usable in mainnet.
+   *
    * @returns SponsoredFeePaymentMethod for Aztec's existing Sponsored FPC
    */
   async registerAndGetExistingSponsoredFPC(): Promise<SponsoredFeePaymentMethod> {
     console.log("🔗 Registering Aztec's existing Sponsored FPC...")
-    
+
     const existingSponsoredFPCInstance = await getSponsoredFPCInstance()
     await this.wallet.pxe.registerContract({
       instance: existingSponsoredFPCInstance,
       artifact: SponsoredFPCContractArtifact,
     })
-    
+
     const paymentMethod = await getSponsoredFeePaymentMethod(this.wallet.pxe)
     console.log(`   Existing FPC registered: ${existingSponsoredFPCInstance.address.toString()}`)
-    
+
     return paymentMethod
   }
 }

@@ -13,10 +13,10 @@ import { retryUntil } from "@aztec/foundation/retry"
 import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { ObsidionTokenBridgeContract } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
-import type { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { sendEmptyTxs } from "@obsidion/sdk"
+import type { BaseAccount } from "@aztec/aztec.js/account"
 
 /**
  * Configuration for L2Claimer
@@ -69,7 +69,7 @@ export class L2Claimer {
 
   constructor(
     private wallet: ObsidionWalletBackend,
-    private adminAccount: AccountWithSecretKey,
+    private adminAccount: BaseAccount,
     config: L2ClaimerConfig,
   ) {
     this.config = {
@@ -198,7 +198,6 @@ export class L2Claimer {
         new Fr(params.messageLeafIndex),
       )
       .send(sendOptions)
-      .wait()
 
     this.logger.info(`Claim successful: ${tx.txHash.toString()}`)
     return tx
@@ -238,7 +237,6 @@ export class L2Claimer {
         new Fr(params.messageLeafIndex),
       )
       .send(sendOptions)
-      .wait()
 
     this.logger.info(`Claim successful: ${tx.txHash.toString()}`)
     return tx

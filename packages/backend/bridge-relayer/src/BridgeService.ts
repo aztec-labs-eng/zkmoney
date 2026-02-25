@@ -1,20 +1,26 @@
 /**
  * Bridge Service - Orchestrates the full L1→L2 bridging flow
- * 
+ *
  * This service combines L1 operations (via BridgeManager) and L2 operations
  * (via L2Claimer) to provide a complete CEX-style deposit experience.
- * 
+ *
  * Extends ServiceContractBase to provide L2 bridge contract deployment capabilities.
  */
 
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { BridgeManager, type SetupResult, type SetupSignatures, type SweepResult, type BridgeManagerConfig } from "@obsidion/l1-bridge"
+import {
+  BridgeManager,
+  type SetupResult,
+  type SetupSignatures,
+  type SweepResult,
+  type BridgeManagerConfig,
+} from "@obsidion/l1-bridge"
 import { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "./L2Claimer.js"
 import { ServiceContractBase, ObsidionTokenBridgeContract } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
-import type { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { TxReceipt } from "@aztec/stdlib/tx"
 import type { Chain } from "viem"
@@ -41,7 +47,7 @@ export interface BridgeServiceConfig {
 
 /**
  * Parameters for deploying the L2 bridge
- * 
+ *
  * Note: tokenAddress can be AztecAddress.ZERO initially. Use setToken() after
  * deploying the token contract with the bridge as minter.
  */
@@ -56,27 +62,27 @@ export interface DeployL2BridgeParams {
 
 /**
  * Bridge Service - Complete L1→L2 flow orchestration
- * 
+ *
  * Extends ServiceContractBase to provide L2 bridge contract deployment.
- * 
+ *
  * ## Flow
- * 
+ *
  * 1. **Deploy L2 Bridge** (one-time)
  *    - Deploy ObsidionTokenBridge contract on L2
  *    - Set bridge as minter on the L2 token contract
- * 
+ *
  * 2. **Setup (one-time per user)**
  *    - User signs EIP-7702 authorization + init params (client-side)
  *    - Relayer submits setup tx (sponsors gas)
- * 
+ *
  * 3. **Deposit (each deposit)**
  *    - User transfers ERC20 to deposit EOA
  *    - Relayer detects deposit and sweeps to portal
  *    - Relayer waits for L1→L2 message
  *    - Relayer claims tokens on L2
- * 
+ *
  * ## Security Model
- * 
+ *
  * - **L1**: User signs; relayer only sponsors gas
  * - **L2**: Relayer claims on user's behalf (permissionless with correct params)
  * - **Custody**: User's L1 EOA is controlled by their L2 secret key
@@ -86,16 +92,16 @@ export class BridgeService extends ServiceContractBase {
   private l2Claimer?: L2Claimer
   private serviceLogger: Logger
   private serviceConfig: BridgeServiceConfig
-  private adminAccount: AccountWithSecretKey
+  private adminAccount: BaseAccount
 
   constructor(
     config: BridgeServiceConfig,
     wallet: ObsidionWalletBackend,
-    adminAccount: AccountWithSecretKey,
+    adminAccount: BaseAccount,
   ) {
     // Initialize ServiceContractBase with "obsidionTokenBridge" as the contract name
     super("obsidionTokenBridge", wallet, undefined, adminAccount)
-    
+
     this.serviceConfig = config
     this.adminAccount = adminAccount
     this.serviceLogger = createLogger("BridgeService")
@@ -108,12 +114,12 @@ export class BridgeService extends ServiceContractBase {
 
   /**
    * Deploy the L2 bridge contract
-   * 
+   *
    * New deployment flow (mutable config):
    * 1. Deploy bridge with token=ZERO (or placeholder)
    * 2. Deploy token with bridge as minter
    * 3. Call setToken() to update bridge config
-   * 
+   *
    * @param params - Deployment parameters (admin, token, portal address)
    * @param sendOptions - Optional send options for the deployment transaction
    * @returns The deployed bridge contract
@@ -123,7 +129,7 @@ export class BridgeService extends ServiceContractBase {
     sendOptions?: SendInteractionOptions,
   ): Promise<ObsidionTokenBridgeContract> {
     const adminAddress = params.adminAddress ?? this.adminAccount.getAddress()
-    
+
     this.serviceLogger.info("Deploying L2 bridge contract...")
     this.serviceLogger.info(`  Admin: ${adminAddress.toString()}`)
     this.serviceLogger.info(`  Token: ${params.tokenAddress.toString()}`)
@@ -156,10 +162,10 @@ export class BridgeService extends ServiceContractBase {
 
   /**
    * Set the token address on the bridge (admin only)
-   * 
+   *
    * Use this after deploying the token with the bridge as minter.
    * This also initializes the L2Claimer with the token address.
-   * 
+   *
    * @param tokenAddress - The L2 token contract address
    * @param sendOptions - Optional send options
    * @returns Transaction receipt
@@ -169,20 +175,19 @@ export class BridgeService extends ServiceContractBase {
     sendOptions?: SendInteractionOptions,
   ): Promise<TxReceipt> {
     const bridge = await this.getBridgeContract()
-    
+
     this.serviceLogger.info(`Setting token on bridge to: ${tokenAddress.toString()}`)
-    
+
     const receipt = await bridge.methods
       .set_token(tokenAddress)
       .send(sendOptions ?? { from: this.adminAccount.getAddress() })
-      .wait()
-    
+
     this.serviceLogger.info(`Token set successfully: ${receipt.txHash.toString()}`)
 
     // Store token address and initialize L2Claimer
     this.tokenAddress = tokenAddress
     await this.initializeL2Claimer()
-    
+
     return receipt
   }
 
@@ -191,7 +196,7 @@ export class BridgeService extends ServiceContractBase {
 
   /**
    * Initialize L2 claimer after bridge deployment
-   * 
+   *
    * Note: This requires tokenAddress to be set. Call initializeL2Claimer()
    * after setToken() to ensure the claimer has the full config.
    */
@@ -223,7 +228,7 @@ export class BridgeService extends ServiceContractBase {
 
   /**
    * Initialize L2 claimer with a specific token address
-   * 
+   *
    * Use this when the token address is known (after deploying token).
    */
   async initializeL2ClaimerWithToken(tokenAddress: AztecAddress): Promise<void> {
@@ -269,7 +274,7 @@ export class BridgeService extends ServiceContractBase {
 
   /**
    * Get the deposit EOA address for a user
-   * 
+   *
    * @param secretKey The user's Aztec secret key
    * @param derivationIndex The EOA derivation index
    * @returns The deposit EOA address
@@ -280,9 +285,9 @@ export class BridgeService extends ServiceContractBase {
 
   /**
    * Create signatures for setting up a deposit EOA (client-side operation)
-   * 
+   *
    * PRIVACY: The recipientHash is computed off-chain. Only the hash goes on-chain.
-   * 
+   *
    * @param secretKey The user's Aztec secret key
    * @param aztecRecipient The L2 recipient address
    * @param derivationIndex The EOA derivation index
@@ -299,10 +304,10 @@ export class BridgeService extends ServiceContractBase {
   /**
    * Submit setup transaction (relayer operation)
    * Installs EIP-7702 delegation and initializes recipientHash
-   * 
+   *
    * PRIVACY: Only the recipientHash is sent on-chain. The raw L2 address
    * is never exposed in the transaction calldata.
-   * 
+   *
    * @param signatures The signatures from createSetupSignatures
    * @returns Setup result
    */
@@ -321,7 +326,7 @@ export class BridgeService extends ServiceContractBase {
 
   /**
    * Sweep tokens from deposit EOA to portal (relayer operation)
-   * 
+   *
    * @param eoaAddress The deposit EOA address
    * @returns Sweep result with messageLeafIndex for L2 claim
    */
@@ -363,7 +368,7 @@ export class BridgeService extends ServiceContractBase {
 
   /**
    * Claim bridged tokens on L2 (private balance)
-   * 
+   *
    * @param params Claim parameters
    * @param feePaymentMethod Optional fee payment method
    * @returns Transaction receipt
@@ -377,7 +382,7 @@ export class BridgeService extends ServiceContractBase {
 
   /**
    * Claim bridged tokens on L2 (public balance)
-   * 
+   *
    * @param params Claim parameters
    * @param feePaymentMethod Optional fee payment method
    * @returns Transaction receipt
@@ -395,10 +400,10 @@ export class BridgeService extends ServiceContractBase {
 
   /**
    * Process a complete deposit: sweep L1 + claim L2
-   * 
+   *
    * Use this after a user has deposited tokens to their deposit EOA.
    * The relayer detects the deposit and executes the full flow.
-   * 
+   *
    * @param eoaAddress The deposit EOA address
    * @param recipient The L2 recipient address
    * @param derivationIndex The EOA derivation index
@@ -449,7 +454,7 @@ export class BridgeService extends ServiceContractBase {
 
   /**
    * Complete setup for a new user and register them for future deposits
-   * 
+   *
    * @param secretKey The user's Aztec secret key
    * @param recipient The L2 recipient address
    * @param derivationIndex The EOA derivation index
