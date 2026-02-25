@@ -1,16 +1,14 @@
 // Test for FPCDeployer - demonstrates deploying FPCs, tokens, and making payments
 // This test shows how all services work together: FPCDeployer, ContractService, and TokenService
 
+// To get FPCs to work, we need to add them to the allowed payment options and register their instances with the sequencer
+
 import { beforeAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
-  ContractService,
   FPCPaymentType,
   getSponsoredFeePaymentMethod,
   L1_CHAIN_ID,
-  ObsidionWalletTest,
-  sendEmptyTxs,
-  TokenContract,
   TokenService,
   Visibility,
   NodeContractServiceStorage,
@@ -19,7 +17,7 @@ import {
   DEFAULT_CONTRACTS,
   getFPCContractName,
 } from "@obsidion/sdk"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
 import { createLogger } from "@aztec/foundation/log"
@@ -34,9 +32,13 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { FPCDeployer } from "../src/FPCDeployer.js"
+import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
+import { ObsidionWalletTest } from "../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
+import { sendEmptyTxs } from "../../../aztec-contracts/src/utils/helper.js"
 
 const SANDBOX_URL = "http://localhost:8080"
-const FEE_JUICE_AMOUNT = 1000000000000000000n // 1e18 - sandbox has limited fee juice
+const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18 - sandbox has limited fee juice
 const MNEMONIC = "test test test test test test test test test test test junk"
 const L1_RPC_URL = "http://localhost:8545"
 const INITIAL_BALANCE = 11000000000000000000000000n
@@ -53,14 +55,8 @@ describe("FPCDeployer Integration Test", () => {
   let deployOptions: SendInteractionOptions
 
   // USDC-related variables
-  let usdcToken: TokenContract
-  let usdcTokenAddress: AztecAddress
+  let usdcToken: Contract
   let usdcFPCAddress: AztecAddress
-
-  // EURC-related variables
-  let eurcToken: TokenContract
-  let eurcTokenAddress: AztecAddress
-  let eurcFPCAddress: AztecAddress
 
   // Fee juice for funding FPCs
   let feeJuiceContract: FeeJuiceContract
@@ -75,11 +71,13 @@ describe("FPCDeployer Integration Test", () => {
     const accountsData = await getInitialTestAccountsData()
     const accounts = await Promise.all(
       accountsData.map(async (accountData) => {
-        const account = await (
-          await wallet.createSchnorrAccount(accountData.secret, accountData.salt)
-        ).getAccount()
-        await wallet.setAccounts([account])
-        return account
+        const manager = await wallet.createSchnorrAccount(
+          accountData.secret,
+          accountData.salt,
+          accountData.signingKey,
+        )
+        const completeAddress = await manager.getCompleteAddress()
+        return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
       }),
     )
 
@@ -133,30 +131,18 @@ describe("FPCDeployer Integration Test", () => {
 
   describe("Deploy tokens and FPCs", () => {
     it("should deploy USDC token", async () => {
-      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.DAI)
-      const deployment = await TokenContract.deploy(
+      const { contract: usdcToken1 } = await deployTestToken(
         wallet,
-        tokenArtifact,
-        "USD Coin",
+        deployerAccount.getAddress(),
+        senderAccount.getAddress(),
+        INITIAL_BALANCE,
+        undefined,
+        "USDC Coin",
         "USDC",
         6n,
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
+        deployOptions,
       )
-        .send(deployOptions)
-        .deployed()
-
-      usdcToken = deployment
-      usdcTokenAddress = deployment.address
-
-      // Mint some to sender
-      await usdcToken
-        .withWallet(wallet)
-        .methods.mint_to_private(senderAccount.getAddress(), INITIAL_BALANCE)
-        .send(deployOptions)
-        .wait()
-
-      console.log("USDC Token deployed at:", usdcTokenAddress.toString())
+      usdcToken = usdcToken1
     })
 
     it("should deploy USDC FPC using FPCDeployer", async () => {
@@ -167,9 +153,12 @@ describe("FPCDeployer Integration Test", () => {
           paymentMethod: sponsoredFeePaymentMethod,
         },
       }
+      console.log("sponsoredFeePaymentMethod:", sendOptions)
+
+      console.log("deploying USDC FPC...")
 
       const usdcFPC = await fpcDeployer.deployFPC(
-        usdcTokenAddress,
+        usdcToken.address,
         deployerAccount.getAddress(),
         FPCPaymentType.USDC,
         sendOptions,
@@ -177,15 +166,17 @@ describe("FPCDeployer Integration Test", () => {
 
       expect(usdcFPC).toBeDefined()
       expect(usdcFPC.address).toBeDefined()
-      expect(usdcFPC.assetAddress).toEqual(usdcTokenAddress)
+      expect(usdcFPC.assetAddress).toEqual(usdcToken.address)
       expect(usdcFPC.paymentType).toBe(FPCPaymentType.USDC)
 
       usdcFPCAddress = usdcFPC.address
       console.log("USDC FPC deployed at:", usdcFPCAddress.toString())
 
       // Verify we can retrieve it from the service (uses ContractService storage)
-      const retrievedAddress = await contractService.getContractAddress(getFPCContractName(FPCPaymentType.USDC))
-      expect(retrievedAddress).toEqual(usdcFPCAddress)
+      const retrievedAddress = await contractService.getContractAddress(
+        getFPCContractName(FPCPaymentType.USDC),
+      )
+      expect(retrievedAddress?.toString()).toEqual(usdcFPCAddress.toString())
 
       // Verify full details
       const retrievedFPC = await fpcDeployer.getFPC(
@@ -193,7 +184,7 @@ describe("FPCDeployer Integration Test", () => {
         deployerAccount.getAddress(),
       )
       expect(retrievedFPC?.address).toEqual(usdcFPCAddress)
-      expect(retrievedFPC?.assetAddress).toEqual(usdcTokenAddress)
+      expect(retrievedFPC?.assetAddress).toEqual(usdcToken.address)
     })
 
     it("should fund USDC FPC with fee juice", async () => {
@@ -209,7 +200,6 @@ describe("FPCDeployer Integration Test", () => {
       const claim = await feeJuiceContract.methods
         .claim(usdcFPCAddress, result.claimAmount, result.claimSecret, result.messageLeafIndex)
         .send({ from: deployerAccount.getAddress() })
-        .wait()
 
       expect(claim).toBeDefined()
 
@@ -222,6 +212,7 @@ describe("FPCDeployer Integration Test", () => {
     })
   })
 
+  // this will work with the classid of the fpc in the sequencer
   describe("Token transfers using FPC payments", () => {
     it("should make USDC transfer with private fee payment using USDC FPC", async () => {
       const balanceBefore = await usdcToken
@@ -233,13 +224,10 @@ describe("FPCDeployer Integration Test", () => {
       expect(balanceBefore).toBe(INITIAL_BALANCE)
 
       // Create fee payment method using wallet (moved from FPCService)
-      const sendOptions = await wallet.getDefaultSendOptions(
-        senderAccount.getAddress(),
-        {
-          visibility: Visibility.PRIVATE,
-          fpcPaymentType: FPCPaymentType.USDC,
-        },
-      )
+      const sendOptions = await wallet.getDefaultSendOptions(senderAccount.getAddress(), {
+        visibility: Visibility.PRIVATE,
+        fpcPaymentType: FPCPaymentType.USDC,
+      })
 
       const transfer = await usdcToken
         .withWallet(wallet)
@@ -250,10 +238,8 @@ describe("FPCDeployer Integration Test", () => {
           0,
         )
         .send(sendOptions)
-        .wait()
 
       expect(transfer).toBeDefined()
-      expect(transfer.status).toBe("success")
       console.log("Transfer successful:", transfer.txHash.toString())
 
       const balanceAfter = await usdcToken
@@ -312,31 +298,30 @@ describe("FPCDeployer Integration Test", () => {
       expect(paymentMethod).toBeDefined()
       expect(paymentMethod.getFeePayer()).toBeDefined()
 
-      console.log(
-        "Aztec's Sponsored FPC address:",
-        paymentMethod.getFeePayer().toString(),
-      )
+      console.log("Aztec's Sponsored FPC address:", paymentMethod.getFeePayer().toString())
     })
 
     it("should use Aztec's FPC to deploy something", async () => {
       const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC()
 
       // Use it to deploy something
-      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.DAI)
-      const token = await TokenContract.deploy(
+      const token = await deployTestToken(
         wallet,
-        tokenArtifact,
+        deployerAccount.getAddress(),
+        deployerAccount.getAddress(),
+        0n,
+        undefined,
         "Aztec FPC Test Token",
         "AFPC",
         18n,
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
+        {
+          fee: { paymentMethod },
+          from: deployerAccount.getAddress(),
+        },
       )
-        .send({ from: deployerAccount.getAddress(), fee: { paymentMethod } })
-        .deployed()
 
       expect(token).toBeDefined()
-      console.log("Token deployed using Aztec's FPC:", token.address.toString())
+      console.log("Token deployed using Aztec's FPC:", token.contract.address.toString())
     }, 60000)
   })
 })

@@ -15,6 +15,7 @@ import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/Sponsored
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ObsidionWallet } from "../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
 import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
+import { fetchAcceptedAsset } from "../../../aztec-contracts/src/feePaymentMethod/fetchAsset.js"
 
 /**
  * Registered FPC contract details
@@ -62,6 +63,7 @@ export class FPCDeployer {
   ): Promise<RegisteredFPC> {
     // Get the FPC artifact from contract service
     const artifact = await this.contractService.getArtifactForContract("fpcContract")
+    console.log("artifact:")
 
     // Deploy the FPC contract
     const deployment = await FPCContract.deploy(
@@ -70,6 +72,8 @@ export class FPCDeployer {
       assetAddress,
       deployerAddress,
     ).send(deployOptions || { from: deployerAddress })
+
+    console.log("deployment:")
 
     const fpcAddress = deployment.address
 
@@ -133,10 +137,8 @@ export class FPCDeployer {
       }
 
       // Get the accepted asset by calling the FPC contract
-      const fpcContract = FPCContract.at(fpcAddress, artifact, this.wallet)
-      const assetAddress = await fpcContract.methods.get_accepted_asset().simulate({
-        from: sender,
-      })
+      // TODO: make this for public too
+      const assetAddress = await fetchAcceptedAsset(this.wallet, fpcAddress, sender)
 
       return {
         address: fpcAddress,
