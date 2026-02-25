@@ -5,24 +5,30 @@ import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { NoteLogSource } from "./dataSource.js"
 import {
   buildReceiptPayload,
+  buildSenderChangePayload,
   pubKeyFromHex,
   ecdsaSigFromHex,
   verifyReceiptSignature,
   verifySenderKeyHashConsistency,
+  computeSenderKeyHash,
+  isSentinelSenderChangeEvent,
+  type DecodedSenderChangeEvent,
 } from "./receiptCrypto.js"
 import {
   AuthoritativeStatus,
   type BalanceResult,
+  type DepositRecord,
+  DepositRecordSchema,
+  type L1DepositEvent,
   type NoteAnnotation,
   NoteAnnotationSchema,
   NoteLiveness,
+  type NoteFacts,
   ProvenanceType,
   type ReceiptRecord,
   ReceiptRecordSchema,
-  type ReconcileResult,
-  type TransactionRecord,
-  TransactionRecordSchema,
-  TransferVerificationStatus,
+  type RehydrateDepositResult,
+  type RehydrateResult,
 } from "./types.js"
 
 // ---------------------------------------------------------------------------
@@ -37,8 +43,8 @@ function receiptKey(noteHashInner: string): string {
   return noteHashInner
 }
 
-function transactionKey(recipientNoteHashInner: string): string {
-  return recipientNoteHashInner
+function depositKey(messageKey: string, messageLeafIndex: bigint | string): string {
+  return `${messageKey}:${messageLeafIndex}`
 }
 
 // ---------------------------------------------------------------------------
@@ -49,12 +55,14 @@ export interface LocalLedgerDbOpts {
   scope?: AztecAddress
   token?: AztecAddress
   recipientUserId?: string
+  /** Expected sender key hash (Fr hex) for verifying SenderChangeEvent signatures. */
+  senderKeyHash?: string
 }
 
 export class LocalLedgerDb {
   private readonly annotations: AztecAsyncMap<string, NoteAnnotation>
   private readonly receipts: AztecAsyncMap<string, ReceiptRecord>
-  private readonly transactions: AztecAsyncMap<string, TransactionRecord>
+  private readonly deposits: AztecAsyncMap<string, DepositRecord>
 
   constructor(
     private readonly store: AztecAsyncKVStore,
@@ -66,7 +74,7 @@ export class LocalLedgerDb {
 
     this.annotations = store.openMap<string, NoteAnnotation>(`ll:note_annotations:${prefix}`)
     this.receipts = store.openMap<string, ReceiptRecord>(`ll:receipts:${prefix}`)
-    this.transactions = store.openMap<string, TransactionRecord>(`ll:transactions:${prefix}`)
+    this.deposits = store.openMap<string, DepositRecord>(`ll:deposits:${prefix}`)
   }
 
   // -----------------------------------------------------------------------
@@ -121,7 +129,9 @@ export class LocalLedgerDb {
     await this.transactions.set(transactionKey(record.recipientNoteHashInner), record)
   }
 
-  async getTransactionRecord(recipientNoteHashInner: string): Promise<TransactionRecord | undefined> {
+  async getTransactionRecord(
+    recipientNoteHashInner: string,
+  ): Promise<TransactionRecord | undefined> {
     const raw = await this.transactions.getAsync(transactionKey(recipientNoteHashInner))
     if (!raw) return undefined
     return TransactionRecordSchema.parse(raw)
@@ -155,11 +165,7 @@ export class LocalLedgerDb {
    *
    * Throws on any binding or signature failure.
    */
-  async markNoteAuthoritativeByReceipt(args: {
-    noteIndex: bigint
-  }): Promise<void> {
-    // --- Validation (outside transaction) ---
-
+  async markNoteAuthoritativeByReceipt(args: { noteIndex: bigint }): Promise<void> {
     const note = await this.findNoteOrThrow(args.noteIndex)
 
     const receipt = await this.receipts.getAsync(receiptKey(note.noteHashInner))
@@ -167,7 +173,6 @@ export class LocalLedgerDb {
       throw new Error(`Receipt not found for noteHashInner: ${note.noteHashInner}`)
     }
 
-    // Already-annotated guard (idempotent if already receipt-annotated)
     const existing = await this.annotations.getAsync(annotationKey(note.noteHashInner))
     if (existing) {
       if (existing.provenanceType === ProvenanceType.Receipt) {
@@ -213,8 +218,6 @@ export class LocalLedgerDb {
       throw new Error("pubkey ↔ senderKeyHash consistency check failed")
     }
 
-    // --- Write (inside transaction) ---
-
     const annotation: NoteAnnotation = {
       noteHashInner: note.noteHashInner,
       authoritativeStatus: AuthoritativeStatus.Authoritative,
@@ -229,10 +232,15 @@ export class LocalLedgerDb {
   }
 
   /**
-   * Mark a note as authoritative deposit (by caller intent).
-   * For v0, no L1 event binding is required.
+   * Mark a note as authoritative deposit.
+   *
+   * If `depositKey` is provided, the corresponding `DepositRecord` is updated
+   * with the linked `noteHashInner` for traceability back to the L1 event.
    */
-  async markNoteAuthoritativeDeposit(args: { noteIndex: bigint }): Promise<void> {
+  async markNoteAuthoritativeDeposit(args: {
+    noteIndex: bigint
+    depositKey?: string
+  }): Promise<void> {
     const note = await this.findNoteOrThrow(args.noteIndex)
 
     const annotation: NoteAnnotation = {
@@ -242,144 +250,304 @@ export class LocalLedgerDb {
       decidedAtCheckpoint: note.l2BlockNumber,
       noteIndex: note.noteIndex.toString(),
     }
-    await this.annotations.set(annotationKey(note.noteHashInner), annotation)
-  }
-
-  /**
-   * Mark a note as a change note (authoritative, self-produced).
-   *
-   * Requires a `recipientNoteHashInner` linking to a previously recorded `TransactionRecord`.
-   * Performs an accounting audit: `inputTotal === transferAmount + changeAmount`.
-   * Also verifies that input notes have been nullified (best-effort).
-   */
-  async markNoteChangeNote(args: {
-    noteIndex: bigint
-    recipientNoteHashInner: string
-  }): Promise<void> {
-    const record = await this.transactions.getAsync(transactionKey(args.recipientNoteHashInner))
-    if (!record) {
-      throw new Error(`Transaction record not found: recipientNoteHashInner=${args.recipientNoteHashInner}`)
-    }
-
-    const note = await this.findNoteOrThrow(args.noteIndex)
-
-    const expectedChange = BigInt(record.expectedChange)
-    if (note.amount !== expectedChange) {
-      throw new Error(
-        `Change amount mismatch: expected=${expectedChange} actual=${note.amount}`,
-      )
-    }
-
-    // Best-effort: verify input notes are nullified (requires getNoteByHash)
-    if (this.noteSource.getNoteByHash) {
-      for (const inputHash of record.inputNoteHashes) {
-        const inputNote = await this.noteSource.getNoteByHash(inputHash, {
-          token: this.opts.token!,
-          scope: this.opts.scope!,
-        })
-        if (inputNote && inputNote.status !== NoteLiveness.Nullified) {
-          throw new Error(
-            `Input note not nullified: hash=${inputHash} status=${inputNote.status}`,
-          )
-        }
-      }
-    }
-
-    const annotation: NoteAnnotation = {
-      noteHashInner: note.noteHashInner,
-      authoritativeStatus: AuthoritativeStatus.Authoritative,
-      provenanceType: ProvenanceType.ChangeDerived,
-      decidedAtCheckpoint: note.l2BlockNumber,
-      noteIndex: note.noteIndex.toString(),
-    }
 
     await this.store.transactionAsync(async () => {
       await this.annotations.set(annotationKey(note.noteHashInner), annotation)
-      await this.transactions.set(transactionKey(args.recipientNoteHashInner), {
-        ...record,
-        status: TransferVerificationStatus.Verified,
-        changeNoteHashInner: note.noteHashInner,
-        verifiedAtBlock: note.l2BlockNumber,
-      })
+
+      if (args.depositKey) {
+        const existing = await this.deposits.getAsync(args.depositKey)
+        if (existing) {
+          await this.deposits.set(args.depositKey, {
+            ...existing,
+            noteHashInner: note.noteHashInner,
+          })
+        }
+      }
     })
   }
 
   // -----------------------------------------------------------------------
-  // Reconciliation (deferred catch-up on app relaunch)
+  // Deposits
   // -----------------------------------------------------------------------
 
+  /** Store or update a deposit record. Keyed by `depositKey` (messageKey:messageLeafIndex). */
+  async upsertDeposit(record: DepositRecord): Promise<void> {
+    DepositRecordSchema.parse(record)
+    await this.deposits.set(record.depositKey, record)
+  }
+
+  async getDeposit(key: string): Promise<DepositRecord | undefined> {
+    const raw = await this.deposits.getAsync(key)
+    if (!raw) return undefined
+    return DepositRecordSchema.parse(raw)
+  }
+
+  /** Update the L2 claim tx hash on an existing deposit record. */
+  async linkDepositToClaimTx(key: string, l2ClaimTxHash: string): Promise<void> {
+    const record = await this.deposits.getAsync(key)
+    if (!record) throw new Error(`Deposit not found: ${key}`)
+    await this.deposits.set(key, { ...record, l2ClaimTxHash })
+  }
+
   /**
-   * Process all `TransactionRecord` entries with `status === "pending"`.
-   * For each, find a matching unannotated change note candidate and run
-   * the full `markNoteChangeNote` validation.
+   * Re-annotate deposit notes from L1 `DepositToAztecPrivate` events.
    *
-   * Call on app launch / resume to verify change notes whose transactions
-   * mined while the app was closed.
+   * Heuristic matching: for each L1 deposit event, find an un-annotated L2 note
+   * with matching amount, paired chronologically (earliest L1 event → earliest L2 note).
+   *
+   * Designed for full-reload scenarios where stored `DepositRecord`s may be lost.
    */
-  async reconcilePendingTransfers(): Promise<ReconcileResult> {
-    const result: ReconcileResult = { verified: 0, stillPending: 0, failed: 0 }
+  async rehydrateDepositNotes(args: {
+    l1Events: L1DepositEvent[]
+  }): Promise<RehydrateDepositResult> {
+    const result: RehydrateDepositResult = { matched: 0, unmatched: 0, alreadyAnnotated: 0 }
     const allNotes = await this.fetchNotes()
 
-    const pendingRecords: TransactionRecord[] = []
-    for await (const [, record] of this.transactions.entriesAsync()) {
-      if (record.status === TransferVerificationStatus.Pending) {
-        pendingRecords.push(record)
+    const activeUnannotated: NoteFacts[] = []
+    for (const note of allNotes) {
+      if (note.status !== NoteLiveness.Active) continue
+      const ann = await this.annotations.getAsync(annotationKey(note.noteHashInner))
+      if (ann) {
+        continue
+      }
+      activeUnannotated.push(note)
+    }
+
+    // Group L1 events by amount, sorted by l1BlockNumber within each group
+    const eventsByAmount = new Map<string, L1DepositEvent[]>()
+    for (const evt of [...args.l1Events].sort((a, b) =>
+      Number(a.l1BlockNumber - b.l1BlockNumber),
+    )) {
+      const key = evt.amount.toString()
+      if (!eventsByAmount.has(key)) eventsByAmount.set(key, [])
+      eventsByAmount.get(key)!.push(evt)
+    }
+
+    // Group un-annotated notes by amount, sorted by l2BlockNumber within each group
+    const notesByAmount = new Map<string, NoteFacts[]>()
+    for (const note of [...activeUnannotated].sort((a, b) => a.l2BlockNumber - b.l2BlockNumber)) {
+      const key = note.amount.toString()
+      if (!notesByAmount.has(key)) notesByAmount.set(key, [])
+      notesByAmount.get(key)!.push(note)
+    }
+
+    // Pair 1:1 by amount, chronological order
+    for (const [amountStr, events] of eventsByAmount) {
+      const notes = notesByAmount.get(amountStr) ?? []
+
+      for (let i = 0; i < events.length; i++) {
+        const evt = events[i]!
+        const note = notes[i]
+        if (!note) {
+          result.unmatched++
+          continue
+        }
+
+        const dKey = depositKey(evt.messageKey, evt.messageLeafIndex)
+        const depositRec: DepositRecord = {
+          depositKey: dKey,
+          l1BlockNumber: evt.l1BlockNumber.toString(),
+          amount: evt.amount.toString(),
+          messageKey: evt.messageKey,
+          messageLeafIndex: evt.messageLeafIndex.toString(),
+          claimSecretHash: evt.secretHashForL2MessageConsumption,
+          noteHashInner: note.noteHashInner,
+        }
+        await this.deposits.set(dKey, depositRec)
+
+        const annotation: NoteAnnotation = {
+          noteHashInner: note.noteHashInner,
+          authoritativeStatus: AuthoritativeStatus.Authoritative,
+          provenanceType: ProvenanceType.Deposit,
+          decidedAtCheckpoint: note.l2BlockNumber,
+          noteIndex: note.noteIndex.toString(),
+        }
+        await this.annotations.set(annotationKey(note.noteHashInner), annotation)
+        result.matched++
       }
     }
 
-    // Track which noteHashInners have been claimed during this reconciliation
-    // pass to avoid matching the same change note to two pending records.
-    const claimed = new Set<string>()
+    return result
+  }
 
-    for (const record of pendingRecords) {
-      const expectedChange = BigInt(record.expectedChange)
+  // -----------------------------------------------------------------------
+  // SenderChangeEvent-based change note annotation
+  // -----------------------------------------------------------------------
 
-      // Find unannotated active notes matching expectedChange that have no receipt
-      const candidates = []
-      for (const note of allNotes) {
-        if (note.status !== NoteLiveness.Active) continue
-        if (note.amount !== expectedChange) continue
-        if (claimed.has(note.noteHashInner)) continue
+  /**
+   * Verify and annotate a sender's change note using a decoded `SenderChangeEvent`.
+   *
+   * Algorithm:
+   *  1. Verify ECDSA P256 signature over the sender-change payload.
+   *  2. Verify pubkey ↔ senderKeyHash consistency (if configured).
+   *  3. Locate the change note deterministically by `(txHash, noteRandomness)`.
+   *  4. Annotate as `ChangeDerived`.
+   *
+   * Returns the matched note on success, or `undefined` if no note matched yet
+   * (pending — note may not have synced to PXE yet).
+   */
+  async markChangeNoteAuthoritativeBySenderChangeEvent(args: {
+    decoded: DecodedSenderChangeEvent
+    meta: { txHash: string }
+  }): Promise<NoteFacts | undefined> {
+    const { decoded, meta } = args
 
-        const hasReceipt = await this.receipts.getAsync(receiptKey(note.noteHashInner))
-        if (hasReceipt) continue
+    // Sentinel event from a zero-change transfer (all-zero crypto blob).
+    if (isSentinelSenderChangeEvent(decoded)) {
+      return undefined
+    }
 
-        const existing = await this.annotations.getAsync(annotationKey(note.noteHashInner))
-        if (existing) continue
+    const senderKeyHash = await computeSenderKeyHash(decoded.senderPubKey)
 
-        candidates.push(note)
+    const payload = buildSenderChangePayload({
+      recipientNoteHashInner: decoded.recipientNoteHashInner,
+      transferAmount: decoded.transferAmount,
+      noteRandomness: decoded.noteRandomness,
+      senderTpkMHash: decoded.senderTpkMHash,
+      senderKeyHash,
+      l1BlockNumber: decoded.l1BlockNumber,
+    })
+
+    const sigValid = await verifyReceiptSignature(payload, decoded.senderPubKey, decoded.ecdsaSig)
+    if (!sigValid) {
+      throw new Error("SenderChangeEvent ECDSA P256 signature verification failed")
+    }
+
+    if (this.opts.senderKeyHash) {
+      const hashValid = await verifySenderKeyHashConsistency(
+        decoded.senderPubKey,
+        Fr.fromString(this.opts.senderKeyHash),
+      )
+      if (!hashValid) {
+        throw new Error("SenderChangeEvent pubkey ↔ senderKeyHash consistency check failed")
       }
+    }
 
-      if (candidates.length === 0) {
-        result.stillPending++
-        continue
+    const allNotes = await this.fetchNotes()
+    const changeNote = allNotes.find(
+      (n) =>
+        n.status === NoteLiveness.Active &&
+        n.txHash === meta.txHash &&
+        n.noteRandomness === decoded.noteRandomness.toString(),
+    )
+
+    if (!changeNote) {
+      return undefined
+    }
+
+    const existing = await this.annotations.getAsync(annotationKey(changeNote.noteHashInner))
+    if (existing) {
+      if (existing.provenanceType === ProvenanceType.ChangeDerived) {
+        return changeNote
       }
+      throw new Error(
+        `Note already annotated: hash=${changeNote.noteHashInner} provenance=${existing.provenanceType}`,
+      )
+    }
 
-      // Disambiguation: prefer candidate whose block contains a nullified input
-      let match = candidates[0]!
-      if (candidates.length > 1) {
-        const betterMatch = candidates.find((c) => {
-          return allNotes.some(
-            (n) =>
-              record.inputNoteHashes.includes(n.noteHashInner) &&
-              n.status === NoteLiveness.Nullified,
-          )
-        })
-        if (betterMatch) match = betterMatch
+    const annotation: NoteAnnotation = {
+      noteHashInner: changeNote.noteHashInner,
+      authoritativeStatus: AuthoritativeStatus.Authoritative,
+      provenanceType: ProvenanceType.ChangeDerived,
+      decidedAtCheckpoint: changeNote.l2BlockNumber,
+      noteIndex: changeNote.noteIndex.toString(),
+    }
+
+    await this.store.transactionAsync(async () => {
+      await this.annotations.set(annotationKey(changeNote.noteHashInner), annotation)
+    })
+
+    return changeNote
+  }
+
+  // -----------------------------------------------------------------------
+  // Per-transaction value-conservation audit
+  // -----------------------------------------------------------------------
+
+  /**
+   * Verify conservation for a single transaction:
+   *   sum(spent_inputs) == sum(transferAmount across sender events) + sum(change note amounts)
+   *
+   * @param txHash - The transaction hash to audit.
+   * @param senderEvents - All decoded `SenderChangeEvent`s in this tx (from the sender's perspective).
+   *
+   * Throws if conservation is violated.
+   */
+  async auditTxConservation(args: {
+    txHash: string
+    senderEvents: Array<{ decoded: DecodedSenderChangeEvent }>
+    txNullifiers: string[]
+  }): Promise<void> {
+    const allNotes = await this.fetchNotes()
+
+    // S: sum of amounts of notes whose siloedNullifier matches a tx nullifier
+    const nullifierSet = new Set(args.txNullifiers)
+    let spentInputSum = 0n
+    for (const note of allNotes) {
+      if (nullifierSet.has(note.siloedNullifier)) {
+        spentInputSum += note.amount
       }
+    }
 
+    // T: sum of transferAmount across all SenderChangeEvents in this tx
+    let transferSum = 0n
+    for (const evt of args.senderEvents) {
+      transferSum += evt.decoded.transferAmount
+    }
+
+    // C: sum of change note amounts located by (txHash, noteRandomness)
+    let changeSum = 0n
+    for (const evt of args.senderEvents) {
+      const changeNote = allNotes.find(
+        (n) =>
+          n.txHash === args.txHash &&
+          n.noteRandomness === evt.decoded.noteRandomness.toString() &&
+          n.status === NoteLiveness.Active,
+      )
+      if (changeNote) {
+        changeSum += changeNote.amount
+      }
+    }
+
+    if (spentInputSum !== transferSum + changeSum) {
+      throw new Error(
+        `Conservation violation: spent=${spentInputSum} != transfer=${transferSum} + change=${changeSum} (tx=${args.txHash})`,
+      )
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Full-reload rehydration
+  // -----------------------------------------------------------------------
+
+  /**
+   * Re-annotate sender change notes from on-chain `SenderChangeEvent`s.
+   *
+   * Designed for full-reload scenarios (PXE + KV wiped, re-synced from chain).
+   * Fetches all sender-change events in the given block range, verifies each,
+   * and tries to locate + annotate the corresponding change note.
+   */
+  async rehydrateSenderChangeNotes(args: {
+    events: Array<{
+      decoded: DecodedSenderChangeEvent
+      meta: { txHash: string; l2BlockNumber: number }
+    }>
+  }): Promise<RehydrateResult> {
+    const result: RehydrateResult = { annotated: 0, pending: 0, failed: 0 }
+
+    for (const event of args.events) {
       try {
-        await this.markNoteChangeNote({
-          noteIndex: match.noteIndex,
-          recipientNoteHashInner: record.recipientNoteHashInner,
+        const note = await this.markChangeNoteAuthoritativeBySenderChangeEvent({
+          decoded: event.decoded,
+          meta: { txHash: event.meta.txHash },
         })
-        claimed.add(match.noteHashInner)
-        result.verified++
+
+        if (note) {
+          result.annotated++
+        } else {
+          result.pending++
+        }
       } catch {
-        await this.transactions.set(transactionKey(record.recipientNoteHashInner), {
-          ...record,
-          status: TransferVerificationStatus.Failed,
-        })
         result.failed++
       }
     }
@@ -404,21 +572,6 @@ export class LocalLedgerDb {
       for await (const [key, ann] of this.annotations.entriesAsync()) {
         if (ann.decidedAtCheckpoint > blockNumber) {
           await this.annotations.delete(key)
-        }
-      }
-
-      for await (const [key, record] of this.transactions.entriesAsync()) {
-        if (
-          record.status === TransferVerificationStatus.Verified &&
-          record.verifiedAtBlock !== undefined &&
-          record.verifiedAtBlock > blockNumber
-        ) {
-          await this.transactions.set(key, {
-            ...record,
-            status: TransferVerificationStatus.Pending,
-            changeNoteHashInner: undefined,
-            verifiedAtBlock: undefined,
-          })
         }
       }
     })

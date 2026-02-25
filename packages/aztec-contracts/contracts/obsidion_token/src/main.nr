@@ -34,6 +34,20 @@ pub contract ObsidionToken {
         crypto_e: Field,
     }
 
+    #[event]
+    struct SenderChangeEvent {
+        recipient_note_hash_inner: Field,
+        transfer_amount: Field,
+        note_randomness: Field,
+        sender_tpk_m_hash: Field,
+        l1_block_number: Field,
+        crypto_a: Field,
+        crypto_b: Field,
+        crypto_c: Field,
+        crypto_d: Field,
+        crypto_e: Field,
+    }
+
     global INITIAL_TRANSFER_CALL_MAX_NOTES: u32 = 2;
     global RECURSIVE_TRANSFER_CALL_MAX_NOTES: u32 = 8;
 
@@ -69,9 +83,10 @@ pub contract ObsidionToken {
 
     /// Transfer tokens from private balance to another private balance.
     ///
-    /// `note_randomness`: caller-provided randomness for the recipient's note so the sender can
-    /// precompute `note_hash_inner` and bind it into a receipt signed before execution.
-    /// Also used as the capsule slot key for the encrypted receipt data.
+    /// `note_randomness`: caller-provided randomness reused for both the recipient note and
+    /// the change note, so the sender can precompute both `note_hash_inner` values and bind
+    /// the recipient's into a receipt signed before execution.
+    /// Also used as the capsule slot key for the merged 16-field transfer capsule.
     #[external("private")]
     fn transfer_private_to_private(
         from: AztecAddress,
@@ -87,35 +102,55 @@ pub contract ObsidionToken {
         _validate_from_private::<5>(self.context, from);
         assert(!from.eq(to), "no self-send");
 
-        self.internal._decrease_private_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
+        self.internal._decrease_private_balance_with_change_randomness(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES, note_randomness);
         self.internal._increase_private_balance_with_randomness(
             to, amount, note_randomness,
         );
 
         // Safety: capsule data is unconstrained oracle input; correctness is enforced by the
         // app's "only honor if note + receipt both exist and match" policy.
-        let receipt_data: [Field; 10] = unsafe {
-            let opt: Option<[Field; 10]> = capsules::load(self.address, note_randomness);
-            assert(opt.is_some(), "missing receipt capsule");
+        //
+        // Single merged capsule (16 fields) at slot = note_randomness.
+        // Layout: [0] noteHashInner, [1] amount, [2] recipientUserId, [3] noteRandomness,
+        //         [4] senderTpkMHash, [5] l1BlockNumber, [6-10] receipt crypto, [11-15] sender crypto.
+        // For zero-change transfers, [11-15] are all zeros (sentinel).
+        let data: [Field; 16] = unsafe {
+            let opt: Option<[Field; 16]> = capsules::load(self.address, note_randomness);
+            assert(opt.is_some(), "missing transfer capsule");
             opt.unwrap()
         };
 
         let receipt_event = ReceiptEvent {
-            note_hash_inner: receipt_data[0],
-            amount: receipt_data[1],
-            recipient_user_id: receipt_data[2],
-            sender_tpk_m_hash: receipt_data[3],
-            l1_block_number: receipt_data[4],
-            crypto_a: receipt_data[5],
-            crypto_b: receipt_data[6],
-            crypto_c: receipt_data[7],
-            crypto_d: receipt_data[8],
-            crypto_e: receipt_data[9],
+            note_hash_inner: data[0],
+            amount: data[1],
+            recipient_user_id: data[2],
+            sender_tpk_m_hash: data[4],
+            l1_block_number: data[5],
+            crypto_a: data[6],
+            crypto_b: data[7],
+            crypto_c: data[8],
+            crypto_d: data[9],
+            crypto_e: data[10],
         };
 
         self.emit(receipt_event).deliver_to(to, MessageDelivery.UNCONSTRAINED_ONCHAIN);
 
         debug_log_format("[TRANSFER] emitted encrypted receipt event, counter: {}", [self.context.side_effect_counter as Field]);
+
+        let sender_event = SenderChangeEvent {
+            recipient_note_hash_inner: data[0],
+            transfer_amount: data[1],
+            note_randomness: data[3],
+            sender_tpk_m_hash: data[4],
+            l1_block_number: data[5],
+            crypto_a: data[11],
+            crypto_b: data[12],
+            crypto_c: data[13],
+            crypto_d: data[14],
+            crypto_e: data[15],
+        };
+
+        self.emit(sender_event).deliver_to(from, MessageDelivery.UNCONSTRAINED_ONCHAIN);
 
         // Safety: best-effort cleanup to prevent accidental reuse.
         unsafe { capsules::delete(self.address, note_randomness) };
@@ -197,6 +232,23 @@ pub contract ObsidionToken {
 
         let change = subtracted - amount;
         self.storage.private_balances.at(account).add(change).deliver(MessageDelivery.CONSTRAINED_ONCHAIN);
+    }
+
+    /// Like `_decrease_private_balance` but creates the change note with caller-provided
+    /// randomness so the sender can precompute `changeNoteHashInner` for accounting verification.
+    /// `add_with_randomness` is a no-op when change == 0 (no note created).
+    #[internal("private")]
+    fn _decrease_private_balance_with_change_randomness(
+        account: AztecAddress,
+        amount: u128,
+        max_notes: u32,
+        change_randomness: Field,
+    ) {
+        let subtracted = self.storage.private_balances.at(account).try_sub(amount, max_notes);
+        assert(subtracted >= amount, "Balance too low");
+
+        let change = subtracted - amount;
+        self.storage.private_balances.at(account).add_with_randomness(change, change_randomness);
     }
 
     /// Validates that the caller possesses authwit from the `from` address or the caller is the `from` address.

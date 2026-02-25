@@ -9,8 +9,7 @@ export const AuthoritativeStatus = {
   NonAuthoritative: "non_authoritative",
   Authoritative: "authoritative",
 } as const
-export type AuthoritativeStatus =
-  (typeof AuthoritativeStatus)[keyof typeof AuthoritativeStatus]
+export type AuthoritativeStatus = (typeof AuthoritativeStatus)[keyof typeof AuthoritativeStatus]
 
 export const ProvenanceType = {
   Deposit: "deposit",
@@ -30,16 +29,7 @@ export const VerificationStatus = {
   Valid: "valid",
   Invalid: "invalid",
 } as const
-export type VerificationStatus =
-  (typeof VerificationStatus)[keyof typeof VerificationStatus]
-
-export const TransferVerificationStatus = {
-  Pending: "pending",
-  Verified: "verified",
-  Failed: "failed",
-} as const
-export type TransferVerificationStatus =
-  (typeof TransferVerificationStatus)[keyof typeof TransferVerificationStatus]
+export type VerificationStatus = (typeof VerificationStatus)[keyof typeof VerificationStatus]
 
 // ---------------------------------------------------------------------------
 // Runtime types (in-memory, rich)
@@ -60,6 +50,12 @@ export interface NoteFacts {
   l2BlockNumber: number
   /** Whether PXE considers this note active or nullified. */
   status: NoteLiveness
+  /** Transaction hash of the tx that created this note (`NoteDao.txHash`). */
+  txHash: string
+  /** Randomness used when creating the note (`NoteDao.randomness`). */
+  noteRandomness: string
+  /** Siloed nullifier for conservation audit (`NoteDao.siloedNullifier`). */
+  siloedNullifier: string
 }
 
 // ---------------------------------------------------------------------------
@@ -115,35 +111,53 @@ export interface BalanceResult {
   authoritativeSpendable: bigint
 }
 
-/**
- * Tracks an outgoing transfer initiated by the sender.
- * Persisted at send time (before mining) so it survives app restarts.
- * Used by `markNoteChangeNote` to verify the change note amount.
- */
-export interface TransactionRecord {
-  txHash: string
-  /** Fr hex — precomputed noteHashInner of the recipient note (primary key). */
-  recipientNoteHashInner: string
-  /** Fr hex[] — noteHashInners of notes selected as inputs. */
-  inputNoteHashes: string[]
-  /** Decimal string — sum of input note amounts. */
-  inputTotal: string
-  /** Decimal string — amount sent to recipient. */
-  transferAmount: string
-  /** Decimal string — expected change (inputTotal - transferAmount). */
-  expectedChange: string
-  status: TransferVerificationStatus
-  /** Fr hex — set after verification succeeds. */
-  changeNoteHashInner?: string
-  /** L2 block — set after verification, used for reorg rollback. */
-  verifiedAtBlock?: number
+/** Summary returned by `rehydrateSenderChangeNotes`. */
+export interface RehydrateResult {
+  annotated: number
+  pending: number
+  failed: number
 }
 
-/** Summary returned by `reconcilePendingTransfers`. */
-export interface ReconcileResult {
-  verified: number
-  stillPending: number
-  failed: number
+/** Summary returned by `rehydrateDepositNotes`. */
+export interface RehydrateDepositResult {
+  matched: number
+  unmatched: number
+  alreadyAnnotated: number
+}
+
+// ---------------------------------------------------------------------------
+// L1 deposit types
+// ---------------------------------------------------------------------------
+
+/**
+ * Decoded L1 `DepositToAztecPrivate` event, returned from `L1DataSource`.
+ * Contains enough info to match to an L2 note after claiming.
+ */
+export interface L1DepositEvent {
+  amount: bigint
+  secretHashForL2MessageConsumption: string
+  /** Inbox message key (bytes32 hex). Together with `messageLeafIndex` forms a globally unique ID. */
+  messageKey: string
+  messageLeafIndex: bigint
+  l1BlockNumber: bigint
+  l1TxHash: string
+}
+
+/**
+ * Stored record of an L1 deposit, keyed by `depositKey` = `${messageKey}:${messageLeafIndex}`.
+ * All fields are JSON-safe strings.
+ */
+export interface DepositRecord {
+  depositKey: string
+  l1BlockNumber: string
+  amount: string
+  messageKey: string
+  messageLeafIndex: string
+  claimSecretHash: string
+  /** L2 claim tx hash, set when the L2 claim is executed. */
+  l2ClaimTxHash?: string
+  /** Inner note hash of the resulting L2 note, set after matching. */
+  noteHashInner?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -154,19 +168,11 @@ const authoritativeStatusValues = Object.values(AuthoritativeStatus) as [
   AuthoritativeStatus,
   ...AuthoritativeStatus[],
 ]
-const provenanceTypeValues = Object.values(ProvenanceType) as [
-  ProvenanceType,
-  ...ProvenanceType[],
-]
+const provenanceTypeValues = Object.values(ProvenanceType) as [ProvenanceType, ...ProvenanceType[]]
 const verificationStatusValues = Object.values(VerificationStatus) as [
   VerificationStatus,
   ...VerificationStatus[],
 ]
-const transferVerificationStatusValues = Object.values(TransferVerificationStatus) as [
-  TransferVerificationStatus,
-  ...TransferVerificationStatus[],
-]
-
 export const NoteAnnotationSchema = z.object({
   noteHashInner: z.string(),
   authoritativeStatus: z.enum(authoritativeStatusValues),
@@ -188,14 +194,13 @@ export const ReceiptRecordSchema = z.object({
   verificationError: z.string().optional(),
 })
 
-export const TransactionRecordSchema = z.object({
-  txHash: z.string(),
-  recipientNoteHashInner: z.string(),
-  inputNoteHashes: z.array(z.string()),
-  inputTotal: z.string(),
-  transferAmount: z.string(),
-  expectedChange: z.string(),
-  status: z.enum(transferVerificationStatusValues),
-  changeNoteHashInner: z.string().optional(),
-  verifiedAtBlock: z.number().optional(),
+export const DepositRecordSchema = z.object({
+  depositKey: z.string(),
+  l1BlockNumber: z.string(),
+  amount: z.string(),
+  messageKey: z.string(),
+  messageLeafIndex: z.string(),
+  claimSecretHash: z.string(),
+  l2ClaimTxHash: z.string().optional(),
+  noteHashInner: z.string().optional(),
 })

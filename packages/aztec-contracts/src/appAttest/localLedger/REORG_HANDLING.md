@@ -41,20 +41,20 @@ Specifically:
 1. **Un-nullify**: notes whose nullification occurred in blocks `> N` are moved from the nullified
    store back to the active store. Their `noteIndex` is unchanged (the note was already in the tree
    before the reorg point).
-2. **Delete**: active notes created in blocks `> N` are permanently removed from the PXE note
-   store. Their `noteIndex` slots are gone.
+2. **Delete**: active notes created in blocks `> N` are permanently removed from the PXE note store.
+   Their `noteIndex` slots are gone.
 3. **Reset tags**: all note tagging indexes are cleared, forcing a full tag resync on the new chain.
 
 After rollback, PXE resumes syncing from block `N + 1` on the new chain.
 
 ### 1.2 What breaks in LocalLedgerDb today
 
-| Scenario | What happens | Impact |
-|---|---|---|
-| Note deleted (block > N, not re-included) | Annotation at old `noteIndex` is orphaned | Stale data, replay guard contamination |
-| Note re-included at new `noteIndex` | Old annotation doesn't match new index | Note loses authoritative status |
+| Scenario                                      | What happens                               | Impact                                                               |
+| --------------------------------------------- | ------------------------------------------ | -------------------------------------------------------------------- |
+| Note deleted (block > N, not re-included)     | Annotation at old `noteIndex` is orphaned  | Stale data, replay guard contamination                               |
+| Note re-included at new `noteIndex`           | Old annotation doesn't match new index     | Note loses authoritative status                                      |
 | Re-annotation attempted with same `receiptId` | Replay guard finds old orphaned annotation | Permanently blocked — legitimate note can never become authoritative |
-| Note un-nullified (nullification was > N) | Annotation at same `noteIndex` survives | Correct by accident, but `decidedAtCheckpoint` may be stale |
+| Note un-nullified (nullification was > N)     | Annotation at same `noteIndex` survives    | Correct by accident, but `decidedAtCheckpoint` may be stale          |
 
 The critical bug is the third row: after a reorg, a legitimate note is permanently locked out of
 authoritative status because the replay guard sees a stale annotation bound to the same `receiptId`
@@ -80,12 +80,12 @@ the proof is included in the tx as-is — the sequencer does not re-execute.
 Therefore: same tx bytes → same note preimage → same `noteHashInner`, regardless of which block the
 tx lands in.
 
-| Property | `noteIndex` | `noteHashInner` |
-|---|---|---|
-| Reorg-stable (same tx re-included) | No — tree position changes | Yes — same preimage → same hash |
-| Unique | Yes (tree leaf) | Practically yes (includes per-note random `Field`) |
-| Available from PXE | `NoteDao.index` | `NoteDao.noteHash` |
-| Works for all note types | Yes | Yes (change notes have unique randomness too) |
+| Property                           | `noteIndex`                | `noteHashInner`                                    |
+| ---------------------------------- | -------------------------- | -------------------------------------------------- |
+| Reorg-stable (same tx re-included) | No — tree position changes | Yes — same preimage → same hash                    |
+| Unique                             | Yes (tree leaf)            | Practically yes (includes per-note random `Field`) |
+| Available from PXE                 | `NoteDao.index`            | `NoteDao.noteHash`                                 |
+| Works for all note types           | Yes                        | Yes (change notes have unique randomness too)      |
 
 Collision probability for `noteHashInner` is ~2^{-254} (receipt_id and randomness are independent
 random fields).
@@ -101,22 +101,22 @@ random fields).
 ```typescript
 // Before
 interface NoteAnnotation {
-  noteIndex: string              // primary key (bigint → string)
+  noteIndex: string // primary key (bigint → string)
   noteHashInner: string
   receiptId: string
   authoritativeStatus: AuthoritativeStatus
   provenanceType: ProvenanceType
-  decidedAtCheckpoint?: number   // optional
+  decidedAtCheckpoint?: number // optional
 }
 
 // After
 interface NoteAnnotation {
-  noteHashInner: string          // primary key (reorg-stable)
+  noteHashInner: string // primary key (reorg-stable)
   receiptId: string
   authoritativeStatus: AuthoritativeStatus
   provenanceType: ProvenanceType
-  decidedAtCheckpoint: number    // required — rollback boundary
-  noteIndex?: string             // debug metadata, may be stale after reorg
+  decidedAtCheckpoint: number // required — rollback boundary
+  noteIndex?: string // debug metadata, may be stale after reorg
 }
 ```
 
@@ -163,12 +163,24 @@ async rollbackToBlock(blockNumber: number): Promise<void> {
         await this.annotations.delete(key)
       }
     }
+
+    // Reset verified TransactionRecords above cutoff back to pending.
+    // changeNoteHashInner is preserved — it is a deterministic precomputation
+    // (derived from shared noteRandomness + sender address), not chain state.
+    for await (const [key, record] of this.transactions.entriesAsync()) {
+      if (record.status === "verified" && record.verifiedAtBlock > blockNumber) {
+        record.status = "pending"
+        record.verifiedAtBlock = undefined
+        // changeNoteHashInner is NOT cleared — it enables hash-based
+        // re-matching in reconcilePendingTransfers after re-sync.
+      }
+    }
   })
-  // Receipts are NOT deleted — they're signed artifacts, reorg-independent.
+  // Receipts and transaction records are NOT deleted — they're pre-chain metadata.
 }
 ```
 
-**Why delete despite `noteHashInner` stability?**  Even though re-included txs produce the same
+**Why delete despite `noteHashInner` stability?** Even though re-included txs produce the same
 `noteHashInner` (making annotations self-healing), we still clean up because:
 
 1. Notes that are **never** re-included leave orphaned annotations. Cleanup prevents replay guard
@@ -200,7 +212,7 @@ if (existing) {
     return
   }
   throw new Error(
-    `Note already annotated: hash=${note.noteHashInner} provenance=${existing.provenanceType}`
+    `Note already annotated: hash=${note.noteHashInner} provenance=${existing.provenanceType}`,
   )
 }
 ```
@@ -238,7 +250,7 @@ const annotation: NoteAnnotation = {
   authoritativeStatus: AuthoritativeStatus.Authoritative,
   provenanceType: ProvenanceType.Receipt,
   decidedAtCheckpoint: note.l2BlockNumber,
-  noteIndex: note.noteIndex.toString(),  // debug metadata
+  noteIndex: note.noteIndex.toString(), // debug metadata
 }
 
 await this.store.transactionAsync(async () => {
@@ -296,8 +308,8 @@ reappearNoteAtNewIndex(oldIndex: bigint, newIndex: bigint, newBlockNumber?: numb
 
 ## 4. Integration: hooking into PXE's `chain-pruned` event
 
-The `rollbackToBlock` method must be called **synchronously** with PXE's own rollback — i.e., in
-the same `chain-pruned` event handler, before PXE begins re-syncing the new chain.
+The `rollbackToBlock` method must be called **synchronously** with PXE's own rollback — i.e., in the
+same `chain-pruned` event handler, before PXE begins re-syncing the new chain.
 
 ```
 chain-pruned(N)
@@ -320,10 +332,10 @@ the new chain.**
 Initial state: chain at block 10.
 
 | Note | `noteHashInner` | Created at | `decidedAtCheckpoint` |
-|---|---|---|---|
-| P | H_P | 3 | 3 |
-| Q | H_Q | 8 | 8 |
-| R | H_R | 10 | 10 |
+| ---- | --------------- | ---------- | --------------------- |
+| P    | H_P             | 3          | 3                     |
+| Q    | H_Q             | 8          | 8                     |
+| R    | H_R             | 10         | 10                    |
 
 **Reorg to block 7:**
 
@@ -336,8 +348,8 @@ Initial state: chain at block 10.
 
 - Same tx that produced Q is re-included at block 9. Note Q' appears: new `noteIndex`, same
   `noteHashInner = H_Q`.
-- App calls `markNoteAuthoritativeByReceipt(Q'.noteIndex, receiptId)`. No existing annotation at
-  H_Q (was deleted). Replay guard clear. Annotation created at H_Q with `decidedAtCheckpoint = 9`.
+- App calls `markNoteAuthoritativeByReceipt(Q'.noteIndex, receiptId)`. No existing annotation at H_Q
+  (was deleted). Replay guard clear. Annotation created at H_Q with `decidedAtCheckpoint = 9`.
 
 **Result:** correct. H_P untouched, H_Q re-annotated, H_R gone (receipt unused).
 
@@ -354,9 +366,9 @@ Continuing from §5.1, chain now at block 9 with annotations at H_P (3) and H_Q 
 
 **PXE re-syncs again**, same or different chain.
 
-**Result:** correct. Only H_P survives both reorgs. The monotonic property of
-`rollbackToBlock` — calling it with decreasing block numbers — works because each call strictly
-subsumes the previous one. `decidedAtCheckpoint > 4` is a superset of `decidedAtCheckpoint > 7`.
+**Result:** correct. Only H_P survives both reorgs. The monotonic property of `rollbackToBlock` —
+calling it with decreasing block numbers — works because each call strictly subsumes the previous
+one. `decidedAtCheckpoint > 4` is a superset of `decidedAtCheckpoint > 7`.
 
 ### 5.3 Reorg during annotation (race)
 
@@ -405,15 +417,15 @@ different `noteHashInner` and fails the binding check, regardless of `receiptId`
 - The `FakeDataSource` gains reorg simulation helpers.
 - New test cases required:
 
-| Test | Description |
-|---|---|
-| `rollbackToBlock deletes annotations above cutoff` | Annotate notes at blocks 5 and 10. Rollback to 7. Assert only block-5 annotation survives. |
-| `re-annotation after rollback succeeds` | Annotate note, rollback, re-add note at new index (same hash). Assert re-annotation succeeds. |
-| `idempotent annotation on same noteHashInner` | Skip rollback. Re-annotate same (hash, receiptId). Assert no error. |
-| `replay guard after rollback` | Annotate note A with receipt X. Rollback. Add note B (different hash) with receipt X. Assert replay guard rejects. |
-| `consecutive rollbacks` | Annotate at blocks 3, 8, 10. Rollback to 7, then to 4. Assert only block-3 annotation survives. |
-| `un-nullified note retains annotation` | Annotate note at block 3. Simulate nullification + reorg un-nullification. Assert annotation intact. |
-| `computeBalances after reorg` | Annotate notes, rollback, verify balance reflects only surviving annotations. |
+| Test                                               | Description                                                                                                        |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `rollbackToBlock deletes annotations above cutoff` | Annotate notes at blocks 5 and 10. Rollback to 7. Assert only block-5 annotation survives.                         |
+| `re-annotation after rollback succeeds`            | Annotate note, rollback, re-add note at new index (same hash). Assert re-annotation succeeds.                      |
+| `idempotent annotation on same noteHashInner`      | Skip rollback. Re-annotate same (hash, receiptId). Assert no error.                                                |
+| `replay guard after rollback`                      | Annotate note A with receipt X. Rollback. Add note B (different hash) with receipt X. Assert replay guard rejects. |
+| `consecutive rollbacks`                            | Annotate at blocks 3, 8, 10. Rollback to 7, then to 4. Assert only block-3 annotation survives.                    |
+| `un-nullified note retains annotation`             | Annotate note at block 3. Simulate nullification + reorg un-nullification. Assert annotation intact.               |
+| `computeBalances after reorg`                      | Annotate notes, rollback, verify balance reflects only surviving annotations.                                      |
 
 ### 6.2 Integration tests (`localLedgerIntegration.test.ts`)
 
@@ -440,15 +452,15 @@ This can be a lazy migration on first access or an eager migration at startup.
 
 ## 8. Summary of file changes
 
-| File | Change |
-|---|---|
-| `types.ts` | `NoteAnnotation.noteIndex` → optional debug field; `decidedAtCheckpoint` required; key semantics shift to `noteHashInner` |
-| `LocalLedgerDb.ts` | Re-key annotations map; add `rollbackToBlock(N)`; idempotent already-annotated guard; `getAnnotation` takes `noteHashInner` |
-| `dataSource.ts` | No structural change (`NoteFacts` already exposes `noteHashInner`) |
-| `FakeDataSource` (in `dataSource.ts`) | Add `reactivateNote()`, `reappearNoteAtNewIndex()` |
-| `LocalLedgerDb.test.ts` | Re-key test setup; add reorg test cases from §6.1 |
-| `localLedgerIntegration.test.ts` | Update `getAnnotation` calls |
-| App init / sync layer | Hook `rollbackToBlock` into PXE `chain-pruned` event |
+| File                                  | Change                                                                                                                      |
+| ------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `types.ts`                            | `NoteAnnotation.noteIndex` → optional debug field; `decidedAtCheckpoint` required; key semantics shift to `noteHashInner`   |
+| `LocalLedgerDb.ts`                    | Re-key annotations map; add `rollbackToBlock(N)`; idempotent already-annotated guard; `getAnnotation` takes `noteHashInner` |
+| `dataSource.ts`                       | No structural change (`NoteFacts` already exposes `noteHashInner`)                                                          |
+| `FakeDataSource` (in `dataSource.ts`) | Add `reactivateNote()`, `reappearNoteAtNewIndex()`                                                                          |
+| `LocalLedgerDb.test.ts`               | Re-key test setup; add reorg test cases from §6.1                                                                           |
+| `localLedgerIntegration.test.ts`      | Update `getAnnotation` calls                                                                                                |
+| App init / sync layer                 | Hook `rollbackToBlock` into PXE `chain-pruned` event                                                                        |
 
 ---
 

@@ -22,7 +22,9 @@ Sender TS                Contract (Noir)             Recipient PXE           Rec
         │
         └─► transfer_private_to_private(...)
               │
-              ├─ _decrease_private_balance(sender)
+              ├─ _decrease_private_balance_with_change_randomness(sender, rand)
+              │     └─ change note uses shared `rand` (same as recipient note)
+              │        so sender can precompute changeNoteHashInner
               ├─ _increase_private_balance_with_randomness(recipient, rand)
               │     └─ create_and_deliver_note_with_randomness(...)
               │          └─ AES128::encrypt(note_plaintext, recipient)

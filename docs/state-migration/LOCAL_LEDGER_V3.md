@@ -23,6 +23,7 @@ Last updated: 2026-02-24
   - [5.4 Sequence diagram](#54-sequence-diagram)
 - [6. Receipt system](#6-receipt-system)
   - [6.1 ReceiptEvent struct (Noir)](#61-receiptevent-struct-noir)
+  - [6.1a SenderChangeEvent struct (Noir)](#61a-senderchangeevent-struct-noir)
   - [6.2 Receipt payload and ECDSA P256 signing](#62-receipt-payload-and-ecdsa-p256-signing)
   - [6.3 Byte-safe field packing (31 bytes per field)](#63-byte-safe-field-packing-31-bytes-per-field)
   - [6.4 Capsule transport](#64-capsule-transport)
@@ -34,8 +35,10 @@ Last updated: 2026-02-24
   - [8.2 Annotation key: `noteHashInner` (reorg-stable)](#82-annotation-key-notehashinner-reorg-stable)
   - [8.3 `markNoteAuthoritativeByReceipt` validation steps](#83-marknoteauthoritativebyreceipt-validation-steps)
   - [8.4 Deposit and change note annotation](#84-deposit-and-change-note-annotation)
-  - [8.4a `recordOutgoingTransfer`](#84a-recordoutgoingtransfer)
-  - [8.4b `reconcilePendingTransfers`](#84b-reconcilependingtransfers)
+  - [8.4a `markChangeNoteAuthoritativeBySenderChangeEvent`](#84a-markchangenoteauthoritativebysenderchangeevent)
+  - [8.4b `rehydrateSenderChangeNotes`](#84b-rehydratesenderchangenotes)
+  - [8.4c `auditTxConservation`](#84c-audittxconservation)
+  - [8.4d L1-anchored deposit provenance](#84d-l1-anchored-deposit-provenance)
   - [8.5 Balance computation](#85-balance-computation)
 - [9. Reorg handling](#9-reorg-handling)
   - [9.1 PXE reorg behavior](#91-pxe-reorg-behavior)
@@ -92,12 +95,12 @@ accompanied by a receipt — a signed attestation from a registered Obsidion cli
 recipient's app treats it as spendable value. Without a valid receipt, the note is visible but not
 authoritative.
 
-| Guarantee | ZK proof | Receipt |
-|---|---|---|
-| Value conservation (inputs = outputs) | Yes | No |
-| Note nullification (no double-spend) | Yes | No |
-| WHO authorized the transfer | No | Yes |
-| WHAT amount they intended to send | No | Yes |
+| Guarantee                             | ZK proof | Receipt |
+| ------------------------------------- | -------- | ------- |
+| Value conservation (inputs = outputs) | Yes      | No      |
+| Note nullification (no double-spend)  | Yes      | No      |
+| WHO authorized the transfer           | No       | Yes     |
+| WHAT amount they intended to send     | No       | Yes     |
 
 The receipt and the ZK proof cover **non-overlapping** guarantees. Together they provide
 defense-in-depth: an attacker must compromise **both** the ZK system and the receipt system to
@@ -107,8 +110,8 @@ produce fraudulent authoritative notes.
 
 From a single set of PXE notes, the local ledger derives two balances:
 
-- **UX spendable** (`uxSpendable`): sum of all active notes (PXE view). This is what the user
-  "sees" as their balance and can spend on L2.
+- **UX spendable** (`uxSpendable`): sum of all active notes (PXE view). This is what the user "sees"
+  as their balance and can spend on L2.
 - **Authoritative spendable** (`authoritativeSpendable`): sum of active notes that have been
   annotated as authoritative. This is the balance eligible for withdrawal/migration.
 
@@ -177,10 +180,12 @@ computeUserId(tpkMHash: Fr, senderKeyHash: Fr): Promise<Fr>
 ### 3.2 Deviation from v2 spec
 
 The v2 document specified:
+
 - `p256_pubkey_hash_field = sha256(p256_pubkey_bytes)` mapped to a field
 - `user_id = Poseidon2Sep(p256_pubkey_hash_field, tpk_m_hash, SEP_USER_ID)` with a domain separator
 
 The implementation uses:
+
 - `senderKeyHash = poseidon2Hash(packBytesToFields(p256PubKey))` (poseidon2 over byte-safe packed
   fields, not sha256)
 - `userId = poseidon2Hash([tpkMHash, senderKeyHash])` (no domain separator yet)
@@ -199,12 +204,16 @@ contract with the following structure:
   receipt.
 - **Storage**: `private_balances: Owned<BalanceSetReceipt>`, `name`, `symbol`, `decimals`, `minter`.
 - **Key function**: `transfer_private_to_private(from, to, amount, note_randomness, _nonce)` —
-  performs a private transfer with caller-provided randomness and capsule-loaded receipt. The
-  `note_randomness` also serves as the capsule slot key.
-- **Receipt emission**: `self.emit(receipt_event).deliver_to(to,
-  MessageDelivery.UNCONSTRAINED_ONCHAIN)`.
-- **Inlined aztec-nr code**: `note_with_randomness.nr` and `balance_set_receipt.nr` are inlined
-  from aztec-nr due to `pub(crate)` visibility restrictions on `NewNote` and `prefix_with_tag`.
+  performs a private transfer with caller-provided randomness, capsule-loaded receipt, and
+  conditional capsule-loaded sender-change event. `note_randomness` serves as the receipt capsule
+  slot key; `note_randomness + 1` is the sender-change capsule slot key.
+- **Receipt emission**:
+  `self.emit(receipt_event).deliver_to(to, MessageDelivery.UNCONSTRAINED_ONCHAIN)`.
+- **Sender-change emission** (conditional):
+  `self.emit(sender_event).deliver_to(from, MessageDelivery.UNCONSTRAINED_ONCHAIN)` — only when
+  change > 0 (capsule present).
+- **Inlined aztec-nr code**: `note_with_randomness.nr` and `balance_set_receipt.nr` are inlined from
+  aztec-nr due to `pub(crate)` visibility restrictions on `NewNote` and `prefix_with_tag`.
 
 The contract does **not** have public state for total supply (removed to simplify).
 
@@ -215,24 +224,39 @@ The contract does **not** have public state for total supply (removed to simplif
 ### 5.1 Sender-side: precompute, sign, submit
 
 1. **Generate randomness**: `noteRandomness = Fr.random()`
-2. **Precompute note hash**: `noteHashInner = computeUintNoteHashInner({ amount, owner,
-   storageSlot, randomness })` using two-round poseidon2 with `GENERATOR_INDEX__NOTE_HASH`.
-3. **Build and sign receipt**: construct the canonical 171-byte payload binding all receipt fields,
-   compute `sha256(payload)`, sign with ECDSA P256.
-4. **Encode capsule**: pack the 10-field receipt (5 scalar + 5 packed crypto blob) into `Fr[]`.
-5. **Submit transaction**: call `transfer_private_to_private(from, to, amount, noteRandomness, 0)`
-   with the capsule attached. `noteRandomness` doubles as the capsule slot key.
+2. **Precompute note hash**:
+   `noteHashInner = computeUintNoteHashInner({ amount, owner, storageSlot, randomness })` using
+   two-round poseidon2 with `GENERATOR_INDEX__NOTE_HASH`.
+3. **Build and sign receipt** (signature 1): construct the canonical 171-byte receipt payload
+   binding all receipt fields, `sha256(payload)`, sign with ECDSA P256.
+4. **Build and sign sender-change event** (signature 2, skip if zero-change): construct the
+   canonical 170-byte sender-change payload, `sha256(payload)`, sign with ECDSA P256.
+5. **Encode merged transfer capsule**: pack all receipt + sender-change data into a single 16-field
+   `Fr[]` via `encodeTransferCapsule`. Capsule slot key: `k = noteRandomness`. For zero-change
+   transfers, the sender crypto fields `[11-15]` are all zeros (no sender signature needed).
+6. **Submit transaction**: call `transfer_private_to_private(from, to, amount, noteRandomness, 0)`
+   with `capsules: [transferCapsule]`.
 
 ### 5.2 Contract execution
 
 1. Validate caller authwit and `from != to`.
-2. `_decrease_private_balance(from, amount)` — nullify sender's input notes, create change note.
-3. `_increase_private_balance_with_randomness(to, amount, randomness)` — create recipient note
-   using caller-provided randomness via inlined `create_and_deliver_note_with_randomness`.
-4. Load capsule: `capsules::load(self.address, note_randomness)` → `[Field; 10]`.
-5. Build `ReceiptEvent` from capsule fields.
+2. `_decrease_private_balance_with_change_randomness(from, amount, max_notes, note_randomness)` —
+   nullify sender's input notes, create change note using the **same** `note_randomness` as the
+   recipient note (shared randomness — see §7.1). When change is zero, `add_with_randomness` is a
+   no-op (no note created). `burn_private` continues to call the original
+   `_decrease_private_balance` which uses internal randomness, keeping its ABI unchanged.
+3. `_increase_private_balance_with_randomness(to, amount, randomness)` — create recipient note using
+   caller-provided randomness via inlined `create_and_deliver_note_with_randomness`.
+4. Load merged transfer capsule: `capsules::load(self.address, note_randomness)` → `[Field; 16]`.
+5. Build `ReceiptEvent` from fields `[0,1,2,4,5,6-10]`.
 6. Emit: `self.emit(receipt_event).deliver_to(to, MessageDelivery.UNCONSTRAINED_ONCHAIN)`.
-7. Cleanup: `capsules::delete(self.address, note_randomness)`.
+7. Build `SenderChangeEvent` from fields `[0,1,3,4,5,11-15]`.
+8. Emit: `self.emit(sender_event).deliver_to(from, MessageDelivery.UNCONSTRAINED_ONCHAIN)`.
+9. Cleanup: `capsules::delete(self.address, note_randomness)`.
+
+   Both events are emitted unconditionally. For zero-change transfers, the sender crypto blob
+   `[11-15]` is all zeros; `PxeDataSource.getSenderChangeEvents()` filters these sentinel events by
+   checking for an all-zero `senderPubKey`.
 
 ### 5.3 Recipient-side: discover, verify, annotate
 
@@ -242,9 +266,11 @@ The contract does **not** have public state for total supply (removed to simplif
    event commitment against the nullifier tree.
 3. **Decode receipt**: `decodeReceiptFromFields(packedEvent)` → `DecodedReceiptEvent`.
 4. **Verify signature**: reconstruct the canonical payload from decoded fields, verify ECDSA P256.
-5. **Verify key consistency**: `verifySenderKeyHashConsistency(senderPubKey, receipt.senderKeyHash)`.
-6. **Store and annotate**: `upsertReceipt(receipt)` + `markNoteAuthoritativeByReceipt({ noteIndex })`.
-   The receipt is keyed by `noteHashInner`, so lookup is automatic.
+5. **Verify key consistency**:
+   `verifySenderKeyHashConsistency(senderPubKey, receipt.senderKeyHash)`.
+6. **Store and annotate**: `upsertReceipt(receipt)` +
+   `markNoteAuthoritativeByReceipt({ noteIndex })`. The receipt is keyed by `noteHashInner`, so
+   lookup is automatic.
 7. **Compute balances**: `computeBalances()` now includes the note in `authoritativeSpendable`.
 
 ### 5.4 Sequence diagram
@@ -317,12 +343,40 @@ struct ReceiptEvent {
 }
 ```
 
-`receipt_id` was removed — `noteHashInner` is the unique binding between note and receipt (see
-§6.6 for rationale). The capsule slot key is now `note_randomness` instead of `receipt_id`.
+`receipt_id` was removed — `noteHashInner` is the unique binding between note and receipt (see §6.6
+for rationale). The capsule slot key is now `note_randomness` instead of `receipt_id`.
+
+### 6.1a SenderChangeEvent struct (Noir)
+
+```noir
+#[event]
+struct SenderChangeEvent {
+    recipient_note_hash_inner: Field,  // [0]
+    transfer_amount: Field,            // [1]  u128 cast to Field
+    note_randomness: Field,            // [2]  shared with recipient note + change note
+    sender_tpk_m_hash: Field,          // [3]
+    l1_block_number: Field,            // [4]
+    crypto_a: Field,                   // [5]  ┐
+    crypto_b: Field,                   // [6]  │ 129-byte crypto blob
+    crypto_c: Field,                   // [7]  │ packed at 31 bytes/field
+    crypto_d: Field,                   // [8]  │
+    crypto_e: Field,                   // [9]  ┘
+}
+```
+
+Delivery: `self.emit(sender_event).deliver_to(from, MessageDelivery.UNCONSTRAINED_ONCHAIN)`.
+
+**Why no `changeAmount` or `changeNoteHashInner`**: the sender cannot know the exact change amount
+until simulation executes `try_sub` (note selection). Including change fields would require
+post-simulation signing, which is undesirable (chicken-and-egg problem). Change notes are located
+deterministically by `(txHash, noteRandomness)` from PXE note metadata. The per-tx conservation
+audit (§8.4c) catches inflation that the signature cannot.
+
+**Capsule slot key**: both events share a single merged capsule at `k = note_randomness`.
 
 Field `[4]` is the L1 block number the sender observed right before signing the receipt. It is
-included in the signed payload so tampering is detectable. The recipient uses it to verify that
-if the sender was later revoked on L1, the revocation occurred after this block (TOCTOU mitigation).
+included in the signed payload so tampering is detectable. The recipient uses it to verify that if
+the sender was later revoked on L1, the revocation occurred after this block (TOCTOU mitigation).
 
 Fields `[5..9]` carry the P256 public key (64 bytes) and ECDSA signature (65 bytes = r 32 + s 32 +
 v 1) byte-packed across 5 `Field` elements at 31 bytes each.
@@ -345,10 +399,11 @@ Offset  Length  Field
 Total:  171 bytes
 ```
 
-`receipt_id` was removed from the payload (saving 32 bytes) because `noteHashInner` already
-uniquely binds a note to its receipt. The domain separator was bumped from V1 to V2.
+`receipt_id` was removed from the payload (saving 32 bytes) because `noteHashInner` already uniquely
+binds a note to its receipt. The domain separator was bumped from V1 to V2.
 
-Sign flow: `sha256(payload)` → `ecdsa.constructSignature(hash, privateKey)` → `EcdsaSignature { r, s, v }`.
+Sign flow: `sha256(payload)` → `ecdsa.constructSignature(hash, privateKey)` →
+`EcdsaSignature { r, s, v }`.
 
 **l1_block_number**: The sender queries the latest L1 block number right before constructing the
 payload. Because it is part of the signed data, it cannot be tampered with by an attacker. The
@@ -399,9 +454,9 @@ The `self.emit(event).deliver_to(recipient, UNCONSTRAINED_ONCHAIN)` pipeline:
 5. Prepend a discovery tag derived from sender-recipient handshake.
 6. Emit as `context.emit_private_log(tag, ciphertext)`.
 
-In `UNCONSTRAINED_ONCHAIN` mode, the AES128 encryption is **not** constrained in the proving
-circuit (removed via dead-code elimination), saving ~34k gates compared to `CONSTRAINED_ONCHAIN`.
-The event commitment is still emitted as a nullifier for authenticity verification.
+In `UNCONSTRAINED_ONCHAIN` mode, the AES128 encryption is **not** constrained in the proving circuit
+(removed via dead-code elimination), saving ~34k gates compared to `CONSTRAINED_ONCHAIN`. The event
+commitment is still emitted as a nullifier for authenticity verification.
 
 The recipient discovers the event via `pxe.getPrivateEvents(eventSelector, filter)`, which decrypts
 the ciphertext with the recipient's `ivsk`, strips metadata and randomness, validates the event
@@ -421,9 +476,9 @@ serve different purposes:
 ```
 
 This is the canonical byte buffer constructed by `buildReceiptPayload()`. It is hashed with SHA-256
-and then signed with ECDSA P256. The `sender_key_hash` is not transmitted in the on-chain event
-(it can be recomputed from the public key by the verifier), but it is included in the signed data
-to bind the key hash to the receipt.
+and then signed with ECDSA P256. The `sender_key_hash` is not transmitted in the on-chain event (it
+can be recomputed from the public key by the verifier), but it is included in the signed data to
+bind the key hash to the receipt.
 
 #### Layer 2: On-chain event (10 Fields) — the data transmitted to the recipient
 
@@ -441,8 +496,8 @@ to bind the key hash to the receipt.
 ```
 
 This is the `ReceiptEvent` Noir struct, serialized to 10 `Fr` fields. It carries everything the
-recipient needs to verify the receipt: the transfer metadata, the sender's P256 public key, and
-the ECDSA signature — all encrypted to the recipient.
+recipient needs to verify the receipt: the transfer metadata, the sender's P256 public key, and the
+ECDSA signature — all encrypted to the recipient.
 
 #### Layer 3: Stored record (`ReceiptRecord`) — the data persisted in the local ledger KV store
 
@@ -472,12 +527,12 @@ from the note preimage — the join is redundant. Removing `receipt_id` yields:
 
 #### What is NOT in the receipt
 
-| Field | Why absent |
-|---|---|
-| `receipt_id` | Removed — `noteHashInner` is the canonical binding; see rationale above |
-| `sender_key_hash` | Not in the event; recomputed by recipient from `senderPubKey` via `poseidon2(packBytesToFields(pubKey))` |
-| `authData` / App Attest assertion | Mocked in current design; the mock replaces App Attest with pure ECDSA P256. Production will include real assertion data |
-| `note_randomness` | Part of the note preimage, not the receipt. The sender uses it to precompute `note_hash_inner` and as the capsule slot key |
+| Field                             | Why absent                                                                                                                 |
+| --------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `receipt_id`                      | Removed — `noteHashInner` is the canonical binding; see rationale above                                                    |
+| `sender_key_hash`                 | Not in the event; recomputed by recipient from `senderPubKey` via `poseidon2(packBytesToFields(pubKey))`                   |
+| `authData` / App Attest assertion | Mocked in current design; the mock replaces App Attest with pure ECDSA P256. Production will include real assertion data   |
+| `note_randomness`                 | Part of the note preimage, not the receipt. The sender uses it to precompute `note_hash_inner` and as the capsule slot key |
 
 ---
 
@@ -491,8 +546,8 @@ signed receipt. Normally, aztec-nr generates random note randomness internally d
 
 ### How it works
 
-The sender generates `noteRandomness = Fr.random()` and computes a two-round poseidon2 hash
-matching the standard `UintNote`'s `#[note]` macro formula:
+The sender generates `noteRandomness = Fr.random()` and computes a two-round poseidon2 hash matching
+the standard `UintNote`'s `#[note]` macro formula:
 
 ```
 partial_commitment = poseidon2_hash_with_separator(
@@ -510,6 +565,48 @@ owner-specific fields, the second round incorporates the note value). It is impl
 `noteHash.ts` as `computeUintNoteHashInner()`. The contract accepts the randomness as a parameter
 and delegates to inlined `create_and_deliver_note_with_randomness()`, which replaces the standard
 `PrivateSet::insert()` flow.
+
+### 7.1 Shared randomness for change notes
+
+The same `noteRandomness` is reused for **both** the recipient note and the sender's change note.
+This enables the sender to precompute `changeNoteHashInner` before execution:
+
+```typescript
+changeNoteHashInner = computeUintNoteHashInner({
+  amount: inputTotal - transferAmount, // expectedChange
+  owner: senderAddress,
+  storageSlot: PRIVATE_BALANCES_SLOT,
+  randomness: noteRandomness, // shared with recipient note
+})
+```
+
+The contract uses `_decrease_private_balance_with_change_randomness` (an internal function) which
+passes `note_randomness` through to `add_with_randomness` for the change note. `burn_private`
+continues to use the original `_decrease_private_balance` with internally-generated randomness.
+
+**Collision safety**: although both the recipient note and the change note use the same
+`randomness`, their `noteHashInner` values differ because `owner` is a distinct input to
+`poseidon2_hash_with_separator` — the recipient's `owner` is `to` while the change note's `owner` is
+`from`, and `from != to` is asserted.
+
+**Privacy trade-off**: a recipient who learns the sender's address and the shared `noteRandomness`
+(both obtainable from the encrypted event and block data) could brute-force the sender's
+`inputTotal` by iterating candidate amounts and checking if the resulting `changeNoteHashInner`
+appears in the note hash tree. This is an acceptable information leak because:
+
+1. In most transfers the input notes are already visible to the sender and are nullified publicly.
+2. The recipient already knows the transfer amount (it is in the receipt).
+3. The brute-force space is bounded by practical `UintNote` values.
+
+This trade-off was considered acceptable for the simplicity it provides: no additional ABI
+parameter, no separate randomness generation, and deterministic `changeNoteHashInner` precomputation
+using a single `Fr`.
+
+**Zero-change case**: when `expectedChange === 0`, no change note is created (the contract's
+`add_with_randomness` is a no-op for zero). The merged capsule's sender crypto fields `[11-15]` are
+all zeros. The contract still emits a `SenderChangeEvent` with the zero crypto blob (sentinel).
+`PxeDataSource.getSenderChangeEvents()` filters these out by checking for an all-zero
+`senderPubKey`, so no annotation is written for the non-existent change note.
 
 ### Inlined aztec-nr code
 
@@ -529,11 +626,11 @@ Two files are inlined from aztec-nr due to `pub(crate)` visibility on `NewNote` 
 
 ```typescript
 interface NoteAnnotation {
-  noteHashInner: string          // primary key (reorg-stable, Fr hex)
-  authoritativeStatus: AuthoritativeStatus  // "unknown" | "non_authoritative" | "authoritative"
-  provenanceType: ProvenanceType            // "deposit" | "receipt" | "change_derived"
-  decidedAtCheckpoint: number    // L2 block number — rollback boundary
-  noteIndex?: string             // debug metadata, may be stale after reorg
+  noteHashInner: string // primary key (reorg-stable, Fr hex)
+  authoritativeStatus: AuthoritativeStatus // "unknown" | "non_authoritative" | "authoritative"
+  provenanceType: ProvenanceType // "deposit" | "receipt" | "change_derived"
+  decidedAtCheckpoint: number // L2 block number — rollback boundary
+  noteIndex?: string // debug metadata, may be stale after reorg
 }
 ```
 
@@ -541,46 +638,51 @@ interface NoteAnnotation {
 
 ```typescript
 interface ReceiptRecord {
-  noteHashInner: string          // Fr hex — primary key, binds to a specific note
-  amount: string                 // decimal string
-  recipientUserId: string        // Fr hex
-  senderTpkMHash: string         // Fr hex — poseidon2(tpkM.x, tpkM.y)
-  senderKeyHash: string          // Fr hex — poseidon2(packBytesToFields(p256PubKey))
-  senderPubKeyHex: string        // 64-byte P256 pubkey (x,y), hex
-  ecdsaSigHex: string            // 65-byte ECDSA sig (r,s,v), hex
-  l1BlockNumber: string          // decimal string — L1 block at signing time
-  verificationStatus: VerificationStatus  // "pending" | "valid" | "invalid"
+  noteHashInner: string // Fr hex — primary key, binds to a specific note
+  amount: string // decimal string
+  recipientUserId: string // Fr hex
+  senderTpkMHash: string // Fr hex — poseidon2(tpkM.x, tpkM.y)
+  senderKeyHash: string // Fr hex — poseidon2(packBytesToFields(p256PubKey))
+  senderPubKeyHex: string // 64-byte P256 pubkey (x,y), hex
+  ecdsaSigHex: string // 65-byte ECDSA sig (r,s,v), hex
+  l1BlockNumber: string // decimal string — L1 block at signing time
+  verificationStatus: VerificationStatus // "pending" | "valid" | "invalid"
   verificationError?: string
 }
 ```
 
-#### `TransactionRecord` (keyed by `recipientNoteHashInner`)
+#### `DepositRecord` (keyed by `messageKey:messageLeafIndex`)
 
 ```typescript
-interface TransactionRecord {
-  txHash: string                 // tx hash
-  recipientNoteHashInner: string // Fr hex — precomputed, known before tx (primary key)
-  inputNoteHashes: string[]      // Fr hex[] — noteHashInners of notes selected as inputs
-  inputTotal: string             // decimal string — sum of input amounts
-  transferAmount: string         // decimal string — amount sent to recipient
-  expectedChange: string         // decimal string — inputTotal - transferAmount
-  status: TransferVerificationStatus  // "pending" | "verified" | "failed"
-  changeNoteHashInner?: string   // Fr hex — set after verification succeeds
-  verifiedAtBlock?: number       // L2 block — set after verification, used for reorg rollback
+interface DepositRecord {
+  depositKey: string // composite key: "${messageKey}:${messageLeafIndex}"
+  l1BlockNumber: string // decimal string — L1 block of deposit tx
+  amount: string // decimal string — deposit amount
+  messageKey: string // bytes32 hex — Inbox message key
+  messageLeafIndex: string // decimal string — Inbox leaf index
+  claimSecretHash: string // hex — secret hash for L2 message consumption
+  l2ClaimTxHash?: string // hex — L2 claim tx hash (set after claiming)
+  noteHashInner?: string // hex — linked note hash (set after matching)
 }
 ```
 
-All three stored types have Zod schemas for runtime validation of values loaded from the KV store.
+> **Note**: `TransactionRecord` was removed in this version. Sender-side change note annotation is
+> now derived entirely from on-chain `SenderChangeEvent`s (see §8.4a below).
+
+All stored types have Zod schemas for runtime validation of values loaded from the KV store.
 
 #### `NoteFacts` (runtime, not stored)
 
 ```typescript
 interface NoteFacts {
-  noteIndex: bigint              // NoteDao.index — tree leaf position
-  noteHashInner: string          // NoteDao.noteHash — inner note hash (Fr hex)
-  amount: bigint                 // decoded note value
-  l2BlockNumber: number          // L2 block of inclusion
-  status: NoteLiveness           // "active" | "nullified"
+  noteIndex: bigint // NoteDao.index — tree leaf position
+  noteHashInner: string // NoteDao.noteHash — inner note hash (Fr hex)
+  amount: bigint // decoded note value
+  l2BlockNumber: number // L2 block of inclusion
+  status: NoteLiveness // "active" | "nullified"
+  txHash: string // NoteDao.txHash — transaction that created this note
+  noteRandomness: string // NoteDao.randomness — randomness injected into note hash
+  siloedNullifier: string // NoteDao.siloedNullifier — for conservation audit
 }
 ```
 
@@ -589,11 +691,11 @@ interface NoteFacts {
 Annotations are keyed by `noteHashInner` — the inner note hash — instead of `noteIndex` (the
 note-hash-tree leaf position). This is the critical design choice for reorg resilience:
 
-| Property | `noteIndex` | `noteHashInner` |
-|---|---|---|
-| Reorg-stable | No — tree position changes | Yes — same preimage = same hash |
-| Unique | Yes (tree leaf) | Practically yes (includes per-note random `Field`) |
-| Available from PXE | `NoteDao.index` | `NoteDao.noteHash` |
+| Property           | `noteIndex`                | `noteHashInner`                                    |
+| ------------------ | -------------------------- | -------------------------------------------------- |
+| Reorg-stable       | No — tree position changes | Yes — same preimage = same hash                    |
+| Unique             | Yes (tree leaf)            | Practically yes (includes per-note random `Field`) |
+| Available from PXE | `NoteDao.index`            | `NoteDao.noteHash`                                 |
 
 `noteHashInner` is deterministic from the note preimage `(value, owner, storage_slot, randomness)`,
 all of which are caller-provided. Same transaction bytes → same note → same `noteHashInner`,
@@ -607,7 +709,8 @@ The full validation flow (in order):
 2. **Receipt lookup**: find receipt by `note.noteHashInner` in the `receipts` map. Throw if missing.
    (Receipts are keyed by `noteHashInner`, so the binding is structural.)
 3. **Already-annotated guard**: check `annotations[noteHashInner]`.
-   - If annotation exists with `provenanceType === "receipt"` → **idempotent return** (post-reorg no-op).
+   - If annotation exists with `provenanceType === "receipt"` → **idempotent return** (post-reorg
+     no-op).
    - If annotation exists with a **different** provenance → throw "already annotated".
 4. **Amount binding**: `receipt.amount === note.amount`.
 5. **recipientUserId check** (optional): if `LocalLedgerDbOpts.recipientUserId` is set, verify
@@ -625,57 +728,118 @@ structural and replay impossible by construction (one `noteHashInner` can have a
 
 ### 8.4 Deposit and change note annotation
 
-- **Deposits**: `markNoteAuthoritativeDeposit({ noteIndex })` — marks by caller intent. No signature
-  verification. Provenance type = `deposit`. In production, this would verify L1 event binding.
+- **Deposits**: `markNoteAuthoritativeDeposit({ noteIndex, depositKey? })` — marks by caller intent.
+  Provenance type = `deposit`. When `depositKey` is provided, the linked `DepositRecord` is updated
+  with the matched `noteHashInner` for traceability back to the L1 event. For full-reload recovery,
+  see §8.4d below.
 
-- **Change notes**: `markNoteChangeNote({ noteIndex, recipientNoteHashInner })` — marks as
-  `change_derived` after a full accounting audit against a `TransactionRecord`. The
-  `recipientNoteHashInner` links to the outgoing transfer that produced this change note.
+- **Change notes**: Change note annotation is derived from on-chain `SenderChangeEvent`s rather than
+  local-only `TransactionRecord`s. See §8.4a below.
 
-  **Change note verification flow:**
-
-  1. **Transaction record lookup**: find `TransactionRecord` by `recipientNoteHashInner`. Throw if missing.
-  2. **Note lookup**: find note by `noteIndex` in PXE. Throw if missing.
-  3. **Accounting audit**: `note.amount === BigInt(record.expectedChange)`. Rejects inflated change.
-  4. **Input nullification check** (best-effort): for each `inputNoteHash` in the record, verify the
-     note is `Nullified` via `NoteLogSource.getNoteByHash()`. Skipped if the data source doesn't
-     support hash lookup.
-  5. **Write annotation**: keyed by `noteHashInner`, provenance = `change_derived`.
-  6. **Update record**: set `status = "verified"`, `changeNoteHashInner`, `verifiedAtBlock`.
-
-  The sender app calls `recordOutgoingTransfer(record)` at send time (before `wait()`), persisting
-  the `TransactionRecord` with `status = "pending"`. After the tx mines, `markNoteChangeNote` runs
-  the audit. If the app closes before mining, `reconcilePendingTransfers()` catches up on relaunch.
-
-### 8.4a `recordOutgoingTransfer`
+### 8.4a `markChangeNoteAuthoritativeBySenderChangeEvent`
 
 ```typescript
-async recordOutgoingTransfer(record: TransactionRecord): Promise<void>
+async markChangeNoteAuthoritativeBySenderChangeEvent(args: {
+  decoded: DecodedSenderChangeEvent
+  meta: { txHash: string }
+}): Promise<NoteFacts | undefined>
 ```
 
-Validates and persists the record keyed by `recipientNoteHashInner`. Must be called with
-`status = "pending"`. Idempotent for the same `recipientNoteHashInner`.
+Verifies and annotates a sender's change note using an on-chain `SenderChangeEvent`:
 
-### 8.4b `reconcilePendingTransfers`
+1. **Signature verification**: rebuild the 170-byte sender-change payload from decoded fields,
+   `sha256(payload)`, verify ECDSA P256 with the embedded `senderPubKey`.
+2. **Key consistency** (optional): if `senderKeyHash` is configured, verify
+   `poseidon2(packBytesToFields(senderPubKey)) === expectedHash`.
+3. **Locate change note**: find the unique active note with
+   `note.txHash === meta.txHash && note.noteRandomness === decoded.noteRandomness.toString()`.
+4. **Annotate**: write `NoteAnnotation` with `provenanceType = "change_derived"`.
+
+Returns the matched note on success, `undefined` if no note found yet (pending).
+
+### 8.4b `rehydrateSenderChangeNotes` (full-reload)
 
 ```typescript
-async reconcilePendingTransfers(): Promise<ReconcileResult>
+async rehydrateSenderChangeNotes(args: {
+  events: Array<{ decoded: DecodedSenderChangeEvent; meta: { txHash: string; l2BlockNumber: number } }>
+}): Promise<RehydrateResult>
 ```
 
-Processes all `TransactionRecord` entries with `status === "pending"`:
+Processes a batch of on-chain `SenderChangeEvent`s to re-annotate change notes after a full reload
+(PXE + KV wiped, re-synced from chain). For each event, calls
+`markChangeNoteAuthoritativeBySenderChangeEvent`. Returns `{ annotated, pending, failed }`.
 
-1. Fetch all sender notes.
-2. For each pending record, find unannotated active notes matching `expectedChange` that have no
-   associated receipt (i.e., no receipt keyed by their `noteHashInner`).
-3. If a match is found, call `markNoteChangeNote` (runs full validation).
-4. If no match: tx may not have mined yet — leave record as `pending`.
-5. If validation fails: mark record as `failed`.
+### 8.4c `auditTxConservation` (per-tx value conservation)
 
-Returns `{ verified, stillPending, failed }`.
+```typescript
+async auditTxConservation(args: {
+  txHash: string
+  senderEvents: Array<{ decoded: DecodedSenderChangeEvent }>
+  txNullifiers: string[]
+}): Promise<void>
+```
 
-**Ambiguity handling**: when multiple pending records share the same `expectedChange`, prefer
-matching a candidate whose block contains a nullified input note from that record. If still
-ambiguous, defer until one record can be uniquely resolved.
+Verifies that for a given transaction: `sum(spent inputs) == sum(transfers) + sum(change notes)`.
+Throws on violation. This catches "inflated change" bugs even if the sender signature is valid
+(since the signature does not bind the change amount).
+
+**Zero-change transfers**: no `SenderChangeEvent` is emitted when change == 0. Rehydrate logic must
+handle "transfer with no sender event = zero change" by verifying input nullification only.
+
+### 8.4d L1-anchored deposit provenance
+
+Deposit notes originate from an L1 `DepositToAztecPrivate` event on the TokenPortal contract,
+followed by an L2 claim transaction that calls `claim_private` on the TokenBridge, which internally
+mints a private note to the recipient.
+
+**Stored type: `DepositRecord`** (KV-serializable, keyed by
+`depositKey = ${messageKey}:${messageLeafIndex}`):
+
+| Field              | Type   | Description                             |
+| ------------------ | ------ | --------------------------------------- |
+| `depositKey`       | string | Composite primary key (globally unique) |
+| `l1BlockNumber`    | string | L1 block number of deposit tx           |
+| `amount`           | string | Deposit amount (decimal)                |
+| `messageKey`       | string | Inbox message key (bytes32 hex)         |
+| `messageLeafIndex` | string | Inbox leaf index (decimal)              |
+| `claimSecretHash`  | string | Secret hash for L2 message consumption  |
+| `l2ClaimTxHash?`   | string | L2 claim tx hash, set after claiming    |
+| `noteHashInner?`   | string | Linked note hash, set after matching    |
+
+**Runtime type: `L1DepositEvent`** (returned from `L1DataSource.getPrivateDepositEvents`):
+
+| Field                               | Type   | Description               |
+| ----------------------------------- | ------ | ------------------------- |
+| `amount`                            | bigint | Deposit amount            |
+| `secretHashForL2MessageConsumption` | string | Secret hash (hex)         |
+| `messageKey`                        | string | Inbox key (hex)           |
+| `messageLeafIndex`                  | bigint | Inbox leaf index          |
+| `l1BlockNumber`                     | bigint | L1 block number           |
+| `l1TxHash`                          | string | L1 transaction hash (hex) |
+
+**Initial flow** (client knows the full deposit lifecycle):
+
+1. Bridge tokens on L1 → receive `(messageKey, messageLeafIndex, claimSecret, claimSecretHash)`.
+2. `upsertDeposit(record)` to persist the deposit metadata.
+3. Make message consumable on L2 (2 blocks of rollup progress).
+4. Call `claim_private` on L2 → note minted → `linkDepositToClaimTx(key, l2ClaimTxHash)`.
+5. Find the newly-minted note by amount/txHash →
+   `markNoteAuthoritativeDeposit({ noteIndex, depositKey })`.
+
+**Full-reload recovery** (`rehydrateDepositNotes`):
+
+When the KV store is wiped, annotations and deposit records are lost. Recovery uses a heuristic:
+
+1. Scan L1 for `DepositToAztecPrivate` events via `L1DataSource.getPrivateDepositEvents()`.
+2. Fetch all active, un-annotated L2 notes.
+3. Group both sets by amount, sort chronologically (L1 by `l1BlockNumber`, L2 by `l2BlockNumber`).
+4. Pair events to notes 1:1 within each amount group, earliest first.
+5. For each pair: create a `DepositRecord`, annotate the note as `Deposit`.
+
+**Limitations**: the heuristic can mismatch if multiple deposits of the same amount exist and one
+failed to claim, or if notes from different provenance (e.g., a transfer for the exact same amount)
+are present. In production, the Obsidion portal emits a richer `DepositToAztec` event with
+`recipientHash` and a secret, enabling deterministic matching.
 
 ### 8.5 Balance computation
 
@@ -698,8 +862,8 @@ ledger.
 
 **`noteHashInner` deduplication**: if multiple active notes share the same `noteHashInner` (which
 should not happen under correct ZK execution but could occur under a soundness failure), only the
-first is counted toward `authoritativeSpendable`. This prevents a duplicated note from inflating
-the authoritative balance.
+first is counted toward `authoritativeSpendable`. This prevents a duplicated note from inflating the
+authoritative balance.
 
 ---
 
@@ -726,14 +890,7 @@ async rollbackToBlock(blockNumber: number): Promise<void> {
     if annotation.decidedAtCheckpoint > blockNumber:
       delete annotations[key]
 
-  // Reset verified transaction records above cutoff back to pending.
-  for each [key, record] in transactions:
-    if record.status === "verified" && record.verifiedAtBlock > blockNumber:
-      record.status = "pending"
-      record.changeNoteHashInner = undefined
-      record.verifiedAtBlock = undefined
-
-  // Receipts and transaction records are NOT deleted — they are pre-chain metadata.
+  // Receipts are NOT deleted — they are signed artifacts independent of chain state.
 }
 ```
 
@@ -743,16 +900,17 @@ Must be called **synchronously** with PXE's `chain-pruned` handler, before re-sy
 chain-pruned(N)
   → PXE: rollbackNotesAndNullifiers(N, lastSynced)
   → PXE: resetNoteSyncData()
-  → LocalLedgerDb: rollbackToBlock(N)          ← annotations deleted, verified records reset
+  → LocalLedgerDb: rollbackToBlock(N)                   ← annotations above N deleted
   → PXE resumes sync from N+1
   → ... after re-sync ...
-  → LocalLedgerDb: reconcilePendingTransfers() ← re-verifies reset records
+  → LocalLedgerDb: rehydrateSenderChangeNotes(events)   ← re-annotates from on-chain events
 ```
 
 ### 9.3 Why `noteHashInner` keying is self-healing
 
-If a transaction is re-included after a reorg, the resulting note has a **new** `noteIndex` (different
-tree position) but the **same** `noteHashInner` (same preimage). With `noteHashInner` keying:
+If a transaction is re-included after a reorg, the resulting note has a **new** `noteIndex`
+(different tree position) but the **same** `noteHashInner` (same preimage). With `noteHashInner`
+keying:
 
 - If `rollbackToBlock` was called: the annotation was deleted, re-annotation works (replay guard is
   clear, receipt still exists).
@@ -768,6 +926,7 @@ then 4) produces the same result as calling it once with the lowest value (4). E
 annotations with `decidedAtCheckpoint > N`, which is a superset of the previous call's deletions.
 
 This works correctly for:
+
 - Notes deleted then re-included on a new chain
 - Notes un-nullified (nullification was in a reorged block)
 - Annotations written during re-sync then rolled back again
@@ -808,13 +967,12 @@ Overhead:
   End-to-end total:  +10,949 gates (+1.8%)
 ```
 
-The ~11k gate overhead covers: capsule oracle load, inlined note-with-randomness logic
-(caller-provided randomness for `noteHashInner` precomputation), and unconstrained event plaintext
-construction + tagging.
+The gate overhead covers: single merged capsule oracle load (16 fields), inlined
+note-with-randomness logic (caller-provided randomness for `noteHashInner` precomputation), and
+unconstrained event plaintext construction + tagging for both receipt and sender-change events.
 
-For reference, with `CONSTRAINED_ONCHAIN` the contract function was 117,639 gates (+44,861 /
-+61.6% overhead). Switching to `UNCONSTRAINED_ONCHAIN` saved ~34k gates (~76% of the overhead
-eliminated).
+For reference, with `CONSTRAINED_ONCHAIN` the contract function was 117,639 gates (+44,861 / +61.6%
+overhead). Switching to `UNCONSTRAINED_ONCHAIN` saved ~34k gates (~76% of the overhead eliminated).
 
 ---
 
@@ -823,20 +981,20 @@ eliminated).
 The following components are **mocked or absent** in the current implementation. Each must be
 resolved before production deployment.
 
-| Component | Current status | Production requirement |
-|---|---|---|
-| **P256 signer** | Barretenberg `Ecdsa` mock (`createMockP256Signer()`) | Apple App Attest P256 key via Secure Enclave |
-| **Enrollment check** | Absent — no `isEnrolledUser()` call | L1 portal `isEnrolledUser(user_id)` check during receipt verification |
-| **L1 interaction** | Absent — no L1 event binding | Deposit provenance: verify L1 transfer event via MPT proof. Withdrawal: L1 portal interaction |
-| **Backend interaction** | Absent — no server communication | Receipt nullification backend, note-discovery relay server, SE key exchange |
-| **Secure Enclave encryption** | Absent — signatures are in plaintext in the encrypted event | Optional defense-in-depth; no longer primary mitigation (see §13.6, §14). Deferred past alpha. |
-| **Migration** | Not implemented | `migrate()` function with `user_id` binding, Merkle inclusion proof, tpk PoK |
-| **Withdrawal lifecycle** | Not implemented | `withdraw_intent`, `withdraw_finalized` tracking in the local ledger |
-| **Ledger entries journal** | Not implemented | Append-only journal for recomputing balances from events |
-| **`userId` domain separator** | Absent — `computeUserId` uses `poseidon2Hash([tpkMHash, keyHash])` without separator | Add `SEP_USER_ID` constant for domain separation |
-| **Multi-device sync** | Not considered | Per-device SE keys, primary device designation, cross-device receipt sharing |
-| **Receipt on-chain nullification** | Not implemented | `push_nullifier(poseidon2Hash([DOMAIN_SEP, noteHashInner]))` in contract |
-| **Certificate pinning** | Not implemented | HTTPS certificate pinning to prevent self-MITM on backend calls |
+| Component                          | Current status                                                                       | Production requirement                                                                         |
+| ---------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| **P256 signer**                    | Barretenberg `Ecdsa` mock (`createMockP256Signer()`)                                 | Apple App Attest P256 key via Secure Enclave                                                   |
+| **Enrollment check**               | Absent — no `isEnrolledUser()` call                                                  | L1 portal `isEnrolledUser(user_id)` check during receipt verification                          |
+| **L1 interaction**                 | Absent — no L1 event binding                                                         | Deposit provenance: verify L1 transfer event via MPT proof. Withdrawal: L1 portal interaction  |
+| **Backend interaction**            | Absent — no server communication                                                     | Receipt nullification backend, note-discovery relay server, SE key exchange                    |
+| **Secure Enclave encryption**      | Absent — signatures are in plaintext in the encrypted event                          | Optional defense-in-depth; no longer primary mitigation (see §13.6, §14). Deferred past alpha. |
+| **Migration**                      | Not implemented                                                                      | `migrate()` function with `user_id` binding, Merkle inclusion proof, tpk PoK                   |
+| **Withdrawal lifecycle**           | Not implemented                                                                      | `withdraw_intent`, `withdraw_finalized` tracking in the local ledger                           |
+| **Ledger entries journal**         | Not implemented                                                                      | Append-only journal for recomputing balances from events                                       |
+| **`userId` domain separator**      | Absent — `computeUserId` uses `poseidon2Hash([tpkMHash, keyHash])` without separator | Add `SEP_USER_ID` constant for domain separation                                               |
+| **Multi-device sync**              | Not considered                                                                       | Per-device SE keys, primary device designation, cross-device receipt sharing                   |
+| **Receipt on-chain nullification** | Not implemented                                                                      | `push_nullifier(poseidon2Hash([DOMAIN_SEP, noteHashInner]))` in contract                       |
+| **Certificate pinning**            | Not implemented                                                                      | HTTPS certificate pinning to prevent self-MITM on backend calls                                |
 
 ---
 
@@ -844,13 +1002,13 @@ resolved before production deployment.
 
 ### 13.1 Canonical byte encodings
 
-The exact byte encoding for the receipt payload (`RECEIPT_PAYLOAD_V0`) is implemented and tested, but
-the encodings for deposit-claim, withdraw, and migrate assertions are not yet locked.
+The exact byte encoding for the receipt payload (`RECEIPT_PAYLOAD_V0`) is implemented and tested,
+but the encodings for deposit-claim, withdraw, and migrate assertions are not yet locked.
 
 ### 13.2 Enrollment history (TOCTOU)
 
-Receipt verification currently has no enrollment check at all (mocked out). When implemented, it will
-check `isEnrolledUser(user_id)` "now" — but the sender may have been enrolled at send time and
+Receipt verification currently has no enrollment check at all (mocked out). When implemented, it
+will check `isEnrolledUser(user_id)` "now" — but the sender may have been enrolled at send time and
 de-enrolled by verification time, or vice versa. A point-in-time enrollment check (against a
 historical Merkle root) would require enrollment snapshots on L1.
 
@@ -858,9 +1016,9 @@ historical Merkle root) would require enrollment snapshots on L1.
 
 The current approach assumes the recipient can discover and decrypt the receipt event corresponding
 to a given `noteHashInner` using `pxe.getPrivateEvents()` with a known block range. In practice, the
-recipient needs to know the approximate block range to query, and the PXE's tagging system must
-have completed its handshake with the sender. This works in tests (both PXEs sync the same chain)
-but may need a coordination mechanism (e.g., the note-discovery relay server) in production.
+recipient needs to know the approximate block range to query, and the PXE's tagging system must have
+completed its handshake with the sender. This works in tests (both PXEs sync the same chain) but may
+need a coordination mechanism (e.g., the note-discovery relay server) in production.
 
 ### 13.4 `chain-pruned` event hook
 
@@ -870,18 +1028,24 @@ event stream. The app layer must implement this hook.
 
 ### 13.5 Sender-side accounting audit — implemented
 
-The sender-side accounting audit is now implemented via `TransactionRecord` + `markNoteChangeNote`.
-Before sending, the app records `{ inputTotal, transferAmount, expectedChange }`. After the
-transaction mines, `markNoteChangeNote` verifies `note.amount === expectedChange` and checks that
-input notes have been nullified. If the app closes before mining, `reconcilePendingTransfers()`
-catches up on relaunch. This catches contract/SDK bugs that would inflate the sender's change note.
+Before sending, the app signs a `SenderChangeEvent` (ECDSA P256) binding
+`recipientNoteHashInner + transferAmount + noteRandomness + identity fields`. The contract emits
+this event encrypted to the sender. After mining, the sender (or full-reload rehydration) fetches
+the event from chain, verifies the signature, and locates the change note by
+`(txHash, noteRandomness)`. A per-tx conservation audit (`auditTxConservation`) verifies
+`sum(spent inputs) == sum(transfers) + sum(change notes)`, catching SDK/contract bugs that inflate
+change. Zero-change transfers skip the sender event entirely (no capsule, no emit).
+
+**Custom-client defense**: a custom client without the App Attest key (or mock P256 signer in dev)
+cannot forge a valid `SenderChangeEvent`. Self-minted notes will lack provenance and remain
+`unknown` in the genuine iOS client.
 
 ### 13.6 Signature and key extraction — residual risk
 
 **Receipt + signature extraction** remains possible in practice. A user can always perform a
 self-transfer, decrypt the receipt event as the recipient, and obtain the P256 signature in
-cleartext. There is no realistic way to prevent this within the Aztec encrypted-event model —
-the recipient *must* be able to decrypt, and in a self-transfer the sender *is* the recipient.
+cleartext. There is no realistic way to prevent this within the Aztec encrypted-event model — the
+recipient _must_ be able to decrypt, and in a self-transfer the sender _is_ the recipient.
 
 **Secret key extraction** is also difficult to fully prevent. While on iOS we can store the Aztec
 private key in iCloud Keychain and avoid exposing it in our UI, a web-based client (which we may
@@ -892,22 +1056,21 @@ extensions, or JS injection.
 **Why this is acceptable**: the two threats that signature/key extraction enables have been
 addressed by other means:
 
-| Threat | Status | Mitigation |
-|---|---|---|
-| **Threat 1: skip nullification (free-mint)** | Not a real inflation problem | Replaying the same `noteHashInner` doesn't create new value; recipient deduplicates, sender sees a stale non-nullified balance at worst. |
-| **Threat 2: inflate change note** | Mitigated | Sender-side `TransactionRecord` accounting audit verifies `expectedChange === actual`, checks `receipt_id = 0`, confirms inputs are nullified (§8.4). |
+| Threat                                       | Status                       | Mitigation                                                                                                                                                                                                 |
+| -------------------------------------------- | ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Threat 1: skip nullification (free-mint)** | Not a real inflation problem | Replaying the same `noteHashInner` doesn't create new value; recipient deduplicates, sender sees a stale non-nullified balance at worst.                                                                   |
+| **Threat 2: inflate change note**            | Mitigated                    | On-chain `SenderChangeEvent` + per-tx conservation audit (§8.4c): verifies `sum(spent inputs) == sum(transfers) + sum(change notes)`. Custom clients cannot forge the event signature (App Attest / P256). |
 
 Secure Enclave ECIES encryption of the receipt crypto fields (described in `SIGNATURE_SECURITY.md`)
 remains a potential defense-in-depth layer but is **no longer the primary mitigation** and is not
-required for alpha. On-chain receipt nullification (`push_nullifier`) is still worth implementing
-as a cheap additional layer that blocks naive receipt replay independently of the client trust
-model.
+required for alpha. On-chain receipt nullification (`push_nullifier`) is still worth implementing as
+a cheap additional layer that blocks naive receipt replay independently of the client trust model.
 
 ### 13.7 Orphaned receipt garbage collection
 
 Receipts are never deleted (they survive reorgs). If a receipt's note is permanently lost (tx never
-re-included), the receipt becomes inert. No cleanup is required for correctness, but periodic GC
-may be added for storage hygiene.
+re-included), the receipt becomes inert. No cleanup is required for correctness, but periodic GC may
+be added for storage hygiene.
 
 ---
 
@@ -919,18 +1082,21 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
   the ZK protocol executed correctly. These are orthogonal guarantees.
 - **Signature/key extraction is a residual risk, not a blocking threat**: a user can extract their
   P256 signature via self-transfer, and key extraction is hard to prevent (especially in browser
-  environments for paylink flows). However, the two attacks this enables are independently mitigated:
+  environments for paylink flows). However, the two attacks this enables are independently
+  mitigated:
   - **Threat 1 (skip nullification)**: not a real inflation problem — replaying identical
     `noteHashInner` doesn't create new value.
-  - **Threat 2 (inflate change note)**: mitigated by the sender-side `TransactionRecord` accounting
-    audit (§8.4), which verifies `expectedChange === actual` and confirms input nullification.
+  - **Threat 2 (inflate change note)**: mitigated by the sender-side `SenderChangeEvent` +
+    `auditTxConservation` (§8.4), which locates change notes by `(txHash, noteRandomness)` and
+    verifies `sum(spentInputs) === sum(transfers) + sum(change)`.
 - **Defense layers** (in order of priority):
-  1. **Sender-side accounting audit** — `TransactionRecord` + `markNoteChangeNote` verification.
-     Catches contract/SDK bugs and blocks change-note inflation. Implemented.
-  2. **On-chain receipt nullification** — `push_nullifier(poseidon2(DOMAIN_SEP, receipt_id))` in
+  1. **Sender-side conservation audit** — `auditTxConservation` +
+     `markChangeNoteAuthoritativeBySenderChangeEvent`. Catches contract/SDK bugs and blocks
+     change-note inflation. Implemented.
+  2. **On-chain receipt nullification** — `push_nullifier(poseidon2(DOMAIN_SEP, noteHashInner))` in
      contract. Cheap (~1 nullifier), blocks naive receipt replay. Not yet implemented.
-  3. **Off-chain backend nullification** — server-side receipt-ID tracking, independent of ZK trust
-     domain. Not yet implemented.
+  3. **Off-chain backend nullification** — server-side `noteHashInner` tracking, independent of ZK
+     trust domain. Not yet implemented.
   4. **Secure Enclave encryption** (optional) — ECIES double-encryption of crypto fields. No longer
      the primary mitigation; deferred past alpha. Does not help for paylinks or browser clients.
 
@@ -938,117 +1104,107 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
 
 ## 15. File map
 
-| File | Purpose |
-|---|---|
-| `contracts/obsidion_token/src/main.nr` | Contract: ReceiptEvent struct, transfer function, capsule loading, event emission |
-| `contracts/obsidion_token/src/notes.nr` | Re-exports `UintNote` from `aztec-nr/uint-note` |
-| `contracts/obsidion_token/src/note_with_randomness.nr` | Inlined note creation with caller-provided randomness |
-| `contracts/obsidion_token/src/balance_set_receipt.nr` | Balance set with `add_with_randomness()` |
-| `src/appAttest/localLedger/types.ts` | `NoteAnnotation`, `ReceiptRecord`, `TransactionRecord`, `NoteFacts`, `BalanceResult` types + Zod schemas |
-| `src/appAttest/localLedger/LocalLedgerDb.ts` | Local ledger: receipt storage, transaction records, note annotation, balance computation, reconciliation, `rollbackToBlock` |
-| `src/appAttest/localLedger/dataSource.ts` | `PxeDataSource` (notes + receipt events + `getNoteByHash`), `NoteLogSource` interface, `FakeDataSource` |
-| `src/appAttest/localLedger/receiptCrypto.ts` | P256 signer, payload construction, signing, verification, byte-safe packing, capsule encode/decode |
-| `src/appAttest/localLedger/noteHash.ts` | `computeUintNoteHashInner` for client-side precomputation (two-round Poseidon2) |
-| `src/appAttest/localLedger/RECEIPT_FLOW.md` | Detailed reference for encryption/discovery pipeline |
-| `src/appAttest/localLedger/REORG_HANDLING.md` | Refactor plan for `noteHashInner` re-keying and `rollbackToBlock` |
-| `docs/state-migration/SIGNATURE_SECURITY.md` | Signature extraction threat analysis and SE encryption mitigation |
-| `test/localLedger/localLedgerIntegration.test.ts` | Full E2E integration test (two-PXE sandbox) |
-| `test/localLedger/benchmark.test.ts` | Gate count comparison: Wonderland vs. ObsidionToken |
-| `src/appAttest/localLedger/LocalLedgerDb.test.ts` | Unit tests with `FakeDataSource` (33 tests including reorg, reconciliation, change note audit) |
+| File                                                   | Purpose                                                                                                                                                              |
+| ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contracts/obsidion_token/src/main.nr`                 | Contract: ReceiptEvent + SenderChangeEvent structs, transfer function, single merged capsule loading, dual event emission                                            |
+| `contracts/obsidion_token/src/notes.nr`                | Re-exports `UintNote` from `aztec-nr/uint-note`                                                                                                                      |
+| `contracts/obsidion_token/src/note_with_randomness.nr` | Inlined note creation with caller-provided randomness                                                                                                                |
+| `contracts/obsidion_token/src/balance_set_receipt.nr`  | Balance set with `add_with_randomness()`                                                                                                                             |
+| `src/appAttest/localLedger/types.ts`                   | `NoteAnnotation`, `ReceiptRecord`, `DepositRecord`, `L1DepositEvent`, `NoteFacts`, `BalanceResult`, `RehydrateResult`, `RehydrateDepositResult` types + Zod schemas  |
+| `src/appAttest/localLedger/LocalLedgerDb.ts`           | Local ledger: receipt storage, deposit storage, sender-change-event annotation, L1-deposit annotation + rehydration, conservation audit, `rollbackToBlock`           |
+| `src/appAttest/localLedger/dataSource.ts`              | `PxeDataSource` (notes + receipt events + sender-change events), `NoteLogSource` interface, `FakeDataSource`, `L1DataSource` (block number + deposit event scanning) |
+| `src/appAttest/localLedger/receiptCrypto.ts`           | P256 signer, receipt + sender-change payload construction, signing, verification, byte-safe packing, merged `encodeTransferCapsule`                                  |
+| `src/appAttest/localLedger/noteHash.ts`                | `computeUintNoteHashInner` for client-side precomputation (two-round Poseidon2)                                                                                      |
+| `src/appAttest/localLedger/RECEIPT_FLOW.md`            | Detailed reference for encryption/discovery pipeline                                                                                                                 |
+| `src/appAttest/localLedger/REORG_HANDLING.md`          | Refactor plan for `noteHashInner` re-keying and `rollbackToBlock`                                                                                                    |
+| `docs/state-migration/SIGNATURE_SECURITY.md`           | Signature extraction threat analysis and SE encryption mitigation                                                                                                    |
+| `test/localLedger/localLedgerIntegration.test.ts`      | Full E2E integration test (two-PXE sandbox, receipt + sender-change events)                                                                                          |
+| `test/localLedger/depositIntegration.test.ts`          | Cross-chain deposit integration test (L1 deposit → L2 claim → annotate → rehydrate)                                                                                  |
+| `test/localLedger/benchmark.test.ts`                   | Gate count comparison: Wonderland vs. ObsidionToken (1 merged capsule + 2 events)                                                                                    |
+| `test/aztec/cross_chain_test_harness.ts`               | L1/L2 bridge test harness (token portal + bridge deployment, L1 minting, message passing)                                                                            |
+| `src/appAttest/localLedger/LocalLedgerDb.test.ts`      | Unit tests with `FakeDataSource` (31 tests: receipt, sender-change event, rehydrate, conservation audit, reorg)                                                      |
 
 ---
 
 ## 16. Test coverage
 
-### 16.1 Unit tests (`LocalLedgerDb.test.ts`) — 33 tests
+### 16.1 Unit tests (`LocalLedgerDb.test.ts`) — 31 tests
 
-| # | Test | Category |
-|---|---|---|
-| 1 | Receipt-gated note happy path (P256 signature) | Core |
-| 2 | Wrong key → signature rejection | Core |
-| 3 | `noteHashInner` mismatch → rejection | Binding |
-| 4 | Deposit note (caller intent) | Annotation |
-| 5 | Change note with accounting audit (`TransactionRecord`) | Change note |
-| 6 | Receipt upsert idempotency | Receipts |
-| 7 | Nullified notes excluded from balances | Balances |
-| 8 | Un-annotated notes: `uxSpendable` but not `authoritativeSpendable` | Balances |
-| 9 | `recipientUserId` mismatch → rejection | Validation |
-| 10 | Amount mismatch → rejection | Validation |
-| 11 | `senderKeyHash` inconsistency → rejection | Validation |
-| 12 | ~~REMOVED~~ — `receiptId` cross-validation no longer applicable (receipts keyed by `noteHashInner`) | — |
-| 13 | ~~REMOVED~~ — replay guard no longer applicable (implicit via `noteHashInner` keying) | — |
-| 14 | Receipt not found → error | Error |
-| 15 | Note not found → error | Error |
-| 16 | Already-annotated with different receipt → rejection | Guard |
-| 17 | Idempotent re-annotation (same receipt) → no-op | Reorg |
-| 18 | `rollbackToBlock` deletes annotations above cutoff | Reorg |
-| 19 | Re-annotation succeeds after rollback + note reappears at new index | Reorg |
-| 20 | Consecutive rollbacks correctly narrow surviving annotations | Reorg |
-| 21 | Un-nullified note retains annotation after reorg | Reorg |
-| 22 | `computeBalances` works after note reappears at new index (self-healing) | Reorg |
-| 23 | Receipts survive `rollbackToBlock` | Reorg |
-| 24 | Change note with wrong amount → rejected | Change note |
-| 25 | Change note without tracked transaction → rejected | Change note |
-| 26 | ~~REMOVED~~ — `receipt_id` field no longer exists on notes | — |
-| 27 | Input notes not nullified → rejected | Change note |
-| 28 | `computeBalances` deduplicates `noteHashInner` in `authoritativeSpendable` | Balances |
-| 29 | `reconcilePendingTransfers` verifies matching change note | Reconcile |
-| 30 | `reconcilePendingTransfers` leaves record pending when no match | Reconcile |
-| 31 | `rollbackToBlock` resets verified transaction records above cutoff | Reorg |
-| 32 | Re-verification after reorg via `reconcilePendingTransfers` | Reorg |
-| 33 | Transaction records survive `rollbackToBlock` | Reorg |
+| Category                    | Tests                                                                                                                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Receipt core**            | Happy path (P256 sig), wrong key rejection, missing receipt, amount mismatch, recipientUserId mismatch, senderKeyHash inconsistency, already-annotated rejection, idempotent re-annotation |
+| **Deposit**                 | Deposit annotation by caller intent                                                                                                                                                        |
+| **Balances**                | Nullified notes excluded, un-annotated notes excluded from authoritative, noteHashInner dedup                                                                                              |
+| **Reorg**                   | `rollbackToBlock` deletes above cutoff, re-annotation after rollback, consecutive rollbacks, un-nullified note retains annotation, self-healing by hash, receipts survive rollback         |
+| **SenderChangeEvent**       | Happy path (txHash + noteRandomness match), multi-transfer same tx (correct note selected), invalid signature rejected, pending when no note, idempotent re-annotation                     |
+| **Rehydrate (full reload)** | Batch annotation from events, pending count when notes absent, failed count on bad sig                                                                                                     |
+| **Conservation audit**      | Pass when conservation holds, throw on violation                                                                                                                                           |
 
-### 16.2 Integration tests (`localLedgerIntegration.test.ts`) — 14 tests
+### 16.2 Integration tests (`localLedgerIntegration.test.ts`) — 15 tests
 
-| # | Test | Validates |
-|---|---|---|
-| 1 | Mint → `PxeDataSource` decodes correctly | Note decoding from live PXE |
-| 2 | Mint → deposit annotation → balance | `markNoteAuthoritativeDeposit` on real note |
-| 3 | Transfer → recipient sees note with correct `noteHashInner` | Note hash precomputation round-trip |
-| 4 | Transfer → encrypted receipt event discovery + ECDSA P256 signature verification | Full event pipeline |
-| 5 | Transfer → full E2E: fetch event → store → annotate → authoritative balance | Complete recipient flow |
-| 6 | Sender → change note verified via `TransactionRecord` accounting audit | Change note verification |
-| 7 | Un-annotated note → `uxSpendable` but not `authoritativeSpendable` | Fresh ledger behavior |
-| F1–F7 | Failure cases: wrong key, tampered amount, hash mismatch, userId mismatch, no receipt, bad noteIndex, re-annotation | Receipt rejection |
+| #     | Test                                                                                                                | Validates                                   |
+| ----- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| 1     | Mint → `PxeDataSource` decodes correctly                                                                            | Note decoding from live PXE                 |
+| 2     | Mint → deposit annotation → balance                                                                                 | `markNoteAuthoritativeDeposit` on real note |
+| 3     | Transfer → recipient sees note with correct `noteHashInner`                                                         | Note hash precomputation round-trip         |
+| 4     | Transfer → encrypted receipt event discovery + ECDSA P256 signature verification                                    | Full event pipeline                         |
+| 5     | Transfer → full E2E: fetch event → store → annotate → authoritative balance                                         | Complete recipient flow                     |
+| 6     | Sender → change note verified via `SenderChangeEvent` (txHash + noteRandomness linkage)                             | On-chain sender-event flow                  |
+| 7     | Un-annotated note → `uxSpendable` but not `authoritativeSpendable`                                                  | Fresh ledger behavior                       |
+| 8     | Zero-change transfer: mint → full-amount send → no SenderChangeEvent emitted                                        | Zero-change behavior                        |
+| F1–F7 | Failure cases: wrong key, tampered amount, hash mismatch, userId mismatch, no receipt, bad noteIndex, re-annotation | Receipt rejection                           |
 
-### 16.3 Benchmark tests (`benchmark.test.ts`)
+### 16.3 Deposit integration tests (`depositIntegration.test.ts`) — 5 tests
 
-Profiles gate count for Wonderland Token vs. ObsidionToken `transfer_private_to_private`.
+| #   | Test                                                               | Validates                                           |
+| --- | ------------------------------------------------------------------ | --------------------------------------------------- |
+| 1   | L1 deposit → L2 claim private                                      | Cross-chain bridge flow via `CrossChainTestHarness` |
+| 2   | `PxeDataSource` sees claimed deposit note                          | Note visibility after L2 claim                      |
+| 3   | `L1DataSource.getPrivateDepositEvents` returns deposit             | L1 event scanning                                   |
+| 4   | `upsertDeposit` + `markNoteAuthoritativeDeposit` with `depositKey` | Initial deposit annotation flow                     |
+| 5   | `rehydrateDepositNotes` matches L1 events to un-annotated L2 notes | Full-reload recovery heuristic                      |
+
+### 16.4 Benchmark tests (`benchmark.test.ts`)
+
+Profiles gate count for Wonderland Token vs. ObsidionToken `transfer_private_to_private`. Obsidion
+case uses a single **merged** capsule (16 fields) and **two** event emissions.
 
 ---
 
 ## 17. Deviations from v2 and implementation plan
 
-| Aspect | v2 doc / impl plan | Actual implementation |
-|---|---|---|
-| Signature scheme | Schnorr over Grumpkin (`tsk_m`/`tpk_m`) | ECDSA P256 (secp256r1) mock signer |
-| P256 key hash | `sha256(p256_pubkey_bytes)` → field | `poseidon2Hash(packBytesToFields(pubKey))` |
-| `user_id` derivation | `Poseidon2Sep(hash, tpkMHash, SEP_USER_ID)` | `poseidon2Hash([tpkMHash, keyHash])` — no domain separator |
-| Receipt payload | 163 bytes (no `senderKeyHash`) | 195 bytes (adds `senderKeyHash`) |
-| Receipt emission | Raw `context.emit_private_log()` | Encrypted `self.emit(event).deliver_to()` via `#[event]` macro |
-| Event delivery | (not specified) | `UNCONSTRAINED_ONCHAIN` (saves ~34k gates vs. constrained) |
-| Capsule size | 18 fields (dummy) | 10 fields (real payload) |
-| Note randomness | aztec-nr managed internally | Caller-provided via inlined `create_and_deliver_note_with_randomness` |
-| aztec-nr code | Used upstream directly | Inlined `note_with_randomness.nr` + `balance_set_receipt.nr` due to `pub(crate)` |
-| Data source naming | `noteSource.ts`, `NoteSource`, `PxeNoteSource` | `dataSource.ts`, `NoteLogSource`, `PxeDataSource` |
-| `PxeDataSource` scope | Notes only | Notes + `getReceiptEvent()` for receipt event lookup |
-| Annotation primary key | `noteIndex` (bigint → string) | `noteHashInner` (Fr hex string, reorg-stable) |
-| `decidedAtCheckpoint` | Optional | Required (rollback boundary) |
-| `noteIndex` in annotation | Primary key, required | Optional debug metadata |
-| Reorg handling | Listed as open gap | `rollbackToBlock(N)` + idempotent re-annotation guard |
-| Validation: `recipientUserId` | Not specified | Implemented (opt-in via `LocalLedgerDbOpts`) |
-| Validation: `receiptId` cross-check | Not specified | Removed — receipts are keyed by `noteHashInner`, making explicit cross-check unnecessary |
-| Validation: replay guard | Dedupe on receipt upsert only | Removed — `noteHashInner` keying makes replay impossible (one receipt per note hash) |
-| `ReceiptRecord` fields | Schnorr-oriented (`senderTpkMHex`, `schnorrSigHex`) | P256-oriented (`senderPubKeyHex`, `ecdsaSigHex`, `senderKeyHash`) |
-| `computeBalances` lookup | By `noteIndex` | By `noteHashInner` |
-| `getAnnotation` param | `noteIndex: bigint` | `noteHashInner: string` |
-| Change note annotation | Blind `markNoteChangeNote({ noteIndex })` | `markNoteChangeNote({ noteIndex, recipientNoteHashInner })` with `TransactionRecord` accounting audit |
-| Sender-side tracking | Not planned | `TransactionRecord` KV map + `recordOutgoingTransfer` + `reconcilePendingTransfers` |
-| `computeBalances` dedup | Not planned | `noteHashInner` dedup via `Set<string>` for `authoritativeSpendable` |
-| `rollbackToBlock` scope | Annotations only | Annotations + verified `TransactionRecord` reset to pending |
-| `NoteLogSource` interface | `getNotes` only | `getNotes` + optional `getNoteByHash` for input nullification check |
-| Test count (unit) | 8 planned | 33 implemented |
-| `noteHash.ts` | Not planned | Implements `computeUintNoteHashInner` (two-round Poseidon2 for `UintNote`) |
-| `RECEIPT_FLOW.md` | Not planned | Created (detailed encryption/discovery reference) |
-| `REORG_HANDLING.md` | Not planned | Created (reorg refactor plan and correctness proofs) |
-| `SIGNATURE_SECURITY.md` | Not planned | Created (signature extraction threat model + SE mitigation) |
+| Aspect                              | v2 doc / impl plan                                  | Actual implementation                                                                                 |
+| ----------------------------------- | --------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Signature scheme                    | Schnorr over Grumpkin (`tsk_m`/`tpk_m`)             | ECDSA P256 (secp256r1) mock signer                                                                    |
+| P256 key hash                       | `sha256(p256_pubkey_bytes)` → field                 | `poseidon2Hash(packBytesToFields(pubKey))`                                                            |
+| `user_id` derivation                | `Poseidon2Sep(hash, tpkMHash, SEP_USER_ID)`         | `poseidon2Hash([tpkMHash, keyHash])` — no domain separator                                            |
+| Receipt payload                     | 163 bytes (no `senderKeyHash`)                      | 195 bytes (adds `senderKeyHash`)                                                                      |
+| Receipt emission                    | Raw `context.emit_private_log()`                    | Encrypted `self.emit(event).deliver_to()` via `#[event]` macro                                        |
+| Event delivery                      | (not specified)                                     | `UNCONSTRAINED_ONCHAIN` (saves ~34k gates vs. constrained)                                            |
+| Capsule size                        | 18 fields (dummy)                                   | 10 fields (real payload)                                                                              |
+| Note randomness                     | aztec-nr managed internally                         | Caller-provided via inlined `create_and_deliver_note_with_randomness`                                 |
+| aztec-nr code                       | Used upstream directly                              | Inlined `note_with_randomness.nr` + `balance_set_receipt.nr` due to `pub(crate)`                      |
+| Data source naming                  | `noteSource.ts`, `NoteSource`, `PxeNoteSource`      | `dataSource.ts`, `NoteLogSource`, `PxeDataSource`                                                     |
+| `PxeDataSource` scope               | Notes only                                          | Notes + `getReceiptEvent()` for receipt event lookup                                                  |
+| Annotation primary key              | `noteIndex` (bigint → string)                       | `noteHashInner` (Fr hex string, reorg-stable)                                                         |
+| `decidedAtCheckpoint`               | Optional                                            | Required (rollback boundary)                                                                          |
+| `noteIndex` in annotation           | Primary key, required                               | Optional debug metadata                                                                               |
+| Reorg handling                      | Listed as open gap                                  | `rollbackToBlock(N)` + idempotent re-annotation guard                                                 |
+| Validation: `recipientUserId`       | Not specified                                       | Implemented (opt-in via `LocalLedgerDbOpts`)                                                          |
+| Validation: `receiptId` cross-check | Not specified                                       | Removed — receipts are keyed by `noteHashInner`, making explicit cross-check unnecessary              |
+| Validation: replay guard            | Dedupe on receipt upsert only                       | Removed — `noteHashInner` keying makes replay impossible (one receipt per note hash)                  |
+| `ReceiptRecord` fields              | Schnorr-oriented (`senderTpkMHex`, `schnorrSigHex`) | P256-oriented (`senderPubKeyHex`, `ecdsaSigHex`, `senderKeyHash`)                                     |
+| `computeBalances` lookup            | By `noteIndex`                                      | By `noteHashInner`                                                                                    |
+| `getAnnotation` param               | `noteIndex: bigint`                                 | `noteHashInner: string`                                                                               |
+| Change note annotation              | Blind `markNoteChangeNote({ noteIndex })`           | `markNoteChangeNote({ noteIndex, recipientNoteHashInner })` with `TransactionRecord` accounting audit |
+| Sender-side tracking                | Not planned                                         | `TransactionRecord` KV map + `recordOutgoingTransfer` + `reconcilePendingTransfers`                   |
+| `computeBalances` dedup             | Not planned                                         | `noteHashInner` dedup via `Set<string>` for `authoritativeSpendable`                                  |
+| `rollbackToBlock` scope             | Annotations only                                    | Annotations + verified `TransactionRecord` reset to pending (preserves `changeNoteHashInner`)         |
+| Change note identification          | Not planned                                         | Hash-based matching via `changeNoteHashInner` precomputed with shared `noteRandomness` (§7.1)         |
+| Zero-change handling                | Not planned                                         | Auto-verification via input nullification check, no annotation needed                                 |
+| `NoteLogSource` interface           | `getNotes` only                                     | `getNotes` + optional `getNoteByHash` for input nullification check                                   |
+| Test count (unit)                   | 8 planned                                           | 37 implemented                                                                                        |
+| `noteHash.ts`                       | Not planned                                         | Implements `computeUintNoteHashInner` (two-round Poseidon2 for `UintNote`)                            |
+| `RECEIPT_FLOW.md`                   | Not planned                                         | Created (detailed encryption/discovery reference)                                                     |
+| `REORG_HANDLING.md`                 | Not planned                                         | Created (reorg refactor plan and correctness proofs)                                                  |
+| `SIGNATURE_SECURITY.md`             | Not planned                                         | Created (signature extraction threat model + SE mitigation)                                           |

@@ -37,9 +37,9 @@ for notes (active + nullified).
 - **Finality (v0)** — use `NoteDao.l2BlockNumber` as a checkpoint proxy where needed, but do not
   expose an `S`-filtered balance in v0.
 
-- **Deposit provenance (v0)** — `l2_claim_only`: deposits become authoritative when the app
-  observes the L2 bridge mint/claim. No L1 event-id binding in v0. Classification is by **caller
-  intent**: the app knows when it initiates a deposit and explicitly marks the resulting note via
+- **Deposit provenance (v0)** — `l2_claim_only`: deposits become authoritative when the app observes
+  the L2 bridge mint/claim. No L1 event-id binding in v0. Classification is by **caller intent**:
+  the app knows when it initiates a deposit and explicitly marks the resulting note via
   `markNoteAuthoritativeDeposit(...)`.
 
 - **Receipt verification (v0)** — **real Schnorr signatures over Grumpkin** using `tsk_m` (master
@@ -86,8 +86,8 @@ substitute **Schnorr signatures over the Grumpkin curve** using the Aztec key hi
   `sha512ToGrumpkinScalar([secretKey, GeneratorIndex.TSK_M])`.
 - **Verification key**: `tpk_m` (master tagging public key) — the Grumpkin `Point` derived from
   `tsk_m`. This is the same `tpk_m` that anchors `user_id` in the identity model.
-- **Schnorr class**: `@aztec/foundation/crypto/schnorr` — `constructSignature(msg, privateKey)`
-  and `verifySignature(msg, pubKey, sig)`. Backed by Barretenberg WASM (auto-initialized).
+- **Schnorr class**: `@aztec/foundation/crypto/schnorr` — `constructSignature(msg, privateKey)` and
+  `verifySignature(msg, pubKey, sig)`. Backed by Barretenberg WASM (auto-initialized).
 
 ### Canonical receipt payload (v0)
 
@@ -109,7 +109,8 @@ RECEIPT_PAYLOAD_V0 :=
 
 1. Build `RECEIPT_PAYLOAD_V0` from transfer parameters.
 2. `sig = await schnorr.constructSignature(SHA256(payload), sender_tsk_m)`.
-3. Package `{ receiptId, noteHashInner, amount, recipientUserId, senderTpkMHash, senderTpkMHex, schnorrSigHex }`.
+3. Package
+   `{ receiptId, noteHashInner, amount, recipientUserId, senderTpkMHash, senderTpkMHex, schnorrSigHex }`.
 4. Encrypt receipt to recipient and transport via private log (keyed by `receipt_id`).
 
 ### Recipient verification flow
@@ -138,17 +139,17 @@ P-256 App Attest requires only:
 
 ### `localLedger/types.ts`
 
-- Enums: `AuthoritativeStatus` (`unknown`, `non_authoritative`, `authoritative`),
-  `ProvenanceType` (`deposit`, `receipt`, `change_derived`).
+- Enums: `AuthoritativeStatus` (`unknown`, `non_authoritative`, `authoritative`), `ProvenanceType`
+  (`deposit`, `receipt`, `change_derived`).
 - `NoteFacts` type:
   ```ts
   {
-    noteIndex: bigint;
-    noteHashInner: Fr;
-    amount: bigint;
-    receiptId: Fr;
-    l2BlockNumber: number;
-    status: 'active' | 'nullified';
+    noteIndex: bigint
+    noteHashInner: Fr
+    amount: bigint
+    receiptId: Fr
+    l2BlockNumber: number
+    status: "active" | "nullified"
   }
   ```
 - `NoteAnnotation` type (stored in KV):
@@ -185,7 +186,7 @@ P-256 App Attest requires only:
 - `NoteSource` interface:
   ```ts
   interface NoteSource {
-    getNotes(filter: { token: AztecAddress; scope: AztecAddress }): Promise<NoteFacts[]>;
+    getNotes(filter: { token: AztecAddress; scope: AztecAddress }): Promise<NoteFacts[]>
   }
   ```
   Returns **both active and nullified** notes, each tagged with `status`.
@@ -222,8 +223,8 @@ P-256 App Attest requires only:
     6. Rejects on any binding or signature failure.
   - `markNoteAuthoritativeDeposit({ noteIndex })` — by caller intent; upsert annotation with
     `authoritative` + `deposit` provenance.
-  - `markNoteChangeNote({ noteIndex })` — upsert annotation with `authoritative` +
-    `change_derived` provenance.
+  - `markNoteChangeNote({ noteIndex })` — upsert annotation with `authoritative` + `change_derived`
+    provenance.
   - `computeBalances()` — queries `noteSource.getNotes(...)`, filters to active notes, sums all
     active → `uxSpendable`, sums active notes whose `noteIndex` has an annotation with
     `authoritative` status → `authoritativeSpendable`.
@@ -278,12 +279,12 @@ helpers.
 
 ## Dependencies
 
-| Package | Status | Provides |
-|---------|--------|----------|
-| `@aztec/foundation` | already in `package.json` | `Schnorr`, `SchnorrSignature`, `GrumpkinScalar`, `Point`, `Fr`, `poseidon2HashWithSeparator`, `sha256` |
-| `@aztec/kv-store` | already in `package.json` | `AztecAsyncKVStore`, `AztecAsyncMap` |
-| `@aztec/bb.js` | transitive via `@aztec/foundation` | Barretenberg WASM (Schnorr auto-inits via `BarretenbergSync.initSingleton()`) |
-| `fake-indexeddb` | already a devDependency | In-memory IndexedDB polyfill for tests |
+| Package             | Status                             | Provides                                                                                               |
+| ------------------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `@aztec/foundation` | already in `package.json`          | `Schnorr`, `SchnorrSignature`, `GrumpkinScalar`, `Point`, `Fr`, `poseidon2HashWithSeparator`, `sha256` |
+| `@aztec/kv-store`   | already in `package.json`          | `AztecAsyncKVStore`, `AztecAsyncMap`                                                                   |
+| `@aztec/bb.js`      | transitive via `@aztec/foundation` | Barretenberg WASM (Schnorr auto-inits via `BarretenbergSync.initSingleton()`)                          |
+| `fake-indexeddb`    | already a devDependency            | In-memory IndexedDB polyfill for tests                                                                 |
 
 ---
 
@@ -294,6 +295,7 @@ helpers.
 - Secondary index: deferred — in-memory join over small note set is fine for v0.
 
 ---
+
 ---
 
 # Phase 2: On-chain Integration Test (L2 Transfer)
@@ -331,12 +333,13 @@ cross-call overhead in tests.
 ```
 
 Verify:
+
 - `src/artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json` exists
 - `src/artifacts/ObsidionToken.ts` generated by codegen
 
-The generated TypeScript artifact (`ObsidionToken.ts`) will be the primary way to load the
-contract in tests. If codegen produces an injectable artifact (like other contracts), we can
-import it directly. Otherwise fall back to `loadContractArtifact()` from the JSON.
+The generated TypeScript artifact (`ObsidionToken.ts`) will be the primary way to load the contract
+in tests. If codegen produces an injectable artifact (like other contracts), we can import it
+directly. Otherwise fall back to `loadContractArtifact()` from the JSON.
 
 ---
 
@@ -351,9 +354,10 @@ VERSION=3.0.0-devnet.20251212 aztec start --local-network
 Must be running before tests. The sandbox listens on `http://localhost:8080`.
 
 **Reuse from existing test infra** (`test/utils/helper.ts`):
-- `setupTest()` → gives us `{ node, pxe, wallet, accounts, sponsoredFeePaymentMethod }`.
-  The 3 Schnorr accounts from `getInitialTestAccountsData()` serve as sender, recipient, and
-  minter. This is the **sender PXE**.
+
+- `setupTest()` → gives us `{ node, pxe, wallet, accounts, sponsoredFeePaymentMethod }`. The 3
+  Schnorr accounts from `getInitialTestAccountsData()` serve as sender, recipient, and minter. This
+  is the **sender PXE**.
 - `setupAdditionalPXE(node)` → creates a second PXE sharing the same node but with its own data
   directory and note store. This is the **recipient PXE** — it sees only notes encrypted to its
   accounts, giving us real isolation.
@@ -369,7 +373,7 @@ independently syncs notes encrypted to its registered accounts.
 // Sender PXE (primary)
 const senderSetup = await setupTest(false)
 const senderWallet = senderSetup.wallet
-const senderAccount = senderSetup.accounts[0]  // also the minter
+const senderAccount = senderSetup.accounts[0] // also the minter
 
 // Recipient PXE (secondary, shares same node)
 const recipientSetup = await setupAdditionalPXE(senderSetup.node, false)
@@ -391,6 +395,7 @@ await recipientWallet.pxe.registerContract({
 ```
 
 **Skip / do NOT use**:
+
 - `ContractService` — not needed. We deploy ObsidionToken directly via `Contract.deploy()`.
 - `TokenService` — designed for the standard Wonderland token, not ObsidionToken.
 - Anything under `src/services/`.
@@ -406,8 +411,8 @@ import { deriveKeys } from "@aztec/stdlib/keys"
 
 const secretKey: Fr = account.getSecretKey()
 const keys = await deriveKeys(secretKey)
-const tskM = keys.masterTaggingSecretKey         // GrumpkinScalar
-const tpkM = keys.publicKeys.masterTaggingPublicKey  // Point (Grumpkin)
+const tskM = keys.masterTaggingSecretKey // GrumpkinScalar
+const tpkM = keys.publicKeys.masterTaggingPublicKey // Point (Grumpkin)
 ```
 
 This is deterministic from the account secret — no PXE calls needed.
@@ -432,7 +437,9 @@ const token = await Contract.deploy(
   artifact,
   ["ObsidionTest", "OBT", 9, minterAddress],
   "constructor_with_minter",
-).send(sendOptions).deployed()
+)
+  .send(sendOptions)
+  .deployed()
 ```
 
 **Minter**: set to `accounts[0].getAddress()` — this account will mint tokens to others.
@@ -443,7 +450,7 @@ const token = await Contract.deploy(
 
 ```ts
 await token.methods
-  .mint_to_private(senderAddress, rawAmount, 0)  // receipt_id=0 for non-transfer mint
+  .mint_to_private(senderAddress, rawAmount, 0) // receipt_id=0 for non-transfer mint
   .send(sendOptions)
   .wait()
 ```
@@ -486,6 +493,7 @@ await token.methods
 ```
 
 After this:
+
 - **Recipient** gets an `ObsidionTransferNote` with `value=amount`, `receipt_id=receiptId`.
 - **Sender** gets a change note with `value=(minted - amount)`, `receipt_id=0` (if change > 0).
 - The consumed mint note is now nullified.
@@ -513,6 +521,7 @@ const senderNotes = await senderNoteSource.getNotes({
 ```
 
 **Verify recipient `NoteFacts`**:
+
 - `note.amount` matches the transfer amount.
 - `note.receiptId` matches the `receipt_id` we passed.
 - `note.status` is `active`.
@@ -520,17 +529,17 @@ const senderNotes = await senderNoteSource.getNotes({
 - `note.noteHashInner` is a non-zero hex string.
 
 **Verify sender notes**:
+
 - Should have a change note with `receipt_id=0` (if amount < minted), status `active`.
-- The original mint note may appear as `nullified` (PxeNoteSource queries
-  `ACTIVE_OR_NULLIFIED`).
+- The original mint note may appear as `nullified` (PxeNoteSource queries `ACTIVE_OR_NULLIFIED`).
 
 ### Storage slot consideration
 
-`PxeNoteSource` accepts an optional `storageSlot`. If omitted, `getNotes` returns all notes for
-the contract. Since `ObsidionToken` has only one note type (`ObsidionTransferNote` in the
-`private_balances` set), omitting it should work fine. If it returns unexpected notes, we can
-look up the storage slot from the contract's compiled metadata (4th field in Storage → likely
-slot 4, but exact value depends on Noir compilation).
+`PxeNoteSource` accepts an optional `storageSlot`. If omitted, `getNotes` returns all notes for the
+contract. Since `ObsidionToken` has only one note type (`ObsidionTransferNote` in the
+`private_balances` set), omitting it should work fine. If it returns unexpected notes, we can look
+up the storage slot from the contract's compiled metadata (4th field in Storage → likely slot 4, but
+exact value depends on Noir compilation).
 
 ---
 
@@ -548,7 +557,7 @@ const payload = buildReceiptPayload({
   receiptId,
   noteHashInner: Fr.fromString(recipientNote.noteHashInner),
   amount: transferAmount,
-  recipientUserId: Fr.random(),  // placeholder for v0
+  recipientUserId: Fr.random(), // placeholder for v0
   senderTpkMHash,
 })
 const sig = await signReceipt(payload, senderTskM)
@@ -566,8 +575,8 @@ const receipt: ReceiptRecord = {
 ```
 
 **Important**: The `noteHashInner` in the receipt MUST match the `noteHashInner` from PXE
-(`NoteDao.noteHash`). This is the secondary binding check. We read it from `PxeNoteSource`
-output after the transfer lands.
+(`NoteDao.noteHash`). This is the secondary binding check. We read it from `PxeNoteSource` output
+after the transfer lands.
 
 ---
 
@@ -609,7 +618,7 @@ const senderNotes = await senderNoteSource.getNotes({
   scope: senderAddress,
 })
 const changeNote = senderNotes.find(
-  n => n.receiptId === Fr.ZERO.toString() && n.status === NoteLiveness.Active,
+  (n) => n.receiptId === Fr.ZERO.toString() && n.status === NoteLiveness.Active,
 )
 await senderDb.markNoteChangeNote({ noteIndex: changeNote.noteIndex })
 ```
@@ -618,17 +627,17 @@ await senderDb.markNoteChangeNote({ noteIndex: changeNote.noteIndex })
 
 ## Test cases (integration)
 
-All tests share a single `beforeAll` that runs `setupTest()`, deploys `ObsidionToken`, and
-mints an initial balance. Tests run sequentially (sandbox is stateful).
+All tests share a single `beforeAll` that runs `setupTest()`, deploys `ObsidionToken`, and mints an
+initial balance. Tests run sequentially (sandbox is stateful).
 
-| # | Test | Validates |
-|---|------|-----------|
-| 1 | **Mint → PxeNoteSource decodes correctly** | `PxeNoteSource.getNotes()` returns a `NoteFacts` with correct `amount`, `receiptId="0x0…"`, `status=active`, valid `noteIndex`/`noteHashInner`. |
-| 2 | **Mint → deposit annotation → balance** | `markNoteAuthoritativeDeposit` on minted note → `authoritativeSpendable` equals minted amount. |
-| 3 | **Transfer → recipient gets note with receipt_id** | After `transfer_private_to_private(…, receiptId)`, recipient's PxeNoteSource shows a note with `receiptId` matching what we sent. |
-| 4 | **Transfer → full receipt flow (end-to-end)** | Sign receipt with sender's `tsk_m` → `upsertReceipt` → `markNoteAuthoritativeByReceipt` → `authoritativeSpendable` = transferred amount on recipient side. |
-| 5 | **Transfer → sender change note** | Sender's PxeNoteSource shows a change note (`receipt_id=0`). `markNoteChangeNote` → provenance = `change_derived`. |
-| 6 | **Un-annotated note** | Without calling any `mark*`, `uxSpendable > 0` but `authoritativeSpendable = 0`. |
+| #   | Test                                               | Validates                                                                                                                                                  |
+| --- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Mint → PxeNoteSource decodes correctly**         | `PxeNoteSource.getNotes()` returns a `NoteFacts` with correct `amount`, `receiptId="0x0…"`, `status=active`, valid `noteIndex`/`noteHashInner`.            |
+| 2   | **Mint → deposit annotation → balance**            | `markNoteAuthoritativeDeposit` on minted note → `authoritativeSpendable` equals minted amount.                                                             |
+| 3   | **Transfer → recipient gets note with receipt_id** | After `transfer_private_to_private(…, receiptId)`, recipient's PxeNoteSource shows a note with `receiptId` matching what we sent.                          |
+| 4   | **Transfer → full receipt flow (end-to-end)**      | Sign receipt with sender's `tsk_m` → `upsertReceipt` → `markNoteAuthoritativeByReceipt` → `authoritativeSpendable` = transferred amount on recipient side. |
+| 5   | **Transfer → sender change note**                  | Sender's PxeNoteSource shows a change note (`receipt_id=0`). `markNoteChangeNote` → provenance = `change_derived`.                                         |
+| 6   | **Un-annotated note**                              | Without calling any `mark*`, `uxSpendable > 0` but `authoritativeSpendable = 0`.                                                                           |
 
 ---
 
@@ -641,33 +650,31 @@ Because sandbox state persists across tests and the contract state is cumulative
 3. Transfer happens once (in test 3 or a shared `beforeAll` for the transfer block).
 4. Tests 3–6 verify post-transfer state.
 
-Alternatively: each test case mints fresh → transfers fresh, so they're independent. This is
-cleaner but slower (each mint+transfer is ~10s on sandbox). If test time is acceptable, prefer
-independence.
+Alternatively: each test case mints fresh → transfers fresh, so they're independent. This is cleaner
+but slower (each mint+transfer is ~10s on sandbox). If test time is acceptable, prefer independence.
 
 ---
 
 ## Open questions to resolve during implementation
 
-1. **Capsule send options**: Verify that `{ capsules: [capsule] }` is accepted by
-   `.send(options)`. The `SendInteractionOptions` type includes `capsules?: Capsule[]`, so this
-   should work, but the interaction between capsule slot keying (contract address + receipt_id)
-   and PXE's capsule store needs a live test.
+1. **Capsule send options**: Verify that `{ capsules: [capsule] }` is accepted by `.send(options)`.
+   The `SendInteractionOptions` type includes `capsules?: Capsule[]`, so this should work, but the
+   interaction between capsule slot keying (contract address + receipt_id) and PXE's capsule store
+   needs a live test.
 
-2. **Storage slot for PxeNoteSource**: If omitting `storageSlot` returns notes from other
-   storage slots (unlikely for a single-note-type contract), we'll need to discover the slot.
-   Can be read from the contract artifact metadata or found empirically.
+2. **Storage slot for PxeNoteSource**: If omitting `storageSlot` returns notes from other storage
+   slots (unlikely for a single-note-type contract), we'll need to discover the slot. Can be read
+   from the contract artifact metadata or found empirically.
 
-3. **Recipient PXE note sync timing**: The recipient PXE syncs independently from the sender
-   PXE. After the sender's `.send().wait()` completes (tx is mined), the recipient PXE should
-   eventually sync the new note. We may need a short polling loop or
-   `await recipientWallet.pxe.syncNotes()` (if available) to ensure the recipient has the note
-   before reading.
+3. **Recipient PXE note sync timing**: The recipient PXE syncs independently from the sender PXE.
+   After the sender's `.send().wait()` completes (tx is mined), the recipient PXE should eventually
+   sync the new note. We may need a short polling loop or `await recipientWallet.pxe.syncNotes()`
+   (if available) to ensure the recipient has the note before reading.
 
 4. **Contract registration on recipient PXE**: The recipient PXE must have the ObsidionToken
-   contract registered (via `pxe.registerContract(...)`) to decode notes for that contract.
-   Without it, `getNotes` won't return notes for an unknown contract.
+   contract registered (via `pxe.registerContract(...)`) to decode notes for that contract. Without
+   it, `getNotes` won't return notes for an unknown contract.
 
 5. **`noteHashInner` source**: `NoteDao.noteHash` is the **inner** note hash (before siloing).
-   Confirm this is what `PxeNoteSource` exposes and what the receipt's `noteHashInner` should
-   bind to. This was assumed in the mock tests but needs live verification.
+   Confirm this is what `PxeNoteSource` exposes and what the receipt's `noteHashInner` should bind
+   to. This was assumed in the mock tests but needs live verification.

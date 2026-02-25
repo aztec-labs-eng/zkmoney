@@ -5,6 +5,7 @@ import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import type { Fieldable } from "@aztec/foundation/serialize"
 
 const DOMAIN_SEPARATOR = Buffer.from("OBSIDION_RECEIPT_V2", "ascii")
+const CHANGE_DOMAIN = Buffer.from("OBSIDION_CHANGE_V1", "ascii")
 
 // ---------------------------------------------------------------------------
 // P256 mock signer
@@ -12,7 +13,7 @@ const DOMAIN_SEPARATOR = Buffer.from("OBSIDION_RECEIPT_V2", "ascii")
 
 export interface P256Signer {
   privateKey: Buffer // 32 bytes
-  publicKey: Buffer  // 64 bytes (x || y)
+  publicKey: Buffer // 64 bytes (x || y)
 }
 
 const ecdsa = new Ecdsa("secp256r1")
@@ -43,6 +44,26 @@ export function computeUserId(tpkMHash: Fr, keyHash: Fr): Promise<Fr> {
 // Payload construction
 // ---------------------------------------------------------------------------
 
+function u128be(value: bigint): Buffer {
+  const buf = Buffer.alloc(16)
+  let remaining = value
+  for (let i = 15; i >= 0; i--) {
+    buf[i] = Number(remaining & 0xffn)
+    remaining >>= 8n
+  }
+  return buf
+}
+
+function u64be(value: bigint): Buffer {
+  const buf = Buffer.alloc(8)
+  let remaining = value
+  for (let i = 7; i >= 0; i--) {
+    buf[i] = Number(remaining & 0xffn)
+    remaining >>= 8n
+  }
+  return buf
+}
+
 /**
  * Build the canonical RECEIPT_PAYLOAD_V2 byte buffer.
  *
@@ -65,28 +86,14 @@ export function buildReceiptPayload(fields: {
   senderKeyHash: Fr
   l1BlockNumber: bigint
 }): Buffer {
-  const amountBuf = Buffer.alloc(16)
-  let remaining = fields.amount
-  for (let i = 15; i >= 0; i--) {
-    amountBuf[i] = Number(remaining & 0xffn)
-    remaining >>= 8n
-  }
-
-  const l1BlockBuf = Buffer.alloc(8)
-  let blockRemaining = fields.l1BlockNumber
-  for (let i = 7; i >= 0; i--) {
-    l1BlockBuf[i] = Number(blockRemaining & 0xffn)
-    blockRemaining >>= 8n
-  }
-
   return Buffer.concat([
     DOMAIN_SEPARATOR,
     fields.noteHashInner.toBuffer(),
-    amountBuf,
+    u128be(fields.amount),
     fields.recipientUserId.toBuffer(),
     fields.senderTpkMHash.toBuffer(),
     fields.senderKeyHash.toBuffer(),
-    l1BlockBuf,
+    u64be(fields.l1BlockNumber),
   ])
 }
 
@@ -94,10 +101,7 @@ export function buildReceiptPayload(fields: {
 // Signing (ECDSA secp256r1 / P256)
 // ---------------------------------------------------------------------------
 
-export async function signReceipt(
-  payload: Buffer,
-  privateKey: Buffer,
-): Promise<EcdsaSignature> {
+export async function signReceipt(payload: Buffer, privateKey: Buffer): Promise<EcdsaSignature> {
   const hash = sha256(payload)
   return ecdsa.constructSignature(hash, privateKey)
 }
@@ -190,52 +194,98 @@ export interface DecodedReceiptEvent {
   ecdsaSig: EcdsaSignature
 }
 
-/**
- * Encode a signed receipt into an array of 10 `Fr` fields for capsule transport.
- *
- * The P256 public key (64 bytes) and ECDSA signature (65 bytes) are packed into
- * 5 fields at 31 bytes each to avoid BN254 modular reduction.
- *
- * Layout:
- *   [0]    noteHashInner
- *   [1]    amount (as Fr)
- *   [2]    recipientUserId
- *   [3]    senderTpkMHash
- *   [4]    l1BlockNumber (as Fr)
- *   [5..9] packed crypto blob (pubkey_x || pubkey_y || sig_r || sig_s || sig_v)
- */
-export function encodeReceiptForCapsule(fields: {
-  noteHashInner: Fr
-  amount: bigint
-  recipientUserId: Fr
+export interface DecodedSenderChangeEvent {
+  recipientNoteHashInner: Fr
+  transferAmount: bigint
+  noteRandomness: Fr
   senderTpkMHash: Fr
   l1BlockNumber: bigint
   senderPubKey: Buffer
   ecdsaSig: EcdsaSignature
+}
+
+/**
+ * Check whether a decoded sender-change event is a zero-change sentinel
+ * (all-zero crypto blob emitted unconditionally by the contract when there
+ * is no actual change note).
+ */
+export function isSentinelSenderChangeEvent(decoded: DecodedSenderChangeEvent): boolean {
+  return decoded.senderPubKey.every((b) => b === 0)
+}
+
+// ---------------------------------------------------------------------------
+// Merged transfer capsule (16 fields)
+// ---------------------------------------------------------------------------
+
+function buildCryptoBlob(pubKey: Buffer, sig: EcdsaSignature): Buffer {
+  return Buffer.concat([pubKey, sig.r, sig.s, sig.v])
+}
+
+function decodeCryptoBlob(fields: Fr[]): { pubKey: Buffer; sig: EcdsaSignature } {
+  const blob = unpackFieldsToBytes(fields, CRYPTO_BLOB_LEN)
+  const pubKey = Buffer.from(blob.subarray(0, 64))
+  const sigR = Buffer.from(blob.subarray(64, 96))
+  const sigS = Buffer.from(blob.subarray(96, 128))
+  const sigV = Buffer.from(blob.subarray(128, 129))
+  return { pubKey, sig: new EcdsaSignature(sigR, sigS, sigV) }
+}
+
+/**
+ * Encode a signed receipt **and** sender-change event into a single 16-field
+ * `Fr[]` for capsule transport at slot `noteRandomness`.
+ *
+ * Layout:
+ *   [0]     noteHashInner              (shared)
+ *   [1]     amount (as Fr)             (shared = transferAmount)
+ *   [2]     recipientUserId            (receipt-only)
+ *   [3]     noteRandomness             (sender-change-only)
+ *   [4]     senderTpkMHash             (shared)
+ *   [5]     l1BlockNumber (as Fr)      (shared)
+ *   [6..10] receipt crypto blob        (pubkey 64 || receipt sig 65)
+ *   [11..15] sender crypto blob        (pubkey 64 || sender sig 65)
+ *                                       — all zeros for zero-change transfers
+ *
+ * For zero-change transfers, omit `senderPubKey` and `senderSig`; the sender
+ * crypto fields default to zero, producing a sentinel `SenderChangeEvent`
+ * that `PxeDataSource` filters out.
+ */
+export function encodeTransferCapsule(fields: {
+  noteHashInner: Fr
+  amount: bigint
+  recipientUserId: Fr
+  noteRandomness: Fr
+  senderTpkMHash: Fr
+  l1BlockNumber: bigint
+  receiptPubKey: Buffer
+  receiptSig: EcdsaSignature
+  senderPubKey?: Buffer
+  senderSig?: EcdsaSignature
 }): Fr[] {
-  const cryptoBlob = Buffer.concat([
-    fields.senderPubKey,   // 64 bytes
-    fields.ecdsaSig.r,     // 32 bytes
-    fields.ecdsaSig.s,     // 32 bytes
-    fields.ecdsaSig.v,     // 1 byte
-  ])
+  const receiptBlob = buildCryptoBlob(fields.receiptPubKey, fields.receiptSig)
+
+  const senderBlob =
+    fields.senderPubKey && fields.senderSig
+      ? buildCryptoBlob(fields.senderPubKey, fields.senderSig)
+      : Buffer.alloc(CRYPTO_BLOB_LEN)
 
   return [
-    fields.noteHashInner,
-    new Fr(fields.amount),
-    fields.recipientUserId,
-    fields.senderTpkMHash,
-    new Fr(fields.l1BlockNumber),
-    ...packBytesToFields(cryptoBlob),
+    fields.noteHashInner, // [0]
+    new Fr(fields.amount), // [1]
+    fields.recipientUserId, // [2]
+    fields.noteRandomness, // [3]
+    fields.senderTpkMHash, // [4]
+    new Fr(fields.l1BlockNumber), // [5]
+    ...packBytesToFields(receiptBlob), // [6-10]
+    ...packBytesToFields(senderBlob), // [11-15]
   ]
 }
 
 /**
- * Decode a receipt from a Field array (either raw capsule fields or decrypted
- * private-event packed fields).
+ * Decode a receipt from a Field array (decrypted private-event packed fields).
  *
- * The P256 public key and ECDSA signature are reconstructed from 5 packed
- * fields written by {@link encodeReceiptForCapsule}.
+ * The on-chain `ReceiptEvent` has 10 fields:
+ *   [0] noteHashInner, [1] amount, [2] recipientUserId,
+ *   [3] senderTpkMHash, [4] l1BlockNumber, [5-9] crypto blob
  */
 export function decodeReceiptFromFields(logFields: Fr[]): DecodedReceiptEvent {
   const noteHashInner = logFields[0]!
@@ -244,19 +294,80 @@ export function decodeReceiptFromFields(logFields: Fr[]): DecodedReceiptEvent {
   const senderTpkMHash = logFields[3]!
   const l1BlockNumber = logFields[4]!.toBigInt()
 
-  const cryptoFields = logFields.slice(5, 5 + CRYPTO_FIELD_COUNT)
-  const cryptoBlob = unpackFieldsToBytes(cryptoFields, CRYPTO_BLOB_LEN)
-
-  const senderPubKey = Buffer.from(cryptoBlob.subarray(0, 64))
-  const sigR = Buffer.from(cryptoBlob.subarray(64, 96))
-  const sigS = Buffer.from(cryptoBlob.subarray(96, 128))
-  const sigV = Buffer.from(cryptoBlob.subarray(128, 129))
-  const ecdsaSig = new EcdsaSignature(sigR, sigS, sigV)
+  const { pubKey: senderPubKey, sig: ecdsaSig } = decodeCryptoBlob(
+    logFields.slice(5, 5 + CRYPTO_FIELD_COUNT),
+  )
 
   return {
     noteHashInner,
     amount,
     recipientUserId,
+    senderTpkMHash,
+    l1BlockNumber,
+    senderPubKey,
+    ecdsaSig,
+  }
+}
+
+// ---------------------------------------------------------------------------
+// SenderChangeEvent payload, encoding, and decoding
+// ---------------------------------------------------------------------------
+
+/**
+ * Build the canonical SENDER_CHANGE_PAYLOAD_V1 byte buffer.
+ *
+ * Layout:
+ *   "OBSIDION_CHANGE_V1"              (18 bytes, ASCII domain separator)
+ *   || recipientNoteHashInner          (32 bytes)
+ *   || transferAmount (u128 BE)        (16 bytes)
+ *   || noteRandomness                  (32 bytes)
+ *   || senderTpkMHash                  (32 bytes)
+ *   || senderKeyHash                   (32 bytes)
+ *   || l1BlockNumber (u64 BE)          (8 bytes)
+ *
+ * Total: 170 bytes
+ */
+export function buildSenderChangePayload(fields: {
+  recipientNoteHashInner: Fr
+  transferAmount: bigint
+  noteRandomness: Fr
+  senderTpkMHash: Fr
+  senderKeyHash: Fr
+  l1BlockNumber: bigint
+}): Buffer {
+  return Buffer.concat([
+    CHANGE_DOMAIN,
+    fields.recipientNoteHashInner.toBuffer(),
+    u128be(fields.transferAmount),
+    fields.noteRandomness.toBuffer(),
+    fields.senderTpkMHash.toBuffer(),
+    fields.senderKeyHash.toBuffer(),
+    u64be(fields.l1BlockNumber),
+  ])
+}
+
+/**
+ * Decode a sender-change event from a Field array (decrypted private event).
+ *
+ * The on-chain `SenderChangeEvent` has 10 fields:
+ *   [0] recipientNoteHashInner, [1] transferAmount, [2] noteRandomness,
+ *   [3] senderTpkMHash, [4] l1BlockNumber, [5-9] crypto blob
+ */
+export function decodeSenderChangeFromFields(logFields: Fr[]): DecodedSenderChangeEvent {
+  const recipientNoteHashInner = logFields[0]!
+  const transferAmount = logFields[1]!.toBigInt()
+  const noteRandomness = logFields[2]!
+  const senderTpkMHash = logFields[3]!
+  const l1BlockNumber = logFields[4]!.toBigInt()
+
+  const { pubKey: senderPubKey, sig: ecdsaSig } = decodeCryptoBlob(
+    logFields.slice(5, 5 + CRYPTO_FIELD_COUNT),
+  )
+
+  return {
+    recipientNoteHashInner,
+    transferAmount,
+    noteRandomness,
     senderTpkMHash,
     l1BlockNumber,
     senderPubKey,
