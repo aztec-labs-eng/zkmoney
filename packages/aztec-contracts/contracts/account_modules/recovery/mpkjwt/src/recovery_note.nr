@@ -1,10 +1,10 @@
-use dep::aztec::{
-    macros::notes::note, oracle::random::random, 
-    protocol_types::{
+  use aztec::{
+    macros::notes::note, oracle::random::random,
+    protocol::{
       address::AztecAddress,
       traits::{Serialize, Packable},
     },
-   
+
 };
 
 

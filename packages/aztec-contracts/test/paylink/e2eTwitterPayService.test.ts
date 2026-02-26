@@ -7,7 +7,7 @@ import {
   setupTest,
   TEST_TOKEN,
 } from "../utils"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { Account, AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -29,9 +29,9 @@ import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 
 describe("e2e Twitter ZK TLS", () => {
   let wallet: ObsidionWalletTest
-  let deployerAccount: AccountWithSecretKey
-  let senderAccount: AccountWithSecretKey
-  let recipientAccount: AccountWithSecretKey
+  let deployerAccount: BaseAccount
+  let senderAccount: BaseAccount
+  let recipientAccount: BaseAccount
   let contractService: ContractService
   let paymentMethod: SponsoredFeePaymentMethod
   let token: AztecAddress
@@ -212,7 +212,7 @@ describe("e2e Twitter ZK TLS", () => {
     expect(twitterPaylinkParams).toBeDefined()
 
     // balance before the refund
-    const balanceBefore = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    const balanceBefore = await tokenService.getPrivateBalance(token, senderAccount)
     console.log("balanceBefore: ", balanceBefore)
     expect(balanceBefore).toBeDefined()
 
@@ -251,8 +251,21 @@ describe("e2e Twitter ZK TLS", () => {
     expect(refundResult).toBeDefined()
 
     // balance after the refund
-    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount.getAddress())
+    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount)
     console.log("balanceAfter: ", balanceAfter)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
+  })
+
+  it("checks if the paylink is claimed after the claim", async () => {
+    // reconstruct the contract address
+    const paylinkType = DEFAULT_CONTRACTS.twitterTLS
+    const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
+      paylinkType,
+      decryptedParams.initHash,
+      decryptedParams.secret,
+      new TxHash(Fr.fromString(decryptedParams.txHash)),
+    )
+    console.log("isClaimed: ", isClaimed)
+    expect(isClaimed).toBe(true)
   })
 })

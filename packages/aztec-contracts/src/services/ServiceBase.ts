@@ -11,11 +11,13 @@ import {
   DeployOptions,
   getContractClassFromArtifact,
   SendInteractionOptions,
-  SentTx,
   SimulateInteractionOptions,
+  NO_WAIT,
 } from "@aztec/aztec.js/contracts"
-import { BaseAccount } from "@aztec/aztec.js/account"
-import { ExecutionPayload, TxExecutionRequest, TxReceipt } from "@aztec/stdlib/tx"
+import { Account } from "@aztec/aztec.js/account"
+import { ExecutionPayload, TxExecutionRequest, TxReceipt, TxHash } from "@aztec/stdlib/tx"
+import { waitForTx } from "@aztec/aztec.js/node"
+import { FieldsOf } from "@aztec/foundation/types"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "../utils/enums.js"
 import { createAsyncTransaction } from "../utils/helper.js"
@@ -203,9 +205,14 @@ export class ServiceBase extends EventEmitter {
           if (!options?.sendOptions) {
             throw new Error("sendOptions must be provided to sendAndWait")
           }
-          const tx = init.interaction.send(options.sendOptions)
-          const txHash = (await tx.getTxHash()).toString()
-          return { ...init, tx, txHash }
+
+          // Send with NO_WAIT to get txHash immediately
+          const txHash = await init.interaction.send({
+            ...options.sendOptions,
+            wait: NO_WAIT,
+          })
+
+          return { ...init, txHash: txHash.toString() }
         } catch (error) {
           this.emitFailed(undefined)
           throw error
@@ -214,9 +221,12 @@ export class ServiceBase extends EventEmitter {
       async (init) => {
         try {
           this.emitMining()
-          const receipt = await init.tx.wait({ timeout: TESTNET_TIMEOUT })
+          // Use waitForTx to wait for the transaction to be mined
+          const receipt = await waitForTx(this.wallet.node, TxHash.fromString(init.txHash), {
+            timeout: TESTNET_TIMEOUT,
+          })
           this.emitSuccess(init.txHash)
-          const { interaction, tx, ...rest } = init
+          const { interaction, ...rest } = init
           return await buildResult({ ...rest, receipt } as Omit<TInit, "interaction"> & {
             txHash: string
             receipt: TxReceipt
@@ -233,10 +243,10 @@ export class ServiceBase extends EventEmitter {
    * Helper to send an ExecutionPayload and wait for completion with standardized emit lifecycle.
    * Use this when you need to send a merged payload (multiple calls) via an account's entrypoint.
    *
-   * Unlike `sendAndWait`, this method expects the caller to handle the sending logic
-   * (since ExecutionPayloads must be sent through an account's entrypoint, not directly).
+   * Unlike `sendAndWait`, this method expects the caller to provide a function that returns
+   * a receipt directly (since the new API waits by default).
    *
-   * @param sendFn Function that sends the payload and returns { tx, txHash, ...extra }
+   * @param sendFn Function that sends the payload and returns FieldsOf<TxReceipt>
    * @param buildResult Function that transforms the result after tx is mined (can be async)
    * @param options Optional profiling options
    *
@@ -245,7 +255,7 @@ export class ServiceBase extends EventEmitter {
    * const setupPayload = await this.buildSetupPayload(account, token)
    * return this.sendAndWaitPayload(
    *   async () => account.sendPayload(setupPayload, feePaymentMethod),
-   *   ({ txHash }) => ({ txHash }),
+   *   (receipt) => ({ txHash: receipt.txHash.toString() }),
    *   {
    *     profile: true,
    *     payloadForProfile: setupPayload,
@@ -255,9 +265,9 @@ export class ServiceBase extends EventEmitter {
    * )
    * ```
    */
-  protected sendAndWaitPayload<TInit extends { tx: SentTx; txHash: string }, TResult>(
-    sendFn: () => Promise<TInit>,
-    buildResult: (data: Omit<TInit, "tx"> & { receipt: TxReceipt }) => TResult | Promise<TResult>,
+  protected sendAndWaitPayload<TResult>(
+    sendFn: () => Promise<FieldsOf<TxReceipt>>,
+    buildResult: (receipt: FieldsOf<TxReceipt>) => TResult | Promise<TResult>,
     options?: SendAndWaitPayloadOptions,
   ): { txPromise: Promise<TResult>; txHash: Promise<string> } {
     return createAsyncTransaction(
@@ -274,8 +284,12 @@ export class ServiceBase extends EventEmitter {
             )
           }
 
-          const init = await sendFn()
-          return init
+          this.emitMining()
+          const receipt = await sendFn()
+          const txHash = receipt.txHash.toString()
+          this.emitSuccess(txHash)
+
+          return { receipt, txHash }
         } catch (error) {
           this.emitFailed(undefined)
           throw error
@@ -283,13 +297,7 @@ export class ServiceBase extends EventEmitter {
       },
       async (init) => {
         try {
-          this.emitMining()
-          const receipt = await init.tx.wait({ timeout: TESTNET_TIMEOUT })
-          this.emitSuccess(init.txHash)
-          const { tx, ...rest } = init
-          return await buildResult({ ...rest, receipt } as Omit<TInit, "tx"> & {
-            receipt: TxReceipt
-          })
+          return await buildResult(init.receipt)
         } catch (error) {
           this.emitFailed(init.txHash)
           throw error
@@ -330,7 +338,11 @@ export class ServiceBase extends EventEmitter {
    * @param label - Optional label for the profile output
    */
   protected async profileTxRequest(txRequest: TxExecutionRequest, label?: string): Promise<void> {
-    const result = await this.wallet.pxe.profileTx(txRequest, "gates", true)
+    const result = await this.wallet.pxe.profileTx(txRequest, {
+      profileMode: "gates",
+      skipProofGeneration: true,
+      scopes: [txRequest.origin],
+    })
 
     const displayLabel = label ?? txRequest.functionSelector.toString()
     this.logProfileResult(result.executionSteps, displayLabel)
@@ -376,17 +388,14 @@ export class ServiceBase extends EventEmitter {
           }
 
           // Prove the transaction
-          const provenTx = await this.wallet.pxe.proveTx(init.txRequest)
-          const tx = await provenTx.toTx()
+          const provenTx = await this.wallet.pxe.proveTx(init.txRequest, [init.txRequest.origin])
+          const tx = provenTx.toTx()
 
           // Send the transaction
-          await this.wallet.node.sendTx(tx)
-          const txHash = (await tx.getTxHash()).toString()
+          await this.wallet.node.sendTx(await tx)
+          const txHash = (await tx).getTxHash().toString()
 
-          // Create a SentTx wrapper for waiting
-          const sentTx = new SentTx(this.wallet.node, async () => await tx.getTxHash())
-
-          return { ...init, sentTx, txHash }
+          return { ...init, txHash }
         } catch (error) {
           this.emitFailed(undefined)
           throw error
@@ -395,9 +404,12 @@ export class ServiceBase extends EventEmitter {
       async (init) => {
         try {
           this.emitMining()
-          const receipt = await init.sentTx.wait({ timeout: TESTNET_TIMEOUT })
+          // Use waitForTx to wait for the transaction to be mined
+          const receipt = await waitForTx(this.wallet.node, TxHash.fromString(init.txHash), {
+            timeout: TESTNET_TIMEOUT,
+          })
           this.emitSuccess(init.txHash)
-          const { txRequest, sentTx, ...rest } = init
+          const { txRequest, ...rest } = init
           return await buildResult({ ...rest, receipt } as Omit<TInit, "txRequest"> & {
             txHash: string
             receipt: TxReceipt
@@ -461,13 +473,13 @@ export abstract class ServiceContractBase extends ServiceBase {
   protected contractAddress: AztecAddress | undefined
   protected contractName: ContractName
   protected contract: ContractBase | undefined
-  protected deployer?: BaseAccount
+  protected deployer?: Account
 
   constructor(
     contractName: ContractName,
     wallet: ObsidionWallet,
     contractAddress?: AztecAddress,
-    deployer?: BaseAccount,
+    deployer?: Account,
   ) {
     super(wallet)
     this.contractName = contractName
@@ -575,11 +587,7 @@ export abstract class ServiceContractBase extends ServiceBase {
         : await this.wallet.getDefaultSendOptions(this.getDeployer())
 
       // Update internal address and store in ContractService
-      const deployed = await Contract.deploy(this.wallet, artifact, args)
-        .send(defaultOptions)
-        .deployed({
-          timeout: TESTNET_TIMEOUT,
-        })
+      const deployed = await Contract.deploy(this.wallet, artifact, args).send(defaultOptions)
       this.contractAddress = deployed.address
       this.contract = deployed
 

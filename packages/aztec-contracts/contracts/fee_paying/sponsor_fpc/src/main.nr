@@ -1,17 +1,17 @@
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 
 #[aztec]
 pub contract SponsorFPC {
-    use dep::aztec::{
+    use aztec::{
         macros::{
-            functions::{external, initializer, nophasecheck, view},
+            functions::{allow_phase_change, external, initializer, view},
             storage::storage,
         },
         messages::message_delivery::MessageDelivery,
-        protocol_types::address::AztecAddress,
+        protocol::address::AztecAddress,
         state_vars::{PrivateImmutable, Owned},
     };
-    use address_note::address_note::AddressNote;
+    use address_note::AddressNote;
 
     #[storage]
     struct Storage<Context> {
@@ -26,9 +26,9 @@ pub contract SponsorFPC {
     #[external("private")]
     #[initializer]
     fn constructor() {
-        let admin = self.msg_sender().unwrap();
+        let admin = self.msg_sender();
         let note = AddressNote { address: admin };
-        self.storage.admin.at(admin).initialize(note).deliver(MessageDelivery.CONSTRAINED_ONCHAIN);
+        self.storage.admin.at(admin).initialize(note).deliver(MessageDelivery.ONCHAIN_CONSTRAINED);
     }
 
 
@@ -37,14 +37,14 @@ pub contract SponsorFPC {
     ///////////////////////////////////////
 
     #[external("private")]
-    #[nophasecheck]
+    #[allow_phase_change]
     fn fee_entrypoint_private(max_fee: u128, nonce: Field) {
         self.context.set_as_fee_payer();
         self.context.end_setup();
     }
 
     #[external("private")]
-    #[nophasecheck]
+    #[allow_phase_change]
     fn fee_entrypoint_public(max_fee: u128, nonce: Field) {
         self.context.set_as_fee_payer();
         self.context.end_setup();

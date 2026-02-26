@@ -97,7 +97,7 @@ export class AutoShielderService extends ServiceContractBase {
     try {
       const call = await mod.methods.is_nullified(key).getFunctionCall()
       // is_nullified returns true if enabled (confusingly named in contract)
-      return await this.wallet.simulatePublicCall(call, 'bool')
+      return await this.wallet.simulatePublicCall(call, "bool")
     } catch (error) {
       console.log("simulatePublicCall failed, falling back:", error)
       const isEnabled = await mod.methods.is_nullified(key).simulate({ from: account })
@@ -114,7 +114,7 @@ export class AutoShielderService extends ServiceContractBase {
     const mod = await this.getModuleContract()
     try {
       const call = await mod.methods.get_admin().getFunctionCall()
-      return await this.wallet.simulatePublicCall(call, 'address')
+      return await this.wallet.simulatePublicCall(call, "address")
     } catch (error) {
       console.log("simulatePublicCall failed, falling back:", error)
       return await mod.methods.get_admin().simulate({ from: this.getDeployer() })
@@ -195,13 +195,13 @@ export class AutoShielderService extends ServiceContractBase {
 
     return this.sendAndWaitPayload(
       async () => account.sendPayload(setupPayload, feePaymentMethod),
-      ({ txHash }) => ({ txHash }),
+      ({ txHash }) => ({ txHash: txHash.toString() }),
       {
         profile: options?.profile,
         payloadForProfile: setupPayload,
         profileFrom: account.getAddress(),
-        profileLabel: "auto-shield-setup"
-      }
+        profileLabel: "auto-shield-setup",
+      },
     )
   }
 
@@ -276,11 +276,8 @@ export class AutoShielderService extends ServiceContractBase {
     }
 
     // Simple send and wait - no status events for admin methods
-    const tx = interaction.send(sendOptions)
-    const txHash = (await tx.getTxHash()).toString()
-    await tx.wait({ timeout: TESTNET_TIMEOUT })
-
-    return { txHash }
+    const receipt = await interaction.send(sendOptions)
+    return { txHash: receipt.txHash.toString() }
   }
 
   // ============================================================================

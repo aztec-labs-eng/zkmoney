@@ -1,24 +1,24 @@
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 
 // VERSION=0.81.0 aztec-nargo compile
 // rm codegenCache.json && VERSION=0.81.0 aztec codegen ./ -o ../../src/artifacts
 
 #[aztec]
 pub contract Deposit {
-    use dep::aztec::{
+    use aztec::{
         context::PrivateContext,
         macros::{functions::external, storage::storage},
         messages::message_delivery::MessageDelivery,
-        note::{note_getter::get_note, retrieved_note::RetrievedNote},
-        oracle::debug_log::{debug_log, debug_log_format},
-        protocol_types::address::AztecAddress,
+        note::{note_getter::get_note},
+        oracle::logging::debug_log_format,
+        protocol::address::AztecAddress,
         // state_vars::{
         //     DelayedPublicMutable, PrivateImmutable, PrivateMutable,
         // },
     };
 
-    use dep::token::Token;
-    use dep::field_note::field_note::FieldNote;
+    use token::Token;
+    use field_note::FieldNote;
 
     // #[storage]
     // struct Storage<Context> {
@@ -39,7 +39,7 @@ pub contract Deposit {
     ///      in a SINGLE transaction. This works because:
     ///      1. Private execution runs first, pushes validity nullifier
     ///      2. Enqueued public execution runs after, can see the nullifier
-    ///      
+    ///
     ///      IMPORTANT: User must first transfer tokens to Deposit's public balance before calling this!
     ///      No authwit needed because Deposit transfers from its OWN public balance.
     /// @param to The address that will own the private note

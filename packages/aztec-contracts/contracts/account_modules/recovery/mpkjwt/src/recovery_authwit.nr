@@ -1,17 +1,10 @@
-
-use dep::aztec::{
-    protocol_types::{address::AztecAddress, traits::{FromField}},
-    oracle::{
-        capsules,
-        auth_witness::get_auth_witness,
-        debug_log::debug_log_format
+use aztec::{
+    protocol::{address::AztecAddress, traits::{FromField, Deserialize, Serialize}, hash::poseidon2_hash_with_separator
     },
+        oracle::{auth_witness::get_auth_witness, capsules, logging::{debug_log, debug_log_format}},
 };
-use aztec::protocol_types::{
-    traits::Deserialize,
-    hash::poseidon2_hash_with_separator,
-};
-use dep::jwt::verifyJwt::{JWTInput};
+
+use jwt::verifyJwt::{JWTInput};
 
 
 pub global MPK_JWT_CAPSULE_SLOT: Field = 0x42f0dc5a; // 1123986106 == keccak256("mpkJwtRecoveryCapsuleSlot")[0:4]

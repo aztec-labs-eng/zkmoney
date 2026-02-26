@@ -1,28 +1,28 @@
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 
 #[aztec]
 contract EcdsaK256Module {
-    use dep::aztec::{
+    use aztec::{
         macros::{functions::{external, view, internal, only_self}, storage::storage},
         messages::message_delivery::MessageDelivery,
-        oracle::debug_log::{debug_log, debug_log_format},
-        protocol_types::{
+        oracle::logging::{debug_log, debug_log_format},
+        protocol::{
             address::AztecAddress,
             traits::ToField,
         },
-        state_vars::{Map, PrivateImmutable, Owned, state_variable::StateVariable},
+        state_vars::{Map, PrivateImmutable, Owned, StateVariable},
     };
 
-    use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
-    use dep::sha256::sha256_var;
+    use ecdsa_public_key_note::EcdsaPublicKeyNote;
+    use sha256::sha256_var;
 
-    use dep::ecdsa_authwit::{EcdsaAuthWitness, get_ecdsa_auth_witness};
+    use ecdsa_authwit::{EcdsaAuthWitness, get_ecdsa_auth_witness};
 
     #[storage]
     struct Storage<Context> {
         /// Maps pubkey_index -> account -> pubkey note.
         /// Uses `Owned` for account isolation, so the key is just `pubkey_index`.
-        /// 
+        ///
         /// Note: Uninstalling (revoking) keys is NOT supported due to the "devil's proof"
         /// problem in private state verification. See private-state-security-analysis.md.
         /// If a key is compromised, users must migrate to a new account.
@@ -30,13 +30,13 @@ contract EcdsaK256Module {
     }
 
     /// Install a public key at the given index for the calling account.
-    /// 
+    ///
     /// After nuke-lazy refactor: index 0 is now valid (no longer reserved for lazy).
     /// First key is typically installed at index 0 via entrypoint_setup.
     #[external("private")]
     fn install(pub_key_x: [u8; 32], pub_key_y: [u8; 32], pubkey_index: Field) {
         debug_log("[EcdsaK256Module] install...");
-        let sender = self.context.msg_sender().unwrap();
+        let sender = self.msg_sender();
 
         debug_log_format("install.sender (account): {}", [sender.to_field()]);
         debug_log_format("install.pubkey_index: {}", [pubkey_index]);
@@ -47,7 +47,7 @@ contract EcdsaK256Module {
         // Key is pubkey_index, Owned provides account isolation via sender.
         // Fails if already initialized at this index for this account.
         self.storage.index_to_public_keys.at(pubkey_index).at(sender).initialize(pubkey_note).deliver(
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+            MessageDelivery.ONCHAIN_UNCONSTRAINED,
         );
 
         debug_log("[EcdsaK256Module] install done");
@@ -59,23 +59,23 @@ contract EcdsaK256Module {
     // If a key is compromised, users must migrate to a new account.
 
     /// Install a pubkey at index 0 AND validate signature in a single call.
-    /// 
+    ///
     /// This saves one kernel call (~107k gates) compared to separate install() + validate().
     /// Only used by entrypoint_setup where the first key is always installed at index 0.
-    /// 
+    ///
     /// Security: The pubkey comes from signed entrypoint parameters, and the signature
     /// verification proves the user has the corresponding private key.
     #[external("private")]
     fn install_and_validate(pub_key_x: [u8; 32], pub_key_y: [u8; 32], outer_hash: Field) -> bool {
         debug_log("[EcdsaK256Module] install_and_validate...");
-        let sender = self.context.msg_sender().unwrap();
+        let sender = self.msg_sender();
 
         debug_log_format("install_and_validate.sender (account): {}", [sender.to_field()]);
 
         // 1. Install at index 0 (setup always uses index 0)
         let pubkey_note = EcdsaPublicKeyNote { x: pub_key_x, y: pub_key_y };
         self.storage.index_to_public_keys.at(0).at(sender).initialize(pubkey_note).deliver(
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+            MessageDelivery.ONCHAIN_UNCONSTRAINED,
         );
 
         debug_log("[EcdsaK256Module] install done, validating...");
@@ -94,7 +94,7 @@ contract EcdsaK256Module {
     }
 
     /// Validate a signature by reading the public key from storage.
-    /// 
+    ///
     /// This works for both setup and normal entrypoints because:
     /// - Setup entrypoint calls install() BEFORE validation, so the note exists
     /// - Normal entrypoint requires the key to already be installed
@@ -102,9 +102,9 @@ contract EcdsaK256Module {
     fn validate(outer_hash: Field) -> bool {
         debug_log("[EcdsaK256Module] validate...");
 
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
         let this_address = self.context.this_address();
-        
+
         debug_log_format("validate.this_address (module): {}", [this_address.to_field()]);
         debug_log_format("validate.sender (account): {}", [sender.to_field()]);
 
@@ -158,7 +158,7 @@ contract EcdsaK256Module {
 
     /// Returns the next available pubkey index for an account.
     /// Scans indices 0..30 and returns the first uninitialized slot.
-    /// 
+    ///
     /// After nuke-lazy refactor: starts from 0 (was 1 when index 0 was reserved).
     #[external("utility")]
     unconstrained fn get_latest_pubkey_index(account: AztecAddress) -> pub Field {
@@ -177,10 +177,10 @@ contract EcdsaK256Module {
 
     /// Returns the pubkey index for a specific pubkey.
     /// Scans indices 0..100 to find a matching pubkey.
-    /// 
+    ///
     /// Returns a struct with found: bool and index: Field.
     /// If not found, returns { found: false, index: 0 }.
-    /// 
+    ///
     /// Note: After nuke-lazy, 0 is a valid index, so we return a struct
     /// instead of using 0 as sentinel.
     #[external("utility")]
@@ -191,7 +191,7 @@ contract EcdsaK256Module {
 
         for i in 0..100 as u16 {
             let is_initialized = self.storage.index_to_public_keys.at(i as Field).at(account).is_initialized();
-     
+
             // Check if this slot is initialized
             if (is_initialized) {
                 let pubkey_note = self.storage.index_to_public_keys.at(i as Field).at(account).view_note();

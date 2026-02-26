@@ -8,7 +8,6 @@ import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
 import {
   CompleteAddress,
   computePartialAddress,
-  ContractClassMetadata,
   ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
@@ -20,11 +19,7 @@ import {
   NetworkType,
   FetchFunction,
 } from "./types.js"
-import {
-  DEFAULT_CONTRACTS,
-  DEFAULT_CONTRACTS_NAME,
-  networks,
-} from "./constants.js"
+import { DEFAULT_CONTRACTS, DEFAULT_CONTRACTS_NAME, networks } from "./constants.js"
 import { getHardcodedArtifact } from "./utils.js"
 import { type PXE } from "@aztec/pxe/server"
 
@@ -94,7 +89,8 @@ export class ContractService {
 
       // Use local registry for sandbox, remote for other networks
       const resolvedAddressRegistryURL =
-        addressRegistryURL || (network === "sandbox" ? "http://localhost:8081/addresses" : ADDRESS_REGISTRY_URL)
+        addressRegistryURL ||
+        (network === "sandbox" ? "http://localhost:8081/addresses" : ADDRESS_REGISTRY_URL)
 
       ContractService.instance = new ContractService(
         storage,
@@ -327,7 +323,9 @@ export class ContractService {
   private async loadContractsIfNeeded(): Promise<void> {
     const hasAnyContractAddress = (await this.storage.getContractAddressMap()).size > 0
     const hasContract = DEFAULT_CONTRACTS_NAME.filter(
-      (contract) => contract !== DEFAULT_CONTRACTS.obsidionAccount && contract !== DEFAULT_CONTRACTS.sendToEmail,
+      (contract) =>
+        contract !== DEFAULT_CONTRACTS.obsidionAccount &&
+        contract !== DEFAULT_CONTRACTS.sendToEmail,
     ).every(async (contract) => await this.storage.getContractAddress(contract))
 
     if (!hasAnyContractAddress || !hasContract) {
@@ -416,7 +414,9 @@ export class ContractService {
     }
   }
 
-  private async getContractInstanceFromPXE(address: AztecAddress): Promise<ContractInstanceWithAddress | undefined> {
+  private async getContractInstanceFromPXE(
+    address: AztecAddress,
+  ): Promise<ContractInstanceWithAddress | undefined> {
     try {
       const contractInstance = await this.pxe.getContractInstance(address)
       if (contractInstance) {
@@ -428,8 +428,9 @@ export class ContractService {
     }
   }
 
-
-  private async getContractInstanceFromNode(address: AztecAddress): Promise<ContractInstanceWithAddress | undefined> {
+  private async getContractInstanceFromNode(
+    address: AztecAddress,
+  ): Promise<ContractInstanceWithAddress | undefined> {
     try {
       const contractInstance = await this.node.getContract(address)
       if (contractInstance) {
@@ -445,18 +446,15 @@ export class ContractService {
   /**
    * Try to get artifact from PXE cache first before fetching from server
    */
-  private async tryGetArtifactFromPXE(address: AztecAddress): Promise<ContractArtifact | undefined> {
+  private async tryGetArtifactFromPXE(
+    address: AztecAddress,
+  ): Promise<ContractArtifact | undefined> {
     try {
       const contractInstance = await this.getContractInstanceFromPXE(address)
 
       if (contractInstance) {
         // Then get the artifact using the class ID
-        const classMetadata = await this.pxe.getContractClassMetadata(
-          contractInstance.currentContractClassId,
-          true,
-        )
-
-        return classMetadata.artifact
+        return await this.pxe.getContractArtifact(contractInstance.currentContractClassId)
       }
     } catch (error) {
       // If PXE doesn't have the artifact, we'll fall back to server fetch
@@ -500,7 +498,8 @@ export class ContractService {
     }
 
     // 3. Try PXE cache (requires address)
-    const resolvedAddress = address ?? (resolvedName ? await this.getContractAddress(resolvedName) : undefined)
+    const resolvedAddress =
+      address ?? (resolvedName ? await this.getContractAddress(resolvedName) : undefined)
     if (resolvedAddress) {
       const pxeArtifact = await this.tryGetArtifactFromPXE(resolvedAddress)
       if (pxeArtifact) return pxeArtifact
@@ -614,16 +613,10 @@ export class ContractService {
     return undefined
   }
 
-
   private async getArtifactHashByClassId(classId: Fr): Promise<string> {
     try {
-
-      const classMetadata = await this.pxe.getContractClassMetadata(classId, true)
-      if (classMetadata && classMetadata.contractClass) {
-        return classMetadata.contractClass?.artifactHash.toString()
-      }
-
-      // TODO: artifact hash should be cached too. so that we don't have to fetch it from the node every time.
+      // New API: getContractClassMetadata no longer takes includeArtifact flag or returns contractClass
+      // We need to fetch the contract class directly from the node
       const contractClass = await this.node.getContractClass(classId)
       if (!contractClass || !contractClass.artifactHash) {
         throw new Error(`Could not get contract class or artifact hash for class ID ${classId}`)
@@ -664,11 +657,10 @@ export class ContractService {
       // Check if already registered
       const contractInstanceFromPXE = await this.getContractInstanceFromPXE(contractAddress)
       if (contractInstanceFromPXE) {
-        const classMetadata = await this.pxe.getContractClassMetadata(
+        const artifact = await this.pxe.getContractArtifact(
           contractInstanceFromPXE.currentContractClassId,
-          true,
         )
-        if (classMetadata.artifact) {
+        if (artifact) {
           console.log(
             `Contract ${
               contractName ?? contractAddress.toString().slice(0, 6) + "..."
@@ -717,9 +709,11 @@ export class ContractService {
     console.log("registerUserAccount...")
     try {
       const address = instance.address
-      const contractMetadata = await this.pxe.getContractMetadata(address)
 
-      if (!contractMetadata || !contractMetadata.contractInstance) {
+      // Check if contract instance is already registered in PXE
+      const existingInstance = await this.getContractInstanceFromPXE(address)
+
+      if (!existingInstance) {
         const artifact = await this.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount)
 
         // Register the contract

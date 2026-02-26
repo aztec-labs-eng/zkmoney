@@ -1,7 +1,7 @@
-use aztec::protocol_types::address::AztecAddress;
+use aztec::protocol::address::AztecAddress;
 use crate::{verifyJwt::{VerifiedJwtClaims, verify_jwt}};
 use crate::tests::utils::{setup_jwt_input, setup_jwt_with_custom_offset};
-use aztec::protocol_types::traits::FromField;
+use aztec::protocol::traits::FromField;
 
 /// Base64 offset manipulation tests
 /// These tests verify that the verify_jwt function properly validates the base64_decode_offset

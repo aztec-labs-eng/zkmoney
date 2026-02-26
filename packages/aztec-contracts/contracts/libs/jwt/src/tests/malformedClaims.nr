@@ -1,5 +1,5 @@
-use aztec::protocol_types::address::AztecAddress;
-use aztec::protocol_types::traits::FromField;
+use aztec::protocol::address::AztecAddress;
+use aztec::protocol::traits::FromField;
 use crate::{verifyJwt::{VerifiedJwtClaims, verify_jwt}};
 
 /// Malformed JWT claim tests

@@ -1,19 +1,19 @@
-use dep::aztec::{
+use aztec::{
     context::{PrivateContext, UtilityContext},
     note::{
         note_getter_options::{NoteGetterOptions, SortOrder},
         note_interface::NoteProperties,
-        note_message::MaybeNoteMessage,
+        MaybeNoteMessage,
         note_viewer_options::NoteViewerOptions,
-        retrieved_note::RetrievedNote,
+        HintedNote,
     },
-    protocol_types::{
+    protocol::{
         address::AztecAddress,
         constants::MAX_NOTE_HASH_READ_REQUESTS_PER_CALL,
-        debug_log::debug_log_format,
         traits::{Packable, ToField},
     },
-    state_vars::{owned_state_variable::OwnedStateVariable, PrivateSet},
+    state_vars::{OwnedStateVariable, PrivateSet},
+    oracle::logging::debug_log_format,
 };
 use std::ops::Add;
 

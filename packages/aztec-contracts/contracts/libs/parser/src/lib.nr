@@ -1,22 +1,20 @@
-// use dep::aztec::prelude::{AztecAddress, PrivateContext};
-// use dep::aztec::protocol_types::grumpkin_point::GrumpkinPoint;
-// use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
+// use aztec::prelude::{AztecAddress, PrivateContext};
+// use aztec::protocol::grumpkin_point::GrumpkinPoint;
+// use ecdsa_public_key_note::EcdsaPublicKeyNote;
 
-use dep::aztec::{
+use aztec::{
     keys::getters::get_public_keys,
-     oracle::debug_log::{debug_log, debug_log_format},
-    protocol_types::{
-        address::{AztecAddress, PartialAddress}, 
-        traits::{ToField, FromField}, 
+    oracle::logging::{debug_log, debug_log_format},
+    protocol::{
+        address::{AztecAddress, PartialAddress},
+        traits::{ToField, FromField},
         hash::poseidon2_hash_with_separator,
         contract_class_id::ContractClassId,
-        constants::{
-        GENERATOR_INDEX__CONSTRUCTOR, GENERATOR_INDEX__CONSTRUCTOR_ARGS, GENERATOR_INDEX__FUNCTION_ARGS,
-    },
+        constants::DOM_SEP__FUNCTION_ARGS
     },
 };
 
-use dep::constants::MAX_WITNESS_LEN;
+use constants::MAX_WITNESS_LEN;
 
 global SIGNATURE_LEN: u32 = 64;
 global KEY_LEN: u32 = 32;

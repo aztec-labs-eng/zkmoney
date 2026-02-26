@@ -114,15 +114,12 @@ export const sendEmptyTx = async (
     feeJuiceContract = await FeeJuiceContract.at(feeJuiceAddr, wallet)
   }
 
-  return await feeJuiceContract.methods
-    .check_balance(0n)
-    .send({
-      from: account.getAddress(),
-      fee: {
-        paymentMethod,
-      },
-    })
-    .wait()
+  return await feeJuiceContract.methods.check_balance(0n).send({
+    from: account.getAddress(),
+    fee: {
+      paymentMethod,
+    },
+  })
 }
 
 export const sendEmptyTxs = async (wallet: ObsidionWallet, account: BaseAccount, count: number) => {

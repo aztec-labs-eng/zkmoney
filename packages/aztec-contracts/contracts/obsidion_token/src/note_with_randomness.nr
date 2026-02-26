@@ -1,14 +1,15 @@
-use dep::aztec::{
+use aztec::{
     context::PrivateContext,
     messages::{
         encryption::{aes128::AES128, message_encryption::MessageEncryption},
-        logs::note::private_note_to_message_plaintext,
+        logs::note::encode_private_note_message,
     },
     note::note_interface::{NoteHash, NoteType},
     oracle::notes::{get_next_app_tag_as_sender, get_sender_for_tags, notify_created_note},
-};
-use dep::aztec::protocol_types::{
-    address::AztecAddress, constants::PRIVATE_LOG_SIZE_IN_FIELDS, debug_log::debug_log_format, traits::{Packable, ToField},
+    protocol::{
+    address::AztecAddress, traits::{Packable, ToField},
+    },
+    oracle::logging::{debug_log_format},
 };
 
 /// Prepend a tag field to the log so the recipient can discover it.
@@ -34,7 +35,7 @@ fn prefix_with_tag<let L: u32>(
 
 /// Create a note with caller-provided randomness and immediately deliver it
 /// (constrained, on-chain) to its owner. This is a self-contained replacement
-/// for `PrivateSet::insert` + `NoteMessage::deliver(CONSTRAINED_ONCHAIN)` that
+/// for `PrivateSet::insert` + `NoteMessage::deliver(CONSTRAINED_ONCHAIN)` thats
 /// does not require access to the crate-private `NewNote` struct.
 pub fn create_and_deliver_note_with_randomness<Note>(
     context: &mut PrivateContext,
@@ -69,7 +70,7 @@ pub fn create_and_deliver_note_with_randomness<Note>(
 
     context.push_note_hash(note_hash);
 
-    let plaintext = private_note_to_message_plaintext(note, owner, storage_slot, randomness);
+    let plaintext = encode_private_note_message(note, owner, storage_slot, randomness);
     let ciphertext = AES128::encrypt(plaintext, owner);
     let log_content = prefix_with_tag(ciphertext, owner);
 

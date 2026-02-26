@@ -1,20 +1,19 @@
 use aztec::{
     macros::notes::note,
-    protocol_types::{
+    protocol::{
         address::AztecAddress,
         traits::{Deserialize, Packable, Serialize, ToField},
     },
-    context::{note_hash_read::NoteHashRead, PrivateContext},
+    context::{ PrivateContext},
     note::{
-        lifecycle::destroy_note_unsafe,
+        lifecycle::destroy_note,
         note_getter::get_note,
-        retrieved_note::RetrievedNote,
     },
     utils::comparison::Comparator,
 };
-use dep::poseidon::poseidon2::Poseidon2;
-use dep::token::Token;
-use router::utils::privately_check_timestamp;
+use poseidon::poseidon2::Poseidon2;
+use token::Token;
+use public_checks::utils::privately_check_timestamp;
 
 /// Note for a Paylink
 /// - The hash is the committed data, for paytoemail, this is the email hash
@@ -202,10 +201,10 @@ pub fn _get_note(
     context: &mut PrivateContext,
     storage_slot: Field,
 ) -> PaylinkNote {
-    let (retrieved_note, note_hash_for_read_request): (RetrievedNote<PaylinkNote>, NoteHashRead) =
+    let retrieved_note =
         get_note(context, Option::none(), storage_slot);
     let note = retrieved_note.note;
-    destroy_note_unsafe(context, retrieved_note, note_hash_for_read_request);
+    destroy_note(context, retrieved_note);
     note
 }
 

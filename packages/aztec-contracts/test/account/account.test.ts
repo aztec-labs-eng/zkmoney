@@ -8,7 +8,7 @@
  * 4. Authwit flows for setup and normal entrypoints
  */
 import { beforeAll, it, describe, expect } from "vitest"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import {
   ObsidionAccount,
   ObsidionAuthenticatorInterface,
@@ -132,9 +132,9 @@ describe("Account setup flow (nuke-lazy)", () => {
 
       if (shouldProfile()) await profile(method, { from: obsidionAccount.getAddress() })
 
-      const tx = await method.send({ from: obsidionAccount.getAddress() }).wait()
+      const tx = await method.send({ from: obsidionAccount.getAddress() })
 
-      expect(tx.status).toBe(TxStatus.SUCCESS)
+      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
 
       const balanceAfter = await tokenContract.methods
         .balance_of_private(obsidionAccount.getAddress())
@@ -184,7 +184,7 @@ describe("Account setup flow (nuke-lazy)", () => {
       )
 
       // Try to deploy another token - should fail with "account already initialized"
-      await expect(method.send({ from: obsidionAccount.getAddress() }).wait()).rejects.toThrow(
+      await expect(method.send({ from: obsidionAccount.getAddress() })).rejects.toThrow(
         /Existing nullifier/,
       )
     },
@@ -218,9 +218,9 @@ describe("Account setup flow (nuke-lazy)", () => {
 
       if (shouldProfile()) await profile(method, { from: obsidionAccount.getAddress() })
 
-      const tx = await method.send({ from: obsidionAccount.getAddress() }).wait()
+      const tx = await method.send({ from: obsidionAccount.getAddress() })
 
-      expect(tx.status).toBe(TxStatus.SUCCESS)
+      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
     },
     TIMEOUT,
   )
@@ -243,7 +243,9 @@ describe("Authenticator switching after setup", () => {
     "should switch to new key on same module (install only)",
     async () => {
       // Switch to second authenticator - same module is already enabled, only installs new pubkey
-      const result = await obsidionAccount.switchAuthenticator(secondAuthenticator, {profile: true})
+      const result = await obsidionAccount.switchAuthenticator(secondAuthenticator, {
+        profile: true,
+      })
 
       // A tx should have been sent for enable + install
       expect(result).toBeDefined()
@@ -282,8 +284,8 @@ describe("Authenticator switching after setup", () => {
         0,
       )
 
-      const tx = await method.send({ from: obsidionAccount.getAddress() }).wait()
-      expect(tx.status).toBe(TxStatus.SUCCESS)
+      const tx = await method.send({ from: obsidionAccount.getAddress() })
+      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
     },
     TIMEOUT,
   )
@@ -304,8 +306,8 @@ describe("Authenticator switching after setup", () => {
         0,
       )
 
-      const tx = await method.send({ from: obsidionAccount.getAddress() }).wait()
-      expect(tx.status).toBe(TxStatus.SUCCESS)
+      const tx = await method.send({ from: obsidionAccount.getAddress() })
+      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
     },
     TIMEOUT,
   )
@@ -386,8 +388,8 @@ describe("Switching to new authenticator module", () => {
         0,
       )
 
-      const tx = await method.send({ from: obsidionAccount.getAddress() }).wait()
-      expect(tx.status).toBe(TxStatus.SUCCESS)
+      const tx = await method.send({ from: obsidionAccount.getAddress() })
+      expect([TxStatus.PROVEN, TxStatus.CHECKPOINTED]).toContain(tx.status)
     },
     TIMEOUT,
   )
@@ -484,18 +486,21 @@ describe("Authwit flow - setup entrypoint", () => {
       })
       console.log("requestHash:", requestHash.toString())
 
+      // Create authwit using the authenticator
+      const authWitness = await authwitAuthenticator.createAuthWit(requestHash)
+
       // Send tx with authwit - this should use entrypoint_setup_with_intent
       const options = {
         from: authwitAccount.getAddress(),
-        authWitnesses: [new AuthWitness(requestHash, [])],
+        authWitnesses: [authWitness],
       }
 
       if (shouldProfile()) await profile(depositCall, options)
 
-      const tx = await depositCall.send(options).wait()
+      const tx = await depositCall.send(options)
       console.log("tx hash:", tx.txHash.toString())
 
-      expect(tx.status).toBe(TxStatus.SUCCESS)
+      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
 
       // Verify balance decreased
       const balanceAfter = await authwitToken.methods
@@ -516,7 +521,7 @@ describe("Authwit flow - setup entrypoint", () => {
     "should switch to normal mode after authwit setup",
     async () => {
       // Switch authenticator to detect initialized state
-      await authwitAccount.switchAuthenticator(authwitAuthenticator, {profile: true})
+      await authwitAccount.switchAuthenticator(authwitAuthenticator, { profile: true })
 
       // Verify account is now initialized and pubkey index is set
       const isInitialized = await authwitAccount.getIsInitializedCached()
@@ -562,18 +567,21 @@ describe("Authwit flow - setup entrypoint", () => {
       })
       console.log("requestHash:", requestHash.toString())
 
+      // Create authwit using the authenticator
+      const authWitness = await authwitAuthenticator.createAuthWit(requestHash)
+
       // Send tx with authwit - this should use entrypoint_with_intent (normal mode)
       const options = {
         from: authwitAccount.getAddress(),
-        authWitnesses: [new AuthWitness(requestHash, [])],
+        authWitnesses: [authWitness],
       }
 
       if (shouldProfile()) await profile(depositCall, options)
 
-      const tx = await depositCall.send(options).wait()
+      const tx = await depositCall.send(options)
       console.log("tx hash:", tx.txHash.toString())
 
-      expect(tx.status).toBe(TxStatus.SUCCESS)
+      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
 
       // Verify balance decreased
       const balanceAfter = await authwitToken.methods

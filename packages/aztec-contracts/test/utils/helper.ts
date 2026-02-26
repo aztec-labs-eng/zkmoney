@@ -6,7 +6,7 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   ContractService,
@@ -58,7 +58,7 @@ export interface TestSetupResult {
   node: AztecNode
   pxe: PXE
   wallet: ObsidionWalletTest
-  accounts: AccountWithSecretKey[]
+  accounts: BaseAccount[]
   contractService: ContractService
   /** Use this for direct contract.methods.foo() calls that aren't going through services */
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
@@ -76,13 +76,17 @@ export const setupTest = async (
   const accountsData = await getInitialTestAccountsData()
   const accounts = await Promise.all(
     accountsData.map(async (accountData) => {
-      const account = await (
-        await wallet.createSchnorrAccount(accountData.secret, accountData.salt)
-      ).getAccount()
-      await wallet.setAccounts([account])
-      return account
+      const manager = await wallet.createSchnorrAccount(
+        accountData.secret,
+        accountData.salt,
+        accountData.signingKey,
+      )
+      const completeAddress = await manager.getCompleteAddress()
+      return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
     }),
   )
+  // Register all accounts with the wallet at once
+  await wallet.setAccounts(accounts)
 
   const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
@@ -130,7 +134,7 @@ export const setupAdditionalPXE = async (
   dataDirectory?: string,
 ): Promise<{
   wallet: ObsidionWalletTest
-  accounts: AccountWithSecretKey[]
+  accounts: BaseAccount[]
   /** Use this for direct contract.methods.foo() calls that aren't going through services */
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }> => {
@@ -147,13 +151,17 @@ export const setupAdditionalPXE = async (
   const accountsData = await getInitialTestAccountsData()
   const accounts = await Promise.all(
     accountsData.map(async (accountData) => {
-      const account = await (
-        await wallet.createSchnorrAccount(accountData.secret, accountData.salt)
-      ).getAccount()
-      await wallet.setAccounts([account])
-      return account
+      const manager = await wallet.createSchnorrAccount(
+        accountData.secret,
+        accountData.salt,
+        accountData.signingKey,
+      )
+      const completeAddress = await manager.getCompleteAddress()
+      return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
     }),
   )
+  // Register all accounts with the wallet at once
+  await wallet.setAccounts(accounts)
 
   // Register sponsored FPC
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -220,7 +228,7 @@ export async function deployTestToken(
 
   let contract: TokenContract
   try {
-    contract = (await deployment.send(sendOptions).deployed()) as TokenContract
+    contract = (await deployment.send(sendOptions)) as TokenContract
   } catch (err) {
     console.error("DEPLOY SEND FAILED\n", err instanceof Error ? err.stack : err)
     throw err
@@ -265,7 +273,7 @@ export async function mintTokensToPrivate(
     throw new Error("Token contract methods not available")
   }
 
-  await (tokenAsMinter.methods as any).mint_to_private(recipient, amount).send(options).wait()
+  await (tokenAsMinter.methods as any).mint_to_private(recipient, amount).send(options)
 }
 
 export function calculateTotalGates(profileResult: any): number {
@@ -282,19 +290,20 @@ export function calculateTotalGates(profileResult: any): number {
   return totalGates
 }
 
-
 export const deployEcdsaK256ModuleAndCreateObsidionAccount = async (
   wallet: ObsidionWalletTest,
   adminAddress: AztecAddress,
-): Promise<{obsidionAccount: ObsidionAccount, ecdsaAuthenticatorContract: EcdsaK256ModuleContract}> => {
+): Promise<{
+  obsidionAccount: ObsidionAccount
+  ecdsaAuthenticatorContract: EcdsaK256ModuleContract
+}> => {
   const ecdsaArtifact = await ContractService.getInstance().getArtifactForContract(
     "ecdsaK256Module",
   )
-  const ecdsaAuthenticatorContract = (
-    await EcdsaK256ModuleContract.deploy(wallet, ecdsaArtifact)
-      .send({ from: adminAddress })
-      .wait()
-  ).contract
+  const ecdsaAuthenticatorContract = await EcdsaK256ModuleContract.deploy(
+    wallet,
+    ecdsaArtifact,
+  ).send({ from: adminAddress })
 
   // Create a random signing key
   const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
@@ -309,5 +318,5 @@ export const deployEcdsaK256ModuleAndCreateObsidionAccount = async (
 
   const obsidionAccount = await wallet.createObsidionAccount(secretKey, ecdsaAuthWitnessProvider)
 
-  return {obsidionAccount, ecdsaAuthenticatorContract}
+  return { obsidionAccount, ecdsaAuthenticatorContract }
 }

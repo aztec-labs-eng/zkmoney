@@ -1,5 +1,5 @@
-import { SendInteractionOptions, SentTx, toSendOptions } from "@aztec/aztec.js/contracts"
-import { Account } from "@aztec/aztec.js/account"
+import { SendInteractionOptions, toSendOptions } from "@aztec/aztec.js/contracts"
+import { Account, AuthWitnessProvider, ChainInfo } from "@aztec/aztec.js/account"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
   ObsidionAccountEntrypoint,
@@ -107,6 +107,10 @@ export class ObsidionAccount extends ServiceBase implements Account {
     return this.completeAddress.address
   }
 
+  wrapExecutionPayload(exec: ExecutionPayload, options?: any): Promise<ExecutionPayload> {
+    return this.entrypoint.wrapExecutionPayload(exec, options)
+  }
+
   /**
    * Get isInitialized with caching.
    * First call queries on-chain, subsequent calls use cache.
@@ -121,6 +125,7 @@ export class ObsidionAccount extends ServiceBase implements Account {
   public createTxExecutionRequest(
     exec: ExecutionPayload,
     gasSettings: GasSettings,
+    chainInfo: ChainInfo, // TODO: i dont want this here
     options: ObsidionEntrypointOptions,
   ): Promise<TxExecutionRequest> {
     return (async () => {
@@ -143,7 +148,7 @@ export class ObsidionAccount extends ServiceBase implements Account {
       }
 
       // Create the tx request with isSetup and setupParams in options
-      return this.entrypoint.createTxExecutionRequest(exec, gasSettings, {
+      return this.entrypoint.createTxExecutionRequest(exec, gasSettings, chainInfo, {
         ...options,
         isSetup,
         setupParams,
@@ -310,12 +315,12 @@ export class ObsidionAccount extends ServiceBase implements Account {
     const feePaymentMethod = sendOptions.fee.paymentMethod
 
     return this.sendAndWaitPayload(
-      async () => this.sendPayload(setupPayload, feePaymentMethod),
-      ({ txHash }) => {
+      async () => await this.sendPayload(setupPayload, feePaymentMethod),
+      (receipt) => {
         // Set the pubkey index and authenticator after successful tx
         authenticator.setPubkeyIndex(pubkeyIndex)
         this.setAuthenticator(authenticator)
-        return { txHash }
+        return { txHash: receipt.txHash.toString() }
       },
       {
         profile: options?.profile,
@@ -387,24 +392,17 @@ export class ObsidionAccount extends ServiceBase implements Account {
   public async sendPayload(
     payload: ExecutionPayload,
     feePaymentMethod: FeePaymentMethod,
-  ): Promise<{ tx: SentTx; txHash: string }> {
+  ): Promise<FieldsOf<TxReceipt>> {
     const feeExecutionPayload = await feePaymentMethod.getExecutionPayload()
     const finalPayload = mergeExecutionPayloads([feeExecutionPayload, payload])
 
-    const sendTxFn = async () => {
-      return this.wallet.sendTx(
-        finalPayload,
-        toSendOptions({
-          from: this.getAddress(),
-          fee: { paymentMethod: feePaymentMethod },
-        }),
-      )
-    }
-
-    const tx = new SentTx(this.wallet, sendTxFn)
-    const txHash = (await tx.getTxHash()).toString()
-
-    return { tx, txHash }
+    return this.wallet.sendTx(
+      finalPayload,
+      toSendOptions({
+        from: this.getAddress(),
+        fee: { paymentMethod: feePaymentMethod },
+      }),
+    )
   }
 
   /**
@@ -419,8 +417,7 @@ export class ObsidionAccount extends ServiceBase implements Account {
       throw new Error("No fee payment method found")
     }
 
-    const { tx } = await this.sendPayload(payload, feePaymentMethod)
-    return await tx.wait()
+    return this.sendPayload(payload, feePaymentMethod)
   }
 
   public async getEnableModuleCall(

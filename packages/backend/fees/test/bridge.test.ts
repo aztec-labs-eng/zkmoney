@@ -9,6 +9,8 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { Fr } from "@aztec/aztec.js/fields"
 
+// TODO: THIS IS DEPRECATED RN
+
 const FEE_JUICE_AMOUNT = 1000000000000000000n // 1e18 - sandbox has limited fee juice
 const SMALLER_FEE_AMOUNT = 100000000000000000n // 0.1e18 - smaller amount for faster tests
 const TEST_ADMIN_SECRET = Fr.random() // Generate a random secret for testing
@@ -136,10 +138,7 @@ describe("Bridge API Integration Tests", () => {
       expect(paymentMethod).toBeDefined()
       expect(paymentMethod.getFeePayer()).toBeDefined()
 
-      console.log(
-        "Aztec's Sponsored FPC address:",
-        paymentMethod.getFeePayer().toString(),
-      )
+      console.log("Aztec's Sponsored FPC address:", paymentMethod.getFeePayer().toString())
     })
   })
 

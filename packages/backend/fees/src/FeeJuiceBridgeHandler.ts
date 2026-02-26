@@ -11,11 +11,12 @@ import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { retryUntil } from "@aztec/foundation/retry"
-import { ObsidionWallet, sendEmptyTxs } from "@obsidion/sdk"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { ObsidionWallet } from "../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
+import { sendEmptyTxs } from "../../../aztec-contracts/src/utils/helper.js"
 
 /**
  * Result of bridging fee juice from L1 to L2
@@ -212,7 +213,7 @@ export class FeeJuiceBridgeHandler {
     this.logger.info(`Bridging ${amount} fee juice to ${recipient.toString()}`)
 
     // NOTE: The Aztec SDK's bridgeTokensPublic `mint` param is broken (commented out in v3.0.0-devnet.20251212),
-    // cuz the code has bugs in minting which blocked us from bridging for testnet. 
+    // cuz the code has bugs in minting which blocked us from bridging for testnet.
     // so we need to manually mint before bridging when mint=true
     if (mint) {
       const currentBalance = await this.getL1Balance()
@@ -306,9 +307,7 @@ export class FeeJuiceBridgeHandler {
       bridgeResult.claimAmount,
       bridgeResult.claimSecret,
       bridgeResult.messageLeafIndex,
-    )
-      .send(sendOptions)
-      .wait()
+    ).send(sendOptions)
 
     this.logger.info(`Claimed fee juice: ${tx.txHash.toString()}`)
 
@@ -361,7 +360,7 @@ export class FeeJuiceBridgeHandler {
     const gas =
       gasSettings ||
       GasSettings.default({
-        maxFeesPerGas: (await this.wallet.node.getCurrentBaseFees()).mul(1.5),
+        maxFeesPerGas: (await this.wallet.node.getCurrentMinFees()).mul(1.5),
       })
 
     return {

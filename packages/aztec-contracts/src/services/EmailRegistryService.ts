@@ -19,9 +19,9 @@ import { DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { assert } from "ts-essentials"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { Account, BaseAccount } from "@aztec/aztec.js/account"
+import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { DeployOptions, SentTx } from "@aztec/aztec.js/contracts"
+import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 
@@ -33,7 +33,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
   constructor(
     wallet: ObsidionWallet,
-    deployer: BaseAccount | undefined,
+    deployer: Account,
     backendUrl: string,
     audIds: string[],
     networkId: string,
@@ -95,21 +95,24 @@ export class EmailRegistryService extends ServiceContractBase {
     // Handle the case where we have a pre-built TxRequest (can't use sendAndWait pattern)
     if (options?.emailTxRequest) {
       this.emitProveAndSend()
-      const provenTx = await this.wallet.pxe.proveTx(options.emailTxRequest)
+      const provenTx = await this.wallet.pxe.proveTx(options.emailTxRequest, [account.getAddress()])
       const txObj = await provenTx.toTx()
-      await this.wallet.node.sendTx(txObj)
-      const tx = new SentTx(this.wallet.node, async () => txObj.getTxHash())
-      const txHash = (await tx.getTxHash()).toString()
+      const txHash = txObj.getTxHash()
       this.emitMining()
-      await tx.wait({ timeout: TESTNET_TIMEOUT })
-      this.emitSuccess(txHash)
+      await this.wallet.node.sendTx(txObj)
+      this.emitSuccess(txHash.toString())
       await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
-      return { txPromise: Promise.resolve({ txHash, email }), txHash: Promise.resolve(txHash) }
+      return {
+        txPromise: Promise.resolve({ txHash: txHash.toString(), email }),
+        txHash: Promise.resolve(txHash.toString()),
+      }
     }
 
     const initFn = async () => {
       console.log("calling add_email...")
       const interaction = emailRegistry.methods.add_email(encodeJwtInput(input))
+      const sim = await interaction.simulate({ from: account.getAddress() })
+      console.log("sim: ", sim)
       return { interaction, email }
     }
 
@@ -290,11 +293,7 @@ export class EmailRegistryService extends ServiceContractBase {
           await this.profileInteraction(interaction, { from: deployer })
         }
 
-        const tx = interaction.send(sendOptions)
-
-        await tx.wait({
-          timeout: TESTNET_TIMEOUT,
-        })
+        await interaction.send(sendOptions)
 
         await this.emailRegistryStoreClient.addJwtToBackend(hash.toString())
 
@@ -358,11 +357,7 @@ export class EmailRegistryService extends ServiceContractBase {
             await this.profileInteraction(interaction, { from: deployer })
           }
 
-          const tx = interaction.send(sendOptions)
-
-          await tx.wait({
-            timeout: TESTNET_TIMEOUT,
-          })
+          await interaction.send(sendOptions)
 
           await this.emailRegistryStoreClient.removeJwtFromBackend(storedJwkId)
         }
@@ -399,10 +394,7 @@ export class EmailRegistryService extends ServiceContractBase {
           await this.profileInteraction(interaction, { from: deployer })
         }
 
-        const tx = interaction.send(sendOptions)
-        await tx.wait({
-          timeout: TESTNET_TIMEOUT,
-        })
+        await interaction.send(sendOptions)
         console.log(`Aud added: ${aud}`)
       }
       console.log("Aud(s) updated in contract", this.audIds.length)
@@ -424,10 +416,7 @@ export class EmailRegistryService extends ServiceContractBase {
         await this.profileInteraction(interaction, { from: deployer })
       }
 
-      const tx = interaction.send(sendOptions)
-      await tx.wait({
-        timeout: TESTNET_TIMEOUT,
-      })
+      await interaction.send(sendOptions)
       console.log("Aud removed from contract")
     } catch (error) {
       console.error("Error removing aud from contract:", error)

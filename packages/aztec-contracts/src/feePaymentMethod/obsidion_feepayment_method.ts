@@ -1,6 +1,6 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
-import { FunctionSelector } from "@aztec/stdlib/abi"
+import { FunctionCall, FunctionSelector } from "@aztec/stdlib/abi"
 import { FunctionType } from "@aztec/stdlib/abi"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
@@ -26,7 +26,7 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
 
     return new ExecutionPayload(
       [
-        {
+        FunctionCall.from({
           name: "fee_entrypoint_private",
           to: this.feePayer,
           selector,
@@ -35,7 +35,7 @@ export class ObsidionFeeJuicePaymentMethod implements FeePaymentMethod {
           hideMsgSender: false,
           args: [feeLimit, randomNonce],
           returnTypes: [],
-        },
+        }),
       ],
       [],
       [],

@@ -1,16 +1,16 @@
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 
 /// DevModule - Simple authenticator for development/testing.
 /// Always returns true for validation - NOT FOR PRODUCTION USE.
 #[aztec]
 contract DevModule {
-    use dep::aztec::{
+    use aztec::{
         macros::{functions::external, storage::storage},
-        oracle::debug_log::debug_log,
-        protocol_types::address::AztecAddress,
+        oracle::logging::debug_log,
+        protocol::address::AztecAddress,
     };
 
-    use dep::ecdsa_public_key_note::EcdsaPublicKeyNote;
+    use ecdsa_public_key_note::EcdsaPublicKeyNote;
 
     #[external("private")]
     fn install(pub_key_x: [u8; 32], pub_key_y: [u8; 32], pubkey_index: Field) {

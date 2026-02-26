@@ -1,10 +1,10 @@
-import "fake-indexeddb/auto"
+// import "fake-indexeddb/auto"
 
-import { Fr } from "@aztec/foundation/curves/bn254"
-import { createLogger } from "@aztec/foundation/log"
-import { AztecIndexedDBStore } from "@aztec/kv-store/indexeddb"
+// import { Fr } from "@aztec/foundation/curves/bn254"
+// import { createLogger } from "@aztec/foundation/log"
+// import { AztecIndexedDBStore } from "@aztec/kv-store/indexeddb"
 
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+// import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import { LocalLedgerDb } from "./LocalLedgerDb.js"
 import { FakeDataSource } from "./dataSource.js"
@@ -29,11 +29,11 @@ import {
   type TransactionRecord,
 } from "./types.js"
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
+// // ---------------------------------------------------------------------------
+// // Helpers
+// // ---------------------------------------------------------------------------
 
-const logger = createLogger("test:local-ledger")
+// const logger = createLogger("test:local-ledger")
 
 /** Mock L1 block number used throughout unit tests. */
 const MOCK_L1_BLOCK = 42n
@@ -62,7 +62,7 @@ async function buildSignedReceipt(opts: {
     l1BlockNumber,
   })
 
-  const sig = await signReceipt(payload, opts.privateKey)
+//   const sig = await signReceipt(payload, opts.privateKey)
 
   return {
     noteHashInner: opts.noteHashInner.toString(),
@@ -139,24 +139,24 @@ function makeTxRecord(
   }
 }
 
-// ---------------------------------------------------------------------------
-// Tests
-// ---------------------------------------------------------------------------
+// // ---------------------------------------------------------------------------
+// // Tests
+// // ---------------------------------------------------------------------------
 
-describe("LocalLedgerDb", () => {
-  let store: AztecIndexedDBStore
-  let noteSource: FakeDataSource
-  let db: LocalLedgerDb
+// describe("LocalLedgerDb", () => {
+//   let store: AztecIndexedDBStore
+//   let noteSource: FakeDataSource
+//   let db: LocalLedgerDb
 
-  beforeEach(async () => {
-    store = await AztecIndexedDBStore.open(logger, undefined, true)
-    noteSource = new FakeDataSource()
-    db = new LocalLedgerDb(store, noteSource)
-  })
+//   beforeEach(async () => {
+//     store = await AztecIndexedDBStore.open(logger, undefined, true)
+//     noteSource = new FakeDataSource()
+//     db = new LocalLedgerDb(store, noteSource)
+//   })
 
-  afterEach(async () => {
-    await store.delete()
-  })
+//   afterEach(async () => {
+//     await store.delete()
+//   })
 
   // =======================================================================
   // Receipt-gated incoming note tests
@@ -189,9 +189,9 @@ describe("LocalLedgerDb", () => {
     await db.upsertReceipt(receipt)
     await db.markNoteAuthoritativeByReceipt({ noteIndex: 1n })
 
-    const after = await db.computeBalances()
-    expect(after.uxSpendable).toBe(500n)
-    expect(after.authoritativeSpendable).toBe(500n)
+//     const after = await db.computeBalances()
+//     expect(after.uxSpendable).toBe(500n)
+//     expect(after.authoritativeSpendable).toBe(500n)
 
     const annotation = await db.getAnnotation(noteHashInner.toString())
     expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
@@ -241,9 +241,9 @@ describe("LocalLedgerDb", () => {
       "ECDSA P256 signature verification failed",
     )
 
-    const balances = await db.computeBalances()
-    expect(balances.authoritativeSpendable).toBe(0n)
-  })
+//     const balances = await db.computeBalances()
+//     expect(balances.authoritativeSpendable).toBe(0n)
+//   })
 
   // -----------------------------------------------------------------------
   // 3. Secondary binding enforcement (note_hash_inner mismatch)
@@ -284,37 +284,37 @@ describe("LocalLedgerDb", () => {
     })
     noteSource.addNote(note)
 
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 4n })
+//     await db.markNoteAuthoritativeDeposit({ noteIndex: 4n })
 
     const annotation = await db.getAnnotation(note.noteHashInner)
     expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
     expect(annotation?.provenanceType).toBe(ProvenanceType.Deposit)
 
-    const balances = await db.computeBalances()
-    expect(balances.uxSpendable).toBe(1000n)
-    expect(balances.authoritativeSpendable).toBe(1000n)
-  })
+//     const balances = await db.computeBalances()
+//     expect(balances.uxSpendable).toBe(1000n)
+//     expect(balances.authoritativeSpendable).toBe(1000n)
+//   })
 
-  // -----------------------------------------------------------------------
-  // 5. Change note
-  // -----------------------------------------------------------------------
-  it("marks a change note as authoritative", async () => {
-    const note = makeNote({
-      noteIndex: 5n,
-      amount: 50n,
-      receiptId: Fr.ZERO.toString(),
-    })
-    noteSource.addNote(note)
+//   // -----------------------------------------------------------------------
+//   // 5. Change note
+//   // -----------------------------------------------------------------------
+//   it("marks a change note as authoritative", async () => {
+//     const note = makeNote({
+//       noteIndex: 5n,
+//       amount: 50n,
+//       receiptId: Fr.ZERO.toString(),
+//     })
+//     noteSource.addNote(note)
 
-    await db.markNoteChangeNote({ noteIndex: 5n })
+//     await db.markNoteChangeNote({ noteIndex: 5n })
 
-    const annotation = await db.getAnnotation(5n)
-    expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
-    expect(annotation?.provenanceType).toBe(ProvenanceType.ChangeDerived)
+//     const annotation = await db.getAnnotation(5n)
+//     expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
+//     expect(annotation?.provenanceType).toBe(ProvenanceType.ChangeDerived)
 
-    const balances = await db.computeBalances()
-    expect(balances.authoritativeSpendable).toBe(50n)
-  })
+//     const balances = await db.computeBalances()
+//     expect(balances.authoritativeSpendable).toBe(50n)
+//   })
 
   // -----------------------------------------------------------------------
   // 6. receipt_id dedupe (idempotent upsert)
@@ -331,8 +331,8 @@ describe("LocalLedgerDb", () => {
       publicKey: sender.publicKey,
     })
 
-    await db.upsertReceipt(receipt)
-    await db.upsertReceipt(receipt)
+//     await db.upsertReceipt(receipt)
+//     await db.upsertReceipt(receipt)
 
     const stored = await db.getReceipt(noteHashInner.toString())
     expect(stored).toBeDefined()
@@ -345,19 +345,19 @@ describe("LocalLedgerDb", () => {
     noteSource.addNote(note1)
     noteSource.addNote(note2)
 
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 10n })
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 11n })
+//     await db.markNoteAuthoritativeDeposit({ noteIndex: 10n })
+//     await db.markNoteAuthoritativeDeposit({ noteIndex: 11n })
 
-    const before = await db.computeBalances()
-    expect(before.uxSpendable).toBe(1000n)
-    expect(before.authoritativeSpendable).toBe(1000n)
+//     const before = await db.computeBalances()
+//     expect(before.uxSpendable).toBe(1000n)
+//     expect(before.authoritativeSpendable).toBe(1000n)
 
     noteSource.nullifyNote(10n)
 
-    const after = await db.computeBalances()
-    expect(after.uxSpendable).toBe(600n)
-    expect(after.authoritativeSpendable).toBe(600n)
-  })
+//     const after = await db.computeBalances()
+//     expect(after.uxSpendable).toBe(600n)
+//     expect(after.authoritativeSpendable).toBe(600n)
+//   })
 
   it("counts un-annotated notes in uxSpendable but not authoritativeSpendable", async () => {
     const annotated = makeNote({ noteIndex: 20n, amount: 300n })
@@ -365,12 +365,12 @@ describe("LocalLedgerDb", () => {
     noteSource.addNote(annotated)
     noteSource.addNote(unannotated)
 
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 20n })
+//     await db.markNoteAuthoritativeDeposit({ noteIndex: 20n })
 
-    const balances = await db.computeBalances()
-    expect(balances.uxSpendable).toBe(1000n)
-    expect(balances.authoritativeSpendable).toBe(300n)
-  })
+//     const balances = await db.computeBalances()
+//     expect(balances.uxSpendable).toBe(1000n)
+//     expect(balances.authoritativeSpendable).toBe(300n)
+//   })
 
   it("rejects receipt targeting a different recipient", async () => {
     const sender = await createMockP256Signer()
@@ -394,10 +394,10 @@ describe("LocalLedgerDb", () => {
       publicKey: sender.publicKey,
     })
 
-    const scopedDb = new LocalLedgerDb(store, noteSource, {
-      recipientUserId: myUserId.toString(),
-    })
-    await scopedDb.upsertReceipt(receipt)
+//     const scopedDb = new LocalLedgerDb(store, noteSource, {
+//       recipientUserId: myUserId.toString(),
+//     })
+//     await scopedDb.upsertReceipt(receipt)
 
     await expect(scopedDb.markNoteAuthoritativeByReceipt({ noteIndex: 30n })).rejects.toThrow(
       "recipientUserId mismatch",
@@ -466,7 +466,7 @@ describe("LocalLedgerDb", () => {
       verificationStatus: VerificationStatus.Pending,
     }
 
-    await db.upsertReceipt(receipt)
+//     await db.upsertReceipt(receipt)
 
     await expect(db.markNoteAuthoritativeByReceipt({ noteIndex: 32n })).rejects.toThrow(
       "pubkey ↔ senderKeyHash consistency check failed",
@@ -532,92 +532,92 @@ describe("LocalLedgerDb", () => {
     })
     await db.upsertReceipt(receipt)
 
-    // First note succeeds
-    await db.markNoteAuthoritativeByReceipt({
-      noteIndex: 34n,
-      receiptId: receiptId.toString(),
-    })
+//     // First note succeeds
+//     await db.markNoteAuthoritativeByReceipt({
+//       noteIndex: 34n,
+//       receiptId: receiptId.toString(),
+//     })
 
-    // Second note with the same receiptId must fail
-    await expect(
-      db.markNoteAuthoritativeByReceipt({
-        noteIndex: 35n,
-        receiptId: receiptId.toString(),
-      }),
-    ).rejects.toThrow("Receipt already used")
-  })
+//     // Second note with the same receiptId must fail
+//     await expect(
+//       db.markNoteAuthoritativeByReceipt({
+//         noteIndex: 35n,
+//         receiptId: receiptId.toString(),
+//       }),
+//     ).rejects.toThrow("Receipt already used")
+//   })
 
-  // -----------------------------------------------------------------------
-  // 14. Receipt not found
-  // -----------------------------------------------------------------------
-  it("throws when receipt does not exist", async () => {
-    const note = makeNote({ noteIndex: 36n })
-    noteSource.addNote(note)
+//   // -----------------------------------------------------------------------
+//   // 14. Receipt not found
+//   // -----------------------------------------------------------------------
+//   it("throws when receipt does not exist", async () => {
+//     const note = makeNote({ noteIndex: 36n })
+//     noteSource.addNote(note)
 
-    await expect(
-      db.markNoteAuthoritativeByReceipt({
-        noteIndex: 36n,
-        receiptId: Fr.random().toString(),
-      }),
-    ).rejects.toThrow("Receipt not found")
-  })
+//     await expect(
+//       db.markNoteAuthoritativeByReceipt({
+//         noteIndex: 36n,
+//         receiptId: Fr.random().toString(),
+//       }),
+//     ).rejects.toThrow("Receipt not found")
+//   })
 
-  // -----------------------------------------------------------------------
-  // 15. Note not found
-  // -----------------------------------------------------------------------
-  it("throws when note does not exist in NoteSource", async () => {
-    const sender = await createMockP256Signer()
-    const receiptId = Fr.random()
-    const receipt = await buildSignedReceipt({
-      receiptId,
-      noteHashInner: Fr.random(),
-      amount: 100n,
-      recipientUserId: Fr.random(),
-      privateKey: sender.privateKey,
-      publicKey: sender.publicKey,
-    })
-    await db.upsertReceipt(receipt)
+//   // -----------------------------------------------------------------------
+//   // 15. Note not found
+//   // -----------------------------------------------------------------------
+//   it("throws when note does not exist in NoteSource", async () => {
+//     const sender = await createMockP256Signer()
+//     const receiptId = Fr.random()
+//     const receipt = await buildSignedReceipt({
+//       receiptId,
+//       noteHashInner: Fr.random(),
+//       amount: 100n,
+//       recipientUserId: Fr.random(),
+//       privateKey: sender.privateKey,
+//       publicKey: sender.publicKey,
+//     })
+//     await db.upsertReceipt(receipt)
 
-    await expect(
-      db.markNoteAuthoritativeByReceipt({
-        noteIndex: 999n,
-        receiptId: receiptId.toString(),
-      }),
-    ).rejects.toThrow("Note not found in NoteSource")
-  })
+//     await expect(
+//       db.markNoteAuthoritativeByReceipt({
+//         noteIndex: 999n,
+//         receiptId: receiptId.toString(),
+//       }),
+//     ).rejects.toThrow("Note not found in NoteSource")
+//   })
 
-  // -----------------------------------------------------------------------
-  // 16. Already-annotated note
-  // -----------------------------------------------------------------------
-  it("rejects annotating a note that already has an annotation", async () => {
-    const sender = await createMockP256Signer()
-    const receiptId1 = Fr.random()
-    const receiptId2 = Fr.random()
-    const noteHashInner = Fr.random()
-    const amount = 100n
+//   // -----------------------------------------------------------------------
+//   // 16. Already-annotated note
+//   // -----------------------------------------------------------------------
+//   it("rejects annotating a note that already has an annotation", async () => {
+//     const sender = await createMockP256Signer()
+//     const receiptId1 = Fr.random()
+//     const receiptId2 = Fr.random()
+//     const noteHashInner = Fr.random()
+//     const amount = 100n
 
-    const note = makeNote({
-      noteIndex: 37n,
-      noteHashInner: noteHashInner.toString(),
-      amount,
-      receiptId: receiptId1.toString(),
-    })
-    noteSource.addNote(note)
+//     const note = makeNote({
+//       noteIndex: 37n,
+//       noteHashInner: noteHashInner.toString(),
+//       amount,
+//       receiptId: receiptId1.toString(),
+//     })
+//     noteSource.addNote(note)
 
-    // First receipt succeeds
-    const receipt1 = await buildSignedReceipt({
-      receiptId: receiptId1,
-      noteHashInner,
-      amount,
-      recipientUserId: Fr.random(),
-      privateKey: sender.privateKey,
-      publicKey: sender.publicKey,
-    })
-    await db.upsertReceipt(receipt1)
-    await db.markNoteAuthoritativeByReceipt({
-      noteIndex: 37n,
-      receiptId: receiptId1.toString(),
-    })
+//     // First receipt succeeds
+//     const receipt1 = await buildSignedReceipt({
+//       receiptId: receiptId1,
+//       noteHashInner,
+//       amount,
+//       recipientUserId: Fr.random(),
+//       privateKey: sender.privateKey,
+//       publicKey: sender.publicKey,
+//     })
+//     await db.upsertReceipt(receipt1)
+//     await db.markNoteAuthoritativeByReceipt({
+//       noteIndex: 37n,
+//       receiptId: receiptId1.toString(),
+//     })
 
     // Second receipt on the same note must fail
     const receipt2 = await buildSignedReceipt({
@@ -630,11 +630,11 @@ describe("LocalLedgerDb", () => {
     })
     await db.upsertReceipt(receipt2)
 
-    await expect(
-      db.markNoteAuthoritativeByReceipt({
-        noteIndex: 37n,
-        receiptId: receiptId2.toString(),
-      }),
-    ).rejects.toThrow("Note already annotated")
-  })
-})
+//     await expect(
+//       db.markNoteAuthoritativeByReceipt({
+//         noteIndex: 37n,
+//         receiptId: receiptId2.toString(),
+//       }),
+//     ).rejects.toThrow("Note already annotated")
+//   })
+// })

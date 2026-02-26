@@ -14,12 +14,12 @@ import {
   DEFAULT_CONTRACTS,
 } from "../../src"
 import { setupTest } from "../utils"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { BaseAccount } from "@aztec/aztec.js/account"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 
 describe("WebAuthn Authenticator", () => {
-  let deployer: AccountWithSecretKey
+  let deployer: BaseAccount
   let contractService: ContractService
   let obsidionWallet: ObsidionWalletTest
   let webauthnAuthenticatorService: WebAuthnAuthenticatorService
@@ -60,7 +60,7 @@ describe("WebAuthn Authenticator", () => {
         webauthnAPI: new WebAuthnAPINode(),
       },
       obsidionWallet,
-      deployer,
+      deployer as unknown as BaseAccount,
     )
   })
 
@@ -92,7 +92,7 @@ describe("WebAuthn Authenticator", () => {
     const xArray = Array.from(Buffer.from(pubkey.slice(0, 64), "hex")).map((b) => BigInt(b))
     const yArray = Array.from(Buffer.from(pubkey.slice(64), "hex")).map((b) => BigInt(b))
 
-    await webauthnContract.methods.install(xArray, yArray, 0n).send(deployOptions).wait()
+    await webauthnContract.methods.install(xArray, yArray, 0n).send(deployOptions)
 
     const pubkeys = await webauthnAuthenticatorService.getPublicKeys(deployer.getAddress(), 0n)
     console.log("Pubkeys: ", pubkeys)

@@ -1,7 +1,7 @@
 // This is an MVP for a service that will be used for all the repeatable
 // boilerplate code for all the different paylink types
 
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { Account, AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { TokenService } from "./TokenService.js"
@@ -18,17 +18,16 @@ import {
 } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
 import {
-  computeAppNullifierSecretKey,
-  computeAddress,
+  computeAppNullifierHidingKey,
   deriveKeys,
-  deriveMasterNullifierSecretKey,
+  deriveMasterNullifierHidingKey,
 } from "@aztec/stdlib/keys"
 import { Contract, ContractBase, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { ProvenTx } from "../obsidion/ObsidionWalletTest.js"
-import { GeneratorIndex, PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
+import { DomainSeparator, PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { TxEffect, TxHash } from "@aztec/stdlib/tx"
 import { MessageContext } from "@aztec/stdlib/logs"
 import assert from "assert"
@@ -47,6 +46,8 @@ import { PayToEmailService } from "./PayToEmailService.js"
 import { ZKPEscrowService } from "./ZKPEscrowService.js"
 import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
 import { hashAndTruncate } from "../utils/helper.js"
+import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
+import { Base } from "ox/Transaction"
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -242,7 +243,10 @@ export class PaylinkService extends ServiceBase {
     claimParams: PaylinkParams,
     proof: ClaimInput,
     tokenAddress: AztecAddress, // TODO: this is a placeholder
-  ): Promise<{ txPromise: Promise<{ txHash: string }>; txHash: Promise<string> }> {
+  ): Promise<{
+    txPromise: Promise<{ txHash: string; receipt: import("@aztec/aztec.js/tx").TxReceipt }>
+    txHash: Promise<string>
+  }> {
     // Get contract name + artifact for this paylink type
 
     const contractInstance = await this.reconstructPaylinkContractAndConsumeNote(
@@ -382,9 +386,9 @@ export class PaylinkService extends ServiceBase {
     const sentTx = provenTx.send()
 
     // TODO: will have to do the good ole promise chain here
-    const tx = await sentTx.wait()
+    const tx = await sentTx
 
-    const txHash = await sentTx.getTxHash()
+    const txHash = tx.txHash.toString()
 
     // once we get the txHash and the transaction is mined, we can create the paylink
 
@@ -396,7 +400,7 @@ export class PaylinkService extends ServiceBase {
     const paylinkParams: PaylinkParams = {
       secret: secret,
       initHash: instance.initializationHash,
-      txHash: txHash.toString(),
+      txHash: txHash,
       paylinkType: paylinkType,
       amount: args.amount,
       ciphertext: ciphertext,
@@ -432,19 +436,19 @@ export class PaylinkService extends ServiceBase {
   ): Promise<AztecAddress> {
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const classID = (await getContractClassFromArtifact(artifact)).id
-
-    const partialAddress = await poseidon2HashWithSeparator(
-      [classID, initHash],
-      GeneratorIndex.PARTIAL_ADDRESS,
-    )
-
-    // Derive public keys from secret
     const publicKeys = (await deriveKeys(contractSecret)).publicKeys
 
-    // Compute contract address
-    const contractAddress = await computeAddress(publicKeys, partialAddress)
+    const preInstance: ContractInstance = {
+      currentContractClassId: classID,
+      originalContractClassId: classID,
+      initializationHash: initHash,
+      publicKeys,
+      salt: new Fr(0n),
+      deployer: AztecAddress.ZERO,
+      version: 1,
+    }
 
-    return contractAddress
+    return computeContractAddressFromInstance(preInstance)
   }
 
   // // Given: contract address, contract secret, constructor txHash
@@ -460,14 +464,15 @@ export class PaylinkService extends ServiceBase {
     // 1. Get note hash [0] from constructor transaction
     this.txEffect = (await this.wallet.node.getTxEffect(constructorTxHash))?.data
     const paylinkNoteHash = this.txEffect?.noteHashes[0] // First note hash is PaylinkNote!
+    // console.log("paylinkNoteHash: ", this.txEffect?.noteHashes)
 
     // 2. Derive nullifier using contract's keys
-    const masterNullifierKey = deriveMasterNullifierSecretKey(contractSecret)
-    const nhkApp = await computeAppNullifierSecretKey(masterNullifierKey, contractAddress)
+    const masterNullifierKey = deriveMasterNullifierHidingKey(contractSecret)
+    const nhkApp = await computeAppNullifierHidingKey(masterNullifierKey, contractAddress)
 
     const innerNullifier = await poseidon2HashWithSeparator(
       [paylinkNoteHash!, nhkApp],
-      GeneratorIndex.NOTE_NULLIFIER,
+      DomainSeparator.NOTE_NULLIFIER,
     )
     const siloedNullifier = await siloNullifier(contractAddress, innerNullifier)
 
@@ -498,7 +503,7 @@ export class PaylinkService extends ServiceBase {
     await escrowContract.methods.process_message!(
       ciphertext,
       messageContext.toNoirStruct(),
-    ).simulate({ from: this.sender.getAddress() })
+    ).simulate({ from: escrowContract.address })
   }
 
   public async proveAndExtractCiphertext(
@@ -509,17 +514,23 @@ export class PaylinkService extends ServiceBase {
 
     // TODO: thought we made this part of the wallet?
     const gasSettings = GasSettings.default({
-      maxFeesPerGas: await this.wallet.node.getCurrentBaseFees(),
+      maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
     })
 
+    const chainInfo = await this.wallet.getChainInfo()
     // TODO: Who is paying for this will need to be specified
-    const txRequest = await this.sender.createTxExecutionRequest(executionPayload, gasSettings, {
-      txNonce: Fr.random(),
-      cancellable: false,
-      feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE,
-    })
+    const txRequest = await this.sender.createTxExecutionRequest(
+      executionPayload,
+      gasSettings,
+      chainInfo,
+      {
+        txNonce: Fr.random(),
+        cancellable: false,
+        feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE,
+      },
+    )
 
-    const txProvingResult = await this.wallet.pxe.proveTx(txRequest)
+    const txProvingResult = await this.wallet.pxe.proveTx(txRequest, [this.sender.getAddress()])
     const provenTx = new ProvenTx(
       this.wallet.node,
       await txProvingResult.toTx(),

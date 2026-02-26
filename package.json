@@ -7,7 +7,7 @@
   ],
   "scripts": {
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
-    "update-versions": "scripts/update_versions.sh --oldVersion 3.0.0-devnet.2 --newVersion 3.0.0-devnet.20251212",
+    "update-versions": "scripts/update_versions.sh --oldVersion 4.0.0-devnet.2-patch.1 --newVersion v4.0.0-devnet.2-patch.1",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
     "preview:wallet-web": "pnpm --filter ./packages/wallet-web preview",
@@ -23,11 +23,10 @@
   "pnpm": {
     "peerDependencyRules": {
       "allowedVersions": {
-        "viem": "npm:@aztec/viem@2.38.2"
+        "viem": "npm:@aztec/viem@2.9.16"
       }
     },
     "overrides": {
-      "@aztec/pxe": "workspace:*",
       "react": "18.3.1",
       "react-dom": "18.3.1"
     }

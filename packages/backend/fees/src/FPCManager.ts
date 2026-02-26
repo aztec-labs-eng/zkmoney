@@ -1,7 +1,7 @@
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { createLogger } from "@aztec/foundation/log"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -13,7 +13,7 @@ import {
 } from "@obsidion/sdk"
 import { FPCDeployer, RegisteredFPC } from "./FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "./FeeJuiceBridgeHandler.js"
-import { ObsidionWalletBackend } from "./ObsidionWalletBackend.js"
+import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 
 export const SANDBOX_URL = "http://localhost:8080"
 
@@ -41,7 +41,7 @@ export class FPCManager {
   private contractService: ContractService | null = null
   private fpcService: FPCDeployer
   private bridgingService: FeeJuiceBridgeHandler
-  private adminAccount: AccountWithSecretKey
+  private adminAccount: BaseAccount
   private sponsoredFPCAddress: AztecAddress | null = null
 
   /**
@@ -51,7 +51,7 @@ export class FPCManager {
     wallet: ObsidionWalletBackend,
     fpcService: FPCDeployer,
     bridgingService: FeeJuiceBridgeHandler,
-    adminAccount: AccountWithSecretKey,
+    adminAccount: BaseAccount,
     contractService?: ContractService,
   ) {
     this.wallet = wallet
@@ -75,9 +75,12 @@ export class FPCManager {
     adminSalt?: Fr
     adminSigningKey?: Fq
   }): Promise<FPCManager> {
-    const SECRET_KEY = options?.adminSecretKey?.toString() || process.env.OBSIDION_DEPLOYER_SECRET_KEY
+    const SECRET_KEY =
+      options?.adminSecretKey?.toString() || process.env.OBSIDION_DEPLOYER_SECRET_KEY
     if (!SECRET_KEY) {
-      throw new Error("adminSecretKey or OBSIDION_DEPLOYER_SECRET_KEY environment variable is required")
+      throw new Error(
+        "adminSecretKey or OBSIDION_DEPLOYER_SECRET_KEY environment variable is required",
+      )
     }
 
     logger.info("Initializing FPCManager with Schnorr admin account...")
@@ -91,10 +94,16 @@ export class FPCManager {
     // 2. Initialize ContractService
     const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
     const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
-    const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
-      useHardcodedArtifact: isLocalArtifact,
-      useLocalArtifactForToken: isLocalArtifact,
-    })
+    const contractService = ContractService.getInstance(
+      storage,
+      wallet.node,
+      wallet.pxe,
+      "sandbox",
+      {
+        useHardcodedArtifact: isLocalArtifact,
+        useLocalArtifactForToken: isLocalArtifact,
+      },
+    )
     logger.info("ContractService initialized")
 
     // 3. Initialize FPCDeployer first (needed for registering Aztec's FPC)
@@ -116,16 +125,27 @@ export class FPCManager {
     const salt = options?.adminSalt ?? Fr.ONE
     const signingKey = options?.adminSigningKey ?? Fq.random()
 
-    const { account: adminAccount } = await wallet.createAdminAccount(secretKey, salt, signingKey, sponsoredPaymentMethod)
+    const { account: adminAccount } = await wallet.createAdminAccount(
+      secretKey,
+      salt,
+      signingKey,
+      sponsoredPaymentMethod,
+    )
     logger.info(`Admin account: ${adminAccount.getAddress().toString()}`)
 
     // 6. Initialize FeeJuiceBridgeHandler
     const l1RpcUrl = options?.l1RpcUrl || "http://localhost:8545"
     const l1ChainId = options?.l1ChainId || 31337
-    const mnemonic = options?.mnemonic || "test test test test test test test test test test test junk"
+    const mnemonic =
+      options?.mnemonic || "test test test test test test test test test test test junk"
     const hdIndex = options?.hdIndex || 0
 
-    const l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(mnemonic, hdIndex, l1RpcUrl, l1ChainId)
+    const l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
+      mnemonic,
+      hdIndex,
+      l1RpcUrl,
+      l1ChainId,
+    )
     const bridgingService = new FeeJuiceBridgeHandler(wallet, l1Client, l1RpcUrl, l1ChainId)
     logger.info("FeeJuiceBridgeHandler initialized")
 
@@ -175,7 +195,9 @@ export class FPCManager {
     logger.info(`   Current FPC balance: ${currentBalance}`)
 
     if (currentBalance >= minBalanceThreshold) {
-      logger.info(`   ✅ FPC already has sufficient balance (>= ${minBalanceThreshold}), skipping bridge and claim`)
+      logger.info(
+        `   ✅ FPC already has sufficient balance (>= ${minBalanceThreshold}), skipping bridge and claim`,
+      )
     } else {
       // Step 2: Bridge fee juice to our FPC
       logger.info(`\n💰 Step 2: Bridging ${feeJuiceAmount} fee juice to our FPC...`)
@@ -223,7 +245,12 @@ export class FPCManager {
   /**
    * Bridge and claim fee juice to the admin account
    */
-  async getFeeJuiceAndDeploy(amount: bigint, isSandbox: boolean, recipientAddress?: AztecAddress, feePaymentMethod?: FeePaymentMethod): Promise<bigint> {
+  async getFeeJuiceAndDeploy(
+    amount: bigint,
+    isSandbox: boolean,
+    recipientAddress?: AztecAddress,
+    feePaymentMethod?: FeePaymentMethod,
+  ): Promise<bigint> {
     const adminAddress = this.adminAccount.getAddress()
 
     const recipient = recipientAddress ?? adminAddress
@@ -251,7 +278,11 @@ export class FPCManager {
   /**
    * Top up an existing Sponsored FPC with fee juice
    */
-  async topSponsoredFPCWithFeeJuice(amount: bigint, isSandbox: boolean, feePaymentMethod?: FeePaymentMethod): Promise<bigint> {
+  async topSponsoredFPCWithFeeJuice(
+    amount: bigint,
+    isSandbox: boolean,
+    feePaymentMethod?: FeePaymentMethod,
+  ): Promise<bigint> {
     if (!this.sponsoredFPCAddress) {
       throw new Error("Sponsored FPC not deployed. Call deploySponsoredFPC first.")
     }
@@ -263,10 +294,16 @@ export class FPCManager {
       this.sponsoredFPCAddress,
       isSandbox,
       undefined,
-      this.adminAccount
+      this.adminAccount,
     )
 
-    await this.bridgingService.claim(bridgeResult, this.sponsoredFPCAddress, adminAddress, false, feePaymentMethod)
+    await this.bridgingService.claim(
+      bridgeResult,
+      this.sponsoredFPCAddress,
+      adminAddress,
+      false,
+      feePaymentMethod,
+    )
 
     return this.bridgingService.getL2Balance(this.sponsoredFPCAddress, adminAddress)
   }
@@ -291,14 +328,14 @@ export class FPCManager {
   /**
    * Get the admin/deployer account
    */
-  getDeployerAccount(): AccountWithSecretKey {
+  getDeployerAccount(): BaseAccount {
     return this.adminAccount
   }
 
   /**
    * Alias for getDeployerAccount (for backward compatibility)
    */
-  getAdminAccount(): AccountWithSecretKey {
+  getAdminAccount(): BaseAccount {
     return this.adminAccount
   }
 
@@ -328,7 +365,9 @@ export class FPCManager {
    */
   getContractService(): ContractService {
     if (!this.contractService) {
-      throw new Error("ContractService not available. Use FPCManager.create() for full initialization.")
+      throw new Error(
+        "ContractService not available. Use FPCManager.create() for full initialization.",
+      )
     }
     return this.contractService
   }

@@ -1,23 +1,23 @@
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 mod recovery_note;
 mod recovery_authwit;
 
 #[aztec]
 pub contract MpkJwtRecoveryModule {
-    use dep::aztec::{
+    use aztec::{
         macros::{functions::{initializer, external, view, only_self}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::{
             capsules,
-            debug_log::{debug_log, debug_log_format},
+            logging::{debug_log, debug_log_format},
             auth_witness::get_auth_witness,
         },
-        protocol_types::{hash::poseidon2_hash_with_separator, address::AztecAddress, traits::{ToField, FromField}},
+        protocol::{hash::poseidon2_hash_with_separator, address::AztecAddress, traits::{ToField, FromField}},
         state_vars::{Map, PublicMutable, PrivateImmutable, Owned},
     };
 
-    use dep::email_registry::EmailRegistry;
-    use dep::jwt::{
+    use email_registry::EmailRegistry;
+    use jwt::{
         verifyJwt::{VerifiedJwtClaims, verify_jwt},
     };
 
@@ -42,7 +42,7 @@ pub contract MpkJwtRecoveryModule {
 
     #[external("public")]
     fn update_email_registry_address(email_registry_address: AztecAddress) {
-        assert(self.context.msg_sender().unwrap().eq(self.storage.config.read().admin), "not authorized");
+        assert(self.msg_sender().eq(self.storage.config.read().admin), "not authorized");
         let config = self.storage.config.read();
         let new_config = RecoveryConfig::new(config.admin, email_registry_address, config.minimum_delay, config.maximum_delay, config.minimum_expiry, config.maximum_expiry);
         self.storage.config.write(new_config);
@@ -51,7 +51,7 @@ pub contract MpkJwtRecoveryModule {
     #[external("private")]
     fn install(recovery_index: Field, mpk_hash: Field, email_hash: Field, delay: Field, expiry: Field, new_authmod_address: AztecAddress) {
         debug_log("[MpkJwtRecoveryModule] install...");
-        let sender = self.context.msg_sender().unwrap();
+        let sender = self.msg_sender();
         debug_log_format("recovery_index: {}", [recovery_index]);
         debug_log_format("mpk_hash: {}", [mpk_hash]);
         debug_log_format("email_hash: {}", [email_hash]);
@@ -66,7 +66,7 @@ pub contract MpkJwtRecoveryModule {
         // initialize the public key in the storage
         // would fail if the recovery_slot already exists. so no need to check even if it's been nullified or not.
         self.storage.recovery_notes.at(recovery_slot).at(sender).initialize(recovery_note).deliver(
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+            MessageDelivery.ONCHAIN_UNCONSTRAINED,
         );
 
         debug_log("[MpkJwtRecoveryModule] install done");
@@ -85,7 +85,7 @@ pub contract MpkJwtRecoveryModule {
     #[external("private")]
     fn uninstall(recovery_index: Field) {
         debug_log("[MpkJwtRecoveryModule] uninstall...");
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
         debug_log_format("sender: {}", [sender.to_field()]);
         debug_log_format("recovery_index: {}", [recovery_index as Field]);
 
@@ -103,7 +103,7 @@ pub contract MpkJwtRecoveryModule {
         debug_log("[MpkJwtRecoveryModule] propose_recovery...");
 
         // Load public key from storage
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
         debug_log_format("sender: {}", [sender.to_field()]);
         // debug_log_format("recovery_index: {}", [recovery_index as Field]);
 
@@ -140,7 +140,7 @@ pub contract MpkJwtRecoveryModule {
         debug_log("[MpkJwtRecoveryModule] is_recovery_executable...");
         debug_log_format("recovery_index: {}", [recovery_index as Field]);
 
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         let this_address = self.address;
@@ -165,7 +165,7 @@ pub contract MpkJwtRecoveryModule {
         debug_log("[MpkJwtRecoveryModule] cancel_recovery...");
         debug_log_format("recovery_index: {}", [recovery_index as Field]);
 
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
         debug_log_format("sender: {}", [sender.to_field()]);
 
         let this_address = self.address;

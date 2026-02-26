@@ -17,7 +17,6 @@ import {
 import { ContractProofData } from "../services/IdentityRegistryService.js"
 import { RegistryClient } from "@zkpassport/registry"
 import { assert } from "ts-essentials"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 const ZKPASSPORT_CONFIG = {
   PROOF_SIZE: 508,
@@ -394,7 +393,8 @@ export class ZKPassportHelper {
       )
 
       if (circuitType === "D" && proofResult.committedInputs && proofResult.name) {
-        committedInputs = proofResult.committedInputs[proofResult.name as keyof typeof proofResult.committedInputs]
+        committedInputs =
+          proofResult.committedInputs[proofResult.name as keyof typeof proofResult.committedInputs]
       }
 
       return {
@@ -513,8 +513,6 @@ export class ZKPassportHelper {
 
     return { publicInputs, commitments }
   }
-
-
 
   public static base64ToUint8Array(base64: string): Uint8Array {
     const buffer = Buffer.from(base64, "base64")

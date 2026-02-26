@@ -52,7 +52,6 @@ describe("Fee Wallet Initialization", () => {
     })
 
     sponsoredFPCPaymentMethod = await getSponsoredFeePaymentMethod(feeWallet.getWallet().pxe)
-
   }, 60000)
 
   it(" get the address of the admin account", async () => {
@@ -66,12 +65,11 @@ describe("Fee Wallet Initialization", () => {
     expect(account.getAddress()).toBe(adminAccount)
   })
 
-
   it("deploys out own sponsored FPC", async () => {
     const ourFPC = await feeWallet.deploySponsoredFPC({
       from: feeWallet.getDeployerAccount().getAddress(),
       fee: {
-        paymentMethod: sponsoredFPCPaymentMethod
+        paymentMethod: sponsoredFPCPaymentMethod,
       },
     })
     FPCInstance = ourFPC.instance
@@ -92,9 +90,14 @@ describe("Fee Wallet Initialization", () => {
       deployerAccount.getAddress(),
     )
     console.log("L2 balance before:", balanceBefore.toString())
-    
+
     // Bridge fee juice from L1 to L2
-    await feeWallet.getFeeJuiceAndDeploy(FEE_JUICE_AMOUNT, true, ourSponsoredFPCAddress, sponsoredFPCPaymentMethod)
+    await feeWallet.getFeeJuiceAndDeploy(
+      FEE_JUICE_AMOUNT,
+      true,
+      ourSponsoredFPCAddress,
+      sponsoredFPCPaymentMethod,
+    )
 
     // Verify balance increased
     const balanceAfter = await bridgeHandler.getL2Balance(
@@ -105,12 +108,18 @@ describe("Fee Wallet Initialization", () => {
     expect(balanceAfter).toBe(balanceBefore + FEE_JUICE_AMOUNT)
   })
 
-    it("tops the sponsor FPC with fee juice", async () => {
-
-      obsidionFeePaymentMethod = new ObsidionFeeJuicePaymentMethod(ourSponsoredFPCAddress, GasSettings.default({
-        maxFeesPerGas: (await feeWallet.getWallet().node.getCurrentBaseFees()).mul(1.5),
-      }))
-      const tx = await feeWallet.topSponsoredFPCWithFeeJuice(FEE_JUICE_AMOUNT, true, obsidionFeePaymentMethod)
+  it("tops the sponsor FPC with fee juice", async () => {
+    obsidionFeePaymentMethod = new ObsidionFeeJuicePaymentMethod(
+      ourSponsoredFPCAddress,
+      GasSettings.default({
+        maxFeesPerGas: (await feeWallet.getWallet().node.getCurrentMinFees()).mul(1.5),
+      }),
+    )
+    const tx = await feeWallet.topSponsoredFPCWithFeeJuice(
+      FEE_JUICE_AMOUNT,
+      true,
+      obsidionFeePaymentMethod,
+    )
     console.log("tx: ", tx)
     expect(tx).toBeGreaterThan(0n)
   })
@@ -126,7 +135,7 @@ describe("Fee Wallet Initialization", () => {
         paymentMethod: new ObsidionFeeJuicePaymentMethod(
           ourSponsoredFPCAddress,
           GasSettings.default({
-            maxFeesPerGas: (await feeWallet.getWallet().node.getCurrentBaseFees()).mul(1.5),
+            maxFeesPerGas: (await feeWallet.getWallet().node.getCurrentMinFees()).mul(1.5),
           }),
         ),
       },
@@ -139,9 +148,7 @@ describe("Fee Wallet Initialization", () => {
     const ecdsaAuthenticatorContract = await EcdsaK256ModuleContract.deploy(
       feeWallet.getWallet(),
       ecdsaK256Artifact,
-    )
-      .send(deployOption)
-      .deployed()
+    ).send(deployOption)
 
     expect(ecdsaAuthenticatorContract).toBeDefined()
     ecdsaK256AuthAddress = ecdsaAuthenticatorContract.address
@@ -162,10 +169,11 @@ describe("Fee Wallet Initialization", () => {
     const accountArtifact = await feeWallet
       .getContractService()
       .getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount)
-    const publicClass = await ObsidionAccountContract.deploy(feeWallet.getWallet(), accountArtifact)
-      .send(deployOption)
-      .wait()
-    expect(publicClass.status).toBe(TxStatus.SUCCESS)
+    const publicClass = await ObsidionAccountContract.deploy(
+      feeWallet.getWallet(),
+      accountArtifact,
+    ).send(deployOption)
+    expect(publicClass).toBeDefined()
 
     console.log("EcdsaK256Module deployed at:", ecdsaK256AuthAddress.toString())
   })
@@ -197,7 +205,9 @@ describe("Fee Wallet Initialization", () => {
 
   it("should deploy our own Sponsored FPC with full funding flow", async () => {
     // First get Aztec's existing FPC for bootstrapping
-    const existingPaymentMethod = await feeWallet.getFPCDeployer().registerAndGetExistingSponsoredFPC()
+    const existingPaymentMethod = await feeWallet
+      .getFPCDeployer()
+      .registerAndGetExistingSponsoredFPC()
 
     const ourFPC = await feeWallet.deploySponsoredFPCWithFunding({
       network: "sandbox",

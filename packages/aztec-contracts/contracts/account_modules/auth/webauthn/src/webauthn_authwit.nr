@@ -1,9 +1,9 @@
-use dep::aztec::{
-    protocol_types::{address::AztecAddress, traits::FromField},
+use aztec::{
+    protocol::{address::AztecAddress, traits::FromField},
     oracle::auth_witness::get_auth_witness,
 };
-use dep::constants::{MAX_WITNESS_LEN, MODULE_ADDRESS_INDEX, PUBKEY_INDEX_INDEX};
-use dep::obsidion_authwit::ObsidionAuthWitness;
+use constants::{MAX_WITNESS_LEN, MODULE_ADDRESS_INDEX, PUBKEY_INDEX_INDEX};
+use obsidion_authwit::ObsidionAuthWitness;
 
 pub global SIGNATURE_LEN: u32 = 64;
 pub global AUTHENTICATOR_DATA_LEN: u32 = 37;
@@ -12,7 +12,7 @@ pub global CHALLENGE_LEN: u32 = 43;
 
 /// Simplified witness layout after nuke-lazy refactor.
 /// Matches ECDSA pattern but with WebAuthn-specific data after signature.
-/// 
+///
 /// New layout:
 ///   [0]: authmod_address
 ///   [1]: pubkey_index
@@ -26,7 +26,7 @@ pub global CLIENT_DATA_JSON_LEN_INDEX: u32 = 103; // 66 + 37
 pub global CLIENT_DATA_JSON_INDEX: u32 = 104;
 
 /// WebAuthn auth witness with simplified layout.
-/// 
+///
 /// After nuke-lazy refactor:
 /// - Removed signing_pubkeys (lazy mode eliminated)
 /// - Removed class_id (lazy mode eliminated)

@@ -4,17 +4,16 @@
 
 // Idea is to make this a router contract, maybe that can be more private?
 
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 
 #[aztec]
 pub contract EmailRegistry {
-    use dep::jwt::{derive_JWK, verifyJwt::{JWTInput, VerifiedJwtClaims, verify_jwt}};
-    use dep::aztec::{
+    use jwt::{derive_JWK, verifyJwt::{JWTInput, VerifiedJwtClaims, verify_jwt}};
+    use aztec::{
         context::PrivateContext,
         macros::{functions::{external, initializer, internal, only_self, view}, storage::storage},
-        protocol_types::{address::AztecAddress, traits::{FromField, ToField}},
+        protocol::{address::AztecAddress, traits::{FromField, ToField}},
         state_vars::{Map, PrivateImmutable, PublicMutable},
-        oracle::debug_log::{debug_log, debug_log_format},
     };
 
     global ZERO_ADDRESS: AztecAddress = AztecAddress::from_field(
@@ -44,7 +43,7 @@ pub contract EmailRegistry {
     fn add_jwk(jwk_id: Field) {
         let admin = self.storage.admin.read();
         assert(
-            self.context.msg_sender().unwrap() == admin,
+            self.msg_sender() == admin,
             "only admin can add a jwk_id to the allowlist",
         );
 
@@ -55,7 +54,7 @@ pub contract EmailRegistry {
     fn remove_jwk(jwk_id: Field) {
         let admin = self.storage.admin.read();
         assert(
-            self.context.msg_sender().unwrap() == admin,
+            self.msg_sender() == admin,
             "only admin can update the google public key hash",
         );
 
@@ -73,7 +72,7 @@ pub contract EmailRegistry {
     #[external("public")]
     fn add_aud(aud: Field) {
         let admin = self.storage.admin.read();
-        assert(self.context.msg_sender().unwrap() == admin, "only admin can add a aud to the allowlist");
+        assert(self.msg_sender() == admin, "only admin can add a aud to the allowlist");
 
         self.storage.aud_allowlist.at(aud).write(true);
     }
@@ -82,7 +81,7 @@ pub contract EmailRegistry {
     fn remove_aud(aud: Field) {
         let admin = self.storage.admin.read();
         assert(
-            self.context.msg_sender().unwrap() == admin,
+            self.msg_sender() == admin,
             "only admin can remove a aud from the allowlist",
         );
 
@@ -107,7 +106,7 @@ pub contract EmailRegistry {
 
     #[external("private")]
     fn add_email(jwt: JWTInput) {
-        let address = self.context.msg_sender().unwrap();
+        let address = self.msg_sender();
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
         let claims = verify_jwt(jwt, address);
@@ -148,7 +147,7 @@ pub contract EmailRegistry {
 
     #[external("private")]
     fn change_email(old_email_hash: Field, jwt: JWTInput) {
-        let address = self.context.msg_sender().unwrap();
+        let address = self.msg_sender();
         assert(address != ZERO_ADDRESS, "cannot be zero address");
 
         let claims = verify_jwt(jwt, address);
@@ -200,10 +199,10 @@ pub contract EmailRegistry {
 
     #[external("public")]
     fn remove_email(email_hash: Field) {
-        assert(self.context.msg_sender().unwrap() != ZERO_ADDRESS, "cannot be zero address");
+        assert(self.msg_sender() != ZERO_ADDRESS, "cannot be zero address");
 
         let current_address = self.storage.emails.at(email_hash).read();
-        assert(current_address == self.context.msg_sender().unwrap(), "not the owner of the email");
+        assert(current_address == self.msg_sender(), "not the owner of the email");
 
         self.storage.emails.at(email_hash).write(ZERO_ADDRESS);
     }
@@ -211,7 +210,7 @@ pub contract EmailRegistry {
     //this allows a user to remove an email link from a different address
     #[external("private")]
     fn remove_email_with_proof(jwt: JWTInput) {
-        let claims = verify_jwt(jwt, self.context.msg_sender().unwrap());
+        let claims = verify_jwt(jwt, self.msg_sender());
 
         self.enqueue_self
             ._remove_email_with_proof_pub(claims.email_hash, claims.jwk_id, claims.aud_hash, claims.iat);

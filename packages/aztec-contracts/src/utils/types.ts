@@ -1,6 +1,7 @@
 import { type AztecAddress } from "@aztec/stdlib/aztec-address"
 import { JwtInput } from "../email/utils.js"
 import { Fr } from "@aztec/aztec.js/fields"
+import { TxReceipt } from "@aztec/stdlib/tx"
 
 export enum AUTH_TYPE {
   WEB_AUTHN = 1,
@@ -60,7 +61,9 @@ export type PayToEmailCreateResult = BaseTransactionResult & {
   email: string
 }
 
-export type PayToEmailClaimResult = BaseTransactionResult
+export type PayToEmailClaimResult = BaseTransactionResult & {
+  receipt: TxReceipt
+}
 export type PayToEmailRefundResult = BaseTransactionResult
 
 /**
@@ -142,7 +145,9 @@ export type ZKPEscrowCreateResult = BaseTransactionResult & {
   nameHash: string
 }
 
-export type ZKPEscrowClaimResult = BaseTransactionResult
+export type ZKPEscrowClaimResult = BaseTransactionResult & {
+  receipt: import("@aztec/aztec.js/tx").TxReceipt
+}
 export type ZKPEscrowRefundResult = BaseTransactionResult
 
 export type ZKPEscrowCreateTransactionResult = {

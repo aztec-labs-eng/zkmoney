@@ -131,8 +131,8 @@ is_token_shield_enabled: {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** sync_private_state() */
-    sync_private_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** sync_state() */
+    sync_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** uninstall(key: field) */
     uninstall: ((key: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

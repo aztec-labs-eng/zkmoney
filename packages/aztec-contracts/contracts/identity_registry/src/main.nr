@@ -1,6 +1,6 @@
 mod types;
 
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 
 //This is the identity registry contract.
 //has a 1:1 mapping between a zkpassportID and a user address.
@@ -11,12 +11,11 @@ use dep::aztec::macros::aztec;
 #[aztec]
 contract IdentityRegistry {
     use crate::types::{HONK_IDENTIFIER, ProofInputs};
-    use dep::aztec::{
+    use aztec::{
         macros::{functions::{external, initializer, internal, view, only_self}, storage::storage},
-        protocol_types::{
-            abis::function_selector::FunctionSelector,
+        protocol::{
             address::AztecAddress,
-            traits::{FromField, ToField},
+            traits::{ToField, FromField},
         },
         state_vars::{Map, PublicMutable},
     };
@@ -41,7 +40,7 @@ contract IdentityRegistry {
 
     #[external("public")]
     #[view]
-    fn is_valid_zkID(zkID: Field) -> bool {
+    fn is_valid_zkID(zkID: Field) -> pub bool {
         let mut truth = false;
         let address = self.storage.zkPassportIDtoAddress.at(zkID).read();
         if address != ZERO_ADDRESS {
@@ -52,7 +51,7 @@ contract IdentityRegistry {
 
     #[external("public")]
     #[view]
-    fn is_valid_address(address: AztecAddress) -> bool {
+    fn is_valid_address(address: AztecAddress) -> pub bool {
         let mut truth = false;
         let zkID = self.storage.addressToZKPassportID.at(address).read();
         if zkID != 0 {
@@ -63,13 +62,13 @@ contract IdentityRegistry {
 
     #[external("public")]
     #[view]
-    fn get_address_from_zkID(zkID: Field) -> AztecAddress {
+    fn get_address_from_zkID(zkID: Field) -> pub AztecAddress {
         self.storage.zkPassportIDtoAddress.at(zkID).read()
     }
 
     #[external("public")]
     #[view]
-    fn get_zkID_from_address(address: AztecAddress) -> Field {
+    fn get_zkID_from_address(address: AztecAddress) -> pub Field {
         self.storage.addressToZKPassportID.at(address).read()
     }
 
@@ -92,7 +91,7 @@ contract IdentityRegistry {
         // );
 
         // Add the zkID to storage
-        let address = self.msg_sender().unwrap();
+        let address = self.msg_sender();
 
         if remove_zkID & !add_zkID {
             self.enqueue_self._remove_zkID(zk_id);
@@ -127,7 +126,7 @@ contract IdentityRegistry {
 
     #[external("public")]
     fn remove_zkID_with_address() {
-        let address = self.msg_sender().unwrap();
+        let address = self.msg_sender();
         let passport_id = self.storage.addressToZKPassportID.at(address).read();
         if passport_id != 0 {
             self.storage.zkPassportIDtoAddress.at(passport_id).write(ZERO_ADDRESS);

@@ -1,7 +1,7 @@
-import { Fr } from "@aztec/foundation/curves/bn254"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
-import type { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { GeneratorIndex } from "@aztec/constants"
+// import { Fr } from "@aztec/foundation/curves/bn254"
+// import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+// import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+// import { DomainSeparator } from "@aztec/constants"
 
 /**
  * Precompute the inner note hash for a standard `UintNote` using the same

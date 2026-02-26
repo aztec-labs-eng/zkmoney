@@ -1,11 +1,11 @@
-use dep::aztec::{
-    protocol_types::{address::AztecAddress, traits::FromField},
+use aztec::{
+    protocol::{address::AztecAddress, traits::FromField},
     oracle::auth_witness::get_auth_witness,
 };
-use dep::constants::{MAX_WITNESS_LEN, MODULE_ADDRESS_INDEX, PUBKEY_INDEX_INDEX};
+use constants::{MAX_WITNESS_LEN, MODULE_ADDRESS_INDEX, PUBKEY_INDEX_INDEX};
 
 /// Simplified ObsidionAuthWitness after nuke-lazy refactor.
-/// 
+///
 /// Old layout had pubkeys[1-64] and class_id[65] for lazy validation.
 /// New layout:
 ///   [0]: module_address

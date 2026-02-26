@@ -112,10 +112,7 @@ describe("Dripper", () => {
 
     const tokenAddress = AztecAddress.fromString(token.address)
 
-    const balanceBefore = await tokenService.getPrivateBalance(
-      tokenAddress,
-      recipientAccount.getAddress(),
-    )
+    const balanceBefore = await tokenService.getPrivateBalance(tokenAddress, recipientAccount)
     console.log("balanceBefore: ", balanceBefore)
 
     const dripTx = await tokenService.dripToken(
@@ -130,9 +127,11 @@ describe("Dripper", () => {
     )
     await dripTx.txPromise
 
+    // need to be explicit about the account we are getting the balance from,
+    // having this.account as the simulator will not work
     const balanceAfter = await tokenService.getPrivateBalance(
       AztecAddress.fromString(token.address),
-      recipientAccount.getAddress(),
+      recipientAccount,
     )
     console.log("balanceAfter: ", balanceAfter)
     expect(balanceAfter - balanceBefore).toBe(

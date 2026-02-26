@@ -1,6 +1,5 @@
 import {
   PackagedCircuit,
-  PassportViewModel,
   CircuitManifest,
   ProofResult,
   OuterCircuitProof,
@@ -71,7 +70,9 @@ export class OuterCircuitInputsHelper {
     disclosureProof: ProofResult,
   ): Promise<OuterCircuitInputs> {
     if (baseSubproofs.length !== 3) {
-      throw new Error(`Expected 3 base subproofs (DSC, ID Data, Integrity), got ${baseSubproofs.length}`)
+      throw new Error(
+        `Expected 3 base subproofs (DSC, ID Data, Integrity), got ${baseSubproofs.length}`,
+      )
     }
 
     // Get circuit manifest from the first proof version
@@ -124,7 +125,10 @@ export class OuterCircuitInputsHelper {
       circuitManifest.root,
     )
 
-    console.log("outerCircuitInputs: ", outerCircuitInputs.disclosure_proofs[0]?.public_inputs ?? [])
+    console.log(
+      "outerCircuitInputs: ",
+      outerCircuitInputs.disclosure_proofs[0]?.public_inputs ?? [],
+    )
 
     // Extract disclosure_proof from the array returned by getOuterCircuitInputs
     const { disclosure_proofs, ...rest } = outerCircuitInputs
@@ -145,11 +149,11 @@ export class OuterCircuitInputsHelper {
     disclosureProof: ProofResult,
   ): Promise<{ inputs: OuterCircuitInputs }> {
     // Validate we have the 3 base proofs (excluding disclosure)
-    const baseProofsOnly = baseSubproofs.filter(
-      (p) => !p.name?.toLowerCase().includes("disclose"),
-    )
+    const baseProofsOnly = baseSubproofs.filter((p) => !p.name?.toLowerCase().includes("disclose"))
     if (baseProofsOnly.length !== 3) {
-      throw new Error(`Expected 3 base proofs (DSC, ID Data, Integrity), got ${baseProofsOnly.length}`)
+      throw new Error(
+        `Expected 3 base proofs (DSC, ID Data, Integrity), got ${baseProofsOnly.length}`,
+      )
     }
 
     // Get circuit manifest
@@ -164,9 +168,7 @@ export class OuterCircuitInputsHelper {
     const dscToIdProof = baseProofsOnly.find((x) =>
       x.name?.toLowerCase().includes("sig_check_id_data"),
     )
-    const integrityProof = baseProofsOnly.find((x) =>
-      x.name?.toLowerCase().includes("integrity"),
-    )
+    const integrityProof = baseProofsOnly.find((x) => x.name?.toLowerCase().includes("integrity"))
 
     if (!cscToDscProof || !dscToIdProof || !integrityProof) {
       throw new Error("Missing required base proof types")

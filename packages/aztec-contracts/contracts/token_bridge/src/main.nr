@@ -23,7 +23,7 @@ mod content_hash;
 /// ## Mutable Config
 /// Config is mutable to break circular deployment dependency with Token contract.
 /// Deploy bridge first, deploy token with bridge as minter, then set_token on bridge.
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 
 #[aztec]
 pub contract ObsidionTokenBridge {
@@ -32,14 +32,14 @@ pub contract ObsidionTokenBridge {
         compute_recipient_hash, get_claim_content_hash, get_withdraw_content_hash, CONSTANT_SECRET,
     };
 
-    use dep::aztec::{
-        protocol_types::address::{AztecAddress, EthAddress},
-        state_vars::public_mutable::PublicMutable,
+    use aztec::{
+        protocol::address::{AztecAddress, EthAddress},
+        state_vars::PublicMutable,
     };
 
-    use dep::token::Token;
+    use token::Token;
 
-    use dep::aztec::macros::{functions::{external, initializer, only_self, view}, storage::storage};
+    use aztec::macros::{functions::{external, initializer, only_self, view}, storage::storage};
 
     /// Storage structure - using PublicMutable to allow admin updates
     #[storage]
@@ -67,7 +67,7 @@ pub contract ObsidionTokenBridge {
     #[external("public")]
     fn set_token(new_token: AztecAddress) {
         let config = self.storage.config.read();
-        assert(self.context.msg_sender().unwrap().eq(config.admin), "only admin");
+        assert(self.msg_sender().eq(config.admin), "only admin");
         self.storage.config.write(Config {
             admin: config.admin,
             token: new_token,
@@ -80,7 +80,7 @@ pub contract ObsidionTokenBridge {
     #[external("public")]
     fn set_portal(new_portal: EthAddress) {
         let config = self.storage.config.read();
-        assert(self.context.msg_sender().unwrap().eq(config.admin), "only admin");
+        assert(self.msg_sender().eq(config.admin), "only admin");
         self.storage.config.write(Config {
             admin: config.admin,
             token: config.token,
@@ -93,7 +93,7 @@ pub contract ObsidionTokenBridge {
     #[external("public")]
     fn set_l1_chain_id(new_l1_chain_id: Field) {
         let config = self.storage.config.read();
-        assert(self.context.msg_sender().unwrap().eq(config.admin), "only admin");
+        assert(self.msg_sender().eq(config.admin), "only admin");
         self.storage.config.write(Config {
             admin: config.admin,
             token: config.token,
@@ -106,7 +106,7 @@ pub contract ObsidionTokenBridge {
     #[external("public")]
     fn set_admin(new_admin: AztecAddress) {
         let config = self.storage.config.read();
-        assert(self.context.msg_sender().unwrap().eq(config.admin), "only admin");
+        assert(self.msg_sender().eq(config.admin), "only admin");
         self.storage.config.write(Config {
             admin: new_admin,
             token: config.token,
@@ -201,7 +201,7 @@ pub contract ObsidionTokenBridge {
         token: AztecAddress,
         portal: EthAddress,
         l1_chain_id: Field,
-        // this recipinet address kinda acts as secret only known by relayer and user, 
+        // this recipinet address kinda acts as secret only known by relayer and user,
         // making it harder for attacker to compute correct content hash
         recipient: AztecAddress,
         amount: u128,
@@ -304,7 +304,7 @@ pub contract ObsidionTokenBridge {
 
         // Burn tokens from caller's public balance
         self.call(Token::at(config.token).burn_public(
-            self.context.msg_sender().unwrap(),
+            self.msg_sender(),
             amount,
             authwit_nonce,
         ));
@@ -333,7 +333,7 @@ pub contract ObsidionTokenBridge {
 
         // Burn tokens from caller's private balance
         self.call(Token::at(token).burn_private(
-            self.context.msg_sender().unwrap(),
+            self.msg_sender(),
             amount,
             authwit_nonce,
         ));

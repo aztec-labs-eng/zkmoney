@@ -1,25 +1,25 @@
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 mod utils;
 mod payloads;
 mod notes;
 
 #[aztec]
 pub contract ObsidionAccount {
-    use dep::aztec::{
-        authwit::{auth::IS_VALID_SELECTOR, entrypoint::function_call::FunctionCall},
-        context::{PrivateContext, note_hash_read::NoteHashRead},
-        macros::{functions::{external, view, nophasecheck}, storage::storage},
+    use aztec::{
+        authwit::{auth::IS_VALID_SELECTOR, entrypoint::FunctionCall},
+        context::{PrivateContext},
+        macros::{functions::{allow_phase_change, external, view}, storage::storage},
         messages::message_delivery::MessageDelivery,
         oracle::{
-            debug_log::{debug_log, debug_log_format},
+            logging::{debug_log, debug_log_format},
         },
-        protocol_types::{address::AztecAddress, traits::Hash},
+        protocol::{address::AztecAddress, traits::Hash},
         state_vars::{Map, SinglePrivateImmutable},
     };
 
-    use dep::obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
-    use dep::module_interface::Module;
-    use dep::constants::MODULE_ID;
+    use obsidion_authwit::{ObsidionAuthWitness, get_obsidion_auth_witness};
+    use module_interface::Module;
+    use constants::MODULE_ID;
 
     use crate::utils::{
         compute_intents_hash,
@@ -36,12 +36,12 @@ pub contract ObsidionAccount {
     use crate::payloads::{Payload, AppPayload, RecoveryPayload, DelegatePayload};
 
     global empty_hashes: [Field; INTENT_HASHES_LEN] = [0; INTENT_HASHES_LEN];
- 
+
     #[storage]
     struct Storage<Context> {
         /// Tracks which modules are enabled for this account.
         /// Key: module address (as Field). Value: ModuleNote with module_id=module_id if enabled.
-        /// 
+        ///
         /// Note: Disabling modules is NOT supported due to fundamental limitations
         /// in private state verification. See private-state-security-analysis.md.
         /// If a module is compromised, users must migrate to a new account.
@@ -51,16 +51,16 @@ pub contract ObsidionAccount {
         /// Normal entrypoints require this to be initialized.
         is_initialized: SinglePrivateImmutable<BoolNote, Context>,
         /// Stores committed `intents_hash` values for verify_private_authwit validation.
-        /// 
+        ///
         /// ## Purpose
-        /// 
+        ///
         /// When `entrypoint_with_intent{,_setup}` runs, the user signs a *single* `outer_hash`
         /// (covers app calls + intents). During execution we then commit a `intents_hash`
         /// (hash of the authorized intent hashes) so `verify_private_authwit` can later check
         /// that the caller's `inner_hash` was included in the authorized intents for this tx.
         ///
         /// ## Why commit in app phase (revertible)
-        /// 
+        ///
         /// We commit `intents_hash` *after* setup ends (inside `after_setup(...)`), so if
         /// the tx reverts during app logic, this commitment is also reverted. This avoids
         /// leaving behind a "dangling authorization" that could be reused in a later tx.
@@ -77,7 +77,7 @@ pub contract ObsidionAccount {
     /// Standard entrypoint for initialized accounts.
     /// Requires the account to be initialized via entrypoint_setup first.
     #[external("private")]
-    #[nophasecheck]
+    #[allow_phase_change]
     fn entrypoint(app_payload: AppPayload, fee_method: u8, cancellable: bool) {
         debug_log("[ObsidionAccount] entrypoint...");
 
@@ -90,30 +90,30 @@ pub contract ObsidionAccount {
         execute_calls(self.storage, self.context, app_payload, cancellable, fee_method, false, empty_hashes);
 
         debug_log("entrypoint done!");
-    }    
+    }
 
     /// Account entrypoint with authwit (authorization witness) support.
     /// Requires the account to be initialized via entrypoint_setup first.
-    /// 
+    ///
     /// Use this entrypoint when executing transactions that include calls to contracts
     /// requiring authorization (e.g., token transfers where the token contract calls
     /// verify_private_authwit to verify the account approved the transfer).
-    /// 
+    ///
     /// ## Flow
-    /// 
+    ///
     /// 1. Compute `outer_hash = H(app_payload.hash(), intent_hashes...)`
     /// 2. Verify user's signature on outer_hash (single-signature UX)
     /// 3. Execute calls. If the tx contains authwits, we commit `intents_hash` in app phase
     ///    (inside `after_setup(...)`) before any app-phase call that might invoke verify_private_authwit.
     /// 4. External contracts can static-call `verify_private_authwit(inner_hash)` during execution.
-    /// 
+    ///
     /// ## Parameters
-    /// 
+    ///
     /// - `intent_hashes`: Up to 4 authwit message hashes that this tx authorizes.
     ///   Each is a hash of (consumer, chain_id, version, inner_hash).
     ///   Unused slots should be 0.
     #[external("private")]
-    #[nophasecheck]
+    #[allow_phase_change]
     fn entrypoint_with_intent(
         app_payload: AppPayload,
         fee_method: u8,
@@ -137,16 +137,16 @@ pub contract ObsidionAccount {
     }
 
     /// Setup entrypoint - first transaction for new accounts.
-    /// 
+    ///
     /// Enables the authenticator and installs the initial pubkey BEFORE validation,
     /// then runs normal validation which succeeds because the notes now exist.
     /// Can only be called once - subsequent calls will fail.
-    /// 
+    ///
     /// ## Parameters
     /// - `authenticator_address`: The authenticator module to enable
     /// - `pub_key_x`, `pub_key_y`: The initial public key to install (32 bytes each)
     #[external("private")]
-    #[nophasecheck]
+    #[allow_phase_change]
     fn entrypoint_setup(
         app_payload: AppPayload,
         fee_method: u8,
@@ -178,11 +178,11 @@ pub contract ObsidionAccount {
     }
 
     /// Setup entrypoint with authwit support.
-    /// 
+    ///
     /// Same as entrypoint_setup but includes intent hash authorization.
     /// Can only be called once - subsequent calls will fail.
     #[external("private")]
-    #[nophasecheck]
+    #[allow_phase_change]
     fn entrypoint_setup_with_intent(
         app_payload: AppPayload,
         fee_method: u8,
@@ -232,7 +232,7 @@ pub contract ObsidionAccount {
         with_authwit: bool,
         intent_hashes: [Field; INTENT_HASHES_LEN],
     ) {
-        // 1. push tx nullifier if cancellable. 
+        // 1. push tx nullifier if cancellable.
         push_tx_nullifier_if_cancellable(context, cancellable, app_payload.tx_nonce);
 
         // 2. set as fee payer
@@ -256,14 +256,14 @@ pub contract ObsidionAccount {
     }
 
     /// Execute after_setup logic.
-    /// 
+    ///
     /// After the private control-plane refactor, this method ONLY commits `intents_hash`
     /// for authwit support. All control-plane checks (module enabled, pubkey not
     /// nullified) are now done in private during validation.
     #[contract_library_method]
     fn execute_after_setup(
         storage: Storage<&mut PrivateContext>,
-        with_authwit: bool, 
+        with_authwit: bool,
         intent_hashes: [Field; INTENT_HASHES_LEN],
     ) {
         // IMPORTANT: This runs after setup ends. Any writes done here are revertible if app logic reverts.
@@ -273,7 +273,7 @@ pub contract ObsidionAccount {
 
             let bool_note = BoolNote { boolean: true };
             storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
-                MessageDelivery.UNCONSTRAINED_ONCHAIN,
+                MessageDelivery.ONCHAIN_UNCONSTRAINED,
             );
         }
     }
@@ -285,16 +285,16 @@ pub contract ObsidionAccount {
     fn initialize_account(storage: Storage<&mut PrivateContext>) {
         let bool_note = BoolNote { boolean: true };
         storage.is_initialized.initialize(bool_note).deliver(
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+            MessageDelivery.ONCHAIN_UNCONSTRAINED,
         );
     }
 
-    /// Internal helper to enable a module 
+    /// Internal helper to enable a module
     #[contract_library_method]
     fn _enable_module(storage: Storage<&mut PrivateContext>, module_address: AztecAddress, module_id: u8) {
         let module_note = ModuleNote { module_id };
         storage.enabled_modules.at(module_address).initialize(module_note).deliver(
-            MessageDelivery.UNCONSTRAINED_ONCHAIN,
+            MessageDelivery.ONCHAIN_UNCONSTRAINED,
         );
     }
 
@@ -327,11 +327,11 @@ pub contract ObsidionAccount {
     /// 2. Loads capsule data and verifies `message_hash` exists (intent was authorized)
     /// 3. Computes `intents_hash` from the capsuled intent hashes
     /// 4. Verifies this `intents_hash` was committed in `after_setup(...)`
-    /// 
+    ///
     /// ## Security: Partial Replay Resistance
     ///
     /// If a malicious upgraded contract tries to call this with old authorization:
-    /// 
+    ///
     /// - `get_note()` reads from `intents_hashes` (private immutable note)
     /// - The note only exists if this tx's execution committed `intents_hash` in `after_setup(...)`
     /// - Re-use across successful txs is prevented by the consuming contract nullifier
@@ -348,7 +348,7 @@ pub contract ObsidionAccount {
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
         debug_log("[ObsidionAccount] verify_private_authwit()...");
-        
+
         // Reconstruct intents_hash from the capsule and inner_hash.
         // This will revert if the message_hash (derived from inner_hash + msg_sender)
         // is not found in the capsule, meaning the intent was never authorized.
@@ -361,9 +361,9 @@ pub contract ObsidionAccount {
         // - The caller's PXE doesn't have access to the note (private state access)
         self.storage.intents_hashes.at(intents_hash).get_note();
 
-        // TODO: can push nullifier here, e.g. contedxt.push_nullifier(intents_hash) as defence-in-depth, 
-        // in case the calling contract doesn't properly push nullifier of inner_hash, 
-        // which keeps the authwit available for a future tx that user doesn't intend to approve.  
+        // TODO: can push nullifier here, e.g. contedxt.push_nullifier(intents_hash) as defence-in-depth,
+        // in case the calling contract doesn't properly push nullifier of inner_hash,
+        // which keeps the authwit available for a future tx that user doesn't intend to approve.
 
         IS_VALID_SELECTOR
     }
@@ -371,12 +371,12 @@ pub contract ObsidionAccount {
     /// Enable a module for this account.
     /// Can only be called by the account itself.
     /// Use this to enable additional modules after initial setup.
-    /// 
+    ///
     /// Note: Disabling modules is NOT supported. See private-state-security-analysis.md.
     #[external("private")]
     fn enable_module(module_address: AztecAddress, module_id: u8) {
-        assert(self.context.msg_sender().unwrap() == self.address, "only self can enable module");
-        
+        assert(self.context.maybe_msg_sender().unwrap() == self.address, "only self can enable module");
+
         // Ensure account is initialized
         self.storage.is_initialized.get_note();
 
@@ -405,14 +405,14 @@ pub contract ObsidionAccount {
     ////////////////////////////////////////////////////////////////
 
     #[external("private")]
-    #[nophasecheck]
+    #[allow_phase_change]
     fn entrypoint_propose_recovery(recovery_payload: RecoveryPayload, fee_method: u8, cancellable: bool) {
         let (recovery_module_address, is_first_call_setup) = lib_recovery_entrypoint(self.context, self.storage, recovery_payload, fee_method, cancellable);
         recovery_payload.propose_recovery(self.context, recovery_module_address, is_first_call_setup);
     }
 
     #[external("private")]
-    #[nophasecheck]
+    #[allow_phase_change]
     fn entrypoint_execute_recovery(recovery_payload: RecoveryPayload, fee_method: u8, cancellable: bool) {
         let (recovery_module_address, is_first_call_setup) = lib_recovery_entrypoint(self.context, self.storage, recovery_payload, fee_method, cancellable);
         let (enable_module, new_module_address) = recovery_payload.execute_recovery(self.context, recovery_module_address, is_first_call_setup, self.address);
@@ -462,7 +462,7 @@ pub contract ObsidionAccount {
         self.storage.is_initialized.get_note();
 
         // 2. check if module is enabeld and id is correct
-        let module_note = self.storage.enabled_modules.at(self.context.msg_sender().unwrap()).get_note();
+        let module_note = self.storage.enabled_modules.at(self.context.maybe_msg_sender().unwrap()).get_note();
         assert(module_note.module_id == MODULE_ID.DELEGATE, "module id mismatch");
 
         let delegate_payload = DelegatePayload {

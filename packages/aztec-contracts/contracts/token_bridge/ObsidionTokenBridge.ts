@@ -1,6 +1,6 @@
-import { type AztecAddress, type EthAddress, Fr } from "@aztec/aztec.js";
-import { type Wallet } from "@aztec/aztec.js/wallet";
-import { Contract, ContractArtifact } from "@aztec/aztec.js/contract";
+import { type AztecAddress, type EthAddress, Fr } from "@aztec/aztec.js"
+import { type Wallet } from "@aztec/aztec.js/wallet"
+import { Contract, ContractArtifact } from "@aztec/aztec.js/contract"
 
 // Import the compiled artifact (will be generated after `nargo compile`)
 // For now, we'll define types manually
@@ -9,25 +9,22 @@ import { Contract, ContractArtifact } from "@aztec/aztec.js/contract";
  * Configuration for the ObsidionTokenBridge
  */
 export interface TokenBridgeConfig {
-  token: AztecAddress;
-  portal: EthAddress;
-  l1ChainId: bigint;
+  token: AztecAddress
+  portal: EthAddress
+  l1ChainId: bigint
 }
 
 /**
  * TypeScript wrapper for the ObsidionTokenBridge L2 contract
  */
 export class ObsidionTokenBridge {
-  private constructor(
-    private contract: Contract,
-    private wallet: Wallet
-  ) {}
+  private constructor(private contract: Contract, private wallet: Wallet) {}
 
   /**
    * Get the contract address
    */
   get address(): AztecAddress {
-    return this.contract.address;
+    return this.contract.address
   }
 
   /**
@@ -43,14 +40,14 @@ export class ObsidionTokenBridge {
     wallet: Wallet,
     tokenAddress: AztecAddress,
     portalAddress: EthAddress,
-    l1ChainId: bigint
+    l1ChainId: bigint,
   ): Promise<ObsidionTokenBridge> {
     // This will use the compiled artifact
     // const artifact = await import("./target/obsidion_token_bridge.json");
     // const contract = await Contract.deploy(wallet, artifact, [tokenAddress, portalAddress, l1ChainId]).send().deployed();
     // return new ObsidionTokenBridge(contract, wallet);
 
-    throw new Error("Deploy not implemented - compile the Noir contract first");
+    throw new Error("Deploy not implemented - compile the Noir contract first")
   }
 
   /**
@@ -65,19 +62,19 @@ export class ObsidionTokenBridge {
     // const contract = await Contract.at(address, artifact, wallet);
     // return new ObsidionTokenBridge(contract, wallet);
 
-    throw new Error("at() not implemented - compile the Noir contract first");
+    throw new Error("at() not implemented - compile the Noir contract first")
   }
 
   /**
    * Get the bridge configuration
    */
   async getConfig(): Promise<TokenBridgeConfig> {
-    const result = await this.contract.methods.get_config().simulate();
+    const result = await this.contract.methods.get_config().simulate()
     return {
       token: result.token,
       portal: result.portal,
       l1ChainId: result.l1_chain_id,
-    };
+    }
   }
 
   /**
@@ -93,12 +90,11 @@ export class ObsidionTokenBridge {
     recipient: AztecAddress,
     amount: bigint,
     derivationIndex: bigint,
-    messageLeafIndex: bigint
+    messageLeafIndex: bigint,
   ) {
     return this.contract.methods
       .claim_private(recipient, amount, derivationIndex, messageLeafIndex)
       .send()
-      .wait();
   }
 
   /**
@@ -114,11 +110,10 @@ export class ObsidionTokenBridge {
     recipient: AztecAddress,
     amount: bigint,
     derivationIndex: bigint,
-    messageLeafIndex: bigint
+    messageLeafIndex: bigint,
   ) {
     return this.contract.methods
       .claim_public(recipient, amount, derivationIndex, messageLeafIndex)
       .send()
-      .wait();
   }
 }

@@ -1,20 +1,20 @@
-use dep::aztec::macros::aztec;
+use aztec::macros::aztec;
 
 #[aztec]
 pub contract AutoShielder {
-    use dep::aztec::{
+    use aztec::{
         macros::{functions::{initializer, external, view, only_self}, storage::storage},
-        oracle::{execution_cache, debug_log::{debug_log, debug_log_format}},
-        protocol_types::{
-            abis::function_selector::FunctionSelector, hash::poseidon2_hash_with_separator, 
+        oracle::{execution_cache, logging::{debug_log, debug_log_format}},
+        protocol::{
+            abis::function_selector::FunctionSelector, hash::poseidon2_hash_with_separator,
             address::AztecAddress, traits::{ToField, FromField, Empty, Hash}
         },
         state_vars::{Map, PublicMutable},
         hash::hash_args,
-        authwit::entrypoint::function_call::FunctionCall,
+        authwit::entrypoint::FunctionCall,
     };
 
-    use dep::obsidion_account::ObsidionAccount;
+    use obsidion_account::ObsidionAccount;
 
     global TRANSFER_PUBLIC_TO_PRIVATE_SELECTOR: FunctionSelector = FunctionSelector::from_field(0x32c5dcf8);
     global TOKEN_SHIELDER_KEY_DOMAIN_SEPARATOR: u32 = 0x6c513c0a; // keccak256("AutoShielder")[0:4]
@@ -43,7 +43,7 @@ pub contract AutoShielder {
     #[external("private")]
     fn install(token: AztecAddress) {
         debug_log("[Auto Shielder] install...");
-        let sender = self.context.msg_sender().unwrap();
+        let sender = self.msg_sender();
         let key = compute_key(self.address, sender, token);
         self.enqueue_self.enable_token_shield(key);
 
@@ -53,15 +53,15 @@ pub contract AutoShielder {
     #[external("private")]
     fn uninstall(key: Field) {
         debug_log("[MpkJwtRecoveryModule] uninstall...");
-        let sender = self.msg_sender().unwrap();
+        let sender = self.msg_sender();
         self.enqueue_self.disable_token_shield(key);
-     
+
         debug_log("[Auto Shielder] uninstall done");
     }
 
     #[external("private")]
     fn execute_auto_shield(account: AztecAddress, token: AztecAddress, amount: u128) {
-        let sender = self.context.msg_sender().unwrap();
+        let sender = self.msg_sender();
         let key = compute_key(self.address, account, token);
         self.enqueue_self.assert_admin_and_token_shield_enabled(sender, key);
 

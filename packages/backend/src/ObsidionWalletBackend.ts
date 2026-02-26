@@ -1,6 +1,6 @@
 import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
 import { AccountManager } from "@aztec/aztec.js/wallet"
-import { type AccountWithSecretKey, type Salt } from "@aztec/aztec.js/account"
+import { BaseAccount, type AccountWithSecretKey, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import type { AztecNode } from "@aztec/aztec.js/node"
@@ -131,7 +131,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     salt?: Salt,
     signingKey?: Fq,
     feePaymentMethod?: FeePaymentMethod,
-  ): Promise<{ manager: AccountManager; account: AccountWithSecretKey }> {
+  ): Promise<{ manager: AccountManager; account: BaseAccount }> {
     const sk = signingKey ?? deriveMasterIncomingViewingSecretKey(secret)
     const contract = new SchnorrAccountContract(sk)
     const accountSalt = salt ?? Fr.random()
@@ -146,11 +146,13 @@ export class ObsidionWalletBackend extends ObsidionWallet {
       accountManager.getSecretKey(),
     )
 
-    const account = await accountManager.getAccount()
+    const completeAddress = await accountManager.getCompleteAddress()
+    // Casting here to base account, changed from accountwithsecretkey which is less versatile
+    const account = accountManager.getAccountContract().getAccount(completeAddress) as BaseAccount
     this.addAccount(account.getAddress(), account)
 
     // Check if the contract is already initialized on-chain by checking the nullifier tree
-    const contractMetadata = await this.pxe.getContractMetadata(account.getAddress())
+    const contractMetadata = await this.getContractMetadata(account.getAddress())
 
     if (!contractMetadata.isContractInitialized) {
       console.log("Deploying admin account...")
@@ -164,8 +166,8 @@ export class ObsidionWalletBackend extends ObsidionWallet {
         fee: { paymentMethod: feePaymentMethod },
       }
       console.log("sending...")
-      const tx = await deployMethod.send(sendOptions).wait({ timeout: TESTNET_TIMEOUT })
-      console.log(`Admin account deployed at tx: ${tx.txHash.toString()}`)
+      const tx = await deployMethod.send(sendOptions)
+      console.log(`Admin account deployed: ${tx.address}`)
     } else {
       console.log("Admin account already initialized on-chain, skipping deployment")
     }

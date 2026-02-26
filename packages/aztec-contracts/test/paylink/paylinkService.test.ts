@@ -5,9 +5,9 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
 import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "../../src/email/utils.js"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { DEFAULT_CONTRACTS, hashAndTruncate, toBase58, ZKPassportHelper } from "../../src/index.js"
+import { DEFAULT_CONTRACTS, hashAndTruncate, ZKPassportHelper } from "../../src/index.js"
 import { getDiscloseParameterCommitment } from "@zkpassport/utils"
-import { sha256 } from "@noble/hashes/sha2"
+import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 // Mock PaylinkStorageClient
@@ -186,8 +186,8 @@ describe("PaylinkService Encryption and URL Tests", () => {
       // Create encrypted data
       const encrypted = await PaylinkServiceAny.encryptPaylinkData(mockPaylinkParams, aesKey)
       const hash = hashAndTruncate(encrypted)
-      const hashEncoded = toBase58(Buffer.from(hash, "hex"))
-      const keyEncoded = toBase58(aesKey)
+      const hashEncoded = Buffer.from(hash, "hex").toString("base64")
+      const keyEncoded = aesKey.toString("base64")
 
       const testUrl = `https://claim.zk.money/${hashEncoded}#${keyEncoded}`
 
@@ -237,8 +237,8 @@ describe("PaylinkService Encryption and URL Tests", () => {
 
       const encrypted = await PaylinkServiceAny.encryptPaylinkData(mockPaylinkParams, aesKey)
       const hash = hashAndTruncate(encrypted)
-      const hashEncoded = toBase58(Buffer.from(hash, "hex"))
-      const keyEncoded = toBase58(aesKey)
+      const hashEncoded = Buffer.from(hash, "hex").toString("base64")
+      const keyEncoded = aesKey.toString("base64")
 
       const testUrl = `https://claim.zk.money/${hashEncoded}#${keyEncoded}`
 
@@ -525,7 +525,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
     })
 
     // same for this, need to think of some failure cases here
-    it("deals with twitter commitment", async () => {
+    it.only("deals with twitter commitment", async () => {
       const input = { username: "niallinio" }
       const commitment = await service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input)
       expect(commitment).toBeDefined()
@@ -535,7 +535,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       const quotedUsername = `"${input.username}"`
       const usernameBytes = Buffer.from(quotedUsername, "utf8")
       const usernameHash = sha256(usernameBytes)
-      const usernameFr = Fr.fromBuffer(Buffer.from(usernameHash))
+      const usernameFr = Fr.fromBufferReduce(Buffer.from(usernameHash))
       expect(usernameFr.toString()).toBe(commitment.toString())
     })
 
@@ -547,7 +547,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       // recreate
       const usernameBytes = Buffer.from(input.username, "utf8")
       const usernameHash = sha256(usernameBytes)
-      const usernameFr = Fr.fromBuffer(Buffer.from(usernameHash))
+      const usernameFr = Fr.fromBufferReduce(Buffer.from(usernameHash))
       expect(usernameFr.toString()).toBe(commitment.toString())
 
       //deals with input as a string

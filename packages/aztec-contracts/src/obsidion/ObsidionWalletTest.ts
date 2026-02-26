@@ -4,11 +4,18 @@ import { AccountManager, SendOptions } from "@aztec/aztec.js/wallet"
 import { Account, type AccountContract, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
-import { ExecutionPayload, OffchainEffect, ProvingStats, Tx } from "@aztec/stdlib/tx"
-import { NoteDao, NotesFilter } from "@aztec/stdlib/note"
+import {
+  ExecutionPayload,
+  OffchainEffect,
+  ProvingStats,
+  Tx,
+  TxHash,
+  TxReceipt,
+} from "@aztec/stdlib/tx"
+// import { NoteDao, NotesFilter } from "@aztec/stdlib/note"
 import { FeePaymentOptions, ObsidionWallet } from "./ObsidionWallet.js"
-import { AztecNode } from "@aztec/aztec.js/node"
-import { SendInteractionOptions, SentTx } from "@aztec/aztec.js/contracts"
+import { AztecNode, waitForTx } from "@aztec/aztec.js/node"
+import { NO_WAIT, NoWait, SendInteractionOptions, WaitOpts } from "@aztec/aztec.js/contracts"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/index.js"
 import { GasSettings } from "@aztec/stdlib/gas"
@@ -16,6 +23,8 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import type { FeeOptions } from "@aztec/wallet-sdk/base-wallet"
 import type { FieldsOf } from "@aztec/foundation/types"
+import { inspect } from "util"
+import { SimulationError } from "@aztec/stdlib/errors"
 
 /**
  * Test-only wallet extension with unsafe utilities.
@@ -35,7 +44,6 @@ export class ObsidionWalletTest extends ObsidionWallet {
   constructor(pxe: PXE, node: AztecNode) {
     super(pxe, node)
   }
-
 
   // Heper to add non-obsidion accounts to the wallet, e.g. test accounts.
   async setAccounts(accounts: Account[]) {
@@ -129,8 +137,10 @@ export class ObsidionWalletTest extends ObsidionWallet {
    * @returns The default send options
    */
 
-  override async getDefaultSendOptions(from: AztecAddress, options?: FeePaymentOptions): Promise<SendInteractionOptions> {
-
+  override async getDefaultSendOptions(
+    from: AztecAddress,
+    options?: FeePaymentOptions,
+  ): Promise<SendInteractionOptions> {
     if (options) {
       return await super.getDefaultSendOptions(from, options)
     }
@@ -160,7 +170,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
     // inject the sponsored fee payment method automatically
     if (!feePayer) {
       const sponsoredPaymentMethod = await getSponsoredFeePaymentMethod(this.pxe)
-      const maxFeesPerGas = gasSettings?.maxFeesPerGas ?? (await this.node.getCurrentBaseFees())
+      const maxFeesPerGas = gasSettings?.maxFeesPerGas ?? (await this.node.getCurrentMinFees())
       const fullGasSettings = GasSettings.default({ ...gasSettings, maxFeesPerGas })
 
       return {
@@ -216,7 +226,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
   async proveTx(exec: ExecutionPayload, opts: SendOptions): Promise<ProvenTx> {
     const fee = await this.completeFeeOptions(opts.from, exec.feePayer, opts.fee?.gasSettings)
     const txRequest = await this.createTxExecutionRequestFromPayloadAndFee(exec, opts.from, fee)
-    const txProvingResult = await this.pxe.proveTx(txRequest)
+    const txProvingResult = await this.pxe.proveTx(txRequest, this.scopesFor(opts.from))
     return new ProvenTx(
       this.aztecNode,
       await txProvingResult.toTx(),
@@ -235,9 +245,10 @@ export class ObsidionWalletTest extends ObsidionWallet {
    * @param filter - The filter to apply to the notes
    * @returns The requested notes
    */
-  getNotes(filter: NotesFilter): Promise<NoteDao[]> {
-    return this.pxe.getNotes(filter)
-  }
+  // TODO: implement this with our own pxe
+  // getNotes(filter: NotesFilter): Promise<NoteDao[]> {
+  //   return this.pxe.getNotes(filter)
+  // }
 
   /**
    * Stop the PXE service.
@@ -248,6 +259,14 @@ export class ObsidionWalletTest extends ObsidionWallet {
   }
 }
 
+export type ProvenTxSendOpts = {
+  wait?: NoWait | WaitOpts
+}
+
+export type ProvenTxSendReturn<T extends NoWait | WaitOpts | undefined> = T extends NoWait
+  ? TxHash
+  : TxReceipt
+
 /**
  * A proven transaction that can be sent to the network. Returned by the `prove` method of the test wallet
  */
@@ -255,9 +274,7 @@ export class ProvenTx extends Tx {
   constructor(
     private node: AztecNode,
     tx: Tx,
-    /** The offchain effects emitted during the execution of the transaction. */
     public offchainEffects: OffchainEffect[],
-    // eslint-disable-next-line jsdoc/require-jsdoc
     public stats?: ProvingStats,
   ) {
     super(
@@ -269,11 +286,32 @@ export class ProvenTx extends Tx {
     )
   }
 
-  send() {
-    const sendTx = async () => {
-      await this.node.sendTx(this)
-      return this.getTxHash()
+  send(options?: Omit<ProvenTxSendOpts, "wait">): Promise<TxReceipt>
+  send<W extends ProvenTxSendOpts["wait"]>(
+    options: ProvenTxSendOpts & { wait: W },
+  ): Promise<ProvenTxSendReturn<W>>
+  async send(options?: ProvenTxSendOpts): Promise<TxHash | TxReceipt> {
+    const txHash = this.getTxHash()
+    await this.node.sendTx(this).catch((err) => {
+      throw this.contextualizeError(err, inspect(this))
+    })
+
+    if (options?.wait === NO_WAIT) {
+      return txHash
     }
-    return new SentTx(this.node, sendTx)
+
+    const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
+    return await waitForTx(this.node, txHash, waitOpts)
+  }
+
+  private contextualizeError(err: Error, ...context: string[]): Error {
+    let contextStr = ""
+    if (context.length > 0) {
+      contextStr = `\nContext:\n${context.join("\n")}`
+    }
+    if (err instanceof SimulationError) {
+      err.setAztecContext(contextStr)
+    }
+    return err
   }
 }

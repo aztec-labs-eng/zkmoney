@@ -7,22 +7,22 @@
 //! - account_entrypoint.ts (specifically `getEntrypointAbi()`)
 //! - default_multi_call_entrypoint.ts (specifically `getEntrypointAbi()`)
 
-use dep::aztec::{
-    authwit::entrypoint::function_call::FunctionCall, 
+use aztec::{
+    authwit::entrypoint::FunctionCall,
     context::PrivateContext,
-    protocol_types::{
-        constants::GENERATOR_INDEX__SIGNATURE_PAYLOAD,
+    protocol::{
+        constants::DOM_SEP__SIGNATURE_PAYLOAD,
         hash::poseidon2_hash_with_separator,
         traits::{Hash, Serialize, FromField, ToField},
         address::AztecAddress,
     },
     oracle::{
         execution_cache::load,
-        debug_log::{debug_log, debug_log_format},
+        logging::{debug_log, debug_log_format},
     },
 };
 use std::meta::derive;
-use dep::module_interface::Module;
+use module_interface::Module;
 
 /// Maximum number of function calls per payload.
 pub global ACCOUNT_MAX_CALLS: u32 = 5;
@@ -39,7 +39,7 @@ global IS_RECOVERY_EXECUTABLE_ARGS_LENGTH: u32 = 1;
 
 /// Unified payload struct for all ObsidionAccount entrypoints.
 ///
-/// Used for both standard transactions (transfers, contract calls) and 
+/// Used for both standard transactions (transfers, contract calls) and
 /// recovery flows (propose/execute recovery).
 #[derive(Serialize)]
 pub struct Payload {
@@ -52,7 +52,7 @@ pub struct Payload {
 
 impl Hash for Payload {
     fn hash(self) -> Field {
-        poseidon2_hash_with_separator(self.serialize(), GENERATOR_INDEX__SIGNATURE_PAYLOAD)
+        poseidon2_hash_with_separator(self.serialize(), DOM_SEP__SIGNATURE_PAYLOAD)
     }
 }
 
@@ -148,8 +148,8 @@ impl Payload {
             propose_recovery_call_index = 1;
         }
 
-        let args: [Field; PROPOSE_RECOVERY_ARGS_LENGTH] = unsafe { 
-            load(self.function_calls[propose_recovery_call_index].args_hash) 
+        let args: [Field; PROPOSE_RECOVERY_ARGS_LENGTH] = unsafe {
+            load(self.function_calls[propose_recovery_call_index].args_hash)
         };
 
         Module::at(recovery_module_address).propose_recovery(args[0]).call(context);
@@ -182,12 +182,12 @@ impl Payload {
 
         // Check if recovery is executable
         let is_executable_call_index = base_call_index + 0;
-        let args: [Field; IS_RECOVERY_EXECUTABLE_ARGS_LENGTH] = unsafe { 
-            load(self.function_calls[is_executable_call_index].args_hash) 
+        let args: [Field; IS_RECOVERY_EXECUTABLE_ARGS_LENGTH] = unsafe {
+            load(self.function_calls[is_executable_call_index].args_hash)
         };
         debug_log_format("recovery_index (args[0]): {}", [args[0]]);
 
-        let (is_executable, new_auth_module_address, returned_recovery_module_address) = 
+        let (is_executable, new_auth_module_address, returned_recovery_module_address) =
             Module::at(recovery_module_address).is_recovery_executable(args[0]).call(context);
 
         debug_log_format("is_executable: {}", [is_executable as Field]);
@@ -209,8 +209,8 @@ impl Payload {
         let install_call_index = base_call_index + 2;
         assert(new_auth_module_address.eq(self.function_calls[install_call_index].target_address), "new authmod address mismatch");
 
-        let args: [Field; INSTALL_ARGS_LENGTH] = unsafe { 
-            load(self.function_calls[install_call_index].args_hash) 
+        let args: [Field; INSTALL_ARGS_LENGTH] = unsafe {
+            load(self.function_calls[install_call_index].args_hash)
         };
         let mut pub_key_x: [u8; 32] = [0; 32];
         let mut pub_key_y: [u8; 32] = [0; 32];
@@ -231,7 +231,7 @@ impl Payload {
 
 // Type aliases for semantic clarity in entrypoint signatures.
 // These are the same type but make the code more readable.
-// Doesn't add any overhead, 
+// Doesn't add any overhead,
 pub type AppPayload = Payload;
 pub type RecoveryPayload = Payload;
 pub type DelegatePayload = Payload;

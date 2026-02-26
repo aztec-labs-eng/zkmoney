@@ -3,16 +3,13 @@
 import { beforeAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
-  ContractService,
   FPCPaymentType,
   L1_CHAIN_ID,
-  ObsidionWalletTest,
   getSponsoredFeePaymentMethod,
   getSponsoredFPCInstance,
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
   Visibility,
-  TokenContract,
   DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -22,6 +19,10 @@ import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { FPCDeployer } from "../src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../src/FeeJuiceBridgeHandler.js"
+import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
+import { ObsidionWalletTest } from "../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
+
 import dotenv from "dotenv"
 dotenv.config()
 
@@ -48,11 +49,13 @@ describe("FeeJuiceBridgeHandler", () => {
     const accountsData = await getInitialTestAccountsData()
     const accounts = await Promise.all(
       accountsData.map(async (accountData) => {
-        const account = await (
-          await wallet.createSchnorrAccount(accountData.secret, accountData.salt)
-        ).getAccount()
-        await wallet.setAccounts([account])
-        return account
+        const manager = await wallet.createSchnorrAccount(
+          accountData.secret,
+          accountData.salt,
+          accountData.signingKey,
+        )
+        const completeAddress = await manager.getCompleteAddress()
+        return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
       }),
     )
 
@@ -86,12 +89,7 @@ describe("FeeJuiceBridgeHandler", () => {
     )
 
     // Initialize bridge handler (non-singleton)
-    bridgeHandler = new FeeJuiceBridgeHandler(
-      wallet,
-      l1Client,
-      L1_RPC_URL,
-      L1_CHAIN_ID.LOCAL,
-    )
+    bridgeHandler = new FeeJuiceBridgeHandler(wallet, l1Client, L1_RPC_URL, L1_CHAIN_ID.LOCAL)
 
     // Get fee juice contract
     feeJuiceContract = await bridgeHandler.getFeeJuiceContractL2()
@@ -151,29 +149,28 @@ describe("FeeJuiceBridgeHandler", () => {
       }
 
       // Deploy a simple token to use with the FPC
-      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.DAI)
-      const token = await TokenContract.deploy(
+      // mint him balance to pay later
+      const token = await deployTestToken(
         wallet,
-        tokenArtifact,
+        deployerAccount.getAddress(),
+        deployerAccount.getAddress(),
+        1000000000000000000000n,
+        undefined,
         "USDC",
         "USDC",
         18n,
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
+        sendOptions,
       )
-        .send(sendOptions)
-        .deployed()
 
       // Deploy FPC
       const fpc = await fpcDeployer.deployFPC(
-        token.address,
+        token.contract.address,
         deployerAccount.getAddress(),
         FPCPaymentType.USDC,
         sendOptions,
       )
 
       fpcAddress = fpc.address
-      console.log("FPC deployed at:", fpcAddress.toString())
       expect(fpcAddress).toBeDefined()
     }, 60000)
 
@@ -204,10 +201,10 @@ describe("FeeJuiceBridgeHandler", () => {
       console.log("FPC balance after claim:", balance.toString())
       expect(balance).toBe(FEE_JUICE_AMOUNT)
     }, 180000)
-    
-    
-    // TODO: This test is failing. not sure why.
-    it.skip("should verify FPC can pay for transactions", async () => {
+
+    // TODO: This works, we need to add the FPC to be allowed to pay for transactions,
+    // for this it needs to be on the allow list.
+    it("should verify FPC can pay for transactions", async () => {
       const balanceBefore = await bridgeHandler.getL2Balance(
         fpcAddress,
         deployerAccount.getAddress(),
@@ -215,28 +212,26 @@ describe("FeeJuiceBridgeHandler", () => {
       console.log("FPC fee juice before tx:", balanceBefore.toString())
 
       // Make a simple transaction using the FPC via wallet
-      const sendOptions = await wallet.getDefaultSendOptions(
-        deployerAccount.getAddress(),
-        {
-          visibility: Visibility.PRIVATE,
-          fpcPaymentType: FPCPaymentType.USDC,
-        },
-      )
+      const sendOptions = await wallet.getDefaultSendOptions(deployerAccount.getAddress(), {
+        visibility: Visibility.PRIVATE,
+        fpcPaymentType: FPCPaymentType.USDC,
+      })
 
-      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.DAI)
-      const token = await TokenContract.deploy(
+      console.log("sendOptions gas settings: ", sendOptions.fee?.paymentMethod?.getGasSettings())
+
+      const token = await deployTestToken(
         wallet,
-        tokenArtifact,
+        deployerAccount.getAddress(),
+        deployerAccount.getAddress(),
+        0n,
+        undefined,
         "Another Token",
         "ANOTHER",
         18n,
-        recipientAccount.getAddress(),
-        recipientAccount.getAddress(),
+        sendOptions,
       )
-        .send(sendOptions)
-        .deployed()
 
-      expect(token).toBeDefined()
+      expect(token.contract).toBeDefined()
 
       const balanceAfter = await bridgeHandler.getL2Balance(
         fpcAddress,
@@ -259,22 +254,20 @@ describe("FeeJuiceBridgeHandler", () => {
           paymentMethod: sponsoredOptions,
         },
       }
-
-      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.DAI)
-      const token = await TokenContract.deploy(
+      const token = await deployTestToken(
         wallet,
-        tokenArtifact,
-        "Euro Token",
+        deployerAccount.getAddress(),
+        deployerAccount.getAddress(),
+        0n,
+        undefined,
+        "EURC",
         "EURO",
         18n,
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
+        sendOptions,
       )
-        .send(sendOptions)
-        .deployed()
 
       const fpc = await fpcDeployer.deployFPC(
-        token.address,
+        token.contract.address,
         deployerAccount.getAddress(),
         FPCPaymentType.EURC,
         sendOptions,
@@ -356,21 +349,24 @@ describe("FeeJuiceBridgeHandler", () => {
       const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC()
 
       // Use the payment method in a transaction
-      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.DAI)
-      const token = await TokenContract.deploy(
+      const sendOptions = {
+        from: deployerAccount.getAddress(),
+        fee: { paymentMethod: paymentMethod },
+      }
+      const token = await deployTestToken(
         wallet,
-        tokenArtifact,
+        deployerAccount.getAddress(),
+        deployerAccount.getAddress(),
+        0n,
+        undefined,
         "Aztec FPC Test Token",
         "AFPC",
         18n,
-        deployerAccount.getAddress(),
-        deployerAccount.getAddress(),
+        sendOptions,
       )
-        .send({ from: deployerAccount.getAddress(), fee: { paymentMethod } })
-        .deployed()
 
       expect(token).toBeDefined()
-      console.log("Token deployed using Aztec's FPC:", token.address.toString())
+      console.log("Token deployed using Aztec's FPC:", token.contract.address.toString())
     }, 60000)
   })
 

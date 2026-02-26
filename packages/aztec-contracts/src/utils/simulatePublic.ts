@@ -1,6 +1,5 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FunctionCall } from "@aztec/stdlib/abi"
-import { MAX_INCLUDE_BY_TIMESTAMP_DURATION } from "@aztec/constants"
 import { Fr } from "@aztec/aztec.js/fields"
 import { NodeInfo } from "@aztec/aztec.js/node"
 import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
@@ -13,6 +12,8 @@ import {
 import { getVKTreeRoot } from "@aztec/noir-protocol-circuits-types/vk-tree"
 import { ChonkProof } from "@aztec/stdlib/proofs"
 import { BlockHeader, HashedValues, Tx, TxConstantData, TxContext } from "@aztec/stdlib/tx"
+
+const MAX_INCLUDE_BY_TIMESTAMP_DURATION = 86400 // 1 day
 
 export async function createTxFromPublicCalls(
   { info, blockHeader }: { info: NodeInfo; blockHeader: BlockHeader },

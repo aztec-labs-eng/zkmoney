@@ -1,8 +1,8 @@
-import { z } from "zod"
+// import { z } from "zod"
 
-// ---------------------------------------------------------------------------
-// Enums
-// ---------------------------------------------------------------------------
+// // ---------------------------------------------------------------------------
+// // Enums
+// // ---------------------------------------------------------------------------
 
 export const AuthoritativeStatus = {
   Unknown: "unknown",
@@ -11,18 +11,18 @@ export const AuthoritativeStatus = {
 } as const
 export type AuthoritativeStatus = (typeof AuthoritativeStatus)[keyof typeof AuthoritativeStatus]
 
-export const ProvenanceType = {
-  Deposit: "deposit",
-  Receipt: "receipt",
-  ChangeDerived: "change_derived",
-} as const
-export type ProvenanceType = (typeof ProvenanceType)[keyof typeof ProvenanceType]
+// export const ProvenanceType = {
+//   Deposit: "deposit",
+//   Receipt: "receipt",
+//   ChangeDerived: "change_derived",
+// } as const
+// export type ProvenanceType = (typeof ProvenanceType)[keyof typeof ProvenanceType]
 
-export const NoteLiveness = {
-  Active: "active",
-  Nullified: "nullified",
-} as const
-export type NoteLiveness = (typeof NoteLiveness)[keyof typeof NoteLiveness]
+// export const NoteLiveness = {
+//   Active: "active",
+//   Nullified: "nullified",
+// } as const
+// export type NoteLiveness = (typeof NoteLiveness)[keyof typeof NoteLiveness]
 
 export const VerificationStatus = {
   Pending: "pending",
@@ -31,9 +31,9 @@ export const VerificationStatus = {
 } as const
 export type VerificationStatus = (typeof VerificationStatus)[keyof typeof VerificationStatus]
 
-// ---------------------------------------------------------------------------
-// Runtime types (in-memory, rich)
-// ---------------------------------------------------------------------------
+// // ---------------------------------------------------------------------------
+// // Runtime types (in-memory, rich)
+// // ---------------------------------------------------------------------------
 
 /**
  * Facts about a single note as observed from PXE.
@@ -58,9 +58,9 @@ export interface NoteFacts {
   siloedNullifier: string
 }
 
-// ---------------------------------------------------------------------------
-// Stored types (KV-serializable — all fields are JSON-safe primitives)
-// ---------------------------------------------------------------------------
+// // ---------------------------------------------------------------------------
+// // Stored types (KV-serializable — all fields are JSON-safe primitives)
+// // ---------------------------------------------------------------------------
 
 /** Obsidion-specific annotation for a note, stored in the local ledger KV store.
  *  Keyed by `noteHashInner` (reorg-stable) rather than `noteIndex` (ephemeral). */
@@ -160,9 +160,9 @@ export interface DepositRecord {
   noteHashInner?: string
 }
 
-// ---------------------------------------------------------------------------
-// Zod schemas (runtime validation for values loaded from KV store)
-// ---------------------------------------------------------------------------
+// // ---------------------------------------------------------------------------
+// // Zod schemas (runtime validation for values loaded from KV store)
+// // ---------------------------------------------------------------------------
 
 const authoritativeStatusValues = Object.values(AuthoritativeStatus) as [
   AuthoritativeStatus,

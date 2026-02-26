@@ -1,6 +1,11 @@
 import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
 import { ObsidionAuthenticatorService } from "../services/modules/auth/interfaces.js"
-import { ContractService, DEFAULT_CONTRACTS, FPCPaymentType, getFPCContractName } from "../services/contractService/index.js"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  FPCPaymentType,
+  getFPCContractName,
+} from "../services/contractService/index.js"
 import { publishContractClass } from "@aztec/aztec.js/deployment"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
@@ -12,19 +17,21 @@ import { ExecutionPayload, mergeExecutionPayloads, TxSimulationResult } from "@a
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Aliased } from "@aztec/aztec.js/wallet"
-import { Account, BaseAccount, SignerlessAccount } from "@aztec/aztec.js/account"
+import { Account, SignerlessAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { FunctionCall } from "@aztec/stdlib/abi"
 import { createTxFromPublicCalls, FEE_MULTIPLIER, isNodeJS } from "../utils/index.js"
-import { getStubAccountContractArtifact, createStubAccount } from "@aztec/accounts/stub/lazy"
-import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import type { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { AUTH_TYPE } from "../utils/types.js"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { FeePaymentMethod} from "@aztec/aztec.js/fee"
-import { ObsidionFeeJuicePaymentMethod, PrivateFeePaymentMethod, PublicFeePaymentMethod } from "../feePaymentMethod/index.js"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import {
+  ObsidionFeeJuicePaymentMethod,
+  PrivateFeePaymentMethod,
+  PublicFeePaymentMethod,
+} from "../feePaymentMethod/index.js"
 import { Visibility } from "../utils/enums.js"
 
 export type CreateObsidionAccountWalletOptions = {
@@ -48,7 +55,6 @@ export interface FeePaymentOptions {
   /** Custom gas settings - defaults to base fees * 1.5 */
   gasSettings?: GasSettings
 }
-
 
 /**
  * ObsidionWallet is a wallet that can be used to interact with the Obsidion protocol.
@@ -89,7 +95,6 @@ export class ObsidionWallet extends BaseWallet {
   public getAuthenticatorService(type: AUTH_TYPE): ObsidionAuthenticatorService | undefined {
     return this.authenticatorServices.get(type)
   }
-
 
   /**
    * Register a recovery module service for a specific recovery type.
@@ -217,7 +222,7 @@ export class ObsidionWallet extends BaseWallet {
         let accountContractManager: ObsidionAccountContractManager
         let compAddress: CompleteAddress
 
-          // TODO: make this cleaner
+        // TODO: make this cleaner
         if (options.completeAddress) {
           // Existing account: use stored CompleteAddress (has correct address from original artifact)
           accountContractManager = await ObsidionAccountContractManager.createFromCompleteAddress(
@@ -266,7 +271,6 @@ export class ObsidionWallet extends BaseWallet {
     return await this.getObsidionAccountPromise
   }
 
-
   async getDefaultSendOptions(
     from: AztecAddress,
     options?: FeePaymentOptions,
@@ -313,9 +317,10 @@ export class ObsidionWallet extends BaseWallet {
    *
    * @returns Gas settings with current base fees * FEE_MULTIPLIER.
    */
+  // TODO: probs best to not have the cranked multiplier
   protected async getGasSettings(): Promise<GasSettings> {
     return GasSettings.default({
-      maxFeesPerGas: (await this.node.getCurrentBaseFees()).mul(FEE_MULTIPLIER),
+      maxFeesPerGas: (await this.node.getCurrentMinFees()).mul(FEE_MULTIPLIER),
     })
   }
 
@@ -324,12 +329,11 @@ export class ObsidionWallet extends BaseWallet {
    * Required by BaseWallet abstract class.
    */
   public async getAccountFromAddress(address: AztecAddress): Promise<Account> {
-    let account: Account | undefined;
+    let account: Account | undefined
     if (address.equals(AztecAddress.ZERO)) {
-      const chainInfo = await this.getChainInfo();
-      account = new SignerlessAccount(chainInfo);
+      account = new SignerlessAccount()
     } else {
-      account = this.accounts.get(address?.toString() ?? '');
+      account = this.accounts.get(address?.toString() ?? "")
     }
     if (!account) {
       throw new Error(`Account not found in wallet for address: ${address}`)
@@ -395,51 +399,49 @@ export class ObsidionWallet extends BaseWallet {
    * @param returnType - The expected return type: 'fr' (default), 'bool', 'address', or 'bigint'
    */
   async simulatePublicCall(call: FunctionCall): Promise<Fr | undefined>
-  async simulatePublicCall(call: FunctionCall, returnType: 'fr'): Promise<Fr | undefined>
-  async simulatePublicCall(call: FunctionCall, returnType: 'bool'): Promise<boolean>
-  async simulatePublicCall(call: FunctionCall, returnType: 'address'): Promise<AztecAddress>
-  async simulatePublicCall(call: FunctionCall, returnType: 'bigint'): Promise<bigint>
+  async simulatePublicCall(call: FunctionCall, returnType: "fr"): Promise<Fr | undefined>
+  async simulatePublicCall(call: FunctionCall, returnType: "bool"): Promise<boolean>
+  async simulatePublicCall(call: FunctionCall, returnType: "address"): Promise<AztecAddress>
+  async simulatePublicCall(call: FunctionCall, returnType: "bigint"): Promise<bigint>
   async simulatePublicCall(
     call: FunctionCall,
-    returnType?: 'fr' | 'bool' | 'address' | 'bigint',
+    returnType?: "fr" | "bool" | "address" | "bigint",
   ): Promise<Fr | undefined | boolean | AztecAddress | bigint> {
     const result = await this.simulatePublicCalls([call])
     const value = result[0]?.[0]
 
     switch (returnType) {
-      case 'bool':
+      case "bool":
         return value?.toBigInt() !== 0n
-      case 'address':
-        if (!value) throw new Error('Failed to get address from public call')
+      case "address":
+        if (!value) throw new Error("Failed to get address from public call")
         return AztecAddress.fromField(value)
-      case 'bigint':
+      case "bigint":
         return value?.toBigInt() ?? 0n
-      case 'fr':
+      case "fr":
       default:
         return value
     }
   }
 
-  /**
-   * Creates fake account data for simulation purposes.
-   * Uses stub accounts to simulate transactions without requiring actual account keys.
-   */
-  private async getFakeAccountDataFor(address: AztecAddress) {
-    const chainInfo = await this.getChainInfo()
-
-    const originalAccount = await this.getAccountFromAddress(address)
-    const originalAddress = originalAccount.getCompleteAddress()
-    const { contractInstance } = await this.pxe.getContractMetadata(originalAddress.address)
-    if (!contractInstance) {
-      throw new Error(`No contract instance found for address: ${originalAddress.address}`)
-    }
-    const stubAccount = createStubAccount(originalAddress, chainInfo)
-    const StubAccountContractArtifact = await getStubAccountContractArtifact()
-    const instance = await getContractInstanceFromInstantiationParams(StubAccountContractArtifact, {
-      salt: Fr.random(),
-    })
-    return { account: stubAccount, instance, artifact: StubAccountContractArtifact }
-  }
+  // /**
+  //  * Creates fake account data for simulation purposes.
+  //  * Uses stub accounts to simulate transactions without requiring actual account keys.
+  //  */
+  // private async getFakeAccountDataFor(address: AztecAddress) {
+  //   const originalAccount = await this.getAccountFromAddress(address)
+  //   const originalAddress = originalAccount.getCompleteAddress()
+  //   const contractInstance = await this.pxe.getContractInstance(originalAddress.address)
+  //   if (!contractInstance) {
+  //     throw new Error(`No contract instance found for address: ${originalAddress.address}`)
+  //   }
+  //   const stubAccount = createStubAccount(originalAddress)
+  //   const StubAccountContractArtifact = await getStubAccountContractArtifact()
+  //   const instance = await getContractInstanceFromInstantiationParams(StubAccountContractArtifact, {
+  //     salt: Fr.random(),
+  //   })
+  //   return { account: stubAccount, instance, artifact: StubAccountContractArtifact }
+  // }
 
   /**
    * Simulates a transaction using stub accounts for production-ready behavior.
@@ -456,23 +458,33 @@ export class ObsidionWallet extends BaseWallet {
           opts.fee?.gasSettings,
         )
       : await this.completeFeeOptions(opts.from, executionPayload.feePayer, opts.fee?.gasSettings)
+
     const feeExecutionPayload = await feeOptions.walletFeePaymentMethod?.getExecutionPayload()
     const executionOptions: DefaultAccountEntrypointOptions = {
       txNonce: Fr.random(),
       cancellable: this.cancellableTransactions,
       feePaymentMethodOptions: feeOptions.accountFeePaymentMethodOptions,
     }
+
     const finalPayload = feeExecutionPayload
       ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
       : executionPayload
-    const { account, instance, artifact } = await this.getFakeAccountDataFor(opts.from)
-    const txRequest = await account.createTxExecutionRequest(
+
+    // Use REAL account to create the tx request (with correct auth witnesses)
+    const realAccount = await this.getAccountFromAddress(opts.from)
+    const txRequest = await realAccount.createTxExecutionRequest(
       finalPayload,
       feeOptions.gasSettings,
+      await this.getChainInfo(),
       executionOptions,
     )
-    const contractOverrides = { [opts.from.toString()]: { instance, artifact } }
-    return this.pxe.simulateTx(txRequest, true, true, true, { contracts: contractOverrides })
+
+    return this.pxe.simulateTx(txRequest, {
+      simulatePublic: true,
+      skipTxValidation: true,
+      skipFeeEnforcement: true,
+      scopes: this.scopesFor(opts.from),
+    })
   }
 
   private async _getNodeInfo() {

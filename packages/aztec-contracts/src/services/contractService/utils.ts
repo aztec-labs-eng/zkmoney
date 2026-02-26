@@ -19,7 +19,6 @@ import DripperContractArtifactJson from '../../artifacts/target/dripper/dripper-
 import SendToEmailContractArtifactJson from '../../artifacts/target/send_to_email/send_to_email-SendToEmail.json' with { type: 'json' };
 import SponsorFPCContractArtifactJson from '../../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json' with { type: 'json' };
 import FPCContractArtifactJson from '../../artifacts/target/fpc_contract/fpc_contract-FPC.json' with { type: 'json' };
-import PayToEmailContractArtifactJson from '../../artifacts/target/pay_to_email/pay_to_email-PayToEmail.json' with { type: 'json' };
 import ZKPEscrowContractArtifactJson from '../../artifacts/target/zkp_escrow/zkp_escrow-ZKPEscrow.json' with { type: 'json' };
 import TwitterTLSContractArtifactJson from '../../artifacts/target/twitter_tls/twitter_tls-TwitterTLS.json' with { type: 'json' };
 // import ObsidionTokenBridgeArtifactJson from '../../artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json' with { type: 'json' };
@@ -170,9 +169,6 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   }
   if (contract === DEFAULT_CONTRACTS.fpcContract) {
     artifactJson = FPCContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.payToEmail) {
-    artifactJson = PayToEmailContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.zkpEscrow) {
     artifactJson = ZKPEscrowContractArtifactJson

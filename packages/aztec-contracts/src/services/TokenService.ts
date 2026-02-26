@@ -2,7 +2,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
-import { Account, BaseAccount } from "@aztec/aztec.js/account"
+import { Account, AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { formatUnits, parseUnits } from "viem"
 import { TESTNET_TIMEOUT, EMAIL_REGISTRY_URL, Visibility } from "../utils/index.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
@@ -130,7 +130,7 @@ export class TokenService extends ServiceBase {
       const [privateBalance, publicBalance] = await Promise.all([
         onlyPrivateOrPublic === Visibility.PUBLIC
           ? 0
-          : this.getPrivateBalance(tokenAddress, account.getAddress())
+          : this.getPrivateBalance(tokenAddress, account)
               .then((raw) => Number(formatUnits(raw, tokenInfo.decimals)))
               .catch((err) => {
                 console.warn(`getPrivateBalance fetch failed: ${err.message}`)
@@ -190,19 +190,19 @@ export class TokenService extends ServiceBase {
   /**
    * Get a raw private balance for a specific token and address
    * @param tokenAddress The token contract address
-   * @param userAddress The user address to check the balance for
+   * @param userAccount The user account to use for the simulation, this needs to be explicit now due to the
+   * changes in the scopes for simulation
    * @returns The raw private balance as a bigint
    */
   public async getPrivateBalance(
     tokenAddress: AztecAddress,
-    userAddress: AztecAddress,
     userAccount: Account = this.account,
   ): Promise<bigint> {
     console.log("getPrivateBalance...")
     try {
       const tokenContract = await this.getTokenContract(tokenAddress)
       const rawPrivateBalance = await tokenContract.methods
-        .balance_of_private(userAddress)
+        .balance_of_private(userAccount.getAddress())
         .simulate({
           from: userAccount.getAddress(),
         })
@@ -260,6 +260,7 @@ export class TokenService extends ServiceBase {
 
       if (response.ok) {
         const data = await response.json()
+        console.log("data: ", data)
 
         // The response should be { lastUpdated: number, prices: { ethereum: { usd: number, usd_24h_change: number } } }
         if (data && data.prices) {
@@ -526,19 +527,15 @@ export class TokenService extends ServiceBase {
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const deploy = await deployMethod
-      .send({
-        contractAddressSalt: Fr.random(),
-        universalDeploy: true,
-        ...sendOptions,
-      })
-      .wait({
-        timeout: TESTNET_TIMEOUT,
-      })
+    const deploy = await deployMethod.send({
+      contractAddressSalt: Fr.random(),
+      universalDeploy: true,
+      ...sendOptions,
+    })
 
-    await this.contractService.setContractAddress(symbol as ContractName, deploy.contract.address)
+    await this.contractService.setContractAddress(symbol as ContractName, deploy.address)
 
-    return deploy.contract as TokenContract
+    return deploy as TokenContract
   }
 
   /**
@@ -568,20 +565,15 @@ export class TokenService extends ServiceBase {
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const dripper = await deployMethod
-      .send({
-        ...sendOptions,
-        contractAddressSalt: Fr.random(),
-        universalDeploy: true,
-      })
-      .wait({ timeout: TESTNET_TIMEOUT })
+    const dripper = await deployMethod.send({
+      ...sendOptions,
+      contractAddressSalt: Fr.random(),
+      universalDeploy: true,
+    })
 
-    await this.contractService.setContractAddress(
-      DEFAULT_CONTRACTS.tokenDripper,
-      dripper.contract.address,
-    )
+    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.tokenDripper, dripper.address)
 
-    return dripper.contract as DripperContract
+    return dripper
   }
 
   // ============================================================
