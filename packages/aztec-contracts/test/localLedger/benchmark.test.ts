@@ -1,5 +1,4 @@
 import { Fr } from "@aztec/aztec.js/fields"
-import { type AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { type SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Contract } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
@@ -18,9 +17,10 @@ import {
   computeTpkMHash,
   computeUserId,
   createMockP256Signer,
-  encodeReceiptForCapsule,
+  encodeTransferCapsule,
   signReceipt,
   buildReceiptPayload,
+  buildSenderChangePayload,
   type P256Signer,
 } from "../../src/appAttest/localLedger/receiptCrypto.js"
 import { profile } from "../utils/profiler.js"
@@ -112,7 +112,7 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
     )
     obsidionToken = await oDeploy.send(sendOpts).deployed()
 
-    await obsidionToken.methods.mint_to_private(senderAddress, MINT_AMOUNT, 0).send(sendOpts).wait()
+    await obsidionToken.methods.mint_to_private(senderAddress, MINT_AMOUNT).send(sendOpts).wait()
 
     logger.info(`Obsidion token: ${obsidionToken.address}`)
   }, TIMEOUT)
@@ -136,37 +136,54 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
   )
 
   it(
-    "profiles obsidion transfer_private_to_private (capsule + event + custom randomness)",
+    "profiles obsidion transfer_private_to_private (1 merged capsule + 2 events + custom randomness)",
     async () => {
-      const receiptId = Fr.random()
       const noteRandomness = Fr.random()
 
-      const payload = buildReceiptPayload({
-        receiptId,
-        noteHashInner: Fr.random(),
+      const noteHashInner = Fr.random()
+      const l1BlockNumber = 1n
+
+      const noteHashInner = Fr.random()
+      const l1BlockNumber = 1n
+
+      const receiptPayload = buildReceiptPayload({
+        noteHashInner,
         amount: TRANSFER_AMOUNT,
         recipientUserId,
         senderTpkMHash,
         senderKeyHash,
+        l1BlockNumber,
       })
-      const sig = await signReceipt(payload, p256Signer.privateKey)
+      const receiptSig = await signReceipt(receiptPayload, p256Signer.privateKey)
 
-      const capsuleData = encodeReceiptForCapsule({
-        receiptId,
-        noteHashInner: Fr.random(),
+      const senderChangePayload = buildSenderChangePayload({
+        recipientNoteHashInner: noteHashInner,
+        transferAmount: TRANSFER_AMOUNT,
+        noteRandomness,
+        senderTpkMHash,
+        senderKeyHash,
+        l1BlockNumber,
+      })
+      const senderChangeSig = await signReceipt(senderChangePayload, p256Signer.privateKey)
+
+      const capsuleData = encodeTransferCapsule({
+        noteHashInner,
         amount: TRANSFER_AMOUNT,
         recipientUserId,
+        noteRandomness,
         senderTpkMHash,
+        l1BlockNumber,
+        receiptPubKey: p256Signer.publicKey,
+        receiptSig,
         senderPubKey: p256Signer.publicKey,
-        ecdsaSig: sig,
+        senderSig: senderChangeSig,
       })
-      const capsule = new Capsule(obsidionToken.address, receiptId, capsuleData)
+      const transferCapsule = new Capsule(obsidionToken.address, noteRandomness, capsuleData)
 
       const interaction = obsidionToken.methods.transfer_private_to_private(
         senderAddress,
         recipientAddress,
         TRANSFER_AMOUNT,
-        receiptId,
         noteRandomness,
         0,
       )
@@ -174,7 +191,7 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
       await profile(interaction, {
         from: senderAddress,
         fee: { paymentMethod: fee },
-        capsules: [capsule],
+        capsules: [transferCapsule],
       })
     },
     TIMEOUT,
@@ -183,27 +200,51 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
 
 /*
 
-=== Benchmark results ===
+=== Benchmark results (2026-02-24) ===
 
-Wonderland Token (baseline):
-  Token:transfer_private_to_private    72,778 gates
-  TOTAL                               603,194 gates
+## Wonderland token transfer_private_to_private
 
-ObsidionToken (UNCONSTRAINED_ONCHAIN — capsule + event + custom randomness):
-  ObsidionToken:transfer_private_to_private    83,727 gates
-  TOTAL                                       614,143 gates
+================================================================================
+EXECUTION PROFILE:  [ 'transfer_private_to_private' ]
+================================================================================
+┌─────┬──────────────────────────────────────┬─────────────┐
+│ ID  │ Method                               │ Gate Count  │
+├─────┼──────────────────────────────────────┼─────────────┤
+│   1 │ SchnorrAccount:entrypoint            │       54441 │
+│   2 │ private_kernel_init                  │       53128 │
+│   3 │ SponsoredFPC:sponsor_unconditionally │        5609 │
+│   4 │ private_kernel_inner                 │      107186 │
+│   5 │ Token:transfer_private_to_private    │       72778 │
+│   6 │ private_kernel_inner                 │      107186 │
+│   7 │ private_kernel_reset                 │      116309 │
+│   8 │ private_kernel_tail                  │       47219 │
+│   9 │ hiding_kernel                        │       39338 │
+├─────┼──────────────────────────────────────┼─────────────┤
+│     │ TOTAL                                │      603194 │
+└─────┴──────────────────────────────────────┴─────────────┘
+================================================================================
 
-Overhead (unconstrained encryption):
-  Contract function: +10,949 gates (+15.0%)
-  End-to-end total:  +10,949 gates (+1.8%)
 
-For reference, with CONSTRAINED_ONCHAIN the contract function was 117,639 gates
-(+44,861 / +61.6% overhead). Switching to UNCONSTRAINED_ONCHAIN saved 33,912 gates
-(~76% of the original overhead eliminated), since AES128 encryption is removed from
-the proving circuit via dead-code elimination.
+## Obsidion token transfer_private_to_private
 
-Remaining ~11k overhead covers: capsule oracle load, inlined note-with-randomness
-logic (caller-provided randomness for note_hash_inner precomputation), and the
-unconstrained event plaintext construction + tagging.
+================================================================================
+EXECUTION PROFILE:  [ 'transfer_private_to_private' ]
+================================================================================
+┌─────┬──────────────────────────────────────┬─────────────┐
+│ ID  │ Method                               │ Gate Count  │
+├─────┼──────────────────────────────────────┼─────────────┤
+│   1 │ SchnorrAccount:entrypoint            │       54441 │
+│   2 │ private_kernel_init                  │       53128 │
+│   3 │ SponsoredFPC:sponsor_unconditionally │        5609 │
+│   4 │ private_kernel_inner                 │      107186 │
+│   5 │ ObsidionToken:transfer_private_to_private │       89024 │
+│   6 │ private_kernel_inner                 │      107186 │
+│   7 │ private_kernel_reset                 │      125079 │
+│   8 │ private_kernel_tail                  │       47219 │
+│   9 │ hiding_kernel                        │       39338 │
+├─────┼──────────────────────────────────────┼─────────────┤
+│     │ TOTAL                                │      628210 │
+└─────┴──────────────────────────────────────┴─────────────┘
+================================================================================
 
 */
