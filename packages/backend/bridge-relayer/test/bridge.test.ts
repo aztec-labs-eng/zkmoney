@@ -26,7 +26,7 @@ import { computeSecretHash } from "@aztec/aztec.js/crypto"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import type { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import type { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 
@@ -100,7 +100,7 @@ describe("E2E: Bridge Relayer Full Flow", () => {
   // Aztec infrastructure
   let aztecNode: AztecNode
   let obsidionWallet: ObsidionWalletBackend
-  let adminAccount: AccountWithSecretKey
+  let adminAccount: BaseAccount
 
   // L1 Contract addresses
   let policyAddress: `0x${string}`
@@ -211,11 +211,7 @@ describe("E2E: Bridge Relayer Full Flow", () => {
     console.log("DEPLOYING L1 CONTRACTS (without initialization)")
     console.log("=".repeat(60))
 
-    const l1Deployment = await deployBridgeContracts(
-      relayerWallet,
-      publicClient,
-      registryAddress,
-    )
+    const l1Deployment = await deployBridgeContracts(relayerWallet, publicClient, registryAddress)
     policyAddress = l1Deployment.bridgePolicy
     portalAddress = l1Deployment.tokenPortal
     l1TokenAddress = l1Deployment.testToken
@@ -280,9 +276,7 @@ describe("E2E: Bridge Relayer Full Flow", () => {
       "BridgeTestToken", // name
       "BTT", // symbol
       18, // decimals
-    )
-      .send({ from: adminAccount.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
-      .deployed()
+    ).send({ from: adminAccount.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
     l2TokenAddress = l2Token.address
     console.log(`   L2 Token: ${l2TokenAddress.toString()}`)
 
@@ -291,8 +285,7 @@ describe("E2E: Bridge Relayer Full Flow", () => {
     await l2Token.methods
       .set_minter(l2BridgeAddress, true)
       .send({ from: adminAccount.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } })
-      .wait()
-    
+
     // Verify bridge is a minter
     const isMinter = await l2Token.methods
       .is_minter(l2BridgeAddress)
@@ -309,10 +302,10 @@ describe("E2E: Bridge Relayer Full Flow", () => {
 
     // Set token on bridge (this also initializes L2Claimer with token info)
     console.log("   Setting token on bridge...")
-    await bridgeService.setToken(
-      l2TokenAddress,
-      { from: adminAccount.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } },
-    )
+    await bridgeService.setToken(l2TokenAddress, {
+      from: adminAccount.getAddress(),
+      fee: { paymentMethod: sponsoredFeePaymentMethod },
+    })
     console.log("   ✅ Token set on bridge")
 
     // ========================================
@@ -342,7 +335,7 @@ describe("E2E: Bridge Relayer Full Flow", () => {
     // The result should be used in ObsidionTokenPortal.sol
     const secretHash = await computeSecretHash(Fr.ZERO)
     console.log(`\n*** Correct CONSTANT_SECRET_HASH (Poseidon2): ${secretHash.toString()} ***\n`)
-    
+
     // Store for use in other tests
     expect(secretHash.toString()).toMatch(/^0x[a-fA-F0-9]+$/)
   })

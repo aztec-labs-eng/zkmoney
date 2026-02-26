@@ -33,7 +33,7 @@ export class EmailRegistryService extends ServiceContractBase {
 
   constructor(
     wallet: ObsidionWallet,
-    deployer: Account,
+    deployer: Account | undefined,
     backendUrl: string,
     audIds: string[],
     networkId: string,

@@ -8,11 +8,7 @@ import {
   getEstTime,
   AddressBookStorage,
 } from "src/backend"
-import {
-  useAccountContext,
-  useUserPreferencesContext,
-  useAztecContext,
-} from "src/contexts"
+import { useAccountContext, useUserPreferencesContext, useAztecContext } from "src/contexts"
 import { debounce } from "lodash-es"
 import {
   JwtInput,
@@ -82,7 +78,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
             obsidionWallet,
             undefined, // No deployer in frontend - deployment happens in backend
             registryUrl,
-            googleClientId,
+            [googleClientId], //TODO: add apple
             networkId,
           )
         } else {
@@ -90,7 +86,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
             obsidionWallet,
             undefined, // No deployer in frontend - deployment happens in backend
             registryUrl,
-            googleClientId,
+            [googleClientId], //TODO: add apple
             networkId,
             emailRegistryAddress,
           )
@@ -144,7 +140,12 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
       try {
         const publicKeyRegistry = new PublicKeyRegistry()
         // TODO: nonce_preimage is missing here — this call was broken before the refactor too
-        const processedResult = await prepareJwtFromProvider(credential, 0n, publicKeyRegistry, "google")
+        const processedResult = await prepareJwtFromProvider(
+          credential,
+          0n,
+          publicKeyRegistry,
+          "google",
+        )
 
         // Map the returned fields to match our interface
         const result: GoogleAuthResult = {

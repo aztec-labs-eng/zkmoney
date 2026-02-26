@@ -117,7 +117,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
             store: createLogger("pxe:store"),
             prover: createLogger("pxe:prover"),
           },
-          prover: customProver,
+          proverOrOptions: customProver,
           store: customStore,
           simulator: customSimulator,
         })

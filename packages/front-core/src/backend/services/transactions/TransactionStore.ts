@@ -353,18 +353,14 @@ export class TransactionStore {
             const receipt = await node.getTxReceipt(txHash)
 
             // Update status based on receipt
-            if (receipt.status === TxStatus.SUCCESS) {
+            // TODO: Need to decide what status is the best
+            if (receipt.status === TxStatus.CHECKPOINTED) {
               this.updateContractCallTransaction(
                 currentAccount,
                 tx.txHash,
                 TRANSACTION_STATUS.SUCCESS as "success",
               )
-            } else if (
-              receipt.status === TxStatus.APP_LOGIC_REVERTED ||
-              receipt.status === TxStatus.TEARDOWN_REVERTED ||
-              receipt.status === TxStatus.BOTH_REVERTED ||
-              receipt.status === TxStatus.DROPPED
-            ) {
+            } else if (receipt.status === TxStatus.DROPPED) {
               this.updateContractCallTransaction(
                 currentAccount,
                 tx.txHash,

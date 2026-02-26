@@ -326,7 +326,6 @@ describe("LocalLedgerDb integration (on-chain)", () => {
           fee: { paymentMethod: senderFee },
           capsules: [transferCapsule],
         })
-        .wait()
 
       transferBlockNumber = transferReceipt.blockNumber!
       logger.info(

@@ -1,7 +1,7 @@
 // This is an MVP for a service that will be used for all the repeatable
 // boilerplate code for all the different paylink types
 
-import { Account, AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { Account } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { TokenService } from "./TokenService.js"
@@ -46,7 +46,6 @@ import { PayToEmailService } from "./PayToEmailService.js"
 import { ZKPEscrowService } from "./ZKPEscrowService.js"
 import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
 import { hashAndTruncate } from "../utils/helper.js"
-import { ObsidionAccount } from "../obsidion/ObsidionAccount.js"
 import { Base } from "ox/Transaction"
 
 const DOMAIN = "https://claim.zk.money"
@@ -80,7 +79,7 @@ export type PaylinkParams = {
 }
 
 export class PaylinkService extends ServiceBase {
-  private sender: BaseAccount
+  private sender: Account
   private tokenService: TokenService
   private contractService: ContractService // could also just get it from the singleton
   private storageClient: PaylinkStorageClient
@@ -96,7 +95,7 @@ export class PaylinkService extends ServiceBase {
 
   constructor(
     wallet: ObsidionWallet,
-    sender: BaseAccount,
+    sender: Account,
     tokenService: TokenService,
     contractService: ContractService,
     registryAddress?: AztecAddress,
@@ -526,7 +525,7 @@ export class PaylinkService extends ServiceBase {
       {
         txNonce: Fr.random(),
         cancellable: false,
-        feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE,
+        feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE, //TODO: this will not be the case in prod
       },
     )
 

@@ -1,12 +1,17 @@
 import { useState, useEffect } from "react"
 import {
-  PayToEmailService,
   JwtInput,
   PayToEmailClaimTransactionResult,
   PayToEmailRefundTransactionResult,
   QueueStatus,
   Visibility,
   EmailPaymentActionEnum,
+  PaylinkService,
+  ContractService,
+  PayToEmailService,
+  PaylinkParams,
+  PaylinkInitParams,
+  DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
 import {
   AccountStorage,
@@ -18,6 +23,8 @@ import {
 import { useAccountContext, useAssetContext, useAztecContext, useEmailContext } from "src/contexts"
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/aztec.js/fields"
+import { TxHash } from "@aztec/aztec.js/tx"
 
 export interface EmailPaymentResult {
   success: boolean
@@ -66,6 +73,7 @@ export const usePayToEmail = () => {
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
   const { autoAddEmailRecipient, registryUrl, emailRegistryAddress } = useEmailContext()
+  const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [payToEmailService, setPayToEmailService] = useState<PayToEmailService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
@@ -78,7 +86,16 @@ export const usePayToEmail = () => {
 
       try {
         // Initialize the PayToEmailService with the user's wallet
-        const service = new PayToEmailService(
+        const paylinkService = new PaylinkService(
+          obsidionWallet,
+          obsidionAccount,
+          tokenService,
+          ContractService.getInstance(),
+          emailRegistryAddress,
+        )
+
+        // also need to create the paytoemail service
+        const payToEmailService = new PayToEmailService(
           obsidionWallet,
           obsidionAccount,
           tokenService,
@@ -89,7 +106,8 @@ export const usePayToEmail = () => {
         // This helps prevent issues with PXE contract registration
         await new Promise((resolve) => setTimeout(resolve, 100))
 
-        setPayToEmailService(service)
+        setPaylinkService(paylinkService)
+        setPayToEmailService(payToEmailService)
       } catch (error) {
         console.error("Error initializing pay-to-email service", error)
       }
@@ -195,7 +213,7 @@ export const usePayToEmail = () => {
     isRegistered: boolean,
     registeredAddress?: string,
   ): Promise<EmailPaymentResult> => {
-    if (!payToEmailService || !obsidionWallet || !obsidionAccount) {
+    if (!payToEmailService || !paylinkService || !obsidionWallet || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -256,52 +274,49 @@ export const usePayToEmail = () => {
         }
       } else {
         // Use the escrow process for unregistered emails via the service
-        const result = await payToEmailService.createPayToEmail(
-          email,
-          amount,
-          selectedAsset,
-          await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
+        const commitmentHash = await paylinkService.computeCommitmentHash(
+          DEFAULT_CONTRACTS.sendToEmail,
+          { email },
+        )
+        const args: PaylinkInitParams = {
+          amount: BigInt(amount),
+          hash: commitmentHash,
+          token: AztecAddress.fromString(selectedAsset.address),
+          from_claimable: BigInt(Math.floor(Date.now() / 1000)), //TODO: PLACEHOLDER
+          until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+        }
+        const result: PaylinkParams = await paylinkService.createPaylinkContract(
+          args,
+          DEFAULT_CONTRACTS.sendToEmail,
         )
 
         // Get the initial result data
-        const {
-          payToEmailSecret,
-          senderAddress,
-          partialAddress,
-          email: resultEmail,
-          tokenAddress: resultTokenAddress,
-        } = result
         const txHash = (await result.txHash).toString()
 
         // Generate and store the payment link
-        const paylink = payToEmailService.generatePaymentLink(
-          payToEmailSecret,
-          senderAddress,
-          partialAddress,
-          resultTokenAddress,
-        )
+        const paylink = paylinkService.generatePaymentLink(result)
 
         transactionService.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
           token: { ...usedToken },
           recipient: email,
-          payToEmailSecret,
-          obsidionAccountAddress: senderAddress,
-          partialAddress,
-          tokenAddress: resultTokenAddress,
-          paylink,
+          payToEmailSecret: result.secret.toString(),
+          obsidionAccountAddress: obsidionAccount.getAddress().toString(), // TODO: Remove
+          partialAddress: result.initHash.toString(), // TODO: change this in the object
+          tokenAddress: selectedAsset.address, // TODO: change this in the object
+          paylink: paylink.toString(),
         })
 
-        const txResult = await result.txPromise
-        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+        const txResult = await result.txHash
+        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult)
 
         return {
           success: true,
           txHash,
-          payToEmailSecret,
-          senderAddress,
-          partialAddress,
-          tokenAddress: resultTokenAddress,
-          paymentLink: paylink,
+          payToEmailSecret: result.secret.toString(),
+          senderAddress: obsidionAccount.getAddress().toString(), // TODO: Remove
+          partialAddress: result.initHash.toString(), // TODO: change this in the object
+          tokenAddress: selectedAsset.address, // TODO: change this in the object
+          paymentLink: paylink.toString(),
           queueId: newQueueId,
         }
       }
@@ -327,13 +342,14 @@ export const usePayToEmail = () => {
 
   // Function to claim a payment
   const claimPayment = async (
-    payToEmailSecret: string,
-    senderAddress: string,
-    partialAddress: string,
+    paylinkParams: PaylinkParams,
+    jwt: string, //TODO: This will need to change to the raw jwt
+    provider: "google" | "apple",
+    nonce_preimage: bigint,
     tokenAddress: string,
-    jwt: JwtInput,
+    authorizationCode?: string,
   ): Promise<EmailClaimResult> => {
-    if (!payToEmailService || !obsidionWallet || !obsidionAccount) {
+    if (!payToEmailService || !paylinkService || !obsidionWallet || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -349,14 +365,16 @@ export const usePayToEmail = () => {
       setCurrentQueueId(claimQueueId)
 
       // Call the claim method via service
-      const result: PayToEmailClaimTransactionResult = await payToEmailService.claimPayment(
-        payToEmailSecret,
-        senderAddress,
-        partialAddress,
-        tokenAddress,
-        jwt,
-        obsidionAccount,
-        await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
+      const result = await paylinkService.claimPaylink(
+        DEFAULT_CONTRACTS.sendToEmail,
+        paylinkParams,
+        {
+          provider: provider,
+          jwt: jwt,
+          nonce_preimage: nonce_preimage,
+          authorizationCode: authorizationCode || "",
+        },
+        AztecAddress.fromString(tokenAddress),
       )
       const txHash = (await result.txHash).toString()
 
@@ -367,9 +385,10 @@ export const usePayToEmail = () => {
       transactionService.completeTransaction(claimQueueId, QueueStatus.SUCCESS, txResult.txHash)
 
       // Mark the original transaction as claimed if possible
-      if (senderAddress && payToEmailSecret) {
-        markTransactionAsClaimed(payToEmailSecret, senderAddress)
-      }
+      //TODO: Figure out this
+      // if (obsidionAccount.getAddress().toString() && paylinkParams.secret) {
+      //   markTransactionAsClaimed(payToEmailSecret, senderAddress)
+      // }
 
       return {
         success: true,
@@ -403,9 +422,11 @@ export const usePayToEmail = () => {
     payToEmailSecret: string,
     partialAddress: string,
     emailHash: string,
+    tokenAddress: string,
+    paylinkParams: PaylinkParams,
     tokenInfo?: any,
   ): Promise<EmailRefundResult> => {
-    if (!payToEmailService || !obsidionWallet || !obsidionAccount) {
+    if (!payToEmailService || !paylinkService || !obsidionWallet || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -421,11 +442,17 @@ export const usePayToEmail = () => {
       setCurrentQueueId(refundQueueId)
 
       // Call refund method via the PayToEmailService
-      const result: PayToEmailRefundTransactionResult = await payToEmailService.refundPayment(
-        payToEmailSecret,
-        partialAddress,
-        obsidionAccount,
-        await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
+      const result = await paylinkService.refundPaylink(
+        DEFAULT_CONTRACTS.sendToEmail,
+        paylinkParams.secret,
+        paylinkParams.initHash,
+        AztecAddress.fromString(tokenAddress),
+        paylinkParams.ciphertext,
+        new TxHash(Fr.fromString(paylinkParams.txHash)),
+        true,
+        {
+          sendOptions: await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
+        },
       )
       const txHash = (await result.txHash).toString()
 
@@ -523,23 +550,12 @@ export const usePayToEmail = () => {
   }
 
   // Function to generate a payment link
-  const generatePaymentLink = (
-    payToEmailSecret: string,
-    senderAddress: string,
-    partialAddress: string,
-    tokenAddress: string,
-  ): string => {
-    if (!payToEmailService) {
+  const generatePaymentLink = (params: PaylinkParams): Promise<string> => {
+    if (!paylinkService) {
       console.error("Payment service not initialized")
-      return ""
+      return Promise.resolve("")
     }
-
-    return payToEmailService.generatePaymentLink(
-      payToEmailSecret,
-      senderAddress,
-      partialAddress,
-      tokenAddress,
-    )
+    return paylinkService.generatePaymentLink(params)
   }
 
   return {
