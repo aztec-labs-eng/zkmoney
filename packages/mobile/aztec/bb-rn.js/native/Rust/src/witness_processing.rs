@@ -1,22 +1,42 @@
 //! Witness processing module for optimized native conversion
-//! 
-//! This module handles the conversion of raw execution steps (from JavaScript)
-//! into properly formatted ACIR witness data, eliminating ~4 seconds of JS overhead.
-//! 
-//! Key optimizations:
-//! - Native gzip decompression (10-30x faster than JS)
-//! - Direct hex parsing using ACIR's FieldElement (guaranteed correct)
-//! - Uses real ACIR WitnessStack serialization (100% compatible)
-//! - All processing happens in a single native call
+//!
+//! Converts raw execution steps (from JavaScript via MessagePack) into
+//! properly formatted ACIR witness data for barretenberg's chonk prover.
+//!
+//! Key optimizations vs JS:
+//! - Native gzip decompression (10-30x faster)
+//! - Binary witness format (no hex parsing)
+//! - Direct bincode serialization (skips gzip roundtrip)
+//! - Takes ownership of buffers (zero clones)
 
 use flate2::read::GzDecoder;
 use std::io::Read;
 use serde::{Deserialize, Serialize};
 
-// Use real ACIR/ACVM types (guaranteed compatibility!)
 use acir::native_types::{Witness, WitnessMap, WitnessStack};
 use acir::AcirField;
 use acvm::FieldElement;
+
+const FORMAT_MSGPACK_COMPACT: u8 = 3;
+
+/// Serialize a WitnessStack as MsgpackCompact (format byte 3 + msgpack tuple-structs),
+/// matching what `WitnessStack::serialize()` produces *before* gzip compression.
+/// This avoids the Compression::best() → immediate decompress roundtrip.
+fn serialize_witness_stack_uncompressed(
+    stack: &WitnessStack<FieldElement>,
+) -> Result<Vec<u8>, String> {
+    let mut msgpack_buf = Vec::new();
+    let mut serializer = rmp_serde::Serializer::new(&mut msgpack_buf)
+        .with_bytes(rmp_serde::config::BytesMode::ForceIterables)
+        .with_struct_tuple();
+    serde::Serialize::serialize(stack, &mut serializer)
+        .map_err(|e| format!("msgpack serialize: {}", e))?;
+
+    let mut result = Vec::with_capacity(1 + msgpack_buf.len());
+    result.push(FORMAT_MSGPACK_COMPACT);
+    result.append(&mut msgpack_buf);
+    Ok(result)
+}
 
 // ============================================================================
 // Data Structures for IPC
@@ -73,115 +93,60 @@ pub struct ProcessedExecutionStep {
 // Processing Functions
 // ============================================================================
 
-/// Process a single raw execution step
-/// 
-/// This function performs all the expensive operations that were previously
-/// done in JavaScript:
-/// 1. Decompress bytecode (native gzip - 10-30x faster than JS)
-/// 2. Parse witness hex strings using ACIR's FieldElement (guaranteed correct)
-/// 3. Serialize using ACIR's WitnessStack (100% compatible)
-/// 
-/// Expected performance: ~65ms per step vs ~3500ms in JavaScript
-pub fn process_raw_step(raw: &RawExecutionStep) -> Result<ProcessedExecutionStep, String> {
-    let t_start = std::time::Instant::now();
-    
-    // 1. Decompress bytecode (native gzip)
-    let mut decoder = GzDecoder::new(&raw.bytecode_gzipped[..]);
-    let mut bytecode = Vec::new();
-    decoder.read_to_end(&mut bytecode)
-        .map_err(|e| format!(
-            "Failed to decompress bytecode for {}: {}",
-            raw.function_name, e
-        ))?;
-    let t1 = std::time::Instant::now();
-    
-    // 2. Parse witnesses from binary format (fast - no hex parsing!)
-    // Format: 4 bytes (big-endian u32 index) + 32 bytes (field element)
-    let mut witness_map = WitnessMap::new();
-    let mut offset = 0;
-    let witness_count = raw.witness_map_binary.len() / 36;
-    
-    while offset + 36 <= raw.witness_map_binary.len() {
-        // Read index (big-endian u32)
-        let index = u32::from_be_bytes([
-            raw.witness_map_binary[offset],
-            raw.witness_map_binary[offset + 1],
-            raw.witness_map_binary[offset + 2],
-            raw.witness_map_binary[offset + 3],
-        ]);
-        offset += 4;
-        
-        // Read field element bytes (32 bytes, big-endian)
-        let mut field_bytes = [0u8; 32];
-        field_bytes.copy_from_slice(&raw.witness_map_binary[offset..offset + 32]);
-        offset += 32;
-        
-        // Convert bytes to FieldElement
-        let field = FieldElement::from_be_bytes_reduce(&field_bytes);
-        witness_map.insert(Witness(index), field);
-    }
-    
-    // 3. Convert to WitnessStack and serialize (same as noirc_abi!)
+/// Process a single raw execution step, consuming it to avoid cloning large buffers.
+///
+/// 1. Decompress bytecode (native gzip)
+/// 2. Parse binary witness data into WitnessMap
+/// 3. Serialize via bincode directly (no gzip roundtrip)
+pub fn process_raw_step(raw: RawExecutionStep) -> Result<ProcessedExecutionStep, String> {
+    // 1. Decompress bytecode — pre-allocate from gzip trailer (last 4 bytes = original size mod 2^32)
+    let bytecode = {
+        let gz = &raw.bytecode_gzipped;
+        let capacity = if gz.len() >= 4 {
+            let tail = &gz[gz.len() - 4..];
+            u32::from_le_bytes([tail[0], tail[1], tail[2], tail[3]]) as usize
+        } else {
+            0
+        };
+        let mut decoder = GzDecoder::new(&gz[..]);
+        let mut buf = Vec::with_capacity(capacity);
+        decoder.read_to_end(&mut buf)
+            .map_err(|e| format!("Failed to decompress bytecode for {}: {}", raw.function_name, e))?;
+        buf
+    };
+
+    // 2. Parse witnesses from binary format: 4-byte BE u32 index + 32-byte BE field element
+    let witness_map = {
+        let data = &raw.witness_map_binary;
+        let mut map = WitnessMap::new();
+        let mut offset = 0;
+        while offset + 36 <= data.len() {
+            let index = u32::from_be_bytes([
+                data[offset], data[offset + 1], data[offset + 2], data[offset + 3],
+            ]);
+            offset += 4;
+            let mut field_bytes = [0u8; 32];
+            field_bytes.copy_from_slice(&data[offset..offset + 32]);
+            offset += 32;
+            map.insert(Witness(index), FieldElement::from_be_bytes_reduce(&field_bytes));
+        }
+        map
+    };
+
+    // 3. Serialize WitnessStack as MsgpackCompact with format byte prefix.
+    //    This replicates what WitnessStack::serialize() does internally, but skips
+    //    the Compression::best() gzip that we'd immediately decompress anyway.
     let witness_stack: WitnessStack<FieldElement> = witness_map.into();
-    let witness_gzipped = witness_stack.serialize()
-        .map_err(|e| format!(
-            "Failed to serialize WitnessStack for {}: {:?}",
-            raw.function_name, e
-        ))?;
-    
-    // 4. Decompress witness (barretenberg expects uncompressed witness, like V1 did ungzip in JS!)
-    let mut decoder = GzDecoder::new(&witness_gzipped[..]);
-    let mut witness = Vec::new();
-    decoder.read_to_end(&mut witness)
-        .map_err(|e| format!(
-            "Failed to decompress witness for {}: {}",
-            raw.function_name, e
-        ))?;
-    let t2 = std::time::Instant::now();
-    
-    // println!(
-    //     "[Perf][Rust][{}] ungzip={:.1}ms, witness_parse+serialize+ungzip={:.1}ms (total={:.1}ms, {} witnesses → {} bytes uncompressed)",
-    //     raw.function_name,
-    //     (t1 - t_start).as_secs_f64() * 1000.0,
-    //     (t2 - t1).as_secs_f64() * 1000.0,
-    //     (t2 - t_start).as_secs_f64() * 1000.0,
-    //     witness_count,
-    //     witness.len()
-    // );
-    
+    let witness = serialize_witness_stack_uncompressed(&witness_stack)
+        .map_err(|e| format!("Failed to serialize WitnessStack for {}: {}", raw.function_name, e))?;
+
     Ok(ProcessedExecutionStep {
         bytecode,
         witness,
-        vk: raw.vk.clone(),
-        function_name: raw.function_name.clone(),
+        vk: raw.vk,
+        function_name: raw.function_name,
     })
 }
-
-/// Parse raw steps and process them into execution steps ready for proving.
-///
-/// This is the main entry point that:
-/// 1. Unpacks MessagePack from JS
-/// 2. Processes all steps (converts witnesses, decompresses bytecode)
-/// 3. Returns the processed steps (proving is done in lib.rs)
-///
-/// Expected savings: ~4 seconds vs JavaScript implementation
-pub fn parse_and_process_steps(raw_steps_msgpack: &[u8]) -> Result<Vec<ProcessedExecutionStep>, String> {
-    // 1. Unpack MessagePack (raw steps from JS)
-    let raw_steps: Vec<RawExecutionStep> = rmp_serde::from_slice(raw_steps_msgpack)
-        .map_err(|e| format!("Failed to deserialize MessagePack: {}", e))?;
-
-    // 2. Process all steps (THIS IS WHERE WE SAVE 4+ SECONDS!)
-    let processed_steps: Result<Vec<_>, _> = raw_steps
-        .iter()
-        .map(|step| process_raw_step(step))
-        .collect();
-
-    processed_steps
-}
-
-// ============================================================================
-// Unit Tests
-// ============================================================================
 
 #[cfg(test)]
 mod tests {
@@ -202,28 +167,23 @@ mod tests {
     }
 
     #[test]
-    fn test_witness_serialization() {
-        let witnesses = vec![
-            (0, "0x1".to_string()),
-            (1, "0x2".to_string()),
-        ];
-        
-        // Parse into WitnessMap
+    fn test_serialize_uncompressed_matches_acir_roundtrip() {
         let mut witness_map = WitnessMap::new();
-        for (index, hex_value) in &witnesses {
-            let field = FieldElement::from_hex(hex_value).unwrap();
-            witness_map.insert(Witness(*index), field);
-        }
-        
-        // Convert to WitnessStack and serialize
+        witness_map.insert(Witness(0), FieldElement::from_hex("0x1").unwrap());
+        witness_map.insert(Witness(1), FieldElement::from_hex("0x2").unwrap());
+
         let witness_stack: WitnessStack<FieldElement> = witness_map.into();
-        let serialized = witness_stack.serialize().unwrap();
-        
-        // Should be non-empty and compressed
-        assert!(!serialized.is_empty());
-        // Gzipped data should start with 0x1f8b magic bytes
-        assert_eq!(serialized[0], 0x1f);
-        assert_eq!(serialized[1], 0x8b);
+
+        // Our fast path (msgpack compact, no gzip)
+        let direct = serialize_witness_stack_uncompressed(&witness_stack).unwrap();
+
+        // Via WitnessStack::serialize() then gunzip (canonical path)
+        let gzipped = witness_stack.serialize().unwrap();
+        let mut decoder = GzDecoder::new(&gzipped[..]);
+        let mut roundtrip = Vec::new();
+        decoder.read_to_end(&mut roundtrip).unwrap();
+
+        assert_eq!(direct, roundtrip, "uncompressed fast path must match gzip-roundtrip output");
     }
 }
 

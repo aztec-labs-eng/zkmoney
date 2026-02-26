@@ -362,7 +362,7 @@ export class PaylinkService extends ServiceBase {
       constructorArgs,
     )
 
-    console.log("instance: ", instance)
+    // console.log("instance: ", instance)
 
     // register the contract
     await this.wallet.registerContract(instance, artifact, secret)

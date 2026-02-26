@@ -24,7 +24,7 @@ function serve() {
   })
 
   // Start listening on port 8081
-  const PORT = 8082
+  const PORT = 8081
   app.listen(PORT, () => {
     console.log(`Server running at http://localhost:${PORT}`)
   })

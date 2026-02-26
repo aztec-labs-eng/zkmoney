@@ -192,55 +192,65 @@ pub extern "C" fn bb_acir_prove_aztec_client(
         use std::time::Instant;
         let t_total = Instant::now();
 
+        // Phase 1: Deserialize raw steps from msgpack (fast — just unpacking, no heavy processing)
         let t0 = Instant::now();
-        let steps = witness_processing::parse_and_process_steps(raw_steps)?;
-        let num_circuits = steps.len() as u64;
-        println!("[Perf][Rust] parse_and_process_steps: {}ms ({} circuits)", t0.elapsed().as_millis(), num_circuits);
+        let raw_steps: Vec<witness_processing::RawExecutionStep> = rmp_serde::from_slice(raw_steps)
+            .map_err(|e| format!("Failed to deserialize MessagePack: {}", e))?;
+        let num_circuits = raw_steps.len();
+        if num_circuits == 0 {
+            return Err("No execution steps provided".to_string());
+        }
+
+        println!("[Perf][Rust] msgpack deserialize: {}ms ({} circuits)", t0.elapsed().as_millis(), num_circuits);
+
+        // Phase 2: Pipeline — process steps in background thread, accumulate in foreground.
+        // Hides ~130ms of parse/decompress time behind the first accumulation (~400ms).
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<witness_processing::ProcessedExecutionStep, String>>(2);
+        let parser = std::thread::spawn(move || {
+            for raw in raw_steps {
+                if tx.send(witness_processing::process_raw_step(raw)).is_err() {
+                    break;
+                }
+            }
+        });
 
         let api_lock = get_api();
         let mut api = api_lock.lock().map_err(|e| format!("Lock: {}", e))?;
 
-        api.chonk_start(num_circuits).map_err(|e| format!("chonk_start: {:?}", e))?;
+        api.chonk_start(num_circuits as u64).map_err(|e| format!("chonk_start: {:?}", e))?;
 
         let t_accum = Instant::now();
-        for step in &steps {
+        for step_result in rx {
+            let step = step_result?;
             let t_step = Instant::now();
+            // Move fields out of step — avoids cloning large bytecode/vk buffers.
+            // Partial move: witness remains accessible after moving the other fields.
+            let name = step.function_name;
             let circuit = CircuitInput {
-                name: step.function_name.clone(),
-                bytecode: step.bytecode.clone(),
-                verification_key: step.vk.clone(),
+                name: name.clone(),
+                bytecode: step.bytecode,
+                verification_key: step.vk,
             };
-            api.chonk_load(circuit).map_err(|e| format!("chonk_load({}): {:?}", step.function_name, e))?;
-            api.chonk_accumulate(&step.witness).map_err(|e| format!("chonk_accumulate({}): {:?}", step.function_name, e))?;
-            println!("[Perf][Rust] load+accumulate '{}': {}ms", step.function_name, t_step.elapsed().as_millis());
+            api.chonk_load(circuit).map_err(|e| format!("chonk_load({}): {:?}", name, e))?;
+            api.chonk_accumulate(&step.witness).map_err(|e| format!("chonk_accumulate({}): {:?}", name, e))?;
+            println!("[Perf][Rust] load+accumulate '{}': {}ms", name, t_step.elapsed().as_millis());
         }
         println!("[Perf][Rust] total accumulate: {}ms", t_accum.elapsed().as_millis());
 
+        parser.join().map_err(|_| "Parser thread panicked".to_string())?;
+
+        // Phase 3: Generate proof (chonk_prove already verifies internally as sanity check)
         let t_prove = Instant::now();
         let prove_resp = api.chonk_prove().map_err(|e| format!("chonk_prove: {:?}", e))?;
         println!("[Perf][Rust] chonk_prove: {}ms", t_prove.elapsed().as_millis());
 
-        let last_step = steps.last().ok_or("No steps to compute VK from")?;
-        let vk_circuit = CircuitInputNoVK {
-            name: "hiding".to_string(),
-            bytecode: last_step.bytecode.clone(),
-        };
-        let t_vk = Instant::now();
-        let vk_resp = api.chonk_compute_vk(vk_circuit)
-            .map_err(|e| format!("chonk_compute_vk: {:?}", e))?;
-        println!("[Perf][Rust] chonk_compute_vk: {}ms ({} bytes)", t_vk.elapsed().as_millis(), vk_resp.bytes.len());
+        // chonk_compute_vk skipped — JS caller discards the VK (only uses the proof).
+        // Saves ~148ms. If VK is ever needed, re-enable this call.
 
-        let t_verify = Instant::now();
-        let verify_resp = api.chonk_verify(prove_resp.proof.clone(), &vk_resp.bytes)
-            .map_err(|e| format!("chonk_verify: {:?}", e))?;
-        if !verify_resp.valid {
-            return Err("Chonk proof verification failed! The generated proof is invalid.".to_string());
-        }
-        println!("[Perf][Rust] chonk_verify: {}ms", t_verify.elapsed().as_millis());
         println!("[Perf][Rust] TOTAL native prove: {}ms", t_total.elapsed().as_millis());
 
         let proof_buf = flatten_chonk_proof(&prove_resp.proof);
-        Ok::<_, String>((proof_buf, vk_resp.bytes))
+        Ok::<_, String>((proof_buf, Vec::<u8>::new()))
     })) {
         Ok(Ok((proof, vk))) => {
             let proof_box = proof.into_boxed_slice();

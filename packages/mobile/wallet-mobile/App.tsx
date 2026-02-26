@@ -6,7 +6,7 @@ import React, { useEffect } from "react"
 import { NavigationContainer } from "@react-navigation/native"
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs"
 import { StatusBar } from "expo-status-bar"
-import { EMAIL_REGISTRY_URL } from "@obsidion/sdk"
+import { ADDRESS_REGISTRY_URL, EMAIL_REGISTRY_URL } from "@obsidion/sdk"
 
 // Import front-core providers
 import {
@@ -156,7 +156,8 @@ export default function App() {
     const contractServiceOptions = {
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
-      addressRegistryURL: "http://localhost:8082",
+      // addressRegistryURL: "http://localhost:8082",
+      addressRegistryURL: ADDRESS_REGISTRY_URL,
     }
 
     return (

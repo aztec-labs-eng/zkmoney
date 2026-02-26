@@ -61,7 +61,7 @@ export const useContractService = (
   //         options.addressRegistryURL,
   //         options.artifactRegistryURL,
   //       )
-  
+
   //       setContractService(contractService)
 
   //       await initFPC(obsidionWallet, contractService)
@@ -76,21 +76,20 @@ export const useContractService = (
   useEffect(() => {
     const initializeContractService = async () => {
       if (!obsidionWallet || !currentNetwork) return
-    
-  
+
       const network = await NetworkStorage.get().getNetwork()
       console.log("initializing contract service: ", network)
-  
+
       // Check if ContractService already exists
-      let existingInstance 
-      
+      let existingInstance
+
       try {
         existingInstance = ContractService.getInstance()
       } catch (error) {
         console.log("Error getting ContractService instance:", error)
         existingInstance = null
       }
-      
+
       if (existingInstance) {
         // Network changed - update the existing instance
         const currentActiveNetwork = existingInstance.getActiveNetwork()
@@ -111,7 +110,7 @@ export const useContractService = (
         }
         return
       }
-  
+
       // First time initialization
       // ContractService.resetInstance()
       const newContractService = ContractService.getInstance(
@@ -125,7 +124,7 @@ export const useContractService = (
       )
 
       console.log("contract service created: ", newContractService?.getActiveNetwork())
-  
+
       setContractService(newContractService)
       await initFPC(obsidionWallet, newContractService)
     }
@@ -285,20 +284,21 @@ export const useContractService = (
     await contractService.setVersion(CONTRACT_SERVICE_VERSION)
   }
 
-
   // when we have more complexity around fpc in the future
   // fpc service in client should exist in which registration is handled via service base.
   const initFPC = async (obsidionWallet: ObsidionWallet, contractService: ContractService) => {
     const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
 
-    const sponsoredFPCAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.sponsorFPC)
+    const sponsoredFPCAddress = await contractService.getContractAddress(
+      DEFAULT_CONTRACTS.sponsorFPC,
+    )
     console.log("sponsoredFPCAddress: ", sponsoredFPCAddress?.toString())
     if (!sponsoredFPCAddress) {
       throw new Error("Sponsored FPC address not found")
     }
 
     const instance = await obsidionWallet.node.getContract(sponsoredFPCAddress)
-    console.log("instance: ", instance)
+    // console.log("instance: ", instance)
     if (!instance) {
       throw new Error("Sponsored FPC instance not found")
     }
