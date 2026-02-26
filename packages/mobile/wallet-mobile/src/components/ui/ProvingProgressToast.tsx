@@ -43,29 +43,33 @@ export const ProvingProgressToast = () => {
     }
 
     const handleStageComplete = ({ stage }: { stage: ProvingStage }) => {
-      // console.log(`[ProvingProgressToast] Stage completed: ${stage}`)
-
       // Only fade out after the final "mining" stage completes
       if (stage === "mining") {
-        Animated.timing(fadeAnim, {
-          toValue: 0,
-          duration: 300,
-          useNativeDriver: true,
-        }).start(() => {
-          setProvingStage(null)
-          setStageStartTime(null)
-          setIsVisible(false)
-        })
+        dismiss()
       }
       // For other stages, keep the toast visible - it will update to the next stage
     }
 
+    const dismiss = () => {
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 300,
+        useNativeDriver: true,
+      }).start(() => {
+        setProvingStage(null)
+        setStageStartTime(null)
+        setIsVisible(false)
+      })
+    }
+
     provingProgress.on("stage-start", handleStageStart)
     provingProgress.on("stage-complete", handleStageComplete)
+    provingProgress.on("reset", dismiss)
 
     return () => {
       provingProgress.off("stage-start", handleStageStart)
       provingProgress.off("stage-complete", handleStageComplete)
+      provingProgress.off("reset", dismiss)
     }
   }, [fadeAnim, isVisible])
 

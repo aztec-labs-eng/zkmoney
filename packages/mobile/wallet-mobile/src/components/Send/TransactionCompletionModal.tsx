@@ -98,10 +98,12 @@ export const TransactionCompletionModal = ({
         setTransactionState(TransactionEnum.Success)
         onSend() // Call only after successful transaction
       } else {
+        provingProgress.emitReset()
         setTransactionState(TransactionEnum.Failed)
       }
     } catch (error) {
       console.error("Send transaction error:", error)
+      provingProgress.emitReset()
       setTransactionState(TransactionEnum.Failed)
       Alert.alert(
         "Error",

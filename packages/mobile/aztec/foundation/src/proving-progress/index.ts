@@ -15,6 +15,10 @@ class ProvingProgressEmitter extends EventEmitter {
   emitStageComplete(stage: ProvingStage) {
     this.emit("stage-complete", { stage })
   }
+
+  emitReset() {
+    this.emit("reset")
+  }
 }
 
 export const provingProgress = new ProvingProgressEmitter()

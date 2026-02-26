@@ -33,6 +33,7 @@ import {
 } from '@aztec/stdlib/tx';
 import { VerificationKeyAsFields, VerificationKeyData, VkData } from '@aztec/stdlib/vks';
 
+import { provingProgress } from '@aztec/foundation/proving-progress';
 import { PrivateKernelResetPrivateInputsBuilder } from './hints/private_kernel_reset_private_inputs_builder.js';
 import type { PrivateKernelOracle } from './private_kernel_oracle.js';
 
@@ -347,9 +348,12 @@ export class PrivateKernelExecutionProver {
     // TODO(#7368) how do we 'bincode' encode these inputs?
     let provingTime;
     if (!skipProofGeneration) {
+      provingProgress.emitStageComplete('witness-generation');
+      provingProgress.emitStageStart('proving');
       const provingTimer = new Timer();
       const proofWithPublicInputs = await this.proofCreator.createChonkProof(executionSteps);
       provingTime = provingTimer.ms();
+      provingProgress.emitStageComplete('proving');
       this.ensurePublicInputsMatch(proofWithPublicInputs, tailOutput.publicInputs);
       chonkProof = proofWithPublicInputs.removePublicInputs();
     } else {

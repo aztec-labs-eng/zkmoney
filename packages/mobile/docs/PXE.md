@@ -6,19 +6,33 @@ Mobile fork of `@aztec/pxe` (Private Execution Environment).
 
 ## Overview
 
-This fork has minimal changes from upstream. The primary modification is importing `ACVMRNSimulator`
-instead of `WASMSimulator` in the client entrypoints to enable mobile compatibility.
+This fork is based on upstream `@aztec/pxe` but includes a handful of mobile-specific changes:
+
+- UX hooks for proving progress (`provingProgress` stages)
+- Performance logging helpers (`utils/perf_logger.ts`)
+- A more permissive prover injection check (duck-typing) so non-upstream prover implementations can be passed in
+- A small config export tweak to avoid bundler-unfriendly metadata (`getPackageInfo`)
+
+In practice, mobile apps typically inject:
+
+- a native prover (`@obsidion/aztec-react-native-prover`)
+- a native simulator (`@obsidion/aztec-react-native-simulator`)
+- a SQLite store (`@obsidion/aztec-sqlite-store`)
 
 ---
 
 ## Changes from Upstream
 
-| File                                   | Change                                              |
-| -------------------------------------- | --------------------------------------------------- |
-| `entrypoints/client/bundle/utils.ts`   | Imports `ACVMRNSimulator` instead of `WASMSimulator` |
-| `entrypoints/client/lazy/utils.ts`     | Imports `ACVMRNSimulator` instead of `WASMSimulator` |
+Upstream reference: `aztec-packages/yarn-project/pxe/src/`
 
-All other files remain identical to upstream.
+| File | Mobile change |
+| --- | --- |
+| `config/index.ts` | `getPackageInfo` export commented out (avoids bundler-unfriendly metadata import) |
+| `entrypoints/client/bundle/utils.ts` | Prover injection uses **duck-typing** (`'simulateInit' in prover`) instead of `instanceof BBPrivateKernelProver` so custom provers can be passed |
+| `entrypoints/client/lazy/utils.ts` | Same as bundle entrypoint |
+| `pxe.ts` | Emits `provingProgress` stage events (`simulating`, `witness-generation`, `mining`) and logs `perfLog.proveTx(...)` timings |
+| `private_kernel/private_kernel_execution_prover.ts` | Emits `provingProgress` transitions for `witness-generation` → `proving` and completion |
+| `utils/perf_logger.ts` | Mobile-only helper used by `pxe.ts` for structured perf logs |
 
 ---
 
@@ -29,7 +43,7 @@ The PXE accepts injectable prover and store implementations via `PXECreationOpti
 ```typescript
 import { createPXE } from "@aztec/pxe/client/bundle"
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
-import { ACVMRNSimulator } from "@aztec/simulator/client"
+import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 
 const simulator = new ACVMRNSimulator()
@@ -39,12 +53,12 @@ const store = await createStore("pxe_data", config, logger)
 const pxe = await createPXE(aztecNode, pxeConfig, {
   prover,
   store,
+  simulator,
 })
 ```
 
-This injection pattern allows the PXE fork to remain minimal—it only needs to import
-`ACVMRNSimulator` for the default simulator. The prover and store are injected at runtime from
-standalone packages.
+This injection pattern keeps the PXE surface compatible with upstream, while allowing mobile-specific
+implementations to be swapped in without changing upstream types.
 
 ---
 

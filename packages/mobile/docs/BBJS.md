@@ -65,8 +65,15 @@ const point = await api.eccGrumpkinMul(basePoint, scalar)
 const sum = await api.eccGrumpkinAdd(point1, point2)
 
 // Client IVC proving
-const [proof, vk] = await api.acirProveAztecClient(rawStepsMsgpack)
+const [proof] = await api.acirProveAztecClient(rawStepsMsgpack)
 ```
+
+Notes:
+
+- `acirProveAztecClient()` returns a tuple `[proof, vk]` for API compatibility, but **the VK result is currently unused**
+  by the mobile stack and may be empty.
+- The implementation defensively handles `Uint8Array` views that do **not** span their whole backing buffer
+  (non-zero `byteOffset`) by slicing the exact region before passing to Nitro/JSI.
 
 ### CRS Loading
 
@@ -111,7 +118,10 @@ bb-rn.js/
 │   └── BBRN.mm                # Objective-C++ JSI implementation
 └── native/
     ├── Rust/                  # Rust source code
-    │   └── src/lib.rs
+    │   └── src/
+    │       ├── lib.rs
+    │       ├── local_srs.rs
+    │       └── witness_processing.rs
     ├── Frameworks/            # Pre-built XCFramework
     │   └── BBRN.xcframework/
     └── Scripts/               # Build scripts
@@ -119,24 +129,16 @@ bb-rn.js/
 
 ---
 
-## Upstream Version Differences: 2.0.3 → 3.0.0-devnet.2
+## Relationship to upstream `@aztec/bb.js`
 
-Our fork is based on bb.js 2.0.3. The upstream has since moved to 3.0.0-devnet.2 with significant
-architectural changes.
+Upstream `@aztec/bb.js` is a WASM-based implementation used in browser/Node environments. On mobile,
+we cannot rely on WASM performance/compatibility, and we also want to avoid repeated bridge crossings.
 
 ### Architecture Shift
 
-**2.0.3: Direct WASM Bindings**
-
-- Each method calls `callWasmExport('function_name', args, outSizes)`
-- ~1200 lines of generated wrapper code in `barretenberg_api/`
-- Custom serialization via `serializeBufferable()`
-
-**3.0.0: MessagePack RPC with Pluggable Backends**
-
-- Single `backend.call(msgpackBuffer)` interface
-- Auto-generated command/response types in `cbind/generated/`
-- Supports WASM, WasmWorker, NativeUnixSocket, NativeSharedMemory backends
+The upstream direction is toward a backend model that can route requests across different runtimes
+(WASM, workers, native IPC). Our mobile implementation follows the same **high-level contract** (prove
+client IVC / Chonk) but replaces the backend with **direct JSI calls** into native Rust.
 
 ### Why We're Not Migrating to 3.0.0 Architecture
 
@@ -158,7 +160,7 @@ const [proof, vk] = await api.acirProveAztecClient(rawStepsMsgpack)
 ```
 
 The single native call internally performs: decompress bytecode, serialize witnesses, run the full
-chonk loop (start/load/accumulate/prove), compute IVC VK, and verify the proof locally -- matching
+chonk loop (start/load/accumulate/prove), and verify the proof locally (as a sanity check) -- matching
 the upstream `AztecClientBackend.prove()` contract.
 
 Benefits:
@@ -189,7 +191,7 @@ The `BBRNPrivateKernelProver` uses `BarretenbergApiNative` directly for proof ge
 
 | Operation          | Upstream (WASM) | Mobile (JSI) | Improvement      |
 | ------------------ | --------------- | ------------ | ---------------- |
-| CRS loading        | ~4500ms         | ~200ms       | 22x faster       |
+| CRS loading        | seconds-scale (device-dependent) | ~180-220ms | large            |
 | Witness processing | JavaScript      | Native Rust  | ~4s faster       |
 | Gzip decompression | pako.js         | native       | 10-30x faster    |
 | Hex parsing        | JS string ops   | native       | 50x faster       |

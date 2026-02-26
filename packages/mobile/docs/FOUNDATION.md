@@ -10,7 +10,10 @@ Last synced: v4.0.0-devnet.2-patch.1
 ## Overview
 
 This fork modifies the `crypto/*`, `curves/bn254/*`, `log/*`, `testing/*`, and adds `proving-progress/*`
-to work in React Native. All other folders are kept identical to upstream to simplify upgrades.
+to work in React Native.
+
+We aim to keep **runtime** modules outside those areas identical to upstream. Some **test files** may
+diverge (or be stubbed) to avoid Node-only dependencies and RN bundler issues.
 
 ---
 
@@ -19,7 +22,7 @@ to work in React Native. All other folders are kept identical to upstream to sim
 | Subpath              | Upstream                                            | Mobile Fork                                                   | Why                                                           |
 | -------------------- | --------------------------------------------------- | ------------------------------------------------------------- | ------------------------------------------------------------- |
 | `crypto/*`           | Uses `BarretenbergSync` (WASM), sync API calls      | Uses `BarretenbergApiNative` (JSI), async API calls           | WASM unavailable in RN; JSI requires async                    |
-| `crypto/random`      | Uses `@aztec/bb.js` `randomBytes` + singleton       | Kept from upstream (works as-is via bb-rn.js)                 | bb-rn.js exports compatible `randomBytes`                     |
+| `crypto/random`      | Uses `@aztec/bb.js` `randomBytes` + singleton       | Mostly same; singleton updated to accept logger bindings      | Mobile logger differs; avoid Node logger assumptions          |
 | `crypto/sync`        | `BarretenbergSync` wrappers                         | **Deleted** - not usable in RN                                | Node-only WASM sync module                                    |
 | `curves/bn254/field` | Uses `BarretenbergSync` for field sqrt              | Uses `BarretenbergApiNative`, async calls                     | Same as crypto - sync to async change                         |
 | `curves/bn254/point` | Uses `BarretenbergSync` + `BN254_G*_GENERATOR`      | Uses `BarretenbergApiNative` + hardcoded generators           | bb-rn.js doesn't export generated curve constants             |
@@ -27,7 +30,7 @@ to work in React Native. All other folders are kept identical to upstream to sim
 | `log/gcloud-*`       | Google Cloud pino config                            | Stubbed (empty export)                                        | pino not available on mobile                                  |
 | `log/libp2p_logger`  | Uses `pino.child()`                                 | Rewritten to use mobile SimpleLogger                          | No pino on mobile                                             |
 | `testing/*`          | Jest utilities with `pretty-format`, `util.inspect` | Stubbed out                                                   | Prevents bundler errors from Node dependencies                |
-| `proving-progress/*` | Does not exist upstream                             | Mobile-only `EventEmitter`-based proving stage tracker        | UI progress feedback for mobile proving pipeline              |
+| `proving-progress/*` | Does not exist upstream                             | Mobile-only `EventEmitter`-based proving stage tracker (+ reset) | UI progress feedback + cleanup on errors                    |
 
 ---
 
@@ -73,6 +76,7 @@ public async encryptBufferCBC(data: Uint8Array, iv: Uint8Array, key: Uint8Array)
 - `secp256k1/index.ts` - Uses `BarretenbergApiNative.eccSecp256k1Mul()`
 - `keys/index.ts` - Uses `BarretenbergApiNative.acirVkAsFieldsMegaHonk()`
 - `random/index.ts` - Kept from upstream (uses `@aztec/bb.js` randomBytes)
+- `random/randomness_singleton.ts` - Updated to accept `LoggerBindings` for mobile logging
 
 ### curves/bn254/
 
@@ -92,7 +96,10 @@ public async encryptBufferCBC(data: Uint8Array, iv: Uint8Array, key: Uint8Array)
 
 ### proving-progress/ (mobile-only)
 
-- `index.ts` - `ProvingProgressEmitter` singleton for proving UI feedback
+- `index.ts` - `ProvingProgressEmitter` singleton for proving UI feedback:
+  - `emitStageStart(stage)`
+  - `emitStageComplete(stage)`
+  - `emitReset()` (dismiss UI on errors/cancellation)
 
 ---
 

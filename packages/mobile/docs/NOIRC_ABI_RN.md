@@ -86,21 +86,16 @@ async function serializeWitness(
 
 ## Known Limitations
 
-### abiDecodeError Not Implemented
+### abiDecodeError is a stub (no ABI decoding)
 
-The `abiDecodeError` function is **not yet implemented** in this native module. This function is
-used upstream to decode error payloads from failed circuit executions.
+Upstream uses `abiDecodeError` to decode assertion payloads from failed circuit executions (see
+`aztec-packages/yarn-project/simulator/src/private/acvm_wasm.ts`).
 
 **Impact:**
 
-When `abiDecodeError` is implemented, changes will be needed in `@aztec/pxe` and `@aztec/simulator`
-because:
-
-1. The native implementation must be async (JSI requirement)
-2. Callers of `abiDecodeError` will need to await the result
-3. This may cascade to make other calling methods async
-
-Current workaround: Error decoding falls back to returning raw error data without ABI decoding.
+On mobile, `abiDecodeError` currently returns a basic string containing the selector, but does not
+perform full ABI decoding of the payload. Errors may therefore be less descriptive than upstream
+in some failure modes.
 
 ---
 
