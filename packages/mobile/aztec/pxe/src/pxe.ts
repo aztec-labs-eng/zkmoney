@@ -54,6 +54,7 @@ import {
 import { inspect } from 'util';
 
 import type { AccessScopes } from './access_scopes.js';
+import { perfLog } from './utils/perf_logger.js';
 import { BlockSynchronizer } from './block_synchronizer/index.js';
 import type { PXEConfig } from './config/index.js';
 import { BenchmarkedNodeFactory } from './contract_function_simulator/benchmarked_node.js';
@@ -732,13 +733,21 @@ export class PXE {
     // computationally demanding that it'd be rare for someone to try to do it concurrently regardless.
     return this.#putInJobQueue(async jobId => {
       const totalTimer = new Timer();
+      const t0 = Date.now();
       try {
         const syncTimer = new Timer();
+        const t1 = Date.now();
         await this.blockStateSynchronizer.sync();
+        const t2 = Date.now();
+        perfLog.proveTx(`1️⃣ sync ms=${t2 - t1} (${(((t2 - t1) / (t2 - t0)) * 100).toFixed(1)}%)`);
+
         const syncTime = syncTimer.ms();
         const contractFunctionSimulator = this.#getSimulatorForTx();
         privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest, scopes, jobId);
+        const t3 = Date.now();
+        perfLog.proveTx(`2️⃣ #executePrivate ms=${t3 - t2}`);
 
+        const tProveStart = Date.now();
         const {
           publicInputs,
           chonkProof,
@@ -749,8 +758,14 @@ export class PXE {
           skipFeeEnforcement: false,
           profileMode: 'none',
         });
+        const tProveEnd = Date.now();
+        perfLog.proveTx(
+          `3️⃣ #prove (total) ms=${tProveEnd - tProveStart} (${(((tProveEnd - tProveStart) / (tProveEnd - t0)) * 100).toFixed(1)}%)`,
+        );
 
         const totalTime = totalTimer.ms();
+        const tTotal = Date.now();
+        perfLog.proveTx(`✅ TOTAL proveTx ms=${tTotal - t0}`);
 
         const perFunction = executionSteps.map(({ functionName, timings: { witgen, oracles } }) => ({
           functionName,
