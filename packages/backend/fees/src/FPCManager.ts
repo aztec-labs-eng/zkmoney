@@ -1,7 +1,7 @@
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { createLogger } from "@aztec/foundation/log"
-import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { Account, AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { DeployOptions, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -41,7 +41,7 @@ export class FPCManager {
   private contractService: ContractService | null = null
   private fpcService: FPCDeployer
   private bridgingService: FeeJuiceBridgeHandler
-  private adminAccount: BaseAccount
+  private adminAccount: Account
   private sponsoredFPCAddress: AztecAddress | null = null
 
   /**
@@ -51,7 +51,7 @@ export class FPCManager {
     wallet: ObsidionWalletBackend,
     fpcService: FPCDeployer,
     bridgingService: FeeJuiceBridgeHandler,
-    adminAccount: BaseAccount,
+    adminAccount: Account,
     contractService?: ContractService,
   ) {
     this.wallet = wallet
@@ -328,14 +328,14 @@ export class FPCManager {
   /**
    * Get the admin/deployer account
    */
-  getDeployerAccount(): BaseAccount {
+  getDeployerAccount(): Account {
     return this.adminAccount
   }
 
   /**
    * Alias for getDeployerAccount (for backward compatibility)
    */
-  getAdminAccount(): BaseAccount {
+  getAdminAccount(): Account {
     return this.adminAccount
   }
 

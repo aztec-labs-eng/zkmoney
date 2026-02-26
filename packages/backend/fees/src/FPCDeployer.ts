@@ -9,13 +9,16 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   getFPCContractName,
+  ObsidionWallet,
+  ContractService,
+  fetchAcceptedAsset,
 } from "@obsidion/sdk"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { ObsidionWallet } from "../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
-import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
-import { fetchAcceptedAsset } from "../../../aztec-contracts/src/feePaymentMethod/fetchAsset.js"
+// import { ObsidionWallet } from "../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
+// import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
+// import { fetchAcceptedAsset } from "../../../aztec-contracts/src/feePaymentMethod/fetchAsset.js"
 
 /**
  * Registered FPC contract details

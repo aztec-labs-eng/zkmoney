@@ -1,6 +1,6 @@
 [package]
 name = "noirc_abi_rn"
-version = "3.0.0-devnet.20251212"
+version = "4.0.0-devnet.2-patch.1"
 edition = "2021"
 
 [lib]

@@ -21,6 +21,8 @@ import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
+import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
+import { Fr } from "@aztec/foundation/curves/bn254"
 
 // Import storage adapters
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/backend"
@@ -129,8 +131,24 @@ function AppInner() {
   )
 }
 
+async function runPoseidon2Test() {
+  // try {
+  //   const r1 = await poseidon2Hash([new Fr(4), new Fr(8)])
+  //   console.log("[POSEIDON2 TEST] poseidon2Hash([4, 8]) =", r1.toString())
+  //   const r2 = await poseidon2Hash([])
+  //   console.log("[POSEIDON2 TEST] poseidon2Hash([]) =", r2.toString())
+  //   const r3 = await poseidon2Hash([Fr.ZERO])
+  //   console.log("[POSEIDON2 TEST] poseidon2Hash([0]) =", r3.toString())
+  //   const r4 = await poseidon2Hash([new Fr(1), new Fr(2), new Fr(3)])
+  //   console.log("[POSEIDON2 TEST] poseidon2Hash([1,2,3]) =", r4.toString())
+  // } catch (e: any) {
+  //   console.error("[POSEIDON2 TEST] FAILED:", e?.message ?? e)
+  // }
+}
+
 export default function App() {
   console.log("🚀 [App.tsx] App starting...")
+  runPoseidon2Test()
   try {
     const envValue = "production"
 
@@ -138,6 +156,7 @@ export default function App() {
     const contractServiceOptions = {
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
+      addressRegistryURL: "http://localhost:8082",
     }
 
     return (

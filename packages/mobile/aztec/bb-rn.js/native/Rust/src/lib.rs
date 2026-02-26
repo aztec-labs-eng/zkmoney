@@ -70,6 +70,7 @@ pub extern "C" fn bb_get_last_error(out: *mut *mut c_char, len_out: *mut usize) 
 
 #[inline]
 fn slice_from_ptr<'a>(ptr: *const c_uchar, len: usize) -> Option<&'a [u8]> {
+    if len == 0 { return Some(&[]); }
     if ptr.is_null() { None } else { Some(unsafe { slice::from_raw_parts(ptr, len) }) }
 }
 
@@ -188,15 +189,22 @@ pub extern "C" fn bb_acir_prove_aztec_client(
     }
 
     match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        use std::time::Instant;
+        let t_total = Instant::now();
+
+        let t0 = Instant::now();
         let steps = witness_processing::parse_and_process_steps(raw_steps)?;
         let num_circuits = steps.len() as u64;
+        println!("[Perf][Rust] parse_and_process_steps: {}ms ({} circuits)", t0.elapsed().as_millis(), num_circuits);
 
         let api_lock = get_api();
         let mut api = api_lock.lock().map_err(|e| format!("Lock: {}", e))?;
 
         api.chonk_start(num_circuits).map_err(|e| format!("chonk_start: {:?}", e))?;
 
+        let t_accum = Instant::now();
         for step in &steps {
+            let t_step = Instant::now();
             let circuit = CircuitInput {
                 name: step.function_name.clone(),
                 bytecode: step.bytecode.clone(),
@@ -204,31 +212,32 @@ pub extern "C" fn bb_acir_prove_aztec_client(
             };
             api.chonk_load(circuit).map_err(|e| format!("chonk_load({}): {:?}", step.function_name, e))?;
             api.chonk_accumulate(&step.witness).map_err(|e| format!("chonk_accumulate({}): {:?}", step.function_name, e))?;
+            println!("[Perf][Rust] load+accumulate '{}': {}ms", step.function_name, t_step.elapsed().as_millis());
         }
+        println!("[Perf][Rust] total accumulate: {}ms", t_accum.elapsed().as_millis());
 
-        println!("[Perf][Rust] Calling chonk_prove...");
+        let t_prove = Instant::now();
         let prove_resp = api.chonk_prove().map_err(|e| format!("chonk_prove: {:?}", e))?;
-        println!("[Perf][Rust] chonk_prove complete");
+        println!("[Perf][Rust] chonk_prove: {}ms", t_prove.elapsed().as_millis());
 
-        // Compute IVC VK from the last (hiding) circuit, matching upstream AztecClientBackend.prove()
         let last_step = steps.last().ok_or("No steps to compute VK from")?;
         let vk_circuit = CircuitInputNoVK {
             name: "hiding".to_string(),
             bytecode: last_step.bytecode.clone(),
         };
-        println!("[Perf][Rust] Computing chonk VK...");
+        let t_vk = Instant::now();
         let vk_resp = api.chonk_compute_vk(vk_circuit)
             .map_err(|e| format!("chonk_compute_vk: {:?}", e))?;
-        println!("[Perf][Rust] chonk_compute_vk complete ({} bytes)", vk_resp.bytes.len());
+        println!("[Perf][Rust] chonk_compute_vk: {}ms ({} bytes)", t_vk.elapsed().as_millis(), vk_resp.bytes.len());
 
-        // Verify the proof locally before returning, matching upstream behavior
-        println!("[Perf][Rust] Verifying chonk proof...");
+        let t_verify = Instant::now();
         let verify_resp = api.chonk_verify(prove_resp.proof.clone(), &vk_resp.bytes)
             .map_err(|e| format!("chonk_verify: {:?}", e))?;
         if !verify_resp.valid {
             return Err("Chonk proof verification failed! The generated proof is invalid.".to_string());
         }
-        println!("[Perf][Rust] chonk_verify passed");
+        println!("[Perf][Rust] chonk_verify: {}ms", t_verify.elapsed().as_millis());
+        println!("[Perf][Rust] TOTAL native prove: {}ms", t_total.elapsed().as_millis());
 
         let proof_buf = flatten_chonk_proof(&prove_resp.proof);
         Ok::<_, String>((proof_buf, vk_resp.bytes))
@@ -310,7 +319,11 @@ pub extern "C" fn bb_acir_vk_as_fields_mega_honk(
         let mut api = api_lock.lock().map_err(|e| format!("Lock: {}", e))?;
         let resp = api.mega_vk_as_fields(vk_buf)
             .map_err(|e| format!("mega_vk_as_fields: {:?}", e))?;
-        Ok(resp.fields.concat())
+        let num_fields = resp.fields.len() as u32;
+        let mut output = Vec::with_capacity(4 + num_fields as usize * 32);
+        output.extend_from_slice(&num_fields.to_be_bytes());
+        for f in &resp.fields { output.extend_from_slice(f); }
+        Ok(output)
     })) {
         Ok(Ok(fields)) => write_dynamic(fields, out_ptr, out_len),
         Ok(Err(e)) => { eprintln!("[bb_acir_vk_as_fields_mega_honk] ERROR: {}", e); set_last_error(&e); false }
@@ -414,13 +427,40 @@ pub extern "C" fn bb_pedersen_hash_buffer(
 pub extern "C" fn bb_poseidon2_hash(
     inputs_ptr: *const c_uchar, inputs_len: usize, out: *mut c_uchar,
 ) -> bool {
-    let Some(inputs) = slice_from_ptr(inputs_ptr, inputs_len) else { return false; };
+    // eprintln!("[bb_poseidon2_hash] ENTER ptr={:?} len={} out={:?}", inputs_ptr, inputs_len, out);
+
+    let Some(inputs) = slice_from_ptr(inputs_ptr, inputs_len) else {
+        let msg = format!("slice_from_ptr failed: ptr={:?} len={}", inputs_ptr, inputs_len);
+        // eprintln!("[bb_poseidon2_hash] {}", msg);
+        set_last_error(&msg);
+        return false;
+    };
     let field_vecs = bytes_to_field_vecs(inputs);
+    // eprintln!("[bb_poseidon2_hash] field_vecs.len()={}, each 32 bytes", field_vecs.len());
+
     let api_lock = get_api();
-    let mut api = match api_lock.lock() { Ok(a) => a, Err(_) => return false };
+    let mut api = match api_lock.lock() {
+        Ok(a) => a,
+        Err(e) => {
+            let msg = format!("mutex lock failed: {}", e);
+            // eprintln!("[bb_poseidon2_hash] {}", msg);
+            set_last_error(&msg);
+            return false;
+        }
+    };
+    // eprintln!("[bb_poseidon2_hash] api locked, calling poseidon2_hash...");
+
     match api.poseidon2_hash(field_vecs) {
-        Ok(resp) => write_fixed(&resp.hash, out, 32),
-        Err(e) => { eprintln!("[bb_poseidon2_hash] {:?}", e); false }
+        Ok(resp) => {
+            // eprintln!("[bb_poseidon2_hash] OK hash.len()={}", resp.hash.len());
+            write_fixed(&resp.hash, out, 32)
+        }
+        Err(e) => {
+            let msg = format!("poseidon2_hash error: {:?}", e);
+            // eprintln!("[bb_poseidon2_hash] {}", msg);
+            set_last_error(&msg);
+            false
+        }
     }
 }
 

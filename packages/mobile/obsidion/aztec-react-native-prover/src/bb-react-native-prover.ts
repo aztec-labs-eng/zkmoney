@@ -24,6 +24,7 @@ import {
 } from '@aztec/noir-protocol-circuits-types/client';
 
 // Import from bb-rn.js
+// @ts-ignore
 import { BarretenbergApiNative, Crs, GrumpkinCrs, type ProgressCallback } from '@aztec/bb.js';
 import {
   mapProtocolArtifactNameToCircuitName,

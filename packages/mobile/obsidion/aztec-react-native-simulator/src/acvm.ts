@@ -26,7 +26,9 @@ export class ACVMRNSimulator implements CircuitSimulator {
     artifact: NoirCompiledCircuitWithName,
     callback: ForeignCallHandler | undefined,
   ) {
-    // console.log('executeProtocolCircuit...');
+    if (input instanceof Promise) {
+      input = await input;
+    }
     const t_total_start = performance.now()
 
     // Step 1: Convert WitnessMap to witness array (hex strings)

@@ -16,7 +16,8 @@ import {
 import { FeePaymentOptions, ObsidionWallet } from "./ObsidionWallet.js"
 import { AztecNode, waitForTx } from "@aztec/aztec.js/node"
 import { NO_WAIT, NoWait, SendInteractionOptions, WaitOpts } from "@aztec/aztec.js/contracts"
-import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
+// import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
+import { PXE, PXECreationOptions, PXEConfig, getPXEConfig } from "@aztec/pxe/client/lazy"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/index.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -66,7 +67,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
     const rollupAddress = l1Contracts.rollupAddress
     pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
-    const pxe = await createPXE(node, pxeConfig, options)
+    const pxe = await (await import("@aztec/pxe/server")).createPXE(node, pxeConfig, options)
     return new ObsidionWalletTest(pxe, node)
   }
 

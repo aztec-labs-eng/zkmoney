@@ -75,8 +75,15 @@ export class BarretenbergApiNative {
       inputBytes.set(inputsBuffer[i].toBuffer(), i * 32);
     }
 
-    const resultAB = await bbrn.poseidon2Hash(toAB(inputBytes.buffer));
-    return Fr.fromBuffer(Buffer.from(new Uint8Array(resultAB)));
+    // console.log(`[bb-rn:poseidon2Hash] fields=${inputsBuffer.length} totalBytes=${inputBytes.byteLength}`);
+    try {
+      const resultAB = await bbrn.poseidon2Hash(toAB(inputBytes.buffer));
+      // console.log(`[bb-rn:poseidon2Hash] OK resultLen=${resultAB.byteLength}`);
+      return Fr.fromBuffer(Buffer.from(new Uint8Array(resultAB)));
+    } catch (e: any) {
+      // console.error(`[bb-rn:poseidon2Hash] FAILED: ${e?.message ?? e}`);
+      throw e;
+    }
   }
 
   async poseidon2Hashes(inputsBuffer: Fr[]): Promise<Fr> {

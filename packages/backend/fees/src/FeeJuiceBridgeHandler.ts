@@ -11,12 +11,13 @@ import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 import { mnemonicToAccount, privateKeyToAccount } from "viem/accounts"
 import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { retryUntil } from "@aztec/foundation/retry"
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { ObsidionWallet } from "../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
-import { sendEmptyTxs } from "../../../aztec-contracts/src/utils/helper.js"
+import { ObsidionWallet, sendEmptyTxs } from "@obsidion/sdk"
+// import { ObsidionWallet } from "../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
+// import { sendEmptyTxs } from "../../../aztec-contracts/src/utils/helper.js"
 
 /**
  * Result of bridging fee juice from L1 to L2
@@ -206,7 +207,7 @@ export class FeeJuiceBridgeHandler {
     /** Timeout for waiting for message (default: 120s) */
     timeoutSeconds: number = 120,
     /** Account to use for bridging (if different from recipient) */
-    account?: BaseAccount,
+    account?: Account,
   ): Promise<BridgeResult> {
     await this.initialize()
 
@@ -226,7 +227,7 @@ export class FeeJuiceBridgeHandler {
     }
 
     // Bridge tokens from L1 to L2 (pass false for mint since we handled it above)
-    const result = await this.portalManager!.bridgeTokensPublic(recipient, amount, false)
+    const result = await this.portalManager!.bridgeTokensPublic(recipient, amount, true)
 
     this.logger.info(`Bridged tokens, waiting for L1->L2 message...`)
 

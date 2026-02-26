@@ -665,5 +665,71 @@
       },
       "artifactHash": "0x09435dd80881153362ad3cc047991e88c3c6ab8f530f89c59fb2bb5bdae6d8a7"
     }
+  },
+  "0.8.0": {
+    "adminAccount": {
+      "address": {
+        "testnet": "0x14e68149310aa4852ffc22d8c5be2b1f2a109f9700b8d2bd80b082bf6e92b369",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x17271b4686b358768e234f7bad2a39082e47b4d4fe2974e001509d5f39190525"
+    },
+    "webauthnModule": {
+      "address": {
+        "testnet": "0x13fa945a048fea6d6985476f4c31ba08d11250352793466cf662fab2c83c050b",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x05ccb90fc64ae3fa2537051294b6f6ae5bdf25d0aa896b603a30cc75e36dc286"
+    },
+    "obsidionAccount": {
+      "address": {
+        "testnet": "0x2fc103030b0d0d6b0fcd748cbcfb6d5aa0f3019837ba4cfd02c3a809872e7527",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x2dba33cda1fc61a8b6df6717d1e7dd64eb62568efa527fffbf3281526d1210fb"
+    },
+    "sponsorFPC": {
+      "address": {
+        "testnet": "0x101473f9c54ffb192d59f38888afa017a3cab627406b5f68f7c8d754ea191e18",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x1567ab82354ef746f99b1ea3362aae15e065311dd1fde75405a27279a551a0f0"
+    },
+    "tokenDripper": {
+      "address": {
+        "testnet": "0x253381c59f2d6005c54e908d504946f2dec54c1a1e5e11a618e880eec7eddb79",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x181de3ba88fefbce5969c06acb21cd6ff440a791a25bbc79fd48c3ad267839b8"
+    },
+    "USDC": {
+      "address": {
+        "testnet": "0x3014cc9639215af12063a90e3ed27c74d541d774bbac20cfd32a6d8a1f92eb29",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x18c2182eebd6c259ffce34e0ee207a483b07d19a5a5b86f25dbc591461d284ad"
+    },
+    "DAI": {
+      "address": {
+        "testnet": "0x1c95baeb515816925bb79703d368cda104ec4184045ace91f39380bf89d3207c",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x18c2182eebd6c259ffce34e0ee207a483b07d19a5a5b86f25dbc591461d284ad"
+    },
+    "WETH": {
+      "address": {
+        "testnet": "0x28f6d7f25214900a88ae019f60b3d2c94e6b9db1fa4cb27be9ef32831122be1b",
+        "mainnet": "",
+        "sandbox": ""
+      },
+      "artifactHash": "0x18c2182eebd6c259ffce34e0ee207a483b07d19a5a5b86f25dbc591461d284ad"
+    }
   }
 }

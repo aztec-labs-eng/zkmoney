@@ -1,6 +1,8 @@
 import { Fr } from '@aztec/foundation/curves/bn254';
 import type { PrivateExecutionStep } from '@aztec/stdlib/kernel';
-import { pack, Decoder } from 'msgpackr';
+import { Encoder, Decoder } from 'msgpackr';
+
+const encoder = new Encoder({ useRecords: false });
 
 export type RawExecutionStep = {
   functionName: string;
@@ -45,7 +47,7 @@ export function prepareStepsForNative(steps: PrivateExecutionStep[]): Uint8Array
     witnessMapBinary: (step.witness as any).__witnessBinary ?? witnessMapToBytes(step.witness),
     vk: step.vk,
   }));
-  return pack(rawSteps);
+  return encoder.pack(rawSteps);
 }
 
 export function parseBigEndianU32Array(buffer: Uint8Array): number[] {

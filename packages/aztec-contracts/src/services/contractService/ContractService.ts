@@ -21,7 +21,7 @@ import {
 } from "./types.js"
 import { DEFAULT_CONTRACTS, DEFAULT_CONTRACTS_NAME, networks } from "./constants.js"
 import { getHardcodedArtifact } from "./utils.js"
-import { type PXE } from "@aztec/pxe/server"
+import type { PXE } from "@aztec/pxe/client/lazy"
 
 let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = null
 
@@ -235,10 +235,10 @@ export class ContractService {
    */
   public async fetchAddressesForRegistry(): Promise<void> {
     // Skip registry fetch if using local/hardcoded artifacts
-    if (this.options.useHardcodedArtifact) {
-      console.log(`Skipping registry fetch - using local artifacts`)
-      return
-    }
+    // if (this.options.useHardcodedArtifact) {
+    //   console.log(`Skipping registry fetch - using local artifacts`)
+    //   return
+    // }
 
     if (this.fetchAddressPromise) {
       return await this.fetchAddressPromise

@@ -24,6 +24,7 @@ import {
   type PartialAddress,
   computeContractAddressFromInstance,
   getContractClassFromArtifact,
+  computeArtifactHash,
 } from '@aztec/stdlib/contract';
 import { SimulationError } from '@aztec/stdlib/errors';
 import type { AztecNode, PrivateKernelProver } from '@aztec/stdlib/interfaces/client';
@@ -618,7 +619,22 @@ export class PXE {
 
     if (artifact) {
       // If the user provides an artifact, validate it against the expected class id and register it
+      const artifactHash = await computeArtifactHash(artifact);
+      // console.log(`[PXE:registerContract] artifact.name=${artifact.name}`);
+      // console.log(`[PXE:registerContract] artifact.functions.length=${artifact.functions.length}`);
+      // for (const fn of artifact.functions) {
+      //   console.log(`[PXE:registerContract]   fn=${fn.name} type=${fn.functionType} bytecodeLen=${fn.bytecode.length}`);
+      // }
+      // console.log(`[PXE:registerContract] nonDispatchPublicFunctions.length=${artifact.nonDispatchPublicFunctions?.length ?? 'undefined'}`);
+      // console.log(`[PXE:registerContract] artifactHash=${artifactHash.toString()}`);
+
       const contractClass = await getContractClassFromArtifact(artifact);
+      // console.log(`[PXE:registerContract] computedClassId=${contractClass.id.toString()}`);
+      // console.log(`[PXE:registerContract] expectedClassId=${instance.currentContractClassId.toString()}`);
+      // console.log(`[PXE:registerContract] artifactHash=${contractClass.artifactHash.toString()}`);
+      // console.log(`[PXE:registerContract] privateFunctionsRoot=${contractClass.privateFunctionsRoot.toString()}`);
+      // console.log(`[PXE:registerContract] publicBytecodeCommitment=${contractClass.publicBytecodeCommitment.toString()}`);
+
       if (!contractClass.id.equals(instance.currentContractClassId)) {
         throw new Error(
           `Artifact does not match expected class id (computed ${contractClass.id} but instance refers to ${instance.currentContractClassId})`,

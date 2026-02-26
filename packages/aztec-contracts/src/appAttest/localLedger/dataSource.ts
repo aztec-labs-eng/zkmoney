@@ -1,7 +1,7 @@
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { NoteDao } from "@aztec/stdlib/note"
 import { NoteStatus } from "@aztec/stdlib/note"
-import type { PXE } from "@aztec/pxe/server"
+import type { PXE } from "@aztec/pxe/client/lazy"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { BlockNumber } from "@aztec/foundation/branded-types"
 import { createPublicClient, http, parseAbiItem, type Chain, type PublicClient } from "viem"

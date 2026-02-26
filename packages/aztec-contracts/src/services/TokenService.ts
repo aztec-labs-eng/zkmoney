@@ -502,7 +502,7 @@ export class TokenService extends ServiceBase {
     decimals: number,
     options?: MethodOptions<{
       minter?: AztecAddress
-      deployerAccount?: BaseAccount
+      deployerAccount?: Account
     }>,
   ): Promise<TokenContract> {
     await this.ensureContractsRegistered()
@@ -545,7 +545,7 @@ export class TokenService extends ServiceBase {
    */
   public async deployDripper(
     options?: MethodOptions<{
-      deployerAccount?: BaseAccount
+      deployerAccount?: Account
     }>,
   ): Promise<DripperContract> {
     await this.ensureContractsRegistered()
@@ -681,8 +681,8 @@ export class TokenService extends ServiceBase {
    * @param operation The operation name for error messaging
    */
   private assertPositiveAmount(amount: string | number | bigint, operation: string): void {
-    const numAmount = typeof amount === "bigint" ? amount : BigInt(amount)
-    if (numAmount <= 0n) {
+    const numAmount = typeof amount === "bigint" ? amount : Number(amount)
+    if (numAmount <= 0) {
       throw new Error(`${operation} amount must be greater than zero`)
     }
   }

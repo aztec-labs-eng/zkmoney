@@ -250,6 +250,9 @@ HybridBBRN::poseidon2Hash(const std::shared_ptr<ArrayBuffer>& inputs) {
   
   return Promise<std::shared_ptr<ArrayBuffer>>::async(
     [inputCopy = std::move(inputCopy)]() {
+      // NSLog(@"[HybridBBRN:poseidon2Hash] inputLen=%lu fields=%lu",
+      //       (unsigned long)inputCopy.size(), (unsigned long)(inputCopy.size() / 32));
+      
       auto result = makeBufferWithSize(32); // Fr = 32 bytes
       
       bool success = bb_poseidon2_hash(
@@ -257,8 +260,12 @@ HybridBBRN::poseidon2Hash(const std::shared_ptr<ArrayBuffer>& inputs) {
         result->data()
       );
       
+      // NSLog(@"[HybridBBRN:poseidon2Hash] success=%d", success);
+      
       if (!success) {
-        throw std::runtime_error(getLastError("bb_poseidon2_hash failed"));
+        std::string errMsg = getLastError("bb_poseidon2_hash failed");
+        NSLog(@"[HybridBBRN:poseidon2Hash] ERROR: %s", errMsg.c_str());
+        throw std::runtime_error(errMsg);
       }
       
       return result;

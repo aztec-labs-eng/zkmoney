@@ -9,7 +9,7 @@ import {
 import { publishContractClass } from "@aztec/aztec.js/deployment"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
-import { createPXE as createPXEServer } from "@aztec/pxe/server"
+// import { createPXE as createPXEServer } from "@aztec/pxe/server"
 import { ObsidionAccount } from "./ObsidionAccount.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/index.js"
 import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
@@ -121,9 +121,11 @@ export class ObsidionWallet extends BaseWallet {
     const rollupAddress = l1Contracts.rollupAddress
     pxeConfig.dataDirectory = `pxe-${rollupAddress}`
 
-    const pxe = isNodeJS()
-      ? await createPXEServer(node, pxeConfig, options)
-      : await createPXELazy(node, pxeConfig, options)
+    // const pxe = isNodeJS()
+    //   ? await createPXEServer(node, pxeConfig, options)
+    //   : await createPXELazy(node, pxeConfig, options)
+
+    const pxe = await createPXELazy(node, pxeConfig, options)
     return new ObsidionWallet(pxe, node)
   }
 
