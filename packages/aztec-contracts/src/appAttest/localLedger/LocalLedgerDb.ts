@@ -1,6 +1,6 @@
-// import { Fr } from "@aztec/foundation/curves/bn254"
-// import type { AztecAsyncKVStore, AztecAsyncMap } from "@aztec/kv-store/interfaces"
-// import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/foundation/curves/bn254"
+import type { AztecAsyncKVStore, AztecAsyncMap } from "@aztec/kv-store/interfaces"
+import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 import type { NoteLogSource } from "./dataSource.js"
 import {
@@ -31,9 +31,9 @@ import {
   type RehydrateResult,
 } from "./types.js"
 
-// // ---------------------------------------------------------------------------
-// // Helpers
-// // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 
 function annotationKey(noteHashInner: string): string {
   return noteHashInner
@@ -47,9 +47,9 @@ function depositKey(messageKey: string, messageLeafIndex: bigint | string): stri
   return `${messageKey}:${messageLeafIndex}`
 }
 
-// // ---------------------------------------------------------------------------
-// // LocalLedgerDb
-// // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// LocalLedgerDb
+// ---------------------------------------------------------------------------
 
 export interface LocalLedgerDbOpts {
   scope?: AztecAddress
@@ -77,16 +77,16 @@ export class LocalLedgerDb {
     this.deposits = store.openMap<string, DepositRecord>(`ll:deposits:${prefix}`)
   }
 
-//   // -----------------------------------------------------------------------
-//   // Internal helpers
-//   // -----------------------------------------------------------------------
+  // -----------------------------------------------------------------------
+  // Internal helpers
+  // -----------------------------------------------------------------------
 
-//   private async fetchNotes() {
-//     return this.noteSource.getNotes({
-//       token: this.opts.token!,
-//       scope: this.opts.scope!,
-//     })
-//   }
+  private async fetchNotes() {
+    return this.noteSource.getNotes({
+      token: this.opts.token!,
+      scope: this.opts.scope!,
+    })
+  }
 
   private async findNoteOrThrow(noteIndex: bigint) {
     const allNotes = await this.fetchNotes()
@@ -97,9 +97,9 @@ export class LocalLedgerDb {
     return note
   }
 
-//   // -----------------------------------------------------------------------
-//   // Receipts
-//   // -----------------------------------------------------------------------
+  // -----------------------------------------------------------------------
+  // Receipts
+  // -----------------------------------------------------------------------
 
   /** Store a receipt record. Idempotent for the same `noteHashInner`. */
   async upsertReceipt(receipt: ReceiptRecord): Promise<void> {
@@ -114,32 +114,8 @@ export class LocalLedgerDb {
   }
 
   // -----------------------------------------------------------------------
-  // Transaction records (sender-side outgoing transfer tracking)
+  // Annotations
   // -----------------------------------------------------------------------
-
-  /**
-   * Persist an outgoing transfer record. Called at send time (before mining)
-   * so the record survives app restarts. Idempotent for the same `recipientNoteHashInner`.
-   */
-  async recordOutgoingTransfer(record: TransactionRecord): Promise<void> {
-    TransactionRecordSchema.parse(record)
-    if (record.status !== TransferVerificationStatus.Pending) {
-      throw new Error(`recordOutgoingTransfer: expected status=pending, got ${record.status}`)
-    }
-    await this.transactions.set(transactionKey(record.recipientNoteHashInner), record)
-  }
-
-  async getTransactionRecord(
-    recipientNoteHashInner: string,
-  ): Promise<TransactionRecord | undefined> {
-    const raw = await this.transactions.getAsync(transactionKey(recipientNoteHashInner))
-    if (!raw) return undefined
-    return TransactionRecordSchema.parse(raw)
-  }
-
-//   // -----------------------------------------------------------------------
-//   // Annotations
-//   // -----------------------------------------------------------------------
 
   async getAnnotation(noteHashInner: string): Promise<NoteAnnotation | undefined> {
     const raw = await this.annotations.getAsync(annotationKey(noteHashInner))
@@ -193,8 +169,8 @@ export class LocalLedgerDb {
       )
     }
 
-//     const senderPubKey = pubKeyFromHex(receipt.senderPubKeyHex)
-//     const sig = ecdsaSigFromHex(receipt.ecdsaSigHex)
+    const senderPubKey = pubKeyFromHex(receipt.senderPubKeyHex)
+    const sig = ecdsaSigFromHex(receipt.ecdsaSigHex)
 
     const payload = buildReceiptPayload({
       noteHashInner: Fr.fromString(receipt.noteHashInner),
@@ -205,10 +181,10 @@ export class LocalLedgerDb {
       l1BlockNumber: BigInt(receipt.l1BlockNumber),
     })
 
-//     const sigValid = await verifyReceiptSignature(payload, senderPubKey, sig)
-//     if (!sigValid) {
-//       throw new Error("ECDSA P256 signature verification failed")
-//     }
+    const sigValid = await verifyReceiptSignature(payload, senderPubKey, sig)
+    if (!sigValid) {
+      throw new Error("ECDSA P256 signature verification failed")
+    }
 
     const hashValid = await verifySenderKeyHashConsistency(
       senderPubKey,
@@ -577,9 +553,9 @@ export class LocalLedgerDb {
     })
   }
 
-//   // -----------------------------------------------------------------------
-//   // Balance computation
-//   // -----------------------------------------------------------------------
+  // -----------------------------------------------------------------------
+  // Balance computation
+  // -----------------------------------------------------------------------
 
   /**
    * Recompute balances from source-of-truth state.
@@ -598,9 +574,9 @@ export class LocalLedgerDb {
     let authoritativeSpendable = 0n
     const seenAuth = new Set<string>()
 
-//     for (const note of allNotes) {
-//       if (note.status !== NoteLiveness.Active) continue
-//       uxSpendable += note.amount
+    for (const note of allNotes) {
+      if (note.status !== NoteLiveness.Active) continue
+      uxSpendable += note.amount
 
       if (seenAuth.has(note.noteHashInner)) continue
       const annotation = await this.annotations.getAsync(annotationKey(note.noteHashInner))
@@ -610,6 +586,6 @@ export class LocalLedgerDb {
       }
     }
 
-//     return { uxSpendable, authoritativeSpendable }
-//   }
-// }
+    return { uxSpendable, authoritativeSpendable }
+  }
+}

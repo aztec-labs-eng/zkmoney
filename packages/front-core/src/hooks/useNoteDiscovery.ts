@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from "react"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { NotesFilter } from "@aztec/stdlib/note"
+// import { NotesFilter } from "@aztec/stdlib/note"
 import {
   useAssetContext,
   useAccountContext,

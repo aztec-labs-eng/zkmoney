@@ -64,37 +64,33 @@ export const useIdentityRegistry = () => {
     }
   }, [identityRegistryService, obsidionAccount, obsidionWallet])
 
-  useEffect(() => {
-    const initIdentityRegistryService = async () => {
-      console.log("initIdentityRegistryService", obsidionWallet, obsidionDeployer, obsidionAccount)
-      if (!obsidionWallet || !obsidionDeployer) return
-
-      try {
-        const admin = obsidionDeployer
-
-        if (!admin) return
-
-        const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
-          DEFAULT_CONTRACTS.identityRegistry,
-        )
-        let identityRegistryService
-        if (!identityRegistryAddress) {
-          identityRegistryService = new IdentityRegistryService(obsidionWallet, admin)
-        } else {
-          identityRegistryService = new IdentityRegistryService(
-            obsidionWallet,
-            admin,
-            identityRegistryAddress,
-          )
-        }
-
-        setIdentityRegistryService(identityRegistryService)
-      } catch (error) {
-        console.error("Failed to initialize identity registry service", error)
-      }
-    }
-    initIdentityRegistryService()
-  }, [obsidionWallet, obsidionDeployer])
+  // useEffect(() => {
+  //   const initIdentityRegistryService = async () => {
+  // console.log("initIdentityRegistryService", obsidionWallet, obsidionDeployer, obsidionAccount)
+  // if (!obsidionWallet || !obsidionDeployer) return
+  // try {
+  //   const admin = obsidionDeployer
+  //   if (!admin) return
+  //   const identityRegistryAddress = await ContractService.getInstance().getContractAddress(
+  //     DEFAULT_CONTRACTS.identityRegistry,
+  //   )
+  //   let identityRegistryService
+  //   if (!identityRegistryAddress) {
+  //     identityRegistryService = new IdentityRegistryService(obsidionWallet, admin)
+  //   } else {
+  //     identityRegistryService = new IdentityRegistryService(
+  //       obsidionWallet,
+  //       admin,
+  //       identityRegistryAddress,
+  //     )
+  //   }
+  //   setIdentityRegistryService(identityRegistryService)
+  // } catch (error) {
+  //   console.error("Failed to initialize identity registry service", error)
+  // }
+  //   }
+  //   initIdentityRegistryService()
+  // }, [obsidionWallet, obsidionDeployer])
 
   const initZKPassport = useCallback(async () => {
     try {
@@ -196,14 +192,14 @@ export const useIdentityRegistry = () => {
   const checkOtherUserZkID = useCallback(
     async (address: string) => {
       if (!identityRegistryService || !address || !obsidionAccount) return false
-      try {
-        const aztecAddress = AztecAddress.fromString(address)
-        const result = await identityRegistryService.checkExistingzkID(aztecAddress)
-        return result
-      } catch (error) {
-        console.error("Error checking other user ZKID:", error)
-        return false
-      }
+      // try {
+      //   const aztecAddress = AztecAddress.fromString(address)
+      //   const result = await identityRegistryService.checkExistingzkID(aztecAddress)
+      //   return result
+      // } catch (error) {
+      //   console.error("Error checking other user ZKID:", error)
+      //   return false
+      // }
     },
     [identityRegistryService],
   )
@@ -217,21 +213,21 @@ export const useIdentityRegistry = () => {
         }
         const accountAddress = obsidionAccount.getAddress().toString()
         // Always check on-chain state to verify it actually exists
-        const existsOnChain = await identityRegistryService.checkExistingzkID(
-          obsidionAccount.getAddress(),
-        )
-        if (existsOnChain) {
-          // ZK ID exists on-chain, update local storage and UI
-          await IdentityStorage.get().saveIdentityToCache(accountAddress, true)
-          setZkIDAdded(true)
-          console.log("ZKPassport ID exists on-chain for current account")
-        } else {
-          // ZK ID doesn't exist on-chain, remove from local storage
-          await IdentityStorage.get().clearIdentityCache(accountAddress)
-          setZkIDAdded(false)
-          console.log("No ZKPassport ID found on-chain for current account")
-        }
-        return existsOnChain
+        // const existsOnChain = await identityRegistryService.checkExistingzkID(
+        //   obsidionAccount.getAddress(),
+        // )
+        // if (existsOnChain) {
+        //   // ZK ID exists on-chain, update local storage and UI
+        //   await IdentityStorage.get().saveIdentityToCache(accountAddress, true)
+        //   setZkIDAdded(true)
+        //   console.log("ZKPassport ID exists on-chain for current account")
+        // } else {
+        //   // ZK ID doesn't exist on-chain, remove from local storage
+        //   await IdentityStorage.get().clearIdentityCache(accountAddress)
+        //   setZkIDAdded(false)
+        //   console.log("No ZKPassport ID found on-chain for current account")
+        // }
+        // return existsOnChain
       } catch (error) {
         console.error("Error checking existing ZKPassport ID:", error)
         setZkIDAdded(false)
@@ -265,31 +261,31 @@ export const useIdentityRegistry = () => {
           await getEstTime(),
           identityRegistryService,
         )
-        const addZKID: IdentityTransactionResult = await identityRegistryService.add_zkID(
-          obsidionAccount,
-          contractProofData,
-          verificationStatus.zkID,
-          await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
-        )
-        const txHash = (await addZKID.txHash).toString()
-        transactionService.recordTransaction(newQueueId, txHash, IDAction.ADD, {
-          zkId: verificationStatus.zkID.toString(),
-        })
-        const txResult = await addZKID.txPromise
-        // Update status to completed
-        if (addZKID) {
-          // Update local cache
-          const accountAddress = obsidionAccount.getAddress().toString()
-          await IdentityStorage.get().saveIdentityToCache(
-            accountAddress,
-            true,
-            verificationStatus.zkID,
-          )
-          setZkIDAdded(true)
-          setError(null) // Clear any previous errors
-        }
-        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
-        setIsAddingZkID(false)
+        // const addZKID: IdentityTransactionResult = await identityRegistryService.add_zkID(
+        //   obsidionAccount,
+        //   contractProofData,
+        //   verificationStatus.zkID,
+        //   await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+        // )
+        // const txHash = (await addZKID.txHash).toString()
+        // transactionService.recordTransaction(newQueueId, txHash, IDAction.ADD, {
+        //   zkId: verificationStatus.zkID.toString(),
+        // })
+        // const txResult = await addZKID.txPromise
+        // // Update status to completed
+        // if (addZKID) {
+        //   // Update local cache
+        //   const accountAddress = obsidionAccount.getAddress().toString()
+        //   await IdentityStorage.get().saveIdentityToCache(
+        //     accountAddress,
+        //     true,
+        //     verificationStatus.zkID,
+        //   )
+        //   setZkIDAdded(true)
+        //   setError(null) // Clear any previous errors
+        // }
+        // transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+        // setIsAddingZkID(false)
         return true
       } catch (error) {
         console.error("Error adding ZKPassport ID to registry:", error)
@@ -338,30 +334,30 @@ export const useIdentityRegistry = () => {
           await getEstTime(),
           identityRegistryService,
         )
-        const removeZKID: IdentityTransactionResult =
-          await identityRegistryService.remove_zkID_with_address(
-            await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
-          )
-        console.log("ZKPassport ID removed from registry:", removeZKID)
-        const txHash = (await removeZKID.txHash).toString()
-        // Create transaction record
-        transactionService.recordTransaction(newQueueId, txHash, IDAction.REMOVE_ADDRESS, {})
-        const txResult = await removeZKID.txPromise
-        if (removeZKID) {
-          // Update local cache
-          const accountAddress = obsidionAccount.getAddress().toString()
-          await IdentityStorage.get().clearIdentityCache(accountAddress)
-          setZkIDAdded(false)
-          setRemovalSuccess(true)
-          setError(null) // Clear any previous errors
-          // Reset removal success message after 5 seconds
-          setTimeout(() => {
-            setRemovalSuccess(false)
-          }, 5000)
-        }
-        //wait till local state has been updated
-        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
-        setIsRemovingZkID(false)
+        // const removeZKID: IdentityTransactionResult =
+        //   await identityRegistryService.remove_zkID_with_address(
+        //     await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+        //   )
+        // console.log("ZKPassport ID removed from registry:", removeZKID)
+        // const txHash = (await removeZKID.txHash).toString()
+        // // Create transaction record
+        // transactionService.recordTransaction(newQueueId, txHash, IDAction.REMOVE_ADDRESS, {})
+        // const txResult = await removeZKID.txPromise
+        // if (removeZKID) {
+        //   // Update local cache
+        //   const accountAddress = obsidionAccount.getAddress().toString()
+        //   await IdentityStorage.get().clearIdentityCache(accountAddress)
+        //   setZkIDAdded(false)
+        //   setRemovalSuccess(true)
+        //   setError(null) // Clear any previous errors
+        //   // Reset removal success message after 5 seconds
+        //   setTimeout(() => {
+        //     setRemovalSuccess(false)
+        //   }, 5000)
+        // }
+        // //wait till local state has been updated
+        // transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+        // setIsRemovingZkID(false)
         return true
       } catch (error) {
         console.error("Error removing ZKPassport ID with address:", error)
@@ -404,43 +400,43 @@ export const useIdentityRegistry = () => {
           await getEstTime(),
           identityRegistryService,
         )
-        const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
-        if (transactionService && newQueueId && !identityRegistryAddress) {
-          transactionService.completeTransaction(
-            newQueueId,
-            QueueStatus.FAILED,
-            undefined,
-            "Identity registry not deployed yet",
-          )
-          setError("Identity registry not deployed yet")
-          setIsRemovingZkID(false)
-          return false
-        }
-        // Call the actual removal function with proof
-        const removeZKID = await identityRegistryService.remove_zkID_with_proof(
-          obsidionAccount,
-          contractProofData,
-          verificationStatus.zkID,
-          await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
-        )
-        console.log("ZKID removed from registry with proof:", removeZKID)
-        const txHash = (await removeZKID.txHash).toString()
-        // Create transaction record
-        transactionService.recordTransaction(newQueueId, txHash, IDAction.REMOVE_PROOF, {
-          zkId: verificationStatus.zkID.toString(),
-        })
-        const txResult = await removeZKID.txPromise
-        // Update status to completed
-        if (removeZKID) {
-          // Update local cache
-          const accountAddress = obsidionAccount.getAddress().toString()
-          await IdentityStorage.get().clearIdentityCache(accountAddress)
-          setZkIDAdded(false)
-          setRemovalSuccess(true)
-          setError(null) // Clear any previous errors
-        }
-        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
-        setIsRemovingZkID(false)
+        // const identityRegistryAddress = await identityRegistryService.getIdentityRegistry()
+        // if (transactionService && newQueueId && !identityRegistryAddress) {
+        //   transactionService.completeTransaction(
+        //     newQueueId,
+        //     QueueStatus.FAILED,
+        //     undefined,
+        //     "Identity registry not deployed yet",
+        //   )
+        //   setError("Identity registry not deployed yet")
+        //   setIsRemovingZkID(false)
+        //   return false
+        // }
+        // // Call the actual removal function with proof
+        // const removeZKID = await identityRegistryService.remove_zkID_with_proof(
+        //   obsidionAccount,
+        //   contractProofData,
+        //   verificationStatus.zkID,
+        //   await obsidionWallet?.getDefaultPaymentOptions(obsidionAccount.getAddress(), false),
+        // )
+        // console.log("ZKID removed from registry with proof:", removeZKID)
+        // const txHash = (await removeZKID.txHash).toString()
+        // // Create transaction record
+        // transactionService.recordTransaction(newQueueId, txHash, IDAction.REMOVE_PROOF, {
+        //   zkId: verificationStatus.zkID.toString(),
+        // })
+        // const txResult = await removeZKID.txPromise
+        // // Update status to completed
+        // if (removeZKID) {
+        //   // Update local cache
+        //   const accountAddress = obsidionAccount.getAddress().toString()
+        //   await IdentityStorage.get().clearIdentityCache(accountAddress)
+        //   setZkIDAdded(false)
+        //   setRemovalSuccess(true)
+        //   setError(null) // Clear any previous errors
+        // }
+        // transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+        // setIsRemovingZkID(false)
         return true
       } catch (error) {
         console.error("Error removing ZKPassport ID with proof:", error)

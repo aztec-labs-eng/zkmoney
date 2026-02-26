@@ -352,25 +352,25 @@ export class TransactionStore {
             const txHash = TxHash.fromString(tx.txHash)
             const receipt = await node.getTxReceipt(txHash)
 
-            // Update status based on receipt
-            if (receipt.status === TxStatus.SUCCESS) {
-              this.updateContractCallTransaction(
-                currentAccount,
-                tx.txHash,
-                TRANSACTION_STATUS.SUCCESS as "success",
-              )
-            } else if (
-              receipt.status === TxStatus.APP_LOGIC_REVERTED ||
-              receipt.status === TxStatus.TEARDOWN_REVERTED ||
-              receipt.status === TxStatus.BOTH_REVERTED ||
-              receipt.status === TxStatus.DROPPED
-            ) {
-              this.updateContractCallTransaction(
-                currentAccount,
-                tx.txHash,
-                TRANSACTION_STATUS.FAILED as "failed",
-              )
-            }
+            // // Update status based on receipt
+            // if (receipt.status === TxStatus.FINALIZED) {
+            //   this.updateContractCallTransaction(
+            //     currentAccount,
+            //     tx.txHash,
+            //     TRANSACTION_STATUS.SUCCESS as "success",
+            //   )
+            // } else if (
+            //   receipt.status === TxStatus.APP_LOGIC_REVERTED ||
+            //   receipt.status === TxStatus.TEARDOWN_REVERTED ||
+            //   receipt.status === TxStatus.BOTH_REVERTED ||
+            //   receipt.status === TxStatus.DROPPED
+            // ) {
+            //   this.updateContractCallTransaction(
+            //     currentAccount,
+            //     tx.txHash,
+            //     TRANSACTION_STATUS.FAILED as "failed",
+            //   )
+            // }
             // If still PENDING, leave it as is
           } catch (error) {
             // Transaction might not be found yet, which is normal for very recent transactions

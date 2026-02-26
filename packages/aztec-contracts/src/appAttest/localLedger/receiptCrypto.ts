@@ -1,48 +1,48 @@
-// import { Ecdsa, EcdsaSignature } from "@aztec/foundation/crypto/ecdsa"
-// import { Fr } from "@aztec/foundation/curves/bn254"
-// import { sha256 } from "@aztec/foundation/crypto/sha256"
-// import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
-// import type { Fieldable } from "@aztec/foundation/serialize"
+import { Ecdsa, EcdsaSignature } from "@aztec/foundation/crypto/ecdsa"
+import { Fr } from "@aztec/foundation/curves/bn254"
+import { sha256 } from "@aztec/foundation/crypto/sha256"
+import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
+import type { Fieldable } from "@aztec/foundation/serialize"
 
 const DOMAIN_SEPARATOR = Buffer.from("OBSIDION_RECEIPT_V2", "ascii")
 const CHANGE_DOMAIN = Buffer.from("OBSIDION_CHANGE_V1", "ascii")
 
-// // ---------------------------------------------------------------------------
-// // P256 mock signer
-// // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// P256 mock signer
+// ---------------------------------------------------------------------------
 
 export interface P256Signer {
   privateKey: Buffer // 32 bytes
   publicKey: Buffer // 64 bytes (x || y)
 }
 
-// const ecdsa = new Ecdsa("secp256r1")
+const ecdsa = new Ecdsa("secp256r1")
 
-// export async function createMockP256Signer(): Promise<P256Signer> {
-//   const privateKey = Fr.random().toBuffer()
-//   const publicKey = await ecdsa.computePublicKey(privateKey)
-//   return { privateKey, publicKey }
-// }
+export async function createMockP256Signer(): Promise<P256Signer> {
+  const privateKey = Fr.random().toBuffer()
+  const publicKey = await ecdsa.computePublicKey(privateKey)
+  return { privateKey, publicKey }
+}
 
-// // ---------------------------------------------------------------------------
-// // Key hashing helpers
-// // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Key hashing helpers
+// ---------------------------------------------------------------------------
 
-// export function computeSenderKeyHash(pubKey: Buffer): Promise<Fr> {
-//   return poseidon2Hash(packBytesToFields(pubKey))
-// }
+export function computeSenderKeyHash(pubKey: Buffer): Promise<Fr> {
+  return poseidon2Hash(packBytesToFields(pubKey))
+}
 
-// export function computeTpkMHash(...coords: Fieldable[]): Promise<Fr> {
-//   return poseidon2Hash(coords)
-// }
+export function computeTpkMHash(...coords: Fieldable[]): Promise<Fr> {
+  return poseidon2Hash(coords)
+}
 
-// export function computeUserId(tpkMHash: Fr, keyHash: Fr): Promise<Fr> {
-//   return poseidon2Hash([tpkMHash, keyHash])
-// }
+export function computeUserId(tpkMHash: Fr, keyHash: Fr): Promise<Fr> {
+  return poseidon2Hash([tpkMHash, keyHash])
+}
 
-// // ---------------------------------------------------------------------------
-// // Payload construction
-// // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Payload construction
+// ---------------------------------------------------------------------------
 
 function u128be(value: bigint): Buffer {
   const buf = Buffer.alloc(16)
@@ -97,92 +97,92 @@ export function buildReceiptPayload(fields: {
   ])
 }
 
-// // ---------------------------------------------------------------------------
-// // Signing (ECDSA secp256r1 / P256)
-// // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Signing (ECDSA secp256r1 / P256)
+// ---------------------------------------------------------------------------
 
 export async function signReceipt(payload: Buffer, privateKey: Buffer): Promise<EcdsaSignature> {
   const hash = sha256(payload)
   return ecdsa.constructSignature(hash, privateKey)
 }
 
-// // ---------------------------------------------------------------------------
-// // Verification
-// // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Verification
+// ---------------------------------------------------------------------------
 
-// export async function verifyReceiptSignature(
-//   payload: Buffer,
-//   pubKey: Buffer,
-//   sig: EcdsaSignature,
-// ): Promise<boolean> {
-//   const hash = sha256(payload)
-//   return ecdsa.verifySignature(hash, pubKey, sig)
-// }
+export async function verifyReceiptSignature(
+  payload: Buffer,
+  pubKey: Buffer,
+  sig: EcdsaSignature,
+): Promise<boolean> {
+  const hash = sha256(payload)
+  return ecdsa.verifySignature(hash, pubKey, sig)
+}
 
-// export async function verifySenderKeyHashConsistency(
-//   pubKey: Buffer,
-//   expectedHash: Fr,
-// ): Promise<boolean> {
-//   const computed = await computeSenderKeyHash(pubKey)
-//   return computed.equals(expectedHash)
-// }
+export async function verifySenderKeyHashConsistency(
+  pubKey: Buffer,
+  expectedHash: Fr,
+): Promise<boolean> {
+  const computed = await computeSenderKeyHash(pubKey)
+  return computed.equals(expectedHash)
+}
 
-// // ---------------------------------------------------------------------------
-// // Serialization helpers
-// // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Serialization helpers
+// ---------------------------------------------------------------------------
 
-// export function pubKeyToHex(pubKey: Buffer): string {
-//   return pubKey.toString("hex")
-// }
+export function pubKeyToHex(pubKey: Buffer): string {
+  return pubKey.toString("hex")
+}
 
-// export function pubKeyFromHex(hex: string): Buffer {
-//   return Buffer.from(hex, "hex")
-// }
+export function pubKeyFromHex(hex: string): Buffer {
+  return Buffer.from(hex, "hex")
+}
 
-// export function ecdsaSigToHex(sig: EcdsaSignature): string {
-//   return sig.toBuffer().toString("hex")
-// }
+export function ecdsaSigToHex(sig: EcdsaSignature): string {
+  return sig.toBuffer().toString("hex")
+}
 
-// export function ecdsaSigFromHex(hex: string): EcdsaSignature {
-//   return EcdsaSignature.fromBuffer(Buffer.from(hex, "hex"))
-// }
+export function ecdsaSigFromHex(hex: string): EcdsaSignature {
+  return EcdsaSignature.fromBuffer(Buffer.from(hex, "hex"))
+}
 
-// // ---------------------------------------------------------------------------
-// // Byte-safe Field packing (31 bytes per field to avoid modular reduction)
-// // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Byte-safe Field packing (31 bytes per field to avoid modular reduction)
+// ---------------------------------------------------------------------------
 
-// const BYTES_PER_FIELD = 31
+const BYTES_PER_FIELD = 31
 
-// function packBytesToFields(bytes: Buffer): Fr[] {
-//   const fields: Fr[] = []
-//   for (let i = 0; i < bytes.length; i += BYTES_PER_FIELD) {
-//     const chunk = bytes.subarray(i, Math.min(i + BYTES_PER_FIELD, bytes.length))
-//     const padded = Buffer.alloc(32)
-//     chunk.copy(padded, 32 - chunk.length)
-//     fields.push(Fr.fromBuffer(padded))
-//   }
-//   return fields
-// }
+function packBytesToFields(bytes: Buffer): Fr[] {
+  const fields: Fr[] = []
+  for (let i = 0; i < bytes.length; i += BYTES_PER_FIELD) {
+    const chunk = bytes.subarray(i, Math.min(i + BYTES_PER_FIELD, bytes.length))
+    const padded = Buffer.alloc(32)
+    chunk.copy(padded, 32 - chunk.length)
+    fields.push(Fr.fromBuffer(padded))
+  }
+  return fields
+}
 
-// function unpackFieldsToBytes(fields: Fr[], totalBytes: number): Buffer {
-//   const result = Buffer.alloc(totalBytes)
-//   let offset = 0
-//   for (const field of fields) {
-//     const buf = field.toBuffer()
-//     const chunkLen = Math.min(BYTES_PER_FIELD, totalBytes - offset)
-//     buf.copy(result, offset, 32 - chunkLen, 32)
-//     offset += chunkLen
-//   }
-//   return result
-// }
+function unpackFieldsToBytes(fields: Fr[], totalBytes: number): Buffer {
+  const result = Buffer.alloc(totalBytes)
+  let offset = 0
+  for (const field of fields) {
+    const buf = field.toBuffer()
+    const chunkLen = Math.min(BYTES_PER_FIELD, totalBytes - offset)
+    buf.copy(result, offset, 32 - chunkLen, 32)
+    offset += chunkLen
+  }
+  return result
+}
 
-// // ---------------------------------------------------------------------------
-// // Capsule encoding / decoding (Field-array transport)
-// // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Capsule encoding / decoding (Field-array transport)
+// ---------------------------------------------------------------------------
 
-// // pubkey_x(32) + pubkey_y(32) + sig_r(32) + sig_s(32) + sig_v(1) = 129 bytes
-// const CRYPTO_BLOB_LEN = 129
-// const CRYPTO_FIELD_COUNT = Math.ceil(CRYPTO_BLOB_LEN / BYTES_PER_FIELD) // 5
+// pubkey_x(32) + pubkey_y(32) + sig_r(32) + sig_s(32) + sig_v(1) = 129 bytes
+const CRYPTO_BLOB_LEN = 129
+const CRYPTO_FIELD_COUNT = Math.ceil(CRYPTO_BLOB_LEN / BYTES_PER_FIELD) // 5
 
 export interface DecodedReceiptEvent {
   noteHashInner: Fr

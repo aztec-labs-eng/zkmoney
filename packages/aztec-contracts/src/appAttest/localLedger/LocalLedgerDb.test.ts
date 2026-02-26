@@ -1,10 +1,10 @@
-// import "fake-indexeddb/auto"
+import "fake-indexeddb/auto"
 
-// import { Fr } from "@aztec/foundation/curves/bn254"
-// import { createLogger } from "@aztec/foundation/log"
-// import { AztecIndexedDBStore } from "@aztec/kv-store/indexeddb"
+import { Fr } from "@aztec/foundation/curves/bn254"
+import { createLogger } from "@aztec/foundation/log"
+import { AztecIndexedDBStore } from "@aztec/kv-store/indexeddb"
 
-// import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
 import { LocalLedgerDb } from "./LocalLedgerDb.js"
 import { FakeDataSource } from "./dataSource.js"
@@ -22,21 +22,16 @@ import {
   AuthoritativeStatus,
   NoteLiveness,
   ProvenanceType,
-  TransferVerificationStatus,
   VerificationStatus,
   type NoteFacts,
   type ReceiptRecord,
-  type TransactionRecord,
 } from "./types.js"
 
-// // ---------------------------------------------------------------------------
-// // Helpers
-// // ---------------------------------------------------------------------------
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
 
-// const logger = createLogger("test:local-ledger")
-
-/** Mock L1 block number used throughout unit tests. */
-const MOCK_L1_BLOCK = 42n
+const logger = createLogger("test:local-ledger")
 
 const MOCK_L1_BLOCK = 42n
 
@@ -62,7 +57,7 @@ async function buildSignedReceipt(opts: {
     l1BlockNumber,
   })
 
-//   const sig = await signReceipt(payload, opts.privateKey)
+  const sig = await signReceipt(payload, opts.privateKey)
 
   return {
     noteHashInner: opts.noteHashInner.toString(),
@@ -125,38 +120,24 @@ function makeNote(overrides: Partial<NoteFacts> & { noteIndex: bigint }): NoteFa
   }
 }
 
-function makeTxRecord(
-  overrides: Partial<TransactionRecord> & { recipientNoteHashInner: string },
-): TransactionRecord {
-  return {
-    txHash: Fr.random().toString(),
-    inputNoteHashes: [],
-    inputTotal: "100",
-    transferAmount: "50",
-    expectedChange: "50",
-    status: TransferVerificationStatus.Pending,
-    ...overrides,
-  }
-}
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
 
-// // ---------------------------------------------------------------------------
-// // Tests
-// // ---------------------------------------------------------------------------
+describe("LocalLedgerDb", () => {
+  let store: AztecIndexedDBStore
+  let noteSource: FakeDataSource
+  let db: LocalLedgerDb
 
-// describe("LocalLedgerDb", () => {
-//   let store: AztecIndexedDBStore
-//   let noteSource: FakeDataSource
-//   let db: LocalLedgerDb
+  beforeEach(async () => {
+    store = await AztecIndexedDBStore.open(logger, undefined, true)
+    noteSource = new FakeDataSource()
+    db = new LocalLedgerDb(store, noteSource)
+  })
 
-//   beforeEach(async () => {
-//     store = await AztecIndexedDBStore.open(logger, undefined, true)
-//     noteSource = new FakeDataSource()
-//     db = new LocalLedgerDb(store, noteSource)
-//   })
-
-//   afterEach(async () => {
-//     await store.delete()
-//   })
+  afterEach(async () => {
+    await store.delete()
+  })
 
   // =======================================================================
   // Receipt-gated incoming note tests
@@ -189,9 +170,9 @@ function makeTxRecord(
     await db.upsertReceipt(receipt)
     await db.markNoteAuthoritativeByReceipt({ noteIndex: 1n })
 
-//     const after = await db.computeBalances()
-//     expect(after.uxSpendable).toBe(500n)
-//     expect(after.authoritativeSpendable).toBe(500n)
+    const after = await db.computeBalances()
+    expect(after.uxSpendable).toBe(500n)
+    expect(after.authoritativeSpendable).toBe(500n)
 
     const annotation = await db.getAnnotation(noteHashInner.toString())
     expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
@@ -241,14 +222,11 @@ function makeTxRecord(
       "ECDSA P256 signature verification failed",
     )
 
-//     const balances = await db.computeBalances()
-//     expect(balances.authoritativeSpendable).toBe(0n)
-//   })
+    const balances = await db.computeBalances()
+    expect(balances.authoritativeSpendable).toBe(0n)
+  })
 
-  // -----------------------------------------------------------------------
-  // 3. Secondary binding enforcement (note_hash_inner mismatch)
-  // -----------------------------------------------------------------------
-  it("rejects receipt when note_hash_inner does not match", async () => {
+  it("rejects when no receipt exists for the note's noteHashInner", async () => {
     const sender = await createMockP256Signer()
     const receiptNoteHash = Fr.random()
     const actualNoteHash = Fr.random()
@@ -261,7 +239,6 @@ function makeTxRecord(
     })
     noteSource.addNote(note)
 
-    // Receipt binds to a *different* note_hash_inner
     const receipt = await buildSignedReceipt({
       noteHashInner: receiptNoteHash,
       amount,
@@ -277,49 +254,21 @@ function makeTxRecord(
   })
 
   it("marks a deposit note as authoritative by caller intent", async () => {
-    const note = makeNote({
-      noteIndex: 4n,
-      amount: 1000n,
-      receiptId: Fr.ZERO.toString(),
-    })
+    const note = makeNote({ noteIndex: 4n, amount: 1000n })
     noteSource.addNote(note)
 
-//     await db.markNoteAuthoritativeDeposit({ noteIndex: 4n })
+    await db.markNoteAuthoritativeDeposit({ noteIndex: 4n })
 
     const annotation = await db.getAnnotation(note.noteHashInner)
     expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
     expect(annotation?.provenanceType).toBe(ProvenanceType.Deposit)
 
-//     const balances = await db.computeBalances()
-//     expect(balances.uxSpendable).toBe(1000n)
-//     expect(balances.authoritativeSpendable).toBe(1000n)
-//   })
+    const balances = await db.computeBalances()
+    expect(balances.uxSpendable).toBe(1000n)
+    expect(balances.authoritativeSpendable).toBe(1000n)
+  })
 
-//   // -----------------------------------------------------------------------
-//   // 5. Change note
-//   // -----------------------------------------------------------------------
-//   it("marks a change note as authoritative", async () => {
-//     const note = makeNote({
-//       noteIndex: 5n,
-//       amount: 50n,
-//       receiptId: Fr.ZERO.toString(),
-//     })
-//     noteSource.addNote(note)
-
-//     await db.markNoteChangeNote({ noteIndex: 5n })
-
-//     const annotation = await db.getAnnotation(5n)
-//     expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
-//     expect(annotation?.provenanceType).toBe(ProvenanceType.ChangeDerived)
-
-//     const balances = await db.computeBalances()
-//     expect(balances.authoritativeSpendable).toBe(50n)
-//   })
-
-  // -----------------------------------------------------------------------
-  // 6. receipt_id dedupe (idempotent upsert)
-  // -----------------------------------------------------------------------
-  it("upserts the same receipt_id idempotently", async () => {
+  it("upserts the same noteHashInner idempotently", async () => {
     const sender = await createMockP256Signer()
     const noteHashInner = Fr.random()
 
@@ -331,8 +280,8 @@ function makeTxRecord(
       publicKey: sender.publicKey,
     })
 
-//     await db.upsertReceipt(receipt)
-//     await db.upsertReceipt(receipt)
+    await db.upsertReceipt(receipt)
+    await db.upsertReceipt(receipt)
 
     const stored = await db.getReceipt(noteHashInner.toString())
     expect(stored).toBeDefined()
@@ -345,19 +294,19 @@ function makeTxRecord(
     noteSource.addNote(note1)
     noteSource.addNote(note2)
 
-//     await db.markNoteAuthoritativeDeposit({ noteIndex: 10n })
-//     await db.markNoteAuthoritativeDeposit({ noteIndex: 11n })
+    await db.markNoteAuthoritativeDeposit({ noteIndex: 10n })
+    await db.markNoteAuthoritativeDeposit({ noteIndex: 11n })
 
-//     const before = await db.computeBalances()
-//     expect(before.uxSpendable).toBe(1000n)
-//     expect(before.authoritativeSpendable).toBe(1000n)
+    const before = await db.computeBalances()
+    expect(before.uxSpendable).toBe(1000n)
+    expect(before.authoritativeSpendable).toBe(1000n)
 
     noteSource.nullifyNote(10n)
 
-//     const after = await db.computeBalances()
-//     expect(after.uxSpendable).toBe(600n)
-//     expect(after.authoritativeSpendable).toBe(600n)
-//   })
+    const after = await db.computeBalances()
+    expect(after.uxSpendable).toBe(600n)
+    expect(after.authoritativeSpendable).toBe(600n)
+  })
 
   it("counts un-annotated notes in uxSpendable but not authoritativeSpendable", async () => {
     const annotated = makeNote({ noteIndex: 20n, amount: 300n })
@@ -365,12 +314,12 @@ function makeTxRecord(
     noteSource.addNote(annotated)
     noteSource.addNote(unannotated)
 
-//     await db.markNoteAuthoritativeDeposit({ noteIndex: 20n })
+    await db.markNoteAuthoritativeDeposit({ noteIndex: 20n })
 
-//     const balances = await db.computeBalances()
-//     expect(balances.uxSpendable).toBe(1000n)
-//     expect(balances.authoritativeSpendable).toBe(300n)
-//   })
+    const balances = await db.computeBalances()
+    expect(balances.uxSpendable).toBe(1000n)
+    expect(balances.authoritativeSpendable).toBe(300n)
+  })
 
   it("rejects receipt targeting a different recipient", async () => {
     const sender = await createMockP256Signer()
@@ -394,10 +343,10 @@ function makeTxRecord(
       publicKey: sender.publicKey,
     })
 
-//     const scopedDb = new LocalLedgerDb(store, noteSource, {
-//       recipientUserId: myUserId.toString(),
-//     })
-//     await scopedDb.upsertReceipt(receipt)
+    const scopedDb = new LocalLedgerDb(store, noteSource, {
+      recipientUserId: myUserId.toString(),
+    })
+    await scopedDb.upsertReceipt(receipt)
 
     await expect(scopedDb.markNoteAuthoritativeByReceipt({ noteIndex: 30n })).rejects.toThrow(
       "recipientUserId mismatch",
@@ -466,17 +415,29 @@ function makeTxRecord(
       verificationStatus: VerificationStatus.Pending,
     }
 
-//     await db.upsertReceipt(receipt)
+    await db.upsertReceipt(receipt)
 
     await expect(db.markNoteAuthoritativeByReceipt({ noteIndex: 32n })).rejects.toThrow(
       "pubkey ↔ senderKeyHash consistency check failed",
     )
   })
 
-  // -----------------------------------------------------------------------
-  // 12. receiptId cross-validation (note's embedded receiptId ≠ receipt)
-  // -----------------------------------------------------------------------
-  it("rejects receipt when note's embedded receiptId differs", async () => {
+  it("throws when receipt does not exist", async () => {
+    const note = makeNote({ noteIndex: 36n })
+    noteSource.addNote(note)
+
+    await expect(db.markNoteAuthoritativeByReceipt({ noteIndex: 36n })).rejects.toThrow(
+      "Receipt not found",
+    )
+  })
+
+  it("throws when note does not exist in NoteSource", async () => {
+    await expect(db.markNoteAuthoritativeByReceipt({ noteIndex: 999n })).rejects.toThrow(
+      "Note not found in NoteSource",
+    )
+  })
+
+  it("rejects annotating a note that already has a non-receipt annotation", async () => {
     const sender = await createMockP256Signer()
     const noteHashInner = Fr.random()
     const amount = 100n
@@ -490,10 +451,6 @@ function makeTxRecord(
 
     await db.markNoteAuthoritativeDeposit({ noteIndex: 37n })
 
-    // First: mark as deposit
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 37n })
-
-    // Now try receipt annotation — should fail because it's already annotated as deposit
     const receipt = await buildSignedReceipt({
       noteHashInner,
       amount,
@@ -508,10 +465,7 @@ function makeTxRecord(
     )
   })
 
-  // -----------------------------------------------------------------------
-  // 13. Replay: same receipt applied to two notes
-  // -----------------------------------------------------------------------
-  it("rejects using the same receipt for a second note", async () => {
+  it("silently succeeds when re-annotating the same note with receipt provenance", async () => {
     const sender = await createMockP256Signer()
     const noteHashInner = Fr.random()
     const amount = 100n
@@ -532,109 +486,543 @@ function makeTxRecord(
     })
     await db.upsertReceipt(receipt)
 
-//     // First note succeeds
-//     await db.markNoteAuthoritativeByReceipt({
-//       noteIndex: 34n,
-//       receiptId: receiptId.toString(),
-//     })
+    await db.markNoteAuthoritativeByReceipt({ noteIndex: 38n })
 
-//     // Second note with the same receiptId must fail
-//     await expect(
-//       db.markNoteAuthoritativeByReceipt({
-//         noteIndex: 35n,
-//         receiptId: receiptId.toString(),
-//       }),
-//     ).rejects.toThrow("Receipt already used")
-//   })
+    await expect(db.markNoteAuthoritativeByReceipt({ noteIndex: 38n })).resolves.toBeUndefined()
+  })
 
-//   // -----------------------------------------------------------------------
-//   // 14. Receipt not found
-//   // -----------------------------------------------------------------------
-//   it("throws when receipt does not exist", async () => {
-//     const note = makeNote({ noteIndex: 36n })
-//     noteSource.addNote(note)
+  it("deduplicates noteHashInner in authoritativeSpendable", async () => {
+    const sharedHash = Fr.random().toString()
+    const note1 = makeNote({ noteIndex: 210n, noteHashInner: sharedHash, amount: 500n })
+    const note2 = makeNote({ noteIndex: 211n, noteHashInner: sharedHash, amount: 500n })
+    noteSource.addNote(note1)
+    noteSource.addNote(note2)
 
-//     await expect(
-//       db.markNoteAuthoritativeByReceipt({
-//         noteIndex: 36n,
-//         receiptId: Fr.random().toString(),
-//       }),
-//     ).rejects.toThrow("Receipt not found")
-//   })
+    await db.markNoteAuthoritativeDeposit({ noteIndex: 210n })
 
-//   // -----------------------------------------------------------------------
-//   // 15. Note not found
-//   // -----------------------------------------------------------------------
-//   it("throws when note does not exist in NoteSource", async () => {
-//     const sender = await createMockP256Signer()
-//     const receiptId = Fr.random()
-//     const receipt = await buildSignedReceipt({
-//       receiptId,
-//       noteHashInner: Fr.random(),
-//       amount: 100n,
-//       recipientUserId: Fr.random(),
-//       privateKey: sender.privateKey,
-//       publicKey: sender.publicKey,
-//     })
-//     await db.upsertReceipt(receipt)
+    const balances = await db.computeBalances()
+    expect(balances.uxSpendable).toBe(1000n)
+    expect(balances.authoritativeSpendable).toBe(500n)
+  })
 
-//     await expect(
-//       db.markNoteAuthoritativeByReceipt({
-//         noteIndex: 999n,
-//         receiptId: receiptId.toString(),
-//       }),
-//     ).rejects.toThrow("Note not found in NoteSource")
-//   })
+  // =======================================================================
+  // Reorg handling
+  // =======================================================================
 
-//   // -----------------------------------------------------------------------
-//   // 16. Already-annotated note
-//   // -----------------------------------------------------------------------
-//   it("rejects annotating a note that already has an annotation", async () => {
-//     const sender = await createMockP256Signer()
-//     const receiptId1 = Fr.random()
-//     const receiptId2 = Fr.random()
-//     const noteHashInner = Fr.random()
-//     const amount = 100n
+  it("rollbackToBlock deletes annotations above the cutoff", async () => {
+    const noteA = makeNote({ noteIndex: 50n, amount: 100n, l2BlockNumber: 5 })
+    const noteB = makeNote({ noteIndex: 51n, amount: 200n, l2BlockNumber: 10 })
+    noteSource.addNote(noteA)
+    noteSource.addNote(noteB)
 
-//     const note = makeNote({
-//       noteIndex: 37n,
-//       noteHashInner: noteHashInner.toString(),
-//       amount,
-//       receiptId: receiptId1.toString(),
-//     })
-//     noteSource.addNote(note)
+    await db.markNoteAuthoritativeDeposit({ noteIndex: 50n })
+    await db.markNoteAuthoritativeDeposit({ noteIndex: 51n })
 
-//     // First receipt succeeds
-//     const receipt1 = await buildSignedReceipt({
-//       receiptId: receiptId1,
-//       noteHashInner,
-//       amount,
-//       recipientUserId: Fr.random(),
-//       privateKey: sender.privateKey,
-//       publicKey: sender.publicKey,
-//     })
-//     await db.upsertReceipt(receipt1)
-//     await db.markNoteAuthoritativeByReceipt({
-//       noteIndex: 37n,
-//       receiptId: receiptId1.toString(),
-//     })
+    expect(await db.getAnnotation(noteA.noteHashInner)).toBeDefined()
+    expect(await db.getAnnotation(noteB.noteHashInner)).toBeDefined()
 
-    // Second receipt on the same note must fail
-    const receipt2 = await buildSignedReceipt({
-      receiptId: receiptId2,
+    await db.rollbackToBlock(7)
+
+    expect(await db.getAnnotation(noteA.noteHashInner)).toBeDefined()
+    expect(await db.getAnnotation(noteB.noteHashInner)).toBeUndefined()
+  })
+
+  it("re-annotation succeeds after rollback + note reappears at new index", async () => {
+    const sender = await createMockP256Signer()
+    const noteHashInner = Fr.random()
+    const amount = 250n
+
+    const note = makeNote({
+      noteIndex: 60n,
+      noteHashInner: noteHashInner.toString(),
+      amount,
+      l2BlockNumber: 8,
+    })
+    noteSource.addNote(note)
+
+    const receipt = await buildSignedReceipt({
+      noteHashInner,
+      amount,
+      recipientUserId: Fr.random(),
+      privateKey: sender.privateKey,
+      publicKey: sender.publicKey,
+    })
+    await db.upsertReceipt(receipt)
+    await db.markNoteAuthoritativeByReceipt({ noteIndex: 60n })
+
+    expect(await db.getAnnotation(noteHashInner.toString())).toBeDefined()
+
+    noteSource.removeNote(60n)
+    await db.rollbackToBlock(7)
+
+    expect(await db.getAnnotation(noteHashInner.toString())).toBeUndefined()
+
+    const reappearedNote = makeNote({
+      noteIndex: 99n,
+      noteHashInner: noteHashInner.toString(),
+      amount,
+      l2BlockNumber: 9,
+    })
+    noteSource.addNote(reappearedNote)
+
+    await db.markNoteAuthoritativeByReceipt({ noteIndex: 99n })
+
+    const ann = await db.getAnnotation(noteHashInner.toString())
+    expect(ann?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
+    expect(ann?.decidedAtCheckpoint).toBe(9)
+  })
+
+  it("consecutive rollbacks correctly narrow surviving annotations", async () => {
+    const noteA = makeNote({ noteIndex: 70n, amount: 100n, l2BlockNumber: 3 })
+    const noteB = makeNote({ noteIndex: 71n, amount: 200n, l2BlockNumber: 8 })
+    const noteC = makeNote({ noteIndex: 72n, amount: 300n, l2BlockNumber: 10 })
+    noteSource.addNote(noteA)
+    noteSource.addNote(noteB)
+    noteSource.addNote(noteC)
+
+    await db.markNoteAuthoritativeDeposit({ noteIndex: 70n })
+    await db.markNoteAuthoritativeDeposit({ noteIndex: 71n })
+    await db.markNoteAuthoritativeDeposit({ noteIndex: 72n })
+
+    noteSource.simulateReorg(7)
+    await db.rollbackToBlock(7)
+
+    expect(await db.getAnnotation(noteA.noteHashInner)).toBeDefined()
+    expect(await db.getAnnotation(noteB.noteHashInner)).toBeUndefined()
+    expect(await db.getAnnotation(noteC.noteHashInner)).toBeUndefined()
+
+    noteSource.simulateReorg(4)
+    await db.rollbackToBlock(4)
+
+    expect(await db.getAnnotation(noteA.noteHashInner)).toBeDefined()
+
+    const bal = await db.computeBalances()
+    expect(bal.uxSpendable).toBe(100n)
+    expect(bal.authoritativeSpendable).toBe(100n)
+  })
+
+  it("un-nullified note retains its annotation after reorg", async () => {
+    const note = makeNote({ noteIndex: 80n, amount: 500n, l2BlockNumber: 3 })
+    noteSource.addNote(note)
+    await db.markNoteAuthoritativeDeposit({ noteIndex: 80n })
+
+    noteSource.nullifyNote(80n)
+
+    const midBal = await db.computeBalances()
+    expect(midBal.authoritativeSpendable).toBe(0n)
+
+    noteSource.reactivateNote(80n)
+    await db.rollbackToBlock(5)
+
+    const ann = await db.getAnnotation(note.noteHashInner)
+    expect(ann).toBeDefined()
+    expect(ann!.decidedAtCheckpoint).toBe(3)
+
+    const bal = await db.computeBalances()
+    expect(bal.uxSpendable).toBe(500n)
+    expect(bal.authoritativeSpendable).toBe(500n)
+  })
+
+  it("computeBalances works after note reappears at new index (same hash)", async () => {
+    const noteHash = Fr.random().toString()
+    const note = makeNote({
+      noteIndex: 90n,
+      noteHashInner: noteHash,
+      amount: 777n,
+      l2BlockNumber: 6,
+    })
+    noteSource.addNote(note)
+    await db.markNoteAuthoritativeDeposit({ noteIndex: 90n })
+
+    noteSource.removeNote(90n)
+    const reappeared = makeNote({
+      noteIndex: 91n,
+      noteHashInner: noteHash,
+      amount: 777n,
+      l2BlockNumber: 7,
+    })
+    noteSource.addNote(reappeared)
+
+    const bal = await db.computeBalances()
+    expect(bal.uxSpendable).toBe(777n)
+    expect(bal.authoritativeSpendable).toBe(777n)
+  })
+
+  it("receipts are not deleted by rollbackToBlock", async () => {
+    const sender = await createMockP256Signer()
+    const noteHashInner = Fr.random()
+    const receipt = await buildSignedReceipt({
       noteHashInner,
       amount: 100n,
       recipientUserId: Fr.random(),
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
-    await db.upsertReceipt(receipt2)
+    await db.upsertReceipt(receipt)
 
-//     await expect(
-//       db.markNoteAuthoritativeByReceipt({
-//         noteIndex: 37n,
-//         receiptId: receiptId2.toString(),
-//       }),
-//     ).rejects.toThrow("Note already annotated")
-//   })
-// })
+    await db.rollbackToBlock(0)
+
+    const stored = await db.getReceipt(noteHashInner.toString())
+    expect(stored).toBeDefined()
+    expect(stored!.noteHashInner).toBe(noteHashInner.toString())
+  })
+
+  // =======================================================================
+  // SenderChangeEvent-based change note annotation
+  // =======================================================================
+
+  describe("SenderChangeEvent change-note annotation", () => {
+    it("annotates a change note via valid sender-change event (txHash + noteRandomness match)", async () => {
+      const sender = await createMockP256Signer()
+      const noteRandomness = Fr.random()
+      const txHash = Fr.random().toString()
+
+      const changeNote = makeNote({
+        noteIndex: 300n,
+        amount: 50n,
+        l2BlockNumber: 5,
+        txHash,
+        noteRandomness: noteRandomness.toString(),
+      })
+      noteSource.addNote(changeNote)
+
+      const decoded = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 50n,
+        noteRandomness,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+
+      const result = await db.markChangeNoteAuthoritativeBySenderChangeEvent({
+        decoded,
+        meta: { txHash },
+      })
+
+      expect(result).toBeDefined()
+      expect(result!.noteIndex).toBe(300n)
+
+      const annotation = await db.getAnnotation(changeNote.noteHashInner)
+      expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
+      expect(annotation?.provenanceType).toBe(ProvenanceType.ChangeDerived)
+    })
+
+    it("selects correct note when multiple notes share same txHash but different noteRandomness", async () => {
+      const sender = await createMockP256Signer()
+      const txHash = Fr.random().toString()
+      const randomness1 = Fr.random()
+      const randomness2 = Fr.random()
+
+      const note1 = makeNote({
+        noteIndex: 310n,
+        amount: 30n,
+        l2BlockNumber: 5,
+        txHash,
+        noteRandomness: randomness1.toString(),
+      })
+      const note2 = makeNote({
+        noteIndex: 311n,
+        amount: 70n,
+        l2BlockNumber: 5,
+        txHash,
+        noteRandomness: randomness2.toString(),
+      })
+      noteSource.addNote(note1)
+      noteSource.addNote(note2)
+
+      const decoded = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 50n,
+        noteRandomness: randomness2,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+
+      const result = await db.markChangeNoteAuthoritativeBySenderChangeEvent({
+        decoded,
+        meta: { txHash },
+      })
+
+      expect(result).toBeDefined()
+      expect(result!.noteIndex).toBe(311n)
+
+      expect(await db.getAnnotation(note1.noteHashInner)).toBeUndefined()
+      expect(await db.getAnnotation(note2.noteHashInner)).toBeDefined()
+    })
+
+    it("rejects sender-change event with invalid signature", async () => {
+      const realSender = await createMockP256Signer()
+      const wrongSender = await createMockP256Signer()
+      const noteRandomness = Fr.random()
+      const txHash = Fr.random().toString()
+
+      const changeNote = makeNote({
+        noteIndex: 320n,
+        amount: 50n,
+        l2BlockNumber: 5,
+        txHash,
+        noteRandomness: noteRandomness.toString(),
+      })
+      noteSource.addNote(changeNote)
+
+      // Sign with wrong key but attach real sender's pubkey
+      const decoded = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 50n,
+        noteRandomness,
+        privateKey: wrongSender.privateKey,
+        publicKey: realSender.publicKey,
+      })
+
+      await expect(
+        db.markChangeNoteAuthoritativeBySenderChangeEvent({
+          decoded,
+          meta: { txHash },
+        }),
+      ).rejects.toThrow("SenderChangeEvent ECDSA P256 signature verification failed")
+    })
+
+    it("returns undefined when no matching note exists yet (pending)", async () => {
+      const sender = await createMockP256Signer()
+      const noteRandomness = Fr.random()
+
+      const decoded = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 50n,
+        noteRandomness,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+
+      const result = await db.markChangeNoteAuthoritativeBySenderChangeEvent({
+        decoded,
+        meta: { txHash: Fr.random().toString() },
+      })
+
+      expect(result).toBeUndefined()
+    })
+
+    it("is idempotent when re-annotating with ChangeDerived provenance", async () => {
+      const sender = await createMockP256Signer()
+      const noteRandomness = Fr.random()
+      const txHash = Fr.random().toString()
+
+      const changeNote = makeNote({
+        noteIndex: 330n,
+        amount: 50n,
+        l2BlockNumber: 5,
+        txHash,
+        noteRandomness: noteRandomness.toString(),
+      })
+      noteSource.addNote(changeNote)
+
+      const decoded = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 50n,
+        noteRandomness,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+
+      await db.markChangeNoteAuthoritativeBySenderChangeEvent({ decoded, meta: { txHash } })
+
+      const result2 = await db.markChangeNoteAuthoritativeBySenderChangeEvent({
+        decoded,
+        meta: { txHash },
+      })
+      expect(result2).toBeDefined()
+    })
+  })
+
+  // =======================================================================
+  // Full reload rehydration
+  // =======================================================================
+
+  describe("rehydrateSenderChangeNotes", () => {
+    it("annotates change notes from a batch of sender events (simulating full reload)", async () => {
+      const sender = await createMockP256Signer()
+      const txHash1 = Fr.random().toString()
+      const txHash2 = Fr.random().toString()
+      const randomness1 = Fr.random()
+      const randomness2 = Fr.random()
+
+      const note1 = makeNote({
+        noteIndex: 400n,
+        amount: 50n,
+        l2BlockNumber: 5,
+        txHash: txHash1,
+        noteRandomness: randomness1.toString(),
+      })
+      const note2 = makeNote({
+        noteIndex: 401n,
+        amount: 30n,
+        l2BlockNumber: 6,
+        txHash: txHash2,
+        noteRandomness: randomness2.toString(),
+      })
+      noteSource.addNote(note1)
+      noteSource.addNote(note2)
+
+      const event1 = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 50n,
+        noteRandomness: randomness1,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+      const event2 = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 70n,
+        noteRandomness: randomness2,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+
+      const result = await db.rehydrateSenderChangeNotes({
+        events: [
+          { decoded: event1, meta: { txHash: txHash1, l2BlockNumber: 5 } },
+          { decoded: event2, meta: { txHash: txHash2, l2BlockNumber: 6 } },
+        ],
+      })
+
+      expect(result.annotated).toBe(2)
+      expect(result.pending).toBe(0)
+      expect(result.failed).toBe(0)
+
+      expect(await db.getAnnotation(note1.noteHashInner)).toBeDefined()
+      expect(await db.getAnnotation(note2.noteHashInner)).toBeDefined()
+    })
+
+    it("counts events as pending when notes haven't synced yet", async () => {
+      const sender = await createMockP256Signer()
+      const decoded = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 50n,
+        noteRandomness: Fr.random(),
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+
+      const result = await db.rehydrateSenderChangeNotes({
+        events: [{ decoded, meta: { txHash: Fr.random().toString(), l2BlockNumber: 5 } }],
+      })
+
+      expect(result.annotated).toBe(0)
+      expect(result.pending).toBe(1)
+      expect(result.failed).toBe(0)
+    })
+
+    it("counts events as failed when signature is invalid", async () => {
+      const sender = await createMockP256Signer()
+      const wrongSigner = await createMockP256Signer()
+      const noteRandomness = Fr.random()
+      const txHash = Fr.random().toString()
+
+      const changeNote = makeNote({
+        noteIndex: 410n,
+        amount: 50n,
+        txHash,
+        noteRandomness: noteRandomness.toString(),
+      })
+      noteSource.addNote(changeNote)
+
+      const decoded = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 50n,
+        noteRandomness,
+        privateKey: wrongSigner.privateKey,
+        publicKey: sender.publicKey,
+      })
+
+      const result = await db.rehydrateSenderChangeNotes({
+        events: [{ decoded, meta: { txHash, l2BlockNumber: 5 } }],
+      })
+
+      expect(result.annotated).toBe(0)
+      expect(result.pending).toBe(0)
+      expect(result.failed).toBe(1)
+    })
+  })
+
+  // =======================================================================
+  // Per-tx value-conservation audit
+  // =======================================================================
+
+  describe("auditTxConservation", () => {
+    it("passes when spent inputs == transfers + change", async () => {
+      const sender = await createMockP256Signer()
+      const txHash = Fr.random().toString()
+      const randomness = Fr.random()
+      const inputNullifier = Fr.random().toString()
+
+      const inputNote = makeNote({
+        noteIndex: 500n,
+        amount: 100n,
+        status: NoteLiveness.Nullified,
+        siloedNullifier: inputNullifier,
+      })
+      const changeNote = makeNote({
+        noteIndex: 501n,
+        amount: 50n,
+        txHash,
+        noteRandomness: randomness.toString(),
+      })
+      noteSource.addNote(inputNote)
+      noteSource.addNote(changeNote)
+
+      const decoded = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 50n,
+        noteRandomness: randomness,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+
+      await expect(
+        db.auditTxConservation({
+          txHash,
+          senderEvents: [{ decoded }],
+          txNullifiers: [inputNullifier],
+        }),
+      ).resolves.toBeUndefined()
+    })
+
+    it("throws when conservation is violated", async () => {
+      const sender = await createMockP256Signer()
+      const txHash = Fr.random().toString()
+      const randomness = Fr.random()
+      const inputNullifier = Fr.random().toString()
+
+      const inputNote = makeNote({
+        noteIndex: 510n,
+        amount: 100n,
+        status: NoteLiveness.Nullified,
+        siloedNullifier: inputNullifier,
+      })
+      const inflatedChangeNote = makeNote({
+        noteIndex: 511n,
+        amount: 999n,
+        txHash,
+        noteRandomness: randomness.toString(),
+      })
+      noteSource.addNote(inputNote)
+      noteSource.addNote(inflatedChangeNote)
+
+      const decoded = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 50n,
+        noteRandomness: randomness,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+
+      await expect(
+        db.auditTxConservation({
+          txHash,
+          senderEvents: [{ decoded }],
+          txNullifiers: [inputNullifier],
+        }),
+      ).rejects.toThrow("Conservation violation")
+    })
+  })
+})
