@@ -1,5 +1,5 @@
-import { bytesToHex, hexToBytes } from "@noble/hashes/utils"
-import { sha256, sha256ToField } from "@aztec/foundation/crypto/sha256"
+import { hexToBytes } from "@noble/hashes/utils"
+import { sha256ToField } from "@aztec/foundation/crypto/sha256"
 import { keccak256 } from "@aztec/foundation/crypto/keccak"
 
 import { DOMAIN_MAGIC } from "./constants.js"

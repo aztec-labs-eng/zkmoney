@@ -24,6 +24,7 @@ import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { sendEmptyTxs } from "@obsidion/sdk"
 import type { BaseAccount } from "@aztec/aztec.js/account"
+import type { FieldLike } from "@aztec/aztec.js/abi"
 
 /**
  * Configuration for L2Claimer
@@ -121,19 +122,8 @@ export class L2Claimer {
       new Fr(params.messageLeafIndex),
     )
     const fields = message.toFields()
-    const rawBytes = Buffer.concat(fields.map(f => f.toBuffer()))
+    const rawBytes = Buffer.concat(fields.map((f) => f.toBuffer()))
     const hash = message.hash()
-    console.log(`L1→L2 message hash inputs:`)
-    console.log(`  portal (L1 sender):  ${this.config.portalAddress}`)
-    console.log(`  chainId:             ${this.config.l1ChainId}`)
-    console.log(`  bridge (L2 actor):   ${this.config.bridgeAddress.toString()}`)
-    console.log(`  rollupVersion:       ${nodeInfo.rollupVersion}`)
-    console.log(`  contentHash:         ${contentHash}`)
-    console.log(`  secretHash:          ${CONSTANT_SECRET_HASH}`)
-    console.log(`  leafIndex:           ${params.messageLeafIndex}`)
-    console.log(`  raw bytes (224):     0x${rawBytes.toString('hex')}`)
-    console.log(`  => computed hash:    ${hash.toString()}`)
-    console.log(`  L1 key to match:     (from DepositToAztec event above)`)
     return hash
   }
 
@@ -185,12 +175,14 @@ export class L2Claimer {
    * @param feePaymentMethod - Optional fee payment method
    * @returns Transaction receipt
    */
-  async claimPrivate(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
-    this.logger.info(`Claiming ${params.amount} tokens to private balance`)
-    this.logger.info(`  Recipient: ${params.recipient.toString()}`)
-    this.logger.info(`  Derivation index: ${params.derivationIndex}`)
-    this.logger.info(`  Message leaf index: ${params.messageLeafIndex}`)
-
+  async claimPrivate(
+    params: ClaimParams,
+    commitment: FieldLike,
+    fromClaimable: bigint,
+    untilClaimable: bigint,
+    registryAddress: AztecAddress,
+    feePaymentMethod?: FeePaymentMethod,
+  ): Promise<TxReceipt> {
     // Wait for message to be consumable
     await this.waitForMessageConsumable(params)
 
@@ -203,19 +195,30 @@ export class L2Claimer {
       fee: feePaymentMethod ? { paymentMethod: feePaymentMethod } : undefined,
     }
 
+    const interaction = bridge.methods.claim_private(
+      this.config.tokenAddress,
+      EthAddress.fromString(this.config.portalAddress),
+      new Fr(this.config.l1ChainId),
+      params.recipient,
+      params.amount,
+      params.derivationIndex,
+      new Fr(params.messageLeafIndex),
+      commitment,
+      fromClaimable,
+      untilClaimable,
+      registryAddress,
+    )
+
+    const profile = await interaction.profile({
+      from: this.adminAccount.getAddress(),
+      profileMode: "gates",
+      skipProofGeneration: true,
+    })
+    console.log("profile", profile)
+
     // Execute claim with token/portal/l1_chain_id from config
     // These are verified against stored config via enqueued public call
-    const tx = await bridge.methods
-      .claim_private(
-        this.config.tokenAddress,
-        EthAddress.fromString(this.config.portalAddress),
-        new Fr(this.config.l1ChainId),
-        params.recipient,
-        params.amount,
-        params.derivationIndex,
-        new Fr(params.messageLeafIndex),
-      )
-      .send(sendOptions)
+    const tx = await interaction.send(sendOptions)
 
     console.log("tx", tx)
 

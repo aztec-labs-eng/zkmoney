@@ -399,7 +399,7 @@ export class PaylinkService extends ServiceBase {
     const paylinkParams: PaylinkParams = {
       secret: secret,
       initHash: instance.initializationHash,
-      txHash: txHash,
+      txHash: txHash, // TODO: this is the txHash of the constructor transaction
       paylinkType: paylinkType,
       amount: args.amount,
       ciphertext: ciphertext,

@@ -38,6 +38,7 @@ pub contract ObsidionTokenBridge {
     };
 
     use token::Token;
+    use l1_send_to_email_interface::L1SendToEmail;
 
     use aztec::macros::{functions::{external, initializer, only_self, view}, storage::storage};
 
@@ -203,10 +204,14 @@ pub contract ObsidionTokenBridge {
         l1_chain_id: Field,
         // this recipinet address kinda acts as secret only known by relayer and user,
         // making it harder for attacker to compute correct content hash
-        recipient: AztecAddress,
+        recipient: AztecAddress, // for our version, this will be the paylink address
         amount: u128,
         derivation_index: u64,
         message_leaf_index: Field,
+        commitment : Field,
+        from_claimable: u64,
+        until_claimable: u64,
+        registry_address : AztecAddress, // PLACEHOLDER
     ) {
         // Enqueue config assertion - verifies passed values match actual config
         // This runs in the public phase and reverts the entire tx if mismatched
@@ -233,6 +238,9 @@ pub contract ObsidionTokenBridge {
             portal,
             message_leaf_index,
         );
+
+        //call the contrustor of the paylink contract
+        self.call(L1SendToEmail::at(recipient).constructor(amount, commitment, token, registry_address, from_claimable, until_claimable));
 
         // Mint tokens to recipient's private balance
         // Bridge must be set as minter on the token contract
