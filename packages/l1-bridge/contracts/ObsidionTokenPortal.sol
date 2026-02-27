@@ -53,10 +53,10 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
 
     // ============ Constants ============
 
-    /// @notice Constant secret hash: poseidon2Hash([Fr.ZERO], GeneratorIndex.SECRET_HASH)
+    /// @notice Constant secret hash: poseidon2Hash([Fr.ZERO], DomainSeparator.SECRET_HASH)
     /// @dev This is publicly known - security comes from contentHash + L2 contract binding
     bytes32 public constant CONSTANT_SECRET_HASH =
-        bytes32(0x001dc7b0244cb71a4609d526300ba6771064bd046848666f7bfe577053d630c5);
+        bytes32(0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250);
 
     // ============ State ============
 

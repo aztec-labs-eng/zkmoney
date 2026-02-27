@@ -323,9 +323,9 @@ Custom L1 portal using the NO_SECRET design:
 ```solidity
 // From packages/l1-bridge/contracts/ObsidionTokenPortal.sol
 
-/// @notice Constant secret hash: poseidon2Hash([Fr.ZERO], GeneratorIndex.SECRET_HASH)
+/// @notice Constant secret hash: poseidon2Hash([Fr.ZERO], DomainSeparator.SECRET_HASH)
 bytes32 public constant CONSTANT_SECRET_HASH =
-    bytes32(0x001dc7b0244cb71a4609d526300ba6771064bd046848666f7bfe577053d630c5);
+    bytes32(0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250);
 
 function depositToAztec(bytes32 _recipientHash, uint256 _amount)
     external
@@ -535,54 +535,58 @@ Solution:
 
 ## Comparison: Obsidion vs Traditional Bridges
 
-This section compares Obsidion's NO_SECRET relayer-assisted model with traditional secret-based bridges
-(like standard Aztec TokenPortal or Holonym-style bridges).
+This section compares Obsidion's NO_SECRET relayer-assisted model with traditional secret-based
+bridges (like standard Aztec TokenPortal or Holonym-style bridges).
 
 ### Privacy & Security Dimensions
 
-| Aspect | Obsidion (NO_SECRET) | Traditional (Secret-based) |
-|--------|---------------------|---------------------------|
-| **Who knows recipient?** | Relayer (trusted party) | Only user |
-| **Who knows amount?** | Relayer + L1 observers | L1 observers |
-| **L1 deposit linkability** | Linkable if same EOA | Unlinkable (different secrets) |
-| **L1→L2 correlation** | Relayer can correlate | Only user can correlate |
-| **recipientHash on L1** | Hidden (can't reverse) | N/A (uses secretHash instead) |
+| Aspect                     | Obsidion (NO_SECRET)    | Traditional (Secret-based)     |
+| -------------------------- | ----------------------- | ------------------------------ |
+| **Who knows recipient?**   | Relayer (trusted party) | Only user                      |
+| **Who knows amount?**      | Relayer + L1 observers  | L1 observers                   |
+| **L1 deposit linkability** | Linkable if same EOA    | Unlinkable (different secrets) |
+| **L1→L2 correlation**      | Relayer can correlate   | Only user can correlate        |
+| **recipientHash on L1**    | Hidden (can't reverse)  | N/A (uses secretHash instead)  |
 
 ### UX & Operational Dimensions
 
-| Aspect | Obsidion (NO_SECRET) | Traditional (Secret-based) |
-|--------|---------------------|---------------------------|
-| **Secret management** | None | Generate, store, backup, never lose |
-| **Claim process** | Automatic (relayer) | Manual (user) |
-| **User must be online?** | No (after setup) | Yes (to generate secretHash, then to claim) |
-| **Gas costs** | Sponsored (L1 + L2) | User pays |
-| **Deposit-to-balance latency** | Fast (automated) | Variable (user-dependent) |
+| Aspect                         | Obsidion (NO_SECRET) | Traditional (Secret-based)                  |
+| ------------------------------ | -------------------- | ------------------------------------------- |
+| **Secret management**          | None                 | Generate, store, backup, never lose         |
+| **Claim process**              | Automatic (relayer)  | Manual (user)                               |
+| **User must be online?**       | No (after setup)     | Yes (to generate secretHash, then to claim) |
+| **Gas costs**                  | Sponsored (L1 + L2)  | User pays                                   |
+| **Deposit-to-balance latency** | Fast (automated)     | Variable (user-dependent)                   |
 
 ### Risk & Trust Dimensions
 
-| Aspect | Obsidion (NO_SECRET) | Traditional (Secret-based) |
-|--------|---------------------|---------------------------|
-| **Trust assumption** | Relayer won't censor/delay (can't steal) | Trust no one (self-custody) |
-| **Funds at risk if...** | Relayer offline → stuck (recoverable) | Secret lost → **funds lost forever** |
-| **Frontrunning protection** | Dual-layer (l2Actor + contentHash) | Secret (only holder claims) |
-| **Recovery** | User has L1 key + can derive recipientHash | User has secret → always works |
-| **MEV exposure** | Lower (relayer controls timing) | Higher (user-submitted claim) |
+| Aspect                      | Obsidion (NO_SECRET)                       | Traditional (Secret-based)           |
+| --------------------------- | ------------------------------------------ | ------------------------------------ |
+| **Trust assumption**        | Relayer won't censor/delay (can't steal)   | Trust no one (self-custody)          |
+| **Funds at risk if...**     | Relayer offline → stuck (recoverable)      | Secret lost → **funds lost forever** |
+| **Frontrunning protection** | Dual-layer (l2Actor + contentHash)         | Secret (only holder claims)          |
+| **Recovery**                | User has L1 key + can derive recipientHash | User has secret → always works       |
+| **MEV exposure**            | Lower (relayer controls timing)            | Higher (user-submitted claim)        |
 
 ### Additional Considerations
 
 **Censorship resistance:**
+
 - Obsidion: Relayer could censor/delay claims (but funds aren't lost)
 - Traditional: User has full control, no censorship possible
 
 **Auditability:**
+
 - Obsidion: Relayer can audit all flows (for compliance if needed)
 - Traditional: Fully anonymous (harder for compliance)
 
 **Scalability:**
+
 - Obsidion: Relayer is bottleneck but can batch/optimize
 - Traditional: Each user independent, no bottleneck
 
 **Wallet requirements:**
+
 - Obsidion: Any wallet can send to deposit address (even CEX withdrawals!)
 - Traditional: Wallet must support secret generation + Aztec claiming
 
@@ -625,8 +629,8 @@ combining both signatures into one:
 ### 6. Deposit From EVM L2s (Auto-Sweep → Bridge to L1 → Aztec)
 
 Extend the relayer + EIP-7702 “delegated EOA” pattern to supported **EVM L2s** (starting with
-Arbitrum/Base): users send funds to the **same deposit address** on L2, the L2 relayer auto-sweeps to
-bridge **L2→L1** back to that same address, and then the existing L1 relayer completes the
+Arbitrum/Base): users send funds to the **same deposit address** on L2, the L2 relayer auto-sweeps
+to bridge **L2→L1** back to that same address, and then the existing L1 relayer completes the
 L1→Aztec flow.
 
 See `DEPOSIT-FROM-L2.md`.

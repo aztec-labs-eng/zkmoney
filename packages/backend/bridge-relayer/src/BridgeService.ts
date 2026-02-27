@@ -344,6 +344,8 @@ export class BridgeService extends ServiceContractBase {
     this.serviceLogger.info(`Sweep complete: ${result.txHash}`)
     this.serviceLogger.info(`  Amount swept: ${result.amount}`)
     this.serviceLogger.info(`  Message leaf index: ${result.messageLeafIndex}`)
+    console.log(`[sweep] L1 message key (DepositToAztec.key): ${result.messageKey}`)
+    console.log(`[sweep] Message leaf index: ${result.messageLeafIndex}`)
 
     return result
   }

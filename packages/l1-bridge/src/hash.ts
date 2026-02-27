@@ -1,39 +1,23 @@
-import { sha256 } from "@noble/hashes/sha256"
-import { keccak_256 } from "@noble/hashes/sha3"
 import { bytesToHex, hexToBytes } from "@noble/hashes/utils"
-import type { Fr } from "@aztec/aztec.js/fields"
+import { sha256, sha256ToField } from "@aztec/foundation/crypto/sha256"
+import { keccak256 } from "@aztec/foundation/crypto/keccak"
 
 import { DOMAIN_MAGIC } from "./constants.js"
 
 /**
  * Constant secret hash for NO_SECRET design
- * This is poseidon2Hash([Fr.ZERO], GeneratorIndex.SECRET_HASH) - publicly known
+ * This is poseidon2Hash([Fr.ZERO], DomainSeparator.SECRET_HASH) - publicly known
  * Computed using Aztec's computeSecretHash(Fr.ZERO) which uses Poseidon2
  * Security comes from contentHash verification, not secret knowledge
  */
 export const CONSTANT_SECRET_HASH =
-  "0x001dc7b0244cb71a4609d526300ba6771064bd046848666f7bfe577053d630c5" as const
+  "0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250" as const
 
 /**
  * Constant secret preimage for L2 claim
  * Aztec protocol internally computes hash(0) to verify against secretHash
  */
 export const CONSTANT_SECRET = 0n
-
-/**
- * Compute sha256 hash and convert to Aztec Field (< 2^254)
- * Matches the Solidity and Noir implementations
- *
- * @param data The data to hash
- * @returns The hash as a hex string (with 0x prefix), with top byte cleared
- */
-export function sha256ToField(data: Uint8Array): `0x${string}` {
-  const hash = sha256(data)
-  // Clear top byte (make it < 2^248 for Field compatibility)
-  // This matches Aztec's pattern: prepend a zero byte to bytes31(sha256)
-  hash[0] = 0
-  return `0x${bytesToHex(hash)}` as `0x${string}`
-}
 
 /**
  * Compute recipientHash with domain separator for collision resistance
@@ -75,7 +59,7 @@ export function computeRecipientHash(
   const indexBytes = bigIntToBytes(derivationIndex, 8)
   data.set(indexBytes, 76)
 
-  return sha256ToField(data)
+  return sha256ToField([Buffer.from(data)]).toString()
 }
 
 /**
@@ -94,8 +78,8 @@ export function computeClaimContentHash(
 ): `0x${string}` {
   // Compute selector: keccak256("claim(bytes32,uint256)")[0:4]
   const selectorPreimage = new TextEncoder().encode("claim(bytes32,uint256)")
-  const selectorHash = keccak_256(selectorPreimage)
-  const selector = selectorHash.slice(0, 4)
+  const selectorHash = keccak256(Buffer.from(selectorPreimage))
+  const selector = Uint8Array.prototype.slice.call(selectorHash, 0, 4)
 
   // recipientHash as 32-byte
   const recipientHashBytes = hexToBytes(recipientHash.slice(2).padStart(64, "0"))
@@ -109,7 +93,7 @@ export function computeClaimContentHash(
   data.set(recipientHashBytes, 4)
   data.set(amountBytes, 36)
 
-  return sha256ToField(data)
+  return sha256ToField([Buffer.from(data)]).toString()
 }
 
 /**

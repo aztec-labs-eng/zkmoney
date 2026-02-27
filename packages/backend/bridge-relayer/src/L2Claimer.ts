@@ -7,10 +7,17 @@
 
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { TxReceipt, TxHash } from "@aztec/stdlib/tx"
+import { TxReceipt } from "@aztec/stdlib/tx"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { retryUntil } from "@aztec/foundation/retry"
-import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
+
+import {
+  waitForL1ToL2MessageReady,
+  isL1ToL2MessageReady,
+  L1ToL2Message,
+  L1Actor,
+  L2Actor,
+} from "@aztec/aztec.js/messaging"
+import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge"
 import { ObsidionTokenBridgeContract } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
@@ -95,66 +102,77 @@ export class L2Claimer {
   }
 
   /**
-   * Wait for L1→L2 message to be consumable
-   *
-   * @param messageLeafIndex - The message leaf index from L1 sweep
-   * @param recipientHash - The recipient hash to compute message hash
+   * Compute the L1→L2 message hash from claim parameters.
+   * The Aztec protocol identifies messages by sha256ToField of the full message fields.
    */
-  async waitForMessageConsumable(
-    messageLeafIndex: bigint,
-    recipientHash: `0x${string}`,
-  ): Promise<void> {
-    this.logger.info(`Waiting for L1→L2 message to be consumable...`)
-    this.logger.info(`  Message leaf index: ${messageLeafIndex}`)
-    this.logger.info(`  Recipient hash: ${recipientHash}`)
-
-    // In sandbox mode, send empty txs to advance blocks
-    // This is needed because the sandbox doesn't automatically produce blocks
-    if (this.config.isSandbox) {
-      this.logger.info("Sandbox mode: sending empty txs to advance blocks")
-      await this.makeMessageConsumable()
-    }
-
-    // Wait for the message to be synced by the archiver
-    // We use the message leaf index to poll - when it's available, the message is ready
-    const timeoutSeconds = this.config.timeoutSeconds!
-
-    const isMessageReady = async () => {
-      try {
-        // Check if L2 has advanced enough to consume the message
-        // In sandbox, the empty txs above should have advanced blocks
-        // On testnet/mainnet, this naturally happens as blocks are produced
-        const blockNumber = await this.wallet.node.getBlockNumber()
-        this.logger.debug(`Current L2 block: ${blockNumber}`)
-
-        // The message is considered ready when we've advanced a few blocks
-        // This is a simplified check - in production, use waitForL1ToL2MessageReady
-        return blockNumber > 0
-      } catch {
-        return false
-      }
-    }
-
-    await retryUntil(
-      isMessageReady,
-      `L1→L2 message ${messageLeafIndex} consumable`,
-      timeoutSeconds,
-      2, // Check every 2 seconds
+  private async computeMessageHash(params: ClaimParams): Promise<Fr> {
+    const nodeInfo = await this.wallet.node.getNodeInfo()
+    const contentHash = computeClaimContentHash(params.recipientHash, params.amount)
+    const sender = new L1Actor(
+      EthAddress.fromString(this.config.portalAddress),
+      Number(this.config.l1ChainId),
     )
-
-    this.logger.info("L1→L2 message is now consumable")
+    const recipient = new L2Actor(this.config.bridgeAddress, nodeInfo.rollupVersion)
+    const message = new L1ToL2Message(
+      sender,
+      recipient,
+      new Fr(BigInt(contentHash)),
+      new Fr(BigInt(CONSTANT_SECRET_HASH)),
+      new Fr(params.messageLeafIndex),
+    )
+    const fields = message.toFields()
+    const rawBytes = Buffer.concat(fields.map(f => f.toBuffer()))
+    const hash = message.hash()
+    console.log(`L1→L2 message hash inputs:`)
+    console.log(`  portal (L1 sender):  ${this.config.portalAddress}`)
+    console.log(`  chainId:             ${this.config.l1ChainId}`)
+    console.log(`  bridge (L2 actor):   ${this.config.bridgeAddress.toString()}`)
+    console.log(`  rollupVersion:       ${nodeInfo.rollupVersion}`)
+    console.log(`  contentHash:         ${contentHash}`)
+    console.log(`  secretHash:          ${CONSTANT_SECRET_HASH}`)
+    console.log(`  leafIndex:           ${params.messageLeafIndex}`)
+    console.log(`  raw bytes (224):     0x${rawBytes.toString('hex')}`)
+    console.log(`  => computed hash:    ${hash.toString()}`)
+    console.log(`  L1 key to match:     (from DepositToAztec event above)`)
+    return hash
   }
 
   /**
-   * Make L1→L2 message consumable by advancing L2 blocks (sandbox only)
+   * Wait for L1→L2 message to be consumable
    *
-   * In sandbox mode, we need to manually produce blocks for the message
-   * to become consumable. We do this by sending 2 empty transactions.
+   * In sandbox mode, interleaves block advancement with readiness checks —
+   * sends a batch of empty txs, checks if the message is ready, repeats until
+   * ready or timeout.
+   *
+   * @param params - Claim parameters (used to compute the real message hash)
    */
-  private async makeMessageConsumable(): Promise<void> {
-    this.logger.info("Sending empty txs to advance L2 blocks...")
-    await sendEmptyTxs(this.wallet, this.adminAccount, 2)
-    this.logger.info("Empty txs sent, blocks advanced")
+  async waitForMessageConsumable(params: ClaimParams): Promise<void> {
+    const messageHash = await this.computeMessageHash(params)
+    console.log(`Waiting for L1→L2 message hash: ${messageHash.toString()}`)
+
+    if (this.config.isSandbox) {
+      const deadline = Date.now() + this.config.timeoutSeconds! * 1000
+      while (Date.now() < deadline) {
+        this.logger.info("Sandbox mode: sending empty txs to advance blocks")
+        await sendEmptyTxs(this.wallet, this.adminAccount, 2)
+        const ready = await isL1ToL2MessageReady(this.wallet.node, messageHash, {
+          forPublicConsumption: false,
+        })
+        if (ready) {
+          this.logger.info("L1→L2 message is now consumable")
+          return
+        }
+        this.logger.debug("Message not yet consumable, advancing more blocks...")
+      }
+      throw new Error(
+        `Timed out waiting for L1→L2 message ${messageHash.toString()} to become consumable`,
+      )
+    }
+
+    await waitForL1ToL2MessageReady(this.wallet.node, messageHash, {
+      timeoutSeconds: this.config.timeoutSeconds!,
+      forPublicConsumption: false,
+    })
   }
 
   /**
@@ -174,7 +192,7 @@ export class L2Claimer {
     this.logger.info(`  Message leaf index: ${params.messageLeafIndex}`)
 
     // Wait for message to be consumable
-    await this.waitForMessageConsumable(params.messageLeafIndex, params.recipientHash)
+    await this.waitForMessageConsumable(params)
 
     // Get bridge contract
     const bridge = await this.getBridgeContract()
@@ -199,6 +217,8 @@ export class L2Claimer {
       )
       .send(sendOptions)
 
+    console.log("tx", tx)
+
     this.logger.info(`Claim successful: ${tx.txHash.toString()}`)
     return tx
   }
@@ -217,7 +237,7 @@ export class L2Claimer {
     this.logger.info(`  Message leaf index: ${params.messageLeafIndex}`)
 
     // Wait for message to be consumable
-    await this.waitForMessageConsumable(params.messageLeafIndex, params.recipientHash)
+    await this.waitForMessageConsumable(params)
 
     // Get bridge contract
     const bridge = await this.getBridgeContract()

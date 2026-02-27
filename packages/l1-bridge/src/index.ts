@@ -13,7 +13,6 @@ export {
 
 // Hash utilities
 export {
-  sha256ToField,
   computeRecipientHash,
   computeClaimContentHash,
   CONSTANT_SECRET_HASH,
