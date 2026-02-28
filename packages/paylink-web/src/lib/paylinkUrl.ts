@@ -19,10 +19,7 @@ const DOMAIN = "http://localhost:5173"
 export interface BridgePaylinkData {
   secret: FieldLike
   initHash: FieldLike
-  claimTxHash: string
   amount: bigint
-  fromClaimable: bigint
-  untilClaimable: bigint
 }
 
 /**
@@ -42,15 +39,11 @@ export async function generatePaylinkUrl(
     JSON.stringify({
       secret: params.secret.toString(),
       initHash: params.initHash.toString(),
-      txHash: params.claimTxHash,
       paylinkType: "l1SendToEmail",
       amount: params.amount.toString(),
-      fromClaimable: params.fromClaimable.toString(),
-      untilClaimable: params.untilClaimable.toString(),
-      ciphertext: [],
-      appAttest: "bridge",
     }),
   )
+  console.log("plaintext: ", plaintext)
 
   // 3. Encrypt with AES-128-CBC using Web Crypto
   const iv = crypto.getRandomValues(new Uint8Array(16))
@@ -84,22 +77,18 @@ export async function generatePaylinkUrl(
     throw new Error(`Paylink storage error: ${res.status} ${await res.text()}`)
   }
 
-  // 6. Build URL: claim.zk.money/{hash_base64}#{aesKey_base64}
-  const hashEncoded = uint8ToBase64(truncated)
-  const keyEncoded = uint8ToBase64(aesKey)
+  // 6. Build URL: domain/claim?d={hash_base64url}#{aesKey_base64url}
+  const hashEncoded = uint8ToBase64url(truncated)
+  const keyEncoded = uint8ToBase64url(aesKey)
 
-  return `${DOMAIN}/${hashEncoded}#${keyEncoded}`
+  return `${DOMAIN}/claim?d=${hashEncoded}#${keyEncoded}`
 }
 
 export interface ParsedPaylinkData {
   secret: string
   initHash: string
-  txHash: string
   paylinkType: string
   amount: string
-  fromClaimable: string
-  untilClaimable: string
-  appAttest: string
 }
 
 /**
@@ -113,18 +102,17 @@ export async function parsePaylinkUrl(
   url: string,
   storageBaseUrl: string,
 ): Promise<ParsedPaylinkData> {
-  // 1. Parse URL → extract hash (last path segment) and key (fragment after #)
+  // 1. Parse URL → extract hash from query param 'd' and key from fragment
   const urlObj = new URL(url)
-  const pathParts = urlObj.pathname.split("/")
-  const hashEncoded = pathParts[pathParts.length - 1]
+  const hashEncoded = urlObj.searchParams.get("d")
   const keyEncoded = urlObj.hash.substring(1) // Remove '#' prefix
 
   if (!hashEncoded || !keyEncoded) {
     throw new Error("Invalid paylink URL: missing hash or key")
   }
 
-  // 2. Base64-decode hash → hex → fetch encrypted data from storage
-  const hashBytes = base64ToUint8(hashEncoded)
+  // 2. Base64url-decode hash → hex → fetch encrypted data from storage
+  const hashBytes = base64urlToUint8(hashEncoded)
   const hash = Array.from(hashBytes)
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("")
@@ -148,7 +136,7 @@ export async function parsePaylinkUrl(
   }
 
   // 4. Decrypt with AES-128-CBC via Web Crypto (first 16 bytes = IV)
-  const aesKey = new Uint8Array(base64ToUint8(keyEncoded))
+  const aesKey = new Uint8Array(base64urlToUint8(keyEncoded))
   const iv = new Uint8Array(encryptedData.slice(0, 16))
   const ciphertext = new Uint8Array(encryptedData.slice(16))
 
@@ -158,6 +146,7 @@ export async function parsePaylinkUrl(
   // 5. JSON.parse → return ParsedPaylinkData
   const json = new TextDecoder().decode(decryptedBuf)
   const data = JSON.parse(json) as ParsedPaylinkData
+  console.log("data: ", data)
   return data
 }
 
@@ -169,6 +158,10 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(binary)
 }
 
+function uint8ToBase64url(bytes: Uint8Array): string {
+  return uint8ToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+}
+
 function base64ToUint8(b64: string): Uint8Array {
   const binary = atob(b64)
   const bytes = new Uint8Array(binary.length)
@@ -176,6 +169,12 @@ function base64ToUint8(b64: string): Uint8Array {
     bytes[i] = binary.charCodeAt(i)
   }
   return bytes
+}
+
+function base64urlToUint8(b64url: string): Uint8Array {
+  const b64 = b64url.replace(/-/g, "+").replace(/_/g, "/")
+  const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4)
+  return base64ToUint8(padded)
 }
 
 export type EncodedJwtInput = {

@@ -4,7 +4,13 @@ import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { deriveKeys } from "@aztec/aztec.js/keys"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import { Contract, getContractInstanceFromInstantiationParams } from "@aztec/aztec.js/contracts"
+import { Contract } from "@aztec/aztec.js/contracts"
+import {
+  computeContractAddressFromInstance,
+  type ContractInstance,
+  type ContractInstanceWithAddress,
+} from "@aztec/stdlib/contract"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { AccountManager } from "@aztec/aztec.js/wallet"
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
@@ -26,11 +32,13 @@ import {
 import { postWithdraw, pollWithdrawJob } from "src/lib/relayerApi"
 import {
   AZTEC_NODE_URL,
+  EMAIL_REGISTRY_ADDRESS,
   L1_CHAIN_ID,
   L2_BRIDGE_ADDRESS,
   L2_TOKEN_ADDRESS,
   PAYLINK_STORAGE_URL,
   PORTAL_ADDRESS,
+  RELAYER_ACCOUNT_ADDRESS,
 } from "src/config/relayer"
 import { ObsidionWallet } from "@obsidion/sdk"
 
@@ -38,6 +46,7 @@ import { ObsidionWallet } from "@obsidion/sdk"
 import l1SendToEmailArtifactJson from "../../../aztec-contracts/src/artifacts/target/l1_send_to_email/l1_send_to_email-L1SendToEmail.json"
 import tokenArtifactJson from "../../../aztec-contracts/src/artifacts/target/wonderland_token/token_contract-Token.json"
 import bridgeArtifactJson from "../../../aztec-contracts/src/artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json"
+import emailRegistryArtifactJson from "../../../aztec-contracts/src/artifacts/target/email_registry/email_registry-EmailRegistry.json"
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -69,6 +78,7 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
     node: AztecNode
     wallet: ObsidionWallet
     accountAddress: AztecAddress
+    paylinkAddress: AztecAddress
     noncePreimage: bigint
   } | null>(null)
 
@@ -78,13 +88,13 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
 
       // 1. Decrypt the paylink URL
       const parsedData = await parsePaylinkUrl(url, PAYLINK_STORAGE_URL)
+      console.log("parsedData: ", parsedData)
 
       // 2. Create Aztec node client + in-browser PXE
       const node = createAztecNodeClient(AZTEC_NODE_URL)
       const pxeConfig = getPXEConfig()
       pxeConfig.proverEnabled = false
-      const l1Contracts = await node.getL1ContractAddresses()
-      pxeConfig.dataDirectory = `pxe-claim-${l1Contracts.rollupAddress}`
+      pxeConfig.dataDirectory = `pxe-claim-${Date.now()}`
 
       const wallet = await ObsidionWallet.create(node, pxeConfig)
 
@@ -108,9 +118,24 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
       await wallet.setAccounts([account])
       const accountAddress = account.getAddress()
 
+      console.log("[claim] account registered:", accountAddress.toString())
+      console.log("[claim] instance classId:", instance.currentContractClassId.toString())
+      const check = await wallet.pxe.getContractInstance(accountAddress)
+      console.log("[claim] PXE has contract:", !!check)
+
       // 4. Register token, bridge, and paylink contracts on the ephemeral PXE
       const l2TokenAddress = AztecAddress.fromString(L2_TOKEN_ADDRESS)
       const l2BridgeAddress = AztecAddress.fromString(L2_BRIDGE_ADDRESS)
+      const emailRegistryAddress = AztecAddress.fromString(EMAIL_REGISTRY_ADDRESS)
+      const relayerAccountAddress = AztecAddress.fromString(RELAYER_ACCOUNT_ADDRESS)
+
+      const emailRegistryArtifact = loadContractArtifact(
+        emailRegistryArtifactJson as unknown as NoirCompiledContract,
+      )
+      const emailRegistryInstance = await node.getContract(emailRegistryAddress)
+      if (emailRegistryInstance) {
+        await wallet.registerContract(emailRegistryInstance, emailRegistryArtifact)
+      }
 
       const tokenArtifact = loadContractArtifact(
         tokenArtifactJson as unknown as NoirCompiledContract,
@@ -128,29 +153,37 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
         await wallet.registerContract(bridgeInstance, bridgeArtifact)
       }
 
+      await wallet.registerSender(relayerAccountAddress)
+
       // Register the paylink contract
       const l1SendToEmailArtifact = loadContractArtifact(
         l1SendToEmailArtifactJson as unknown as NoirCompiledContract,
       )
       const paylinkSecret = Fr.fromString(parsedData.secret)
-      const commitment = Fr.fromString(parsedData.initHash)
+      const initHash = Fr.fromString(parsedData.initHash)
+      const publicKeys = (await deriveKeys(paylinkSecret)).publicKeys
+      const classId = (await getContractClassFromArtifact(l1SendToEmailArtifact)).id
 
-      const paylinkInstance = await getContractInstanceFromInstantiationParams(
-        l1SendToEmailArtifact,
-        {
-          constructorArgs: [
-            BigInt(parsedData.amount),
-            commitment,
-            l2TokenAddress,
-            AztecAddress.ZERO, // registryAddress
-            BigInt(parsedData.fromClaimable ?? "0"),
-            BigInt(parsedData.untilClaimable ?? Math.floor(Date.now() / 1000) + 86400),
-          ],
-          salt: new Fr(0n),
-          publicKeys: (await deriveKeys(paylinkSecret)).publicKeys,
-          deployer: l2BridgeAddress,
-        },
-      )
+      const preInstance: ContractInstance = {
+        currentContractClassId: classId,
+        originalContractClassId: classId,
+        initializationHash: initHash,
+        publicKeys,
+        salt: new Fr(0n),
+        deployer: l2BridgeAddress,
+        version: 1,
+      }
+      const paylinkAddress = await computeContractAddressFromInstance(preInstance)
+      console.log("[claim] paylink instance:", paylinkAddress.toString())
+      const paylinkInstanceFromNode = await node.getContract(paylinkAddress)
+      // In this flow the paylink may be a pre-addressed instance initialized via
+      // bridge.claim_private -> L1SendToEmail::constructor, so node.getContract can be null.
+      const paylinkInstance: ContractInstanceWithAddress = paylinkInstanceFromNode
+        ? paylinkInstanceFromNode
+        : {
+            ...preInstance,
+            address: paylinkAddress,
+          }
       await wallet.registerContract(paylinkInstance, l1SendToEmailArtifact, paylinkSecret)
 
       // 5. Compute nonce for Google Sign-In
@@ -163,6 +196,7 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
         node,
         wallet,
         accountAddress,
+        paylinkAddress,
         noncePreimage,
       }
 
@@ -185,9 +219,20 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
     try {
       setState((prev) => ({ ...prev, step: "claiming" }))
 
-      const { parsedData, wallet, accountAddress, noncePreimage } = ctx
+      const { parsedData, wallet, accountAddress, noncePreimage, paylinkAddress } = ctx
       const l2TokenAddress = AztecAddress.fromString(L2_TOKEN_ADDRESS)
       const l2BridgeAddress = AztecAddress.fromString(L2_BRIDGE_ADDRESS)
+      const emailRegistryAddress = AztecAddress.fromString(EMAIL_REGISTRY_ADDRESS)
+      const relayerAccountAddress = AztecAddress.fromString(RELAYER_ACCOUNT_ADDRESS)
+
+      // Important: include paylink scope, otherwise _get_note cannot read notes discovered under paylinkAddress.
+      ;(wallet as unknown as { scopesFor: (from: AztecAddress) => AztecAddress[] }).scopesFor = (
+        from: AztecAddress,
+      ) => (from.isZero() ? [] : [from, paylinkAddress])
+
+      await wallet.registerSender(l2BridgeAddress)
+      await wallet.registerSender(relayerAccountAddress)
+      await wallet.registerSender(paylinkAddress)
 
       // 1. Prepare JWT
       const publicKeyRegistry = new PublicKeyRegistry()
@@ -204,31 +249,13 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
         l1SendToEmailArtifactJson as unknown as NoirCompiledContract,
       )
       const paylinkSecret = Fr.fromString(parsedData.secret)
-      const paylinkAddress = AztecAddress.fromString(
-        // Recompute from the registered instance
-        (
-          await getContractInstanceFromInstantiationParams(l1SendToEmailArtifact, {
-            constructorArgs: [
-              BigInt(parsedData.amount),
-              Fr.fromString(parsedData.initHash),
-              l2TokenAddress,
-              AztecAddress.ZERO,
-              BigInt(parsedData.fromClaimable ?? "0"),
-              BigInt(parsedData.untilClaimable ?? Math.floor(Date.now() / 1000) + 86400),
-            ],
-            salt: new Fr(0n),
-            publicKeys: (await deriveKeys(paylinkSecret)).publicKeys,
-            deployer: l2BridgeAddress,
-          })
-        ).address.toString(),
-      )
 
       const paylinkContract = Contract.at(paylinkAddress, l1SendToEmailArtifact, wallet)
-
       const tokenArtifact = loadContractArtifact(
         tokenArtifactJson as unknown as NoirCompiledContract,
       )
       const tokenContract = Contract.at(l2TokenAddress, tokenArtifact, wallet)
+
       const burnCall = tokenContract.methods.burn_private(
         paylinkAddress,
         BigInt(parsedData.amount),
@@ -246,10 +273,16 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
       const signature = await schnorr.constructSignature(messageHash.toBuffer(), signingKey)
       const authwit = new AuthWitness(messageHash, [...signature.toBuffer()])
 
-      // 3. Call paylink.claim()
-      const emailRegistryAddress = AztecAddress.ZERO
-      const l1RecipientEthAddress = EthAddress.fromString(l1Recipient)
+      const balance = await tokenContract.methods.balance_of_private(paylinkAddress).simulate({
+        from: paylinkAddress,
+      })
+      console.log("balance", balance.toString())
 
+      // Force paylink note discovery into this fresh PXE before claiming.
+      await paylinkContract.methods.sync_state().simulate({ from: paylinkAddress })
+
+      // 4. Claim
+      const l1RecipientEthAddress = EthAddress.fromString(l1Recipient)
       const interaction = paylinkContract.methods.claim(
         encodedJwt,
         l2TokenAddress,
@@ -276,7 +309,6 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
 
       const claimBlockNumber = claimReceipt.blockNumber!
 
-      // 4. POST /withdraw to relayer
       setState((prev) => ({ ...prev, step: "withdrawing" }))
 
       const withdrawJob = await postWithdraw({
@@ -285,7 +317,6 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
         recipient: l1Recipient,
       })
 
-      // 5. Poll until done
       const result = await pollWithdrawJob(withdrawJob.jobId)
 
       setState({

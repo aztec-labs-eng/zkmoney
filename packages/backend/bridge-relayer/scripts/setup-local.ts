@@ -20,15 +20,12 @@ import { fileURLToPath } from "url"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 
-import {
-  deployBridgeContracts,
-  initializePortal,
-  mintTestTokens,
-} from "@obsidion/l1-bridge"
+import { deployBridgeContracts, initializePortal, mintTestTokens } from "@obsidion/l1-bridge"
 import { createRelayerBackend } from "../src/createRelayerBackend.js"
 import { createApp } from "../app.js"
 import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
 import type { ObsidionWalletTest } from "../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { EmailRegistryService } from "@obsidion/sdk"
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -124,7 +121,11 @@ async function main() {
   console.log("=".repeat(60))
 
   // Use `as any` to work around viem type strictness with EIP-7702 authorization
-  const l1Deployment = await deployBridgeContracts(relayerL1Wallet as any, publicClient, registryAddress)
+  const l1Deployment = await deployBridgeContracts(
+    relayerL1Wallet as any,
+    publicClient as any,
+    registryAddress,
+  )
   const policyAddress = l1Deployment.bridgePolicy
   const portalAddress = l1Deployment.tokenPortal
   const l1TokenAddress = l1Deployment.testToken
@@ -169,7 +170,10 @@ async function main() {
   const bridgeArtifact = await relayer.contractService.getArtifactForContract("obsidionTokenBridge")
   const bridgeInstance = await aztecNode.getContract(l2BridgeAddress)
   if (bridgeInstance) {
-    await relayer.backend.pxe.registerContract({ instance: bridgeInstance, artifact: bridgeArtifact })
+    await relayer.backend.pxe.registerContract({
+      instance: bridgeInstance,
+      artifact: bridgeArtifact,
+    })
     console.log("  Bridge artifact registered on PXE")
   }
 
@@ -197,9 +201,29 @@ async function main() {
   // Explicitly register token artifact on PXE for cross-contract call simulation
   const tokenInstance = await aztecNode.getContract(l2TokenAddress)
   if (tokenInstance) {
-    await relayer.backend.pxe.registerContract({ instance: tokenInstance, artifact: tokenDeploy.artifact })
+    await relayer.backend.pxe.registerContract({
+      instance: tokenInstance,
+      artifact: tokenDeploy.artifact,
+    })
     console.log("  Token artifact registered on PXE")
   }
+
+  // Deploy the email registry contract
+  const emailRegistryService = new EmailRegistryService(
+    relayer.backend as unknown as import("@obsidion/sdk").ObsidionWallet,
+    adminAccount,
+    "http://localhost:5010/email",
+    ["obsidion-wallet.apps.googleusercontent.com"],
+    "31337",
+  )
+  const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize({
+    sendOptions: {
+      from: adminAccount.getAddress(),
+      fee: { paymentMethod: sponsoredFeePaymentMethod },
+    },
+  })
+  const emailRegistryAddress = emailRegistry.address
+  console.log(`  Email Registry: ${emailRegistryAddress.toString()}`)
 
   // ── STEP 5: Set token + initialize L1 portal ───────────────────────────
 
@@ -213,7 +237,7 @@ async function main() {
   })
   await initializePortal(
     relayerL1Wallet as any,
-    publicClient,
+    publicClient as any,
     portalAddress,
     registryAddress,
     l1TokenAddress,
@@ -239,7 +263,13 @@ async function main() {
   console.log(`  Sent ${ethAmount / 10n ** 18n} ETH to ${USER_ADDRESS}`)
 
   // Mint ERC20 test tokens
-  await mintTestTokens(relayerL1Wallet as any, publicClient, l1TokenAddress, USER_ADDRESS, MINT_AMOUNT)
+  await mintTestTokens(
+    relayerL1Wallet as any,
+    publicClient as any,
+    l1TokenAddress,
+    USER_ADDRESS,
+    MINT_AMOUNT,
+  )
   console.log(`  Minted ${MINT_AMOUNT / 10n ** 18n} tokens to ${USER_ADDRESS}`)
 
   // ── STEP 7: Write .env ──────────────────────────────────────────────────
@@ -258,6 +288,8 @@ async function main() {
     `L1_RPC_URL=${L1_RPC_URL}`,
     `AZTEC_NODE_URL=${AZTEC_NODE_URL}`,
     `L1_CHAIN_ID=${L1_CHAIN_ID}`,
+    `EMAIL_REGISTRY_ADDRESS=${emailRegistryAddress.toString()}`,
+    `RELAYER_ACCOUNT_ADDRESS=${adminAccount.getAddress().toString()}`,
     `IS_SANDBOX=true`,
   ].join("\n")
 
@@ -274,7 +306,10 @@ async function main() {
     `VITE_L1_TOKEN_ADDRESS=${l1TokenAddress}`,
     `VITE_L1_CHAIN_ID=${L1_CHAIN_ID}`,
     `VITE_L2_BRIDGE_ADDRESS=${l2BridgeAddress.toString()}`,
+    `VITE_RELAYER_ACCOUNT_ADDRESS=${adminAccount.getAddress().toString()}`,
     `VITE_L2_TOKEN_ADDRESS=${l2TokenAddress.toString()}`,
+    `VITE_EMAIL_REGISTRY_ADDRESS=${emailRegistryAddress.toString()}`,
+    `VITE_GOOGLE_CLIENT_ID=608497417676-1jr8bn7tg7bjochd9glr9cmg1pj7ufq2.apps.googleusercontent.com`,
   ].join("\n")
 
   const webappEnvPath = join(__dirname, "..", "..", "..", "paylink-web", ".env")

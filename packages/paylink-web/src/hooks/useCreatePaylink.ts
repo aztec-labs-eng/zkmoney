@@ -17,6 +17,7 @@ import {
   L2_BRIDGE_ADDRESS,
   L2_TOKEN_ADDRESS,
   PAYLINK_STORAGE_URL,
+  EMAIL_REGISTRY_ADDRESS,
 } from "src/config/relayer"
 import { postSetup, postSweep, pollSweepJob } from "src/lib/relayerApi"
 import { computeCommitmentHash, computePaylinkAddress } from "src/lib/paylinkAddress"
@@ -65,6 +66,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
     secretKey: Fr
     paylinkSecret: Fr
     paylinkAddress: string
+    emailRegistryAddress: string
     initHash: Fr
     mnemonic: string
     privateKey: `0x${string}`
@@ -100,6 +102,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
 
         const l2BridgeAddress = AztecAddress.fromString(L2_BRIDGE_ADDRESS)
         const l2TokenAddress = AztecAddress.fromString(L2_TOKEN_ADDRESS)
+        const emailRegistryAddress = AztecAddress.fromString(EMAIL_REGISTRY_ADDRESS)
 
         const commitment = await computeCommitmentHash(formData.bindValue as string)
         // harcode as email for now
@@ -118,7 +121,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
             amount: amountRaw,
             commitment,
             token: l2TokenAddress,
-            registryAddress: AztecAddress.ZERO,
+            registryAddress: emailRegistryAddress,
             fromClaimable,
             untilClaimable,
           },
@@ -171,6 +174,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
           secretKey,
           paylinkSecret,
           paylinkAddress: paylinkAddress.toString(),
+          emailRegistryAddress: emailRegistryAddress.toString(),
           initHash,
           mnemonic,
           privateKey,
@@ -222,7 +226,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
         commitment: ctx.commitment,
         fromClaimable: ctx.fromClaimable.toString(),
         untilClaimable: ctx.untilClaimable.toString(),
-        registryAddress: AztecAddress.ZERO.toString(),
+        registryAddress: ctx.emailRegistryAddress,
         paylinkSecret: ctx.paylinkSecret.toString(),
         paylinkAmount: ctx.amountRaw.toString(),
         paylinkToken: L2_TOKEN_ADDRESS,
@@ -238,10 +242,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
           {
             secret: ctx.paylinkSecret,
             initHash: ctx.initHash,
-            claimTxHash: result.result!.claimTxHash,
             amount: ctx.amountRaw,
-            fromClaimable: ctx.fromClaimable,
-            untilClaimable: ctx.untilClaimable,
           },
           PAYLINK_STORAGE_URL,
         )

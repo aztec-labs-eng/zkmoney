@@ -95,7 +95,7 @@ pub contract L1SendToEmail {
 
         // Emit the note
         self.storage.send_to_email_note.initialize(send_to_email_note).deliver(
-            MessageDelivery.ONCHAIN_UNCONSTRAINED,
+            MessageDelivery.ONCHAIN_CONSTRAINED,
         );
 
         //5. transfer the tokens to the account escrow

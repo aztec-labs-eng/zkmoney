@@ -11,7 +11,12 @@ import HomePage from "src/pages/HomePage"
 import SendViaLinkPage from "src/pages/SendViaLinkPage"
 
 // Lazy-load ClaimPage to avoid pulling heavy Aztec deps on every page
-const ClaimPage = lazy(() => import("src/pages/ClaimPage"))
+const ClaimPage = lazy(() =>
+  import("src/pages/ClaimPage").catch((err) => {
+    console.error("Failed to load ClaimPage:", err)
+    return { default: () => <div className="min-h-screen bg-[#0A0A0A] text-white p-6">Failed to load claim page: {err.message}</div> }
+  }),
+)
 
 const queryClient = new QueryClient()
 const hasGoogleOAuthConfig = GOOGLE_CLIENT_ID.trim().length > 0
@@ -23,7 +28,7 @@ export default function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/send" element={<SendViaLinkPage />} />
         <Route
-          path="/:hash"
+          path="/claim"
           element={
             <Suspense fallback={<div className="min-h-screen bg-[#0A0A0A]" />}>
               <ClaimPage />

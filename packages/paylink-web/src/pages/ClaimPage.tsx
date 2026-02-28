@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react"
-import { useParams } from "react-router-dom"
+import { useSearchParams } from "react-router-dom"
 import { useAccount } from "wagmi"
 import { Check, Loader2, AlertCircle } from "lucide-react"
 import { GoogleLogin, type CredentialResponse } from "@react-oauth/google"
@@ -74,20 +74,17 @@ function getStepStatus(step: string, currentStep: string, stepOrder: string[]): 
 // ── ClaimPage ─────────────────────────────────────────────────────────────────
 
 export default function ClaimPage() {
-  const { hash } = useParams<{ hash: string }>()
+  const [searchParams] = useSearchParams()
   const { address: l1Address, isConnected } = useAccount()
   const { state, parseUrl, nonce, submitClaim, reset } = useClaimPaylink()
   const [jwtCredential, setJwtCredential] = useState<string | null>(null)
 
   // Parse the paylink URL on mount
   useEffect(() => {
-    if (!hash || state.step !== "idle") return
-    // Reconstruct the full claim URL from route params + fragment
-    const fragment = window.location.hash.substring(1) // Remove '#'
-    const origin = window.location.origin
-    const fullUrl = `${origin}/${hash}#${fragment}`
-    parseUrl(fullUrl)
-  }, [hash, state.step, parseUrl])
+    if (state.step !== "idle") return
+    if (!searchParams.get("d")) return
+    parseUrl(window.location.href)
+  }, [searchParams, state.step, parseUrl])
 
   const handleGoogleSuccess = (response: CredentialResponse) => {
     if (response.credential) {
