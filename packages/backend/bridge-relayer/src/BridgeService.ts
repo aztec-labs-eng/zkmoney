@@ -272,6 +272,27 @@ export class BridgeService extends ServiceContractBase {
   }
 
   /**
+   * Ensure the bridge and token contract artifacts are registered on the PXE.
+   *
+   * Must be called before processDeposit / claimPrivate so the PXE can resolve
+   * public_dispatch during transaction simulation.
+   */
+  async registerBridgeContracts(): Promise<void> {
+    console.log("[registerBridgeContracts] Ensuring contracts are registered on PXE...")
+    const bridgeAddress = await this.getContractAddress()
+    console.log(`[registerBridgeContracts] Bridge address: ${bridgeAddress.toString()}`)
+    await this.contractService.registerContractWithAddress(bridgeAddress, "obsidionTokenBridge")
+
+    if (this.tokenAddress) {
+      console.log(`[registerBridgeContracts] Token address: ${this.tokenAddress.toString()}`)
+      await this.contractService.registerContractWithAddress(this.tokenAddress, "USDC")
+    } else {
+      console.warn("[registerBridgeContracts] WARNING: tokenAddress is not set on BridgeService!")
+    }
+    console.log("[registerBridgeContracts] Done")
+  }
+
+  /**
    * Get the L2 bridge contract address
    */
   async getBridgeAddress(): Promise<AztecAddress> {
@@ -313,7 +334,13 @@ export class BridgeService extends ServiceContractBase {
       publicKeys: (await deriveKeys(paylinkSecret)).publicKeys,
       deployer: bridgeAddress,
     })
-    await (this.wallet as ObsidionWalletBackend).registerContract(instance, artifact, paylinkSecret)
+    console.log("instance paylink, bridge: ", instance.address.toString())
+    const register = await (this.wallet as ObsidionWalletBackend).registerContract(
+      instance,
+      artifact,
+      paylinkSecret,
+    )
+    console.log("register: ", register)
     this.serviceLogger.info(`Registered paylink contract at: ${instance.address.toString()}`)
     return instance.address
   }
@@ -534,13 +561,30 @@ export class BridgeService extends ServiceContractBase {
     registryAddress: AztecAddress,
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<BridgeResult> {
-    this.serviceLogger.info(`Processing deposit for ${recipient.toString()}`)
-    this.serviceLogger.info(`  EOA: ${eoaAddress}`)
-    this.serviceLogger.info(`  Derivation index: ${derivationIndex}`)
-    this.serviceLogger.info(`  Claim type: ${claimPrivate ? "private" : "public"}`)
+    console.log("\n" + "=".repeat(60))
+    console.log("[processDeposit] Starting full deposit flow")
+    console.log("=".repeat(60))
+    console.log(`[processDeposit] recipient:        ${recipient.toString()}`)
+    console.log(`[processDeposit] eoaAddress:        ${eoaAddress}`)
+    console.log(`[processDeposit] derivationIndex:   ${derivationIndex}`)
+    console.log(`[processDeposit] claimPrivate:      ${claimPrivate}`)
+    console.log(`[processDeposit] commitment:        ${commitment}`)
+    console.log(`[processDeposit] fromClaimable:     ${fromClaimable}`)
+    console.log(`[processDeposit] untilClaimable:    ${untilClaimable}`)
+    console.log(`[processDeposit] registryAddress:   ${registryAddress.toString()}`)
+    console.log(`[processDeposit] tokenAddress set:  ${!!this.tokenAddress}`)
+    if (this.tokenAddress) {
+      console.log(`[processDeposit] tokenAddress:      ${this.tokenAddress.toString()}`)
+    }
 
     // Step 1: Sweep L1 deposit to portal
+    console.log("\n[processDeposit] Step 1: Sweeping L1 deposit...")
     const sweep = await this.sweepDeposit(eoaAddress)
+    console.log(`[processDeposit] Sweep result:`)
+    console.log(`  txHash:          ${sweep.txHash}`)
+    console.log(`  amount:          ${sweep.amount}`)
+    console.log(`  messageLeafIndex: ${sweep.messageLeafIndex}`)
+    console.log(`  recipientHash:   ${sweep.recipientHash}`)
 
     // Step 2: Build claim params from sweep result
     const claimParams: ClaimParams = {
@@ -550,8 +594,12 @@ export class BridgeService extends ServiceContractBase {
       messageLeafIndex: sweep.messageLeafIndex,
       recipientHash: sweep.recipientHash,
     }
+    console.log(`\n[processDeposit] Step 2: Claim params built`)
 
     // Step 3: Claim on L2
+    console.log(
+      `[processDeposit] Step 3: Claiming on L2 (${claimPrivate ? "private" : "public"})...`,
+    )
     const claimReceipt = claimPrivate
       ? await this.claimOnL2Private(
           claimParams,

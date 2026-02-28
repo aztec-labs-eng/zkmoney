@@ -36,6 +36,7 @@ import { relayerState } from "./src/RelayerState.js"
 import { BridgeService } from "./src/BridgeService.js"
 import { createRelayerBackend } from "./src/createRelayerBackend.js"
 import type { SetupSignatures } from "@obsidion/l1-bridge"
+import { registerContracts } from "./src/utils.js"
 
 dotenv.config()
 
@@ -46,6 +47,8 @@ const RELAYER_PRIVATE_KEY = process.env.RELAYER_PRIVATE_KEY as `0x${string}`
 const PORTAL_ADDRESS = process.env.PORTAL_ADDRESS as `0x${string}`
 const L1_TOKEN_ADDRESS = process.env.L1_TOKEN_ADDRESS as `0x${string}`
 const POLICY_ADDRESS = process.env.POLICY_ADDRESS as `0x${string}`
+const L2_BRIDGE_ADDRESS = process.env.L2_BRIDGE_ADDRESS as `0x${string}` | undefined
+const L2_TOKEN_ADDRESS = process.env.L2_TOKEN_ADDRESS as `0x${string}` | undefined
 const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
 const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 const L1_CHAIN_ID = BigInt(process.env.L1_CHAIN_ID ?? "31337")
@@ -68,6 +71,8 @@ async function initBridgeService(): Promise<BridgeService> {
     policyAddress: POLICY_ADDRESS,
     portalAddress: PORTAL_ADDRESS,
     tokenAddress: L1_TOKEN_ADDRESS,
+    l2BridgeAddress: L2_BRIDGE_ADDRESS,
+    l2TokenAddress: L2_TOKEN_ADDRESS,
     l2TimeoutSeconds: 2400, // 40 min max for proven block
     isSandbox: IS_SANDBOX,
   })
@@ -233,9 +238,9 @@ export function createApp(
       registryAddress
     ) {
       try {
-        await injectedBridgeService.registerPaylinkContractBridge(new Fr(BigInt(paylinkSecret)), [
+        await injectedBridgeService.registerPaylinkContractBridge(Fr.fromString(paylinkSecret), [
           BigInt(paylinkAmount),
-          new Fr(BigInt(commitment)),
+          Fr.fromString(commitment),
           AztecAddress.fromString(paylinkToken),
           AztecAddress.fromString(registryAddress),
           BigInt(fromClaimable),
@@ -265,6 +270,8 @@ export function createApp(
       const recipientAddress = AztecAddress.fromString(recipient)
       const derivIdx = BigInt(derivationIndex ?? "0")
       const shouldClaimPrivate = claimPrivate !== false
+
+      await injectedBridgeService.registerBridgeContracts()
 
       const result = await injectedBridgeService.processDeposit(
         eoaAddress as `0x${string}`,

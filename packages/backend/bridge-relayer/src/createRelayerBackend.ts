@@ -8,6 +8,7 @@
  */
 
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import type { BaseAccount } from "@aztec/aztec.js/account"
@@ -22,6 +23,7 @@ import {
   CONTRACT_SERVICE_VERSION,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
+  DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
 
 export interface RelayerBackendConfig {
@@ -34,6 +36,7 @@ export interface RelayerBackendConfig {
   portalAddress: `0x${string}`
   tokenAddress: `0x${string}`
   l2BridgeAddress?: `0x${string}`
+  l2TokenAddress?: `0x${string}`
   l2TimeoutSeconds?: number
   isSandbox?: boolean
   dataDirectory?: string
@@ -107,6 +110,39 @@ export async function createRelayerBackend(
   }
 
   const bridgeService = new BridgeService(bridgeServiceConfig, backend, adminAccount)
+
+  // Register L2 contract artifacts on PXE so public function simulation works.
+  // When the relayer processes a sweep, the PXE needs to resolve public_dispatch
+  // on both the bridge and token contracts during transaction simulation.
+  if (config.l2BridgeAddress && config.l2BridgeAddress !== l2BridgePlaceholder) {
+    try {
+      const bridgeAddr = AztecAddress.fromString(config.l2BridgeAddress)
+      const bridgeArtifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionTokenBridge,
+      )
+      const bridgeInstance = await aztecNode.getContract(bridgeAddr)
+      if (bridgeInstance) {
+        await backend.pxe.registerContract({ instance: bridgeInstance, artifact: bridgeArtifact })
+        console.log(`  Registered bridge artifact on PXE: ${config.l2BridgeAddress.slice(0, 10)}...`)
+      }
+    } catch (err) {
+      console.warn(`  Could not register bridge artifact: ${err}`)
+    }
+  }
+
+  if (config.l2TokenAddress) {
+    try {
+      const tokenAddr = AztecAddress.fromString(config.l2TokenAddress)
+      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+      const tokenInstance = await aztecNode.getContract(tokenAddr)
+      if (tokenInstance) {
+        await backend.pxe.registerContract({ instance: tokenInstance, artifact: tokenArtifact })
+        console.log(`  Registered token artifact on PXE: ${config.l2TokenAddress.slice(0, 10)}...`)
+      }
+    } catch (err) {
+      console.warn(`  Could not register token artifact: ${err}`)
+    }
+  }
 
   return {
     backend,

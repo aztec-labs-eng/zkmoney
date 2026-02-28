@@ -183,18 +183,42 @@ export class L2Claimer {
     registryAddress: AztecAddress,
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<TxReceipt> {
+    console.log("\n" + "=".repeat(60))
+    console.log("[claimPrivate] Starting L2 claim")
+    console.log("=".repeat(60))
+    console.log("[claimPrivate] Params:")
+    console.log(`  recipient:        ${params.recipient.toString()}`)
+    console.log(`  amount:           ${params.amount}`)
+    console.log(`  derivationIndex:  ${params.derivationIndex}`)
+    console.log(`  messageLeafIndex: ${params.messageLeafIndex}`)
+    console.log(`  recipientHash:    ${params.recipientHash}`)
+    console.log("[claimPrivate] Config:")
+    console.log(`  bridgeAddress:    ${this.config.bridgeAddress.toString()}`)
+    console.log(`  tokenAddress:     ${this.config.tokenAddress.toString()}`)
+    console.log(`  portalAddress:    ${this.config.portalAddress}`)
+    console.log(`  l1ChainId:        ${this.config.l1ChainId}`)
+    console.log("[claimPrivate] Extra args:")
+    console.log(`  commitment:       ${commitment}`)
+    console.log(`  fromClaimable:    ${fromClaimable}`)
+    console.log(`  untilClaimable:   ${untilClaimable}`)
+    console.log(`  registryAddress:  ${registryAddress.toString()}`)
+
     // Wait for message to be consumable
     await this.waitForMessageConsumable(params)
 
     // Get bridge contract
+    console.log("[claimPrivate] Getting bridge contract...")
     const bridge = await this.getBridgeContract()
+    console.log(`[claimPrivate] Bridge contract at: ${bridge.address.toString()}`)
 
     // Build send options
     const sendOptions = {
       from: this.adminAccount.getAddress(),
       fee: feePaymentMethod ? { paymentMethod: feePaymentMethod } : undefined,
     }
+    console.log(`[claimPrivate] Sender (admin): ${this.adminAccount.getAddress().toString()}`)
 
+    console.log("[claimPrivate] Building claim_private interaction...")
     const interaction = bridge.methods.claim_private(
       this.config.tokenAddress,
       EthAddress.fromString(this.config.portalAddress),
@@ -209,21 +233,18 @@ export class L2Claimer {
       registryAddress,
     )
 
-    const profile = await interaction.profile({
-      from: this.adminAccount.getAddress(),
-      profileMode: "gates",
-      skipProofGeneration: true,
-    })
-    console.log("profile", profile)
-
-    // Execute claim with token/portal/l1_chain_id from config
-    // These are verified against stored config via enqueued public call
-    const tx = await interaction.send(sendOptions)
-
-    console.log("tx", tx)
-
-    this.logger.info(`Claim successful: ${tx.txHash.toString()}`)
-    return tx
+    console.log("[claimPrivate] Sending transaction...")
+    try {
+      const tx = await interaction.send(sendOptions)
+      console.log(`[claimPrivate] Transaction sent: ${tx.txHash.toString()}`)
+      console.log("[claimPrivate] Waiting for receipt...")
+      this.logger.info(`Claim successful: ${tx.txHash.toString()}`)
+      return tx
+    } catch (err) {
+      console.error("[claimPrivate] Transaction FAILED:")
+      console.error(err)
+      throw err
+    }
   }
 
   /**
