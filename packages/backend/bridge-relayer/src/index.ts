@@ -7,6 +7,11 @@
  */
 
 export { BridgeService, type BridgeServiceConfig } from "./BridgeService.js"
+export {
+  createRelayerBackend,
+  type RelayerBackendConfig,
+  type RelayerBackendResult,
+} from "./createRelayerBackend.js"
 export { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "./L2Claimer.js"
 export * from "./types.js"
 

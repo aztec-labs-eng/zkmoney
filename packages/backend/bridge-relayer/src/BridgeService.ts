@@ -9,6 +9,8 @@
 
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
+import { deriveKeys } from "@aztec/aztec.js/keys"
+import { getContractInstanceFromInstantiationParams } from "@aztec/aztec.js/contracts"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 import {
   BridgeManager,
@@ -246,10 +248,8 @@ export class BridgeService extends ServiceContractBase {
    */
   private async initializeL1Withdrawer(): Promise<void> {
     const nodeInfo = await (this.wallet as ObsidionWalletBackend).node.getNodeInfo()
-    const outboxAddress =
-      nodeInfo.l1ContractAddresses.outboxAddress.toString() as `0x${string}`
-    const rollupAddress =
-      nodeInfo.l1ContractAddresses.rollupAddress.toString() as `0x${string}`
+    const outboxAddress = nodeInfo.l1ContractAddresses.outboxAddress.toString() as `0x${string}`
+    const rollupAddress = nodeInfo.l1ContractAddresses.rollupAddress.toString() as `0x${string}`
 
     const l1WithdrawerConfig: L1WithdrawerConfig = {
       portalAddress: this.serviceConfig.l1Config.portalAddress,
@@ -290,6 +290,32 @@ export class BridgeService extends ServiceContractBase {
    */
   getBridgeManager(): BridgeManager {
     return this.bridgeManager
+  }
+
+  /**
+   * Register a paylink contract on the relayer's PXE.
+   *
+   * Must be called before processDeposit when the recipient is a paylink contract,
+   * so the relayer's PXE can resolve the contract during the L2 claim.
+   *
+   * @param paylinkSecret - Secret used to derive the paylink's public keys
+   * @param constructorArgs - The same args passed to getContractInstanceFromInstantiationParams
+   */
+  async registerPaylinkContractBridge(
+    paylinkSecret: Fr,
+    constructorArgs: unknown[],
+  ): Promise<AztecAddress> {
+    const artifact = await this.contractService.getArtifactForContract("l1SendToEmail")
+    const bridgeAddress = await this.getContractAddress()
+    const instance = await getContractInstanceFromInstantiationParams(artifact, {
+      constructorArgs,
+      salt: new Fr(0n),
+      publicKeys: (await deriveKeys(paylinkSecret)).publicKeys,
+      deployer: bridgeAddress,
+    })
+    await (this.wallet as ObsidionWalletBackend).registerContract(instance, artifact, paylinkSecret)
+    this.serviceLogger.info(`Registered paylink contract at: ${instance.address.toString()}`)
+    return instance.address
   }
 
   /**
