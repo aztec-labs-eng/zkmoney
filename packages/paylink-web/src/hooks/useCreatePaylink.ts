@@ -16,9 +16,12 @@ import {
   L1_CHAIN_ID,
   L2_BRIDGE_ADDRESS,
   L2_TOKEN_ADDRESS,
+  PAYLINK_STORAGE_URL,
 } from "src/config/relayer"
 import { postSetup, postSweep, pollSweepJob } from "src/lib/relayerApi"
-import { computePaylinkAddress } from "src/lib/paylinkAddress"
+import { computeCommitmentHash, computePaylinkAddress } from "src/lib/paylinkAddress"
+import { generatePaylinkUrl } from "src/lib/paylinkUrl"
+import type { SendFormState } from "src/types"
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -40,11 +43,13 @@ export interface PaylinkState {
     claimTxHash: string
     amount: string
   }
+  paylinkUrl?: string
+  formData?: SendFormState
 }
 
 export interface UseCreatePaylinkReturn {
   state: PaylinkState
-  startCreation: (amount: string, decimals?: number) => Promise<void>
+  startCreation: (amount: string, formData: SendFormState, decimals?: number) => Promise<void>
   confirmTransfer: () => Promise<void>
   reset: () => void
 }
@@ -60,6 +65,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
     secretKey: Fr
     paylinkSecret: Fr
     paylinkAddress: string
+    initHash: Fr
     mnemonic: string
     privateKey: `0x${string}`
     eoaAddress: `0x${string}`
@@ -69,10 +75,11 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
     commitment: string
     fromClaimable: bigint
     untilClaimable: bigint
+    formData: SendFormState
   } | null>(null)
 
   const startCreation = useCallback(
-    async (amount: string, decimals = 18) => {
+    async (amount: string, formData: SendFormState, decimals = 18) => {
       try {
         setState({ step: "setting-up" })
 
@@ -94,8 +101,8 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
         const l2BridgeAddress = AztecAddress.fromString(L2_BRIDGE_ADDRESS)
         const l2TokenAddress = AztecAddress.fromString(L2_TOKEN_ADDRESS)
 
-        // For MVP: commitment = Fr.ZERO (unprotected paylink), registry = AztecAddress.ZERO
-        const commitment = Fr.ZERO
+        const commitment = await computeCommitmentHash(formData.bindValue as string)
+        // harcode as email for now
 
         console.log("l2BridgeAddress: ", l2BridgeAddress.toString())
         console.log("paylinkSecret: ", paylinkSecret.toString())
@@ -105,7 +112,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
         console.log("fromClaimable: ", fromClaimable.toString())
         console.log("untilClaimable: ", untilClaimable.toString())
 
-        const paylinkAddress = await computePaylinkAddress(
+        const { address: paylinkAddress, initHash } = await computePaylinkAddress(
           paylinkSecret,
           {
             amount: amountRaw,
@@ -164,6 +171,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
           secretKey,
           paylinkSecret,
           paylinkAddress: paylinkAddress.toString(),
+          initHash,
           mnemonic,
           privateKey,
           eoaAddress,
@@ -173,6 +181,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
           commitment: commitment.toString(),
           fromClaimable,
           untilClaimable,
+          formData,
         }
 
         // 7. Ready for user to send tokens
@@ -180,6 +189,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
           step: "awaiting-transfer",
           depositEOA: eoaAddress,
           amountRaw,
+          formData,
         })
       } catch (err) {
         setState({
@@ -199,7 +209,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
     }
 
     try {
-      setState((prev) => ({ ...prev, step: "sweeping" }))
+      setState((prev: PaylinkState) => ({ ...prev, step: "sweeping" }))
 
       // POST /sweep — relayer bridges L1 → L2
       // Pass paylinkSecret + constructor args so the relayer can register the
@@ -221,14 +231,34 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
       // Poll until done
       const result = await pollSweepJob(sweepJob.jobId)
 
+      // Generate the paylink claim URL
+      let paylinkUrl: string | undefined
+      try {
+        paylinkUrl = await generatePaylinkUrl(
+          {
+            secret: ctx.paylinkSecret,
+            initHash: ctx.initHash,
+            claimTxHash: result.result!.claimTxHash,
+            amount: ctx.amountRaw,
+            fromClaimable: ctx.fromClaimable,
+            untilClaimable: ctx.untilClaimable,
+          },
+          PAYLINK_STORAGE_URL,
+        )
+      } catch (err) {
+        console.error("Failed to generate paylink URL:", err)
+      }
+
       setState({
         step: "done",
         depositEOA: ctx.eoaAddress,
         amountRaw: ctx.amountRaw,
         sweepResult: result.result,
+        paylinkUrl,
+        formData: ctx.formData,
       })
     } catch (err) {
-      setState((prev) => ({
+      setState((prev: PaylinkState) => ({
         ...prev,
         step: "error",
         error: err instanceof Error ? err.message : String(err),

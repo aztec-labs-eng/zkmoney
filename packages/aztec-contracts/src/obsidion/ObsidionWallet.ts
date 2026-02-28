@@ -143,6 +143,12 @@ export class ObsidionWallet extends BaseWallet {
     this.accounts.set(address.toString(), account)
   }
 
+  async setAccounts(accounts: Account[]) {
+    for (const account of accounts) {
+      this.addAccount(account.getAddress(), account)
+    }
+  }
+
   /**
    * Create a new Obsidion account.
    *

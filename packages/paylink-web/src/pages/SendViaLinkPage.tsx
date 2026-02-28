@@ -29,10 +29,19 @@ export default function SendViaLinkPage() {
 
   const isCreating = paylinkState.step !== "idle"
   const isFormBusy = paylinkState.step === "setting-up"
+  const isDone = paylinkState.step === "done"
 
   async function handleCreate() {
     if (!amount || parseFloat(amount) <= 0) return
-    await startCreation(amount)
+    await startCreation(amount, {
+      amount,
+      currency: "USDC",
+      reference,
+      protectionEnabled,
+      bindTo,
+      bindValue,
+      expiration,
+    })
   }
 
   async function handleSendTokens() {
@@ -61,7 +70,12 @@ export default function SendViaLinkPage() {
   if (isCreating) {
     return (
       <AppShell>
-        <TopNav title="Send Via Link" showBack />
+        <TopNav
+          title={isDone ? "Share Link" : "Send Via Link"}
+          showBack={!isDone}
+          showClose={isDone}
+          onClose={handleReset}
+        />
         <PaymentProgress
           state={paylinkState}
           onSendTokens={handleSendTokens}
@@ -124,6 +138,3 @@ export default function SendViaLinkPage() {
     </AppShell>
   )
 }
-
-// when its all done this is the page https://www.figma.com/design/zs3tOmdrtUhPbpkREm4Mky/MVP?node-id=138-5528&m=dev, hopefully there is some
-//   call back from the relayer so that we know that it is done

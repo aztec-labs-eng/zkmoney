@@ -103,9 +103,12 @@ export default defineConfig(({ mode }) => {
     base: "./",
     logLevel: process.env.CI ? "error" : undefined,
     resolve: {
-      alias: {
-        src: path.resolve(process.cwd(), "src"),
-      },
+      alias: [
+        { find: "src", replacement: path.resolve(process.cwd(), "src") },
+        { find: /^module$/, replacement: path.resolve(process.cwd(), "src/mocks/module.ts") },
+        { find: "@aztec/native", replacement: path.resolve(process.cwd(), "src/mocks/aztec-native.ts") },
+        { find: /^util$/, replacement: path.resolve(process.cwd(), "src/mocks/node-util.ts") },
+      ],
     },
     server: {
       // Headers needed for bb WASM to work in multithreaded mode
@@ -121,7 +124,7 @@ export default defineConfig(({ mode }) => {
       exclude: ["@aztec/noir-acvm_js", "@aztec/noir-noirc_abi", "@aztec/bb.js"],
     },
     plugins: [
-      react({ jsxImportSource: "@emotion/react" }),
+      react({ jsxImportSource: "@emotin/react" }),
       nodePolyfillsFix({ include: ["buffer", "path"] }),
       chunkSizeValidator([
         {

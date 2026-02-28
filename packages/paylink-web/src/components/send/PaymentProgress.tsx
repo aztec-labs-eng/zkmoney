@@ -1,6 +1,7 @@
 import { Check, Loader2, AlertCircle } from "lucide-react"
 import type { PaylinkState } from "src/hooks/useCreatePaylink"
 import GradientButton from "./GradientButton"
+import ShareLinkScreen from "./ShareLinkScreen"
 import { formatUnits } from "viem"
 import { L1_TOKEN_ADDRESS } from "src/config/relayer"
 
@@ -82,25 +83,7 @@ export default function PaymentProgress({ state, onSendTokens, sendingTokens, on
   }
 
   if (state.step === "done") {
-    return (
-      <div className="flex flex-col gap-6 px-6 pt-6 pb-8 flex-1">
-        <div className="flex flex-col gap-4 rounded-card bg-card-bg p-4">
-          <StepRow label="Setting up deposit" status="done" />
-          <StepRow label={`Send ${amountDisplay} tokens`} status="done" />
-          <StepRow label="Bridging to L2" status="done" />
-          <StepRow label="Payment link created!" status="done">
-            {state.sweepResult && (
-              <p className="text-xs text-white/60 break-all">
-                Sweep TX: {state.sweepResult.sweepTxHash}
-              </p>
-            )}
-          </StepRow>
-        </div>
-        <div className="mt-auto">
-          <GradientButton onClick={onReset}>Create Another</GradientButton>
-        </div>
-      </div>
-    )
+    return <ShareLinkScreen state={state} onReset={onReset} />
   }
 
   return (

@@ -1,13 +1,15 @@
-import { ArrowLeft } from "lucide-react"
+import { ArrowLeft, X } from "lucide-react"
 import { useNavigate } from "react-router-dom"
 import { ConnectButton } from "@rainbow-me/rainbowkit"
 
 interface TopNavProps {
   title: string
   showBack?: boolean
+  showClose?: boolean
+  onClose?: () => void
 }
 
-export default function TopNav({ title, showBack = false }: TopNavProps) {
+export default function TopNav({ title, showBack = false, showClose, onClose }: TopNavProps) {
   const navigate = useNavigate()
 
   return (
@@ -22,6 +24,13 @@ export default function TopNav({ title, showBack = false }: TopNavProps) {
       <p className="font-semibold text-[18px] text-white tracking-[0.3px]">
         {title}
       </p>
+      {showClose ? (
+        <div className="flex items-center justify-center size-10">
+          <button onClick={onClose} className="text-white">
+            <X size={24} />
+          </button>
+        </div>
+      ) : (
       <ConnectButton.Custom>
         {({ account, chain, openConnectModal, openAccountModal, mounted }) => {
           const ready = mounted
@@ -59,6 +68,7 @@ export default function TopNav({ title, showBack = false }: TopNavProps) {
           )
         }}
       </ConnectButton.Custom>
+      )}
     </div>
   )
 }

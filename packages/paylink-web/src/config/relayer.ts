@@ -5,3 +5,6 @@ export const L1_TOKEN_ADDRESS = import.meta.env.VITE_L1_TOKEN_ADDRESS as `0x${st
 export const L1_CHAIN_ID = BigInt(import.meta.env.VITE_L1_CHAIN_ID ?? "31337")
 export const L2_BRIDGE_ADDRESS = import.meta.env.VITE_L2_BRIDGE_ADDRESS as string
 export const L2_TOKEN_ADDRESS = import.meta.env.VITE_L2_TOKEN_ADDRESS as string
+export const PAYLINK_STORAGE_URL = import.meta.env.VITE_PAYLINK_STORAGE_URL ?? "http://localhost:5020"
+export const AZTEC_NODE_URL = import.meta.env.VITE_AZTEC_NODE_URL ?? "http://localhost:8080"
+export const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ""

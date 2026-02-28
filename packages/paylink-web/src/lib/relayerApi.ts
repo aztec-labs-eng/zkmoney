@@ -116,3 +116,54 @@ export async function pollSweepJob(
   }
   throw new Error("Sweep job timed out")
 }
+
+// ── Withdraw API ──────────────────────────────────────────────────────────────
+
+export interface WithdrawRequest {
+  blockNumber: number
+  amount: string
+  recipient: string // L1 0x address
+}
+
+export interface WithdrawJobResponse {
+  jobId: string
+  status: "pending" | "running" | "done" | "failed"
+  result?: { recipient: string; amount: string; txHash: string }
+  error?: string
+}
+
+export async function postWithdraw(body: WithdrawRequest): Promise<WithdrawJobResponse> {
+  const res = await fetch(`${RELAYER_URL}/withdraw`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error((err as { error: string }).error ?? `Withdraw failed: ${res.status}`)
+  }
+  return res.json()
+}
+
+export async function getWithdrawJob(jobId: string): Promise<WithdrawJobResponse> {
+  const res = await fetch(`${RELAYER_URL}/withdraw/${jobId}`)
+  if (!res.ok) {
+    throw new Error(`Withdraw job check failed: ${res.status}`)
+  }
+  return res.json()
+}
+
+export async function pollWithdrawJob(
+  jobId: string,
+  timeoutMs = 600_000,
+  intervalMs = 3000,
+): Promise<WithdrawJobResponse> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const data = await getWithdrawJob(jobId)
+    if (data.status === "done") return data
+    if (data.status === "failed") throw new Error(`Withdraw job failed: ${data.error}`)
+    await new Promise((r) => setTimeout(r, intervalMs))
+  }
+  throw new Error("Withdraw job timed out")
+}
