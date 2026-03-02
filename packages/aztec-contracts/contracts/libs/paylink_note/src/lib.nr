@@ -204,7 +204,7 @@ pub fn _get_note(
     let retrieved_note =
         get_note(context, Option::none(), storage_slot);
     let note = retrieved_note.note;
-    destroy_note(context, retrieved_note);
+    // destroy_note(context, retrieved_note); This is super annoying :(
     note
 }
 
