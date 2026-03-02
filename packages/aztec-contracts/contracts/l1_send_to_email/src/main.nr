@@ -72,11 +72,8 @@ pub contract L1SendToEmail {
         email_registry_address: AztecAddress,
         from_claimable: u64,
         until_claimable: u64,
+        sender_hash: Field,
     ) {
-        // The sender of the transaction
-        let sender = self.msg_sender();
-        let sender_hash = Poseidon2::hash([sender.to_field()], 1);
-
         // assert(from_claimable < until_claimable, "invalid claim window ordering");
         // let difference = until_claimable - from_claimable;
         // assert(difference <= ALLOWED_TIME, "claim window too long"); // TODO: ignore this for testing
@@ -123,7 +120,6 @@ pub contract L1SendToEmail {
     // TESTING, including the token and email_registry_Address, this is to test the reduction in the size of the ciphertext
     #[external("private")]
     fn claim(jwt: JWTInput, token: AztecAddress, email_registry_address: AztecAddress, token_bridge_address: AztecAddress, l1_chain_id: Field, l1_recipient: EthAddress, portal: EthAddress) {
-
         let sender = self.msg_sender();
 
         // 2. Verify the JWT
@@ -143,12 +139,6 @@ pub contract L1SendToEmail {
 
         assert(note.hash == claims.pre_email_hash, "Incorrect Email to Claim Payment");
 
-        // Instead this gets sent to the token bridge
-        // // Transfer tokens to the sender
-        // token_contract.transfer_private_to_private(self.address, sender, amount_val, 0).call(
-        //     self.context,
-        // );
-
         //enqueue a public check on the aud and jwk_id
         let email_registry = EmailRegistry::at(email_registry_address);
 
@@ -166,18 +156,45 @@ pub contract L1SendToEmail {
     // This is gonna be a different beast to refund lol
     // Refund the deposit after the claim window has closed (now > until_claimable)
     #[external("private")]
-    fn refund_deposit(token: AztecAddress) {
-        let sender = self.msg_sender();
-        let storage_slot = self.storage.send_to_email_note.get_storage_slot();
-        execute_refund_deposit(sender, self.address, storage_slot, token, self.context);
+    fn refund_deposit(token: AztecAddress, token_bridge_address: AztecAddress, l1_chain_id: Field, l1_recipient: EthAddress, portal: EthAddress) {
+        let note = _get_note(self.context, self.storage.send_to_email_note.get_storage_slot());
+
+        let (amount_val, _, until_claimable_val) = unpack_data(note.data);
+
+        let l1_recip_hash = Poseidon2::hash([l1_recipient.to_field()], 1);
+
+        assert(l1_recip_hash == note.sender_hash, "not the correct l1 recipient");
+
+        // Post-claim period: now > until_claimable
+        privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
+
+        let token_bridge = TokenBridge::at(token_bridge_address);
+
+        token_bridge.exit_to_l1_private(token, portal, l1_chain_id, l1_recipient, amount_val, 0).call(
+            self.context,
+        );
     }
 
     // Refund the deposit during the grace period, before the claim window opens (now < from_claimable)
     #[external("private")]
-    fn refund_grace_period(token: AztecAddress) {
-        let sender = self.msg_sender();
-        let storage_slot = self.storage.send_to_email_note.get_storage_slot();
-        execute_refund_grace_period(sender, self.address, storage_slot, token, self.context);
+    fn refund_grace_period(token: AztecAddress, token_bridge_address: AztecAddress, l1_chain_id: Field, l1_recipient: EthAddress, portal: EthAddress) {
+
+        let note = _get_note(self.context, self.storage.send_to_email_note.get_storage_slot());
+
+        let (amount_val, from_claimable_val, _) = unpack_data(note.data);
+
+        let l1_recip_hash = Poseidon2::hash([l1_recipient.to_field()], 1);
+
+        assert(l1_recip_hash == note.sender_hash, "not the correct l1 recipient");
+
+        // Grace period: now < from_claimable
+        privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
+
+        let token_bridge = TokenBridge::at(token_bridge_address);
+
+        token_bridge.exit_to_l1_private(token, portal, l1_chain_id, l1_recipient, amount_val, 0).call(
+            self.context,
+        );
     }
 
     #[external("private")]
@@ -225,13 +242,3 @@ pub contract L1SendToEmail {
     }
 }
 
-// balance 100000000000000000000
-// call [object Object]
-// selector 0xc282ed79
-// args [
-//   Fr<0x209d3f8550725155751cd8ceaa2a649d6a17e42230845a9d108028a8e1a79457>,
-//   Fr<0x0000000000000000000000000000000000000000000000056bc75e2d63100000>,
-//   Fr<0x0000000000000000000000000000000000000000000000000000000000000000>
-// ]
-// var args hash Fr<0x17d28ad4301b4ec463e69461fa9ee9d93f9039f828541ad96cb683e9025aa99a>
-// innerHash 0x0e9cce111dada59819ecb14e45d5e2b869955b149715470ff7247ffea9bccad9

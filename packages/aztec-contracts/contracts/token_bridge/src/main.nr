@@ -215,6 +215,7 @@ pub contract ObsidionTokenBridge {
         from_claimable: u64,
         until_claimable: u64,
         registry_address : AztecAddress, // PLACEHOLDER
+        sender_hash: Field,
     ) {
         // Enqueue config assertion - verifies passed values match actual config
         // This runs in the public phase and reverts the entire tx if mismatched
@@ -243,7 +244,7 @@ pub contract ObsidionTokenBridge {
         );
 
         //call the contrustor of the paylink contract
-        self.call(L1SendToEmail::at(recipient).constructor(amount, commitment, token, registry_address, from_claimable, until_claimable));
+        self.call(L1SendToEmail::at(recipient).constructor(amount, commitment, token, registry_address, from_claimable, until_claimable, sender_hash));
 
         // Mint tokens to recipient's private balance
         // Bridge must be set as minter on the token contract

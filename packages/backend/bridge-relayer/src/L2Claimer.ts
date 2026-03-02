@@ -60,6 +60,8 @@ export interface ClaimParams {
   messageLeafIndex: bigint
   /** Recipient hash from L1 sweep (used to compute message hash) */
   recipientHash: `0x${string}`
+  /** Sender hash from L1 sweep (used to compute message hash) */
+  senderHash: FieldLike
 }
 
 /**
@@ -181,6 +183,7 @@ export class L2Claimer {
     fromClaimable: bigint,
     untilClaimable: bigint,
     registryAddress: AztecAddress,
+    senderHash: FieldLike,
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<TxReceipt> {
     console.log("\n" + "=".repeat(60))
@@ -231,6 +234,7 @@ export class L2Claimer {
       fromClaimable,
       untilClaimable,
       registryAddress,
+      senderHash,
     )
 
     console.log("[claimPrivate] Sending transaction...")

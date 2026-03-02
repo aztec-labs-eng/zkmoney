@@ -26,6 +26,7 @@ export const DEFAULT_CONTRACTS = {
   fpcUSDContract: "fpcUSDContract",
   fpcEURContract: "fpcEURContract",
   l1SendToEmail: "l1SendToEmail",
+  l1TwitterTLS: "l1TwitterTLS",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -51,6 +52,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.fpcEURContract,
   DEFAULT_CONTRACTS.twitterTLS,
   DEFAULT_CONTRACTS.l1SendToEmail,
+  DEFAULT_CONTRACTS.l1TwitterTLS,
 ] as const
 
 /**

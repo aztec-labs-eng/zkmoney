@@ -34,7 +34,7 @@ export class L1SendToEmailContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number), sender_hash: FieldLike) {
     return new DeployMethod<L1SendToEmailContract>(
       PublicKeys.default(),
       wallet,
@@ -50,7 +50,7 @@ export class L1SendToEmailContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
-    artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number),
+    artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number), sender_hash: FieldLike,
   ) {
     return new DeployMethod<L1SendToEmailContract>(
       publicKeys,
@@ -110,8 +110,8 @@ export class L1SendToEmailContract extends ContractBase {
     /** claim(jwt: struct, token: struct, email_registry_address: struct, token_bridge_address: struct, l1_chain_id: field, l1_recipient: struct, portal: struct) */
     claim: ((jwt: { header_and_payload: (bigint | number)[], base64_decode_offset: (bigint | number), signature_limbs: (bigint | number)[], public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], nonce_preimage: FieldLike }, token: AztecAddressLike, email_registry_address: AztecAddressLike, token_bridge_address: AztecAddressLike, l1_chain_id: FieldLike, l1_recipient: EthAddressLike, portal: EthAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** constructor(amount: integer, emailhash: field, token: struct, email_registry_address: struct, from_claimable: integer, until_claimable: integer) */
-    constructor: ((amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** constructor(amount: integer, emailhash: field, token: struct, email_registry_address: struct, from_claimable: integer, until_claimable: integer, sender_hash: field) */
+    constructor: ((amount: (bigint | number), emailhash: FieldLike, token: AztecAddressLike, email_registry_address: AztecAddressLike, from_claimable: (bigint | number), until_claimable: (bigint | number), sender_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -119,11 +119,11 @@ export class L1SendToEmailContract extends ContractBase {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** refund_deposit(token: struct) */
-    refund_deposit: ((token: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** refund_deposit(token: struct, token_bridge_address: struct, l1_chain_id: field, l1_recipient: struct, portal: struct) */
+    refund_deposit: ((token: AztecAddressLike, token_bridge_address: AztecAddressLike, l1_chain_id: FieldLike, l1_recipient: EthAddressLike, portal: EthAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** refund_grace_period(token: struct) */
-    refund_grace_period: ((token: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** refund_grace_period(token: struct, token_bridge_address: struct, l1_chain_id: field, l1_recipient: struct, portal: struct) */
+    refund_grace_period: ((token: AztecAddressLike, token_bridge_address: AztecAddressLike, l1_chain_id: FieldLike, l1_recipient: EthAddressLike, portal: EthAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state() */
     sync_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

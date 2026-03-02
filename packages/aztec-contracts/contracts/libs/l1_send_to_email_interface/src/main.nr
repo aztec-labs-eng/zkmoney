@@ -14,5 +14,6 @@ pub contract L1SendToEmail {
         email_registry_address: AztecAddress,
         from_claimable: u64,
         until_claimable: u64,
+        sender_hash: Field,
     ) {}
 }
