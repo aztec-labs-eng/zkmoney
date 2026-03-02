@@ -102,17 +102,26 @@ export class RunningPromise {
    * If the function is currently running, it will be allowed to continue and then called again immediately.
    */
   public async trigger() {
+    console.log(`[RunningPromise.trigger] running=${this.running}, hasRequested=${!!this.requested}`);
+    const _t = Date.now();
     if (!this.running) {
-      return this.fn();
+      console.log(`[RunningPromise.trigger] not running, calling fn() directly...`);
+      const result = await this.fn();
+      console.log(`[RunningPromise.trigger] fn() completed (direct) in ${Date.now() - _t}ms`);
+      return result;
     }
 
     let requested = this.requested;
     if (!requested) {
+      console.log(`[RunningPromise.trigger] creating new request and interrupting sleep...`);
       requested = promiseWithResolvers<void>();
       this.requested = requested;
       this.interruptibleSleep.interrupt();
+    } else {
+      console.log(`[RunningPromise.trigger] reusing existing request...`);
     }
     await requested!.promise;
+    console.log(`[RunningPromise.trigger] request resolved in ${Date.now() - _t}ms`);
   }
 
   /**

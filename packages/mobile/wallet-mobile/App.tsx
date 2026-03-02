@@ -2,13 +2,14 @@
 // CRITICAL: Polyfills are loaded in index.ts BEFORE this file
 // ============================================================================
 
-import React, { useEffect } from "react"
+import React, { useEffect, useState } from "react"
+import { View, Text, StyleSheet, ActivityIndicator } from "react-native"
+import { SafeAreaProvider } from "react-native-safe-area-context"
 import { NavigationContainer } from "@react-navigation/native"
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs"
 import { StatusBar } from "expo-status-bar"
 import { ADDRESS_REGISTRY_URL, EMAIL_REGISTRY_URL } from "@obsidion/sdk"
 
-// Import front-core providers
 import {
   ObsidionCoreProvider,
   ObsidionAppProvider,
@@ -16,71 +17,77 @@ import {
   useStorageContext,
 } from "@obsidion/front-core"
 
-// Import React Native native prover and SQLite store
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
-import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
-import { Fr } from "@aztec/foundation/curves/bn254"
 
-// Import storage adapters
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/backend"
-
-// Import hooks
 import { useAuthenticator } from "./src/hooks"
-
-// Import screens
 import { HomeScreen } from "./src/screens/HomeScreen"
-import { AccountScreen } from "./src/screens/AccountScreen"
-import { ExploreScreen } from "./src/screens/ExploreScreen"
-
-// Import IconSymbol component
+import { ActivityScreen } from "./src/screens/ActivityScreen"
 import { IconSymbol } from "./src/components/ui/icon-symbol"
 
-// Create tab navigator
 const Tab = createBottomTabNavigator()
 
-// Create storage adapter instances
 const asyncStorageAdapter = new AsyncStorageAdapter()
 const contractServiceStorage = new MobileContractServiceStorage("testnet")
 
-// Mock hooks for React Native
 const useWindowDimensions = () => ({ width: 375, height: 812 })
 const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
 
-// Inner component that initializes PXE
 function AppInner() {
   const { storageAdapter } = useStorageContext()
-  // const { currentNetwork, initializePXE, setPXE } = useAztecContext()
   const { currentNetwork, initializePXE } = useAztecContext()
+  const [pxeInitializing, setPxeInitializing] = useState(false)
+  const [pxeError, setPxeError] = useState<string | null>(null)
 
   useEffect(() => {
     const initPXE = async () => {
       if (currentNetwork !== null) {
-        console.log("🔧 [App.tsx] Initializing PXE with native prover and SQLite store...")
-
-        // Create React Native native prover for efficient proof generation
-        const simulator = new ACVMRNSimulator()
-        const prover = new BBRNPrivateKernelProver(simulator)
-
-        // Create SQLite store for React Native (replaces IndexedDB which doesn't exist in RN)
-        const storeLogger = createLogger("pxe:store:sqlite")
-        const store = await createStore(
-          "pxe_data",
-          { dataDirectory: currentNetwork.name },
-          storeLogger,
-        )
-
-        await initializePXE(prover, store, simulator)
-        console.log("✅ [App.tsx] PXE initialized with native prover and SQLite store")
+        setPxeInitializing(true)
+        setPxeError(null)
+        try {
+          console.log("[App.tsx] Initializing PXE...")
+          const simulator = new ACVMRNSimulator()
+          const prover = new BBRNPrivateKernelProver(simulator)
+          const storeLogger = createLogger("pxe:store:sqlite")
+          const store = await createStore(
+            "pxe_data",
+            { dataDirectory: currentNetwork.name },
+            storeLogger,
+          )
+          await initializePXE(prover, store, simulator)
+          console.log("[App.tsx] PXE initialized")
+        } catch (error) {
+          console.error("[App.tsx] PXE init failed:", error)
+          setPxeError(error instanceof Error ? error.message : "PXE initialization failed")
+        } finally {
+          setPxeInitializing(false)
+        }
       }
     }
     initPXE()
   }, [currentNetwork])
 
-  if (!storageAdapter) {
-    return null
+  if (!storageAdapter || pxeInitializing) {
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#5b5fc7" />
+        <Text style={styles.loadingText}>
+          {pxeInitializing ? "Initializing wallet..." : "Loading..."}
+        </Text>
+      </View>
+    )
+  }
+
+  if (pxeError) {
+    return (
+      <View style={styles.loadingContainer}>
+        <Text style={styles.errorText}>Failed to initialize wallet</Text>
+        <Text style={styles.errorDetail}>{pxeError}</Text>
+      </View>
+    )
   }
 
   return (
@@ -88,6 +95,7 @@ function AppInner() {
       registryUrl={EMAIL_REGISTRY_URL}
       googleClientId={""}
       useAuthenticator={useAuthenticator}
+      assetOptions={{ initialTokensToLoad: ["USDC"] }}
     >
       <NavigationContainer>
         <Tab.Navigator
@@ -96,6 +104,16 @@ function AppInner() {
             tabBarStyle: {
               backgroundColor: "#111534",
               borderTopColor: "#1e2348",
+              height: 90,
+              paddingBottom: 24,
+              paddingTop: 8,
+            },
+            tabBarLabelStyle: {
+              fontSize: 13,
+              fontWeight: "500",
+            },
+            tabBarIconStyle: {
+              marginBottom: 2,
             },
             tabBarActiveTintColor: "#60a5fa",
             tabBarInactiveTintColor: "#9ca3af",
@@ -109,19 +127,10 @@ function AppInner() {
             }}
           />
           <Tab.Screen
-            name="Account"
-            component={AccountScreen}
+            name="Activity"
+            component={ActivityScreen}
             options={{
-              tabBarIcon: ({ color }) => <IconSymbol name="person.fill" size={28} color={color} />,
-            }}
-          />
-          <Tab.Screen
-            name="Explore"
-            component={ExploreScreen}
-            options={{
-              tabBarIcon: ({ color }) => (
-                <IconSymbol name="paperplane.fill" size={28} color={color} />
-              ),
+              tabBarIcon: ({ color }) => <IconSymbol name="clock.fill" size={28} color={color} />,
             }}
           />
         </Tab.Navigator>
@@ -131,49 +140,61 @@ function AppInner() {
   )
 }
 
-async function runPoseidon2Test() {
-  // try {
-  //   const r1 = await poseidon2Hash([new Fr(4), new Fr(8)])
-  //   console.log("[POSEIDON2 TEST] poseidon2Hash([4, 8]) =", r1.toString())
-  //   const r2 = await poseidon2Hash([])
-  //   console.log("[POSEIDON2 TEST] poseidon2Hash([]) =", r2.toString())
-  //   const r3 = await poseidon2Hash([Fr.ZERO])
-  //   console.log("[POSEIDON2 TEST] poseidon2Hash([0]) =", r3.toString())
-  //   const r4 = await poseidon2Hash([new Fr(1), new Fr(2), new Fr(3)])
-  //   console.log("[POSEIDON2 TEST] poseidon2Hash([1,2,3]) =", r4.toString())
-  // } catch (e: any) {
-  //   console.error("[POSEIDON2 TEST] FAILED:", e?.message ?? e)
-  // }
-}
-
 export default function App() {
-  console.log("🚀 [App.tsx] App starting...")
-  runPoseidon2Test()
+  console.log("[App.tsx] App starting...")
   try {
     const envValue = "production"
 
-    // Contract service options for mobile - use hardcoded artifacts
     const contractServiceOptions = {
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
-      // addressRegistryURL: "http://localhost:8082",
       addressRegistryURL: ADDRESS_REGISTRY_URL,
     }
 
     return (
-      <ObsidionCoreProvider
-        env={envValue || "development"}
-        storageAdapter={asyncStorageAdapter}
-        contractServiceStorage={contractServiceStorage}
-        contractServiceOptions={contractServiceOptions}
-        useWindowDimensions={useWindowDimensions}
-        useThemeSystem={useThemeSystem}
-      >
-        <AppInner />
-      </ObsidionCoreProvider>
+      <SafeAreaProvider>
+        <ObsidionCoreProvider
+          env={envValue || "development"}
+          storageAdapter={asyncStorageAdapter}
+          contractServiceStorage={contractServiceStorage}
+          contractServiceOptions={contractServiceOptions}
+          useWindowDimensions={useWindowDimensions}
+          useThemeSystem={useThemeSystem}
+        >
+          <AppInner />
+        </ObsidionCoreProvider>
+      </SafeAreaProvider>
     )
   } catch (error) {
-    console.error("❌ [App.tsx] Initialization error:", error)
+    console.error("[App.tsx] Initialization error:", error)
     return null
   }
 }
+
+const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    backgroundColor: "#111534",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 16,
+  },
+  loadingText: {
+    color: "#9ca3af",
+    fontSize: 16,
+    fontFamily: "Inter",
+  },
+  errorText: {
+    color: "#ff4444",
+    fontSize: 18,
+    fontFamily: "Inter",
+    fontWeight: "600",
+  },
+  errorDetail: {
+    color: "#9ca3af",
+    fontSize: 14,
+    fontFamily: "Inter",
+    textAlign: "center",
+    paddingHorizontal: 32,
+  },
+})

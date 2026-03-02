@@ -27,6 +27,7 @@ const MAPPING = {
   "house.fill": "home",
   "paperplane.fill": "send",
   "person.fill": "person",
+  "clock.fill": "schedule",
   "chevron.left.forwardslash.chevron.right": "code",
   "chevron.right": "chevron-right",
 } as IconMapping

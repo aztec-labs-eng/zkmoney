@@ -32,7 +32,11 @@ export type LoadAssetsOptions = {
 
 let bypassLoadingCheckCounter = 0
 
-export const useAsset = () => {
+export type UseAssetOptions = {
+  initialTokensToLoad?: string[]
+}
+
+export const useAsset = (options?: UseAssetOptions) => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
 
@@ -66,10 +70,30 @@ export const useAsset = () => {
         const newTokenService = await TokenService.create(obsidionWallet, obsidionAccount)
         setTokenService(newTokenService)
 
+        let initialTokens: Token[] | undefined
+        if (options?.initialTokensToLoad) {
+          initialTokens = []
+          for (const symbol of options.initialTokensToLoad) {
+            const addr = await ContractService.getInstance().getContractAddress(
+              symbol as ContractName,
+            )
+            const constEntry = ASSET_CONSTANTS[symbol as keyof typeof ASSET_CONSTANTS]
+            if (addr && constEntry) {
+              initialTokens.push({
+                address: addr.toString(),
+                name: constEntry.name,
+                symbol: constEntry.symbol,
+                decimals: constEntry.decimals,
+              })
+            }
+          }
+        }
+
         loadAssets({
           skipLocal: true,
           bypassLoadingCheck: true,
           tokenService: newTokenService,
+          tokensToUpdateBalance: initialTokens,
         })
       }
     }
@@ -167,32 +191,40 @@ export const useAsset = () => {
 
     // Get all tokens, not just current account tokens
     let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
+    console.log("[loadAssets] tokensToLoad before faucet expansion:", tokensToLoad.map(t => t.symbol))
 
     // if testnet, push faucet assets to tokens (avoiding duplicates)
     if (await NetworkStorage.get().isProd()) {
+      console.log("[loadAssets] isProd=true, calling addFaucetAssetsOnTestnet...")
       tokensToLoad = await addFaucetAssetsOnTestnet(
         tokensToLoad,
         tokensToUpdateBalance !== undefined && tokensToUpdateBalance.length > 0,
       )
+      console.log("[loadAssets] tokensToLoad after faucet expansion:", tokensToLoad.map(t => t.symbol))
     }
 
     // Update asset prices
+    console.log("[loadAssets] updating asset prices...")
     await updateAssetPrices()
+    console.log("[loadAssets] asset prices updated")
 
     if (tokensToLoad.length === 0) {
+      console.log("[loadAssets] no tokens to load, returning")
       setAssets([])
       setAssetsLoading(false)
       return
     }
 
+    console.log("[loadAssets] fetching balances for:", tokensToLoad.map(t => t.symbol), "skipLocal:", skipLocal, "onlyLocal:", onlyLocal)
     if (skipLocal && !onlyLocal) {
-      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only on-chain
+      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic)
     } else if (!skipLocal && onlyLocal) {
-      getAssets(tokensToLoad, true, accountCompAddress, _tokenService, onlyPrivateOrPublic) // only local storage
+      getAssets(tokensToLoad, true, accountCompAddress, _tokenService, onlyPrivateOrPublic)
     } else if (!skipLocal && !onlyLocal) {
       getAssets(tokensToLoad, !skipLocal, accountCompAddress, _tokenService, onlyPrivateOrPublic)
       await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic)
     }
+    console.log("[loadAssets] getAssets completed")
 
     // if there is another call overriding current call, return w/o setting assetsLoading to false
     if (currentBypassLoadingCheckCounter < bypassLoadingCheckCounter) return
@@ -215,15 +247,19 @@ export const useAsset = () => {
     tokenService: TokenService | null,
     onlyPrivateOrPublic?: Visibility,
   ) => {
+    console.log(`[getAssets] START isLocal=${isLocal} tokens=${tokens.map(t=>t.symbol)} onlyPrivateOrPublic=${onlyPrivateOrPublic}`)
+    const getAssetsStart = Date.now()
     try {
       let balances: Balances | undefined = {}
       if (isLocal) {
+        console.log("[getAssets] loading from local storage...")
         tokens.forEach(async (token) => {
           const balance = await BalanceStorage.get().getBalance(accountCompAddress, token.address)
           if (balances && balance) {
             balances[token.address] = balance
           }
         })
+        console.log("[getAssets] local storage load done in", Date.now() - getAssetsStart, "ms")
 
         // if no balances, likely meaning its aborted, so set assetsLoading to false
         if (!balances) {
@@ -238,7 +274,10 @@ export const useAsset = () => {
           return
         }
 
+        console.log("[getAssets] calling tokenService.getBalances for", tokens.map(t => `${t.symbol}(${t.address.slice(0,10)}...)`))
+        const getBalancesStart = Date.now()
         balances = await tokenService.getBalances(tokens.map((token) => AztecAddress.fromString(token.address)), tokenService.account, onlyPrivateOrPublic)
+        console.log("[getAssets] tokenService.getBalances returned in", Date.now() - getBalancesStart, "ms, balances:", balances ? Object.keys(balances).length : "undefined")
 
         if (balances === undefined) {
           console.log("No balances found from on-chain in getAssets")
@@ -252,6 +291,7 @@ export const useAsset = () => {
         )
           return
 
+        console.log("[getAssets] persisting balances to storage...")
         for (const [token, balance] of Object.entries(balances)) {
           await BalanceStorage.get().updateBalance(
             accountCompAddress,
@@ -260,6 +300,7 @@ export const useAsset = () => {
             onlyPrivateOrPublic,
           )
         }
+        console.log("[getAssets] balances persisted")
       }
 
       // 1. Combine current tokens with additional tokens from storage (avoiding duplicates)
@@ -388,11 +429,9 @@ export const useAsset = () => {
         let ethData = null
 
         if (priceData.ethereum) {
-          // Direct API response or email registry response
           ethData = priceData.ethereum
-        } else if (priceData.eth) {
-          // Alternate format
-          ethData = priceData.eth
+        } else if ((priceData as any).eth) {
+          ethData = (priceData as any).eth
         }
 
         if (ethData && ethData.usd) {

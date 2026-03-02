@@ -14,7 +14,7 @@ import {
 } from "./"
 import { IStorageAdapter } from "src/backend"
 import { IContractServiceStorage, ContractServiceOptions } from "@obsidion/sdk"
-import { UseAuthenticator } from "src/hooks"
+import { UseAuthenticator, UseAssetOptions } from "src/hooks"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
 
 /**
@@ -88,22 +88,20 @@ export const ObsidionAppProvider = ({
   registryUrl,
   googleClientId,
   useAuthenticator,
-}: // useCommunicator,
-{
+  assetOptions,
+}: {
   children: ReactNode
   registryUrl: string
   googleClientId: string
   useAuthenticator: UseAuthenticator
-  // useCommunicator: UseCommunicator
+  assetOptions?: UseAssetOptions
 }) => {
   const { contractService } = useContractServiceContext()
   if (!contractService) return null
 
   return (
-    // <AccountProvider useAuthenticator={useAuthenticator} useCommunicator={useCommunicator}>
-    //   <AssetProvider useCommunicator={useCommunicator}>
     <AccountProvider useAuthenticator={useAuthenticator}>
-      <AssetProvider>
+      <AssetProvider assetOptions={assetOptions}>
         <UserPreferencesProvider>
           <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId}>
             <IdentityProvider>{children}</IdentityProvider>

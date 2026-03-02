@@ -56,9 +56,11 @@ export class ContractSyncService implements StagedStore {
     jobId: string,
     scopes: AccessScopes,
   ): Promise<void> {
+    const _csAddr = contractAddress?.toString().slice(0, 10);
     // Skip sync if this contract has an override for this job (overrides are keyed by contract address only)
     const overrides = this.overriddenContracts.get(jobId);
     if (overrides?.has(contractAddress.toString())) {
+      console.log(`[ContractSyncService.ensureContractSynced] ${_csAddr} SKIPPED (overridden)`);
       return;
     }
 
@@ -66,6 +68,7 @@ export class ContractSyncService implements StagedStore {
     const allScopesKey = toKey(contractAddress, 'ALL_SCOPES');
     const allScopesExisting = this.syncedContracts.get(allScopesKey);
     if (allScopesExisting || (scopes !== 'ALL_SCOPES' && scopes.length == 0)) {
+      console.log(`[ContractSyncService.ensureContractSynced] ${_csAddr} SKIPPED (already synced or empty scopes)`);
       return;
     }
 
@@ -104,7 +107,9 @@ export class ContractSyncService implements StagedStore {
     jobId: string,
     scopes: AccessScopes,
   ): Promise<void> {
-    this.log.debug(`Syncing contract ${contractAddress}`);
+    const _addr = contractAddress?.toString().slice(0, 10);
+    console.log(`[ContractSyncService.#doSync] ${_addr} START (syncState + verifyCurrentClassId)`);
+    const _t = Date.now();
     await Promise.all([
       syncState(
         contractAddress,
@@ -116,10 +121,11 @@ export class ContractSyncService implements StagedStore {
         anchorBlockHeader,
         jobId,
         scopes,
-      ),
-      verifyCurrentClassId(contractAddress, this.aztecNode, this.contractStore, anchorBlockHeader),
+      ).then(() => console.log(`[ContractSyncService.#doSync] ${_addr} syncState done in ${Date.now() - _t}ms`)),
+      verifyCurrentClassId(contractAddress, this.aztecNode, this.contractStore, anchorBlockHeader)
+        .then(() => console.log(`[ContractSyncService.#doSync] ${_addr} verifyCurrentClassId done in ${Date.now() - _t}ms`)),
     ]);
-    this.log.debug(`Contract ${contractAddress} synced`);
+    console.log(`[ContractSyncService.#doSync] ${_addr} ALL DONE in ${Date.now() - _t}ms`);
   }
 
   /** Clears sync cache. Called by BlockSynchronizer when anchor block changes. */

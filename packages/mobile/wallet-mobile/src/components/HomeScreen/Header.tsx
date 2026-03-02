@@ -1,14 +1,11 @@
-import { QRCode } from "@/assets/images/me/QRCode"
-import { Account } from "@/utils/types"
-import { TouchableOpacity, View, StyleSheet, Image, Text } from "react-native"
+import { View, StyleSheet, Image, Text } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
 interface HomeScreenHeaderProps {
-  account: Account | null
+  name: string
 }
 
-export const HomeScreenHeader = ({ account }: HomeScreenHeaderProps) => {
-  const name = account?.name || "Mobile Account"
+export const HomeScreenHeader = ({ name }: HomeScreenHeaderProps) => {
   const insets = useSafeAreaInsets()
 
   return (
@@ -17,9 +14,6 @@ export const HomeScreenHeader = ({ account }: HomeScreenHeaderProps) => {
         <Image source={{ uri: "wallet-logo" }} style={styles.logoIcon} resizeMode="contain" />
         <Text style={styles.accountName}>{name}</Text>
       </View>
-      <TouchableOpacity style={styles.qrIcon}>
-        <QRCode />
-      </TouchableOpacity>
     </View>
   )
 }
@@ -34,10 +28,6 @@ const styles = StyleSheet.create({
     fontSize: 18,
     color: "#ffffff",
     marginLeft: 8,
-  },
-  qrIcon: {
-    width: 32,
-    height: 32,
   },
   topContentWrapper: {
     flexDirection: "row",

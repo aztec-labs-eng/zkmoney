@@ -373,23 +373,12 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
-    // avoid unnecessary calls to node
     if (calls.length === 0) {
       return []
     }
 
-    // Wait for world state to be synced to the latest block
-    const chainTip = await this.node.getBlockNumber()
-    let syncStatus = await this.node.getWorldStateSyncStatus()
-
-    let retries = 0
-    while (syncStatus.latestBlockNumber < chainTip && retries < 20) {
-      await new Promise((resolve) => setTimeout(resolve, 100))
-      syncStatus = await this.node.getWorldStateSyncStatus()
-      retries++
-    }
-
-    const tx = await createTxFromPublicCalls(await this._getNodeInfo(), calls)
+    const nodeInfo = await this._getCachedNodeInfo()
+    const tx = await createTxFromPublicCalls(nodeInfo, calls)
     const result = await this.node.simulatePublicCalls(tx, true)
     const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
     return returnValues
@@ -489,9 +478,21 @@ export class ObsidionWallet extends BaseWallet {
     })
   }
 
-  private async _getNodeInfo() {
-    const info = await this.node.getNodeInfo()
-    const blockHeader = (await this.node.getBlockHeader())!
-    return { info, blockHeader }
+  private static readonly NODE_INFO_CACHE_TTL_MS = 30_000
+  private _nodeInfoPromise: Promise<{ info: any; blockHeader: any }> | null = null
+  private _nodeInfoCacheExpiry = 0
+
+  private async _getCachedNodeInfo(): Promise<{ info: any; blockHeader: any }> {
+    const now = Date.now()
+    if (this._nodeInfoPromise && now < this._nodeInfoCacheExpiry) {
+      return this._nodeInfoPromise
+    }
+    this._nodeInfoPromise = (async () => {
+      const info = await this.node.getNodeInfo()
+      const blockHeader = (await this.node.getBlockHeader())!
+      return { info, blockHeader }
+    })()
+    this._nodeInfoCacheExpiry = now + ObsidionWallet.NODE_INFO_CACHE_TTL_MS
+    return this._nodeInfoPromise
   }
 }

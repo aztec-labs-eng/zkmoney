@@ -54,27 +54,50 @@ export class BlockSynchronizer implements L2BlockStreamEventHandler {
 
   /** Handle events emitted by the block stream. */
   public async handleBlockStreamEvent(event: L2BlockStreamEvent): Promise<void> {
+    const _evtStart = Date.now();
+    const eventDetail = event.type === 'blocks-added'
+      ? `blocks=${event.blocks.length}, range=[${event.blocks[0]?.number}..${event.blocks.at(-1)?.number}]`
+      : event.type === 'chain-checkpointed'
+        ? `checkpoint=${event.checkpoint.checkpoint.number}`
+        : event.type === 'chain-pruned'
+          ? `pruneToBlock=${event.block.number}`
+          : `block=${(event as any).block?.number}`;
+    console.log(`[BlockSynchronizer.handleBlockStreamEvent] type=${event.type} ${eventDetail}`);
+
+    const _tTips = Date.now();
     await this.l2TipsStore.handleBlockStreamEvent(event);
+    console.log(`[BlockSynchronizer.handleBlockStreamEvent] l2TipsStore.handleBlockStreamEvent done in ${Date.now() - _tTips}ms`);
 
     switch (event.type) {
       case 'blocks-added': {
         if (this.config.syncChainTip === undefined || this.config.syncChainTip === 'proposed') {
           const lastBlock = event.blocks.at(-1)!;
+          const blockNum = lastBlock.header.getBlockNumber();
+          console.log(`[BlockSynchronizer.handleBlockStreamEvent] blocks-added: updating anchor to block ${blockNum}...`);
+          const _t = Date.now();
           await this.updateAnchorBlockHeader(lastBlock.header);
+          console.log(`[BlockSynchronizer.handleBlockStreamEvent] blocks-added: anchor updated in ${Date.now() - _t}ms`);
         }
         break;
       }
       case 'chain-checkpointed': {
         if (this.config.syncChainTip === 'checkpointed') {
-          // Get the last block header from the checkpoint
           const lastBlock = event.checkpoint.checkpoint.blocks.at(-1)!;
+          console.log(`[BlockSynchronizer.handleBlockStreamEvent] chain-checkpointed: updating anchor...`);
+          const _t = Date.now();
           await this.updateAnchorBlockHeader(lastBlock.header);
+          console.log(`[BlockSynchronizer.handleBlockStreamEvent] chain-checkpointed: anchor updated in ${Date.now() - _t}ms`);
+        } else {
+          console.log(`[BlockSynchronizer.handleBlockStreamEvent] chain-checkpointed: SKIPPED (syncChainTip=${this.config.syncChainTip})`);
         }
         break;
       }
       case 'chain-proven': {
         if (this.config.syncChainTip === 'proven') {
+          console.log(`[BlockSynchronizer.handleBlockStreamEvent] chain-proven: fetching block header ${event.block.number}...`);
+          const _t = Date.now();
           const blockHeader = await this.node.getBlockHeader(BlockNumber(event.block.number));
+          console.log(`[BlockSynchronizer.handleBlockStreamEvent] chain-proven: getBlockHeader done in ${Date.now() - _t}ms`);
           if (blockHeader) {
             await this.updateAnchorBlockHeader(blockHeader);
           }
@@ -83,7 +106,10 @@ export class BlockSynchronizer implements L2BlockStreamEventHandler {
       }
       case 'chain-finalized': {
         if (this.config.syncChainTip === 'finalized') {
+          console.log(`[BlockSynchronizer.handleBlockStreamEvent] chain-finalized: fetching block header ${event.block.number}...`);
+          const _t = Date.now();
           const blockHeader = await this.node.getBlockHeader(BlockNumber(event.block.number));
+          console.log(`[BlockSynchronizer.handleBlockStreamEvent] chain-finalized: getBlockHeader done in ${Date.now() - _t}ms`);
           if (blockHeader) {
             await this.updateAnchorBlockHeader(blockHeader);
           }
@@ -103,18 +129,14 @@ export class BlockSynchronizer implements L2BlockStreamEventHandler {
 
         this.log.warn(`Pruning data after block ${event.block.number} due to reorg`);
 
-        // Note that the following is not necessarily the anchor block that will be used in the transaction - if
-        // the chain has already moved past the reorg, we'll also see blocks-added events that will push the anchor
-        // forward.
         const newAnchorBlockHeader = await this.node.getBlockHeader(BlockHash.fromString(event.block.hash));
 
         if (!newAnchorBlockHeader) {
           throw new Error(
-            `Block header for block number ${event.block.number} and hash ${event.block.hash} not found during chain prune. This likely indicates a bug in the node, as we receive block stream events and fetch block headers from the same node.`,
+            `Block header for block number ${event.block.number} and hash ${event.block.hash} not found during chain prune.`,
           );
         }
 
-        // Operations are wrapped in a single transaction to ensure atomicity.
         await this.store.transactionAsync(async () => {
           await this.noteStore.rollback(event.block.number, currentAnchorBlockNumber);
           await this.privateEventStore.rollback(event.block.number, currentAnchorBlockNumber);
@@ -123,6 +145,7 @@ export class BlockSynchronizer implements L2BlockStreamEventHandler {
         break;
       }
     }
+    console.log(`[BlockSynchronizer.handleBlockStreamEvent] type=${event.type} DONE in ${Date.now() - _evtStart}ms`);
   }
 
   /** Updates the anchor block header to the target block */
@@ -146,16 +169,22 @@ export class BlockSynchronizer implements L2BlockStreamEventHandler {
    */
   public async sync() {
     if (this.isSyncing !== undefined) {
-      this.log.debug(`Waiting for the ongoing sync to finish`);
+      console.log(`[BlockSynchronizer.sync] already syncing, waiting...`);
       await this.isSyncing;
+      console.log(`[BlockSynchronizer.sync] waited for existing sync to finish`);
       return;
     }
 
-    this.log.debug(`Syncing PXE with the node`);
+    console.log(`[BlockSynchronizer.sync] START`);
+    const _t0 = Date.now();
     const isSyncing = this.doSync();
     this.isSyncing = isSyncing;
     try {
       await isSyncing;
+      console.log(`[BlockSynchronizer.sync] DONE in ${Date.now() - _t0}ms`);
+    } catch (err: any) {
+      console.log(`[BlockSynchronizer.sync] FAILED in ${Date.now() - _t0}ms:`, err?.message || err);
+      throw err;
     } finally {
       this.isSyncing = undefined;
     }
@@ -166,13 +195,19 @@ export class BlockSynchronizer implements L2BlockStreamEventHandler {
 
     try {
       currentHeader = await this.anchorBlockStore.getBlockHeader();
+      console.log(`[BlockSynchronizer.doSync] currentHeader block=${currentHeader?.getBlockNumber?.()}`);
     } catch {
-      this.log.debug('Header is not set, requesting from the node');
+      console.log('[BlockSynchronizer.doSync] Header is not set, requesting from the node');
     }
     if (!currentHeader) {
-      // REFACTOR: We should know the header of the genesis block without having to request it from the node.
+      console.log('[BlockSynchronizer.doSync] fetching genesis block header from node...');
+      const _t = Date.now();
       await this.anchorBlockStore.setHeader((await this.node.getBlockHeader(BlockNumber.ZERO))!);
+      console.log(`[BlockSynchronizer.doSync] genesis header fetched in ${Date.now() - _t}ms`);
     }
+    console.log('[BlockSynchronizer.doSync] calling blockStream.sync()...');
+    const _t2 = Date.now();
     await this.blockStream.sync();
+    console.log(`[BlockSynchronizer.doSync] blockStream.sync() done in ${Date.now() - _t2}ms`);
   }
 }

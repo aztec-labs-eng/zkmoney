@@ -26,16 +26,23 @@ export async function readCurrentClassId(
   aztecNode: AztecNode,
   header: BlockHeader,
 ) {
+  const _addr = contractAddress?.toString().slice(0, 10);
+  console.log(`[readCurrentClassId] ${_addr} START`);
+  const _t = Date.now();
   const blockHash = await header.hash();
   const timestamp = header.globalVariables.timestamp;
   const { delayedPublicMutableSlot } = await DelayedPublicMutableValuesWithHash.getContractUpdateSlots(contractAddress);
+  console.log(`[readCurrentClassId] ${_addr} calling aztecNode.getPublicStorageAt via readFromTree...`);
+  const _t2 = Date.now();
   const delayedPublicMutableValues = await DelayedPublicMutableValues.readFromTree(delayedPublicMutableSlot, slot =>
     aztecNode.getPublicStorageAt(blockHash, ProtocolContractAddress.ContractInstanceRegistry, slot),
   );
+  console.log(`[readCurrentClassId] ${_addr} readFromTree done in ${Date.now() - _t2}ms`);
   let currentClassId = delayedPublicMutableValues.svc.getCurrentAt(timestamp)[0];
   if (currentClassId.isZero()) {
     currentClassId = instance.originalContractClassId;
   }
+  console.log(`[readCurrentClassId] ${_addr} DONE in ${Date.now() - _t}ms`);
   return currentClassId;
 }
 
@@ -50,8 +57,11 @@ export async function syncState(
   jobId: string,
   scopes: AccessScopes,
 ) {
+  const _addr = contractAddress?.toString().slice(0, 10);
   // Protocol contracts don't have private state to sync
   if (!isProtocolContract(contractAddress)) {
+    console.log(`[syncState] ${_addr} START (non-protocol contract)`);
+    const _t = Date.now();
     const syncStateFunctionCall = await contractStore.getFunctionCall('sync_state', [], contractAddress);
     if (functionToInvokeAfterSync && functionToInvokeAfterSync.equals(syncStateFunctionCall.selector)) {
       throw new Error(
@@ -61,12 +71,14 @@ export async function syncState(
 
     const noteService = new NoteService(noteStore, aztecNode, anchorBlockHeader, jobId);
 
-    // Both sync_state and syncNoteNullifiers interact with the note store, but running them in parallel is safe
-    // because note store is designed to handle concurrent operations.
+    console.log(`[syncState] ${_addr} running sync_state + syncNoteNullifiers in parallel...`);
     await Promise.all([
-      utilityExecutor(syncStateFunctionCall, scopes),
-      noteService.syncNoteNullifiers(contractAddress, scopes),
+      utilityExecutor(syncStateFunctionCall, scopes).then(() => console.log(`[syncState] ${_addr} sync_state execution done in ${Date.now() - _t}ms`)),
+      noteService.syncNoteNullifiers(contractAddress, scopes).then(() => console.log(`[syncState] ${_addr} syncNoteNullifiers done in ${Date.now() - _t}ms`)),
     ]);
+    console.log(`[syncState] ${_addr} DONE in ${Date.now() - _t}ms`);
+  } else {
+    console.log(`[syncState] ${_addr} SKIPPED (protocol contract)`);
   }
 }
 
@@ -84,15 +96,20 @@ export async function verifyCurrentClassId(
   contractStore: ContractStore,
   header: BlockHeader,
 ) {
+  const _addr = contractAddress?.toString().slice(0, 10);
+  console.log(`[verifyCurrentClassId] ${_addr} START`);
+  const _t = Date.now();
   const instance = await contractStore.getContractInstance(contractAddress);
   if (!instance) {
     throw new Error(`No contract instance found for address ${contractAddress.toString()}`);
   }
 
   const currentClassId = await readCurrentClassId(contractAddress, instance, aztecNode, header);
+  console.log(`[verifyCurrentClassId] ${_addr} classId check done in ${Date.now() - _t}ms`);
   if (!instance.currentContractClassId.equals(currentClassId)) {
     throw new Error(
       `Contract ${contractAddress} is outdated, current class id is ${currentClassId}, local class id is ${instance.currentContractClassId}`,
     );
   }
+  console.log(`[verifyCurrentClassId] ${_addr} DONE (classId matches)`);
 }

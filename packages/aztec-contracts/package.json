@@ -17,7 +17,7 @@
     "generate:malformed-jwt": "tsx scripts/generate-malformed-jwt-fixtures.mjs",
     "sync:malformed-jwt": "tsx scripts/sync-malformed-jwt-to-noir.mjs",
     "test": "rm -rf pxe-* && CI=true vitest run",
-    "test:debug": "rm -rf pxe-* && LOG_LEVEL='info;debug:aztec-nr' CI=true vitest run",
+    "test:debug": "rm -rf pxe-* && LOG_LEVEL='info;debug:contract_log' CI=true vitest run",
     "test:coverage": "vitest run --coverage",
     "validate:script": "./validate-script.sh run-tests.sh",
     "test:with-validation": "npm run validate:script && ./run-tests.sh"

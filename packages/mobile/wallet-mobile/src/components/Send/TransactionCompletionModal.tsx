@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from "react"
+import React, { useState } from "react"
 import { View, Text, StyleSheet, Modal, Alert } from "react-native"
-import { getAlias, truncateMiddle } from "@/utils/helpers"
+import { truncateMiddle, displaySymbol } from "@/utils/helpers"
 import { PrimaryButton } from "@/components/ui"
-import { Token, TransactionEnum, TransactionState } from "@/utils/types"
+import { TransactionEnum, TransactionState } from "@/utils/types"
 import { SendFlowHeader } from "./SendFlowHeader"
 import { TRUNCATE_LENGTH } from "@/utils/constants"
 import DetailsCard from "../ui/DetailsCard"
@@ -11,9 +11,12 @@ import {
   useAccountContext,
   useAssetContext,
   useTokenAction,
+  Asset,
   Token as TokenSDK,
+  TransactionService,
+  getEstTime,
 } from "@obsidion/front-core"
-import { Visibility } from "@obsidion/sdk"
+import { Visibility, QueueStatus } from "@obsidion/sdk"
 import { provingProgress } from "@aztec/foundation/proving-progress"
 import { ProvingProgressToast } from "../ui/ProvingProgressToast"
 
@@ -22,9 +25,8 @@ interface TransactionSummaryModalProps {
   onClose: () => void
   onSend: () => void
   onBack: () => void
-  selectedToken: Token | null
+  ethAsset: Asset | null
   recipientAddress: string
-  recipientName?: string
   usdAmount: number
   tokenAmount: number
   standalone?: boolean
@@ -35,7 +37,7 @@ export const TransactionCompletionModal = ({
   onClose,
   onSend,
   onBack,
-  selectedToken,
+  ethAsset,
   recipientAddress,
   usdAmount,
   tokenAmount,
@@ -49,61 +51,85 @@ export const TransactionCompletionModal = ({
   )
   const [buttonAreaHeight, setButtonAreaHeight] = useState<number | null>(null)
 
-  // TODO: Calculate real network fees
-  const networkFee = 0.15
-
   const handleSend = async () => {
-    console.log("handleSend")
-    if (!selectedToken || !obsidionAccount || !tokenService) {
+    if (!ethAsset || !obsidionAccount || !tokenService) {
       Alert.alert("Error", "Account, token, or token service not available")
       return
     }
 
-    console.log("selectedToken: ", selectedToken)
-    // console.log("obsidionAccount: ", obsidionAccount)
-
     setTransactionState(TransactionEnum.Sending)
 
+    const transactionService = TransactionService.getInstance()
+    let queueId: string | undefined
+
     try {
-      // Construct compatible Token object for front-core
-      const token: TokenSDK = {
-        address: selectedToken.address,
-        name: selectedToken.name,
-        symbol: selectedToken.symbol,
-        decimals: selectedToken.decimals,
-      }
-
-      // Pass the decimal amount as string - TokenService will handle conversion to base units
-      const amountStr = tokenAmount.toString()
-      console.log(`Sending ${amountStr} ${selectedToken.symbol} to ${recipientAddress}`)
-
-      // Call the real send function
-      const result = await sendToken(
-        token,
-        recipientAddress, // recipient address as string
-        amountStr, // amount as decimal string (e.g., "0.001")
-        Visibility.PRIVATE, // source view
-        Visibility.PRIVATE, // destination view
+      queueId = await transactionService.startTrackingTx(
+        "send",
+        await getEstTime(240000),
+        tokenService,
       )
 
-      // console.log("result: ", result)
+      const token: TokenSDK = {
+        address: ethAsset.address,
+        name: ethAsset.name,
+        symbol: ethAsset.symbol,
+        decimals: ethAsset.decimals,
+      }
+
+      const amountStr = tokenAmount.toString()
+
+      const result = await sendToken(
+        token,
+        recipientAddress,
+        amountStr,
+        Visibility.PRIVATE,
+        Visibility.PRIVATE,
+      )
+
       if (result) {
-        // Transaction submitted, now mining
-        // Note: mining stage-start is already emitted by pxe.ts, no need to emit again
-        console.log("[TransactionCompletionModal] Waiting for transaction to mine...")
-        // Wait for the transaction to actually complete
+        const txHash = await result.txHash
+
+        if (txHash && queueId) {
+          transactionService.recordTransaction(queueId, txHash, "send", {
+            token: {
+              address: ethAsset.address,
+              name: ethAsset.name,
+              symbol: ethAsset.symbol,
+              decimals: ethAsset.decimals,
+              logo: ethAsset.logo,
+              amount: tokenAmount,
+              price: ethAsset.price,
+            },
+            recipient: recipientAddress,
+          })
+        }
+
         await result.txPromise
-        console.log("[TransactionCompletionModal] Transaction mined! Emitting mining complete")
         provingProgress.emitStageComplete("mining")
+
+        if (queueId) {
+          transactionService.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
+        }
+
         setTransactionState(TransactionEnum.Success)
-        onSend() // Call only after successful transaction
+        onSend()
       } else {
         provingProgress.emitReset()
+        if (queueId) {
+          transactionService.completeTransaction(queueId, QueueStatus.FAILED, "Send returned null")
+        }
         setTransactionState(TransactionEnum.Failed)
       }
     } catch (error) {
       console.error("Send transaction error:", error)
       provingProgress.emitReset()
+      if (queueId) {
+        transactionService.completeTransaction(
+          queueId,
+          QueueStatus.FAILED,
+          error instanceof Error ? error.message : "Unknown error",
+        )
+      }
       setTransactionState(TransactionEnum.Failed)
       Alert.alert(
         "Error",
@@ -130,9 +156,10 @@ export const TransactionCompletionModal = ({
     }
   }
 
+  const symbol = displaySymbol(ethAsset?.symbol ?? "USDC")
+
   const content = (
     <>
-      {/* Header */}
       <SendFlowHeader
         onClose={handleClose}
         onBack={transactionState === TransactionEnum.Summary ? onBack : undefined}
@@ -141,7 +168,8 @@ export const TransactionCompletionModal = ({
       />
 
       <SummaryHeader
-        selectedToken={selectedToken}
+        symbol={symbol}
+        logo={ethAsset?.logo}
         usdAmount={usdAmount}
         tokenAmount={tokenAmount}
         state={transactionState}
@@ -154,9 +182,8 @@ export const TransactionCompletionModal = ({
               label: "To",
               value: (
                 <View style={styles.detailValue}>
-                  <Text style={styles.detailBold}>{getAlias(recipientAddress, "recipient")} </Text>
                   <Text style={styles.detailNormal}>
-                    ({truncateMiddle(recipientAddress, TRUNCATE_LENGTH)})
+                    {truncateMiddle(recipientAddress, TRUNCATE_LENGTH)}
                   </Text>
                 </View>
               ),
@@ -165,15 +192,10 @@ export const TransactionCompletionModal = ({
               label: "Network",
               value: "Aztec Testnet",
             },
-            {
-              label: "Network Fee",
-              value: `USD ${networkFee.toFixed(2)}`,
-            },
           ]}
         />
       </View>
 
-      {/* Button */}
       <View
         style={[
           styles.buttonWrapper,
@@ -198,7 +220,6 @@ export const TransactionCompletionModal = ({
         )}
       </View>
 
-      {/* Proving Progress Toast - Always rendered so it can catch all events from the start */}
       <ProvingProgressToast />
     </>
   )
@@ -223,14 +244,6 @@ const styles = StyleSheet.create({
   detailsWrapper: {
     paddingHorizontal: 16,
   },
-  detailBold: {
-    fontFamily: "Inter",
-    fontSize: 16,
-    color: "#efefef",
-    fontWeight: "700",
-    lineHeight: 24,
-    letterSpacing: -0.176,
-  },
   detailNormal: {
     fontFamily: "Inter",
     fontSize: 16,
@@ -238,55 +251,6 @@ const styles = StyleSheet.create({
     fontWeight: "400",
     lineHeight: 24,
     letterSpacing: -0.176,
-  },
-  detailsCard: {
-    backgroundColor: "#1c203d",
-    borderRadius: 12,
-    width: "100%",
-    shadowColor: "#111534",
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
-    elevation: 10,
-  },
-  detailRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingVertical: 16,
-    gap: 32,
-  },
-  detailRowBorder: {
-    borderBottomWidth: 1,
-    borderBottomColor: "#111534",
-  },
-  detailLabel: {
-    fontFamily: "Inter",
-    fontWeight: "500",
-    fontSize: 16,
-    color: "#9ca3af",
-    lineHeight: 24,
-  },
-  detailValueBold: {
-    fontFamily: "Inter",
-    fontWeight: "700",
-    fontSize: 16,
-    color: "#efefef",
-    letterSpacing: -0.176,
-    lineHeight: 24,
-  },
-  recipientName: {
-    fontFamily: "Inter",
-    fontWeight: "700",
-    fontSize: 16,
-    color: "#efefef",
-  },
-  recipientAddress: {
-    fontFamily: "Inter",
-    fontWeight: "400",
-    fontSize: 16,
-    color: "#efefef",
   },
   buttonWrapper: {
     paddingHorizontal: 16,

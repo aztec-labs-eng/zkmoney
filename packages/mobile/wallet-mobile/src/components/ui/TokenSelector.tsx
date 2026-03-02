@@ -1,47 +1,32 @@
-import { View, Text, StyleSheet, TouchableOpacity, Image } from "react-native"
-import { Token } from "@/utils/types"
-import Icon from "react-native-vector-icons/Feather"
-import { resolveImageSource } from "@/utils/helpers"
+import { View, Text, StyleSheet, Image } from "react-native"
+import { Asset } from "@obsidion/front-core"
+import { resolveImageSource, displaySymbol } from "@/utils/helpers"
 
 interface TokenSelectorProps {
-  selectedToken: Token | null
-  onPress: () => void
+  ethAsset: Asset | null
   showBalance?: boolean
 }
 
-interface TokenSelectorProps {
-  selectedToken: Token | null
-  onPress: () => void
-  showBalance?: boolean
-  isOpen?: boolean
-}
+export const TokenSelector = ({ ethAsset, showBalance = false }: TokenSelectorProps) => {
+  if (!ethAsset) return null
 
-export const TokenSelector = ({
-  selectedToken,
-  onPress,
-  showBalance = false,
-  isOpen = false,
-}: TokenSelectorProps) => {
-  if (!selectedToken) return null
+  const symbol = displaySymbol(ethAsset.symbol)
 
   return (
     <View style={styles.container}>
-      <TouchableOpacity style={[styles.tokenHeader]} onPress={onPress} activeOpacity={0.7}>
+      <View style={styles.tokenHeader}>
         <Image
-          source={resolveImageSource(selectedToken?.logo) ?? { uri: "obsidion-logo" }}
+          source={resolveImageSource(ethAsset.logo) ?? { uri: "obsidion-logo" }}
           style={styles.tokenIcon}
         />
         <View style={styles.tokenNameContainer}>
-          <Text style={styles.tokenName}>{(selectedToken?.symbol).slice(0, 3)}</Text>
+          <Text style={styles.tokenName}>{symbol}</Text>
         </View>
-        <View style={styles.chevronContainer}>
-          <Icon name={isOpen ? "chevron-up" : "chevron-down"} size={16} color="#9ca3af" />
-        </View>
-      </TouchableOpacity>
+      </View>
 
       {showBalance && (
         <Text style={styles.balanceText} numberOfLines={1} ellipsizeMode="tail">
-          Balance: {selectedToken?.balances.total.toPrecision(6)}
+          Balance: {ethAsset.privateBalance.toPrecision(6)}
         </Text>
       )}
     </View>
@@ -71,12 +56,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 12,
     height: 44,
-  },
-  chevronContainer: {
-    width: 24,
-    height: 24,
-    justifyContent: "center",
-    alignItems: "center",
   },
   tokenIcon: {
     width: 24,

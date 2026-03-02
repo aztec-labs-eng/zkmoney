@@ -1,4 +1,4 @@
-import React, { useState } from "react"
+import React from "react"
 import {
   View,
   Text,
@@ -6,14 +6,15 @@ import {
   Modal,
   TouchableOpacity,
   Alert,
+  Share,
 } from "react-native"
 import { SafeAreaView } from "react-native-safe-area-context"
-import QRCode from "react-native-qrcode-svg"
 import * as Clipboard from "expo-clipboard"
 import { truncateMiddle } from "@/utils/helpers"
 import { Copy } from "@/assets/images/me"
-import { SlidingTab } from "@/components/ui"
 import { BackButton } from "../ui/BackButton"
+import { PrimaryButton } from "../ui"
+import Icon from "react-native-vector-icons/Feather"
 
 interface ReceiveModalProps {
   visible: boolean
@@ -22,11 +23,17 @@ interface ReceiveModalProps {
 }
 
 export const ReceiveModal = ({ visible, onClose, address }: ReceiveModalProps) => {
-  const [activeTab, setActiveTab] = useState(1) // 0 = send, 1 = receive
-
   const handleCopyAddress = async () => {
     await Clipboard.setStringAsync(address)
     Alert.alert("Copied!", "Address copied to clipboard")
+  }
+
+  const handleShare = async () => {
+    try {
+      await Share.share({ message: address })
+    } catch {
+      // user cancelled
+    }
   }
 
   return (
@@ -36,50 +43,48 @@ export const ReceiveModal = ({ visible, onClose, address }: ReceiveModalProps) =
       presentationStyle="fullScreen"
       onRequestClose={onClose}
     >
-      <SafeAreaView style={styles.container}>
+      <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
         {/* Header */}
         <View style={styles.header}>
           <BackButton onPress={onClose} />
-          <Text style={styles.headerTitle}>Share Wallet Address</Text>
+          <Text style={styles.headerTitle}>Receive</Text>
           <View style={styles.headerRight} />
         </View>
 
         {/* Content */}
         <View style={styles.content}>
-          {/* QR Code */}
-          <View style={styles.qrContainer}>
-            <View style={styles.qrCodeWrapper}>
-              <QRCode value={address} size={200} backgroundColor="white" />
-            </View>
-          </View>
+          <View style={styles.addressSection}>
+            <Text style={styles.label}>Your Wallet Address</Text>
+            <Text style={styles.description}>
+              Share this address to receive tokens on Aztec Testnet
+            </Text>
 
-          {/* Address */}
-          <TouchableOpacity
-            style={styles.addressContainer}
-            onPress={handleCopyAddress}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.addressText}>{truncateMiddle(address, 20)}</Text>
-            <View style={styles.copyIcon}>
-              <Copy />
-            </View>
-          </TouchableOpacity>
-        </View>
+            <TouchableOpacity
+              style={styles.addressContainer}
+              onPress={handleCopyAddress}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.addressText}>{truncateMiddle(address, 24)}</Text>
+              <View style={styles.copyIcon}>
+                <Copy />
+              </View>
+            </TouchableOpacity>
 
-        {/* Bottom Section */}
-        <View style={styles.bottomSection}>
-          <View style={styles.textWrapper}>
-            <Text style={styles.bottomTitle}>Your Obsidion Address</Text>
-            <Text style={styles.bottomDescription}>
-              Use this address to receive tokens
+            <Text style={styles.fullAddress} selectable>
+              {address}
             </Text>
           </View>
+        </View>
 
-          {/* Tab Selector */}
-          <SlidingTab
-            tabs={["Send", "Receive"]}
-            activeTab={activeTab}
-            onTabChange={setActiveTab}
+        {/* Bottom Buttons */}
+        <View style={styles.bottomSection}>
+          <PrimaryButton text="Copy Address" primary={true} onPress={handleCopyAddress} />
+          <PrimaryButton
+            text="Share"
+            primary={false}
+            onPress={handleShare}
+            icon={<Icon name="share" size={18} color="#efefef" />}
+            iconPosition="right"
           />
         </View>
       </SafeAreaView>
@@ -97,7 +102,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
-    paddingVertical: 16,
+    paddingTop: 8,
+    paddingBottom: 16,
+    zIndex: 10,
   },
   headerTitle: {
     fontFamily: "Inter",
@@ -108,34 +115,45 @@ const styles = StyleSheet.create({
     lineHeight: 24.3,
   },
   headerRight: {
-    width: 32,
+    width: 40,
   },
   content: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 24,
-    paddingHorizontal: 16,
+    paddingHorizontal: 24,
   },
-  qrContainer: {
+  addressSection: {
     alignItems: "center",
-    justifyContent: "center",
+    gap: 16,
+    width: "100%",
   },
-  qrCodeWrapper: {
-    backgroundColor: "white",
-    padding: 12,
-    borderRadius: 13,
-    overflow: "hidden",
+  label: {
+    fontFamily: "Inter",
+    fontWeight: "600",
+    fontSize: 20,
+    color: "#efefef",
+    letterSpacing: 0.3,
+  },
+  description: {
+    fontFamily: "Inter",
+    fontWeight: "500",
+    fontSize: 14,
+    color: "#9ca3af",
+    textAlign: "center",
+    lineHeight: 21,
   },
   addressContainer: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 999,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderRadius: 12,
     borderWidth: 0.5,
     borderColor: "#3d2d9a",
+    backgroundColor: "#1c203d",
+    marginTop: 8,
   },
   addressText: {
     fontFamily: "Inter",
@@ -151,34 +169,18 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  copyIconText: {
+  fullAddress: {
+    fontFamily: "Inter",
+    fontWeight: "400",
     fontSize: 12,
+    color: "#6b7280",
+    textAlign: "center",
+    lineHeight: 18,
+    paddingHorizontal: 8,
   },
   bottomSection: {
     paddingHorizontal: 16,
     paddingBottom: 24,
-    gap: 20,
-  },
-  textWrapper: {
-    alignItems: "center",
-    gap: 8,
-  },
-  bottomTitle: {
-    fontFamily: "Inter",
-    fontWeight: "600",
-    fontSize: 18,
-    color: "#efefef",
-    letterSpacing: 0.3,
-    lineHeight: 24.3,
-  },
-  bottomDescription: {
-    fontFamily: "Inter",
-    fontWeight: "500",
-    fontSize: 14,
-    color: "#9ca3af",
-    letterSpacing: -0.154,
-    lineHeight: 21,
-    textAlign: "center",
+    gap: 12,
   },
 })
-
