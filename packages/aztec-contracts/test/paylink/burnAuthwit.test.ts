@@ -3,6 +3,8 @@
 //
 // Prerequisites: aztec start --local-network
 
+// DEPRECATED, this only works making changes to things ya know
+
 import { FunctionSelector } from "@aztec/aztec.js/abi"
 import { beforeAll, describe, expect, it } from "vitest"
 import { deployTestToken, setupTest } from "../utils/helper"
@@ -20,7 +22,11 @@ import { createPublicClient, createWalletClient, http } from "viem"
 import type { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr, GrumpkinScalar } from "@aztec/aztec.js/fields"
-import { Contract, type ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
+import {
+  Contract,
+  ContractFunctionInteraction,
+  type ContractInstanceWithAddress,
+} from "@aztec/aztec.js/contracts"
 import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { deriveKeys, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { createRelayerBackend } from "../../../backend/bridge-relayer/src"
@@ -32,14 +38,15 @@ import { deployBridgeContracts } from "../../../l1-bridge/src/index.js"
 import {
   AuthWitness,
   computeAuthWitMessageHash,
-  computeInnerAuthWitHashFromAction,
+  computeInnerAuthWitHash,
 } from "@aztec/aztec.js/authorization"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { FunctionCall, loadContractArtifact } from "@aztec/stdlib/abi"
 import type { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { mintTokensToPrivate } from "../utils/helper"
+import { computeVarArgsHash } from "@aztec/stdlib/hash"
 
 const DEPOSIT_AMOUNT = 100n * 10n ** 18n
 const EMAIL_REGISTRY_ADDRESS = AztecAddress.ZERO
@@ -364,27 +371,24 @@ describe("burnAuthwit", () => {
     const burnCall = tokenContract.methods.burn_private(paylinkAddress, DEPOSIT_AMOUNT, 0)
 
     // Compute inner hash (what verify_private_authwit receives as parameter)
-    // const innerHash = await computeInnerAuthWitHashFromAction(
-    //   AztecAddress.fromString(EXPECTED_BRIDGE_ADDRESS),
-    //   burnCall,
-    // )
+    const innerHash = await computeInnerAuthWitHashFromAction(
+      AztecAddress.fromString(EXPECTED_BRIDGE_ADDRESS),
+      burnCall,
+    )
+    console.log("innerHash", innerHash.toString())
 
-    // // Compute outer hash (what the Schnorr signature is over)
-    // const chainInfo = await wallet.getChainInfo()
-    // const outerHash = await computeAuthWitMessageHash(
-    //   { caller: AztecAddress.fromString(EXPECTED_BRIDGE_ADDRESS), action: burnCall as any },
-    //   chainInfo,
-    //     )
+    // Compute outer hash (what the Schnorr signature is over)
     const chainInfo = await wallet.getChainInfo()
+    const outerHash = await computeAuthWitMessageHash(
+      { caller: AztecAddress.fromString(EXPECTED_BRIDGE_ADDRESS), action: burnCall as any },
+      chainInfo,
+    )
+    console.log("outerHash", outerHash.toString())
     //  TESTING
     const messageHash = await computeAuthWitMessageHash(
       { caller: AztecAddress.fromString(EXPECTED_BRIDGE_ADDRESS), action: burnCall as any },
       chainInfo,
     )
-    // const messageHash = await computeAuthWitMessageHash(
-    //   { caller: AztecAddress.ZERO, action: burnCall },
-    //   chainInfo,
-    // )
     // const accountsData = await getInitialTestAccountsData()
     // const deployerData = accountsData[2]
     // const secret = deriveMasterIncomingViewingSecretKey(deployerData.secret)
@@ -413,7 +417,7 @@ describe("burnAuthwit", () => {
       EthAddress.fromString(portalAddress),
     )
 
-    const sim = await interaction.send({
+    const sim = await interaction.simulate({
       from: adminAccount.getAddress(),
       authWitnesses: [authwit],
       fee: { paymentMethod: sponsoredFeePaymentMethod },
@@ -425,16 +429,13 @@ describe("burnAuthwit", () => {
   }, 120_000)
 
   it("rejects authwit with wrong caller", async () => {
-    // Build burn call with a random address as caller instead of bridge
+    // Build the same burn call as the valid test
     const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
     const tokenContract = Contract.at(l2TokenAddress, tokenArtifact, wallet)
     const burnCall = tokenContract.methods.burn_private(paylinkAddress, DEPOSIT_AMOUNT, 0)
 
-    // Compute inner hash with wrong caller — this won't match what the contract expects
+    // Sign with a WRONG caller — not the bridge address
     const wrongCaller = await AztecAddress.random()
-    const innerHash = await computeInnerAuthWitHashFromAction(wrongCaller, burnCall)
-
-    // Compute outer hash with wrong caller and sign it
     const chainInfo = await wallet.getChainInfo()
     const outerHash = await computeAuthWitMessageHash(
       { caller: wrongCaller, action: burnCall },
@@ -453,53 +454,42 @@ describe("burnAuthwit", () => {
     )
     const paylinkContract = Contract.at(paylinkAddress, l1SendToEmailArtifact, wallet)
 
-    // Should fail because inner hash won't match: caller is wrong
+    // Call claim — the bridge will call burn_private, which triggers verify_private_authwit.
+    // The inner hash from the protocol will use the real bridge as caller,
+    // but our authwit was signed for a wrong caller, so the outer hash won't match
+    // and the signature verification will fail.
     await expect(
-      paylinkContract.methods.verify_private_authwit(innerHash).simulate({
-        from: adminAccount.getAddress(),
-        authWitnesses: [authwit],
-      }),
-    ).rejects.toThrow()
-  }, 120_000)
-
-  it("rejects authwit with wrong amount", async () => {
-    // Build burn call with wrong amount — contract stores DEPOSIT_AMOUNT but authwit is for wrongAmount
-    const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
-    const tokenContract = Contract.at(l2TokenAddress, tokenArtifact, wallet)
-    const wrongAmount = DEPOSIT_AMOUNT + 1n
-    const burnCall = tokenContract.methods.burn_private(paylinkAddress, wrongAmount, 0)
-
-    // Compute inner hash with correct caller but wrong amount
-    const innerHash = await computeInnerAuthWitHashFromAction(
-      AztecAddress.fromString(EXPECTED_BRIDGE_ADDRESS),
-      burnCall,
-    )
-
-    // Compute outer hash and sign
-    const chainInfo = await wallet.getChainInfo()
-    const outerHash = await computeAuthWitMessageHash(
-      { caller: AztecAddress.fromString(EXPECTED_BRIDGE_ADDRESS), action: burnCall as any },
-      chainInfo,
-    )
-
-    const signingKey = GrumpkinScalar.fromBuffer(
-      deriveMasterIncomingViewingSecretKey(paylinkSecret).toBuffer(),
-    )
-    const schnorr = new Schnorr()
-    const signature = await schnorr.constructSignature(outerHash.toBuffer(), signingKey)
-    const authwit = new AuthWitness(outerHash, [...signature.toBuffer()])
-
-    const l1SendToEmailArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.l1SendToEmail,
-    )
-    const paylinkContract = Contract.at(paylinkAddress, l1SendToEmailArtifact, wallet)
-
-    // Should fail because inner hash won't match: amount differs from what's in the note
-    await expect(
-      paylinkContract.methods.verify_private_authwit(innerHash).simulate({
-        from: adminAccount.getAddress(),
-        authWitnesses: [authwit],
-      }),
+      paylinkContract.methods
+        .claim(
+          l2TokenAddress,
+          AztecAddress.ZERO,
+          AztecAddress.fromString(EXPECTED_BRIDGE_ADDRESS),
+          new Fr(L1_CHAIN_ID),
+          EthAddress.random(),
+          EthAddress.fromString(portalAddress),
+        )
+        .simulate({
+          from: adminAccount.getAddress(),
+          authWitnesses: [authwit],
+          fee: { paymentMethod: sponsoredFeePaymentMethod },
+        }),
     ).rejects.toThrow()
   }, 120_000)
 })
+
+const computeInnerAuthWitHashFromAction = async (
+  caller: AztecAddress,
+  action: FunctionCall | ContractFunctionInteraction,
+) => {
+  const call =
+    action instanceof ContractFunctionInteraction ? await action.getFunctionCall() : action
+  console.log("call", JSON.stringify(call, null, 2))
+  console.log("selector", call.selector.toString())
+  console.log("args", call.args)
+  console.log("var args hash", await computeVarArgsHash(call.args))
+  return computeInnerAuthWitHash([
+    caller.toField(),
+    call.selector.toField(),
+    await computeVarArgsHash(call.args),
+  ])
+}

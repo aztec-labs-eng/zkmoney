@@ -46,6 +46,7 @@ import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import type { FieldLike } from "@aztec/aztec.js/abi"
+import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 
 import {
   deployBridgeContracts,
@@ -65,6 +66,8 @@ import {
   TokenContract,
   ObsidionWallet,
   processAud,
+  getSponsoredFeePaymentMethod,
+  getSponsoredFPCInstance,
 } from "@obsidion/sdk"
 import { createRelayerBackend } from "../../../backend/bridge-relayer/src/createRelayerBackend.js"
 import type { BridgeService } from "../../../backend/bridge-relayer/src/BridgeService.js"
@@ -80,6 +83,8 @@ import {
 } from "../utils/email.js"
 import type { KeyPair } from "../utils/jwt.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { AccountManager } from "@aztec/aztec.js/wallet"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -566,7 +571,46 @@ describe("E2E: 3-party bridge flow — Alice deposits, Bob claims via paylink", 
     const setup = await setupAdditionalPXE(aztecNode, true, opts.dataDirectory)
     // Use accounts[1] so Bob gets a different L2 address than Alice (accounts[0])
     // and the relayer (accounts[2])
-    const userAccount = setup.accounts[1]
+    // const userAccount = setup.accounts[1]
+
+    // create a signerless wallet, this is the burner account that will be used for now
+    const claimerSecret = Fr.random()
+    const claimerSalt = Fr.random()
+    const sk = deriveMasterIncomingViewingSecretKey(claimerSecret)
+    const accountContract = new SingleKeyAccountContract(GrumpkinScalar.fromBuffer(sk.toBuffer()))
+    const accountManager = await AccountManager.create(
+      setup.wallet,
+      claimerSecret,
+      accountContract,
+      claimerSalt,
+    )
+
+    const sponsoredFPCInstance = await getSponsoredFPCInstance()
+    await setup.wallet.pxe.registerContract({
+      instance: sponsoredFPCInstance,
+      artifact: SponsoredFPCContractArtifact,
+    })
+    const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(setup.wallet.pxe)
+
+    const userAccount = await accountManager.getAccount()
+    await setup.wallet.setAccounts([userAccount])
+    const accountAddress = userAccount.getAddress()
+
+    // add to the pxe
+    await setup.wallet.registerContract(
+      accountManager.getInstance(),
+      await accountContract.getContractArtifact(),
+      userAccount.getSecretKey(),
+    )
+    console.log("userAccount", accountAddress.toString())
+
+    // lol, need to not do this, the singlekeyaccount does not have an initializer so this is not needed to be called
+    // const deploy = await accountManager.getDeployMethod()
+    // const tx = await deploy.send({
+    //   from: AztecAddress.ZERO,
+    //   fee: { paymentMethod: sponsoredFeePaymentMethod },
+    // })
+    // console.log("deploy tx", tx)
 
     // Register contracts that L1SendToEmail.claim() interacts with on Bob's PXE:
     // token (use DEFAULT_CONTRACTS.USDC artifact, matching spme.test.ts pattern),
@@ -601,7 +645,7 @@ describe("E2E: 3-party bridge flow — Alice deposits, Bob claims via paylink", 
       name: opts.name,
       email: opts.email,
       wallet: setup.wallet,
-      account: userAccount,
+      account: userAccount as unknown as BaseAccount,
       sponsoredFeePaymentMethod: setup.sponsoredFeePaymentMethod,
       funderWallet: createWalletClient({
         account: privateKeyToAccount(opts.funderKey),
@@ -751,10 +795,13 @@ describe("E2E: 3-party bridge flow — Alice deposits, Bob claims via paylink", 
     const tokenContract = Contract.at(l2TokenAddress, tokenArtifact, claimer.wallet)
     const burnCall = tokenContract.methods.burn_private(paylink.paylinkAddress, DEPOSIT_AMOUNT, 0)
     const chainInfo = await claimer.wallet.getChainInfo()
+
+    // TESTING
     const messageHash = await computeAuthWitMessageHash(
       { caller: l2BridgeAddress, action: burnCall },
       chainInfo,
     )
+
     const signingKey = GrumpkinScalar.fromBuffer(
       deriveMasterIncomingViewingSecretKey(paylink.paylinkSecret).toBuffer(),
     )
@@ -782,6 +829,7 @@ describe("E2E: 3-party bridge flow — Alice deposits, Bob claims via paylink", 
       fee: { paymentMethod: claimer.sponsoredFeePaymentMethod },
     })
     console.log("sim", sim)
+    // This will fail, but hopefully not with the authwit assertion
 
     const claimTx = await interaction.send({
       from: claimer.account.getAddress(),

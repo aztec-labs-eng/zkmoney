@@ -19,13 +19,17 @@ import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-
+import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
+import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
+import { AccountManager } from "@aztec/aztec.js/wallet"
 import { deployBridgeContracts, initializePortal, mintTestTokens } from "@obsidion/l1-bridge"
 import { createRelayerBackend } from "../src/createRelayerBackend.js"
 import { createApp } from "../app.js"
 import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
 import type { ObsidionWalletTest } from "../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
 import { EmailRegistryService } from "@obsidion/sdk"
+import { Fr } from "@aztec/foundation/curves/bn254"
+import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -208,12 +212,39 @@ async function main() {
     console.log("  Token artifact registered on PXE")
   }
 
+  // // publish a single key account contract
+  // const secret = Fr.random()
+  // const salt = Fr.random()
+  // const sk = deriveMasterIncomingViewingSecretKey(secret)
+  // const accountContract = new SchnorrAccountContract(GrumpkinScalar.fromBuffer(sk.toBuffer()))
+  // const accountManager = await AccountManager.create(
+  //   relayer.backend as unknown as ObsidionWalletTest,
+  //   secret,
+  //   accountContract,
+  //   salt,
+  // )
+  // const instance = accountManager.getInstance()
+  // const artifact = await accountManager.getAccountContract().getContractArtifact()
+  // await relayer.backend.registerContract(instance, artifact, accountManager.getSecretKey())
+
+  // const account = await accountManager.getAccount()
+  // await relayer.backend.setAccounts([account])
+  // const accountAddress = account.getAddress()
+
+  // // lol, need to not do this
+  // const deploy = await accountManager.getDeployMethod()
+  // const tx = await deploy.send({
+  //   from: AztecAddress.ZERO,
+  //   fee: { paymentMethod: sponsoredFeePaymentMethod },
+  // })
+  // console.log("deploy tx", tx)
+
   // Deploy the email registry contract
   const emailRegistryService = new EmailRegistryService(
     relayer.backend as unknown as import("@obsidion/sdk").ObsidionWallet,
     adminAccount,
     "http://localhost:5010/email",
-    ["obsidion-wallet.apps.googleusercontent.com"],
+    ["608497417676-1jr8bn7tg7bjochd9glr9cmg1pj7ufq2.apps.googleusercontent.com"],
     "31337",
   )
   const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize({

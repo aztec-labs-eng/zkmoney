@@ -342,10 +342,6 @@ pub contract ObsidionTokenBridge {
         let content = get_withdraw_content_hash(l1_recipient, amount);
         self.context.message_portal(portal, content);
 
-        debug_log_format("exit_to_l1_private.portal: {}", [self.msg_sender().to_field()]);
-        debug_log_format("amount: {}", [amount.to_field()]);
-        debug_log_format("authwit_nonce: {}", [authwit_nonce.to_field()]);
-
         // Burn tokens from caller's private balance
         self.call(Token::at(token).burn_private(
             self.msg_sender(),

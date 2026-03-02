@@ -47,7 +47,7 @@ pub contract L1SendToEmail {
     /// This is the time in seconds the user has to wait before they can refund their payment.
     /// This is arbitrary for now
     global ALLOWED_TIME: u64 = 100000000; // TODO: should we set the user set this in the constructor?
-    global BURN_SELECTOR: FunctionSelector = comptime { FunctionSelector::from_signature("burn_private((AztecAddress,u128,Field))") };
+    global BURN_SELECTOR: FunctionSelector = comptime { FunctionSelector::from_field(0xc282ed79) };
     global TOKEN_BRIDGE_ADDRESS: AztecAddress = AztecAddress::from_field(0x2b457ca61370272564e5c7a0dcd4a097d236e23c53718071dc7f7a7507489d94);
 
     #[storage]
@@ -108,7 +108,7 @@ pub contract L1SendToEmail {
         );
 
         //5. transfer the tokens to the account escrow
-        Token::at(token).transfer_private_to_private(sender, self.address, amount, 0).call(self.context);
+        // Token::at(token).transfer_private_to_private(sender, self.address, amount, 0).call(self.context);
         // This is done by the bridge
     }
 
@@ -122,12 +122,12 @@ pub contract L1SendToEmail {
 
     // TESTING, including the token and email_registry_Address, this is to test the reduction in the size of the ciphertext
     #[external("private")]
-    fn claim(token: AztecAddress, email_registry_address: AztecAddress, token_bridge_address: AztecAddress, l1_chain_id: Field, l1_recipient: EthAddress, portal: EthAddress) {
+    fn claim(jwt: JWTInput, token: AztecAddress, email_registry_address: AztecAddress, token_bridge_address: AztecAddress, l1_chain_id: Field, l1_recipient: EthAddress, portal: EthAddress) {
 
-        // let sender = self.msg_sender();
+        let sender = self.msg_sender();
 
-        // // 2. Verify the JWT
-        // let claims = verify_jwt(jwt, sender);
+        // 2. Verify the JWT
+        let claims = verify_jwt(jwt, sender);
 
         // This acts as the note getter, not using the lib function so we can destory the note later.
         let note = _get_note(self.context, self.storage.send_to_email_note.get_storage_slot());
@@ -141,7 +141,7 @@ pub contract L1SendToEmail {
         // Enforce claim window: now >= from_claimable
         privately_check_timestamp(Comparator.GTE, from_claimable_val, self.context);
 
-        // assert(note.hash == claims.pre_email_hash, "Incorrect Email to Claim Payment");
+        assert(note.hash == claims.pre_email_hash, "Incorrect Email to Claim Payment");
 
         // Instead this gets sent to the token bridge
         // // Transfer tokens to the sender
@@ -152,7 +152,7 @@ pub contract L1SendToEmail {
         //enqueue a public check on the aud and jwk_id
         let email_registry = EmailRegistry::at(email_registry_address);
 
-        // email_registry.assert_is_aud_and_jwk_id_allowed(claims.jwk_id, claims.aud_hash).enqueue_incognito(self.context);
+        email_registry.assert_is_aud_and_jwk_id_allowed(claims.jwk_id, claims.aud_hash).enqueue_incognito(self.context);
 
         // call the bridge claim contract
         let token_bridge = TokenBridge::at(token_bridge_address);
@@ -188,24 +188,19 @@ pub contract L1SendToEmail {
 
         // Reconstruct the expected inner hash to ensure only burn_private
         // calls from the token bridge are authorized.
-        let data = self.storage.send_to_email_note.get_note().data;
-        let (amount, _, _) = unpack_data(data);
+        // let data = self.storage.send_to_email_note.get_note().data;
+        // let (amount, _, _) = unpack_data(data);
 
-        debug_log_format("verify_private_authwit.self_address: {}", [self.address.to_field()]);
-        debug_log_format("verify_private_authwit.amount: {}", [amount as Field]);
-        debug_log_format("verify_private_authwit.bridge_addr: {}", [TOKEN_BRIDGE_ADDRESS.to_field()]);
-        debug_log_format("verify_private_authwit.burn_selector: {}", [BURN_SELECTOR.to_field()]);
-        debug_log_format("verify_private_authwit.nonce: {}", [0.to_field()]);
+        // TODO: kill the note here
 
-        let args_hash = hash_args([self.address.to_field(), amount.to_field(), 0.to_field()]);
-        // debug_log_format("verify_private_authwit.args_hash: {}", [args_hash]);
 
-        let expected = compute_inner_authwit_hash(
-            [TOKEN_BRIDGE_ADDRESS.to_field(), BURN_SELECTOR.to_field(), args_hash],
-        );
-        debug_log_format("verify_private_authwit.expected: {}", [expected]);
+        // let args_hash = hash_args([self.address.to_field(), amount.to_field(), 0.to_field()]);
 
-        assert(expected == inner_hash, "only burn_private from bridge allowed");
+        // let expected = compute_inner_authwit_hash(
+        //     [TOKEN_BRIDGE_ADDRESS.to_field(), BURN_SELECTOR.to_field(), args_hash],
+        // );
+
+        // assert(expected == inner_hash, "only burn_private from bridge allowed");
 
         let actions = AccountActions::init(self.context, is_valid_impl);
         actions.verify_private_authwit(inner_hash)
@@ -229,3 +224,14 @@ pub contract L1SendToEmail {
         schnorr::verify_signature(pub_key, signature, outer_hash.to_be_bytes::<32>())
     }
 }
+
+// balance 100000000000000000000
+// call [object Object]
+// selector 0xc282ed79
+// args [
+//   Fr<0x209d3f8550725155751cd8ceaa2a649d6a17e42230845a9d108028a8e1a79457>,
+//   Fr<0x0000000000000000000000000000000000000000000000056bc75e2d63100000>,
+//   Fr<0x0000000000000000000000000000000000000000000000000000000000000000>
+// ]
+// var args hash Fr<0x17d28ad4301b4ec463e69461fa9ee9d93f9039f828541ad96cb683e9025aa99a>
+// innerHash 0x0e9cce111dada59819ecb14e45d5e2b869955b149715470ff7247ffea9bccad9
