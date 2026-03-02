@@ -1,14 +1,5 @@
 import React, { useState } from "react"
-import {
-  View,
-  Text,
-  StyleSheet,
-  Modal,
-  ScrollView,
-  Alert,
-  Keyboard,
-  TouchableWithoutFeedback,
-} from "react-native"
+import { View, Text, StyleSheet, Modal, ScrollView, Alert } from "react-native"
 import { Edit } from "@/assets/images/me"
 import { PrimaryButton, AddressInput, AddressDisplay } from "@/components/ui"
 import { SendFlowHeader } from "./SendFlowHeader"
@@ -88,72 +79,75 @@ export const EnterRecipientAndTokenModal = ({
   const symbol = displaySymbol(ethAsset?.symbol ?? "USDC")
 
   const content = (
-    <TouchableWithoutFeedback onPress={() => Keyboard.dismiss()}>
-      <>
-        <SendFlowHeader
-          onClose={onClose}
-          onBack={step === "recipient" ? undefined : handleBackFromAmount}
-          title={step === "recipient" ? `Send ${symbol} To` : "Enter Amount"}
-        />
+    <>
+      <SendFlowHeader
+        onClose={onClose}
+        onBack={step === "recipient" ? undefined : handleBackFromAmount}
+        title={step === "recipient" ? `Send ${symbol} To` : "Enter Amount"}
+      />
 
-        {step === "recipient" ? (
-          <ScrollView
-            style={styles.content}
-            showsVerticalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled"
-          >
-            <AddressInput
-              onChange={handleAddressChange}
-              value={recipientAddress}
-              label="To: "
-              pasteButtonText={true}
-              validateAddress={validateAddress}
-            />
-          </ScrollView>
-        ) : (
-          <View style={styles.amountContent}>
-            <AddressDisplay
-              address={recipientAddress}
-              onEdit={handleEditRecipient}
-              editIcon={<Edit />}
-            />
-            <SelectAmountCard
-              ethAsset={ethAsset}
-              onAmountChange={handleAmountChange}
-              showBalance={true}
-            />
-          </View>
-        )}
-
-        {/* Next Button */}
-        <View style={styles.buttonWrapper}>
-          <PrimaryButton
-            text="Next"
-            primary={true}
-            onPress={step === "recipient" ? handleNextFromRecipient : handleNextFromAmount}
-            disabled={
-              step === "recipient" ? !recipientAddress || !isValidAddress : !isValidAmount()
-            }
-            icon={
-              <Icon
-                name="arrow-right"
-                size={24}
-                color={
-                  step === "recipient"
-                    ? !recipientAddress || !isValidAddress
-                      ? "#9CA3AF"
-                      : "white"
-                    : !isValidAmount()
-                      ? "#9CA3AF"
-                      : "white"
-                }
-              />
-            }
-            iconPosition="right"
+      {step === "recipient" ? (
+        <ScrollView
+          style={styles.content}
+          showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="always"
+        >
+          <AddressInput
+            onChange={handleAddressChange}
+            value={recipientAddress}
+            label="To: "
+            pasteButtonText={true}
+            validateAddress={validateAddress}
           />
-        </View>
-      </>
-    </TouchableWithoutFeedback>
+        </ScrollView>
+      ) : (
+        <ScrollView
+          style={styles.amountContent}
+          contentContainerStyle={styles.amountContentInner}
+          keyboardShouldPersistTaps="always"
+          showsVerticalScrollIndicator={false}
+        >
+          <AddressDisplay
+            address={recipientAddress}
+            onEdit={handleEditRecipient}
+            editIcon={<Edit />}
+          />
+          <SelectAmountCard
+            ethAsset={ethAsset}
+            onAmountChange={handleAmountChange}
+            showBalance={true}
+          />
+        </ScrollView>
+      )}
+
+      {/* Next Button */}
+      <View style={styles.buttonWrapper}>
+        <PrimaryButton
+          text="Next"
+          primary={true}
+          onPress={step === "recipient" ? handleNextFromRecipient : handleNextFromAmount}
+          disabled={
+            step === "recipient" ? !recipientAddress || !isValidAddress : !isValidAmount()
+          }
+          icon={
+            <Icon
+              name="arrow-right"
+              size={24}
+              color={
+                step === "recipient"
+                  ? !recipientAddress || !isValidAddress
+                    ? "#9CA3AF"
+                    : "white"
+                  : !isValidAmount()
+                    ? "#9CA3AF"
+                    : "white"
+              }
+            />
+          }
+          iconPosition="right"
+        />
+      </View>
+    </>
   )
 
   if (standalone) {
@@ -175,6 +169,8 @@ const styles = StyleSheet.create({
   amountContent: {
     flex: 1,
     paddingHorizontal: 16,
+  },
+  amountContentInner: {
     gap: 32,
   },
   buttonWrapper: {

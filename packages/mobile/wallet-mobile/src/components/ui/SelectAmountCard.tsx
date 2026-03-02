@@ -1,5 +1,5 @@
-import { View, Text, StyleSheet, TextInput, Keyboard } from "react-native"
-import { useState } from "react"
+import { View, Text, StyleSheet, TextInput, Pressable } from "react-native"
+import { useState, useRef } from "react"
 import { TokenSelector } from "./TokenSelector"
 import { Asset } from "@obsidion/front-core"
 import { displaySymbol } from "@/utils/helpers"
@@ -16,6 +16,7 @@ export const SelectAmountCard = ({
   showBalance = false,
 }: SelectAmountCardProps) => {
   const [amount, setAmount] = useState("")
+  const inputRef = useRef<TextInput>(null)
 
   const symbol = displaySymbol(ethAsset?.symbol ?? "USDC")
 
@@ -39,9 +40,10 @@ export const SelectAmountCard = ({
           <TokenSelector ethAsset={ethAsset} showBalance={showBalance} />
         </View>
 
-        <View style={styles.amountSection}>
+        <Pressable style={styles.amountSection} onPress={() => inputRef.current?.focus()}>
           <View style={styles.amountInputWrapper}>
             <TextInput
+              ref={inputRef}
               style={[
                 styles.amountInput,
                 amount.length > 6 && {
@@ -55,7 +57,7 @@ export const SelectAmountCard = ({
               placeholderTextColor="#9ca3af"
               returnKeyType="done"
               blurOnSubmit={true}
-              onSubmitEditing={() => Keyboard.dismiss()}
+              autoFocus={true}
             />
             <Text
               style={[
@@ -68,7 +70,7 @@ export const SelectAmountCard = ({
               {symbol}
             </Text>
           </View>
-        </View>
+        </Pressable>
       </View>
     </>
   )
@@ -99,7 +101,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 4,
-    height: 30,
+    height: 44,
   },
   amountInput: {
     fontFamily: "Inter",
@@ -107,8 +109,9 @@ const styles = StyleSheet.create({
     fontSize: 20,
     color: "#efefef",
     textAlign: "right",
-    minWidth: 40,
-    maxWidth: 140,
+    flex: 1,
+    minWidth: 60,
+    paddingVertical: 8,
   },
   amountCurrency: {
     fontFamily: "Inter",

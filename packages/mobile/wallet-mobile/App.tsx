@@ -26,6 +26,7 @@ import { AsyncStorageAdapter, MobileContractServiceStorage } from "./src/backend
 import { useAuthenticator } from "./src/hooks"
 import { HomeScreen } from "./src/screens/HomeScreen"
 import { ActivityScreen } from "./src/screens/ActivityScreen"
+import { AccessGateScreen } from "./src/screens/AccessGateScreen"
 import { IconSymbol } from "./src/components/ui/icon-symbol"
 
 const Tab = createBottomTabNavigator()
@@ -142,6 +143,8 @@ function AppInner() {
 
 export default function App() {
   console.log("[App.tsx] App starting...")
+  const [authenticated, setAuthenticated] = useState(false)
+
   try {
     const envValue = "production"
 
@@ -149,6 +152,14 @@ export default function App() {
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
       addressRegistryURL: ADDRESS_REGISTRY_URL,
+    }
+
+    if (!authenticated) {
+      return (
+        <SafeAreaProvider>
+          <AccessGateScreen onAuthenticated={() => setAuthenticated(true)} />
+        </SafeAreaProvider>
+      )
     }
 
     return (
