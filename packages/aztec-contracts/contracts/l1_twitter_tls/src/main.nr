@@ -59,9 +59,9 @@ pub contract L1TwitterTLS {
     token: AztecAddress, // will be hardcoded
     from_claimable: u64,
     until_claimable: u64,
+    sender_hash: Field,
   ){
     let sender = self.msg_sender();
-    let sender_hash = Poseidon2::hash([sender.to_field()], 1);
     let data = pack_data(amount, from_claimable, until_claimable);
 
     let twitter_tls_note = PaylinkNote {
