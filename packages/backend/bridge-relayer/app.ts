@@ -216,6 +216,7 @@ export function createApp(
       paylinkAmount,
       paylinkToken,
       paylinkType,
+      senderHash,
     } = req.body
 
     if (!eoaAddress || !recipient) {
@@ -308,6 +309,8 @@ export function createApp(
         fromClaimable ? BigInt(fromClaimable) : 0n,
         untilClaimable ? BigInt(untilClaimable) : BigInt(Math.floor(Date.now() / 1000) + 86400),
         registryAddress ? AztecAddress.fromString(registryAddress) : AztecAddress.ZERO,
+        senderHash ? new Fr(BigInt(senderHash)) : Fr.ZERO,
+        paylinkType || "l1SendToEmail",
       )
 
       return {

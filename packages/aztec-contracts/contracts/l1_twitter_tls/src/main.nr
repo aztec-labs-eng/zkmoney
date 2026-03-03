@@ -61,7 +61,6 @@ pub contract L1TwitterTLS {
     until_claimable: u64,
     sender_hash: Field,
   ){
-    let sender = self.msg_sender();
     let data = pack_data(amount, from_claimable, until_claimable);
 
     let twitter_tls_note = PaylinkNote {
@@ -72,10 +71,9 @@ pub contract L1TwitterTLS {
 
     // Emit the note
     self.storage.twitter_tls_note.initialize(twitter_tls_note).deliver(
-        MessageDelivery.OFFCHAIN,
+        MessageDelivery.ONCHAIN_CONSTRAINED,
     );
 
-    Token::at(token).transfer_private_to_private(sender, self.address, amount, 0).call(self.context);
   }
 
   // TODO: Does the timestamp need to be included in here at all?

@@ -18,7 +18,7 @@ import {
   L2Actor,
 } from "@aztec/aztec.js/messaging"
 import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge"
-import { ObsidionTokenBridgeContract } from "@obsidion/sdk"
+import { ObsidionTokenBridgeContract, type ContractName } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -184,6 +184,7 @@ export class L2Claimer {
     untilClaimable: bigint,
     registryAddress: AztecAddress,
     senderHash: FieldLike,
+    paylinkType: ContractName = "l1SendToEmail",
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<TxReceipt> {
     console.log("\n" + "=".repeat(60))
@@ -205,6 +206,7 @@ export class L2Claimer {
     console.log(`  fromClaimable:    ${fromClaimable}`)
     console.log(`  untilClaimable:   ${untilClaimable}`)
     console.log(`  registryAddress:  ${registryAddress.toString()}`)
+    console.log(`  paylinkType:      ${paylinkType}`)
 
     // Wait for message to be consumable
     await this.waitForMessageConsumable(params)
@@ -221,8 +223,14 @@ export class L2Claimer {
     }
     console.log(`[claimPrivate] Sender (admin): ${this.adminAccount.getAddress().toString()}`)
 
-    console.log("[claimPrivate] Building claim_private interaction...")
-    const interaction = bridge.methods.claim_private(
+    // Route to correct claim function based on paylink type
+    console.log(
+      `[claimPrivate] Building claim_private_${
+        paylinkType === "l1TwitterTLS" ? "twitter" : "email"
+      } interaction...`,
+    )
+
+    const commonArgs = [
       this.config.tokenAddress,
       EthAddress.fromString(this.config.portalAddress),
       new Fr(this.config.l1ChainId),
@@ -233,9 +241,12 @@ export class L2Claimer {
       commitment,
       fromClaimable,
       untilClaimable,
-      registryAddress,
-      senderHash,
-    )
+    ] as const
+
+    const interaction =
+      paylinkType === "l1TwitterTLS"
+        ? bridge.methods.claim_private_twitter(...commonArgs, senderHash)
+        : bridge.methods.claim_private_email(...commonArgs, registryAddress, senderHash)
 
     console.log("[claimPrivate] Sending transaction...")
     try {

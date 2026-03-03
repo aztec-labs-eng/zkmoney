@@ -24,6 +24,7 @@ import TwitterTLSContractArtifactJson from '../../artifacts/target/twitter_tls/t
 // import ObsidionTokenBridgeArtifactJson from '../../artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json' with { type: 'json' };
 import ObsidionTokenBridgeArtifactJson from '../../artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json' with { type: 'json' };
 import L1SendToEmailContractArtifactJson from '../../artifacts/target/l1_send_to_email/l1_send_to_email-L1SendToEmail.json' with { type: 'json' };
+import L1TwitterTLSContractArtifactJson from '../../artifacts/target/l1_twitter_tls/l1_twitter_tls-L1TwitterTLS.json' with { type: 'json' };
 // import {TokenContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Token.js' with { type: 'json' };
 // import {DripperContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Dripper.js' with { type: 'json' };
 
@@ -182,6 +183,9 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   // }
   if (contract === DEFAULT_CONTRACTS.obsidionTokenBridge) {
     artifactJson = ObsidionTokenBridgeArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.l1TwitterTLS) {
+    artifactJson = L1TwitterTLSContractArtifactJson
   }
 
   return loadContractArtifact(artifactJson as NoirCompiledContract)
