@@ -191,7 +191,10 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     // Get all tokens, not just current account tokens
     let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
-    console.log("[loadAssets] tokensToLoad before faucet expansion:", tokensToLoad.map(t => t.symbol))
+    // console.log(
+    //   "[loadAssets] tokensToLoad before faucet expansion:",
+    //   tokensToLoad.map((t) => t.symbol),
+    // )
 
     // if testnet, push faucet assets to tokens (avoiding duplicates)
     if (await NetworkStorage.get().isProd()) {
@@ -200,22 +203,32 @@ export const useAsset = (options?: UseAssetOptions) => {
         tokensToLoad,
         tokensToUpdateBalance !== undefined && tokensToUpdateBalance.length > 0,
       )
-      console.log("[loadAssets] tokensToLoad after faucet expansion:", tokensToLoad.map(t => t.symbol))
+      console.log(
+        "[loadAssets] tokensToLoad after faucet expansion:",
+        tokensToLoad.map((t) => t.symbol),
+      )
     }
 
     // Update asset prices
-    console.log("[loadAssets] updating asset prices...")
+    // console.log("[loadAssets] updating asset prices...")
     await updateAssetPrices()
-    console.log("[loadAssets] asset prices updated")
+    // console.log("[loadAssets] asset prices updated")
 
     if (tokensToLoad.length === 0) {
-      console.log("[loadAssets] no tokens to load, returning")
+      // console.log("[loadAssets] no tokens to load, returning")
       setAssets([])
       setAssetsLoading(false)
       return
     }
 
-    console.log("[loadAssets] fetching balances for:", tokensToLoad.map(t => t.symbol), "skipLocal:", skipLocal, "onlyLocal:", onlyLocal)
+    console.log(
+      "[loadAssets] fetching balances for:",
+      tokensToLoad.map((t) => t.symbol),
+      "skipLocal:",
+      skipLocal,
+      "onlyLocal:",
+      onlyLocal,
+    )
     if (skipLocal && !onlyLocal) {
       await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic)
     } else if (!skipLocal && onlyLocal) {
@@ -247,40 +260,44 @@ export const useAsset = (options?: UseAssetOptions) => {
     tokenService: TokenService | null,
     onlyPrivateOrPublic?: Visibility,
   ) => {
-    console.log(`[getAssets] START isLocal=${isLocal} tokens=${tokens.map(t=>t.symbol)} onlyPrivateOrPublic=${onlyPrivateOrPublic}`)
+    // console.log(`[getAssets] START isLocal=${isLocal} tokens=${tokens.map(t=>t.symbol)} onlyPrivateOrPublic=${onlyPrivateOrPublic}`)
     const getAssetsStart = Date.now()
     try {
       let balances: Balances | undefined = {}
       if (isLocal) {
-        console.log("[getAssets] loading from local storage...")
+        // console.log("[getAssets] loading from local storage...")
         tokens.forEach(async (token) => {
           const balance = await BalanceStorage.get().getBalance(accountCompAddress, token.address)
           if (balances && balance) {
             balances[token.address] = balance
           }
         })
-        console.log("[getAssets] local storage load done in", Date.now() - getAssetsStart, "ms")
+        // console.log("[getAssets] local storage load done in", Date.now() - getAssetsStart, "ms")
 
         // if no balances, likely meaning its aborted, so set assetsLoading to false
         if (!balances) {
-          console.log("No balances from local storage found in getAssets")
+          // console.log("No balances from local storage found in getAssets")
           setAssetsLoading(false)
           return
         }
       } else {
         if (!tokenService) {
-          console.log("No tokenService found in getAssets for on-chain balances")
+          // console.log("No tokenService found in getAssets for on-chain balances")
           setAssetsLoading(false)
           return
         }
 
-        console.log("[getAssets] calling tokenService.getBalances for", tokens.map(t => `${t.symbol}(${t.address.slice(0,10)}...)`))
+        // console.log("[getAssets] calling tokenService.getBalances for", tokens.map(t => `${t.symbol}(${t.address.slice(0,10)}...)`))
         const getBalancesStart = Date.now()
-        balances = await tokenService.getBalances(tokens.map((token) => AztecAddress.fromString(token.address)), tokenService.account, onlyPrivateOrPublic)
-        console.log("[getAssets] tokenService.getBalances returned in", Date.now() - getBalancesStart, "ms, balances:", balances ? Object.keys(balances).length : "undefined")
+        balances = await tokenService.getBalances(
+          tokens.map((token) => AztecAddress.fromString(token.address)),
+          tokenService.account,
+          onlyPrivateOrPublic,
+        )
+        // console.log("[getAssets] tokenService.getBalances returned in", Date.now() - getBalancesStart, "ms, balances:", balances ? Object.keys(balances).length : "undefined")
 
         if (balances === undefined) {
-          console.log("No balances found from on-chain in getAssets")
+          // console.log("No balances found from on-chain in getAssets")
           setAssetsLoading(false)
           return
         }
@@ -291,7 +308,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         )
           return
 
-        console.log("[getAssets] persisting balances to storage...")
+        // console.log("[getAssets] persisting balances to storage...")
         for (const [token, balance] of Object.entries(balances)) {
           await BalanceStorage.get().updateBalance(
             accountCompAddress,
@@ -300,7 +317,7 @@ export const useAsset = (options?: UseAssetOptions) => {
             onlyPrivateOrPublic,
           )
         }
-        console.log("[getAssets] balances persisted")
+        // console.log("[getAssets] balances persisted")
       }
 
       // 1. Combine current tokens with additional tokens from storage (avoiding duplicates)

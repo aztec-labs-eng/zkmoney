@@ -25,6 +25,8 @@ export const DEFAULT_CONTRACTS = {
   fpcContract: "fpcContract",
   fpcUSDContract: "fpcUSDContract",
   fpcEURContract: "fpcEURContract",
+  obsidionAccountAlpha: "obsidionAccountAlpha",
+  obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -49,6 +51,8 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.fpcUSDContract,
   DEFAULT_CONTRACTS.fpcEURContract,
   DEFAULT_CONTRACTS.twitterTLS,
+  DEFAULT_CONTRACTS.obsidionAccountAlpha,
+  DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
 ] as const
 
 /**

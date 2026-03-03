@@ -11,8 +11,8 @@ import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { CompleteAddress, NodeInfo } from "@aztec/stdlib/contract"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TxExecutionRequest, TxReceipt } from "@aztec/stdlib/tx"
-import { ObsidionWallet } from "./ObsidionWallet.js"
-import { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { ObsidionWallet } from "../_ObsidionWallet.js"
+import { ObsidionAuthenticatorInterface } from "../authenticators/interfaces.js"
 import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
 import {
   CallIntent,
@@ -22,8 +22,8 @@ import {
 import { FieldsOf } from "@aztec/foundation/types"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
-import { AccountTransactionResult, MODULE_ID } from "../utils/types.js"
-import { MethodOptions, ServiceBase } from "../services/ServiceBase.js"
+import { AccountTransactionResult, MODULE_ID } from "../../utils/types.js"
+import { MethodOptions, ServiceBase } from "../../services/ServiceBase.js"
 
 export enum LazyModeStatus {
   UN_INITIALIZED = 0,

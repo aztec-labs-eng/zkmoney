@@ -256,9 +256,9 @@ export class ContractService {
         }
 
         const data = await response.json()
-        console.log("data: ", data)
+        // console.log("data: ", data)
         const contractsData = data[await this.storage.getLocalVersion()]
-        console.log("contractsData: ", contractsData)
+        // console.log("contractsData: ", contractsData)
         if (!contractsData) {
           // throw new Error(`No data found for version ${this.storage.getLocalVersion()} in registry`)
           console.log(
@@ -279,7 +279,7 @@ export class ContractService {
 
           // address is a nested object in the registry
           const rawAddress = contractData.address?.[this.network]
-          console.log("rawAddress: ", rawAddress, "for", contract, "on network", this.network)
+          // console.log("rawAddress: ", rawAddress, "for", contract, "on network", this.network)
           if (rawAddress && typeof rawAddress === "string") {
             try {
               const address = AztecAddress.fromString(rawAddress)
@@ -705,6 +705,7 @@ export class ContractService {
   public async registerUserAccount(
     instance: ContractInstanceWithAddress,
     secretKey: Fr,
+    contractName?: ContractName,
   ): Promise<void> {
     console.log("registerUserAccount...")
     try {
@@ -714,7 +715,9 @@ export class ContractService {
       const existingInstance = await this.getContractInstanceFromPXE(address)
 
       if (!existingInstance) {
-        const artifact = await this.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount)
+        const artifact = await this.getArtifactForContract(
+          contractName ?? DEFAULT_CONTRACTS.obsidionAccount,
+        )
 
         // Register the contract
         await this.pxe.registerContract({

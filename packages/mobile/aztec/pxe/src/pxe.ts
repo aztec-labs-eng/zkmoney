@@ -620,22 +620,7 @@ export class PXE {
     let { artifact } = contract;
 
     if (artifact) {
-      // If the user provides an artifact, validate it against the expected class id and register it
-      const artifactHash = await computeArtifactHash(artifact);
-      // console.log(`[PXE:registerContract] artifact.name=${artifact.name}`);
-      // console.log(`[PXE:registerContract] artifact.functions.length=${artifact.functions.length}`);
-      // for (const fn of artifact.functions) {
-      //   console.log(`[PXE:registerContract]   fn=${fn.name} type=${fn.functionType} bytecodeLen=${fn.bytecode.length}`);
-      // }
-      // console.log(`[PXE:registerContract] nonDispatchPublicFunctions.length=${artifact.nonDispatchPublicFunctions?.length ?? 'undefined'}`);
-      // console.log(`[PXE:registerContract] artifactHash=${artifactHash.toString()}`);
-
       const contractClass = await getContractClassFromArtifact(artifact);
-      // console.log(`[PXE:registerContract] computedClassId=${contractClass.id.toString()}`);
-      // console.log(`[PXE:registerContract] expectedClassId=${instance.currentContractClassId.toString()}`);
-      // console.log(`[PXE:registerContract] artifactHash=${contractClass.artifactHash.toString()}`);
-      // console.log(`[PXE:registerContract] privateFunctionsRoot=${contractClass.privateFunctionsRoot.toString()}`);
-      // console.log(`[PXE:registerContract] publicBytecodeCommitment=${contractClass.publicBytecodeCommitment.toString()}`);
 
       if (!contractClass.id.equals(instance.currentContractClassId)) {
         throw new Error(
@@ -1060,22 +1045,15 @@ export class PXE {
     // to the capsules), and we need to prevent concurrent runs from interfering with one another (e.g. attempting to
     // delete the same read value, or reading values that another simulation is currently modifying).
     return this.#putInJobQueue(async jobId => {
-      console.log(`[PXE.simulateUtility] START call=${call.name} to=${call.to?.toString().slice(0,10)} jobId=${jobId}`);
-      const _suT0 = Date.now();
       try {
         const totalTimer = new Timer();
         const syncTimer = new Timer();
-        console.log(`[PXE.simulateUtility] ${call.name} blockStateSynchronizer.sync() START...`);
-        const _syncT0 = Date.now();
         await this.blockStateSynchronizer.sync();
-        console.log(`[PXE.simulateUtility] ${call.name} blockStateSynchronizer.sync() DONE in ${Date.now() - _syncT0}ms`);
         const syncTime = syncTimer.ms();
         const functionTimer = new Timer();
         const contractFunctionSimulator = this.#getSimulatorForTx();
 
         const anchorBlockHeader = await this.anchorBlockStore.getBlockHeader();
-        console.log(`[PXE.simulateUtility] ${call.name} ensureContractSynced START...`);
-        const _csT0 = Date.now();
         await this.contractSyncService.ensureContractSynced(
           call.to,
           call.selector,
@@ -1085,10 +1063,7 @@ export class PXE {
           jobId,
           scopes,
         );
-        console.log(`[PXE.simulateUtility] ${call.name} ensureContractSynced DONE in ${Date.now() - _csT0}ms`);
 
-        console.log(`[PXE.simulateUtility] ${call.name} executing simulation...`);
-        const _execT0 = Date.now();
         const executionResult = await this.#simulateUtility(
           contractFunctionSimulator,
           call,
@@ -1096,7 +1071,6 @@ export class PXE {
           scopes,
           jobId,
         );
-        console.log(`[PXE.simulateUtility] ${call.name} simulation DONE in ${Date.now() - _execT0}ms`);
         const functionTime = functionTimer.ms();
 
         const totalTime = totalTimer.ms();
@@ -1111,10 +1085,8 @@ export class PXE {
         };
 
         const simulationStats = contractFunctionSimulator.getStats();
-        console.log(`[PXE.simulateUtility] ${call.name} TOTAL ${Date.now() - _suT0}ms (sync=${syncTime}ms, function=${functionTime}ms, nodeRPCCalls=${simulationStats.nodeRPCCalls})`);
         return { result: executionResult, stats: { timings, nodeRPCCalls: simulationStats.nodeRPCCalls } };
       } catch (err: any) {
-        console.log(`[PXE.simulateUtility] ${call.name} FAILED in ${Date.now() - _suT0}ms:`, err?.message || err);
         const { to, name, args } = call;
         const stringifiedArgs = args.map(arg => arg.toString()).join(', ');
         throw this.#contextualizeError(

@@ -119,70 +119,70 @@ export class TokenService extends ServiceBase {
     account?: Account,
     onlyPrivateOrPublic?: Visibility,
   ): Promise<Balances> {
-    console.log(
-      `[TokenService.getBalances] START tokens=${tokens.map((t) =>
-        t.toString().slice(0, 10),
-      )} onlyPrivateOrPublic=${onlyPrivateOrPublic}`,
-    )
-    const gbStart = Date.now()
+    // console.log(
+    //   `[TokenService.getBalances] START tokens=${tokens.map((t) =>
+    //     t.toString().slice(0, 10),
+    //   )} onlyPrivateOrPublic=${onlyPrivateOrPublic}`,
+    // )
+    // const gbStart = Date.now()
 
-    console.log("[TokenService.getBalances] awaiting ensureContractsRegistered...")
+    // console.log("[TokenService.getBalances] awaiting ensureContractsRegistered...")
     await this.ensureContractsRegistered()
-    console.log(
-      "[TokenService.getBalances] ensureContractsRegistered done in",
-      Date.now() - gbStart,
-      "ms",
-    )
+    // console.log(
+    //   "[TokenService.getBalances] ensureContractsRegistered done in",
+    //   Date.now() - gbStart,
+    //   "ms",
+    // )
     account = account ?? this.account
 
     const balancePromises = tokens.map(async (token) => {
       const tokenAddress = token
       const tokenShort = tokenAddress.toString().slice(0, 10)
 
-      console.log(`[TokenService.getBalances] fetching tokenInfo for ${tokenShort}...`)
+      // console.log(`[TokenService.getBalances] fetching tokenInfo for ${tokenShort}...`)
       const fetchInfoStart = Date.now()
       const tokenInfo = await this.fetchTokenInformation(tokenAddress)
-      console.log(
-        `[TokenService.getBalances] tokenInfo for ${tokenShort} (${tokenInfo.symbol}) done in ${
-          Date.now() - fetchInfoStart
-        }ms`,
-      )
+      // console.log(
+      //   `[TokenService.getBalances] tokenInfo for ${tokenShort} (${tokenInfo.symbol}) done in ${
+      //     Date.now() - fetchInfoStart
+      //   }ms`,
+      // )
 
-      console.log(
-        `[TokenService.getBalances] fetching balances for ${tokenInfo.symbol} (private=${
-          onlyPrivateOrPublic !== Visibility.PUBLIC
-        }, public=${onlyPrivateOrPublic !== Visibility.PRIVATE})...`,
-      )
-      const balStart = Date.now()
+      // console.log(
+      //   `[TokenService.getBalances] fetching balances for ${tokenInfo.symbol} (private=${
+      //     onlyPrivateOrPublic !== Visibility.PUBLIC
+      //   }, public=${onlyPrivateOrPublic !== Visibility.PRIVATE})...`,
+      // )
+      // const balStart = Date.now()
 
       const [privateBalance, publicBalance] = await Promise.all([
         onlyPrivateOrPublic === Visibility.PUBLIC
           ? Promise.resolve(0).then((v) => {
-              console.log(
-                `[TokenService.getBalances] ${tokenInfo.symbol} private SKIPPED (public-only mode)`,
-              )
+              // console.log(
+              //   `[TokenService.getBalances] ${tokenInfo.symbol} private SKIPPED (public-only mode)`,
+              // )
               return v
             })
           : (() => {
-              console.log(
-                `[TokenService.getBalances] ${tokenInfo.symbol} getPrivateBalance START...`,
-              )
-              const t = Date.now()
+              // console.log(
+              //   `[TokenService.getBalances] ${tokenInfo.symbol} getPrivateBalance START...`,
+              // )
+              // const t = Date.now()
               return this.getPrivateBalance(tokenAddress, account)
                 .then((raw) => {
-                  console.log(
-                    `[TokenService.getBalances] ${tokenInfo.symbol} getPrivateBalance RAW done in ${
-                      Date.now() - t
-                    }ms, raw=${raw}`,
-                  )
+                  // console.log(
+                  //   `[TokenService.getBalances] ${tokenInfo.symbol} getPrivateBalance RAW done in ${
+                  //     Date.now() - t
+                  //   }ms, raw=${raw}`,
+                  // )
                   return Number(formatUnits(raw, tokenInfo.decimals))
                 })
                 .catch((err) => {
-                  console.warn(
-                    `[TokenService.getBalances] ${tokenInfo.symbol} getPrivateBalance FAILED in ${
-                      Date.now() - t
-                    }ms: ${err.message}`,
-                  )
+                  // console.warn(
+                  //   `[TokenService.getBalances] ${tokenInfo.symbol} getPrivateBalance FAILED in ${
+                  //     Date.now() - t
+                  //   }ms: ${err.message}`,
+                  // )
                   return 0
                 })
             })(),
@@ -194,40 +194,40 @@ export class TokenService extends ServiceBase {
               return v
             })
           : (() => {
-              console.log(
-                `[TokenService.getBalances] ${tokenInfo.symbol} getPublicBalance START...`,
-              )
-              const t = Date.now()
+              // console.log(
+              //   `[TokenService.getBalances] ${tokenInfo.symbol} getPublicBalance START...`,
+              // )
+              // const t = Date.now()
               return this.getPublicBalance(tokenAddress, account.getAddress())
                 .then((raw) => {
-                  console.log(
-                    `[TokenService.getBalances] ${tokenInfo.symbol} getPublicBalance RAW done in ${
-                      Date.now() - t
-                    }ms, raw=${raw}`,
-                  )
+                  // console.log(
+                  //   `[TokenService.getBalances] ${tokenInfo.symbol} getPublicBalance RAW done in ${
+                  //     Date.now() - t
+                  //   }ms, raw=${raw}`,
+                  // )
                   return Number(formatUnits(raw, tokenInfo.decimals))
                 })
                 .catch((err) => {
-                  console.warn(
-                    `[TokenService.getBalances] ${tokenInfo.symbol} getPublicBalance FAILED in ${
-                      Date.now() - t
-                    }ms: ${err.message}`,
-                  )
+                  // console.warn(
+                  //   `[TokenService.getBalances] ${tokenInfo.symbol} getPublicBalance FAILED in ${
+                  //     Date.now() - t
+                  //   }ms: ${err.message}`,
+                  // )
                   return 0
                 })
             })(),
       ])
 
-      console.log(
-        `[TokenService.getBalances] ${tokenInfo.symbol} balances done in ${
-          Date.now() - balStart
-        }ms: private=${privateBalance}, public=${publicBalance}`,
-      )
+      // console.log(
+      //   `[TokenService.getBalances] ${tokenInfo.symbol} balances done in ${
+      //     Date.now() - balStart
+      //   }ms: private=${privateBalance}, public=${publicBalance}`,
+      // )
       return { address: tokenAddress.toString(), privateBalance, publicBalance }
     })
 
     const results = await Promise.all(balancePromises)
-    console.log(`[TokenService.getBalances] ALL DONE in ${Date.now() - gbStart}ms`)
+    // console.log(`[TokenService.getBalances] ALL DONE in ${Date.now() - gbStart}ms`)
 
     return Object.fromEntries(
       results.map((r) => [
@@ -249,31 +249,31 @@ export class TokenService extends ServiceBase {
     userAccount: Account = this.account,
   ): Promise<bigint> {
     const tokenShort = tokenAddress.toString().slice(0, 10)
-    console.log(`[getPublicBalance] ${tokenShort} getting tokenContract...`)
-    const t0 = Date.now()
+    // console.log(`[getPublicBalance] ${tokenShort} getting tokenContract...`)
+    // const t0 = Date.now()
     const tokenContract = await this.getTokenContract(tokenAddress)
-    console.log(`[getPublicBalance] ${tokenShort} got tokenContract in ${Date.now() - t0}ms`)
+    // console.log(`[getPublicBalance] ${tokenShort} got tokenContract in ${Date.now() - t0}ms`)
     try {
-      console.log(`[getPublicBalance] ${tokenShort} calling getFunctionCall...`)
-      const t1 = Date.now()
+      // console.log(`[getPublicBalance] ${tokenShort} calling getFunctionCall...`)
+      // const t1 = Date.now()
       const call = await tokenContract.methods.balance_of_public(userAddress).getFunctionCall()
-      console.log(`[getPublicBalance] ${tokenShort} getFunctionCall done in ${Date.now() - t1}ms`)
-      console.log(`[getPublicBalance] ${tokenShort} calling simulatePublicCall...`)
-      const t2 = Date.now()
+      // console.log(`[getPublicBalance] ${tokenShort} getFunctionCall done in ${Date.now() - t1}ms`)
+      // console.log(`[getPublicBalance] ${tokenShort} calling simulatePublicCall...`)
+      // const t2 = Date.now()
       const balance = await this.wallet.simulatePublicCall(call, "bigint")
-      console.log(
-        `[getPublicBalance] ${tokenShort} simulatePublicCall done in ${
-          Date.now() - t2
-        }ms, balance=${balance}`,
-      )
+      // console.log(
+      //   `[getPublicBalance] ${tokenShort} simulatePublicCall done in ${
+      //     Date.now() - t2
+      //   }ms, balance=${balance}`,
+      // )
       return balance
     } catch (e) {
       console.log(`[getPublicBalance] ${tokenShort} simulatePublicCall failed, falling back...`, e)
-      const t3 = Date.now()
+      // const t3 = Date.now()
       const rawPublicBalance = await tokenContract.methods.balance_of_public(userAddress).simulate({
         from: userAccount.getAddress(),
       })
-      console.log(`[getPublicBalance] ${tokenShort} fallback simulate done in ${Date.now() - t3}ms`)
+      // console.log(`[getPublicBalance] ${tokenShort} fallback simulate done in ${Date.now() - t3}ms`)
       return BigInt(rawPublicBalance.toString())
     }
   }
@@ -289,30 +289,30 @@ export class TokenService extends ServiceBase {
     tokenAddress: AztecAddress,
     userAccount: Account = this.account,
   ): Promise<bigint> {
-    const tokenShort = tokenAddress.toString().slice(0, 10)
-    console.log(`[getPrivateBalance] ${tokenShort} START`)
-    const t0 = Date.now()
+    // const tokenShort = tokenAddress.toString().slice(0, 10)
+    // console.log(`[getPrivateBalance] ${tokenShort} START`)
+    // const t0 = Date.now()
     try {
-      console.log(`[getPrivateBalance] ${tokenShort} getting tokenContract...`)
+      // console.log(`[getPrivateBalance] ${tokenShort} getting tokenContract...`)
       const tokenContract = await this.getTokenContract(tokenAddress)
-      console.log(`[getPrivateBalance] ${tokenShort} got tokenContract in ${Date.now() - t0}ms`)
-      console.log(
-        `[getPrivateBalance] ${tokenShort} calling balance_of_private.simulate()... (this is the PXE note decryption RPC)`,
-      )
-      const t1 = Date.now()
+      // console.log(`[getPrivateBalance] ${tokenShort} got tokenContract in ${Date.now() - t0}ms`)
+      // console.log(
+      //   `[getPrivateBalance] ${tokenShort} calling balance_of_private.simulate()... (this is the PXE note decryption RPC)`,
+      // )
+      // const t1 = Date.now()
       const rawPrivateBalance = await tokenContract.methods
         .balance_of_private(userAccount.getAddress())
         .simulate({
           from: userAccount.getAddress(),
         })
-      console.log(
-        `[getPrivateBalance] ${tokenShort} balance_of_private.simulate() done in ${
-          Date.now() - t1
-        }ms, raw=${rawPrivateBalance}`,
-      )
+      // console.log(
+      //   `[getPrivateBalance] ${tokenShort} balance_of_private.simulate() done in ${
+      //     Date.now() - t1
+      //   }ms, raw=${rawPrivateBalance}`,
+      // )
       return BigInt(rawPrivateBalance.toString())
     } catch (error) {
-      console.log(`[getPrivateBalance] ${tokenShort} FAILED in ${Date.now() - t0}ms`)
+      // console.log(`[getPrivateBalance] ${tokenShort} FAILED in ${Date.now() - t0}ms`)
       throw new Error(`Failed to get private balance for ${tokenAddress}: ${error}`)
     }
   }
@@ -334,16 +334,16 @@ export class TokenService extends ServiceBase {
     // Check cache first
     const cached = this.tokenInfoCache.get(addressStr)
     if (cached) {
-      console.log(`[fetchTokenInformation] ${addressStr.slice(0, 10)} cache HIT (${cached.symbol})`)
+      // console.log(`[fetchTokenInformation] ${addressStr.slice(0, 10)} cache HIT (${cached.symbol})`)
       return cached
     }
 
-    console.log(
-      `[fetchTokenInformation] ${addressStr.slice(
-        0,
-        10,
-      )} cache MISS, fetching name/symbol/decimals via batched RPC...`,
-    )
+    // console.log(
+    //   `[fetchTokenInformation] ${addressStr.slice(
+    //     0,
+    //     10,
+    //   )} cache MISS, fetching name/symbol/decimals via batched RPC...`,
+    // )
     const t = Date.now()
     const tokenContract = await this.getTokenContract(address)
     const [nameCall, symbolCall, decimalsCall] = await Promise.all([
@@ -359,11 +359,11 @@ export class TokenService extends ServiceBase {
     if (!tokenSymbolFr) throw new Error("Failed to get token symbol")
     const decodedSymbol = readFieldCompressedString(tokenSymbolFr)
     const parsedDecimals = Number(results[2]?.[0]?.toBigInt() ?? 0)
-    console.log(
-      `[fetchTokenInformation] ${addressStr.slice(0, 10)} batched RPC done in ${
-        Date.now() - t
-      }ms: name=${decodedName} symbol=${decodedSymbol} decimals=${parsedDecimals}`,
-    )
+    // console.log(
+    //   `[fetchTokenInformation] ${addressStr.slice(0, 10)} batched RPC done in ${
+    //     Date.now() - t
+    //   }ms: name=${decodedName} symbol=${decodedSymbol} decimals=${parsedDecimals}`,
+    // )
 
     const tokenInfo: Token = {
       address: addressStr,
@@ -384,7 +384,7 @@ export class TokenService extends ServiceBase {
 
       if (response.ok) {
         const data = await response.json()
-        console.log("data: ", data)
+        // console.log("data: ", data)
 
         if (data && data.prices) {
           return data.prices
@@ -794,12 +794,12 @@ export class TokenService extends ServiceBase {
     ).filter((p): p is Promise<void> => p !== undefined)
 
     if (promises.length > 0) {
-      console.log(
-        `[ensureContractsRegistered] waiting for ${promises.length} contract registration promises...`,
-      )
-      const t = Date.now()
+      // console.log(
+      //   `[ensureContractsRegistered] waiting for ${promises.length} contract registration promises...`,
+      // )
+      // const t = Date.now()
       await Promise.all(promises)
-      console.log(`[ensureContractsRegistered] done in ${Date.now() - t}ms`)
+      // console.log(`[ensureContractsRegistered] done in ${Date.now() - t}ms`)
     } else {
       console.log("[ensureContractsRegistered] no pending registrations")
     }
@@ -823,31 +823,30 @@ export class TokenService extends ServiceBase {
 
     const cached = this.tokenContractCache.get(addressStr)
     if (cached) {
-      console.log(`[getTokenContract] ${short} cache HIT`)
+      // console.log(`[getTokenContract] ${short} cache HIT`)
       return cached
     }
 
-    console.log(`[getTokenContract] ${short} cache MISS, building...`)
-    const t = Date.now()
+    // console.log(`[getTokenContract] ${short} cache MISS, building...`)
+    // const t = Date.now()
     await this.ensureContractsRegistered()
-    console.log(`[getTokenContract] ${short} getting artifact...`)
+    // console.log(`[getTokenContract] ${short} getting artifact...`)
     const artifact = await this.contractService.getArtifactForAddress(address)
-    console.log(
-      `[getTokenContract] ${short} got artifact in ${
-        Date.now() - t
-      }ms, creating contract instance...`,
-    )
+    // console.log(
+    //   `[getTokenContract] ${short} got artifact in ${
+    //     Date.now() - t
+    //   }ms, creating contract instance...`,
+    // )
     const tokenContract = (await this.contractService.getContractWithArtifactAndAddress(
       address,
       this.wallet,
       artifact,
     )) as TokenContract
 
-    console.log(`[getTokenContract] ${short} contract instance created in ${Date.now() - t}ms`)
+    // console.log(`[getTokenContract] ${short} contract instance created in ${Date.now() - t}ms`)
     this.tokenContractCache.set(addressStr, tokenContract)
     return tokenContract
   }
-
 
   // PAYLINK CONSTRUCTION HELPERS
   // ============================================================

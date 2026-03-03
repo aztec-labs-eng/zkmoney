@@ -5,7 +5,8 @@ import {
   ObsidionAccount,
   ObsidionWallet,
   AUTH_TYPE,
-  ObsidionAuthenticatorService,
+  AlphaAuthService,
+  AlphaAuthProvider,
 } from "@obsidion/sdk"
 import { useAztecContext } from "src/contexts"
 import { isDefined } from "src/utils"
@@ -15,22 +16,16 @@ import { Fr } from "@aztec/aztec.js/fields"
 
 export type UseAuthenticator = () => {
   showUnlockModal: boolean
-  authenticatorService: ObsidionAuthenticatorService | undefined
-  getAuthenticatorService: (
-    authType: AUTH_TYPE,
-    obsidionWallet: ObsidionWallet,
-  ) => Promise<ObsidionAuthenticatorService | undefined>
+  authService: AlphaAuthService | undefined
 }
 
 export const useAccount = (useAuthenticator: UseAuthenticator) => {
-  // states
   const [accountExists, setAccountExists] = useState<boolean | undefined>(undefined)
   const [obsidionAccount, setObsidionAccount] = useState<ObsidionAccount | undefined>()
   const [callingGetAccountContract, setCallingGetAccountContract] = useState<boolean>(false)
 
-  // hooks
   const { obsidionWallet } = useAztecContext()
-  const { showUnlockModal, authenticatorService, getAuthenticatorService } = useAuthenticator()
+  const { showUnlockModal, authService } = useAuthenticator()
 
   useEffect(() => {
     const _getAccountContract = async () => {
@@ -39,7 +34,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
       if (
         obsidionWallet &&
-        authenticatorService &&
+        authService &&
         obsidionAccount === undefined &&
         accountExists &&
         !showUnlockModal
@@ -51,9 +46,9 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     }
 
     _getAccountContract()
-  }, [obsidionWallet, obsidionAccount, showUnlockModal, authenticatorService])
+  }, [obsidionWallet, obsidionAccount, showUnlockModal, authService])
 
-  const getAccountContract = async (authService?: ObsidionAuthenticatorService) => {
+  const getAccountContract = async (service?: AlphaAuthService) => {
     setCallingGetAccountContract(true)
 
     if (callingGetAccountContract) {
@@ -66,38 +61,31 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
     console.log("currentAccount completeAddress: ", currentAccount?.completeAddress)
 
-    authService = authService || authenticatorService
+    service = service || authService
 
     if (
       !isDefined(currentAccount, "currentAccount") ||
       !isDefined(obsidionWallet, "obsidionWallet") ||
-      !isDefined(authService, "authenticatorService")
+      !isDefined(service, "authService")
     ) {
       return
     }
 
-    const authenticator = await authService.getAuthenticator()
-    if (!isDefined(authenticator, "authenticator not found")) return
-
-    if (authenticator.getAuthType() !== currentAccount.signKeyConfig.type) {
-      console.log("authenticator authType does not match currentAccount authType")
-      return
-    }
-
     try {
-      const secretKey = await authService.getSecretKey()
+      const authProvider = await service.getAuthProvider()
+      if (!isDefined(authProvider, "authProvider not found")) return
+
+      const secretKey = await service.getSecretKey()
       console.log("secretKey in getAccountContract: ", secretKey?.toString())
       if (!isDefined(secretKey, "secretKey")) return
 
-      // Pass the stored completeAddress so we don't re-derive the address from the
-      // current artifact (which may have changed since the account was created)
       const storedCompleteAddress = currentAccount.completeAddress
         ? await CompleteAddress.fromString(currentAccount.completeAddress)
         : undefined
 
       const obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
         secretKey,
-        authenticator,
+        authProvider,
         {
           completeAddress: storedCompleteAddress,
           register: true,
@@ -127,41 +115,27 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       return
     }
 
-    // this change should come first. otherwise, the secret key will be different in the following processes
     await AccountStorage.get().setCurrentIndex(_index)
-    // Add a small delay to ensure storage is updated
     await new Promise((resolve) => setTimeout(resolve, 100))
 
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
-    console.log("currentAccount in switchAccount: ", currentAccount?.name)
-
-    assert(currentAccount, "currentAccount not found")
+    assert(authService, "authService not found")
     assert(obsidionWallet, "obsidionWallet not found")
 
-    const authenticatorService = await getAuthenticatorService(
-      currentAccount.signKeyConfig.type,
-      obsidionWallet,
-    )
+    authService.clear()
 
-    if (!isDefined(authenticatorService, "authenticatorService")) return
-
-    authenticatorService.clearAuthenticator()
-
-    const newObsidionAccount = await getAccountContract(authenticatorService)
+    const newObsidionAccount = await getAccountContract(authService)
     if (!isDefined(newObsidionAccount, "newObsidionAccount")) return
     setObsidionAccount(newObsidionAccount)
   }
 
   const createAccount = async (
     isImport: boolean,
-    authType: AUTH_TYPE,
+    _authType: AUTH_TYPE,
     updateStatus: (status: string) => void,
     accountName?: string,
   ): Promise<ObsidionAccount> => {
     updateStatus(
-      `${isImport ? "Recovering" : "Creating"} ${
-        authType === AUTH_TYPE.DEV ? "signer" : "passkey"
-      }...`,
+      `${isImport ? "Recovering" : "Creating"} passkey...`,
     )
 
     console.log("createAccount...")
@@ -173,29 +147,22 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     }
 
     assert(obsidionWallet, "wallet not found")
-    const authenticatorService = await getAuthenticatorService(authType, obsidionWallet)
-    assert(authenticatorService, "authenticatorService not found")
+    assert(authService, "authService not found")
 
     let obsidionAccount: ObsidionAccount
     if (isImport) {
-      const recoveredAuthenticator = await authenticatorService.recoverAuthenticator()
-      assert(recoveredAuthenticator?.secretkey, "recoveredAuthenticator failed")
-      const secretKey = Fr.fromString(recoveredAuthenticator.secretkey)
+      const { authProvider, secretKey, credentialId, pubkey } =
+        await authService.recoverPasskey()
 
       updateStatus(`Creating imported account...`)
 
-      const obsidionAuthenticator = await authenticatorService.getAuthenticator()
-      assert(obsidionAuthenticator, "obsidionAuthenticator not found")
-
       obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
         secretKey,
-        obsidionAuthenticator,
-        {
-          register: true,
-        },
+        authProvider,
+        { register: true },
       )
 
-      await storeAccount(obsidionAccount, accountName, authType, latestIndex)
+      await storeAccount(obsidionAccount, accountName, credentialId, pubkey, latestIndex)
       setObsidionAccount(obsidionAccount)
       return obsidionAccount
     } else {
@@ -203,26 +170,24 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         const secretKey = Fr.random()
         console.log("secretKey in createSecretKey: ", secretKey.toString())
 
-        const obsidionAuthenticator = await authenticatorService.createAuthenticator(
+        const { authProvider, credentialId, pubkey } = await authService.createPasskey(
           secretKey.toString(),
           accountName,
           updateStatus,
         )
 
-        assert(obsidionAuthenticator, "obsidionAuthenticator not found")
-
         obsidionAccount = await obsidionWallet.createObsidionAccount(
           secretKey,
-          obsidionAuthenticator,
+          authProvider,
           {
             timeout: (await NetworkStorage.get().isProd()) ? TESTNET_TIMEOUT : undefined,
+            updateStatus,
           },
         )
 
         console.log("Account created at:", obsidionAccount.getAddress().toString())
 
-        // Now, create and set up the account
-        await storeAccount(obsidionAccount, accountName, authType, latestIndex)
+        await storeAccount(obsidionAccount, accountName, credentialId, pubkey, latestIndex)
         setObsidionAccount(obsidionAccount)
         return obsidionAccount
       } catch (error) {
@@ -235,52 +200,23 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
   const storeAccount = async (
     obsidionAccount: ObsidionAccount,
     accountName: string,
-    authType: AUTH_TYPE,
+    credentialId: string,
+    pubkey: string,
     latestIndex: number,
   ) => {
-    const authKey = obsidionAccount.getAuthenticator().getAuthKey()
-    console.log("authKey in createAccount: ", authKey)
-    console.log("authType in createAccount: ", authType)
+    console.log("addWebauthnAccount...")
+    await AccountStorage.get().addWebauthnAccount(
+      accountName,
+      obsidionAccount.getCompleteAddress().toString(),
+      { credentialId, pubkey },
+    )
 
-    if (authType === AUTH_TYPE.WEB_AUTHN) {
-      console.log("addWebauthnAccount...")
-      await AccountStorage.get().addWebauthnAccount(
-        accountName,
-        obsidionAccount.getCompleteAddress().toString(),
-        {
-          credentialId: authKey.credentialId,
-          pubkey: authKey.publicKey.toString("hex"),
-        },
-      )
-    } else if (authType === AUTH_TYPE.DEV) {
-      console.log("addDevAccount...")
-
-      await AccountStorage.get().addDevAccount(
-        accountName,
-        obsidionAccount.getCompleteAddress().toString(),
-        authKey.toString(),
-      )
-    } else if (authType === AUTH_TYPE.ECDSA_R256) {
-      console.log("addEcdsaR256Account...")
-      await AccountStorage.get().addEcdsaR256Account(
-        accountName,
-        obsidionAccount.getCompleteAddress().toString(),
-        {
-          publicKeyX: authKey.publicKeyX,
-          publicKeyY: authKey.publicKeyY,
-        },
-      )
-    }
-
-    // Set the current index to the new account
     await AccountStorage.get().setCurrentIndex(latestIndex)
   }
 
   const removeAccount = async () => {
     console.log("removeAccount...")
     setObsidionAccount(undefined)
-
-    // TODO: REMOVE ACCOUNT FROM ACCOUNT STORAGE
   }
 
   return {

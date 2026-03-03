@@ -26,6 +26,9 @@ import type { FeeOptions } from "@aztec/wallet-sdk/base-wallet"
 import type { FieldsOf } from "@aztec/foundation/types"
 import { inspect } from "util"
 import { SimulationError } from "@aztec/stdlib/errors"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { ContractService, DEFAULT_CONTRACTS } from "../services/contractService/index.js"
+import { ContractName } from "../services/contractService/types.js"
 
 /**
  * Test-only wallet extension with unsafe utilities.
@@ -44,6 +47,14 @@ export class ObsidionWalletTest extends ObsidionWallet {
 
   constructor(pxe: PXE, node: AztecNode) {
     super(pxe, node)
+  }
+
+  protected override async getAccountArtifact(): Promise<ContractArtifact> {
+    return ContractService.getInstance().getArtifactForContract(this.getAccountContractName())
+  }
+
+  protected override getAccountContractName(): ContractName {
+    return DEFAULT_CONTRACTS.obsidionAccountAlphaTest
   }
 
   // Heper to add non-obsidion accounts to the wallet, e.g. test accounts.
