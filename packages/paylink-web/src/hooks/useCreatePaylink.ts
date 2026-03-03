@@ -78,6 +78,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
     fromClaimable: bigint
     untilClaimable: bigint
     formData: SendFormState
+    paylinkType: string
   } | null>(null)
 
   const startCreation = useCallback(
@@ -104,8 +105,11 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
         const l2TokenAddress = AztecAddress.fromString(L2_TOKEN_ADDRESS)
         const emailRegistryAddress = AztecAddress.fromString(EMAIL_REGISTRY_ADDRESS)
 
-        const commitment = await computeCommitmentHash(formData.bindValue as string)
-        // harcode as email for now
+        // Compute commitment hash based on bind type (email vs twitter)
+        const commitment = await computeCommitmentHash(formData.bindValue as string, formData.bindTo)
+
+        // Map bindTo to L1 paylink type
+        const paylinkType = formData.bindTo === "x-username" ? "l1TwitterTLS" : "l1SendToEmail"
 
         console.log("l2BridgeAddress: ", l2BridgeAddress.toString())
         console.log("paylinkSecret: ", paylinkSecret.toString())
@@ -121,11 +125,12 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
             amount: amountRaw,
             commitment,
             token: l2TokenAddress,
-            registryAddress: emailRegistryAddress,
+            registryAddress: paylinkType === "l1TwitterTLS" ? undefined : emailRegistryAddress,
             fromClaimable,
             untilClaimable,
           },
           l2BridgeAddress,
+          paylinkType,
         )
 
         console.log("paylinkAddress: ", paylinkAddress.toString())
@@ -186,6 +191,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
           fromClaimable,
           untilClaimable,
           formData,
+          paylinkType,
         }
 
         // 7. Ready for user to send tokens
@@ -226,10 +232,11 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
         commitment: ctx.commitment,
         fromClaimable: ctx.fromClaimable.toString(),
         untilClaimable: ctx.untilClaimable.toString(),
-        registryAddress: ctx.emailRegistryAddress,
+        registryAddress: ctx.paylinkType === "l1TwitterTLS" ? undefined : ctx.emailRegistryAddress,
         paylinkSecret: ctx.paylinkSecret.toString(),
         paylinkAmount: ctx.amountRaw.toString(),
         paylinkToken: L2_TOKEN_ADDRESS,
+        paylinkType: ctx.paylinkType,
       })
 
       // Poll until done
@@ -243,6 +250,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
             secret: ctx.paylinkSecret,
             initHash: ctx.initHash,
             amount: ctx.amountRaw,
+            paylinkType: ctx.paylinkType,
           },
           PAYLINK_STORAGE_URL,
         )

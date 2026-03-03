@@ -14,37 +14,43 @@ import { getContractInstanceFromInstantiationParams } from "@aztec/aztec.js/cont
 import { FieldLike, NoirCompiledContract } from "@aztec/aztec.js/abi"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
-// Import the L1SendToEmail artifact JSON directly.
-// Vite handles JSON imports and will bundle this (~3.8MB).
+// Import artifact JSONs directly.
+// Vite handles JSON imports and will bundle these.
 import l1SendToEmailArtifactJson from "../../../aztec-contracts/src/artifacts/target/l1_send_to_email/l1_send_to_email-L1SendToEmail.json"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { sha256 } from "@aztec/foundation/crypto/sha256"
+import { Buffer } from "buffer"
+import type { BindToType } from "src/types"
 
 const EMAIL_LEN = 64
+
 export interface PaylinkConstructorArgs {
   amount: bigint
   commitment: FieldLike
   token: AztecAddress
-  registryAddress: AztecAddress
+  registryAddress?: AztecAddress
   fromClaimable: bigint
   untilClaimable: bigint
 }
 
-// compute the commitment hash for the paylink
-export async function computeCommitmentHash(input: string): Promise<FieldLike> {
-  if (typeof input !== "string") throw new Error("Input must be a string")
-  if (input.trim().length === 0) throw new Error("Input must not be empty")
+/**
+ * Compute commitment hash for email (poseidon2 of padded email bytes)
+ */
+export async function computeEmailCommitmentHash(email: string): Promise<FieldLike> {
+  if (typeof email !== "string") throw new Error("Input must be a string")
+  if (email.trim().length === 0) throw new Error("Input must not be empty")
 
   // Validate basic email format
-  if (!input.includes("@")) throw new Error("Input must be valid")
-  if (input.indexOf("@") <= 0) throw new Error("Input must have characters before @")
-  if (input.indexOf("@") >= input.length - 1) throw new Error("Input must have characters after @")
+  if (!email.includes("@")) throw new Error("Input must be valid")
+  if (email.indexOf("@") <= 0) throw new Error("Input must have characters before @")
+  if (email.indexOf("@") >= email.length - 1) throw new Error("Input must have characters after @")
 
   // Check for truncation
-  const emailByteLength = new TextEncoder().encode(input).length
+  const emailByteLength = new TextEncoder().encode(email).length
   if (emailByteLength > EMAIL_LEN) throw new Error(`Email exceeds ${EMAIL_LEN} byte limit`)
 
   // Hash the email using poseidon
-  const emailBytes = stringToFixedByteArray(input, EMAIL_LEN)
+  const emailBytes = stringToFixedByteArray(email, EMAIL_LEN)
   const emailFields = bytesToFields(emailBytes)
   const emailHash = poseidon2Hash(emailFields)
 
@@ -52,49 +58,109 @@ export async function computeCommitmentHash(input: string): Promise<FieldLike> {
 }
 
 /**
+ * Compute commitment hash for Twitter username (SHA-256 of quoted username)
+ * Matches TwitterPaylinkProcessor.computeCommitmentHash() logic
+ */
+export async function computeTwitterCommitmentHash(username: string): Promise<FieldLike> {
+  if (typeof username !== "string") throw new Error("Username must be a string")
+
+  // Remove all leading/trailing quotes (both single and double)
+  username = username.replace(/^["']|["']$/g, "")
+  if (username.length === 0) throw new Error("Username must not be empty")
+  username = `"${username}"`
+
+  const usernameBytes = Buffer.from(username, "utf8")
+  const usernameHash = sha256(usernameBytes)
+  const usernameFr = Fr.fromBufferReduce(Buffer.from(usernameHash))
+  return usernameFr
+}
+
+/**
+ * Compute commitment hash dispatching by bind type.
+ * email → poseidon2 hash, x-username → SHA-256 hash
+ */
+export async function computeCommitmentHash(input: string, bindTo: BindToType = "email"): Promise<FieldLike> {
+  switch (bindTo) {
+    case "email":
+      return computeEmailCommitmentHash(input)
+    case "x-username":
+      return computeTwitterCommitmentHash(input)
+    default:
+      throw new Error(`Unsupported bindTo type: ${bindTo}`)
+  }
+}
+
+/**
+ * Get the artifact for a given paylink type.
+ * Currently only l1SendToEmail has a compiled artifact;
+ * l1TwitterTLS will be added when the Noir contract is ready.
+ */
+function getArtifactForType(paylinkType: string = "l1SendToEmail") {
+  switch (paylinkType) {
+    case "l1SendToEmail":
+      return loadContractArtifact(
+        l1SendToEmailArtifactJson as unknown as NoirCompiledContract,
+      )
+    // l1TwitterTLS artifact will be added here once the Noir contract is compiled
+    default:
+      throw new Error(`No artifact available for paylink type: ${paylinkType}`)
+  }
+}
+
+/**
+ * Build the constructor args array for the given paylink type.
+ * Email includes registryAddress (6 args), Twitter omits it (5 args).
+ */
+function buildConstructorArgs(args: PaylinkConstructorArgs, paylinkType: string = "l1SendToEmail"): unknown[] {
+  if (paylinkType === "l1TwitterTLS") {
+    // Twitter: no registryAddress
+    return [
+      args.amount,
+      args.commitment,
+      args.token,
+      args.fromClaimable,
+      args.untilClaimable,
+    ]
+  }
+  // Email (default): includes registryAddress
+  return [
+    args.amount,
+    args.commitment,
+    args.token,
+    args.registryAddress,
+    args.fromClaimable,
+    args.untilClaimable,
+  ]
+}
+
+/**
  * Derive the paylink contract address.
  *
  * @param paylinkSecret - Random secret used to derive the paylink's public keys
- * @param args - Constructor arguments for L1SendToEmail
+ * @param args - Constructor arguments
  * @param deployer - The L2 bridge address (deployer of the paylink contract)
+ * @param paylinkType - The paylink contract type (default: "l1SendToEmail")
  * @returns The deterministic paylink contract address and initialization hash
  */
 export async function computePaylinkAddress(
   paylinkSecret: Fr,
   args: PaylinkConstructorArgs,
   deployer: AztecAddress,
+  paylinkType: string = "l1SendToEmail",
 ): Promise<{ address: AztecAddress; initHash: Fr }> {
-  const artifact = loadContractArtifact(
-    l1SendToEmailArtifactJson as unknown as NoirCompiledContract,
-  )
+  const artifact = getArtifactForType(paylinkType)
   console.log("artifact: ", artifact.name)
 
-  console.log(
-    "args: ",
-    args.amount.toString(),
-    args.commitment.toString(),
-    args.token.toString(),
-    args.registryAddress.toString(),
-    args.fromClaimable.toString(),
-    args.untilClaimable.toString(),
-  )
+  const constructorArgs = buildConstructorArgs(args, paylinkType)
 
   const instance = await getContractInstanceFromInstantiationParams(artifact, {
-    constructorArgs: [
-      args.amount,
-      args.commitment,
-      args.token,
-      args.registryAddress,
-      args.fromClaimable,
-      args.untilClaimable,
-    ],
+    constructorArgs,
     salt: new Fr(0n),
     publicKeys: (await deriveKeys(paylinkSecret)).publicKeys,
     deployer,
   })
   console.log("initHash: ", instance.initializationHash.toString())
   console.log("instance paylink, bridge: ", JSON.stringify(instance, null, 2))
-
   console.log("instance: ", instance.address.toString())
 
   return { address: instance.address, initHash: instance.initializationHash }
