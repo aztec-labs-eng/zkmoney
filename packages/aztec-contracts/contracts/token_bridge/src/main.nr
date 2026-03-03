@@ -227,15 +227,19 @@ pub contract ObsidionTokenBridge {
         // Consume L1-to-L2 message using CONSTANT_SECRET = 0
         // Aztec protocol internally computes hash(0) and verifies against L1 message's secretHash
         // Security comes from contentHash verification, not secret knowledge
+        
         self.context.consume_l1_to_l2_message(
             content_hash,
             CONSTANT_SECRET,
             portal,
             message_leaf_index,
+
+
         );
 
         // Mint tokens to recipient's private balance
         // Bridge must be set as minter on the token contract
+
         self.call(Token::at(token).mint_to_private(recipient, amount));
     }
 

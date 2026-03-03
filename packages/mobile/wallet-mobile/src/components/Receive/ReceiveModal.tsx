@@ -8,7 +8,7 @@ import {
   Alert,
   Share,
 } from "react-native"
-import { SafeAreaView } from "react-native-safe-area-context"
+import { useSafeAreaInsets } from "react-native-safe-area-context"
 import * as Clipboard from "expo-clipboard"
 import { truncateMiddle } from "@/utils/helpers"
 import { Copy } from "@/assets/images/me"
@@ -23,6 +23,8 @@ interface ReceiveModalProps {
 }
 
 export const ReceiveModal = ({ visible, onClose, address }: ReceiveModalProps) => {
+  const insets = useSafeAreaInsets()
+
   const handleCopyAddress = async () => {
     await Clipboard.setStringAsync(address)
     Alert.alert("Copied!", "Address copied to clipboard")
@@ -43,7 +45,7 @@ export const ReceiveModal = ({ visible, onClose, address }: ReceiveModalProps) =
       presentationStyle="fullScreen"
       onRequestClose={onClose}
     >
-      <SafeAreaView style={styles.container} edges={["top", "bottom"]}>
+      <View style={[styles.container, { paddingTop: insets.top, paddingBottom: insets.bottom }]}>
         {/* Header */}
         <View style={styles.header}>
           <BackButton onPress={onClose} />
@@ -87,7 +89,7 @@ export const ReceiveModal = ({ visible, onClose, address }: ReceiveModalProps) =
             iconPosition="right"
           />
         </View>
-      </SafeAreaView>
+      </View>
     </Modal>
   )
 }
