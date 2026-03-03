@@ -20,6 +20,7 @@ export interface BridgePaylinkData {
   secret: FieldLike
   initHash: FieldLike
   amount: bigint
+  paylinkType?: string
 }
 
 /**
@@ -39,7 +40,7 @@ export async function generatePaylinkUrl(
     JSON.stringify({
       secret: params.secret.toString(),
       initHash: params.initHash.toString(),
-      paylinkType: "l1SendToEmail",
+      paylinkType: params.paylinkType || "l1SendToEmail",
       amount: params.amount.toString(),
     }),
   )

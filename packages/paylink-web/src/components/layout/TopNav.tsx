@@ -1,4 +1,4 @@
-import { ArrowLeft, X } from "lucide-react"
+import { ArrowLeft, X, Link2, Plus } from "lucide-react"
 import { useNavigate } from "react-router-dom"
 import { ConnectButton } from "@rainbow-me/rainbowkit"
 
@@ -7,10 +7,36 @@ interface TopNavProps {
   showBack?: boolean
   showClose?: boolean
   onClose?: () => void
+  variant?: "default" | "home-list"
+  onAction?: () => void
 }
 
-export default function TopNav({ title, showBack = false, showClose, onClose }: TopNavProps) {
+export default function TopNav({
+  title,
+  showBack = false,
+  showClose,
+  onClose,
+  variant = "default",
+  onAction,
+}: TopNavProps) {
   const navigate = useNavigate()
+
+  if (variant === "home-list") {
+    return (
+      <div className="flex items-center justify-between px-4 py-3 w-full h-[66px]">
+        <div className="flex items-center gap-2">
+          <Link2 size={20} className="text-white" />
+          <p className="font-semibold text-[18px] text-white tracking-[0.3px]">{title}</p>
+        </div>
+        <button
+          onClick={onAction}
+          className="flex items-center justify-center size-9 rounded-full bg-white/20"
+        >
+          <Plus size={18} className="text-white" />
+        </button>
+      </div>
+    )
+  }
 
   return (
     <div className="flex items-center justify-between px-4 py-3 w-full h-[66px]">

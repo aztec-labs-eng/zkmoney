@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useState, useEffect, useRef } from "react"
 import { useAccount, useWriteContract, useWaitForTransactionReceipt } from "wagmi"
 import { erc20Abi } from "viem"
 import AppShell from "src/components/layout/AppShell"
@@ -11,6 +11,7 @@ import GradientButton from "src/components/send/GradientButton"
 import PaymentProgress from "src/components/send/PaymentProgress"
 import type { BindToType, ExpirationOption } from "src/types"
 import { useCreatePaylink } from "src/hooks/useCreatePaylink"
+import { usePaylinkHistory } from "src/hooks/usePaylinkHistory"
 import { L1_TOKEN_ADDRESS } from "src/config/relayer"
 
 export default function SendViaLinkPage() {
@@ -23,6 +24,8 @@ export default function SendViaLinkPage() {
   const [expiration, setExpiration] = useState<ExpirationOption>("7 days")
 
   const { state: paylinkState, startCreation, confirmTransfer, reset } = useCreatePaylink()
+  const { addRecord } = usePaylinkHistory()
+  const savedRef = useRef(false)
 
   const { writeContractAsync, isPending: isSendingTx, data: txHash } = useWriteContract()
   const { isLoading: isConfirmingTx } = useWaitForTransactionReceipt({ hash: txHash })
@@ -30,6 +33,42 @@ export default function SendViaLinkPage() {
   const isCreating = paylinkState.step !== "idle"
   const isFormBusy = paylinkState.step === "setting-up"
   const isDone = paylinkState.step === "done"
+
+  // Save to localStorage when paylink creation completes
+  useEffect(() => {
+    if (paylinkState.step !== "done" || !paylinkState.paylinkUrl || savedRef.current) return
+    savedRef.current = true
+
+    const url = paylinkState.paylinkUrl
+    // Extract hash from the `d` query param for a short display URL
+    let displayUrl = url
+    try {
+      const parsed = new URL(url)
+      const hash = parsed.searchParams.get("d") ?? ""
+      displayUrl = `${parsed.host}/claim?d=${hash.slice(0, 8)}...`
+    } catch {
+      // fallback: strip protocol
+      displayUrl = url.replace(/^https?:\/\//, "")
+    }
+
+    // Compute expiration from form data
+    const expirationDays: Record<string, number> = {
+      "1 day": 1, "3 days": 3, "7 days": 7, "14 days": 14, "30 days": 30,
+    }
+    const days = expirationDays[expiration] ?? 7
+    const expirationMs = Date.now() + days * 24 * 60 * 60 * 1000
+
+    addRecord({
+      id: crypto.randomUUID(),
+      paylinkUrl: url,
+      displayUrl,
+      createdAt: Date.now(),
+      amount,
+      currency: "USDC",
+      status: "pending",
+      expiration: expirationMs,
+    })
+  }, [paylinkState.step, paylinkState.paylinkUrl, addRecord, amount, expiration])
 
   async function handleCreate() {
     if (!amount || parseFloat(amount) <= 0) return
@@ -64,6 +103,7 @@ export default function SendViaLinkPage() {
   function handleReset() {
     reset()
     setAmount("")
+    savedRef.current = false
   }
 
   // Show progress UI once creation has started

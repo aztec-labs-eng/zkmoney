@@ -124,6 +124,9 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
         console.log("fromClaimable: ", fromClaimable.toString())
         console.log("untilClaimable: ", untilClaimable.toString())
 
+        const sender = connectedWalletAddress as string
+        const senderHash = poseidon2Hash([BigInt(sender)])
+
         const { address: paylinkAddress, initHash } = await computePaylinkAddress(
           paylinkSecret,
           {
@@ -133,6 +136,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
             registryAddress: paylinkType === "l1TwitterTLS" ? undefined : emailRegistryAddress,
             fromClaimable,
             untilClaimable,
+            senderHash,
           },
           l2BridgeAddress,
           paylinkType,

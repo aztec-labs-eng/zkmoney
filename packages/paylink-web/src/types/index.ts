@@ -11,3 +11,17 @@ export interface SendFormState {
   bindValue: string
   expiration: ExpirationOption
 }
+
+export type PaylinkStatus = "pending" | "claimed" | "expired"
+
+export interface PaylinkRecord {
+  id: string
+  paylinkUrl: string
+  displayUrl: string
+  createdAt: number
+  amount: string
+  currency: string
+  status: PaylinkStatus
+  expiration?: number
+  paylinkType?: string
+}

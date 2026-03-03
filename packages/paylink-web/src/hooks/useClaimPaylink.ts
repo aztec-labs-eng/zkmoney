@@ -14,6 +14,7 @@ import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { AccountManager } from "@aztec/aztec.js/wallet"
 import { SchnorrAccountContract } from "@aztec/accounts/schnorr"
+import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
@@ -40,7 +41,12 @@ import {
   PORTAL_ADDRESS,
   RELAYER_ACCOUNT_ADDRESS,
 } from "src/config/relayer"
-import { ObsidionWallet } from "@obsidion/sdk"
+import {
+  getSponsoredFeePaymentMethod,
+  getSponsoredFPCInstance,
+  ObsidionWallet,
+} from "@obsidion/sdk"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 
 // Artifact JSONs
 import l1SendToEmailArtifactJson from "../../../aztec-contracts/src/artifacts/target/l1_send_to_email/l1_send_to_email-L1SendToEmail.json"
@@ -62,7 +68,11 @@ export interface ClaimState {
 export interface UseClaimPaylinkReturn {
   state: ClaimState
   parseUrl: (url: string) => Promise<void>
+  paylinkType: string | null
   nonce: string | null
+  submitEmailClaim: (l1Recipient: `0x${string}`, jwt: string) => Promise<void>
+  submitTwitterClaim: (l1Recipient: `0x${string}`, attestation: unknown) => Promise<void>
+  /** @deprecated Use submitEmailClaim instead */
   submitClaim: (l1Recipient: `0x${string}`, jwt: string) => Promise<void>
   reset: () => void
 }
@@ -72,6 +82,7 @@ export interface UseClaimPaylinkReturn {
 export function useClaimPaylink(): UseClaimPaylinkReturn {
   const [state, setState] = useState<ClaimState>({ step: "idle" })
   const [nonce, setNonce] = useState<string | null>(null)
+  const [paylinkType, setPaylinkType] = useState<string | null>(null)
 
   const ctxRef = useRef<{
     parsedData: ParsedPaylinkData
@@ -80,6 +91,8 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
     accountAddress: AztecAddress
     paylinkAddress: AztecAddress
     noncePreimage: bigint
+    claimerSecret: Fr
+    claimerSalt: Fr
   } | null>(null)
 
   const parseUrl = useCallback(async (url: string) => {
@@ -100,28 +113,26 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
 
       // 3. Create ephemeral Schnorr account (registered but not deployed)
       const claimerSecret = Fr.random()
+      const claimerSalt = Fr.random()
       const sk = deriveMasterIncomingViewingSecretKey(claimerSecret)
-      const accountContract = new SchnorrAccountContract(GrumpkinScalar.fromBuffer(sk.toBuffer()))
+      const accountContract = new SingleKeyAccountContract(GrumpkinScalar.fromBuffer(sk.toBuffer()))
       const accountManager = await AccountManager.create(
         wallet,
         claimerSecret,
         accountContract,
-        Fr.random(),
+        claimerSalt,
       )
 
-      // Register the account contract on the PXE so it can execute txs from this address
-      const instance = accountManager.getInstance()
-      const artifact = await accountManager.getAccountContract().getContractArtifact()
-      await wallet.registerContract(instance, artifact, accountManager.getSecretKey())
+      const userAccount = await accountManager.getAccount()
+      await wallet.setAccounts([userAccount])
+      const accountAddress = userAccount.getAddress()
 
-      const account = await accountManager.getAccount()
-      await wallet.setAccounts([account])
-      const accountAddress = account.getAddress()
-
-      console.log("[claim] account registered:", accountAddress.toString())
-      console.log("[claim] instance classId:", instance.currentContractClassId.toString())
-      const check = await wallet.pxe.getContractInstance(accountAddress)
-      console.log("[claim] PXE has contract:", !!check)
+      // add to the pxe
+      await wallet.registerContract(
+        accountManager.getInstance(),
+        await accountContract.getContractArtifact(),
+        userAccount.getSecretKey(),
+      )
 
       // 4. Register token, bridge, and paylink contracts on the ephemeral PXE
       const l2TokenAddress = AztecAddress.fromString(L2_TOKEN_ADDRESS)
@@ -155,14 +166,19 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
 
       await wallet.registerSender(relayerAccountAddress)
 
-      // Register the paylink contract
-      const l1SendToEmailArtifact = loadContractArtifact(
+      // Register the paylink contract — load the correct artifact based on paylinkType
+      const resolvedPaylinkType = parsedData.paylinkType || "l1SendToEmail"
+      setPaylinkType(resolvedPaylinkType)
+
+      // Currently only l1SendToEmail has a compiled artifact;
+      // l1TwitterTLS will be added when the Noir contract is ready.
+      const paylinkArtifact = loadContractArtifact(
         l1SendToEmailArtifactJson as unknown as NoirCompiledContract,
       )
       const paylinkSecret = Fr.fromString(parsedData.secret)
       const initHash = Fr.fromString(parsedData.initHash)
       const publicKeys = (await deriveKeys(paylinkSecret)).publicKeys
-      const classId = (await getContractClassFromArtifact(l1SendToEmailArtifact)).id
+      const classId = (await getContractClassFromArtifact(paylinkArtifact)).id
 
       const preInstance: ContractInstance = {
         currentContractClassId: classId,
@@ -184,7 +200,7 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
             ...preInstance,
             address: paylinkAddress,
           }
-      await wallet.registerContract(paylinkInstance, l1SendToEmailArtifact, paylinkSecret)
+      await wallet.registerContract(paylinkInstance, paylinkArtifact, paylinkSecret)
 
       // 5. Compute nonce for Google Sign-In
       const noncePreimage = Fr.random().toBigInt()
@@ -198,6 +214,8 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
         accountAddress,
         paylinkAddress,
         noncePreimage,
+        claimerSecret,
+        claimerSalt,
       }
 
       setState({ step: "ready", amount: parsedData.amount })
@@ -209,7 +227,7 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
     }
   }, [])
 
-  const submitClaim = useCallback(async (l1Recipient: `0x${string}`, jwtCredential: string) => {
+  const submitEmailClaim = useCallback(async (l1Recipient: `0x${string}`, jwtCredential: string) => {
     const ctx = ctxRef.current
     if (!ctx) {
       setState({ step: "error", error: "No claim context" })
@@ -217,9 +235,17 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
     }
 
     try {
-      setState((prev) => ({ ...prev, step: "claiming" }))
+      setState((prev: ClaimState) => ({ ...prev, step: "claiming" }))
 
-      const { parsedData, wallet, accountAddress, noncePreimage, paylinkAddress } = ctx
+      const {
+        parsedData,
+        wallet,
+        accountAddress,
+        noncePreimage,
+        paylinkAddress,
+        claimerSecret,
+        claimerSalt,
+      } = ctx
       const l2TokenAddress = AztecAddress.fromString(L2_TOKEN_ADDRESS)
       const l2BridgeAddress = AztecAddress.fromString(L2_BRIDGE_ADDRESS)
       const emailRegistryAddress = AztecAddress.fromString(EMAIL_REGISTRY_ADDRESS)
@@ -275,11 +301,12 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
 
       const balance = await tokenContract.methods.balance_of_private(paylinkAddress).simulate({
         from: paylinkAddress,
+        scopes: [paylinkAddress],
       })
       console.log("balance", balance.toString())
 
       // Force paylink note discovery into this fresh PXE before claiming.
-      await paylinkContract.methods.sync_state().simulate({ from: paylinkAddress })
+      // await paylinkContract.methods.sync_state().simulate({ from: paylinkAddress })
 
       // 4. Claim
       const l1RecipientEthAddress = EthAddress.fromString(l1Recipient)
@@ -293,18 +320,28 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
         EthAddress.fromString(PORTAL_ADDRESS),
       )
 
+      const sponsoredFPCInstance = await getSponsoredFPCInstance()
+
+      console.log("registering sponsored fpc contract...")
+      await wallet.pxe.registerContract({
+        instance: sponsoredFPCInstance,
+        artifact: SponsoredFPCContractArtifact,
+      })
+
+      const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+
       const sim = await interaction.simulate({
         from: accountAddress,
         authWitnesses: [authwit],
-        fee: { paymentMethod: new SponsoredFeePaymentMethod(accountAddress) },
+        fee: { paymentMethod: sponsoredFeePaymentMethod },
+        scopes: [paylinkAddress, accountAddress],
       })
       console.log("sim", sim)
 
-      const sponsoredFee = new SponsoredFeePaymentMethod(accountAddress)
       const claimReceipt = await interaction.send({
         from: accountAddress,
         authWitnesses: [authwit],
-        fee: { paymentMethod: sponsoredFee },
+        fee: { paymentMethod: sponsoredFeePaymentMethod },
       })
 
       const claimBlockNumber = claimReceipt.blockNumber!
@@ -333,11 +370,38 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
     }
   }, [])
 
+  const submitTwitterClaim = useCallback(async (l1Recipient: `0x${string}`, attestation: unknown) => {
+    const ctx = ctxRef.current
+    if (!ctx) {
+      setState({ step: "error", error: "No claim context" })
+      return
+    }
+
+    try {
+      setState((prev: ClaimState) => ({ ...prev, step: "claiming" }))
+
+      // TODO: Implement Twitter zkTLS claim flow once the l1_twitter_tls Noir contract is compiled.
+      // This will follow a similar pattern to submitEmailClaim but use zkTLS attestation
+      // instead of JWT verification.
+      throw new Error("Twitter claim not yet implemented — waiting for l1_twitter_tls Noir contract")
+    } catch (err) {
+      setState((prev) => ({
+        ...prev,
+        step: "error",
+        error: err instanceof Error ? err.message : String(err),
+      }))
+    }
+  }, [])
+
+  // Backwards-compatible alias
+  const submitClaim = submitEmailClaim
+
   const reset = useCallback(() => {
     ctxRef.current = null
     setNonce(null)
+    setPaylinkType(null)
     setState({ step: "idle" })
   }, [])
 
-  return { state, parseUrl, nonce, submitClaim, reset }
+  return { state, parseUrl, paylinkType, nonce, submitEmailClaim, submitTwitterClaim, submitClaim, reset }
 }

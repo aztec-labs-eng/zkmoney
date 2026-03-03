@@ -19,6 +19,7 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 // Import artifact JSONs directly.
 // Vite handles JSON imports and will bundle these.
 import l1SendToEmailArtifactJson from "../../../aztec-contracts/src/artifacts/target/l1_send_to_email/l1_send_to_email-L1SendToEmail.json"
+import l1TwitterTLSArtifactJson from "../../../aztec-contracts/src/artifacts/target/l1_twitter_tls/l1_twitter_tls-L1TwitterTLS.json"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { Buffer } from "buffer"
@@ -33,6 +34,7 @@ export interface PaylinkConstructorArgs {
   registryAddress?: AztecAddress
   fromClaimable: bigint
   untilClaimable: bigint
+  senderHash: FieldLike
 }
 
 /**
@@ -108,6 +110,8 @@ function getArtifactForType(paylinkType: string = "l1SendToEmail") {
     case "l1SendToEmail":
       return loadContractArtifact(l1SendToEmailArtifactJson as unknown as NoirCompiledContract)
     // l1TwitterTLS artifact will be added here once the Noir contract is compiled
+    case "l1TwitterTLS":
+      return loadContractArtifact(l1TwitterTLSArtifactJson as unknown as NoirCompiledContract)
     default:
       throw new Error(`No artifact available for paylink type: ${paylinkType}`)
   }
@@ -123,7 +127,14 @@ function buildConstructorArgs(
 ): unknown[] {
   if (paylinkType === "l1TwitterTLS") {
     // Twitter: no registryAddress
-    return [args.amount, args.commitment, args.token, args.fromClaimable, args.untilClaimable]
+    return [
+      args.amount,
+      args.commitment,
+      args.token,
+      args.fromClaimable,
+      args.untilClaimable,
+      args.senderHash,
+    ]
   }
   // Email (default): includes registryAddress
   return [
@@ -133,6 +144,7 @@ function buildConstructorArgs(
     args.registryAddress,
     args.fromClaimable,
     args.untilClaimable,
+    args.senderHash,
   ]
 }
 
