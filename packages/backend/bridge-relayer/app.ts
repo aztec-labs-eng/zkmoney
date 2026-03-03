@@ -215,6 +215,7 @@ export function createApp(
       paylinkSecret,
       paylinkAmount,
       paylinkToken,
+      paylinkType,
     } = req.body
 
     if (!eoaAddress || !recipient) {
@@ -226,26 +227,51 @@ export function createApp(
     // relayer's PXE now (synchronously, before the job is enqueued) so that the
     // L2 claim inside processDeposit can resolve it.
     //
-    // Constructor args match L1SendToEmail:
-    //   (amount, hash, token, registry_address, from_claimable, until_claimable)
+    // Constructor args vary by type:
+    //   Email (6 args): (amount, hash, token, registry_address, from_claimable, until_claimable)
+    //   Twitter (5 args): (amount, hash, token, from_claimable, until_claimable)
     if (
       paylinkSecret &&
       paylinkAmount &&
       paylinkToken &&
       commitment &&
       fromClaimable &&
-      untilClaimable &&
-      registryAddress
+      untilClaimable
     ) {
       try {
-        await injectedBridgeService.registerPaylinkContractBridge(Fr.fromString(paylinkSecret), [
-          BigInt(paylinkAmount),
-          Fr.fromString(commitment),
-          AztecAddress.fromString(paylinkToken),
-          AztecAddress.fromString(registryAddress),
-          BigInt(fromClaimable),
-          BigInt(untilClaimable),
-        ])
+        const resolvedType = paylinkType || "l1SendToEmail"
+        let constructorArgs: unknown[]
+
+        if (resolvedType === "l1TwitterTLS") {
+          // Twitter: no registryAddress
+          constructorArgs = [
+            BigInt(paylinkAmount),
+            Fr.fromString(commitment),
+            AztecAddress.fromString(paylinkToken),
+            BigInt(fromClaimable),
+            BigInt(untilClaimable),
+          ]
+        } else {
+          // Email (default): includes registryAddress
+          if (!registryAddress) {
+            res.status(400).json({ error: "registryAddress is required for email paylinks" })
+            return
+          }
+          constructorArgs = [
+            BigInt(paylinkAmount),
+            Fr.fromString(commitment),
+            AztecAddress.fromString(paylinkToken),
+            AztecAddress.fromString(registryAddress),
+            BigInt(fromClaimable),
+            BigInt(untilClaimable),
+          ]
+        }
+
+        await injectedBridgeService.registerPaylinkContractBridge(
+          Fr.fromString(paylinkSecret),
+          constructorArgs,
+          resolvedType,
+        )
       } catch (err) {
         console.error("[POST /sweep] paylink registration failed:", err)
         res.status(500).json({ error: err instanceof Error ? err.message : String(err) })

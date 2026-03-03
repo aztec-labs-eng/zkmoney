@@ -21,7 +21,7 @@ import {
 } from "@obsidion/l1-bridge"
 import { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "./L2Claimer.js"
 import { L1Withdrawer, type L1WithdrawerConfig } from "./L1Withdrawer.js"
-import { ServiceContractBase, ObsidionTokenBridgeContract } from "@obsidion/sdk"
+import { ServiceContractBase, ObsidionTokenBridgeContract, type ContractName } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -325,8 +325,9 @@ export class BridgeService extends ServiceContractBase {
   async registerPaylinkContractBridge(
     paylinkSecret: Fr,
     constructorArgs: unknown[],
+    paylinkType: ContractName = "l1SendToEmail",
   ): Promise<AztecAddress> {
-    const artifact = await this.contractService.getArtifactForContract("l1SendToEmail")
+    const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const bridgeAddress = await this.getContractAddress()
     const instance = await getContractInstanceFromInstantiationParams(artifact, {
       constructorArgs,
@@ -469,6 +470,7 @@ export class BridgeService extends ServiceContractBase {
     fromClaimable: bigint,
     untilClaimable: bigint,
     registryAddress: AztecAddress,
+    senderHash: FieldLike,
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<TxReceipt> {
     return this.getL2Claimer().claimPrivate(
@@ -477,6 +479,7 @@ export class BridgeService extends ServiceContractBase {
       fromClaimable,
       untilClaimable,
       registryAddress,
+      senderHash,
       feePaymentMethod,
     )
   }
@@ -559,6 +562,7 @@ export class BridgeService extends ServiceContractBase {
     fromClaimable: bigint,
     untilClaimable: bigint,
     registryAddress: AztecAddress,
+    senderHash: FieldLike,
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<BridgeResult> {
     console.log("\n" + "=".repeat(60))
@@ -572,6 +576,7 @@ export class BridgeService extends ServiceContractBase {
     console.log(`[processDeposit] fromClaimable:     ${fromClaimable}`)
     console.log(`[processDeposit] untilClaimable:    ${untilClaimable}`)
     console.log(`[processDeposit] registryAddress:   ${registryAddress.toString()}`)
+    console.log(`[processDeposit] senderHash:        ${senderHash}`)
     console.log(`[processDeposit] tokenAddress set:  ${!!this.tokenAddress}`)
     if (this.tokenAddress) {
       console.log(`[processDeposit] tokenAddress:      ${this.tokenAddress.toString()}`)
@@ -593,6 +598,7 @@ export class BridgeService extends ServiceContractBase {
       derivationIndex,
       messageLeafIndex: sweep.messageLeafIndex,
       recipientHash: sweep.recipientHash,
+      senderHash,
     }
     console.log(`\n[processDeposit] Step 2: Claim params built`)
 
@@ -607,6 +613,7 @@ export class BridgeService extends ServiceContractBase {
           fromClaimable,
           untilClaimable,
           registryAddress,
+          senderHash,
           feePaymentMethod,
         )
       : await this.claimOnL2Public(claimParams, feePaymentMethod)

@@ -3,18 +3,25 @@ use aztec::macros::aztec;
 #[aztec]
 pub contract L1SendToEmail {
     use aztec::{
-        authwit::account::AccountActions,
+        authwit::{account::AccountActions,
+            auth::compute_inner_authwit_hash,
+        },
+        hash::hash_args,
         context::PrivateContext,
         keys::getters::get_public_keys,
         macros::{
             functions::{external, initializer, noinitcheck, view},
             storage::storage,
         },
+        oracle::{
+            logging::{debug_log, debug_log_format},
+        },
         messages::message_delivery::MessageDelivery,
         oracle::auth_witness::get_auth_witness,
         protocol::{
             address::{AztecAddress, EthAddress},
-            traits::ToField,
+            traits::{ToField, FromField},
+            abis::function_selector::FunctionSelector,
         },
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
@@ -40,6 +47,8 @@ pub contract L1SendToEmail {
     /// This is the time in seconds the user has to wait before they can refund their payment.
     /// This is arbitrary for now
     global ALLOWED_TIME: u64 = 100000000; // TODO: should we set the user set this in the constructor?
+    global BURN_SELECTOR: FunctionSelector = comptime { FunctionSelector::from_field(0xc282ed79) };
+    global TOKEN_BRIDGE_ADDRESS: AztecAddress = AztecAddress::from_field(0x2b457ca61370272564e5c7a0dcd4a097d236e23c53718071dc7f7a7507489d94);
 
     #[storage]
     struct Storage<Context> {
@@ -63,11 +72,8 @@ pub contract L1SendToEmail {
         email_registry_address: AztecAddress,
         from_claimable: u64,
         until_claimable: u64,
+        sender_hash: Field,
     ) {
-        // The sender of the transaction
-        let sender = self.msg_sender();
-        let sender_hash = Poseidon2::hash([sender.to_field()], 1);
-
         // assert(from_claimable < until_claimable, "invalid claim window ordering");
         // let difference = until_claimable - from_claimable;
         // assert(difference <= ALLOWED_TIME, "claim window too long"); // TODO: ignore this for testing
@@ -114,7 +120,6 @@ pub contract L1SendToEmail {
     // TESTING, including the token and email_registry_Address, this is to test the reduction in the size of the ciphertext
     #[external("private")]
     fn claim(jwt: JWTInput, token: AztecAddress, email_registry_address: AztecAddress, token_bridge_address: AztecAddress, l1_chain_id: Field, l1_recipient: EthAddress, portal: EthAddress) {
-
         let sender = self.msg_sender();
 
         // 2. Verify the JWT
@@ -134,12 +139,6 @@ pub contract L1SendToEmail {
 
         assert(note.hash == claims.pre_email_hash, "Incorrect Email to Claim Payment");
 
-        // Instead this gets sent to the token bridge
-        // // Transfer tokens to the sender
-        // token_contract.transfer_private_to_private(self.address, sender, amount_val, 0).call(
-        //     self.context,
-        // );
-
         //enqueue a public check on the aud and jwk_id
         let email_registry = EmailRegistry::at(email_registry_address);
 
@@ -157,24 +156,69 @@ pub contract L1SendToEmail {
     // This is gonna be a different beast to refund lol
     // Refund the deposit after the claim window has closed (now > until_claimable)
     #[external("private")]
-    fn refund_deposit(token: AztecAddress) {
-        let sender = self.msg_sender();
-        let storage_slot = self.storage.send_to_email_note.get_storage_slot();
-        execute_refund_deposit(sender, self.address, storage_slot, token, self.context);
+    fn refund_deposit(token: AztecAddress, token_bridge_address: AztecAddress, l1_chain_id: Field, l1_recipient: EthAddress, portal: EthAddress) {
+        let note = _get_note(self.context, self.storage.send_to_email_note.get_storage_slot());
+
+        let (amount_val, _, until_claimable_val) = unpack_data(note.data);
+
+        let l1_recip_hash = Poseidon2::hash([l1_recipient.to_field()], 1);
+
+        assert(l1_recip_hash == note.sender_hash, "not the correct l1 recipient");
+
+        // Post-claim period: now > until_claimable
+        privately_check_timestamp(Comparator.GT, until_claimable_val, self.context);
+
+        let token_bridge = TokenBridge::at(token_bridge_address);
+
+        token_bridge.exit_to_l1_private(token, portal, l1_chain_id, l1_recipient, amount_val, 0).call(
+            self.context,
+        );
     }
 
     // Refund the deposit during the grace period, before the claim window opens (now < from_claimable)
     #[external("private")]
-    fn refund_grace_period(token: AztecAddress) {
-        let sender = self.msg_sender();
-        let storage_slot = self.storage.send_to_email_note.get_storage_slot();
-        execute_refund_grace_period(sender, self.address, storage_slot, token, self.context);
+    fn refund_grace_period(token: AztecAddress, token_bridge_address: AztecAddress, l1_chain_id: Field, l1_recipient: EthAddress, portal: EthAddress) {
+
+        let note = _get_note(self.context, self.storage.send_to_email_note.get_storage_slot());
+
+        let (amount_val, from_claimable_val, _) = unpack_data(note.data);
+
+        let l1_recip_hash = Poseidon2::hash([l1_recipient.to_field()], 1);
+
+        assert(l1_recip_hash == note.sender_hash, "not the correct l1 recipient");
+
+        // Grace period: now < from_claimable
+        privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
+
+        let token_bridge = TokenBridge::at(token_bridge_address);
+
+        token_bridge.exit_to_l1_private(token, portal, l1_chain_id, l1_recipient, amount_val, 0).call(
+            self.context,
+        );
     }
 
     #[external("private")]
     #[noinitcheck]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
+        debug_log_format("verify_private_authwit.inner_hash: {}", [inner_hash]);
+
+        // Reconstruct the expected inner hash to ensure only burn_private
+        // calls from the token bridge are authorized.
+        // let data = self.storage.send_to_email_note.get_note().data;
+        // let (amount, _, _) = unpack_data(data);
+
+        // TODO: kill the note here
+
+
+        // let args_hash = hash_args([self.address.to_field(), amount.to_field(), 0.to_field()]);
+
+        // let expected = compute_inner_authwit_hash(
+        //     [TOKEN_BRIDGE_ADDRESS.to_field(), BURN_SELECTOR.to_field(), args_hash],
+        // );
+
+        // assert(expected == inner_hash, "only burn_private from bridge allowed");
+
         let actions = AccountActions::init(self.context, is_valid_impl);
         actions.verify_private_authwit(inner_hash)
     }
@@ -197,3 +241,4 @@ pub contract L1SendToEmail {
         schnorr::verify_signature(pub_key, signature, outer_hash.to_be_bytes::<32>())
     }
 }
+

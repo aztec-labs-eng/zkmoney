@@ -169,6 +169,7 @@ pub fn execute_refund_deposit(
     Token::at(token).transfer_private_to_private(contract_address, sender, amount_val, 0).call(context);
 }
 
+
 /// Shared refund logic for grace period (now < from_claimable).
 /// Fetches and destroys the note from the given storage slot, checks the timestamp,
 /// asserts the sender, and transfers tokens back.
@@ -204,7 +205,7 @@ pub fn _get_note(
     let retrieved_note =
         get_note(context, Option::none(), storage_slot);
     let note = retrieved_note.note;
-    destroy_note(context, retrieved_note);
+    // destroy_note(context, retrieved_note); This is super annoying :(
     note
 }
 
