@@ -224,6 +224,8 @@ export function createApp(
       return
     }
 
+    console.log("req body:", req.body)
+
     // If the caller provides paylinkSecret, register the paylink contract on the
     // relayer's PXE now (synchronously, before the job is enqueued) so that the
     // L2 claim inside processDeposit can resolve it.
@@ -244,13 +246,14 @@ export function createApp(
         let constructorArgs: unknown[]
 
         if (resolvedType === "l1TwitterTLS") {
-          // Twitter: no registryAddress
+          // Twitter: no registryAddress, but includes senderHash
           constructorArgs = [
             BigInt(paylinkAmount),
             Fr.fromString(commitment),
             AztecAddress.fromString(paylinkToken),
             BigInt(fromClaimable),
             BigInt(untilClaimable),
+            senderHash ? new Fr(BigInt(senderHash)) : Fr.ZERO,
           ]
         } else {
           // Email (default): includes registryAddress
@@ -265,6 +268,7 @@ export function createApp(
             AztecAddress.fromString(registryAddress),
             BigInt(fromClaimable),
             BigInt(untilClaimable),
+            senderHash ? new Fr(BigInt(senderHash)) : Fr.ZERO,
           ]
         }
 
