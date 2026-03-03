@@ -116,7 +116,7 @@ export class ContractSyncService implements StagedStore {
         jobId,
         scopes,
       ),
-      // verifyCurrentClassId(contractAddress, this.aztecNode, this.contractStore, anchorBlockHeader),
+      verifyCurrentClassId(contractAddress, this.aztecNode, this.contractStore, anchorBlockHeader),
     ]);
   }
 
