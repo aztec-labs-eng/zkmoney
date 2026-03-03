@@ -471,6 +471,7 @@ export class BridgeService extends ServiceContractBase {
     untilClaimable: bigint,
     registryAddress: AztecAddress,
     senderHash: FieldLike,
+    paylinkType: string = "l1SendToEmail",
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<TxReceipt> {
     return this.getL2Claimer().claimPrivate(
@@ -480,6 +481,7 @@ export class BridgeService extends ServiceContractBase {
       untilClaimable,
       registryAddress,
       senderHash,
+      paylinkType,
       feePaymentMethod,
     )
   }
@@ -563,6 +565,7 @@ export class BridgeService extends ServiceContractBase {
     untilClaimable: bigint,
     registryAddress: AztecAddress,
     senderHash: FieldLike,
+    paylinkType: string = "l1SendToEmail",
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<BridgeResult> {
     console.log("\n" + "=".repeat(60))
@@ -614,6 +617,7 @@ export class BridgeService extends ServiceContractBase {
           untilClaimable,
           registryAddress,
           senderHash,
+          paylinkType,
           feePaymentMethod,
         )
       : await this.claimOnL2Public(claimParams, feePaymentMethod)

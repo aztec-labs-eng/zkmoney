@@ -184,6 +184,7 @@ export class L2Claimer {
     untilClaimable: bigint,
     registryAddress: AztecAddress,
     senderHash: FieldLike,
+    paylinkType: string = "l1SendToEmail",
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<TxReceipt> {
     console.log("\n" + "=".repeat(60))
@@ -221,21 +222,39 @@ export class L2Claimer {
     }
     console.log(`[claimPrivate] Sender (admin): ${this.adminAccount.getAddress().toString()}`)
 
-    console.log("[claimPrivate] Building claim_private interaction...")
-    const interaction = bridge.methods.claim_private(
-      this.config.tokenAddress,
-      EthAddress.fromString(this.config.portalAddress),
-      new Fr(this.config.l1ChainId),
-      params.recipient,
-      params.amount,
-      params.derivationIndex,
-      new Fr(params.messageLeafIndex),
-      commitment,
-      fromClaimable,
-      untilClaimable,
-      registryAddress,
-      senderHash,
-    )
+    console.log("[claimPrivate] Building claim interaction...")
+    const isTwitter = paylinkType === "l1TwitterTLS"
+    // NOTE: claim_private_email / claim_private_twitter are available after artifact regeneration.
+    // Using type assertion until the TypeScript artifact wrapper is updated.
+    const methods = bridge.methods as any
+    const interaction = isTwitter
+      ? methods.claim_private_twitter(
+          this.config.tokenAddress,
+          EthAddress.fromString(this.config.portalAddress),
+          new Fr(this.config.l1ChainId),
+          params.recipient,
+          params.amount,
+          params.derivationIndex,
+          new Fr(params.messageLeafIndex),
+          commitment,
+          fromClaimable,
+          untilClaimable,
+          senderHash,
+        )
+      : methods.claim_private_email(
+          this.config.tokenAddress,
+          EthAddress.fromString(this.config.portalAddress),
+          new Fr(this.config.l1ChainId),
+          params.recipient,
+          params.amount,
+          params.derivationIndex,
+          new Fr(params.messageLeafIndex),
+          commitment,
+          fromClaimable,
+          untilClaimable,
+          registryAddress,
+          senderHash,
+        )
 
     console.log("[claimPrivate] Sending transaction...")
     try {

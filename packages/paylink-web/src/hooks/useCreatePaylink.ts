@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef } from "react"
-import { usePublicClient } from "wagmi"
+import { usePublicClient, useAccount } from "wagmi"
 import { parseUnits } from "viem"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
@@ -21,6 +21,7 @@ import {
 } from "src/config/relayer"
 import { postSetup, postSweep, pollSweepJob } from "src/lib/relayerApi"
 import { computeCommitmentHash, computePaylinkAddress } from "src/lib/paylinkAddress"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { generatePaylinkUrl } from "src/lib/paylinkUrl"
 import type { SendFormState } from "src/types"
 
@@ -59,6 +60,7 @@ export interface UseCreatePaylinkReturn {
 
 export function useCreatePaylink(): UseCreatePaylinkReturn {
   const publicClient = usePublicClient()
+  const { address: connectedWalletAddress } = useAccount()
   const [state, setState] = useState<PaylinkState>({ step: "idle" })
 
   // Store intermediate values between steps
@@ -78,6 +80,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
     fromClaimable: bigint
     untilClaimable: bigint
     formData: SendFormState
+    paylinkType: string
   } | null>(null)
 
   const startCreation = useCallback(
@@ -104,8 +107,10 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
         const l2TokenAddress = AztecAddress.fromString(L2_TOKEN_ADDRESS)
         const emailRegistryAddress = AztecAddress.fromString(EMAIL_REGISTRY_ADDRESS)
 
-        const commitment = await computeCommitmentHash(formData.bindValue as string)
-        // harcode as email for now
+        // Map bindTo to L1 paylink type
+        const paylinkType = formData.bindTo === "x-username" ? "l1TwitterTLS" : "l1SendToEmail"
+
+        const commitment = await computeCommitmentHash(formData.bindValue as string, formData.bindTo)
 
         console.log("l2BridgeAddress: ", l2BridgeAddress.toString())
         console.log("paylinkSecret: ", paylinkSecret.toString())
@@ -121,11 +126,12 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
             amount: amountRaw,
             commitment,
             token: l2TokenAddress,
-            registryAddress: emailRegistryAddress,
+            registryAddress: paylinkType === "l1TwitterTLS" ? undefined : emailRegistryAddress,
             fromClaimable,
             untilClaimable,
           },
           l2BridgeAddress,
+          paylinkType,
         )
 
         console.log("paylinkAddress: ", paylinkAddress.toString())
@@ -186,6 +192,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
           fromClaimable,
           untilClaimable,
           formData,
+          paylinkType,
         }
 
         // 7. Ready for user to send tokens
@@ -218,6 +225,12 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
       // POST /sweep — relayer bridges L1 → L2
       // Pass paylinkSecret + constructor args so the relayer can register the
       // paylink contract on its PXE before the L2 claim.
+      // Compute senderHash from connected wallet address for refund verification
+      const l1SenderAddress = connectedWalletAddress
+      const computedSenderHash = l1SenderAddress
+        ? poseidon2Hash([BigInt(l1SenderAddress)]).toString()
+        : undefined
+
       const sweepJob = await postSweep({
         eoaAddress: ctx.eoaAddress,
         recipient: ctx.paylinkAddress,
@@ -226,10 +239,13 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
         commitment: ctx.commitment,
         fromClaimable: ctx.fromClaimable.toString(),
         untilClaimable: ctx.untilClaimable.toString(),
-        registryAddress: ctx.emailRegistryAddress,
+        registryAddress: ctx.paylinkType === "l1TwitterTLS" ? undefined : ctx.emailRegistryAddress,
         paylinkSecret: ctx.paylinkSecret.toString(),
         paylinkAmount: ctx.amountRaw.toString(),
         paylinkToken: L2_TOKEN_ADDRESS,
+        paylinkType: ctx.paylinkType,
+        senderHash: computedSenderHash,
+        l1SenderAddress,
       })
 
       // Poll until done
@@ -243,6 +259,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
             secret: ctx.paylinkSecret,
             initHash: ctx.initHash,
             amount: ctx.amountRaw,
+            paylinkType: ctx.paylinkType,
           },
           PAYLINK_STORAGE_URL,
         )
@@ -265,7 +282,7 @@ export function useCreatePaylink(): UseCreatePaylinkReturn {
         error: err instanceof Error ? err.message : String(err),
       }))
     }
-  }, [])
+  }, [connectedWalletAddress])
 
   const reset = useCallback(() => {
     ctxRef.current = null

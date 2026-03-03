@@ -37,10 +37,13 @@ export interface SweepRequest {
   commitment: string
   fromClaimable: string
   untilClaimable: string
-  registryAddress: string
+  registryAddress?: string
   paylinkSecret?: string
   paylinkAmount?: string
   paylinkToken?: string
+  paylinkType?: string
+  senderHash?: string
+  l1SenderAddress?: string
 }
 
 export interface SweepJobResponse {
