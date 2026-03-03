@@ -56,6 +56,13 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
+   * Get the L1 contract name for email paylinks
+   */
+  getL1ContractName(): ContractName {
+    return DEFAULT_CONTRACTS.l1SendToEmail
+  }
+
+  /**
    * Get constructor arguments for sendToEmail contract
    * Includes registry_address for email verification
    */

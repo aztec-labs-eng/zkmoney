@@ -44,6 +44,12 @@ export abstract class BasePaylinkProcessor {
   abstract getConstructorArgs(args: PaylinkConstructorArgs): unknown[]
 
   /**
+   * Get the L1 contract name for this paylink type (used for L1 bridge flows)
+   * @returns The L1 contract name
+   */
+  abstract getL1ContractName(): ContractName
+
+  /**
    * Prepare claim inputs for the contract claim method
    * Transforms proof data into the format expected by the contract
    * @param proof - The proof data specific to this paylink type

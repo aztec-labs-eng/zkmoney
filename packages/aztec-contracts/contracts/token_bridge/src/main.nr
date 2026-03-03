@@ -42,8 +42,9 @@ pub contract ObsidionTokenBridge {
 
     use token::Token;
     use l1_send_to_email_interface::L1SendToEmail;
+    use l1_twitter_tls_interface::L1TwitterTLS;
 
-    use aztec::macros::{functions::{external, initializer, only_self, view}, storage::storage};
+    use aztec::macros::{functions::{external, initializer, internal, only_self, view}, storage::storage};
 
     /// Storage structure - using PublicMutable to allow admin updates
     #[storage]
@@ -170,55 +171,19 @@ pub contract ObsidionTokenBridge {
     // Claim Functions
     // =========================================================================
 
-    /// Claim bridged tokens to a private balance (PERMISSIONLESS)
-    ///
-    /// ## How it works (NO_SECRET design)
-    ///
-    /// 1. Computes recipientHash from (portal, recipient, derivation_index, l1_chain_id)
-    /// 2. Computes contentHash from (recipientHash, amount)
-    /// 3. Consumes L1-to-L2 message using CONSTANT_SECRET = 0
-    /// 4. Mints tokens to the specified recipient
-    ///
-    /// ## Security
-    ///
-    /// This is permissionless - anyone can call claim() with the correct parameters.
-    /// Security is guaranteed by:
-    /// - Layer 1: Only this contract can consume messages (protocol enforced)
-    /// - Layer 2: contentHash includes recipientHash - wrong recipient = wrong hash = fails
-    /// - Config assertion: Enqueued public call verifies config values match
-    ///
-    /// ## Privacy
-    ///
-    /// - The recipient address is NOT revealed on L2 (private function)
-    /// - The amount is visible (same as standard private bridges)
-    /// - Multiple deposits with different derivation_index are unlinkable on L2
-    ///
-    /// @param token The token address (passed in, verified via enqueue)
-    /// @param portal The portal address (passed in, verified via enqueue)
-    /// @param l1_chain_id The L1 chain ID (passed in, verified via enqueue)
-    /// @param recipient The Aztec address to mint tokens to
-    /// @param amount The amount of tokens to mint
-    /// @param derivation_index The EOA derivation index (part of recipientHash preimage)
-    /// @param message_leaf_index The L1-to-L2 message leaf index
-    #[external("private")]
-    fn claim_private(
+    /// Internal helper: consume L1 message and mint tokens to recipient.
+    /// Shared by claim_private_email and claim_private_twitter.
+    #[internal("private")]
+    fn _consume_and_mint(
         token: AztecAddress,
         portal: EthAddress,
         l1_chain_id: Field,
-        // this recipinet address kinda acts as secret only known by relayer and user,
-        // making it harder for attacker to compute correct content hash
-        recipient: AztecAddress, // for our version, this will be the paylink address
+        recipient: AztecAddress,
         amount: u128,
         derivation_index: u64,
         message_leaf_index: Field,
-        commitment : Field,
-        from_claimable: u64,
-        until_claimable: u64,
-        registry_address : AztecAddress, // PLACEHOLDER
-        sender_hash: Field,
     ) {
         // Enqueue config assertion - verifies passed values match actual config
-        // This runs in the public phase and reverts the entire tx if mismatched
         self.enqueue_self.assert_config(token, portal, l1_chain_id);
 
         // Compute recipient hash (binds claim to specific recipient + derivation_index)
@@ -230,12 +195,9 @@ pub contract ObsidionTokenBridge {
         );
 
         // Compute content hash (must match L1 portal's format)
-        // sha256ToField(selector("claim(bytes32,uint256)") || recipientHash || amount)
         let content_hash = get_claim_content_hash(recipient_hash, amount);
 
         // Consume L1-to-L2 message using CONSTANT_SECRET = 0
-        // Aztec protocol internally computes hash(0) and verifies against L1 message's secretHash
-        // Security comes from contentHash verification, not secret knowledge
         self.context.consume_l1_to_l2_message(
             content_hash,
             CONSTANT_SECRET,
@@ -243,12 +205,49 @@ pub contract ObsidionTokenBridge {
             message_leaf_index,
         );
 
-        //call the contrustor of the paylink contract
-        self.call(L1SendToEmail::at(recipient).constructor(amount, commitment, token, registry_address, from_claimable, until_claimable, sender_hash));
-
         // Mint tokens to recipient's private balance
-        // Bridge must be set as minter on the token contract
         self.call(Token::at(token).mint_to_private(recipient, amount));
+    }
+
+    /// Claim bridged tokens to a private balance via an email paylink
+    #[external("private")]
+    fn claim_private_email(
+        token: AztecAddress,
+        portal: EthAddress,
+        l1_chain_id: Field,
+        recipient: AztecAddress,
+        amount: u128,
+        derivation_index: u64,
+        message_leaf_index: Field,
+        commitment: Field,
+        from_claimable: u64,
+        until_claimable: u64,
+        registry_address: AztecAddress,
+        sender_hash: Field,
+    ) {
+        self.internal._consume_and_mint(token, portal, l1_chain_id, recipient, amount, derivation_index, message_leaf_index);
+
+        self.call(L1SendToEmail::at(recipient).constructor(amount, commitment, token, registry_address, from_claimable, until_claimable, sender_hash));
+    }
+
+    /// Claim bridged tokens to a private balance via a Twitter paylink
+    #[external("private")]
+    fn claim_private_twitter(
+        token: AztecAddress,
+        portal: EthAddress,
+        l1_chain_id: Field,
+        recipient: AztecAddress,
+        amount: u128,
+        derivation_index: u64,
+        message_leaf_index: Field,
+        commitment: Field,
+        from_claimable: u64,
+        until_claimable: u64,
+        sender_hash: Field,
+    ) {
+        self.internal._consume_and_mint(token, portal, l1_chain_id, recipient, amount, derivation_index, message_leaf_index);
+
+        self.call(L1TwitterTLS::at(recipient).constructor(amount, commitment, token, from_claimable, until_claimable, sender_hash));
     }
 
     /// Claim bridged tokens to a public balance (PERMISSIONLESS)
