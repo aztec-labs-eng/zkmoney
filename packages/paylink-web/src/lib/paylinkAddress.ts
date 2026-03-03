@@ -16,6 +16,8 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 // Import artifact JSONs directly.
 // Vite handles JSON imports and will bundle these.
+// Import artifact JSONs directly.
+// Vite handles JSON imports and will bundle these.
 import l1SendToEmailArtifactJson from "../../../aztec-contracts/src/artifacts/target/l1_send_to_email/l1_send_to_email-L1SendToEmail.json"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
@@ -41,6 +43,9 @@ export async function computeEmailCommitmentHash(email: string): Promise<FieldLi
   if (email.trim().length === 0) throw new Error("Input must not be empty")
 
   // Validate basic email format
+  if (!email.includes("@")) throw new Error("Input must be valid")
+  if (email.indexOf("@") <= 0) throw new Error("Input must have characters before @")
+  if (email.indexOf("@") >= email.length - 1) throw new Error("Input must have characters after @")
   if (!email.includes("@")) throw new Error("Input must be valid")
   if (email.indexOf("@") <= 0) throw new Error("Input must have characters before @")
   if (email.indexOf("@") >= email.length - 1) throw new Error("Input must have characters after @")
@@ -79,7 +84,10 @@ export async function computeTwitterCommitmentHash(username: string): Promise<Fi
  * Compute commitment hash dispatching by bind type.
  * email → poseidon2 hash, x-username → SHA-256 hash
  */
-export async function computeCommitmentHash(input: string, bindTo: BindToType = "email"): Promise<FieldLike> {
+export async function computeCommitmentHash(
+  input: string,
+  bindTo: BindToType = "email",
+): Promise<FieldLike> {
   switch (bindTo) {
     case "email":
       return computeEmailCommitmentHash(input)
@@ -98,9 +106,7 @@ export async function computeCommitmentHash(input: string, bindTo: BindToType = 
 function getArtifactForType(paylinkType: string = "l1SendToEmail") {
   switch (paylinkType) {
     case "l1SendToEmail":
-      return loadContractArtifact(
-        l1SendToEmailArtifactJson as unknown as NoirCompiledContract,
-      )
+      return loadContractArtifact(l1SendToEmailArtifactJson as unknown as NoirCompiledContract)
     // l1TwitterTLS artifact will be added here once the Noir contract is compiled
     default:
       throw new Error(`No artifact available for paylink type: ${paylinkType}`)
@@ -111,16 +117,13 @@ function getArtifactForType(paylinkType: string = "l1SendToEmail") {
  * Build the constructor args array for the given paylink type.
  * Email includes registryAddress (6 args), Twitter omits it (5 args).
  */
-function buildConstructorArgs(args: PaylinkConstructorArgs, paylinkType: string = "l1SendToEmail"): unknown[] {
+function buildConstructorArgs(
+  args: PaylinkConstructorArgs,
+  paylinkType: string = "l1SendToEmail",
+): unknown[] {
   if (paylinkType === "l1TwitterTLS") {
     // Twitter: no registryAddress
-    return [
-      args.amount,
-      args.commitment,
-      args.token,
-      args.fromClaimable,
-      args.untilClaimable,
-    ]
+    return [args.amount, args.commitment, args.token, args.fromClaimable, args.untilClaimable]
   }
   // Email (default): includes registryAddress
   return [
@@ -138,7 +141,9 @@ function buildConstructorArgs(args: PaylinkConstructorArgs, paylinkType: string 
  *
  * @param paylinkSecret - Random secret used to derive the paylink's public keys
  * @param args - Constructor arguments
+ * @param args - Constructor arguments
  * @param deployer - The L2 bridge address (deployer of the paylink contract)
+ * @param paylinkType - The paylink contract type (default: "l1SendToEmail")
  * @param paylinkType - The paylink contract type (default: "l1SendToEmail")
  * @returns The deterministic paylink contract address and initialization hash
  */

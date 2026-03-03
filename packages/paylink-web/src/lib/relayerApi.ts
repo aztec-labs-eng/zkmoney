@@ -42,6 +42,8 @@ export interface SweepRequest {
   paylinkAmount?: string
   paylinkToken?: string
   paylinkType?: string
+  senderHash?: string
+  l1SenderAddress?: string
 }
 
 export interface SweepJobResponse {
