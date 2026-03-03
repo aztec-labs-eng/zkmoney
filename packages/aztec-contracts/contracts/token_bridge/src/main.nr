@@ -43,7 +43,9 @@ pub contract ObsidionTokenBridge {
     use token::Token;
     use l1_send_to_email_interface::L1SendToEmail;
     use l1_twitter_tls_interface::L1TwitterTLS;
+    use l1_twitter_tls_interface::L1TwitterTLS;
 
+    use aztec::macros::{functions::{external, initializer, internal, only_self, view}, storage::storage};
     use aztec::macros::{functions::{external, initializer, internal, only_self, view}, storage::storage};
 
     /// Storage structure - using PublicMutable to allow admin updates
@@ -178,6 +180,7 @@ pub contract ObsidionTokenBridge {
         token: AztecAddress,
         portal: EthAddress,
         l1_chain_id: Field,
+        recipient: AztecAddress,
         recipient: AztecAddress,
         amount: u128,
         derivation_index: u64,

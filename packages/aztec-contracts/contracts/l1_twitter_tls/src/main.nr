@@ -60,6 +60,7 @@ pub contract L1TwitterTLS {
     from_claimable: u64,
     until_claimable: u64,
     sender_hash: Field,
+    sender_hash: Field,
   ){
     let data = pack_data(amount, from_claimable, until_claimable);
 
