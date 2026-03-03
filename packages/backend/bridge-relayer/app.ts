@@ -230,6 +230,29 @@ export function createApp(
 
     console.log("req body:", req.body)
 
+    // Validate the deposit EOA holds the correct token and amount before proceeding
+    if (paylinkAmount) {
+      try {
+        const actualBalance = await injectedBridgeService.getDepositBalance(eoaAddress as `0x${string}`)
+        const expectedAmount = BigInt(paylinkAmount)
+        if (actualBalance !== expectedAmount) {
+          res.status(400).json({
+            error: "deposit_mismatch",
+            message: actualBalance === 0n
+              ? "No balance of expected token found in deposit EOA — wrong token may have been sent"
+              : "Deposited amount does not match expected paylink amount",
+            actualBalance: actualBalance.toString(),
+            expectedAmount: expectedAmount.toString(),
+          })
+          return
+        }
+      } catch (err) {
+        console.error("[POST /sweep] balance check failed:", err)
+        res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
+        return
+      }
+    }
+
     // If the caller provides paylinkSecret, register the paylink contract on the
     // relayer's PXE now (synchronously, before the job is enqueued) so that the
     // L2 claim inside processDeposit can resolve it.
