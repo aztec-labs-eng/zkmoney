@@ -15,6 +15,7 @@ import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import { AuthWitness, computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { createLogger, type Logger } from "@aztec/foundation/log"
+import { TxHash } from "@aztec/stdlib/tx"
 import type { ContractService } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import type { BaseAccount } from "@aztec/aztec.js/account"
@@ -104,13 +105,35 @@ export class L2Refunder {
         : undefined,
     }
 
+    await interaction.simulate(sendOptions)
+
     this.logger.info(`Sending refund tx for ${record.paylinkAddress}...`)
     const tx = await interaction.send(sendOptions)
     this.logger.info(`Refund tx sent: ${tx.txHash.toString()}`)
 
+    let blockNumber = tx.blockNumber ?? 0
+    if (blockNumber === 0) {
+      // send() may return before tx is mined; wait for receipt to get block number
+      blockNumber = await this.waitForBlockNumber(tx.txHash)
+    }
+
     return {
       txHash: tx.txHash.toString(),
-      blockNumber: tx.blockNumber ?? 0,
+      blockNumber,
     }
+  }
+
+  private async waitForBlockNumber(txHash: { toString(): string }): Promise<number> {
+    const node = (this.wallet as ObsidionWalletBackend).node
+    const hash = TxHash.fromString(txHash.toString())
+    const deadline = Date.now() + 120_000 // 2 min
+    while (Date.now() < deadline) {
+      const receipt = await node.getTxReceipt(hash)
+      if (receipt?.blockNumber != null && receipt.blockNumber > 0) {
+        return Number(receipt.blockNumber)
+      }
+      await new Promise((r) => setTimeout(r, 2000))
+    }
+    throw new Error(`Timed out waiting for refund tx ${txHash.toString()} to be mined`)
   }
 }

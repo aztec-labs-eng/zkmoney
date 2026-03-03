@@ -8,6 +8,7 @@
 import * as fs from "fs"
 import * as path from "path"
 import type { Job } from "./JobQueue.js"
+import type { ContractName } from "@obsidion/sdk"
 
 export interface UserRecord {
   eoaAddress: `0x${string}`
@@ -17,21 +18,21 @@ export interface UserRecord {
 }
 
 export interface PaylinkRecord {
-  id: string                    // sweep jobId
-  paylinkAddress: string        // L2 paylink contract address
-  paylinkSecret: string         // Fr serialized (needed for authwit)
-  paylinkType: string           // "l1SendToEmail" | "l1TwitterTLS"
-  constructorArgs: string       // JSON serialized
-  untilClaimable: number        // Unix seconds — refund_deposit after this
-  fromClaimable: number         // Unix seconds
-  amount: string                // bigint serialized
-  l1SenderAddress: string       // Raw ETH address for refund destination
-  senderHash: string            // Poseidon2(l1SenderAddress)
-  tokenAddress: string          // L2 token address
-  bridgeAddress: string         // L2 bridge address
+  id: string // sweep jobId
+  paylinkAddress: string // L2 paylink contract address
+  paylinkSecret: string // Fr serialized (needed for authwit)
+  paylinkType: ContractName // "l1SendToEmail" | "l1TwitterTLS"
+  constructorArgs: string // JSON serialized
+  untilClaimable: number // Unix seconds — refund_deposit after this
+  fromClaimable: number // Unix seconds
+  amount: string // bigint serialized
+  l1SenderAddress: string // Raw ETH address for refund destination
+  senderHash: string // Poseidon2(l1SenderAddress)
+  tokenAddress: string // L2 token address
+  bridgeAddress: string // L2 bridge address
   l1ChainId: string
   portalAddress: string
-  claimBlockNumber?: number     // From claim_private tx receipt
+  claimBlockNumber?: number // From claim_private tx receipt
   status: "active" | "claimed" | "refunding" | "refunded" | "failed"
   createdAt: number
 }

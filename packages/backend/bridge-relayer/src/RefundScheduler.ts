@@ -101,7 +101,12 @@ export class RefundScheduler {
       relayerState.updatePaylink(record.paylinkAddress, { status: "refunded" })
       this.logger.info(`Refund complete for paylink: ${record.paylinkAddress}`)
     } catch (err) {
-      this.logger.error(`Refund failed for ${record.paylinkAddress}: ${err}`)
+      const message = err instanceof Error ? err.message : String(err)
+      const stack = err instanceof Error ? err.stack : undefined
+      this.logger.error(`Refund failed for ${record.paylinkAddress}: ${message}`)
+      // Surface error so tests and logs show the real failure
+      console.error(`[RefundScheduler] Refund failed for ${record.paylinkAddress}:`, message)
+      if (stack) console.error(stack)
       relayerState.updatePaylink(record.paylinkAddress, { status: "failed" })
     }
   }
