@@ -1,7 +1,7 @@
 use aztec::macros::aztec;
 
 #[aztec]
-pub contract TwitterTLS {
+pub contract L1TwitterTLS {
 
   use aztec::{
     macros::{
