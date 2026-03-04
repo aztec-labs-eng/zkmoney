@@ -529,13 +529,7 @@ importers:
         version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
       '@aztec/bb-prover':
         specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)
-      '@aztec/bb.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
-      '@aztec/builder':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
+        version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@4.3.6)
       '@aztec/constants':
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1
@@ -562,7 +556,7 @@ importers:
         version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
       '@aztec/simulator':
         specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@3.23.8)
+        version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)(zod@4.3.6)
       '@aztec/stdlib':
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1(typescript@5.7.3)
@@ -570,8 +564,8 @@ importers:
         specifier: ^2.16.1
         version: 2.16.3
       koa-router:
-        specifier: ^12.0.0
-        version: 12.0.1
+        specifier: ^13.1.1
+        version: 13.1.1
       lodash.omit:
         specifier: ^4.5.0
         version: 4.5.0
@@ -582,8 +576,8 @@ importers:
         specifier: ^2.4.0
         version: 2.8.1
       viem:
-        specifier: 2.23.7
-        version: 2.23.7(typescript@5.7.3)(zod@3.23.8)
+        specifier: npm:@aztec/viem@2.38.2
+        version: '@aztec/viem@2.38.2(typescript@5.7.3)(zod@4.3.6)'
     devDependencies:
       '@aztec/merkle-tree':
         specifier: v4.0.0-devnet.2-patch.1
@@ -6694,11 +6688,6 @@ packages:
 
   koa-is-json@1.0.0:
     resolution: {integrity: sha512-+97CtHAlWDx0ndt0J8y3P12EWLwTLMXIfMnYDev3wOTwH/RpBGMlfn4bDXlMEg1u73K6XRE9BbUp+5ZAYoRYWw==}
-
-  koa-router@12.0.1:
-    resolution: {integrity: sha512-gaDdj3GtzoLoeosacd50kBBTnnh3B9AYxDThQUo4sfUyXdOhY6ku1qyZKW88tQCRgc3Sw6ChXYXWZwwgjOxE0w==}
-    engines: {node: '>= 12'}
-    deprecated: 'Please use @koa/router instead, starting from v9! '
 
   koa-router@13.1.1:
     resolution: {integrity: sha512-3GxRi7CxEgsfGhdFf4OW4OLv0DFdyNl2drcOCtoezi+LDSnkg0mhr1Iq5Q25R4FJt3Gw6dcAKrcpaCJ7WJfhYg==}
@@ -17673,16 +17662,6 @@ snapshots:
       koa-compose: 4.1.0
 
   koa-is-json@1.0.0: {}
-
-  koa-router@12.0.1:
-    dependencies:
-      debug: 4.4.3
-      http-errors: 2.0.1
-      koa-compose: 4.1.0
-      methods: 1.1.2
-      path-to-regexp: 6.3.0
-    transitivePeerDependencies:
-      - supports-color
 
   koa-router@13.1.1:
     dependencies:

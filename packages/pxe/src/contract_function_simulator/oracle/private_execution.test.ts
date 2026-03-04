@@ -1,11 +1,12 @@
 import {
-  GeneratorIndex,
+  DomainSeparator,
   L1_TO_L2_MSG_TREE_HEIGHT,
   NOTE_HASH_TREE_HEIGHT,
   NULL_MSG_SENDER_CONTRACT_ADDRESS,
   PUBLIC_DATA_TREE_HEIGHT,
 } from '@aztec/constants';
 import { asyncMap } from '@aztec/foundation/async-map';
+import { BlockNumber } from '@aztec/foundation/branded-types';
 import { times } from '@aztec/foundation/collection';
 import { poseidon2Hash, poseidon2HashWithSeparator } from '@aztec/foundation/crypto/poseidon';
 import { randomInt } from '@aztec/foundation/crypto/random';
@@ -15,6 +16,7 @@ import { GrumpkinScalar } from '@aztec/foundation/curves/grumpkin';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { type Logger, createLogger } from '@aztec/foundation/log';
 import type { FieldsOf } from '@aztec/foundation/types';
+import { KeyStore } from '@aztec/key-store';
 import { openTmpStore } from '@aztec/kv-store/lmdb';
 import { type AppendOnlyTree, Poseidon, StandardTree, newTree } from '@aztec/merkle-tree';
 import { ChildContractArtifact } from '@aztec/noir-test-contracts.js/Child';
@@ -25,27 +27,29 @@ import { TestContractArtifact } from '@aztec/noir-test-contracts.js/Test';
 import { WASMSimulator } from '@aztec/simulator/client';
 import {
   type ContractArtifact,
+  FunctionCall,
   FunctionSelector,
   encodeArguments,
   getFunctionArtifact,
   getFunctionArtifactByName,
 } from '@aztec/stdlib/abi';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import type { BlockParameter } from '@aztec/stdlib/block';
+import { BlockHash, type BlockParameter } from '@aztec/stdlib/block';
 import {
   CompleteAddress,
-  type ContractInstance,
+  type ContractInstanceWithAddress,
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from '@aztec/stdlib/contract';
 import { GasFees, GasSettings } from '@aztec/stdlib/gas';
 import { computeNoteHashNonce, computeSecretHash, computeUniqueNoteHash, siloNoteHash } from '@aztec/stdlib/hash';
+import type { AztecNode } from '@aztec/stdlib/interfaces/client';
 import { KeyValidationRequest } from '@aztec/stdlib/kernel';
-import { computeAppNullifierSecretKey, deriveKeys } from '@aztec/stdlib/keys';
-import { DirectionalAppTaggingSecret } from '@aztec/stdlib/logs';
+import { computeAppNullifierHidingKey, deriveKeys } from '@aztec/stdlib/keys';
+import type { SiloedTag } from '@aztec/stdlib/logs';
 import { L1Actor, L1ToL2Message, L2Actor } from '@aztec/stdlib/messaging';
-import { Note } from '@aztec/stdlib/note';
-import { makeBlockHeader } from '@aztec/stdlib/testing';
+import { Note, NoteDao } from '@aztec/stdlib/note';
+import { makeBlockHeader, makeL2Tips } from '@aztec/stdlib/testing';
 import { AppendOnlyTreeSnapshot } from '@aztec/stdlib/trees';
 import {
   BlockHeader,
@@ -54,16 +58,24 @@ import {
   StateReference,
   TxContext,
   TxExecutionRequest,
+  TxHash,
 } from '@aztec/stdlib/tx';
 
 import { jest } from '@jest/globals';
 import { Matcher, type MatcherCreator, type MockProxy, mock } from 'jest-mock-extended';
 import { toFunctionSelector } from 'viem';
 
+import type { ContractSyncService } from '../../contract_sync/contract_sync_service.js';
+import { syncState } from '../../contract_sync/helpers.js';
+import type { AddressStore } from '../../storage/address_store/address_store.js';
+import type { CapsuleStore } from '../../storage/capsule_store/capsule_store.js';
+import type { ContractStore } from '../../storage/contract_store/contract_store.js';
+import type { NoteStore } from '../../storage/note_store/note_store.js';
+import type { PrivateEventStore } from '../../storage/private_event_store/private_event_store.js';
+import type { RecipientTaggingStore } from '../../storage/tagging_store/recipient_tagging_store.js';
+import type { SenderAddressBookStore } from '../../storage/tagging_store/sender_address_book_store.js';
+import type { SenderTaggingStore } from '../../storage/tagging_store/sender_tagging_store.js';
 import { ContractFunctionSimulator } from '../contract_function_simulator.js';
-import type { ExecutionDataProvider } from '../execution_data_provider.js';
-import type { NoteData } from './interfaces.js';
-import { MessageLoadOracleInputs } from './message_load_oracle_inputs.js';
 
 jest.setTimeout(60_000);
 
@@ -101,22 +113,40 @@ export const buildL1ToL2Message = async (
 describe('Private Execution test suite', () => {
   const simulator = new WASMSimulator();
 
-  let executionDataProvider: MockProxy<ExecutionDataProvider>;
+  let contractStore: MockProxy<ContractStore>;
+  let noteStore: MockProxy<NoteStore>;
+  let addressStore: MockProxy<AddressStore>;
+  let keyStore: MockProxy<KeyStore>;
+  let senderTaggingStore: MockProxy<SenderTaggingStore>;
+  let recipientTaggingStore: MockProxy<RecipientTaggingStore>;
+  let senderAddressBookStore: MockProxy<SenderAddressBookStore>;
+  let aztecNode: MockProxy<AztecNode>;
+  let capsuleStore: MockProxy<CapsuleStore>;
+  let privateEventStore: MockProxy<PrivateEventStore>;
+  let contractSyncService: MockProxy<ContractSyncService>;
   let acirSimulator: ContractFunctionSimulator;
-
   let anchorBlockHeader = BlockHeader.empty();
   let logger: Logger;
 
   let defaultContractAddress: AztecAddress;
   const ownerSk = Fr.fromHexString('2dcc5485a58316776299be08c78fa3788a1a7961ae30dc747fb1be17692a8d32');
   const recipientSk = Fr.fromHexString('0c9ed344548e8f9ba8aa3c9f8651eaa2853130f6c1e9c050ccf198f7ea18a7ec');
+  const senderForTagsSk = Fr.fromHexString('2f0e5a8f3ba9c0738d6f3a9e0c2e13f7b2d4207f36efda729a2c6e2a5a9f8b1d');
   let owner: AztecAddress;
   let recipient: AztecAddress;
+  let senderForTags: AztecAddress;
   let ownerCompleteAddress: CompleteAddress;
   let recipientCompleteAddress: CompleteAddress;
+  let senderForTagsCompleteAddress: CompleteAddress;
 
-  let ownerNskM: GrumpkinScalar;
-  let recipientNskM: GrumpkinScalar;
+  let ownerNhkM: GrumpkinScalar;
+  let recipientNhkM: GrumpkinScalar;
+  let senderForTagsNhkM: GrumpkinScalar;
+  let ownerIvskM: GrumpkinScalar;
+  let recipientIvskM: GrumpkinScalar;
+  let senderForTagsIvskM: GrumpkinScalar;
+
+  const TEST_JOB_ID = 'test-job-id';
 
   const treeHeights: { [name: string]: number } = {
     noteHash: NOTE_HASH_TREE_HEIGHT,
@@ -143,15 +173,17 @@ describe('Private Execution test suite', () => {
     contracts[address.toString()] = artifact;
     const contractClass = await getContractClassFromArtifact(artifact);
 
-    executionDataProvider.getContractInstance.calledWith(aztecAddressMatcher(address)).mockResolvedValue({
+    contractStore.getContractInstance.calledWith(aztecAddressMatcher(address)).mockResolvedValue({
       currentContractClassId: contractClass.id,
       originalContractClassId: contractClass.id,
-    } as ContractInstance);
+      address,
+    } as ContractInstanceWithAddress);
   };
 
   const runSimulator = async ({
     artifact,
     functionName,
+    anchorBlockHeader,
     args = [],
     /** Notice that we're defaulting to the "null" msg_sender, which many public functions will fail to unwrap, and will revert. */
     msgSender = AztecAddress.fromBigInt(NULL_MSG_SENDER_CONTRACT_ADDRESS),
@@ -160,6 +192,7 @@ describe('Private Execution test suite', () => {
   }: {
     artifact: ContractArtifact;
     functionName: string;
+    anchorBlockHeader: BlockHeader;
     msgSender?: AztecAddress;
     contractAddress?: AztecAddress;
     args?: any[];
@@ -182,10 +215,15 @@ describe('Private Execution test suite', () => {
       salt: Fr.random(),
     });
 
-    // We don't care about the `senderForTags` in this test. We just need it to be populated in order for the private
-    // log emission to not revert.
-    const senderForTags = await AztecAddress.random();
-    return acirSimulator.run(txRequest, contractAddress, selector, msgSender, senderForTags);
+    return acirSimulator.run(txRequest, {
+      contractAddress,
+      selector,
+      msgSender,
+      anchorBlockHeader,
+      senderForTags,
+      jobId: TEST_JOB_ID,
+      scopes: 'ALL_SCOPES',
+    });
   };
 
   const insertLeaves = async (leaves: Fr[], name = 'noteHash') => {
@@ -238,7 +276,7 @@ describe('Private Execution test suite', () => {
     // We're assuming here that the note hash function is the default one injected by the #[note] macro.
     return poseidon2HashWithSeparator(
       [...note.items, owner.toField(), storageSlot, randomness],
-      GeneratorIndex.NOTE_HASH,
+      DomainSeparator.NOTE_HASH,
     );
   };
 
@@ -247,65 +285,156 @@ describe('Private Execution test suite', () => {
 
     const ownerPartialAddress = Fr.random();
     ownerCompleteAddress = await CompleteAddress.fromSecretKeyAndPartialAddress(ownerSk, ownerPartialAddress);
-    ({ masterNullifierSecretKey: ownerNskM } = await deriveKeys(ownerSk));
+    ({ masterNullifierHidingKey: ownerNhkM, masterIncomingViewingSecretKey: ownerIvskM } = await deriveKeys(ownerSk));
 
     const recipientPartialAddress = Fr.random();
     recipientCompleteAddress = await CompleteAddress.fromSecretKeyAndPartialAddress(
       recipientSk,
       recipientPartialAddress,
     );
-    ({ masterNullifierSecretKey: recipientNskM } = await deriveKeys(recipientSk));
+    ({ masterNullifierHidingKey: recipientNhkM, masterIncomingViewingSecretKey: recipientIvskM } =
+      await deriveKeys(recipientSk));
+
+    const senderForTagsPartialAddress = Fr.random();
+    senderForTagsCompleteAddress = await CompleteAddress.fromSecretKeyAndPartialAddress(
+      senderForTagsSk,
+      senderForTagsPartialAddress,
+    );
+    ({ masterNullifierHidingKey: senderForTagsNhkM, masterIncomingViewingSecretKey: senderForTagsIvskM } =
+      await deriveKeys(senderForTagsSk));
 
     owner = ownerCompleteAddress.address;
     recipient = recipientCompleteAddress.address;
+    senderForTags = senderForTagsCompleteAddress.address;
+
     defaultContractAddress = await AztecAddress.random();
   });
 
   beforeEach(async () => {
     trees = {};
-    executionDataProvider = mock<ExecutionDataProvider>();
-    contracts = {};
-    executionDataProvider.getKeyValidationRequest.mockImplementation(
-      async (pkMHash: Fr, contractAddress: AztecAddress) => {
-        if (pkMHash.equals(await ownerCompleteAddress.publicKeys.masterNullifierPublicKey.hash())) {
-          return Promise.resolve(
-            new KeyValidationRequest(
-              ownerCompleteAddress.publicKeys.masterNullifierPublicKey,
-              await computeAppNullifierSecretKey(ownerNskM, contractAddress),
-            ),
-          );
-        }
-        if (pkMHash.equals(await recipientCompleteAddress.publicKeys.masterNullifierPublicKey.hash())) {
-          return Promise.resolve(
-            new KeyValidationRequest(
-              recipientCompleteAddress.publicKeys.masterNullifierPublicKey,
-              await computeAppNullifierSecretKey(recipientNskM, contractAddress),
-            ),
-          );
-        }
-        throw new Error(`Unknown master public key hash: ${pkMHash}`);
+    contractStore = mock<ContractStore>();
+    noteStore = mock<NoteStore>();
+    noteStore.getNotes.mockResolvedValue([]);
+    addressStore = mock<AddressStore>();
+    senderTaggingStore = mock<SenderTaggingStore>();
+    recipientTaggingStore = mock<RecipientTaggingStore>();
+    aztecNode = mock<AztecNode>();
+    keyStore = mock<KeyStore>();
+    capsuleStore = mock<CapsuleStore>();
+    privateEventStore = mock<PrivateEventStore>();
+    senderAddressBookStore = mock<SenderAddressBookStore>();
+    contractSyncService = mock<ContractSyncService>();
+    // Configure mock to actually perform sync_state calls (needed for nested call tests)
+    contractSyncService.ensureContractSynced.mockImplementation(
+      async (contractAddress, functionToInvokeAfterSync, utilityExecutor, anchorBlockHeader, jobId) => {
+        await syncState(
+          contractAddress,
+          contractStore,
+          functionToInvokeAfterSync,
+          utilityExecutor,
+          noteStore,
+          aztecNode,
+          anchorBlockHeader,
+          jobId,
+          'ALL_SCOPES',
+        );
       },
     );
+    contracts = {};
+    anchorBlockHeader = makeBlockHeader();
+    capsuleStore.readCapsuleArray.mockResolvedValue([]);
+
+    // Mock sender tagging data provider methods
+    senderTaggingStore.getLastFinalizedIndex.mockResolvedValue(undefined);
+    senderTaggingStore.getLastUsedIndex.mockResolvedValue(undefined);
+    senderTaggingStore.getTxHashesOfPendingIndexes.mockResolvedValue([]);
+    senderTaggingStore.storePendingIndexes.mockResolvedValue();
+
+    senderAddressBookStore.getSenders.mockResolvedValue([]);
+
+    // Mock aztec node methods - the return array needs to have the same length as the number of tags
+    // on the input.
+    aztecNode.getPrivateLogsByTags.mockImplementation((tags: SiloedTag[]) => Promise.resolve(tags.map(() => [])));
+
+    // Mock getL2Tips and getBlockHeader for loadPrivateLogsForSenderRecipientPair
+    aztecNode.getL2Tips.mockResolvedValue(makeL2Tips(anchorBlockHeader.globalVariables.blockNumber));
+    aztecNode.getBlockHeader.mockImplementation((blockNumber: BlockNumber | 'latest') => {
+      if (blockNumber === 'latest') {
+        return Promise.resolve(anchorBlockHeader);
+      }
+      return Promise.resolve(anchorBlockHeader);
+    });
+
+    // TODO: refactor. Maybe it's worth stubbing a key store
+    // and cleaning up the mess that is setting up keys.
+    // Also: having owner, recipient, and sender for tags
+    // in the same key store is maybe too weak of a set up to test?
+    keyStore.getMasterIncomingViewingSecretKey.mockImplementation((address: AztecAddress) => {
+      if (address.equals(owner)) {
+        return Promise.resolve(ownerIvskM);
+      }
+      if (address.equals(recipient)) {
+        return Promise.resolve(recipientIvskM);
+      }
+      if (address.equals(senderForTags)) {
+        return Promise.resolve(senderForTagsIvskM);
+      }
+      return Promise.resolve(ownerIvskM);
+    });
+
+    keyStore.getAccounts.mockResolvedValue([owner, recipient, senderForTags]);
+
+    keyStore.getKeyValidationRequest.mockImplementation(async (pkMHash: Fr, contractAddress: AztecAddress) => {
+      if (pkMHash.equals(await ownerCompleteAddress.publicKeys.masterNullifierPublicKey.hash())) {
+        return Promise.resolve(
+          new KeyValidationRequest(
+            ownerCompleteAddress.publicKeys.masterNullifierPublicKey,
+            await computeAppNullifierHidingKey(ownerNhkM, contractAddress),
+          ),
+        );
+      }
+      if (pkMHash.equals(await recipientCompleteAddress.publicKeys.masterNullifierPublicKey.hash())) {
+        return Promise.resolve(
+          new KeyValidationRequest(
+            recipientCompleteAddress.publicKeys.masterNullifierPublicKey,
+            await computeAppNullifierHidingKey(recipientNhkM, contractAddress),
+          ),
+        );
+      }
+      if (pkMHash.equals(await senderForTagsCompleteAddress.publicKeys.masterNullifierPublicKey.hash())) {
+        return Promise.resolve(
+          new KeyValidationRequest(
+            senderForTagsCompleteAddress.publicKeys.masterNullifierPublicKey,
+            await computeAppNullifierHidingKey(senderForTagsNhkM, contractAddress),
+          ),
+        );
+      }
+
+      throw new Error(`Unknown master public key hash: ${pkMHash}`);
+    });
 
     // We call insertLeaves here with no leaves to populate empty public data tree root --> this is necessary to be
     // able to get ivpk_m during execution
     await insertLeaves([], 'publicData');
-    executionDataProvider.getAnchorBlockHeader.mockResolvedValue(anchorBlockHeader);
 
-    executionDataProvider.getCompleteAddress.mockImplementation((address: AztecAddress) => {
+    addressStore.getCompleteAddress.mockImplementation((address: AztecAddress) => {
       if (address.equals(owner)) {
         return Promise.resolve(ownerCompleteAddress);
       }
       if (address.equals(recipient)) {
         return Promise.resolve(recipientCompleteAddress);
       }
-      throw new Error(`Unknown address: ${address}. Recipient: ${recipient}, Owner: ${owner}`);
+
+      if (address.equals(senderForTags)) {
+        return Promise.resolve(senderForTagsCompleteAddress);
+      }
+
+      throw new Error(
+        `Unknown address: ${address}. Recipient: ${recipient}, Owner: ${owner}, Sender for tags: ${senderForTags}`,
+      );
     });
 
-    executionDataProvider.getLastUsedIndexAsSender.mockImplementation((_secret: DirectionalAppTaggingSecret) => {
-      return Promise.resolve(undefined);
-    });
-    executionDataProvider.getFunctionArtifact.mockImplementation(async (address, selector) => {
+    contractStore.getFunctionArtifact.mockImplementation(async (address, selector) => {
       const contract = contracts[address.toString()];
       if (!contract) {
         throw new Error(`Contract not found: ${address}`);
@@ -316,24 +445,53 @@ describe('Private Execution test suite', () => {
       }
       return Promise.resolve(artifact);
     });
-
-    executionDataProvider.syncTaggedLogs.mockImplementation((_, __) => Promise.resolve());
-    // Provide tagging-related mocks expected by private log emission
-    executionDataProvider.calculateDirectionalAppTaggingSecret.mockImplementation((_contract, _sender, _recipient) => {
-      return Promise.resolve(DirectionalAppTaggingSecret.fromString('0x1'));
+    contractStore.getFunctionArtifactWithDebugMetadata.mockImplementation(async (address, selector) => {
+      const artifact = await contractStore.getFunctionArtifact(address, selector);
+      if (!artifact) {
+        throw new Error(`Function not found: ${selector.toString()} in contract ${address}`);
+      }
+      return { ...artifact, debug: undefined };
     });
-    executionDataProvider.syncTaggedLogsAsSender.mockImplementation((_directionalAppTaggingSecret, _contractAddress) =>
-      Promise.resolve(),
-    );
-    executionDataProvider.loadCapsule.mockImplementation((_, __) => Promise.resolve(null));
+    contractStore.getFunctionCall.mockImplementation(async (functionName, args, to) => {
+      const contract = contracts[to.toString()];
+      if (!contract) {
+        throw new Error(`Contract not found: ${to}`);
+      }
+      const functionArtifact = getFunctionArtifactByName(contract, functionName);
+      return FunctionCall.from({
+        name: functionArtifact.name,
+        to,
+        selector: await FunctionSelector.fromNameAndParameters(functionArtifact.name, functionArtifact.parameters),
+        type: functionArtifact.functionType,
+        hideMsgSender: false,
+        isStatic: functionArtifact.isStatic,
+        args: encodeArguments(functionArtifact, args),
+        returnTypes: functionArtifact.returnTypes,
+      });
+    });
 
-    executionDataProvider.getPublicStorageAt.mockImplementation(
-      (_blockNumber: BlockParameter, _address: AztecAddress, _storageSlot: Fr) => {
+    capsuleStore.loadCapsule.mockImplementation((_, __) => Promise.resolve(null));
+
+    aztecNode.getPublicStorageAt.mockImplementation(
+      (_block: BlockParameter, _address: AztecAddress, _storageSlot: Fr) => {
         return Promise.resolve(Fr.ZERO);
       },
     );
 
-    acirSimulator = new ContractFunctionSimulator(executionDataProvider, simulator);
+    acirSimulator = new ContractFunctionSimulator({
+      contractStore,
+      noteStore,
+      keyStore,
+      addressStore,
+      aztecNode,
+      senderTaggingStore,
+      recipientTaggingStore,
+      senderAddressBookStore,
+      capsuleStore,
+      privateEventStore,
+      simulator,
+      contractSyncService,
+    });
   });
 
   describe('no constructor', () => {
@@ -342,6 +500,7 @@ describe('Private Execution test suite', () => {
       const result = await runSimulator({
         artifact: TestContractArtifact,
         functionName: 'emit_array_as_encrypted_log',
+        anchorBlockHeader,
         msgSender: owner,
         args,
       });
@@ -354,9 +513,8 @@ describe('Private Execution test suite', () => {
   describe('stateful test contract', () => {
     let contractAddress: AztecAddress;
     const mockFirstNullifier = new Fr(1111);
-    let currentNoteIndex = 0n;
 
-    const buildNote = async (amount: bigint, owner: AztecAddress, storageSlot: Fr) => {
+    const buildNote = async (amount: bigint, owner: AztecAddress, storageSlot: Fr): Promise<NoteDao> => {
       // WARNING: this is not actually how nonces are computed!
       // For the purpose of this test we use a mocked firstNullifier and and a random number
       // to compute the nonce. Proper nonces are only enforced later by the kernel/later circuits
@@ -371,17 +529,22 @@ describe('Private Execution test suite', () => {
       // Note: The following does not correspond to how note hashing is generally done in real notes.
       const noteHash = await poseidon2Hash([storageSlot, ...note.items]);
       const randomness = Fr.random();
-      return {
+
+      return new NoteDao(
+        note,
         contractAddress,
         owner,
         storageSlot,
         randomness,
         noteNonce,
-        note,
         noteHash,
-        siloedNullifier: new Fr(0),
-        index: currentNoteIndex++,
-      };
+        new Fr(0),
+        TxHash.random(),
+        BlockNumber(Math.abs(randomInt(1000))),
+        BlockHash.random().toString(),
+        0,
+        0,
+      );
     };
 
     beforeEach(async () => {
@@ -396,10 +559,11 @@ describe('Private Execution test suite', () => {
         constructorArgs: initArgs,
         salt: Fr.random(),
       });
-      executionDataProvider.getContractInstance.mockResolvedValue(instance);
+      contractStore.getContractInstance.mockResolvedValue(instance);
       const executionResult = await runSimulator({
         args: initArgs,
         artifact: StatefulTestContractArtifact,
+        anchorBlockHeader,
         functionName: 'constructor',
         contractAddress: instance.address,
         msgSender: AztecAddress.fromNumber(1234),
@@ -424,6 +588,7 @@ describe('Private Execution test suite', () => {
       const { entrypoint: result } = await runSimulator({
         args: [owner, owner, 140],
         artifact: StatefulTestContractArtifact,
+        anchorBlockHeader,
         functionName: 'create_note_no_init_check',
       });
 
@@ -444,12 +609,12 @@ describe('Private Execution test suite', () => {
     it('should run the destroy_and_create function', async () => {
       const storageSlot = StatefulTestContractArtifact.storageLayout['notes'].slot;
 
-      const notes: NoteData[] = await Promise.all([
+      const notes: NoteDao[] = await Promise.all([
         buildNote(60n, ownerCompleteAddress.address, storageSlot),
         buildNote(80n, ownerCompleteAddress.address, storageSlot),
       ]);
-      executionDataProvider.syncTaggedLogs.mockResolvedValue();
-      executionDataProvider.getNotes.mockResolvedValue(notes);
+
+      noteStore.getNotes.mockResolvedValue(notes);
 
       const consumedNotes = await asyncMap(notes, async ({ note, noteNonce, randomness }) => {
         const noteHash = await computeNoteHash(note, owner, storageSlot, randomness);
@@ -464,6 +629,7 @@ describe('Private Execution test suite', () => {
       const { entrypoint: result } = await runSimulator({
         args,
         artifact: StatefulTestContractArtifact,
+        anchorBlockHeader,
         functionName: 'destroy_and_create_no_init_check',
         msgSender: owner,
         contractAddress,
@@ -495,8 +661,7 @@ describe('Private Execution test suite', () => {
       const storageSlot = StatefulTestContractArtifact.storageLayout['notes'].slot;
 
       const notes = await Promise.all([buildNote(balance, ownerCompleteAddress.address, storageSlot)]);
-      executionDataProvider.syncTaggedLogs.mockResolvedValue();
-      executionDataProvider.getNotes.mockResolvedValue(notes);
+      noteStore.getNotes.mockResolvedValue(notes);
 
       const consumedNotes = await asyncMap(notes, async ({ note, noteNonce, randomness }) => {
         const noteHash = await computeNoteHash(note, owner, storageSlot, randomness);
@@ -511,6 +676,7 @@ describe('Private Execution test suite', () => {
       const { entrypoint: result } = await runSimulator({
         args,
         artifact: StatefulTestContractArtifact,
+        anchorBlockHeader,
         functionName: 'destroy_and_create_no_init_check',
         msgSender: owner,
         contractAddress,
@@ -536,6 +702,7 @@ describe('Private Execution test suite', () => {
       const { entrypoint: result } = await runSimulator({
         args: [initialValue],
         artifact: ChildContractArtifact,
+        anchorBlockHeader,
         functionName: 'value',
       });
 
@@ -556,18 +723,44 @@ describe('Private Execution test suite', () => {
       const { entrypoint: result } = await runSimulator({
         args,
         artifact: ParentContractArtifact,
+        anchorBlockHeader,
         functionName: 'entry_point',
+        contractAddress: parentAddress,
       });
 
       expect(result.returnValues).toEqual([new Fr(privateIncrement)]);
 
       // First fetch of the function artifact is the parent contract
-      expect(executionDataProvider.getFunctionArtifact.mock.calls[1]).toEqual([childAddress, childSelector]);
+      // Second fetch is for sync_state on the child contract (calls[1])
+      // Third fetch is for the actual child function (calls[2])
+      expect(contractStore.getFunctionArtifact.mock.calls[2]).toEqual([childAddress, childSelector]);
       expect(result.nestedExecutionResults).toHaveLength(1);
       expect(result.nestedExecutionResults[0].returnValues).toEqual([new Fr(privateIncrement)]);
       expect(result.publicInputs.privateCallRequests.array[0].callContext).toEqual(
         result.nestedExecutionResults[0].publicInputs.callContext,
       );
+    });
+
+    it('syncs private state for child in nested calls', async () => {
+      const childArtifact = getFunctionArtifactByName(ChildContractArtifact, 'value');
+      const parentAddress = await AztecAddress.random();
+      const childAddress = await AztecAddress.random();
+      const childSelector = await FunctionSelector.fromNameAndParameters(childArtifact.name, childArtifact.parameters);
+
+      await mockContractInstance(ChildContractArtifact, childAddress);
+
+      contractStore.getFunctionCall.mockClear();
+
+      const args = [childAddress, childSelector];
+      await runSimulator({
+        args,
+        artifact: ParentContractArtifact,
+        anchorBlockHeader,
+        functionName: 'entry_point',
+        contractAddress: parentAddress,
+      });
+
+      expect(contractStore.getFunctionCall).toHaveBeenCalledWith('sync_state', [], childAddress);
     });
   });
 
@@ -614,14 +807,14 @@ describe('Private Execution test suite', () => {
         l1ToL2MessageIndex,
       ];
 
-      const mockOracles = async (updateHeader = true) => {
+      const mockOracles = async () => {
         const tree = await insertLeaves([preimage.hash()], 'l1ToL2Messages');
-        executionDataProvider.getL1ToL2MembershipWitness.mockImplementation(async () => {
-          return Promise.resolve(new MessageLoadOracleInputs(0n, await tree.getSiblingPath(0n, true)));
+        aztecNode.getL1ToL2MessageMembershipWitness.mockImplementation(async () => {
+          return Promise.resolve([0n, await tree.getSiblingPath(0n, true)]);
         });
-        if (updateHeader) {
-          executionDataProvider.getAnchorBlockHeader.mockResolvedValue(anchorBlockHeader);
-        }
+        aztecNode.findLeavesIndexes.mockImplementation(() => {
+          return Promise.resolve([]);
+        });
       };
 
       it('Should be able to consume a dummy cross chain message', async () => {
@@ -632,6 +825,7 @@ describe('Private Execution test suite', () => {
         const result = await runSimulator({
           contractAddress,
           artifact: TestContractArtifact,
+          anchorBlockHeader,
           functionName: 'consume_mint_to_private_message',
           args,
           txContext: { version: new Fr(1n), chainId: new Fr(1n) },
@@ -647,13 +841,16 @@ describe('Private Execution test suite', () => {
 
         args = computeArgs();
 
-        // Don't update the header so the message is not in state
-        await mockOracles(false);
+        // mockOracles advances the current block, but in this case we want to simulate
+        // the state where PXE hasn't learned about the new block yet
+        const previousAnchorBlock = anchorBlockHeader;
+        await mockOracles();
 
         await expect(
           runSimulator({
             contractAddress,
             artifact: TestContractArtifact,
+            anchorBlockHeader: previousAnchorBlock,
             functionName: 'consume_mint_to_private_message',
             args,
             txContext: { version: new Fr(1n), chainId: new Fr(1n) },
@@ -669,13 +866,12 @@ describe('Private Execution test suite', () => {
         args = computeArgs();
 
         await mockOracles();
-        // Update state
-        executionDataProvider.getAnchorBlockHeader.mockResolvedValue(anchorBlockHeader);
 
         await expect(
           runSimulator({
             contractAddress,
             artifact: TestContractArtifact,
+            anchorBlockHeader,
             functionName: 'consume_mint_to_private_message',
             args,
             txContext: { version: new Fr(1n), chainId: new Fr(1n) },
@@ -690,13 +886,12 @@ describe('Private Execution test suite', () => {
         args = computeArgs();
 
         await mockOracles();
-        // Update state
-        executionDataProvider.getAnchorBlockHeader.mockResolvedValue(anchorBlockHeader);
 
         await expect(
           runSimulator({
             contractAddress,
             artifact: TestContractArtifact,
+            anchorBlockHeader,
             functionName: 'consume_mint_to_private_message',
             args,
             txContext: { version: new Fr(1n), chainId: new Fr(1n) },
@@ -710,13 +905,12 @@ describe('Private Execution test suite', () => {
         args = computeArgs();
 
         await mockOracles();
-        // Update state
-        executionDataProvider.getAnchorBlockHeader.mockResolvedValue(anchorBlockHeader);
 
         await expect(
           runSimulator({
             contractAddress,
             artifact: TestContractArtifact,
+            anchorBlockHeader,
             functionName: 'consume_mint_to_private_message',
             args,
             txContext: { version: new Fr(1n), chainId: new Fr(2n) },
@@ -730,13 +924,12 @@ describe('Private Execution test suite', () => {
         args = computeArgs();
 
         await mockOracles();
-        // Update state
-        executionDataProvider.getAnchorBlockHeader.mockResolvedValue(anchorBlockHeader);
 
         await expect(
           runSimulator({
             contractAddress,
             artifact: TestContractArtifact,
+            anchorBlockHeader,
             functionName: 'consume_mint_to_private_message',
             args,
             txContext: { version: new Fr(2n), chainId: new Fr(1n) },
@@ -751,13 +944,12 @@ describe('Private Execution test suite', () => {
         args = computeArgs();
 
         await mockOracles();
-        // Update state
-        executionDataProvider.getAnchorBlockHeader.mockResolvedValue(anchorBlockHeader);
 
         await expect(
           runSimulator({
             contractAddress,
             artifact: TestContractArtifact,
+            anchorBlockHeader,
             functionName: 'consume_mint_to_private_message',
             args,
             txContext: { version: new Fr(1n), chainId: new Fr(1n) },
@@ -772,13 +964,12 @@ describe('Private Execution test suite', () => {
         args = computeArgs();
 
         await mockOracles();
-        // Update state
-        executionDataProvider.getAnchorBlockHeader.mockResolvedValue(anchorBlockHeader);
 
         await expect(
           runSimulator({
             contractAddress,
             artifact: TestContractArtifact,
+            anchorBlockHeader,
             functionName: 'consume_mint_to_private_message',
             args,
             txContext: { version: new Fr(1n), chainId: new Fr(1n) },
@@ -804,6 +995,7 @@ describe('Private Execution test suite', () => {
       const result = await runSimulator({
         msgSender: parentAddress,
         contractAddress: parentAddress,
+        anchorBlockHeader,
         artifact: ParentContractArtifact,
         functionName: 'enqueue_call_to_child',
         args,
@@ -815,7 +1007,7 @@ describe('Private Execution test suite', () => {
     });
     it('should be ok for parent to enqueue calls with <= max total args', async () => {
       // This function recurses and calls itself, so we need to mock retrieval of its own contract instance (parent)
-      // Recursions test that total args are enforced accross nested calls
+      // Recursions test that total args are enforced across nested calls
       const parentContractArtifact = structuredClone(ParentContractArtifact);
       const parentFunctionArtifact = parentContractArtifact.functions.find(fn => fn.name === 'public_dispatch')!;
       expect(parentFunctionArtifact).toBeDefined();
@@ -828,14 +1020,15 @@ describe('Private Execution test suite', () => {
       await runSimulator({
         msgSender: parentAddress,
         contractAddress: parentAddress,
+        anchorBlockHeader,
         artifact: ParentContractArtifact,
         functionName: 'enqueue_call_to_child_with_many_args_and_recurse',
         args,
       });
     });
-    it('(prevent footguns) should error if parent enqueues two public calls with too many TOTAL args', async () => {
+    it('(prevent foot guns) should error if parent enqueues two public calls with too many TOTAL args', async () => {
       // This function recurses and calls itself, so we need to mock retrieval of its own contract instance (parent)
-      // Recursions test that total args are enforced accross nested calls
+      // Recursions test that total args are enforced across nested calls
       const parentContractArtifact = structuredClone(ParentContractArtifact);
       const parentFunctionArtifact = parentContractArtifact.functions.find(fn => fn.name === 'public_dispatch')!;
       expect(parentFunctionArtifact).toBeDefined();
@@ -850,6 +1043,7 @@ describe('Private Execution test suite', () => {
         runSimulator({
           msgSender: parentAddress,
           contractAddress: parentAddress,
+          anchorBlockHeader,
           artifact: ParentContractArtifact,
           functionName: 'enqueue_call_to_child_with_many_args_and_recurse',
           args,
@@ -862,6 +1056,7 @@ describe('Private Execution test suite', () => {
     it('should be able to set a teardown function', async () => {
       const { entrypoint: result, publicFunctionCalldata } = await runSimulator({
         artifact: TestContractArtifact,
+        anchorBlockHeader,
         functionName: 'test_setting_teardown',
       });
       expect(result.publicInputs.publicTeardownCallRequest.isEmpty()).toBe(false);
@@ -878,6 +1073,7 @@ describe('Private Execution test suite', () => {
       const contractAddress = await AztecAddress.random();
       const { entrypoint: result } = await runSimulator({
         artifact: TestContractArtifact,
+        anchorBlockHeader,
         functionName: 'get_this_address',
         contractAddress,
       });
@@ -888,6 +1084,7 @@ describe('Private Execution test suite', () => {
       const contractAddress = await AztecAddress.random();
       const { entrypoint: result } = await runSimulator({
         artifact: TestContractArtifact,
+        anchorBlockHeader,
         functionName: 'test_setting_fee_payer',
         contractAddress,
       });
@@ -901,6 +1098,7 @@ describe('Private Execution test suite', () => {
       const contractAddress = await AztecAddress.random();
       const { entrypoint: result } = await runSimulator({
         artifact: TestContractArtifact,
+        anchorBlockHeader,
         functionName: 'end_setup_checking_phases',
         contractAddress,
       });
@@ -921,8 +1119,7 @@ describe('Private Execution test suite', () => {
     });
 
     it('should be able to insert, read, and nullify pending note hashes in one call', async () => {
-      executionDataProvider.syncTaggedLogs.mockResolvedValue();
-      executionDataProvider.getNotes.mockResolvedValue([]);
+      noteStore.getNotes.mockResolvedValue([]);
 
       const amountToTransfer = 100n;
 
@@ -935,6 +1132,7 @@ describe('Private Execution test suite', () => {
         artifact: PendingNoteHashesContractArtifact,
         functionName: 'test_insert_then_get_then_nullify_flat',
         contractAddress,
+        anchorBlockHeader,
       });
 
       expect(result.newNotes).toHaveLength(1);
@@ -963,15 +1161,14 @@ describe('Private Execution test suite', () => {
 
       const nullifier = result.publicInputs.nullifiers.array[0];
       const expectedNullifier = await poseidon2HashWithSeparator(
-        [derivedNoteHash, await computeAppNullifierSecretKey(ownerNskM, contractAddress)],
-        GeneratorIndex.NOTE_NULLIFIER,
+        [derivedNoteHash, await computeAppNullifierHidingKey(ownerNhkM, contractAddress)],
+        DomainSeparator.NOTE_NULLIFIER,
       );
       expect(nullifier.value).toEqual(expectedNullifier);
     });
 
     it('should be able to insert, read, and nullify pending note hashes in nested calls', async () => {
-      executionDataProvider.syncTaggedLogs.mockResolvedValue();
-      executionDataProvider.getNotes.mockResolvedValue([]);
+      noteStore.getNotes.mockResolvedValue([]);
 
       const amountToTransfer = 100n;
 
@@ -1000,6 +1197,7 @@ describe('Private Execution test suite', () => {
         artifact: PendingNoteHashesContractArtifact,
         functionName: 'test_insert_then_get_then_nullify_all_in_nested_calls',
         contractAddress: contractAddress,
+        anchorBlockHeader,
       });
 
       const execInsert = result.nestedExecutionResults[0];
@@ -1030,15 +1228,14 @@ describe('Private Execution test suite', () => {
 
       const nullifier = execGetThenNullify.publicInputs.nullifiers.array[0];
       const expectedNullifier = await poseidon2HashWithSeparator(
-        [derivedNoteHash, await computeAppNullifierSecretKey(ownerNskM, contractAddress)],
-        GeneratorIndex.NOTE_NULLIFIER,
+        [derivedNoteHash, await computeAppNullifierHidingKey(ownerNhkM, contractAddress)],
+        DomainSeparator.NOTE_NULLIFIER,
       );
       expect(nullifier.value).toEqual(expectedNullifier);
     });
 
     it('cant read a commitment that is inserted later in same call', async () => {
-      executionDataProvider.syncTaggedLogs.mockResolvedValue();
-      executionDataProvider.getNotes.mockResolvedValue([]);
+      noteStore.getNotes.mockResolvedValue([]);
 
       const amountToTransfer = 100n;
 
@@ -1051,6 +1248,7 @@ describe('Private Execution test suite', () => {
         artifact: PendingNoteHashesContractArtifact,
         functionName: 'test_bad_get_then_insert_flat',
         contractAddress,
+        anchorBlockHeader,
       });
     });
   });
@@ -1062,11 +1260,12 @@ describe('Private Execution test suite', () => {
       const args = [completeAddress.address];
       const pubKey = completeAddress.publicKeys.masterIncomingViewingPublicKey;
 
-      executionDataProvider.getCompleteAddress.mockResolvedValue(completeAddress);
+      addressStore.getCompleteAddress.mockResolvedValue(completeAddress);
       const { entrypoint: result } = await runSimulator({
         artifact: TestContractArtifact,
         functionName: 'get_master_incoming_viewing_public_key',
         args,
+        anchorBlockHeader,
       });
       expect(result.returnValues).toEqual([pubKey.x, pubKey.y]);
     });
@@ -1076,11 +1275,10 @@ describe('Private Execution test suite', () => {
     it('fails if returning no notes', async () => {
       // call_get_notes(owner: AztecAddress, storage_slot: Field, active_or_nullified: bool)
       const args = [owner, 2n, true];
-      executionDataProvider.syncTaggedLogs.mockResolvedValue();
-      executionDataProvider.getNotes.mockResolvedValue([]);
+      noteStore.getNotes.mockResolvedValue([]);
 
       await expect(() =>
-        runSimulator({ artifact: TestContractArtifact, functionName: 'call_get_notes', args }),
+        runSimulator({ artifact: TestContractArtifact, functionName: 'call_get_notes', args, anchorBlockHeader }),
       ).rejects.toThrow(`Assertion failed: Attempted to read past end of BoundedVec`);
     });
   });
@@ -1094,6 +1292,7 @@ describe('Private Execution test suite', () => {
         functionName: 'get_this_address',
         args: [],
         contractAddress,
+        anchorBlockHeader,
       });
       expect(result.returnValues).toEqual([contractAddress.toField()]);
     });
@@ -1118,6 +1317,7 @@ describe('Private Execution test suite', () => {
         msgSender: owner,
         args,
         txContext: { chainId, version },
+        anchorBlockHeader,
       });
     });
 
@@ -1131,6 +1331,7 @@ describe('Private Execution test suite', () => {
           msgSender: owner,
           args,
           txContext: { chainId: unexpectedChainId, version },
+          anchorBlockHeader,
         }),
       ).rejects.toThrow('Invalid chain id');
     });
@@ -1145,17 +1346,15 @@ describe('Private Execution test suite', () => {
           msgSender: owner,
           args,
           txContext: { chainId, version: unexpectedVersion },
+          anchorBlockHeader,
         }),
       ).rejects.toThrow('Invalid version');
     });
   });
 
-  describe('Historical header in private context', () => {
+  describe('Anchor header in private context', () => {
     beforeEach(() => {
       anchorBlockHeader = makeBlockHeader();
-
-      executionDataProvider.getAnchorBlockHeader.mockClear();
-      executionDataProvider.getAnchorBlockHeader.mockResolvedValue(anchorBlockHeader);
     });
 
     it('Header is correctly set', async () => {
@@ -1166,6 +1365,7 @@ describe('Private Execution test suite', () => {
         functionName: 'assert_header_private',
         msgSender: owner,
         args,
+        anchorBlockHeader,
       });
     });
 
@@ -1174,7 +1374,13 @@ describe('Private Execution test suite', () => {
       const args = [unexpectedHeaderHash];
 
       await expect(() =>
-        runSimulator({ artifact: TestContractArtifact, functionName: 'assert_header_private', msgSender: owner, args }),
+        runSimulator({
+          artifact: TestContractArtifact,
+          functionName: 'assert_header_private',
+          msgSender: owner,
+          args,
+          anchorBlockHeader,
+        }),
       ).rejects.toThrow('Invalid header hash');
     });
   });

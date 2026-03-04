@@ -1,7 +1,7 @@
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { GeneratorIndex } from "@aztec/constants"
+import { DomainSeparator } from "@aztec/constants"
 
 /**
  * Precompute the inner note hash for a standard `UintNote` using the same
@@ -21,10 +21,10 @@ export async function computeUintNoteHashInner(fields: {
 }): Promise<Fr> {
   const partialCommitment = await poseidon2HashWithSeparator(
     [fields.owner, fields.storageSlot, fields.randomness],
-    GeneratorIndex.NOTE_HASH,
+    DomainSeparator.NOTE_HASH,
   )
   return poseidon2HashWithSeparator(
     [partialCommitment, new Fr(fields.amount)],
-    GeneratorIndex.NOTE_HASH,
+    DomainSeparator.NOTE_HASH,
   )
 }

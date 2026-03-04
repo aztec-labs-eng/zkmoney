@@ -40,8 +40,6 @@ export type VerificationStatus = (typeof VerificationStatus)[keyof typeof Verifi
  * This is NOT stored in the local ledger KV store — it is queried at runtime.
  */
 export interface NoteFacts {
-  /** Global note-hash-tree leaf index (`NoteDao.index`). */
-  noteIndex: bigint
   /** Inner (non-unique, non-siloed) note hash (`NoteDao.noteHash`). */
   noteHashInner: string
   /** Decoded note value (u128, from `NoteDao.note.items[0]`). */
@@ -71,8 +69,6 @@ export interface NoteAnnotation {
   provenanceType: ProvenanceType
   /** L2 block number of the note — used as the rollback boundary. */
   decidedAtCheckpoint: number
-  /** `NoteDao.index` as decimal string. Debug metadata; may be stale after reorg. */
-  noteIndex?: string
 }
 
 /** A transfer receipt record, stored in the local ledger KV store.
@@ -178,7 +174,6 @@ export const NoteAnnotationSchema = z.object({
   authoritativeStatus: z.enum(authoritativeStatusValues),
   provenanceType: z.enum(provenanceTypeValues),
   decidedAtCheckpoint: z.number(),
-  noteIndex: z.string().optional(),
 })
 
 export const ReceiptRecordSchema = z.object({

@@ -88,11 +88,11 @@ export class LocalLedgerDb {
     })
   }
 
-  private async findNoteOrThrow(noteIndex: bigint) {
+  private async findNoteByHashOrThrow(noteHashInner: string) {
     const allNotes = await this.fetchNotes()
-    const note = allNotes.find((n) => n.noteIndex === noteIndex)
+    const note = allNotes.find((n) => n.noteHashInner === noteHashInner)
     if (!note) {
-      throw new Error(`Note not found in NoteSource: index=${noteIndex}`)
+      throw new Error(`Note not found in NoteSource: noteHashInner=${noteHashInner}`)
     }
     return note
   }
@@ -141,8 +141,8 @@ export class LocalLedgerDb {
    *
    * Throws on any binding or signature failure.
    */
-  async markNoteAuthoritativeByReceipt(args: { noteIndex: bigint }): Promise<void> {
-    const note = await this.findNoteOrThrow(args.noteIndex)
+  async markNoteAuthoritativeByReceipt(args: { noteHashInner: string }): Promise<void> {
+    const note = await this.findNoteByHashOrThrow(args.noteHashInner)
 
     const receipt = await this.receipts.getAsync(receiptKey(note.noteHashInner))
     if (!receipt) {
@@ -199,7 +199,6 @@ export class LocalLedgerDb {
       authoritativeStatus: AuthoritativeStatus.Authoritative,
       provenanceType: ProvenanceType.Receipt,
       decidedAtCheckpoint: note.l2BlockNumber,
-      noteIndex: note.noteIndex.toString(),
     }
 
     await this.store.transactionAsync(async () => {
@@ -214,17 +213,16 @@ export class LocalLedgerDb {
    * with the linked `noteHashInner` for traceability back to the L1 event.
    */
   async markNoteAuthoritativeDeposit(args: {
-    noteIndex: bigint
+    noteHashInner: string
     depositKey?: string
   }): Promise<void> {
-    const note = await this.findNoteOrThrow(args.noteIndex)
+    const note = await this.findNoteByHashOrThrow(args.noteHashInner)
 
     const annotation: NoteAnnotation = {
       noteHashInner: note.noteHashInner,
       authoritativeStatus: AuthoritativeStatus.Authoritative,
       provenanceType: ProvenanceType.Deposit,
       decidedAtCheckpoint: note.l2BlockNumber,
-      noteIndex: note.noteIndex.toString(),
     }
 
     await this.store.transactionAsync(async () => {
@@ -336,7 +334,6 @@ export class LocalLedgerDb {
           authoritativeStatus: AuthoritativeStatus.Authoritative,
           provenanceType: ProvenanceType.Deposit,
           decidedAtCheckpoint: note.l2BlockNumber,
-          noteIndex: note.noteIndex.toString(),
         }
         await this.annotations.set(annotationKey(note.noteHashInner), annotation)
         result.matched++
@@ -426,7 +423,6 @@ export class LocalLedgerDb {
       authoritativeStatus: AuthoritativeStatus.Authoritative,
       provenanceType: ProvenanceType.ChangeDerived,
       decidedAtCheckpoint: changeNote.l2BlockNumber,
-      noteIndex: changeNote.noteIndex.toString(),
     }
 
     await this.store.transactionAsync(async () => {

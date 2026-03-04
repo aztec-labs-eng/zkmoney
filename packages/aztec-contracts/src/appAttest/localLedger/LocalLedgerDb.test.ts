@@ -107,7 +107,7 @@ async function buildSignedSenderChangeEvent(opts: {
   }
 }
 
-function makeNote(overrides: Partial<NoteFacts> & { noteIndex: bigint }): NoteFacts {
+function makeNote(overrides?: Partial<NoteFacts>): NoteFacts {
   return {
     noteHashInner: Fr.random().toString(),
     amount: 100n,
@@ -150,7 +150,6 @@ describe("LocalLedgerDb", () => {
     const recipientUserId = Fr.random()
 
     const note = makeNote({
-      noteIndex: 1n,
       noteHashInner: noteHashInner.toString(),
       amount,
     })
@@ -168,7 +167,7 @@ describe("LocalLedgerDb", () => {
       publicKey: sender.publicKey,
     })
     await db.upsertReceipt(receipt)
-    await db.markNoteAuthoritativeByReceipt({ noteIndex: 1n })
+    await db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })
 
     const after = await db.computeBalances()
     expect(after.uxSpendable).toBe(500n)
@@ -187,7 +186,6 @@ describe("LocalLedgerDb", () => {
     const recipientUserId = Fr.random()
 
     const note = makeNote({
-      noteIndex: 2n,
       noteHashInner: noteHashInner.toString(),
       amount,
     })
@@ -218,7 +216,7 @@ describe("LocalLedgerDb", () => {
     }
 
     await db.upsertReceipt(receipt)
-    await expect(db.markNoteAuthoritativeByReceipt({ noteIndex: 2n })).rejects.toThrow(
+    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
       "ECDSA P256 signature verification failed",
     )
 
@@ -233,7 +231,6 @@ describe("LocalLedgerDb", () => {
     const amount = 300n
 
     const note = makeNote({
-      noteIndex: 3n,
       noteHashInner: actualNoteHash.toString(),
       amount,
     })
@@ -248,16 +245,16 @@ describe("LocalLedgerDb", () => {
     })
     await db.upsertReceipt(receipt)
 
-    await expect(db.markNoteAuthoritativeByReceipt({ noteIndex: 3n })).rejects.toThrow(
+    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
       "Receipt not found",
     )
   })
 
   it("marks a deposit note as authoritative by caller intent", async () => {
-    const note = makeNote({ noteIndex: 4n, amount: 1000n })
+    const note = makeNote({ amount: 1000n })
     noteSource.addNote(note)
 
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 4n })
+    await db.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
 
     const annotation = await db.getAnnotation(note.noteHashInner)
     expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
@@ -289,19 +286,19 @@ describe("LocalLedgerDb", () => {
   })
 
   it("excludes nullified notes from both balance figures", async () => {
-    const note1 = makeNote({ noteIndex: 10n, amount: 400n })
-    const note2 = makeNote({ noteIndex: 11n, amount: 600n })
+    const note1 = makeNote({ amount: 400n })
+    const note2 = makeNote({ amount: 600n })
     noteSource.addNote(note1)
     noteSource.addNote(note2)
 
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 10n })
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 11n })
+    await db.markNoteAuthoritativeDeposit({ noteHashInner: note1.noteHashInner })
+    await db.markNoteAuthoritativeDeposit({ noteHashInner: note2.noteHashInner })
 
     const before = await db.computeBalances()
     expect(before.uxSpendable).toBe(1000n)
     expect(before.authoritativeSpendable).toBe(1000n)
 
-    noteSource.nullifyNote(10n)
+    noteSource.nullifyNote(note1.siloedNullifier)
 
     const after = await db.computeBalances()
     expect(after.uxSpendable).toBe(600n)
@@ -309,12 +306,12 @@ describe("LocalLedgerDb", () => {
   })
 
   it("counts un-annotated notes in uxSpendable but not authoritativeSpendable", async () => {
-    const annotated = makeNote({ noteIndex: 20n, amount: 300n })
-    const unannotated = makeNote({ noteIndex: 21n, amount: 700n })
+    const annotated = makeNote({ amount: 300n })
+    const unannotated = makeNote({ amount: 700n })
     noteSource.addNote(annotated)
     noteSource.addNote(unannotated)
 
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 20n })
+    await db.markNoteAuthoritativeDeposit({ noteHashInner: annotated.noteHashInner })
 
     const balances = await db.computeBalances()
     expect(balances.uxSpendable).toBe(1000n)
@@ -329,7 +326,6 @@ describe("LocalLedgerDb", () => {
     const myUserId = Fr.random()
 
     const note = makeNote({
-      noteIndex: 30n,
       noteHashInner: noteHashInner.toString(),
       amount,
     })
@@ -348,7 +344,7 @@ describe("LocalLedgerDb", () => {
     })
     await scopedDb.upsertReceipt(receipt)
 
-    await expect(scopedDb.markNoteAuthoritativeByReceipt({ noteIndex: 30n })).rejects.toThrow(
+    await expect(scopedDb.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
       "recipientUserId mismatch",
     )
   })
@@ -358,7 +354,6 @@ describe("LocalLedgerDb", () => {
     const noteHashInner = Fr.random()
 
     const note = makeNote({
-      noteIndex: 31n,
       noteHashInner: noteHashInner.toString(),
       amount: 300n,
     })
@@ -373,7 +368,7 @@ describe("LocalLedgerDb", () => {
     })
     await db.upsertReceipt(receipt)
 
-    await expect(db.markNoteAuthoritativeByReceipt({ noteIndex: 31n })).rejects.toThrow(
+    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
       "Amount mismatch",
     )
   })
@@ -387,7 +382,6 @@ describe("LocalLedgerDb", () => {
     const senderTpkMHash = Fr.random()
 
     const note = makeNote({
-      noteIndex: 32n,
       noteHashInner: noteHashInner.toString(),
       amount,
     })
@@ -417,22 +411,22 @@ describe("LocalLedgerDb", () => {
 
     await db.upsertReceipt(receipt)
 
-    await expect(db.markNoteAuthoritativeByReceipt({ noteIndex: 32n })).rejects.toThrow(
+    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
       "pubkey ↔ senderKeyHash consistency check failed",
     )
   })
 
   it("throws when receipt does not exist", async () => {
-    const note = makeNote({ noteIndex: 36n })
+    const note = makeNote()
     noteSource.addNote(note)
 
-    await expect(db.markNoteAuthoritativeByReceipt({ noteIndex: 36n })).rejects.toThrow(
+    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
       "Receipt not found",
     )
   })
 
   it("throws when note does not exist in NoteSource", async () => {
-    await expect(db.markNoteAuthoritativeByReceipt({ noteIndex: 999n })).rejects.toThrow(
+    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: "0xnonexistent" })).rejects.toThrow(
       "Note not found in NoteSource",
     )
   })
@@ -443,13 +437,12 @@ describe("LocalLedgerDb", () => {
     const amount = 100n
 
     const note = makeNote({
-      noteIndex: 37n,
       noteHashInner: noteHashInner.toString(),
       amount,
     })
     noteSource.addNote(note)
 
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 37n })
+    await db.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
 
     const receipt = await buildSignedReceipt({
       noteHashInner,
@@ -460,7 +453,7 @@ describe("LocalLedgerDb", () => {
     })
     await db.upsertReceipt(receipt)
 
-    await expect(db.markNoteAuthoritativeByReceipt({ noteIndex: 37n })).rejects.toThrow(
+    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
       "Note already annotated",
     )
   })
@@ -471,7 +464,6 @@ describe("LocalLedgerDb", () => {
     const amount = 100n
 
     const note = makeNote({
-      noteIndex: 38n,
       noteHashInner: noteHashInner.toString(),
       amount,
     })
@@ -486,19 +478,19 @@ describe("LocalLedgerDb", () => {
     })
     await db.upsertReceipt(receipt)
 
-    await db.markNoteAuthoritativeByReceipt({ noteIndex: 38n })
+    await db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })
 
-    await expect(db.markNoteAuthoritativeByReceipt({ noteIndex: 38n })).resolves.toBeUndefined()
+    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).resolves.toBeUndefined()
   })
 
   it("deduplicates noteHashInner in authoritativeSpendable", async () => {
     const sharedHash = Fr.random().toString()
-    const note1 = makeNote({ noteIndex: 210n, noteHashInner: sharedHash, amount: 500n })
-    const note2 = makeNote({ noteIndex: 211n, noteHashInner: sharedHash, amount: 500n })
+    const note1 = makeNote({ noteHashInner: sharedHash, amount: 500n })
+    const note2 = makeNote({ noteHashInner: sharedHash, amount: 500n })
     noteSource.addNote(note1)
     noteSource.addNote(note2)
 
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 210n })
+    await db.markNoteAuthoritativeDeposit({ noteHashInner: note1.noteHashInner })
 
     const balances = await db.computeBalances()
     expect(balances.uxSpendable).toBe(1000n)
@@ -510,13 +502,13 @@ describe("LocalLedgerDb", () => {
   // =======================================================================
 
   it("rollbackToBlock deletes annotations above the cutoff", async () => {
-    const noteA = makeNote({ noteIndex: 50n, amount: 100n, l2BlockNumber: 5 })
-    const noteB = makeNote({ noteIndex: 51n, amount: 200n, l2BlockNumber: 10 })
+    const noteA = makeNote({ amount: 100n, l2BlockNumber: 5 })
+    const noteB = makeNote({ amount: 200n, l2BlockNumber: 10 })
     noteSource.addNote(noteA)
     noteSource.addNote(noteB)
 
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 50n })
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 51n })
+    await db.markNoteAuthoritativeDeposit({ noteHashInner: noteA.noteHashInner })
+    await db.markNoteAuthoritativeDeposit({ noteHashInner: noteB.noteHashInner })
 
     expect(await db.getAnnotation(noteA.noteHashInner)).toBeDefined()
     expect(await db.getAnnotation(noteB.noteHashInner)).toBeDefined()
@@ -533,7 +525,6 @@ describe("LocalLedgerDb", () => {
     const amount = 250n
 
     const note = makeNote({
-      noteIndex: 60n,
       noteHashInner: noteHashInner.toString(),
       amount,
       l2BlockNumber: 8,
@@ -548,24 +539,23 @@ describe("LocalLedgerDb", () => {
       publicKey: sender.publicKey,
     })
     await db.upsertReceipt(receipt)
-    await db.markNoteAuthoritativeByReceipt({ noteIndex: 60n })
+    await db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })
 
     expect(await db.getAnnotation(noteHashInner.toString())).toBeDefined()
 
-    noteSource.removeNote(60n)
+    noteSource.removeNote(note.siloedNullifier)
     await db.rollbackToBlock(7)
 
     expect(await db.getAnnotation(noteHashInner.toString())).toBeUndefined()
 
     const reappearedNote = makeNote({
-      noteIndex: 99n,
       noteHashInner: noteHashInner.toString(),
       amount,
       l2BlockNumber: 9,
     })
     noteSource.addNote(reappearedNote)
 
-    await db.markNoteAuthoritativeByReceipt({ noteIndex: 99n })
+    await db.markNoteAuthoritativeByReceipt({ noteHashInner: reappearedNote.noteHashInner })
 
     const ann = await db.getAnnotation(noteHashInner.toString())
     expect(ann?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
@@ -573,16 +563,16 @@ describe("LocalLedgerDb", () => {
   })
 
   it("consecutive rollbacks correctly narrow surviving annotations", async () => {
-    const noteA = makeNote({ noteIndex: 70n, amount: 100n, l2BlockNumber: 3 })
-    const noteB = makeNote({ noteIndex: 71n, amount: 200n, l2BlockNumber: 8 })
-    const noteC = makeNote({ noteIndex: 72n, amount: 300n, l2BlockNumber: 10 })
+    const noteA = makeNote({ amount: 100n, l2BlockNumber: 3 })
+    const noteB = makeNote({ amount: 200n, l2BlockNumber: 8 })
+    const noteC = makeNote({ amount: 300n, l2BlockNumber: 10 })
     noteSource.addNote(noteA)
     noteSource.addNote(noteB)
     noteSource.addNote(noteC)
 
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 70n })
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 71n })
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 72n })
+    await db.markNoteAuthoritativeDeposit({ noteHashInner: noteA.noteHashInner })
+    await db.markNoteAuthoritativeDeposit({ noteHashInner: noteB.noteHashInner })
+    await db.markNoteAuthoritativeDeposit({ noteHashInner: noteC.noteHashInner })
 
     noteSource.simulateReorg(7)
     await db.rollbackToBlock(7)
@@ -602,16 +592,16 @@ describe("LocalLedgerDb", () => {
   })
 
   it("un-nullified note retains its annotation after reorg", async () => {
-    const note = makeNote({ noteIndex: 80n, amount: 500n, l2BlockNumber: 3 })
+    const note = makeNote({ amount: 500n, l2BlockNumber: 3 })
     noteSource.addNote(note)
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 80n })
+    await db.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
 
-    noteSource.nullifyNote(80n)
+    noteSource.nullifyNote(note.siloedNullifier)
 
     const midBal = await db.computeBalances()
     expect(midBal.authoritativeSpendable).toBe(0n)
 
-    noteSource.reactivateNote(80n)
+    noteSource.reactivateNote(note.siloedNullifier)
     await db.rollbackToBlock(5)
 
     const ann = await db.getAnnotation(note.noteHashInner)
@@ -626,17 +616,15 @@ describe("LocalLedgerDb", () => {
   it("computeBalances works after note reappears at new index (same hash)", async () => {
     const noteHash = Fr.random().toString()
     const note = makeNote({
-      noteIndex: 90n,
       noteHashInner: noteHash,
       amount: 777n,
       l2BlockNumber: 6,
     })
     noteSource.addNote(note)
-    await db.markNoteAuthoritativeDeposit({ noteIndex: 90n })
+    await db.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
 
-    noteSource.removeNote(90n)
+    noteSource.removeNote(note.siloedNullifier)
     const reappeared = makeNote({
-      noteIndex: 91n,
       noteHashInner: noteHash,
       amount: 777n,
       l2BlockNumber: 7,
@@ -678,7 +666,6 @@ describe("LocalLedgerDb", () => {
       const txHash = Fr.random().toString()
 
       const changeNote = makeNote({
-        noteIndex: 300n,
         amount: 50n,
         l2BlockNumber: 5,
         txHash,
@@ -700,7 +687,6 @@ describe("LocalLedgerDb", () => {
       })
 
       expect(result).toBeDefined()
-      expect(result!.noteIndex).toBe(300n)
 
       const annotation = await db.getAnnotation(changeNote.noteHashInner)
       expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
@@ -714,14 +700,12 @@ describe("LocalLedgerDb", () => {
       const randomness2 = Fr.random()
 
       const note1 = makeNote({
-        noteIndex: 310n,
         amount: 30n,
         l2BlockNumber: 5,
         txHash,
         noteRandomness: randomness1.toString(),
       })
       const note2 = makeNote({
-        noteIndex: 311n,
         amount: 70n,
         l2BlockNumber: 5,
         txHash,
@@ -744,7 +728,6 @@ describe("LocalLedgerDb", () => {
       })
 
       expect(result).toBeDefined()
-      expect(result!.noteIndex).toBe(311n)
 
       expect(await db.getAnnotation(note1.noteHashInner)).toBeUndefined()
       expect(await db.getAnnotation(note2.noteHashInner)).toBeDefined()
@@ -757,7 +740,6 @@ describe("LocalLedgerDb", () => {
       const txHash = Fr.random().toString()
 
       const changeNote = makeNote({
-        noteIndex: 320n,
         amount: 50n,
         l2BlockNumber: 5,
         txHash,
@@ -808,7 +790,6 @@ describe("LocalLedgerDb", () => {
       const txHash = Fr.random().toString()
 
       const changeNote = makeNote({
-        noteIndex: 330n,
         amount: 50n,
         l2BlockNumber: 5,
         txHash,
@@ -847,14 +828,12 @@ describe("LocalLedgerDb", () => {
       const randomness2 = Fr.random()
 
       const note1 = makeNote({
-        noteIndex: 400n,
         amount: 50n,
         l2BlockNumber: 5,
         txHash: txHash1,
         noteRandomness: randomness1.toString(),
       })
       const note2 = makeNote({
-        noteIndex: 401n,
         amount: 30n,
         l2BlockNumber: 6,
         txHash: txHash2,
@@ -919,7 +898,6 @@ describe("LocalLedgerDb", () => {
       const txHash = Fr.random().toString()
 
       const changeNote = makeNote({
-        noteIndex: 410n,
         amount: 50n,
         txHash,
         noteRandomness: noteRandomness.toString(),
@@ -956,13 +934,11 @@ describe("LocalLedgerDb", () => {
       const inputNullifier = Fr.random().toString()
 
       const inputNote = makeNote({
-        noteIndex: 500n,
         amount: 100n,
         status: NoteLiveness.Nullified,
         siloedNullifier: inputNullifier,
       })
       const changeNote = makeNote({
-        noteIndex: 501n,
         amount: 50n,
         txHash,
         noteRandomness: randomness.toString(),
@@ -994,13 +970,11 @@ describe("LocalLedgerDb", () => {
       const inputNullifier = Fr.random().toString()
 
       const inputNote = makeNote({
-        noteIndex: 510n,
         amount: 100n,
         status: NoteLiveness.Nullified,
         siloedNullifier: inputNullifier,
       })
       const inflatedChangeNote = makeNote({
-        noteIndex: 511n,
         amount: 999n,
         txHash,
         noteRandomness: randomness.toString(),

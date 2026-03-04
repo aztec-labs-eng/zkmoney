@@ -125,10 +125,10 @@ const createCustomResolver = (defaultResolver) => {
     // Example: @aztec/foundation/fields -> ../aztec/foundation/dest/fields/index.js
     const workspacePackages = [
       "@aztec/foundation",
-      "@aztec/pxe",
       "@aztec/simulator",
       // NOTE: @aztec/kv-store and @aztec/bb-prover are NOT forked.
       // We use @obsidion/aztec-sqlite-store and @obsidion/aztec-react-native-prover instead.
+      // NOTE: @aztec/pxe is handled separately below (consolidated into packages/pxe/)
     ]
     for (const pkg of workspacePackages) {
       if (moduleName.startsWith(pkg + "/")) {
@@ -144,6 +144,21 @@ const createCustomResolver = (defaultResolver) => {
             if (DEBUG) console.log(`[resolver:workspace-subpath] ${moduleName} -> ${candidate}`)
             return { type: "sourceFile", filePath: candidate }
           }
+        }
+      }
+    }
+
+    // Dedicated handler for @aztec/pxe subpaths -> main workspace packages/pxe/dest/
+    if (moduleName.startsWith("@aztec/pxe/")) {
+      const fs = require("fs")
+      const subpath = moduleName.slice("@aztec/pxe/".length)
+      const basePath = path.resolve(__dirname, `../../../pxe/dest/${subpath}`)
+
+      const candidates = [basePath + ".js", basePath + "/index.js"]
+      for (const candidate of candidates) {
+        if (fs.existsSync(candidate)) {
+          if (DEBUG) console.log(`[resolver:pxe-subpath] ${moduleName} -> ${candidate}`)
+          return { type: "sourceFile", filePath: candidate }
         }
       }
     }
