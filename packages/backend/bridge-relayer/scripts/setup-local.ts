@@ -45,6 +45,11 @@ const PORT = 3457
 const USER_ADDRESS = "0x2A3Ce312571612d2ca3A05F4AB5f6AbEde266271" as const
 const MINT_AMOUNT = 1000n * 10n ** 18n // 1000 tokens for testing
 
+const TWITTER_CONSUMER_KEY = process.env.TWITTER_CONSUMER_KEY ?? ""
+const TWITTER_CONSUMER_SECRET = process.env.TWITTER_CONSUMER_SECRET ?? ""
+const PRIMUS_APP_ID = process.env.PRIMUS_APP_ID ?? ""
+const PRIMUS_APP_SECRET = process.env.PRIMUS_APP_SECRET ?? ""
+
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
 
@@ -322,6 +327,10 @@ async function main() {
     `EMAIL_REGISTRY_ADDRESS=${emailRegistryAddress.toString()}`,
     `RELAYER_ACCOUNT_ADDRESS=${adminAccount.getAddress().toString()}`,
     `IS_SANDBOX=true`,
+    `TWITTER_CONSUMER_KEY=${TWITTER_CONSUMER_KEY}`,
+    `TWITTER_CONSUMER_SECRET=${TWITTER_CONSUMER_SECRET}`,
+    `PRIMUS_APP_ID=${PRIMUS_APP_ID}`,
+    `PRIMUS_APP_SECRET=${PRIMUS_APP_SECRET}`,
   ].join("\n")
 
   const envPath = join(__dirname, "..", ".env")
@@ -341,6 +350,10 @@ async function main() {
     `VITE_L2_TOKEN_ADDRESS=${l2TokenAddress.toString()}`,
     `VITE_EMAIL_REGISTRY_ADDRESS=${emailRegistryAddress.toString()}`,
     `VITE_GOOGLE_CLIENT_ID=608497417676-1jr8bn7tg7bjochd9glr9cmg1pj7ufq2.apps.googleusercontent.com`,
+    `VITE_TWITTER_CONSUMER_KEY=${TWITTER_CONSUMER_KEY}`,
+    `VITE_TWITTER_CONSUMER_SECRET=${TWITTER_CONSUMER_SECRET}`,
+    `VITE_PRIMUS_APP_ID=${PRIMUS_APP_ID}`,
+    `VITE_PRIMUS_APP_SECRET=${PRIMUS_APP_SECRET}`,
   ].join("\n")
 
   const webappEnvPath = join(__dirname, "..", "..", "..", "paylink-web", ".env")
@@ -365,6 +378,9 @@ async function main() {
     console.log(`  GET  http://localhost:${PORT}/balance/:eoaAddress`)
     console.log(`  POST http://localhost:${PORT}/sweep`)
     console.log(`  GET  http://localhost:${PORT}/sweep/:jobId`)
+    console.log(`  POST http://localhost:${PORT}/twitter/request_token`)
+    console.log(`  POST http://localhost:${PORT}/twitter/access_token`)
+    console.log(`  POST http://localhost:${PORT}/twitter/callback`)
     console.log("\nPress Ctrl+C to stop\n")
   })
 }

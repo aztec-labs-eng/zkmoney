@@ -33,7 +33,7 @@ interface AttestationFixture {
  * Generate a valid attestation with the given username
  */
 export function generateValidAttestation(username: string): AttestationFixture {
-  const plainJsonResponse = `"${username}"`
+  const plainJsonResponse = username
   const plainJsonBytes = new TextEncoder().encode(plainJsonResponse)
   const dataHashBytes = sha256(Buffer.from(plainJsonBytes))
   const dataHashHex = Buffer.from(dataHashBytes).toString("hex")

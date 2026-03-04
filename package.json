@@ -32,6 +32,9 @@
     "overrides": {
       "react": "18.3.1",
       "react-dom": "18.3.1"
+    },
+    "patchedDependencies": {
+      "@primuslabs/zktls-page-core-sdk@0.2.1": "patches/@primuslabs__zktls-page-core-sdk@0.2.1.patch"
     }
   }
 }

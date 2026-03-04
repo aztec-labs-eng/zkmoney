@@ -11,3 +11,7 @@ export const PAYLINK_STORAGE_URL =
 export const AZTEC_NODE_URL = import.meta.env.VITE_AZTEC_NODE_URL ?? "http://localhost:8080"
 export const RELAYER_ACCOUNT_ADDRESS = import.meta.env.VITE_RELAYER_ACCOUNT_ADDRESS as string
 export const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID ?? ""
+export const TWITTER_CONSUMER_KEY = import.meta.env.VITE_TWITTER_CONSUMER_KEY ?? ""
+export const TWITTER_CONSUMER_SECRET = import.meta.env.VITE_TWITTER_CONSUMER_SECRET ?? ""
+export const PRIMUS_APP_ID = import.meta.env.VITE_PRIMUS_APP_ID ?? ""
+export const PRIMUS_APP_SECRET = import.meta.env.VITE_PRIMUS_APP_SECRET ?? ""

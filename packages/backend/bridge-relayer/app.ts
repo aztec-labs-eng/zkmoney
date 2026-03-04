@@ -55,6 +55,8 @@ const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
 const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 const L1_CHAIN_ID = BigInt(process.env.L1_CHAIN_ID ?? "31337")
 const IS_SANDBOX = (process.env.IS_SANDBOX ?? "true") === "true"
+const TWITTER_CONSUMER_KEY = process.env.TWITTER_CONSUMER_KEY ?? ""
+const TWITTER_CONSUMER_SECRET = process.env.TWITTER_CONSUMER_SECRET ?? ""
 
 // ── BridgeService (initialized async at startup) ──────────────────────────────
 
@@ -233,14 +235,17 @@ export function createApp(
     // Validate the deposit EOA holds the correct token and amount before proceeding
     if (paylinkAmount) {
       try {
-        const actualBalance = await injectedBridgeService.getDepositBalance(eoaAddress as `0x${string}`)
+        const actualBalance = await injectedBridgeService.getDepositBalance(
+          eoaAddress as `0x${string}`,
+        )
         const expectedAmount = BigInt(paylinkAmount)
         if (actualBalance !== expectedAmount) {
           res.status(400).json({
             error: "deposit_mismatch",
-            message: actualBalance === 0n
-              ? "No balance of expected token found in deposit EOA — wrong token may have been sent"
-              : "Deposited amount does not match expected paylink amount",
+            message:
+              actualBalance === 0n
+                ? "No balance of expected token found in deposit EOA — wrong token may have been sent"
+                : "Deposited amount does not match expected paylink amount",
             actualBalance: actualBalance.toString(),
             expectedAmount: expectedAmount.toString(),
           })
@@ -506,6 +511,126 @@ export function createApp(
     relayerState.updatePaylink(record.paylinkAddress, { status: "active" })
   })
 
+  // ── Twitter OAuth Proxy ──────────────────────────────────────────────────
+  // Twitter's API does not support browser CORS, so we proxy the OAuth
+  // request_token and access_token calls through the relayer.
+
+  /**
+   * POST /twitter/request_token
+   * Body: { callbackUrl: string }
+   * Proxies OAuth 1.0a request_token to Twitter and returns the response.
+   */
+  app.post("/twitter/request_token", async (req: Request, res: Response) => {
+    console.log("TWITTER_CONSUMER_KEY", TWITTER_CONSUMER_KEY)
+    console.log("TWITTER_CONSUMER_SECRET", TWITTER_CONSUMER_SECRET)
+
+    if (!TWITTER_CONSUMER_KEY || !TWITTER_CONSUMER_SECRET) {
+      res.status(503).json({ error: "Twitter OAuth not configured" })
+      return
+    }
+
+    try {
+      const { callbackUrl } = req.body
+      if (!callbackUrl) {
+        res.status(400).json({ error: "Missing callbackUrl" })
+        return
+      }
+
+      const { default: OAuth } = await import("oauth-1.0a")
+      const { default: CryptoJS } = await import("crypto-js")
+
+      const oauth = new OAuth({
+        consumer: { key: TWITTER_CONSUMER_KEY, secret: TWITTER_CONSUMER_SECRET },
+        signature_method: "HMAC-SHA1",
+        hash_function(baseString: string, key: string) {
+          return CryptoJS.HmacSHA1(baseString, key).toString(CryptoJS.enc.Base64)
+        },
+      })
+
+      const url = "https://api.twitter.com/oauth/request_token"
+      const requestData = { url, method: "POST", data: { oauth_callback: callbackUrl } }
+      const authHeader = oauth.toHeader(oauth.authorize(requestData))
+
+      const twitterRes = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Authorization": authHeader.Authorization,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: `oauth_callback=${encodeURIComponent(callbackUrl)}`,
+      })
+
+      if (!twitterRes.ok) {
+        const text = await twitterRes.text()
+        res.status(twitterRes.status).json({ error: text })
+        return
+      }
+
+      const body = await twitterRes.text()
+      res.json({ body })
+    } catch (err) {
+      console.error("[POST /twitter/request_token] error:", err)
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
+    }
+  })
+
+  /**
+   * POST /twitter/access_token
+   * Body: { oauthToken, oauthTokenSecret, oauthVerifier }
+   * Proxies OAuth 1.0a access_token exchange to Twitter.
+   */
+  app.post("/twitter/access_token", async (req: Request, res: Response) => {
+    if (!TWITTER_CONSUMER_KEY || !TWITTER_CONSUMER_SECRET) {
+      res.status(503).json({ error: "Twitter OAuth not configured" })
+      return
+    }
+
+    try {
+      const { oauthToken, oauthTokenSecret, oauthVerifier } = req.body
+      if (!oauthToken || !oauthTokenSecret || !oauthVerifier) {
+        res.status(400).json({ error: "Missing oauthToken, oauthTokenSecret, or oauthVerifier" })
+        return
+      }
+
+      const { default: OAuth } = await import("oauth-1.0a")
+      const { default: CryptoJS } = await import("crypto-js")
+
+      const oauth = new OAuth({
+        consumer: { key: TWITTER_CONSUMER_KEY, secret: TWITTER_CONSUMER_SECRET },
+        signature_method: "HMAC-SHA1",
+        hash_function(baseString: string, key: string) {
+          return CryptoJS.HmacSHA1(baseString, key).toString(CryptoJS.enc.Base64)
+        },
+      })
+
+      const url = "https://api.twitter.com/oauth/access_token"
+      const requestData = { url, method: "POST" }
+      const token = { key: oauthToken, secret: oauthTokenSecret }
+      const authHeader = oauth.toHeader(oauth.authorize(requestData, token))
+
+      const twitterRes = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Authorization": authHeader.Authorization,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: `oauth_verifier=${encodeURIComponent(oauthVerifier)}`,
+      })
+
+      if (!twitterRes.ok) {
+        const text = await twitterRes.text()
+        res.status(twitterRes.status).json({ error: text })
+        return
+      }
+
+      const body = await twitterRes.text()
+      res.json({ body })
+    } catch (err) {
+      console.error("[POST /twitter/access_token] error:", err)
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
+    }
+  })
+
   // Start refund scheduler if configured
   if (refundScheduler) {
     refundScheduler.start()
@@ -591,9 +716,13 @@ async function main() {
     console.log(`  GET  /paylinks             - List tracked paylinks`)
     console.log(`  GET  /paylinks/:address    - Get paylink details`)
     console.log(`  POST /paylinks/:address/refund - Manual refund trigger`)
+    console.log(`  POST /twitter/request_token    - Twitter OAuth request token`)
+    console.log(`  POST /twitter/access_token     - Twitter OAuth access token`)
     console.log("\nPress Ctrl+C to stop\n")
   })
 }
+
+// ── Startup ───────────────────────────────────────────────────────────────────
 
 // Only run when executed directly (not imported in tests)
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

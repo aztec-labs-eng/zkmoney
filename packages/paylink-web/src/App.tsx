@@ -9,12 +9,19 @@ import { GOOGLE_CLIENT_ID } from "src/config/relayer"
 import ErrorBoundary from "src/components/ErrorBoundary"
 import HomePage from "src/pages/HomePage"
 import SendViaLinkPage from "src/pages/SendViaLinkPage"
+import TwitterCallbackPage from "src/pages/TwitterCallbackPage"
 
 // Lazy-load ClaimPage to avoid pulling heavy Aztec deps on every page
 const ClaimPage = lazy(() =>
   import("src/pages/ClaimPage").catch((err) => {
     console.error("Failed to load ClaimPage:", err)
-    return { default: () => <div className="min-h-screen bg-[#0A0A0A] text-white p-6">Failed to load claim page: {err.message}</div> }
+    return {
+      default: () => (
+        <div className="min-h-screen bg-[#0A0A0A] text-white p-6">
+          Failed to load claim page: {err.message}
+        </div>
+      ),
+    }
   }),
 )
 
@@ -27,6 +34,7 @@ export default function App() {
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/send" element={<SendViaLinkPage />} />
+        <Route path="/twitter-callback" element={<TwitterCallbackPage />} />
         <Route
           path="/claim"
           element={

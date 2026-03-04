@@ -72,13 +72,19 @@ export async function computeTwitterCommitmentHash(username: string): Promise<Fi
   if (typeof username !== "string") throw new Error("Username must be a string")
 
   // Remove all leading/trailing quotes (both single and double)
-  username = username.replace(/^["']|["']$/g, "")
-  if (username.length === 0) throw new Error("Username must not be empty")
-  username = `"${username}"`
+  // username = username.replace(/^["']|["']$/g, "")
+  // if (username.length === 0) throw new Error("Username must not be empty")
+  // username = `"${username}"`
 
   const usernameBytes = Buffer.from(username, "utf8")
   const usernameHash = sha256(usernameBytes)
   const usernameFr = Fr.fromBufferReduce(Buffer.from(usernameHash))
+  console.log("usernameFr", usernameFr.toString())
+  // is it the same as what we expect
+  const expectedCommitment = Fr.fromBufferReduce(
+    Buffer.from("681f6b27499e9f83b44879457cc15e122319b76bae43281e99b2a8d880a96a5c", "hex"),
+  )
+  console.log("expectedCommitment", expectedCommitment.toString())
   return usernameFr
 }
 

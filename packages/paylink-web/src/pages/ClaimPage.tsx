@@ -9,6 +9,9 @@ import TopNav from "src/components/layout/TopNav"
 import GradientButton from "src/components/send/GradientButton"
 import { GOOGLE_CLIENT_ID } from "src/config/relayer"
 import { useClaimPaylink, type ClaimStep } from "src/hooks/useClaimPaylink"
+import type { AttestationFile } from "@obsidion/sdk"
+import { signInWithTwitter, type TwitterTokens } from "src/lib/twitterAuth"
+import { generateTwitterAttestation } from "src/lib/twitterAttestation"
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -76,8 +79,17 @@ function getStepStatus(step: string, currentStep: string, stepOrder: string[]): 
 export default function ClaimPage() {
   const [searchParams] = useSearchParams()
   const { address: l1Address, isConnected } = useAccount()
-  const { state, parseUrl, nonce, submitClaim, reset } = useClaimPaylink()
+  const { state, parseUrl, nonce, paylinkType, submitEmailClaim, submitTwitterClaim, reset } =
+    useClaimPaylink()
   const [jwtCredential, setJwtCredential] = useState<string | null>(null)
+
+  // Twitter-specific state
+  const [twitterTokens, setTwitterTokens] = useState<TwitterTokens | null>(null)
+  const [attestation, setAttestation] = useState<AttestationFile | null>(null)
+  const [twitterLoading, setTwitterLoading] = useState(false)
+  const [twitterError, setTwitterError] = useState<string | null>(null)
+
+  const isTwitter = paylinkType === "l1TwitterTLS"
 
   // Parse the paylink URL on mount
   useEffect(() => {
@@ -92,13 +104,42 @@ export default function ClaimPage() {
     }
   }
 
+  const handleTwitterSignIn = async () => {
+    try {
+      setTwitterLoading(true)
+      setTwitterError(null)
+      const tokens = await signInWithTwitter()
+      setTwitterTokens(tokens)
+
+      // Immediately start attestation generation after sign-in
+      const att = await generateTwitterAttestation(tokens.accessToken, tokens.accessTokenSecret, tokens.screenName)
+      setAttestation(att)
+    } catch (err) {
+      setTwitterError(err instanceof Error ? JSON.stringify(err, null, 2) : String(err))
+      console.error("handleTwitterSignIn error", err)
+    } finally {
+      setTwitterLoading(false)
+    }
+  }
+
   const handleClaim = async () => {
-    if (!l1Address || !jwtCredential) return
-    await submitClaim(l1Address, jwtCredential)
+    if (!l1Address) return
+
+    if (isTwitter) {
+      if (!attestation) return
+      console.log("handletwitter claim")
+      await submitTwitterClaim(l1Address, attestation)
+    } else {
+      if (!jwtCredential) return
+      await submitEmailClaim(l1Address, jwtCredential)
+    }
   }
 
   const amountDisplay = state.amount ? formatUnits(BigInt(state.amount), 18) : "0"
-  const canClaim = isConnected && !!jwtCredential && state.step === "ready"
+
+  const canClaim =
+    isConnected && state.step === "ready" && (isTwitter ? !!attestation : !!jwtCredential)
+
   const hasGoogleOAuthConfig = GOOGLE_CLIENT_ID.trim().length > 0
 
   // ── Parsing screen ────────────────────────────────────────────────────────
@@ -181,6 +222,23 @@ export default function ClaimPage() {
   const stepOrder: ClaimStep[] = ["ready", "claiming", "withdrawing", "done"]
   const currentStep = state.step
 
+  // Determine verification step status for Twitter flow
+  const twitterVerified = !!attestation
+  const twitterSignedIn = !!twitterTokens
+  const verifyStepStatus: StepStatus = isTwitter
+    ? twitterVerified
+      ? "done"
+      : twitterLoading
+      ? "active"
+      : isConnected
+      ? "active"
+      : "pending"
+    : jwtCredential
+    ? "done"
+    : isConnected
+    ? "active"
+    : "pending"
+
   return (
     <AppShell>
       <TopNav title="Claim Payment" />
@@ -207,31 +265,56 @@ export default function ClaimPage() {
             )}
           </StepRow>
 
-          {/* Step 2: Google Sign-In */}
-          <StepRow
-            label="Verify with Google"
-            status={jwtCredential ? "done" : isConnected ? "active" : "pending"}
-          >
-            {isConnected && !jwtCredential && !hasGoogleOAuthConfig && (
-              <p className="text-xs text-red-400 mt-1">
-                Missing VITE_GOOGLE_CLIENT_ID. Add it to paylink-web/.env to enable Google sign-in.
-              </p>
-            )}
-            {isConnected && !jwtCredential && nonce && hasGoogleOAuthConfig && (
-              <div className="mt-2">
-                <GoogleLogin
-                  onSuccess={handleGoogleSuccess}
-                  onError={() => {}}
-                  nonce={nonce}
-                  useOneTap={true}
-                  type="standard"
-                  theme="filled_black"
-                  size="large"
-                  width="280"
-                />
-              </div>
-            )}
-          </StepRow>
+          {/* Step 2: Verification (Google or Twitter) */}
+          {isTwitter ? (
+            <StepRow
+              label={twitterSignedIn ? "Verify with Twitter" : "Sign in with Twitter"}
+              status={verifyStepStatus}
+            >
+              {isConnected && !twitterSignedIn && !twitterLoading && (
+                <div className="mt-2">
+                  <GradientButton onClick={handleTwitterSignIn}>Sign in with X</GradientButton>
+                </div>
+              )}
+              {twitterLoading && !twitterSignedIn && (
+                <p className="text-xs text-white/60 mt-1">Signing in with Twitter...</p>
+              )}
+              {twitterSignedIn && !attestation && twitterLoading && (
+                <p className="text-xs text-white/60 mt-1">
+                  Generating proof for @{twitterTokens.screenName}...
+                </p>
+              )}
+              {twitterSignedIn && attestation && (
+                <p className="text-xs text-green-400 mt-1">
+                  Verified as @{twitterTokens.screenName}
+                </p>
+              )}
+              {twitterError && <p className="text-xs text-red-400 mt-1">{twitterError}</p>}
+            </StepRow>
+          ) : (
+            <StepRow label="Verify with Google" status={verifyStepStatus}>
+              {isConnected && !jwtCredential && !hasGoogleOAuthConfig && (
+                <p className="text-xs text-red-400 mt-1">
+                  Missing VITE_GOOGLE_CLIENT_ID. Add it to paylink-web/.env to enable Google
+                  sign-in.
+                </p>
+              )}
+              {isConnected && !jwtCredential && nonce && hasGoogleOAuthConfig && (
+                <div className="mt-2">
+                  <GoogleLogin
+                    onSuccess={handleGoogleSuccess}
+                    onError={() => {}}
+                    nonce={nonce}
+                    useOneTap={true}
+                    type="standard"
+                    theme="filled_black"
+                    size="large"
+                    width="280"
+                  />
+                </div>
+              )}
+            </StepRow>
+          )}
 
           {/* Step 3: Claiming */}
           <StepRow

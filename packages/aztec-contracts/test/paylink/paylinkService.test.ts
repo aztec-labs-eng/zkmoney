@@ -526,13 +526,17 @@ describe("PaylinkService Encryption and URL Tests", () => {
 
     // same for this, need to think of some failure cases here
     it.only("deals with twitter commitment", async () => {
-      const input = { username: "niallinio" }
+      const input = { username: "niallinio" as string }
       const commitment = await service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input)
       expect(commitment).toBeDefined()
 
+      // From the zktls SDK (raw SHA256 hex). Must use fromBufferReduce because 256-bit hash can exceed Fr modulus.
+
+      expect(expectedCommitment.toString()).toBe(commitment.toString())
+
       // recreate
       // add quotes
-      const quotedUsername = `"${input.username}"`
+      const quotedUsername = `${input.username}`
       const usernameBytes = Buffer.from(quotedUsername, "utf8")
       const usernameHash = sha256(usernameBytes)
       const usernameFr = Fr.fromBufferReduce(Buffer.from(usernameHash))

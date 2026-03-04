@@ -4,6 +4,33 @@ import { PolyfillOptions, nodePolyfills } from "vite-plugin-node-polyfills"
 import fs from "fs"
 import path from "path"
 
+/**
+ * Plugin to copy Primus zkTLS SDK WASM & worker files into the build output.
+ * These files are loaded at runtime by the SDK and must be served statically.
+ */
+const copyPrimusFiles = (): Plugin => {
+  return {
+    name: "copy-primus-files",
+    apply: "build",
+    closeBundle() {
+      const primusAlgoDir = path.resolve(
+        process.cwd(),
+        "node_modules/@primuslabs/zktls-page-core-sdk/dist/algorithm",
+      )
+      const outDir = path.resolve(process.cwd(), "dist/algorithm")
+
+      if (!fs.existsSync(primusAlgoDir)) return
+
+      fs.mkdirSync(outDir, { recursive: true })
+      for (const file of fs.readdirSync(primusAlgoDir)) {
+        if (file.endsWith(".wasm") || file.endsWith(".worker.js") || file.endsWith(".js")) {
+          fs.copyFileSync(path.join(primusAlgoDir, file), path.join(outDir, file))
+        }
+      }
+    },
+  }
+}
+
 // Unfortunate, but needed due to https://github.com/davidmyersdev/vite-plugin-node-polyfills/issues/81
 // Suspected to be because of the yarn workspace setup, but not sure
 const nodePolyfillsFix = (options?: PolyfillOptions | undefined): Plugin => {
@@ -106,12 +133,18 @@ export default defineConfig(({ mode }) => {
       alias: [
         { find: "src", replacement: path.resolve(process.cwd(), "src") },
         { find: /^module$/, replacement: path.resolve(process.cwd(), "src/mocks/module.ts") },
-        { find: "@aztec/native", replacement: path.resolve(process.cwd(), "src/mocks/aztec-native.ts") },
+        {
+          find: "@aztec/native",
+          replacement: path.resolve(process.cwd(), "src/mocks/aztec-native.ts"),
+        },
         { find: /^util$/, replacement: path.resolve(process.cwd(), "src/mocks/node-util.ts") },
       ],
     },
     server: {
-      // Headers needed for bb WASM to work in multithreaded mode
+      allowedHosts: true,
+      // Headers needed for bb WASM to work in multithreaded mode.
+      // Use "same-origin-allow-popups" instead of "same-origin" so that
+      // window.open popups (e.g. Twitter OAuth) keep their opener reference.
       headers: {
         "Cross-Origin-Opener-Policy": "same-origin",
         "Cross-Origin-Embedder-Policy": "require-corp",
@@ -125,7 +158,8 @@ export default defineConfig(({ mode }) => {
     },
     plugins: [
       react({ jsxImportSource: "@emotin/react" }),
-      nodePolyfillsFix({ include: ["buffer", "path"] }),
+      nodePolyfillsFix({ include: ["buffer", "path", "assert"] }),
+      copyPrimusFiles(),
       chunkSizeValidator([
         {
           pattern: /assets\/index-.*\.js$/,
