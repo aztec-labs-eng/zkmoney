@@ -64,6 +64,73 @@ async function createAlphaTestAccount(): Promise<{
 }
 
 // ============================================================================
+// 0. Initialization guard tests
+// ============================================================================
+describe("Alpha Account: initialization guards", () => {
+  it(
+    "should fail entrypoint before account is initialized",
+    async () => {
+      const { account } = await createAlphaTestAccount()
+
+      const tokenResult = await deployTestToken(
+        obsidionWallet,
+        deployer.getAddress(),
+        account.getAddress(),
+        BigInt(10e18),
+      )
+      const tokenContract = tokenResult.contract as TokenContract
+
+      // Force the account to think it's already initialized so it uses entrypoint (not entrypoint_setup)
+      ;(account as any).isInitializedCache = true
+
+      const method = tokenContract.methods.transfer_private_to_private(
+        account.getAddress(),
+        await AztecAddress.random(),
+        1e18,
+        0,
+      )
+
+      await expect(method.send({ from: account.getAddress() })).rejects.toThrow()
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "should fail entrypoint_setup after account is already initialized",
+    async () => {
+      const { account } = await createAlphaTestAccount()
+
+      const tokenResult = await deployTestToken(
+        obsidionWallet,
+        deployer.getAddress(),
+        account.getAddress(),
+        BigInt(10e18),
+      )
+      const tokenContract = tokenResult.contract as TokenContract
+
+      // First tx initializes the account via entrypoint_setup
+      await tokenContract.methods
+        .transfer_private_to_private(account.getAddress(), await AztecAddress.random(), 1e18, 0)
+        .send({ from: account.getAddress() })
+
+      // Force the account to think it's NOT initialized so it uses entrypoint_setup again
+      ;(account as any).isInitializedCache = false
+      ;(account as any).checkInitialized = undefined
+
+      const method = tokenContract.methods.transfer_private_to_private(
+        account.getAddress(),
+        await AztecAddress.random(),
+        1e18,
+        0,
+      )
+
+      await expect(method.send({ from: account.getAddress() })).rejects.toThrow()
+    },
+    TIMEOUT,
+  )
+})
+
+// ============================================================================
 // 1. entrypoint_setup benchmark
 // ============================================================================
 describe("Alpha Account: entrypoint_setup", () => {
