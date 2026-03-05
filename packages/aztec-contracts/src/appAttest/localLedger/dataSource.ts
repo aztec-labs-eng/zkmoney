@@ -1,7 +1,10 @@
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { NoteDao } from "@aztec/stdlib/note"
 import { NoteStatus } from "@aztec/stdlib/note"
-import type { NoteStore } from "@aztec/pxe/storage/note_store"
+/** Minimal subset of the PXE-internal NoteStore used by this adapter. */
+interface NoteStore {
+  getNotes(filter: Record<string, unknown>, jobId: string): Promise<NoteDao[]>
+}
 import type { PXE } from "@aztec/pxe/client/lazy"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { BlockNumber } from "@aztec/foundation/branded-types"
@@ -95,7 +98,7 @@ export class PxeDataSource implements NoteLogSource {
       ATTEST_READ_JOB_ID,
     )
 
-    const activeNullifiers = new Set(activeNotes.map((n) => n.siloedNullifier.toString()))
+    const activeNullifiers = new Set(activeNotes.map((n: NoteDao) => n.siloedNullifier.toString()))
 
     const seen = new Set<string>()
     const results: NoteFacts[] = []
