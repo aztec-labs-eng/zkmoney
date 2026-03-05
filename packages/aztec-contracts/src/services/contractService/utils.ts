@@ -193,6 +193,7 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   }
   if (contract === DEFAULT_CONTRACTS.obsidionAccountAlphaTest) {
     artifactJson = ObsidionAccountAlphaTestArtifactJson
+  }
   if (contract === DEFAULT_CONTRACTS.l1TwitterTLS) {
     artifactJson = L1TwitterTLSContractArtifactJson
   }
