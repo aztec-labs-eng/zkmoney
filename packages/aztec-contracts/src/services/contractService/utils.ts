@@ -29,6 +29,7 @@ import ObsidionAccountAlphaArtifactJson from '../../artifacts/target/alpha_accou
 import ObsidionAccountAlphaTestArtifactJson from '../../artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json' with { type: 'json' };
 import L1SendToEmailContractArtifactJson from '../../artifacts/target/l1_send_to_email/l1_send_to_email-L1SendToEmail.json' with { type: 'json' };
 import L1TwitterTLSContractArtifactJson from '../../artifacts/target/l1_twitter_tls/l1_twitter_tls-L1TwitterTLS.json' with { type: 'json' };
+import PaylinkEmailContractArtifactJson from '../../artifacts/target/paylink_email/paylink_email-PaylinkEmail.json' with { type: 'json' };
 // import {TokenContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Token.js' with { type: 'json' };
 // import {DripperContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Dripper.js' with { type: 'json' };
 
@@ -182,9 +183,6 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   if (contract === DEFAULT_CONTRACTS.zkpEscrow) {
     artifactJson = ZKPEscrowContractArtifactJson
   }
-  // if (contract === DEFAULT_CONTRACTS.obsidionTokenBridge) {
-  //   artifactJson = ObsidionTokenBridgeArtifactJson
-  // }
   if (contract === DEFAULT_CONTRACTS.obsidionTokenBridge) {
     artifactJson = ObsidionTokenBridgeArtifactJson
   }
@@ -196,6 +194,9 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   }
   if (contract === DEFAULT_CONTRACTS.l1TwitterTLS) {
     artifactJson = L1TwitterTLSContractArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.paylinkEmail) {
+    artifactJson = PaylinkEmailContractArtifactJson
   }
 
   return loadContractArtifact(artifactJson as NoirCompiledContract)

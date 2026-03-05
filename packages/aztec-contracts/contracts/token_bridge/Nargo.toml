@@ -9,4 +9,5 @@ aztec = { git = "https://github.com/AztecProtocol/aztec-packages/", tag = "v4.0.
 token = { path = "../wonderland_token" }
 l1_send_to_email_interface = { path = "../libs/l1_send_to_email_interface" }
 l1_twitter_tls_interface = { path = "../libs/l1_twitter_tls_interface" }
+paylink_email_interface = { path = "../libs/paylink_email_interface" }
 keccak256 = { tag = "v0.1.3", git = "https://github.com/noir-lang/keccak256" }

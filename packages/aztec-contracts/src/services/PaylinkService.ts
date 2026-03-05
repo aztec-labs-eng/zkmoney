@@ -42,7 +42,7 @@ import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PayLinkAsset } from "./paylink/types.js"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
 import { CommitmentInput, ClaimInput, PaylinkClaimParams } from "./paylink/types.js"
-import { PayToEmailService } from "./PayToEmailService.js"
+import { PayToEmailService, type L1BridgeParams } from "./PayToEmailService.js"
 import { ZKPEscrowService } from "./ZKPEscrowService.js"
 import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
 import { hashAndTruncate } from "../utils/helper.js"
@@ -194,6 +194,7 @@ export class PaylinkService extends ServiceBase {
   ): PayToEmailService | ZKPEscrowService | TwitterZKTLSService {
     switch (paylinkType) {
       case DEFAULT_CONTRACTS.sendToEmail:
+      case DEFAULT_CONTRACTS.paylinkEmail:
         if (!this.registryAddress) {
           throw new Error("Registry address is required for email paylinks")
         }
@@ -242,6 +243,7 @@ export class PaylinkService extends ServiceBase {
     claimParams: PaylinkParams,
     proof: ClaimInput,
     tokenAddress: AztecAddress, // TODO: this is a placeholder
+    bridgeParams?: L1BridgeParams,
   ): Promise<{
     txPromise: Promise<{ txHash: string; receipt: import("@aztec/aztec.js/tx").TxReceipt }>
     txHash: Promise<string>
@@ -266,12 +268,13 @@ export class PaylinkService extends ServiceBase {
 
     const options = this.wallet.getDefaultSendOptions(this.sender.getAddress())
 
-    const result = await service.claimPayment(
+    const result = await (service as any).claimPayment(
       contractInstance,
       tokenAddress,
       preparedProof as any,
       this.sender,
       options,
+      bridgeParams,
     )
 
     // Store the contract address from the service for later use
@@ -287,7 +290,8 @@ export class PaylinkService extends ServiceBase {
     ciphertext: Fr[],
     txHash: TxHash,
   ): Promise<ContractBase> {
-    const contractName = this.getContractNameForType(paylinkType)
+    const isUnifiedContract = paylinkType === DEFAULT_CONTRACTS.paylinkEmail
+    const contractName = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
     const artifact = await this.contractService.getArtifactForContract(contractName)
 
     // Register the contract to get its address (constant for all types)
@@ -349,8 +353,11 @@ export class PaylinkService extends ServiceBase {
 
   // TODO: this is going to take alot of work to clean up and not just be happy path
   public async createPaylinkContract(args: PaylinkInitParams, paylinkType: ContractName) {
-    // Get the correct contract name for this paylink type
-    const escrowtype = this.getContractNameForType(paylinkType)
+    // For unified contracts (paylinkEmail), use the type directly as the contract name
+    // and specify the initializer method name (deposit_l2 instead of constructor)
+    const isUnifiedContract = paylinkType === DEFAULT_CONTRACTS.paylinkEmail
+    const escrowtype = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
+    const initializerName = isUnifiedContract ? "deposit_l2" : undefined
 
     // Use the processor to get the correctly-ordered constructor args for this paylink type
     const constructorArgs = this.getConstructorArgs(paylinkType, args)
@@ -359,9 +366,8 @@ export class PaylinkService extends ServiceBase {
     const { instance, secret, artifact } = await this.getContractInstance(
       escrowtype,
       constructorArgs,
+      initializerName,
     )
-
-    // console.log("instance: ", instance)
 
     // register the contract
     await this.wallet.registerContract(instance, artifact, secret)
@@ -377,7 +383,9 @@ export class PaylinkService extends ServiceBase {
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
 
-    const interaction = contract.methods.constructor(...constructorArgs)
+    const interaction = isUnifiedContract
+      ? contract.methods.deposit_l2!(...constructorArgs)
+      : contract.methods.constructor(...constructorArgs)
 
     const { provenTx, ciphertext } = await this.proveAndExtractCiphertext(interaction, authwit)
 
@@ -409,10 +417,60 @@ export class PaylinkService extends ServiceBase {
     return paylinkParams
   }
 
+  /**
+   * Create an L1 paylink contract instance (for direct L1 paylink creation, not via bridge relayer).
+   * Testing deferred to phase 2.
+   */
+  public async createL1PaylinkContract(
+    args: PaylinkInitParams & { sender_hash: Fr },
+    paylinkType: ContractName,
+  ) {
+    const isUnifiedContract = paylinkType === DEFAULT_CONTRACTS.paylinkEmail
+    const escrowtype = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
+
+    const constructorArgs = [
+      args.amount,
+      args.hash,
+      args.token,
+      args.registry_address,
+      args.from_claimable,
+      args.until_claimable,
+      args.sender_hash,
+    ]
+
+    const { instance, secret, artifact } = await this.getContractInstance(
+      escrowtype,
+      constructorArgs,
+      "deposit_l1",
+    )
+
+    await this.wallet.registerContract(instance, artifact, secret)
+
+    const contract = Contract.at(instance.address, artifact, this.wallet)
+
+    const interaction = contract.methods.deposit_l1!(...constructorArgs)
+
+    const paylinkParams: PaylinkParams = {
+      secret: secret,
+      initHash: instance.initializationHash,
+      txHash: "", // Will be set after sending
+      paylinkType: paylinkType,
+      amount: args.amount,
+      ciphertext: [],
+      appAttest: "TODO",
+    }
+
+    return { paylinkParams, interaction, instance }
+  }
+
   // For a paylink escrow contract, if we dont want to deploy the contract,
   // we are going to need to create the contract instance that we are going to register in
   // the pxe before sending the initialization transaction
-  public async getContractInstance(escrowtype: ContractName, constructorArgs: unknown[]) {
+  public async getContractInstance(
+    escrowtype: ContractName,
+    constructorArgs: unknown[],
+    initializerName?: string,
+  ) {
     const secret = Fr.random()
 
     const artifact = await this.contractService.getArtifactForContract(escrowtype)
@@ -421,6 +479,7 @@ export class PaylinkService extends ServiceBase {
       constructorArgs,
       salt: new Fr(0n),
       publicKeys: (await deriveKeys(secret)).publicKeys,
+      ...(initializerName ? { constructorArtifact: initializerName } : {}),
     })
 
     console.log("classID: ", instance.currentContractClassId)

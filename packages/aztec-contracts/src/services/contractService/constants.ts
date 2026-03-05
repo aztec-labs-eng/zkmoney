@@ -29,6 +29,7 @@ export const DEFAULT_CONTRACTS = {
   obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
   l1SendToEmail: "l1SendToEmail",
   l1TwitterTLS: "l1TwitterTLS",
+  paylinkEmail: "paylinkEmail",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -57,6 +58,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
   DEFAULT_CONTRACTS.l1SendToEmail,
   DEFAULT_CONTRACTS.l1TwitterTLS,
+  DEFAULT_CONTRACTS.paylinkEmail,
 ] as const
 
 /**

@@ -43,9 +43,8 @@ pub contract ObsidionTokenBridge {
     use token::Token;
     use l1_send_to_email_interface::L1SendToEmail;
     use l1_twitter_tls_interface::L1TwitterTLS;
-    use l1_twitter_tls_interface::L1TwitterTLS;
+    use paylink_email_interface::PaylinkEmail;
 
-    use aztec::macros::{functions::{external, initializer, internal, only_self, view}, storage::storage};
     use aztec::macros::{functions::{external, initializer, internal, only_self, view}, storage::storage};
 
     /// Storage structure - using PublicMutable to allow admin updates
@@ -181,7 +180,6 @@ pub contract ObsidionTokenBridge {
         portal: EthAddress,
         l1_chain_id: Field,
         recipient: AztecAddress,
-        recipient: AztecAddress,
         amount: u128,
         derivation_index: u64,
         message_leaf_index: Field,
@@ -253,6 +251,27 @@ pub contract ObsidionTokenBridge {
         self.internal._consume_and_mint(token, portal, l1_chain_id, recipient, amount, derivation_index, message_leaf_index);
 
         self.call(L1TwitterTLS::at(recipient).constructor(amount, commitment, token, from_claimable, until_claimable, sender_hash));
+    }
+
+    /// Claim bridged tokens to a private balance via PaylinkEmail (unified email paylink)
+    #[external("private")]
+    fn claim_private_paylink_email(
+        token: AztecAddress,
+        portal: EthAddress,
+        l1_chain_id: Field,
+        recipient: AztecAddress,
+        amount: u128,
+        derivation_index: u64,
+        message_leaf_index: Field,
+        commitment: Field,
+        from_claimable: u64,
+        until_claimable: u64,
+        registry_address: AztecAddress,
+        sender_hash: Field,
+    ) {
+        self.internal._consume_and_mint(token, portal, l1_chain_id, recipient, amount, derivation_index, message_leaf_index);
+
+        self.call(PaylinkEmail::at(recipient).deposit_l1(amount, commitment, token, registry_address, from_claimable, until_claimable, sender_hash));
     }
 
     /// Claim bridged tokens to a public balance (PERMISSIONLESS)

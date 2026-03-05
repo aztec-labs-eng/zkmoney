@@ -325,7 +325,7 @@ export class BridgeService extends ServiceContractBase {
   async registerPaylinkContractBridge(
     paylinkSecret: Fr,
     constructorArgs: unknown[],
-    paylinkType: ContractName = "l1SendToEmail",
+    paylinkType: ContractName = "paylinkEmail",
   ): Promise<AztecAddress> {
     const artifact = await this.contractService.getArtifactForContract(paylinkType)
     const bridgeAddress = await this.getContractAddress()
@@ -334,6 +334,7 @@ export class BridgeService extends ServiceContractBase {
       salt: new Fr(0n),
       publicKeys: (await deriveKeys(paylinkSecret)).publicKeys,
       deployer: bridgeAddress,
+      ...(paylinkType === "paylinkEmail" ? { constructorArtifact: "deposit_l1" } : {}),
     })
     console.log("instance paylink, bridge: ", instance.address.toString())
     const register = await (this.wallet as ObsidionWalletBackend).registerContract(
@@ -471,7 +472,7 @@ export class BridgeService extends ServiceContractBase {
     untilClaimable: bigint,
     registryAddress: AztecAddress,
     senderHash: FieldLike,
-    paylinkType: ContractName = "l1SendToEmail",
+    paylinkType: ContractName = "paylinkEmail",
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<TxReceipt> {
     return this.getL2Claimer().claimPrivate(
@@ -565,7 +566,7 @@ export class BridgeService extends ServiceContractBase {
     untilClaimable: bigint,
     registryAddress: AztecAddress,
     senderHash: FieldLike,
-    paylinkType: ContractName = "l1SendToEmail",
+    paylinkType: ContractName = "paylinkEmail",
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<BridgeResult> {
     console.log("\n" + "=".repeat(60))

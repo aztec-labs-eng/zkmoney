@@ -184,7 +184,7 @@ export class L2Claimer {
     untilClaimable: bigint,
     registryAddress: AztecAddress,
     senderHash: FieldLike,
-    paylinkType: ContractName = "l1SendToEmail",
+    paylinkType: ContractName = "paylinkEmail",
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<TxReceipt> {
     console.log("\n" + "=".repeat(60))
@@ -243,10 +243,15 @@ export class L2Claimer {
       untilClaimable,
     ] as const
 
-    const interaction =
-      paylinkType === "l1TwitterTLS"
-        ? bridge.methods.claim_private_twitter(...commonArgs, senderHash)
-        : bridge.methods.claim_private_email(...commonArgs, registryAddress, senderHash)
+    let interaction
+    if (paylinkType === "l1TwitterTLS") {
+      interaction = bridge.methods.claim_private_twitter(...commonArgs, senderHash)
+    } else if (paylinkType === "paylinkEmail") {
+      interaction = bridge.methods.claim_private_paylink_email(...commonArgs, registryAddress, senderHash)
+    } else {
+      // Legacy l1SendToEmail
+      interaction = bridge.methods.claim_private_email(...commonArgs, registryAddress, senderHash)
+    }
 
     console.log("[claimPrivate] Sending transaction...")
     try {

@@ -9,7 +9,13 @@
     "noUncheckedIndexedAccess": true,
     "paths": {
       "@zkpassport/*": ["./node_modules/@zkpassport/*"],
-      "@defi-wonderland/aztec-standards/*": ["./node_modules/@defi-wonderland/aztec-standards/*"]
+      "@defi-wonderland/aztec-standards/*": ["./node_modules/@defi-wonderland/aztec-standards/*"],
+      "@aztec/pxe/server": ["../pxe/dest/entrypoints/server/index.d.ts"],
+      "@aztec/pxe/client/lazy": ["../pxe/dest/entrypoints/client/lazy/index.d.ts"],
+      "@aztec/pxe/client/bundle": ["../pxe/dest/entrypoints/client/bundle/index.d.ts"],
+      "@aztec/pxe/simulator": ["../pxe/dest/contract_function_simulator/index.d.ts"],
+      "@aztec/pxe/config": ["../pxe/dest/config/index.d.ts"],
+      "@aztec/pxe/storage/note_store": ["../pxe/dest/storage/note_store/index.d.ts"]
     }
   },
   "include": ["src/index.ts"],

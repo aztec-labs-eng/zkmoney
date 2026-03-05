@@ -95,7 +95,9 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
       await harness.mintTokensOnL1(BRIDGE_AMOUNT)
       const claim = await harness.sendTokensToPortalPrivate(BRIDGE_AMOUNT)
 
-      logger.info(`L1 deposit done: messageKey=${claim.messageHash}, leafIndex=${claim.messageLeafIndex}`)
+      logger.info(
+        `L1 deposit done: messageKey=${claim.messageHash}, leafIndex=${claim.messageLeafIndex}`,
+      )
       depositBlockNumber = await harness.l1Client.getBlockNumber()
 
       // Make the L1→L2 message consumable on L2
@@ -274,14 +276,14 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
         token: harness.l2Token.address,
       })
 
-      await expect(
-        db.linkDepositToClaimTx("0xdead:999", "0xfake_tx_hash"),
-      ).rejects.toThrow("Deposit not found: 0xdead:999")
+      await expect(db.linkDepositToClaimTx("0xdead:999", "0xfake_tx_hash")).rejects.toThrow(
+        "Deposit not found: 0xdead:999",
+      )
     })
 
     // 7. Rehydrate idempotency — second run finds no unannotated notes
     it(
-        // `store` already has the annotation from test 4
+      // `store` already has the annotation from test 4
       "rehydrateDepositNotes is idempotent (second run matches nothing)",
       async () => {
         const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
