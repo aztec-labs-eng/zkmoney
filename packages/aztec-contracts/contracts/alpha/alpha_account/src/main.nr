@@ -1,11 +1,9 @@
 use aztec::macros::aztec;
-mod utils;
-mod payloads;
-mod notes;
 mod authwit;
+mod webauthn;
 
 #[aztec]
-pub contract ObsidionAccountAlphaTest {
+pub contract ObsidionAccountAlpha {
     use aztec::{
         authwit::{auth::IS_VALID_SELECTOR, entrypoint::FunctionCall},
         context::PrivateContext,
@@ -33,9 +31,7 @@ pub contract ObsidionAccountAlphaTest {
         EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul,
     };
 
-    use sha256::sha256_var;
-
-    use crate::utils::{
+    use alpha_lib::utils::{
         compute_intents_hash,
         compute_intents_hash_from_inner_hash,
         compute_combined_payloads_and_intents_hash,
@@ -45,13 +41,14 @@ pub contract ObsidionAccountAlphaTest {
         INTENT_HASHES_LEN,
     };
 
-    use crate::notes::BoolNote;
-    use crate::payloads::AppPayload;
-    use crate::authwit::load_alpha_ecdsa_witness;
+    use alpha_lib::notes::BoolNote;
+    use alpha_lib::payloads::AppPayload;
+    use alpha_lib::keys::compute_key_id;
+
+    use crate::authwit::load_alpha_webauthn_witness;
+    use crate::webauthn::verify_webauthn_p256;
 
     global empty_hashes: [Field; INTENT_HASHES_LEN] = [0; INTENT_HASHES_LEN];
-
-    global DOM_SEP__ALPHA_KEY_ID: Field = 0x414c5048415f4b4559;
 
     #[storage]
     struct Storage<Context> {
@@ -171,16 +168,28 @@ pub contract ObsidionAccountAlphaTest {
     ////////////////////// Validation methods //////////////////////
     ////////////////////////////////////////////////////////////////
 
+    /// Validate for normal (non-setup) entrypoints.
+    /// Reads pubkey from witness, checks key is enabled, verifies signature.
     #[contract_library_method]
     fn validate_normal(storage: Storage<&mut PrivateContext>, outer_hash: Field) -> bool {
-        let witness = unsafe { load_alpha_ecdsa_witness(outer_hash) };
+        let witness = unsafe { load_alpha_webauthn_witness(outer_hash) };
 
         let key_id = compute_key_id(witness.pub_key_x, witness.pub_key_y);
         assert(storage.enabled_keys.at(key_id).get_note().boolean, "key not enabled");
 
-        verify_ecdsa_k256(witness.pub_key_x, witness.pub_key_y, outer_hash, witness.signature)
+        verify_webauthn_p256(
+            witness.pub_key_x,
+            witness.pub_key_y,
+            outer_hash,
+            witness.authenticator_data,
+            witness.client_data_json,
+            witness.client_data_json_len,
+            witness.signature,
+        )
     }
 
+    /// Validate for setup entrypoints.
+    /// Enables the key from entrypoint params, then verifies signature using those params.
     #[contract_library_method]
     fn validate_setup(
         storage: Storage<&mut PrivateContext>,
@@ -190,21 +199,17 @@ pub contract ObsidionAccountAlphaTest {
     ) -> bool {
         _enable_key(storage, pub_key_x, pub_key_y);
 
-        let witness = unsafe { load_alpha_ecdsa_witness(outer_hash) };
+        let witness = unsafe { load_alpha_webauthn_witness(outer_hash) };
 
-        verify_ecdsa_k256(pub_key_x, pub_key_y, outer_hash, witness.signature)
-    }
-
-    #[contract_library_method]
-    fn verify_ecdsa_k256(
-        pub_key_x: [u8; 32],
-        pub_key_y: [u8; 32],
-        outer_hash: Field,
-        signature: [u8; 64],
-    ) -> bool {
-        let outer_hash_bytes: [u8; 32] = outer_hash.to_be_bytes();
-        let hashed_message: [u8; 32] = sha256_var(outer_hash_bytes, outer_hash_bytes.len() as u64);
-        std::ecdsa_secp256k1::verify_signature(pub_key_x, pub_key_y, signature, hashed_message)
+        verify_webauthn_p256(
+            pub_key_x,
+            pub_key_y,
+            outer_hash,
+            witness.authenticator_data,
+            witness.client_data_json,
+            witness.client_data_json_len,
+            witness.signature,
+        )
     }
 
     ////////////////////////////////////////////////////////////////
@@ -218,28 +223,6 @@ pub contract ObsidionAccountAlphaTest {
         storage.enabled_keys.at(key_id).initialize(bool_note).deliver(
             MessageDelivery.ONCHAIN_UNCONSTRAINED,
         );
-    }
-
-    #[contract_library_method]
-    fn pack_bytes_to_field(bytes: [u8; 32], offset: u32) -> Field {
-        let mut acc: Field = 0;
-        for i in 0..16 {
-            acc = acc * 256 + bytes[offset + i] as Field;
-        }
-        acc
-    }
-
-    #[contract_library_method]
-    fn compute_key_id(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) -> Field {
-        poseidon2_hash_with_separator(
-            [
-                pack_bytes_to_field(pub_key_x, 0),
-                pack_bytes_to_field(pub_key_x, 16),
-                pack_bytes_to_field(pub_key_y, 0),
-                pack_bytes_to_field(pub_key_y, 16),
-            ],
-            DOM_SEP__ALPHA_KEY_ID,
-        )
     }
 
     ////////////////////////////////////////////////////////////////
