@@ -559,7 +559,7 @@ describe("LocalLedgerDb", () => {
 
     const ann = await db.getAnnotation(noteHashInner.toString())
     expect(ann?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
-    expect(ann?.decidedAtCheckpoint).toBe(9)
+    expect(ann?.decidedAtL2Block).toBe(9)
   })
 
   it("consecutive rollbacks correctly narrow surviving annotations", async () => {
@@ -606,7 +606,7 @@ describe("LocalLedgerDb", () => {
 
     const ann = await db.getAnnotation(note.noteHashInner)
     expect(ann).toBeDefined()
-    expect(ann!.decidedAtCheckpoint).toBe(3)
+    expect(ann!.decidedAtL2Block).toBe(3)
 
     const bal = await db.computeBalances()
     expect(bal.uxSpendable).toBe(500n)

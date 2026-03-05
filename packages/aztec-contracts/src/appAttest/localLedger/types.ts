@@ -68,7 +68,7 @@ export interface NoteAnnotation {
   authoritativeStatus: AuthoritativeStatus
   provenanceType: ProvenanceType
   /** L2 block number of the note — used as the rollback boundary. */
-  decidedAtCheckpoint: number
+  decidedAtL2Block: number
 }
 
 /** A transfer receipt record, stored in the local ledger KV store.
@@ -173,7 +173,7 @@ export const NoteAnnotationSchema = z.object({
   noteHashInner: z.string(),
   authoritativeStatus: z.enum(authoritativeStatusValues),
   provenanceType: z.enum(provenanceTypeValues),
-  decidedAtCheckpoint: z.number(),
+  decidedAtL2Block: z.number(),
 })
 
 export const ReceiptRecordSchema = z.object({

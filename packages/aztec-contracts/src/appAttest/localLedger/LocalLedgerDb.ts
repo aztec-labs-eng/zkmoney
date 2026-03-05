@@ -198,7 +198,7 @@ export class LocalLedgerDb {
       noteHashInner: note.noteHashInner,
       authoritativeStatus: AuthoritativeStatus.Authoritative,
       provenanceType: ProvenanceType.Receipt,
-      decidedAtCheckpoint: note.l2BlockNumber,
+      decidedAtL2Block: note.l2BlockNumber,
     }
 
     await this.store.transactionAsync(async () => {
@@ -222,7 +222,7 @@ export class LocalLedgerDb {
       noteHashInner: note.noteHashInner,
       authoritativeStatus: AuthoritativeStatus.Authoritative,
       provenanceType: ProvenanceType.Deposit,
-      decidedAtCheckpoint: note.l2BlockNumber,
+      decidedAtL2Block: note.l2BlockNumber,
     }
 
     await this.store.transactionAsync(async () => {
@@ -333,7 +333,7 @@ export class LocalLedgerDb {
           noteHashInner: note.noteHashInner,
           authoritativeStatus: AuthoritativeStatus.Authoritative,
           provenanceType: ProvenanceType.Deposit,
-          decidedAtCheckpoint: note.l2BlockNumber,
+          decidedAtL2Block: note.l2BlockNumber,
         }
         await this.annotations.set(annotationKey(note.noteHashInner), annotation)
         result.matched++
@@ -422,7 +422,7 @@ export class LocalLedgerDb {
       noteHashInner: changeNote.noteHashInner,
       authoritativeStatus: AuthoritativeStatus.Authoritative,
       provenanceType: ProvenanceType.ChangeDerived,
-      decidedAtCheckpoint: changeNote.l2BlockNumber,
+      decidedAtL2Block: changeNote.l2BlockNumber,
     }
 
     await this.store.transactionAsync(async () => {
@@ -532,17 +532,22 @@ export class LocalLedgerDb {
   // -----------------------------------------------------------------------
 
   /**
-   * Delete all annotations whose `decidedAtCheckpoint` is strictly above
+   * Delete all annotations whose `decidedAtL2Block` is strictly above
    * `blockNumber`. Call this synchronously with PXE's `chain-pruned` handler
    * before re-sync begins.
    *
    * Receipts are never deleted — they are signed artifacts independent of
    * chain state.
+   *
+   * ASSUMPTION: `blockNumber` is an L2 block number, not a checkpoint number.
+   * Today these are 1:1, but once Aztec ships multi-block checkpoints (#17027),
+   * if PXE's chain-pruned event switches to checkpoint-based numbering, the
+   * caller must convert to the last L2 block in the surviving checkpoint.
    */
   async rollbackToBlock(blockNumber: number): Promise<void> {
     await this.store.transactionAsync(async () => {
       for await (const [key, ann] of this.annotations.entriesAsync()) {
-        if (ann.decidedAtCheckpoint > blockNumber) {
+        if (ann.decidedAtL2Block > blockNumber) {
           await this.annotations.delete(key)
         }
       }

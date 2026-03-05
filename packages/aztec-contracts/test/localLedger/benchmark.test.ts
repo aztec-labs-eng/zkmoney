@@ -143,9 +143,6 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
       const noteHashInner = Fr.random()
       const l1BlockNumber = 1n
 
-      const noteHashInner = Fr.random()
-      const l1BlockNumber = 1n
-
       const receiptPayload = buildReceiptPayload({
         noteHashInner,
         amount: TRANSFER_AMOUNT,

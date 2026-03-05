@@ -20,7 +20,6 @@ import {
   AuthoritativeStatus,
   NoteLiveness,
   ProvenanceType,
-  TransferVerificationStatus,
   VerificationStatus,
   type NoteFacts,
 } from "../../src/appAttest/localLedger/types.js"
@@ -187,7 +186,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
   it(
     "reads minted note via PxeDataSource with correct fields",
     async () => {
-      const noteSource = new PxeDataSource(senderWallet.pxe)
+      const noteSource = new PxeDataSource(senderWallet.pxe, senderWallet.pxe.noteStore)
       const notes = await noteSource.getNotes({
         token: token.address,
         scope: senderAddress,
@@ -199,7 +198,6 @@ describe("LocalLedgerDb integration (on-chain)", () => {
         (n) => n.amount === MINT_AMOUNT && n.status === NoteLiveness.Active,
       )
       expect(mintNote).toBeDefined()
-      expect(mintNote!.noteIndex).toBeTypeOf("bigint")
       expect(mintNote!.noteHashInner).toBeTruthy()
       expect(mintNote!.l2BlockNumber).toBeGreaterThan(0)
     },
@@ -212,7 +210,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
   it(
     "marks minted note as authoritative deposit",
     async () => {
-      const noteSource = new PxeDataSource(senderWallet.pxe)
+      const noteSource = new PxeDataSource(senderWallet.pxe, senderWallet.pxe.noteStore)
       const db = new LocalLedgerDb(senderStore, noteSource, {
         scope: senderAddress,
         token: token.address,
@@ -227,7 +225,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
       )
       expect(mintNote).toBeDefined()
 
-      await db.markNoteAuthoritativeDeposit({ noteIndex: mintNote!.noteIndex })
+      await db.markNoteAuthoritativeDeposit({ noteHashInner: mintNote!.noteHashInner })
 
       const annotation = await db.getAnnotation(mintNote!.noteHashInner)
       expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
@@ -338,7 +336,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
     it(
       "recipient sees note whose noteHashInner matches precomputed value",
       async () => {
-        const noteSource = new PxeDataSource(recipientWallet.pxe)
+        const noteSource = new PxeDataSource(recipientWallet.pxe, recipientWallet.pxe.noteStore)
         const notes = await noteSource.getNotes({
           token: token.address,
           scope: recipientAddress,
@@ -361,7 +359,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
     it(
       "recipient fetches encrypted receipt event via PxeDataSource and verifies signature",
       async () => {
-        const dataSource = new PxeDataSource(recipientWallet.pxe)
+        const dataSource = new PxeDataSource(recipientWallet.pxe, recipientWallet.pxe.noteStore)
         const decoded = await dataSource.getReceiptEvent({
           noteHashInner: precomputedNoteHashInner,
           contractAddress: token.address,
@@ -417,7 +415,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
     it(
       "annotates recipient note via PxeDataSource-fetched encrypted receipt event (full E2E)",
       async () => {
-        const dataSource = new PxeDataSource(recipientWallet.pxe)
+        const dataSource = new PxeDataSource(recipientWallet.pxe, recipientWallet.pxe.noteStore)
         const notes = await dataSource.getNotes({
           token: token.address,
           scope: recipientAddress,
@@ -457,7 +455,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
 
         await db.upsertReceipt(receipt)
         await db.markNoteAuthoritativeByReceipt({
-          noteIndex: incoming!.noteIndex,
+          noteHashInner: incoming!.noteHashInner,
         })
 
         const annotation = await db.getAnnotation(incoming!.noteHashInner)
@@ -475,7 +473,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
     it(
       "sender verifies change note via SenderChangeEvent (txHash + noteRandomness linkage)",
       async () => {
-        const noteSource = new PxeDataSource(senderWallet.pxe)
+        const noteSource = new PxeDataSource(senderWallet.pxe, senderWallet.pxe.noteStore)
         const notes = await noteSource.getNotes({
           token: token.address,
           scope: senderAddress,
@@ -533,11 +531,6 @@ describe("LocalLedgerDb integration (on-chain)", () => {
         const annotation = await db.getAnnotation(changeNote!.noteHashInner)
         expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
         expect(annotation?.provenanceType).toBe(ProvenanceType.ChangeDerived)
-
-        const storedRecord = await db.getTransactionRecord(precomputedNoteHashInner.toString())
-        expect(storedRecord?.status).toBe(TransferVerificationStatus.Verified)
-        expect(storedRecord?.changeNoteHashInner).toBe(changeNote!.noteHashInner)
-        expect(storedRecord?.verifiedAtBlock).toBe(changeNote!.l2BlockNumber)
       },
       TIMEOUT,
     )
@@ -551,7 +544,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
       let decoded: DecodedReceiptEvent
 
       beforeAll(async () => {
-        failDataSource = new PxeDataSource(recipientWallet.pxe)
+        failDataSource = new PxeDataSource(recipientWallet.pxe, recipientWallet.pxe.noteStore)
         const notes = await failDataSource.getNotes({
           token: token.address,
           scope: recipientAddress,
@@ -606,7 +599,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
 
             await expect(
               db.markNoteAuthoritativeByReceipt({
-                noteIndex: incomingNote.noteIndex,
+                noteHashInner: incomingNote.noteHashInner,
               }),
             ).rejects.toThrow("ECDSA P256 signature verification failed")
           } finally {
@@ -644,7 +637,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
 
             await expect(
               db.markNoteAuthoritativeByReceipt({
-                noteIndex: incomingNote.noteIndex,
+                noteHashInner: incomingNote.noteHashInner,
               }),
             ).rejects.toThrow("Amount mismatch")
           } finally {
@@ -682,7 +675,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
 
             await expect(
               db.markNoteAuthoritativeByReceipt({
-                noteIndex: incomingNote.noteIndex,
+                noteHashInner: incomingNote.noteHashInner,
               }),
             ).rejects.toThrow("Receipt not found")
           } finally {
@@ -722,7 +715,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
 
             await expect(
               db.markNoteAuthoritativeByReceipt({
-                noteIndex: incomingNote.noteIndex,
+                noteHashInner: incomingNote.noteHashInner,
               }),
             ).rejects.toThrow("recipientUserId mismatch")
           } finally {
@@ -747,7 +740,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
 
             await expect(
               db.markNoteAuthoritativeByReceipt({
-                noteIndex: incomingNote.noteIndex,
+                noteHashInner: incomingNote.noteHashInner,
               }),
             ).rejects.toThrow("Receipt not found")
           } finally {
@@ -758,10 +751,10 @@ describe("LocalLedgerDb integration (on-chain)", () => {
       )
 
       // -----------------------------------------------------------------
-      // F6. Non-existent noteIndex → "Note not found in NoteSource"
+      // F6. Non-existent noteHashInner → "Note not found in NoteSource"
       // -----------------------------------------------------------------
       it(
-        "rejects annotation when noteIndex does not exist in PXE",
+        "rejects annotation when noteHashInner does not exist in PXE",
         async () => {
           const failStore = await AztecIndexedDBStore.open(logger, "fail-no-note", true)
           try {
@@ -772,7 +765,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
 
             await expect(
               db.markNoteAuthoritativeByReceipt({
-                noteIndex: 999999n,
+                noteHashInner: "0xnonexistent",
               }),
             ).rejects.toThrow("Note not found in NoteSource")
           } finally {
@@ -795,7 +788,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
               token: token.address,
             })
 
-            await db.markNoteAuthoritativeDeposit({ noteIndex: incomingNote.noteIndex })
+            await db.markNoteAuthoritativeDeposit({ noteHashInner: incomingNote.noteHashInner })
 
             const receipt = {
               noteHashInner: decoded.noteHashInner.toString(),
@@ -812,7 +805,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
 
             await expect(
               db.markNoteAuthoritativeByReceipt({
-                noteIndex: incomingNote.noteIndex,
+                noteHashInner: incomingNote.noteHashInner,
               }),
             ).rejects.toThrow("Note already annotated")
           } finally {
@@ -832,7 +825,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
     async () => {
       const freshStore = await AztecIndexedDBStore.open(logger, "fresh-ledger", true)
       try {
-        const noteSource = new PxeDataSource(recipientWallet.pxe)
+        const noteSource = new PxeDataSource(recipientWallet.pxe, recipientWallet.pxe.noteStore)
         const db = new LocalLedgerDb(freshStore, noteSource, {
           scope: recipientAddress,
           token: token.address,
@@ -859,7 +852,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
     }
 
     beforeAll(async () => {
-      senderNoteSource = new PxeDataSource(senderWallet.pxe)
+      senderNoteSource = new PxeDataSource(senderWallet.pxe, senderWallet.pxe.noteStore)
       const senderEvents = await senderNoteSource.getSenderChangeEvents({
         contractAddress: token.address,
         fromBlock: transferBlockNumber,
@@ -948,7 +941,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
           )
           expect(changeNote).toBeDefined()
 
-          await db.markNoteAuthoritativeDeposit({ noteIndex: changeNote!.noteIndex })
+          await db.markNoteAuthoritativeDeposit({ noteHashInner: changeNote!.noteHashInner })
 
           await expect(
             db.markChangeNoteAuthoritativeBySenderChangeEvent({
@@ -1139,7 +1132,7 @@ describe("LocalLedgerDb integration (on-chain)", () => {
 
         // PxeDataSource filters sentinel events (all-zero senderPubKey),
         // so no real SenderChangeEvent should be visible for this transfer.
-        const noteSource = new PxeDataSource(senderWallet.pxe)
+        const noteSource = new PxeDataSource(senderWallet.pxe, senderWallet.pxe.noteStore)
         const senderEvents = await noteSource.getSenderChangeEvents({
           contractAddress: token.address,
           fromBlock: zcReceipt.blockNumber!,
