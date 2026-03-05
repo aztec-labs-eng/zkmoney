@@ -103,7 +103,7 @@ describe("Alpha Account: entrypoint_setup", () => {
       expect(tx.status).toBe(TxStatus.CHECKPOINTED)
 
       // Mark as initialized for subsequent tests
-      alphaAccount.setInitialized(true)
+
     },
     TIMEOUT,
   )
@@ -135,7 +135,7 @@ describe("Alpha Account: entrypoint", () => {
         .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
         .send({ from: alphaAccount.getAddress() })
 
-      alphaAccount.setInitialized(true)
+
     },
     TIMEOUT,
   )
@@ -225,7 +225,7 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
       const tx = await depositCall.send(options)
       expect(tx.status).toBe(TxStatus.CHECKPOINTED)
 
-      alphaAccount.setInitialized(true)
+
     },
     TIMEOUT,
   )
@@ -260,7 +260,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
         .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
         .send({ from: alphaAccount.getAddress() })
 
-      alphaAccount.setInitialized(true)
+
 
       depositContract = await deployDepositContract(obsidionWallet, deployer.getAddress())
     },

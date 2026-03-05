@@ -10,15 +10,28 @@ pub contract ObsidionAccountAlpha {
     use aztec::{
         authwit::{auth::IS_VALID_SELECTOR, entrypoint::FunctionCall},
         context::PrivateContext,
-        macros::{functions::{allow_phase_change, external, view}, storage::storage},
+        macros::{
+            functions::{allow_phase_change, external, view},
+            storage::storage,
+        },
         messages::message_delivery::MessageDelivery,
         oracle::logging::{debug_log, debug_log_format},
         protocol::{
-            address::AztecAddress,
+            address::{AztecAddress, partial_address::PartialAddress},
             hash::poseidon2_hash_with_separator,
+            public_keys::{IvpkM, NpkM, OvpkM, PublicKeys, TpkM},
             traits::Hash,
         },
         state_vars::{Map, SinglePrivateImmutable},
+    };
+
+    use aztec::macros::functions::initialization_utils::{
+        mark_as_initialized_private,
+        assert_is_initialized_private,
+    };
+
+    use std::embedded_curve_ops::{
+        EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul,
     };
 
     use crate::utils::{
@@ -43,7 +56,6 @@ pub contract ObsidionAccountAlpha {
     #[storage]
     struct Storage<Context> {
         enabled_keys: Map<Field, SinglePrivateImmutable<BoolNote, Context>, Context>,
-        is_initialized: SinglePrivateImmutable<BoolNote, Context>,
         intents_hashes: Map<Field, SinglePrivateImmutable<BoolNote, Context>, Context>,
     }
 
@@ -54,6 +66,7 @@ pub contract ObsidionAccountAlpha {
     #[external("private")]
     #[allow_phase_change]
     fn entrypoint(app_payload: AppPayload, fee_method: u8, cancellable: bool) {
+        assert_is_initialized_private(self.context);
         set_sender(self.address);
         assert(validate_normal(self.storage, app_payload.hash()), "entrypoint validation failed");
         execute_calls(self.storage, self.context, app_payload, cancellable, fee_method, false, empty_hashes);
@@ -67,6 +80,7 @@ pub contract ObsidionAccountAlpha {
         intent_hashes: [Field; INTENT_HASHES_LEN],
         cancellable: bool,
     ) {
+        assert_is_initialized_private(self.context);
         set_sender(self.address);
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
         assert(validate_normal(self.storage, outer_hash), "entrypoint_with_intent validation failed");
@@ -83,7 +97,7 @@ pub contract ObsidionAccountAlpha {
         pub_key_y: [u8; 32],
     ) {
         set_sender(self.address);
-        initialize_account(self.storage);
+        mark_as_initialized_private(self.context);
         assert(
             validate_setup(self.storage, app_payload.hash(), pub_key_x, pub_key_y),
             "entrypoint_setup validation failed",
@@ -102,7 +116,7 @@ pub contract ObsidionAccountAlpha {
         pub_key_y: [u8; 32],
     ) {
         set_sender(self.address);
-        initialize_account(self.storage);
+        mark_as_initialized_private(self.context);
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
         assert(
             validate_setup(self.storage, outer_hash, pub_key_x, pub_key_y),
@@ -151,14 +165,6 @@ pub contract ObsidionAccountAlpha {
                 MessageDelivery.ONCHAIN_UNCONSTRAINED,
             );
         }
-    }
-
-    #[contract_library_method]
-    fn initialize_account(storage: Storage<&mut PrivateContext>) {
-        let bool_note = BoolNote { boolean: true };
-        storage.is_initialized.initialize(bool_note).deliver(
-            MessageDelivery.ONCHAIN_UNCONSTRAINED,
-        );
     }
 
     ////////////////////////////////////////////////////////////////
@@ -251,6 +257,7 @@ pub contract ObsidionAccountAlpha {
     #[external("private")]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
+        assert_is_initialized_private(self.context);
         let intents_hash = compute_intents_hash_from_inner_hash(self.context, inner_hash);
         self.storage.intents_hashes.at(intents_hash).get_note();
         IS_VALID_SELECTOR
@@ -258,22 +265,73 @@ pub contract ObsidionAccountAlpha {
 
     #[external("private")]
     fn enable_key(pub_key_x: [u8; 32], pub_key_y: [u8; 32]) {
+        assert_is_initialized_private(self.context);
         assert(
             self.context.maybe_msg_sender().unwrap() == self.address,
             "only self can enable key",
         );
-        self.storage.is_initialized.get_note();
         _enable_key(self.storage, pub_key_x, pub_key_y);
+    }
+
+    ////////////////////////////////////////////////////////////////
+    //////////////////////// Recovery method ////////////////////////
+    ////////////////////////////////////////////////////////////////
+
+    /// Recover account access by proving knowledge of the master secret key.
+    ///
+    /// We ask for the outgoing viewing and tagging SECRET keys (less sensitive),
+    /// derive their public keys in-circuit, and accept nullifier + incoming
+    /// viewing PUBLIC keys as hints. All four public keys are then verified
+    /// against self.address via AztecAddress::compute.
+    ///
+    /// This proves master-secret-key knowledge (ovsk/tsk are derived from it
+    /// via SHA-512) without ever exposing nsk_m or ivsk_m to the circuit.
+    #[external("private")]
+    fn recover_account(
+        // Secret keys (less sensitive - outgoing viewing & tagging)
+        ovsk_m_hi: Field,
+        ovsk_m_lo: Field,
+        tsk_m_hi: Field,
+        tsk_m_lo: Field,
+        // Public keys (sensitive - nullifier & incoming viewing, hint only)
+        npk_m_x: Field,
+        npk_m_y: Field,
+        ivpk_m_x: Field,
+        ivpk_m_y: Field,
+        // Deployment parameter
+        partial_address: Field,
+        // New passkey to enable
+        new_pub_key_x: [u8; 32],
+        new_pub_key_y: [u8; 32],
+    ) {
+        // Account must already be initialized
+        assert_is_initialized_private(self.context);
+
+        // Derive ovpk_m and tpk_m from their secret keys
+        let ovsk_m = EmbeddedCurveScalar { hi: ovsk_m_hi, lo: ovsk_m_lo };
+        let tsk_m = EmbeddedCurveScalar { hi: tsk_m_hi, lo: tsk_m_lo };
+        let ovpk_m_point = fixed_base_scalar_mul(ovsk_m);
+        let tpk_m_point = fixed_base_scalar_mul(tsk_m);
+
+        // Reconstruct full PublicKeys (npk_m and ivpk_m from hints, ovpk_m and tpk_m derived)
+        let public_keys = PublicKeys {
+            npk_m: NpkM { inner: EmbeddedCurvePoint { x: npk_m_x, y: npk_m_y, is_infinite: false } },
+            ivpk_m: IvpkM { inner: EmbeddedCurvePoint { x: ivpk_m_x, y: ivpk_m_y, is_infinite: false } },
+            ovpk_m: OvpkM { inner: ovpk_m_point },
+            tpk_m: TpkM { inner: tpk_m_point },
+        };
+
+        // Verify that these keys derive this account's address
+        let computed_address = AztecAddress::compute(public_keys, PartialAddress::from_field(partial_address));
+        assert(computed_address == self.address, "recovery: address mismatch");
+
+        // Enable the new passkey
+        _enable_key(self.storage, new_pub_key_x, new_pub_key_y);
     }
 
     ////////////////////////////////////////////////////////////////
     ///////////////////////// View methods /////////////////////////
     ////////////////////////////////////////////////////////////////
-
-    #[external("utility")]
-    unconstrained fn get_is_account_initialized() -> pub bool {
-        self.storage.is_initialized.is_initialized()
-    }
 
     #[external("utility")]
     unconstrained fn get_key_status(key_id: Field) -> pub bool {

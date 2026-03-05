@@ -95,18 +95,15 @@ export class ObsidionAccountAlphaTestContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'enabled_keys' | 'is_initialized' | 'intents_hashes'> {
+  public static get storage(): ContractStorageLayout<'enabled_keys' | 'intents_hashes'> {
       return {
         enabled_keys: {
       slot: new Fr(1n),
     },
-is_initialized: {
-      slot: new Fr(2n),
-    },
 intents_hashes: {
-      slot: new Fr(3n),
+      slot: new Fr(2n),
     }
-      } as ContractStorageLayout<'enabled_keys' | 'is_initialized' | 'intents_hashes'>;
+      } as ContractStorageLayout<'enabled_keys' | 'intents_hashes'>;
     }
     
 
@@ -128,9 +125,6 @@ intents_hashes: {
     /** entrypoint_with_intent(app_payload: struct, fee_method: integer, intent_hashes: array, cancellable: boolean) */
     entrypoint_with_intent: ((app_payload: { function_calls: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }[], tx_nonce: FieldLike }, fee_method: (bigint | number), intent_hashes: FieldLike[], cancellable: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** get_is_account_initialized() */
-    get_is_account_initialized: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
     /** get_key_status(key_id: field) */
     get_key_status: ((key_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
@@ -139,6 +133,9 @@ intents_hashes: {
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** recover_account(ovsk_m_hi: field, ovsk_m_lo: field, tsk_m_hi: field, tsk_m_lo: field, npk_m_x: field, npk_m_y: field, ivpk_m_x: field, ivpk_m_y: field, partial_address: field, new_pub_key_x: array, new_pub_key_y: array) */
+    recover_account: ((ovsk_m_hi: FieldLike, ovsk_m_lo: FieldLike, tsk_m_hi: FieldLike, tsk_m_lo: FieldLike, npk_m_x: FieldLike, npk_m_y: FieldLike, ivpk_m_x: FieldLike, ivpk_m_y: FieldLike, partial_address: FieldLike, new_pub_key_x: (bigint | number)[], new_pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state() */
     sync_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

@@ -18,6 +18,9 @@ import {
   IntentInnerHash,
 } from "@aztec/aztec.js/authorization"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+
+export type InitializationChecker = (address: AztecAddress) => Promise<boolean>
 
 /**
  * Alpha account implementation.
@@ -36,6 +39,7 @@ export class ObsidionAccount implements Account {
     private manager: ObsidionAccountContractManager,
     authProvider: AlphaAuthProvider,
     nodeInfo: Pick<NodeInfo, "l1ChainId" | "rollupVersion">,
+    private checkInitialized?: InitializationChecker,
   ) {
     this.chainId = new Fr(nodeInfo.l1ChainId)
     this.version = new Fr(nodeInfo.rollupVersion)
@@ -73,17 +77,17 @@ export class ObsidionAccount implements Account {
     return this.entrypoint.wrapExecutionPayload(exec, options)
   }
 
-  public async getIsInitializedCached(): Promise<boolean> {
-    if (this.isInitializedCache === null || this.isInitializedCache === false) {
-      // For alpha, we don't have a contract service to query.
-      // The caller should set this via setInitialized() after checking.
-      return this.isInitializedCache ?? false
+  public async getIsInitialized(): Promise<boolean> {
+    if (this.isInitializedCache === true) {
+      return true
     }
-    return this.isInitializedCache
-  }
 
-  public setInitialized(value: boolean): void {
-    this.isInitializedCache = value
+    if (this.checkInitialized) {
+      this.isInitializedCache = await this.checkInitialized(this.getAddress())
+      return this.isInitializedCache
+    }
+
+    return this.isInitializedCache ?? false
   }
 
   public createTxExecutionRequest(
@@ -95,14 +99,13 @@ export class ObsidionAccount implements Account {
     return (async () => {
       await this.manager.ensureContractRegistered()
 
-      const isInitialized = await this.getIsInitializedCached()
+      const isInitialized = await this.getIsInitialized()
       const isSetup = !isInitialized
 
       let setupParams: AlphaSetupParams | undefined
       if (isSetup) {
         const [pubkeyX, pubkeyY] = await this.currentAuthProvider.getPubkeys()
         setupParams = { pubkeyX, pubkeyY }
-        this.isInitializedCache = true
       }
 
       return this.entrypoint.createTxExecutionRequest(exec, gasSettings, chainInfo, {

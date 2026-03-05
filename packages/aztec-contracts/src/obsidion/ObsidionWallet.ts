@@ -6,7 +6,6 @@ import {
   getFPCContractName,
 } from "../services/contractService/index.js"
 import { ContractName } from "../services/contractService/types.js"
-import { publishContractClass } from "@aztec/aztec.js/deployment"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
@@ -102,6 +101,13 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
+  protected createInitializationChecker() {
+    return async (address: AztecAddress) => {
+      const metadata = await this.getContractMetadata(address)
+      return metadata.isContractInitialized
+    }
+  }
+
   async createObsidionAccount(
     secretKey: Fr,
     authProvider: AlphaAuthProvider,
@@ -121,6 +127,7 @@ export class ObsidionWallet extends BaseWallet {
       accountContractManager,
       authProvider,
       await this.node.getNodeInfo(),
+      this.createInitializationChecker(),
     )
 
     this.addAccount(accountContractManager.address, obsidionAccount)
@@ -166,11 +173,8 @@ export class ObsidionWallet extends BaseWallet {
           accountContractManager,
           authProvider,
           await this.node.getNodeInfo(),
+          this.createInitializationChecker(),
         )
-
-        if (options.completeAddress) {
-          obsidionAccount.setInitialized(true)
-        }
 
         this.addAccount(accountContractManager.address, obsidionAccount)
 
@@ -244,29 +248,6 @@ export class ObsidionWallet extends BaseWallet {
       alias: account.getAddress().toString(),
       item: account.getAddress(),
     }))
-  }
-
-  public async getDeployPayloadPromise(secretKey: Fr): Promise<ExecutionPayload | undefined> {
-    const accountContractManager = await ObsidionAccountContractManager.create(
-      secretKey,
-      await this.getContractManagerOptions(),
-    )
-    const instance = await accountContractManager.getContractInstance()
-    const contractClassFromNode = await this.node.getContractClass(instance.currentContractClassId)
-
-    const payloads: ExecutionPayload[] = []
-
-    if (contractClassFromNode === undefined) {
-      const artifact = accountContractManager.getContractArtifact()
-      const classRegister = await publishContractClass(this, artifact)
-      payloads.push(await classRegister.request())
-    }
-
-    if (payloads.length > 0) {
-      return mergeExecutionPayloads(payloads)
-    }
-
-    return undefined
   }
 
   async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
