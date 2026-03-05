@@ -51,6 +51,13 @@ export class TwitterPaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
+   * Get the L1 contract name for Twitter paylinks
+   */
+  getL1ContractName(): ContractName {
+    return DEFAULT_CONTRACTS.l1TwitterTLS
+  }
+
+  /**
    * Get constructor arguments for twitter_tls contract
    * Does NOT include registry_address (not needed for Twitter zkTLS)
    */

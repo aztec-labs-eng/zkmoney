@@ -133,9 +133,10 @@ describe("L1 Bridge", () => {
 
   describe("Constants", () => {
     it("should have correct constant secret hash", () => {
-      // CONSTANT_SECRET_HASH is sha256ToField(abi.encode(0))
+      // CONSTANT_SECRET_HASH is poseidon2Hash([Fr.ZERO], DomainSeparator.SECRET_HASH)
+      // Poseidon2 output is not sha256-truncated so top byte is not guaranteed to be 0x00
       expect(CONSTANT_SECRET_HASH).toMatch(/^0x[a-fA-F0-9]{64}$/)
-      expect(CONSTANT_SECRET_HASH.slice(2, 4)).toBe("00") // Field-compatible
+      expect(CONSTANT_SECRET_HASH).toBe("0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250")
     })
   })
 

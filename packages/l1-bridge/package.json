@@ -11,6 +11,22 @@
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./derivation": {
+      "import": "./dist/derivation.js",
+      "types": "./dist/derivation.d.ts"
+    },
+    "./hash": {
+      "import": "./dist/hash.js",
+      "types": "./dist/hash.d.ts"
+    },
+    "./authorization": {
+      "import": "./dist/authorization.js",
+      "types": "./dist/authorization.d.ts"
+    },
+    "./constants": {
+      "import": "./dist/constants.js",
+      "types": "./dist/constants.d.ts"
+    },
     "./contracts": {
       "import": "./dist/contracts/index.js",
       "types": "./dist/contracts/index.d.ts"

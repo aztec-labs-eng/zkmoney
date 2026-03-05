@@ -91,7 +91,7 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
       ["BenchToken", "BT", 9, senderAddress, senderAddress],
       "constructor_with_minter",
     )
-    wonderlandToken = (await wDeploy.send(sendOpts).deployed()) as TokenContract
+    wonderlandToken = (await wDeploy.send(sendOpts)) as TokenContract
 
     await (wonderlandToken.methods as any)
       .mint_to_private(senderAddress, MINT_AMOUNT)
@@ -110,9 +110,9 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
       9,
       senderAddress,
     )
-    obsidionToken = await oDeploy.send(sendOpts).deployed()
+    obsidionToken = await oDeploy.send(sendOpts)
 
-    await obsidionToken.methods.mint_to_private(senderAddress, MINT_AMOUNT).send(sendOpts).wait()
+    await obsidionToken.methods.mint_to_private(senderAddress, MINT_AMOUNT, 0).send(sendOpts)
 
     logger.info(`Obsidion token: ${obsidionToken.address}`)
   }, TIMEOUT)

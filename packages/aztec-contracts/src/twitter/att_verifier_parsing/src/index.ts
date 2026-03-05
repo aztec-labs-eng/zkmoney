@@ -1,4 +1,4 @@
-import { keccak_256 } from "@noble/hashes/sha3"
+import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import {
   encodePacked,
   parseSignature,
@@ -38,7 +38,7 @@ export function parseHashingData(
 
   // Step 1: Encode and hash the attestation
   const packedArr = encodePacked(publicData.attestation)
-  const msgHash = keccak_256(new Uint8Array(packedArr))
+  const msgHash = keccak256(Buffer.from(new Uint8Array(packedArr)))
   const hash = Array.from(msgHash)
 
   // Step 2: Parse signature and recover public key

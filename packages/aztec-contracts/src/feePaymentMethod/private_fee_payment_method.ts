@@ -1,17 +1,11 @@
-import { ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Fr } from "@aztec/foundation/curves/bn254"
-import {
-  type FunctionAbi,
-  FunctionCall,
-  FunctionSelector,
-  FunctionType,
-  decodeFromAbi,
-} from "@aztec/stdlib/abi"
+import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { GasSettings } from "@aztec/stdlib/gas"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
+import { fetchAcceptedAsset } from "./fetchAsset.js"
 
 // We have this version as im often getting the error about no return values for get_accepted_asset.
 
@@ -53,72 +47,14 @@ export class PrivateFeePaymentMethod implements FeePaymentMethod {
    */
   async getAsset(): Promise<AztecAddress> {
     if (!this.assetPromise) {
-      this.assetPromise = this.fetchAcceptedAsset().catch((error) => {
-        this.assetPromise = null
-        throw error
-      })
-    }
-    return this.assetPromise
-  }
-
-  private async fetchAcceptedAsset(): Promise<AztecAddress> {
-    const abi = {
-      name: "get_accepted_asset",
-      functionType: FunctionType.PRIVATE,
-      isOnlySelf: false,
-      isStatic: false,
-      parameters: [],
-      returnTypes: [
-        {
-          kind: "struct",
-          path: "aztec::protocol::address::aztec_address::AztecAddress",
-          fields: [
-            {
-              name: "inner",
-              type: {
-                kind: "field",
-              },
-            },
-          ],
+      this.assetPromise = fetchAcceptedAsset(this.wallet, this.paymentContract, this.sender).catch(
+        (error) => {
+          this.assetPromise = null
+          throw error
         },
-      ],
-      errorTypes: {},
-      isInitializer: false,
-    } as FunctionAbi
-
-    const interaction = new ContractFunctionInteraction(this.wallet, this.paymentContract, abi, [])
-
-    const executionPayload = await interaction.request()
-    const simulatedTx = await this.wallet.simulateTx(executionPayload, {
-      from: this.sender,
-      skipFeeEnforcement: true,
-    })
-
-    const privateReturnValues = simulatedTx.getPrivateReturnValues()
-    const requiredLength = 1
-
-    let rawReturnValues: Fr[] | undefined
-    if ((privateReturnValues.values?.length ?? 0) >= requiredLength) {
-      rawReturnValues = privateReturnValues.values
-    } else {
-      const nested = privateReturnValues.nested
-      for (let i = 0; nested && i < nested.length; i++) {
-        const values = nested[i]?.values
-        if (values && values.length >= requiredLength) {
-          rawReturnValues = values
-          break
-        }
-      }
-    }
-
-    if (!rawReturnValues || rawReturnValues.length < requiredLength) {
-      throw new Error(
-        "Simulation returned no private return values for get_accepted_asset. " +
-          "When the call is routed through an account contract, return values may be at a different nested index.",
       )
     }
-
-    return decodeFromAbi(abi.returnTypes, rawReturnValues) as AztecAddress
+    return this.assetPromise
   }
 
   getFeePayer(): Promise<AztecAddress> {

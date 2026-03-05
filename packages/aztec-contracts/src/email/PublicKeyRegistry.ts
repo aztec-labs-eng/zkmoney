@@ -36,7 +36,6 @@ export class PublicKeyRegistry {
     // Compute Barrett reduction parameter
     const barrettParam = computeBarrettReductionParameter(modulus, NUM_BITS)
     const limbs = splitInto120BitLimbs(barrettParam, NUM_BITS)
-    console.log("limbs: ", limbs.length)
     return limbs.map((limb) => "0x" + limb.toString(16))
   }
 

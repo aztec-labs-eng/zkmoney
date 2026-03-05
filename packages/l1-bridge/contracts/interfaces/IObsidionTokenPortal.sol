@@ -52,7 +52,7 @@ interface IObsidionTokenPortal {
      * @dev Only callable by admin. Clears adminOverride.
      * @param _newL2Bridge The L2 bridge contract address on the new rollup
      */
-    function unpauseAndConfigure(bytes32 _newL2Bridge) external;
+    function unpauseAndConfigureNewRollupAddresses(bytes32 _newL2Bridge) external;
 
     /**
      * @notice Transfer admin to a new address

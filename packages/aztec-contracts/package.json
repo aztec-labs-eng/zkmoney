@@ -59,6 +59,7 @@
     "zod": "3.23.8"
   },
   "devDependencies": {
+    "@obsidion/bridge-relayer": "workspace:*",
     "@obsidion/fees-service": "workspace:*",
     "@types/jsonwebtoken": "^9.0.10",
     "@types/lodash-es": "^4.17.12",

@@ -216,9 +216,9 @@ describe("LocalLedgerDb", () => {
     }
 
     await db.upsertReceipt(receipt)
-    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
-      "ECDSA P256 signature verification failed",
-    )
+    await expect(
+      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+    ).rejects.toThrow("ECDSA P256 signature verification failed")
 
     const balances = await db.computeBalances()
     expect(balances.authoritativeSpendable).toBe(0n)
@@ -245,9 +245,9 @@ describe("LocalLedgerDb", () => {
     })
     await db.upsertReceipt(receipt)
 
-    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
-      "Receipt not found",
-    )
+    await expect(
+      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+    ).rejects.toThrow("Receipt not found")
   })
 
   it("marks a deposit note as authoritative by caller intent", async () => {
@@ -344,9 +344,9 @@ describe("LocalLedgerDb", () => {
     })
     await scopedDb.upsertReceipt(receipt)
 
-    await expect(scopedDb.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
-      "recipientUserId mismatch",
-    )
+    await expect(
+      scopedDb.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+    ).rejects.toThrow("recipientUserId mismatch")
   })
 
   it("rejects receipt when amount does not match note", async () => {
@@ -368,9 +368,9 @@ describe("LocalLedgerDb", () => {
     })
     await db.upsertReceipt(receipt)
 
-    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
-      "Amount mismatch",
-    )
+    await expect(
+      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+    ).rejects.toThrow("Amount mismatch")
   })
 
   it("rejects receipt with inconsistent senderKeyHash", async () => {
@@ -411,24 +411,24 @@ describe("LocalLedgerDb", () => {
 
     await db.upsertReceipt(receipt)
 
-    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
-      "pubkey ↔ senderKeyHash consistency check failed",
-    )
+    await expect(
+      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+    ).rejects.toThrow("pubkey ↔ senderKeyHash consistency check failed")
   })
 
   it("throws when receipt does not exist", async () => {
     const note = makeNote()
     noteSource.addNote(note)
 
-    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
-      "Receipt not found",
-    )
+    await expect(
+      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+    ).rejects.toThrow("Receipt not found")
   })
 
   it("throws when note does not exist in NoteSource", async () => {
-    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: "0xnonexistent" })).rejects.toThrow(
-      "Note not found in NoteSource",
-    )
+    await expect(
+      db.markNoteAuthoritativeByReceipt({ noteHashInner: "0xnonexistent" }),
+    ).rejects.toThrow("Note not found in NoteSource")
   })
 
   it("rejects annotating a note that already has a non-receipt annotation", async () => {
@@ -453,9 +453,9 @@ describe("LocalLedgerDb", () => {
     })
     await db.upsertReceipt(receipt)
 
-    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).rejects.toThrow(
-      "Note already annotated",
-    )
+    await expect(
+      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+    ).rejects.toThrow("Note already annotated")
   })
 
   it("silently succeeds when re-annotating the same note with receipt provenance", async () => {
@@ -480,7 +480,9 @@ describe("LocalLedgerDb", () => {
 
     await db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })
 
-    await expect(db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })).resolves.toBeUndefined()
+    await expect(
+      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+    ).resolves.toBeUndefined()
   })
 
   it("deduplicates noteHashInner in authoritativeSpendable", async () => {

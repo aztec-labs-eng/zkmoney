@@ -23,7 +23,7 @@ import {
   ObsidionWalletTest,
 } from "../../src"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import { computeNonce, JwtInput, prepareJwtFromProvider, PublicKeyRegistry } from "../../src/email"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -68,7 +68,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
   let wallet: ObsidionWalletTest
   let node: AztecNode
   let emailRegistryContract: EmailRegistryContract
-  let deployerAccount: AccountWithSecretKey
+  let deployerAccount: BaseAccount
   let jwt: string
   let jwt3: string
   let publicKeyRegistry: PublicKeyRegistry
@@ -147,7 +147,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
     // Initialize EmailRegistryService - no options needed, uses getDefaultSendOptions internally
     emailRegistryService = new EmailRegistryService(
       wallet,
-      deployerAccount,
+      deployerAccount as unknown as BaseAccount,
       BACKEND_URL,
       [GOOGLE_CLIENT_ID, APPLE_AUD],
       networkID.toString(),
@@ -163,7 +163,12 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
 
     // Process JWT tokens
     publicKeyRegistry = new PublicKeyRegistry()
-    const processedJwt1 = await prepareJwtFromProvider(jwt, obsidionJwt1Preimage, publicKeyRegistry, "google")
+    const processedJwt1 = await prepareJwtFromProvider(
+      jwt,
+      obsidionJwt1Preimage,
+      publicKeyRegistry,
+      "google",
+    )
     const processedJwt3Result = await prepareJwtFromProvider(
       jwt3,
       obsidionJwt3Preimage,

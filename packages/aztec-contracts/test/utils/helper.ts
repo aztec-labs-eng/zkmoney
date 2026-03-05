@@ -200,6 +200,7 @@ export const compBigIntArrayAndBuffer = (bgArray: bigint[], buffer: Buffer) => {
 export async function deployTestToken(
   adminWallet: ObsidionWalletTest,
   adminAddress: AztecAddress,
+  minterAddress: AztecAddress,
   recipientAddress: AztecAddress,
   initialAdminBalance: bigint,
   logger?: Logger,
@@ -220,7 +221,7 @@ export async function deployTestToken(
   const deployment = Contract.deploy(
     adminWallet,
     tokenArtifact,
-    [name, symbol, decimals, adminAddress, adminAddress],
+    [name, symbol, decimals, minterAddress, adminAddress],
     "constructor_with_minter",
   )
 

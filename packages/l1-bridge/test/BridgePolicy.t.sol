@@ -6,6 +6,24 @@ import {BridgePolicy} from "../contracts/BridgePolicy.sol";
 import {ObsidionTokenPortal} from "../contracts/ObsidionTokenPortal.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
+library DataStructures {
+    struct L2Actor {
+        bytes32 actor;
+        uint256 version;
+    }
+
+    struct L1Actor {
+        address actor;
+        uint256 chainId;
+    }
+
+    struct L2ToL1Msg {
+        L2Actor sender;
+        L1Actor recipient;
+        bytes32 content;
+    }
+}
+
 // Mock ERC20 token for testing
 contract MockERC20 is IERC20 {
     string public name = "Mock Token";
@@ -55,17 +73,28 @@ contract MockRegistry {
     }
 }
 
+// Mock Outbox for testing
+contract MockOutbox {
+    function consume(DataStructures.L2ToL1Msg memory, uint256, uint256, bytes32[] calldata) external {}
+}
+
 // Mock Rollup for testing
 contract MockRollup {
     MockInbox public inbox;
+    MockOutbox public outbox;
     uint256 public version = 1;
 
     constructor() {
         inbox = new MockInbox();
+        outbox = new MockOutbox();
     }
 
     function getInbox() external view returns (MockInbox) {
         return inbox;
+    }
+
+    function getOutbox() external view returns (MockOutbox) {
+        return outbox;
     }
 
     function getVersion() external view returns (uint256) {
@@ -86,13 +115,6 @@ contract MockInbox {
         messageCount++;
         emit L2MessageSent(_recipient.actor, _recipient.version, _content, _secretHash);
         return (keccak256(abi.encode(_recipient, _content, _secretHash)), messageCount - 1);
-    }
-}
-
-library DataStructures {
-    struct L2Actor {
-        bytes32 actor;
-        uint256 version;
     }
 }
 

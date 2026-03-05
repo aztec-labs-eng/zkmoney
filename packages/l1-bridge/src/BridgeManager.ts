@@ -84,6 +84,8 @@ export interface SweepResult {
   recipientHash: `0x${string}`;
   /** L1→L2 message leaf index (needed for L2 claim) */
   messageLeafIndex: bigint;
+  /** The message hash (key) emitted by the inbox — use to verify L2 hash computation */
+  messageKey: `0x${string}`;
   /** Transaction hash of the sweep tx */
   txHash: `0x${string}`;
 }
@@ -307,11 +309,14 @@ export class BridgeManager {
 
     const event = portalLogs[0];
 
+    console.log(`[BridgeManager] DepositToAztec raw args:`, JSON.stringify(event.args, (_, v) => typeof v === 'bigint' ? v.toString() : v))
+
     return {
       eoaAddress,
       amount: event.args.amount,
       recipientHash: event.args.recipientHash,
       messageLeafIndex: event.args.index,
+      messageKey: event.args.key,
       txHash,
     };
   }

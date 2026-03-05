@@ -158,7 +158,8 @@ describe("Integration: CEX-style L1 Deposit Flow", () => {
     }
 
     // Create mock recipient address
-    mockAztecRecipient = AztecAddress.fromString("0x" + "ab".repeat(32))
+    const addressField = Fr.fromBufferReduce(Buffer.from("0x" + "ab".repeat(32), "hex"))
+    mockAztecRecipient = AztecAddress.fromField(addressField)
 
     console.log("\n" + "=".repeat(60))
     console.log("DEPLOYING L1 CONTRACTS")

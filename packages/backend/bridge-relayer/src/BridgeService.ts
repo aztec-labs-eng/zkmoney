@@ -9,6 +9,8 @@
 
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
+import { deriveKeys } from "@aztec/aztec.js/keys"
+import { getContractInstanceFromInstantiationParams } from "@aztec/aztec.js/contracts"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 import {
   BridgeManager,
@@ -18,7 +20,8 @@ import {
   type BridgeManagerConfig,
 } from "@obsidion/l1-bridge"
 import { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "./L2Claimer.js"
-import { ServiceContractBase, ObsidionTokenBridgeContract } from "@obsidion/sdk"
+import { L1Withdrawer, type L1WithdrawerConfig } from "./L1Withdrawer.js"
+import { ServiceContractBase, ObsidionTokenBridgeContract, type ContractName } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -26,6 +29,7 @@ import type { TxReceipt } from "@aztec/stdlib/tx"
 import type { Chain } from "viem"
 import type { BridgeResult, UserRegistration } from "./types.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import type { FieldLike } from "@aztec/aztec.js/abi"
 
 /**
  * Configuration for BridgeService
@@ -90,6 +94,7 @@ export interface DeployL2BridgeParams {
 export class BridgeService extends ServiceContractBase {
   private bridgeManager: BridgeManager
   private l2Claimer?: L2Claimer
+  private l1Withdrawer?: L1Withdrawer
   private serviceLogger: Logger
   private serviceConfig: BridgeServiceConfig
   private adminAccount: BaseAccount
@@ -237,6 +242,57 @@ export class BridgeService extends ServiceContractBase {
   }
 
   /**
+   * Initialize the L1 Withdrawer using node info for outbox/rollup addresses.
+   *
+   * Called lazily on first use of withdrawFromL1.
+   */
+  private async initializeL1Withdrawer(): Promise<void> {
+    const nodeInfo = await (this.wallet as ObsidionWalletBackend).node.getNodeInfo()
+    const outboxAddress = nodeInfo.l1ContractAddresses.outboxAddress.toString() as `0x${string}`
+    const rollupAddress = nodeInfo.l1ContractAddresses.rollupAddress.toString() as `0x${string}`
+
+    const l1WithdrawerConfig: L1WithdrawerConfig = {
+      portalAddress: this.serviceConfig.l1Config.portalAddress,
+      tokenAddress: this.serviceConfig.l1Config.tokenAddress,
+      outboxAddress,
+      rollupAddress,
+      l1RpcUrl: this.serviceConfig.l1Config.l1RpcUrl,
+      relayerPrivateKey: this.serviceConfig.relayerPrivateKey,
+      l1Chain: this.serviceConfig.l1Chain,
+      timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
+      isSandbox: this.serviceConfig.isSandbox ?? true,
+    }
+
+    this.l1Withdrawer = new L1Withdrawer(
+      (this.wallet as ObsidionWalletBackend).node,
+      this.wallet as ObsidionWalletBackend,
+      this.adminAccount,
+      l1WithdrawerConfig,
+    )
+  }
+
+  /**
+   * Ensure the bridge and token contract artifacts are registered on the PXE.
+   *
+   * Must be called before processDeposit / claimPrivate so the PXE can resolve
+   * public_dispatch during transaction simulation.
+   */
+  async registerBridgeContracts(): Promise<void> {
+    console.log("[registerBridgeContracts] Ensuring contracts are registered on PXE...")
+    const bridgeAddress = await this.getContractAddress()
+    console.log(`[registerBridgeContracts] Bridge address: ${bridgeAddress.toString()}`)
+    await this.contractService.registerContractWithAddress(bridgeAddress, "obsidionTokenBridge")
+
+    if (this.tokenAddress) {
+      console.log(`[registerBridgeContracts] Token address: ${this.tokenAddress.toString()}`)
+      await this.contractService.registerContractWithAddress(this.tokenAddress, "USDC")
+    } else {
+      console.warn("[registerBridgeContracts] WARNING: tokenAddress is not set on BridgeService!")
+    }
+    console.log("[registerBridgeContracts] Done")
+  }
+
+  /**
    * Get the L2 bridge contract address
    */
   async getBridgeAddress(): Promise<AztecAddress> {
@@ -255,6 +311,39 @@ export class BridgeService extends ServiceContractBase {
    */
   getBridgeManager(): BridgeManager {
     return this.bridgeManager
+  }
+
+  /**
+   * Register a paylink contract on the relayer's PXE.
+   *
+   * Must be called before processDeposit when the recipient is a paylink contract,
+   * so the relayer's PXE can resolve the contract during the L2 claim.
+   *
+   * @param paylinkSecret - Secret used to derive the paylink's public keys
+   * @param constructorArgs - The same args passed to getContractInstanceFromInstantiationParams
+   */
+  async registerPaylinkContractBridge(
+    paylinkSecret: Fr,
+    constructorArgs: unknown[],
+    paylinkType: ContractName = "l1SendToEmail",
+  ): Promise<AztecAddress> {
+    const artifact = await this.contractService.getArtifactForContract(paylinkType)
+    const bridgeAddress = await this.getContractAddress()
+    const instance = await getContractInstanceFromInstantiationParams(artifact, {
+      constructorArgs,
+      salt: new Fr(0n),
+      publicKeys: (await deriveKeys(paylinkSecret)).publicKeys,
+      deployer: bridgeAddress,
+    })
+    console.log("instance paylink, bridge: ", instance.address.toString())
+    const register = await (this.wallet as ObsidionWalletBackend).registerContract(
+      instance,
+      artifact,
+      paylinkSecret,
+    )
+    console.log("register: ", register)
+    this.serviceLogger.info(`Registered paylink contract at: ${instance.address.toString()}`)
+    return instance.address
   }
 
   /**
@@ -344,6 +433,8 @@ export class BridgeService extends ServiceContractBase {
     this.serviceLogger.info(`Sweep complete: ${result.txHash}`)
     this.serviceLogger.info(`  Amount swept: ${result.amount}`)
     this.serviceLogger.info(`  Message leaf index: ${result.messageLeafIndex}`)
+    console.log(`[sweep] L1 message key (DepositToAztec.key): ${result.messageKey}`)
+    console.log(`[sweep] Message leaf index: ${result.messageLeafIndex}`)
 
     return result
   }
@@ -375,9 +466,24 @@ export class BridgeService extends ServiceContractBase {
    */
   async claimOnL2Private(
     params: ClaimParams,
+    commitment: FieldLike,
+    fromClaimable: bigint,
+    untilClaimable: bigint,
+    registryAddress: AztecAddress,
+    senderHash: FieldLike,
+    paylinkType: ContractName = "l1SendToEmail",
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<TxReceipt> {
-    return this.getL2Claimer().claimPrivate(params, feePaymentMethod)
+    return this.getL2Claimer().claimPrivate(
+      params,
+      commitment,
+      fromClaimable,
+      untilClaimable,
+      registryAddress,
+      senderHash,
+      paylinkType,
+      feePaymentMethod,
+    )
   }
 
   /**
@@ -392,6 +498,44 @@ export class BridgeService extends ServiceContractBase {
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<TxReceipt> {
     return this.getL2Claimer().claimPublic(params, feePaymentMethod)
+  }
+
+  // ===========================================================================
+  // L2→L1 Withdrawal Operations
+  // ===========================================================================
+
+  /**
+   * Finalize an L2→L1 withdrawal by consuming the outbox message on L1.
+   *
+   * Call this after a paylink claim() tx has been checkpointed. The relayer
+   * waits for the block to be proven, then submits the membership proof to
+   * ObsidionTokenPortal.withdraw() to release ERC20 to the L1 recipient.
+   *
+   * The withdrawal is permissionless (withCaller=false) so the relayer cannot
+   * redirect funds — they always go to the specified recipient.
+   *
+   * @param params.blockNumber - Block number of the claim tx
+   * @param params.amount - Amount of tokens to withdraw
+   * @param params.recipient - L1 recipient address
+   * @returns L1 transaction hash (or "0x" if portal doesn't return one)
+   */
+  async withdrawFromL1(params: {
+    blockNumber: number
+    amount: bigint
+    recipient: `0x${string}`
+  }): Promise<`0x${string}`> {
+    if (!this.l1Withdrawer) {
+      await this.initializeL1Withdrawer()
+    }
+
+    const bridgeAddress = await this.getContractAddress()
+
+    return this.l1Withdrawer!.withdrawToL1({
+      blockNumber: params.blockNumber,
+      amount: params.amount,
+      recipient: params.recipient,
+      l2BridgeAddress: bridgeAddress,
+    })
   }
 
   // ===========================================================================
@@ -416,15 +560,40 @@ export class BridgeService extends ServiceContractBase {
     recipient: AztecAddress,
     derivationIndex: bigint,
     claimPrivate: boolean = true,
+    commitment: FieldLike,
+    fromClaimable: bigint,
+    untilClaimable: bigint,
+    registryAddress: AztecAddress,
+    senderHash: FieldLike,
+    paylinkType: ContractName = "l1SendToEmail",
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<BridgeResult> {
-    this.serviceLogger.info(`Processing deposit for ${recipient.toString()}`)
-    this.serviceLogger.info(`  EOA: ${eoaAddress}`)
-    this.serviceLogger.info(`  Derivation index: ${derivationIndex}`)
-    this.serviceLogger.info(`  Claim type: ${claimPrivate ? "private" : "public"}`)
+    console.log("\n" + "=".repeat(60))
+    console.log("[processDeposit] Starting full deposit flow")
+    console.log("=".repeat(60))
+    console.log(`[processDeposit] recipient:        ${recipient.toString()}`)
+    console.log(`[processDeposit] eoaAddress:        ${eoaAddress}`)
+    console.log(`[processDeposit] derivationIndex:   ${derivationIndex}`)
+    console.log(`[processDeposit] claimPrivate:      ${claimPrivate}`)
+    console.log(`[processDeposit] commitment:        ${commitment}`)
+    console.log(`[processDeposit] fromClaimable:     ${fromClaimable}`)
+    console.log(`[processDeposit] untilClaimable:    ${untilClaimable}`)
+    console.log(`[processDeposit] registryAddress:   ${registryAddress.toString()}`)
+    console.log(`[processDeposit] senderHash:        ${senderHash}`)
+    console.log(`[processDeposit] paylinkType:       ${paylinkType}`)
+    console.log(`[processDeposit] tokenAddress set:  ${!!this.tokenAddress}`)
+    if (this.tokenAddress) {
+      console.log(`[processDeposit] tokenAddress:      ${this.tokenAddress.toString()}`)
+    }
 
     // Step 1: Sweep L1 deposit to portal
+    console.log("\n[processDeposit] Step 1: Sweeping L1 deposit...")
     const sweep = await this.sweepDeposit(eoaAddress)
+    console.log(`[processDeposit] Sweep result:`)
+    console.log(`  txHash:          ${sweep.txHash}`)
+    console.log(`  amount:          ${sweep.amount}`)
+    console.log(`  messageLeafIndex: ${sweep.messageLeafIndex}`)
+    console.log(`  recipientHash:   ${sweep.recipientHash}`)
 
     // Step 2: Build claim params from sweep result
     const claimParams: ClaimParams = {
@@ -433,11 +602,25 @@ export class BridgeService extends ServiceContractBase {
       derivationIndex,
       messageLeafIndex: sweep.messageLeafIndex,
       recipientHash: sweep.recipientHash,
+      senderHash,
     }
+    console.log(`\n[processDeposit] Step 2: Claim params built`)
 
     // Step 3: Claim on L2
+    console.log(
+      `[processDeposit] Step 3: Claiming on L2 (${claimPrivate ? "private" : "public"})...`,
+    )
     const claimReceipt = claimPrivate
-      ? await this.claimOnL2Private(claimParams, feePaymentMethod)
+      ? await this.claimOnL2Private(
+          claimParams,
+          commitment,
+          fromClaimable,
+          untilClaimable,
+          registryAddress,
+          senderHash,
+          paylinkType,
+          feePaymentMethod,
+        )
       : await this.claimOnL2Public(claimParams, feePaymentMethod)
 
     this.serviceLogger.info(`Deposit processed successfully`)

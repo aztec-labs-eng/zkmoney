@@ -69,28 +69,28 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
       try {
         const networkId = (await NetworkStorage.get().getNetwork()).id
 
-        // const emailRegistryAddress = await ContractService.getInstance().getContractAddress(
-        //   DEFAULT_CONTRACTS.emailRegistry,
-        // )
-        // let emailRegistryService
-        // if (!emailRegistryAddress) {
-        //   emailRegistryService = new EmailRegistryService(
-        //     obsidionWallet,
-        //     undefined, // No deployer in frontend - deployment happens in backend
-        //     registryUrl,
-        //     googleClientId,
-        //     networkId,
-        //   )
-        // } else {
-        //   emailRegistryService = new EmailRegistryService(
-        //     obsidionWallet,
-        //     undefined, // No deployer in frontend - deployment happens in backend
-        //     registryUrl,
-        //     googleClientId,
-        //     networkId,
-        //     emailRegistryAddress,
-        //   )
-        // }
+        const emailRegistryAddress = await ContractService.getInstance().getContractAddress(
+          DEFAULT_CONTRACTS.emailRegistry,
+        )
+        let emailRegistryService
+        if (!emailRegistryAddress) {
+          emailRegistryService = new EmailRegistryService(
+            obsidionWallet,
+            undefined, // No deployer in frontend - deployment happens in backend
+            registryUrl,
+            [googleClientId], //TODO: add apple
+            networkId,
+          )
+        } else {
+          emailRegistryService = new EmailRegistryService(
+            obsidionWallet,
+            undefined, // No deployer in frontend - deployment happens in backend
+            registryUrl,
+            [googleClientId], //TODO: add apple
+            networkId,
+            emailRegistryAddress,
+          )
+        }
 
         setEmailRegistryService(emailRegistryService)
       } catch (error) {

@@ -6,8 +6,8 @@
  * This avoids using real private data in tests.
  */
 
-import { keccak_256 } from "@noble/hashes/sha3"
-import { sha256 } from "@noble/hashes/sha2"
+import { keccak256 } from "@aztec/foundation/crypto/keccak"
+import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { encodePacked } from "../../src/twitter/att_verifier_parsing/src/utils.js"
 import type { AttestationData } from "../../src/twitter/att_verifier_parsing/src/types.js"
@@ -35,7 +35,7 @@ interface AttestationFixture {
 export function generateValidAttestation(username: string): AttestationFixture {
   const plainJsonResponse = `"${username}"`
   const plainJsonBytes = new TextEncoder().encode(plainJsonResponse)
-  const dataHashBytes = sha256(plainJsonBytes)
+  const dataHashBytes = sha256(Buffer.from(plainJsonBytes))
   const dataHashHex = Buffer.from(dataHashBytes).toString("hex")
 
   const requestUrl = "https://api.x.com/1.1/account/settings.json"
@@ -67,7 +67,7 @@ export function generateValidAttestation(username: string): AttestationFixture {
 
   // Pack and hash the attestation data
   const packedData = encodePacked(attestationData)
-  const msgHash = keccak_256(new Uint8Array(packedData))
+  const msgHash = keccak256(Buffer.from(new Uint8Array(packedData)))
 
   // Sign with test private key
   const privKey = BigInt(TEST_PRIVATE_KEY)
@@ -269,7 +269,7 @@ export function generateMalleableSignatureAttestation(username: string): Attesta
   const sMalleableBytes: number[] = []
   let temp = sMalleable
   for (let i = 0; i < 32; i++) {
-    sMalleableBytes.unshift(Number(temp & 0xFFn))
+    sMalleableBytes.unshift(Number(temp & 0xffn))
     temp = temp >> 8n
   }
 

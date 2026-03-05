@@ -52,7 +52,9 @@ function decodeUintNote(dao: NoteDao): {
   const items = dao.note.items
   if (items.length < 1) {
     throw new Error(
-      `UintNote expected ≥1 items, got ${items.length} (nullifier=${dao.siloedNullifier.toString()})`,
+      `UintNote expected ≥1 items, got ${
+        items.length
+      } (nullifier=${dao.siloedNullifier.toString()})`,
     )
   }
   return {
