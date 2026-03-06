@@ -1,6 +1,8 @@
 # Obsidion CREATE2 Stealth Deposit Flow — Full Technical Walkthrough
 
-This document traces every step in the CREATE2 E2E test (`create2flow.test.ts`), from key derivation through ENS resolution, deposit, sweep, bridging, and L2 claim. It covers every function call, every hash, and every contract interaction.
+This document traces every step in the CREATE2 E2E test (`create2flow.test.ts`), from key derivation
+through ENS resolution, deposit, sweep, bridging, and L2 claim. It covers every function call, every
+hash, and every contract interaction.
 
 ---
 
@@ -25,9 +27,15 @@ This document traces every step in the CREATE2 E2E test (`create2flow.test.ts`),
 
 ## 1. The Big Picture
 
-The goal: Alice registers a human-readable name like `alice.obsidion.eth`. Bob resolves that name and gets back a fresh, unique Ethereum address. Bob sends ERC20 tokens to that address. A relayer detects the deposit, deploys a tiny contract at that address via CREATE2, which atomically sweeps the tokens through an L1 portal into an Aztec L2 inbox message. The relayer then claims that message on L2, minting private tokens to Alice's Aztec address.
+The goal: Alice registers a human-readable name like `alice.obsidion.eth`. Bob resolves that name
+and gets back a fresh, unique Ethereum address. Bob sends ERC20 tokens to that address. A relayer
+detects the deposit, deploys a contract at that address via CREATE2, which atomically sweeps the
+tokens through an L1 portal into an Aztec L2 inbox message. The relayer then claims that message on
+L2, minting private tokens to Alice's Aztec address.
 
-Every resolution produces a completely new address. No two deposits are linkable on L1 — an observer sees unrelated addresses, unrelated recipient hashes, and unrelated contracts. The privacy comes from ECDH stealth keys; the UX comes from the ENS resolver + CCIP-Read gateway automating all the cryptography.
+Every resolution produces a new address. No two deposits are linkable on L1. The privacy comes from
+the CREATE2 stealth contracts that can be called by either the relayer or the user to get funds into
+the L2 inbox and then claimed onto Aztec
 
 ---
 
@@ -35,14 +43,16 @@ Every resolution produces a completely new address. No two deposits are linkable
 
 **File:** `packages/l1-bridge/src/stealth.ts` — `deriveStealthKeys()`
 
-Alice starts with a single Aztec secret key (`Fr.random()` in the test). From this one secret, two secp256k1 keypairs are derived using domain-separated SHA-256:
+Alice starts with a single Aztec secret key (`Fr.random()` in the test). From this one secret, two
+secp256k1 keypairs are derived using domain-separated SHA-256:
 
 ```
 spendingPrivateKey = sha256("OBSIDION_STEALTH_SPENDING:" || secretKeyBytes) mod n
 viewingPrivateKey  = sha256("OBSIDION_STEALTH_VIEWING:"  || secretKeyBytes) mod n
 ```
 
-Where `n` is the secp256k1 curve order (`0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141`).
+Where `n` is the secp256k1 curve order
+(`0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141`).
 
 The compressed public keys (33-byte, `02`/`03` prefix) are computed:
 
@@ -53,8 +63,13 @@ viewingPublicKey  = viewingPrivateKey * G    (compressed)
 
 **What each key is for:**
 
-- **Spending key** — proves Alice's identity. She signs her ENS registration with it. The public key is stored on the gateway. Anyone who intercepts a deposit's ephemeral public key can compute a shared secret with the spending public key, but only Alice (with the spending *private* key) can verify which deposits are hers.
-- **Viewing key** — used to derive the HD node that the gateway needs for deterministic ephemeral key generation. The viewing private key is *not* shared directly; instead, an HD child node is extracted and shared.
+- **Spending key** — proves Alice's identity. She signs her ENS registration with it. The public key
+  is stored on the gateway. Anyone who intercepts a deposit's ephemeral public key can compute a
+  shared secret with the spending public key, but only Alice (with the spending _private_ key) can
+  verify which deposits are hers.
+- **Viewing key** — used to derive the HD node that the gateway needs for deterministic ephemeral
+  key generation. The viewing private key is _not_ shared directly; instead, an HD child node is
+  extracted and shared.
 
 ---
 
@@ -69,11 +84,15 @@ const master = HDKey.fromMasterSeed(viewingKeyBytes)
 const viewingKeyNode = master.derive("m/5564'/0'")
 ```
 
-The path `m/5564'/0'` uses purpose `5564'` (a nod to EIP-5564 stealth addresses). The resulting `HDKey` node can be serialized as an `xpriv` string and shared with the ENS gateway.
+The path `m/5564'/0'` uses purpose `5564'` (a nod to EIP-5564 stealth addresses). The resulting
+`HDKey` node can be serialized as an `xpriv` string and shared with the ENS gateway.
 
 **Why share an HD node instead of the raw viewing key?**
 
-The HD node can derive an unlimited number of child keys (one per deposit nonce), but it *cannot* derive keys outside its subtree. The gateway can compute deterministic ephemeral keys for address generation, but it cannot derive the spending private key — so it cannot steal funds. The spending key lives only on Alice's device.
+The HD node can derive an unlimited number of child keys (one per deposit nonce), but it _cannot_
+derive keys outside its subtree. The gateway can compute deterministic ephemeral keys for address
+generation, but it cannot derive the spending private key — so it cannot steal funds. The spending
+key lives only on Alice's device.
 
 In the test:
 
@@ -88,7 +107,8 @@ const aliceViewingKeyNodeXpriv = aliceViewingKeyNode.privateExtendedKey
 
 **File:** `packages/l1-bridge/src/stealth.ts` — `generateDeterministicEphemeralKey()`
 
-For each deposit (identified by a sequential `nonce`), a unique ephemeral private key is derived from the viewing key node:
+For each deposit (identified by a sequential `nonce`), a unique ephemeral private key is derived
+from the viewing key node:
 
 ```
 coinType = (0x80000000 | chainId) >>> 0       // ENSIP-11 coin type encoding
@@ -102,9 +122,11 @@ path = m/{coinTypePart1}'/{coinTypePart2}'/0'/{parentNonce}'/{childNonce}'
 ephemeralPrivateKey = viewingKeyNode.derive(path).privateKey
 ```
 
-**Why split the nonce?** BIP-32 child indices are 31-bit max (`2^31 - 1`). Splitting the nonce at bit 28 allows up to `2^56` unique deposits per user.
+**Why split the nonce?** BIP-32 child indices are 31-bit max (`2^31 - 1`). Splitting the nonce at
+bit 28 allows up to `2^56` unique deposits per user.
 
-**Why purpose `0'`?** `STEALTH_PURPOSE.DEPOSIT = 0` distinguishes deposit keys from refund keys (purpose `1`).
+**Why purpose `0'`?** `STEALTH_PURPOSE.DEPOSIT = 0` distinguishes deposit keys from refund keys
+(purpose `1`).
 
 For nonce `0` on Foundry chain (chainId `31337`):
 
@@ -113,7 +135,8 @@ coinType = 0x80007A69
 path = m/32768'/31337'/0'/0'/0'
 ```
 
-The ephemeral public key (`ephemeralPrivateKey * G`, compressed) is stored by the gateway and made available for recipient scanning.
+The ephemeral public key (`ephemeralPrivateKey * G`, compressed) is stored by the gateway and made
+available for recipient scanning.
 
 ---
 
@@ -121,7 +144,8 @@ The ephemeral public key (`ephemeralPrivateKey * G`, compressed) is stored by th
 
 **File:** `packages/l1-bridge/src/stealth.ts` — `generateDeterministicRefundAddress()`
 
-Each deposit also has a paired refund address, derived from the same viewing key node but with purpose `1'` (REFUND) instead of `0'` (DEPOSIT):
+Each deposit also has a paired refund address, derived from the same viewing key node but with
+purpose `1'` (REFUND) instead of `0'` (DEPOSIT):
 
 ```
 path = m/{coinTypePart1}'/{coinTypePart2}'/1'/{parentNonce}'/{childNonce}'
@@ -137,7 +161,10 @@ hash = keccak256(pubkeyWithoutPrefix)
 refundAddress = hash[12:]                              // last 20 bytes
 ```
 
-**Why a per-deposit refund address?** If tokens get stuck (wrong token sent, partial deposit, etc.), the refund address can call `StealthDeposit.recover()`. Because the refund address is derived from Alice's viewing key node, only Alice (or the gateway, which holds the xpriv) can claim refunds. This prevents the protocol from being a custodian of stuck funds.
+**Why a per-deposit refund address?** If tokens get stuck (wrong token sent, partial deposit, etc.),
+the refund address can call `StealthDeposit.recover()`. Because the refund address is derived from
+Alice's viewing key node, only Alice (or the gateway, which holds the xpriv) can claim refunds. This
+prevents the protocol from being a custodian of stuck funds.
 
 ---
 
@@ -153,9 +180,11 @@ sharedSecret = ECDH(ephemeralPrivateKey, spendingPublicKey)
              = (ephemeralPrivateKey * spendingPublicKey).x
 ```
 
-Specifically, `secp256k1.getSharedSecret(ephemeralPrivKey, spendingPubKeyBytes, true)` returns a compressed point. Bytes `[1..33]` are the x-coordinate — that's the shared secret.
+Specifically, `secp256k1.getSharedSecret(ephemeralPrivKey, spendingPubKeyBytes, true)` returns a
+compressed point. Bytes `[1..33]` are the x-coordinate — that's the shared secret.
 
-Alice can independently compute the same shared secret: `ECDH(spendingPrivateKey, ephemeralPublicKey)` gives the same x-coordinate (ECDH commutativity).
+Alice can independently compute the same shared secret:
+`ECDH(spendingPrivateKey, ephemeralPublicKey)` gives the same x-coordinate (ECDH commutativity).
 
 ### Stealth Tag
 
@@ -163,9 +192,12 @@ Alice can independently compute the same shared secret: `ECDH(spendingPrivateKey
 stealthTag = sha256ToField(sharedSecret[32 bytes] || recipientL2Address[32 bytes])
 ```
 
-`sha256ToField` computes SHA-256 and reduces the result into the BN254 scalar field (Aztec's native field). The shared secret is first reduced `mod Fr.MODULUS` to match Noir's `Field` semantics.
+`sha256ToField` computes SHA-256 and reduces the result into the BN254 scalar field (Aztec's native
+field). The shared secret is first reduced `mod Fr.MODULUS` to match Noir's `Field` semantics.
 
-The stealth tag is unique per deposit (because the ephemeral key changes with each nonce). It replaces Alice's raw L2 address everywhere on-chain, so an L1 observer never sees Alice's actual Aztec address.
+The stealth tag is unique per deposit (because the ephemeral key changes with each nonce). It
+replaces Alice's raw L2 address everywhere on-chain, so an L1 observer never sees Alice's actual
+Aztec address.
 
 ### Stealth Recipient Hash
 
@@ -179,7 +211,9 @@ recipientHash = sha256ToField(
 )
 ```
 
-Layout: 84 bytes total. This is what goes on-chain in the `DepositToAztec` event and the L1→L2 inbox message. The same layout is used in the Noir contract's `compute_stealth_recipient_hash`, ensuring the L2 claim can verify it matches.
+Layout: 84 bytes total. This is what goes on-chain in the `DepositToAztec` event and the L1→L2 inbox
+message. The same layout is used in the Noir contract's `compute_stealth_recipient_hash`, ensuring
+the L2 claim can verify it matches.
 
 ---
 
@@ -208,9 +242,12 @@ initCodeHash = keccak256(initCode)
 depositAddress = keccak256(0xFF || factoryAddress || salt || initCodeHash)[12:]
 ```
 
-The `stealthDepositBytecode` is loaded from the Foundry artifact (`out/StealthDeposit.sol/StealthDeposit.json`) at startup via `loadStealthDepositBytecode()`.
+The `stealthDepositBytecode` is loaded from the Foundry artifact
+(`out/StealthDeposit.sol/StealthDeposit.json`) at startup via `loadStealthDepositBytecode()`.
 
-**This is entirely off-chain.** No transaction is needed. The address is deterministic — if you know the factory address, the salt, and the bytecode, you can compute the address anyone can independently verify.
+**This is entirely off-chain.** No transaction is needed. The address is deterministic — if you know
+the factory address, the salt, and the bytecode, you can compute the address anyone can
+independently verify.
 
 ### The StealthDepositFactory Contract
 
@@ -218,8 +255,10 @@ The `stealthDepositBytecode` is loaded from the Foundry artifact (`out/StealthDe
 
 A minimal factory with three functions:
 
-- `deploy(salt, recipientHash, refundAddress, token, portal)` — deploys `StealthDeposit` via CREATE2, emits `StealthDepositDeployed`
-- `computeAddress(...)` — pure CREATE2 address computation (on-chain equivalent of the TypeScript function)
+- `deploy(salt, recipientHash, refundAddress, token, portal)` — deploys `StealthDeposit` via
+  CREATE2, emits `StealthDepositDeployed`
+- `computeAddress(...)` — pure CREATE2 address computation (on-chain equivalent of the TypeScript
+  function)
 - `computeSalt(recipientHash, refundAddress, token)` — pure salt computation
 
 ### The StealthDeposit Contract
@@ -251,7 +290,8 @@ When the factory calls `new StealthDeposit{salt: salt}(...)`:
 
 All of this happens in a **single transaction**: deploy + sweep + bridge.
 
-The contract also has a `recover(token, amount)` function callable only by the refund address, for recovering tokens that got stuck (e.g., wrong token type sent).
+The contract also has a `recover(token, amount)` function callable only by the refund address, for
+recovering tokens that got stuck (e.g., wrong token type sent).
 
 ---
 
@@ -276,7 +316,8 @@ function resolve(bytes calldata name, bytes calldata data) external view overrid
 }
 ```
 
-This is **not** a failure. EIP-3668 defines `OffchainLookup` as a structured revert that CCIP-Read-aware clients (MetaMask, viem, ethers.js) handle automatically:
+This is **not** a failure. EIP-3668 defines `OffchainLookup` as a structured revert that
+CCIP-Read-aware clients (MetaMask, viem, ethers.js) handle automatically:
 
 1. The client sees the `OffchainLookup` revert
 2. It fetches the gateway URL with the encoded call data
@@ -300,7 +341,8 @@ function resolveWithProof(bytes calldata response, bytes calldata extraData) ext
 }
 ```
 
-The signature binds: `resolverAddress || originalCallData || depositAddress || expires`. This prevents replay across different resolvers, different queries, or expired responses.
+The signature binds: `resolverAddress || originalCallData || depositAddress || expires`. This
+prevents replay across different resolvers, different queries, or expired responses.
 
 The `signer` is set at deployment — it's the gateway's signing key.
 
@@ -329,7 +371,8 @@ The gateway:
 1. Validates the username (ENSIP normalization)
 2. Validates the spending public key (33 bytes, valid secp256k1 point)
 3. Validates the xpriv (can be deserialized by `HDKey.fromExtendedKey()`)
-4. Recomputes `messageHash = sha256("OBSIDION_ENS_REGISTER:" || username || spendingPublicKey || l2Address || viewingKeyNodeXpriv)`
+4. Recomputes
+   `messageHash = sha256("OBSIDION_ENS_REGISTER:" || username || spendingPublicKey || l2Address || viewingKeyNodeXpriv)`
 5. Recovers the signer from the ECDSA signature and verifies it matches the spending public key
 6. Stores the record in `UserStore` (persisted to `data/users.json`)
 
@@ -399,20 +442,25 @@ generate(spendingPublicKey, l2Address, username, viewingKeyNodeXpriv) {
 **File:** `packages/backend/ens-gateway/src/services/SigningService.ts`
 
 ```typescript
-const messageHash = keccak256(encodePacked(
-  ["address", "bytes", "address", "uint64"],
-  [resolverAddress, callData, depositAddress, expires]
-))
+const messageHash = keccak256(
+  encodePacked(
+    ["address", "bytes", "address", "uint64"],
+    [resolverAddress, callData, depositAddress, expires],
+  ),
+)
 
 const signature = account.signMessage({ message: { raw: hexToBytes(messageHash) } })
 // EIP-191 personal sign: "\x19Ethereum Signed Message:\n32" prefix
 ```
 
-The response is ABI-encoded as `(address depositAddress, uint64 expires, bytes signature)` and returned to the client.
+The response is ABI-encoded as `(address depositAddress, uint64 expires, bytes signature)` and
+returned to the client.
 
 ### Step 5: On-Chain Verification
 
-The client calls `resolver.resolveWithProof(response, extraData)`. The resolver recomputes the message hash, recovers the signer from the signature, and verifies it matches the trusted signer address. If valid, it returns the deposit address.
+The client calls `resolver.resolveWithProof(response, extraData)`. The resolver recomputes the
+message hash, recovers the signer from the signature, and verifies it matches the trusted signer
+address. If valid, it returns the deposit address.
 
 ---
 
@@ -420,7 +468,8 @@ The client calls `resolver.resolveWithProof(response, extraData)`. The resolver 
 
 **File:** `packages/backend/ens-gateway/src/services/SweepPoller.ts`
 
-The `SweepPoller` is a background service in the ENS gateway that monitors all generated stealth addresses for incoming deposits:
+The `SweepPoller` is a background service in the ENS gateway that monitors all generated stealth
+addresses for incoming deposits:
 
 ```typescript
 // Runs every config.sweepPollInterval ms (default 15s)
@@ -467,7 +516,8 @@ When a balance is detected:
 3. Store the returned `jobId` on the record
 4. If the POST fails, revert status to `"pending"` for retry on next tick
 
-**Note:** In the E2E test, the poller interval is set to ~999,999,999ms (effectively disabled). The test manually POSTs to `/sweep-stealth` to trigger the sweep synchronously.
+**Note:** In the E2E test, the poller interval is set to ~999,999,999ms (effectively disabled). The
+test manually POSTs to `/sweep-stealth` to trigger the sweep synchronously.
 
 ---
 
@@ -477,16 +527,20 @@ When a balance is detected:
 
 **File:** `packages/backend/bridge-relayer/app.ts`
 
-The relayer receives the sweep request, validates the parameters, creates a `Job` with a random UUID, and enqueues it in a `JobQueue` (concurrency 10):
+The relayer receives the sweep request, validates the parameters, creates a `Job` with a random
+UUID, and enqueues it in a `JobQueue` (concurrency 10):
 
 ```typescript
 const result = await bridgeService.processStealthDeposit(
-  salt, recipientHash, refundAddress,
+  salt,
+  recipientHash,
+  refundAddress,
   AztecAddress.fromString(recipient),
-  sharedSecret, stealthTag,
+  sharedSecret,
+  stealthTag,
   BigInt(nonce),
-  undefined,   // no paylink params
-  "direct",    // paylinkType
+  undefined, // no paylink params
+  "direct", // paylinkType
 )
 ```
 
@@ -517,9 +571,12 @@ This single L1 transaction:
 2. The **constructor** runs: checks `balanceOf(this)`, finds Bob's tokens
 3. Calls `token.forceApprove(portal, balance)`
 4. Calls `portal.depositToAztec(recipientHash, balance)`
-5. The **portal** transfers the tokens to itself, computes `contentHash = sha256ToField(selector("claim(bytes32,uint256)") || recipientHash || amount)`, and calls `inbox.sendL2Message(l2Bridge, contentHash, CONSTANT_SECRET_HASH)` to push an L1→L2 message
+5. The **portal** transfers the tokens to itself, computes
+   `contentHash = sha256ToField(selector("claim(bytes32,uint256)") || recipientHash || amount)`, and
+   calls `inbox.sendL2Message(l2Bridge, contentHash, CONSTANT_SECRET_HASH)` to push an L1→L2 message
 
-The portal emits `DepositToAztec(recipientHash, amount, key, index)`. The `SweepManager` parses this event to extract:
+The portal emits `DepositToAztec(recipientHash, amount, key, index)`. The `SweepManager` parses this
+event to extract:
 
 - `amount` — how many tokens were bridged
 - `messageLeafIndex` — the position of the message in the Aztec inbox tree
@@ -574,22 +631,24 @@ For a direct stealth deposit (no paylink), the relayer calls:
 
 ```typescript
 bridge.methods.claim_private_stealth_direct(
-  tokenAddress,          // L2 token contract
-  EthAddress(portal),    // L1 portal that sent the message
-  Fr(chainId),           // L1 chain ID
-  aliceL2Address,        // recipient's Aztec address
-  amount,                // amount to mint
-  Fr(sharedSecret),      // ECDH shared secret (mod Fr)
-  Fr(stealthTag),        // stealth tag (mod Fr)
-  nonce,                 // deposit nonce
-  Fr(messageLeafIndex),  // position in inbox tree
+  tokenAddress, // L2 token contract
+  EthAddress(portal), // L1 portal that sent the message
+  Fr(chainId), // L1 chain ID
+  aliceL2Address, // recipient's Aztec address
+  amount, // amount to mint
+  Fr(sharedSecret), // ECDH shared secret (mod Fr)
+  Fr(stealthTag), // stealth tag (mod Fr)
+  nonce, // deposit nonce
+  Fr(messageLeafIndex), // position in inbox tree
 )
 ```
 
 The Noir contract (`ObsidionTokenBridge`) on L2:
 
-1. Recomputes `compute_stealth_recipient_hash(portal, stealthTag, nonce, chainId)` and verifies it matches the message's recipient hash
-2. Recomputes `compute_stealth_tag(sharedSecret, recipient)` and verifies it matches the provided stealth tag — this proves the stealth tag was correctly derived from Alice's L2 address
+1. Recomputes `compute_stealth_recipient_hash(portal, stealthTag, nonce, chainId)` and verifies it
+   matches the message's recipient hash
+2. Recomputes `compute_stealth_tag(sharedSecret, recipient)` and verifies it matches the provided
+   stealth tag — this proves the stealth tag was correctly derived from Alice's L2 address
 3. Computes the `contentHash` the same way the L1 portal did
 4. Consumes the L1→L2 message from the inbox (marking it as spent)
 5. Calls `Token.mint_to_private(recipient, amount)` — mints private tokens to Alice's L2 address
@@ -605,38 +664,51 @@ const balance = await l2Token.methods.balance_of_private(aliceL2Address).simulat
 
 ## 13. The Resolver Is UX — Users Could Do All of This Themselves
 
-The ENS resolver and gateway are purely **convenience infrastructure**. Every step in the flow uses permissionless, deterministic operations that any user could execute manually:
+The ENS resolver and gateway are purely **convenience infrastructure**. Every step in the flow uses
+permissionless, deterministic operations that any user could execute manually:
 
 ### What Alice could do without the gateway:
 
 1. **Derive her own stealth keys:** Call `deriveStealthKeys(myAztecSecret)` locally
 2. **Extract her own viewing key node:** Call `extractViewingKeyNode(viewingPrivateKey)` locally
-3. **Share her spending public key out-of-band** — post it on a website, share via QR code, put it in her Twitter bio
+3. **Share her spending public key out-of-band** — post it on a website, share via QR code, put it
+   in her Twitter bio
 
 ### What Bob could do without the resolver:
 
 1. **Get Alice's spending public key** from wherever she published it
-2. **Generate an ephemeral key:** Call `generateStealthDeposit(aliceSpendingPubKey, aliceL2Address, nonce, portal, chainId)` — this can use a random ephemeral key (no viewing key node needed)
+2. **Generate an ephemeral key:** Call
+   `generateStealthDeposit(aliceSpendingPubKey, aliceL2Address, nonce, portal, chainId)` — this can
+   use a random ephemeral key (no viewing key node needed)
 3. **Compute the refund address** — or use his own address
-4. **Compute the CREATE2 deposit address:** Call `computeSalt()` and `computeDepositAddress()` with the StealthDeposit bytecode
+4. **Compute the CREATE2 deposit address:** Call `computeSalt()` and `computeDepositAddress()` with
+   the StealthDeposit bytecode
 5. **Send ERC20 tokens** to the computed address
 6. **Publish the ephemeral public key** so Alice can scan for it
 
 ### What anyone (including Alice) could do to complete the bridge:
 
-1. **Call `StealthDepositFactory.deploy()`** with the correct parameters — the factory is permissionless, anyone can deploy the StealthDeposit contract
+1. **Call `StealthDepositFactory.deploy()`** with the correct parameters — the factory is
+   permissionless, anyone can deploy the StealthDeposit contract
 2. The constructor auto-sweeps to the portal — no special access needed
-3. **Claim on L2** — the Noir contract verifies the math, not the caller's identity. Anyone can submit the claim transaction as long as they have the correct shared secret and stealth tag
+3. **Claim on L2** — the Noir contract verifies the math, not the caller's identity. Anyone can
+   submit the claim transaction as long as they have the correct shared secret and stealth tag
 
 ### What the gateway/resolver automates:
 
 - **Nonce management:** The gateway tracks per-user nonces to ensure no collisions
-- **Deterministic ephemeral keys:** Using the viewing key node, the gateway derives the same keys Alice would — no out-of-band key exchange needed for each deposit
-- **ENS integration:** Bob just resolves a name. His wallet doesn't need to know about stealth addresses, ECDH, or CREATE2
-- **Deposit monitoring:** The SweepPoller watches for funded addresses and triggers the sweep automatically
+- **Deterministic ephemeral keys:** Using the viewing key node, the gateway derives the same keys
+  Alice would — no out-of-band key exchange needed for each deposit
+- **ENS integration:** Bob just resolves a name. His wallet doesn't need to know about stealth
+  addresses, ECDH, or CREATE2
+- **Deposit monitoring:** The SweepPoller watches for funded addresses and triggers the sweep
+  automatically
 - **L2 claiming:** The relayer waits for the inbox message and submits the L2 claim
 
-The gateway is a **trust-for-liveness** component: if it goes down, deposits can still be manually swept by anyone who has the parameters. It's a **trust-for-privacy** component in that it learns Alice's L2 address (it needs it to compute stealth tags), but it **cannot steal funds** because the on-chain contracts are permissionless and the math is deterministic.
+The gateway is a **trust-for-liveness** component: if it goes down, deposits can still be manually
+swept by anyone who has the parameters. It's a **trust-for-privacy** component in that it learns
+Alice's L2 address (it needs it to compute stealth tags), but it **cannot steal funds** because the
+on-chain contracts are permissionless and the math is deterministic.
 
 ---
 
@@ -746,20 +818,20 @@ The gateway is a **trust-for-liveness** component: if it goes down, deposits can
 
 ## Key Files Reference
 
-| File | Purpose |
-|---|---|
-| `packages/l1-bridge/src/stealth.ts` | Stealth key derivation, ECDH, ephemeral keys, refund addresses |
-| `packages/l1-bridge/src/hash.ts` | Stealth tag, recipient hash, content hash computation |
-| `packages/l1-bridge/src/create2.ts` | CREATE2 salt and address computation |
-| `packages/l1-bridge/src/SweepManager.ts` | L1 factory.deploy() and event parsing |
-| `packages/l1-bridge/contracts/StealthDeposit.sol` | Auto-sweeping deposit contract |
-| `packages/l1-bridge/contracts/StealthDepositFactory.sol` | CREATE2 factory |
-| `packages/l1-bridge/contracts/ObsidionStealthResolver.sol` | CCIP-Read ENS resolver |
-| `packages/l1-bridge/contracts/ObsidionTokenPortal.sol` | L1→L2 bridge portal |
-| `packages/backend/ens-gateway/src/routes/resolve.ts` | CCIP-Read gateway handler |
-| `packages/backend/ens-gateway/src/services/StealthAddressService.ts` | Orchestrates stealth address generation |
-| `packages/backend/ens-gateway/src/services/SigningService.ts` | Signs gateway responses |
-| `packages/backend/ens-gateway/src/services/SweepPoller.ts` | Background deposit monitoring |
-| `packages/backend/bridge-relayer/src/BridgeService.ts` | Orchestrates sweep + L2 claim |
-| `packages/backend/bridge-relayer/src/L2Claimer.ts` | L2 message waiting + claim execution |
-| `packages/backend/bridge-relayer/test/create2flow.test.ts` | The E2E test |
+| File                                                                 | Purpose                                                        |
+| -------------------------------------------------------------------- | -------------------------------------------------------------- |
+| `packages/l1-bridge/src/stealth.ts`                                  | Stealth key derivation, ECDH, ephemeral keys, refund addresses |
+| `packages/l1-bridge/src/hash.ts`                                     | Stealth tag, recipient hash, content hash computation          |
+| `packages/l1-bridge/src/create2.ts`                                  | CREATE2 salt and address computation                           |
+| `packages/l1-bridge/src/SweepManager.ts`                             | L1 factory.deploy() and event parsing                          |
+| `packages/l1-bridge/contracts/StealthDeposit.sol`                    | Auto-sweeping deposit contract                                 |
+| `packages/l1-bridge/contracts/StealthDepositFactory.sol`             | CREATE2 factory                                                |
+| `packages/l1-bridge/contracts/ObsidionStealthResolver.sol`           | CCIP-Read ENS resolver                                         |
+| `packages/l1-bridge/contracts/ObsidionTokenPortal.sol`               | L1→L2 bridge portal                                            |
+| `packages/backend/ens-gateway/src/routes/resolve.ts`                 | CCIP-Read gateway handler                                      |
+| `packages/backend/ens-gateway/src/services/StealthAddressService.ts` | Orchestrates stealth address generation                        |
+| `packages/backend/ens-gateway/src/services/SigningService.ts`        | Signs gateway responses                                        |
+| `packages/backend/ens-gateway/src/services/SweepPoller.ts`           | Background deposit monitoring                                  |
+| `packages/backend/bridge-relayer/src/BridgeService.ts`               | Orchestrates sweep + L2 claim                                  |
+| `packages/backend/bridge-relayer/src/L2Claimer.ts`                   | L2 message waiting + claim execution                           |
+| `packages/backend/bridge-relayer/test/create2flow.test.ts`           | The E2E test                                                   |
