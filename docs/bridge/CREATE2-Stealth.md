@@ -1,8 +1,7 @@
 # Obsidion CREATE2 Stealth Deposit Flow — Full Technical Walkthrough
 
 This document traces every step in the CREATE2 E2E test (`create2flow.test.ts`), from key derivation
-through ENS resolution, deposit, sweep, bridging, and L2 claim. It covers every function call, every
-hash, and every contract interaction.
+through ENS resolution, deposit, sweep, bridging, and L2 claim.
 
 ---
 
