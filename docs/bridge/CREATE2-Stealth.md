@@ -51,7 +51,6 @@ viewingPrivateKey  = sha256("OBSIDION_STEALTH_VIEWING:"  || secretKeyBytes) mod 
 ```
 
 Where `n` is the secp256k1 curve order
-(`0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141`).
 
 The compressed public keys (33-byte, `02`/`03` prefix) are computed:
 
@@ -69,6 +68,13 @@ viewingPublicKey  = viewingPrivateKey * G    (compressed)
 - **Viewing key** — used to derive the HD node that the gateway needs for deterministic ephemeral
   key generation. The viewing private key is _not_ shared directly; instead, an HD child node is
   extracted and shared.
+
+The keys for the app will be made using webauthn. We can wither derive them directly from the master
+secret key. The alternative is to get the users to sign a message and we can derive the spending key
+and viewing key from this sigature. This is useful for someone that already has an account (i.e
+existing k1 account), this is the appoach used by both umbra and fluidkey.
+[https://github.com/ScopeLift/umbra-protocol] ,
+[https://github.com/fluidkey/fluidkey-stealth-account-kit]
 
 ---
 
