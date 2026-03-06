@@ -120,6 +120,43 @@ export async function pollSweepJob(
   throw new Error("Sweep job timed out")
 }
 
+// ── Stealth Sweep API ────────────────────────────────────────────────────────
+
+export interface StealthSweepRequest {
+  depositAddress: string
+  salt: string
+  recipientHash: string
+  refundAddress: string
+  recipient: string
+  ephemeralPubKey: string
+  stealthTag: string
+  sharedSecret: string
+  nonce: string
+  commitment?: string
+  fromClaimable?: string
+  untilClaimable?: string
+  registryAddress?: string
+  paylinkSecret?: string
+  paylinkAmount?: string
+  paylinkToken?: string
+  paylinkType?: string
+  senderHash?: string
+  l1SenderAddress?: string
+}
+
+export async function postSweepStealth(body: StealthSweepRequest): Promise<SweepJobResponse> {
+  const res = await fetch(`${RELAYER_URL}/sweep-stealth`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: res.statusText }))
+    throw new Error((err as { error: string }).error ?? `Stealth sweep failed: ${res.status}`)
+  }
+  return res.json()
+}
+
 // ── Withdraw API ──────────────────────────────────────────────────────────────
 
 export interface WithdrawRequest {

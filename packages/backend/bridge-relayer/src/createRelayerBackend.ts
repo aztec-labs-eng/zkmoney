@@ -35,6 +35,7 @@ export interface RelayerBackendConfig {
   policyAddress: `0x${string}`
   portalAddress: `0x${string}`
   tokenAddress: `0x${string}`
+  factoryAddress?: `0x${string}`
   l2BridgeAddress?: `0x${string}`
   l2TokenAddress?: `0x${string}`
   l2TimeoutSeconds?: number
@@ -107,6 +108,7 @@ export async function createRelayerBackend(
     l1ChainId: config.l1ChainId,
     l2TimeoutSeconds: config.l2TimeoutSeconds ?? 300,
     isSandbox: config.isSandbox ?? true,
+    factoryAddress: config.factoryAddress,
   }
 
   const bridgeService = new BridgeService(bridgeServiceConfig, backend, adminAccount)

@@ -73,8 +73,16 @@ export function recoverPublicKey(
   sig: InstanceType<typeof secp256k1.Signature>,
   messageHash: Uint8Array,
 ): { x: number[]; y: number[] } {
-  const pubkey = sig.recoverPublicKey(messageHash)
-  const pubBytes = pubkey.toRawBytes(false)
+  // Standalone API (sig.recoverPublicKey is deprecated). Curve type in 1.9.x doesn't declare it.
+  const pubkeyBytes = (
+    secp256k1 as unknown as {
+      recoverPublicKey(signature: Uint8Array, message: Uint8Array, opts?: { prehash?: boolean }): Uint8Array
+    }
+  ).recoverPublicKey(sig.toBytes("recovered"), messageHash, { prehash: false })
+  const pubBytes =
+    pubkeyBytes[0] === 0x04
+      ? pubkeyBytes
+      : secp256k1.Point.fromHex(pubkeyBytes).toRawBytes(false)
 
   if (pubBytes[0] !== 0x04) {
     throw new Error("Expected uncompressed public key format")

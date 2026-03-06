@@ -1,0 +1,60 @@
+/**
+ * DNS Name Parser
+ *
+ * Parses DNS wire-format encoded names as used by ENS (RFC 1035 section 3.1).
+ * Format: length-prefixed labels terminated by a zero byte.
+ * Example: \x05alice\x02zk\x05money\x00 → ["alice", "zk", "money"]
+ */
+
+/**
+ * Parse a DNS wire-format encoded name into labels.
+ *
+ * @param data Hex-encoded DNS name (e.g. "0x05616c696365027a6b056d6f6e657900")
+ * @returns Array of labels (e.g. ["alice", "zk", "money"])
+ */
+export function parseDnsName(data: `0x${string}`): string[] {
+  const bytes = hexToBytes(data)
+  const labels: string[] = []
+  let offset = 0
+
+  while (offset < bytes.length) {
+    const length = bytes[offset]
+    if (length === 0) break
+    offset += 1
+
+    if (offset + length > bytes.length) {
+      throw new Error(`DNS name truncated at offset ${offset}`)
+    }
+
+    const label = new TextDecoder().decode(bytes.slice(offset, offset + length))
+    labels.push(label)
+    offset += length
+  }
+
+  return labels
+}
+
+/**
+ * Extract the username (first label) from a DNS-encoded name.
+ *
+ * For `alice.zk.money`, returns "alice".
+ *
+ * @param data Hex-encoded DNS name
+ * @returns The first label (username)
+ */
+export function extractUsername(data: `0x${string}`): string {
+  const labels = parseDnsName(data)
+  if (labels.length === 0) {
+    throw new Error("Empty DNS name")
+  }
+  return labels[0]
+}
+
+function hexToBytes(hex: `0x${string}`): Uint8Array {
+  const clean = hex.slice(2)
+  const bytes = new Uint8Array(clean.length / 2)
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16)
+  }
+  return bytes
+}

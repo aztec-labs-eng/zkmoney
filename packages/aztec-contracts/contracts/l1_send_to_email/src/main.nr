@@ -209,6 +209,7 @@ pub contract L1SendToEmail {
         // let (amount, _, _) = unpack_data(data);
 
         // TODO: kill the note here
+        // destroy the note
 
 
         // let args_hash = hash_args([self.address.to_field(), amount.to_field(), 0.to_field()]);

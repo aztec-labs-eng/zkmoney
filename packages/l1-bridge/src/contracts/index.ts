@@ -197,6 +197,230 @@ export const ObsidionTokenPortalAbi = [
   },
 ] as const
 
+export const StealthDepositFactoryAbi = [
+  // Functions
+  {
+    name: "deploy",
+    type: "function",
+    inputs: [
+      { name: "salt", type: "bytes32" },
+      { name: "recipientHash", type: "bytes32" },
+      { name: "refundAddress", type: "address" },
+      { name: "token", type: "address" },
+      { name: "portal", type: "address" },
+    ],
+    outputs: [{ name: "addr", type: "address" }],
+    stateMutability: "nonpayable",
+  },
+  {
+    name: "computeAddress",
+    type: "function",
+    inputs: [
+      { name: "salt", type: "bytes32" },
+      { name: "recipientHash", type: "bytes32" },
+      { name: "refundAddress", type: "address" },
+      { name: "token", type: "address" },
+      { name: "portal", type: "address" },
+    ],
+    outputs: [{ name: "", type: "address" }],
+    stateMutability: "view",
+  },
+  {
+    name: "computeSalt",
+    type: "function",
+    inputs: [
+      { name: "recipientHash", type: "bytes32" },
+      { name: "refundAddress", type: "address" },
+      { name: "token", type: "address" },
+    ],
+    outputs: [{ name: "", type: "bytes32" }],
+    stateMutability: "pure",
+  },
+
+  // Events
+  {
+    name: "StealthDepositDeployed",
+    type: "event",
+    inputs: [
+      { name: "depositAddress", type: "address", indexed: true },
+      { name: "recipientHash", type: "bytes32", indexed: true },
+      { name: "refundAddress", type: "address", indexed: false },
+      { name: "token", type: "address", indexed: false },
+      { name: "portal", type: "address", indexed: false },
+    ],
+  },
+] as const
+
+export const StealthDepositAbi = [
+  {
+    name: "refundAddress",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+    stateMutability: "view",
+  },
+  {
+    name: "recover",
+    type: "function",
+    inputs: [
+      { name: "_token", type: "address" },
+      { name: "_amount", type: "uint256" },
+    ],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+] as const
+
+export const ObsidionStealthResolverAbi = [
+  // resolve — always reverts with OffchainLookup
+  {
+    name: "resolve",
+    type: "function",
+    inputs: [
+      { name: "name", type: "bytes" },
+      { name: "data", type: "bytes" },
+    ],
+    outputs: [{ name: "", type: "bytes" }],
+    stateMutability: "view",
+  },
+  // resolveWithProof — CCIP-Read callback
+  {
+    name: "resolveWithProof",
+    type: "function",
+    inputs: [
+      { name: "response", type: "bytes" },
+      { name: "extraData", type: "bytes" },
+    ],
+    outputs: [{ name: "", type: "bytes" }],
+    stateMutability: "view",
+  },
+  // Admin
+  {
+    name: "admin",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+    stateMutability: "view",
+  },
+  {
+    name: "signer",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "address" }],
+    stateMutability: "view",
+  },
+  {
+    name: "maxResponseAge",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "uint256" }],
+    stateMutability: "view",
+  },
+  {
+    name: "getGatewayURLs",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "string[]" }],
+    stateMutability: "view",
+  },
+  {
+    name: "setSigner",
+    type: "function",
+    inputs: [{ name: "_signer", type: "address" }],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+  {
+    name: "setGatewayURLs",
+    type: "function",
+    inputs: [{ name: "_urls", type: "string[]" }],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+  {
+    name: "setMaxResponseAge",
+    type: "function",
+    inputs: [{ name: "_maxAge", type: "uint256" }],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+  {
+    name: "transferAdmin",
+    type: "function",
+    inputs: [{ name: "_newAdmin", type: "address" }],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
+  // ERC-165
+  {
+    name: "supportsInterface",
+    type: "function",
+    inputs: [{ name: "interfaceId", type: "bytes4" }],
+    outputs: [{ name: "", type: "bool" }],
+    stateMutability: "pure",
+  },
+  // Events
+  {
+    name: "SignerUpdated",
+    type: "event",
+    inputs: [
+      { name: "oldSigner", type: "address", indexed: true },
+      { name: "newSigner", type: "address", indexed: true },
+    ],
+  },
+  {
+    name: "GatewayURLsUpdated",
+    type: "event",
+    inputs: [{ name: "urls", type: "string[]", indexed: false }],
+  },
+  {
+    name: "MaxResponseAgeUpdated",
+    type: "event",
+    inputs: [
+      { name: "oldAge", type: "uint256", indexed: false },
+      { name: "newAge", type: "uint256", indexed: false },
+    ],
+  },
+  {
+    name: "AdminTransferred",
+    type: "event",
+    inputs: [
+      { name: "oldAdmin", type: "address", indexed: true },
+      { name: "newAdmin", type: "address", indexed: true },
+    ],
+  },
+  // Errors
+  {
+    name: "OffchainLookup",
+    type: "error",
+    inputs: [
+      { name: "sender", type: "address" },
+      { name: "urls", type: "string[]" },
+      { name: "callData", type: "bytes" },
+      { name: "callbackFunction", type: "bytes4" },
+      { name: "extraData", type: "bytes" },
+    ],
+  },
+  {
+    name: "InvalidSignature",
+    type: "error",
+    inputs: [],
+  },
+  {
+    name: "ResponseExpired",
+    type: "error",
+    inputs: [],
+  },
+  {
+    name: "NotAdmin",
+    type: "error",
+    inputs: [],
+  },
+] as const
+
 // Type exports
 export type BridgePolicyContract = typeof BridgePolicyAbi
 export type ObsidionTokenPortalContract = typeof ObsidionTokenPortalAbi
+export type StealthDepositFactoryContract = typeof StealthDepositFactoryAbi
+export type StealthDepositContract = typeof StealthDepositAbi
+export type ObsidionStealthResolverContract = typeof ObsidionStealthResolverAbi

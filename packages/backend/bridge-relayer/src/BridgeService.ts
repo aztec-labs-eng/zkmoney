@@ -14,12 +14,15 @@ import { getContractInstanceFromInstantiationParams } from "@aztec/aztec.js/cont
 import { createLogger, type Logger } from "@aztec/foundation/log"
 import {
   BridgeManager,
+  SweepManager,
   type SetupResult,
   type SetupSignatures,
   type SweepResult,
+  type StealthSweepResult,
   type BridgeManagerConfig,
+  type SweepManagerConfig,
 } from "@obsidion/l1-bridge"
-import { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "./L2Claimer.js"
+import { L2Claimer, type L2ClaimerConfig, type ClaimParams, type StealthClaimParams, type PaylinkParams } from "./L2Claimer.js"
 import { L1Withdrawer, type L1WithdrawerConfig } from "./L1Withdrawer.js"
 import { ServiceContractBase, ObsidionTokenBridgeContract, type ContractName } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
@@ -29,7 +32,6 @@ import type { TxReceipt } from "@aztec/stdlib/tx"
 import type { Chain } from "viem"
 import type { BridgeResult, UserRegistration } from "./types.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import type { FieldLike } from "@aztec/aztec.js/abi"
 
 /**
  * Configuration for BridgeService
@@ -47,6 +49,8 @@ export interface BridgeServiceConfig {
   l2TimeoutSeconds?: number
   /** Whether running in sandbox mode */
   isSandbox?: boolean
+  /** StealthDepositFactory address (optional — enables stealth deposits) */
+  factoryAddress?: `0x${string}`
 }
 
 /**
@@ -93,6 +97,7 @@ export interface DeployL2BridgeParams {
  */
 export class BridgeService extends ServiceContractBase {
   private bridgeManager: BridgeManager
+  private sweepManager?: SweepManager
   private l2Claimer?: L2Claimer
   private l1Withdrawer?: L1Withdrawer
   private serviceLogger: Logger
@@ -111,10 +116,23 @@ export class BridgeService extends ServiceContractBase {
     this.adminAccount = adminAccount
     this.serviceLogger = createLogger("BridgeService")
 
-    // Initialize L1 manager
+    // Initialize L1 manager (EIP-7702 flow)
     this.bridgeManager = new BridgeManager(config.l1Config)
     // Use `as any` to avoid viem type conflicts between @aztec/viem and viem
     this.bridgeManager.setRelayer(config.relayerPrivateKey, config.l1Chain as any)
+
+    // Initialize SweepManager (CREATE2 stealth flow) if factory address is configured
+    if (config.factoryAddress) {
+      const sweepConfig: SweepManagerConfig = {
+        l1RpcUrl: config.l1Config.l1RpcUrl,
+        chainId: config.l1Config.chainId,
+        factoryAddress: config.factoryAddress,
+        portalAddress: config.l1Config.portalAddress,
+        tokenAddress: config.l1Config.tokenAddress,
+      }
+      this.sweepManager = new SweepManager(sweepConfig)
+      this.sweepManager.setRelayer(config.relayerPrivateKey, config.l1Chain as any)
+    }
   }
 
   /**
@@ -274,7 +292,7 @@ export class BridgeService extends ServiceContractBase {
   /**
    * Ensure the bridge and token contract artifacts are registered on the PXE.
    *
-   * Must be called before processDeposit / claimPrivate so the PXE can resolve
+   * Must be called before processDeposit / claimOnL2Paylink so the PXE can resolve
    * public_dispatch during transaction simulation.
    */
   async registerBridgeContracts(): Promise<void> {
@@ -458,32 +476,19 @@ export class BridgeService extends ServiceContractBase {
   // ===========================================================================
 
   /**
-   * Claim bridged tokens on L2 (private balance)
+   * Claim bridged tokens on L2 (EIP-7702 paylink flow)
    *
    * @param params Claim parameters
+   * @param paylink Paylink constructor args
    * @param feePaymentMethod Optional fee payment method
    * @returns Transaction receipt
    */
-  async claimOnL2Private(
+  async claimOnL2Paylink(
     params: ClaimParams,
-    commitment: FieldLike,
-    fromClaimable: bigint,
-    untilClaimable: bigint,
-    registryAddress: AztecAddress,
-    senderHash: FieldLike,
-    paylinkType: ContractName = "l1SendToEmail",
+    paylink: PaylinkParams,
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<TxReceipt> {
-    return this.getL2Claimer().claimPrivate(
-      params,
-      commitment,
-      fromClaimable,
-      untilClaimable,
-      registryAddress,
-      senderHash,
-      paylinkType,
-      feePaymentMethod,
-    )
+    return this.getL2Claimer().claimPrivatePaylink(params, paylink, feePaymentMethod)
   }
 
   /**
@@ -539,7 +544,109 @@ export class BridgeService extends ServiceContractBase {
   }
 
   // ===========================================================================
-  // Full Flow Operations
+  // Stealth CREATE2 Operations (delegated to SweepManager)
+  // ===========================================================================
+
+  /**
+   * Get the SweepManager for direct stealth operations
+   * @throws Error if factory address is not configured
+   */
+  getSweepManager(): SweepManager {
+    if (!this.sweepManager) {
+      throw new Error("SweepManager not configured. Set factoryAddress in config.")
+    }
+    return this.sweepManager
+  }
+
+  /**
+   * Process a stealth deposit: deploy via factory (auto-sweep) + claim on L2
+   *
+   * @param salt The deterministic salt
+   * @param recipientHash The stealth recipient hash
+   * @param refundAddress The sender's refund address
+   * @param recipient The L2 recipient address
+   * @param sharedSecret The ECDH shared secret (for stealth claim verification)
+   * @param stealthTag The stealth tag
+   * @param nonce The deposit nonce
+   * @param paylink Paylink params (pass undefined for direct claims)
+   * @param paylinkType "l1SendToEmail", "l1TwitterTLS", or "direct"
+   * @param feePaymentMethod Optional L2 fee payment
+   * @returns Bridge result with sweep and claim details
+   */
+  async processStealthDeposit(
+    salt: `0x${string}`,
+    recipientHash: `0x${string}`,
+    refundAddress: `0x${string}`,
+    recipient: AztecAddress,
+    sharedSecret: string,
+    stealthTag: string,
+    nonce: bigint,
+    paylink: PaylinkParams | undefined,
+    paylinkType: ContractName | "direct" = "l1SendToEmail",
+    feePaymentMethod?: FeePaymentMethod,
+  ): Promise<BridgeResult> {
+    const sm = this.getSweepManager()
+
+    console.log("\n" + "=".repeat(60))
+    console.log("[processStealthDeposit] Starting stealth deposit flow")
+    console.log("=".repeat(60))
+    console.log(`[processStealthDeposit] recipient:    ${recipient.toString()}`)
+    console.log(`[processStealthDeposit] stealthTag:   ${stealthTag}`)
+    console.log(`[processStealthDeposit] nonce:        ${nonce}`)
+    console.log(`[processStealthDeposit] paylinkType:  ${paylinkType}`)
+
+    // Step 1: Deploy via factory (constructor auto-sweeps to portal)
+    console.log("\n[processStealthDeposit] Step 1: Deploying StealthDeposit (auto-sweep)...")
+    const sweep = await sm.submitSweep(salt, recipientHash, refundAddress)
+    console.log(`[processStealthDeposit] Sweep result:`)
+    console.log(`  txHash:           ${sweep.txHash}`)
+    console.log(`  depositAddress:   ${sweep.depositAddress}`)
+    console.log(`  amount:           ${sweep.amount}`)
+    console.log(`  messageLeafIndex: ${sweep.messageLeafIndex}`)
+
+    // Step 2: Claim on L2 using stealth params
+    console.log("\n[processStealthDeposit] Step 2: Claiming on L2 (stealth private)...")
+    const stealthClaimParams: StealthClaimParams = {
+      recipient,
+      amount: sweep.amount,
+      sharedSecret,
+      stealthTag,
+      nonce,
+      messageLeafIndex: sweep.messageLeafIndex,
+    }
+
+    const claimReceipt = paylinkType === "direct" || !paylink
+      ? await this.getL2Claimer().claimStealthDirect(
+          stealthClaimParams,
+          feePaymentMethod,
+        )
+      : await this.getL2Claimer().claimStealthPaylink(
+          stealthClaimParams,
+          paylink,
+          feePaymentMethod,
+        )
+
+    this.serviceLogger.info(`Stealth deposit processed successfully`)
+    this.serviceLogger.info(`  L1 sweep tx: ${sweep.txHash}`)
+    this.serviceLogger.info(`  L2 claim tx: ${claimReceipt.txHash.toString()}`)
+
+    return {
+      sweep: {
+        eoaAddress: sweep.depositAddress,
+        amount: sweep.amount,
+        recipientHash: sweep.recipientHash,
+        messageLeafIndex: sweep.messageLeafIndex,
+        messageKey: sweep.messageKey,
+        txHash: sweep.txHash,
+      },
+      claimReceipt,
+      recipient,
+      amount: sweep.amount,
+    }
+  }
+
+  // ===========================================================================
+  // Full Flow Operations (EIP-7702)
   // ===========================================================================
 
   /**
@@ -552,6 +659,7 @@ export class BridgeService extends ServiceContractBase {
    * @param recipient The L2 recipient address
    * @param derivationIndex The EOA derivation index
    * @param claimPrivate Whether to claim to private balance (default: true)
+   * @param paylink Paylink constructor args (required when claimPrivate=true)
    * @param feePaymentMethod Optional L2 fee payment method
    * @returns Bridge result with L1 sweep and L2 claim details
    */
@@ -560,12 +668,7 @@ export class BridgeService extends ServiceContractBase {
     recipient: AztecAddress,
     derivationIndex: bigint,
     claimPrivate: boolean = true,
-    commitment: FieldLike,
-    fromClaimable: bigint,
-    untilClaimable: bigint,
-    registryAddress: AztecAddress,
-    senderHash: FieldLike,
-    paylinkType: ContractName = "l1SendToEmail",
+    paylink: PaylinkParams,
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<BridgeResult> {
     console.log("\n" + "=".repeat(60))
@@ -575,12 +678,12 @@ export class BridgeService extends ServiceContractBase {
     console.log(`[processDeposit] eoaAddress:        ${eoaAddress}`)
     console.log(`[processDeposit] derivationIndex:   ${derivationIndex}`)
     console.log(`[processDeposit] claimPrivate:      ${claimPrivate}`)
-    console.log(`[processDeposit] commitment:        ${commitment}`)
-    console.log(`[processDeposit] fromClaimable:     ${fromClaimable}`)
-    console.log(`[processDeposit] untilClaimable:    ${untilClaimable}`)
-    console.log(`[processDeposit] registryAddress:   ${registryAddress.toString()}`)
-    console.log(`[processDeposit] senderHash:        ${senderHash}`)
-    console.log(`[processDeposit] paylinkType:       ${paylinkType}`)
+    console.log(`[processDeposit] paylink.commitment:    ${paylink.commitment}`)
+    console.log(`[processDeposit] paylink.fromClaimable: ${paylink.fromClaimable}`)
+    console.log(`[processDeposit] paylink.untilClaimable:${paylink.untilClaimable}`)
+    console.log(`[processDeposit] paylink.registryAddress:${paylink.registryAddress.toString()}`)
+    console.log(`[processDeposit] paylink.senderHash:    ${paylink.senderHash}`)
+    console.log(`[processDeposit] paylink.paylinkType:   ${paylink.paylinkType}`)
     console.log(`[processDeposit] tokenAddress set:  ${!!this.tokenAddress}`)
     if (this.tokenAddress) {
       console.log(`[processDeposit] tokenAddress:      ${this.tokenAddress.toString()}`)
@@ -602,7 +705,7 @@ export class BridgeService extends ServiceContractBase {
       derivationIndex,
       messageLeafIndex: sweep.messageLeafIndex,
       recipientHash: sweep.recipientHash,
-      senderHash,
+      senderHash: paylink.senderHash,
     }
     console.log(`\n[processDeposit] Step 2: Claim params built`)
 
@@ -611,16 +714,7 @@ export class BridgeService extends ServiceContractBase {
       `[processDeposit] Step 3: Claiming on L2 (${claimPrivate ? "private" : "public"})...`,
     )
     const claimReceipt = claimPrivate
-      ? await this.claimOnL2Private(
-          claimParams,
-          commitment,
-          fromClaimable,
-          untilClaimable,
-          registryAddress,
-          senderHash,
-          paylinkType,
-          feePaymentMethod,
-        )
+      ? await this.claimOnL2Paylink(claimParams, paylink, feePaymentMethod)
       : await this.claimOnL2Public(claimParams, feePaymentMethod)
 
     this.serviceLogger.info(`Deposit processed successfully`)

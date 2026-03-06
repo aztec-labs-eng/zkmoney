@@ -29,7 +29,8 @@ use aztec::macros::aztec;
 pub contract ObsidionTokenBridge {
     use crate::config::Config;
     use crate::content_hash::{
-        compute_recipient_hash, get_claim_content_hash, get_withdraw_content_hash, CONSTANT_SECRET,
+        compute_recipient_hash, compute_stealth_tag, compute_stealth_recipient_hash,
+        get_claim_content_hash, get_withdraw_content_hash, CONSTANT_SECRET,
     };
 
     use aztec::{
@@ -43,9 +44,7 @@ pub contract ObsidionTokenBridge {
     use token::Token;
     use l1_send_to_email_interface::L1SendToEmail;
     use l1_twitter_tls_interface::L1TwitterTLS;
-    use l1_twitter_tls_interface::L1TwitterTLS;
 
-    use aztec::macros::{functions::{external, initializer, internal, only_self, view}, storage::storage};
     use aztec::macros::{functions::{external, initializer, internal, only_self, view}, storage::storage};
 
     /// Storage structure - using PublicMutable to allow admin updates
@@ -181,7 +180,6 @@ pub contract ObsidionTokenBridge {
         portal: EthAddress,
         l1_chain_id: Field,
         recipient: AztecAddress,
-        recipient: AztecAddress,
         amount: u128,
         derivation_index: u64,
         message_leaf_index: Field,
@@ -212,46 +210,72 @@ pub contract ObsidionTokenBridge {
         self.call(Token::at(token).mint_to_private(recipient, amount));
     }
 
-    /// Claim bridged tokens to a private balance via an email paylink
+    // =========================================================================
+    // Stealth Claim Functions (CREATE2 deposit flow)
+    // =========================================================================
+
+    /// Internal helper: consume L1 stealth message and mint tokens to recipient.
+    /// Verifies the shared secret matches the stealth tag before consuming.
+    #[internal("private")]
+    fn _consume_and_mint_stealth(
+        token: AztecAddress,
+        portal: EthAddress,
+        l1_chain_id: Field,
+        recipient: AztecAddress,       // real L2 recipient (private input, hidden)
+        amount: u128,
+        shared_secret: Field,          // proves ECDH knowledge
+        stealth_tag: Field,            // from L1 deposit event
+        nonce: u64,
+        message_leaf_index: Field,
+    ) {
+        // Enqueue config assertion
+        self.enqueue_self.assert_config(token, portal, l1_chain_id);
+
+        // Verify claimer knows the shared secret that produced this stealth_tag
+        let expected_tag = compute_stealth_tag(shared_secret, recipient);
+        assert(expected_tag == stealth_tag, "invalid stealth proof");
+
+        // Compute recipientHash using stealthTag (matches L1 portal event)
+        let recipient_hash = compute_stealth_recipient_hash(portal, stealth_tag, nonce, l1_chain_id);
+
+        // Compute content hash (must match L1 portal's format)
+        let content_hash = get_claim_content_hash(recipient_hash, amount);
+
+        // Consume L1-to-L2 message using CONSTANT_SECRET = 0
+        self.context.consume_l1_to_l2_message(
+            content_hash,
+            CONSTANT_SECRET,
+            portal,
+            message_leaf_index,
+        );
+
+        // Mint tokens to recipient's private balance
+        self.call(Token::at(token).mint_to_private(recipient, amount));
+    }
+
+    /// Claim stealth bridged tokens directly to a private balance (no paylink)
+    /// Used for ENS gateway deposits where the recipient is a normal L2 address
     #[external("private")]
-    fn claim_private_email(
+    fn claim_private(
         token: AztecAddress,
         portal: EthAddress,
         l1_chain_id: Field,
         recipient: AztecAddress,
         amount: u128,
-        derivation_index: u64,
+        shared_secret: Field,
+        stealth_tag: Field,
+        nonce: u64,
         message_leaf_index: Field,
-        commitment: Field,
-        from_claimable: u64,
-        until_claimable: u64,
-        registry_address: AztecAddress,
-        sender_hash: Field,
     ) {
-        self.internal._consume_and_mint(token, portal, l1_chain_id, recipient, amount, derivation_index, message_leaf_index);
-
-        self.call(L1SendToEmail::at(recipient).constructor(amount, commitment, token, registry_address, from_claimable, until_claimable, sender_hash));
+        self.internal._consume_and_mint_stealth(
+            token, portal, l1_chain_id, recipient, amount,
+            shared_secret, stealth_tag, nonce, message_leaf_index,
+        );
     }
 
-    /// Claim bridged tokens to a private balance via a Twitter paylink
-    #[external("private")]
-    fn claim_private_twitter(
-        token: AztecAddress,
-        portal: EthAddress,
-        l1_chain_id: Field,
-        recipient: AztecAddress,
-        amount: u128,
-        derivation_index: u64,
-        message_leaf_index: Field,
-        commitment: Field,
-        from_claimable: u64,
-        until_claimable: u64,
-        sender_hash: Field,
-    ) {
-        self.internal._consume_and_mint(token, portal, l1_chain_id, recipient, amount, derivation_index, message_leaf_index);
-
-        self.call(L1TwitterTLS::at(recipient).constructor(amount, commitment, token, from_claimable, until_claimable, sender_hash));
-    }
+    // =========================================================================
+    // Public Claim Functions
+    // =========================================================================
 
     /// Claim bridged tokens to a public balance (PERMISSIONLESS)
     ///

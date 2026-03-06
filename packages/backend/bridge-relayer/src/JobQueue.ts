@@ -10,7 +10,7 @@ export type JobStatus = "pending" | "running" | "done" | "failed"
 
 export interface Job {
   id: string
-  type: "sweep" | "withdraw"
+  type: "sweep" | "withdraw" | "sweep-stealth"
   status: JobStatus
   params: Record<string, unknown>
   result?: unknown

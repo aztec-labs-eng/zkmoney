@@ -66,6 +66,7 @@ export interface DeploymentResult {
   tokenPortal: Address;
   testToken: Address;
   registryAddress: Address;
+  stealthDepositFactory?: Address;
 }
 
 /**
@@ -127,11 +128,17 @@ export async function deployBridgeContracts(
   await publicClient.waitForTransactionReceipt({ hash: allowHash });
   console.log(`  Portal added to allowlist`);
 
+  // 5. Deploy StealthDepositFactory
+  console.log("Deploying StealthDepositFactory...");
+  const stealthDepositFactory = await deployContract(walletClient, publicClient, "StealthDepositFactory", []);
+  console.log(`  StealthDepositFactory deployed at: ${stealthDepositFactory}`);
+
   return {
     bridgePolicy,
     tokenPortal,
     testToken,
     registryAddress,
+    stealthDepositFactory,
   };
 }
 

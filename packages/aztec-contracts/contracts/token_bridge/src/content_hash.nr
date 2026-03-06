@@ -132,3 +132,81 @@ pub fn compute_recipient_hash(
 
     sha256_to_field(hash_bytes)
 }
+
+/// Compute stealth tag from shared secret and recipient address
+///
+/// Layout (64 bytes): sharedSecret(32) || recipient(32)
+///
+/// @param shared_secret The ECDH shared secret
+/// @param recipient The L2 recipient address
+/// @return The stealth tag (Field-compatible, < 2^254)
+pub fn compute_stealth_tag(shared_secret: Field, recipient: AztecAddress) -> Field {
+    let mut hash_bytes: [u8; 64] = [0; 64];
+
+    // shared_secret (32 bytes) at offset 0
+    let secret_bytes: [u8; 32] = shared_secret.to_be_bytes();
+    for i in 0..32 {
+        hash_bytes[i] = secret_bytes[i];
+    }
+
+    // recipient (32 bytes) at offset 32
+    let recipient_bytes: [u8; 32] = recipient.to_field().to_be_bytes();
+    for i in 0..32 {
+        hash_bytes[32 + i] = recipient_bytes[i];
+    }
+
+    sha256_to_field(hash_bytes)
+}
+
+/// Compute stealth recipient hash with domain separator
+///
+/// Same layout as compute_recipient_hash but with stealth_tag replacing
+/// recipient and nonce replacing derivation_index.
+///
+/// Layout (84 bytes):
+///   DOMAIN_MAGIC(16) || chainId(8) || portal(20) || stealthTag(32) || nonce(8)
+///
+/// @param portal The L1 portal address
+/// @param stealth_tag The stealth tag (replaces raw recipient)
+/// @param nonce The deposit nonce (replaces derivation_index)
+/// @param l1_chain_id The L1 chain ID
+/// @return The recipient hash (Field-compatible, < 2^254)
+pub fn compute_stealth_recipient_hash(
+    portal: EthAddress,
+    stealth_tag: Field,
+    nonce: u64,
+    l1_chain_id: Field,
+) -> Field {
+    let mut hash_bytes: [u8; 84] = [0; 84];
+
+    // DOMAIN_MAGIC (16 bytes) at offset 0
+    for i in 0..16 {
+        hash_bytes[i] = DOMAIN_MAGIC[i];
+    }
+
+    // chainId (8 bytes, big-endian) at offset 16
+    let chain_id_bytes: [u8; 8] = l1_chain_id.to_be_bytes();
+    for i in 0..8 {
+        hash_bytes[16 + i] = chain_id_bytes[i];
+    }
+
+    // portal (20 bytes) at offset 24
+    let portal_bytes: [u8; 32] = portal.to_field().to_be_bytes();
+    for i in 0..20 {
+        hash_bytes[24 + i] = portal_bytes[12 + i]; // Last 20 bytes of 32-byte Field
+    }
+
+    // stealth_tag (32 bytes) at offset 44
+    let tag_bytes: [u8; 32] = stealth_tag.to_be_bytes();
+    for i in 0..32 {
+        hash_bytes[44 + i] = tag_bytes[i];
+    }
+
+    // nonce (8 bytes, big-endian) at offset 76
+    let nonce_bytes: [u8; 8] = (nonce as Field).to_be_bytes();
+    for i in 0..8 {
+        hash_bytes[76 + i] = nonce_bytes[i];
+    }
+
+    sha256_to_field(hash_bytes)
+}

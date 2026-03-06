@@ -12,7 +12,7 @@ export {
   type RelayerBackendConfig,
   type RelayerBackendResult,
 } from "./createRelayerBackend.js"
-export { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "./L2Claimer.js"
+export { L2Claimer, type L2ClaimerConfig, type ClaimParams, type StealthClaimParams, type PaylinkParams } from "./L2Claimer.js"
 export { L2Refunder, type L2RefunderConfig, type RefundResult } from "./L2Refunder.js"
 export { RefundScheduler, type RefundSchedulerConfig } from "./RefundScheduler.js"
 export { relayerState, type PaylinkRecord } from "./RelayerState.js"

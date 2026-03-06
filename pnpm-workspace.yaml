@@ -6,6 +6,7 @@ packages:
   - packages/backend
   - packages/backend/fees
   - packages/backend/bridge-relayer
+  - packages/backend/ens-gateway
   - packages/backend/claim-test-server
   - packages/wallet-web
   - packages/paylink-web

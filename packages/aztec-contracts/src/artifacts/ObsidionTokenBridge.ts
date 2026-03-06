@@ -107,11 +107,8 @@ export class ObsidionTokenBridgeContract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim_private_email(token: struct, portal: struct, l1_chain_id: field, recipient: struct, amount: integer, derivation_index: integer, message_leaf_index: field, commitment: field, from_claimable: integer, until_claimable: integer, registry_address: struct, sender_hash: field) */
-    claim_private_email: ((token: AztecAddressLike, portal: EthAddressLike, l1_chain_id: FieldLike, recipient: AztecAddressLike, amount: (bigint | number), derivation_index: (bigint | number), message_leaf_index: FieldLike, commitment: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), registry_address: AztecAddressLike, sender_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** claim_private_twitter(token: struct, portal: struct, l1_chain_id: field, recipient: struct, amount: integer, derivation_index: integer, message_leaf_index: field, commitment: field, from_claimable: integer, until_claimable: integer, sender_hash: field) */
-    claim_private_twitter: ((token: AztecAddressLike, portal: EthAddressLike, l1_chain_id: FieldLike, recipient: AztecAddressLike, amount: (bigint | number), derivation_index: (bigint | number), message_leaf_index: FieldLike, commitment: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), sender_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim_private(token: struct, portal: struct, l1_chain_id: field, recipient: struct, amount: integer, shared_secret: field, stealth_tag: field, nonce: integer, message_leaf_index: field) */
+    claim_private: ((token: AztecAddressLike, portal: EthAddressLike, l1_chain_id: FieldLike, recipient: AztecAddressLike, amount: (bigint | number), shared_secret: FieldLike, stealth_tag: FieldLike, nonce: (bigint | number), message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** claim_public(recipient: struct, amount: integer, derivation_index: integer, message_leaf_index: field) */
     claim_public: ((recipient: AztecAddressLike, amount: (bigint | number), derivation_index: (bigint | number), message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
