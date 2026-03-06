@@ -125,8 +125,8 @@ aud_allowlist: {
     /** add_jwk(jwk_id: field) */
     add_jwk: ((jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** assert_is_aud_and_jwk_id_allowed(jwk_id: field, aud: field) */
-    assert_is_aud_and_jwk_id_allowed: ((jwk_id: FieldLike, aud: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** assert_aud_and_jwk_id(aud: field, jwk_id: field) */
+    assert_aud_and_jwk_id: ((aud: FieldLike, jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** change_email(old_email_hash: field, jwt: struct) */
     change_email: ((old_email_hash: FieldLike, jwt: { header_and_payload: (bigint | number)[], base64_decode_offset: (bigint | number), signature_limbs: (bigint | number)[], public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], nonce_preimage: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

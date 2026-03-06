@@ -223,7 +223,7 @@ pub contract MpkJwtRecoveryModule {
     #[only_self]
     fn _is_valid_jwk_id_and_aud(jwk_id: Field, aud_hash: Field) {
         EmailRegistry::at(self.storage.config.read().email_registry_address)
-            .assert_is_aud_and_jwk_id_allowed(jwk_id, aud_hash)
+            .assert_aud_and_jwk_id(jwk_id, aud_hash)
             .call(self.context);
     }
 

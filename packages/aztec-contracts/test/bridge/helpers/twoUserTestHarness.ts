@@ -29,7 +29,7 @@ import {
   deployBridgeContracts,
   initializePortal,
   mintTestTokens,
-} from "../../../../l1-bridge/src/index.js"
+} from "@obsidion/l1-bridge"
 import { ContractService, TokenService, TokenContract } from "@obsidion/sdk"
 import { createRelayerBackend } from "../../../../backend/bridge-relayer/src/createRelayerBackend.js"
 import type { BridgeService } from "../../../../backend/bridge-relayer/src/BridgeService.js"

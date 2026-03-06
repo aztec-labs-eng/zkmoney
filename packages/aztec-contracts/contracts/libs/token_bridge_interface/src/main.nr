@@ -7,11 +7,16 @@ pub contract TokenBridge {
 
     #[external("private")]
     fn exit_to_l1_private(
-        token: AztecAddress,
-        portal: EthAddress,
-        l1_chain_id: Field,
         l1_recipient: EthAddress,
         amount: u128,
         authwit_nonce: Field,
+    ) {}
+
+    #[external("private")]
+    fn claim_private(
+        recipient: AztecAddress,
+        amount: u128,
+        derivation_index: u64,
+        message_leaf_index: Field,
     ) {}
 }

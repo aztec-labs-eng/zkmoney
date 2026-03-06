@@ -247,7 +247,7 @@ export class L2Claimer {
     if (paylinkType === "l1TwitterTLS") {
       interaction = bridge.methods.claim_private_twitter(...commonArgs, senderHash)
     } else if (paylinkType === "paylinkEmail") {
-      interaction = bridge.methods.claim_private_paylink_email(...commonArgs, registryAddress, senderHash)
+      interaction = bridge.methods.claim_private_paylink_email(...commonArgs, senderHash)
     } else {
       // Legacy l1SendToEmail
       interaction = bridge.methods.claim_private_email(...commonArgs, registryAddress, senderHash)

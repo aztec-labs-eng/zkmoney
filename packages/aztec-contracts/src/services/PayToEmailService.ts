@@ -135,29 +135,10 @@ export class PayToEmailService extends ServiceBase {
       let interaction
       if (bridgeParams) {
         // L1 exit path: claim_l1 with bridge params
-        interaction = contractInstance.methods.claim_l1!(
-          proof,
-          tokenAddress,
-          this.emailRegistryAddress,
-          bridgeParams.tokenBridgeAddress,
-          new Fr(bridgeParams.l1ChainId),
-          bridgeParams.l1Recipient,
-          bridgeParams.portal,
-        )
-      } else if (contractInstance.methods.claim_l2) {
-        // New PaylinkEmail contract: claim_l2
-        interaction = contractInstance.methods.claim_l2!(
-          proof,
-          tokenAddress,
-          this.emailRegistryAddress,
-        )
+        interaction = contractInstance.methods.claim_l1!(proof, bridgeParams.l1Recipient)
       } else {
-        // Legacy SendToEmail contract: claim
-        interaction = contractInstance.methods.claim!(
-          proof,
-          tokenAddress,
-          this.emailRegistryAddress,
-        )
+        // L2 claim path
+        interaction = contractInstance.methods.claim_l2!(proof)
       }
       return { interaction }
     }

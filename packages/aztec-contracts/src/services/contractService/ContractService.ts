@@ -537,6 +537,14 @@ export class ContractService {
     return promise
   }
 
+  /**
+   * Override the cached artifact for a contract. Useful in tests after
+   * patching and recompiling a contract with hardcoded addresses.
+   */
+  public overrideArtifact(contract: ContractName, artifact: ContractArtifact): void {
+    this.storage.setArtifactCache(contract, Promise.resolve(artifact))
+  }
+
   public async getArtifactForAddress(address: AztecAddress): Promise<ContractArtifact> {
     // Reverse lookup: find contract name by address
     const contractAddressMap = await this.storage.getContractAddressMap()

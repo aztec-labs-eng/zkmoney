@@ -5,14 +5,14 @@ import { Account } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { TokenService } from "./TokenService.js"
-import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
+import { FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { EthAddress } from "@aztec/aztec.js/addresses"
 import { ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { ContractName } from "./contractService/types.js"
 import {
   computeContractAddressFromInstance,
   ContractInstance,
-  ContractInstanceWithAddress,
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
@@ -22,17 +22,17 @@ import {
   deriveKeys,
   deriveMasterNullifierHidingKey,
 } from "@aztec/stdlib/keys"
+import { TxReceipt } from "@aztec/aztec.js/tx"
 import { Contract, ContractBase, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { ProvenTx } from "../obsidion/ObsidionWalletTest.js"
 import { DomainSeparator, PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
-import { TxEffect, TxHash } from "@aztec/stdlib/tx"
+import { TxEffect, TxHash, Capsule } from "@aztec/stdlib/tx"
 import { MessageContext } from "@aztec/stdlib/logs"
 import assert from "assert"
 import { Aes128 } from "@aztec/foundation/crypto/aes128"
-import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { randomBytes } from "@aztec/foundation/crypto/random"
 import { Buffer } from "buffer"
 import { PaylinkStorageClient } from "./PaylinkStorageClient.js"
@@ -41,12 +41,11 @@ import { siloNullifier } from "@aztec/stdlib/hash"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PayLinkAsset } from "./paylink/types.js"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
-import { CommitmentInput, ClaimInput, PaylinkClaimParams } from "./paylink/types.js"
+import { CommitmentInput, ClaimInput } from "./paylink/types.js"
 import { PayToEmailService, type L1BridgeParams } from "./PayToEmailService.js"
 import { ZKPEscrowService } from "./ZKPEscrowService.js"
 import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
 import { hashAndTruncate } from "../utils/helper.js"
-import { Base } from "ox/Transaction"
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -193,7 +192,6 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
   ): PayToEmailService | ZKPEscrowService | TwitterZKTLSService {
     switch (paylinkType) {
-      case DEFAULT_CONTRACTS.sendToEmail:
       case DEFAULT_CONTRACTS.paylinkEmail:
         if (!this.registryAddress) {
           throw new Error("Registry address is required for email paylinks")
@@ -245,7 +243,7 @@ export class PaylinkService extends ServiceBase {
     tokenAddress: AztecAddress, // TODO: this is a placeholder
     bridgeParams?: L1BridgeParams,
   ): Promise<{
-    txPromise: Promise<{ txHash: string; receipt: import("@aztec/aztec.js/tx").TxReceipt }>
+    txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
     txHash: Promise<string>
   }> {
     // Get contract name + artifact for this paylink type
@@ -320,6 +318,7 @@ export class PaylinkService extends ServiceBase {
     txHash: TxHash,
     gracePeriod: boolean,
     options?: MethodOptions,
+    l1Recipient?: EthAddress,
   ) {
     const contractInstance = await this.reconstructPaylinkContractAndConsumeNote(
       paylinkType,
@@ -331,10 +330,20 @@ export class PaylinkService extends ServiceBase {
 
     const initFn = async () => {
       let interaction: ContractFunctionInteraction
-      if (gracePeriod) {
-        interaction = contractInstance.methods.refund_grace_period!(tokenAddress)
+      if (l1Recipient) {
+        // L1 refund path: exit tokens to L1 via bridge
+        if (gracePeriod) {
+          interaction = contractInstance.methods.refund_pre_claim_l1!(l1Recipient)
+        } else {
+          interaction = contractInstance.methods.refund_post_claim_l1!(l1Recipient)
+        }
       } else {
-        interaction = contractInstance.methods.refund_post_claim!(tokenAddress)
+        // L2 refund path: transfer tokens back on L2
+        if (gracePeriod) {
+          interaction = contractInstance.methods.refund_pre_claim_l2!()
+        } else {
+          interaction = contractInstance.methods.refund_post_claim_l2!()
+        }
       }
       //simualte
       const sim = await interaction.simulate({ from: this.sender.getAddress() })
@@ -418,12 +427,14 @@ export class PaylinkService extends ServiceBase {
   }
 
   /**
-   * Create an L1 paylink contract instance (for direct L1 paylink creation, not via bridge relayer).
-   * Testing deferred to phase 2.
+   * Create an L1 paylink contract instance.
+   * Registers the contract, sends deposit_l1 with capsule containing
+   * derivation_index and message_leaf_index, and returns PaylinkParams.
    */
   public async createL1PaylinkContract(
     args: PaylinkInitParams & { sender_hash: Fr },
     paylinkType: ContractName,
+    capsuleParams: { derivationIndex: bigint; messageLeafIndex: bigint },
   ) {
     const isUnifiedContract = paylinkType === DEFAULT_CONTRACTS.paylinkEmail
     const escrowtype = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
@@ -431,8 +442,6 @@ export class PaylinkService extends ServiceBase {
     const constructorArgs = [
       args.amount,
       args.hash,
-      args.token,
-      args.registry_address,
       args.from_claimable,
       args.until_claimable,
       args.sender_hash,
@@ -448,19 +457,30 @@ export class PaylinkService extends ServiceBase {
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
 
-    const interaction = contract.methods.deposit_l1!(...constructorArgs)
+    const L1_DEPOSIT_CAPSULE_SLOT = 0xd3b051a1n
+    const capsule = new Capsule(instance.address, new Fr(L1_DEPOSIT_CAPSULE_SLOT), [
+      new Fr(capsuleParams.derivationIndex),
+      new Fr(capsuleParams.messageLeafIndex),
+    ])
+
+    const sendOptions = await this.wallet.getDefaultSendOptions(this.sender.getAddress())
+    const sentTx = await contract.methods.deposit_l1!(...constructorArgs)
+      .with({ capsules: [capsule] })
+      .send(sendOptions)
+
+    const txHash = sentTx.txHash.toString()
 
     const paylinkParams: PaylinkParams = {
       secret: secret,
       initHash: instance.initializationHash,
-      txHash: "", // Will be set after sending
+      txHash,
       paylinkType: paylinkType,
       amount: args.amount,
       ciphertext: [],
       appAttest: "TODO",
     }
 
-    return { paylinkParams, interaction, instance }
+    return { paylinkParams, instance }
   }
 
   // For a paylink escrow contract, if we dont want to deploy the contract,
