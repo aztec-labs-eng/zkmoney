@@ -17,8 +17,6 @@ export interface GatewayConfig {
   portalAddress: `0x${string}`
   /** ERC20 token address */
   tokenAddress: `0x${string}`
-  /** Protocol-owned refund address for StealthDeposit.recover() (optional — per-user refund addresses are now derived from viewing keys) */
-  refundAddress?: `0x${string}`
   /** Bridge relayer URL for /sweep-stealth */
   relayerUrl: string
   /** Server port */
@@ -44,8 +42,6 @@ export function loadConfig(): GatewayConfig {
   const tokenAddress = process.env.TOKEN_ADDRESS as `0x${string}`
   if (!tokenAddress) throw new Error("TOKEN_ADDRESS is required")
 
-  const refundAddress = process.env.REFUND_ADDRESS as `0x${string}` | undefined
-
   const resolverAddress = process.env.RESOLVER_ADDRESS as `0x${string}`
   if (!resolverAddress) throw new Error("RESOLVER_ADDRESS is required")
 
@@ -56,7 +52,6 @@ export function loadConfig(): GatewayConfig {
     factoryAddress,
     portalAddress,
     tokenAddress,
-    refundAddress,
     relayerUrl: process.env.RELAYER_URL ?? "http://localhost:3457",
     port: parseInt(process.env.PORT ?? "5030", 10),
     responseTtl: parseInt(process.env.RESPONSE_TTL ?? "300", 10),

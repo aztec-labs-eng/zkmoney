@@ -13,14 +13,7 @@
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import type { Server } from "http"
-import {
-  createPublicClient,
-  createWalletClient,
-  http,
-  decodeAbiParameters,
-  encodeAbiParameters,
-  getAddress,
-} from "viem"
+import { createPublicClient, createWalletClient, http, decodeAbiParameters, getAddress } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -34,8 +27,8 @@ import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/Sponsored
 import { deriveKeys } from "@aztec/aztec.js/keys"
 import { computeAddress } from "@aztec/stdlib/keys"
 import { secp256k1 } from "@noble/curves/secp256k1.js"
-import { sha256 } from "@noble/hashes/sha256"
-import { bytesToHex } from "@noble/hashes/utils"
+import { sha256 } from "@noble/hashes/sha2"
+import { bigIntToBytes32 } from "../../../l1-bridge/src/stealth.js"
 
 import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
 
@@ -67,6 +60,12 @@ import type { GatewayConfig } from "../../ens-gateway/src/utils/config.js"
 import UserStore from "../../ens-gateway/src/stores/UserStore.js"
 import StealthAddressStore from "../../ens-gateway/src/stores/StealthAddressStore.js"
 import type { ObsidionWalletTest } from "../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { buildCcipCallData, dnsEncodeName } from "../../ens-gateway/src/utils/dnsName.js"
+import {
+  buildRegistrationSignature,
+  computeRegistrationMessageHash,
+  signRegistration,
+} from "../../ens-gateway/src/utils/register.js"
 
 // -- Constants ---------------------------------------------------------------
 
@@ -120,34 +119,6 @@ async function isAztecRunning(): Promise<boolean> {
   } catch {
     return false
   }
-}
-
-function dnsEncodeName(name: string): `0x${string}` {
-  const labels = name.split(".")
-  let hex = ""
-  for (const label of labels) {
-    const encoded = new TextEncoder().encode(label)
-    hex += encoded.length.toString(16).padStart(2, "0")
-    for (const b of encoded) {
-      hex += b.toString(16).padStart(2, "0")
-    }
-  }
-  hex += "00"
-  return `0x${hex}` as `0x${string}`
-}
-
-function buildCcipCallData(username: string): `0x${string}` {
-  const dnsName = dnsEncodeName(`${username}.zk.money`)
-  // addr(bytes32) selector + dummy namehash
-  const innerData =
-    "0x3b3b57de0000000000000000000000000000000000000000000000000000000000000000" as `0x${string}`
-  return encodeAbiParameters(
-    [
-      { type: "bytes", name: "name" },
-      { type: "bytes", name: "data" },
-    ],
-    [dnsName, innerData],
-  )
 }
 
 // -- Test suite --------------------------------------------------------------
@@ -480,18 +451,12 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log("=".repeat(60))
 
     // Compute registration signature
-    const messagePreimage = new TextEncoder().encode(
-      `OBSIDION_ENS_REGISTER:alice${
-        aliceStealthKeys.spendingPublicKey
-      }${aliceL2Address.toString()}${aliceViewingKeyNodeXpriv}`,
-    )
-    const messageHash = sha256(messagePreimage)
-    const privKeyBytes = bigIntToBytes32(aliceStealthKeys.spendingPrivateKey)
-    const registrationSignature = buildRegistrationSignature(
-      secp256k1,
-      messageHash,
-      privKeyBytes,
+    const registrationSignature = signRegistration(
+      "alice",
       aliceStealthKeys.spendingPublicKey,
+      aliceL2Address.toString(),
+      aliceViewingKeyNodeXpriv,
+      bigIntToBytes32(aliceStealthKeys.spendingPrivateKey),
     )
 
     const regRes = await fetch(`${gatewayBaseUrl}/register`, {
@@ -675,69 +640,3 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log(`   L1 deposit address balance: 0 (verified)`)
   }, 300_000)
 })
-
-// -- Utility -----------------------------------------------------------------
-
-function bigIntToBytes32(value: bigint): Uint8Array {
-  const bytes = new Uint8Array(32)
-  let remaining = value
-  for (let i = 31; i >= 0; i--) {
-    bytes[i] = Number(remaining & 0xffn)
-    remaining >>= 8n
-  }
-  return bytes
-}
-
-/**
- * Build 65-byte registration signature (r || s || recovery) compatible with
- * register route. Works with @noble/curves v1 (sign returns { r, s, recovery })
- * and v2 (sign returns 64-byte Uint8Array).
- */
-function buildRegistrationSignature(
-  curve: {
-    sign: (
-      msg: Uint8Array,
-      priv: Uint8Array,
-    ) => Uint8Array | { r: bigint; s: bigint; recovery: number }
-    Signature: new (r: bigint, s: bigint) => {
-      addRecoveryBit: (v: number) => {
-        recoverPublicKey: (msg: Uint8Array) => { toHex: (compressed: boolean) => string }
-      }
-    }
-  },
-  messageHash: Uint8Array,
-  privateKey: Uint8Array,
-  expectedPublicKey: `0x${string}`,
-): `0x${string}` {
-  const raw = curve.sign(messageHash, privateKey)
-  let rBytes: string
-  let sBytes: string
-  let v: number
-
-  if (raw instanceof Uint8Array && raw.length === 64) {
-    const r = raw.slice(0, 32)
-    const s = raw.slice(32, 64)
-    rBytes = bytesToHex(r)
-    sBytes = bytesToHex(s)
-    const expectedPub = expectedPublicKey.toLowerCase().replace(/^0x/, "")
-    v = 0
-    for (const recovery of [0, 1]) {
-      const sig = new curve.Signature(
-        BigInt(`0x${bytesToHex(r)}`),
-        BigInt(`0x${bytesToHex(s)}`),
-      ).addRecoveryBit(recovery)
-      const recovered = sig.recoverPublicKey(messageHash).toHex(true)
-      if (recovered === expectedPub) {
-        v = recovery
-        break
-      }
-    }
-  } else {
-    const obj = raw as { r: bigint; s: bigint; recovery: number }
-    rBytes = obj.r.toString(16).padStart(64, "0")
-    sBytes = obj.s.toString(16).padStart(64, "0")
-    v = obj.recovery
-  }
-
-  return `0x${rBytes}${sBytes}${v.toString(16).padStart(2, "0")}` as `0x${string}`
-}

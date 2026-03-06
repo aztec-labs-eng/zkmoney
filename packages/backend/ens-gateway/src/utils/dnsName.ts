@@ -6,6 +6,8 @@
  * Example: \x05alice\x02zk\x05money\x00 → ["alice", "zk", "money"]
  */
 
+import { encodeAbiParameters } from "viem"
+
 /**
  * Parse a DNS wire-format encoded name into labels.
  *
@@ -57,4 +59,36 @@ function hexToBytes(hex: `0x${string}`): Uint8Array {
     bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16)
   }
   return bytes
+}
+
+/**
+ * Encode a DNS name into a hex string.
+ *
+ * @param name The DNS name to encode
+ * @returns The hex-encoded DNS name
+ */
+// Test util
+export function dnsEncodeName(name: string): `0x${string}` {
+  const labels = name.split(".")
+  let hex = ""
+  for (const label of labels) {
+    hex += label.length.toString(16).padStart(2, "0")
+    hex += Buffer.from(label).toString("hex")
+  }
+  hex += "00" // null terminator
+  return `0x${hex}`
+}
+
+export function buildCcipCallData(username: string): `0x${string}` {
+  const dnsName = dnsEncodeName(`${username}.zk.money`)
+  // addr(bytes32) selector + dummy namehash
+  const innerData =
+    "0x3b3b57de0000000000000000000000000000000000000000000000000000000000000000" as `0x${string}`
+  return encodeAbiParameters(
+    [
+      { type: "bytes", name: "name" },
+      { type: "bytes", name: "data" },
+    ],
+    [dnsName, innerData],
+  )
 }

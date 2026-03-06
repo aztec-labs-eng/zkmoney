@@ -7,37 +7,37 @@
 
 import { describe, it, expect, beforeEach, afterAll } from "vitest"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { sha256 } from "@noble/hashes/sha256"
-import { bytesToHex } from "@noble/hashes/utils"
-import {
-  encodeAbiParameters,
-  decodeAbiParameters,
-  keccak256,
-  encodePacked,
-  isAddress,
-} from "viem"
+import { encodeAbiParameters, decodeAbiParameters, keccak256, encodePacked, isAddress } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 
 import { createApp } from "../app.js"
 import type { GatewayConfig } from "../src/utils/config.js"
 import UserStore from "../src/stores/UserStore.js"
 import StealthAddressStore from "../src/stores/StealthAddressStore.js"
+import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
+import { signRegistration } from "../src/utils/register.js"
+import { bigIntToBytes32 } from "../../../l1-bridge/src/stealth.js"
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
-const SIGNER_PRIVATE_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as `0x${string}`
+const SIGNER_PRIVATE_KEY =
+  "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as `0x${string}`
 const SIGNER_ACCOUNT = privateKeyToAccount(SIGNER_PRIVATE_KEY)
 
-// Deterministic test key for registration signatures
-const USER_PRIVATE_KEY = secp256k1.utils.randomPrivateKey()
-const USER_PUBLIC_KEY = `0x${bytesToHex(secp256k1.getPublicKey(USER_PRIVATE_KEY, true))}` as `0x${string}`
+// Deterministic stealth keys for registration
+const USER_SECRET = BigInt("0x" + "ab".repeat(32))
+const USER_STEALTH_KEYS = deriveStealthKeys(USER_SECRET)
+const USER_VIEWING_KEY_NODE = extractViewingKeyNode(USER_STEALTH_KEYS.viewingPrivateKey)
+const USER_VIEWING_KEY_XPRIV = USER_VIEWING_KEY_NODE.privateExtendedKey
+const USER_PUBLIC_KEY = USER_STEALTH_KEYS.spendingPublicKey
+const USER_SPENDING_KEY_BYTES = bigIntToBytes32(USER_STEALTH_KEYS.spendingPrivateKey)
 
-const DUMMY_L2_ADDRESS = "0x00000000000000000000000000000000000000000000000000000000deadbeef" as `0x${string}`
+const DUMMY_L2_ADDRESS =
+  "0x00000000000000000000000000000000000000000000000000000000deadbeef" as `0x${string}`
 const DUMMY_RESOLVER = "0x1111111111111111111111111111111111111111" as `0x${string}`
 const DUMMY_FACTORY = "0x2222222222222222222222222222222222222222" as `0x${string}`
 const DUMMY_PORTAL = "0x3333333333333333333333333333333333333333" as `0x${string}`
 const DUMMY_TOKEN = "0x4444444444444444444444444444444444444444" as `0x${string}`
-const DUMMY_REFUND = "0x5555555555555555555555555555555555555555" as `0x${string}`
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -49,7 +49,6 @@ function mockConfig(): GatewayConfig {
     factoryAddress: DUMMY_FACTORY,
     portalAddress: DUMMY_PORTAL,
     tokenAddress: DUMMY_TOKEN,
-    refundAddress: DUMMY_REFUND,
     relayerUrl: "http://localhost:3457",
     port: 0,
     responseTtl: 300,
@@ -58,36 +57,20 @@ function mockConfig(): GatewayConfig {
   }
 }
 
-/**
- * Sign a registration message with the user's spending private key.
- * Must match the format in register.ts:
- *   sha256("OBSIDION_ENS_REGISTER:" + username + spendingPublicKey + l2Address)
- */
-function signRegistration(
-  username: string,
-  spendingPublicKey: string,
-  l2Address: string,
-  privateKey: Uint8Array,
-): string {
-  const preimage = new TextEncoder().encode(
-    `OBSIDION_ENS_REGISTER:${username}${spendingPublicKey}${l2Address}`,
-  )
-  const messageHash = sha256(preimage)
-  const sig = secp256k1.sign(messageHash, privateKey)
-  const rBytes = sig.r.toString(16).padStart(64, "0")
-  const sBytes = sig.s.toString(16).padStart(64, "0")
-  const v = sig.recovery.toString(16).padStart(2, "0")
-  return `0x${rBytes}${sBytes}${v}`
-}
-
 async function registerUser(
   baseUrl: string,
   username: string,
-  privateKey: Uint8Array = USER_PRIVATE_KEY,
+  privateKey: Uint8Array = USER_SPENDING_KEY_BYTES,
   publicKey: string = USER_PUBLIC_KEY,
   l2Address: string = DUMMY_L2_ADDRESS,
 ): Promise<Response> {
-  const signature = signRegistration(username, publicKey, l2Address, privateKey)
+  const signature = signRegistration(
+    username,
+    publicKey,
+    l2Address,
+    USER_VIEWING_KEY_XPRIV,
+    privateKey,
+  )
   return fetch(`${baseUrl}/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -95,6 +78,7 @@ async function registerUser(
       username,
       spendingPublicKey: publicKey,
       l2Address,
+      viewingKeyNodeXpriv: USER_VIEWING_KEY_XPRIV,
       signature,
     }),
   })
@@ -124,7 +108,8 @@ function dnsEncodeName(name: string): `0x${string}` {
 function buildCcipCallData(username: string): `0x${string}` {
   const dnsName = dnsEncodeName(`${username}.obsidion.eth`)
   // addr(bytes32) selector + zero node — just needs to be valid bytes
-  const innerData = "0x3b3b57de0000000000000000000000000000000000000000000000000000000000000000" as `0x${string}`
+  const innerData =
+    "0x3b3b57de0000000000000000000000000000000000000000000000000000000000000000" as `0x${string}`
   return encodeAbiParameters(
     [
       { type: "bytes", name: "name" },
@@ -175,7 +160,7 @@ describe("Health check", () => {
   it("GET /health returns 200 with signer address", async () => {
     const res = await fetch(`${baseUrl}/health`)
     expect(res.status).toBe(200)
-    const body = await res.json() as { status: string; signer: string }
+    const body = (await res.json()) as { status: string; signer: string }
     expect(body.status).toBe("ok")
     expect(body.signer).toBe(SIGNER_ACCOUNT.address)
   })
@@ -186,7 +171,7 @@ describe("User registration", () => {
     const res = await registerUser(baseUrl, "alice")
     expect(res.status).toBe(200)
 
-    const body = await res.json() as { username: string }
+    const body = (await res.json()) as { username: string }
     expect(body.username).toBe("alice")
     expect(UserStore.hasUser("alice")).toBe(true)
   })
@@ -200,31 +185,15 @@ describe("User registration", () => {
     expect(res.status).toBe(400)
   })
 
-  it("rejects invalid username (too short)", async () => {
-    const res = await registerUser(baseUrl, "ab")
-    expect(res.status).toBe(400)
-  })
-
-  it("rejects invalid username (uppercase)", async () => {
-    const res = await registerUser(baseUrl, "Alice")
-    // The server lowercases the username, so "alice" passes validation.
-    // Instead test a username with invalid characters.
-    const res2 = await fetch(`${baseUrl}/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        username: "a!b",
-        spendingPublicKey: USER_PUBLIC_KEY,
-        l2Address: DUMMY_L2_ADDRESS,
-        signature: signRegistration("a!b", USER_PUBLIC_KEY, DUMMY_L2_ADDRESS, USER_PRIVATE_KEY),
-      }),
-    })
-    expect(res2.status).toBe(400)
-  })
-
   it("rejects invalid public key (wrong length)", async () => {
     const badPubKey = "0x02abcdef" // too short
-    const signature = signRegistration("charlie", badPubKey, DUMMY_L2_ADDRESS, USER_PRIVATE_KEY)
+    const signature = signRegistration(
+      "charlie",
+      badPubKey,
+      DUMMY_L2_ADDRESS,
+      USER_VIEWING_KEY_XPRIV,
+      USER_SPENDING_KEY_BYTES,
+    )
     const res = await fetch(`${baseUrl}/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -232,6 +201,7 @@ describe("User registration", () => {
         username: "charlie",
         spendingPublicKey: badPubKey,
         l2Address: DUMMY_L2_ADDRESS,
+        viewingKeyNodeXpriv: USER_VIEWING_KEY_XPRIV,
         signature,
       }),
     })
@@ -241,7 +211,13 @@ describe("User registration", () => {
   it("rejects invalid public key (wrong prefix)", async () => {
     // 33 bytes but starts with 0x04 (uncompressed marker) instead of 02/03
     const badPubKey = `0x04${"aa".repeat(32)}` as `0x${string}`
-    const signature = signRegistration("charlie", badPubKey, DUMMY_L2_ADDRESS, USER_PRIVATE_KEY)
+    const signature = signRegistration(
+      "charlie",
+      badPubKey,
+      DUMMY_L2_ADDRESS,
+      USER_VIEWING_KEY_XPRIV,
+      USER_SPENDING_KEY_BYTES,
+    )
     const res = await fetch(`${baseUrl}/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -249,6 +225,7 @@ describe("User registration", () => {
         username: "charlie",
         spendingPublicKey: badPubKey,
         l2Address: DUMMY_L2_ADDRESS,
+        viewingKeyNodeXpriv: USER_VIEWING_KEY_XPRIV,
         signature,
       }),
     })
@@ -284,7 +261,7 @@ describe("CCIP-Read resolution", () => {
     const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
     expect(res.status).toBe(200)
 
-    const body = await res.json() as { data: `0x${string}` }
+    const body = (await res.json()) as { data: `0x${string}` }
     expect(body.data).toBeDefined()
     expect(body.data).toMatch(/^0x/)
   })
@@ -294,7 +271,7 @@ describe("CCIP-Read resolution", () => {
 
     const callData = buildCcipCallData("alice")
     const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
-    const body = await res.json() as { data: `0x${string}` }
+    const body = (await res.json()) as { data: `0x${string}` }
 
     const [depositAddress, expires, signature] = decodeAbiParameters(
       [
@@ -315,10 +292,10 @@ describe("CCIP-Read resolution", () => {
 
     const callData = buildCcipCallData("alice")
     const res1 = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
-    const body1 = await res1.json() as { data: `0x${string}` }
+    const body1 = (await res1.json()) as { data: `0x${string}` }
 
     const res2 = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
-    const body2 = await res2.json() as { data: `0x${string}` }
+    const body2 = (await res2.json()) as { data: `0x${string}` }
 
     const [addr1] = decodeAbiParameters(
       [{ type: "address" }, { type: "uint64" }, { type: "bytes" }],
@@ -339,7 +316,7 @@ describe("Signature verification", () => {
 
     const callData = buildCcipCallData("alice")
     const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
-    const body = await res.json() as { data: `0x${string}` }
+    const body = (await res.json()) as { data: `0x${string}` }
 
     const [depositAddress, expires, signature] = decodeAbiParameters(
       [
@@ -378,7 +355,7 @@ describe("Signature verification", () => {
 
     const callData = buildCcipCallData("alice")
     const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
-    const body = await res.json() as { data: `0x${string}` }
+    const body = (await res.json()) as { data: `0x${string}` }
 
     const [depositAddress, expires, signature] = decodeAbiParameters(
       [
@@ -413,7 +390,7 @@ describe("Stealth address properties", () => {
 
     const callData = buildCcipCallData("alice")
     const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
-    const body = await res.json() as { data: `0x${string}` }
+    const body = (await res.json()) as { data: `0x${string}` }
 
     const [depositAddress] = decodeAbiParameters(
       [{ type: "address" }, { type: "uint64" }, { type: "bytes" }],

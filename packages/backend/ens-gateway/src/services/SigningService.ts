@@ -7,7 +7,7 @@
  */
 
 import { privateKeyToAccount } from "viem/accounts"
-import { keccak256, concat, encodePacked, type Account } from "viem"
+import { keccak256, encodePacked, hexToBytes } from "viem"
 
 import type { GatewayConfig } from "../utils/config.js"
 
@@ -54,13 +54,4 @@ export class SigningService {
 
     return signature
   }
-}
-
-function hexToBytes(hex: `0x${string}`): Uint8Array {
-  const clean = hex.slice(2)
-  const bytes = new Uint8Array(clean.length / 2)
-  for (let i = 0; i < bytes.length; i++) {
-    bytes[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16)
-  }
-  return bytes
 }

@@ -401,7 +401,7 @@ function generateEphemeralKey(): bigint {
 /**
  * Convert a bigint to a 32-byte big-endian Uint8Array
  */
-function bigIntToBytes32(value: bigint): Uint8Array {
+export function bigIntToBytes32(value: bigint): Uint8Array {
   return bigIntToBytes(value, 32)
 }
 
