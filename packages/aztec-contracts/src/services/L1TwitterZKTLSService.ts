@@ -19,12 +19,19 @@ export interface L1TwitterBridgeParams {
 export class L1TwitterZKTLSService extends ServiceBase {
   private sender: Account
   private bridgeParams: L1TwitterBridgeParams
+  private tokenAddress: AztecAddress
   public contractAddress?: AztecAddress
 
-  constructor(wallet: ObsidionWallet, sender: Account, bridgeParams: L1TwitterBridgeParams) {
+  constructor(
+    wallet: ObsidionWallet,
+    sender: Account,
+    bridgeParams: L1TwitterBridgeParams,
+    tokenAddress: AztecAddress,
+  ) {
     super(wallet)
     this.sender = sender
     this.bridgeParams = bridgeParams
+    this.tokenAddress = tokenAddress
   }
 
   /**
@@ -32,7 +39,6 @@ export class L1TwitterZKTLSService extends ServiceBase {
    */
   public async claimPayment(
     contractInstance: ContractBase,
-    tokenAddress: AztecAddress,
     attestation: ParsedHashingData,
     recipient: Account,
     options?: MethodOptions,
@@ -57,7 +63,7 @@ export class L1TwitterZKTLSService extends ServiceBase {
         attestation.dataHashes[0] as (number | bigint)[],
         attestation.plainJsonResponses[0] as (number | bigint)[],
         attestation.id as number | bigint,
-        tokenAddress,
+        this.tokenAddress,
         this.bridgeParams.tokenBridgeAddress,
         new Fr(this.bridgeParams.l1ChainId),
         this.bridgeParams.l1Recipient,

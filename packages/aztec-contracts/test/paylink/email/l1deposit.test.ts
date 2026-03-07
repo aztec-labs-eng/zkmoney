@@ -389,7 +389,7 @@ describe("PaylinkEmail: L1 deposit flows", () => {
     await advanceBlocks(wallet, contractService, adminAccount.getAddress(), 3)
 
     // 4. Deploy paylink via PaylinkService with pre-computed instance
-    const createResult = paylinkService.createL1PaylinkContract(
+    const createResult = await paylinkService.createL1PaylinkContract(
       {
         amount: DEPOSIT_AMOUNT,
         hash: opts.emailhash,

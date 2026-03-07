@@ -22,4 +22,6 @@ export type {
   TwitterClaimInput,
   BaseClaimInput,
   PaylinkClaimParams,
+  ClaimService,
+  ClaimTransactionResult,
 } from "./types.js"

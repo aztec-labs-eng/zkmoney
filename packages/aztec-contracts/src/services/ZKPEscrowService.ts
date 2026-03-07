@@ -1,6 +1,7 @@
 import { ZKPEscrowClaimTransactionResult } from "../utils/types.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { ClaimService, MethodOptions, ServiceBase } from "./ServiceBase.js"
+import { MethodOptions, ServiceBase } from "./ServiceBase.js"
+import type { ClaimService } from "./paylink/types.js"
 import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FieldLike } from "@aztec/aztec.js/abi"
@@ -35,12 +36,19 @@ type EscrowConstructorParams = {
 export class ZKPEscrowService extends ServiceBase implements ClaimService {
   private sender: Account
   private registryAddress: AztecAddress // This is placeholder
+  private tokenAddress: AztecAddress
   public contractAddress?: AztecAddress // Stored after claim registration
 
-  constructor(wallet: ObsidionWallet, sender: Account, registryAddress: AztecAddress) {
+  constructor(
+    wallet: ObsidionWallet,
+    sender: Account,
+    registryAddress: AztecAddress,
+    tokenAddress: AztecAddress,
+  ) {
     super(wallet)
     this.sender = sender
     this.registryAddress = registryAddress
+    this.tokenAddress = tokenAddress
   }
 
   /**
@@ -48,7 +56,6 @@ export class ZKPEscrowService extends ServiceBase implements ClaimService {
    */
   public async claimPayment(
     contractInstance: ContractBase,
-    tokenAddress: AztecAddress,
     proof: OuterCircuitInputs,
     recipient: Account,
     options?: MethodOptions,
@@ -60,7 +67,7 @@ export class ZKPEscrowService extends ServiceBase implements ClaimService {
     const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
 
     const initFn = async () => {
-      const interaction = contractInstance.methods.claim!(proof, tokenAddress)
+      const interaction = contractInstance.methods.claim!(proof, this.tokenAddress)
       return { interaction }
     }
 

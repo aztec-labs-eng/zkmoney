@@ -325,7 +325,7 @@ export class ContractService {
     const hasContract = DEFAULT_CONTRACTS_NAME.filter(
       (contract) =>
         contract !== DEFAULT_CONTRACTS.obsidionAccount &&
-        contract !== DEFAULT_CONTRACTS.sendToEmail,
+        contract !== DEFAULT_CONTRACTS.paylinkEmail,
     ).every(async (contract) => await this.storage.getContractAddress(contract))
 
     if (!hasAnyContractAddress || !hasContract) {

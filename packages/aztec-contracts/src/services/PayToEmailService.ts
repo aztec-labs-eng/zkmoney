@@ -4,7 +4,8 @@ import {
   PayToEmailClaimTransactionResult,
 } from "../utils/types.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { ClaimService, MethodOptions, ServiceBase } from "./ServiceBase.js"
+import { MethodOptions, ServiceBase } from "./ServiceBase.js"
+import type { ClaimService } from "./paylink/types.js"
 import { ContractName, ContractService } from "./contractService/index.js"
 import { TokenService } from "./TokenService.js"
 import { Account } from "@aztec/aztec.js/account"

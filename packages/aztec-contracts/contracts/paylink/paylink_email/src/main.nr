@@ -19,7 +19,7 @@ pub contract PaylinkEmail {
 
     // Only EMAIL_REGISTRY_ADDRESS is flavor-specific.
     // All other constants live in paylink_note lib.
-    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x19ca7d28f55adad67e68a95a39343baf9f2aa5dcb5a7d6f3108bc78ccb2c79d5);
+    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x28e80d74ae52f19dbdd65faad09c605d0e2be029bca50e57e637e6bedff6d9a0);
 
     // Capsule slot for L1 deposit params (derivation_index, message_leaf_index)
     global L1_DEPOSIT_CAPSULE_SLOT: Field = 0xd3b051a1;

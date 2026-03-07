@@ -1,5 +1,6 @@
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { ClaimService, MethodOptions, ServiceBase } from "./ServiceBase.js"
+import { MethodOptions, ServiceBase } from "./ServiceBase.js"
+import type { ClaimService } from "./paylink/types.js"
 import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FieldLike } from "@aztec/aztec.js/abi"
@@ -45,11 +46,13 @@ export interface TwitterZKTLSClaimTransactionResult {
 
 export class TwitterZKTLSService extends ServiceBase implements ClaimService {
   private sender: Account
+  private tokenAddress: AztecAddress
   public contractAddress?: AztecAddress // Stored after claim registration
 
-  constructor(wallet: ObsidionWallet, sender: Account) {
+  constructor(wallet: ObsidionWallet, sender: Account, tokenAddress: AztecAddress) {
     super(wallet)
     this.sender = sender
+    this.tokenAddress = tokenAddress
   }
 
   /**
@@ -57,7 +60,6 @@ export class TwitterZKTLSService extends ServiceBase implements ClaimService {
    */
   public async claimPayment(
     contractInstance: ContractBase,
-    tokenAddress: AztecAddress,
     attestation: ParsedHashingData,
     recipient: Account,
     options?: MethodOptions,
@@ -79,7 +81,7 @@ export class TwitterZKTLSService extends ServiceBase implements ClaimService {
         attestation.dataHashes[0] as (number | bigint)[],
         attestation.plainJsonResponses[0] as (number | bigint)[],
         attestation.id as number | bigint,
-        tokenAddress,
+        this.tokenAddress,
       )
       return { interaction }
     }

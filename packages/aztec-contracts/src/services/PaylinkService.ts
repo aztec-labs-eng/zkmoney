@@ -3,7 +3,7 @@
 
 import { Account } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { ClaimService, MethodOptions, ServiceBase } from "./ServiceBase.js"
+import { MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -36,7 +36,7 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { siloNullifier } from "@aztec/stdlib/hash"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
-import { CommitmentInput, ClaimInput } from "./paylink/types.js"
+import { CommitmentInput, ClaimInput, type ClaimService } from "./paylink/types.js"
 import { PayToEmailService, type L1BridgeParams } from "./PayToEmailService.js"
 import { ZKPEscrowService } from "./ZKPEscrowService.js"
 import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
@@ -177,6 +177,7 @@ export class PaylinkService extends ServiceBase {
    * @returns The claim service instance
    */
   private getClaimService(paylinkType: ContractName): ClaimService {
+    const tokenAddress = this.tokenService.tokenAddress
     switch (paylinkType) {
       case DEFAULT_CONTRACTS.paylinkEmail:
         if (!this.registryAddress) {
@@ -189,15 +190,18 @@ export class PaylinkService extends ServiceBase {
           this.registryAddress,
         )
 
-      case DEFAULT_CONTRACTS.zkpEscrow:
+      case DEFAULT_CONTRACTS.zkpEscrow: {
         return new ZKPEscrowService(
           this.wallet,
           this.sender,
           this.registryAddress ?? AztecAddress.ZERO, // TODO: placeholder, dunno if we need
+          tokenAddress,
         )
+      }
 
-      case DEFAULT_CONTRACTS.twitterTLS:
-        return new TwitterZKTLSService(this.wallet, this.sender)
+      case DEFAULT_CONTRACTS.twitterTLS: {
+        return new TwitterZKTLSService(this.wallet, this.sender, tokenAddress)
+      }
 
       default:
         throw new Error(`Unsupported paylink type: ${paylinkType}`)
@@ -368,7 +372,9 @@ export class PaylinkService extends ServiceBase {
       : contract.methods.constructor(...constructorArgs)
 
     if (options?.profile) {
-      await this.profileInteraction(interaction, { from: this.sender.getAddress() })
+      await this.profileInteraction(interaction.with({ authWitnesses: [authwit] }), {
+        from: this.sender.getAddress(),
+      })
     }
 
     const { provenTx, ciphertext } = await this.proveAndExtractCiphertext(interaction, authwit)
@@ -737,5 +743,35 @@ export class PaylinkService extends ServiceBase {
         ? data.ciphertext.map((frStr: string) => Fr.fromString(frStr))
         : [],
     }
+  }
+
+  /**
+   * Register a paylink contract instance using initHash and classID.
+   * This works for both deployed and non-deployed contracts.
+   */
+  private async registerPaylinkContract(
+    secret: Fr,
+    initHash: Fr,
+    artifact: ContractArtifact,
+  ): Promise<AztecAddress> {
+    const publicKeys = (await deriveKeys(secret)).publicKeys
+    const classID = (await getContractClassFromArtifact(artifact)).id
+
+    const preInstance: ContractInstance = {
+      currentContractClassId: classID,
+      originalContractClassId: classID,
+      initializationHash: initHash,
+      publicKeys: publicKeys,
+      salt: new Fr(0n),
+      deployer: AztecAddress.ZERO,
+      version: 1,
+    }
+    const address = await computeContractAddressFromInstance(preInstance)
+
+    const instance = { ...preInstance, address }
+
+    await this.wallet.registerContract(instance, artifact, secret)
+
+    return instance.address
   }
 }
