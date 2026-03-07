@@ -3,9 +3,9 @@
 
 import { Account } from "@aztec/aztec.js/account"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { MethodOptions, ServiceBase } from "./ServiceBase.js"
+import { ClaimService, MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { TokenService } from "./TokenService.js"
-import { FieldLike } from "@aztec/aztec.js/abi"
+import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { ContractService, DEFAULT_CONTRACTS } from "./contractService/index.js"
@@ -17,18 +17,14 @@ import {
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
-import {
-  computeAppNullifierHidingKey,
-  deriveKeys,
-  deriveMasterNullifierHidingKey,
-} from "@aztec/stdlib/keys"
+import { deriveKeys } from "@aztec/stdlib/keys"
 import { TxReceipt } from "@aztec/aztec.js/tx"
 import { Contract, ContractBase, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { ProvenTx } from "../obsidion/ObsidionWalletTest.js"
-import { DomainSeparator, PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
+import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { TxEffect, TxHash, Capsule } from "@aztec/stdlib/tx"
 import { MessageContext } from "@aztec/stdlib/logs"
 import assert from "assert"
@@ -36,10 +32,9 @@ import { Aes128 } from "@aztec/foundation/crypto/aes128"
 import { randomBytes } from "@aztec/foundation/crypto/random"
 import { Buffer } from "buffer"
 import { PaylinkStorageClient } from "./PaylinkStorageClient.js"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { siloNullifier } from "@aztec/stdlib/hash"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
-import { PayLinkAsset } from "./paylink/types.js"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
 import { CommitmentInput, ClaimInput } from "./paylink/types.js"
 import { PayToEmailService, type L1BridgeParams } from "./PayToEmailService.js"
@@ -48,6 +43,7 @@ import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
 import { hashAndTruncate } from "../utils/helper.js"
 
 const DOMAIN = "https://claim.zk.money"
+const L1_DEPOSIT_CAPSULE_SLOT = new Fr(0xd3b051a1n)
 
 export type PaylinkInitParams = {
   // the amount of the paylink
@@ -74,7 +70,6 @@ export type PaylinkParams = {
   paylinkType: string
   amount: bigint
   ciphertext: Fr[]
-  appAttest: string // This is a placeholder
 }
 
 export class PaylinkService extends ServiceBase {
@@ -83,14 +78,7 @@ export class PaylinkService extends ServiceBase {
   private contractService: ContractService // could also just get it from the singleton
   private storageClient: PaylinkStorageClient
   private registryAddress?: AztecAddress // For email and identity verification
-  public escrowAddress?: AztecAddress // For escrow contracts
   public txEffect?: TxEffect
-  private asset: PayLinkAsset = {
-    name: "USDC",
-    symbol: "USDC",
-    address: "",
-    decimals: 9,
-  } // TODO: Should this be hardcoded
 
   constructor(
     wallet: ObsidionWallet,
@@ -188,9 +176,7 @@ export class PaylinkService extends ServiceBase {
    * @param paylinkType - The type of paylink
    * @returns The claim service instance
    */
-  private getClaimService(
-    paylinkType: ContractName,
-  ): PayToEmailService | ZKPEscrowService | TwitterZKTLSService {
+  private getClaimService(paylinkType: ContractName): ClaimService {
     switch (paylinkType) {
       case DEFAULT_CONTRACTS.paylinkEmail:
         if (!this.registryAddress) {
@@ -240,14 +226,11 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     claimParams: PaylinkParams,
     proof: ClaimInput,
-    tokenAddress: AztecAddress, // TODO: this is a placeholder
-    bridgeParams?: L1BridgeParams,
+    options?: MethodOptions<{ bridgeParams?: L1BridgeParams }>,
   ): Promise<{
     txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
     txHash: Promise<string>
   }> {
-    // Get contract name + artifact for this paylink type
-
     const contractInstance = await this.reconstructPaylinkContractAndConsumeNote(
       paylinkType,
       claimParams.secret,
@@ -256,27 +239,13 @@ export class PaylinkService extends ServiceBase {
       new TxHash(Fr.fromString(claimParams.txHash)),
     )
 
-    await this.tokenService.fetchTokenInformation(tokenAddress.toString())
-
     // Prepare the proof data using the processor
     const preparedProof = await this.prepareClaimInputs(paylinkType, proof)
 
     // Get the appropriate service and call claimPayment
     const service = this.getClaimService(paylinkType)
 
-    const options = this.wallet.getDefaultSendOptions(this.sender.getAddress())
-
-    const result = await (service as any).claimPayment(
-      contractInstance,
-      tokenAddress,
-      preparedProof as any,
-      this.sender,
-      options,
-      bridgeParams,
-    )
-
-    // Store the contract address from the service for later use
-    this.escrowAddress = service.contractAddress
+    const result = await service.claimPayment(contractInstance, preparedProof, this.sender, options)
 
     return result
   }
@@ -294,13 +263,16 @@ export class PaylinkService extends ServiceBase {
 
     // Register the contract to get its address (constant for all types)
     const contractAddress = await this.registerPaylinkContract(secret, initHash, artifact)
-    this.escrowAddress = contractAddress
 
     // Create ContractBase instance for consuming the note
     const contractInstance = Contract.at(contractAddress, artifact, this.wallet)
 
-    // Consume the note first — required before claiming (constant for all paylink types)
-    await this.consumeNote(contractInstance, ciphertext, txHash)
+    // Consume the note — required before claiming for L2 paylinks (OFFCHAIN delivery).
+    // L1 paylinks use ONCHAIN_CONSTRAINED delivery, so the PXE picks up the note
+    // automatically and ciphertext is empty.
+    if (ciphertext.length > 0) {
+      await this.consumeNote(contractInstance, ciphertext, txHash)
+    }
 
     return contractInstance
   }
@@ -313,12 +285,10 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     secret: Fr,
     initHash: Fr,
-    tokenAddress: AztecAddress,
     ciphertext: Fr[],
     txHash: TxHash,
     gracePeriod: boolean,
-    options?: MethodOptions,
-    l1Recipient?: EthAddress,
+    options?: MethodOptions<{ l1Recipient?: EthAddress }>,
   ) {
     const contractInstance = await this.reconstructPaylinkContractAndConsumeNote(
       paylinkType,
@@ -330,12 +300,12 @@ export class PaylinkService extends ServiceBase {
 
     const initFn = async () => {
       let interaction: ContractFunctionInteraction
-      if (l1Recipient) {
+      if (options?.l1Recipient) {
         // L1 refund path: exit tokens to L1 via bridge
         if (gracePeriod) {
-          interaction = contractInstance.methods.refund_pre_claim_l1!(l1Recipient)
+          interaction = contractInstance.methods.refund_pre_claim_l1!(options.l1Recipient)
         } else {
-          interaction = contractInstance.methods.refund_post_claim_l1!(l1Recipient)
+          interaction = contractInstance.methods.refund_post_claim_l1!(options.l1Recipient)
         }
       } else {
         // L2 refund path: transfer tokens back on L2
@@ -345,8 +315,7 @@ export class PaylinkService extends ServiceBase {
           interaction = contractInstance.methods.refund_post_claim_l2!()
         }
       }
-      //simualte
-      const sim = await interaction.simulate({ from: this.sender.getAddress() })
+
       return { interaction }
     }
 
@@ -361,7 +330,11 @@ export class PaylinkService extends ServiceBase {
   }
 
   // TODO: this is going to take alot of work to clean up and not just be happy path
-  public async createPaylinkContract(args: PaylinkInitParams, paylinkType: ContractName) {
+  public async createPaylinkContract(
+    args: PaylinkInitParams,
+    paylinkType: ContractName,
+    options?: MethodOptions,
+  ) {
     // For unified contracts (paylinkEmail), use the type directly as the contract name
     // and specify the initializer method name (deposit_l2 instead of constructor)
     const isUnifiedContract = paylinkType === DEFAULT_CONTRACTS.paylinkEmail
@@ -383,11 +356,9 @@ export class PaylinkService extends ServiceBase {
 
     // create the auth witness
     const authwit = await this.tokenService.constructTransferCallAuthwit(
-      this.asset, // this will be fine in prod once the address is set
       args.amount,
       this.sender.getAddress(),
       instance.address,
-      args.token, // PLACEHOLDER
     )
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
@@ -395,6 +366,10 @@ export class PaylinkService extends ServiceBase {
     const interaction = isUnifiedContract
       ? contract.methods.deposit_l2!(...constructorArgs)
       : contract.methods.constructor(...constructorArgs)
+
+    if (options?.profile) {
+      await this.profileInteraction(interaction, { from: this.sender.getAddress() })
+    }
 
     const { provenTx, ciphertext } = await this.proveAndExtractCiphertext(interaction, authwit)
 
@@ -406,11 +381,6 @@ export class PaylinkService extends ServiceBase {
 
     const txHash = tx.txHash.toString()
 
-    // once we get the txHash and the transaction is mined, we can create the paylink
-
-    // TODO: app attest wooo
-    const appAttest = "TODO"
-
     // TODO: how much of this is dealt with on the frontend?
     // we can just return the paylink params
     const paylinkParams: PaylinkParams = {
@@ -420,7 +390,6 @@ export class PaylinkService extends ServiceBase {
       paylinkType: paylinkType,
       amount: args.amount,
       ciphertext: ciphertext,
-      appAttest: appAttest,
     }
 
     return paylinkParams
@@ -430,12 +399,25 @@ export class PaylinkService extends ServiceBase {
    * Create an L1 paylink contract instance.
    * Registers the contract, sends deposit_l1 with capsule containing
    * derivation_index and message_leaf_index, and returns PaylinkParams.
+   *
+   * @param precomputed - Optional pre-computed instance from getContractInstance().
+   *   Use this when you need the paylink address before deploying (e.g., to send
+   *   the L1 message to the correct recipient). If not provided, a new instance
+   *   is created internally.
    */
   public async createL1PaylinkContract(
     args: PaylinkInitParams & { sender_hash: Fr },
     paylinkType: ContractName,
     capsuleParams: { derivationIndex: bigint; messageLeafIndex: bigint },
+    options?: MethodOptions<{
+      precomputed?: {
+        instance: ContractInstance & { address: AztecAddress }
+        secret: Fr
+        artifact: ContractArtifact
+      }
+    }>,
   ) {
+    const precomputed = options?.precomputed
     const isUnifiedContract = paylinkType === DEFAULT_CONTRACTS.paylinkEmail
     const escrowtype = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
 
@@ -447,40 +429,45 @@ export class PaylinkService extends ServiceBase {
       args.sender_hash,
     ]
 
-    const { instance, secret, artifact } = await this.getContractInstance(
-      escrowtype,
-      constructorArgs,
-      "deposit_l1",
-    )
+    const { instance, secret, artifact } =
+      precomputed ?? (await this.getContractInstance(escrowtype, constructorArgs, "deposit_l1"))
 
-    await this.wallet.registerContract(instance, artifact, secret)
+    if (!precomputed) {
+      await this.wallet.registerContract(instance, artifact, secret)
+    }
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
 
-    const L1_DEPOSIT_CAPSULE_SLOT = 0xd3b051a1n
-    const capsule = new Capsule(instance.address, new Fr(L1_DEPOSIT_CAPSULE_SLOT), [
+    const capsule = new Capsule(instance.address, L1_DEPOSIT_CAPSULE_SLOT, [
       new Fr(capsuleParams.derivationIndex),
       new Fr(capsuleParams.messageLeafIndex),
     ])
 
-    const sendOptions = await this.wallet.getDefaultSendOptions(this.sender.getAddress())
-    const sentTx = await contract.methods.deposit_l1!(...constructorArgs)
-      .with({ capsules: [capsule] })
-      .send(sendOptions)
-
-    const txHash = sentTx.txHash.toString()
-
-    const paylinkParams: PaylinkParams = {
-      secret: secret,
-      initHash: instance.initializationHash,
-      txHash,
-      paylinkType: paylinkType,
-      amount: args.amount,
-      ciphertext: [],
-      appAttest: "TODO",
+    const initFn = async () => {
+      const interaction = contract.methods.deposit_l1!(...constructorArgs).with({
+        capsules: [capsule],
+      })
+      return { interaction }
     }
 
-    return { paylinkParams, instance }
+    const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
+
+    const buildResult = ({ txHash }: { txHash: string }) => ({
+      paylinkParams: {
+        secret,
+        initHash: instance.initializationHash,
+        txHash,
+        paylinkType,
+        amount: args.amount,
+        ciphertext: [],
+      } as PaylinkParams,
+      instance,
+    })
+
+    return this.sendAndWait(initFn, buildResult, {
+      sendOptions,
+      profile: options?.profile,
+    })
   }
 
   // For a paylink escrow contract, if we dont want to deploy the contract,
@@ -529,32 +516,36 @@ export class PaylinkService extends ServiceBase {
     return computeContractAddressFromInstance(preInstance)
   }
 
-  // // Given: contract address, contract secret, constructor txHash
+  /**
+   * Check if a paylink has been claimed by looking for its nullifier in the tree.
+   *
+   * The paylink contract's `_get_note` pushes a custom nullifier:
+   *   Poseidon2::hash([contract_address, storage_slot], 2)
+   * using noir stdlib's Poseidon2 (IV = message_size * 2^64).
+   *
+   * The kernel then siloes it: siloNullifier(contract_address, inner_nullifier).
+   *
+   * IMPORTANT: noir stdlib's Poseidon2::hash differs from aztec's poseidon2HashWithSeparator.
+   * Must use @zkpassport/poseidon2 (matches noir stdlib) for the inner nullifier.
+   *
+   * The storage_slot for `paylink_email_note` (first field in Storage) is 1.
+   */
+  private static readonly PAYLINK_NOTE_STORAGE_SLOT = 1n
+
   public async isPaylinkClaimed(
     paylinkType: ContractName,
     initHash: Fr,
     contractSecret: Fr,
-    constructorTxHash: TxHash,
   ): Promise<boolean> {
-    // TODO: abstract this, generate the address
     const contractAddress = await this.getContractAddress(paylinkType, initHash, contractSecret)
 
-    // 1. Get note hash [0] from constructor transaction
-    this.txEffect = (await this.wallet.node.getTxEffect(constructorTxHash))?.data
-    const paylinkNoteHash = this.txEffect?.noteHashes[0] // First note hash is PaylinkNote!
-    // console.log("paylinkNoteHash: ", this.txEffect?.noteHashes)
-
-    // 2. Derive nullifier using contract's keys
-    const masterNullifierKey = deriveMasterNullifierHidingKey(contractSecret)
-    const nhkApp = await computeAppNullifierHidingKey(masterNullifierKey, contractAddress)
-
-    const innerNullifier = await poseidon2HashWithSeparator(
-      [paylinkNoteHash!, nhkApp],
-      DomainSeparator.NOTE_NULLIFIER,
+    // Replicate the contract's custom nullifier: Poseidon2::hash([contract_address, storage_slot], 2)
+    // Uses @zkpassport/poseidon2 which matches noir stdlib's Poseidon2::hash
+    const innerNullifier = new Fr(
+      poseidon2Hash([contractAddress.toBigInt(), PaylinkService.PAYLINK_NOTE_STORAGE_SLOT]),
     )
     const siloedNullifier = await siloNullifier(contractAddress, innerNullifier)
 
-    // 3. Check if nullifier exists in the tree
     const [leafIndex] = await this.wallet.node.findLeavesIndexes(
       "latest",
       MerkleTreeId.NULLIFIER_TREE,
@@ -708,7 +699,6 @@ export class PaylinkService extends ServiceBase {
         paylinkType: data.paylinkType,
         amount: data.amount.toString(),
         ciphertext: data.ciphertext.map((fr) => fr.toString()),
-        appAttest: data.appAttest,
       }),
     )
 
@@ -746,7 +736,6 @@ export class PaylinkService extends ServiceBase {
       ciphertext: data.ciphertext
         ? data.ciphertext.map((frStr: string) => Fr.fromString(frStr))
         : [],
-      appAttest: data.appAttest,
     }
   }
 }

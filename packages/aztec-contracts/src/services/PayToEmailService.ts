@@ -4,7 +4,7 @@ import {
   PayToEmailClaimTransactionResult,
 } from "../utils/types.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { MethodOptions, ServiceBase } from "./ServiceBase.js"
+import { ClaimService, MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { ContractName, ContractService } from "./contractService/index.js"
 import { TokenService } from "./TokenService.js"
 import { Account } from "@aztec/aztec.js/account"
@@ -39,7 +39,7 @@ export type PayToEmailAsset = {
   logo?: string
 }
 
-export class PayToEmailService extends ServiceBase {
+export class PayToEmailService extends ServiceBase implements ClaimService {
   private contractService: ContractService = ContractService.getInstance()
   private sender: Account
   private tokenService: TokenService
@@ -119,11 +119,9 @@ export class PayToEmailService extends ServiceBase {
    */
   public async claimPayment(
     contractInstance: ContractBase,
-    tokenAddress: AztecAddress,
     proof: EncodedJwtInput,
     recipient: Account,
-    options?: MethodOptions,
-    bridgeParams?: L1BridgeParams,
+    options?: MethodOptions<{ bridgeParams?: L1BridgeParams }>,
   ): Promise<PayToEmailClaimTransactionResult> {
     this.emitInit()
 
@@ -133,9 +131,9 @@ export class PayToEmailService extends ServiceBase {
 
     const initFn = async () => {
       let interaction
-      if (bridgeParams) {
+      if (options?.bridgeParams) {
         // L1 exit path: claim_l1 with bridge params
-        interaction = contractInstance.methods.claim_l1!(proof, bridgeParams.l1Recipient)
+        interaction = contractInstance.methods.claim_l1!(proof, options?.bridgeParams.l1Recipient)
       } else {
         // L2 claim path
         interaction = contractInstance.methods.claim_l2!(proof)

@@ -49,6 +49,9 @@ import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
+import { shouldProfile } from "../../utils/testFlags.js"
+
+const profile = shouldProfile()
 
 describe("PaylinkEmail: L2 deposit flows", () => {
   let wallet: ObsidionWalletTest
@@ -197,7 +200,6 @@ describe("PaylinkEmail: L2 deposit flows", () => {
 
     // Mint tokens for the sender
     const mint = await tokenService.mintToken(
-      tokenContract.address,
       senderAccount.getAddress(),
       MINT_AMOUNT.toString(),
       Visibility.PRIVATE,
@@ -231,6 +233,7 @@ describe("PaylinkEmail: L2 deposit flows", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { profile },
     )
 
     // Verify not claimed
@@ -238,12 +241,11 @@ describe("PaylinkEmail: L2 deposit flows", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.initHash,
       paylinkParams.secret,
-      new TxHash(Fr.fromString(paylinkParams.txHash)),
     )
     expect(isClaimed).toBe(false)
 
     // Claim via L2
-    const balanceBefore = await receiverTokenService.getPrivateBalance(token, recipientAccount)
+    const balanceBefore = await receiverTokenService.getPrivateBalance(recipientAccount)
 
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -253,13 +255,21 @@ describe("PaylinkEmail: L2 deposit flows", () => {
         jwt: jwt,
         nonce_preimage: googleNoncePreimage,
       },
-      token,
+      { profile },
     )
     await claimResult.txHash
     await claimResult.txPromise
 
-    const balanceAfter = await receiverTokenService.getPrivateBalance(token, recipientAccount)
+    const balanceAfter = await receiverTokenService.getPrivateBalance(recipientAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
+
+    // Verify claimed after claim
+    const isClaimedAfter = await receiverPaylinkService.isPaylinkClaimed(
+      DEFAULT_CONTRACTS.paylinkEmail,
+      paylinkParams.initHash,
+      paylinkParams.secret,
+    )
+    expect(isClaimedAfter).toBe(true)
   })
 
   it("L2 deposit -> L2 claim (Apple JWT)", async () => {
@@ -278,9 +288,10 @@ describe("PaylinkEmail: L2 deposit flows", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { profile },
     )
 
-    const balanceBefore = await receiverTokenService.getPrivateBalance(token, recipientAccount)
+    const balanceBefore = await receiverTokenService.getPrivateBalance(recipientAccount)
 
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -291,12 +302,12 @@ describe("PaylinkEmail: L2 deposit flows", () => {
         authorizationCode: generatedAppleFixture.fixture.authorizationCode,
         nonce_preimage: appleNoncePreimage,
       },
-      token,
+      { profile },
     )
     await claimResult.txHash
     await claimResult.txPromise
 
-    const balanceAfter = await receiverTokenService.getPrivateBalance(token, recipientAccount)
+    const balanceAfter = await receiverTokenService.getPrivateBalance(recipientAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 
@@ -320,6 +331,7 @@ describe("PaylinkEmail: L2 deposit flows", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { profile },
     )
 
     const l1Recipient = EthAddress.random()
@@ -332,12 +344,14 @@ describe("PaylinkEmail: L2 deposit flows", () => {
         jwt: jwt,
         nonce_preimage: googleNoncePreimage,
       },
-      token,
       {
-        tokenBridgeAddress: bridgeAddress,
-        l1ChainId: 31337n,
-        l1Recipient,
-        portal: EthAddress.random(),
+        profile,
+        bridgeParams: {
+          tokenBridgeAddress: bridgeAddress,
+          l1ChainId: 31337n,
+          l1Recipient,
+          portal: EthAddress.random(),
+        },
       },
     )
     await claimResult.txHash
@@ -367,24 +381,25 @@ describe("PaylinkEmail: L2 deposit flows", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { profile },
     )
 
-    const balanceBefore = await tokenService.getPrivateBalance(token, senderAccount)
+    const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
 
     // Refund during grace period (gracePeriod = true -> refund_pre_claim_l2)
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
-      token,
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true, // grace period
+      { profile },
     )
     await refundResult.txHash
     await refundResult.txPromise
 
-    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount)
+    const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 
@@ -409,24 +424,25 @@ describe("PaylinkEmail: L2 deposit flows", () => {
         until_claimable: 1n,
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { profile },
     )
 
-    const balanceBefore = await tokenService.getPrivateBalance(token, senderAccount)
+    const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
 
     // Refund after claim window expired (gracePeriod = false -> refund_post_claim_l2)
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
-      token,
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false, // post-claim
+      { profile },
     )
     await refundResult.txHash
     await refundResult.txPromise
 
-    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount)
+    const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 
@@ -461,6 +477,7 @@ describe("PaylinkEmail: L2 deposit flows", () => {
         until_claimable: 1n,
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { profile },
     )
 
     // Reconstruct the paylink contract for direct method call

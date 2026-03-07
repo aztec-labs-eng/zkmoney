@@ -18,6 +18,7 @@ import {
   EcdsaK256ModuleContract,
   EcdsaKAuthenticator,
   ObsidionAccount,
+  EcdsaK256AlphaAuthProvider,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
@@ -298,22 +299,26 @@ export const deployEcdsaK256ModuleAndCreateObsidionAccount = async (
   obsidionAccount: ObsidionAccount
   ecdsaAuthenticatorContract: EcdsaK256ModuleContract
 }> => {
-  const ecdsaArtifact = await ContractService.getInstance().getArtifactForContract(
-    "ecdsaK256Module",
-  )
-  const ecdsaAuthenticatorContract = await EcdsaK256ModuleContract.deploy(
-    wallet,
-    ecdsaArtifact,
-  ).send({ from: adminAddress })
+  // const ecdsaArtifact = await ContractService.getInstance().getArtifactForContract(
+  //   "ecdsaK256Module",
+  // )
+  // const ecdsaAuthenticatorContract = await EcdsaK256ModuleContract.deploy(
+  //   wallet,
+  //   ecdsaArtifact,
+  // ).send({ from: adminAddress })
 
-  // Create a random signing key
-  const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+  // // Create a random signing key
+  // const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
 
-  // Create the authenticator provider
-  const ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
-    ecdsaAuthenticatorContract.address,
-    ecdsaSigningKey,
-  )
+  // // Create the authenticator provider
+  // const ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
+  //   ecdsaAuthenticatorContract.address,
+  //   ecdsaSigningKey,
+  // )
+
+  const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+
+  const ecdsaAuthWitnessProvider = new EcdsaK256AlphaAuthProvider(signingKey)
 
   const secretKey = Fr.random()
 

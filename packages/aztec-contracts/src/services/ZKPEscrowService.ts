@@ -1,6 +1,6 @@
 import { ZKPEscrowClaimTransactionResult } from "../utils/types.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { MethodOptions, ServiceBase } from "./ServiceBase.js"
+import { ClaimService, MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FieldLike } from "@aztec/aztec.js/abi"
@@ -32,7 +32,7 @@ type EscrowConstructorParams = {
   until_claimable: bigint
 }
 
-export class ZKPEscrowService extends ServiceBase {
+export class ZKPEscrowService extends ServiceBase implements ClaimService {
   private sender: Account
   private registryAddress: AztecAddress // This is placeholder
   public contractAddress?: AztecAddress // Stored after claim registration

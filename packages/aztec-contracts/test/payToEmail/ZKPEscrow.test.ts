@@ -32,21 +32,6 @@ import { PaylinkInitParams } from "../../src/services/PaylinkService"
 
 const profile = shouldProfile()
 
-export type Asset = {
-  name: string
-  symbol: string
-  address: string
-  decimals: number
-  tokenType: string
-  balance?: number
-  publicBalance?: number
-  privateBalance?: number
-  price?: number
-  change?: number
-  changeAmount?: number
-  logo?: string
-}
-
 describe("Pay to Email", () => {
   let wallet: ObsidionWalletTest
   let token: AztecAddress
@@ -66,19 +51,6 @@ describe("Pay to Email", () => {
   let messageContext: MessageContext
   let secret: Fr
   let instance: ContractInstanceWithAddress
-
-  // The token has 9 decimals, so we need a small human-readable amount
-  const sendAmount = "10" // Will be converted to full units by the service based on 9 decimals
-
-  const tokenType = "USDC"
-
-  let asset: Asset = {
-    name: "USDC",
-    symbol: "USDC",
-    address: "",
-    decimals: 9,
-    tokenType: tokenType,
-  }
 
   beforeAll(async () => {
     const {
@@ -103,14 +75,11 @@ describe("Pay to Email", () => {
 
     console.log("token deployed paytoemail", token.toString())
 
-    asset.address = token.toString()
-
     // Mint enough tokens for the test
     // We're using raw amount directly with useRawAmount=true
     mint_amount = Number(1000000000000000000)
 
     const mint = await tokenService.mintToken(
-      tokenContract.address,
       senderAccount.getAddress(),
       mint_amount.toString(),
       Visibility.PRIVATE,
@@ -215,7 +184,6 @@ describe("Pay to Email", () => {
     const ZKPAddress = ZKPContract.address
 
     const authwit = await tokenService.constructTransferCallAuthwit(
-      asset,
       sendAmount,
       senderAccount.getAddress(),
       ZKPAddress,
@@ -276,7 +244,7 @@ describe("Pay to Email", () => {
     // for this the user just needs the address and the txHash
     messageContext = MessageContext.fromTxEffectAndRecipient(txEffectData, ZKPAddress)
 
-    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount)
+    const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
     expect(balanceAfter).toBeLessThan(mint_amount)
 
     expect(sentTx).toBeDefined()
@@ -305,7 +273,7 @@ describe("Pay to Email", () => {
 
     expect(tx).toBeDefined()
 
-    const balanceAfter = await tokenService.getPrivateBalance(token, recipientAccount)
+    const balanceAfter = await tokenService.getPrivateBalance(recipientAccount)
     expect(balanceAfter).toBeGreaterThan(0)
   })
 })

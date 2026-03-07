@@ -7,6 +7,7 @@ import {
   setupTest,
   TEST_TOKEN,
 } from "../utils"
+import { shouldProfile } from "../utils/testFlags.js"
 import { Account, AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
 import {
   ContractService,
@@ -26,6 +27,8 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AttestationFile } from "../../src/twitter/att_verifier_parsing/src"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
+
+const profile = shouldProfile()
 
 describe("e2e Twitter ZK TLS", () => {
   let wallet: ObsidionWalletTest
@@ -97,7 +100,6 @@ describe("e2e Twitter ZK TLS", () => {
     )
 
     const mint = await tokenService.mintToken(
-      tokenContract.address,
       senderAccount.getAddress(),
       mint_amount.toString(),
       Visibility.PRIVATE,
@@ -146,6 +148,7 @@ describe("e2e Twitter ZK TLS", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.twitterTLS,
+      { profile },
     )
 
     // generate the payment link
@@ -167,7 +170,6 @@ describe("e2e Twitter ZK TLS", () => {
       paylinkType,
       decryptedParams.initHash,
       decryptedParams.secret,
-      new TxHash(Fr.fromString(decryptedParams.txHash)),
     )
     console.log("isClaimed: ", isClaimed)
     expect(isClaimed).toBe(false)
@@ -181,7 +183,7 @@ describe("e2e Twitter ZK TLS", () => {
       DEFAULT_CONTRACTS.twitterTLS,
       decryptedParams,
       attestationDataa,
-      token,
+      { profile },
     )
 
     await claimResult.txHash
@@ -208,11 +210,12 @@ describe("e2e Twitter ZK TLS", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
       },
       DEFAULT_CONTRACTS.twitterTLS,
+      { profile },
     )
     expect(twitterPaylinkParams).toBeDefined()
 
     // balance before the refund
-    const balanceBefore = await tokenService.getPrivateBalance(token, senderAccount)
+    const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
     console.log("balanceBefore: ", balanceBefore)
     expect(balanceBefore).toBeDefined()
 
@@ -225,7 +228,7 @@ describe("e2e Twitter ZK TLS", () => {
       DEFAULT_CONTRACTS.twitterTLS,
       twitterPaylinkParams,
       attestationForRefundTest,
-      token,
+      { profile },
     )
 
     await expect(claimResult.txPromise).rejects.toThrow() // should throw because the claim window is not open
@@ -236,7 +239,6 @@ describe("e2e Twitter ZK TLS", () => {
       DEFAULT_CONTRACTS.twitterTLS,
       twitterPaylinkParams.secret,
       twitterPaylinkParams.initHash,
-      token,
       twitterPaylinkParams.ciphertext,
       new TxHash(Fr.fromString(twitterPaylinkParams.txHash)),
       true,
@@ -251,7 +253,7 @@ describe("e2e Twitter ZK TLS", () => {
     expect(refundResult).toBeDefined()
 
     // balance after the refund
-    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount)
+    const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
     console.log("balanceAfter: ", balanceAfter)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
@@ -263,7 +265,6 @@ describe("e2e Twitter ZK TLS", () => {
       paylinkType,
       decryptedParams.initHash,
       decryptedParams.secret,
-      new TxHash(Fr.fromString(decryptedParams.txHash)),
     )
     console.log("isClaimed: ", isClaimed)
     expect(isClaimed).toBe(true)

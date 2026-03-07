@@ -1,5 +1,5 @@
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { MethodOptions, ServiceBase } from "./ServiceBase.js"
+import { ClaimService, MethodOptions, ServiceBase } from "./ServiceBase.js"
 import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FieldLike } from "@aztec/aztec.js/abi"
@@ -43,7 +43,7 @@ export interface TwitterZKTLSClaimTransactionResult {
   txHash: Promise<string>
 }
 
-export class TwitterZKTLSService extends ServiceBase {
+export class TwitterZKTLSService extends ServiceBase implements ClaimService {
   private sender: Account
   public contractAddress?: AztecAddress // Stored after claim registration
 

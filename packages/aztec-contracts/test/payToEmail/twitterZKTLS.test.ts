@@ -28,7 +28,7 @@ import { attestation2, attestation3 } from "./twitterTLSFixture"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { PaylinkInitParams } from "../../src/services/PaylinkService"
-import { Asset } from "./ZKPEscrow.test"
+
 import { MessageContext } from "@aztec/stdlib/logs"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { computeAppNullifierHidingKey, deriveKeys } from "@aztec/stdlib/keys"
@@ -53,15 +53,6 @@ const MAX_URL_LEN = 1024
 const DEFAULT_ACCOUNT_INDEX = 0
 const SENDER_ACCOUNT_INDEX = 1
 const RECEIVER_ACCOUNT_INDEX = 2
-
-const tokenType = "USDC"
-const asset: Asset = {
-  name: "USDC",
-  symbol: "USDC",
-  address: "",
-  decimals: 9,
-  tokenType: tokenType,
-}
 
 describe("Twitter ZK TLS", () => {
   let wallet: ObsidionWalletTest
@@ -121,14 +112,11 @@ describe("Twitter ZK TLS", () => {
 
     console.log("token deployed paytoemail", token.toString())
 
-    asset.address = token.toString()
-
     // Mint enough tokens for the test
     // We're using raw amount directly with useRawAmount=true
     mint_amount = Number(1000000000000000000)
 
     const mint = await tokenService.mintToken(
-      tokenContract.address,
       senderAccount.getAddress(),
       mint_amount.toString(),
       Visibility.PRIVATE,
@@ -220,7 +208,6 @@ describe("Twitter ZK TLS", () => {
     twitterZKTLSAddress = twitterZKTLS.address
 
     const authwit = await tokenService.constructTransferCallAuthwit(
-      asset,
       sendAmount,
       senderAccount.getAddress(),
       twitterZKTLSAddress,
@@ -276,7 +263,7 @@ describe("Twitter ZK TLS", () => {
 
     txHash = sentTx.txHash
 
-    const balanceAfter = await tokenService.getPrivateBalance(token, senderAccount)
+    const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
     console.log("balanceAfter: ", balanceAfter)
     expect(balanceAfter).toBeLessThan(mint_amount)
 

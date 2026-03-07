@@ -34,7 +34,7 @@ import { Contract, ContractInstanceWithAddress } from "@aztec/aztec.js/contracts
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { Capsule } from "@aztec/stdlib/tx"
+import { TxHash } from "@aztec/stdlib/tx"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
   ContractService,
@@ -58,6 +58,9 @@ import {
 } from "@obsidion/l1-bridge"
 import { computeNonce } from "../../../src/email"
 import { generateAppleSignInFixture } from "../../utils/appleJwtGenerator"
+import { shouldProfile } from "../../utils/testFlags.js"
+
+const profile = shouldProfile()
 
 const DEPOSIT_AMOUNT = 1_000_000n
 const L1_RPC_URL = "http://localhost:8545"
@@ -198,6 +201,7 @@ describe("PaylinkEmail: L1 deposit flows", () => {
   let receiverWallet: ObsidionWalletTest
   let node: AztecNode
   let paylinkService: PaylinkService
+  let receiverPaylinkService: PaylinkService
   let tokenService: TokenService
 
   const recipientEmail = "johnny@obsidion.xyz"
@@ -287,6 +291,9 @@ describe("PaylinkEmail: L1 deposit flows", () => {
     )
     contractService.overrideArtifact(DEFAULT_CONTRACTS.paylinkEmail, paylinkArtifactFresh)
 
+    // Register token address so TokenService can find it
+    await contractService.setContractAddress("USDC", tokenAddress)
+
     // Create PaylinkService for admin (sender/deployer of L1 paylinks)
     tokenService = await TokenService.create(wallet, adminAccount)
     paylinkService = new PaylinkService(
@@ -317,6 +324,16 @@ describe("PaylinkEmail: L1 deposit flows", () => {
       artifact: emailRegistryArtifact,
     })
     await receiverWallet.setAccounts([recipientAccount])
+
+    // Create receiver PaylinkService for claims
+    const receiverTokenService = await TokenService.create(receiverWallet, recipientAccount)
+    receiverPaylinkService = new PaylinkService(
+      receiverWallet,
+      recipientAccount,
+      receiverTokenService,
+      contractService,
+      emailRegistryAddress,
+    )
   }, 600_000)
 
   afterAll(() => {
@@ -333,45 +350,14 @@ describe("PaylinkEmail: L1 deposit flows", () => {
     return new Fr(poseidon2Hash(emailFields))
   }
 
-  // Helper: create L1 paylink via PaylinkService, send L1 message, and initialize
+  // Helper: create L1 paylink via PaylinkService
   async function createL1Paylink(opts: {
     senderHash: bigint
     emailhash: Fr
     fromClaimable: bigint
     untilClaimable: bigint
   }) {
-    // First, compute the paylink address to send L1 message to it
-    // We need to get the instance before sending the L1 message
-    const { instance, secret, artifact } = await paylinkService.getContractInstance(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      [DEPOSIT_AMOUNT, opts.emailhash, opts.fromClaimable, opts.untilClaimable, opts.senderHash],
-      "deposit_l1",
-    )
-
-    await wallet.registerContract(instance, artifact, secret)
-    console.log(`Paylink instance address: ${instance.address}`)
-    console.log(`Paylink deployer: ${instance.deployer}`)
-
-    const derivationIndex = 0n
-    const { messageLeafIndex } = await sendL1Message({
-      bridgeAddress,
-      paylinkAddress: instance.address,
-      portalEthAddress,
-      amount: DEPOSIT_AMOUNT,
-      derivationIndex,
-    })
-
-    console.log("Advancing blocks for message availability...")
-    await advanceBlocks(wallet, contractService, adminAccount.getAddress(), 3)
-
-    // Send deposit_l1 with capsule
-    const L1_DEPOSIT_CAPSULE_SLOT = 0xd3b051a1n
-    const capsule = new Capsule(instance.address, new Fr(L1_DEPOSIT_CAPSULE_SLOT), [
-      new Fr(derivationIndex),
-      new Fr(messageLeafIndex),
-    ])
-
-    const paylinkContract = Contract.at(instance.address, artifact, wallet)
+    // 1. Pre-compute paylink instance (need address for L1 message)
     const constructorArgs = [
       DEPOSIT_AMOUNT,
       opts.emailhash,
@@ -379,12 +365,47 @@ describe("PaylinkEmail: L1 deposit flows", () => {
       opts.untilClaimable,
       opts.senderHash,
     ]
-    await paylinkContract.methods
-      .deposit_l1(...constructorArgs)
-      .with({ capsules: [capsule] })
-      .send(await wallet.getDefaultSendOptions(adminAccount.getAddress()))
+    const precomputed = await paylinkService.getContractInstance(
+      DEFAULT_CONTRACTS.paylinkEmail,
+      constructorArgs,
+      "deposit_l1",
+    )
+    await wallet.registerContract(precomputed.instance, precomputed.artifact, precomputed.secret)
 
-    return { instance, secret, paylinkContract }
+    console.log(`Paylink instance address: ${precomputed.instance.address}`)
+
+    // 2. Send L1 message targeting the paylink address
+    const derivationIndex = 0n
+    const { messageLeafIndex } = await sendL1Message({
+      bridgeAddress,
+      paylinkAddress: precomputed.instance.address,
+      portalEthAddress,
+      amount: DEPOSIT_AMOUNT,
+      derivationIndex,
+    })
+
+    // 3. Advance blocks for message availability
+    console.log("Advancing blocks for message availability...")
+    await advanceBlocks(wallet, contractService, adminAccount.getAddress(), 3)
+
+    // 4. Deploy paylink via PaylinkService with pre-computed instance
+    const createResult = paylinkService.createL1PaylinkContract(
+      {
+        amount: DEPOSIT_AMOUNT,
+        hash: opts.emailhash,
+        token: tokenAddress,
+        from_claimable: opts.fromClaimable,
+        until_claimable: opts.untilClaimable,
+        sender_hash: new Fr(opts.senderHash),
+      },
+      DEFAULT_CONTRACTS.paylinkEmail,
+      { derivationIndex, messageLeafIndex },
+      { precomputed, profile },
+    )
+    await createResult.txHash
+    const { paylinkParams } = await createResult.txPromise
+
+    return { paylinkParams, instance: precomputed.instance, secret: precomputed.secret }
   }
 
   // Helper: verify paylink token balance
@@ -394,6 +415,17 @@ describe("PaylinkEmail: L1 deposit flows", () => {
       .balance_of_private(paylinkAddress)
       .simulate({ from: paylinkAddress, scopes: [paylinkAddress] })
     return BigInt(balance.toString())
+  }
+
+  // Helper: register paylink on receiver PXE and return receiver PaylinkService
+  async function registerPaylinkOnReceiver(
+    instance: ContractInstanceWithAddress,
+    secret: Fr,
+  ) {
+    const paylinkArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.paylinkEmail,
+    )
+    await receiverWallet.registerContract(instance, paylinkArtifact, secret)
   }
 
   // =============================================
@@ -406,7 +438,7 @@ describe("PaylinkEmail: L1 deposit flows", () => {
     const l1Sender = EthAddress.random()
     const senderHash = poseidon2Hash([BigInt(l1Sender.toString())])
 
-    const { instance, secret } = await createL1Paylink({
+    const { paylinkParams, instance, secret } = await createL1Paylink({
       senderHash,
       emailhash,
       fromClaimable: BigInt(Math.floor(Date.now() / 1000)),
@@ -416,34 +448,45 @@ describe("PaylinkEmail: L1 deposit flows", () => {
     // Verify paylink has tokens
     expect(await getPaylinkBalance(instance.address)).toBe(DEPOSIT_AMOUNT)
 
-    // Register paylink on receiver PXE
-    const paylinkArtifact = await contractService.getArtifactForContract(
+    // Verify not claimed
+    const isClaimedBefore = await paylinkService.isPaylinkClaimed(
       DEFAULT_CONTRACTS.paylinkEmail,
+      paylinkParams.initHash,
+      paylinkParams.secret,
     )
-    await receiverWallet.registerContract(instance, paylinkArtifact, secret)
+    expect(isClaimedBefore).toBe(false)
 
-    // For L1 paylinks, the note delivery is ONCHAIN_CONSTRAINED, so note consumption
-    // differs from L2 paylinks — use direct contract call for claim
-    const receiverPaylinkContract = Contract.at(instance.address, paylinkArtifact, receiverWallet)
+    // Register paylink on receiver PXE
+    await registerPaylinkOnReceiver(instance as ContractInstanceWithAddress, secret)
 
-    const processor = new (await import("../../../src/services/paylink")).EmailPaylinkProcessor()
-    const jwtInput = await processor.prepareClaimInputs({
-      provider: "google",
-      jwt,
-      nonce_preimage: googleNoncePreimage,
-    })
-
-    await receiverPaylinkContract.methods
-      .claim_l2(jwtInput)
-      .send(await receiverWallet.getDefaultSendOptions(recipientAccount.getAddress()))
+    // Claim via PaylinkService
+    const claimResult = await receiverPaylinkService.claimPaylink(
+      DEFAULT_CONTRACTS.paylinkEmail,
+      paylinkParams,
+      {
+        provider: "google",
+        jwt,
+        nonce_preimage: googleNoncePreimage,
+      },
+      { profile },
+    )
+    await claimResult.txHash
+    await claimResult.txPromise
 
     // Verify tokens transferred out of paylink
     expect(await getPaylinkBalance(instance.address)).toBe(0n)
 
+    // Verify claimed after claim
+    const isClaimedAfter = await paylinkService.isPaylinkClaimed(
+      DEFAULT_CONTRACTS.paylinkEmail,
+      paylinkParams.initHash,
+      paylinkParams.secret,
+    )
+    expect(isClaimedAfter).toBe(true)
+
     // Verify receiver got the tokens
     const receiverTokenService = await TokenService.create(receiverWallet, recipientAccount)
     const receiverBalance = await receiverTokenService.getPrivateBalance(
-      tokenAddress,
       recipientAccount,
     )
     expect(receiverBalance).toBeGreaterThanOrEqual(Number(DEPOSIT_AMOUNT))
@@ -459,7 +502,7 @@ describe("PaylinkEmail: L1 deposit flows", () => {
     const l1Sender = EthAddress.random()
     const senderHash = poseidon2Hash([BigInt(l1Sender.toString())])
 
-    const { instance, secret } = await createL1Paylink({
+    const { paylinkParams, instance, secret } = await createL1Paylink({
       senderHash,
       emailhash,
       fromClaimable: BigInt(Math.floor(Date.now() / 1000)),
@@ -469,24 +512,30 @@ describe("PaylinkEmail: L1 deposit flows", () => {
     expect(await getPaylinkBalance(instance.address)).toBe(DEPOSIT_AMOUNT)
 
     // Register paylink on receiver PXE
-    const paylinkArtifact = await contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.paylinkEmail,
-    )
-    await receiverWallet.registerContract(instance, paylinkArtifact, secret)
+    await registerPaylinkOnReceiver(instance as ContractInstanceWithAddress, secret)
 
-    // Claim via L1 (exits tokens through bridge to L1)
-    const processor = new (await import("../../../src/services/paylink")).EmailPaylinkProcessor()
-    const jwtInput = await processor.prepareClaimInputs({
-      provider: "google",
-      jwt,
-      nonce_preimage: googleNoncePreimage,
-    })
+    // Claim via PaylinkService with bridgeParams (L1 exit)
     const claimL1Recipient = EthAddress.random()
-
-    const receiverPaylinkContract = Contract.at(instance.address, paylinkArtifact, receiverWallet)
-    await receiverPaylinkContract.methods
-      .claim_l1(jwtInput, claimL1Recipient)
-      .send(await receiverWallet.getDefaultSendOptions(recipientAccount.getAddress()))
+    const claimResult = await receiverPaylinkService.claimPaylink(
+      DEFAULT_CONTRACTS.paylinkEmail,
+      paylinkParams,
+      {
+        provider: "google",
+        jwt,
+        nonce_preimage: googleNoncePreimage,
+      },
+      {
+        profile,
+        bridgeParams: {
+          tokenBridgeAddress: bridgeAddress,
+          l1ChainId: L1_CHAIN_ID,
+          l1Recipient: claimL1Recipient,
+          portal: portalEthAddress,
+        },
+      },
+    )
+    await claimResult.txHash
+    await claimResult.txPromise
 
     // Verify tokens burned from paylink (bridge burns them for L1 exit)
     expect(await getPaylinkBalance(instance.address)).toBe(0n)
@@ -500,7 +549,7 @@ describe("PaylinkEmail: L1 deposit flows", () => {
     const l1Recipient = EthAddress.random()
     const senderHash = poseidon2Hash([BigInt(l1Recipient.toString())])
 
-    const { instance } = await createL1Paylink({
+    const { paylinkParams, instance } = await createL1Paylink({
       senderHash,
       emailhash: Fr.random(),
       fromClaimable: BigInt(Math.floor(Date.now() / 1000) + 86400), // far future
@@ -509,14 +558,18 @@ describe("PaylinkEmail: L1 deposit flows", () => {
 
     expect(await getPaylinkBalance(instance.address)).toBe(DEPOSIT_AMOUNT)
 
-    // Refund during grace period (now < from_claimable) via direct contract call
-    const paylinkArtifact = await contractService.getArtifactForContract(
+    // Refund via PaylinkService (grace period, L1 recipient)
+    const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
+      paylinkParams.secret,
+      paylinkParams.initHash,
+      paylinkParams.ciphertext,
+      new TxHash(Fr.fromString(paylinkParams.txHash)),
+      true, // grace period
+      { profile, l1Recipient },
     )
-    const paylinkContract = Contract.at(instance.address, paylinkArtifact, wallet)
-    await paylinkContract.methods
-      .refund_pre_claim_l1(l1Recipient)
-      .send(await wallet.getDefaultSendOptions(adminAccount.getAddress()))
+    await refundResult.txHash
+    await refundResult.txPromise
 
     // Verify tokens burned (exited to L1 via bridge)
     expect(await getPaylinkBalance(instance.address)).toBe(0n)
@@ -530,7 +583,7 @@ describe("PaylinkEmail: L1 deposit flows", () => {
     const l1Recipient = EthAddress.random()
     const senderHash = poseidon2Hash([BigInt(l1Recipient.toString())])
 
-    const { instance } = await createL1Paylink({
+    const { paylinkParams, instance } = await createL1Paylink({
       senderHash,
       emailhash: Fr.random(),
       fromClaimable: 0n,
@@ -539,14 +592,18 @@ describe("PaylinkEmail: L1 deposit flows", () => {
 
     expect(await getPaylinkBalance(instance.address)).toBe(DEPOSIT_AMOUNT)
 
-    // Refund after claim window expired (now > until_claimable)
-    const paylinkArtifact = await contractService.getArtifactForContract(
+    // Refund via PaylinkService (post-claim, L1 recipient)
+    const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
+      paylinkParams.secret,
+      paylinkParams.initHash,
+      paylinkParams.ciphertext,
+      new TxHash(Fr.fromString(paylinkParams.txHash)),
+      false, // post-claim
+      { profile, l1Recipient },
     )
-    const paylinkContract = Contract.at(instance.address, paylinkArtifact, wallet)
-    await paylinkContract.methods
-      .refund_post_claim_l1(l1Recipient)
-      .send(await wallet.getDefaultSendOptions(adminAccount.getAddress()))
+    await refundResult.txHash
+    await refundResult.txPromise
 
     // Verify tokens burned (exited to L1 via bridge)
     expect(await getPaylinkBalance(instance.address)).toBe(0n)
@@ -561,7 +618,7 @@ describe("PaylinkEmail: L1 deposit flows", () => {
     const wrongL1Recipient = EthAddress.random()
     const senderHash = poseidon2Hash([BigInt(l1Recipient.toString())])
 
-    const { instance } = await createL1Paylink({
+    const { paylinkParams } = await createL1Paylink({
       senderHash,
       emailhash: Fr.random(),
       fromClaimable: 0n,
@@ -569,15 +626,16 @@ describe("PaylinkEmail: L1 deposit flows", () => {
     })
 
     // Wrong recipient -> sender_hash won't match -> revert
-    const paylinkArtifact = await contractService.getArtifactForContract(
+    const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
+      paylinkParams.secret,
+      paylinkParams.initHash,
+      paylinkParams.ciphertext,
+      new TxHash(Fr.fromString(paylinkParams.txHash)),
+      false,
+      { profile, l1Recipient: wrongL1Recipient },
     )
-    const paylinkContract = Contract.at(instance.address, paylinkArtifact, wallet)
-    await expect(
-      paylinkContract.methods
-        .refund_post_claim_l1(wrongL1Recipient)
-        .send(await wallet.getDefaultSendOptions(adminAccount.getAddress())),
-    ).rejects.toThrow()
+    await expect(refundResult.txPromise).rejects.toThrow()
   }, 300_000)
 
   // =============================================
@@ -592,21 +650,23 @@ describe("PaylinkEmail: L1 deposit flows", () => {
     const l1Recipient = EthAddress.random()
     const senderHash = poseidon2Hash([BigInt(l1Recipient.toString())])
 
-    const { instance } = await createL1Paylink({
+    const { paylinkParams } = await createL1Paylink({
       senderHash,
       emailhash: Fr.random(),
       fromClaimable: 0n,
       untilClaimable: 1n,
     })
 
-    const paylinkArtifact = await contractService.getArtifactForContract(
+    // L2 refund should fail — sender_hash from deposit_l1 won't match L2 msg_sender
+    const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
+      paylinkParams.secret,
+      paylinkParams.initHash,
+      paylinkParams.ciphertext,
+      new TxHash(Fr.fromString(paylinkParams.txHash)),
+      false, // post-claim
+      { profile },
     )
-    const paylinkContract = Contract.at(instance.address, paylinkArtifact, wallet)
-    await expect(
-      paylinkContract.methods
-        .refund_post_claim_l2()
-        .send(await wallet.getDefaultSendOptions(adminAccount.getAddress())),
-    ).rejects.toThrow()
+    await expect(refundResult.txPromise).rejects.toThrow()
   }, 300_000)
 })

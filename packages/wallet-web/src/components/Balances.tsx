@@ -110,7 +110,7 @@ export function Balance() {
       // Only fetch token information if not already provided
       if (!tokenInfo) {
         console.log("Fetching token information for", tokenData.address)
-        tokenInfo = await tokenService.fetchTokenInformation(tokenData.address)
+        tokenInfo = await tokenService.fetchTokenInformation()
         if (!tokenInfo) {
           console.error("Token information not found")
           return

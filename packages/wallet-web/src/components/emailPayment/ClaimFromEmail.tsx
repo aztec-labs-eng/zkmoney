@@ -256,7 +256,7 @@ export function ClaimFromEmail() {
       // fetch token information
       if (tokenAddress) {
         const tokenService = await TokenService.create(obsidionWallet, obsidionAccount)
-        const tokenInfo = await tokenService.fetchTokenInformation(tokenAddress)
+        const tokenInfo = await tokenService.fetchTokenInformation()
         await TokenStorage.get().addToken({
           address: tokenAddress,
           name: tokenInfo.name,

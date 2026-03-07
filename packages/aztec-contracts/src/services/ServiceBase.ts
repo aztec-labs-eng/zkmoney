@@ -31,6 +31,27 @@ import {
 } from "@aztec/stdlib/contract"
 
 /**
+ * Shared interface for all paylink claim services (email, zkPassport, twitter).
+ * Enables PaylinkService to route claims without `as any` casts.
+ */
+export interface ClaimService {
+  claimPayment(
+    contractInstance: ContractBase,
+    tokenAddress: AztecAddress,
+    proof: unknown,
+    recipient: Account,
+    options?: MethodOptions,
+    bridgeParams?: unknown,
+  ): Promise<ClaimTransactionResult>
+  contractAddress?: AztecAddress
+}
+
+export type ClaimTransactionResult = {
+  txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
+  txHash: Promise<string>
+}
+
+/**
  * Base options for all service methods that interact with contracts
  */
 export interface BaseServiceMethodOptions {

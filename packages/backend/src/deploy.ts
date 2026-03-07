@@ -36,6 +36,7 @@ import {
   EmailRegistryService,
   IdentityRegistryService,
   TokenService,
+  DripService,
   WebauthnModuleContract,
   DevModuleContract,
   SendToEmailContract,
@@ -937,16 +938,16 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     console.log("\n📦 Step F: Deploying tokens...")
 
     try {
-      const tokenService = await TokenService.create(wallet, adminAccount)
+      // Deploy dripper
+      const usdcService = await TokenService.create(wallet, adminAccount, "USDC")
       const dripperArtifact = await contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.tokenDripper,
       )
-      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
 
-      // Deploy dripper
       const storedDripper = await contractService.getContractAddress(DEFAULT_CONTRACTS.tokenDripper)
       if (!storedDripper || options.forceRedeploy) {
-        const dripper = await tokenService.deployDripper({ deployerAccount: adminAccount })
+        const dripService = await DripService.create(wallet, adminAccount, usdcService)
+        const dripper = await dripService.deployDripper({ deployerAccount: adminAccount })
         const artifactHash = (await computeArtifactHash(dripperArtifact)).toString()
         saveDeploymentProgress("tokenDripper", dripper.address.toString(), artifactHash, options)
         console.log(`   ✅ Token Dripper deployed at: ${dripper.address.toString()}`)
@@ -962,11 +963,17 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const dripperAddress = await contractService.getContractAddress(
         DEFAULT_CONTRACTS.tokenDripper,
       )
+      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
       const artifactHash = (await computeArtifactHash(tokenArtifact)).toString()
 
       for (const token of tokens) {
         const existing = await contractService.getContractAddress(token.contractName)
         if (!existing || options.forceRedeploy) {
+          const tokenService = await TokenService.create(
+            wallet,
+            adminAccount,
+            token.contractName as any,
+          )
           const deployed = await tokenService.deployToken(
             token.name,
             token.symbol,

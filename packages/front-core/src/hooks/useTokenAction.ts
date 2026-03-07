@@ -18,7 +18,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     }
 
     try {
-      const tokenInfo = await tokenService.fetchTokenInformation(address)
+      const tokenInfo = await tokenService.fetchTokenInformation()
       if (!tokenInfo) {
         console.error("Token information not found")
         throw new Error("Token information not found")
@@ -62,13 +62,10 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       setIsLoading(true)
 
       const sentTx = await tokenService.sendToken(
-        AztecAddress.fromString(token.address),
         AztecAddress.fromString(to),
         amount,
         sourceView as Visibility,
         destinationView as Visibility,
-        // undefined,
-        // paymentOptions,
       )
 
       // console.log("sentTx: ", sentTx)

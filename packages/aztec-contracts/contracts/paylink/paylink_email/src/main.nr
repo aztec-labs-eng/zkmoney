@@ -15,12 +15,11 @@ pub contract PaylinkEmail {
         },
         state_vars::{SinglePrivateImmutable, StateVariable},
         utils::comparison::Comparator,
-        oracle::logging::{debug_log, debug_log_format},
     };
 
     // Only EMAIL_REGISTRY_ADDRESS is flavor-specific.
     // All other constants live in paylink_note lib.
-    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x28e80d74ae52f19dbdd65faad09c605d0e2be029bca50e57e637e6bedff6d9a0);
+    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x19ca7d28f55adad67e68a95a39343baf9f2aa5dcb5a7d6f3108bc78ccb2c79d5);
 
     // Capsule slot for L1 deposit params (derivation_index, message_leaf_index)
     global L1_DEPOSIT_CAPSULE_SLOT: Field = 0xd3b051a1;
@@ -108,14 +107,6 @@ pub contract PaylinkEmail {
         };
         let derivation_index = claim_params[0] as u64;
         let message_leaf_index = claim_params[1];
-
-        debug_log("[PAYLINK_EMAIL] deposit_l1 capsule loaded");
-        debug_log_format("[PAYLINK_EMAIL] capsule[0] (derivation_index raw): {}", [claim_params[0]]);
-        debug_log_format("[PAYLINK_EMAIL] capsule[1] (message_leaf_index): {}", [claim_params[1]]);
-        debug_log_format("[PAYLINK_EMAIL] derivation_index as u64: {}", [derivation_index as Field]);
-        debug_log_format("[PAYLINK_EMAIL] self.address: {}", [self.address.to_field()]);
-        debug_log_format("[PAYLINK_EMAIL] amount: {}", [amount as Field]);
-        debug_log_format("[PAYLINK_EMAIL] TOKEN_BRIDGE_ADDRESS: {}", [TOKEN_BRIDGE_ADDRESS.to_field()]);
 
         TokenBridge::at(TOKEN_BRIDGE_ADDRESS).claim_private(
             self.address,

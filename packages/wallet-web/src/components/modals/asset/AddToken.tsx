@@ -231,7 +231,7 @@ export function AddTokenModal(
           return
         }
 
-        const tokenInfo = await tokenService.fetchTokenInformation(trimmedAddress)
+        const tokenInfo = await tokenService.fetchTokenInformation()
 
         if (!tokenInfo) {
           setError("Token information not found for this address")

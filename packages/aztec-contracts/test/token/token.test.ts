@@ -1,13 +1,19 @@
 import { beforeAll, describe, expect, it } from "vitest"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { formatUnits, parseUnits } from "viem"
-import { ObsidionAccount, TokenContract, TokenService, Visibility } from "../../src/index.js"
-import { deployEcdsaK256ModuleAndCreateObsidionAccount, setupTest } from "../utils"
+import {
+  ObsidionAccount,
+  TokenContract,
+  TokenService,
+  Visibility,
+  EcdsaK256AlphaAuthProvider,
+} from "../../src/index.js"
+import { setupTest } from "../utils"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { shouldProfile } from "../utils/testFlags.js"
+import { Fr } from "@aztec/aztec.js/fields"
 
 const profile = shouldProfile()
 
@@ -44,7 +50,7 @@ describe("TokenService", () => {
     sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
     //new token transaction service
-    tokenService = await TokenService.create(wallet, userAccount)
+    tokenService = await TokenService.create(wallet, userAccount, "DAI")
   })
 
   it("should deploy a token", async () => {
@@ -73,7 +79,7 @@ describe("TokenService", () => {
     })
     const tokenSymbol = readFieldCompressedString(pretokenSymbol)
 
-    const tokenInfo = await tokenService.fetchTokenInformation(tokenContract.address)
+    const tokenInfo = await tokenService.fetchTokenInformation()
     console.log(tokenInfo)
     expect(tokenInfo.name).toBe(tokenName)
     expect(tokenInfo.symbol).toBe(tokenSymbol)
@@ -81,15 +87,8 @@ describe("TokenService", () => {
     expect(tokenInfo.address).toBe(tokenContract.address.toString())
   })
 
-  it("should get weth token price", async () => {
-    const ethTokenPrice = await tokenService.getTokenPrice(["WETH"])
-    console.log("wethTokenPrice: ", ethTokenPrice)
-    expect(ethTokenPrice).toBeDefined()
-  })
-
   it("should mint tokens", async () => {
     const minted = await tokenService.mintToken(
-      tokenContract.address,
       deployerAccount.getAddress(),
       mintAmount,
       Visibility.PUBLIC,
@@ -97,7 +96,6 @@ describe("TokenService", () => {
     )
 
     await minted.txPromise
-    console.log("minted public: ", minted)
     expect(minted).toBeDefined()
     expect(minted.txHash).toBeDefined()
     // Wait for the transaction to complete to get the full result with humanReadableAmount
@@ -105,7 +103,6 @@ describe("TokenService", () => {
     expect(mintedResult.humanReadableAmount).toBe(mintAmount)
 
     const mintedPrivate = await tokenService.mintToken(
-      tokenContract.address,
       deployerAccount.getAddress(),
       mintAmount,
       Visibility.PRIVATE,
@@ -137,28 +134,16 @@ describe("TokenService", () => {
 
   it("should get token balances", async () => {
     // Test public balance
-    const publicBalance = await tokenService.getPublicBalance(
-      tokenContract.address,
-      deployerAccount.getAddress(),
-    )
-    const formattedPublicBalance = await tokenService.formatAmount(
-      publicBalance,
-      tokenContract.address,
-    )
+    const publicBalance = await tokenService.getPublicBalance(deployerAccount.getAddress())
+    const formattedPublicBalance = await tokenService.formatAmount(publicBalance)
     console.log("Raw public balance: ", publicBalance.toString())
     console.log("Formatted public balance: ", formattedPublicBalance)
     expect(publicBalance).toBeDefined()
     expect(formattedPublicBalance).toBe(mintAmount)
 
     // Test private balance
-    const privateBalance = await tokenService.getPrivateBalance(
-      tokenContract.address,
-      deployerAccount,
-    )
-    const formattedPrivateBalance = await tokenService.formatAmount(
-      privateBalance,
-      tokenContract.address,
-    )
+    const privateBalance = await tokenService.getPrivateBalance(deployerAccount)
+    const formattedPrivateBalance = await tokenService.formatAmount(privateBalance)
     console.log("Raw private balance: ", privateBalance.toString())
     console.log("Formatted private balance: ", formattedPrivateBalance)
     expect(privateBalance).toBeDefined()
@@ -170,7 +155,6 @@ describe("TokenService", () => {
     async function verifyTransfer(
       fromWallet: BaseAccount,
       to: BaseAccount,
-      tokenAddr: AztecAddress,
       amount: string,
       sourceView: Visibility,
       destinationView: Visibility,
@@ -178,20 +162,17 @@ describe("TokenService", () => {
       // Get initial balances
       const fromInitialSourceBalance =
         sourceView === "public"
-          ? await tokenService.getPublicBalance(tokenAddr, fromWallet.getAddress())
-          : await tokenService.getPrivateBalance(tokenAddr, fromWallet)
+          ? await tokenService.getPublicBalance(fromWallet.getAddress())
+          : await tokenService.getPrivateBalance(fromWallet)
 
       const toInitialDestBalance =
         destinationView === "public"
-          ? await tokenService.getPublicBalance(tokenAddr, to.getAddress())
-          : await tokenService.getPrivateBalance(tokenAddr, to)
+          ? await tokenService.getPublicBalance(to.getAddress())
+          : await tokenService.getPrivateBalance(to)
 
       // Format balances for human-readable output
-      const formattedFromInitial = await tokenService.formatAmount(
-        fromInitialSourceBalance,
-        tokenAddr,
-      )
-      const formattedToInitial = await tokenService.formatAmount(toInitialDestBalance, tokenAddr)
+      const formattedFromInitial = await tokenService.formatAmount(fromInitialSourceBalance)
+      const formattedToInitial = await tokenService.formatAmount(toInitialDestBalance)
 
       console.log(
         `Initial balances for ${sourceView} to ${destinationView} transfer of ${amount}:`,
@@ -203,7 +184,6 @@ describe("TokenService", () => {
 
       // Perform transfer
       const result = await tokenService.sendToken(
-        tokenAddr,
         to.getAddress(),
         amount,
         sourceView,
@@ -219,17 +199,17 @@ describe("TokenService", () => {
       // Get final balances
       const fromFinalSourceBalance =
         sourceView === "public"
-          ? await tokenService.getPublicBalance(tokenAddr, fromWallet.getAddress())
-          : await tokenService.getPrivateBalance(tokenAddr, fromWallet)
+          ? await tokenService.getPublicBalance(fromWallet.getAddress())
+          : await tokenService.getPrivateBalance(fromWallet)
 
       const toFinalDestBalance =
         destinationView === "public"
-          ? await tokenService.getPublicBalance(tokenAddr, to.getAddress())
-          : await tokenService.getPrivateBalance(tokenAddr, to)
+          ? await tokenService.getPublicBalance(to.getAddress())
+          : await tokenService.getPrivateBalance(to)
 
       // Format final balances
-      const formattedFromFinal = await tokenService.formatAmount(fromFinalSourceBalance, tokenAddr)
-      const formattedToFinal = await tokenService.formatAmount(toFinalDestBalance, tokenAddr)
+      const formattedFromFinal = await tokenService.formatAmount(fromFinalSourceBalance)
+      const formattedToFinal = await tokenService.formatAmount(toFinalDestBalance)
 
       console.log(`Final balances for ${sourceView} to ${destinationView} transfer of ${amount}:`, {
         from: formattedFromFinal,
@@ -257,7 +237,6 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerAccount,
         recipientAccount,
-        tokenContract.address,
         smallTransferAmount,
         Visibility.PUBLIC,
         Visibility.PUBLIC,
@@ -267,7 +246,6 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerAccount,
         recipientAccount,
-        tokenContract.address,
         mediumTransferAmount,
         Visibility.PUBLIC,
         Visibility.PUBLIC,
@@ -280,7 +258,6 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerAccount,
         recipientAccount,
-        tokenContract.address,
         smallTransferAmount,
         Visibility.PRIVATE,
         Visibility.PRIVATE,
@@ -290,7 +267,6 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerAccount,
         recipientAccount,
-        tokenContract.address,
         mediumTransferAmount,
         Visibility.PRIVATE,
         Visibility.PRIVATE,
@@ -303,7 +279,6 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerAccount,
         recipientAccount,
-        tokenContract.address,
         smallTransferAmount,
         Visibility.PUBLIC,
         Visibility.PRIVATE,
@@ -313,7 +288,6 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerAccount,
         recipientAccount,
-        tokenContract.address,
         smallTransferAmount,
         Visibility.PRIVATE,
         Visibility.PUBLIC,
@@ -329,7 +303,6 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerAccount,
         recipientAccount,
-        tokenContract.address,
         amount,
         Visibility.PUBLIC,
         Visibility.PUBLIC,
@@ -340,7 +313,6 @@ describe("TokenService", () => {
       await verifyTransfer(
         recipientAccount,
         deployerAccount,
-        tokenContract.address,
         amount,
         Visibility.PUBLIC,
         Visibility.PUBLIC,
@@ -351,7 +323,6 @@ describe("TokenService", () => {
       await verifyTransfer(
         deployerAccount,
         recipientAccount,
-        tokenContract.address,
         amount,
         Visibility.PRIVATE,
         Visibility.PRIVATE,
@@ -361,7 +332,6 @@ describe("TokenService", () => {
       await verifyTransfer(
         recipientAccount,
         deployerAccount,
-        tokenContract.address,
         amount,
         Visibility.PRIVATE,
         Visibility.PRIVATE,
@@ -375,25 +345,13 @@ describe("TokenService", () => {
       const amount = smallTransferAmount
 
       // Public to private (self)
-      const publicBalanceBefore = await tokenService.getPublicBalance(
-        tokenContract.address,
-        sender.getAddress(),
-      )
+      const publicBalanceBefore = await tokenService.getPublicBalance(sender.getAddress())
 
-      const privateBalanceBefore = await tokenService.getPrivateBalance(
-        tokenContract.address,
-        sender,
-      )
+      const privateBalanceBefore = await tokenService.getPrivateBalance(sender)
 
-      const formattedPublicBefore = await tokenService.formatAmount(
-        publicBalanceBefore,
-        tokenContract.address,
-      )
+      const formattedPublicBefore = await tokenService.formatAmount(publicBalanceBefore)
 
-      const formattedPrivateBefore = await tokenService.formatAmount(
-        privateBalanceBefore,
-        tokenContract.address,
-      )
+      const formattedPrivateBefore = await tokenService.formatAmount(privateBalanceBefore)
 
       console.log("Self-transfer initial balances:", {
         public: formattedPublicBefore,
@@ -402,7 +360,6 @@ describe("TokenService", () => {
 
       // Perform transfer to self (public to private)
       const result = await tokenService.sendToken(
-        tokenContract.address,
         recipient,
         amount,
         Visibility.PUBLIC,
@@ -413,25 +370,13 @@ describe("TokenService", () => {
       await result.txPromise
 
       // Check final balances
-      const publicBalanceAfter = await tokenService.getPublicBalance(
-        tokenContract.address,
-        sender.getAddress(),
-      )
+      const publicBalanceAfter = await tokenService.getPublicBalance(sender.getAddress())
 
-      const privateBalanceAfter = await tokenService.getPrivateBalance(
-        tokenContract.address,
-        sender,
-      )
+      const privateBalanceAfter = await tokenService.getPrivateBalance(sender)
 
-      const formattedPublicAfter = await tokenService.formatAmount(
-        publicBalanceAfter,
-        tokenContract.address,
-      )
+      const formattedPublicAfter = await tokenService.formatAmount(publicBalanceAfter)
 
-      const formattedPrivateAfter = await tokenService.formatAmount(
-        privateBalanceAfter,
-        tokenContract.address,
-      )
+      const formattedPrivateAfter = await tokenService.formatAmount(privateBalanceAfter)
 
       console.log("Self-transfer final balances:", {
         public: formattedPublicAfter,
@@ -455,17 +400,10 @@ describe("TokenService", () => {
       const recipient = recipientAccount.getAddress()
 
       await expect(
-        tokenService.sendToken(
-          tokenContract.address,
-          recipient,
-          "0",
-          Visibility.PUBLIC,
-          Visibility.PUBLIC,
-          {
-            userAccount: sender,
-            profile,
-          },
-        ),
+        tokenService.sendToken(recipient, "0", Visibility.PUBLIC, Visibility.PUBLIC, {
+          userAccount: sender,
+          profile,
+        }),
       ).rejects.toThrow("Send amount must be greater than zero")
     })
 
@@ -474,15 +412,9 @@ describe("TokenService", () => {
       const recipient = recipientAccount.getAddress()
 
       // Get current balance
-      const currentBalance = await tokenService.getPublicBalance(
-        tokenContract.address,
-        sender.getAddress(),
-      )
+      const currentBalance = await tokenService.getPublicBalance(sender.getAddress())
 
-      const formattedBalance = await tokenService.formatAmount(
-        currentBalance,
-        tokenContract.address,
-      )
+      const formattedBalance = await tokenService.formatAmount(currentBalance)
 
       // Try to send more than available
       const excessiveAmount = (parseFloat(formattedBalance) + 1000).toString()
@@ -491,7 +423,6 @@ describe("TokenService", () => {
       const expectTransferToFail = async () => {
         try {
           const result = await tokenService.sendToken(
-            tokenContract.address,
             recipient,
             excessiveAmount,
             Visibility.PUBLIC,
@@ -519,15 +450,13 @@ describe("TokenService", () => {
 
   //gonna be honest, all the next tests are ai generated, for coverage
   describe("Additional coverage tests", () => {
-    it("should handle error when getting balances for invalid token", async () => {
-      // Create a new TokenService without initializing contractService
-      const tempService = await TokenService.create(wallet, userAccount)
+    it("should handle error when getting balance for undeployed token", async () => {
+      // Create a TokenService for a token that hasn't been deployed
+      const tempService = await TokenService.create(wallet, userAccount, "WBTC")
 
-      // Test error handling in getBalances
-      const nonExistentAddress = await AztecAddress.random()
+      // Test error handling in getBalance — no contract exists for WBTC
       try {
-        await tempService.getBalances([nonExistentAddress], deployerAccount)
-        // We should not reach here
+        await tempService.getBalance(deployerAccount)
         expect(true).toBe(false)
       } catch (error) {
         expect(error).toBeDefined()
@@ -535,23 +464,22 @@ describe("TokenService", () => {
     })
 
     it("should set contract service", async () => {
-      // Create a new service without contractService)
-      const tempService = await TokenService.create(wallet, userAccount)
+      // Create a new service for DAI (which was deployed above)
+      const tempService = await TokenService.create(wallet, userAccount, "DAI")
 
       // Now try to use a method that requires contractService
-      const tokenInfo = await tempService.fetchTokenInformation(tokenContract.address.toString())
+      const tokenInfo = await tempService.fetchTokenInformation()
       expect(tokenInfo).toBeDefined()
       expect(tokenInfo.name).toBe("Dai Stablecoin")
     })
 
-    it("should handle errors when fetching token information", async () => {
-      // Test with a random address that won't have a contract
-      const randomAddress = await AztecAddress.random()
+    it("should handle errors when fetching token information for undeployed token", async () => {
+      // Create a service for a token that doesn't exist
+      const tempService = await TokenService.create(wallet, userAccount, "WBTC")
 
       // We expect this to throw since the contract doesn't exist
       try {
-        await tokenService.fetchTokenInformation(randomAddress.toString())
-        // Should not reach here
+        await tempService.fetchTokenInformation()
         expect(true).toBe(false)
       } catch (error) {
         expect(error).toBeDefined()
@@ -562,7 +490,6 @@ describe("TokenService", () => {
       // Force using formatAmount without providing decimals
       const formattedAmount = await tokenService.formatAmount(
         parseUnits("100", tokenDecimals),
-        tokenContract.address,
         // Omit decimals to test fetching them automatically
       )
 
@@ -572,7 +499,7 @@ describe("TokenService", () => {
     it("should handle invalid amount formats", async () => {
       try {
         // Try to parse an invalid amount
-        await tokenService.parseAmount("not-a-number", tokenContract.address, tokenDecimals)
+        await tokenService.parseAmount("not-a-number")
         // Should not reach here
         expect(true).toBe(false)
       } catch (error: any) {
@@ -582,7 +509,7 @@ describe("TokenService", () => {
 
       try {
         // Try to format an invalid amount
-        await tokenService.formatAmount("not-a-number" as any, tokenContract.address, tokenDecimals)
+        await tokenService.formatAmount("not-a-number" as any)
         // Should not reach here
         expect(true).toBe(false)
       } catch (error: any) {
@@ -593,10 +520,7 @@ describe("TokenService", () => {
 
     it("should use raw amounts when specified", async () => {
       // Get current balance first
-      const initialBalance = await tokenService.getPublicBalance(
-        tokenContract.address,
-        deployerAccount.getAddress(),
-      )
+      const initialBalance = await tokenService.getPublicBalance(deployerAccount.getAddress())
 
       // Use a small raw amount (e.g., 10 raw units, which is much less than 1 token with 9 decimals)
       const rawAmount = 10n
@@ -606,7 +530,6 @@ describe("TokenService", () => {
 
       // Send using raw amount
       const result = await tokenService.sendToken(
-        tokenContract.address,
         recipientAddress,
         rawAmount.toString(),
         Visibility.PUBLIC,
@@ -617,10 +540,7 @@ describe("TokenService", () => {
       await result.txPromise
 
       // Check that the raw amount was sent
-      const finalBalance = await tokenService.getPublicBalance(
-        tokenContract.address,
-        deployerAccount.getAddress(),
-      )
+      const finalBalance = await tokenService.getPublicBalance(deployerAccount.getAddress())
 
       expect(initialBalance - finalBalance).toBe(rawAmount)
     })
@@ -629,14 +549,10 @@ describe("TokenService", () => {
       // Test mintToken with raw amount (public)
       const rawAmount = 20n
 
-      const initialBalance = await tokenService.getPublicBalance(
-        tokenContract.address,
-        deployerAccount.getAddress(),
-      )
+      const initialBalance = await tokenService.getPublicBalance(deployerAccount.getAddress())
 
       // Mint using raw amount
       const result = await tokenService.mintToken(
-        tokenContract.address,
         deployerAccount.getAddress(),
         rawAmount.toString(),
         Visibility.PUBLIC,
@@ -646,22 +562,15 @@ describe("TokenService", () => {
       await result.txPromise
 
       // Check that the raw amount was minted
-      const finalBalance = await tokenService.getPublicBalance(
-        tokenContract.address,
-        deployerAccount.getAddress(),
-      )
+      const finalBalance = await tokenService.getPublicBalance(deployerAccount.getAddress())
 
       expect(finalBalance - initialBalance).toBe(rawAmount)
 
       // Test mintToken with raw amount (private)
-      const initialPrivateBalance = await tokenService.getPrivateBalance(
-        tokenContract.address,
-        deployerAccount,
-      )
+      const initialPrivateBalance = await tokenService.getPrivateBalance(deployerAccount)
 
       // Mint using raw amount
       const privateResult = await tokenService.mintToken(
-        tokenContract.address,
         deployerAccount.getAddress(),
         rawAmount.toString(),
         Visibility.PRIVATE,
@@ -671,10 +580,7 @@ describe("TokenService", () => {
       await privateResult.txPromise
 
       // Check that the raw amount was minted
-      const finalPrivateBalance = await tokenService.getPrivateBalance(
-        tokenContract.address,
-        deployerAccount,
-      )
+      const finalPrivateBalance = await tokenService.getPrivateBalance(deployerAccount)
 
       expect(finalPrivateBalance - initialPrivateBalance).toBe(rawAmount)
     })
@@ -688,20 +594,26 @@ describe("TokenService", () => {
     const tokenDecimalsnew = 6
 
     beforeAll(async () => {
-      const { obsidionAccount: _obsidionAccount } =
-        await deployEcdsaK256ModuleAndCreateObsidionAccount(wallet, deployerAccount.getAddress())
-      obsidionAccount = _obsidionAccount
+      const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+      const ecdsaAuthWitnessProvider = new EcdsaK256AlphaAuthProvider(signingKey)
+      const secretKey = Fr.random()
 
+      obsidionAccount = await wallet.createObsidionAccount(secretKey, ecdsaAuthWitnessProvider)
       console.log("Obsidion Account: ", obsidionAccount.getAddress().toString())
 
       // Create a token transaction service using the obsidion account
       obsidionAccountTokenService = await TokenService.create(wallet, obsidionAccount)
 
       // Deploy a token contract using the obsidion account for testing
-      usdcContract = (await tokenService.deployToken("USDC Coin", "USDC", tokenDecimalsnew, {
-        minter: obsidionAccount.getAddress(),
-        deployerAccount: deployerAccount,
-      })) as TokenContract
+      usdcContract = (await obsidionAccountTokenService.deployToken(
+        "USDC Coin",
+        "USDC",
+        tokenDecimalsnew,
+        {
+          minter: obsidionAccount.getAddress(),
+          deployerAccount: deployerAccount,
+        },
+      )) as TokenContract
 
       console.log("Token Contract: ", usdcContract.address.toString())
 
@@ -716,9 +628,7 @@ describe("TokenService", () => {
 
     it("should fetch token information with ObsidionAccount", async () => {
       // Test getting token information with the obsidion account
-      const tokenInfo = await obsidionAccountTokenService.fetchTokenInformation(
-        usdcContract.address.toString(),
-      )
+      const tokenInfo = await obsidionAccountTokenService.fetchTokenInformation()
       console.log("tokenInfo: ", tokenInfo)
 
       expect(tokenInfo).toBeDefined()
@@ -730,14 +640,10 @@ describe("TokenService", () => {
     it("should get balance with ObsidionAccount", async () => {
       // Test getting public balance with the obsidion account
       const publicBalance = await obsidionAccountTokenService.getPublicBalance(
-        usdcContract.address,
         obsidionAccount.getAddress(),
       )
 
-      const formattedBalance = await obsidionAccountTokenService.formatAmount(
-        publicBalance,
-        usdcContract.address,
-      )
+      const formattedBalance = await obsidionAccountTokenService.formatAmount(publicBalance)
 
       console.log("Obsidion Account Balance: ", formattedBalance)
       expect(formattedBalance).toBe(mintAmount)
@@ -750,18 +656,15 @@ describe("TokenService", () => {
 
       // Get initial balances
       const initialSenderBalance = await obsidionAccountTokenService.getPublicBalance(
-        usdcContract.address,
         obsidionAccount.getAddress(),
       )
 
       const initialRecipientBalance = await obsidionAccountTokenService.getPublicBalance(
-        usdcContract.address,
         recipientAddress,
       )
 
       // Send tokens
       const result = await obsidionAccountTokenService.sendToken(
-        usdcContract.address,
         recipientAddress,
         sendAmount,
         Visibility.PUBLIC,
@@ -773,34 +676,28 @@ describe("TokenService", () => {
 
       // Get final balances
       const finalSenderBalance = await obsidionAccountTokenService.getPublicBalance(
-        usdcContract.address,
         obsidionAccount.getAddress(),
       )
 
       const finalRecipientBalance = await obsidionAccountTokenService.getPublicBalance(
-        usdcContract.address,
         recipientAddress,
       )
 
       // Format balances for comparison
       const formattedInitialSender = await obsidionAccountTokenService.formatAmount(
         initialSenderBalance,
-        usdcContract.address,
       )
 
       const formattedInitialRecipient = await obsidionAccountTokenService.formatAmount(
         initialRecipientBalance,
-        usdcContract.address,
       )
 
       const formattedFinalSender = await obsidionAccountTokenService.formatAmount(
         finalSenderBalance,
-        usdcContract.address,
       )
 
       const formattedFinalRecipient = await obsidionAccountTokenService.formatAmount(
         finalRecipientBalance,
-        usdcContract.address,
       )
 
       console.log("Send transaction with Obsidion Account:", {
@@ -832,13 +729,11 @@ describe("TokenService", () => {
 
       // Get initial balance
       const initialBalance = await obsidionAccountTokenService.getPublicBalance(
-        usdcContract.address,
         obsidionAccount.getAddress(),
       )
 
       // Mint tokens
       const mintResult = await obsidionAccountTokenService.mintToken(
-        usdcContract.address,
         obsidionAccount.getAddress(),
         mintAmount,
         Visibility.PUBLIC,
@@ -849,20 +744,13 @@ describe("TokenService", () => {
 
       // Get final balance
       const finalBalance = await obsidionAccountTokenService.getPublicBalance(
-        usdcContract.address,
         obsidionAccount.getAddress(),
       )
 
       // Format balances for comparison
-      const formattedInitial = await obsidionAccountTokenService.formatAmount(
-        initialBalance,
-        usdcContract.address,
-      )
+      const formattedInitial = await obsidionAccountTokenService.formatAmount(initialBalance)
 
-      const formattedFinal = await obsidionAccountTokenService.formatAmount(
-        finalBalance,
-        usdcContract.address,
-      )
+      const formattedFinal = await obsidionAccountTokenService.formatAmount(finalBalance)
 
       console.log("Mint transaction with Obsidion Account:", {
         initialBalance: formattedInitial,
@@ -884,13 +772,11 @@ describe("TokenService", () => {
 
       // Get initial private balance
       const initialPrivateBalance = await obsidionAccountTokenService.getPrivateBalance(
-        usdcContract.address,
         obsidionAccount,
       )
 
       // Mint tokens to private balance
       const mintResult = await obsidionAccountTokenService.mintToken(
-        usdcContract.address,
         obsidionAccount.getAddress(),
         mintAmount,
         Visibility.PRIVATE,
@@ -901,20 +787,13 @@ describe("TokenService", () => {
 
       // Get final private balance
       const finalPrivateBalance = await obsidionAccountTokenService.getPrivateBalance(
-        usdcContract.address,
         obsidionAccount,
       )
 
       // Format balances for comparison
-      const formattedInitial = await obsidionAccountTokenService.formatAmount(
-        initialPrivateBalance,
-        usdcContract.address,
-      )
+      const formattedInitial = await obsidionAccountTokenService.formatAmount(initialPrivateBalance)
 
-      const formattedFinal = await obsidionAccountTokenService.formatAmount(
-        finalPrivateBalance,
-        usdcContract.address,
-      )
+      const formattedFinal = await obsidionAccountTokenService.formatAmount(finalPrivateBalance)
 
       console.log("Private mint transaction with Obsidion Account:", {
         initialBalance: formattedInitial,
@@ -937,18 +816,15 @@ describe("TokenService", () => {
 
       // Get initial balances
       const initialSenderBalance = await obsidionAccountTokenService.getPrivateBalance(
-        usdcContract.address,
         obsidionAccount,
       )
 
       const initialRecipientBalance = await obsidionAccountTokenService.getPrivateBalance(
-        usdcContract.address,
         recipientAccount,
       )
 
       // Send tokens privately
       const result = await obsidionAccountTokenService.sendToken(
-        usdcContract.address,
         recipientAddress,
         sendAmount,
         Visibility.PRIVATE,
@@ -960,34 +836,28 @@ describe("TokenService", () => {
 
       // Get final balances
       const finalSenderBalance = await obsidionAccountTokenService.getPrivateBalance(
-        usdcContract.address,
         obsidionAccount,
       )
 
       const finalRecipientBalance = await obsidionAccountTokenService.getPrivateBalance(
-        usdcContract.address,
         recipientAccount,
       )
 
       // Format balances for comparison
       const formattedInitialSender = await obsidionAccountTokenService.formatAmount(
         initialSenderBalance,
-        usdcContract.address,
       )
 
       const formattedInitialRecipient = await obsidionAccountTokenService.formatAmount(
         initialRecipientBalance,
-        usdcContract.address,
       )
 
       const formattedFinalSender = await obsidionAccountTokenService.formatAmount(
         finalSenderBalance,
-        usdcContract.address,
       )
 
       const formattedFinalRecipient = await obsidionAccountTokenService.formatAmount(
         finalRecipientBalance,
-        usdcContract.address,
       )
 
       console.log("Private send transaction with Obsidion Account:", {
@@ -1019,29 +889,24 @@ describe("TokenService", () => {
 
       // Get initial balances
       const initialPublicBalance = await obsidionAccountTokenService.getPublicBalance(
-        usdcContract.address,
         obsidionAccount.getAddress(),
       )
 
       const initialPrivateBalance = await obsidionAccountTokenService.getPrivateBalance(
-        usdcContract.address,
         obsidionAccount,
       )
 
       // Format initial balances
       const formattedInitialPublic = await obsidionAccountTokenService.formatAmount(
         initialPublicBalance,
-        usdcContract.address,
       )
 
       const formattedInitialPrivate = await obsidionAccountTokenService.formatAmount(
         initialPrivateBalance,
-        usdcContract.address,
       )
 
       // Transfer from private to public
       const result = await obsidionAccountTokenService.sendToken(
-        usdcContract.address,
         obsidionAccount.getAddress(),
         transferAmount,
         Visibility.PRIVATE,
@@ -1053,25 +918,15 @@ describe("TokenService", () => {
 
       // Get balances after first transfer
       const midPublicBalance = await obsidionAccountTokenService.getPublicBalance(
-        usdcContract.address,
         obsidionAccount.getAddress(),
       )
 
-      const midPrivateBalance = await obsidionAccountTokenService.getPrivateBalance(
-        usdcContract.address,
-        obsidionAccount,
-      )
+      const midPrivateBalance = await obsidionAccountTokenService.getPrivateBalance(obsidionAccount)
 
       // Format mid balances
-      const formattedMidPublic = await obsidionAccountTokenService.formatAmount(
-        midPublicBalance,
-        usdcContract.address,
-      )
+      const formattedMidPublic = await obsidionAccountTokenService.formatAmount(midPublicBalance)
 
-      const formattedMidPrivate = await obsidionAccountTokenService.formatAmount(
-        midPrivateBalance,
-        usdcContract.address,
-      )
+      const formattedMidPrivate = await obsidionAccountTokenService.formatAmount(midPrivateBalance)
 
       // Verify first transfer (private -> public)
       const expectedMidPublic = (
@@ -1086,7 +941,6 @@ describe("TokenService", () => {
 
       // Now transfer back from public to private
       const reverseResult = await obsidionAccountTokenService.sendToken(
-        usdcContract.address,
         obsidionAccount.getAddress(),
         transferAmount,
         Visibility.PUBLIC,
@@ -1098,24 +952,20 @@ describe("TokenService", () => {
 
       // Get final balances
       const finalPublicBalance = await obsidionAccountTokenService.getPublicBalance(
-        usdcContract.address,
         obsidionAccount.getAddress(),
       )
 
       const finalPrivateBalance = await obsidionAccountTokenService.getPrivateBalance(
-        usdcContract.address,
         obsidionAccount,
       )
 
       // Format final balances
       const formattedFinalPublic = await obsidionAccountTokenService.formatAmount(
         finalPublicBalance,
-        usdcContract.address,
       )
 
       const formattedFinalPrivate = await obsidionAccountTokenService.formatAmount(
         finalPrivateBalance,
-        usdcContract.address,
       )
 
       console.log("Cross-view transfers with Obsidion Account:", {

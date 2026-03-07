@@ -49,6 +49,9 @@ import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
+import { shouldProfile } from "../../utils/testFlags.js"
+
+const profile = shouldProfile()
 
 describe("PaylinkEmail: failure cases", () => {
   let wallet: ObsidionWalletTest
@@ -201,7 +204,6 @@ describe("PaylinkEmail: failure cases", () => {
 
     // Mint tokens for sender
     const mint = await tokenService.mintToken(
-      tokenContract.address,
       senderAccount.getAddress(),
       MINT_AMOUNT.toString(),
       Visibility.PRIVATE,
@@ -236,6 +238,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { profile },
     )
 
     // Try to claim with wrong email JWT
@@ -247,7 +250,7 @@ describe("PaylinkEmail: failure cases", () => {
         jwt: wrongEmailJwt,
         nonce_preimage: wrongGoogleNoncePreimage,
       },
-      token,
+      { profile },
     )
     await expect(claimResult.txPromise).rejects.toThrow()
   })
@@ -273,6 +276,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 172800),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { profile },
     )
 
     const claimResult = await receiverPaylinkService.claimPaylink(
@@ -283,7 +287,7 @@ describe("PaylinkEmail: failure cases", () => {
         jwt: jwt,
         nonce_preimage: googleNoncePreimage,
       },
-      token,
+      { profile },
     )
     await expect(claimResult.txPromise).rejects.toThrow()
   })
@@ -309,6 +313,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: 1n,
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { profile },
     )
 
     const claimResult = await receiverPaylinkService.claimPaylink(
@@ -319,7 +324,7 @@ describe("PaylinkEmail: failure cases", () => {
         jwt: jwt,
         nonce_preimage: googleNoncePreimage,
       },
-      token,
+      { profile },
     )
     await expect(claimResult.txPromise).rejects.toThrow()
   })
@@ -344,6 +349,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { profile },
     )
 
     // First claim should succeed
@@ -355,7 +361,7 @@ describe("PaylinkEmail: failure cases", () => {
         jwt: jwt,
         nonce_preimage: googleNoncePreimage,
       },
-      token,
+      { profile },
     )
     await claimResult.txHash
     await claimResult.txPromise
@@ -365,7 +371,6 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.initHash,
       paylinkParams.secret,
-      new TxHash(Fr.fromString(paylinkParams.txHash)),
     )
     expect(isClaimed).toBe(true)
 
@@ -380,7 +385,7 @@ describe("PaylinkEmail: failure cases", () => {
           jwt: jwt,
           nonce_preimage: googleNoncePreimage,
         },
-        token,
+        { profile },
       )
       // If claimPaylink didn't throw, the tx should revert
       await expect(secondClaimResult.txPromise).rejects.toThrow()
@@ -410,6 +415,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { profile },
     )
 
     // Receiver tries to refund (should fail — sender_hash won't match)
@@ -417,10 +423,10 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
-      token,
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true, // grace period
+      { profile },
     )
     await expect(refundResult.txPromise).rejects.toThrow()
   })
@@ -446,6 +452,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { profile },
     )
 
     // Try pre-claim refund when window is open (should fail: now >= from_claimable)
@@ -453,10 +460,10 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
-      token,
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       true, // grace period (refund_pre_claim_l2)
+      { profile },
     )
     await expect(refundResult.txPromise).rejects.toThrow()
   })
@@ -478,6 +485,7 @@ describe("PaylinkEmail: failure cases", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
+      { profile },
     )
 
     // Try post-claim refund when window is open (should fail: now <= until_claimable)
@@ -485,10 +493,10 @@ describe("PaylinkEmail: failure cases", () => {
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
       paylinkParams.initHash,
-      token,
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
       false, // post-claim (refund_post_claim_l2)
+      { profile },
     )
     await expect(refundResult.txPromise).rejects.toThrow()
   })

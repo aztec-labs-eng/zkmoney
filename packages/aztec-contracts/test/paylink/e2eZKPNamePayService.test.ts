@@ -29,6 +29,9 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { bundleNameProofFromFixture } from "../fixtures/zkPassport/zkPassportFixtures"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
+import { shouldProfile } from "../utils/testFlags.js"
+
+const profile = shouldProfile()
 
 describe("ZKP Name Paylink Service", () => {
   let wallet: ObsidionWalletTest
@@ -103,7 +106,6 @@ describe("ZKP Name Paylink Service", () => {
     )
 
     const mint = await tokenService.mintToken(
-      tokenContract.address,
       senderAccount.getAddress(),
       mint_amount.toString(),
       Visibility.PRIVATE,
@@ -130,6 +132,7 @@ describe("ZKP Name Paylink Service", () => {
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.zkpEscrow,
+      { profile },
     )
 
     paymentLink = await paylinkService.generatePaymentLink(paylinkParams)
@@ -167,7 +170,6 @@ describe("ZKP Name Paylink Service", () => {
       paylinkType,
       decryptedParams.initHash,
       decryptedParams.secret,
-      new TxHash(Fr.fromString(decryptedParams.txHash)),
     )
     console.log("isClaimed: ", isClaimed)
     expect(isClaimed).toBe(false)
@@ -180,7 +182,7 @@ describe("ZKP Name Paylink Service", () => {
       DEFAULT_CONTRACTS.zkpEscrow,
       decryptedParams,
       proof,
-      token,
+      { profile },
     )
 
     await claimResult.txHash
@@ -207,7 +209,6 @@ describe("ZKP Name Paylink Service", () => {
       paylinkType,
       decryptedParams.initHash,
       decryptedParams.secret,
-      new TxHash(Fr.fromString(decryptedParams.txHash)),
     )
     console.log("isClaimed: ", isClaimed)
     expect(isClaimed).toBe(true)
