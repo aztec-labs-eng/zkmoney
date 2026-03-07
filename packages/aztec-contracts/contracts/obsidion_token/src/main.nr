@@ -152,7 +152,7 @@ pub contract ObsidionToken {
             crypto_e: data[15],
         };
 
-        self.emit(sender_event).deliver_to(from, MessageDelivery.UNCONSTRAINED_ONCHAIN);
+        self.emit(sender_event).deliver_to(from, MessageDelivery.ONCHAIN_UNCONSTRAINED);
 
         // Safety: best-effort cleanup to prevent accidental reuse.
         unsafe { capsules::delete(self.address, note_randomness) };
@@ -161,7 +161,7 @@ pub contract ObsidionToken {
     /// Mint tokens to a private balance. Intended for bridge usage.
     #[external("private")]
     fn mint_to_private(to: AztecAddress, amount: u128) {
-        _validate_minter(self.msg_sender().unwrap(), self.storage.minter.read());
+        _validate_minter(self.msg_sender(), self.storage.minter.read());
 
         self.internal._increase_private_balance(to, amount);
     }
@@ -213,7 +213,7 @@ pub contract ObsidionToken {
     #[internal("private")]
     fn _increase_private_balance(to: AztecAddress, amount: u128) {
         self.storage.private_balances.at(to).add(amount).deliver(
-            MessageDelivery.CONSTRAINED_ONCHAIN,
+            MessageDelivery.ONCHAIN_CONSTRAINED,
         );
     }
 
@@ -233,7 +233,7 @@ pub contract ObsidionToken {
         assert(subtracted >= amount, "Balance too low");
 
         let change = subtracted - amount;
-        self.storage.private_balances.at(account).add(change).deliver(MessageDelivery.CONSTRAINED_ONCHAIN);
+        self.storage.private_balances.at(account).add(change).deliver(MessageDelivery.ONCHAIN_CONSTRAINED);
     }
 
     /// Like `_decrease_private_balance` but creates the change note with caller-provided

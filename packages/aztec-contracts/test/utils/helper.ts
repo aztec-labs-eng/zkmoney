@@ -60,6 +60,8 @@ export interface TestSetupResult {
   pxe: PXE
   wallet: ObsidionWalletTest
   accounts: BaseAccount[]
+  /** Secret keys corresponding to each account (same order as `accounts`). */
+  secretKeys: Fr[]
   contractService: ContractService
   /** Use this for direct contract.methods.foo() calls that aren't going through services */
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
@@ -75,8 +77,10 @@ export const setupTest = async (
     wallet.enableSimulatedSimulations()
   }
   const accountsData = await getInitialTestAccountsData()
+  const secretKeys: Fr[] = []
   const accounts = await Promise.all(
     accountsData.map(async (accountData) => {
+      secretKeys.push(accountData.secret)
       const manager = await wallet.createSchnorrAccount(
         accountData.secret,
         accountData.salt,
@@ -116,6 +120,7 @@ export const setupTest = async (
     pxe: wallet.pxe,
     wallet,
     accounts,
+    secretKeys,
     contractService,
     sponsoredFeePaymentMethod,
   }
@@ -136,6 +141,8 @@ export const setupAdditionalPXE = async (
 ): Promise<{
   wallet: ObsidionWalletTest
   accounts: BaseAccount[]
+  /** Secret keys corresponding to each account (same order as `accounts`). */
+  secretKeys: Fr[]
   /** Use this for direct contract.methods.foo() calls that aren't going through services */
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }> => {
@@ -150,8 +157,10 @@ export const setupAdditionalPXE = async (
 
   // Get initial test accounts - create all three accounts for flexibility
   const accountsData = await getInitialTestAccountsData()
+  const secretKeys: Fr[] = []
   const accounts = await Promise.all(
     accountsData.map(async (accountData) => {
+      secretKeys.push(accountData.secret)
       const manager = await wallet.createSchnorrAccount(
         accountData.secret,
         accountData.salt,
@@ -177,6 +186,7 @@ export const setupAdditionalPXE = async (
   return {
     wallet,
     accounts,
+    secretKeys,
     sponsoredFeePaymentMethod,
   }
 }

@@ -1,7 +1,6 @@
 import "fake-indexeddb/auto"
 
 import { Fr } from "@aztec/aztec.js/fields"
-import { type AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { type SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
 import { type NoirCompiledContract } from "@aztec/stdlib/noir"
@@ -72,14 +71,14 @@ async function loadObsidionTokenArtifact(): Promise<ContractArtifact> {
 describe("LocalLedgerDb integration (on-chain)", () => {
   // Sender PXE (primary)
   let senderWallet: ObsidionWalletTest
-  let senderAccount: AccountWithSecretKey
   let senderAddress: AztecAddress
   let senderFee: SponsoredFeePaymentMethod
+  let senderSecretKey: Fr
 
   // Recipient PXE (secondary)
   let recipientWallet: ObsidionWalletTest
-  let recipientAccount: AccountWithSecretKey
   let recipientAddress: AztecAddress
+  let recipientSecretKey: Fr
 
   // Contract
   let artifact: ContractArtifact
@@ -111,27 +110,27 @@ describe("LocalLedgerDb integration (on-chain)", () => {
     // --- Sender PXE ---
     const primary = await setupTest(false)
     senderWallet = primary.wallet
-    senderAccount = primary.accounts[0]
-    senderAddress = senderAccount.getAddress()
+    senderAddress = primary.accounts[0]!.getAddress()
     senderFee = primary.sponsoredFeePaymentMethod
+    senderSecretKey = primary.secretKeys[0]!
 
     // --- Recipient PXE (shares same node, separate note DB) ---
     const secondary = await setupAdditionalPXE(primary.node, false)
     recipientWallet = secondary.wallet
-    recipientAccount = secondary.accounts[1]
-    recipientAddress = recipientAccount.getAddress()
+    recipientAddress = secondary.accounts[1]!.getAddress()
+    recipientSecretKey = secondary.secretKeys[1]!
 
     // --- Create P256 mock signer for receipt signing ---
     p256Signer = await createMockP256Signer()
     senderKeyHash = await computeSenderKeyHash(p256Signer.publicKey)
 
     // --- Derive sender's Aztec tpkM hash from real account keys ---
-    const senderKeys = await deriveKeys(senderAccount.getSecretKey())
+    const senderKeys = await deriveKeys(senderSecretKey)
     const tpkM = senderKeys.publicKeys.masterTaggingPublicKey
     senderTpkMHash = await computeTpkMHash(tpkM.x, tpkM.y)
 
     // --- Derive recipient's userId from their Aztec keys + mock P256 key ---
-    const recipientKeys = await deriveKeys(recipientAccount.getSecretKey())
+    const recipientKeys = await deriveKeys(recipientSecretKey)
     const recipientTpkM = recipientKeys.publicKeys.masterTaggingPublicKey
     recipientTpkMHash = await computeTpkMHash(recipientTpkM.x, recipientTpkM.y)
     const recipientP256 = await createMockP256Signer()
@@ -149,9 +148,10 @@ describe("LocalLedgerDb integration (on-chain)", () => {
       9,
       senderAddress,
     )
-    token = await deployment
-      .send({ from: senderAddress, fee: { paymentMethod: senderFee } })
-      .deployed()
+    token = (await deployment.send({
+      from: senderAddress,
+      fee: { paymentMethod: senderFee },
+    })) as ObsidionTokenContract
     const tokenInstance = await deployment.getInstance()
 
     logger.info(`ObsidionToken deployed at ${token.address}`)
@@ -166,9 +166,16 @@ describe("LocalLedgerDb integration (on-chain)", () => {
     await token.methods
       .mint_to_private(senderAddress, MINT_AMOUNT)
       .send({ from: senderAddress, fee: { paymentMethod: senderFee } })
-      .wait()
 
     logger.info(`Minted ${MINT_AMOUNT} to sender (private)`)
+
+    // Trigger PXE note discovery by calling an unconstrained function.
+    // In v4, notes are discovered via sync_state which runs before each function execution.
+    // After mint_to_private, the encrypted logs are on-chain but the PXE hasn't synced yet.
+    const senderBalance = await token.methods
+      .balance_of_private(senderAddress)
+      .simulate({ from: senderAddress })
+    logger.info(`Sender balance after mint: ${senderBalance}`)
 
     // --- KV stores for ledger DBs ---
     senderStore = await AztecIndexedDBStore.open(logger, "sender-ledger", true)
@@ -329,6 +336,11 @@ describe("LocalLedgerDb integration (on-chain)", () => {
       logger.info(
         `Transferred ${TRANSFER_AMOUNT} from sender to recipient at block ${transferBlockNumber}`,
       )
+
+      // Trigger PXE note discovery on both PXEs by calling balance_of_private
+      const recipientToken = ObsidionTokenContract.at(token.address, artifact, recipientWallet)
+      await recipientToken.methods.balance_of_private(recipientAddress).simulate({ from: recipientAddress })
+      await token.methods.balance_of_private(senderAddress).simulate({ from: senderAddress })
     }, TIMEOUT)
 
     // 3. Recipient PXE sees incoming note whose noteHashInner matches precomputed value
@@ -1077,7 +1089,6 @@ describe("LocalLedgerDb integration (on-chain)", () => {
         await tokenAsMinter.methods
           .mint_to_private(senderAddress, ZERO_CHANGE_MINT)
           .send({ from: senderAddress, fee: { paymentMethod: senderFee } })
-          .wait()
 
         const recipientNoteHash = await computeUintNoteHashInner({
           amount: ZERO_CHANGE_MINT,
@@ -1127,7 +1138,6 @@ describe("LocalLedgerDb integration (on-chain)", () => {
             fee: { paymentMethod: senderFee },
             capsules: [capsule],
           })
-          .wait()
 
         // PxeDataSource filters sentinel events (all-zero senderPubKey),
         // so no real SenderChangeEvent should be visible for this transfer.

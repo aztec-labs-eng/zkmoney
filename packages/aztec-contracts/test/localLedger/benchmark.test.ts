@@ -62,19 +62,20 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
     const setup = await setupTest(false)
     wallet = setup.wallet
     const accounts = setup.accounts
-    senderAddress = accounts[0].getAddress()
-    recipientAddress = accounts[1].getAddress()
+    const secretKeys = setup.secretKeys
+    senderAddress = accounts[0]!.getAddress()
+    recipientAddress = accounts[1]!.getAddress()
     fee = setup.sponsoredFeePaymentMethod
 
     // --- Identity keys for obsidion receipt ---
     p256Signer = await createMockP256Signer()
     senderKeyHash = await computeSenderKeyHash(p256Signer.publicKey)
 
-    const senderKeys = await deriveKeys(accounts[0].getSecretKey())
+    const senderKeys = await deriveKeys(secretKeys[0]!)
     const tpkM = senderKeys.publicKeys.masterTaggingPublicKey
     senderTpkMHash = await computeTpkMHash(tpkM.x, tpkM.y)
 
-    const recipientKeys = await deriveKeys(accounts[1].getSecretKey())
+    const recipientKeys = await deriveKeys(secretKeys[1]!)
     const rTpkM = recipientKeys.publicKeys.masterTaggingPublicKey
     const rTpkMHash = await computeTpkMHash(rTpkM.x, rTpkM.y)
     const rP256 = await createMockP256Signer()
@@ -96,7 +97,6 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
     await (wonderlandToken.methods as any)
       .mint_to_private(senderAddress, MINT_AMOUNT)
       .send(sendOpts)
-      .wait()
 
     logger.info(`Wonderland token: ${wonderlandToken.address}`)
 
@@ -112,7 +112,7 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
     )
     obsidionToken = await oDeploy.send(sendOpts)
 
-    await obsidionToken.methods.mint_to_private(senderAddress, MINT_AMOUNT, 0).send(sendOpts)
+    await obsidionToken.methods.mint_to_private(senderAddress, MINT_AMOUNT).send(sendOpts)
 
     logger.info(`Obsidion token: ${obsidionToken.address}`)
   }, TIMEOUT)

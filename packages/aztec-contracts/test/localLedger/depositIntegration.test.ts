@@ -1,14 +1,11 @@
 import "fake-indexeddb/auto"
-
-import { Fr } from "@aztec/aztec.js/fields"
-import { type AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { type SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { createLogger } from "@aztec/foundation/log"
 import { AztecIndexedDBStore } from "@aztec/kv-store/indexeddb"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import { TestERC20Abi, TestERC20Bytecode } from "@aztec/l1-artifacts"
-import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contracts"
+import { deployL1Contract } from "@aztec/ethereum/deploy-l1-contract"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import { foundry } from "viem/chains"
@@ -40,7 +37,6 @@ const BRIDGE_AMOUNT = 500n
 
 describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => {
   let wallet: ObsidionWalletTest
-  let ownerAccount: AccountWithSecretKey
   let ownerAddress: AztecAddress
   let senderFee: SponsoredFeePaymentMethod
   let harness: CrossChainTestHarness
@@ -52,8 +48,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
   beforeAll(async () => {
     const primary = await setupTest(false)
     wallet = primary.wallet
-    ownerAccount = primary.accounts[0]
-    ownerAddress = ownerAccount.getAddress()
+    ownerAddress = primary.accounts[0]!.getAddress()
     senderFee = primary.sponsoredFeePaymentMethod
 
     const l1Client = createExtendedL1Client([L1_RPC_URL], TEST_MNEMONIC, foundry)
@@ -107,7 +102,6 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
       const claimReceipt = await harness.l2Bridge.methods
         .claim_private(ownerAddress, claim.claimAmount, claim.claimSecret, claim.messageLeafIndex)
         .send({ from: ownerAddress })
-        .wait()
 
       claimTxHash = claimReceipt.txHash.toString()
       logger.info(`L2 claim tx: ${claimTxHash}`)
