@@ -12,11 +12,13 @@ export {
   type RelayerBackendConfig,
   type RelayerBackendResult,
 } from "./createRelayerBackend.js"
-export { L2Claimer, type L2ClaimerConfig, type ClaimParams, type StealthClaimParams, type PaylinkParams } from "./L2Claimer.js"
-export { L2Refunder, type L2RefunderConfig, type RefundResult } from "./L2Refunder.js"
+export {
+  L2Claimer,
+  type L2ClaimerConfig,
+  type StealthClaimParams,
+  type PaylinkParams,
+} from "./L2Claimer.js"
+export { L2toL1Refunder, type L2RefunderConfig, type RefundResult } from "./L2toL1Refunder.js"
 export { RefundScheduler, type RefundSchedulerConfig } from "./RefundScheduler.js"
 export { relayerState, type PaylinkRecord } from "./RelayerState.js"
 export * from "./types.js"
-
-// Re-export L1 types from l1-bridge for convenience
-export type { BridgeManagerConfig, SetupResult, SweepResult } from "@obsidion/l1-bridge"

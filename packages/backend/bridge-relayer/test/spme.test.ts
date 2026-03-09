@@ -7,13 +7,7 @@
 // For the flow from l1 - l2, the changes we made is having the paylink constructor call in the token-bridge contract,
 // this allows for the user to make one transaction for it all to work
 
-// For the paylink contract, we have the exit to L1 function in the claim function. This allows for a one transaction claim.
-// The issue with this is that we need an authwit for this from the paylink contract, as the flow is
-// Entrypoint -> Escrow -> Bridge -> Token (Burn)
-// For this we needed to add  verify_private_authwit function to verify the authwit so we could create it and add it to the transaction for
-// bridge to ask the token to burn the tokens.
-// IDK if this is safe at all, if anyone with the keys can now generate authwits for the paylink contract.
-// We also made the withdraw class for the relayer to send to the user!
+// TODO: deprecated until procos updates to the paylink
 
 /**
  * Bridge Relayer E2E Integration Test

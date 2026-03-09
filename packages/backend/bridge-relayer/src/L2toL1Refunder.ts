@@ -34,7 +34,9 @@ export interface RefundResult {
   blockNumber: number
 }
 
-export class L2Refunder {
+// Note: This is for paylinks refunds going from L2 to L1.
+
+export class L2toL1Refunder {
   private logger: Logger
 
   constructor(
@@ -44,7 +46,7 @@ export class L2Refunder {
     private config: L2RefunderConfig,
     private sponsoredFeePaymentMethod?: FeePaymentMethod,
   ) {
-    this.logger = createLogger("L2Refunder")
+    this.logger = createLogger("L2toL1Refunder")
   }
 
   /**

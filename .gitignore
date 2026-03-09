@@ -31,3 +31,6 @@ tsconfig.tsbuildinfo
 .*.swp
 .*.swo
 pxe-*
+
+# data
+paylink-refunds.json

@@ -56,13 +56,7 @@ export class SweepPoller {
 
       for (const record of pending) {
         try {
-          const balance = await this.publicClient.readContract({
-            address: this.config.tokenAddress,
-            abi: erc20Abi,
-            functionName: "balanceOf",
-            args: [record.depositAddress],
-          })
-
+          const balance = await this.checkBalance(record.depositAddress)
           if (balance > 0n) {
             console.log(
               `[SweepPoller] Balance detected at ${record.depositAddress}: ${balance} (user: ${record.username})`,
@@ -80,7 +74,21 @@ export class SweepPoller {
     }
   }
 
-  private async triggerSweep(record: (typeof StealthAddressStore)["prototype"] extends never ? never : ReturnType<typeof StealthAddressStore.getPendingAddresses>[number]): Promise<void> {
+  private async checkBalance(depositAddress: `0x${string}`): Promise<bigint> {
+    const balance = await this.publicClient.readContract({
+      address: this.config.tokenAddress,
+      abi: erc20Abi,
+      functionName: "balanceOf",
+      args: [depositAddress],
+    })
+    return balance
+  }
+
+  private async triggerSweep(
+    record: (typeof StealthAddressStore)["prototype"] extends never
+      ? never
+      : ReturnType<typeof StealthAddressStore.getPendingAddresses>[number],
+  ): Promise<void> {
     try {
       StealthAddressStore.updateStatus(record.depositAddress, "sweeping")
 
@@ -106,9 +114,11 @@ export class SweepPoller {
         throw new Error(`Relayer returned ${response.status}: ${err}`)
       }
 
-      const result = await response.json() as { jobId: string }
+      const result = (await response.json()) as { jobId: string }
       StealthAddressStore.updateStatus(record.depositAddress, "sweeping", result.jobId)
-      console.log(`[SweepPoller] Sweep triggered for ${record.depositAddress}, jobId: ${result.jobId}`)
+      console.log(
+        `[SweepPoller] Sweep triggered for ${record.depositAddress}, jobId: ${result.jobId}`,
+      )
     } catch (err) {
       console.error(`[SweepPoller] Failed to trigger sweep for ${record.depositAddress}:`, err)
       // Revert to pending so we retry on next tick

@@ -10,7 +10,7 @@ export type JobStatus = "pending" | "running" | "done" | "failed"
 
 export interface Job {
   id: string
-  type: "sweep" | "withdraw" | "sweep-stealth"
+  type: "sweep" | "withdraw"
   status: JobStatus
   params: Record<string, unknown>
   result?: unknown
@@ -35,7 +35,6 @@ export class JobQueue {
    */
   enqueue(id: string, fn: () => Promise<unknown>): void {
     this.queue.push(id)
-    this.drain()
 
     // Kick off fn once a worker slot is free
     void this.runWhenReady(id, fn)
@@ -72,10 +71,6 @@ export class JobQueue {
       job.updatedAt = Date.now()
       this.activeWorkers--
     }
-  }
-
-  private drain(): void {
-    // No-op: runWhenReady handles its own slot-waiting
   }
 
   /** Add a job record to the store (before enqueuing). */

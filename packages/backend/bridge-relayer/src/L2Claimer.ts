@@ -51,24 +51,6 @@ export interface L2ClaimerConfig {
 }
 
 /**
- * Parameters for claiming tokens on L2
- */
-export interface ClaimParams {
-  /** L2 recipient address */
-  recipient: AztecAddress
-  /** Amount to claim */
-  amount: bigint
-  /** EOA derivation index */
-  derivationIndex: bigint
-  /** L1→L2 message leaf index from sweep result */
-  messageLeafIndex: bigint
-  /** Recipient hash from L1 sweep (used to compute message hash) */
-  recipientHash: `0x${string}`
-  /** Sender hash from L1 sweep (used to compute message hash) */
-  senderHash: FieldLike
-}
-
-/**
  * Parameters for claiming stealth-deposited tokens on L2
  */
 export interface StealthClaimParams {
@@ -104,7 +86,7 @@ export interface PaylinkParams {
  *
  * Usage:
  * 1. Create claimer with bridge address and wallet
- * 2. After L1 sweep, call claimPrivatePaylink/claimStealthPaylink/claimStealthDirect/claimPublic with sweep result
+ * 2. After L1 sweep, call claimStealthPaylink/claimStealthDirect/claimPublic with sweep result
  * 3. Claimer waits for message to be consumable, then executes claim
  */
 export class L2Claimer {
@@ -140,12 +122,16 @@ export class L2Claimer {
   }
 
   /**
-   * Compute the L1→L2 message hash from claim parameters.
+   * Compute the L1→L2 message hash.
    * The Aztec protocol identifies messages by sha256ToField of the full message fields.
    */
-  private async computeMessageHash(params: ClaimParams): Promise<Fr> {
+  private async computeMessageHash(
+    recipientHash: `0x${string}`,
+    amount: bigint,
+    messageLeafIndex: bigint,
+  ): Promise<Fr> {
     const nodeInfo = await this.wallet.node.getNodeInfo()
-    const contentHash = computeClaimContentHash(params.recipientHash, params.amount)
+    const contentHash = computeClaimContentHash(recipientHash, amount)
     const sender = new L1Actor(
       EthAddress.fromString(this.config.portalAddress),
       Number(this.config.l1ChainId),
@@ -156,25 +142,29 @@ export class L2Claimer {
       recipient,
       new Fr(BigInt(contentHash)),
       new Fr(BigInt(CONSTANT_SECRET_HASH)),
-      new Fr(params.messageLeafIndex),
+      new Fr(messageLeafIndex),
     )
-    const fields = message.toFields()
-    const rawBytes = Buffer.concat(fields.map((f) => f.toBuffer()))
-    const hash = message.hash()
-    return hash
+    return message.hash()
   }
 
   /**
-   * Wait for L1→L2 message to be consumable
+   * Wait for L1→L2 message to be consumable.
    *
-   * In sandbox mode, interleaves block advancement with readiness checks —
-   * sends a batch of empty txs, checks if the message is ready, repeats until
-   * ready or timeout.
-   *
-   * @param params - Claim parameters (used to compute the real message hash)
+   * Computes the stealth recipient hash from the claim params, then polls
+   * (sandbox) or awaits (production) the message readiness.
    */
-  async waitForMessageConsumable(params: ClaimParams): Promise<void> {
-    const messageHash = await this.computeMessageHash(params)
+  async waitForMessageConsumable(params: StealthClaimParams): Promise<void> {
+    const recipientHash = computeStealthRecipientHash(
+      this.config.portalAddress,
+      params.stealthTag as `0x${string}`,
+      params.nonce,
+      this.config.l1ChainId,
+    )
+    const messageHash = await this.computeMessageHash(
+      recipientHash,
+      params.amount,
+      params.messageLeafIndex,
+    )
     console.log(`Waiting for L1→L2 message hash: ${messageHash.toString()}`)
 
     if (this.config.isSandbox) {
@@ -217,34 +207,6 @@ export class L2Claimer {
   }
 
   /**
-   * Wait for a stealth L1→L2 message to become consumable.
-   *
-   * Computes the stealth recipient hash, builds a fake ClaimParams, and
-   * delegates to waitForMessageConsumable.
-   */
-  private async waitForStealthMessageConsumable(
-    params: StealthClaimParams,
-    senderHash?: FieldLike,
-  ): Promise<void> {
-    const stealthRecipientHash = computeStealthRecipientHash(
-      this.config.portalAddress,
-      params.stealthTag as `0x${string}`,
-      params.nonce,
-      this.config.l1ChainId,
-    )
-
-    const waitParams: ClaimParams = {
-      recipient: params.recipient,
-      amount: params.amount,
-      derivationIndex: 0n, // unused for stealth
-      messageLeafIndex: params.messageLeafIndex,
-      recipientHash: stealthRecipientHash as `0x${string}`,
-      senderHash: senderHash ?? Fr.ZERO,
-    }
-    await this.waitForMessageConsumable(waitParams)
-  }
-
-  /**
    * Build the common args tuple shared by all stealth claim methods:
    * [token, portal, chainId, recipient, amount, sharedSecret, stealthTag, nonce, messageLeafIndex]
    */
@@ -266,165 +228,74 @@ export class L2Claimer {
     ] as const
   }
 
-  // ===========================================================================
-  // Claim methods
-  // ===========================================================================
+  // TODO: has this been moved to the paylink contract? cc@porco
+  // // ===========================================================================
+  // // Claim methods
+  // // ===========================================================================
 
-  /**
-   * Claim bridged tokens via EIP-7702 flow + initialize a paylink contract.
-   *
-   * Routes to claim_private_email or claim_private_twitter on the Noir contract.
-   *
-   * @param params - EIP-7702 claim parameters
-   * @param paylink - Paylink constructor args
-   * @param feePaymentMethod - Optional fee payment method
-   * @returns Transaction receipt
-   */
-  async claimPrivatePaylink(
-    params: ClaimParams,
-    paylink: PaylinkParams,
-    feePaymentMethod?: FeePaymentMethod,
-  ): Promise<TxReceipt> {
-    console.log("\n" + "=".repeat(60))
-    console.log("[claimPrivatePaylink] Starting L2 claim")
-    console.log("=".repeat(60))
-    console.log("[claimPrivatePaylink] Params:")
-    console.log(`  recipient:        ${params.recipient.toString()}`)
-    console.log(`  amount:           ${params.amount}`)
-    console.log(`  derivationIndex:  ${params.derivationIndex}`)
-    console.log(`  messageLeafIndex: ${params.messageLeafIndex}`)
-    console.log(`  recipientHash:    ${params.recipientHash}`)
-    console.log("[claimPrivatePaylink] Config:")
-    console.log(`  bridgeAddress:    ${this.config.bridgeAddress.toString()}`)
-    console.log(`  tokenAddress:     ${this.config.tokenAddress.toString()}`)
-    console.log(`  portalAddress:    ${this.config.portalAddress}`)
-    console.log(`  l1ChainId:        ${this.config.l1ChainId}`)
-    console.log("[claimPrivatePaylink] Paylink args:")
-    console.log(`  commitment:       ${paylink.commitment}`)
-    console.log(`  fromClaimable:    ${paylink.fromClaimable}`)
-    console.log(`  untilClaimable:   ${paylink.untilClaimable}`)
-    console.log(`  registryAddress:  ${paylink.registryAddress.toString()}`)
-    console.log(`  paylinkType:      ${paylink.paylinkType}`)
+  // /**
+  //  * Claim stealth-deposited tokens + initialize a paylink contract.
+  //  *
+  //  * Routes to claim_private_stealth_email or claim_private_stealth_twitter.
+  //  *
+  //  * @param params - Stealth claim parameters
+  //  * @param paylink - Paylink constructor args
+  //  * @param feePaymentMethod - Optional fee payment method
+  //  * @returns Transaction receipt
+  //  */
+  // async claimStealthPaylink(
+  //   params: StealthClaimParams,
+  //   paylink: PaylinkParams,
+  //   feePaymentMethod?: FeePaymentMethod,
+  // ): Promise<TxReceipt> {
+  //   console.log("\n" + "=".repeat(60))
+  //   console.log("[claimStealthPaylink] Starting L2 stealth paylink claim")
+  //   console.log("=".repeat(60))
+  //   console.log(`  recipient:        ${params.recipient.toString()}`)
+  //   console.log(`  amount:           ${params.amount}`)
+  //   console.log(`  stealthTag:       ${params.stealthTag}`)
+  //   console.log(`  nonce:            ${params.nonce}`)
+  //   console.log(`  paylinkType:      ${paylink.paylinkType}`)
 
-    // Wait for message to be consumable
-    await this.waitForMessageConsumable(params)
+  //   await this.waitForMessageConsumable(params)
 
-    // Get bridge contract
-    console.log("[claimPrivatePaylink] Getting bridge contract...")
-    const bridge = await this.getBridgeContract()
-    console.log(`[claimPrivatePaylink] Bridge contract at: ${bridge.address.toString()}`)
+  //   const bridge = await this.getBridgeContract()
+  //   const sendOptions = this.getSendOptions(feePaymentMethod)
 
-    const sendOptions = this.getSendOptions(feePaymentMethod)
-    console.log(
-      `[claimPrivatePaylink] Sender (admin): ${this.adminAccount.getAddress().toString()}`,
-    )
+  //   const stealthArgs = this.buildStealthCommonArgs(params)
+  //   const fullArgs = [
+  //     ...stealthArgs,
+  //     paylink.commitment,
+  //     paylink.fromClaimable,
+  //     paylink.untilClaimable,
+  //   ] as const
 
-    // Route to correct claim function based on paylink type
-    console.log(
-      `[claimPrivatePaylink] Building claim_private_${
-        paylink.paylinkType === "l1TwitterTLS" ? "twitter" : "email"
-      } interaction...`,
-    )
+  //   console.log(
+  //     `[claimStealthPaylink] Building claim_private_stealth_${
+  //       paylink.paylinkType === "l1TwitterTLS" ? "twitter" : "email"
+  //     } interaction...`,
+  //   )
 
-    const commonArgs = [
-      this.config.tokenAddress,
-      EthAddress.fromString(this.config.portalAddress),
-      new Fr(this.config.l1ChainId),
-      params.recipient,
-      params.amount,
-      params.derivationIndex,
-      new Fr(params.messageLeafIndex),
-      paylink.commitment,
-      paylink.fromClaimable,
-      paylink.untilClaimable,
-    ] as const
+  //   const interaction =
+  //     paylink.paylinkType === "l1TwitterTLS"
+  //       ? bridge.methods.claim_private_stealth_twitter(...fullArgs, paylink.senderHash)
+  //       : bridge.methods.claim_private_stealth_email(
+  //           ...fullArgs,
+  //           paylink.registryAddress,
+  //           paylink.senderHash,
+  //         )
 
-    const interaction =
-      paylink.paylinkType === "l1TwitterTLS"
-        ? bridge.methods.claim_private_twitter(...commonArgs, paylink.senderHash)
-        : bridge.methods.claim_private_email(
-            ...commonArgs,
-            paylink.registryAddress,
-            paylink.senderHash,
-          )
-
-    console.log("[claimPrivatePaylink] Sending transaction...")
-    try {
-      const tx = await interaction.send(sendOptions)
-      console.log(`[claimPrivatePaylink] Transaction sent: ${tx.txHash.toString()}`)
-      console.log("[claimPrivatePaylink] Waiting for receipt...")
-      this.logger.info(`Claim successful: ${tx.txHash.toString()}`)
-      return tx
-    } catch (err) {
-      console.error("[claimPrivatePaylink] Transaction FAILED:")
-      console.error(err)
-      throw err
-    }
-  }
-
-  /**
-   * Claim stealth-deposited tokens + initialize a paylink contract.
-   *
-   * Routes to claim_private_stealth_email or claim_private_stealth_twitter.
-   *
-   * @param params - Stealth claim parameters
-   * @param paylink - Paylink constructor args
-   * @param feePaymentMethod - Optional fee payment method
-   * @returns Transaction receipt
-   */
-  async claimStealthPaylink(
-    params: StealthClaimParams,
-    paylink: PaylinkParams,
-    feePaymentMethod?: FeePaymentMethod,
-  ): Promise<TxReceipt> {
-    console.log("\n" + "=".repeat(60))
-    console.log("[claimStealthPaylink] Starting L2 stealth paylink claim")
-    console.log("=".repeat(60))
-    console.log(`  recipient:        ${params.recipient.toString()}`)
-    console.log(`  amount:           ${params.amount}`)
-    console.log(`  stealthTag:       ${params.stealthTag}`)
-    console.log(`  nonce:            ${params.nonce}`)
-    console.log(`  paylinkType:      ${paylink.paylinkType}`)
-
-    await this.waitForStealthMessageConsumable(params, paylink.senderHash)
-
-    const bridge = await this.getBridgeContract()
-    const sendOptions = this.getSendOptions(feePaymentMethod)
-
-    const stealthArgs = this.buildStealthCommonArgs(params)
-    const fullArgs = [
-      ...stealthArgs,
-      paylink.commitment,
-      paylink.fromClaimable,
-      paylink.untilClaimable,
-    ] as const
-
-    console.log(
-      `[claimStealthPaylink] Building claim_private_stealth_${
-        paylink.paylinkType === "l1TwitterTLS" ? "twitter" : "email"
-      } interaction...`,
-    )
-
-    const interaction =
-      paylink.paylinkType === "l1TwitterTLS"
-        ? bridge.methods.claim_private_stealth_twitter(...fullArgs, paylink.senderHash)
-        : bridge.methods.claim_private_stealth_email(
-            ...fullArgs,
-            paylink.registryAddress,
-            paylink.senderHash,
-          )
-
-    console.log("[claimStealthPaylink] Sending transaction...")
-    try {
-      const tx = await interaction.send(sendOptions)
-      console.log(`[claimStealthPaylink] Transaction sent: ${tx.txHash.toString()}`)
-      this.logger.info(`Stealth paylink claim successful: ${tx.txHash.toString()}`)
-      return tx
-    } catch (err) {
-      console.error("[claimStealthPaylink] Transaction FAILED:", err)
-      throw err
-    }
-  }
+  //   console.log("[claimStealthPaylink] Sending transaction...")
+  //   try {
+  //     const tx = await interaction.send(sendOptions)
+  //     console.log(`[claimStealthPaylink] Transaction sent: ${tx.txHash.toString()}`)
+  //     this.logger.info(`Stealth paylink claim successful: ${tx.txHash.toString()}`)
+  //     return tx
+  //   } catch (err) {
+  //     console.error("[claimStealthPaylink] Transaction FAILED:", err)
+  //     throw err
+  //   }
+  // }
 
   /**
    * Claim stealth-deposited tokens directly (no paylink).
@@ -448,14 +319,12 @@ export class L2Claimer {
     console.log(`  stealthTag:       ${params.stealthTag}`)
     console.log(`  nonce:            ${params.nonce}`)
 
-    await this.waitForStealthMessageConsumable(params)
+    await this.waitForMessageConsumable(params)
 
     const bridge = await this.getBridgeContract()
     const sendOptions = this.getSendOptions(feePaymentMethod)
 
-    const interaction = bridge.methods.claim_private_stealth_direct(
-      ...this.buildStealthCommonArgs(params),
-    )
+    const interaction = bridge.methods.claim_private(...this.buildStealthCommonArgs(params))
 
     console.log("[claimStealthDirect] Sending transaction...")
     try {
@@ -470,38 +339,29 @@ export class L2Claimer {
   }
 
   /**
-   * Claim bridged tokens to a public balance
+   * Claim bridged tokens to a public balance (stealth flow)
    *
-   * @param params - Claim parameters
+   * @param params - Stealth claim parameters
    * @param feePaymentMethod - Optional fee payment method
    * @returns Transaction receipt
    */
-  async claimPublic(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
+  async claimPublic(
+    params: StealthClaimParams,
+    feePaymentMethod?: FeePaymentMethod,
+  ): Promise<TxReceipt> {
     this.logger.info(`Claiming ${params.amount} tokens to public balance`)
     this.logger.info(`  Recipient: ${params.recipient.toString()}`)
-    this.logger.info(`  Derivation index: ${params.derivationIndex}`)
+    this.logger.info(`  Stealth tag: ${params.stealthTag}`)
+    this.logger.info(`  Nonce: ${params.nonce}`)
     this.logger.info(`  Message leaf index: ${params.messageLeafIndex}`)
 
-    // Wait for message to be consumable
     await this.waitForMessageConsumable(params)
 
-    // Get bridge contract
     const bridge = await this.getBridgeContract()
+    const sendOptions = this.getSendOptions(feePaymentMethod)
 
-    // Build send options
-    const sendOptions = {
-      from: this.adminAccount.getAddress(),
-      fee: feePaymentMethod ? { paymentMethod: feePaymentMethod } : undefined,
-    }
-
-    // Execute claim
     const tx = await bridge.methods
-      .claim_public(
-        params.recipient,
-        params.amount,
-        params.derivationIndex,
-        new Fr(params.messageLeafIndex),
-      )
+      .claim_public(...this.buildStealthCommonArgs(params))
       .send(sendOptions)
 
     this.logger.info(`Claim successful: ${tx.txHash.toString()}`)

@@ -3,9 +3,8 @@
  *
  * Endpoints:
  *   GET  /health              - Health check
- *   POST /setup               - Register deposit EOA (EIP-7702 + init)
  *   GET  /balance/:eoaAddress - ERC20 balance of deposit EOA
- *   POST /sweep               - Queue sweep+claim job, returns jobId
+ *   POST /sweep               - Queue stealth CREATE2 sweep+claim job, returns jobId
  *   GET  /sweep/:jobId        - Poll sweep job status
  *   POST /withdraw            - Queue L2→L1 withdrawal job, returns jobId
  *   GET  /withdraw/:jobId     - Poll withdrawal job status
@@ -34,11 +33,11 @@ import { foundry } from "viem/chains"
 import { JobQueue, type Job } from "./src/JobQueue.js"
 import { relayerState } from "./src/RelayerState.js"
 import { BridgeService } from "./src/BridgeService.js"
-import { L2Refunder, type L2RefunderConfig } from "./src/L2Refunder.js"
+import { L2toL1Refunder, type L2RefunderConfig } from "./src/L2toL1Refunder.js"
 import { RefundScheduler } from "./src/RefundScheduler.js"
 import { createRelayerBackend } from "./src/createRelayerBackend.js"
-import type { SetupSignatures } from "@obsidion/l1-bridge"
 import { registerContracts } from "./src/utils.js"
+import { registerPaylinkIfNeeded, storePaylinkRecord } from "./src/paylinkHelpers.js"
 
 dotenv.config()
 
@@ -142,49 +141,6 @@ export function createApp(
   })
 
   /**
-   * POST /setup
-   * Register a deposit EOA. Client has already created the EIP-7702 signatures.
-   */
-  app.post("/setup", async (req: Request, res: Response) => {
-    const { authorization, initSignature, eoaAddress, recipientHash, derivationIndex } = req.body
-
-    if (!eoaAddress || !recipientHash || derivationIndex === undefined) {
-      res
-        .status(400)
-        .json({ error: "Missing required fields: eoaAddress, recipientHash, derivationIndex" })
-      return
-    }
-
-    try {
-      const signatures: SetupSignatures = {
-        authorization,
-        initSignature,
-        eoaAddress,
-        recipientHash,
-        derivationIndex,
-      }
-
-      const result = await injectedBridgeService.setupDepositEOA(signatures)
-
-      relayerState.registerUser({
-        eoaAddress: result.eoaAddress,
-        recipientHash: result.recipientHash,
-        derivationIndex,
-        registeredAt: Date.now(),
-      })
-
-      res.json({
-        eoaAddress: result.eoaAddress,
-        recipientHash: result.recipientHash,
-        txHash: result.txHash,
-      })
-    } catch (err) {
-      console.error("[POST /setup] error:", err)
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
-    }
-  })
-
-  /**
    * GET /balance/:eoaAddress
    * Returns ERC20 balance of the deposit EOA.
    */
@@ -205,212 +161,18 @@ export function createApp(
     }
   })
 
+  // ── Sweep endpoint ──────────────────────────────────────────────────────────
+
   /**
    * POST /sweep
-   * Queue a sweep+claim job. Returns jobId immediately.
-   */
-  app.post("/sweep", async (req: Request, res: Response) => {
-    const {
-      eoaAddress,
-      recipient,
-      derivationIndex,
-      claimPrivate,
-      commitment,
-      fromClaimable,
-      untilClaimable,
-      registryAddress,
-      paylinkSecret,
-      paylinkAmount,
-      paylinkToken,
-      paylinkType,
-      senderHash,
-      l1SenderAddress,
-    } = req.body
-
-    if (!eoaAddress || !recipient) {
-      res.status(400).json({ error: "Missing required fields: eoaAddress, recipient" })
-      return
-    }
-
-    console.log("req body:", req.body)
-
-    // Validate the deposit EOA holds the correct token and amount before proceeding
-    if (paylinkAmount) {
-      try {
-        const actualBalance = await injectedBridgeService.getDepositBalance(
-          eoaAddress as `0x${string}`,
-        )
-        const expectedAmount = BigInt(paylinkAmount)
-        if (actualBalance !== expectedAmount) {
-          res.status(400).json({
-            error: "deposit_mismatch",
-            message:
-              actualBalance === 0n
-                ? "No balance of expected token found in deposit EOA — wrong token may have been sent"
-                : "Deposited amount does not match expected paylink amount",
-            actualBalance: actualBalance.toString(),
-            expectedAmount: expectedAmount.toString(),
-          })
-          return
-        }
-      } catch (err) {
-        console.error("[POST /sweep] balance check failed:", err)
-        res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
-        return
-      }
-    }
-
-    // If the caller provides paylinkSecret, register the paylink contract on the
-    // relayer's PXE now (synchronously, before the job is enqueued) so that the
-    // L2 claim inside processDeposit can resolve it.
-    //
-    // Constructor args vary by type:
-    //   Email (6 args): (amount, hash, token, registry_address, from_claimable, until_claimable)
-    //   Twitter (5 args): (amount, hash, token, from_claimable, until_claimable)
-    if (
-      paylinkSecret &&
-      paylinkAmount &&
-      paylinkToken &&
-      commitment &&
-      fromClaimable &&
-      untilClaimable
-    ) {
-      try {
-        const resolvedType = paylinkType || "l1SendToEmail"
-        let constructorArgs: unknown[]
-
-        if (resolvedType === "l1TwitterTLS") {
-          // Twitter: no registryAddress, includes senderHash
-          constructorArgs = [
-            BigInt(paylinkAmount),
-            Fr.fromString(commitment),
-            AztecAddress.fromString(paylinkToken),
-            BigInt(fromClaimable),
-            BigInt(untilClaimable),
-            senderHash ? new Fr(BigInt(senderHash)) : Fr.ZERO,
-          ]
-        } else {
-          // Email (default): includes registryAddress
-          if (!registryAddress) {
-            res.status(400).json({ error: "registryAddress is required for email paylinks" })
-            return
-          }
-          constructorArgs = [
-            BigInt(paylinkAmount),
-            Fr.fromString(commitment),
-            AztecAddress.fromString(paylinkToken),
-            AztecAddress.fromString(registryAddress),
-            BigInt(fromClaimable),
-            BigInt(untilClaimable),
-            senderHash ? new Fr(BigInt(senderHash)) : Fr.ZERO,
-          ]
-        }
-
-        await injectedBridgeService.registerPaylinkContractBridge(
-          Fr.fromString(paylinkSecret),
-          constructorArgs,
-          resolvedType,
-        )
-      } catch (err) {
-        console.error("[POST /sweep] paylink registration failed:", err)
-        res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
-        return
-      }
-    }
-
-    const jobId = randomUUID()
-    const job: Job = {
-      id: jobId,
-      type: "sweep",
-      status: "pending",
-      params: { eoaAddress, recipient, derivationIndex, claimPrivate },
-      createdAt: Date.now(),
-      updatedAt: Date.now(),
-    }
-
-    sweepQueue.addJob(job)
-    relayerState.addJob(job)
-
-    sweepQueue.enqueue(jobId, async () => {
-      const recipientAddress = AztecAddress.fromString(recipient)
-      const derivIdx = BigInt(derivationIndex ?? "0")
-      const shouldClaimPrivate = claimPrivate !== false
-
-      await injectedBridgeService.registerBridgeContracts()
-
-      const resolvedPaylinkType = paylinkType || "l1SendToEmail"
-
-      const result = await injectedBridgeService.processDeposit(
-        eoaAddress as `0x${string}`,
-        recipientAddress,
-        derivIdx,
-        shouldClaimPrivate,
-        {
-          commitment: commitment ? new Fr(BigInt(commitment)) : Fr.ZERO,
-          fromClaimable: fromClaimable ? BigInt(fromClaimable) : 0n,
-          untilClaimable: untilClaimable
-            ? BigInt(untilClaimable)
-            : BigInt(Math.floor(Date.now() / 1000) + 86400),
-          registryAddress: registryAddress
-            ? AztecAddress.fromString(registryAddress)
-            : AztecAddress.ZERO,
-          senderHash: senderHash ? new Fr(BigInt(senderHash)) : Fr.ZERO,
-          paylinkType: resolvedPaylinkType,
-        },
-      )
-
-      // Store paylink record for refund tracking
-      if (paylinkSecret && l1SenderAddress) {
-        relayerState.addPaylink({
-          id: jobId,
-          paylinkAddress: recipient,
-          paylinkSecret,
-          paylinkType: resolvedPaylinkType,
-          constructorArgs: JSON.stringify({
-            paylinkAmount,
-            commitment,
-            paylinkToken,
-            registryAddress,
-            fromClaimable,
-            untilClaimable,
-            senderHash,
-          }),
-          untilClaimable: Number(untilClaimable),
-          fromClaimable: Number(fromClaimable),
-          amount: String(paylinkAmount),
-          l1SenderAddress,
-          senderHash: senderHash || "",
-          tokenAddress: paylinkToken,
-          bridgeAddress: (await injectedBridgeService.getBridgeAddress()).toString(),
-          l1ChainId: String(L1_CHAIN_ID),
-          portalAddress: PORTAL_ADDRESS,
-          claimBlockNumber: result.claimReceipt.blockNumber,
-          status: "active",
-          createdAt: Date.now(),
-        })
-      }
-
-      return {
-        sweepTxHash: result.sweep.txHash,
-        claimTxHash: result.claimReceipt.txHash.toString(),
-        amount: result.amount.toString(),
-      }
-    })
-
-    res.json({ jobId, status: "pending" })
-  })
-
-  // TODO: rethink the paylink stuff with procos approach
-
-  /**
-   * POST /sweep-stealth
    * Queue a stealth CREATE2 sweep+claim job. Returns jobId immediately.
    *
    * The deposit address was computed off-chain via CREATE2. This endpoint
    * deploys the StealthDeposit contract (constructor auto-sweeps) and
    * claims on L2 using stealth parameters.
    */
-  app.post("/sweep-stealth", async (req: Request, res: Response) => {
+  // TODO: Do we need to include the paylink params at all?
+  app.post("/sweep", async (req: Request, res: Response) => {
     const {
       depositAddress,
       salt,
@@ -442,59 +204,27 @@ export function createApp(
     }
 
     // Register paylink contract on PXE if needed
-    if (
-      paylinkSecret &&
-      paylinkAmount &&
-      paylinkToken &&
-      commitment &&
-      fromClaimable &&
-      untilClaimable
-    ) {
-      try {
-        const resolvedType = paylinkType || "l1SendToEmail"
-        let constructorArgs: unknown[]
-
-        if (resolvedType === "l1TwitterTLS") {
-          constructorArgs = [
-            BigInt(paylinkAmount),
-            Fr.fromString(commitment),
-            AztecAddress.fromString(paylinkToken),
-            BigInt(fromClaimable),
-            BigInt(untilClaimable),
-            senderHash ? new Fr(BigInt(senderHash)) : Fr.ZERO,
-          ]
-        } else {
-          if (!registryAddress) {
-            res.status(400).json({ error: "registryAddress is required for email paylinks" })
-            return
-          }
-          constructorArgs = [
-            BigInt(paylinkAmount),
-            Fr.fromString(commitment),
-            AztecAddress.fromString(paylinkToken),
-            AztecAddress.fromString(registryAddress),
-            BigInt(fromClaimable),
-            BigInt(untilClaimable),
-            senderHash ? new Fr(BigInt(senderHash)) : Fr.ZERO,
-          ]
-        }
-
-        await injectedBridgeService.registerPaylinkContractBridge(
-          Fr.fromString(paylinkSecret),
-          constructorArgs,
-          resolvedType,
-        )
-      } catch (err) {
-        console.error("[POST /sweep-stealth] paylink registration failed:", err)
-        res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
-        return
-      }
-    }
+    const ok = await registerPaylinkIfNeeded(
+      {
+        paylinkSecret,
+        paylinkAmount,
+        paylinkToken,
+        commitment,
+        fromClaimable,
+        untilClaimable,
+        registryAddress,
+        senderHash,
+        paylinkType,
+      },
+      injectedBridgeService,
+      res,
+    )
+    if (!ok) return
 
     const jobId = randomUUID()
     const job: Job = {
       id: jobId,
-      type: "sweep-stealth",
+      type: "sweep",
       status: "pending",
       params: { depositAddress, salt, recipientHash, refundAddress, recipient, stealthTag, nonce },
       createdAt: Date.now(),
@@ -522,7 +252,7 @@ export function createApp(
                 ? AztecAddress.fromString(registryAddress)
                 : AztecAddress.ZERO,
               senderHash: senderHash ? new Fr(BigInt(senderHash)) : Fr.ZERO,
-              paylinkType: resolvedPaylinkType as import("@obsidion/sdk").ContractName,
+              paylinkType: resolvedPaylinkType,
             }
           : undefined
 
@@ -539,35 +269,25 @@ export function createApp(
       )
 
       // Store paylink record for refund tracking
-      if (paylinkSecret && l1SenderAddress) {
-        relayerState.addPaylink({
-          id: jobId,
-          paylinkAddress: recipient,
+      await storePaylinkRecord(
+        {
           paylinkSecret,
-          paylinkType: resolvedPaylinkType,
-          constructorArgs: JSON.stringify({
-            paylinkAmount,
-            commitment,
-            paylinkToken,
-            registryAddress,
-            fromClaimable,
-            untilClaimable,
-            senderHash,
-          }),
-          untilClaimable: Number(untilClaimable),
-          fromClaimable: Number(fromClaimable),
-          amount: String(paylinkAmount),
           l1SenderAddress,
-          senderHash: senderHash || "",
-          tokenAddress: paylinkToken,
-          bridgeAddress: (await injectedBridgeService.getBridgeAddress()).toString(),
-          l1ChainId: String(L1_CHAIN_ID),
-          portalAddress: PORTAL_ADDRESS,
-          claimBlockNumber: result.claimReceipt.blockNumber,
-          status: "active",
-          createdAt: Date.now(),
-        })
-      }
+          paylinkType: resolvedPaylinkType,
+          paylinkAmount,
+          commitment,
+          paylinkToken,
+          registryAddress,
+          fromClaimable,
+          untilClaimable,
+          senderHash,
+          recipient,
+        },
+        jobId,
+        result.claimReceipt?.blockNumber ?? 0,
+        injectedBridgeService,
+        { l1ChainId: String(L1_CHAIN_ID), portalAddress: PORTAL_ADDRESS },
+      )
 
       return {
         sweepTxHash: result.sweep.txHash,
@@ -708,6 +428,7 @@ export function createApp(
    * Body: { callbackUrl: string }
    * Proxies OAuth 1.0a request_token to Twitter and returns the response.
    */
+  // TODO: This should live somewhere else
   app.post("/twitter/request_token", async (req: Request, res: Response) => {
     console.log("TWITTER_CONSUMER_KEY", TWITTER_CONSUMER_KEY)
     console.log("TWITTER_CONSUMER_SECRET", TWITTER_CONSUMER_SECRET)
@@ -767,6 +488,7 @@ export function createApp(
    * Body: { oauthToken, oauthTokenSecret, oauthVerifier }
    * Proxies OAuth 1.0a access_token exchange to Twitter.
    */
+  // TODO: This should live somewhere else
   app.post("/twitter/access_token", async (req: Request, res: Response) => {
     if (!TWITTER_CONSUMER_KEY || !TWITTER_CONSUMER_SECRET) {
       res.status(503).json({ error: "Twitter OAuth not configured" })
@@ -873,7 +595,7 @@ async function main() {
   let refundScheduler: RefundScheduler | undefined
   if (L2_BRIDGE_ADDRESS && L2_TOKEN_ADDRESS) {
     const { AztecAddress: AztecAddr } = await import("@aztec/aztec.js/addresses")
-    const l2Refunder = new L2Refunder(
+    const l2Refunder = new L2toL1Refunder(
       backend,
       adminAccount,
       contractService,
@@ -895,10 +617,8 @@ async function main() {
     console.log(`\nServer listening on http://localhost:${PORT}`)
     console.log("\nEndpoints:")
     console.log(`  GET  /health               - Health check`)
-    console.log(`  POST /setup                - Register deposit EOA`)
     console.log(`  GET  /balance/:eoaAddress  - Check balance`)
-    console.log(`  POST /sweep                - Queue sweep+claim job (EIP-7702)`)
-    console.log(`  POST /sweep-stealth        - Queue stealth CREATE2 sweep+claim job`)
+    console.log(`  POST /sweep                - Queue stealth CREATE2 sweep+claim job`)
     console.log(`  GET  /sweep/:jobId         - Poll sweep job`)
     console.log(`  POST /withdraw             - Queue L2→L1 withdrawal job`)
     console.log(`  GET  /withdraw/:jobId      - Poll withdrawal job`)

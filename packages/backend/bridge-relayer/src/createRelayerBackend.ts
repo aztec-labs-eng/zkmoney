@@ -26,6 +26,8 @@ import {
   DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
 
+// TODO: Make a version of this without test accounts
+
 export interface RelayerBackendConfig {
   aztecNodeUrl: string
   relayerPrivateKey: `0x${string}`
@@ -81,16 +83,10 @@ export async function createRelayerBackend(
 
   // Initialize ContractService singleton
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
-  const contractService = ContractService.getInstance(
-    storage,
-    aztecNode,
-    backend.pxe,
-    "sandbox",
-    {
-      useHardcodedArtifact: true,
-      useLocalArtifactForToken: true,
-    },
-  )
+  const contractService = ContractService.getInstance(storage, aztecNode, backend.pxe, "sandbox", {
+    useHardcodedArtifact: true,
+    useLocalArtifactForToken: true,
+  })
 
   const l2BridgePlaceholder = ("0x" + "00".repeat(32)) as `0x${string}`
 
@@ -125,7 +121,9 @@ export async function createRelayerBackend(
       const bridgeInstance = await aztecNode.getContract(bridgeAddr)
       if (bridgeInstance) {
         await backend.pxe.registerContract({ instance: bridgeInstance, artifact: bridgeArtifact })
-        console.log(`  Registered bridge artifact on PXE: ${config.l2BridgeAddress.slice(0, 10)}...`)
+        console.log(
+          `  Registered bridge artifact on PXE: ${config.l2BridgeAddress.slice(0, 10)}...`,
+        )
       }
     } catch (err) {
       console.warn(`  Could not register bridge artifact: ${err}`)

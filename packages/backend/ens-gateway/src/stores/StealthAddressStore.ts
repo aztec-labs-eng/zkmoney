@@ -5,6 +5,8 @@
  * parameters needed to sweep them when funded.
  */
 
+// TODO: Replace with DB
+
 import * as fs from "fs"
 import * as path from "path"
 

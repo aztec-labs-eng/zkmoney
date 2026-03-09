@@ -4,6 +4,8 @@
  * Follows the PaylinkStore pattern (static class, lazy-loaded from disk).
  */
 
+// TODO: Replace with DB
+
 import * as fs from "fs"
 import * as path from "path"
 
@@ -67,7 +69,12 @@ class UserStore {
     }
   }
 
-  static register(username: string, spendingPublicKey: `0x${string}`, l2Address: `0x${string}`, viewingKeyNodeXpriv: string): void {
+  static register(
+    username: string,
+    spendingPublicKey: `0x${string}`,
+    l2Address: `0x${string}`,
+    viewingKeyNodeXpriv: string,
+  ): void {
     this.ensureInitialized()
 
     if (this.users.has(username)) {

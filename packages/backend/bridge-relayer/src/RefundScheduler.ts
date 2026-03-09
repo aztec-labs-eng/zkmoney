@@ -10,7 +10,7 @@
 
 import { createLogger, type Logger } from "@aztec/foundation/log"
 import { relayerState } from "./RelayerState.js"
-import type { L2Refunder } from "./L2Refunder.js"
+import type { L2toL1Refunder } from "./L2toL1Refunder.js"
 import type { BridgeService } from "./BridgeService.js"
 import type { PaylinkRecord } from "./RelayerState.js"
 
@@ -26,7 +26,7 @@ export class RefundScheduler {
   private checkIntervalMs: number
 
   constructor(
-    private l2Refunder: L2Refunder,
+    private l2toL1Refunder: L2toL1Refunder,
     private bridgeService: BridgeService,
     config?: RefundSchedulerConfig,
   ) {
@@ -86,7 +86,7 @@ export class RefundScheduler {
       relayerState.updatePaylink(record.paylinkAddress, { status: "refunding" })
 
       // Step 1: Execute L2 refund (burns tokens, creates L2→L1 message)
-      const { txHash, blockNumber } = await this.l2Refunder.refundPaylink(record)
+      const { txHash, blockNumber } = await this.l2toL1Refunder.refundPaylink(record)
       this.logger.info(`L2 refund tx: ${txHash}, block: ${blockNumber}`)
 
       // Step 2: Finalize L2→L1 withdrawal on L1

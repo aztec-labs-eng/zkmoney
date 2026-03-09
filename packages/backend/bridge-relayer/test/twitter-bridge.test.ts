@@ -7,6 +7,9 @@
  * Prerequisites:
  * - Aztec sandbox running with Prague EVM: `aztec start --local-network`
  */
+
+// TODO: deprecated until procos updates to the paylink
+
 import { describe, it, expect, beforeAll } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"

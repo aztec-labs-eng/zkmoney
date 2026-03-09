@@ -110,8 +110,8 @@ export class ObsidionTokenBridgeContract extends ContractBase {
     /** claim_private(token: struct, portal: struct, l1_chain_id: field, recipient: struct, amount: integer, shared_secret: field, stealth_tag: field, nonce: integer, message_leaf_index: field) */
     claim_private: ((token: AztecAddressLike, portal: EthAddressLike, l1_chain_id: FieldLike, recipient: AztecAddressLike, amount: (bigint | number), shared_secret: FieldLike, stealth_tag: FieldLike, nonce: (bigint | number), message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** claim_public(recipient: struct, amount: integer, derivation_index: integer, message_leaf_index: field) */
-    claim_public: ((recipient: AztecAddressLike, amount: (bigint | number), derivation_index: (bigint | number), message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim_public(token: struct, portal: struct, l1_chain_id: field, recipient: struct, amount: integer, shared_secret: field, stealth_tag: field, nonce: integer, message_leaf_index: field) */
+    claim_public: ((token: AztecAddressLike, portal: EthAddressLike, l1_chain_id: FieldLike, recipient: AztecAddressLike, amount: (bigint | number), shared_secret: FieldLike, stealth_tag: FieldLike, nonce: (bigint | number), message_leaf_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** constructor(admin: struct, token: struct, portal: struct, l1_chain_id: field) */
     constructor: ((admin: AztecAddressLike, token: AztecAddressLike, portal: EthAddressLike, l1_chain_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

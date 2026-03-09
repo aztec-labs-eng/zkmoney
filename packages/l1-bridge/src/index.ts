@@ -21,29 +21,11 @@ export {
   CONSTANT_SECRET,
 } from "./hash.js"
 
-// Authorization utilities
-export {
-  signEIP7702Authorization,
-  signInitParams,
-  createDepositEOASignatures,
-  type DepositEOASetupParams,
-} from "./authorization.js"
-
-// Bridge Manager (EIP-7702 flow)
-export {
-  BridgeManager,
-  type BridgeManagerConfig,
-  type SetupResult,
-  type SetupSignatures,
-  type SweepResult,
-} from "./BridgeManager.js"
+// Bridge Manager (L1 read operations)
+export { BridgeManager, type BridgeManagerConfig } from "./BridgeManager.js"
 
 // Sweep Manager (CREATE2 stealth flow)
-export {
-  SweepManager,
-  type SweepManagerConfig,
-  type StealthSweepResult,
-} from "./SweepManager.js"
+export { SweepManager, type SweepManagerConfig, type StealthSweepResult } from "./SweepManager.js"
 
 // Stealth key derivation and ECDH
 export {
@@ -62,11 +44,7 @@ export {
 } from "./stealth.js"
 
 // CREATE2 address computation
-export {
-  computeSalt,
-  computeDepositAddress,
-  loadStealthDepositBytecode,
-} from "./create2.js"
+export { computeSalt, computeDepositAddress, loadStealthDepositBytecode } from "./create2.js"
 
 // Contract ABIs
 export {

@@ -42,7 +42,7 @@ const L1_CHAIN_ID = 31337n
 const PORT = 3457
 
 // User wallet address to mint test tokens to
-const USER_ADDRESS = "0x2A3Ce312571612d2ca3A05F4AB5f6AbEde266271" as const
+const USER_ADDRESS = process.env.USER_ADDRESS as `0x${string}`
 const MINT_AMOUNT = 1000n * 10n ** 18n // 1000 tokens for testing
 
 const TWITTER_CONSUMER_KEY = process.env.TWITTER_CONSUMER_KEY ?? ""
@@ -217,33 +217,6 @@ async function main() {
     console.log("  Token artifact registered on PXE")
   }
 
-  // // publish a single key account contract
-  // const secret = Fr.random()
-  // const salt = Fr.random()
-  // const sk = deriveMasterIncomingViewingSecretKey(secret)
-  // const accountContract = new SchnorrAccountContract(GrumpkinScalar.fromBuffer(sk.toBuffer()))
-  // const accountManager = await AccountManager.create(
-  //   relayer.backend as unknown as ObsidionWalletTest,
-  //   secret,
-  //   accountContract,
-  //   salt,
-  // )
-  // const instance = accountManager.getInstance()
-  // const artifact = await accountManager.getAccountContract().getContractArtifact()
-  // await relayer.backend.registerContract(instance, artifact, accountManager.getSecretKey())
-
-  // const account = await accountManager.getAccount()
-  // await relayer.backend.setAccounts([account])
-  // const accountAddress = account.getAddress()
-
-  // // lol, need to not do this
-  // const deploy = await accountManager.getDeployMethod()
-  // const tx = await deploy.send({
-  //   from: AztecAddress.ZERO,
-  //   fee: { paymentMethod: sponsoredFeePaymentMethod },
-  // })
-  // console.log("deploy tx", tx)
-
   // Deploy the email registry contract
   const emailRegistryService = new EmailRegistryService(
     relayer.backend as unknown as import("@obsidion/sdk").ObsidionWallet,
@@ -279,7 +252,6 @@ async function main() {
     l1TokenAddress,
     l2BridgeAddress.toString() as `0x${string}`,
   )
-  bridgeService.getBridgeManager().setL2BridgeAddress(l2BridgeAddress.toString() as `0x${string}`)
   console.log("  Portal initialized")
 
   // ── STEP 6: Mint test tokens to user wallet ─────────────────────────────

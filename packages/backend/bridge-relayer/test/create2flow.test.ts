@@ -26,8 +26,6 @@ import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { deriveKeys } from "@aztec/aztec.js/keys"
 import { computeAddress } from "@aztec/stdlib/keys"
-import { secp256k1 } from "@noble/curves/secp256k1.js"
-import { sha256 } from "@noble/hashes/sha2"
 import { bigIntToBytes32 } from "../../../l1-bridge/src/stealth.js"
 
 import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
@@ -61,11 +59,7 @@ import UserStore from "../../ens-gateway/src/stores/UserStore.js"
 import StealthAddressStore from "../../ens-gateway/src/stores/StealthAddressStore.js"
 import type { ObsidionWalletTest } from "../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
 import { buildCcipCallData, dnsEncodeName } from "../../ens-gateway/src/utils/dnsName.js"
-import {
-  buildRegistrationSignature,
-  computeRegistrationMessageHash,
-  signRegistration,
-} from "../../ens-gateway/src/utils/register.js"
+import { signRegistration } from "../../ens-gateway/src/utils/register.js"
 
 // -- Constants ---------------------------------------------------------------
 
@@ -345,8 +339,6 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       l2BridgeAddress.toString() as `0x${string}`,
     )
 
-    bridgeService.getBridgeManager().setL2BridgeAddress(l2BridgeAddress.toString() as `0x${string}`)
-
     // -- Alice's stealth identity ---------------------------------------------
     console.log("\n" + "=".repeat(60))
     console.log("SETTING UP ALICE'S STEALTH IDENTITY")
@@ -411,7 +403,6 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       factoryAddress,
       portalAddress,
       tokenAddress: l1TokenAddress,
-      refundAddress: relayerWallet.account.address,
       relayerUrl: "http://localhost:0", // will be set after relayer starts
       port: gatewayPort,
       responseTtl: 300,
@@ -594,7 +585,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     // Step b: Register bridge contracts on PXE
     await bridgeService.registerBridgeContracts()
 
-    // Step c: POST /sweep-stealth to the relayer
+    // Step c: POST /sweep to the relayer
     const sweepBody = {
       salt: stealthRecord!.salt,
       recipientHash: stealthRecord!.recipientHash,
@@ -608,7 +599,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
 
     // TODO: we have the sweeper polling for resolved addresses, in this case we should not have to call the resolver.
 
-    const postRes = await fetch(`${relayerBaseUrl}/sweep-stealth`, {
+    const postRes = await fetch(`${relayerBaseUrl}/sweep`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(sweepBody),

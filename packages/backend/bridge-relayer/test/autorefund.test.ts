@@ -19,6 +19,8 @@
  *   aztec start --local-network
  */
 
+//  TODO: deprecated until procos updates to the paylink
+
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import type { Server } from "http"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -30,18 +32,11 @@ import type { FieldLike } from "@aztec/aztec.js/abi"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 
 import { mintTestTokens } from "@obsidion/l1-bridge"
-import {
-  PaylinkService,
-  EmailRegistryService,
-  DEFAULT_CONTRACTS,
-} from "@obsidion/sdk"
-import {
-  createJwtPayload,
-  setupJwtMocking,
-} from "../../../aztec-contracts/test/utils/email.js"
+import { PaylinkService, EmailRegistryService, DEFAULT_CONTRACTS } from "@obsidion/sdk"
+import { createJwtPayload, setupJwtMocking } from "../../../aztec-contracts/test/utils/email.js"
 
 import { createApp } from "../app.js"
-import { L2Refunder } from "../src/L2Refunder.js"
+import { L2toL1Refunder } from "../src/L2toL1Refunder.js"
 import { RefundScheduler } from "../src/RefundScheduler.js"
 import { relayerState } from "../src/RelayerState.js"
 
@@ -166,8 +161,8 @@ describe("E2E: Auto-refund of expired L1 paylinks", () => {
       amount: DEPOSIT_AMOUNT,
       hash: commitment,
       token: ctx.l2TokenAddress,
-      from_claimable: BigInt(now - 7200),    // 2h ago
-      until_claimable: BigInt(now - 3600),   // 1h ago
+      from_claimable: BigInt(now - 7200), // 2h ago
+      until_claimable: BigInt(now - 3600), // 1h ago
       registry_address: emailRegistryAddress,
     }
 
@@ -175,7 +170,9 @@ describe("E2E: Auto-refund of expired L1 paylinks", () => {
     senderHash = poseidon2Hash([BigInt(ctx.funderWallet.account.address)]).toString()
 
     paylinkSecret = Fr.random()
-    const artifact = await ctx.contractService.getArtifactForContract(DEFAULT_CONTRACTS.l1SendToEmail)
+    const artifact = await ctx.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.l1SendToEmail,
+    )
     paylinkInstance = await getContractInstanceFromInstantiationParams(artifact, {
       constructorArgs: [
         paylinkArgs.amount,
@@ -199,7 +196,7 @@ describe("E2E: Auto-refund of expired L1 paylinks", () => {
     console.log(`   Deposit EOA: ${depositEOA}`)
 
     // ── Create L2 Refunder + RefundScheduler ──────────────────────────────────
-    const l2Refunder = new L2Refunder(
+    const l2toL1Refunder = new L2toL1Refunder(
       ctx.obsidionWallet,
       ctx.adminAccount,
       ctx.contractService,
@@ -211,7 +208,7 @@ describe("E2E: Auto-refund of expired L1 paylinks", () => {
     )
 
     // Very long interval so no automatic ticks fire
-    refundScheduler = new RefundScheduler(l2Refunder, ctx.bridgeService, {
+    refundScheduler = new RefundScheduler(l2toL1Refunder, ctx.bridgeService, {
       checkIntervalMs: 999_999_999,
     })
 
@@ -269,7 +266,13 @@ describe("E2E: Auto-refund of expired L1 paylinks", () => {
     console.log("\n Fund deposit EOA")
 
     const funderAddress = ctx.funderWallet.account.address
-    await mintTestTokens(ctx.funderWallet, ctx.publicClient, ctx.l1TokenAddress, funderAddress, DEPOSIT_AMOUNT)
+    await mintTestTokens(
+      ctx.funderWallet,
+      ctx.publicClient,
+      ctx.l1TokenAddress,
+      funderAddress,
+      DEPOSIT_AMOUNT,
+    )
 
     const transferHash = await ctx.funderWallet.writeContract({
       address: ctx.l1TokenAddress,
@@ -419,7 +422,9 @@ describe("E2E: Auto-refund of expired L1 paylinks", () => {
     })) as bigint
     expect(l1BalanceAfter).toBe(l1BalanceBefore + DEPOSIT_AMOUNT)
     console.log(
-      `   L1 funder balance after: ${l1BalanceAfter / 10n ** 18n} tokens (+${DEPOSIT_AMOUNT / 10n ** 18n})`,
+      `   L1 funder balance after: ${l1BalanceAfter / 10n ** 18n} tokens (+${
+        DEPOSIT_AMOUNT / 10n ** 18n
+      })`,
     )
   }, 300_000)
 })

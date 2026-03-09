@@ -20,6 +20,8 @@
  *   aztec start --local-network
  */
 
+// TODO: deprecated until procos updates to the paylink
+
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import type { Server } from "http"
 import { readFileSync } from "fs"
@@ -41,15 +43,8 @@ import {
   deriveMnemonicFromSecretKey,
   deriveL1PrivateKey,
 } from "@obsidion/l1-bridge"
-import {
-  PaylinkService,
-  EmailRegistryService,
-  DEFAULT_CONTRACTS,
-} from "@obsidion/sdk"
-import {
-  createJwtPayload,
-  setupJwtMocking,
-} from "../../../aztec-contracts/test/utils/email.js"
+import { PaylinkService, EmailRegistryService, DEFAULT_CONTRACTS } from "@obsidion/sdk"
+import { createJwtPayload, setupJwtMocking } from "../../../aztec-contracts/test/utils/email.js"
 
 import { createApp } from "../app.js"
 import { relayerState } from "../src/RelayerState.js"
@@ -228,15 +223,17 @@ describe("E2E: Wrong deposit detection + client-side reclaim", () => {
       amount: DEPOSIT_AMOUNT,
       hash: commitment,
       token: ctx.l2TokenAddress,
-      from_claimable: BigInt(now - 3600),          // 1h ago (already claimable)
-      until_claimable: BigInt(now + 7200),          // 2h from now (not expired)
+      from_claimable: BigInt(now - 3600), // 1h ago (already claimable)
+      until_claimable: BigInt(now + 7200), // 2h from now (not expired)
       registry_address: emailRegistryAddress,
     }
 
     senderHash = poseidon2Hash([BigInt(ctx.funderWallet.account.address)]).toString()
 
     paylinkSecret = Fr.random()
-    const artifact = await ctx.contractService.getArtifactForContract(DEFAULT_CONTRACTS.l1SendToEmail)
+    const artifact = await ctx.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.l1SendToEmail,
+    )
     paylinkInstance = await getContractInstanceFromInstantiationParams(artifact, {
       constructorArgs: [
         paylinkArgs.amount,
@@ -353,7 +350,13 @@ describe("E2E: Wrong deposit detection + client-side reclaim", () => {
 
     // Fund with WRONG_AMOUNT (half of expected)
     const funderAddress = ctx.funderWallet.account.address
-    await mintTestTokens(ctx.funderWallet, ctx.publicClient, ctx.l1TokenAddress, funderAddress, WRONG_AMOUNT)
+    await mintTestTokens(
+      ctx.funderWallet,
+      ctx.publicClient,
+      ctx.l1TokenAddress,
+      funderAddress,
+      WRONG_AMOUNT,
+    )
 
     const transferHash = await ctx.funderWallet.writeContract({
       address: ctx.l1TokenAddress,
@@ -529,7 +532,13 @@ describe("E2E: Wrong deposit detection + client-side reclaim", () => {
 
     // Fund with the correct amount of the correct token
     const funderAddress = ctx.funderWallet.account.address
-    await mintTestTokens(ctx.funderWallet, ctx.publicClient, ctx.l1TokenAddress, funderAddress, DEPOSIT_AMOUNT)
+    await mintTestTokens(
+      ctx.funderWallet,
+      ctx.publicClient,
+      ctx.l1TokenAddress,
+      funderAddress,
+      DEPOSIT_AMOUNT,
+    )
 
     const transferHash = await ctx.funderWallet.writeContract({
       address: ctx.l1TokenAddress,

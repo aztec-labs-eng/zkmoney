@@ -29,7 +29,7 @@ use aztec::macros::aztec;
 pub contract ObsidionTokenBridge {
     use crate::config::Config;
     use crate::content_hash::{
-        compute_recipient_hash, compute_stealth_tag, compute_stealth_recipient_hash,
+        compute_stealth_tag, compute_stealth_recipient_hash,
         get_claim_content_hash, get_withdraw_content_hash, CONSTANT_SECRET,
     };
 
@@ -172,48 +172,6 @@ pub contract ObsidionTokenBridge {
     // Claim Functions
     // =========================================================================
 
-    /// Internal helper: consume L1 message and mint tokens to recipient.
-    /// Shared by claim_private_email and claim_private_twitter.
-    #[internal("private")]
-    fn _consume_and_mint(
-        token: AztecAddress,
-        portal: EthAddress,
-        l1_chain_id: Field,
-        recipient: AztecAddress,
-        amount: u128,
-        derivation_index: u64,
-        message_leaf_index: Field,
-    ) {
-        // Enqueue config assertion - verifies passed values match actual config
-        self.enqueue_self.assert_config(token, portal, l1_chain_id);
-
-        // Compute recipient hash (binds claim to specific recipient + derivation_index)
-        let recipient_hash = compute_recipient_hash(
-            portal,
-            recipient,
-            derivation_index,
-            l1_chain_id,
-        );
-
-        // Compute content hash (must match L1 portal's format)
-        let content_hash = get_claim_content_hash(recipient_hash, amount);
-
-        // Consume L1-to-L2 message using CONSTANT_SECRET = 0
-        self.context.consume_l1_to_l2_message(
-            content_hash,
-            CONSTANT_SECRET,
-            portal,
-            message_leaf_index,
-        );
-
-        // Mint tokens to recipient's private balance
-        self.call(Token::at(token).mint_to_private(recipient, amount));
-    }
-
-    // =========================================================================
-    // Stealth Claim Functions (CREATE2 deposit flow)
-    // =========================================================================
-
     /// Internal helper: consume L1 stealth message and mint tokens to recipient.
     /// Verifies the shared secret matches the stealth tag before consuming.
     #[internal("private")]
@@ -277,31 +235,43 @@ pub contract ObsidionTokenBridge {
     // Public Claim Functions
     // =========================================================================
 
-    /// Claim bridged tokens to a public balance (PERMISSIONLESS)
+    /// Claim bridged tokens to a public balance (stealth flow)
     ///
     /// Same authorization as claim_private, but mints to public balance.
-    /// Use this when privacy is not required or for public balances.
+    /// Verifies the shared secret matches the stealth tag before consuming.
     ///
+    /// @param token The L2 token contract address
+    /// @param portal The L1 portal contract address
+    /// @param l1_chain_id The L1 chain ID
     /// @param recipient The Aztec address to mint tokens to
     /// @param amount The amount of tokens to mint
-    /// @param derivation_index The EOA derivation index (part of recipientHash preimage)
+    /// @param shared_secret The ECDH shared secret (proves knowledge of stealth tag)
+    /// @param stealth_tag The stealth tag from L1 deposit event
+    /// @param nonce The deposit nonce
     /// @param message_leaf_index The L1-to-L2 message leaf index
     #[external("public")]
     fn claim_public(
+        token: AztecAddress,
+        portal: EthAddress,
+        l1_chain_id: Field,
         recipient: AztecAddress,
         amount: u128,
-        derivation_index: u64,
+        shared_secret: Field,
+        stealth_tag: Field,
+        nonce: u64,
         message_leaf_index: Field,
     ) {
         let config = self.storage.config.read();
+        assert(config.token.eq(token), "token mismatch");
+        assert(config.portal.eq(portal), "portal mismatch");
+        assert(config.l1_chain_id == l1_chain_id, "l1_chain_id mismatch");
 
-        // Compute recipient hash
-        let recipient_hash = compute_recipient_hash(
-            config.portal,
-            recipient,
-            derivation_index,
-            config.l1_chain_id,
-        );
+        // Verify claimer knows the shared secret that produced this stealth_tag
+        let expected_tag = compute_stealth_tag(shared_secret, recipient);
+        assert(expected_tag == stealth_tag, "invalid stealth proof");
+
+        // Compute recipientHash using stealthTag (matches L1 portal event)
+        let recipient_hash = compute_stealth_recipient_hash(portal, stealth_tag, nonce, l1_chain_id);
 
         // Compute content hash
         let content_hash = get_claim_content_hash(recipient_hash, amount);
