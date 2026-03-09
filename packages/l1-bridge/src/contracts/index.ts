@@ -269,6 +269,13 @@ export const StealthDepositAbi = [
     outputs: [],
     stateMutability: "nonpayable",
   },
+  {
+    name: "recoverETH",
+    type: "function",
+    inputs: [],
+    outputs: [],
+    stateMutability: "nonpayable",
+  },
 ] as const
 
 export const ObsidionStealthResolverAbi = [

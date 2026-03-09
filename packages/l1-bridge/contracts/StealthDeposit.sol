@@ -49,8 +49,6 @@ contract StealthDeposit {
         }
     }
 
-    // TODO: add a sweep same as the constructor, incase peps f up
-
     /**
      * @notice Recover stuck tokens (e.g. wrong token sent to this address)
      * @param _token The token to recover
@@ -59,5 +57,14 @@ contract StealthDeposit {
     function recover(address _token, uint256 _amount) external {
         require(msg.sender == refundAddress, "only refundAddress");
         IERC20(_token).safeTransfer(refundAddress, _amount);
+    }
+
+    /**
+     * @notice Recover ETH forced into the contract (e.g. via selfdestruct/coinbase)
+     */
+    function recoverETH() external {
+        require(msg.sender == refundAddress, "only refundAddress");
+        (bool ok,) = refundAddress.call{value: address(this).balance}("");
+        require(ok, "ETH transfer failed");
     }
 }

@@ -1,8 +1,4 @@
-import {
-  createPublicClient,
-  http,
-  type PublicClient,
-} from "viem"
+import { createPublicClient, http, type PublicClient } from "viem"
 
 /**
  * Configuration for the BridgeManager
@@ -14,8 +10,6 @@ export interface BridgeManagerConfig {
   l1RpcUrl: string
   /** L1 chain ID */
   chainId: bigint
-  /** BridgePolicy contract address */
-  policyAddress: `0x${string}`
   /** TokenPortal contract address */
   portalAddress: `0x${string}`
   /** ERC20 token address */

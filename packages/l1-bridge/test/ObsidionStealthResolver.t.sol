@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {Test, console} from "forge-std/Test.sol";
-import {ObsidionStealthResolver, IExtendedResolver} from "../contracts/ObsidionStealthResolver.sol";
+import {Test} from "forge-std/Test.sol";
+import {ObsidionStealthResolver} from "../contracts/ObsidionStealthResolver.sol";
 
 contract ObsidionStealthResolverTest is Test {
   ObsidionStealthResolver public resolver;

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity >=0.8.27;
 
-import {Test, console} from "forge-std/Test.sol";
+import {Test} from "forge-std/Test.sol";
 import {StealthDeposit} from "../contracts/StealthDeposit.sol";
 import {StealthDepositFactory} from "../contracts/StealthDepositFactory.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
@@ -136,9 +136,6 @@ contract StealthDepositTest is Test {
     function test_RecoverOnlyRefundAddress() public {
         bytes32 recipientHash = bytes32(uint256(0x9999));
         bytes32 salt = factory.computeSalt(recipientHash, refundAddr, address(token));
-        address predicted = factory.computeAddress(
-            salt, recipientHash, refundAddr, address(token), address(portal)
-        );
 
         // Deploy the stealth deposit (no tokens, so no sweep)
         address deployed = factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
@@ -173,7 +170,7 @@ contract StealthDepositTest is Test {
 
     // ── Different params produce different addresses ──────────────────────────
 
-    function test_DifferentParamsDifferentAddresses() public {
+    function test_DifferentParamsDifferentAddresses() public view {
         bytes32 hash1 = bytes32(uint256(0x1111));
         bytes32 hash2 = bytes32(uint256(0x2222));
 
@@ -215,5 +212,41 @@ contract StealthDepositTest is Test {
 
         address deployed = factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
         assertEq(StealthDeposit(deployed).refundAddress(), refundAddr, "refundAddress should match");
+    }
+
+    // ── recoverETH() only callable by refundAddress ─────────────────────────
+
+    function test_RecoverETH() public {
+        bytes32 recipientHash = bytes32(uint256(0xAAAA));
+        bytes32 salt = factory.computeSalt(recipientHash, refundAddr, address(token));
+
+        address deployed = factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
+
+        // Force ETH into the contract via a self-destructing contract
+        vm.deal(address(this), 1 ether);
+        ForceETH forcer = new ForceETH{value: 1 ether}(payable(deployed));
+        // Silence unused variable warning
+        assembly { pop(forcer) }
+
+        assertEq(deployed.balance, 1 ether, "contract should have 1 ETH");
+
+        // Non-refund address should fail
+        vm.prank(address(0xBAD));
+        vm.expectRevert("only refundAddress");
+        StealthDeposit(deployed).recoverETH();
+
+        // Refund address should succeed
+        uint256 balBefore = refundAddr.balance;
+        vm.prank(refundAddr);
+        StealthDeposit(deployed).recoverETH();
+        assertEq(refundAddr.balance - balBefore, 1 ether, "refund address should have recovered ETH");
+        assertEq(deployed.balance, 0, "contract should have zero ETH");
+    }
+}
+
+/// @notice Helper to force-send ETH via selfdestruct
+contract ForceETH {
+    constructor(address payable _target) payable {
+        selfdestruct(_target);
     }
 }

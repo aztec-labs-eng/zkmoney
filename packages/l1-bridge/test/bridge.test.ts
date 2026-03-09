@@ -1,31 +1,17 @@
-import { describe, it, expect, beforeAll } from "vitest"
-import {
-  createPublicClient,
-  createWalletClient,
-  http,
-  parseEther,
-  type Chain,
-  type PublicClient,
-  type WalletClient,
-} from "viem"
-import { privateKeyToAccount } from "viem/accounts"
-import { foundry } from "viem/chains"
+import { describe, it, expect } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 
 import {
-  BridgeManager,
   deriveMnemonicFromSecretKey,
   deriveL1PrivateKey,
   deriveL1Address,
   computeRecipientHash,
   computeClaimContentHash,
+  computeSalt,
   CONSTANT_SECRET_HASH,
 } from "../src/index.js"
 
 describe("L1 Bridge", () => {
-  // Test accounts
-  const RELAYER_PRIVATE_KEY =
-    "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const // Anvil account 0
   const TEST_SECRET_KEY = Fr.random()
 
   describe("Key Derivation", () => {
@@ -131,82 +117,46 @@ describe("L1 Bridge", () => {
     })
   })
 
-  describe("Constants", () => {
-    it("should have correct constant secret hash", () => {
-      // CONSTANT_SECRET_HASH is poseidon2Hash([Fr.ZERO], DomainSeparator.SECRET_HASH)
-      // Poseidon2 output is not sha256-truncated so top byte is not guaranteed to be 0x00
-      expect(CONSTANT_SECRET_HASH).toMatch(/^0x[a-fA-F0-9]{64}$/)
-      expect(CONSTANT_SECRET_HASH).toBe("0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250")
+  describe("CREATE2 Salt", () => {
+    it("should compute deterministic salt", () => {
+      const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
+      const refundAddress = "0x1234567890123456789012345678901234567890" as `0x${string}`
+      const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
+
+      const salt1 = computeSalt(recipientHash, refundAddress, tokenAddress)
+      const salt2 = computeSalt(recipientHash, refundAddress, tokenAddress)
+
+      expect(salt1).toBe(salt2)
+      expect(salt1).toMatch(/^0x[a-fA-F0-9]{64}$/)
+    })
+
+    it("should produce different salts for different recipient hashes", () => {
+      const refundAddress = "0x1234567890123456789012345678901234567890" as `0x${string}`
+      const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
+
+      const salt1 = computeSalt(("0x" + "aa".repeat(32)) as `0x${string}`, refundAddress, tokenAddress)
+      const salt2 = computeSalt(("0x" + "bb".repeat(32)) as `0x${string}`, refundAddress, tokenAddress)
+
+      expect(salt1).not.toBe(salt2)
+    })
+
+    it("should produce different salts for different refund addresses", () => {
+      const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
+      const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
+
+      const salt1 = computeSalt(recipientHash, "0x1111111111111111111111111111111111111111", tokenAddress)
+      const salt2 = computeSalt(recipientHash, "0x2222222222222222222222222222222222222222", tokenAddress)
+
+      expect(salt1).not.toBe(salt2)
     })
   })
 
-  // Integration tests (require Anvil + deployed contracts)
-  describe.skip("Integration", () => {
-    let publicClient: PublicClient
-    let relayerClient: WalletClient
-    let bridgeManager: BridgeManager
-
-    beforeAll(async () => {
-      publicClient = createPublicClient({
-        chain: foundry,
-        transport: http("http://localhost:8545"),
-      })
-
-      const relayerAccount = privateKeyToAccount(RELAYER_PRIVATE_KEY)
-      relayerClient = createWalletClient({
-        account: relayerAccount,
-        chain: foundry,
-        transport: http("http://localhost:8545"),
-      })
-
-      // These would be the deployed contract addresses
-      bridgeManager = new BridgeManager({
-        l1RpcUrl: "http://localhost:8545",
-        chainId: 31337n,
-        policyAddress: "0x..." as `0x${string}`, // Deploy first
-        portalAddress: "0x..." as `0x${string}`, // Deploy first
-        tokenAddress: "0x..." as `0x${string}`, // Deploy first
-        l2BridgeAddress: "0x..." as `0x${string}`, // Deploy first
-      })
-
-      bridgeManager.setRelayer(RELAYER_PRIVATE_KEY, foundry)
-    })
-
-    it("should setup deposit EOA", async () => {
-      // This test requires:
-      // 1. Anvil running with Prague EVM (for EIP-7702)
-      // 2. Deployed BridgePolicy contract
-      // 3. Deployed ObsidionTokenPortal contract
-      // 4. Deployed ERC20 token contract
-
-      // Create test L2 address (would come from ObsidionAccount)
-      const aztecRecipient = { toString: () => "0x" + "12".repeat(32) } as any
-
-      // Create setup signatures
-      const signatures = await bridgeManager.createSetupSignatures(
-        TEST_SECRET_KEY,
-        aztecRecipient,
-        0, // derivationIndex
+  describe("Constants", () => {
+    it("should have correct constant secret hash", () => {
+      expect(CONSTANT_SECRET_HASH).toMatch(/^0x[a-fA-F0-9]{64}$/)
+      expect(CONSTANT_SECRET_HASH).toBe(
+        "0x1f8eff65d91ed781c2e7a28a2ff99b7f7506b7293121b5ffcf3cd339c84d2250",
       )
-
-      expect(signatures.eoaAddress).toMatch(/^0x[a-fA-F0-9]{40}$/)
-      expect(signatures.recipientHash).toMatch(/^0x[a-fA-F0-9]{64}$/)
-
-      // Submit setup (requires EIP-7702 support)
-      // Note: submitSetup now only takes signatures object (recipientHash computed off-chain)
-      // const result = await bridgeManager.submitSetup(signatures);
-      // expect(result.txHash).toMatch(/^0x[a-fA-F0-9]{64}$/);
-    })
-
-    it("should sweep tokens to Aztec", async () => {
-      // Requires setup EOA first, then:
-      // 1. Fund deposit EOA with ERC20 tokens
-      // 2. Call sweepToAztec
-      // 3. Verify portal event emitted
-      // const eoaAddress = "0x...";
-      // const result = await bridgeManager.submitSweep(eoaAddress);
-      // expect(result.amount).toBeGreaterThan(0n);
-      // expect(result.messageLeafIndex).toBeGreaterThanOrEqual(0n);
     })
   })
 })

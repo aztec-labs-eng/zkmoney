@@ -1,17 +1,17 @@
 /**
- * Integration tests for CEX-style L1 Deposit Flow
+ * Integration tests for CREATE2 Stealth Deposit Flow
  *
  * Prerequisites:
- * - Aztec sandbox running with Prague EVM: `aztec start --local-network`
- * - Anvil's first account used as relayer (10000 ETH by default)
+ * - Anvil running: `anvil`
  *
  * Test flow:
- * 1. Deploy L1 contracts (BridgePolicy, ObsidionTokenPortal, TestERC20)
- * 2. User signs EIP-7702 authorization + init params (offline)
- * 3. Relayer submits setup tx
- * 4. Fund deposit EOA with ERC20 tokens
- * 5. Relayer sweeps tokens to Aztec
- * 6. Verify L1→L2 message was created
+ * 1. Deploy L1 contracts (MockPortal, StealthDepositFactory, MockERC20)
+ * 2. Compute stealth deposit address off-chain (no tx)
+ * 3. Fund the predicted address with tokens
+ * 4. Relayer deploys via factory — constructor auto-sweeps to portal
+ * 5. Verify tokens arrived at portal with correct recipientHash
+ * 6. Test recover() flow for stuck tokens
+ * 7. Test recoverETH() flow for forced ETH
  */
 import { describe, it, expect, beforeAll } from "vitest"
 import {
@@ -24,20 +24,24 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { foundry } from "viem/chains"
-import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import type { AztecNode } from "@aztec/aztec.js/node"
+import { readFileSync } from "fs"
+import { join, dirname } from "path"
+import { fileURLToPath } from "url"
 
 import {
-  BridgeManager,
-  deployBridgeContracts,
-  initializePortal,
   mintTestTokens,
+  loadArtifact,
   computeRecipientHash,
   computeClaimContentHash,
-  CONSTANT_SECRET,
+  computeSalt,
+  computeDepositAddress,
+  loadStealthDepositBytecode,
+  StealthDepositFactoryAbi,
+  StealthDepositAbi,
 } from "../src/index.js"
+
+const __filename = fileURLToPath(import.meta.url)
+const __dirname = dirname(__filename)
 
 // Anvil default accounts (pre-funded with 10000 ETH each)
 const RELAYER_PRIVATE_KEY =
@@ -47,11 +51,25 @@ const FUNDER_PRIVATE_KEY =
 
 // Test configuration
 const L1_RPC_URL = "http://localhost:8545"
-const AZTEC_NODE_URL = "http://localhost:8080"
 const L1_CHAIN_ID = 31337n
 
 // Deposit amount (100 tokens with 18 decimals)
 const DEPOSIT_AMOUNT = 100n * 10n ** 18n
+
+// Mock recipient (Aztec-style bytes32)
+const MOCK_RECIPIENT = ("0x" + "ab".repeat(32)) as `0x${string}`
+
+/**
+ * Load a test contract artifact from Foundry test output
+ */
+function loadTestArtifact(testFile: string, contractName: string): { abi: any; bytecode: `0x${string}` } {
+  const artifactPath = join(__dirname, "..", "out", testFile, `${contractName}.json`)
+  const artifact = JSON.parse(readFileSync(artifactPath, "utf-8"))
+  return {
+    abi: artifact.abi,
+    bytecode: artifact.bytecode.object as `0x${string}`,
+  }
+}
 
 /**
  * Helper to check if anvil is running
@@ -69,21 +87,20 @@ async function isAnvilRunning(): Promise<boolean> {
   }
 }
 
-/**
- * Helper to check if Aztec node is running
- */
-async function isAztecRunning(): Promise<boolean> {
-  try {
-    const node = createAztecNodeClient(AZTEC_NODE_URL)
-    await node.getNodeInfo()
-    return true
-  } catch {
-    return false
-  }
-}
+// ────────────────────────────────────────────────────────────────────────────
+// ERC20 balanceOf helper
+// ────────────────────────────────────────────────────────────────────────────
+const erc20BalanceOfAbi = [
+  {
+    name: "balanceOf",
+    type: "function",
+    inputs: [{ name: "account", type: "address" }],
+    outputs: [{ name: "", type: "uint256" }],
+    stateMutability: "view",
+  },
+] as const
 
-describe("Integration: CEX-style L1 Deposit Flow", () => {
-  // Skip entire suite if infra isn't running
+describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   let infraAvailable = false
 
   // L1 Clients
@@ -91,39 +108,24 @@ describe("Integration: CEX-style L1 Deposit Flow", () => {
   let relayerWallet: WalletClient
   let funderWallet: WalletClient
 
-  // Aztec node (for verification)
-  let aztecNode: AztecNode
-
-  // L1 Contract addresses
-  let policyAddress: `0x${string}`
+  // Contract addresses
+  let factoryAddress: `0x${string}`
   let portalAddress: `0x${string}`
-  let l1TokenAddress: `0x${string}`
-  let registryAddress: `0x${string}`
+  let tokenAddress: `0x${string}`
 
-  // L2 Bridge address (placeholder for L1 portal initialization)
-  // In a real scenario, deploy L2 bridge first, then initialize L1 portal with its address
-  const l2BridgeAddressPlaceholder = ("0x" + "12".repeat(32)) as `0x${string}`
+  // Stealth deposit bytecode (for off-chain address computation)
+  let stealthDepositBytecode: `0x${string}`
 
-  // Bridge manager
-  let bridgeManager: BridgeManager
-
-  // Test user secret key (simulates mobile wallet)
-  const USER_SECRET_KEY = Fr.random()
-  const DERIVATION_INDEX = 0
-
-  // Mock recipient address (would be the user's L2 address in production)
-  let mockAztecRecipient: AztecAddress
+  // Refund address (the funder acts as the refund address in tests)
+  let refundAddress: `0x${string}`
 
   beforeAll(async () => {
-    // Check infrastructure
-    const [anvilRunning, aztecRunning] = await Promise.all([isAnvilRunning(), isAztecRunning()])
+    const anvilRunning = await isAnvilRunning()
 
     if (!anvilRunning) {
-      console.log("\n⚠️  Anvil not running. Start with: aztec start --local-network\n")
+      console.log("\n⚠️  Anvil not running. Start with: anvil\n")
       return
     }
-
-    infraAvailable = true
 
     // Setup L1 clients
     publicClient = createPublicClient({
@@ -144,320 +146,352 @@ describe("Integration: CEX-style L1 Deposit Flow", () => {
       chain: foundry,
       transport: http(L1_RPC_URL),
     })
+    refundAddress = funderAccount.address
 
-    // Connect to Aztec node if available
-    if (aztecRunning) {
-      aztecNode = createAztecNodeClient(AZTEC_NODE_URL)
-      const nodeInfo = await aztecNode.getNodeInfo()
-      registryAddress = nodeInfo.l1ContractAddresses.registryAddress.toString() as `0x${string}`
-      console.log(`Aztec registry address: ${registryAddress}`)
-    } else {
-      // Use a placeholder registry for L1-only testing
-      registryAddress = "0x0000000000000000000000000000000000000001" as `0x${string}`
-      console.log("Aztec node not available, using placeholder registry")
-    }
-
-    // Create mock recipient address
-    const addressField = Fr.fromBufferReduce(Buffer.from("0x" + "ab".repeat(32), "hex"))
-    mockAztecRecipient = AztecAddress.fromField(addressField)
-
-    console.log("\n" + "=".repeat(60))
-    console.log("DEPLOYING L1 CONTRACTS")
-    console.log("=".repeat(60))
-
-    // Deploy L1 contracts
-    const l1Deployment = await deployBridgeContracts(relayerWallet, publicClient, registryAddress)
-    policyAddress = l1Deployment.bridgePolicy
-    portalAddress = l1Deployment.tokenPortal
-    l1TokenAddress = l1Deployment.testToken
-
-    console.log(`   BridgePolicy: ${policyAddress}`)
-    console.log(`   TokenPortal: ${portalAddress}`)
-    console.log(`   TestERC20: ${l1TokenAddress}`)
-
-    // Initialize the TokenPortal with registry, token, and L2 bridge address
-    await initializePortal(
-      relayerWallet,
-      publicClient,
-      portalAddress,
-      registryAddress,
-      l1TokenAddress,
-      l2BridgeAddressPlaceholder,
-    )
-
-    // Initialize bridge manager
-    bridgeManager = new BridgeManager({
-      l1RpcUrl: L1_RPC_URL,
-      chainId: L1_CHAIN_ID,
-      policyAddress,
-      portalAddress,
-      tokenAddress: l1TokenAddress,
-      l2BridgeAddress: l2BridgeAddressPlaceholder,
+    // Deploy MockERC20
+    const mockERC20 = loadTestArtifact("StealthDeposit.t.sol", "MockERC20")
+    const tokenHash = await relayerWallet.deployContract({
+      account: relayerAccount,
+      chain: foundry,
+      abi: mockERC20.abi,
+      bytecode: mockERC20.bytecode,
+      args: [],
     })
-    bridgeManager.setRelayer(RELAYER_PRIVATE_KEY, foundry)
+    const tokenReceipt = await publicClient.waitForTransactionReceipt({ hash: tokenHash })
+    tokenAddress = tokenReceipt.contractAddress!
 
-    console.log("\n" + "=".repeat(60))
-    console.log("L1 DEPLOYMENT COMPLETE")
-    console.log("=".repeat(60) + "\n")
+    // Deploy MockPortal (takes token address as constructor arg)
+    const mockPortal = loadTestArtifact("StealthDeposit.t.sol", "MockPortal")
+    const portalHash = await relayerWallet.deployContract({
+      account: relayerAccount,
+      chain: foundry,
+      abi: mockPortal.abi,
+      bytecode: mockPortal.bytecode,
+      args: [tokenAddress],
+    })
+    const portalReceipt = await publicClient.waitForTransactionReceipt({ hash: portalHash })
+    portalAddress = portalReceipt.contractAddress!
+
+    // Deploy StealthDepositFactory
+    const factoryArtifact = loadArtifact("StealthDepositFactory")
+    const factoryHash = await relayerWallet.deployContract({
+      account: relayerAccount,
+      chain: foundry,
+      abi: factoryArtifact.abi,
+      bytecode: factoryArtifact.bytecode,
+      args: [],
+    })
+    const factoryReceipt = await publicClient.waitForTransactionReceipt({ hash: factoryHash })
+    factoryAddress = factoryReceipt.contractAddress!
+
+    // Load bytecode for off-chain address computation
+    stealthDepositBytecode = loadStealthDepositBytecode()
+
+    infraAvailable = true
   }, 120_000)
 
-  it("should derive deterministic deposit address", async () => {
-    if (!infraAvailable) {
-      console.log("Skipping: infrastructure not available")
-      return
-    }
+  // ── Helper: compute deposit address off-chain ─────────────────────────────
 
-    const address1 = bridgeManager.getDepositAddress(USER_SECRET_KEY, DERIVATION_INDEX)
-    const address2 = bridgeManager.getDepositAddress(USER_SECRET_KEY, DERIVATION_INDEX)
-
-    expect(address1).toBe(address2)
-    expect(address1).toMatch(/^0x[a-fA-F0-9]{40}$/)
-    console.log(`Deposit address: ${address1}`)
-  })
-
-  it("should complete full L1 setup and sweep flow", async () => {
-    if (!infraAvailable) {
-      console.log("Skipping: infrastructure not available")
-      return
-    }
-
-    console.log("\n" + "=".repeat(60))
-    console.log("STARTING E2E TEST: CEX-style L1 Deposit Flow")
-    console.log("=".repeat(60))
-
-    // ========================================
-    // STEP 1: Setup deposit EOA
-    // ========================================
-    console.log("\n📋 STEP 1: Setup deposit EOA")
-
-    // Get deposit EOA address
-    const depositEOA = bridgeManager.getDepositAddress(USER_SECRET_KEY, DERIVATION_INDEX)
-    console.log(`   Deposit EOA: ${depositEOA}`)
-
-    // Create setup signatures (user signs offline)
-    console.log("   Creating setup signatures...")
-    const signatures = await bridgeManager.createSetupSignatures(
-      USER_SECRET_KEY,
-      mockAztecRecipient,
-      DERIVATION_INDEX,
+  function computeAddress(recipientHash: `0x${string}`): `0x${string}` {
+    const salt = computeSalt(recipientHash, refundAddress, tokenAddress)
+    return computeDepositAddress(
+      factoryAddress,
+      salt,
+      recipientHash,
+      refundAddress,
+      tokenAddress,
+      portalAddress,
+      stealthDepositBytecode,
     )
-    console.log(`   RecipientHash: ${signatures.recipientHash}`)
+  }
 
-    // Submit setup tx (relayer sponsors gas)
-    // Note: Only signatures object is passed - recipientHash is computed off-chain for privacy
-    console.log("   Submitting setup transaction...")
-    const setupResult = await bridgeManager.submitSetup(signatures)
-    console.log(`   Setup TX: ${setupResult.txHash}`)
+  // ── Helper: deploy via factory ────────────────────────────────────────────
 
-    // Verify EOA is initialized
-    const isInitialized = await bridgeManager.isEOAInitialized(depositEOA)
-    expect(isInitialized).toBe(true)
-    console.log("   ✅ EOA initialized with delegation and recipient hash")
-
-    // ========================================
-    // STEP 2: Deposit tokens to EOA
-    // ========================================
-    console.log("\n📋 STEP 2: Deposit tokens to EOA")
-
-    // Mint tokens to funder
-    console.log("   Minting tokens to funder...")
-    const funderAddress = funderWallet.account!.address
-    await mintTestTokens(funderWallet, publicClient, l1TokenAddress, funderAddress, DEPOSIT_AMOUNT)
-
-    // Transfer tokens to deposit EOA (simulating user deposit)
-    console.log("   Transferring tokens to deposit EOA...")
-    const transferHash = await funderWallet.writeContract({
-      account: funderWallet.account!,
-      address: l1TokenAddress,
-      abi: [
-        {
-          name: "transfer",
-          type: "function",
-          inputs: [
-            { name: "to", type: "address" },
-            { name: "amount", type: "uint256" },
-          ],
-          outputs: [{ name: "", type: "bool" }],
-          stateMutability: "nonpayable",
-        },
-      ] as const,
-      functionName: "transfer",
-      args: [depositEOA, DEPOSIT_AMOUNT],
+  async function deployViaFactory(recipientHash: `0x${string}`): Promise<`0x${string}`> {
+    const salt = computeSalt(recipientHash, refundAddress, tokenAddress)
+    const txHash = await relayerWallet.writeContract({
+      address: factoryAddress,
+      abi: StealthDepositFactoryAbi,
+      functionName: "deploy",
+      args: [salt, recipientHash, refundAddress, tokenAddress, portalAddress],
+      account: relayerWallet.account!,
       chain: foundry,
     })
-    await publicClient.waitForTransactionReceipt({ hash: transferHash })
+    await publicClient.waitForTransactionReceipt({ hash: txHash })
+    return txHash
+  }
 
-    // Verify balance
-    const balance = await bridgeManager.getDepositBalance(depositEOA)
-    expect(balance).toBe(DEPOSIT_AMOUNT)
-    console.log(`   ✅ Deposit EOA balance: ${balance / 10n ** 18n} tokens`)
+  // ── Tests ─────────────────────────────────────────────────────────────────
 
-    // ========================================
-    // STEP 3: Sweep tokens to Aztec
-    // ========================================
-    console.log("\n📋 STEP 3: Sweep tokens to Aztec")
+  it("should compute deterministic deposit address off-chain", () => {
+    if (!infraAvailable) return
 
-    // Relayer sweeps tokens
-    console.log("   Sweeping tokens to Aztec...")
-    const sweepResult = await bridgeManager.submitSweep(depositEOA)
-    console.log(`   Sweep TX: ${sweepResult.txHash}`)
-    console.log(`   Amount: ${sweepResult.amount / 10n ** 18n} tokens`)
-    console.log(`   Message Leaf Index: ${sweepResult.messageLeafIndex}`)
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, L1_CHAIN_ID)
+    const addr1 = computeAddress(recipientHash)
+    const addr2 = computeAddress(recipientHash)
 
-    // Verify EOA balance is now 0
-    const balanceAfterSweep = await bridgeManager.getDepositBalance(depositEOA)
-    expect(balanceAfterSweep).toBe(0n)
-    console.log("   ✅ Sweep complete, EOA balance: 0")
+    expect(addr1).toBe(addr2)
+    expect(addr1).toMatch(/^0x[a-fA-F0-9]{40}$/)
+  })
 
-    // Verify TokenPortal received the tokens
+  it("should match off-chain address with on-chain computeAddress", async () => {
+    if (!infraAvailable) return
+
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, L1_CHAIN_ID)
+    const salt = computeSalt(recipientHash, refundAddress, tokenAddress)
+
+    // Off-chain
+    const offChain = computeAddress(recipientHash)
+
+    // On-chain
+    const onChain = await publicClient.readContract({
+      address: factoryAddress,
+      abi: StealthDepositFactoryAbi,
+      functionName: "computeAddress",
+      args: [salt, recipientHash, refundAddress, tokenAddress, portalAddress],
+    })
+
+    expect(offChain.toLowerCase()).toBe((onChain as string).toLowerCase())
+  })
+
+  it("should sweep tokens to portal on deploy", async () => {
+    if (!infraAvailable) return
+
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 1n, L1_CHAIN_ID)
+    const depositAddr = computeAddress(recipientHash)
+
+    // Fund the predicted address
+    await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, DEPOSIT_AMOUNT)
+
+    // Verify tokens are at the predicted address
+    const balanceBefore = await publicClient.readContract({
+      address: tokenAddress,
+      abi: erc20BalanceOfAbi,
+      functionName: "balanceOf",
+      args: [depositAddr],
+    })
+    expect(balanceBefore).toBe(DEPOSIT_AMOUNT)
+
+    // Deploy — constructor auto-sweeps
+    await deployViaFactory(recipientHash)
+
+    // Deposit address should be empty
+    const balanceAfter = await publicClient.readContract({
+      address: tokenAddress,
+      abi: erc20BalanceOfAbi,
+      functionName: "balanceOf",
+      args: [depositAddr],
+    })
+    expect(balanceAfter).toBe(0n)
+
+    // Portal should have received the tokens
     const portalBalance = await publicClient.readContract({
-      address: l1TokenAddress,
-      abi: [
-        {
-          name: "balanceOf",
-          type: "function",
-          inputs: [{ name: "account", type: "address" }],
-          outputs: [{ name: "", type: "uint256" }],
-          stateMutability: "view",
-        },
-      ] as const,
+      address: tokenAddress,
+      abi: erc20BalanceOfAbi,
       functionName: "balanceOf",
       args: [portalAddress],
     })
-    expect(portalBalance).toBe(DEPOSIT_AMOUNT)
-    console.log(
-      `   ✅ TokenPortal balance: ${portalBalance / 10n ** 18n} tokens (tokens locked for L2)`,
-    )
+    expect(portalBalance).toBeGreaterThanOrEqual(DEPOSIT_AMOUNT)
+  })
 
-    // ========================================
-    // STEP 4: Verify message hashes
-    // ========================================
-    console.log("\n📋 STEP 4: Verify message hashes")
+  it("should deploy with zero balance without reverting", async () => {
+    if (!infraAvailable) return
 
-    // Compute expected hashes
-    const recipientHash = computeRecipientHash(
-      portalAddress,
-      mockAztecRecipient.toString() as `0x${string}`,
-      BigInt(DERIVATION_INDEX),
-      L1_CHAIN_ID,
-    )
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 2n, L1_CHAIN_ID)
+
+    // Deploy without funding — should not revert
+    await deployViaFactory(recipientHash)
+
+    // Just verify we didn't revert
+    expect(true).toBe(true)
+  })
+
+  it("should produce correct recipientHash and contentHash for L2 claim", () => {
+    if (!infraAvailable) return
+
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, L1_CHAIN_ID)
     const contentHash = computeClaimContentHash(recipientHash, DEPOSIT_AMOUNT)
 
-    console.log(`   RecipientHash: ${recipientHash}`)
-    console.log(`   ContentHash: ${contentHash}`)
-
-    // Verify field compatibility (top byte is 0 for Aztec Field elements)
+    // Both should be field-compatible (top byte 0x00)
     expect(recipientHash.slice(2, 4)).toBe("00")
     expect(contentHash.slice(2, 4)).toBe("00")
-    console.log("   ✅ Hashes are Field-compatible")
-
-    // ========================================
-    // TEST COMPLETE
-    // ========================================
-    console.log("\n" + "=".repeat(60))
-    console.log("✅ E2E TEST PASSED: L1 Deposit Flow Complete!")
-    console.log("=".repeat(60))
-
-    console.log("\nSummary:")
-    console.log(`  - Deposit EOA: ${depositEOA}`)
-    console.log(`  - L1 Deposit: ${DEPOSIT_AMOUNT / 10n ** 18n} tokens`)
-    console.log(`  - Sweep to Aztec: Complete`)
-    console.log(`  - Message Leaf Index: ${sweepResult.messageLeafIndex}`)
-    console.log(`  - Derivation Index: ${DERIVATION_INDEX}`)
-    console.log(`  - Recipient (mock): ${mockAztecRecipient.toString().slice(0, 20)}...`)
-
-    // Note: L2 claim would require:
-    // 1. Deploy L2 Token and Bridge contracts
-    // 2. Wait for L1→L2 message to be synced
-    // 3. Call bridge.claim_private(recipient, amount, derivation_index, message_leaf_index)
-    console.log("\n📝 Note: L2 claiming requires deployed L2 contracts and message sync.")
-  }, 300_000)
-})
-
-// ========================================
-// Basic EIP-7702 Tests (quick validation)
-// ========================================
-describe("EIP-7702 Basic Test", () => {
-  let publicClient: PublicClient
-  let walletClient: WalletClient
-  let anvilAvailable = false
-
-  beforeAll(async () => {
-    anvilAvailable = await isAnvilRunning()
-
-    if (!anvilAvailable) {
-      console.log("\n⚠️  Anvil not running. Start with: aztec start --local-network\n")
-      return
-    }
-
-    publicClient = createPublicClient({
-      chain: foundry,
-      transport: http(L1_RPC_URL),
-    })
-
-    const account = privateKeyToAccount(RELAYER_PRIVATE_KEY)
-    walletClient = createWalletClient({
-      account,
-      chain: foundry,
-      transport: http(L1_RPC_URL),
-    })
   })
 
-  it("should verify Prague EVM is enabled", async () => {
-    if (!anvilAvailable) {
-      console.log("Skipping: anvil not running")
-      return
-    }
+  it("should allow refundAddress to recover stuck ERC20 tokens", async () => {
+    if (!infraAvailable) return
 
-    const chainId = await publicClient.getChainId()
-    console.log("Chain ID:", chainId)
-    expect(chainId).toBe(31337)
-  })
+    // Use a unique recipientHash so we get a fresh contract
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 10n, L1_CHAIN_ID)
+    const depositAddr = computeAddress(recipientHash)
 
-  it("should sign EIP-7702 authorization", async () => {
-    if (!anvilAvailable) {
-      console.log("Skipping: anvil not running")
-      return
-    }
+    // Deploy with no balance (just creates the contract)
+    await deployViaFactory(recipientHash)
 
-    const testPrivateKey = ("0x" + "ab".repeat(32)) as `0x${string}`
-    const testAccount = privateKeyToAccount(testPrivateKey)
+    // Simulate stuck tokens: mint tokens directly to the deployed contract
+    const stuckAmount = 50n * 10n ** 18n
+    await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, stuckAmount)
 
-    const dummyContract = "0x0000000000000000000000000000000000000001" as `0x${string}`
-
-    const authorization = await testAccount.experimental_signAuthorization({
-      contractAddress: dummyContract,
-      chainId: 31337,
-      nonce: 0,
+    // Verify tokens are stuck
+    const stuckBalance = await publicClient.readContract({
+      address: tokenAddress,
+      abi: erc20BalanceOfAbi,
+      functionName: "balanceOf",
+      args: [depositAddr],
     })
+    expect(stuckBalance).toBe(stuckAmount)
 
-    console.log("Authorization signed:", authorization)
-    expect(authorization.r).toBeDefined()
-    expect(authorization.s).toBeDefined()
-  })
+    // Record refundAddress balance before recovery
+    const refundBalanceBefore = (await publicClient.readContract({
+      address: tokenAddress,
+      abi: erc20BalanceOfAbi,
+      functionName: "balanceOf",
+      args: [refundAddress],
+    })) as bigint
 
-  it("should submit EIP-7702 transaction with authorization", async () => {
-    if (!anvilAvailable) {
-      console.log("Skipping: anvil not running")
-      return
-    }
-
-    const testPrivateKey = ("0x" + "cd".repeat(32)) as `0x${string}`
-    const testAccount = privateKeyToAccount(testPrivateKey)
-    const testEOA = testAccount.address
-
-    // Fund the test EOA
-    const fundTx = await walletClient.sendTransaction({
-      account: walletClient.account!,
+    // Recover tokens as refundAddress
+    const recoverHash = await funderWallet.writeContract({
+      address: depositAddr,
+      abi: StealthDepositAbi,
+      functionName: "recover",
+      args: [tokenAddress, stuckAmount],
+      account: funderWallet.account!,
       chain: foundry,
-      to: testEOA,
-      value: parseEther("1"),
     })
-    await publicClient.waitForTransactionReceipt({ hash: fundTx })
+    await publicClient.waitForTransactionReceipt({ hash: recoverHash })
 
-    const codeBefore = await publicClient.getCode({ address: testEOA })
-    expect(codeBefore).toBeUndefined()
+    // Deposit contract should be empty
+    const afterBalance = await publicClient.readContract({
+      address: tokenAddress,
+      abi: erc20BalanceOfAbi,
+      functionName: "balanceOf",
+      args: [depositAddr],
+    })
+    expect(afterBalance).toBe(0n)
 
-    console.log("Test EOA funded and has no code (as expected for EOA)")
+    // RefundAddress should have received the tokens
+    const refundBalanceAfter = (await publicClient.readContract({
+      address: tokenAddress,
+      abi: erc20BalanceOfAbi,
+      functionName: "balanceOf",
+      args: [refundAddress],
+    })) as bigint
+    expect(refundBalanceAfter - refundBalanceBefore).toBe(stuckAmount)
+  })
+
+  it("should reject recover() from non-refundAddress", async () => {
+    if (!infraAvailable) return
+
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 11n, L1_CHAIN_ID)
+    const depositAddr = computeAddress(recipientHash)
+
+    // Deploy and send some tokens
+    await deployViaFactory(recipientHash)
+    await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, 10n * 10n ** 18n)
+
+    // Try to recover from a different account (relayer, not refundAddress)
+    await expect(
+      relayerWallet.writeContract({
+        address: depositAddr,
+        abi: StealthDepositAbi,
+        functionName: "recover",
+        args: [tokenAddress, 10n * 10n ** 18n],
+        account: relayerWallet.account!,
+        chain: foundry,
+      }),
+    ).rejects.toThrow()
+  })
+
+  it("should allow refundAddress to recoverETH", async () => {
+    if (!infraAvailable) return
+
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 12n, L1_CHAIN_ID)
+    const depositAddr = computeAddress(recipientHash)
+
+    // Deploy the contract
+    await deployViaFactory(recipientHash)
+
+    // Force-send ETH via selfdestruct initcode: PUSH20<addr> SELFDESTRUCT
+    // This runs as constructor code, receiving msg.value then selfdestructing to target
+    const initcode = ("0x73" + depositAddr.slice(2).toLowerCase() + "ff") as `0x${string}`
+
+    const sendETHAmount = parseEther("1")
+    const forceHash = await relayerWallet.sendTransaction({
+      account: relayerWallet.account!,
+      chain: foundry,
+      data: initcode,
+      value: sendETHAmount,
+    })
+    await publicClient.waitForTransactionReceipt({ hash: forceHash })
+
+    // Verify ETH arrived
+    const ethBalance = await publicClient.getBalance({ address: depositAddr })
+    expect(ethBalance).toBe(sendETHAmount)
+
+    // Record refundAddress ETH balance before
+    const refundEthBefore = await publicClient.getBalance({ address: refundAddress })
+
+    // Recover ETH as refundAddress
+    const recoverEthHash = await funderWallet.writeContract({
+      address: depositAddr,
+      abi: StealthDepositAbi,
+      functionName: "recoverETH",
+      args: [],
+      account: funderWallet.account!,
+      chain: foundry,
+    })
+    const recoverReceipt = await publicClient.waitForTransactionReceipt({ hash: recoverEthHash })
+
+    // Deposit contract should have 0 ETH
+    const ethAfter = await publicClient.getBalance({ address: depositAddr })
+    expect(ethAfter).toBe(0n)
+
+    // RefundAddress should have received ETH (minus gas for the tx)
+    const refundEthAfter = await publicClient.getBalance({ address: refundAddress })
+    const gasCost = recoverReceipt.gasUsed * recoverReceipt.effectiveGasPrice
+    expect(refundEthAfter).toBe(refundEthBefore + sendETHAmount - gasCost)
+  })
+
+  it("should reject recoverETH from non-refundAddress", async () => {
+    if (!infraAvailable) return
+
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 13n, L1_CHAIN_ID)
+    const depositAddr = computeAddress(recipientHash)
+
+    await deployViaFactory(recipientHash)
+
+    await expect(
+      relayerWallet.writeContract({
+        address: depositAddr,
+        abi: StealthDepositAbi,
+        functionName: "recoverETH",
+        args: [],
+        account: relayerWallet.account!,
+        chain: foundry,
+      }),
+    ).rejects.toThrow()
+  })
+
+  it("should produce different deposit addresses for different recipients", () => {
+    if (!infraAvailable) return
+
+    const hash1 = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, L1_CHAIN_ID)
+    const hash2 = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 1n, L1_CHAIN_ID)
+
+    const addr1 = computeAddress(hash1)
+    const addr2 = computeAddress(hash2)
+
+    expect(addr1).not.toBe(addr2)
+  })
+
+  it("should revert on duplicate deploy with same salt", async () => {
+    if (!infraAvailable) return
+
+    const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 20n, L1_CHAIN_ID)
+
+    // First deploy succeeds
+    await deployViaFactory(recipientHash)
+
+    // Second deploy with same params should revert
+    await expect(deployViaFactory(recipientHash)).rejects.toThrow()
   })
 })
