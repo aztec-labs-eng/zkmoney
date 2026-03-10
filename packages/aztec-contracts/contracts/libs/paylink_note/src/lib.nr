@@ -1,9 +1,7 @@
 use aztec::{
-    authwit::auth::{compute_inner_authwit_hash, IS_VALID_SELECTOR},
-    hash::hash_args,
     macros::notes::note,
     protocol::{
-        address::{AztecAddress, EthAddress},
+        address::AztecAddress,
         traits::{Deserialize, FromField, Packable, Serialize, ToField},
     },
     context::PrivateContext,
@@ -15,16 +13,11 @@ use aztec::{
 };
 use poseidon::poseidon2::Poseidon2;
 use token::Token;
-use token_bridge_interface::TokenBridge;
 use public_checks::utils::privately_check_timestamp;
 
 // Hardcoded addresses -- patched at compile time by test/utils/patchPaylinkEmail.ts
 // Shared across all paylink flavors (email, twitter, zkpassport, etc.)
-pub global TOKEN_BRIDGE_ADDRESS: AztecAddress = AztecAddress::from_field(0x1b90517f560a415ea7f6733652f50d4e756d6780dc24526d62cd955ae389d53d);
-pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(0x2ea6603ced8a28f60bd230dfac820bea786746beb35be5760ed854f666d10136);
-
-// burn_private((Field),u128,Field) selector
-pub global BURN_PRIVATE_SELECTOR: Field = 0xc282ed79;
+pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(0x2689322f389799ca0a85c7ecdf067121871320d4203da59aa4a65ed88a55eac6);
 
 /// Note for a Paylink
 /// - hash: the committed data (email hash, zkpassport hash, twitter handle, etc.)
@@ -105,10 +98,8 @@ pub fn unpack_data(data_field: Field) -> (u128, u64, u64) {
 // CLAIM (shared across paylink flavors)
 // =============================================
 
-/// Shared claim logic for L2 transfers.
-/// Reads note, enforces claim window, checks commitment hash, transfers tokens.
-/// Returns the note for flavor-specific checks (e.g. email registry).
-pub fn execute_claim_l2(
+/// Shared claim logic. Reads note, enforces claim window, checks commitment hash, transfers tokens.
+pub fn execute_claim(
     sender: AztecAddress,
     contract_address: AztecAddress,
     storage_slot: Field,
@@ -127,34 +118,13 @@ pub fn execute_claim_l2(
     Token::at(TOKEN_ADDRESS).transfer_private_to_private(contract_address, sender, amount_val, 0).call(context);
 }
 
-/// Shared claim logic for L1 bridge exit.
-/// Reads note, enforces claim window, checks commitment hash, exits to L1 via bridge.
-pub fn execute_claim_l1(
-    contract_address: AztecAddress,
-    storage_slot: Field,
-    commitment_hash: Field,
-    l1_recipient: EthAddress,
-    context: &mut PrivateContext,
-) {
-    let note = _get_note(context, storage_slot);
-    let (amount_val, from_claimable_val, until_claimable_val) = unpack_data(note.data);
-
-    // Enforce claim window: from_claimable <= now <= until_claimable
-    privately_check_timestamp(Comparator.GTE, from_claimable_val, context);
-    privately_check_timestamp(Comparator.LTE, until_claimable_val, context);
-
-    assert(note.hash == commitment_hash, "Incorrect commitment to claim");
-
-    TokenBridge::at(TOKEN_BRIDGE_ADDRESS).exit_to_l1_private(l1_recipient, amount_val, 0).call(context);
-}
-
 // =============================================
 // REFUND (shared across paylink flavors)
 // =============================================
 
-/// Shared refund logic for L2. Returns (from_claimable, until_claimable)
+/// Shared refund logic. Returns (from_claimable, until_claimable)
 /// so the caller can enforce the appropriate timestamp check.
-pub fn execute_refund_l2(
+pub fn execute_refund(
     sender: AztecAddress,
     contract_address: AztecAddress,
     storage_slot: Field,
@@ -169,49 +139,6 @@ pub fn execute_refund_l2(
     Token::at(TOKEN_ADDRESS).transfer_private_to_private(contract_address, sender, amount_val, 0).call(context);
 
     (from_claimable_val, until_claimable_val)
-}
-
-/// Shared refund logic for L1 bridge exit. Returns (from_claimable, until_claimable)
-/// so the caller can enforce the appropriate timestamp check.
-pub fn execute_refund_l1(
-    storage_slot: Field,
-    l1_recipient: EthAddress,
-    context: &mut PrivateContext,
-) -> (u64, u64) {
-    let sender_hash = Poseidon2::hash([l1_recipient.to_field()], 1);
-    let note = _get_note(context, storage_slot);
-    let (amount_val, from_claimable_val, until_claimable_val) = unpack_data(note.data);
-
-    assert(sender_hash == note.sender_hash, "not the correct l1 recipient");
-
-    TokenBridge::at(TOKEN_BRIDGE_ADDRESS).exit_to_l1_private(l1_recipient, amount_val, 0).call(context);
-
-    (from_claimable_val, until_claimable_val)
-}
-
-// =============================================
-// AUTHWIT (shared across paylink flavors)
-// =============================================
-
-/// Verifies that the inner_hash matches a burn_private call from the bridge
-/// for the escrowed amount. Returns IS_VALID_SELECTOR on success.
-pub fn verify_burn_authwit(
-    inner_hash: Field,
-    contract_address: AztecAddress,
-    note: PaylinkNote,
-) -> Field {
-    let (amount, _, _) = unpack_data(note.data);
-
-    let args_hash = hash_args([contract_address.to_field(), amount as Field, 0]);
-    let expected = compute_inner_authwit_hash([
-        TOKEN_BRIDGE_ADDRESS.to_field(),
-        BURN_PRIVATE_SELECTOR,
-        args_hash,
-    ]);
-
-    assert(expected == inner_hash, "only burn_private from bridge allowed");
-
-    IS_VALID_SELECTOR
 }
 
 // =============================================

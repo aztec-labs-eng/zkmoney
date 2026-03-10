@@ -56,13 +56,6 @@ export class NamePaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Get the L1 contract name for name paylinks (not supported)
-   */
-  getL1ContractName(): ContractName {
-    throw new Error("L1 not supported for name paylinks")
-  }
-
-  /**
    * Get constructor arguments for zkpEscrow contract
    * Includes registry_address for identity verification
    */

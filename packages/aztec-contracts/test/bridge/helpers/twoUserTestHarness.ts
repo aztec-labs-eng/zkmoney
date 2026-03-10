@@ -343,7 +343,7 @@ export interface PaylinkInfoBase {
  */
 export async function runDeposit(opts: {
   baseUrl: string
-  paylinkType: "l1TwitterTLS" | "l1SendToEmail" | "paylinkEmail"
+  paylinkType: "paylinkEmail"
   user: DepositorCtxBase
   publicClient: any
   l1TokenAddress: `0x${string}`

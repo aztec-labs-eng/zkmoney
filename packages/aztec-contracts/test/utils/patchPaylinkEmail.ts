@@ -2,16 +2,15 @@
  * Patches PaylinkEmail hardcoded addresses (split across lib and contract),
  * recompiles via the build script, and provides a restore function.
  *
- * Shared constants (TOKEN_ADDRESS, TOKEN_BRIDGE_ADDRESS, PORTAL_ADDRESS, L1_CHAIN_ID)
- * live in the paylink_note lib. EMAIL_REGISTRY_ADDRESS lives in the contract.
+ * Shared constants (TOKEN_ADDRESS) live in the paylink_note lib.
+ * EMAIL_REGISTRY_ADDRESS lives in the contract.
  *
  * Usage:
  *   const restore = patchAndCompilePaylinkEmail({
- *     tokenBridgeAddress: "0x...",
- *     portalAddress: "0x...",
- *     l1ChainId: "31337",
+ *     tokenAddress: "0x...",
+ *     emailRegistryAddress: "0x...",
  *   })
- *   // ... deploy and call deposit_l2 / deposit_l1 ...
+ *   // ... deploy and call deposit / claim ...
  *   restore()  // restores original files
  */
 
@@ -36,7 +35,6 @@ const CONTRACT_SRC = resolve(
 const CONTRACT_BACKUP = CONTRACT_SRC + ".bak"
 
 interface PatchAddresses {
-  tokenBridgeAddress: string
   emailRegistryAddress?: string
   tokenAddress?: string
 }
@@ -86,13 +84,13 @@ export function patchAndCompilePaylinkEmail(addresses: PatchAddresses): () => vo
 
   try {
     // 2. Patch shared constants in lib
-    const libGlobals: Record<string, GlobalDef> = {
-      TOKEN_BRIDGE_ADDRESS: { type: "AztecAddress", value: addresses.tokenBridgeAddress },
-    }
+    const libGlobals: Record<string, GlobalDef> = {}
     if (addresses.tokenAddress) {
       libGlobals.TOKEN_ADDRESS = { type: "AztecAddress", value: addresses.tokenAddress }
     }
-    patchFile(LIB_SRC, libGlobals)
+    if (Object.keys(libGlobals).length > 0) {
+      patchFile(LIB_SRC, libGlobals)
+    }
 
     // 3. Patch contract-specific constants
     const contractGlobals: Record<string, GlobalDef> = {}

@@ -1,17 +1,15 @@
 /**
- * PaylinkEmail L2 deposit flows:
- *   - L2 deposit -> L2 claim (claim_l2)
- *   - L2 deposit -> L1 claim (claim_l1 via bridge exit)
- *   - L2 deposit -> L2 refund pre-claim (refund_pre_claim_l2)
- *   - L2 deposit -> L2 refund post-claim (refund_post_claim_l2)
- *   - L2 deposit -> L1 refund post-claim (refund_post_claim_l1) — cross-layer refund
+ * PaylinkEmail deposit flows:
+ *   - deposit -> claim (Google JWT)
+ *   - deposit -> claim (Apple JWT)
+ *   - deposit -> refund pre-claim (refund_pre_claim)
+ *   - deposit -> refund post-claim (refund_post_claim)
  *
  * Prerequisites: aztec start (sandbox only)
  *
- * Note: PaylinkEmail has hardcoded TOKEN_ADDRESS and TOKEN_BRIDGE_ADDRESS.
+ * Note: PaylinkEmail has hardcoded TOKEN_ADDRESS.
  * We must deploy a token, patch the contract source with real addresses,
- * recompile, and use the fresh artifact. The bridge address uses a dummy
- * non-zero address for L2-only tests where bridge functions aren't exercised.
+ * recompile, and use the fresh artifact.
  */
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
@@ -21,7 +19,6 @@ import {
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
   setupTest,
-  PAYLINK_SERVICE_URL,
   MINT_AMOUNT,
   restoreFetch,
   createJwtPayload,
@@ -33,7 +30,7 @@ import {
 import { patchAndCompilePaylinkEmail } from "../../utils/patchPaylinkEmail"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService, Visibility } from "../../../src"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
@@ -41,7 +38,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { EmailRegistryService } from "../../../src/services/EmailRegistryService"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { Contract, ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
+import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { generateAppleSignInFixture } from "../../utils/appleJwtGenerator"
 import { computeNonce } from "../../../src/email"
@@ -53,7 +50,7 @@ import { shouldProfile } from "../../utils/testFlags.js"
 
 const profile = shouldProfile()
 
-describe("PaylinkEmail: L2 deposit flows", () => {
+describe("PaylinkEmail: deposit flows", () => {
   let wallet: ObsidionWalletTest
   let deployerAccount: BaseAccount
   let senderAccount: BaseAccount
@@ -69,15 +66,13 @@ describe("PaylinkEmail: L2 deposit flows", () => {
   let receiverPaylinkService: PaylinkService
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
+  let emailRegistryInstance: ContractInstanceWithAddress
+  let emailRegistryArtifact: ContractArtifact
   let jwt: string
   let generatedAppleFixture: ReturnType<typeof generateAppleSignInFixture>
   let googleNoncePreimage: bigint
   let appleNoncePreimage: bigint
   let restorePatch: (() => void) | undefined
-  // Bridge address (needed for L1 claim test + hardcoded in compiled artifact)
-  let bridgeAddress: AztecAddress
-  let bridgeArtifact: ContractArtifact
-  let bridgeInstance: ContractInstanceWithAddress
 
   const recipientEmail = "johnny@obsidion.xyz"
 
@@ -118,22 +113,6 @@ describe("PaylinkEmail: L2 deposit flows", () => {
     tokenArtifact = await contractService.getArtifactForContract("USDC")
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
 
-    // Deploy bridge contract (needed for L1 claim test + hardcoded in compiled artifact)
-    bridgeArtifact = await contractService.getArtifactForContract("obsidionTokenBridge")
-    const bridge = await Contract.deploy(wallet, bridgeArtifact, [
-      deployerAccount.getAddress(),
-      EthAddress.random(),
-      new Fr(31337n),
-    ]).send(await wallet.getDefaultSendOptions(deployerAccount.getAddress()))
-    bridgeAddress = bridge.address
-    bridgeInstance = (await node.getContract(bridgeAddress)!) as ContractInstanceWithAddress
-
-    // Set token on bridge (needed for L1 claim which calls bridge.exit_to_l1_private)
-    const bridgeContract = Contract.at(bridgeAddress, bridgeArtifact, wallet)
-    await bridgeContract.methods
-      .set_token(token)
-      .send(await wallet.getDefaultSendOptions(deployerAccount.getAddress()))
-
     // Deploy email registry
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryService = new EmailRegistryService(
@@ -145,11 +124,12 @@ describe("PaylinkEmail: L2 deposit flows", () => {
     )
     const emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
     emailRegistryAddress = emailRegistryContract.address
+    emailRegistryArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.emailRegistry)
+    emailRegistryInstance = (await node.getContract(emailRegistryAddress)!) as ContractInstanceWithAddress
     await emailRegistryService.addAudToContract()
 
-    // Patch PaylinkEmail with actual token + bridge + registry addresses and recompile
+    // Patch PaylinkEmail with actual token + registry addresses and recompile
     restorePatch = patchAndCompilePaylinkEmail({
-      tokenBridgeAddress: bridgeAddress.toString(),
       tokenAddress: token.toString(),
       emailRegistryAddress: emailRegistryAddress.toString(),
     })
@@ -185,8 +165,8 @@ describe("PaylinkEmail: L2 deposit flows", () => {
       artifact: tokenArtifact,
     })
     await receiverWallet.pxe.registerContract({
-      instance: bridgeInstance,
-      artifact: bridgeArtifact,
+      instance: emailRegistryInstance,
+      artifact: emailRegistryArtifact,
     })
     await receiverWallet.setAccounts([recipientAccount])
 
@@ -214,10 +194,10 @@ describe("PaylinkEmail: L2 deposit flows", () => {
   })
 
   // =============================================
-  // L2 deposit -> L2 claim
+  // deposit -> claim
   // =============================================
 
-  it("L2 deposit -> L2 claim (Google JWT)", async () => {
+  it("deposit -> claim (Google JWT)", async () => {
     const commitment = await paylinkService.computeCommitmentHash(
       DEFAULT_CONTRACTS.paylinkEmail,
       { email: recipientEmail },
@@ -229,7 +209,7 @@ describe("PaylinkEmail: L2 deposit flows", () => {
         hash: commitment,
         token: token,
         registry_address: emailRegistryAddress,
-        from_claimable: BigInt(Math.floor(Date.now() / 1000)),
+        from_claimable: 0n, // well in the past - avoid sandbox timing race
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -272,7 +252,7 @@ describe("PaylinkEmail: L2 deposit flows", () => {
     expect(isClaimedAfter).toBe(true)
   })
 
-  it("L2 deposit -> L2 claim (Apple JWT)", async () => {
+  it("deposit -> claim (Apple JWT)", async () => {
     const commitment = await paylinkService.computeCommitmentHash(
       DEFAULT_CONTRACTS.paylinkEmail,
       { email: "test@apple.com" },
@@ -284,7 +264,7 @@ describe("PaylinkEmail: L2 deposit flows", () => {
         hash: commitment,
         token: token,
         registry_address: emailRegistryAddress,
-        from_claimable: BigInt(Math.floor(Date.now() / 1000)),
+        from_claimable: 0n, // well in the past - avoid sandbox timing race
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -312,59 +292,10 @@ describe("PaylinkEmail: L2 deposit flows", () => {
   })
 
   // =============================================
-  // L2 deposit -> L1 claim
+  // deposit -> refund pre-claim (now < from_claimable)
   // =============================================
 
-  it("L2 deposit -> L1 claim (claim_l1 exits to bridge)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { email: recipientEmail },
-    )
-
-    const paylinkParams = await paylinkService.createPaylinkContract(
-      {
-        amount: 1000000n,
-        hash: commitment,
-        token: token,
-        registry_address: emailRegistryAddress,
-        from_claimable: BigInt(Math.floor(Date.now() / 1000)),
-        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
-      },
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
-    )
-
-    const l1Recipient = EthAddress.random()
-
-    const claimResult = await receiverPaylinkService.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      paylinkParams,
-      {
-        provider: "google",
-        jwt: jwt,
-        nonce_preimage: googleNoncePreimage,
-      },
-      {
-        profile,
-        bridgeParams: {
-          tokenBridgeAddress: bridgeAddress,
-          l1ChainId: 31337n,
-          l1Recipient,
-          portal: EthAddress.random(),
-        },
-      },
-    )
-    await claimResult.txHash
-    await claimResult.txPromise
-
-    expect(claimResult).toBeDefined()
-  })
-
-  // =============================================
-  // L2 deposit -> L2 refund (pre-claim: now < from_claimable)
-  // =============================================
-
-  it("L2 deposit -> L2 refund pre-claim (grace period)", async () => {
+  it("deposit -> refund pre-claim (grace period)", async () => {
     const commitment = await paylinkService.computeCommitmentHash(
       DEFAULT_CONTRACTS.paylinkEmail,
       { email: recipientEmail },
@@ -386,7 +317,7 @@ describe("PaylinkEmail: L2 deposit flows", () => {
 
     const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
 
-    // Refund during grace period (gracePeriod = true -> refund_pre_claim_l2)
+    // Refund during grace period (gracePeriod = true -> refund_pre_claim)
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
@@ -404,10 +335,10 @@ describe("PaylinkEmail: L2 deposit flows", () => {
   })
 
   // =============================================
-  // L2 deposit -> L2 refund (post-claim: now > until_claimable)
+  // deposit -> refund post-claim (now > until_claimable)
   // =============================================
 
-  it("L2 deposit -> L2 refund post-claim (claim window expired)", async () => {
+  it("deposit -> refund post-claim (claim window expired)", async () => {
     const commitment = await paylinkService.computeCommitmentHash(
       DEFAULT_CONTRACTS.paylinkEmail,
       { email: recipientEmail },
@@ -429,7 +360,7 @@ describe("PaylinkEmail: L2 deposit flows", () => {
 
     const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
 
-    // Refund after claim window expired (gracePeriod = false -> refund_post_claim_l2)
+    // Refund after claim window expired (gracePeriod = false -> refund_post_claim)
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
@@ -446,55 +377,4 @@ describe("PaylinkEmail: L2 deposit flows", () => {
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 
-  // =============================================
-  // L2 deposit -> L1 refund (cross-layer: refund_post_claim_l1)
-  // =============================================
-
-  it("L2 deposit -> L1 refund post-claim (refund_post_claim_l1 exits to bridge)", async () => {
-    // For L1 refund, the sender_hash is Poseidon2::hash([l1_recipient.to_field()], 1)
-    // But deposit_l2 computes sender_hash from msg_sender, not l1_recipient.
-    // So refund_post_claim_l1 checks: Poseidon2::hash([l1_recipient], 1) == note.sender_hash
-    // This means for L2 deposit -> L1 refund to work, we'd need:
-    //   sender_hash == Poseidon2::hash([l1_recipient.to_field()], 1)
-    // But deposit_l2 sets sender_hash = Poseidon2::hash([msg_sender.to_field()], 1)
-    // So this flow is only valid when the sender's address == l1_recipient,
-    // which is never true (AztecAddress vs EthAddress).
-    //
-    // This means L2 deposit -> L1 refund is NOT a valid flow by design.
-    // The test below verifies this correctly fails.
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { email: recipientEmail },
-    )
-
-    const paylinkParams = await paylinkService.createPaylinkContract(
-      {
-        amount: 1000000n,
-        hash: commitment,
-        token: token,
-        registry_address: emailRegistryAddress,
-        from_claimable: 0n,
-        until_claimable: 1n,
-      },
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { profile },
-    )
-
-    // Reconstruct the paylink contract for direct method call
-    const contractInstance =
-      await paylinkService.reconstructPaylinkContractAndConsumeNote(
-        DEFAULT_CONTRACTS.paylinkEmail,
-        paylinkParams.secret,
-        paylinkParams.initHash,
-        paylinkParams.ciphertext,
-        new TxHash(Fr.fromString(paylinkParams.txHash)),
-      )
-
-    // L1 refund should fail — sender_hash from deposit_l2 won't match any L1 address
-    await expect(
-      contractInstance.methods
-        .refund_post_claim_l1!(EthAddress.random())
-        .send(await wallet.getDefaultSendOptions(senderAccount.getAddress())),
-    ).rejects.toThrow()
-  })
 })

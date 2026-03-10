@@ -11,17 +11,9 @@ import { TokenService } from "./TokenService.js"
 import { Account } from "@aztec/aztec.js/account"
 import { TxReceipt } from "@aztec/aztec.js/tx"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ContractBase } from "@aztec/aztec.js/contracts"
 import assert from "assert"
-
-export interface L1BridgeParams {
-  tokenBridgeAddress: AztecAddress
-  l1ChainId: bigint
-  l1Recipient: EthAddress
-  portal: EthAddress
-}
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
 //Since the pay to email information is not in the contract service, this should be ok for now
@@ -115,14 +107,13 @@ export class PayToEmailService extends ServiceBase implements ClaimService {
   }
   /**
    * Claim a payment using email verification.
-   * When bridgeParams is provided, uses claim_l1 to exit tokens to L1 via bridge.
-   * Otherwise, uses claim_l2 (or legacy claim) to transfer tokens on L2.
+   * Transfers tokens on L2 via the claim method.
    */
   public async claimPayment(
     contractInstance: ContractBase,
     proof: EncodedJwtInput,
     recipient: Account,
-    options?: MethodOptions<{ bridgeParams?: L1BridgeParams }>,
+    options?: MethodOptions,
   ): Promise<PayToEmailClaimTransactionResult> {
     this.emitInit()
 
@@ -131,14 +122,7 @@ export class PayToEmailService extends ServiceBase implements ClaimService {
     const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
 
     const initFn = async () => {
-      let interaction
-      if (options?.bridgeParams) {
-        // L1 exit path: claim_l1 with bridge params
-        interaction = contractInstance.methods.claim_l1!(proof, options?.bridgeParams.l1Recipient)
-      } else {
-        // L2 claim path
-        interaction = contractInstance.methods.claim_l2!(proof)
-      }
+      const interaction = contractInstance.methods.claim!(proof)
       return { interaction }
     }
 

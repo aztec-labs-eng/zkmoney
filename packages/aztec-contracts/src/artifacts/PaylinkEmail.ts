@@ -34,7 +34,7 @@ export class PaylinkEmailContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), sender_hash: FieldLike) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) {
     return new DeployMethod<PaylinkEmailContract>(
       PublicKeys.default(),
       wallet,
@@ -50,7 +50,7 @@ export class PaylinkEmailContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
-    artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), sender_hash: FieldLike,
+    artifact: ContractArtifact, amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number),
   ) {
     return new DeployMethod<PaylinkEmailContract>(
       publicKeys,
@@ -107,17 +107,11 @@ export class PaylinkEmailContract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim_l1(jwt: struct, l1_recipient: struct) */
-    claim_l1: ((jwt: { header_and_payload: (bigint | number)[], base64_decode_offset: (bigint | number), signature_limbs: (bigint | number)[], public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], nonce_preimage: FieldLike }, l1_recipient: EthAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim(jwt: struct) */
+    claim: ((jwt: { header_and_payload: (bigint | number)[], base64_decode_offset: (bigint | number), signature_limbs: (bigint | number)[], public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], nonce_preimage: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** claim_l2(jwt: struct) */
-    claim_l2: ((jwt: { header_and_payload: (bigint | number)[], base64_decode_offset: (bigint | number), signature_limbs: (bigint | number)[], public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], nonce_preimage: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** deposit_l1(amount: integer, emailhash: field, from_claimable: integer, until_claimable: integer, sender_hash: field) */
-    deposit_l1: ((amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number), sender_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** deposit_l2(amount: integer, emailhash: field, from_claimable: integer, until_claimable: integer) */
-    deposit_l2: ((amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** deposit(amount: integer, emailhash: field, from_claimable: integer, until_claimable: integer) */
+    deposit: ((amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -125,23 +119,14 @@ export class PaylinkEmailContract extends ContractBase {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** refund_post_claim_l1(l1_recipient: struct) */
-    refund_post_claim_l1: ((l1_recipient: EthAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** refund_post_claim() */
+    refund_post_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** refund_post_claim_l2() */
-    refund_post_claim_l2: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** refund_pre_claim_l1(l1_recipient: struct) */
-    refund_pre_claim_l1: ((l1_recipient: EthAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** refund_pre_claim_l2() */
-    refund_pre_claim_l2: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** refund_pre_claim() */
+    refund_pre_claim: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state() */
     sync_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
-    /** verify_private_authwit(inner_hash: field) */
-    verify_private_authwit: ((inner_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
   

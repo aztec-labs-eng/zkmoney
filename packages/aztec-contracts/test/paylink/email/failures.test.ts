@@ -8,7 +8,7 @@
  *
  * Prerequisites: aztec start (sandbox only)
  *
- * Note: PaylinkEmail has hardcoded TOKEN_ADDRESS and TOKEN_BRIDGE_ADDRESS.
+ * Note: PaylinkEmail has hardcoded TOKEN_ADDRESS.
  * We must deploy a token, patch the contract source with real addresses,
  * and recompile before running tests.
  */
@@ -32,16 +32,16 @@ import {
 import { patchAndCompilePaylinkEmail } from "../../utils/patchPaylinkEmail"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService, Visibility } from "../../../src"
-import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { PaylinkStorageClient } from "../../../src/services/PaylinkStorageClient"
+import { PaylinkStorageClient } from "../../../src/services/paylink/PaylinkStorageClient"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { EmailRegistryService } from "../../../src/services/EmailRegistryService"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
-import { Contract, ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
+import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { generateAppleSignInFixture } from "../../utils/appleJwtGenerator"
 import { computeNonce } from "../../../src/email"
@@ -70,6 +70,8 @@ describe("PaylinkEmail: failure cases", () => {
   let receiverPaylinkService: PaylinkService
   let tokenInstance: ContractInstanceWithAddress
   let tokenArtifact: ContractArtifact
+  let emailRegistryInstance: ContractInstanceWithAddress
+  let emailRegistryArtifact: ContractArtifact
   let jwt: string
   let wrongEmailJwt: string
   let googleNoncePreimage: bigint
@@ -132,14 +134,6 @@ describe("PaylinkEmail: failure cases", () => {
     tokenArtifact = await contractService.getArtifactForContract("USDC")
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
 
-    // Deploy a dummy bridge (non-zero address required by patching)
-    const bridgeArt = await contractService.getArtifactForContract("obsidionTokenBridge")
-    const bridge = await Contract.deploy(wallet, bridgeArt, [
-      deployerAccount.getAddress(),
-      EthAddress.random(),
-      new Fr(31337n),
-    ]).send(await wallet.getDefaultSendOptions(deployerAccount.getAddress()))
-
     // Deploy email registry
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryService = new EmailRegistryService(
@@ -151,11 +145,12 @@ describe("PaylinkEmail: failure cases", () => {
     )
     const emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
     emailRegistryAddress = emailRegistryContract.address
+    emailRegistryArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.emailRegistry)
+    emailRegistryInstance = (await node.getContract(emailRegistryAddress)!) as ContractInstanceWithAddress
     await emailRegistryService.addAudToContract()
 
     // Patch and recompile PaylinkEmail with real addresses
     restorePatch = patchAndCompilePaylinkEmail({
-      tokenBridgeAddress: bridge.address.toString(),
       tokenAddress: token.toString(),
       emailRegistryAddress: emailRegistryAddress.toString(),
     })
@@ -191,6 +186,10 @@ describe("PaylinkEmail: failure cases", () => {
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,
+    })
+    await receiverWallet.pxe.registerContract({
+      instance: emailRegistryInstance,
+      artifact: emailRegistryArtifact,
     })
     await receiverWallet.setAccounts([recipientAccount])
 
@@ -462,7 +461,7 @@ describe("PaylinkEmail: failure cases", () => {
       paylinkParams.initHash,
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
-      true, // grace period (refund_pre_claim_l2)
+      true, // grace period (refund_pre_claim)
       { profile },
     )
     await expect(refundResult.txPromise).rejects.toThrow()
@@ -495,7 +494,7 @@ describe("PaylinkEmail: failure cases", () => {
       paylinkParams.initHash,
       paylinkParams.ciphertext,
       new TxHash(Fr.fromString(paylinkParams.txHash)),
-      false, // post-claim (refund_post_claim_l2)
+      false, // post-claim (refund_post_claim)
       { profile },
     )
     await expect(refundResult.txPromise).rejects.toThrow()

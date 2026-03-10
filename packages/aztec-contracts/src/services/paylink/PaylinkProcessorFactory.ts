@@ -41,17 +41,8 @@ export class PaylinkProcessorFactory {
         processor = new TwitterPaylinkProcessor()
         break
 
-      // L1 contract names map to the same processors
-      case DEFAULT_CONTRACTS.l1SendToEmail:
-        processor = new EmailPaylinkProcessor()
-        break
-
       case DEFAULT_CONTRACTS.paylinkEmail:
         processor = new EmailPaylinkProcessor()
-        break
-
-      case DEFAULT_CONTRACTS.l1TwitterTLS:
-        processor = new TwitterPaylinkProcessor()
         break
 
       default:
@@ -72,8 +63,6 @@ export class PaylinkProcessorFactory {
       DEFAULT_CONTRACTS.sendToEmail,
       DEFAULT_CONTRACTS.zkpEscrow,
       DEFAULT_CONTRACTS.twitterTLS,
-      DEFAULT_CONTRACTS.l1SendToEmail,
-      DEFAULT_CONTRACTS.l1TwitterTLS,
       DEFAULT_CONTRACTS.paylinkEmail,
     ]
   }
