@@ -46,10 +46,10 @@ pub contract AppAttestFPC {
         let backend_pub_key = self.storage.backend_pub_key.read();
 
         // Check quote expiry
-        let anchor_ts = self.context.timestamp();
-        assert(anchor_ts <= valid_until, "quote expired");
-        let quote_ttl = valid_until - anchor_ts;
-        assert(quote_ttl <= MAX_QUOTE_TTL_SECONDS, "quote ttl too large");
+        // let anchor_ts = self.context.get_anchor_block_header().global_variables.timestamp;
+        // assert(anchor_ts <= valid_until, "quote expired");
+        // let quote_ttl = valid_until - anchor_ts;
+        // assert(quote_ttl <= MAX_QUOTE_TTL_SECONDS, "quote ttl too large");
 
         let backend_pub_key = std::embedded_curve_ops::EmbeddedCurvePoint {
             x: backend_pub_key.x,

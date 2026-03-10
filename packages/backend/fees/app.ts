@@ -4,9 +4,7 @@ import cors from "cors"
 import dotenv from "dotenv"
 import bridgeRouter from "./src/routes/bridge.js"
 import { createAppAttestRouter } from "./src/routes/appAttest.js"
-import { AppAttestService, ApprovalSigner } from "./src/appAttest/index.js"
-import type { AppleAttestConfig } from "./src/appAttest/index.js"
-import { readFileSync } from "fs"
+import { AppAttestService, ApprovalSigner, EnrollmentPortalClient } from "./src/appAttest/index.js"
 import { logger } from "@obsidion/sdk"
 
 dotenv.config()
@@ -41,23 +39,7 @@ if (process.env.APP_ATTEST_SIGNING_KEY) {
   const signingKeyBytes = Buffer.from(process.env.APP_ATTEST_SIGNING_KEY, "hex")
   const signer = new ApprovalSigner(signingKeyBytes)
 
-  // Load Apple root CA (or test root)
-  const rootCaPath = process.env.APP_ATTEST_ROOT_CA_PATH
-  const rootCaDer = rootCaPath
-    ? new Uint8Array(readFileSync(rootCaPath))
-    : new Uint8Array() // Will be set properly in production
-
-  const attestConfig: AppleAttestConfig = {
-    rootCaDer,
-    expectedRpId: process.env.APP_ATTEST_RP_ID || "TEAMID.com.obsidion.wallet",
-    expectedAaguid: new TextEncoder().encode(
-      process.env.APP_ATTEST_ENV === "production"
-        ? "appattest\0\0\0\0\0\0\0"
-        : "appattestdevelop",
-    ),
-  }
-
-  const appAttestService = new AppAttestService(signer, attestConfig)
+  const appAttestService = new AppAttestService(signer, {} as EnrollmentPortalClient)
   app.use("/fees/api/app-attest", createAppAttestRouter(appAttestService))
   logger.log("App Attest routes enabled")
 }

@@ -4,7 +4,7 @@ use aztec::protocol::traits::{Deserialize, Packable, Serialize};
 use aztec::protocol::hash::poseidon2_hash_with_separator;
 
 global MAX_DAILY_TX: u16 = 20;
-global MAX_QUOTE_TTL_SECONDS: u64 = 300;
+pub global MAX_QUOTE_TTL_SECONDS: u64 = 300;
 global DOM_SEP__APP_ATTEST_APPROVAL: u32 = 421;
 
 #[derive(Serialize, Deserialize, Packable, Eq)]

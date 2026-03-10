@@ -110,8 +110,8 @@ export class AppAttestFPCContract extends ContractBase {
     /** constructor(backend_pub_key: struct) */
     constructor: ((backend_pub_key: { x: FieldLike, y: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** fee_entrypoint_private(max_fee: integer, nonce: field, signature: array, date: integer, tx_index: integer, user_id_hash: array) */
-    fee_entrypoint_private: ((max_fee: (bigint | number), nonce: FieldLike, signature: (bigint | number)[], date: (bigint | number), tx_index: (bigint | number), user_id_hash: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** fee_entrypoint_private(max_fee: integer, nonce: field, signature: array, valid_until: integer, tx_index: integer, user_id_hash: array) */
+    fee_entrypoint_private: ((max_fee: (bigint | number), nonce: FieldLike, signature: (bigint | number)[], valid_until: (bigint | number), tx_index: (bigint | number), user_id_hash: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
