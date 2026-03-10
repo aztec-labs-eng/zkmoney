@@ -111,7 +111,7 @@ importers:
         version: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)(zod@3.23.8)'
       vite-plugin-wasm:
         specifier: ^3.3.0
-        version: 3.5.0(vite@5.4.21(@types/node@18.19.130)(sugarss@5.0.1(postcss@8.5.6)))
+        version: 3.5.0(vite@6.4.1(@types/node@18.19.130)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0))
       vitest:
         specifier: ^2.1.5
         version: 2.1.9(@types/node@18.19.130)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@5.0.10))(sugarss@5.0.1(postcss@8.5.6))
@@ -173,12 +173,27 @@ importers:
       '@aztec/stdlib':
         specifier: v4.0.0-devnet.2-patch.1
         version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@5.0.10)
+      '@noble/curves':
+        specifier: ^1.9.0
+        version: 1.9.7
+      '@noble/hashes':
+        specifier: ^1.6.0
+        version: 1.8.0
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../aztec-contracts
+      '@peculiar/asn1-schema':
+        specifier: ^2.3.13
+        version: 2.6.0
+      '@peculiar/asn1-x509':
+        specifier: ^2.3.13
+        version: 2.6.0
       '@types/node':
         specifier: ^18.7.23
         version: 18.19.130
+      cbor-x:
+        specifier: ^1.6.0
+        version: 1.6.3
       cors:
         specifier: ^2.8.5
         version: 2.8.5
@@ -365,6 +380,9 @@ importers:
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../../aztec-contracts
+      cbor-x:
+        specifier: ^1.6.0
+        version: 1.6.3
       cors:
         specifier: ^2.8.5
         version: 2.8.5
@@ -1657,6 +1675,36 @@ packages:
 
   '@bcoe/v8-coverage@0.2.3':
     resolution: {integrity: sha512-0hYQ8SB4Db5zvZB4axdMHGwEaQjkZzFjQiN9LVYvIFB2nSUHW9tYpxWriPrWDASIxiaXax83REcLxuSdnGPZtw==}
+
+  '@cbor-extract/cbor-extract-darwin-arm64@2.2.1':
+    resolution: {integrity: sha512-ubDPxTvFufYt2wYpBIbp9AP4uKKm55AVrXJyGkLbpKyk8+01KCKDGeB66JTZCGflSsAPRIluLHWI1P8ntEZShQ==}
+    cpu: [arm64]
+    os: [darwin]
+
+  '@cbor-extract/cbor-extract-darwin-x64@2.2.1':
+    resolution: {integrity: sha512-lzJAun76gwY4rgeklyNuPROeo7kYLh0lK+Jji9J7OX3UfSV7EpjDNGKT7wotzGpF0Qm36bOtlCNvE+VsUin1gQ==}
+    cpu: [x64]
+    os: [darwin]
+
+  '@cbor-extract/cbor-extract-linux-arm64@2.2.1':
+    resolution: {integrity: sha512-OFdIWOrSCSE8IRVAzHX5Js1TSvmQCcZbsB+wpXlZLFhIFbXlvF8VmXSHtBkK8pLfs9nvfsg3zz3ZIG10EKazHQ==}
+    cpu: [arm64]
+    os: [linux]
+
+  '@cbor-extract/cbor-extract-linux-arm@2.2.1':
+    resolution: {integrity: sha512-J5MjNKc4ecV56jOYDDMp0CfGyqQgoOgTwsEjra7YJdJic1YzGEyPedZStcpS0E1bdEyPOOJOfbFLRpgtFosZ/Q==}
+    cpu: [arm]
+    os: [linux]
+
+  '@cbor-extract/cbor-extract-linux-x64@2.2.1':
+    resolution: {integrity: sha512-f7gB4h/CaR66hTAmooJ6uIuCNl4SmBGJAQx+ED9eIJIZtOhkyeeRrBw383cIdHiLbvr/wBVZ31RnyqFLRCmu1g==}
+    cpu: [x64]
+    os: [linux]
+
+  '@cbor-extract/cbor-extract-win32-x64@2.2.1':
+    resolution: {integrity: sha512-diYmdTuTTNjTfmb9A+Xq5ZOtLP6JW2SuGXqV25ZbnXjuhdEO/Vn8tX3QPmKqnPOf7SyFQVpAVwU5w9B53y3P4g==}
+    cpu: [x64]
+    os: [win32]
 
   '@changesets/apply-release-plan@7.0.14':
     resolution: {integrity: sha512-ddBvf9PHdy2YY0OUiEl3TV78mH9sckndJR14QAt87KLEbIov81XO0q0QAmvooBxXlqRRP8I9B7XOzZwQG7JkWA==}
@@ -5904,6 +5952,13 @@ packages:
     resolution: {integrity: sha512-K7Qy8O9p76sL3/3m7/zLKbRkyOlSZAgzEaLhyj2mXS8PsCud2Eo4hAb8aLtZqHh0QGqLcb9dlJSu6lHRVENm1w==}
     engines: {node: '>=6'}
 
+  cbor-extract@2.2.1:
+    resolution: {integrity: sha512-Vp8PLcLCC3tgOYIrgAjCa5GpPR2jUciJqNDklUbXRjsl9BlFzQyHoaZc2MjDb6AE47xQ1mID7rGuRD1ZAuE+sQ==}
+    hasBin: true
+
+  cbor-x@1.6.3:
+    resolution: {integrity: sha512-P/LrTqDtSLAj6j6MntQlLheHGGnh1tzZrbei6chGVqWJC8tvB7cZWou013zY4iPnsLMNailBrq9ajU0IKEPXyg==}
+
   ccount@2.0.1:
     resolution: {integrity: sha512-eyrF0jiFpY+3drT6383f1qhkbGsLSifNAjA61IUjZjmLCWjItY6LB9ft9YhoDgwfmclB2zhu51Lc7+95b8NRAg==}
 
@@ -9160,6 +9215,10 @@ packages:
   node-fetch@3.3.2:
     resolution: {integrity: sha512-dRB78srN/l6gqWulah9SrxeYnxeddIG30+GOqK/9OlLVyLg3HPnr6SqOWTWOXKRwC2eGYCkZ59NNuSgvSrpgOA==}
     engines: {node: ^12.20.0 || ^14.13.1 || >=16.0.0}
+
+  node-gyp-build-optional-packages@5.1.1:
+    resolution: {integrity: sha512-+P72GAjVAbTxjjwUmwjVrqrdZROD4nf8KgpBoDxqXXTiYZZt/ud60dE5yvCSr9lRO8e8yv6kgJIC0K0PfZFVQw==}
+    hasBin: true
 
   node-gyp-build-optional-packages@5.2.2:
     resolution: {integrity: sha512-s+w+rBWnpTMwSFbaE0UXsRlg7hU4FjekKU4eyAih5T8nJuNZT1nNsskXpxmeqSK9UzkBl6UgRlnKc8hz8IEqOw==}
@@ -13740,6 +13799,24 @@ snapshots:
       - zod
 
   '@bcoe/v8-coverage@0.2.3': {}
+
+  '@cbor-extract/cbor-extract-darwin-arm64@2.2.1':
+    optional: true
+
+  '@cbor-extract/cbor-extract-darwin-x64@2.2.1':
+    optional: true
+
+  '@cbor-extract/cbor-extract-linux-arm64@2.2.1':
+    optional: true
+
+  '@cbor-extract/cbor-extract-linux-arm@2.2.1':
+    optional: true
+
+  '@cbor-extract/cbor-extract-linux-x64@2.2.1':
+    optional: true
+
+  '@cbor-extract/cbor-extract-win32-x64@2.2.1':
+    optional: true
 
   '@changesets/apply-release-plan@7.0.14':
     dependencies:
@@ -19926,6 +20003,22 @@ snapshots:
 
   catering@2.1.1: {}
 
+  cbor-extract@2.2.1:
+    dependencies:
+      node-gyp-build-optional-packages: 5.1.1
+    optionalDependencies:
+      '@cbor-extract/cbor-extract-darwin-arm64': 2.2.1
+      '@cbor-extract/cbor-extract-darwin-x64': 2.2.1
+      '@cbor-extract/cbor-extract-linux-arm': 2.2.1
+      '@cbor-extract/cbor-extract-linux-arm64': 2.2.1
+      '@cbor-extract/cbor-extract-linux-x64': 2.2.1
+      '@cbor-extract/cbor-extract-win32-x64': 2.2.1
+    optional: true
+
+  cbor-x@1.6.3:
+    optionalDependencies:
+      cbor-extract: 2.2.1
+
   ccount@2.0.1: {}
 
   chai@4.5.0:
@@ -24015,6 +24108,11 @@ snapshots:
       fetch-blob: 3.2.0
       formdata-polyfill: 4.0.10
 
+  node-gyp-build-optional-packages@5.1.1:
+    dependencies:
+      detect-libc: 2.1.2
+    optional: true
+
   node-gyp-build-optional-packages@5.2.2:
     dependencies:
       detect-libc: 2.1.2
@@ -27273,9 +27371,9 @@ snapshots:
     dependencies:
       lib-esm: 0.4.2
 
-  vite-plugin-wasm@3.5.0(vite@5.4.21(@types/node@18.19.130)(sugarss@5.0.1(postcss@8.5.6))):
+  vite-plugin-wasm@3.5.0(vite@6.4.1(@types/node@18.19.130)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0)):
     dependencies:
-      vite: 5.4.21(@types/node@18.19.130)(sugarss@5.0.1(postcss@8.5.6))
+      vite: 6.4.1(@types/node@18.19.130)(jiti@1.21.7)(sugarss@5.0.1(postcss@8.5.6))(tsx@4.21.0)
 
   vite@5.4.21(@types/node@18.19.130)(sugarss@5.0.1(postcss@8.5.6)):
     dependencies:
