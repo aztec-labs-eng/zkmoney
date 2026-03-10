@@ -62,7 +62,7 @@ export class ObsidionTokenContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike, admin: AztecAddressLike) {
     return new DeployMethod<ObsidionTokenContract>(
       PublicKeys.default(),
       wallet,
@@ -78,7 +78,7 @@ export class ObsidionTokenContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
-    artifact: ContractArtifact, name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike,
+    artifact: ContractArtifact, name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike, admin: AztecAddressLike,
   ) {
     return new DeployMethod<ObsidionTokenContract>(
       publicKeys,
@@ -123,7 +123,7 @@ export class ObsidionTokenContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'name' | 'symbol' | 'decimals' | 'private_balances' | 'minter'> {
+  public static get storage(): ContractStorageLayout<'name' | 'symbol' | 'decimals' | 'private_balances' | 'minter' | 'admin'> {
       return {
         name: {
       slot: new Fr(1n),
@@ -139,8 +139,11 @@ private_balances: {
     },
 minter: {
       slot: new Fr(8n),
+    },
+admin: {
+      slot: new Fr(10n),
     }
-      } as ContractStorageLayout<'name' | 'symbol' | 'decimals' | 'private_balances' | 'minter'>;
+      } as ContractStorageLayout<'name' | 'symbol' | 'decimals' | 'private_balances' | 'minter' | 'admin'>;
     }
     
 
@@ -153,8 +156,8 @@ minter: {
     /** burn_private(from: struct, amount: integer, _nonce: field) */
     burn_private: ((from: AztecAddressLike, amount: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** constructor_with_minter(name: string, symbol: string, decimals: integer, minter: struct) */
-    constructor_with_minter: ((name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** constructor_with_minter(name: string, symbol: string, decimals: integer, minter: struct, admin: struct) */
+    constructor_with_minter: ((name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike, admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** decimals() */
     decimals: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

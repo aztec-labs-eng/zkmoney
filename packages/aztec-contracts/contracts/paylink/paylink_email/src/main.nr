@@ -18,13 +18,12 @@ pub contract PaylinkEmail {
 
     // Only EMAIL_REGISTRY_ADDRESS is flavor-specific.
     // All other constants live in paylink_note lib.
-    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x241dd20ec6b70126af19179400064373cf835808c175e7f2afd64aa8572a086c);
+    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x01f7264cf93ce8b2eda102b6d32635c644f4f0b83286a69754286d730696a801);
 
-    use token::Token;
     use paylink_note::{
         PaylinkNote, pack_data, unpack_data, _get_note,
-        execute_claim, execute_refund,
-        TOKEN_ADDRESS,
+        execute_claim, execute_refund, transfer_with_capsule,
+        DEPOSIT_CAPSULE_SLOT,
     };
     use email_registry::EmailRegistry;
     use jwt::{
@@ -65,7 +64,7 @@ pub contract PaylinkEmail {
             MessageDelivery.OFFCHAIN,
         );
 
-        Token::at(TOKEN_ADDRESS).transfer_private_to_private(sender, self.address, amount, 0).call(self.context);
+        transfer_with_capsule(sender, self.address, amount, DEPOSIT_CAPSULE_SLOT, self.context);
     }
 
     // =============================================

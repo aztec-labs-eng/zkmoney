@@ -4,19 +4,12 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { Account } from "@aztec/aztec.js/account"
 import { formatUnits, parseUnits } from "viem"
-import { EMAIL_REGISTRY_URL, Visibility } from "../utils/index.js"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { ContractName } from "./contractService/index.js"
-import { TokenContract } from "../artifacts/index.js"
+import { ObsidionTokenContract } from "../artifacts/index.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
-
-export type Balance = {
-  privateBalance: number
-  publicBalance: number
-}
-
-export type Balances = { [key: string]: Balance }
+import { Capsule } from "@aztec/stdlib/tx"
 
 export type Token = {
   address: string
@@ -28,7 +21,7 @@ export type Token = {
 
 export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
-  private tokenContract?: TokenContract
+  private tokenContract?: ObsidionTokenContract
 
   private constructor(wallet: ObsidionWallet, public account: Account, tokenName: ContractName) {
     super(tokenName, wallet)
@@ -91,11 +84,11 @@ export class TokenService extends ServiceContractBase {
     return this.contractAddress
   }
 
-  private async requireTokenContract(): Promise<TokenContract> {
+  private async requireTokenContract(): Promise<ObsidionTokenContract> {
     if (!this.tokenContract) {
       const address = this.requireTokenAddress()
       const contract = await this.getContract(address)
-      this.tokenContract = contract as TokenContract
+      this.tokenContract = contract as ObsidionTokenContract
     }
     return this.tokenContract
   }
@@ -103,43 +96,6 @@ export class TokenService extends ServiceContractBase {
   // ============================================================
   // PUBLIC QUERY OPERATIONS
   // ============================================================
-
-  public async getBalance(account?: Account, onlyPrivateOrPublic?: Visibility): Promise<Balance> {
-    account = account ?? this.account
-    const tokenInfo = await this.fetchTokenInformation()
-
-    const [privateBalance, publicBalance] = await Promise.all([
-      onlyPrivateOrPublic === Visibility.PUBLIC
-        ? Promise.resolve(0)
-        : this.getPrivateBalance(account)
-            .then((raw) => Number(formatUnits(raw, tokenInfo.decimals)))
-            .catch(() => 0),
-      onlyPrivateOrPublic === Visibility.PRIVATE
-        ? Promise.resolve(0)
-        : this.getPublicBalance(account.getAddress())
-            .then((raw) => Number(formatUnits(raw, tokenInfo.decimals)))
-            .catch(() => 0),
-    ])
-
-    return { privateBalance, publicBalance }
-  }
-
-  public async getPublicBalance(
-    userAddress: AztecAddress,
-    userAccount: Account = this.account,
-  ): Promise<bigint> {
-    const tokenContract = await this.requireTokenContract()
-    try {
-      const call = await tokenContract.methods.balance_of_public(userAddress).getFunctionCall()
-      const balance = await this.wallet.simulatePublicCall(call, "bigint")
-      return balance
-    } catch (e) {
-      const rawPublicBalance = await tokenContract.methods.balance_of_public(userAddress).simulate({
-        from: userAccount.getAddress(),
-      })
-      return BigInt(rawPublicBalance.toString())
-    }
-  }
 
   public async getPrivateBalance(userAccount: Account = this.account): Promise<bigint> {
     try {
@@ -197,8 +153,6 @@ export class TokenService extends ServiceContractBase {
   public async sendToken(
     recipient: AztecAddress,
     amount: string,
-    sourceView: Visibility,
-    destinationView: Visibility,
     options?: MethodOptions<{
       userAccount?: Account
       useRawAmount?: boolean
@@ -214,29 +168,27 @@ export class TokenService extends ServiceContractBase {
 
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
+    const noteRandomness = Fr.random()
+    const tokenAddress = this.requireTokenAddress()
+
+    // Build a 16-field capsule for ObsidionToken's transfer_private_to_private.
+    // Layout: [0] noteHashInner, [1] amount, [2] recipientUserId, [3] noteRandomness,
+    //         [4] senderTpkMHash, [5] l1BlockNumber, [6-10] receipt crypto, [11-15] sender crypto.
+    const capsuleData = Array.from({ length: 16 }, () => Fr.ZERO)
+    capsuleData[3] = noteRandomness
+    const transferCapsule = new Capsule(tokenAddress, noteRandomness, capsuleData)
+
     const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
+    sendOptions.capsules = [...(sendOptions.capsules ?? []), transferCapsule]
 
     const humanReadableAmount = await this.formatAmount(rawAmount)
 
-    const METHOD_BY_PAIR = {
-      "public-public": "transfer_public_to_public",
-      "private-private": "transfer_private_to_private",
-      "private-public": "transfer_private_to_public",
-      "public-private": "transfer_public_to_private",
-    } as const
-
-    type MethodName = (typeof METHOD_BY_PAIR)[keyof typeof METHOD_BY_PAIR]
-    type PairKey = keyof typeof METHOD_BY_PAIR
-
-    const pair = `${sourceView}-${destinationView}` as PairKey
-    const methodName: MethodName | undefined = METHOD_BY_PAIR[pair]
-    if (!methodName) throw new Error(`Unhandled case: ${pair}`)
-
     const initFn = async () => {
-      const interaction = tokenContract.methods[methodName](
+      const interaction = tokenContract.methods.transfer_private_to_private(
         userAccount.getAddress(),
         recipient,
         rawAmount,
+        noteRandomness,
         0, // nonce
       )
 
@@ -272,7 +224,6 @@ export class TokenService extends ServiceContractBase {
   public async mintToken(
     recipient: AztecAddress,
     amount: string,
-    destinationView: Visibility,
     options?: MethodOptions<{
       userAccount?: Account
       useRawAmount?: boolean
@@ -292,10 +243,8 @@ export class TokenService extends ServiceContractBase {
 
     const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
 
-    const methodName = destinationView === Visibility.PUBLIC ? "mint_to_public" : "mint_to_private"
-
     const initFn = async () => {
-      const interaction = tokenContract.methods[methodName](recipient, rawAmount)
+      const interaction = tokenContract.methods.mint_to_private(recipient, rawAmount)
       return { interaction, amount: rawAmount, humanReadableAmount, recipient }
     }
 
@@ -337,11 +286,12 @@ export class TokenService extends ServiceContractBase {
       minter?: AztecAddress
       deployerAccount?: Account
     }>,
-  ): Promise<TokenContract> {
+  ): Promise<ObsidionTokenContract> {
     await this.ensureContractsRegistered()
 
     const deployerAccount = options?.deployerAccount ?? this.account
     const minter = options?.minter ?? deployerAccount.getAddress()
+    const admin = deployerAccount.getAddress()
     const tokenArtifact = await this.contractService.getArtifactForContract(this.contractName)
 
     const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
@@ -349,7 +299,7 @@ export class TokenService extends ServiceContractBase {
     const deployMethod = Contract.deploy(
       this.wallet,
       tokenArtifact,
-      [name, symbol, decimals, minter, deployerAccount.getAddress()],
+      [name, symbol, decimals, minter, admin],
       "constructor_with_minter",
     )
 
@@ -368,7 +318,7 @@ export class TokenService extends ServiceContractBase {
     this.tokenInfo = undefined
     await this.contractService.setContractAddress(this.contractName, deploy.address)
 
-    return deploy as TokenContract
+    return deploy as ObsidionTokenContract
   }
 
   // ============================================================
@@ -412,6 +362,7 @@ export class TokenService extends ServiceContractBase {
     amount: bigint,
     sender: AztecAddress,
     contractAddress: AztecAddress,
+    noteRandomness?: Fr,
   ): Promise<AuthWitness> {
     const tokenContract = await this.requireTokenContract()
 
@@ -419,7 +370,8 @@ export class TokenService extends ServiceContractBase {
       sender,
       contractAddress,
       amount,
-      0,
+      noteRandomness ?? 0,
+      0, // nonce
     )
 
     const authwit = await this.wallet.createAuthWit(sender, {

@@ -37,7 +37,7 @@ pub contract ObsidionTokenBridge {
         state_vars::PublicImmutable,
     };
 
-    use token::Token;
+    use obsidion_token::ObsidionToken;
 
     use aztec::macros::{functions::{external, initializer, view}, storage::storage};
 
@@ -99,6 +99,19 @@ pub contract ObsidionTokenBridge {
     }
 
     // =========================================================================
+    // Drip (local testing only - remove in production)
+    // =========================================================================
+
+    /// Mints tokens to caller's private balance. Only for local/sandbox testing.
+    /// In production, tokens should always be bridged from L1 via claim_private.
+    #[external("private")]
+    fn drip_to_private(amount: u64) {
+        let token = self.storage.token.read();
+        let recipient = self.msg_sender();
+        self.call(ObsidionToken::at(token).mint_to_private(recipient, amount as u128));
+    }
+
+    // =========================================================================
     // Claim Functions
     // =========================================================================
 
@@ -132,7 +145,7 @@ pub contract ObsidionTokenBridge {
             message_leaf_index,
         );
 
-        self.call(Token::at(token).mint_to_private(recipient, amount));
+        self.call(ObsidionToken::at(token).mint_to_private(recipient, amount));
     }
 
     // =========================================================================
@@ -148,7 +161,7 @@ pub contract ObsidionTokenBridge {
         let content = get_withdraw_content_hash(l1_recipient, amount);
         self.context.message_portal(config.portal, content);
 
-        self.call(Token::at(token).burn_private(
+        self.call(ObsidionToken::at(token).burn_private(
             self.msg_sender(),
             amount,
             authwit_nonce,

@@ -40,6 +40,38 @@ import { PayToEmailService } from "./PayToEmailService.js"
 import { ZKPEscrowService } from "./ZKPEscrowService.js"
 import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
 import { hashAndTruncate } from "../utils/helper.js"
+import { Capsule } from "@aztec/stdlib/tx"
+
+// Capsule slot constants matching Noir's paylink_note lib
+const DEPOSIT_CAPSULE_SLOT = 0x504c5f4445504f534954n // "PL_DEPOSIT"
+const CLAIM_CAPSULE_SLOT = 0x504c5f434c41494dn // "PL_CLAIM"
+const REFUND_CAPSULE_SLOT = 0x504c5f524546554e44n // "PL_REFUND"
+
+/**
+ * Build two capsules for a paylink transfer:
+ * 1. A 1-field capsule at (paylinkContractAddress, methodSlot) containing just noteRandomness
+ * 2. A 16-field capsule at (tokenAddress, noteRandomness) for ObsidionToken
+ *
+ * Cross-contract capsule store is not allowed by the oracle, so both must be
+ * provided upfront in the transaction.
+ */
+function buildPaylinkTransferCapsules(
+  paylinkContractAddress: AztecAddress,
+  tokenAddress: AztecAddress,
+  slotBigint: bigint,
+): { capsules: Capsule[]; noteRandomness: Fr } {
+  const noteRandomness = Fr.random()
+
+  // 1-field capsule for the paylink contract: just [noteRandomness]
+  const paylinkCapsule = new Capsule(paylinkContractAddress, new Fr(slotBigint), [noteRandomness])
+
+  // 16-field capsule for the token contract (noteRandomness at index 3)
+  const tokenCapsuleData = Array.from({ length: 16 }, () => Fr.ZERO)
+  tokenCapsuleData[3] = noteRandomness
+  const tokenCapsule = new Capsule(tokenAddress, noteRandomness, tokenCapsuleData)
+
+  return { capsules: [paylinkCapsule, tokenCapsule], noteRandomness }
+}
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -244,10 +276,20 @@ export class PaylinkService extends ServiceBase {
     // Prepare the proof data using the processor
     const preparedProof = await this.prepareClaimInputs(paylinkType, proof)
 
+    // Build claim capsules (one for paylink contract, one for token contract)
+    const { capsules: claimCapsules } = buildPaylinkTransferCapsules(
+      contractInstance.address,
+      this.tokenService.tokenAddress,
+      CLAIM_CAPSULE_SLOT,
+    )
+
     // Get the appropriate service and call claimPayment
     const service = this.getClaimService(paylinkType)
 
-    const result = await service.claimPayment(contractInstance, preparedProof, this.sender, options)
+    const result = await service.claimPayment(contractInstance, preparedProof, this.sender, {
+      ...options,
+      capsules: claimCapsules,
+    })
 
     return result
   }
@@ -298,6 +340,13 @@ export class PaylinkService extends ServiceBase {
       txHash,
     )
 
+    // Build refund capsules (one for paylink contract, one for token contract)
+    const { capsules: refundCapsules } = buildPaylinkTransferCapsules(
+      contractInstance.address,
+      this.tokenService.tokenAddress,
+      REFUND_CAPSULE_SLOT,
+    )
+
     const initFn = async () => {
       let interaction: ContractFunctionInteraction
       if (gracePeriod) {
@@ -310,6 +359,7 @@ export class PaylinkService extends ServiceBase {
     }
 
     const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
+    sendOptions.capsules = [...(sendOptions.capsules ?? []), ...refundCapsules]
 
     const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
@@ -344,11 +394,19 @@ export class PaylinkService extends ServiceBase {
     // register the contract
     await this.wallet.registerContract(instance, artifact, secret)
 
-    // create the auth witness
+    // Build capsules first so we know the noteRandomness for the authwit
+    const { capsules: depositCapsules, noteRandomness } = buildPaylinkTransferCapsules(
+      instance.address,
+      this.tokenService.tokenAddress,
+      DEPOSIT_CAPSULE_SLOT,
+    )
+
+    // create the auth witness (must match the noteRandomness used in the actual transfer)
     const authwit = await this.tokenService.constructTransferCallAuthwit(
       args.amount,
       this.sender.getAddress(),
       instance.address,
+      noteRandomness,
     )
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
@@ -358,12 +416,17 @@ export class PaylinkService extends ServiceBase {
       : contract.methods.constructor(...constructorArgs)
 
     if (options?.profile) {
-      await this.profileInteraction(interaction.with({ authWitnesses: [authwit] }), {
-        from: this.sender.getAddress(),
-      })
+      await this.profileInteraction(
+        interaction.with({ authWitnesses: [authwit], capsules: depositCapsules }),
+        { from: this.sender.getAddress() },
+      )
     }
 
-    const { provenTx, ciphertext } = await this.proveAndExtractCiphertext(interaction, authwit)
+    const { provenTx, ciphertext } = await this.proveAndExtractCiphertext(
+      interaction,
+      authwit,
+      depositCapsules,
+    )
 
     // send the transaction
     const sentTx = provenTx.send()
@@ -495,8 +558,12 @@ export class PaylinkService extends ServiceBase {
   public async proveAndExtractCiphertext(
     interaction: ContractFunctionInteraction,
     authWitness: AuthWitness,
+    capsules?: Capsule[],
   ): Promise<{ provenTx: ProvenTx; ciphertext: Fr[] }> {
-    const executionPayload = await interaction.request({ authWitnesses: [authWitness] })
+    const executionPayload = await interaction.request({
+      authWitnesses: [authWitness],
+      ...(capsules ? { capsules } : {}),
+    })
 
     // TODO: thought we made this part of the wallet?
     const gasSettings = GasSettings.default({

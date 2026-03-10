@@ -14,8 +14,7 @@ import AutoShielderContractArtifactJson from '../../artifacts/target/auto_shield
 import EcdsaK256ModuleContractArtifactJson from '../../artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json' with { type: 'json' };
 import EmailRegistryContractArtifactJson from '../../artifacts/target/email_registry/email_registry-EmailRegistry.json' with { type: 'json' };
 import IdentityRegistryContractArtifactJson from '../../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json' with { type: 'json' };
-import TokenContractArtifactJson from '../../artifacts/target/wonderland_token/token_contract-Token.json' with { type: 'json' };
-import DripperContractArtifactJson from '../../artifacts/target/dripper/dripper-Dripper.json' with { type: 'json' };
+import ObsidionTokenContractArtifactJson from '../../artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json' with { type: 'json' };
 import SendToEmailContractArtifactJson from '../../artifacts/target/send_to_email/send_to_email-SendToEmail.json' with { type: 'json' };
 import SponsorFPCContractArtifactJson from '../../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json' with { type: 'json' };
 import FPCContractArtifactJson from '../../artifacts/target/fpc_contract/fpc_contract-FPC.json' with { type: 'json' };
@@ -147,20 +146,11 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   ) {
     // if (options?.useLocalArtifactForToken) {
     //   console.log("using local artifact for token")
-      artifactJson = TokenContractArtifactJson
+      artifactJson = ObsidionTokenContractArtifactJson
     // } else {
       // return (await import(`@defi-wonderland/aztec-standards/current/artifacts/Token.js`))
       //   .TokenContractArtifact as ContractArtifact
       // return TokenContractArtifact as ContractArtifact
-    // }
-  }
-  if (contract === DEFAULT_CONTRACTS.tokenDripper) {
-    // if (options?.useLocalArtifactForToken) {
-      artifactJson = DripperContractArtifactJson
-    // } else {
-      // return (await import(`@defi-wonderland/aztec-standards/current/artifacts/Dripper.js`))
-      //   .DripperContractArtifact as ContractArtifact
-      // return DripperContractArtifact as ContractArtifact
     // }
   }
   if (contract === DEFAULT_CONTRACTS.sendToEmail) {

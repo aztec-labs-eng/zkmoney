@@ -13,6 +13,7 @@ import { TxReceipt } from "@aztec/aztec.js/tx"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ContractBase } from "@aztec/aztec.js/contracts"
+import { Capsule } from "@aztec/stdlib/tx"
 import assert from "assert"
 
 //THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
@@ -83,14 +84,20 @@ export class PayToEmailService extends ServiceBase implements ClaimService {
 
     const email = options?.email
 
-    // TODO: Would this not use the token service?
+    const noteRandomness = Fr.random()
+    const tokenAddress = AztecAddress.fromString(asset.address)
+    const capsuleData = Array.from({ length: 16 }, () => Fr.ZERO)
+    capsuleData[3] = noteRandomness
+    const transferCapsule = new Capsule(tokenAddress, noteRandomness, capsuleData)
+    sendOptions.capsules = [...(sendOptions.capsules ?? []), transferCapsule]
 
     const initFn = async () => {
       const interaction = tokenContract.methods.transfer_private_to_private(
         this.sender.getAddress(),
         AztecAddress.fromString(recipientAddress),
         sendAmount,
-        0,
+        noteRandomness,
+        0, // nonce
       )
       return { interaction, email }
     }
@@ -113,13 +120,16 @@ export class PayToEmailService extends ServiceBase implements ClaimService {
     contractInstance: ContractBase,
     proof: EncodedJwtInput,
     recipient: Account,
-    options?: MethodOptions,
+    options?: MethodOptions<{ capsules?: Capsule[] }>,
   ): Promise<PayToEmailClaimTransactionResult> {
     this.emitInit()
 
     assert(contractInstance, "Contract instance does not have a claim method")
 
     const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
+    if (options?.capsules?.length) {
+      sendOptions.capsules = [...(sendOptions.capsules ?? []), ...options.capsules]
+    }
 
     const initFn = async () => {
       const interaction = contractInstance.methods.claim!(proof)

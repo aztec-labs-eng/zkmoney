@@ -20,8 +20,6 @@ import {
   SENDER_ACCOUNT_INDEX,
   setupAdditionalPXE,
   setupTest,
-  PAYLINK_SERVICE_URL,
-  MINT_AMOUNT,
   restoreFetch,
   createJwtPayload,
   setupJwtMocking,
@@ -31,13 +29,13 @@ import {
 } from "../../utils"
 import { patchAndCompilePaylinkEmail } from "../../utils/patchPaylinkEmail"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, Visibility } from "../../../src"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
+import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { PaylinkStorageClient } from "../../../src/services/paylink/PaylinkStorageClient"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
+import { Contract } from "@aztec/aztec.js/contracts"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { EmailRegistryService } from "../../../src/services/EmailRegistryService"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -63,7 +61,6 @@ describe("PaylinkEmail: failure cases", () => {
   let tokenService: TokenService
   let node: AztecNode
   let paylinkService: PaylinkService
-  let paylinkStorageClient: PaylinkStorageClient
   let emailRegistryAddress: AztecAddress
   let receiverWallet: ObsidionWalletTest
   let receiverTokenService: TokenService
@@ -125,14 +122,29 @@ describe("PaylinkEmail: failure cases", () => {
     wrongEmailJwt = genJwt(wrongEmailPayload, keyPairs[0])
 
     tokenService = await TokenService.create(wallet, senderAccount)
+    const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
+
+    // Deploy bridge first (it will be the minter)
+    const bridge = await bridgeService.deployBridge(
+      senderAccount.getAddress(),
+      EthAddress.ZERO,
+      0n,
+      { deployerAccount: senderAccount },
+    )
 
     const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
-      minter: senderAccount.getAddress(),
+      minter: bridge.address,
       deployerAccount: senderAccount,
     })
     token = tokenContract.address
     tokenArtifact = await contractService.getArtifactForContract("USDC")
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
+
+    // Set token on bridge
+    const bridgeArtifact = await contractService.getArtifactForContract("obsidionTokenBridge")
+    const bridgeContract = Contract.at(bridge.address, bridgeArtifact, wallet)
+    const bridgeSendOpts = await wallet.getDefaultSendOptions(senderAccount.getAddress())
+    await bridgeContract.methods.set_token(tokenContract.address).send(bridgeSendOpts)
 
     // Deploy email registry
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
@@ -165,8 +177,6 @@ describe("PaylinkEmail: failure cases", () => {
     )
     contractService.overrideArtifact(DEFAULT_CONTRACTS.paylinkEmail, freshArtifact)
 
-    paylinkStorageClient = new PaylinkStorageClient(PAYLINK_SERVICE_URL)
-
     await wallet.setAccounts([senderAccount])
 
     paylinkService = new PaylinkService(
@@ -175,7 +185,7 @@ describe("PaylinkEmail: failure cases", () => {
       tokenService,
       contractService,
       emailRegistryAddress,
-      paylinkStorageClient,
+      undefined as any,
     )
 
     // Receiver PXE
@@ -201,14 +211,11 @@ describe("PaylinkEmail: failure cases", () => {
       emailRegistryAddress,
     )
 
-    // Mint tokens for sender
-    const mint = await tokenService.mintToken(
-      senderAccount.getAddress(),
-      MINT_AMOUNT.toString(),
-      Visibility.PRIVATE,
-      { userAccount: senderAccount, useRawAmount: true },
-    )
-    await mint.txPromise
+    // Mint tokens for the sender via bridge drip (human-readable amount)
+    const dripTx = await bridgeService.dripToken("1000", {
+      userAccount: senderAccount,
+    })
+    await dripTx.txPromise
   }, 600_000)
 
   afterAll(() => {
@@ -440,14 +447,14 @@ describe("PaylinkEmail: failure cases", () => {
       { email: recipientEmail },
     )
 
-    // Claim window is currently open
+    // Claim window is currently open (from_claimable well in the past)
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
         hash: commitment,
         token: token,
         registry_address: emailRegistryAddress,
-        from_claimable: BigInt(Math.floor(Date.now() / 1000)),
+        from_claimable: 0n,
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,

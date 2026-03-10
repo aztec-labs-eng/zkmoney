@@ -60,9 +60,11 @@ pub contract ObsidionToken {
         private_balances: Owned<BalanceSetReceipt<Context>, Context>,
         /// Permissioned minter (expected to be the token bridge).
         minter: PublicImmutable<AztecAddress, Context>,
+        /// Admin address for future escape-hatch methods.
+        admin: PublicImmutable<AztecAddress, Context>,
     }
 
-    /// Minimal constructor with a permissioned minter.
+    /// Constructor with a permissioned minter and admin.
     #[external("public")]
     #[initializer]
     fn constructor_with_minter(
@@ -70,11 +72,13 @@ pub contract ObsidionToken {
         symbol: str<31>,
         decimals: u8,
         minter: AztecAddress,
+        admin: AztecAddress,
     ) {
         self.storage.name.initialize(FieldCompressedString::from_string(name));
         self.storage.symbol.initialize(FieldCompressedString::from_string(symbol));
         self.storage.decimals.initialize(decimals);
         self.storage.minter.initialize(minter);
+        self.storage.admin.initialize(admin);
     }
 
     /** ==========================================================

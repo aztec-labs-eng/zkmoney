@@ -147,6 +147,7 @@ describe("AttestedLedger integration (on-chain)", () => {
       "OBT",
       9,
       senderAddress,
+      senderAddress,
     )
     token = (await deployment.send({
       from: senderAddress,

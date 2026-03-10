@@ -188,9 +188,13 @@ export class ServiceBase extends EventEmitter {
           this.emitProveAndSend()
           const init = await initFn()
 
-          // Profile if requested
+          // Profile if requested (capsules from sendOptions must also be available during simulation)
           if (options?.profile && options.sendOptions?.from) {
-            await this.profileInteraction(init.interaction, { from: options.sendOptions.from })
+            const capsules = options.sendOptions?.capsules
+            const interactionToProfile = capsules?.length
+              ? init.interaction.with({ capsules })
+              : init.interaction
+            await this.profileInteraction(interactionToProfile, { from: options.sendOptions.from })
           }
 
           // Send the transaction (sendOptions must be provided by the service method)

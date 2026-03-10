@@ -8,6 +8,7 @@ import { ParsedHashingData } from "../../twitter/att_verifier_parsing/src/types.
 import { AttestationFile } from "../../twitter/att_verifier_parsing/src/index.js"
 import { ProofResult } from "@zkpassport/utils/dist/esm/index.js"
 import type { MethodOptions } from "../ServiceBase.js"
+import { Capsule } from "@aztec/stdlib/tx"
 
 /**
  * Shared interface for all paylink claim services (email, zkPassport, twitter).
@@ -18,7 +19,7 @@ export interface ClaimService {
     contractInstance: ContractBase,
     proof: unknown,
     recipient: Account,
-    options?: MethodOptions,
+    options?: MethodOptions<{ capsules?: Capsule[] }>,
   ): Promise<ClaimTransactionResult>
   contractAddress?: AztecAddress
 }

@@ -109,6 +109,7 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
       "OBB",
       9,
       senderAddress,
+      senderAddress,
     )
     obsidionToken = await oDeploy.send(sendOpts)
 

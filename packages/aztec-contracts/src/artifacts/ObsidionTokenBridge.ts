@@ -116,6 +116,9 @@ token: {
     /** constructor(admin: struct, portal: struct, l1_chain_id: field) */
     constructor: ((admin: AztecAddressLike, portal: EthAddressLike, l1_chain_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** drip_to_private(amount: integer) */
+    drip_to_private: ((amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** exit_to_l1_private(l1_recipient: struct, amount: integer, authwit_nonce: field) */
     exit_to_l1_private: ((l1_recipient: EthAddressLike, amount: (bigint | number), authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
