@@ -10,7 +10,7 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import { BlockNumber } from "@aztec/foundation/branded-types"
 import { createPublicClient, http, parseAbiItem, type Chain, type PublicClient } from "viem"
 
-import { ObsidionTokenContract } from "../../artifacts/ObsidionToken.js"
+import { ObsidionTokenContract } from "../artifacts/index.js"
 import {
   decodeReceiptFromFields,
   decodeSenderChangeFromFields,
@@ -80,6 +80,11 @@ export class PxeDataSource implements NoteLogSource {
   ) {}
 
   async getNotes(filter: { token: AztecAddress; scope: AztecAddress }): Promise<NoteFacts[]> {
+    // Ensure PXE has discovered notes from on-chain logs before querying.
+    // In v4, note discovery only runs via sync_state before contract function executions,
+    // so direct NoteStore reads would miss recently created notes without this.
+    await (this.pxe as any).syncContractNotes(filter.token, [filter.scope])
+
     const activeNotes = await this.noteStore.getNotes(
       {
         contractAddress: filter.token,

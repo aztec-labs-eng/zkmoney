@@ -10,14 +10,14 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import { foundry } from "viem/chains"
 
-import { PxeDataSource, L1DataSource } from "../../src/appAttest/localLedger/dataSource.js"
-import { LocalLedgerDb } from "../../src/appAttest/localLedger/LocalLedgerDb.js"
+import { PxeDataSource, L1DataSource } from "../../src/attestedLedger/dataSource.js"
+import { AttestedLedger } from "../../src/attestedLedger/attestedLedger.js"
 import {
   AuthoritativeStatus,
   NoteLiveness,
   ProvenanceType,
   type DepositRecord,
-} from "../../src/appAttest/localLedger/types.js"
+} from "../../src/attestedLedger/types.js"
 import { CrossChainTestHarness } from "../aztec/cross_chain_test_harness.js"
 import { setupTest } from "../utils/helper.js"
 import { TIMEOUT, L1_RPC_URL } from "../utils/constants.js"
@@ -164,7 +164,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
     "annotates deposit note via upsertDeposit + markNoteAuthoritativeDeposit",
     async () => {
       const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-      const db = new LocalLedgerDb(store, noteSource, {
+      const db = new AttestedLedger(store, noteSource, {
         scope: ownerAddress,
         token: harness.l2Token.address,
       })
@@ -227,7 +227,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
       const freshStore = await AztecIndexedDBStore.open(logger, "rehydrate-deposit", true)
       try {
         const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-        const db = new LocalLedgerDb(freshStore, noteSource, {
+        const db = new AttestedLedger(freshStore, noteSource, {
           scope: ownerAddress,
           token: harness.l2Token.address,
         })
@@ -265,7 +265,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
     // 6. linkDepositToClaimTx throws for unknown key
     it("linkDepositToClaimTx throws for non-existent deposit key", async () => {
       const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-      const db = new LocalLedgerDb(store, noteSource, {
+      const db = new AttestedLedger(store, noteSource, {
         scope: ownerAddress,
         token: harness.l2Token.address,
       })
@@ -281,7 +281,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
       "rehydrateDepositNotes is idempotent (second run matches nothing)",
       async () => {
         const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-        const db = new LocalLedgerDb(store, noteSource, {
+        const db = new AttestedLedger(store, noteSource, {
           scope: ownerAddress,
           token: harness.l2Token.address,
         })
@@ -310,7 +310,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
         const freshStore = await AztecIndexedDBStore.open(logger, "rehydrate-unclaimed", true)
         try {
           const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-          const db = new LocalLedgerDb(freshStore, noteSource, {
+          const db = new AttestedLedger(freshStore, noteSource, {
             scope: ownerAddress,
             token: harness.l2Token.address,
           })
@@ -344,7 +344,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
         const freshStore = await AztecIndexedDBStore.open(logger, "rehydrate-dup-real", true)
         try {
           const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-          const db = new LocalLedgerDb(freshStore, noteSource, {
+          const db = new AttestedLedger(freshStore, noteSource, {
             scope: ownerAddress,
             token: harness.l2Token.address,
           })
@@ -376,7 +376,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
         const freshStore = await AztecIndexedDBStore.open(logger, "bogus-dkey", true)
         try {
           const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-          const db = new LocalLedgerDb(freshStore, noteSource, {
+          const db = new AttestedLedger(freshStore, noteSource, {
             scope: ownerAddress,
             token: harness.l2Token.address,
           })

@@ -452,7 +452,7 @@ describe("TokenService", () => {
   describe("Additional coverage tests", () => {
     it("should handle error when getting balance for undeployed token", async () => {
       // Create a TokenService for a token that hasn't been deployed
-      const tempService = await TokenService.create(wallet, userAccount, "WBTC")
+      const tempService = await TokenService.create(wallet, userAccount, "WETH")
 
       // Test error handling in getBalance — no contract exists for WBTC
       try {
@@ -475,7 +475,7 @@ describe("TokenService", () => {
 
     it("should handle errors when fetching token information for undeployed token", async () => {
       // Create a service for a token that doesn't exist
-      const tempService = await TokenService.create(wallet, userAccount, "WBTC")
+      const tempService = await TokenService.create(wallet, userAccount, "WETH")
 
       // We expect this to throw since the contract doesn't exist
       try {

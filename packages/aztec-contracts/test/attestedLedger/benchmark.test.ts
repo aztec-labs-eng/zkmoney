@@ -22,7 +22,7 @@ import {
   buildReceiptPayload,
   buildSenderChangePayload,
   type P256Signer,
-} from "../../src/appAttest/localLedger/receiptCrypto.js"
+} from "../../src/attestedLedger/receiptCrypto.js"
 import { profile } from "../utils/profiler.js"
 import { setupTest } from "../utils/helper.js"
 import { TIMEOUT } from "../utils/constants.js"

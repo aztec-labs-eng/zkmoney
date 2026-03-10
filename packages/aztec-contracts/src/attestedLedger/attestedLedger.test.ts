@@ -6,7 +6,7 @@ import { AztecIndexedDBStore } from "@aztec/kv-store/indexeddb"
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
-import { LocalLedgerDb } from "./LocalLedgerDb.js"
+import { AttestedLedger } from "./attestedLedger.js"
 import { FakeDataSource } from "./dataSource.js"
 import {
   buildReceiptPayload,
@@ -127,12 +127,12 @@ function makeNote(overrides?: Partial<NoteFacts>): NoteFacts {
 describe("LocalLedgerDb", () => {
   let store: AztecIndexedDBStore
   let noteSource: FakeDataSource
-  let db: LocalLedgerDb
+  let ledger: AttestedLedger
 
   beforeEach(async () => {
     store = await AztecIndexedDBStore.open(logger, undefined, true)
     noteSource = new FakeDataSource()
-    db = new LocalLedgerDb(store, noteSource)
+    ledger = new AttestedLedger(store, noteSource)
   })
 
   afterEach(async () => {
@@ -155,7 +155,7 @@ describe("LocalLedgerDb", () => {
     })
     noteSource.addNote(note)
 
-    const before = await db.computeBalances()
+    const before = await ledger.computeBalances()
     expect(before.uxSpendable).toBe(500n)
     expect(before.authoritativeSpendable).toBe(0n)
 
@@ -166,14 +166,14 @@ describe("LocalLedgerDb", () => {
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
-    await db.upsertReceipt(receipt)
-    await db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })
+    await ledger.upsertReceipt(receipt)
+    await ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })
 
-    const after = await db.computeBalances()
+    const after = await ledger.computeBalances()
     expect(after.uxSpendable).toBe(500n)
     expect(after.authoritativeSpendable).toBe(500n)
 
-    const annotation = await db.getAnnotation(noteHashInner.toString())
+    const annotation = await ledger.getAnnotation(noteHashInner.toString())
     expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
     expect(annotation?.provenanceType).toBe(ProvenanceType.Receipt)
   })
@@ -215,12 +215,12 @@ describe("LocalLedgerDb", () => {
       verificationStatus: VerificationStatus.Pending,
     }
 
-    await db.upsertReceipt(receipt)
+    await ledger.upsertReceipt(receipt)
     await expect(
-      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
     ).rejects.toThrow("ECDSA P256 signature verification failed")
 
-    const balances = await db.computeBalances()
+    const balances = await ledger.computeBalances()
     expect(balances.authoritativeSpendable).toBe(0n)
   })
 
@@ -243,10 +243,10 @@ describe("LocalLedgerDb", () => {
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
-    await db.upsertReceipt(receipt)
+    await ledger.upsertReceipt(receipt)
 
     await expect(
-      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
     ).rejects.toThrow("Receipt not found")
   })
 
@@ -254,13 +254,13 @@ describe("LocalLedgerDb", () => {
     const note = makeNote({ amount: 1000n })
     noteSource.addNote(note)
 
-    await db.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
+    await ledger.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
 
-    const annotation = await db.getAnnotation(note.noteHashInner)
+    const annotation = await ledger.getAnnotation(note.noteHashInner)
     expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
     expect(annotation?.provenanceType).toBe(ProvenanceType.Deposit)
 
-    const balances = await db.computeBalances()
+    const balances = await ledger.computeBalances()
     expect(balances.uxSpendable).toBe(1000n)
     expect(balances.authoritativeSpendable).toBe(1000n)
   })
@@ -277,10 +277,10 @@ describe("LocalLedgerDb", () => {
       publicKey: sender.publicKey,
     })
 
-    await db.upsertReceipt(receipt)
-    await db.upsertReceipt(receipt)
+    await ledger.upsertReceipt(receipt)
+    await ledger.upsertReceipt(receipt)
 
-    const stored = await db.getReceipt(noteHashInner.toString())
+    const stored = await ledger.getReceipt(noteHashInner.toString())
     expect(stored).toBeDefined()
     expect(stored!.noteHashInner).toBe(noteHashInner.toString())
   })
@@ -291,16 +291,16 @@ describe("LocalLedgerDb", () => {
     noteSource.addNote(note1)
     noteSource.addNote(note2)
 
-    await db.markNoteAuthoritativeDeposit({ noteHashInner: note1.noteHashInner })
-    await db.markNoteAuthoritativeDeposit({ noteHashInner: note2.noteHashInner })
+    await ledger.markNoteAuthoritativeDeposit({ noteHashInner: note1.noteHashInner })
+    await ledger.markNoteAuthoritativeDeposit({ noteHashInner: note2.noteHashInner })
 
-    const before = await db.computeBalances()
+    const before = await ledger.computeBalances()
     expect(before.uxSpendable).toBe(1000n)
     expect(before.authoritativeSpendable).toBe(1000n)
 
     noteSource.nullifyNote(note1.siloedNullifier)
 
-    const after = await db.computeBalances()
+    const after = await ledger.computeBalances()
     expect(after.uxSpendable).toBe(600n)
     expect(after.authoritativeSpendable).toBe(600n)
   })
@@ -311,9 +311,9 @@ describe("LocalLedgerDb", () => {
     noteSource.addNote(annotated)
     noteSource.addNote(unannotated)
 
-    await db.markNoteAuthoritativeDeposit({ noteHashInner: annotated.noteHashInner })
+    await ledger.markNoteAuthoritativeDeposit({ noteHashInner: annotated.noteHashInner })
 
-    const balances = await db.computeBalances()
+    const balances = await ledger.computeBalances()
     expect(balances.uxSpendable).toBe(1000n)
     expect(balances.authoritativeSpendable).toBe(300n)
   })
@@ -339,7 +339,7 @@ describe("LocalLedgerDb", () => {
       publicKey: sender.publicKey,
     })
 
-    const scopedDb = new LocalLedgerDb(store, noteSource, {
+    const scopedDb = new AttestedLedger(store, noteSource, {
       recipientUserId: myUserId.toString(),
     })
     await scopedDb.upsertReceipt(receipt)
@@ -366,10 +366,10 @@ describe("LocalLedgerDb", () => {
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
-    await db.upsertReceipt(receipt)
+    await ledger.upsertReceipt(receipt)
 
     await expect(
-      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
     ).rejects.toThrow("Amount mismatch")
   })
 
@@ -409,10 +409,10 @@ describe("LocalLedgerDb", () => {
       verificationStatus: VerificationStatus.Pending,
     }
 
-    await db.upsertReceipt(receipt)
+    await ledger.upsertReceipt(receipt)
 
     await expect(
-      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
     ).rejects.toThrow("pubkey ↔ senderKeyHash consistency check failed")
   })
 
@@ -421,13 +421,13 @@ describe("LocalLedgerDb", () => {
     noteSource.addNote(note)
 
     await expect(
-      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
     ).rejects.toThrow("Receipt not found")
   })
 
   it("throws when note does not exist in NoteSource", async () => {
     await expect(
-      db.markNoteAuthoritativeByReceipt({ noteHashInner: "0xnonexistent" }),
+      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: "0xnonexistent" }),
     ).rejects.toThrow("Note not found in NoteSource")
   })
 
@@ -442,7 +442,7 @@ describe("LocalLedgerDb", () => {
     })
     noteSource.addNote(note)
 
-    await db.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
+    await ledger.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
 
     const receipt = await buildSignedReceipt({
       noteHashInner,
@@ -451,10 +451,10 @@ describe("LocalLedgerDb", () => {
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
-    await db.upsertReceipt(receipt)
+    await ledger.upsertReceipt(receipt)
 
     await expect(
-      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
     ).rejects.toThrow("Note already annotated")
   })
 
@@ -476,12 +476,12 @@ describe("LocalLedgerDb", () => {
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
-    await db.upsertReceipt(receipt)
+    await ledger.upsertReceipt(receipt)
 
-    await db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })
+    await ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })
 
     await expect(
-      db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
     ).resolves.toBeUndefined()
   })
 
@@ -492,9 +492,9 @@ describe("LocalLedgerDb", () => {
     noteSource.addNote(note1)
     noteSource.addNote(note2)
 
-    await db.markNoteAuthoritativeDeposit({ noteHashInner: note1.noteHashInner })
+    await ledger.markNoteAuthoritativeDeposit({ noteHashInner: note1.noteHashInner })
 
-    const balances = await db.computeBalances()
+    const balances = await ledger.computeBalances()
     expect(balances.uxSpendable).toBe(1000n)
     expect(balances.authoritativeSpendable).toBe(500n)
   })
@@ -509,16 +509,16 @@ describe("LocalLedgerDb", () => {
     noteSource.addNote(noteA)
     noteSource.addNote(noteB)
 
-    await db.markNoteAuthoritativeDeposit({ noteHashInner: noteA.noteHashInner })
-    await db.markNoteAuthoritativeDeposit({ noteHashInner: noteB.noteHashInner })
+    await ledger.markNoteAuthoritativeDeposit({ noteHashInner: noteA.noteHashInner })
+    await ledger.markNoteAuthoritativeDeposit({ noteHashInner: noteB.noteHashInner })
 
-    expect(await db.getAnnotation(noteA.noteHashInner)).toBeDefined()
-    expect(await db.getAnnotation(noteB.noteHashInner)).toBeDefined()
+    expect(await ledger.getAnnotation(noteA.noteHashInner)).toBeDefined()
+    expect(await ledger.getAnnotation(noteB.noteHashInner)).toBeDefined()
 
-    await db.rollbackToBlock(7)
+    await ledger.rollbackToBlock(7)
 
-    expect(await db.getAnnotation(noteA.noteHashInner)).toBeDefined()
-    expect(await db.getAnnotation(noteB.noteHashInner)).toBeUndefined()
+    expect(await ledger.getAnnotation(noteA.noteHashInner)).toBeDefined()
+    expect(await ledger.getAnnotation(noteB.noteHashInner)).toBeUndefined()
   })
 
   it("re-annotation succeeds after rollback + note reappears at new index", async () => {
@@ -540,15 +540,15 @@ describe("LocalLedgerDb", () => {
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
-    await db.upsertReceipt(receipt)
-    await db.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })
+    await ledger.upsertReceipt(receipt)
+    await ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })
 
-    expect(await db.getAnnotation(noteHashInner.toString())).toBeDefined()
+    expect(await ledger.getAnnotation(noteHashInner.toString())).toBeDefined()
 
     noteSource.removeNote(note.siloedNullifier)
-    await db.rollbackToBlock(7)
+    await ledger.rollbackToBlock(7)
 
-    expect(await db.getAnnotation(noteHashInner.toString())).toBeUndefined()
+    expect(await ledger.getAnnotation(noteHashInner.toString())).toBeUndefined()
 
     const reappearedNote = makeNote({
       noteHashInner: noteHashInner.toString(),
@@ -557,9 +557,9 @@ describe("LocalLedgerDb", () => {
     })
     noteSource.addNote(reappearedNote)
 
-    await db.markNoteAuthoritativeByReceipt({ noteHashInner: reappearedNote.noteHashInner })
+    await ledger.markNoteAuthoritativeByReceipt({ noteHashInner: reappearedNote.noteHashInner })
 
-    const ann = await db.getAnnotation(noteHashInner.toString())
+    const ann = await ledger.getAnnotation(noteHashInner.toString())
     expect(ann?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
     expect(ann?.decidedAtL2Block).toBe(9)
   })
@@ -572,23 +572,23 @@ describe("LocalLedgerDb", () => {
     noteSource.addNote(noteB)
     noteSource.addNote(noteC)
 
-    await db.markNoteAuthoritativeDeposit({ noteHashInner: noteA.noteHashInner })
-    await db.markNoteAuthoritativeDeposit({ noteHashInner: noteB.noteHashInner })
-    await db.markNoteAuthoritativeDeposit({ noteHashInner: noteC.noteHashInner })
+    await ledger.markNoteAuthoritativeDeposit({ noteHashInner: noteA.noteHashInner })
+    await ledger.markNoteAuthoritativeDeposit({ noteHashInner: noteB.noteHashInner })
+    await ledger.markNoteAuthoritativeDeposit({ noteHashInner: noteC.noteHashInner })
 
     noteSource.simulateReorg(7)
-    await db.rollbackToBlock(7)
+    await ledger.rollbackToBlock(7)
 
-    expect(await db.getAnnotation(noteA.noteHashInner)).toBeDefined()
-    expect(await db.getAnnotation(noteB.noteHashInner)).toBeUndefined()
-    expect(await db.getAnnotation(noteC.noteHashInner)).toBeUndefined()
+    expect(await ledger.getAnnotation(noteA.noteHashInner)).toBeDefined()
+    expect(await ledger.getAnnotation(noteB.noteHashInner)).toBeUndefined()
+    expect(await ledger.getAnnotation(noteC.noteHashInner)).toBeUndefined()
 
     noteSource.simulateReorg(4)
-    await db.rollbackToBlock(4)
+    await ledger.rollbackToBlock(4)
 
-    expect(await db.getAnnotation(noteA.noteHashInner)).toBeDefined()
+    expect(await ledger.getAnnotation(noteA.noteHashInner)).toBeDefined()
 
-    const bal = await db.computeBalances()
+    const bal = await ledger.computeBalances()
     expect(bal.uxSpendable).toBe(100n)
     expect(bal.authoritativeSpendable).toBe(100n)
   })
@@ -596,21 +596,21 @@ describe("LocalLedgerDb", () => {
   it("un-nullified note retains its annotation after reorg", async () => {
     const note = makeNote({ amount: 500n, l2BlockNumber: 3 })
     noteSource.addNote(note)
-    await db.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
+    await ledger.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
 
     noteSource.nullifyNote(note.siloedNullifier)
 
-    const midBal = await db.computeBalances()
+    const midBal = await ledger.computeBalances()
     expect(midBal.authoritativeSpendable).toBe(0n)
 
     noteSource.reactivateNote(note.siloedNullifier)
-    await db.rollbackToBlock(5)
+    await ledger.rollbackToBlock(5)
 
-    const ann = await db.getAnnotation(note.noteHashInner)
+    const ann = await ledger.getAnnotation(note.noteHashInner)
     expect(ann).toBeDefined()
     expect(ann!.decidedAtL2Block).toBe(3)
 
-    const bal = await db.computeBalances()
+    const bal = await ledger.computeBalances()
     expect(bal.uxSpendable).toBe(500n)
     expect(bal.authoritativeSpendable).toBe(500n)
   })
@@ -623,7 +623,7 @@ describe("LocalLedgerDb", () => {
       l2BlockNumber: 6,
     })
     noteSource.addNote(note)
-    await db.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
+    await ledger.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
 
     noteSource.removeNote(note.siloedNullifier)
     const reappeared = makeNote({
@@ -633,7 +633,7 @@ describe("LocalLedgerDb", () => {
     })
     noteSource.addNote(reappeared)
 
-    const bal = await db.computeBalances()
+    const bal = await ledger.computeBalances()
     expect(bal.uxSpendable).toBe(777n)
     expect(bal.authoritativeSpendable).toBe(777n)
   })
@@ -648,11 +648,11 @@ describe("LocalLedgerDb", () => {
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
-    await db.upsertReceipt(receipt)
+    await ledger.upsertReceipt(receipt)
 
-    await db.rollbackToBlock(0)
+    await ledger.rollbackToBlock(0)
 
-    const stored = await db.getReceipt(noteHashInner.toString())
+    const stored = await ledger.getReceipt(noteHashInner.toString())
     expect(stored).toBeDefined()
     expect(stored!.noteHashInner).toBe(noteHashInner.toString())
   })
@@ -683,14 +683,14 @@ describe("LocalLedgerDb", () => {
         publicKey: sender.publicKey,
       })
 
-      const result = await db.markChangeNoteAuthoritativeBySenderChangeEvent({
+      const result = await ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
         decoded,
         meta: { txHash },
       })
 
       expect(result).toBeDefined()
 
-      const annotation = await db.getAnnotation(changeNote.noteHashInner)
+      const annotation = await ledger.getAnnotation(changeNote.noteHashInner)
       expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
       expect(annotation?.provenanceType).toBe(ProvenanceType.ChangeDerived)
     })
@@ -724,15 +724,15 @@ describe("LocalLedgerDb", () => {
         publicKey: sender.publicKey,
       })
 
-      const result = await db.markChangeNoteAuthoritativeBySenderChangeEvent({
+      const result = await ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
         decoded,
         meta: { txHash },
       })
 
       expect(result).toBeDefined()
 
-      expect(await db.getAnnotation(note1.noteHashInner)).toBeUndefined()
-      expect(await db.getAnnotation(note2.noteHashInner)).toBeDefined()
+      expect(await ledger.getAnnotation(note1.noteHashInner)).toBeUndefined()
+      expect(await ledger.getAnnotation(note2.noteHashInner)).toBeDefined()
     })
 
     it("rejects sender-change event with invalid signature", async () => {
@@ -759,7 +759,7 @@ describe("LocalLedgerDb", () => {
       })
 
       await expect(
-        db.markChangeNoteAuthoritativeBySenderChangeEvent({
+        ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
           decoded,
           meta: { txHash },
         }),
@@ -778,7 +778,7 @@ describe("LocalLedgerDb", () => {
         publicKey: sender.publicKey,
       })
 
-      const result = await db.markChangeNoteAuthoritativeBySenderChangeEvent({
+      const result = await ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
         decoded,
         meta: { txHash: Fr.random().toString() },
       })
@@ -807,9 +807,9 @@ describe("LocalLedgerDb", () => {
         publicKey: sender.publicKey,
       })
 
-      await db.markChangeNoteAuthoritativeBySenderChangeEvent({ decoded, meta: { txHash } })
+      await ledger.markChangeNoteAuthoritativeBySenderChangeEvent({ decoded, meta: { txHash } })
 
-      const result2 = await db.markChangeNoteAuthoritativeBySenderChangeEvent({
+      const result2 = await ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
         decoded,
         meta: { txHash },
       })
@@ -859,7 +859,7 @@ describe("LocalLedgerDb", () => {
         publicKey: sender.publicKey,
       })
 
-      const result = await db.rehydrateSenderChangeNotes({
+      const result = await ledger.rehydrateSenderChangeNotes({
         events: [
           { decoded: event1, meta: { txHash: txHash1, l2BlockNumber: 5 } },
           { decoded: event2, meta: { txHash: txHash2, l2BlockNumber: 6 } },
@@ -870,8 +870,8 @@ describe("LocalLedgerDb", () => {
       expect(result.pending).toBe(0)
       expect(result.failed).toBe(0)
 
-      expect(await db.getAnnotation(note1.noteHashInner)).toBeDefined()
-      expect(await db.getAnnotation(note2.noteHashInner)).toBeDefined()
+      expect(await ledger.getAnnotation(note1.noteHashInner)).toBeDefined()
+      expect(await ledger.getAnnotation(note2.noteHashInner)).toBeDefined()
     })
 
     it("counts events as pending when notes haven't synced yet", async () => {
@@ -884,7 +884,7 @@ describe("LocalLedgerDb", () => {
         publicKey: sender.publicKey,
       })
 
-      const result = await db.rehydrateSenderChangeNotes({
+      const result = await ledger.rehydrateSenderChangeNotes({
         events: [{ decoded, meta: { txHash: Fr.random().toString(), l2BlockNumber: 5 } }],
       })
 
@@ -914,7 +914,7 @@ describe("LocalLedgerDb", () => {
         publicKey: sender.publicKey,
       })
 
-      const result = await db.rehydrateSenderChangeNotes({
+      const result = await ledger.rehydrateSenderChangeNotes({
         events: [{ decoded, meta: { txHash, l2BlockNumber: 5 } }],
       })
 
@@ -957,7 +957,7 @@ describe("LocalLedgerDb", () => {
       })
 
       await expect(
-        db.auditTxConservation({
+        ledger.auditTxConservation({
           txHash,
           senderEvents: [{ decoded }],
           txNullifiers: [inputNullifier],
@@ -993,7 +993,7 @@ describe("LocalLedgerDb", () => {
       })
 
       await expect(
-        db.auditTxConservation({
+        ledger.auditTxConservation({
           txHash,
           senderEvents: [{ decoded }],
           txNullifiers: [inputNullifier],

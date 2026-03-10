@@ -1,5 +1,4 @@
 use aztec::macros::aztec;
-
 mod notes;
 mod balance_set_receipt;
 mod note_with_randomness;
@@ -18,7 +17,6 @@ pub contract ObsidionToken {
         state_vars::{Owned, PublicImmutable},
         oracle::logging::debug_log_format,
     };
-
 
     use crate::balance_set_receipt::BalanceSetReceipt;
 
@@ -172,6 +170,8 @@ pub contract ObsidionToken {
         _validate_from_private::<3>(self.context, from);
 
         self.internal._decrease_private_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
+
+        // TODO: mint logs for sender change note
     }
 
     /** ==========================================================

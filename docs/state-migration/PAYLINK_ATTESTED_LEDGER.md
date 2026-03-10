@@ -1,8 +1,8 @@
-# Paylink → Local Ledger Provenance (Log-Based Receipts)
+# Paylink → Attested Ledger Provenance (Log-Based Receipts)
 
-Last updated: 2026-02-27
+Last updated: 2026-03-10
 
-> **Scope**: How to make notes produced by paylink interactions **authoritative** in the Local Ledger DB,
+> **Scope**: How to make notes produced by paylink interactions **authoritative** in the Attested Ledger,
 > **without relying on the paylink link blob** (i.e. receipts are recoverable from chain after a full
 > reload / link server outage).
 >
@@ -14,7 +14,7 @@ Last updated: 2026-02-27
 ## TL;DR
 
 Paylinks need **chain-recoverable provenance** so a wallet can rebuild “authoritative balance” after a
-full Local Ledger wipe or paylink backend outage. The key constraint is that paylink escrows are
+full Attested Ledger wipe or paylink backend outage. The key constraint is that paylink escrows are
 **bearer-readable**: anyone with the link secret can locate the paylink instance and decrypt escrow-
 delivered logs/ciphertexts. Therefore, anything emitted “to the escrow” is not sufficient to decide
 who may credit value; it can only be used as a **funding anchor** that proves a paylink was funded by
@@ -24,7 +24,7 @@ To safely credit claim/refund outputs, the claim/refund operation must produce i
 binding: (1) the specific payout output note (or L2→L1 exit intent), (2) the paylink instance, and
 (3) the funding anchor. The receipt should be signed by the **claimer/refunder’s enrolled device key**
 so “creditability” is tied to an Obsidion client, not merely possession of a link. With this chain,
-Local Ledger can treat paylink claim-to-L2 like a normal incoming transfer keyed by `noteHashInner`,
+Attested Ledger can treat paylink claim-to-L2 like a normal incoming transfer keyed by `noteHashInner`,
 and treat claim-to-L1 as an authoritative “exit intent” record that later finalizes on L1 via the
 Outbox/portal flow.
 
@@ -33,7 +33,7 @@ Outbox/portal flow.
 ## Table of contents
 
 - [1. Goal and non-goals](#1-goal-and-non-goals)
-- [2. Background: what “authoritative” means (Local Ledger v3)](#2-background-what-authoritative-means-local-ledger-v3)
+- [2. Background: what “authoritative” means (Attested Ledger v3)](#2-background-what-authoritative-means-attested-ledger-v3)
 - [3. Paylink-specific constraints](#3-paylink-specific-constraints)
   - [3.0 Key assumption: escrow-delivered logs are bearer-readable](#30-key-assumption-escrow-delivered-logs-are-bearer-readable)
   - [3.1 L1-backed paylinks (UX)](#31-l1-backed-paylinks-ux)
@@ -52,7 +52,7 @@ Outbox/portal flow.
   - [7.2 Sender change event (depositor-visible)](#72-sender-change-event-depositor-visible)
   - [7.3 Claim/refund-to-L2 event (claimer-visible)](#73-claimrefund-to-l2-event-claimer-visible)
   - [7.4 Claim/refund-to-L1 event (caller-visible)](#74-claimrefund-to-l1-event-caller-visible)
-- [8. Local Ledger accounting rules (by flow)](#8-local-ledger-accounting-rules-by-flow)
+- [8. Attested Ledger accounting rules (by flow)](#8-local-ledger-accounting-rules-by-flow)
   - [8.1 Paylink create (L2 native): depositor funds escrow](#81-paylink-create-l2-native-depositor-funds-escrow)
   - [8.2 Paylink create (L1→L2 message): relayer- or user-claimed constructor](#82-paylink-create-l12-message-relayer--or-user-claimed-constructor)
   - [8.3 Paylink claim/refund to L2: caller receives an incoming note](#83-paylink-claimrefund-to-l2-caller-receives-an-incoming-note)
@@ -68,10 +68,10 @@ Outbox/portal flow.
 
 - **Goal**: Any value that a user should be able to withdraw/migrate must be backed by a provenance
   artifact that survives:
-  - full Local Ledger wipe
+  - full Attested Ledger wipe
   - full PXE resync
   - paylink backend (link storage) outage
-- **Goal**: Paylink lifecycle should be representable as Local Ledger accounting:
+- **Goal**: Paylink lifecycle should be representable as Attested Ledger accounting:
   - `constructor()` (fund escrow) is an **outgoing** authoritative flow for depositor
   - `claim()` is an **incoming** authoritative flow for claimant (to L2 or to L1)
   - `refund()` is an **incoming** authoritative flow for depositor (to L2 or to L1)
@@ -80,9 +80,9 @@ Outbox/portal flow.
 
 ---
 
-## 2. Background: what “authoritative” means (Local Ledger v3)
+## 2. Background: what “authoritative” means (Attested Ledger v3)
 
-From `LOCAL_LEDGER_V3.md`, the Local Ledger:
+From `LOCAL_LEDGER_V3.md`, the Attested Ledger:
 
 - keys annotations by **`noteHashInner`** (reorg-stable)
 - treats notes as authoritative when there is a matching **signed receipt** (or deposit provenance)
@@ -106,7 +106,7 @@ Paylinks differ from normal peer-to-peer transfers:
 - Link payloads are an off-chain dependency (backend + delivery channel); we want to avoid needing them
   for provenance recovery.
 - Paylink lifecycle has two payout modes:
-  - **claim/refund to L2**: produces an incoming note to an Aztec address (typical Local Ledger case)
+  - **claim/refund to L2**: produces an incoming note to an Aztec address (typical Attested Ledger case)
   - **claim/refund to L1**: burns on L2 and emits an L2→L1 message (no incoming L2 note)
 
 ### 3.0 Key assumption: escrow-delivered logs are bearer-readable
@@ -168,8 +168,8 @@ flowchart TD
   D --> F[Claimer receipt binds output noteHashInner, paylink address, funding anchor]
   E --> G[Exit receipt binds L2 to L1 content and nonce, paylink address, funding anchor]
 
-  F --> H[Local Ledger: credit note as authoritative]
-  G --> I[Local Ledger: record authoritative exit intent, finalize on L1 later]
+  F --> H[Attested Ledger: credit note as authoritative]
+  G --> I[Attested Ledger: record authoritative exit intent, finalize on L1 later]
 ```
 
 ---
@@ -230,7 +230,7 @@ So we need an “exit receipt” event encrypted to the caller (App Clip user) t
 - bridge/portal identifiers (or at least the content hash inputs)
 - signed by the enrolled device key that is allowed to perform the claim/refund action
 
-This is analogous to an “authoritative withdraw intent” record in the local ledger.
+This is analogous to an “authoritative withdraw intent” record in the attested ledger.
 
 ---
 
@@ -270,7 +270,7 @@ L1 deposit anchor:
 Reuse the existing sender-change model:
 
 - event is encrypted to depositor
-- local ledger locates the depositor change note by `(txHash, noteRandomness)`
+- attested ledger locates the depositor change note by `(txHash, noteRandomness)`
 - conservation audit closes the “inflated change” hole
 
 Key difference vs normal transfers: the “recipient note hash inner” in the sender-change payload is
@@ -317,7 +317,7 @@ Bind at least:
   - `(portal_eth_address, chain_id, function selector, amount, recipient)` if that’s what the bridge uses
 - **exit intent nonce** (recommended to avoid replay/multi-send ambiguity)
 
-The Local Ledger should treat this as an **authoritative “exit intent”** record. Finality is still
+The Attested Ledger should treat this as an **authoritative “exit intent”** record. Finality is still
 gated by the eventual L1 withdrawal (Outbox proof + portal withdrawal), just like any other exit.
 
 ---
@@ -365,11 +365,11 @@ receipt for amount X” as sufficient.
 ### 7.4 Claim/refund-to-L1 event (caller-visible)
 
 New event type (conceptually “ExitReceiptEvent”), encrypted to the caller, that binds to the L2→L1
-message content. The Local Ledger stores this as an “authoritative exit intent”.
+message content. The Attested Ledger stores this as an “authoritative exit intent”.
 
 ---
 
-## 8. Local Ledger accounting rules (by flow)
+## 8. Attested Ledger accounting rules (by flow)
 
 ### Visual: paylink create → claim/refund flows
 
@@ -380,7 +380,7 @@ sequenceDiagram
   participant P as Paylink escrow
   participant T as ObsidionToken
   participant C as Claimer and refunder
-  participant LDB as LocalLedgerDb
+  participant LDB as AttestedLedger
 
   Note over D: Create paylink, fund escrow
   D->>T: transfer_private_to_private(from=D, to=P, amount, noteRandomness, capsule)
@@ -412,7 +412,7 @@ sequenceDiagram
   - funding receipt (paylink + amount + randomness + sig)
   - sender change event (if change > 0)
 
-**Local Ledger actions (depositor)**:
+**Attested Ledger actions (depositor)**:
 
 - **Record paylink funding outflow** as an authoritative ledger entry (the funding receipt is the
   provenance artifact).
@@ -430,10 +430,10 @@ it. Instead, the depositor’s authoritative balance impact is represented by:
 funding”), and the depositor-visible funding log alone would be insufficient if the depositor key is
 compromised or if the receipt model is bypassed.
 
-**Rule**: when paylink funding is intended to be L1-backed, the Local Ledger must require an L1 anchor:
+**Rule**: when paylink funding is intended to be L1-backed, the Attested Ledger must require an L1 anchor:
 
 - funding receipt must bind to `(messageKey, messageLeafIndex)` (or equivalent)
-- Local Ledger rehydrates a `DepositRecord`-like object and only treats the paylink fund as
+- Attested Ledger rehydrates a `DepositRecord`-like object and only treats the paylink fund as
   authoritative if the corresponding L1 event exists
 
 This mirrors how L1→L2 deposits are treated in `LOCAL_LEDGER_V3.md`.
@@ -451,7 +451,7 @@ with same amount” style confusion harder during rehydration.
   - the note
   - an encrypted receipt event
 
-**Local Ledger actions (claimer/refunder)**:
+**Attested Ledger actions (claimer/refunder)**:
 
 - treat it like a normal incoming transfer:
   - pair by `noteHashInner`
@@ -473,7 +473,7 @@ and verify that the anchor exists:
 - escrow burns and emits an L2→L1 message (via bridge)
 - caller receives an encrypted “exit receipt” event binding the exit intent
 
-**Local Ledger actions (caller)**:
+**Attested Ledger actions (caller)**:
 
 - store an **authoritative exit intent record** keyed by something stable:
   - `(paylinkAddress, exitIntentNonce)` or
@@ -495,7 +495,7 @@ You do not need to “trust” the client’s label.
 A custom client can call either function, but:
 
 - they cannot fabricate the *missing artifact* (no note for claim-to-L1; no outbox message for claim-to-L2)
-- Local Ledger can classify based on observed facts.
+- Attested Ledger can classify based on observed facts.
 
 ```mermaid
 flowchart TD
@@ -538,7 +538,7 @@ provide the transaction submission and message-leaf-index lookup yourself.
 
 - **Attack**: under an L2 soundness bug, attacker causes multiple “payout” notes to appear.
 - **Mitigation**:
-  - Local Ledger already dedups by `noteHashInner` for authoritative balance counting.
+  - Attested Ledger already dedups by `noteHashInner` for authoritative balance counting.
   - Additionally, paylink payout receipts should be keyed to the specific payout note (`noteHashInner`)
     or to a unique `(paylinkAddress, payoutNonce)`.
   - For **L1-backed create**, depositor-side rehydration should also dedup funding receipts by the L1
@@ -565,7 +565,7 @@ provide the transaction submission and message-leaf-index lookup yourself.
 ### 12.1 Storage and recovery
 
 The biggest win of this “log-based” approach is that it makes paylink provenance recoverable from the
-same primitives Local Ledger v3 already relies on: encrypted private events + signatures.
+same primitives Attested Ledger v3 already relies on: encrypted private events + signatures.
 
 The biggest engineering risk is **ensuring the right party receives the right encrypted event** even
 when the token recipient is a contract (funding case). Pattern 1 (token-level `receipt_recipient`)
@@ -611,6 +611,6 @@ recoverable from chain alone.
   a clean Pattern 2 that does not duplicate/fragment capsule responsibilities.
 - **Exact L1 anchor format for L1-backed paylinks**: decide whether to bind to
   `(messageKey, messageLeafIndex)`, L1 tx hash, or a portal event tuple.
-- **Exit intent lifecycle**: define Local Ledger stored type and finalization checks for paylink
+- **Exit intent lifecycle**: define Attested Ledger stored type and finalization checks for paylink
   claim/refund to L1 (analogous to the “withdraw lifecycle” gap in `LOCAL_LEDGER_V3.md`).
 

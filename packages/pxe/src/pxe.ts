@@ -491,6 +491,35 @@ export class PXE {
   }
 
   /**
+   * Synchronizes the PXE's note discovery for a given contract without executing
+   * any user function. Runs block sync + sync_state + nullifier sync, then commits.
+   *
+   * Use this before querying the NoteStore directly (e.g. via PxeDataSource)
+   * to ensure recently created notes have been discovered from on-chain logs.
+   */
+  public async syncContractNotes(
+    contractAddress: AztecAddress,
+    scopes: AztecAddress[],
+  ): Promise<void> {
+    await this.#putInJobQueue(async jobId => {
+      await this.blockStateSynchronizer.sync();
+
+      const anchorBlockHeader = await this.anchorBlockStore.getBlockHeader();
+      const contractFunctionSimulator = this.#getSimulatorForTx();
+
+      await this.contractSyncService.ensureContractSynced(
+        contractAddress,
+        null,
+        async (privateSyncCall, execScopes) =>
+          await this.#simulateUtility(contractFunctionSimulator, privateSyncCall, [], execScopes, jobId),
+        anchorBlockHeader,
+        jobId,
+        scopes,
+      );
+    });
+  }
+
+  /**
    * Returns the contract instance for a given address, if it's registered in the PXE.
    * @param address - The contract address.
    * @returns The contract instance if found, undefined otherwise.

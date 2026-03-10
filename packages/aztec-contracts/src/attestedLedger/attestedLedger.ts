@@ -48,10 +48,10 @@ function depositKey(messageKey: string, messageLeafIndex: bigint | string): stri
 }
 
 // ---------------------------------------------------------------------------
-// LocalLedgerDb
+// AttestedLedger
 // ---------------------------------------------------------------------------
 
-export interface LocalLedgerDbOpts {
+export interface AttestedLedgerOpts {
   scope?: AztecAddress
   token?: AztecAddress
   recipientUserId?: string
@@ -59,7 +59,7 @@ export interface LocalLedgerDbOpts {
   senderKeyHash?: string
 }
 
-export class LocalLedgerDb {
+export class AttestedLedger {
   private readonly annotations: AztecAsyncMap<string, NoteAnnotation>
   private readonly receipts: AztecAsyncMap<string, ReceiptRecord>
   private readonly deposits: AztecAsyncMap<string, DepositRecord>
@@ -67,7 +67,7 @@ export class LocalLedgerDb {
   constructor(
     private readonly store: AztecAsyncKVStore,
     private readonly noteSource: NoteLogSource,
-    private readonly opts: LocalLedgerDbOpts = {},
+    private readonly opts: AttestedLedgerOpts = {},
   ) {
     const prefix =
       opts.scope && opts.token ? `${opts.scope.toString()}:${opts.token.toString()}` : "default"

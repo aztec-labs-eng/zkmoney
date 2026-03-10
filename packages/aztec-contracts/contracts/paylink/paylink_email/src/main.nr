@@ -85,7 +85,7 @@ pub contract PaylinkEmail {
         emailhash: Field,
         from_claimable: u64,
         until_claimable: u64,
-        sender_hash: Field,
+        sender_hash: Field, // NOTE: this is constrained as this method is initializer
     ) {
         let data = pack_data(amount, from_claimable, until_claimable);
 

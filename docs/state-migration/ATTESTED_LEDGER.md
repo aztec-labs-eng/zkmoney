@@ -1,8 +1,8 @@
-# Local Ledger DB v3 — Implementation Reference
+# Attested Ledger v3 — Implementation Reference
 
-Last updated: 2026-02-24
+Last updated: 2026-03-10
 
-> **Status**: This document describes the **as-built** state of the Local Ledger DB and receipt
+> **Status**: This document describes the **as-built** state of the Attested Ledger and receipt
 > system. It supersedes all earlier design drafts (`LOCAL_LEDGER_V2.md`, `IMPLEMENTATION_PLAN.md`,
 > `RECEIPT_FLOW.md`, `REORG_HANDLING.md`), which have been removed. All deviations from the v2
 > design are made explicit in §17.
@@ -30,7 +30,7 @@ Last updated: 2026-02-24
   - [6.5 Private event encryption and discovery](#65-private-event-encryption-and-discovery)
   - [6.6 Complete receipt anatomy](#66-complete-receipt-anatomy)
 - [7. Caller-provided note randomness](#7-caller-provided-note-randomness)
-- [8. LocalLedgerDb](#8-localledgerdb)
+- [8. AttestedLedger](#8-attestedledger)
   - [8.1 Stored types](#81-stored-types)
   - [8.2 Annotation key: `noteHashInner` (reorg-stable)](#82-annotation-key-notehashinner-reorg-stable)
   - [8.3 `markNoteAuthoritativeByReceipt` validation steps](#83-marknoteauthoritativebyreceipt-validation-steps)
@@ -58,11 +58,11 @@ Last updated: 2026-02-24
 
 ## 0. Abstract
 
-The Local Ledger DB is an on-device, per-token annotation layer that sits on top of the Aztec PXE's
+The Attested Ledger is an on-device, per-token annotation layer that sits on top of the Aztec PXE's
 note store. It does **not** mirror PXE state; instead, it stores Obsidion-specific provenance
 decisions ("is this note authoritative?") and verifies incoming transfer receipts bearing ECDSA P256
 signatures. By separating **provenance** (who authorized) from **soundness** (correct execution),
-the local ledger can reject notes that appear on-chain but lack a valid receipt from a registered
+the attested ledger can reject notes that appear on-chain but lack a valid receipt from a registered
 Obsidion client — providing protection against catastrophic L2 soundness bugs.
 
 The current implementation is a **functional prototype** with mock components: the P256 signer is a
@@ -88,9 +88,9 @@ minting/burning. If an L2 soundness bug were discovered, an attacker could:
 
 All three attacks produce structurally valid notes that the PXE happily accepts.
 
-### 1.2 What the local ledger provides
+### 1.2 What the attested ledger provides
 
-The local ledger introduces a **second, orthogonal check**: every incoming transfer note must be
+The attested ledger introduces a **second, orthogonal check**: every incoming transfer note must be
 accompanied by a receipt — a signed attestation from a registered Obsidion client — before the
 recipient's app treats it as spendable value. Without a valid receipt, the note is visible but not
 authoritative.
@@ -108,7 +108,7 @@ produce fraudulent authoritative notes.
 
 ### 1.3 Two-balance model
 
-From a single set of PXE notes, the local ledger derives two balances:
+From a single set of PXE notes, the attested ledger derives two balances:
 
 - **UX spendable** (`uxSpendable`): sum of all active notes (PXE view). This is what the user "sees"
   as their balance and can spend on L2.
@@ -127,7 +127,7 @@ Notes without annotations are implicitly `unknown` — they count toward `uxSpen
 │                         Recipient Device                           │
 │                                                                    │
 │  ┌──────────┐    ┌──────────────┐    ┌──────────────────────────┐ │
-│  │   PXE    │───>│ PxeDataSource│───>│      LocalLedgerDb       │ │
+│  │   PXE    │───>│ PxeDataSource│───>│      AttestedLedger       │ │
 │  │          │    │ (NoteLogSrc) │    │                          │ │
 │  │ - notes  │    │ - getNotes() │    │ KV: annotations  (map)  │ │
 │  │ - events │    │ - getNoteBy  │    │ KV: receipts     (map)  │ │
@@ -150,7 +150,7 @@ Notes without annotations are implicitly `unknown` — they count toward `uxSpen
 Key design decisions:
 
 - **No PXE mirroring** — PXE is the source of truth for note facts (active/nullified, amount, note
-  hash, block number). The local ledger stores only annotations and receipts.
+  hash, block number). The attested ledger stores only annotations and receipts.
 - **Scoped stores** — KV map keys are prefixed by `(scope, token)` to support multiple
   accounts/tokens without collision.
 - **Lazy annotation** — un-annotated notes are implicitly `unknown`. Annotations are created only
@@ -281,7 +281,7 @@ sequenceDiagram
   participant Contract as ObsidionToken
   participant RPXE as Recipient PXE
   participant RTS as Recipient TS
-  participant LDB as LocalLedgerDb
+  participant LDB as AttestedLedger
 
   Note over STS: 1. Generate noteRandomness
   Note over STS: 2. Precompute noteHashInner (two-round poseidon2)
@@ -504,7 +504,7 @@ This is the `ReceiptEvent` Noir struct, serialized to 10 `Fr` fields. It carries
 recipient needs to verify the receipt: the transfer metadata, the sender's P256 public key, and the
 ECDSA signature — all encrypted to the recipient.
 
-#### Layer 3: Stored record (`ReceiptRecord`) — the data persisted in the local ledger KV store
+#### Layer 3: Stored record (`ReceiptRecord`) — the data persisted in the attested ledger KV store
 
 ```typescript
 {
@@ -623,7 +623,7 @@ Two files are inlined from aztec-nr due to `pub(crate)` visibility on `NewNote` 
 
 ---
 
-## 8. LocalLedgerDb
+## 8. AttestedLedger
 
 ### 8.1 Stored types
 
@@ -716,7 +716,7 @@ The full validation flow (in order):
      no-op).
    - If annotation exists with a **different** provenance → throw "already annotated".
 4. **Amount binding**: `receipt.amount === note.amount`.
-5. **recipientUserId check** (optional): if `LocalLedgerDbOpts.recipientUserId` is set, verify
+5. **recipientUserId check** (optional): if `AttestedLedgerOpts.recipientUserId` is set, verify
    `receipt.recipientUserId` matches.
 6. **ECDSA P256 signature verification**: reconstruct canonical payload, verify against
    `receipt.senderPubKeyHex` and `receipt.ecdsaSigHex`.
@@ -903,10 +903,10 @@ Must be called **synchronously** with PXE's `chain-pruned` handler, before re-sy
 chain-pruned(N)
   → PXE: rollbackNotesAndNullifiers(N, lastSynced)
   → PXE: resetNoteSyncData()
-  → LocalLedgerDb: rollbackToBlock(N)                   ← annotations above N deleted
+  → AttestedLedger: rollbackToBlock(N)                   ← annotations above N deleted
   → PXE resumes sync from N+1
   → ... after re-sync ...
-  → LocalLedgerDb: rehydrateSenderChangeNotes(events)   ← re-annotates from on-chain events
+  → AttestedLedger: rehydrateSenderChangeNotes(events)   ← re-annotates from on-chain events
 ```
 
 ### 9.3 Why `noteHashInner` keying is self-healing
@@ -992,7 +992,7 @@ resolved before production deployment.
 | **Backend interaction**            | Absent — no server communication                                                     | Receipt nullification backend, note-discovery relay server, SE key exchange                    |
 | **Secure Enclave encryption**      | Absent — signatures are in plaintext in the encrypted event                          | Optional defense-in-depth; no longer primary mitigation (see §13.6, §14). Deferred past alpha. |
 | **Migration**                      | Not implemented                                                                      | `migrate()` function with `user_id` binding, Merkle inclusion proof, tpk PoK                   |
-| **Withdrawal lifecycle**           | Not implemented                                                                      | `withdraw_intent`, `withdraw_finalized` tracking in the local ledger                           |
+| **Withdrawal lifecycle**           | Not implemented                                                                      | `withdraw_intent`, `withdraw_finalized` tracking in the attested ledger                           |
 | **Ledger entries journal**         | Not implemented                                                                      | Append-only journal for recomputing balances from events                                       |
 | **`userId` domain separator**      | Absent — `computeUserId` uses `poseidon2Hash([tpkMHash, keyHash])` without separator | Add `SEP_USER_ID` constant for domain separation                                               |
 | **Multi-device sync**              | Not considered                                                                       | Per-device SE keys, primary device designation, cross-device receipt sharing                   |
@@ -1113,23 +1113,23 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
 | `contracts/obsidion_token/src/notes.nr`                | Re-exports `UintNote` from `aztec-nr/uint-note`                                                                                                                      |
 | `contracts/obsidion_token/src/note_with_randomness.nr` | Inlined note creation with caller-provided randomness                                                                                                                |
 | `contracts/obsidion_token/src/balance_set_receipt.nr`  | Balance set with `add_with_randomness()`                                                                                                                             |
-| `src/appAttest/localLedger/types.ts`                   | `NoteAnnotation`, `ReceiptRecord`, `DepositRecord`, `L1DepositEvent`, `NoteFacts`, `BalanceResult`, `RehydrateResult`, `RehydrateDepositResult` types + Zod schemas  |
-| `src/appAttest/localLedger/LocalLedgerDb.ts`           | Local ledger: receipt storage, deposit storage, sender-change-event annotation, L1-deposit annotation + rehydration, conservation audit, `rollbackToBlock`           |
-| `src/appAttest/localLedger/dataSource.ts`              | `PxeDataSource` (notes + receipt events + sender-change events), `NoteLogSource` interface, `FakeDataSource`, `L1DataSource` (block number + deposit event scanning) |
-| `src/appAttest/localLedger/receiptCrypto.ts`           | P256 signer, receipt + sender-change payload construction, signing, verification, byte-safe packing, merged `encodeTransferCapsule`                                  |
-| `src/appAttest/localLedger/noteHash.ts`                | `computeUintNoteHashInner` for client-side precomputation (two-round Poseidon2)                                                                                      |
+| `src/attestedLedger/types.ts`                   | `NoteAnnotation`, `ReceiptRecord`, `DepositRecord`, `L1DepositEvent`, `NoteFacts`, `BalanceResult`, `RehydrateResult`, `RehydrateDepositResult` types + Zod schemas  |
+| `src/attestedLedger/attestedLedger.ts`           | Attested ledger: receipt storage, deposit storage, sender-change-event annotation, L1-deposit annotation + rehydration, conservation audit, `rollbackToBlock`           |
+| `src/attestedLedger/dataSource.ts`              | `PxeDataSource` (notes + receipt events + sender-change events), `NoteLogSource` interface, `FakeDataSource`, `L1DataSource` (block number + deposit event scanning) |
+| `src/attestedLedger/receiptCrypto.ts`           | P256 signer, receipt + sender-change payload construction, signing, verification, byte-safe packing, merged `encodeTransferCapsule`                                  |
+| `src/attestedLedger/noteHash.ts`                | `computeUintNoteHashInner` for client-side precomputation (two-round Poseidon2)                                                                                      |
 | `docs/state-migration/SIGNATURE_SECURITY.md`           | Signature extraction threat analysis and SE encryption mitigation                                                                                                    |
-| `test/localLedger/localLedgerIntegration.test.ts`      | Full E2E integration test (two-PXE sandbox, receipt + sender-change events)                                                                                          |
-| `test/localLedger/depositIntegration.test.ts`          | Cross-chain deposit integration test (L1 deposit → L2 claim → annotate → rehydrate)                                                                                  |
-| `test/localLedger/benchmark.test.ts`                   | Gate count comparison: Wonderland vs. ObsidionToken (1 merged capsule + 2 events)                                                                                    |
+| `test/attestedLedger/attestedlLedgerIntegration.test.ts`      | Full E2E integration test (two-PXE sandbox, receipt + sender-change events)                                                                                          |
+| `test/attestedLedger/depositIntegration.test.ts`          | Cross-chain deposit integration test (L1 deposit → L2 claim → annotate → rehydrate)                                                                                  |
+| `test/attestedLedger/benchmark.test.ts`                   | Gate count comparison: Wonderland vs. ObsidionToken (1 merged capsule + 2 events)                                                                                    |
 | `test/aztec/cross_chain_test_harness.ts`               | L1/L2 bridge test harness (token portal + bridge deployment, L1 minting, message passing)                                                                            |
-| `src/appAttest/localLedger/LocalLedgerDb.test.ts`      | Unit tests with `FakeDataSource` (31 tests: receipt, sender-change event, rehydrate, conservation audit, reorg)                                                      |
+| `src/attestedLedger/attestedLedger.test.ts`      | Unit tests with `FakeDataSource` (31 tests: receipt, sender-change event, rehydrate, conservation audit, reorg)                                                      |
 
 ---
 
 ## 16. Test coverage
 
-### 16.1 Unit tests (`LocalLedgerDb.test.ts`) — 31 tests
+### 16.1 Unit tests (`attestedLedger.test.ts`) — 31 tests
 
 | Category                    | Tests                                                                                                                                                                                      |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -1141,7 +1141,7 @@ Covered in detail in `docs/state-migration/SIGNATURE_SECURITY.md`. Key points:
 | **Rehydrate (full reload)** | Batch annotation from events, pending count when notes absent, failed count on bad sig                                                                                                     |
 | **Conservation audit**      | Pass when conservation holds, throw on violation                                                                                                                                           |
 
-### 16.2 Integration tests (`localLedgerIntegration.test.ts`) — 15 tests
+### 16.2 Integration tests (`attestedlLedgerIntegration.test.ts`) — 15 tests
 
 | #     | Test                                                                                                                | Validates                                   |
 | ----- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
@@ -1191,7 +1191,7 @@ case uses a single **merged** capsule (16 fields) and **two** event emissions.
 | `decidedAtL2Block`               | Optional                                            | Required (rollback boundary)                                                                          |
 | `noteIndex` in annotation           | Primary key, required                               | Removed entirely                                                                                      |
 | Reorg handling                      | Listed as open gap                                  | `rollbackToBlock(N)` + idempotent re-annotation guard                                                 |
-| Validation: `recipientUserId`       | Not specified                                       | Implemented (opt-in via `LocalLedgerDbOpts`)                                                          |
+| Validation: `recipientUserId`       | Not specified                                       | Implemented (opt-in via `AttestedLedgerOpts`)                                                          |
 | Validation: `receiptId` cross-check | Not specified                                       | Removed — receipts are keyed by `noteHashInner`, making explicit cross-check unnecessary              |
 | Validation: replay guard            | Dedupe on receipt upsert only                       | Removed — `noteHashInner` keying makes replay impossible (one receipt per note hash)                  |
 | `ReceiptRecord` fields              | Schnorr-oriented (`senderTpkMHex`, `schnorrSigHex`) | P256-oriented (`senderPubKeyHex`, `ecdsaSigHex`, `senderKeyHash`)                                     |
