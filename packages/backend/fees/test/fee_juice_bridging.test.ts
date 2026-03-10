@@ -154,6 +154,7 @@ describe("FeeJuiceBridgeHandler", () => {
         wallet,
         deployerAccount.getAddress(),
         deployerAccount.getAddress(),
+        deployerAccount.getAddress(),
         1000000000000000000000n,
         undefined,
         "USDC",
@@ -223,6 +224,7 @@ describe("FeeJuiceBridgeHandler", () => {
         wallet,
         deployerAccount.getAddress(),
         deployerAccount.getAddress(),
+        deployerAccount.getAddress(),
         0n,
         undefined,
         "Another Token",
@@ -256,6 +258,7 @@ describe("FeeJuiceBridgeHandler", () => {
       }
       const token = await deployTestToken(
         wallet,
+        deployerAccount.getAddress(),
         deployerAccount.getAddress(),
         deployerAccount.getAddress(),
         0n,
@@ -355,6 +358,7 @@ describe("FeeJuiceBridgeHandler", () => {
       }
       const token = await deployTestToken(
         wallet,
+        deployerAccount.getAddress(),
         deployerAccount.getAddress(),
         deployerAccount.getAddress(),
         0n,

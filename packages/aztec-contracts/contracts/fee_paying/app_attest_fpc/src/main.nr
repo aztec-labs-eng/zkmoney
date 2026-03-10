@@ -13,7 +13,7 @@ pub contract AppAttestFPC {
     };
     use poseidon::poseidon2::Poseidon2; // used in constructor
 
-    use app_attest_lib::{verify_app_attest_approval, SchnorrPubkey};
+    use app_attest_lib::{verify_app_attest_approval, SchnorrPubkey, MAX_QUOTE_TTL_SECONDS};
 
     global DOM_SEP__APP_ATTEST_NULLIFIER: u32 = 420;
 
@@ -34,7 +34,7 @@ pub contract AppAttestFPC {
         max_fee: u128,
         nonce: Field,
         signature: [u8; 64],
-        date: u32,
+        valid_until: u64,
         tx_index: u16,
         user_id_hash: [u8; 32],
     ) {
@@ -44,6 +44,12 @@ pub contract AppAttestFPC {
 
         // Read backend public key from public immutable storage
         let backend_pub_key = self.storage.backend_pub_key.read();
+
+        // Check quote expiry
+        let anchor_ts = self.context.timestamp();
+        assert(anchor_ts <= valid_until, "quote expired");
+        let quote_ttl = valid_until - anchor_ts;
+        assert(quote_ttl <= MAX_QUOTE_TTL_SECONDS, "quote ttl too large");
 
         let backend_pub_key = std::embedded_curve_ops::EmbeddedCurvePoint {
             x: backend_pub_key.x,
@@ -55,7 +61,7 @@ pub contract AppAttestFPC {
         let tpk_m_hash_bytes: [u8; 32] = tpk_m_hash.to_be_bytes();
 
         // Verify the backend's Schnorr approval (binds approval to msg_sender via tpk_m_hash)
-        verify_app_attest_approval(backend_pub_key, signature, date, tx_index, user_id_hash, tpk_m_hash_bytes);
+        verify_app_attest_approval(backend_pub_key, signature, valid_until, tx_index, user_id_hash, tpk_m_hash_bytes);
 
         // Convert user_id_hash [u8; 32] to Field for nullifier computation
         let mut uid_field: Field = 0;
@@ -65,7 +71,7 @@ pub contract AppAttestFPC {
 
         // Compute nullifier from approval fields - replay emits duplicate, tx rejected
         let nullifier = poseidon2_hash_with_separator(
-            [date as Field, tx_index as Field, uid_field, tpk_m_hash],
+            [valid_until as Field, tx_index as Field, uid_field, tpk_m_hash],
             DOM_SEP__APP_ATTEST_NULLIFIER,
         );
         self.context.push_nullifier(nullifier);

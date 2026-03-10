@@ -30,9 +30,9 @@ export class AppAttestFeePaymentMethod implements FeePaymentMethod {
      */
     private signature: number[],
     /**
-     * Date as YYYYMMDD (e.g. 20260309).
+     * Unix timestamp (seconds) when the approval expires.
      */
-    private date: number,
+    private validUntil: number,
     /**
      * 0-based transaction index within the daily window.
      */
@@ -48,7 +48,7 @@ export class AppAttestFeePaymentMethod implements FeePaymentMethod {
     const nonce = Fr.random()
 
     const selector = await FunctionSelector.fromSignature(
-      "fee_entrypoint_private(u128,Field,[u8;64],u32,u16,[u8;32])",
+      "fee_entrypoint_private(u128,Field,[u8;64],u64,u16,[u8;32])",
     )
 
     return new ExecutionPayload(
@@ -60,7 +60,7 @@ export class AppAttestFeePaymentMethod implements FeePaymentMethod {
           type: FunctionType.PRIVATE,
           isStatic: false,
           hideMsgSender: false,
-          args: [feeLimit, nonce, ...this.signature, this.date, this.txIndex, ...this.userIdHash],
+          args: [feeLimit, nonce, ...this.signature, this.validUntil, this.txIndex, ...this.userIdHash],
           returnTypes: [],
         }),
       ],
