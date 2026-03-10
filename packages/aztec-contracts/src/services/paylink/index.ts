@@ -9,6 +9,7 @@ export type { PaylinkConstructorArgs } from "./processors/BasePaylinkProcessor.j
 export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
 export { NamePaylinkProcessor } from "./processors/NamePaylinkProcessor.js"
 export { TwitterPaylinkProcessor } from "./processors/TwitterPaylinkProcessor.js"
+export { PaylinkStorageClient } from "./PaylinkStorageClient.js"
 export type {
   CommitmentInput,
   EmailCommitmentInput,

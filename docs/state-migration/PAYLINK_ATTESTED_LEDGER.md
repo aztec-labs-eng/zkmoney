@@ -38,13 +38,13 @@ Outbox/portal flow.
   - [3.0 Key assumption: escrow-delivered logs are bearer-readable](#30-key-assumption-escrow-delivered-logs-are-bearer-readable)
   - [3.1 L1-backed paylinks (UX)](#31-l1-backed-paylinks-ux)
 - [4. Design summary (Path B): paylink contracts emit recoverable receipts](#4-design-summary-path-b-paylink-contracts-emit-recoverable-receipts)
-- [5. Contract changes (high level)](#5-contract-changes-high-level)
-  - [5.1 Funding path (`constructor()`)](#51-funding-path-constructor)
+- [5. Contract structure (as implemented)](#5-contract-structure-as-implemented)
+  - [5.1 Funding: `deposit_l2()` / `deposit_l1()`](#51-funding-deposit_l2--deposit_l1)
   - [5.2 Claim/refund to L2](#52-claimrefund-to-l2)
   - [5.3 Claim/refund to L1](#53-claimrefund-to-l1)
 - [6. Receipt payloads (what must be signed)](#6-receipt-payloads-what-must-be-signed)
-  - [6.1 Funding receipt payload (constructor)](#61-funding-receipt-payload-constructor)
-  - [6.2 Change receipt payload (constructor, depositor-side)](#62-change-receipt-payload-constructor-depositor-side)
+  - [6.1 Funding receipt payload (`deposit_l2` / `deposit_l1`)](#61-funding-receipt-payload-deposit_l2--deposit_l1)
+  - [6.2 Change receipt payload (deposit, depositor-side)](#62-change-receipt-payload-deposit-depositor-side)
   - [6.3 Claim/refund receipt payload (to L2)](#63-claimrefund-receipt-payload-to-l2)
   - [6.4 Claim/refund receipt payload (to L1)](#64-claimrefund-receipt-payload-to-l1)
 - [7. Event shapes (encrypted private events)](#7-event-shapes-encrypted-private-events)
@@ -53,8 +53,8 @@ Outbox/portal flow.
   - [7.3 Claim/refund-to-L2 event (claimer-visible)](#73-claimrefund-to-l2-event-claimer-visible)
   - [7.4 Claim/refund-to-L1 event (caller-visible)](#74-claimrefund-to-l1-event-caller-visible)
 - [8. Attested Ledger accounting rules (by flow)](#8-local-ledger-accounting-rules-by-flow)
-  - [8.1 Paylink create (L2 native): depositor funds escrow](#81-paylink-create-l2-native-depositor-funds-escrow)
-  - [8.2 Paylink create (L1→L2 message): relayer- or user-claimed constructor](#82-paylink-create-l12-message-relayer--or-user-claimed-constructor)
+  - [8.1 Paylink create (L2 native): `deposit_l2()`](#81-paylink-create-l2-native-deposit_l2)
+  - [8.2 Paylink create (L1→L2 message): `deposit_l1()`](#82-paylink-create-l1l2-message-deposit_l1)
   - [8.3 Paylink claim/refund to L2: caller receives an incoming note](#83-paylink-claimrefund-to-l2-caller-receives-an-incoming-note)
   - [8.4 Paylink claim/refund to L1: caller initiates an L2→L1 exit](#84-paylink-claimrefund-to-l1-caller-initiates-an-l21-exit)
 - [9. Differentiating claim-to-L1 vs claim-to-L2](#9-differentiating-claim-to-l1-vs-claim-to-l2)
@@ -72,9 +72,9 @@ Outbox/portal flow.
   - full PXE resync
   - paylink backend (link storage) outage
 - **Goal**: Paylink lifecycle should be representable as Attested Ledger accounting:
-  - `constructor()` (fund escrow) is an **outgoing** authoritative flow for depositor
-  - `claim()` is an **incoming** authoritative flow for claimant (to L2 or to L1)
-  - `refund()` is an **incoming** authoritative flow for depositor (to L2 or to L1)
+  - `deposit_l2()` / `deposit_l1()` (fund escrow) is an **outgoing** authoritative flow for depositor
+  - `claim_l2()` / `claim_l1()` is an **incoming** authoritative flow for claimant (to L2 or to L1)
+  - `refund_pre_claim_l2()` / `refund_post_claim_l2()` / `refund_*_l1()` is an **incoming** authoritative flow for depositor (to L2 or to L1)
 - **Non-goal**: Preserve “existing links keep working across rollup migration”. `PAYLINK_MIGRATION.md`
   argues this is infeasible under the soundness-bug threat model.
 
@@ -128,7 +128,7 @@ This implies:
 Some paylink flows are intended to mirror the “one-action deposit” UX from `docs/bridge/README.md`:
 
 - **Create (L1→L2)**: an L1 deposit produces an L1→L2 message; `claim_private` on the token bridge
-  triggers the paylink `constructor()` on L2 (done by relayer by default, but self-executable by a user).
+  triggers the paylink `deposit_l1()` initializer on L2 (done by relayer by default, but self-executable by a user).
 - **Claim/refund to L1 (L2→L1)**: the App Clip triggers `exit_to_l1_private` (burn + L2→L1 message),
   and later finalizes on L1 by consuming the Outbox message via the portal.
 
@@ -149,10 +149,10 @@ Every paylink flow that changes a user’s authoritative balance must produce on
 
 Paylinks need two “receipt families” that mirror normal transfers but cover escrow semantics:
 
-- **A. Funding receipts (depositor-side)**: emitted during `constructor()` / “fund escrow”.
+- **A. Funding receipts (depositor-side)**: emitted during `deposit_l2()` / `deposit_l1()`.
   - Used to reconstruct the depositor’s historical paylink funding outflows without link blobs.
   - Also used for paylink migration accounting (“unclaimed at S”).
-- **B. Payout receipts (claimer/refunder-side)**: emitted during `claim()` / `refund()`.
+- **B. Payout receipts (claimer/refunder-side)**: emitted during `claim_l2()` / `claim_l1()` / `refund_*()`.
   - Used to make the claimant/refunder’s received value authoritative (to L2) or to mark an L1-exit
     intent authoritative (to L1).
 
@@ -174,61 +174,113 @@ flowchart TD
 
 ---
 
-## 5. Contract changes (high level)
+## 5. Contract structure (as implemented)
 
-### 5.1 Funding path (`constructor()`)
+The paylink contract (`PaylinkEmail`) uses a `PaylinkNote` stored as `SinglePrivateImmutable`:
 
-When the paylink escrow is funded on L2:
+```noir
+struct PaylinkNote {
+    hash: Field,         // commitment (email hash, zkpassport hash, etc.)
+    sender_hash: Field,  // Poseidon2(sender_address) — for refund authorization
+    data: Field,         // packed: amount (u128) | from_claimable (u64) | until_claimable (u64)
+}
+```
 
-- The paylink contract should use the **ObsidionToken transfer-with-receipt path** so we can reuse:
-  - caller-provided `note_randomness`
-  - capsule-provided crypto blob
-  - sender-change receipts for change notes
+Shared logic lives in the `paylink_note` lib (used by all flavors: email, twitter, zkpassport).
+`_get_note()` reads the note and pushes a nullifier to prevent replay (one claim/refund per paylink).
 
-However, a naive call to the token’s `transfer_private_to_private(sender, escrow, amount, ...)`
-delivers the token’s `ReceiptEvent` to `escrow` (the token recipient), which is not readable by the
-depositor.
+### 5.1 Funding: `deposit_l2()` / `deposit_l1()`
 
-**Therefore we need an explicit “depositor receipt delivery” mechanism.** Two workable patterns:
+**`deposit_l2(amount, emailhash, from_claimable, until_claimable)`** (initializer):
+
+- `sender = msg_sender()`, `sender_hash = Poseidon2(sender)`
+- packs amount + timestamps into `PaylinkNote.data`
+- stores the note as `SinglePrivateImmutable` (delivered `OFFCHAIN`)
+- calls `Token::transfer_private_to_private(sender, self.address, amount, 0)` to fund the escrow
+
+**`deposit_l1(amount, emailhash, from_claimable, until_claimable, sender_hash)`** (initializer):
+
+- `sender_hash` is a constructor arg (constrained since this is an initializer)
+- stores the note (delivered `ONCHAIN_CONSTRAINED`)
+- reads `(derivation_index, message_leaf_index)` from capsule at `L1_DEPOSIT_CAPSULE_SLOT`
+- calls `TokenBridge::claim_private(self.address, amount, derivation_index, message_leaf_index)`
+
+**Receipt delivery problem** (unchanged from prior analysis): a naive
+`transfer_private_to_private(sender, escrow, ...)` delivers `ReceiptEvent` to the escrow, not the
+depositor. Two workable patterns:
 
 - **Pattern 1 (token-level extension)**: token transfer accepts an explicit `receipt_recipient`:
   - tokens go to `escrow`
   - `ReceiptEvent` goes to `depositor` (and `SenderChangeEvent` goes to `depositor` as usual)
 - **Pattern 2 (paylink-level re-emit)**: paylink re-emits a copy of the receipt to depositor
   - requires the paylink to have access to the same receipt bytes the token consumed
-  - easiest if receipt data is also passed to paylink (not only via token-address capsule)
 
 This doc assumes **Pattern 1** (cleanest for “log-based recovery” with minimal duplication).
 
+> **Current state**: `deposit_l2` passes `note_randomness = 0` and uses Wonderland `Token`, not
+> ObsidionToken. Switching to ObsidionToken with caller-provided randomness + capsule is a
+> prerequisite for receipt/provenance support.
+
 ### 5.2 Claim/refund to L2
 
-On `claim(to: AztecAddress)` / `refund(to: AztecAddress)`:
+**`claim_l2(jwt: JWTInput)`**:
 
-- escrow transfers tokens from itself to `to` using ObsidionToken transfer-with-receipt
-- deliver `ReceiptEvent` to `to` (normal recipient flow)
-- emit `SenderChangeEvent` to escrow **only if** escrow can have meaningful change (usually no; escrow
-  should select exact amount, so change should be zero)
+- `sender = msg_sender()` (claimer is the caller, not a constructor arg)
+- verifies JWT, extracts `pre_email_hash`
+- calls `execute_claim_l2(sender, self.address, storage_slot, pre_email_hash, context)` which:
+  - reads + nullifies the `PaylinkNote`
+  - enforces claim window: `from_claimable <= now <= until_claimable`
+  - asserts `note.hash == commitment_hash`
+  - calls `Token::transfer_private_to_private(escrow, sender, amount, 0)`
+- verifies `aud_hash` and `jwk_id` against `EmailRegistry`
 
-**Important**: because escrow-delivered logs are bearer-readable (Section 3.0), the claimant cannot
-rely on a depositor funding receipt “delivered to escrow” as proof that *their* payout is creditable.
-The claim/refund operation must produce its own receipt that binds:
+**`refund_pre_claim_l2()` / `refund_post_claim_l2()`**:
 
-- payout output note → paylink instance → funding anchor (Section 8.3).
+- `sender = msg_sender()` (refunder must be the original depositor)
+- calls `execute_refund_l2(sender, self.address, storage_slot, context)` which:
+  - reads + nullifies the `PaylinkNote`
+  - asserts `Poseidon2(sender) == note.sender_hash` (refund authorization)
+  - calls `Token::transfer_private_to_private(escrow, sender, amount, 0)`
+  - returns `(from_claimable, until_claimable)`
+- `refund_pre_claim` enforces `now < from_claimable` (before claim window opens)
+- `refund_post_claim` enforces `now > until_claimable` (after claim window closes)
+
+**Receipt needs**: same as prior analysis — escrow transfers to claimer/refunder via ObsidionToken,
+`ReceiptEvent` delivered to the recipient (`sender` / claimer). Because escrow-delivered logs are
+bearer-readable (Section 3.0), the claim/refund operation must produce its own receipt binding:
+payout output note → paylink instance → funding anchor (Section 8.3).
+
+> **Current state**: all L2 claim/refund paths pass `note_randomness = 0` and use Wonderland `Token`.
 
 ### 5.3 Claim/refund to L1
 
-On `claim_to_l1(recipient: EthAddress)` / `refund_to_l1(recipient: EthAddress)`:
+**`claim_l1(jwt: JWTInput, l1_recipient: EthAddress)`**:
 
-- escrow calls `exit_to_l1_private` on the token bridge (burn + L2→L1 message)
-- there is **no incoming L2 note** for the claimant/refunder
+- verifies JWT + email registry (same as `claim_l2`)
+- calls `execute_claim_l1(self.address, storage_slot, pre_email_hash, l1_recipient, context)` which:
+  - reads + nullifies the `PaylinkNote`
+  - enforces claim window + commitment hash check
+  - calls `TokenBridge::exit_to_l1_private(l1_recipient, amount, 0)`
+- **no incoming L2 note** for the claimant
 
-So we need an “exit receipt” event encrypted to the caller (App Clip user) that binds:
+**`refund_pre_claim_l1(l1_recipient) / refund_post_claim_l1(l1_recipient)`**:
 
-- paylink instance identity (contract address / paylink id)
+- calls `execute_refund_l1(storage_slot, l1_recipient, context)` which:
+  - asserts `Poseidon2(l1_recipient) == note.sender_hash`
+  - calls `TokenBridge::exit_to_l1_private(l1_recipient, amount, 0)`
+- timestamp gating same as L2 refund variants
+
+**Authwit**: The contract exposes `verify_private_authwit(inner_hash)` which validates that the
+`inner_hash` matches a `burn_private` call from the token bridge for the escrowed amount. This is
+how the escrow authorizes the bridge to burn its tokens during L1 exit.
+
+**Exit receipt**: an “exit receipt” event encrypted to the caller is needed, binding:
+
+- paylink instance identity (contract address)
 - amount
 - L1 recipient address
 - bridge/portal identifiers (or at least the content hash inputs)
-- signed by the enrolled device key that is allowed to perform the claim/refund action
+- signed by the enrolled device key
 
 This is analogous to an “authoritative withdraw intent” record in the attested ledger.
 
@@ -243,7 +295,7 @@ discipline as `LOCAL_LEDGER_V3.md` receipts:
 - fixed-width big-endian encodings
 - include `l1_block_number` (TOCTOU anchor) where enrollment checks matter
 
-### 6.1 Funding receipt payload (constructor)
+### 6.1 Funding receipt payload (`deposit_l2` / `deposit_l1`)
 
 **Purpose**: prove “an enrolled Obsidion device authorized funding this specific paylink escrow”.
 
@@ -252,20 +304,24 @@ Bind at least:
 - **paylink instance address** (AztecAddress)
 - **token address** (AztecAddress)
 - **amount** (u128)
-- **flavor commitment hash** (Field) + **flavor id**
+- **flavor commitment hash** (Field) — `emailhash` in the email flavor
 - **escrow token note binding**: `escrow_token_note_hash_inner` (preferred) or `(escrow_owner, slot, randomness)`
 - **l1_block_number** (u64) (optional but recommended)
 - **sender identity binding**:
   - `sender_tpk_m_hash`
   - `sender_key_hash` (or allow recompute from pubkey)
+  - note: for `deposit_l2`, `sender = msg_sender()`; for `deposit_l1`, `sender_hash` is a
+    constructor arg (constrained as initializer arg, but no `msg_sender()` available since
+    the caller is typically a relayer)
 
-If the constructor is triggered via **L1→L2** (relayer or user self-claim), additionally bind the
-L1 deposit anchor:
+If `deposit_l1` is used (L1→L2 bridge claim), additionally bind the L1 deposit anchor:
 
 - `l1_message_key` + `l1_message_leaf_index` (or the L1 tx hash + portal address), so a custom client
   cannot fabricate a “funding receipt” without a corresponding L1 deposit.
+- Note: `deposit_l1` reads `(derivation_index, message_leaf_index)` from a capsule; these values are
+  validated by the bridge's L1 message consumption, not by the paylink contract itself.
 
-### 6.2 Change receipt payload (constructor, depositor-side)
+### 6.2 Change receipt payload (deposit, depositor-side)
 
 Reuse the existing sender-change model:
 
@@ -375,39 +431,58 @@ message content. The Attested Ledger stores this as an “authoritative exit int
 
 ```mermaid
 sequenceDiagram
-  participant D as Depositor - wallet
-  participant PXE as PXE
-  participant P as Paylink escrow
+  participant D as Depositor wallet
+  participant P as PaylinkEmail escrow
   participant T as ObsidionToken
-  participant C as Claimer and refunder
+  participant B as TokenBridge
+  participant ER as EmailRegistry
+  participant C as Claimer
   participant LDB as AttestedLedger
 
-  Note over D: Create paylink, fund escrow
-  D->>T: transfer_private_to_private(from=D, to=P, amount, noteRandomness, capsule)
-  T->>PXE: deliver funding anchor (bearer-visible via escrow)
+  Note over D: deposit_l2(amount, emailhash, from_claimable, until_claimable)
+  D->>P: deposit_l2(...)
+  P->>P: store PaylinkNote(emailhash, sender_hash, packed_data)
+  P->>T: transfer_private_to_private(D, P, amount, noteRandomness, capsule)
   T->>D: deliver SenderChangeEvent (to depositor)
-  D->>LDB: record paylink_fund + annotate change note (via SenderChangeEvent)
+  D->>LDB: record paylink_fund + annotate change note
 
-  Note over C: Claim/refund to L2
-  C->>P: claim(to=C)
-  P->>T: transfer_private_to_private(from=P, to=C, amount, noteRandomness, capsule)
+  Note over D: deposit_l1(amount, emailhash, from_claimable, until_claimable, sender_hash)
+  D->>P: deposit_l1(...) [called by relayer or self]
+  P->>P: store PaylinkNote, read L1 capsule (derivation_index, message_leaf_index)
+  P->>B: claim_private(P, amount, derivation_index, message_leaf_index)
+
+  Note over C: claim_l2(jwt)
+  C->>P: claim_l2(jwt)
+  P->>P: verify JWT, extract pre_email_hash
+  P->>P: _get_note() + nullify, enforce claim window, assert hash match
+  P->>T: transfer_private_to_private(P, C, amount, noteRandomness, capsule)
   T->>C: deliver ReceiptEvent (claimer-visible)
-  C->>LDB: verify receipt + verify funding anchor + annotate output note authoritative
+  P->>ER: assert_aud_and_jwk_id(aud_hash, jwk_id)
+  C->>LDB: verify receipt + verify funding anchor + annotate note authoritative
 
-  Note over C: Claim/refund to L1
-  C->>P: claim_to_l1(recipientL1)
-  P->>P: exit_to_l1_private (burn and L2 to L1 message)
+  Note over C: claim_l1(jwt, l1_recipient)
+  C->>P: claim_l1(jwt, l1_recipient)
+  P->>P: verify JWT, _get_note() + nullify, enforce claim window
+  P->>B: exit_to_l1_private(l1_recipient, amount, 0)
   P->>C: deliver ExitReceiptEvent (claimer-visible)
   C->>LDB: store authoritative exit intent (finalize later on L1)
+
+  Note over D: refund_post_claim_l2() [after claim window expires]
+  D->>P: refund_post_claim_l2()
+  P->>P: _get_note() + nullify, assert sender_hash match, enforce now > until_claimable
+  P->>T: transfer_private_to_private(P, D, amount, noteRandomness, capsule)
+  T->>D: deliver ReceiptEvent (refunder-visible)
+  D->>LDB: verify receipt + annotate note authoritative
 ```
 
-### 8.1 Paylink create (L2 native): depositor funds escrow
+### 8.1 Paylink create (L2 native): `deposit_l2()`
 
 **What happens on-chain**:
 
-- depositor spends notes
-- escrow receives a note
-- depositor may receive a change note
+- depositor calls `deposit_l2(amount, emailhash, from_claimable, until_claimable)`
+- `PaylinkNote { hash: emailhash, sender_hash: Poseidon2(msg_sender()), data: packed }` is stored
+- depositor’s tokens are transferred to escrow via `transfer_private_to_private`
+- depositor spends notes, escrow receives a note, depositor may receive a change note
 - depositor receives encrypted events:
   - funding receipt (paylink + amount + randomness + sig)
   - sender change event (if change > 0)
@@ -424,7 +499,15 @@ it. Instead, the depositor’s authoritative balance impact is represented by:
 - the fact that their authoritative notes were spent in the funding tx, and
 - the authoritative change note (if any) being credited back.
 
-### 8.2 Paylink create (L1→L2 message): relayer- or user-claimed constructor
+### 8.2 Paylink create (L1→L2 message): `deposit_l1()`
+
+**What happens on-chain**:
+
+- relayer (or user) calls `deposit_l1(amount, emailhash, from_claimable, until_claimable, sender_hash)`
+- `PaylinkNote` is stored (delivered `ONCHAIN_CONSTRAINED` since no `msg_sender()` to encrypt to)
+- capsule provides `(derivation_index, message_leaf_index)` at `L1_DEPOSIT_CAPSULE_SLOT`
+- calls `TokenBridge::claim_private(escrow, amount, derivation_index, message_leaf_index)` which
+  consumes the L1→L2 message and mints tokens to the escrow
 
 **Threat**: a custom client can mint/fund the escrow on L2 without any L1 deposit (“inflated paylink
 funding”), and the depositor-visible funding log alone would be insufficient if the depositor key is
@@ -438,18 +521,24 @@ compromised or if the receipt model is bypassed.
 
 This mirrors how L1→L2 deposits are treated in `LOCAL_LEDGER_V3.md`.
 
-**Optional hardening**: if the L1 message includes a claim secret (or constant “NO_SECRET” hash), bind
-that `claimSecretHash` into the funding receipt payload as well. This makes “find a different L1 event
-with same amount” style confusion harder during rehydration.
+**Note on `sender_hash`**: since `deposit_l1` is called by a relayer, there is no `msg_sender()`
+representing the depositor. `sender_hash` is passed as a constructor arg and is constrained (as an
+initializer arg) but ultimately comes from the relayer. The L1 anchor is the real trust root here —
+the L1 deposit event binds the depositor's identity.
 
 ### 8.3 Paylink claim/refund to L2: caller receives an incoming note
 
 **What happens on-chain**:
 
-- escrow transfers to `recipient` on L2
-- `recipient` receives:
-  - the note
-  - an encrypted receipt event
+- **Claim**: `claim_l2(jwt)` — verifies JWT, enforces claim window (`from_claimable <= now <= until_claimable`),
+  asserts `note.hash == pre_email_hash`, transfers escrow → `msg_sender()` via token, verifies
+  `aud_hash` + `jwk_id` against EmailRegistry.
+- **Refund**: `refund_pre_claim_l2()` (before window) or `refund_post_claim_l2()` (after window) —
+  asserts `Poseidon2(msg_sender()) == note.sender_hash`, transfers escrow → `msg_sender()` via token.
+- In both cases, `_get_note()` pushes a nullifier preventing replay.
+- Recipient (`msg_sender()`) receives:
+  - the token note
+  - an encrypted receipt event (once ObsidionToken is used)
 
 **Attested Ledger actions (claimer/refunder)**:
 
@@ -470,8 +559,14 @@ and verify that the anchor exists:
 
 **What happens on-chain**:
 
-- escrow burns and emits an L2→L1 message (via bridge)
-- caller receives an encrypted “exit receipt” event binding the exit intent
+- **Claim**: `claim_l1(jwt, l1_recipient)` — verifies JWT + claim window + hash match (same as L2),
+  then calls `TokenBridge::exit_to_l1_private(l1_recipient, amount, 0)`.
+- **Refund**: `refund_pre_claim_l1(l1_recipient)` / `refund_post_claim_l1(l1_recipient)` —
+  asserts `Poseidon2(l1_recipient) == note.sender_hash`, then calls bridge exit.
+  Note: L1 refund uses `l1_recipient` (not `msg_sender()`) for sender_hash verification.
+- The bridge burns tokens on L2 and emits an L2→L1 message. The paylink authorizes the burn via
+  `verify_private_authwit` (validates `inner_hash` matches `burn_private(escrow, amount, 0)`).
+- **No incoming L2 note** for the caller.
 
 **Attested Ledger actions (caller)**:
 
@@ -514,10 +609,10 @@ Even if the default UX is “relayer does it”, a user can self-perform the flo
 the bridge design in `docs/bridge/README.md`:
 
 - **L1 step**: submit the L1 deposit transaction that creates the L1→L2 message whose content hash
-  commits to the paylink constructor call parameters (paylink address, amount, etc.).
+  commits to the paylink `deposit_l1` call parameters (paylink address, amount, etc.).
 - **Wait**: until the message is consumable on L2.
-- **L2 step**: call the bridge’s `claim_private(...)` yourself with the correct `message_leaf_index`
-  (obtainable from an Aztec node / indexer), causing the constructor to run.
+- **L2 step**: call `deposit_l1(...)` yourself with a capsule containing `(derivation_index, message_leaf_index)`,
+  which internally calls `TokenBridge::claim_private(...)` to consume the L1 message and fund the escrow.
 
 Operationally, “self-relay” just means: you run the same steps the relayer would run, but you
 provide the transaction submission and message-leaf-index lookup yourself.
