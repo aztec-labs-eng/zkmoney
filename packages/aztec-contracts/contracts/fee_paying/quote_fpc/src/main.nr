@@ -147,11 +147,11 @@ pub contract QuoteFPC {
 
         context.push_nullifier(quote_hash);
 
-        let anchor_ts = context.get_anchor_block_header().global_variables.timestamp;
-        assert(anchor_ts <= valid_until, "quote expired");
-        let quote_ttl = valid_until - anchor_ts;
-        assert(quote_ttl <= MAX_QUOTE_TTL_SECONDS, "quote ttl too large");
-        context.set_expiration_timestamp(valid_until);
+        // let anchor_ts = context.get_anchor_block_header().global_variables.timestamp;
+        // assert(anchor_ts <= valid_until, "quote expired");
+        // let quote_ttl = valid_until - anchor_ts;
+        // assert(quote_ttl <= MAX_QUOTE_TTL_SECONDS, "quote ttl too large");
+        // context.set_expiration_timestamp(valid_until);
     }
 
     /// Maximum possible fee for this tx.

@@ -8,12 +8,12 @@ import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
   NodeContractServiceStorage,
   TESTNET_TIMEOUT,
-  ContractService,
   CONTRACT_SERVICE_VERSION,
 } from "@obsidion/sdk"
 import { FPCDeployer, RegisteredFPC } from "./FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "./FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
+import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
 
 export const SANDBOX_URL = "http://localhost:8080"
 
@@ -278,8 +278,9 @@ export class FPCManager {
   /**
    * Top up an existing Sponsored FPC with fee juice
    */
-  async topSponsoredFPCWithFeeJuice(
+  async topFPCWithFeeJuice(
     amount: bigint,
+    fpcAddress: AztecAddress,
     isSandbox: boolean,
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<bigint> {
@@ -291,7 +292,7 @@ export class FPCManager {
 
     const bridgeResult = await this.bridgingService.bridge(
       amount,
-      this.sponsoredFPCAddress,
+      fpcAddress,
       isSandbox,
       undefined,
       this.adminAccount,
@@ -299,20 +300,96 @@ export class FPCManager {
 
     await this.bridgingService.claim(
       bridgeResult,
-      this.sponsoredFPCAddress,
+      fpcAddress,
       adminAddress,
       false,
       feePaymentMethod,
     )
 
-    return this.bridgingService.getL2Balance(this.sponsoredFPCAddress, adminAddress)
+    return this.bridgingService.getL2Balance(fpcAddress, adminAddress)
   }
 
   /**
    * Get the current balance of a Sponsored FPC
    */
-  async getSponsoredFPCBalance(fpcAddress: AztecAddress): Promise<bigint> {
+  async getFPCBalance(fpcAddress: AztecAddress): Promise<bigint> {
     return this.bridgingService.getL2Balance(fpcAddress, this.adminAccount.getAddress())
+  }
+
+  /**
+   * Deploy a QuoteFPC contract and fund it with fee juice.
+   *
+   * @param operatorAddress - The operator who receives token payments
+   * @param operatorPubkeyX - Operator's Grumpkin public key x coordinate
+   * @param operatorPubkeyY - Operator's Grumpkin public key y coordinate
+   * @param options - Deployment and funding options
+   * @returns Deployed FPC contract details
+   */
+  async deployAndFundQuoteFPC(
+    operatorAddress: AztecAddress,
+    operatorPubkeyX: Fr,
+    operatorPubkeyY: Fr,
+    options: {
+      network: "sandbox" | "testnet" | "mainnet"
+      existingSponsoredPaymentMethod?: FeePaymentMethod
+      feeJuiceAmount?: bigint
+      minBalanceThreshold?: bigint
+      bridgeTimeoutSeconds?: number
+    },
+  ): Promise<RegisteredFPC> {
+    const {
+      network,
+      existingSponsoredPaymentMethod,
+      feeJuiceAmount = SPONSOR_FPC_FEE_JUICE_AMOUNT,
+      minBalanceThreshold = MIN_BALANCE_THRESHOLD,
+      bridgeTimeoutSeconds = 120,
+    } = options
+
+    const isSandbox = network === "sandbox"
+    const adminAddress = this.adminAccount.getAddress()
+
+    logger.info("Deploying QuoteFPC with funding...")
+
+    const deployOptions: SendInteractionOptions = { from: adminAddress }
+    if (existingSponsoredPaymentMethod) {
+      deployOptions.fee = { paymentMethod: existingSponsoredPaymentMethod }
+    }
+
+    const fpc = await this.fpcService.deployQuoteFPC(
+      operatorAddress,
+      operatorPubkeyX,
+      operatorPubkeyY,
+      adminAddress,
+      deployOptions,
+    )
+    logger.info(`FPCMultiAsset deployed at: ${fpc.address.toString()}`)
+
+    const currentBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
+    if (currentBalance >= minBalanceThreshold) {
+      logger.info(`FPCMultiAsset already has sufficient balance (${currentBalance})`)
+    } else {
+      logger.info(`Bridging ${feeJuiceAmount} fee juice to FPCMultiAsset...`)
+      const bridgeResult = await this.bridgingService.bridge(
+        feeJuiceAmount,
+        fpc.address,
+        isSandbox,
+        bridgeTimeoutSeconds,
+        this.adminAccount,
+      )
+
+      await this.bridgingService.claim(
+        bridgeResult,
+        fpc.address,
+        adminAddress,
+        false,
+        existingSponsoredPaymentMethod,
+      )
+    }
+
+    const fpcBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
+    logger.info(`FPCMultiAsset balance: ${fpcBalance}`)
+
+    return fpc
   }
 
   /**

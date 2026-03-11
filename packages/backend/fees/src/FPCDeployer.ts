@@ -3,6 +3,7 @@ import { ContractArtifact } from "@aztec/stdlib/abi"
 import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import {
   FPCContract,
+  QuoteFPCContract,
   FPCPaymentType,
   DEFAULT_CONTRACTS,
   SponsorFPCContract,
@@ -10,12 +11,13 @@ import {
   getSponsoredFeePaymentMethod,
   getFPCContractName,
 } from "@obsidion/sdk"
+import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { ObsidionWallet } from "../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
 import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
 import { fetchAcceptedAsset } from "../../../aztec-contracts/src/feePaymentMethod/fetchAsset.js"
+import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 
 /**
  * Registered FPC contract details
@@ -44,7 +46,7 @@ export interface RegisteredFPC {
 export class FPCDeployer {
   private sponsoredFPCAddress: AztecAddress | null = null
 
-  constructor(private wallet: ObsidionWallet, private contractService: ContractService) {}
+  constructor(private wallet: ObsidionWalletBackend, private contractService: ContractService) {}
 
   /**
    * Deploy a new FPC contract
@@ -224,6 +226,61 @@ export class FPCDeployer {
       throw new Error("Sponsored FPC address not found")
     }
     return this.sponsoredFPCAddress
+  }
+
+  /**
+   * Deploy a FPCMultiAsset contract
+   *
+   * This FPC accepts per-quote asset selection with Schnorr signature verification.
+   * The operator signs quotes binding (asset, amounts, expiry, user).
+   *
+   * @param operatorAddress - The operator who receives token payments
+   * @param operatorPubkeyX - Operator's Grumpkin public key x coordinate
+   * @param operatorPubkeyY - Operator's Grumpkin public key y coordinate
+   * @param deployerAddress - Address deploying the contract
+   * @param deployOptions - Optional deployment options
+   * @returns Deployed FPC contract details
+   */
+  async deployQuoteFPC(
+    operatorAddress: AztecAddress,
+    operatorPubkeyX: Fr,
+    operatorPubkeyY: Fr,
+    deployerAddress: AztecAddress,
+    deployOptions?: SendInteractionOptions,
+  ): Promise<RegisteredFPC> {
+    const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.quoteFPC)
+
+    const deployment = await QuoteFPCContract.deploy(
+      this.wallet,
+      artifact,
+      operatorAddress,
+      operatorPubkeyX,
+      operatorPubkeyY,
+    ).send(deployOptions || { from: deployerAddress })
+
+    const fpcAddress = deployment.address
+
+    console.log(
+      `QuoteFPC deployed at: ${fpcAddress.toString()} (operator: ${operatorAddress.toString()})`,
+    )
+
+    const instance = await this.wallet.node.getContract(fpcAddress)
+    if (!instance) {
+      throw new Error(`Failed to get contract instance for QuoteFPC at ${fpcAddress.toString()}`)
+    }
+
+    await this.wallet.pxe.registerContract({ instance, artifact })
+    await this.wallet.pxe.registerContractClass(artifact)
+
+    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.quoteFPC, fpcAddress)
+
+    return {
+      address: fpcAddress,
+      assetAddress: AztecAddress.ZERO, // Multi-asset: no single accepted asset
+      paymentType: FPCPaymentType.QUOTE_FPC,
+      instance,
+      artifact,
+    }
   }
 
   /**

@@ -15,8 +15,9 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { ObsidionWallet } from "../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
 import { sendEmptyTxs } from "../../../aztec-contracts/src/utils/helper.js"
+import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
+import { ObsidionWallet } from "../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
 
 /**
  * Result of bridging fee juice from L1 to L2
@@ -60,7 +61,7 @@ export class FeeJuiceBridgeHandler {
   private logger: Logger
 
   constructor(
-    private wallet: ObsidionWallet,
+    private wallet: ObsidionWalletBackend,
     private l1Client: ExtendedViemWalletClient,
     private l1RpcUrl: string,
     private chainId: number,
@@ -235,7 +236,7 @@ export class FeeJuiceBridgeHandler {
     // do not need this on testnet/mainnet
     if (mint && account) {
       console.log("sending empty txs to advance blocks")
-      await sendEmptyTxs(this.wallet, account, 2)
+      await sendEmptyTxs(this.wallet as unknown as ObsidionWallet, account, 2)
     }
 
     await waitForL1ToL2MessageReady(this.wallet.node, Fr.fromHexString(result.messageHash), {
