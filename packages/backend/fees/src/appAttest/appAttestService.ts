@@ -1,15 +1,17 @@
-import { logger } from "@obsidion/sdk"
+import { AppAttestFeePaymentMethod, logger } from "@obsidion/sdk"
 import { checkUserRateLimit } from "./rateLimiter.js"
 import { ApprovalSigner } from "./approvalSigner.js"
 import { p256 } from "@noble/curves/p256"
 import { createHash } from "crypto"
 import type { EnrollmentPortalClient } from "./enrollmentPortalClient.js"
 import type { ApproveResponse } from "./types.js"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 /**
  * Orchestrator for App Attest transaction approval.
  */
-export class AppAttestService {
+export class AppAttestFPCService {
   private signer: ApprovalSigner
   private enrollmentClient: EnrollmentPortalClient
 
@@ -93,5 +95,25 @@ export class AppAttestService {
       txIndex,
       userIdHash: userIdHashHex,
     }
+  }
+
+  /**
+   * Convert an ApproveResponse into an AppAttestFeePaymentMethod.
+   */
+  approvalToPaymentMethod(
+    approval: ApproveResponse,
+    fpcAddress: AztecAddress,
+    gasSettings: GasSettings,
+  ): AppAttestFeePaymentMethod {
+    const signatureBytes = Array.from(Buffer.from(approval.signature, "base64"))
+    const userIdHashBytes = Array.from(Buffer.from(approval.userIdHash, "hex"))
+    return new AppAttestFeePaymentMethod(
+      fpcAddress,
+      gasSettings,
+      signatureBytes,
+      approval.validUntil,
+      approval.txIndex,
+      userIdHashBytes,
+    )
   }
 }

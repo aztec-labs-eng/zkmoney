@@ -46,7 +46,7 @@ import { AppAttestFPCContract } from "../../../../aztec-contracts/src/artifacts/
 import { sendEmptyTxs } from "../../../../aztec-contracts/src/utils/helper.js"
 import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"
 import { ApprovalSigner } from "../../src/appAttest/approvalSigner.js"
-import { AppAttestService } from "../../src/appAttest/appAttestService.js"
+import { AppAttestFPCService } from "../../src/appAttest/appAttestService.js"
 import { EnrollmentPortalClient } from "../../src/appAttest/enrollmentPortalClient.js"
 import type { ApproveResponse } from "../../src/appAttest/types.js"
 
@@ -89,26 +89,6 @@ async function getAppAttestFPCArtifact() {
   return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)
 }
 
-/**
- * Convert an ApproveResponse into an AppAttestFeePaymentMethod.
- */
-function approvalToPaymentMethod(
-  approval: ApproveResponse,
-  fpcAddress: AztecAddress,
-  gasSettings: GasSettings,
-): AppAttestFeePaymentMethod {
-  const signatureBytes = Array.from(Buffer.from(approval.signature, "base64"))
-  const userIdHashBytes = Array.from(Buffer.from(approval.userIdHash, "hex"))
-  return new AppAttestFeePaymentMethod(
-    fpcAddress,
-    gasSettings,
-    signatureBytes,
-    approval.validUntil,
-    approval.txIndex,
-    userIdHashBytes,
-  )
-}
-
 describe("AppAttestFPC Integration Test", () => {
   let deployerAccount: BaseAccount
   let wallet: ObsidionWalletTest
@@ -124,7 +104,7 @@ describe("AppAttestFPC Integration Test", () => {
   // L1 enrollment state
   let enrollmentPortalAddress: `0x${string}`
   let enrollmentClient: EnrollmentPortalClient
-  let appAttestService: AppAttestService
+  let appAttestFpcService: AppAttestFPCService
 
   // P256 test keypair
   let p256PrivKey: Uint8Array
@@ -224,7 +204,7 @@ describe("AppAttestFPC Integration Test", () => {
 
     // Create AppAttestService with enrollment client
     signer = new ApprovalSigner(BACKEND_PRIVATE_KEY_BYTES)
-    appAttestService = new AppAttestService(signer, enrollmentClient)
+    appAttestFpcService = new AppAttestFPCService(signer, enrollmentClient)
 
     // Register sponsored FPC for bootstrapping
     const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -344,7 +324,7 @@ describe("AppAttestFPC Integration Test", () => {
       console.log("P256 signing: validUntil=%d, txIndex=%d", validUntil, txIndex)
 
       // 2. Backend verifies P256 via L1 lookup, then Schnorr-signs
-      const approval = await appAttestService.approveTransaction(
+      const approval = await appAttestFpcService.approveTransaction(
         userIdHashHex,
         tpkMHashHex,
         p256SigHex,
@@ -358,7 +338,11 @@ describe("AppAttestFPC Integration Test", () => {
       const gasSettings = GasSettings.default({
         maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(1.5),
       })
-      const paymentMethod = approvalToPaymentMethod(approval, appAttestFPCAddress, gasSettings)
+      const paymentMethod = appAttestFpcService.approvalToPaymentMethod(
+        approval,
+        appAttestFPCAddress,
+        gasSettings,
+      )
 
       // 4. Deploy a token using AppAttestFPC fee payment
       const sendOptions: SendInteractionOptions = {
@@ -397,13 +381,17 @@ describe("AppAttestFPC Integration Test", () => {
       const p256Sig2 = p256.sign(hash2, p256PrivKey)
       const p256SigHex2 = Buffer.from(p256Sig2.toCompactRawBytes()).toString("hex")
 
-      const approval2 = await appAttestService.approveTransaction(
+      const approval2 = await appAttestFpcService.approveTransaction(
         userIdHashHex,
         tpkMHashHex,
         p256SigHex2,
         validUntil,
       )
-      const paymentMethod2 = approvalToPaymentMethod(approval2, appAttestFPCAddress, gasSettings)
+      const paymentMethod2 = appAttestFpcService.approvalToPaymentMethod(
+        approval2,
+        appAttestFPCAddress,
+        gasSettings,
+      )
 
       const sendOptions2: SendInteractionOptions = {
         from: deployerAccount.getAddress(),
@@ -438,7 +426,7 @@ describe("AppAttestFPC Integration Test", () => {
       const p256Sig = p256.sign(hash, p256PrivKey)
       const p256SigHex = Buffer.from(p256Sig.toCompactRawBytes()).toString("hex")
 
-      const approval = await appAttestService.approveTransaction(
+      const approval = await appAttestFpcService.approveTransaction(
         userIdHashHex,
         tpkMHashHex,
         p256SigHex,
@@ -451,7 +439,11 @@ describe("AppAttestFPC Integration Test", () => {
       const gasSettings = GasSettings.default({
         maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(1.5),
       })
-      const paymentMethod = approvalToPaymentMethod(approval, appAttestFPCAddress, gasSettings)
+      const paymentMethod = appAttestFpcService.approvalToPaymentMethod(
+        approval,
+        appAttestFPCAddress,
+        gasSettings,
+      )
 
       const sendOptions: SendInteractionOptions = {
         from: deployerAccount.getAddress(),
@@ -483,7 +475,11 @@ describe("AppAttestFPC Integration Test", () => {
       const gasSettings = GasSettings.default({
         maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(1.5),
       })
-      const paymentMethod = approvalToPaymentMethod(lastApproval, appAttestFPCAddress, gasSettings)
+      const paymentMethod = appAttestFpcService.approvalToPaymentMethod(
+        lastApproval,
+        appAttestFPCAddress,
+        gasSettings,
+      )
 
       const sendOptions: SendInteractionOptions = {
         from: deployerAccount.getAddress(),
