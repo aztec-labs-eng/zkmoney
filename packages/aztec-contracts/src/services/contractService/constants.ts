@@ -27,6 +27,8 @@ export const DEFAULT_CONTRACTS = {
   fpcEURContract: "fpcEURContract",
   l1SendToEmail: "l1SendToEmail",
   l1TwitterTLS: "l1TwitterTLS",
+  appAttestFPC: "appAttestFPC",
+  quoteFPC: "quoteFPC",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -53,6 +55,8 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.twitterTLS,
   DEFAULT_CONTRACTS.l1SendToEmail,
   DEFAULT_CONTRACTS.l1TwitterTLS,
+  DEFAULT_CONTRACTS.appAttestFPC,
+  DEFAULT_CONTRACTS.quoteFPC,
 ] as const
 
 /**
@@ -62,6 +66,7 @@ export enum FPCPaymentType {
   USDC = "USDC",
   EURC = "EURC",
   SPONSOR_FPC = "sponsorFPC",
+  QUOTE_FPC = "quoteFPC",
 }
 
 /**
@@ -75,6 +80,8 @@ export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
       return DEFAULT_CONTRACTS.fpcEURContract
     case FPCPaymentType.SPONSOR_FPC:
       return DEFAULT_CONTRACTS.sponsorFPC
+    case FPCPaymentType.QUOTE_FPC:
+      return DEFAULT_CONTRACTS.quoteFPC
     default:
       throw new Error(`Unknown FPC payment type: ${paymentType}`)
   }
