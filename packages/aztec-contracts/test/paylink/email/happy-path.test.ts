@@ -47,6 +47,7 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { shouldProfile } from "../../utils/testFlags.js"
+import { createMockAttestedLedger } from "../../utils/mockAttestedLedger.js"
 
 const profile = shouldProfile()
 
@@ -161,6 +162,8 @@ describe("PaylinkEmail: deposit flows", () => {
 
     await wallet.setAccounts([senderAccount])
 
+    const mockLedger = createMockAttestedLedger()
+
     paylinkService = new PaylinkService(
       wallet,
       senderAccount,
@@ -168,6 +171,7 @@ describe("PaylinkEmail: deposit flows", () => {
       contractService,
       emailRegistryAddress,
       undefined as any,
+      mockLedger,
     )
 
     // Set up receiver PXE
@@ -191,6 +195,8 @@ describe("PaylinkEmail: deposit flows", () => {
       receiverTokenService,
       contractService,
       emailRegistryAddress,
+      undefined as any,
+      mockLedger,
     )
 
     // Mint tokens for the sender via bridge drip (human-readable amount)
