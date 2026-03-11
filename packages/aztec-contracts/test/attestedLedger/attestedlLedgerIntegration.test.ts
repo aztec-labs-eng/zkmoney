@@ -9,7 +9,6 @@ import { Capsule } from "@aztec/stdlib/tx"
 import { createLogger } from "@aztec/foundation/log"
 import { AztecIndexedDBStore } from "@aztec/kv-store/indexeddb"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { ObsidionTokenContract } from "../../src/artifacts/ObsidionToken.js"
 import { type ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
@@ -27,7 +26,6 @@ import {
   buildSenderChangePayload,
   computeSenderKeyHash,
   computeTpkMHash,
-  computeUserId,
   createMockP256Signer,
   encodeTransferCapsule,
   pubKeyToHex,
@@ -35,8 +33,8 @@ import {
   signReceipt,
   verifyReceiptSignature,
   type P256Signer,
-  type DecodedReceiptEvent,
-  type DecodedSenderChangeEvent,
+  type DecodedRecipientEvent,
+  type DecodedSenderEvent,
 } from "../../src/attestedLedger/receiptCrypto.js"
 import { computeUintNoteHashInner } from "../../src/attestedLedger/noteHash.js"
 import { L1DataSource } from "../../src/attestedLedger/dataSource.js"
@@ -90,7 +88,6 @@ describe("AttestedLedger integration (on-chain)", () => {
 
   // Transfer state shared across nested tests
   const noteRandomness = Fr.random()
-  let recipientUserId: Fr
   let precomputedNoteHashInner: Fr
   let precomputedChangeNoteHashInner: Fr
   let transferBlockNumber: number
@@ -129,13 +126,12 @@ describe("AttestedLedger integration (on-chain)", () => {
     const tpkM = senderKeys.publicKeys.masterTaggingPublicKey
     senderTpkMHash = await computeTpkMHash(tpkM.x, tpkM.y)
 
-    // --- Derive recipient's userId from their Aztec keys + mock P256 key ---
+    // --- Derive recipient's Aztec tpkM hash + key hash ---
     const recipientKeys = await deriveKeys(recipientSecretKey)
     const recipientTpkM = recipientKeys.publicKeys.masterTaggingPublicKey
     recipientTpkMHash = await computeTpkMHash(recipientTpkM.x, recipientTpkM.y)
     const recipientP256 = await createMockP256Signer()
     recipientKeyHash = await computeSenderKeyHash(recipientP256.publicKey)
-    recipientUserId = await computeUserId(recipientTpkMHash, recipientKeyHash)
 
     // --- Deploy ObsidionToken ---
     artifact = await loadObsidionTokenArtifact()
@@ -273,7 +269,6 @@ describe("AttestedLedger integration (on-chain)", () => {
       const payload = buildReceiptPayload({
         noteHashInner: precomputedNoteHashInner,
         amount: TRANSFER_AMOUNT,
-        recipientUserId,
         senderTpkMHash,
         senderKeyHash,
         l1BlockNumber,
@@ -297,7 +292,6 @@ describe("AttestedLedger integration (on-chain)", () => {
       const capsuleData = encodeTransferCapsule({
         noteHashInner: precomputedNoteHashInner,
         amount: TRANSFER_AMOUNT,
-        recipientUserId,
         noteRandomness,
         senderTpkMHash,
         l1BlockNumber,
@@ -359,7 +353,7 @@ describe("AttestedLedger integration (on-chain)", () => {
       "recipient fetches encrypted receipt event via PxeDataSource and verifies signature",
       async () => {
         const dataSource = new PxeDataSource(recipientWallet.pxe, recipientWallet.pxe.noteStore)
-        const decoded = await dataSource.getReceiptEvent({
+        const decoded = await dataSource.getRecipientEvent({
           noteHashInner: precomputedNoteHashInner,
           contractAddress: token.address,
           fromBlock: transferBlockNumber,
@@ -370,7 +364,6 @@ describe("AttestedLedger integration (on-chain)", () => {
         expect(decoded).toBeDefined()
         expect(decoded!.noteHashInner.toString()).toBe(precomputedNoteHashInner.toString())
         expect(decoded!.amount).toBe(TRANSFER_AMOUNT)
-        expect(decoded!.recipientUserId.toString()).toBe(recipientUserId.toString())
 
         // Verify sender_tpk_m_hash and l1BlockNumber round-trip correctly
         expect(decoded!.senderTpkMHash.toString()).toBe(senderTpkMHash.toString())
@@ -378,14 +371,6 @@ describe("AttestedLedger integration (on-chain)", () => {
 
         const decodedKeyHash = await computeSenderKeyHash(decoded!.senderPubKey)
         expect(decodedKeyHash.toString()).toBe(senderKeyHash.toString())
-
-        // Derive sender's userId and verify (in prod, enrollment check via L1 portal)
-        const senderUserId = await computeUserId(decoded!.senderTpkMHash, decodedKeyHash)
-        logger.info(`derived sender user_id: ${senderUserId}`)
-
-        // Verify the recipient's userId in the receipt matches our own derived identity
-        const myUserId = await computeUserId(recipientTpkMHash, recipientKeyHash)
-        expect(decoded!.recipientUserId.toString()).toBe(myUserId.toString())
 
         const decodedSigHex = ecdsaSigToHex(decoded!.ecdsaSig)
         logger.info(`original sig hex: ${originalSigHex}`)
@@ -395,7 +380,6 @@ describe("AttestedLedger integration (on-chain)", () => {
         const rePayload = buildReceiptPayload({
           noteHashInner: decoded!.noteHashInner,
           amount: decoded!.amount,
-          recipientUserId: decoded!.recipientUserId,
           senderTpkMHash: decoded!.senderTpkMHash,
           senderKeyHash: decodedKeyHash,
           l1BlockNumber: decoded!.l1BlockNumber,
@@ -426,7 +410,7 @@ describe("AttestedLedger integration (on-chain)", () => {
         )
         expect(incoming).toBeDefined()
 
-        const decoded = await dataSource.getReceiptEvent({
+        const decoded = await dataSource.getRecipientEvent({
           noteHashInner: precomputedNoteHashInner,
           contractAddress: token.address,
           fromBlock: transferBlockNumber,
@@ -438,7 +422,6 @@ describe("AttestedLedger integration (on-chain)", () => {
         const receipt = {
           noteHashInner: decoded!.noteHashInner.toString(),
           amount: decoded!.amount.toString(),
-          recipientUserId: decoded!.recipientUserId.toString(),
           senderTpkMHash: decoded!.senderTpkMHash.toString(),
           senderKeyHash: (await computeSenderKeyHash(decoded!.senderPubKey)).toString(),
           senderPubKeyHex: pubKeyToHex(decoded!.senderPubKey),
@@ -468,9 +451,9 @@ describe("AttestedLedger integration (on-chain)", () => {
       TIMEOUT,
     )
 
-    // 6. Sender fetches SenderChangeEvent, verifies, and annotates change note
+    // 6. Sender fetches SenderEvent, verifies, and annotates change note
     it(
-      "sender verifies change note via SenderChangeEvent (txHash + noteRandomness linkage)",
+      "sender verifies change note via SenderEvent (txHash + noteRandomness linkage)",
       async () => {
         const noteSource = new PxeDataSource(senderWallet.pxe, senderWallet.pxe.noteStore)
         const notes = await noteSource.getNotes({
@@ -485,7 +468,7 @@ describe("AttestedLedger integration (on-chain)", () => {
         expect(changeNote!.noteHashInner).toBe(precomputedChangeNoteHashInner.toString())
 
         // Fetch sender-change event from chain
-        const senderEvents = await noteSource.getSenderChangeEvents({
+        const senderEvents = await noteSource.getSenderEvents({
           contractAddress: token.address,
           fromBlock: transferBlockNumber,
           toBlock: transferBlockNumber + 1,
@@ -520,7 +503,7 @@ describe("AttestedLedger integration (on-chain)", () => {
           token: token.address,
         })
 
-        const matched = await ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
+        const matched = await ledger.markChangeNoteAuthoritativeBySenderEvent({
           decoded: senderEvent.decoded,
           meta: { txHash: senderEvent.meta.txHash },
         })
@@ -540,7 +523,7 @@ describe("AttestedLedger integration (on-chain)", () => {
     describe("failure cases", () => {
       let failDataSource: PxeDataSource
       let incomingNote: NoteFacts
-      let decoded: DecodedReceiptEvent
+      let decoded: DecodedRecipientEvent
 
       beforeAll(async () => {
         failDataSource = new PxeDataSource(recipientWallet.pxe, recipientWallet.pxe.noteStore)
@@ -556,7 +539,7 @@ describe("AttestedLedger integration (on-chain)", () => {
         expect(found).toBeDefined()
         incomingNote = found!
 
-        const evt = await failDataSource.getReceiptEvent({
+        const evt = await failDataSource.getRecipientEvent({
           noteHashInner: precomputedNoteHashInner,
           contractAddress: token.address,
           fromBlock: transferBlockNumber,
@@ -581,7 +564,6 @@ describe("AttestedLedger integration (on-chain)", () => {
             const receipt = {
               noteHashInner: decoded.noteHashInner.toString(),
               amount: decoded.amount.toString(),
-              recipientUserId: decoded.recipientUserId.toString(),
               senderTpkMHash: decoded.senderTpkMHash.toString(),
               senderKeyHash: wrongKeyHash.toString(),
               senderPubKeyHex: pubKeyToHex(wrongSigner.publicKey),
@@ -619,7 +601,6 @@ describe("AttestedLedger integration (on-chain)", () => {
             const receipt = {
               noteHashInner: decoded.noteHashInner.toString(),
               amount: "999999",
-              recipientUserId: decoded.recipientUserId.toString(),
               senderTpkMHash: decoded.senderTpkMHash.toString(),
               senderKeyHash: (await computeSenderKeyHash(decoded.senderPubKey)).toString(),
               senderPubKeyHex: pubKeyToHex(decoded.senderPubKey),
@@ -657,7 +638,6 @@ describe("AttestedLedger integration (on-chain)", () => {
             const receipt = {
               noteHashInner: Fr.random().toString(),
               amount: decoded.amount.toString(),
-              recipientUserId: decoded.recipientUserId.toString(),
               senderTpkMHash: decoded.senderTpkMHash.toString(),
               senderKeyHash: (await computeSenderKeyHash(decoded.senderPubKey)).toString(),
               senderPubKeyHex: pubKeyToHex(decoded.senderPubKey),
@@ -677,46 +657,6 @@ describe("AttestedLedger integration (on-chain)", () => {
                 noteHashInner: incomingNote.noteHashInner,
               }),
             ).rejects.toThrow("Receipt not found")
-          } finally {
-            await failStore.delete()
-          }
-        },
-        TIMEOUT,
-      )
-
-      // -----------------------------------------------------------------
-      // F4. recipientUserId mismatch → identity check rejection
-      // -----------------------------------------------------------------
-      it(
-        "rejects receipt targeting a different recipientUserId",
-        async () => {
-          const failStore = await AztecIndexedDBStore.open(logger, "fail-userid", true)
-          try {
-            const receipt = {
-              noteHashInner: decoded.noteHashInner.toString(),
-              amount: decoded.amount.toString(),
-              recipientUserId: decoded.recipientUserId.toString(),
-              senderTpkMHash: decoded.senderTpkMHash.toString(),
-              senderKeyHash: (await computeSenderKeyHash(decoded.senderPubKey)).toString(),
-              senderPubKeyHex: pubKeyToHex(decoded.senderPubKey),
-              ecdsaSigHex: ecdsaSigToHex(decoded.ecdsaSig),
-              l1BlockNumber: decoded.l1BlockNumber.toString(),
-              verificationStatus: VerificationStatus.Pending,
-            }
-
-            const wrongUserId = Fr.random()
-            const ledger = new AttestedLedger(failStore, failDataSource, {
-              scope: recipientAddress,
-              token: token.address,
-              recipientUserId: wrongUserId.toString(),
-            })
-            await ledger.upsertReceipt(receipt)
-
-            await expect(
-              ledger.markNoteAuthoritativeByReceipt({
-                noteHashInner: incomingNote.noteHashInner,
-              }),
-            ).rejects.toThrow("recipientUserId mismatch")
           } finally {
             await failStore.delete()
           }
@@ -792,7 +732,6 @@ describe("AttestedLedger integration (on-chain)", () => {
             const receipt = {
               noteHashInner: decoded.noteHashInner.toString(),
               amount: decoded.amount.toString(),
-              recipientUserId: decoded.recipientUserId.toString(),
               senderTpkMHash: decoded.senderTpkMHash.toString(),
               senderKeyHash: (await computeSenderKeyHash(decoded.senderPubKey)).toString(),
               senderPubKeyHex: pubKeyToHex(decoded.senderPubKey),
@@ -841,18 +780,18 @@ describe("AttestedLedger integration (on-chain)", () => {
   )
 
   // =======================================================================
-  // 8. SenderChangeEvent failure cases (using real on-chain data from test 6)
+  // 8. SenderEvent failure cases (using real on-chain data from test 6)
   // =======================================================================
-  describe("SenderChangeEvent failure cases", () => {
+  describe("SenderEvent failure cases", () => {
     let senderNoteSource: PxeDataSource
     let validSenderEvent: {
-      decoded: DecodedSenderChangeEvent
+      decoded: DecodedSenderEvent
       meta: { txHash: string; l2BlockNumber: number }
     }
 
     beforeAll(async () => {
       senderNoteSource = new PxeDataSource(senderWallet.pxe, senderWallet.pxe.noteStore)
-      const senderEvents = await senderNoteSource.getSenderChangeEvents({
+      const senderEvents = await senderNoteSource.getSenderEvents({
         contractAddress: token.address,
         fromBlock: transferBlockNumber,
         toBlock: transferBlockNumber + 1,
@@ -862,15 +801,15 @@ describe("AttestedLedger integration (on-chain)", () => {
       validSenderEvent = senderEvents[0]!
     }, TIMEOUT)
 
-    // F-SC1: SenderChangeEvent signed with a different P256 key
+    // F-SC1: SenderEvent signed with a different P256 key
     it(
-      "rejects SenderChangeEvent with wrong P256 key (signature mismatch)",
+      "rejects SenderEvent with wrong P256 key (signature mismatch)",
       async () => {
         const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-wrong-key", true)
         try {
           const wrongSigner = await createMockP256Signer()
 
-          const tampered: DecodedSenderChangeEvent = {
+          const tampered: DecodedSenderEvent = {
             ...validSenderEvent.decoded,
             senderPubKey: wrongSigner.publicKey,
           }
@@ -881,7 +820,7 @@ describe("AttestedLedger integration (on-chain)", () => {
           })
 
           await expect(
-            ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
+            ledger.markChangeNoteAuthoritativeBySenderEvent({
               decoded: tampered,
               meta: { txHash: validSenderEvent.meta.txHash },
             }),
@@ -895,7 +834,7 @@ describe("AttestedLedger integration (on-chain)", () => {
 
     // F-SC2: senderKeyHash consistency mismatch
     it(
-      "rejects SenderChangeEvent when opts.senderKeyHash doesn't match pubkey",
+      "rejects SenderEvent when opts.senderKeyHash doesn't match pubkey",
       async () => {
         const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-keyhash", true)
         try {
@@ -908,7 +847,7 @@ describe("AttestedLedger integration (on-chain)", () => {
           })
 
           await expect(
-            ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
+            ledger.markChangeNoteAuthoritativeBySenderEvent({
               decoded: validSenderEvent.decoded,
               meta: { txHash: validSenderEvent.meta.txHash },
             }),
@@ -922,7 +861,7 @@ describe("AttestedLedger integration (on-chain)", () => {
 
     // F-SC3: change note already annotated as Deposit → cross-provenance conflict
     it(
-      "rejects SenderChangeEvent on a change note already annotated as Deposit",
+      "rejects SenderEvent on a change note already annotated as Deposit",
       async () => {
         const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-already-deposit", true)
         try {
@@ -943,7 +882,7 @@ describe("AttestedLedger integration (on-chain)", () => {
           await ledger.markNoteAuthoritativeDeposit({ noteHashInner: changeNote!.noteHashInner })
 
           await expect(
-            ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
+            ledger.markChangeNoteAuthoritativeBySenderEvent({
               decoded: validSenderEvent.decoded,
               meta: { txHash: validSenderEvent.meta.txHash },
             }),
@@ -966,13 +905,13 @@ describe("AttestedLedger integration (on-chain)", () => {
             token: token.address,
           })
 
-          const first = await ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
+          const first = await ledger.markChangeNoteAuthoritativeBySenderEvent({
             decoded: validSenderEvent.decoded,
             meta: { txHash: validSenderEvent.meta.txHash },
           })
           expect(first).toBeDefined()
 
-          const second = await ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
+          const second = await ledger.markChangeNoteAuthoritativeBySenderEvent({
             decoded: validSenderEvent.decoded,
             meta: { txHash: validSenderEvent.meta.txHash },
           })
@@ -1041,7 +980,7 @@ describe("AttestedLedger integration (on-chain)", () => {
             .map((n) => n.siloedNullifier)
             .filter(Boolean)
 
-          const inflated: DecodedSenderChangeEvent = {
+          const inflated: DecodedSenderEvent = {
             ...validSenderEvent.decoded,
             transferAmount: validSenderEvent.decoded.transferAmount + 1n,
           }
@@ -1063,7 +1002,7 @@ describe("AttestedLedger integration (on-chain)", () => {
 
   // =======================================================================
   // 9. Zero-change transfer: merged capsule with sender crypto fields
-  //    all zeros. Contract emits a sentinel SenderChangeEvent which
+  //    all zeros. Contract emits a sentinel SenderEvent which
   //    PxeDataSource filters out (all-zero senderPubKey).
   // =======================================================================
   describe("zero-change transfer", () => {
@@ -1071,7 +1010,7 @@ describe("AttestedLedger integration (on-chain)", () => {
     const zeroChangeRandomness = Fr.random()
 
     it(
-      "mint fresh tokens, transfer full amount, no real SenderChangeEvent visible",
+      "mint fresh tokens, transfer full amount, no real SenderEvent visible",
       async () => {
         const tokenAsMinter = ObsidionTokenContract.at(token.address, artifact, senderWallet)
         await tokenAsMinter.methods
@@ -1091,7 +1030,6 @@ describe("AttestedLedger integration (on-chain)", () => {
         const payload = buildReceiptPayload({
           noteHashInner: recipientNoteHash,
           amount: ZERO_CHANGE_MINT,
-          recipientUserId,
           senderTpkMHash,
           senderKeyHash,
           l1BlockNumber: blockNum,
@@ -1103,7 +1041,6 @@ describe("AttestedLedger integration (on-chain)", () => {
         const capsuleData = encodeTransferCapsule({
           noteHashInner: recipientNoteHash,
           amount: ZERO_CHANGE_MINT,
-          recipientUserId,
           noteRandomness: zeroChangeRandomness,
           senderTpkMHash,
           l1BlockNumber: blockNum,
@@ -1128,9 +1065,9 @@ describe("AttestedLedger integration (on-chain)", () => {
           })
 
         // PxeDataSource filters sentinel events (all-zero senderPubKey),
-        // so no real SenderChangeEvent should be visible for this transfer.
+        // so no real SenderEvent should be visible for this transfer.
         const noteSource = new PxeDataSource(senderWallet.pxe, senderWallet.pxe.noteStore)
-        const senderEvents = await noteSource.getSenderChangeEvents({
+        const senderEvents = await noteSource.getSenderEvents({
           contractAddress: token.address,
           fromBlock: zcReceipt.blockNumber!,
           toBlock: zcReceipt.blockNumber! + 1,

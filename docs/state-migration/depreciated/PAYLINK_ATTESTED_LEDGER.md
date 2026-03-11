@@ -1,34 +1,42 @@
 # Paylink → Attested Ledger Provenance (Log-Based Receipts)
 
-Last updated: 2026-03-10
+Last updated: 2026-03-11
 
 > **Note**: L1 paylink was removed for the initial release on alpha, but there is a chance we'll
-> bring it back. `pr/alpha_account` is the branch that has the latest L1 paylink implementation
-> of contract, SDK, and tests.
+> bring it back. `pr/alpha_account` is the branch that has the latest L1 paylink implementation of
+> contract, SDK, and tests.
 
-> **Scope**: How to make notes produced by paylink interactions **authoritative** in the Attested Ledger,
-> **without relying on the paylink link blob** (i.e. receipts are recoverable from chain after a full
-> reload / link server outage).
+> **Scope**: How to make notes produced by paylink interactions **authoritative** in the Attested
+> Ledger, **without relying on the paylink link blob** (i.e. receipts are recoverable from chain
+> after a full reload / link server outage).
 >
-> **Primary reference**: `LOCAL_LEDGER_V3.md` (receipt + sender-change events, `noteHashInner` keying,
-> reorg behavior).
+> **Primary reference**: `ATTESTED_LEDGER.md` (receipt + sender-change events, `noteHashInner`
+> keying, reorg behavior).
 
 ---
 
 ## TL;DR
 
-Paylinks need **chain-recoverable provenance** so a wallet can rebuild "authoritative balance" after a
-full Attested Ledger wipe or paylink backend outage. The key constraint is that paylink escrows are
-**bearer-readable**: anyone with the link secret can locate the paylink instance and decrypt escrow-
-delivered logs/ciphertexts. Therefore, anything emitted "to the escrow" is not sufficient to decide
-who may credit value; it can only be used as a **funding anchor** that proves a paylink was funded by
-an enrolled Obsidion depositor.
+Paylinks need **chain-recoverable provenance** so a wallet can rebuild "authoritative balance" after
+a full Attested Ledger wipe or paylink backend outage. The key constraint is that paylink escrows
+are **bearer-readable**: anyone with the link secret can locate the paylink instance and decrypt
+escrow- delivered logs/ciphertexts. Therefore, anything emitted "to the escrow" is not sufficient to
+decide who may credit value; it can only be used as a **funding anchor** that proves a paylink was
+funded by an enrolled Obsidion depositor.
 
 To safely credit claim/refund outputs, the claim/refund operation must produce its own **receipt**
 binding: (1) the specific payout output note, (2) the paylink instance, and (3) the funding anchor.
 The receipt should be signed by the **claimer/refunder's enrolled device key** so "creditability" is
 tied to an Obsidion client, not merely possession of a link. With this chain, Attested Ledger can
 treat paylink claim/refund like a normal incoming transfer keyed by `noteHashInner`.
+
+> **Security note (2026-03-11)**: The claimer's own device signature alone is **not sufficient** to
+> make a claimed note authoritative. It only proves "I received this" — it says nothing about
+> whether the funding was legitimate. Under a soundness bug, an attacker could fund a paylink with
+> an inflated amount and send the link to a victim; the victim's device would happily sign a receipt
+> for the inflated note, crediting illicit funds as authoritative. **The claimant must also verify
+> the deposit-time `RecipientEvent`** (bearer-readable via the link secret) to confirm the paylink
+> was funded by an enrolled Obsidion device. See Section 8.2 for the resolved design.
 
 ---
 
@@ -68,23 +76,24 @@ treat paylink claim/refund like a normal incoming transfer keyed by `noteHashInn
   - `deposit()` (fund escrow) is an **outgoing** authoritative flow for depositor
   - `claim()` is an **incoming** authoritative flow for claimant
   - `refund_pre_claim()` / `refund_post_claim()` is an **incoming** authoritative flow for depositor
-- **Non-goal**: Preserve "existing links keep working across rollup migration". `PAYLINK_MIGRATION.md`
-  argues this is infeasible under the soundness-bug threat model.
+- **Non-goal**: Preserve "existing links keep working across rollup migration".
+  `PAYLINK_MIGRATION.md` argues this is infeasible under the soundness-bug threat model.
 
 ---
 
 ## 2. Background: what "authoritative" means (Attested Ledger v3)
 
-From `LOCAL_LEDGER_V3.md`, the Attested Ledger:
+From `ATTESTED_LEDGER.md`, the Attested Ledger:
 
 - keys annotations by **`noteHashInner`** (reorg-stable)
 - treats notes as authoritative when there is a matching **signed receipt** (or deposit provenance)
-- rehydrates sender change notes from **`SenderChangeEvent`** (not from local-only records)
+- rehydrates sender change notes from **`SenderEvent`** (not from local-only records)
 
 The "normal transfer" reference artifacts are:
 
-- **Recipient provenance**: `ReceiptEvent` (encrypted to recipient, verified by ECDSA P-256)
-- **Sender change provenance**: `SenderChangeEvent` (encrypted to sender; used to locate + annotate change)
+- **Recipient provenance**: `RecipientEvent` (encrypted to recipient, verified by ECDSA P-256)
+- **Sender change provenance**: `SenderEvent` (encrypted to sender; used to locate + annotate
+  change)
 
 This doc extends that model to paylinks.
 
@@ -96,8 +105,8 @@ Paylinks differ from normal peer-to-peer transfers:
 
 - The escrow recipient at funding time is a **contract address**, not the final human recipient.
 - The final recipient is unknown at funding time for "send-to-unknown" flavors (email, twitter).
-- Link payloads are an off-chain dependency (backend + delivery channel); we want to avoid needing them
-  for provenance recovery.
+- Link payloads are an off-chain dependency (backend + delivery channel); we want to avoid needing
+  them for provenance recovery.
 
 ### 3.0 Key assumption: escrow-delivered logs are bearer-readable
 
@@ -109,9 +118,9 @@ For paylinks, assume the link secret is powerful enough that **anyone who knows 
 This implies:
 
 - Any receipt/log delivered "to the escrow contract" should be treated as **bearer-visible**.
-- Therefore, escrow-delivered receipts are **not sufficient** to decide *who* is allowed to credit an
-  incoming payout as authoritative; they can only serve as a **funding anchor** ("this paylink was
-  funded by an Obsidion-enrolled depositor for amount A").
+- Therefore, escrow-delivered receipts are **not sufficient** to decide _who_ is allowed to credit
+  an incoming payout as authoritative; they can only serve as a **funding anchor** ("this paylink
+  was funded by an Obsidion-enrolled depositor for amount A").
 
 ---
 
@@ -157,7 +166,8 @@ struct PaylinkNote {
 ```
 
 Shared logic lives in the `paylink_note` lib (used by all flavors: email, twitter, zkpassport).
-`_get_note()` reads the note and pushes a nullifier to prevent replay (one claim/refund per paylink).
+`_get_note()` reads the note and pushes a nullifier to prevent replay (one claim/refund per
+paylink).
 
 ### 5.1 Funding: `deposit()`
 
@@ -169,12 +179,12 @@ Shared logic lives in the `paylink_note` lib (used by all flavors: email, twitte
 - calls `Token::transfer_private_to_private(sender, self.address, amount, 0)` to fund the escrow
 
 **Receipt delivery problem** (unchanged from prior analysis): a naive
-`transfer_private_to_private(sender, escrow, ...)` delivers `ReceiptEvent` to the escrow, not the
+`transfer_private_to_private(sender, escrow, ...)` delivers `RecipientEvent` to the escrow, not the
 depositor. Two workable patterns:
 
 - **Pattern 1 (token-level extension)**: token transfer accepts an explicit `receipt_recipient`:
   - tokens go to `escrow`
-  - `ReceiptEvent` goes to `depositor` (and `SenderChangeEvent` goes to `depositor` as usual)
+  - `RecipientEvent` goes to `depositor` (and `SenderEvent` goes to `depositor` as usual)
 - **Pattern 2 (paylink-level re-emit)**: paylink re-emits a copy of the receipt to depositor
   - requires the paylink to have access to the same receipt bytes the token consumed
 
@@ -209,7 +219,7 @@ This doc assumes **Pattern 1** (cleanest for "log-based recovery" with minimal d
 - `refund_post_claim` enforces `now > until_claimable` (after claim window closes)
 
 **Receipt needs**: same as prior analysis -- escrow transfers to claimer/refunder via ObsidionToken,
-`ReceiptEvent` delivered to the recipient (`sender` / claimer). Because escrow-delivered logs are
+`RecipientEvent` delivered to the recipient (`sender` / claimer). Because escrow-delivered logs are
 bearer-readable (Section 3.0), the claim/refund operation must produce its own receipt binding:
 payout output note -> paylink instance -> funding anchor (Section 8.2).
 
@@ -219,8 +229,8 @@ payout output note -> paylink instance -> funding anchor (Section 8.2).
 
 ## 6. Receipt payloads (what must be signed)
 
-This section defines *what to bind*, not the final byte layout. Byte layout should follow the same
-discipline as `LOCAL_LEDGER_V3.md` receipts:
+This section defines _what to bind_, not the final byte layout. Byte layout should follow the same
+discipline as `ATTESTED_LEDGER.md` receipts:
 
 - **domain separator**
 - fixed-width big-endian encodings
@@ -236,7 +246,8 @@ Bind at least:
 - **token address** (AztecAddress)
 - **amount** (u128)
 - **flavor commitment hash** (Field) -- `emailhash` in the email flavor
-- **escrow token note binding**: `escrow_token_note_hash_inner` (preferred) or `(escrow_owner, slot, randomness)`
+- **escrow token note binding**: `escrow_token_note_hash_inner` (preferred) or
+  `(escrow_owner, slot, randomness)`
 - **l1_block_number** (u64) (optional but recommended)
 - **sender identity binding**:
   - `sender_tpk_m_hash`
@@ -256,32 +267,40 @@ join key within the tx.
 
 ### 6.3 Claim/refund receipt payload
 
-**Purpose**: make the claimant/refunder's incoming L2 note authoritative without relying on link data.
+**Purpose**: make the claimant/refunder's incoming L2 note authoritative without relying on link
+data.
 
 Bind at least:
 
 - **paylink instance address**
 - **token address**
 - **amount**
-- **recipient token note binding**: `recipient_token_note_hash_inner` (preferred) or `(recipient, slot, randomness)`
+- **recipient token note binding**: `recipient_token_note_hash_inner` (preferred) or
+  `(recipient, slot, randomness)`
 - **claim/refund type** (domain separator is usually sufficient)
 - **l1_block_number** (optional but recommended for enrollment TOCTOU)
-- **funding anchor** (required): `escrow_token_note_hash_inner` from funding time
+- **deposit note hash** (required): `deposit_note_hash_inner` from the deposit-time token note
+  created in the escrow. This field serves as the **funding anchor** and as a **lookup key** into
+  the escrow's bearer-readable logs — the claimant uses it to find and verify the deposit
+  `RecipientEvent` without ambiguity (no heuristic matching by amount/timestamp needed).
 - **claim proof context hash** (optional; flavor-specific)
 
-**Signer**: For paylinks, prefer the receipt to be signed by the **claimer/refunder's enrolled device
-key**, not by the escrow. Rationale:
+**Signer**: For paylinks, prefer the receipt to be signed by the **claimer/refunder's enrolled
+device key**, not by the escrow. Rationale:
 
 - escrow-delivered artifacts are bearer-readable (Section 3.0), so the creditability decision should
   be tied to the claimant/refunder's enrolled key (Obsidion client provenance), and
 - the receipt then becomes the analogue of a transfer receipt: "an enrolled Obsidion client asserts
   that this specific payout output is creditable".
 
+**Critical**: the claimer's device signature alone does not make the note authoritative. The
+claimant must also verify the deposit-time `RecipientEvent` (see Section 8.2).
+
 ---
 
 ## 7. Event shapes (encrypted private events)
 
-This doc uses "ReceiptEvent" and "SenderChangeEvent" as names to connect to `LOCAL_LEDGER_V3.md`, but
+This doc uses "RecipientEvent" and "SenderEvent" as names to connect to `ATTESTED_LEDGER.md`, but
 paylinks may need additional structs for clarity.
 
 ### 7.1 Depositor-visible funding event
@@ -298,11 +317,11 @@ Minimum fields:
 - **amount**
 - **noteRandomness** (so sender-side change can be located)
 - **sender identity fields** (tpk/key hash)
-- **crypto blob** (pubkey + sig, like `LOCAL_LEDGER_V3.md`)
+- **crypto blob** (pubkey + sig, like `ATTESTED_LEDGER.md`)
 
 ### 7.2 Sender change event (depositor-visible)
 
-Reuse the existing `SenderChangeEvent` flow:
+Reuse the existing `SenderEvent` flow:
 
 - event encrypted to depositor
 - locate change note by `(txHash, noteRandomness)`
@@ -310,12 +329,18 @@ Reuse the existing `SenderChangeEvent` flow:
 
 ### 7.3 Claim/refund event (claimer-visible)
 
-Use `ReceiptEvent`-style event encrypted to the claimant/refunder, keyed by `noteHashInner`, so it can
-slot into the existing `markNoteAuthoritativeByReceipt` path with minimal changes.
+Use `RecipientEvent`-style event encrypted to the claimant/refunder, keyed by `noteHashInner`, so it
+can slot into the existing `markNoteAuthoritativeByReceipt` path with minimal changes.
 
-The key additional field vs normal transfers is the **funding anchor** (Section 6.3) so the wallet
-can prove the payout originates from a specific funded paylink instance, rather than treating "any
-receipt for amount X" as sufficient.
+The key additional field vs normal transfers is the **`deposit_note_hash_inner`** (Section 6.3).
+This serves two purposes:
+
+1. **Funding anchor**: proves the payout originates from a specific funded paylink instance, rather
+   than treating "any receipt for amount X" as sufficient.
+2. **Lookup key**: enables direct discovery of the deposit `RecipientEvent` in the escrow's
+   bearer-readable logs during full-reload rehydration. The claimant scans the escrow's logs, finds
+   the deposit `RecipientEvent` whose `noteHashInner` matches, and verifies its P256 signature
+   against enrolled device keys. No ambiguous heuristic matching needed.
 
 ---
 
@@ -336,7 +361,7 @@ sequenceDiagram
   D->>P: deposit(...)
   P->>P: store PaylinkNote(emailhash, sender_hash, packed_data)
   P->>T: transfer_private_to_private(D, P, amount, noteRandomness, capsule)
-  T->>D: deliver SenderChangeEvent (to depositor)
+  T->>D: deliver SenderEvent (to depositor)
   D->>LDB: record paylink_fund + annotate change note
 
   Note over C: claim(jwt)
@@ -344,7 +369,7 @@ sequenceDiagram
   P->>P: verify JWT, extract pre_email_hash
   P->>P: _get_note() + nullify, enforce claim window, assert hash match
   P->>T: transfer_private_to_private(P, C, amount, noteRandomness, capsule)
-  T->>C: deliver ReceiptEvent (claimer-visible)
+  T->>C: deliver RecipientEvent (claimer-visible)
   P->>ER: assert_aud_and_jwk_id(aud_hash, jwk_id)
   C->>LDB: verify receipt + verify funding anchor + annotate note authoritative
 
@@ -352,7 +377,7 @@ sequenceDiagram
   D->>P: refund_post_claim()
   P->>P: _get_note() + nullify, assert sender_hash match, enforce now > until_claimable
   P->>T: transfer_private_to_private(P, D, amount, noteRandomness, capsule)
-  T->>D: deliver ReceiptEvent (refunder-visible)
+  T->>D: deliver RecipientEvent (refunder-visible)
   D->>LDB: verify receipt + annotate note authoritative
 ```
 
@@ -372,7 +397,8 @@ sequenceDiagram
 
 - **Record paylink funding outflow** as an authoritative ledger entry (the funding receipt is the
   provenance artifact).
-- **Annotate depositor change note** via sender-change event + conservation audit (`change_derived`).
+- **Annotate depositor change note** via sender-change event + conservation audit
+  (`change_derived`).
 
 Important: the escrow's received note is not in the depositor's PXE; the depositor does not annotate
 it. Instead, the depositor's authoritative balance impact is represented by:
@@ -384,28 +410,46 @@ it. Instead, the depositor's authoritative balance impact is represented by:
 
 **What happens on-chain**:
 
-- **Claim**: `claim(jwt)` -- verifies JWT, enforces claim window (`from_claimable <= now <= until_claimable`),
-  asserts `note.hash == pre_email_hash`, transfers escrow -> `msg_sender()` via token, verifies
-  `aud_hash` + `jwk_id` against EmailRegistry.
+- **Claim**: `claim(jwt)` -- verifies JWT, enforces claim window
+  (`from_claimable <= now <= until_claimable`), asserts `note.hash == pre_email_hash`, transfers
+  escrow -> `msg_sender()` via token, verifies `aud_hash` + `jwk_id` against EmailRegistry.
 - **Refund**: `refund_pre_claim()` (before window) or `refund_post_claim()` (after window) --
-  asserts `Poseidon2(msg_sender()) == note.sender_hash`, transfers escrow -> `msg_sender()` via token.
+  asserts `Poseidon2(msg_sender()) == note.sender_hash`, transfers escrow -> `msg_sender()` via
+  token.
 - In both cases, `_get_note()` pushes a nullifier preventing replay.
 - Recipient (`msg_sender()`) receives:
   - the token note
   - an encrypted receipt event (once ObsidionToken is used)
 
-**Attested Ledger actions (claimer/refunder)**:
+**Attested Ledger actions (claimer/refunder)** -- two-step verification:
 
-- treat it like a normal incoming transfer:
-  - pair by `noteHashInner`
-  - verify signature
-  - annotate note as authoritative (`provenanceType = "receipt"`)
+1. **Verify own claim receipt** (same as normal incoming transfer):
 
-**Additional rule (paylinks)**: require that the claim/refund receipt binds to a **funding anchor**
-and verify that the anchor exists:
+   - pair by `noteHashInner`
+   - verify the claimer's P256 device signature
+   - this proves "my enrolled device witnessed and authorized this claim"
 
-- verify the depositor funding receipt exists and matches the paylink instance + amount
-  via `escrow_token_note_hash_inner`
+2. **Verify deposit-time receipt** (paylink-specific, required):
+
+   - extract `deposit_note_hash_inner` from the claim receipt (Section 6.3)
+   - use it as a lookup key to find the deposit `RecipientEvent` in the escrow's bearer-readable
+     logs
+   - verify the deposit receipt's P256 signature against enrolled device keys
+   - this proves "the paylink was funded by a legitimate enrolled Obsidion depositor"
+   - **without this step, the claimant's own signature is not sufficient** -- it only proves "I
+     received this", not that the funding was legitimate (see Security note in TL;DR)
+
+3. **Annotate**: if both verifications pass, annotate note as authoritative
+   (`provenanceType = "receipt"`)
+
+**Full-reload rehydration**:
+
+- claimant decrypts their own claim `RecipientEvent` -> finds `deposit_note_hash_inner`
+- scans escrow's logs (bearer-readable, on-chain) -> finds deposit `RecipientEvent` by matching
+  `noteHashInner == deposit_note_hash_inner`
+- re-verifies deposit receipt signature
+- re-annotates note as authoritative (idempotent, keyed by `noteHashInner`)
+- all data is chain-recoverable; no KV store or link blob dependency
 
 ---
 
@@ -413,20 +457,26 @@ and verify that the anchor exists:
 
 ### 9.1 Inflate paylink funding on L2
 
-- **Attack**: attacker funds paylink escrow with an inflated amount and tries to convince the
-  wallet to treat downstream claims as authoritative.
-- **Mitigation**:
-  - claim only becomes authoritative for the claimant if there is a valid receipt event
-  - funding receipt is signed by enrolled device key, so inflated funding from a non-enrolled
-    client won't produce a valid receipt
+- **Attack**: attacker exploits a soundness bug to fund a paylink escrow with an inflated amount
+  (without actually spending real notes), then sends the link to a victim. If the victim claims
+  without verifying the deposit receipt, the victim's device would sign a receipt for the inflated
+  note, crediting illicit funds as authoritative.
+- **Mitigation** (two-step verification, Section 8.2):
+  - the claimer's own device signature alone is **not sufficient** -- it only proves "I received
+    this", not that the funding was legitimate
+  - before annotating as authoritative, the claimant **must verify the deposit-time
+    `RecipientEvent`** (bearer-readable via the link secret) to confirm the funding was signed by an
+    enrolled Obsidion device
+  - inflated funding from a non-enrolled or compromised client won't have a valid deposit receipt,
+    so the claimant's attested ledger will refuse to mark the note authoritative
 
 ### 9.2 Claim multiple times / duplicated notes under soundness failure
 
 - **Attack**: under an L2 soundness bug, attacker causes multiple "payout" notes to appear.
 - **Mitigation**:
   - Attested Ledger already dedups by `noteHashInner` for authoritative balance counting.
-  - Additionally, paylink payout receipts should be keyed to the specific payout note (`noteHashInner`)
-    or to a unique `(paylinkAddress, payoutNonce)`.
+  - Additionally, paylink payout receipts should be keyed to the specific payout note
+    (`noteHashInner`) or to a unique `(paylinkAddress, payoutNonce)`.
 
 ### 9.3 Pretend different operation type
 
@@ -448,8 +498,8 @@ and verify that the anchor exists:
 
 ### 10.1 Storage and recovery
 
-The biggest win of this "log-based" approach is that it makes paylink provenance recoverable from the
-same primitives Attested Ledger v3 already relies on: encrypted private events + signatures.
+The biggest win of this "log-based" approach is that it makes paylink provenance recoverable from
+the same primitives Attested Ledger v3 already relies on: encrypted private events + signatures.
 
 The biggest engineering risk is **ensuring the right party receives the right encrypted event** even
 when the token recipient is a contract (funding case). Pattern 1 (token-level `receipt_recipient`)
@@ -460,12 +510,13 @@ addresses this directly.
 Claim/refund often happens in an App Clip context. If App Clip does not run a full PXE sync, you'll
 need a plan for:
 
-- how it fetches the encrypted receipt events it needs (range queries, minimal sync, or backend help)
+- how it fetches the encrypted receipt events it needs (range queries, minimal sync, or backend
+  help)
 - how it persists enough state so the main app can later rehydrate authoritative annotations
 
 ### 10.3 Reorg handling
 
-Receipts should follow the same policy as `LOCAL_LEDGER_V3.md`:
+Receipts should follow the same policy as `ATTESTED_LEDGER.md`:
 
 - receipts are signed artifacts and may be kept across reorgs
 - annotations are rolled back by checkpoint
@@ -488,5 +539,37 @@ recoverable from chain alone.
 
 ## 12. Open questions (to resolve before implementation)
 
-- **Token vs paylink responsibility**: adopt Pattern 1 (token-level `receipt_recipient`) or implement
-  a clean Pattern 2 that does not duplicate/fragment capsule responsibilities.
+- **Token vs paylink responsibility**: adopt Pattern 1 (token-level `receipt_recipient`) or
+  implement a clean Pattern 2 that does not duplicate/fragment capsule responsibilities.
+
+---
+
+## 13. Resolved decisions
+
+### 13.1 Claimant must verify deposit receipt (resolved 2026-03-11)
+
+**Problem**: The original design in Section 8.2 treated claim/refund "like a normal incoming
+transfer" — pair by `noteHashInner`, verify claimer's own signature, done. This is insufficient
+because the claimer's device signature only proves "I received this", not that the funding was
+legitimate. Under a soundness bug, an attacker could create a paylink with inflated funds and the
+victim's wallet would credit them as authoritative.
+
+**Resolution**: Two-step verification (Section 8.2 updated):
+
+1. Verify claimer's own claim `RecipientEvent` (device signature)
+2. Verify the deposit-time `RecipientEvent` from escrow's bearer-readable logs (depositor's device
+   signature)
+
+Both must pass for the note to be marked authoritative.
+
+### 13.2 Claim receipt includes `deposit_note_hash_inner` (resolved 2026-03-11)
+
+**Problem**: How does the claimant find the deposit `RecipientEvent` in the escrow's logs,
+especially during full-reload when no local state exists?
+
+**Resolution**: The claim receipt payload (Section 6.3) includes `deposit_note_hash_inner` — the
+`noteHashInner` of the token note created in the escrow at deposit time. This serves as both:
+
+- a **funding anchor** binding the claim to a specific deposit
+- a **lookup key** for direct discovery of the deposit `RecipientEvent` in the escrow's logs (no
+  heuristic matching by amount/timestamp needed)

@@ -12,11 +12,11 @@ import { createPublicClient, http, parseAbiItem, type Chain, type PublicClient }
 
 import { ObsidionTokenContract } from "../artifacts/index.js"
 import {
-  decodeReceiptFromFields,
-  decodeSenderChangeFromFields,
-  isSentinelSenderChangeEvent,
-  type DecodedReceiptEvent,
-  type DecodedSenderChangeEvent,
+  decodeRecipientEventFromFields,
+  decodeSenderEventFromFields,
+  isSentinelSenderEvent,
+  type DecodedRecipientEvent,
+  type DecodedSenderEvent,
 } from "./receiptCrypto.js"
 import { NoteLiveness, type NoteFacts, type L1DepositEvent } from "./types.js"
 
@@ -32,13 +32,13 @@ export interface NoteLogSource {
     filter: { token: AztecAddress; scope: AztecAddress },
   ): Promise<NoteFacts | undefined>
 
-  getSenderChangeEvents?(opts: {
+  getSenderEvents?(opts: {
     contractAddress: AztecAddress
     fromBlock: number
     toBlock: number
     scopes: AztecAddress[]
   }): Promise<
-    Array<{ decoded: DecodedSenderChangeEvent; meta: { txHash: string; l2BlockNumber: number } }>
+    Array<{ decoded: DecodedSenderEvent; meta: { txHash: string; l2BlockNumber: number } }>
   >
 }
 
@@ -83,7 +83,7 @@ export class PxeDataSource implements NoteLogSource {
     // Ensure PXE has discovered notes from on-chain logs before querying.
     // In v4, note discovery only runs via sync_state before contract function executions,
     // so direct NoteStore reads would miss recently created notes without this.
-    await (this.pxe as any).syncContractNotes(filter.token, [filter.scope])
+    await this.pxe.syncContractNotes(filter.token, [filter.scope])
 
     const activeNotes = await this.noteStore.getNotes(
       {
@@ -139,18 +139,18 @@ export class PxeDataSource implements NoteLogSource {
   }
 
   /**
-   * Fetch and decode the single `ReceiptEvent` matching `noteHashInner`.
+   * Fetch and decode the single `RecipientEvent` matching `noteHashInner`.
    *
    * Returns `undefined` when no matching event is found in the given range.
    */
-  async getReceiptEvent(opts: {
+  async getRecipientEvent(opts: {
     noteHashInner: Fr
     contractAddress: AztecAddress
     fromBlock: number
     toBlock: number
     scopes: AztecAddress[]
-  }): Promise<DecodedReceiptEvent | undefined> {
-    const { eventSelector } = ObsidionTokenContract.events.ReceiptEvent
+  }): Promise<DecodedRecipientEvent | undefined> {
+    const { eventSelector } = ObsidionTokenContract.events.RecipientEvent
     const events = await this.pxe.getPrivateEvents(eventSelector, {
       contractAddress: opts.contractAddress,
       fromBlock: BlockNumber(opts.fromBlock),
@@ -159,7 +159,7 @@ export class PxeDataSource implements NoteLogSource {
     })
 
     for (const e of events) {
-      const decoded = decodeReceiptFromFields(e.packedEvent)
+      const decoded = decodeRecipientEventFromFields(e.packedEvent)
       if (decoded.noteHashInner.equals(opts.noteHashInner)) {
         return decoded
       }
@@ -167,22 +167,33 @@ export class PxeDataSource implements NoteLogSource {
     return undefined
   }
 
+  /** @deprecated Use getRecipientEvent instead */
+  async getReceiptEvent(opts: {
+    noteHashInner: Fr
+    contractAddress: AztecAddress
+    fromBlock: number
+    toBlock: number
+    scopes: AztecAddress[]
+  }): Promise<DecodedRecipientEvent | undefined> {
+    return this.getRecipientEvent(opts)
+  }
+
   /**
-   * Fetch and decode all `SenderChangeEvent`s in the given block range,
+   * Fetch and decode all `SenderEvent`s in the given block range,
    * encrypted to the sender (scoped addresses).
    *
    * Each result includes the decoded event and the PXE event metadata
    * (`txHash`, `l2BlockNumber`, `l2BlockHash`).
    */
-  async getSenderChangeEvents(opts: {
+  async getSenderEvents(opts: {
     contractAddress: AztecAddress
     fromBlock: number
     toBlock: number
     scopes: AztecAddress[]
   }): Promise<
-    Array<{ decoded: DecodedSenderChangeEvent; meta: { txHash: string; l2BlockNumber: number } }>
+    Array<{ decoded: DecodedSenderEvent; meta: { txHash: string; l2BlockNumber: number } }>
   > {
-    const { eventSelector } = ObsidionTokenContract.events.SenderChangeEvent
+    const { eventSelector } = ObsidionTokenContract.events.SenderEvent
     const events = await this.pxe.getPrivateEvents(eventSelector, {
       contractAddress: opts.contractAddress,
       fromBlock: BlockNumber(opts.fromBlock),
@@ -192,13 +203,23 @@ export class PxeDataSource implements NoteLogSource {
 
     return events
       .map((e) => ({
-        decoded: decodeSenderChangeFromFields(e.packedEvent),
+        decoded: decodeSenderEventFromFields(e.packedEvent),
         meta: {
           txHash: e.txHash.toString(),
           l2BlockNumber: e.l2BlockNumber,
         },
       }))
-      .filter((e) => !isSentinelSenderChangeEvent(e.decoded))
+      .filter((e) => !isSentinelSenderEvent(e.decoded))
+  }
+
+  /** @deprecated Use getSenderEvents instead */
+  async getSenderChangeEvents(opts: {
+    contractAddress: AztecAddress
+    fromBlock: number
+    toBlock: number
+    scopes: AztecAddress[]
+  }) {
+    return this.getSenderEvents(opts)
   }
 }
 
@@ -262,8 +283,8 @@ export class L1DataSource {
 
 export class FakeDataSource implements NoteLogSource {
   private notes: NoteFacts[] = []
-  private senderChangeEvents: Array<{
-    decoded: DecodedSenderChangeEvent
+  private senderEventsList: Array<{
+    decoded: DecodedSenderEvent
     meta: { txHash: string; l2BlockNumber: number }
   }> = []
 
@@ -276,17 +297,30 @@ export class FakeDataSource implements NoteLogSource {
     }
   }
 
-  addSenderChangeEvent(event: {
-    decoded: DecodedSenderChangeEvent
+  addSenderEvent(event: {
+    decoded: DecodedSenderEvent
     meta: { txHash: string; l2BlockNumber: number }
   }): void {
-    this.senderChangeEvents.push(event)
+    this.senderEventsList.push(event)
   }
 
-  async getSenderChangeEvents(): Promise<
-    Array<{ decoded: DecodedSenderChangeEvent; meta: { txHash: string; l2BlockNumber: number } }>
+  /** @deprecated Use addSenderEvent instead */
+  addSenderChangeEvent(event: {
+    decoded: DecodedSenderEvent
+    meta: { txHash: string; l2BlockNumber: number }
+  }): void {
+    this.addSenderEvent(event)
+  }
+
+  async getSenderEvents(): Promise<
+    Array<{ decoded: DecodedSenderEvent; meta: { txHash: string; l2BlockNumber: number } }>
   > {
-    return [...this.senderChangeEvents]
+    return [...this.senderEventsList]
+  }
+
+  /** @deprecated Use getSenderEvents instead */
+  async getSenderChangeEvents() {
+    return this.getSenderEvents()
   }
 
   nullifyNote(siloedNullifier: string): void {

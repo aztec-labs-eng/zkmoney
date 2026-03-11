@@ -15,6 +15,9 @@ export const ProvenanceType = {
   Deposit: "deposit",
   Receipt: "receipt",
   ChangeDerived: "change_derived",
+  PaylinkFund: "paylink_fund",
+  PaylinkClaim: "paylink_claim",
+  PaylinkRefund: "paylink_refund",
 } as const
 export type ProvenanceType = (typeof ProvenanceType)[keyof typeof ProvenanceType]
 
@@ -78,8 +81,6 @@ export interface ReceiptRecord {
   noteHashInner: string
   /** Transfer amount as decimal string. */
   amount: string
-  /** Recipient's user_id, Fr hex string. */
-  recipientUserId: string
   /** SHA-256 hash of sender's Aztec master tagging public key, Fr hex string. */
   senderTpkMHash: string
   /** SHA-256 hash of the sender's P256 public key, Fr hex string. */
@@ -95,6 +96,8 @@ export interface ReceiptRecord {
    * Stored as decimal string for JSON safety.
    */
   l1BlockNumber: string
+  /** For paylink claim/refund: the deposit-time token note's noteHashInner (funding anchor). Fr hex string. */
+  escrowAnchorHash?: string
   verificationStatus: VerificationStatus
   verificationError?: string
 }
@@ -179,12 +182,12 @@ export const NoteAnnotationSchema = z.object({
 export const ReceiptRecordSchema = z.object({
   noteHashInner: z.string(),
   amount: z.string(),
-  recipientUserId: z.string(),
   senderTpkMHash: z.string(),
   senderKeyHash: z.string(),
   senderPubKeyHex: z.string(),
   ecdsaSigHex: z.string(),
   l1BlockNumber: z.string(),
+  escrowAnchorHash: z.string().optional(),
   verificationStatus: z.enum(verificationStatusValues),
   verificationError: z.string().optional(),
 })

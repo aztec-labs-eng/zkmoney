@@ -6,8 +6,8 @@ import { AztecIndexedDBStore } from "@aztec/kv-store/indexeddb"
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
-import { AttestedLedger } from "./attestedLedger.js"
-import { FakeDataSource } from "./dataSource.js"
+import { AttestedLedger } from "../attestedLedger.js"
+import { FakeDataSource } from "../dataSource.js"
 import {
   buildReceiptPayload,
   buildSenderChangePayload,
@@ -16,8 +16,8 @@ import {
   pubKeyToHex,
   ecdsaSigToHex,
   signReceipt,
-  type DecodedSenderChangeEvent,
-} from "./receiptCrypto.js"
+  type DecodedSenderEvent,
+} from "../receiptCrypto.js"
 import {
   AuthoritativeStatus,
   NoteLiveness,
@@ -25,7 +25,7 @@ import {
   VerificationStatus,
   type NoteFacts,
   type ReceiptRecord,
-} from "./types.js"
+} from "../types.js"
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -38,7 +38,6 @@ const MOCK_L1_BLOCK = 42n
 async function buildSignedReceipt(opts: {
   noteHashInner: Fr
   amount: bigint
-  recipientUserId: Fr
   privateKey: Buffer
   publicKey: Buffer
   senderTpkMHash?: Fr
@@ -51,7 +50,6 @@ async function buildSignedReceipt(opts: {
   const payload = buildReceiptPayload({
     noteHashInner: opts.noteHashInner,
     amount: opts.amount,
-    recipientUserId: opts.recipientUserId,
     senderTpkMHash,
     senderKeyHash,
     l1BlockNumber,
@@ -62,7 +60,6 @@ async function buildSignedReceipt(opts: {
   return {
     noteHashInner: opts.noteHashInner.toString(),
     amount: opts.amount.toString(),
-    recipientUserId: opts.recipientUserId.toString(),
     senderTpkMHash: senderTpkMHash.toString(),
     senderKeyHash: senderKeyHash.toString(),
     senderPubKeyHex: pubKeyToHex(opts.publicKey),
@@ -80,7 +77,7 @@ async function buildSignedSenderChangeEvent(opts: {
   publicKey: Buffer
   senderTpkMHash?: Fr
   l1BlockNumber?: bigint
-}): Promise<DecodedSenderChangeEvent> {
+}): Promise<DecodedSenderEvent> {
   const senderKeyHash = await computeSenderKeyHash(opts.publicKey)
   const senderTpkMHash = opts.senderTpkMHash ?? Fr.random()
   const l1BlockNumber = opts.l1BlockNumber ?? MOCK_L1_BLOCK
@@ -147,7 +144,6 @@ describe("LocalLedgerDb", () => {
     const sender = await createMockP256Signer()
     const noteHashInner = Fr.random()
     const amount = 500n
-    const recipientUserId = Fr.random()
 
     const note = makeNote({
       noteHashInner: noteHashInner.toString(),
@@ -162,7 +158,6 @@ describe("LocalLedgerDb", () => {
     const receipt = await buildSignedReceipt({
       noteHashInner,
       amount,
-      recipientUserId,
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
@@ -183,7 +178,6 @@ describe("LocalLedgerDb", () => {
     const wrongSender = await createMockP256Signer()
     const noteHashInner = Fr.random()
     const amount = 200n
-    const recipientUserId = Fr.random()
 
     const note = makeNote({
       noteHashInner: noteHashInner.toString(),
@@ -196,7 +190,6 @@ describe("LocalLedgerDb", () => {
     const payload = buildReceiptPayload({
       noteHashInner,
       amount,
-      recipientUserId,
       senderTpkMHash,
       senderKeyHash,
       l1BlockNumber: MOCK_L1_BLOCK,
@@ -206,7 +199,6 @@ describe("LocalLedgerDb", () => {
     const receipt: ReceiptRecord = {
       noteHashInner: noteHashInner.toString(),
       amount: amount.toString(),
-      recipientUserId: recipientUserId.toString(),
       senderTpkMHash: senderTpkMHash.toString(),
       senderKeyHash: senderKeyHash.toString(),
       senderPubKeyHex: pubKeyToHex(realSender.publicKey),
@@ -239,7 +231,6 @@ describe("LocalLedgerDb", () => {
     const receipt = await buildSignedReceipt({
       noteHashInner: receiptNoteHash,
       amount,
-      recipientUserId: Fr.random(),
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
@@ -272,7 +263,6 @@ describe("LocalLedgerDb", () => {
     const receipt = await buildSignedReceipt({
       noteHashInner,
       amount: 100n,
-      recipientUserId: Fr.random(),
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
@@ -318,37 +308,6 @@ describe("LocalLedgerDb", () => {
     expect(balances.authoritativeSpendable).toBe(300n)
   })
 
-  it("rejects receipt targeting a different recipient", async () => {
-    const sender = await createMockP256Signer()
-    const noteHashInner = Fr.random()
-    const amount = 100n
-    const wrongRecipient = Fr.random()
-    const myUserId = Fr.random()
-
-    const note = makeNote({
-      noteHashInner: noteHashInner.toString(),
-      amount,
-    })
-    noteSource.addNote(note)
-
-    const receipt = await buildSignedReceipt({
-      noteHashInner,
-      amount,
-      recipientUserId: wrongRecipient,
-      privateKey: sender.privateKey,
-      publicKey: sender.publicKey,
-    })
-
-    const scopedDb = new AttestedLedger(store, noteSource, {
-      recipientUserId: myUserId.toString(),
-    })
-    await scopedDb.upsertReceipt(receipt)
-
-    await expect(
-      scopedDb.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
-    ).rejects.toThrow("recipientUserId mismatch")
-  })
-
   it("rejects receipt when amount does not match note", async () => {
     const sender = await createMockP256Signer()
     const noteHashInner = Fr.random()
@@ -362,7 +321,6 @@ describe("LocalLedgerDb", () => {
     const receipt = await buildSignedReceipt({
       noteHashInner,
       amount: 500n,
-      recipientUserId: Fr.random(),
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
@@ -377,7 +335,6 @@ describe("LocalLedgerDb", () => {
     const sender = await createMockP256Signer()
     const noteHashInner = Fr.random()
     const amount = 100n
-    const recipientUserId = Fr.random()
     const fakeSenderKeyHash = Fr.random()
     const senderTpkMHash = Fr.random()
 
@@ -390,7 +347,6 @@ describe("LocalLedgerDb", () => {
     const payload = buildReceiptPayload({
       noteHashInner,
       amount,
-      recipientUserId,
       senderTpkMHash,
       senderKeyHash: fakeSenderKeyHash,
       l1BlockNumber: MOCK_L1_BLOCK,
@@ -400,7 +356,6 @@ describe("LocalLedgerDb", () => {
     const receipt: ReceiptRecord = {
       noteHashInner: noteHashInner.toString(),
       amount: amount.toString(),
-      recipientUserId: recipientUserId.toString(),
       senderTpkMHash: senderTpkMHash.toString(),
       senderKeyHash: fakeSenderKeyHash.toString(),
       senderPubKeyHex: pubKeyToHex(sender.publicKey),
@@ -447,7 +402,6 @@ describe("LocalLedgerDb", () => {
     const receipt = await buildSignedReceipt({
       noteHashInner,
       amount,
-      recipientUserId: Fr.random(),
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
@@ -472,7 +426,6 @@ describe("LocalLedgerDb", () => {
     const receipt = await buildSignedReceipt({
       noteHashInner,
       amount,
-      recipientUserId: Fr.random(),
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
@@ -536,7 +489,6 @@ describe("LocalLedgerDb", () => {
     const receipt = await buildSignedReceipt({
       noteHashInner,
       amount,
-      recipientUserId: Fr.random(),
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
@@ -644,7 +596,6 @@ describe("LocalLedgerDb", () => {
     const receipt = await buildSignedReceipt({
       noteHashInner,
       amount: 100n,
-      recipientUserId: Fr.random(),
       privateKey: sender.privateKey,
       publicKey: sender.publicKey,
     })
@@ -658,10 +609,10 @@ describe("LocalLedgerDb", () => {
   })
 
   // =======================================================================
-  // SenderChangeEvent-based change note annotation
+  // SenderEvent-based change note annotation
   // =======================================================================
 
-  describe("SenderChangeEvent change-note annotation", () => {
+  describe("SenderEvent change-note annotation", () => {
     it("annotates a change note via valid sender-change event (txHash + noteRandomness match)", async () => {
       const sender = await createMockP256Signer()
       const noteRandomness = Fr.random()
@@ -683,7 +634,7 @@ describe("LocalLedgerDb", () => {
         publicKey: sender.publicKey,
       })
 
-      const result = await ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
+      const result = await ledger.markChangeNoteAuthoritativeBySenderEvent({
         decoded,
         meta: { txHash },
       })
@@ -724,7 +675,7 @@ describe("LocalLedgerDb", () => {
         publicKey: sender.publicKey,
       })
 
-      const result = await ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
+      const result = await ledger.markChangeNoteAuthoritativeBySenderEvent({
         decoded,
         meta: { txHash },
       })
@@ -759,11 +710,11 @@ describe("LocalLedgerDb", () => {
       })
 
       await expect(
-        ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
+        ledger.markChangeNoteAuthoritativeBySenderEvent({
           decoded,
           meta: { txHash },
         }),
-      ).rejects.toThrow("SenderChangeEvent ECDSA P256 signature verification failed")
+      ).rejects.toThrow("SenderEvent ECDSA P256 signature verification failed")
     })
 
     it("returns undefined when no matching note exists yet (pending)", async () => {
@@ -778,7 +729,7 @@ describe("LocalLedgerDb", () => {
         publicKey: sender.publicKey,
       })
 
-      const result = await ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
+      const result = await ledger.markChangeNoteAuthoritativeBySenderEvent({
         decoded,
         meta: { txHash: Fr.random().toString() },
       })
@@ -807,9 +758,9 @@ describe("LocalLedgerDb", () => {
         publicKey: sender.publicKey,
       })
 
-      await ledger.markChangeNoteAuthoritativeBySenderChangeEvent({ decoded, meta: { txHash } })
+      await ledger.markChangeNoteAuthoritativeBySenderEvent({ decoded, meta: { txHash } })
 
-      const result2 = await ledger.markChangeNoteAuthoritativeBySenderChangeEvent({
+      const result2 = await ledger.markChangeNoteAuthoritativeBySenderEvent({
         decoded,
         meta: { txHash },
       })

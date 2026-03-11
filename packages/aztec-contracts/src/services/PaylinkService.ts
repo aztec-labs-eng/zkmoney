@@ -41,37 +41,12 @@ import { ZKPEscrowService } from "./ZKPEscrowService.js"
 import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
 import { hashAndTruncate } from "../utils/helper.js"
 import { Capsule } from "@aztec/stdlib/tx"
+import { AttestedLedger } from "../attestedLedger/attestedLedger.js"
 
 // Capsule slot constants matching Noir's paylink_note lib
 const DEPOSIT_CAPSULE_SLOT = 0x504c5f4445504f534954n // "PL_DEPOSIT"
 const CLAIM_CAPSULE_SLOT = 0x504c5f434c41494dn // "PL_CLAIM"
 const REFUND_CAPSULE_SLOT = 0x504c5f524546554e44n // "PL_REFUND"
-
-/**
- * Build two capsules for a paylink transfer:
- * 1. A 1-field capsule at (paylinkContractAddress, methodSlot) containing just noteRandomness
- * 2. A 16-field capsule at (tokenAddress, noteRandomness) for ObsidionToken
- *
- * Cross-contract capsule store is not allowed by the oracle, so both must be
- * provided upfront in the transaction.
- */
-function buildPaylinkTransferCapsules(
-  paylinkContractAddress: AztecAddress,
-  tokenAddress: AztecAddress,
-  slotBigint: bigint,
-): { capsules: Capsule[]; noteRandomness: Fr } {
-  const noteRandomness = Fr.random()
-
-  // 1-field capsule for the paylink contract: just [noteRandomness]
-  const paylinkCapsule = new Capsule(paylinkContractAddress, new Fr(slotBigint), [noteRandomness])
-
-  // 16-field capsule for the token contract (noteRandomness at index 3)
-  const tokenCapsuleData = Array.from({ length: 16 }, () => Fr.ZERO)
-  tokenCapsuleData[3] = noteRandomness
-  const tokenCapsule = new Capsule(tokenAddress, noteRandomness, tokenCapsuleData)
-
-  return { capsules: [paylinkCapsule, tokenCapsule], noteRandomness }
-}
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -108,6 +83,7 @@ export class PaylinkService extends ServiceBase {
   private contractService: ContractService // could also just get it from the singleton
   private storageClient: PaylinkStorageClient
   private registryAddress?: AztecAddress // For email and identity verification
+  private attestedLedger?: AttestedLedger
   public txEffect?: TxEffect
 
   constructor(
@@ -117,6 +93,7 @@ export class PaylinkService extends ServiceBase {
     contractService: ContractService,
     registryAddress?: AztecAddress,
     storageClient?: PaylinkStorageClient,
+    attestedLedger?: AttestedLedger,
   ) {
     super(wallet)
     this.sender = sender
@@ -124,6 +101,64 @@ export class PaylinkService extends ServiceBase {
     this.contractService = contractService
     this.registryAddress = registryAddress
     this.storageClient = storageClient || new PaylinkStorageClient()
+    this.attestedLedger = attestedLedger
+  }
+
+  private requireAttestedLedger(): AttestedLedger {
+    if (!this.attestedLedger) {
+      throw new Error("AttestedLedger is required for paylink capsule operations")
+    }
+    return this.attestedLedger
+  }
+
+  /**
+   * Build two capsules for a paylink transfer:
+   * 1. A 1-field capsule at (paylinkContractAddress, methodSlot) → [noteRandomness]
+   * 2. A signed 16-field token capsule at (tokenAddress, noteRandomness)
+   *
+   * For deposit: escrowAnchorHash = ZERO, amount from `depositAmount`.
+   * For claim/refund: escrowAnchorHash + amount auto-resolved via resolveEscrowNote.
+   */
+  private async buildPaylinkTransferCapsules(
+    paylinkContractAddress: AztecAddress,
+    slotBigint: bigint,
+    recipientAddress: AztecAddress,
+    depositAmount?: bigint,
+  ): Promise<{ capsules: Capsule[]; noteRandomness: Fr }> {
+    const attestedLedger = this.requireAttestedLedger()
+    const tokenAddress = this.tokenService.tokenAddress
+    const noteRandomness = Fr.random()
+
+    // 1-field capsule for the paylink contract: just [noteRandomness]
+    const paylinkCapsule = new Capsule(paylinkContractAddress, new Fr(slotBigint), [noteRandomness])
+
+    const isDeposit = slotBigint === DEPOSIT_CAPSULE_SLOT
+
+    let amount: bigint
+    let escrowAnchorHash: Fr | undefined
+
+    if (isDeposit) {
+      if (depositAmount === undefined) {
+        throw new Error("depositAmount is required for deposit capsules")
+      }
+      amount = depositAmount
+      escrowAnchorHash = Fr.ZERO
+    } else {
+      // Claim or refund: discover escrowAnchorHash + amount from the escrow's deposit note
+      const escrowNote = await attestedLedger.resolveEscrowNote(paylinkContractAddress)
+      amount = escrowNote.amount
+      escrowAnchorHash = escrowNote.escrowAnchorHash
+    }
+
+    const result = await attestedLedger.buildPaylinkCapsuleData({
+      recipientAddress,
+      amount,
+      escrowAnchorHash,
+      noteRandomness,
+    })
+    const tokenCapsule = new Capsule(tokenAddress, noteRandomness, result.capsuleData)
+
+    return { capsules: [paylinkCapsule, tokenCapsule], noteRandomness }
   }
 
   /**
@@ -277,10 +312,10 @@ export class PaylinkService extends ServiceBase {
     const preparedProof = await this.prepareClaimInputs(paylinkType, proof)
 
     // Build claim capsules (one for paylink contract, one for token contract)
-    const { capsules: claimCapsules } = buildPaylinkTransferCapsules(
+    const { capsules: claimCapsules } = await this.buildPaylinkTransferCapsules(
       contractInstance.address,
-      this.tokenService.tokenAddress,
       CLAIM_CAPSULE_SLOT,
+      this.sender.getAddress(), // claim goes to claimer
     )
 
     // Get the appropriate service and call claimPayment
@@ -341,10 +376,10 @@ export class PaylinkService extends ServiceBase {
     )
 
     // Build refund capsules (one for paylink contract, one for token contract)
-    const { capsules: refundCapsules } = buildPaylinkTransferCapsules(
+    const { capsules: refundCapsules } = await this.buildPaylinkTransferCapsules(
       contractInstance.address,
-      this.tokenService.tokenAddress,
       REFUND_CAPSULE_SLOT,
+      this.sender.getAddress(), // refund goes back to depositor
     )
 
     const initFn = async () => {
@@ -395,10 +430,11 @@ export class PaylinkService extends ServiceBase {
     await this.wallet.registerContract(instance, artifact, secret)
 
     // Build capsules first so we know the noteRandomness for the authwit
-    const { capsules: depositCapsules, noteRandomness } = buildPaylinkTransferCapsules(
+    const { capsules: depositCapsules, noteRandomness } = await this.buildPaylinkTransferCapsules(
       instance.address,
-      this.tokenService.tokenAddress,
       DEPOSIT_CAPSULE_SLOT,
+      instance.address, // deposit goes to escrow contract
+      args.amount,
     )
 
     // create the auth witness (must match the noteRandomness used in the actual transfer)

@@ -9,7 +9,7 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
-      export type SenderChangeEvent = {
+      export type SenderEvent = {
         recipient_note_hash_inner: FieldLike
 transfer_amount: FieldLike
 note_randomness: FieldLike
@@ -23,10 +23,10 @@ crypto_e: FieldLike
       }
     
 
-      export type ReceiptEvent = {
+      export type RecipientEvent = {
         note_hash_inner: FieldLike
 amount: FieldLike
-recipient_user_id: FieldLike
+escrow_anchor_hash: FieldLike
 sender_tpk_m_hash: FieldLike
 l1_block_number: FieldLike
 crypto_a: FieldLike
@@ -185,9 +185,9 @@ admin: {
   };
 
   
-    public static get events(): { SenderChangeEvent: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, ReceiptEvent: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
+    public static get events(): { SenderEvent: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, RecipientEvent: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
     return {
-      SenderChangeEvent: {
+      SenderEvent: {
         abiType: {
     "kind": "struct",
     "fields": [
@@ -252,12 +252,12 @@ admin: {
             }
         }
     ],
-    "path": "ObsidionToken::SenderChangeEvent"
+    "path": "ObsidionToken::SenderEvent"
 },
-        eventSelector: EventSelector.fromString("0x3e06dc63"),
+        eventSelector: EventSelector.fromString("0x461d543d"),
         fieldNames: ["recipient_note_hash_inner","transfer_amount","note_randomness","sender_tpk_m_hash","l1_block_number","crypto_a","crypto_b","crypto_c","crypto_d","crypto_e"],
       },
-ReceiptEvent: {
+RecipientEvent: {
         abiType: {
     "kind": "struct",
     "fields": [
@@ -274,7 +274,7 @@ ReceiptEvent: {
             }
         },
         {
-            "name": "recipient_user_id",
+            "name": "escrow_anchor_hash",
             "type": {
                 "kind": "field"
             }
@@ -322,10 +322,10 @@ ReceiptEvent: {
             }
         }
     ],
-    "path": "ObsidionToken::ReceiptEvent"
+    "path": "ObsidionToken::RecipientEvent"
 },
-        eventSelector: EventSelector.fromString("0x42ac052a"),
-        fieldNames: ["note_hash_inner","amount","recipient_user_id","sender_tpk_m_hash","l1_block_number","crypto_a","crypto_b","crypto_c","crypto_d","crypto_e"],
+        eventSelector: EventSelector.fromString("0xabc69b27"),
+        fieldNames: ["note_hash_inner","amount","escrow_anchor_hash","sender_tpk_m_hash","l1_block_number","crypto_a","crypto_b","crypto_c","crypto_d","crypto_e"],
       }
     };
   }

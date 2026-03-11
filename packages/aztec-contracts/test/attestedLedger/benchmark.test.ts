@@ -15,7 +15,6 @@ import { type ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.j
 import {
   computeSenderKeyHash,
   computeTpkMHash,
-  computeUserId,
   createMockP256Signer,
   encodeTransferCapsule,
   signReceipt,
@@ -56,8 +55,6 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
   let p256Signer: P256Signer
   let senderKeyHash: Fr
   let senderTpkMHash: Fr
-  let recipientUserId: Fr
-
   beforeAll(async () => {
     const setup = await setupTest(false)
     wallet = setup.wallet
@@ -74,13 +71,6 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
     const senderKeys = await deriveKeys(secretKeys[0]!)
     const tpkM = senderKeys.publicKeys.masterTaggingPublicKey
     senderTpkMHash = await computeTpkMHash(tpkM.x, tpkM.y)
-
-    const recipientKeys = await deriveKeys(secretKeys[1]!)
-    const rTpkM = recipientKeys.publicKeys.masterTaggingPublicKey
-    const rTpkMHash = await computeTpkMHash(rTpkM.x, rTpkM.y)
-    const rP256 = await createMockP256Signer()
-    const rKeyHash = await computeSenderKeyHash(rP256.publicKey)
-    recipientUserId = await computeUserId(rTpkMHash, rKeyHash)
 
     const sendOpts = { from: senderAddress, fee: { paymentMethod: fee } }
 
@@ -147,7 +137,6 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
       const receiptPayload = buildReceiptPayload({
         noteHashInner,
         amount: TRANSFER_AMOUNT,
-        recipientUserId,
         senderTpkMHash,
         senderKeyHash,
         l1BlockNumber,
@@ -167,7 +156,6 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
       const capsuleData = encodeTransferCapsule({
         noteHashInner,
         amount: TRANSFER_AMOUNT,
-        recipientUserId,
         noteRandomness,
         senderTpkMHash,
         l1BlockNumber,

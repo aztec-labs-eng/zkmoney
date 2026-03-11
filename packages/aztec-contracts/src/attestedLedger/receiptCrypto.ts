@@ -4,7 +4,7 @@ import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import type { Fieldable } from "@aztec/foundation/serialize"
 
-const DOMAIN_SEPARATOR = Buffer.from("OBSIDION_RECEIPT_V2", "ascii")
+const DOMAIN_SEPARATOR = Buffer.from("OBSIDION_RECEIPT_V3", "ascii")
 const CHANGE_DOMAIN = Buffer.from("OBSIDION_CHANGE_V1", "ascii")
 
 // ---------------------------------------------------------------------------
@@ -65,13 +65,13 @@ function u64be(value: bigint): Buffer {
 }
 
 /**
- * Build the canonical RECEIPT_PAYLOAD_V2 byte buffer.
+ * Build the canonical RECEIPT_PAYLOAD_V4 byte buffer.
  *
  * Layout:
- *   "OBSIDION_RECEIPT_V2"           (19 bytes, ASCII domain separator)
+ *   "OBSIDION_RECEIPT_V3"           (19 bytes, ASCII domain separator)
  *   || note_hash_inner.toBuffer()   (32 bytes)
  *   || amount (u128 BE)             (16 bytes)
- *   || recipient_user_id.toBuffer() (32 bytes)
+ *   || escrow_anchor_hash.toBuffer()(32 bytes)
  *   || sender_tpk_m_hash.toBuffer() (32 bytes)
  *   || sender_key_hash.toBuffer()   (32 bytes)
  *   || l1_block_number (u64 BE)     (8 bytes)
@@ -81,7 +81,7 @@ function u64be(value: bigint): Buffer {
 export function buildReceiptPayload(fields: {
   noteHashInner: Fr
   amount: bigint
-  recipientUserId: Fr
+  escrowAnchorHash?: Fr
   senderTpkMHash: Fr
   senderKeyHash: Fr
   l1BlockNumber: bigint
@@ -90,7 +90,7 @@ export function buildReceiptPayload(fields: {
     DOMAIN_SEPARATOR,
     fields.noteHashInner.toBuffer(),
     u128be(fields.amount),
-    fields.recipientUserId.toBuffer(),
+    (fields.escrowAnchorHash ?? Fr.ZERO).toBuffer(),
     fields.senderTpkMHash.toBuffer(),
     fields.senderKeyHash.toBuffer(),
     u64be(fields.l1BlockNumber),
@@ -184,17 +184,20 @@ function unpackFieldsToBytes(fields: Fr[], totalBytes: number): Buffer {
 const CRYPTO_BLOB_LEN = 129
 const CRYPTO_FIELD_COUNT = Math.ceil(CRYPTO_BLOB_LEN / BYTES_PER_FIELD) // 5
 
-export interface DecodedReceiptEvent {
+export interface DecodedRecipientEvent {
   noteHashInner: Fr
   amount: bigint
-  recipientUserId: Fr
+  escrowAnchorHash: Fr
   senderTpkMHash: Fr
   l1BlockNumber: bigint
   senderPubKey: Buffer
   ecdsaSig: EcdsaSignature
 }
 
-export interface DecodedSenderChangeEvent {
+/** @deprecated Use DecodedRecipientEvent instead */
+export type DecodedReceiptEvent = DecodedRecipientEvent
+
+export interface DecodedSenderEvent {
   recipientNoteHashInner: Fr
   transferAmount: bigint
   noteRandomness: Fr
@@ -204,14 +207,20 @@ export interface DecodedSenderChangeEvent {
   ecdsaSig: EcdsaSignature
 }
 
+/** @deprecated Use DecodedSenderEvent instead */
+export type DecodedSenderChangeEvent = DecodedSenderEvent
+
 /**
  * Check whether a decoded sender-change event is a zero-change sentinel
  * (all-zero crypto blob emitted unconditionally by the contract when there
  * is no actual change note).
  */
-export function isSentinelSenderChangeEvent(decoded: DecodedSenderChangeEvent): boolean {
+export function isSentinelSenderEvent(decoded: DecodedSenderEvent): boolean {
   return decoded.senderPubKey.every((b) => b === 0)
 }
+
+/** @deprecated Use isSentinelSenderEvent instead */
+export const isSentinelSenderChangeEvent = isSentinelSenderEvent
 
 // ---------------------------------------------------------------------------
 // Merged transfer capsule (16 fields)
@@ -231,28 +240,28 @@ function decodeCryptoBlob(fields: Fr[]): { pubKey: Buffer; sig: EcdsaSignature }
 }
 
 /**
- * Encode a signed receipt **and** sender-change event into a single 16-field
+ * Encode a signed recipient event **and** sender event into a single 16-field
  * `Fr[]` for capsule transport at slot `noteRandomness`.
  *
  * Layout:
  *   [0]     noteHashInner              (shared)
  *   [1]     amount (as Fr)             (shared = transferAmount)
- *   [2]     recipientUserId            (receipt-only)
- *   [3]     noteRandomness             (sender-change-only)
+ *   [2]     escrowAnchorHash           (recipient-only; Fr.ZERO for normal transfers)
+ *   [3]     noteRandomness             (sender-only)
  *   [4]     senderTpkMHash             (shared)
  *   [5]     l1BlockNumber (as Fr)      (shared)
- *   [6..10] receipt crypto blob        (pubkey 64 || receipt sig 65)
+ *   [6..10] recipient crypto blob      (pubkey 64 || recipient sig 65)
  *   [11..15] sender crypto blob        (pubkey 64 || sender sig 65)
  *                                       — all zeros for zero-change transfers
  *
  * For zero-change transfers, omit `senderPubKey` and `senderSig`; the sender
- * crypto fields default to zero, producing a sentinel `SenderChangeEvent`
+ * crypto fields default to zero, producing a sentinel `SenderEvent`
  * that `PxeDataSource` filters out.
  */
 export function encodeTransferCapsule(fields: {
   noteHashInner: Fr
   amount: bigint
-  recipientUserId: Fr
+  escrowAnchorHash?: Fr
   noteRandomness: Fr
   senderTpkMHash: Fr
   l1BlockNumber: bigint
@@ -271,7 +280,7 @@ export function encodeTransferCapsule(fields: {
   return [
     fields.noteHashInner, // [0]
     new Fr(fields.amount), // [1]
-    fields.recipientUserId, // [2]
+    fields.escrowAnchorHash ?? Fr.ZERO, // [2]
     fields.noteRandomness, // [3]
     fields.senderTpkMHash, // [4]
     new Fr(fields.l1BlockNumber), // [5]
@@ -281,16 +290,16 @@ export function encodeTransferCapsule(fields: {
 }
 
 /**
- * Decode a receipt from a Field array (decrypted private-event packed fields).
+ * Decode a recipient event from a Field array (decrypted private-event packed fields).
  *
- * The on-chain `ReceiptEvent` has 10 fields:
- *   [0] noteHashInner, [1] amount, [2] recipientUserId,
+ * The on-chain `RecipientEvent` has 10 fields:
+ *   [0] noteHashInner, [1] amount, [2] escrowAnchorHash,
  *   [3] senderTpkMHash, [4] l1BlockNumber, [5-9] crypto blob
  */
-export function decodeReceiptFromFields(logFields: Fr[]): DecodedReceiptEvent {
+export function decodeRecipientEventFromFields(logFields: Fr[]): DecodedRecipientEvent {
   const noteHashInner = logFields[0]!
   const amount = logFields[1]!.toBigInt()
-  const recipientUserId = logFields[2]!
+  const escrowAnchorHash = logFields[2]!
   const senderTpkMHash = logFields[3]!
   const l1BlockNumber = logFields[4]!.toBigInt()
 
@@ -301,13 +310,16 @@ export function decodeReceiptFromFields(logFields: Fr[]): DecodedReceiptEvent {
   return {
     noteHashInner,
     amount,
-    recipientUserId,
+    escrowAnchorHash,
     senderTpkMHash,
     l1BlockNumber,
     senderPubKey,
     ecdsaSig,
   }
 }
+
+/** @deprecated Use decodeRecipientEventFromFields instead */
+export const decodeReceiptFromFields = decodeRecipientEventFromFields
 
 // ---------------------------------------------------------------------------
 // SenderChangeEvent payload, encoding, and decoding
@@ -347,13 +359,13 @@ export function buildSenderChangePayload(fields: {
 }
 
 /**
- * Decode a sender-change event from a Field array (decrypted private event).
+ * Decode a sender event from a Field array (decrypted private event).
  *
- * The on-chain `SenderChangeEvent` has 10 fields:
+ * The on-chain `SenderEvent` has 10 fields:
  *   [0] recipientNoteHashInner, [1] transferAmount, [2] noteRandomness,
  *   [3] senderTpkMHash, [4] l1BlockNumber, [5-9] crypto blob
  */
-export function decodeSenderChangeFromFields(logFields: Fr[]): DecodedSenderChangeEvent {
+export function decodeSenderEventFromFields(logFields: Fr[]): DecodedSenderEvent {
   const recipientNoteHashInner = logFields[0]!
   const transferAmount = logFields[1]!.toBigInt()
   const noteRandomness = logFields[2]!
@@ -374,3 +386,6 @@ export function decodeSenderChangeFromFields(logFields: Fr[]): DecodedSenderChan
     ecdsaSig,
   }
 }
+
+/** @deprecated Use decodeSenderEventFromFields instead */
+export const decodeSenderChangeFromFields = decodeSenderEventFromFields

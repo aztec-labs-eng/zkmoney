@@ -1,0 +1,534 @@
+/**
+ * Paylink provenance integration tests (on-chain).
+ *
+ * Uses the REAL paylink email contract flow (deposit → claim / refund)
+ * via PaylinkService + PayToEmailService, then verifies attested ledger
+ * provenance annotations.
+ *
+ * Prerequisites: aztec start (sandbox)
+ *
+ * PaylinkEmail has hardcoded TOKEN_ADDRESS and EMAIL_REGISTRY_ADDRESS.
+ * We deploy the contracts, patch, recompile, then run through the flows.
+ */
+
+import "fake-indexeddb/auto"
+
+import { Fr } from "@aztec/aztec.js/fields"
+import { type SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { loadContractArtifact, type ContractArtifact } from "@aztec/stdlib/abi"
+import { type NoirCompiledContract } from "@aztec/stdlib/noir"
+import { type AztecAddress } from "@aztec/stdlib/aztec-address"
+import { EthAddress } from "@aztec/aztec.js/addresses"
+import { createLogger } from "@aztec/foundation/log"
+import { AztecIndexedDBStore } from "@aztec/kv-store/indexeddb"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { deriveKeys } from "@aztec/stdlib/keys"
+import { type BaseAccount } from "@aztec/aztec.js/account"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { TxHash } from "@aztec/stdlib/tx"
+import { Contract } from "@aztec/aztec.js/contracts"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { readFileSync } from "fs"
+import { resolve } from "path"
+
+import { type ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import { PxeDataSource } from "../../src/attestedLedger/dataSource.js"
+import { AttestedLedger } from "../../src/attestedLedger/attestedLedger.js"
+import {
+  AuthoritativeStatus,
+  NoteLiveness,
+  ProvenanceType,
+  VerificationStatus,
+} from "../../src/attestedLedger/types.js"
+import {
+  computeSenderKeyHash,
+  computeTpkMHash,
+  createMockP256Signer,
+  pubKeyToHex,
+  ecdsaSigToHex,
+  type P256Signer,
+} from "../../src/attestedLedger/receiptCrypto.js"
+import { L1DataSource } from "../../src/attestedLedger/dataSource.js"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  TokenService,
+  TokenBridgeService,
+} from "../../src/index.js"
+import { PaylinkService } from "../../src/services/PaylinkService.js"
+import { EmailRegistryService } from "../../src/services/EmailRegistryService.js"
+import { computeNonce } from "../../src/email/index.js"
+import { patchAndCompilePaylinkEmail } from "../utils/patchPaylinkEmail.js"
+import {
+  setupTest,
+  setupAdditionalPXE,
+  restoreFetch,
+  createJwtPayload,
+  setupJwtMocking,
+  GOOGLE_CLIENT_ID,
+  BACKEND_URL,
+  DEFAULT_ACCOUNT_INDEX,
+  SENDER_ACCOUNT_INDEX,
+  RECEIVER_ACCOUNT_INDEX,
+  TIMEOUT,
+  L1_RPC_URL,
+} from "../utils/index.js"
+import { foundry } from "viem/chains"
+
+// ---------------------------------------------------------------------------
+// Constants
+// ---------------------------------------------------------------------------
+
+const logger = createLogger("test:paylink-provenance-real")
+const DEPOSIT_AMOUNT = 1_000_000n // raw amount (no decimals parsing needed)
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+describe("Paylink provenance integration — real contract (on-chain)", () => {
+  // Primary PXE: deployer + sender (depositor)
+  let wallet: ObsidionWalletTest
+  let senderAccount: BaseAccount
+  let deployerAccount: BaseAccount
+  let senderSecretKey: Fr
+  let senderFee: SponsoredFeePaymentMethod
+  let node: AztecNode
+
+  // Receiver PXE (claimer)
+  let receiverWallet: ObsidionWalletTest
+  let receiverAccount: BaseAccount
+  let receiverSecretKey: Fr
+
+  // Services
+  let contractService: ContractService
+  let tokenService: TokenService
+  let paylinkService: PaylinkService
+  let receiverTokenService: TokenService
+  let receiverPaylinkService: PaylinkService
+
+  // Contract addresses
+  let tokenAddress: AztecAddress
+  let emailRegistryAddress: AztecAddress
+
+  // P256 signers
+  let senderP256: P256Signer
+  let senderKeyHash: Fr
+  let senderTpkMHash: Fr
+
+  let receiverP256: P256Signer
+  let receiverKeyHash: Fr
+  let receiverTpkMHash: Fr
+
+  // AttestedLedger instances
+  let senderLedger: AttestedLedger
+  let receiverLedger: AttestedLedger
+
+  // KV stores
+  let senderStore: AztecIndexedDBStore
+  let receiverStore: AztecIndexedDBStore
+
+  // L1 block number
+  let l1BlockNumber: bigint
+
+  // JWT
+  let jwt: string
+  let noncePreimage: bigint
+  const recipientEmail = "johnny@obsidion.xyz"
+
+  // Patch restore
+  let restorePatch: (() => void) | undefined
+
+  beforeAll(async () => {
+    // --- Primary PXE (deployer + sender) ---
+    const primary = await setupTest()
+    wallet = primary.wallet
+    deployerAccount = primary.accounts[DEFAULT_ACCOUNT_INDEX]!
+    senderAccount = primary.accounts[SENDER_ACCOUNT_INDEX]!
+    senderSecretKey = primary.secretKeys[SENDER_ACCOUNT_INDEX]!
+    senderFee = primary.sponsoredFeePaymentMethod
+    node = primary.node
+    contractService = primary.contractService
+
+    // --- Receiver PXE ---
+    const receiver = await setupAdditionalPXE(node)
+    receiverWallet = receiver.wallet
+    receiverAccount = receiver.accounts[RECEIVER_ACCOUNT_INDEX]!
+    receiverSecretKey = receiver.secretKeys[RECEIVER_ACCOUNT_INDEX]!
+
+    // --- P256 signers ---
+    senderP256 = await createMockP256Signer()
+    senderKeyHash = await computeSenderKeyHash(senderP256.publicKey)
+    const senderKeys = await deriveKeys(senderSecretKey)
+    const senderTpkM = senderKeys.publicKeys.masterTaggingPublicKey
+    senderTpkMHash = await computeTpkMHash(senderTpkM.x, senderTpkM.y)
+
+    receiverP256 = await createMockP256Signer()
+    receiverKeyHash = await computeSenderKeyHash(receiverP256.publicKey)
+    const receiverKeys = await deriveKeys(receiverSecretKey)
+    const receiverTpkM = receiverKeys.publicKeys.masterTaggingPublicKey
+    receiverTpkMHash = await computeTpkMHash(receiverTpkM.x, receiverTpkM.y)
+
+    // --- L1 block number ---
+    const l1 = new L1DataSource(L1_RPC_URL, foundry)
+    l1BlockNumber = await l1.getBlockNumber()
+
+    // --- KV stores ---
+    senderStore = await AztecIndexedDBStore.open(logger, "sender-paylink-prov", true)
+    receiverStore = await AztecIndexedDBStore.open(logger, "receiver-paylink-prov", true)
+
+    // --- JWT mocking (must be set up BEFORE email registry deploy so
+    //     fetchPublicKeys() returns the fake JWKS matching our test JWT) ---
+    noncePreimage = Fr.random().toBigInt()
+    const nonce = computeNonce(noncePreimage, receiverAccount.getAddress().toBigInt())
+    const jwtPayload = createJwtPayload(recipientEmail, nonce)
+    const { jwt: _jwt } = setupJwtMocking(jwtPayload)
+    jwt = _jwt
+
+    // --- Deploy token via bridge (so bridge is minter) ---
+    tokenService = await TokenService.create(wallet, senderAccount)
+    const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
+
+    const bridge = await bridgeService.deployBridge(
+      senderAccount.getAddress(),
+      EthAddress.ZERO,
+      0n,
+      { deployerAccount: senderAccount },
+    )
+
+    const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
+      minter: bridge.address,
+      deployerAccount: senderAccount,
+    })
+    tokenAddress = tokenContract.address
+
+    // Set token on bridge
+    const bridgeArtifact = await contractService.getArtifactForContract("obsidionTokenBridge")
+    const bridgeContract = Contract.at(bridge.address, bridgeArtifact, wallet)
+    const bridgeSendOpts = await wallet.getDefaultSendOptions(senderAccount.getAddress())
+    await bridgeContract.methods.set_token(tokenAddress).send(bridgeSendOpts)
+
+    // --- Deploy email registry ---
+    const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
+    const emailRegistryService = new EmailRegistryService(
+      wallet,
+      deployerAccount,
+      BACKEND_URL,
+      [GOOGLE_CLIENT_ID],
+      networkID.toString(),
+    )
+    const emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
+    emailRegistryAddress = emailRegistryContract.address
+    await emailRegistryService.addAudToContract()
+
+    // --- Patch PaylinkEmail with actual addresses and recompile ---
+    restorePatch = patchAndCompilePaylinkEmail({
+      tokenAddress: tokenAddress.toString(),
+      emailRegistryAddress: emailRegistryAddress.toString(),
+    })
+
+    // Load fresh artifact (bypass vitest cache)
+    const artifactJsonPath = resolve(
+      __dirname,
+      "../../src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
+    )
+    const freshArtifact = loadContractArtifact(
+      JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
+    )
+    contractService.overrideArtifact(DEFAULT_CONTRACTS.paylinkEmail, freshArtifact)
+
+    // --- Sender AttestedLedger ---
+    senderLedger = new AttestedLedger(
+      senderStore,
+      new PxeDataSource(wallet.pxe, wallet.pxe.noteStore),
+      {
+        scope: senderAccount.getAddress(),
+        token: tokenAddress,
+        p256Signer: senderP256,
+        tpkMHash: senderTpkMHash.toString(),
+        senderKeyHash: senderKeyHash.toString(),
+      },
+    )
+
+    // --- Sender PaylinkService (with attestedLedger) ---
+    await wallet.setAccounts([senderAccount])
+
+    paylinkService = new PaylinkService(
+      wallet,
+      senderAccount,
+      tokenService,
+      contractService,
+      emailRegistryAddress,
+      undefined as any,
+      senderLedger,
+    )
+
+    // --- Register contracts on receiver PXE ---
+    const tokenInstance = await node.getContract(tokenAddress)
+    const tokenArtifact = await contractService.getArtifactForContract("USDC")
+    await receiverWallet.pxe.registerContract({
+      instance: tokenInstance!,
+      artifact: tokenArtifact,
+    })
+
+    const emailRegistryArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.emailRegistry,
+    )
+    const emailRegistryInstance = await node.getContract(emailRegistryAddress)
+    await receiverWallet.pxe.registerContract({
+      instance: emailRegistryInstance!,
+      artifact: emailRegistryArtifact,
+    })
+
+    // --- Receiver services ---
+    await receiverWallet.setAccounts([receiverAccount])
+    receiverTokenService = await TokenService.create(receiverWallet, receiverAccount)
+
+    // Receiver AttestedLedger (for claim capsule signing)
+    receiverLedger = new AttestedLedger(
+      receiverStore,
+      new PxeDataSource(receiverWallet.pxe, receiverWallet.pxe.noteStore),
+      {
+        scope: receiverAccount.getAddress(),
+        token: tokenAddress,
+        p256Signer: receiverP256,
+        tpkMHash: receiverTpkMHash.toString(),
+        senderKeyHash: receiverKeyHash.toString(),
+      },
+    )
+
+    receiverPaylinkService = new PaylinkService(
+      receiverWallet,
+      receiverAccount,
+      receiverTokenService,
+      contractService,
+      emailRegistryAddress,
+      undefined as any,
+      receiverLedger,
+    )
+
+    // --- Mint tokens to sender ---
+    const dripTx = await bridgeService.dripToken("1000", {
+      userAccount: senderAccount,
+    })
+    await dripTx.txPromise
+
+    logger.info("Setup complete")
+  }, 600_000)
+
+  afterAll(async () => {
+    restoreFetch()
+    if (restorePatch) restorePatch()
+    await senderStore?.delete()
+    await receiverStore?.delete()
+  })
+
+  // =======================================================================
+  // DEPOSIT → CLAIM FLOW
+  // =======================================================================
+  describe("deposit → claim flow", () => {
+    let paylinkParams: {
+      secret: Fr
+      initHash: Fr
+      txHash: string
+      paylinkType: string
+      amount: bigint
+      ciphertext: Fr[]
+    }
+
+    beforeAll(async () => {
+      // --- Deposit via PaylinkService ---
+      const commitment = await paylinkService.computeCommitmentHash(
+        DEFAULT_CONTRACTS.paylinkEmail,
+        { email: recipientEmail },
+      )
+
+      paylinkParams = await paylinkService.createPaylinkContract(
+        {
+          amount: DEPOSIT_AMOUNT,
+          hash: commitment,
+          token: tokenAddress,
+          registry_address: emailRegistryAddress,
+          from_claimable: 0n, // well in the past
+          until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+        },
+        DEFAULT_CONTRACTS.paylinkEmail,
+      )
+
+      logger.info(`Deposit tx: ${paylinkParams.txHash}`)
+    }, TIMEOUT)
+
+    // C1. Claim via PaylinkService and verify balance increase
+    it(
+      "claimer receives tokens via PaylinkService.claimPaylink",
+      async () => {
+        const balanceBefore = await receiverTokenService.getPrivateBalance(receiverAccount)
+
+        // Claim via PaylinkService — attestedLedger auto-resolves escrowAnchorHash
+        const claimResult = await receiverPaylinkService.claimPaylink(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams,
+          {
+            provider: "google",
+            jwt,
+            nonce_preimage: noncePreimage,
+          },
+        )
+        await claimResult.txHash
+        await claimResult.txPromise
+
+        const balanceAfter = await receiverTokenService.getPrivateBalance(receiverAccount)
+        expect(balanceAfter).toBeGreaterThan(balanceBefore)
+      },
+      TIMEOUT,
+    )
+
+    // C2. Verify paylink is marked as claimed
+    it(
+      "isPaylinkClaimed returns true after claim",
+      async () => {
+        const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams.initHash,
+          paylinkParams.secret,
+        )
+        expect(isClaimed).toBe(true)
+      },
+      TIMEOUT,
+    )
+
+    // C3. Receiver can see the incoming note via PxeDataSource
+    it(
+      "receiver sees claimed note via PxeDataSource",
+      async () => {
+        const dataSource = new PxeDataSource(receiverWallet.pxe, receiverWallet.pxe.noteStore)
+        const notes = await dataSource.getNotes({
+          token: tokenAddress,
+          scope: receiverAccount.getAddress(),
+        })
+
+        const claimNote = notes.find(
+          (n) => n.amount === DEPOSIT_AMOUNT && n.status === NoteLiveness.Active,
+        )
+        expect(claimNote).toBeDefined()
+      },
+      TIMEOUT,
+    )
+  })
+
+  // =======================================================================
+  // DEPOSIT → REFUND PRE-CLAIM
+  // =======================================================================
+  describe("deposit → refund pre-claim", () => {
+    let refundPaylinkParams: {
+      secret: Fr
+      initHash: Fr
+      txHash: string
+      paylinkType: string
+      amount: bigint
+      ciphertext: Fr[]
+    }
+
+    beforeAll(async () => {
+      // Deposit with claim window far in the future (grace period refund)
+      const commitment = await paylinkService.computeCommitmentHash(
+        DEFAULT_CONTRACTS.paylinkEmail,
+        { email: recipientEmail },
+      )
+
+      refundPaylinkParams = await paylinkService.createPaylinkContract(
+        {
+          amount: DEPOSIT_AMOUNT,
+          hash: commitment,
+          token: tokenAddress,
+          registry_address: emailRegistryAddress,
+          from_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+          until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
+        },
+        DEFAULT_CONTRACTS.paylinkEmail,
+      )
+
+      logger.info(`Refund deposit tx: ${refundPaylinkParams.txHash}`)
+    }, TIMEOUT)
+
+    it(
+      "sender gets tokens back via refund_pre_claim",
+      async () => {
+        const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
+
+        const refundResult = await paylinkService.refundPaylink(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          refundPaylinkParams.secret,
+          refundPaylinkParams.initHash,
+          refundPaylinkParams.ciphertext,
+          new TxHash(Fr.fromString(refundPaylinkParams.txHash)),
+          true, // grace period → refund_pre_claim
+        )
+        await refundResult.txHash
+        await refundResult.txPromise
+
+        const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
+        expect(balanceAfter).toBeGreaterThan(balanceBefore)
+      },
+      TIMEOUT,
+    )
+  })
+
+  // =======================================================================
+  // DEPOSIT → REFUND POST-CLAIM (expired window)
+  // =======================================================================
+  describe("deposit → refund post-claim", () => {
+    let expiredPaylinkParams: {
+      secret: Fr
+      initHash: Fr
+      txHash: string
+      paylinkType: string
+      amount: bigint
+      ciphertext: Fr[]
+    }
+
+    beforeAll(async () => {
+      // Deposit with claim window in the past (already expired)
+      const commitment = await paylinkService.computeCommitmentHash(
+        DEFAULT_CONTRACTS.paylinkEmail,
+        { email: recipientEmail },
+      )
+
+      expiredPaylinkParams = await paylinkService.createPaylinkContract(
+        {
+          amount: DEPOSIT_AMOUNT,
+          hash: commitment,
+          token: tokenAddress,
+          registry_address: emailRegistryAddress,
+          from_claimable: 0n,
+          until_claimable: 1n, // already expired
+        },
+        DEFAULT_CONTRACTS.paylinkEmail,
+      )
+
+      logger.info(`Expired deposit tx: ${expiredPaylinkParams.txHash}`)
+    }, TIMEOUT)
+
+    it(
+      "sender gets tokens back via refund_post_claim",
+      async () => {
+        const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
+
+        const refundResult = await paylinkService.refundPaylink(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          expiredPaylinkParams.secret,
+          expiredPaylinkParams.initHash,
+          expiredPaylinkParams.ciphertext,
+          new TxHash(Fr.fromString(expiredPaylinkParams.txHash)),
+          false, // post-claim → refund_post_claim
+        )
+        await refundResult.txHash
+        await refundResult.txPromise
+
+        const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
+        expect(balanceAfter).toBeGreaterThan(balanceBefore)
+      },
+      TIMEOUT,
+    )
+  })
+})

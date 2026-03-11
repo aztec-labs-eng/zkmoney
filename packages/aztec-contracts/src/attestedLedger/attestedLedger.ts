@@ -2,17 +2,22 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import type { AztecAsyncKVStore, AztecAsyncMap } from "@aztec/kv-store/interfaces"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 
+import { computeUintNoteHashInner } from "./noteHash.js"
 import type { NoteLogSource } from "./dataSource.js"
 import {
   buildReceiptPayload,
   buildSenderChangePayload,
+  signReceipt,
+  encodeTransferCapsule,
   pubKeyFromHex,
   ecdsaSigFromHex,
   verifyReceiptSignature,
   verifySenderKeyHashConsistency,
   computeSenderKeyHash,
-  isSentinelSenderChangeEvent,
-  type DecodedSenderChangeEvent,
+  isSentinelSenderEvent,
+  type P256Signer,
+  type DecodedRecipientEvent,
+  type DecodedSenderEvent,
 } from "./receiptCrypto.js"
 import {
   AuthoritativeStatus,
@@ -30,6 +35,8 @@ import {
   type RehydrateDepositResult,
   type RehydrateResult,
 } from "./types.js"
+
+const PRIVATE_BALANCES_SLOT = new Fr(7n)
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -54,9 +61,12 @@ function depositKey(messageKey: string, messageLeafIndex: bigint | string): stri
 export interface AttestedLedgerOpts {
   scope?: AztecAddress
   token?: AztecAddress
-  recipientUserId?: string
-  /** Expected sender key hash (Fr hex) for verifying SenderChangeEvent signatures. */
+  /** Expected sender key hash (Fr hex) for verifying SenderEvent signatures. */
   senderKeyHash?: string
+  /** P256 signer for receipt signing. When provided, enables capsule building. */
+  p256Signer?: P256Signer
+  /** Sender's Aztec master tagging public key hash (Fr hex). Required for capsule building. */
+  tpkMHash?: string
 }
 
 export class AttestedLedger {
@@ -134,8 +144,7 @@ export class AttestedLedger {
    *  3. Check existing annotation — idempotent if already annotated as receipt,
    *     reject if annotated with a *different* provenance.
    *  4. Amount binding.
-   *  5. Verify recipientUserId targets this DB's owner (if configured).
-   *  6. Verify ECDSA P256 signature over canonical payload.
+   *  5. Verify ECDSA P256 signature over canonical payload.
    *  7. Verify pubkey ↔ senderKeyHash consistency.
    *  8. (in transaction) Upsert annotation.
    *
@@ -163,19 +172,12 @@ export class AttestedLedger {
       throw new Error(`Amount mismatch: receipt=${receipt.amount} note=${note.amount}`)
     }
 
-    if (this.opts.recipientUserId && receipt.recipientUserId !== this.opts.recipientUserId) {
-      throw new Error(
-        `recipientUserId mismatch: receipt=${receipt.recipientUserId} expected=${this.opts.recipientUserId}`,
-      )
-    }
-
     const senderPubKey = pubKeyFromHex(receipt.senderPubKeyHex)
     const sig = ecdsaSigFromHex(receipt.ecdsaSigHex)
 
     const payload = buildReceiptPayload({
       noteHashInner: Fr.fromString(receipt.noteHashInner),
       amount: BigInt(receipt.amount),
-      recipientUserId: Fr.fromString(receipt.recipientUserId),
       senderTpkMHash: Fr.fromString(receipt.senderTpkMHash),
       senderKeyHash: Fr.fromString(receipt.senderKeyHash),
       l1BlockNumber: BigInt(receipt.l1BlockNumber),
@@ -344,11 +346,399 @@ export class AttestedLedger {
   }
 
   // -----------------------------------------------------------------------
-  // SenderChangeEvent-based change note annotation
+  // Capsule building
   // -----------------------------------------------------------------------
 
   /**
-   * Verify and annotate a sender's change note using a decoded `SenderChangeEvent`.
+   * Build a signed 16-field transfer capsule for ObsidionToken's transfer_private_to_private.
+   * Services call this instead of manually constructing capsules.
+   *
+   * Internally: builds receipt payload, signs with P256, builds sender change payload,
+   * signs that too, calls encodeTransferCapsule.
+   *
+   * For zero-change transfers, omit senderNoteRandomness — sender crypto fields will be all zeros.
+   */
+  async buildTransferCapsule(args: {
+    noteHashInner: Fr
+    amount: bigint
+    escrowAnchorHash?: Fr
+    noteRandomness: Fr
+    senderNoteRandomness?: Fr // omit for zero-change
+    l1BlockNumber: bigint
+  }): Promise<Fr[]> {
+    if (!this.opts.p256Signer) {
+      throw new Error("p256Signer is required for capsule building")
+    }
+    if (!this.opts.tpkMHash) {
+      throw new Error("tpkMHash is required for capsule building")
+    }
+    if (!this.opts.senderKeyHash) {
+      throw new Error("senderKeyHash is required for capsule building")
+    }
+
+    const senderKeyHash = Fr.fromString(this.opts.senderKeyHash)
+    const senderTpkMHash = Fr.fromString(this.opts.tpkMHash)
+
+    const receiptPayload = buildReceiptPayload({
+      noteHashInner: args.noteHashInner,
+      amount: args.amount,
+      escrowAnchorHash: args.escrowAnchorHash,
+      senderTpkMHash,
+      senderKeyHash,
+      l1BlockNumber: args.l1BlockNumber,
+    })
+
+    const receiptSig = await signReceipt(receiptPayload, this.opts.p256Signer.privateKey)
+
+    let senderPubKey: Buffer | undefined
+    let senderSig: Awaited<ReturnType<typeof signReceipt>> | undefined
+
+    if (args.senderNoteRandomness) {
+      const senderPayload = buildSenderChangePayload({
+        recipientNoteHashInner: args.noteHashInner,
+        transferAmount: args.amount,
+        noteRandomness: args.senderNoteRandomness,
+        senderTpkMHash,
+        senderKeyHash,
+        l1BlockNumber: args.l1BlockNumber,
+      })
+
+      senderSig = await signReceipt(senderPayload, this.opts.p256Signer.privateKey)
+      senderPubKey = this.opts.p256Signer.publicKey
+    }
+
+    return encodeTransferCapsule({
+      noteHashInner: args.noteHashInner,
+      amount: args.amount,
+      escrowAnchorHash: args.escrowAnchorHash,
+      noteRandomness: args.noteRandomness,
+      senderTpkMHash,
+      l1BlockNumber: args.l1BlockNumber,
+      receiptPubKey: this.opts.p256Signer.publicKey,
+      receiptSig,
+      senderPubKey,
+      senderSig,
+    })
+  }
+
+  /**
+   * Build capsule data for a paylink transfer (deposit/claim/refund).
+   * Precomputes noteHashInner internally from the recipient address and randomness.
+   */
+  async buildPaylinkCapsuleData(args: {
+    amount: bigint
+    recipientAddress: AztecAddress
+    noteRandomness: Fr
+    escrowAnchorHash?: Fr
+    senderNoteRandomness?: Fr
+  }): Promise<{ capsuleData: Fr[]; noteHashInner: Fr }> {
+    const noteHashInner = await computeUintNoteHashInner({
+      amount: args.amount,
+      owner: args.recipientAddress,
+      storageSlot: PRIVATE_BALANCES_SLOT,
+      randomness: args.noteRandomness,
+    })
+
+    // TODO: get the latest L1 block number
+    // const l1BlockNumber = await this.noteSource.getLatestBlockNumber()
+
+    const capsuleData = await this.buildTransferCapsule({
+      noteHashInner,
+      amount: args.amount,
+      escrowAnchorHash: args.escrowAnchorHash,
+      noteRandomness: args.noteRandomness,
+      senderNoteRandomness: args.senderNoteRandomness,
+      l1BlockNumber: 0n,
+    })
+
+    return { capsuleData, noteHashInner }
+  }
+
+  /**
+   * Resolve the deposit note sitting in an escrow contract.
+   *
+   * Queries the NoteLogSource (PXE) for notes scoped to `escrowAddress` on the
+   * configured token. Returns the first active note's `noteHashInner` (which
+   * becomes the `escrowAnchorHash` for claim/refund capsules) and `amount`.
+   *
+   * Requires `opts.token` to be set. The caller must have consumed the escrow's
+   * note into their PXE beforehand (via `reconstructPaylinkContractAndConsumeNote`).
+   */
+  async resolveEscrowNote(escrowAddress: AztecAddress): Promise<{
+    escrowAnchorHash: Fr
+    amount: bigint
+  }> {
+    if (!this.opts.token) {
+      throw new Error("opts.token is required to resolve escrow notes")
+    }
+
+    const notes = await this.noteSource.getNotes({
+      token: this.opts.token,
+      scope: escrowAddress,
+    })
+
+    const activeNote = notes.find((n) => n.status === NoteLiveness.Active)
+    if (!activeNote) {
+      throw new Error(
+        `No active deposit note found for escrow ${escrowAddress.toString()} on token ${this.opts.token.toString()}`,
+      )
+    }
+
+    return {
+      escrowAnchorHash: Fr.fromString(activeNote.noteHashInner),
+      amount: activeNote.amount,
+    }
+  }
+
+  // -----------------------------------------------------------------------
+  // Paylink verification
+  // -----------------------------------------------------------------------
+
+  /**
+   * Mark a note as authoritative via two-step paylink claim verification.
+   *
+   * Step 1: Verify the claimer's own RecipientEvent receipt (same as markNoteAuthoritativeByReceipt).
+   * Step 2: Verify the deposit-time RecipientEvent from the escrow's logs.
+   *   - depositRecipientEvent.noteHashInner must match the claim receipt's escrowAnchorHash
+   *   - depositRecipientEvent's P256 signature must be valid
+   *   - depositRecipientEvent's senderKeyHash must be consistent with its pubkey
+   *
+   * Throws on any verification failure.
+   */
+  async markNoteAuthoritativeByPaylinkClaim(args: {
+    noteHashInner: string
+    depositRecipientEvent: DecodedRecipientEvent
+  }): Promise<void> {
+    const note = await this.findNoteByHashOrThrow(args.noteHashInner)
+
+    const receipt = await this.receipts.getAsync(receiptKey(note.noteHashInner))
+    if (!receipt) {
+      throw new Error(`Receipt not found for noteHashInner: ${note.noteHashInner}`)
+    }
+
+    const existing = await this.annotations.getAsync(annotationKey(note.noteHashInner))
+    if (existing) {
+      if (existing.provenanceType === ProvenanceType.PaylinkClaim) {
+        return
+      }
+      throw new Error(
+        `Note already annotated: hash=${note.noteHashInner} provenance=${existing.provenanceType}`,
+      )
+    }
+
+    if (receipt.amount !== note.amount.toString()) {
+      throw new Error(`Amount mismatch: receipt=${receipt.amount} note=${note.amount}`)
+    }
+
+    // Step 1: verify claimer's receipt P256 signature
+    const senderPubKey = pubKeyFromHex(receipt.senderPubKeyHex)
+    const sig = ecdsaSigFromHex(receipt.ecdsaSigHex)
+
+    const payload = buildReceiptPayload({
+      noteHashInner: Fr.fromString(receipt.noteHashInner),
+      amount: BigInt(receipt.amount),
+      escrowAnchorHash: receipt.escrowAnchorHash
+        ? Fr.fromString(receipt.escrowAnchorHash)
+        : undefined,
+      senderTpkMHash: Fr.fromString(receipt.senderTpkMHash),
+      senderKeyHash: Fr.fromString(receipt.senderKeyHash),
+      l1BlockNumber: BigInt(receipt.l1BlockNumber),
+    })
+
+    const sigValid = await verifyReceiptSignature(payload, senderPubKey, sig)
+    if (!sigValid) {
+      throw new Error("ECDSA P256 signature verification failed")
+    }
+
+    const hashValid = await verifySenderKeyHashConsistency(
+      senderPubKey,
+      Fr.fromString(receipt.senderKeyHash),
+    )
+    if (!hashValid) {
+      throw new Error("pubkey ↔ senderKeyHash consistency check failed")
+    }
+
+    // Step 2: verify deposit-time RecipientEvent
+    const escrowAnchorHash = receipt.escrowAnchorHash
+    if (!escrowAnchorHash || escrowAnchorHash === Fr.ZERO.toString()) {
+      throw new Error(
+        "escrowAnchorHash missing or zero — use markNoteAuthoritativeByReceipt for normal transfers",
+      )
+    }
+
+    if (args.depositRecipientEvent.noteHashInner.toString() !== escrowAnchorHash) {
+      throw new Error(
+        `Deposit noteHashInner mismatch: event=${args.depositRecipientEvent.noteHashInner.toString()} expected=${escrowAnchorHash}`,
+      )
+    }
+
+    const depositSenderKeyHash = await computeSenderKeyHash(args.depositRecipientEvent.senderPubKey)
+
+    const depositPayload = buildReceiptPayload({
+      noteHashInner: args.depositRecipientEvent.noteHashInner,
+      amount: args.depositRecipientEvent.amount,
+      escrowAnchorHash: args.depositRecipientEvent.escrowAnchorHash,
+      senderTpkMHash: args.depositRecipientEvent.senderTpkMHash,
+      senderKeyHash: depositSenderKeyHash,
+      l1BlockNumber: args.depositRecipientEvent.l1BlockNumber,
+    })
+
+    const depositSigValid = await verifyReceiptSignature(
+      depositPayload,
+      args.depositRecipientEvent.senderPubKey,
+      args.depositRecipientEvent.ecdsaSig,
+    )
+    if (!depositSigValid) {
+      throw new Error("Deposit RecipientEvent ECDSA P256 signature verification failed")
+    }
+
+    const depositHashValid = await verifySenderKeyHashConsistency(
+      args.depositRecipientEvent.senderPubKey,
+      depositSenderKeyHash,
+    )
+    if (!depositHashValid) {
+      throw new Error("Deposit pubkey ↔ senderKeyHash consistency check failed")
+    }
+
+    const annotation: NoteAnnotation = {
+      noteHashInner: note.noteHashInner,
+      authoritativeStatus: AuthoritativeStatus.Authoritative,
+      provenanceType: ProvenanceType.PaylinkClaim,
+      decidedAtL2Block: note.l2BlockNumber,
+    }
+
+    await this.store.transactionAsync(async () => {
+      await this.annotations.set(annotationKey(note.noteHashInner), annotation)
+    })
+  }
+
+  /**
+   * Mark a note as authoritative via two-step paylink refund verification.
+   *
+   * Same as claim but annotates as `PaylinkRefund` and additionally verifies
+   * that the refunder is the original depositor (deposit's senderKeyHash
+   * matches this ledger's configured senderKeyHash).
+   *
+   * Throws on any verification failure.
+   */
+  async markNoteAuthoritativeByPaylinkRefund(args: {
+    noteHashInner: string
+    depositRecipientEvent: DecodedRecipientEvent
+  }): Promise<void> {
+    const note = await this.findNoteByHashOrThrow(args.noteHashInner)
+
+    const receipt = await this.receipts.getAsync(receiptKey(note.noteHashInner))
+    if (!receipt) {
+      throw new Error(`Receipt not found for noteHashInner: ${note.noteHashInner}`)
+    }
+
+    const existing = await this.annotations.getAsync(annotationKey(note.noteHashInner))
+    if (existing) {
+      if (existing.provenanceType === ProvenanceType.PaylinkRefund) {
+        return
+      }
+      throw new Error(
+        `Note already annotated: hash=${note.noteHashInner} provenance=${existing.provenanceType}`,
+      )
+    }
+
+    if (receipt.amount !== note.amount.toString()) {
+      throw new Error(`Amount mismatch: receipt=${receipt.amount} note=${note.amount}`)
+    }
+
+    // Step 1: verify refunder's receipt P256 signature
+    const senderPubKey = pubKeyFromHex(receipt.senderPubKeyHex)
+    const sig = ecdsaSigFromHex(receipt.ecdsaSigHex)
+
+    const payload = buildReceiptPayload({
+      noteHashInner: Fr.fromString(receipt.noteHashInner),
+      amount: BigInt(receipt.amount),
+      escrowAnchorHash: receipt.escrowAnchorHash
+        ? Fr.fromString(receipt.escrowAnchorHash)
+        : undefined,
+      senderTpkMHash: Fr.fromString(receipt.senderTpkMHash),
+      senderKeyHash: Fr.fromString(receipt.senderKeyHash),
+      l1BlockNumber: BigInt(receipt.l1BlockNumber),
+    })
+
+    const sigValid = await verifyReceiptSignature(payload, senderPubKey, sig)
+    if (!sigValid) {
+      throw new Error("ECDSA P256 signature verification failed")
+    }
+
+    const hashValid = await verifySenderKeyHashConsistency(
+      senderPubKey,
+      Fr.fromString(receipt.senderKeyHash),
+    )
+    if (!hashValid) {
+      throw new Error("pubkey ↔ senderKeyHash consistency check failed")
+    }
+
+    // Step 2: verify deposit-time RecipientEvent
+    const escrowAnchorHash = receipt.escrowAnchorHash
+    if (!escrowAnchorHash || escrowAnchorHash === Fr.ZERO.toString()) {
+      throw new Error(
+        "escrowAnchorHash missing or zero — use markNoteAuthoritativeByReceipt for normal transfers",
+      )
+    }
+
+    if (args.depositRecipientEvent.noteHashInner.toString() !== escrowAnchorHash) {
+      throw new Error(
+        `Deposit noteHashInner mismatch: event=${args.depositRecipientEvent.noteHashInner.toString()} expected=${escrowAnchorHash}`,
+      )
+    }
+
+    const depositSenderKeyHash = await computeSenderKeyHash(args.depositRecipientEvent.senderPubKey)
+
+    const depositPayload = buildReceiptPayload({
+      noteHashInner: args.depositRecipientEvent.noteHashInner,
+      amount: args.depositRecipientEvent.amount,
+      escrowAnchorHash: args.depositRecipientEvent.escrowAnchorHash,
+      senderTpkMHash: args.depositRecipientEvent.senderTpkMHash,
+      senderKeyHash: depositSenderKeyHash,
+      l1BlockNumber: args.depositRecipientEvent.l1BlockNumber,
+    })
+
+    const depositSigValid = await verifyReceiptSignature(
+      depositPayload,
+      args.depositRecipientEvent.senderPubKey,
+      args.depositRecipientEvent.ecdsaSig,
+    )
+    if (!depositSigValid) {
+      throw new Error("Deposit RecipientEvent ECDSA P256 signature verification failed")
+    }
+
+    const depositHashValid = await verifySenderKeyHashConsistency(
+      args.depositRecipientEvent.senderPubKey,
+      depositSenderKeyHash,
+    )
+    if (!depositHashValid) {
+      throw new Error("Deposit pubkey ↔ senderKeyHash consistency check failed")
+    }
+
+    // Refund-specific: verify refunder is the original depositor
+    if (this.opts.senderKeyHash && depositSenderKeyHash.toString() !== this.opts.senderKeyHash) {
+      throw new Error("Refunder is not the original depositor")
+    }
+
+    const annotation: NoteAnnotation = {
+      noteHashInner: note.noteHashInner,
+      authoritativeStatus: AuthoritativeStatus.Authoritative,
+      provenanceType: ProvenanceType.PaylinkRefund,
+      decidedAtL2Block: note.l2BlockNumber,
+    }
+
+    await this.store.transactionAsync(async () => {
+      await this.annotations.set(annotationKey(note.noteHashInner), annotation)
+    })
+  }
+
+  // -----------------------------------------------------------------------
+  // SenderEvent-based change note annotation
+  // -----------------------------------------------------------------------
+
+  /**
+   * Verify and annotate a sender's change note using a decoded `SenderEvent`.
    *
    * Algorithm:
    *  1. Verify ECDSA P256 signature over the sender-change payload.
@@ -359,14 +749,14 @@ export class AttestedLedger {
    * Returns the matched note on success, or `undefined` if no note matched yet
    * (pending — note may not have synced to PXE yet).
    */
-  async markChangeNoteAuthoritativeBySenderChangeEvent(args: {
-    decoded: DecodedSenderChangeEvent
+  async markChangeNoteAuthoritativeBySenderEvent(args: {
+    decoded: DecodedSenderEvent
     meta: { txHash: string }
   }): Promise<NoteFacts | undefined> {
     const { decoded, meta } = args
 
     // Sentinel event from a zero-change transfer (all-zero crypto blob).
-    if (isSentinelSenderChangeEvent(decoded)) {
+    if (isSentinelSenderEvent(decoded)) {
       return undefined
     }
 
@@ -383,7 +773,7 @@ export class AttestedLedger {
 
     const sigValid = await verifyReceiptSignature(payload, decoded.senderPubKey, decoded.ecdsaSig)
     if (!sigValid) {
-      throw new Error("SenderChangeEvent ECDSA P256 signature verification failed")
+      throw new Error("SenderEvent ECDSA P256 signature verification failed")
     }
 
     if (this.opts.senderKeyHash) {
@@ -392,7 +782,7 @@ export class AttestedLedger {
         Fr.fromString(this.opts.senderKeyHash),
       )
       if (!hashValid) {
-        throw new Error("SenderChangeEvent pubkey ↔ senderKeyHash consistency check failed")
+        throw new Error("SenderEvent pubkey ↔ senderKeyHash consistency check failed")
       }
     }
 
@@ -441,13 +831,13 @@ export class AttestedLedger {
    *   sum(spent_inputs) == sum(transferAmount across sender events) + sum(change note amounts)
    *
    * @param txHash - The transaction hash to audit.
-   * @param senderEvents - All decoded `SenderChangeEvent`s in this tx (from the sender's perspective).
+   * @param senderEvents - All decoded `SenderEvent`s in this tx (from the sender's perspective).
    *
    * Throws if conservation is violated.
    */
   async auditTxConservation(args: {
     txHash: string
-    senderEvents: Array<{ decoded: DecodedSenderChangeEvent }>
+    senderEvents: Array<{ decoded: DecodedSenderEvent }>
     txNullifiers: string[]
   }): Promise<void> {
     const allNotes = await this.fetchNotes()
@@ -461,7 +851,7 @@ export class AttestedLedger {
       }
     }
 
-    // T: sum of transferAmount across all SenderChangeEvents in this tx
+    // T: sum of transferAmount across all SenderEvents in this tx
     let transferSum = 0n
     for (const evt of args.senderEvents) {
       transferSum += evt.decoded.transferAmount
@@ -493,15 +883,15 @@ export class AttestedLedger {
   // -----------------------------------------------------------------------
 
   /**
-   * Re-annotate sender change notes from on-chain `SenderChangeEvent`s.
+   * Re-annotate sender change notes from on-chain `SenderEvent`s.
    *
    * Designed for full-reload scenarios (PXE + KV wiped, re-synced from chain).
-   * Fetches all sender-change events in the given block range, verifies each,
+   * Fetches all sender events in the given block range, verifies each,
    * and tries to locate + annotate the corresponding change note.
    */
   async rehydrateSenderChangeNotes(args: {
     events: Array<{
-      decoded: DecodedSenderChangeEvent
+      decoded: DecodedSenderEvent
       meta: { txHash: string; l2BlockNumber: number }
     }>
   }): Promise<RehydrateResult> {
@@ -509,7 +899,7 @@ export class AttestedLedger {
 
     for (const event of args.events) {
       try {
-        const note = await this.markChangeNoteAuthoritativeBySenderChangeEvent({
+        const note = await this.markChangeNoteAuthoritativeBySenderEvent({
           decoded: event.decoded,
           meta: { txHash: event.meta.txHash },
         })
