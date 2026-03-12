@@ -223,7 +223,7 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
     await emailRegistryService.addAudToContract()
 
     // --- Patch PaylinkEmail with actual addresses and recompile ---
-    restorePatch = patchAndCompilePaylinkEmail({
+    restorePatch = await patchAndCompilePaylinkEmail({
       tokenAddress: tokenAddress.toString(),
       emailRegistryAddress: emailRegistryAddress.toString(),
     })
@@ -260,7 +260,6 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
       tokenService,
       contractService,
       emailRegistryAddress,
-      undefined as any,
       senderLedger,
     )
 
@@ -304,7 +303,6 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
       receiverTokenService,
       contractService,
       emailRegistryAddress,
-      undefined as any,
       receiverLedger,
     )
 

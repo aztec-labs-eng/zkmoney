@@ -97,7 +97,7 @@ describe("PaylinkTwitter: happy path", () => {
     await bridgeContract.methods.set_token(tokenContract.address).send(bridgeSendOpts)
 
     // Patch TOKEN_ADDRESS and compile PaylinkTwitter
-    restorePatch = patchAndCompilePaylink("paylink_twitter", {
+    restorePatch = await patchAndCompilePaylink("paylink_twitter", {
       tokenAddress: token.toString(),
     })
 
@@ -121,7 +121,6 @@ describe("PaylinkTwitter: happy path", () => {
       tokenService,
       contractService,
       undefined,
-      undefined as any,
       mockLedger,
     )
 
@@ -142,7 +141,6 @@ describe("PaylinkTwitter: happy path", () => {
       receiverTokenService,
       contractService,
       undefined,
-      undefined as any,
       mockLedger,
     )
 

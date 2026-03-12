@@ -50,6 +50,19 @@ const REFUND_CAPSULE_SLOT = 0x504c5f524546554e44n // "PL_REFUND"
 
 const DOMAIN = "https://claim.zk.money"
 
+/**
+ * Expected contract class IDs for each paylink flavor.
+ * Computed from the hardcoded artifacts — any mismatch means an unsupported
+ * or tampered contract is being instantiated.
+ *
+ * These must be updated whenever the paylink contracts are recompiled.
+ */
+export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
+  paylinkEmail: "0x082c9a114b3f9ffd344186681b2cd3d0fae382d1863fa50bdbed8836d2b9cac4",
+  paylinkTwitter: "0x0319abf2ad5bb60d4aa1699b5835b1684c8bfd1658c92486eb0cc73ca05b22c6",
+  paylinkZKPName: "0x215b101231c306505eeadb07304f4622e49a35060a9fbeec71648c8a2a751931",
+}
+
 export type PaylinkInitParams = {
   // the amount of the paylink
   amount: bigint
@@ -92,7 +105,6 @@ export class PaylinkService extends ServiceBase {
     tokenService: TokenService,
     contractService: ContractService,
     registryAddress?: AztecAddress,
-    storageClient?: PaylinkStorageClient,
     attestedLedger?: AttestedLedger,
   ) {
     super(wallet)
@@ -100,7 +112,7 @@ export class PaylinkService extends ServiceBase {
     this.tokenService = tokenService
     this.contractService = contractService
     this.registryAddress = registryAddress
-    this.storageClient = storageClient || new PaylinkStorageClient()
+    this.storageClient = new PaylinkStorageClient()
     this.attestedLedger = attestedLedger
   }
 
@@ -332,7 +344,8 @@ export class PaylinkService extends ServiceBase {
     ciphertext: Fr[],
     txHash: TxHash,
   ): Promise<ContractBase> {
-    const isUnifiedContract = paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
+    const isUnifiedContract =
+      paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
       paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
       paylinkType === DEFAULT_CONTRACTS.paylinkZKPName
     const contractName = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
@@ -410,7 +423,8 @@ export class PaylinkService extends ServiceBase {
   ) {
     // For unified contracts (paylinkEmail), use the type directly as the contract name
     // and specify the initializer method name (deposit instead of constructor)
-    const isUnifiedContract = paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
+    const isUnifiedContract =
+      paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
       paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
       paylinkType === DEFAULT_CONTRACTS.paylinkZKPName
     const escrowtype = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
@@ -505,7 +519,14 @@ export class PaylinkService extends ServiceBase {
       ...(initializerName ? { constructorArtifact: initializerName } : {}),
     })
 
-    console.log("classID: ", instance.currentContractClassId)
+    // Assert class ID matches expected value for supported paylink types
+    const expectedClassId = EXPECTED_PAYLINK_CLASS_IDS[escrowtype]
+    if (expectedClassId) {
+      assert(
+        instance.currentContractClassId.toString() === expectedClassId,
+        `Unexpected class ID for ${escrowtype}: got ${instance.currentContractClassId.toString()}, expected ${expectedClassId}`,
+      )
+    }
 
     return { instance, secret, artifact }
   }

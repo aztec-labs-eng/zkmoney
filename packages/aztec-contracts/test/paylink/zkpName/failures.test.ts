@@ -89,7 +89,7 @@ describe("PaylinkZKPName: failure cases", () => {
     const bridgeSendOpts = await wallet.getDefaultSendOptions(senderAccount.getAddress())
     await bridgeContract.methods.set_token(tokenContract.address).send(bridgeSendOpts)
 
-    restorePatch = patchAndCompilePaylink("paylink_zkp_name", {
+    restorePatch = await patchAndCompilePaylink("paylink_zkp_name", {
       tokenAddress: token.toString(),
     })
 
@@ -112,7 +112,6 @@ describe("PaylinkZKPName: failure cases", () => {
       tokenService,
       contractService,
       undefined,
-      undefined as any,
       mockLedger,
     )
 
@@ -132,7 +131,6 @@ describe("PaylinkZKPName: failure cases", () => {
       receiverTokenService,
       contractService,
       undefined,
-      undefined as any,
       mockLedger,
     )
 

@@ -101,7 +101,7 @@ describe("PaylinkZKPName: happy path", () => {
     await bridgeContract.methods.set_token(tokenContract.address).send(bridgeSendOpts)
 
     // Patch TOKEN_ADDRESS and compile PaylinkZKPName
-    restorePatch = patchAndCompilePaylink("paylink_zkp_name", {
+    restorePatch = await patchAndCompilePaylink("paylink_zkp_name", {
       tokenAddress: token.toString(),
     })
 
@@ -125,7 +125,6 @@ describe("PaylinkZKPName: happy path", () => {
       tokenService,
       contractService,
       undefined,
-      undefined as any,
       mockLedger,
     )
 
@@ -146,7 +145,6 @@ describe("PaylinkZKPName: happy path", () => {
       receiverTokenService,
       contractService,
       undefined,
-      undefined as any,
       mockLedger,
     )
 

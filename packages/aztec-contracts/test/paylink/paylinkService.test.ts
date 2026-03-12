@@ -9,9 +9,10 @@ import { DEFAULT_CONTRACTS, hashAndTruncate, ZKPassportHelper } from "../../src/
 import { getDiscloseParameterCommitment } from "@zkpassport/utils"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { getHardcodedArtifact } from "../../src/services/contractService/utils.js"
 
 // Mock PaylinkStorageClient
-vi.mock("../../src/services/PaylinkStorageClient.js", () => ({
+vi.mock("../../src/services/paylink/PaylinkStorageClient.js", () => ({
   PaylinkStorageClient: vi.fn().mockImplementation(() => ({
     storePaylink: vi.fn().mockResolvedValue(undefined),
     fetchPaylink: vi.fn().mockResolvedValue(""),
@@ -33,6 +34,13 @@ describe("PaylinkService Encryption and URL Tests", () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
+    // Re-apply default mock after clearAllMocks resets it
+    vi.mocked(PaylinkStorageClient).mockImplementation(() => ({
+      storePaylink: vi.fn().mockResolvedValue(undefined),
+      fetchPaylink: vi.fn().mockResolvedValue(""),
+      setBaseUrl: vi.fn(),
+      getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"),
+    }))
   })
 
   afterEach(() => {
@@ -100,20 +108,11 @@ describe("PaylinkService Encryption and URL Tests", () => {
 
   describe("generatePaymentLink (mocked client)", () => {
     it("should generate payment link successfully", async () => {
-      const mockClient = {
-        storePaylink: vi.fn().mockResolvedValue(undefined),
-        fetchPaylink: vi.fn(),
-        setBaseUrl: vi.fn(),
-        getBaseUrl: vi.fn(),
-      }
-
       const service = new PaylinkService(
         null as any,
         null as any,
         null as any,
         null as any,
-        undefined,
-        mockClient as any,
       )
 
       const url = await service.generatePaymentLink(mockPaylinkParams)
@@ -121,30 +120,29 @@ describe("PaylinkService Encryption and URL Tests", () => {
       expect(url).toContain("claim.zk.money/")
       expect(url).toContain("#")
 
-      // Verify client was called
-      expect(mockClient.storePaylink).toHaveBeenCalledTimes(1)
-      const storeCall = mockClient.storePaylink.mock.calls[0]
+      // Verify client was called (via module-level mock)
+      const mockInstance = vi.mocked(PaylinkStorageClient).mock.results[0]!.value
+      expect(mockInstance.storePaylink).toHaveBeenCalledTimes(1)
+      const storeCall = mockInstance.storePaylink.mock.calls[0]
       expect(storeCall[0]).toBeTruthy() // hash
       expect(storeCall[1]).toBeTruthy() // encrypted data
     })
 
     it("should throw error when backend storage fails", async () => {
-      const mockClient = {
+      vi.mocked(PaylinkStorageClient).mockImplementationOnce(() => ({
         storePaylink: vi
           .fn()
           .mockRejectedValue(new Error("Failed to store paylink: Internal Server Error")),
         fetchPaylink: vi.fn(),
         setBaseUrl: vi.fn(),
-        getBaseUrl: vi.fn(),
-      }
+        getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"),
+      }))
 
       const service = new PaylinkService(
         null as any,
         null as any,
         null as any,
         null as any,
-        undefined,
-        mockClient as any,
       )
 
       await expect(service.generatePaymentLink(mockPaylinkParams)).rejects.toThrow(
@@ -153,20 +151,11 @@ describe("PaylinkService Encryption and URL Tests", () => {
     })
 
     it("should include hash and AES key in URL", async () => {
-      const mockClient = {
-        storePaylink: vi.fn().mockResolvedValue(undefined),
-        fetchPaylink: vi.fn(),
-        setBaseUrl: vi.fn(),
-        getBaseUrl: vi.fn(),
-      }
-
       const service = new PaylinkService(
         null as any,
         null as any,
         null as any,
         null as any,
-        undefined,
-        mockClient as any,
       )
       const url = await service.generatePaymentLink(mockPaylinkParams)
 
@@ -275,8 +264,8 @@ describe("PaylinkService Encryption and URL Tests", () => {
     it("should generate a URL and parse it back to original data", async () => {
       let capturedEncryptedData: string = ""
 
-      // Mock client for both store and fetch
-      const mockClient = {
+      // Mock client for both store and fetch (round-trip capture)
+      const roundTripClient = {
         storePaylink: vi.fn().mockImplementation((hash: string, encryptedData: string) => {
           capturedEncryptedData = encryptedData
           return Promise.resolve()
@@ -285,23 +274,23 @@ describe("PaylinkService Encryption and URL Tests", () => {
           return Promise.resolve(capturedEncryptedData)
         }),
         setBaseUrl: vi.fn(),
-        getBaseUrl: vi.fn(),
+        getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"),
       }
+
+      vi.mocked(PaylinkStorageClient).mockImplementationOnce(() => roundTripClient as any)
 
       const service = new PaylinkService(
         null as any,
         null as any,
         null as any,
         null as any,
-        undefined,
-        mockClient as any,
       )
 
       // Generate URL
       const url = await service.generatePaymentLink(mockPaylinkParams)
 
-      // Parse URL back
-      const parsed = await PaylinkService.parsePaylinkUrl(url, mockClient as any)
+      // Parse URL back (static method accepts its own storageClient param)
+      const parsed = await PaylinkService.parsePaylinkUrl(url, roundTripClient as any)
 
       // Verify data matches
       expect(parsed.secret.toString()).toBe(mockPaylinkParams.secret.toString())
@@ -313,18 +302,14 @@ describe("PaylinkService Encryption and URL Tests", () => {
   })
 
   describe("Compute Commitment Hash", () => {
-    let mockStorageClient: PaylinkStorageClient
     let service: PaylinkService
 
     beforeEach(() => {
-      mockStorageClient = new PaylinkStorageClient()
       service = new PaylinkService(
         null as any,
         null as any,
         null as any,
         null as any,
-        null as any,
-        mockStorageClient,
       )
     })
 
@@ -603,18 +588,14 @@ describe("PaylinkService Encryption and URL Tests", () => {
   })
 
   describe("Getting contract name for type", () => {
-    let mockStorageClient: PaylinkStorageClient
     let service: PaylinkService
 
     beforeEach(() => {
-      mockStorageClient = new PaylinkStorageClient()
       service = new PaylinkService(
         null as any,
         null as any,
         null as any,
         null as any,
-        null as any,
-        mockStorageClient,
       )
     })
 
@@ -643,7 +624,6 @@ describe("PaylinkService Encryption and URL Tests", () => {
   })
 
   describe("Getting constructor arguments for type", async () => {
-    let mockStorageClient: PaylinkStorageClient
     let service: PaylinkService
     let mockEmailInput: PaylinkInitParams
 
@@ -657,14 +637,11 @@ describe("PaylinkService Encryption and URL Tests", () => {
     }
 
     beforeEach(() => {
-      mockStorageClient = new PaylinkStorageClient()
       service = new PaylinkService(
         null as any,
         null as any,
         null as any,
         null as any,
-        null as any,
-        mockStorageClient,
       )
     })
 
@@ -842,5 +819,55 @@ describe("PaylinkService Encryption and URL Tests", () => {
         twitterInput.until_claimable,
       ])
     })
+  })
+})
+
+describe("PaylinkService class ID assertion", () => {
+  it("getContractInstance succeeds with correct hardcoded class ID", async () => {
+    const artifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkTwitter)
+
+    const mockContractService = {
+      getArtifactForContract: vi.fn().mockResolvedValue(artifact),
+    }
+    const service = new PaylinkService(
+      {} as any,
+      {} as any,
+      {} as any,
+      mockContractService as any,
+      undefined,
+      undefined,
+    )
+
+    const result = await service.getContractInstance(
+      DEFAULT_CONTRACTS.paylinkTwitter,
+      [Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO],
+    )
+    expect(result.instance).toBeDefined()
+    expect(result.secret).toBeDefined()
+    expect(result.artifact).toBe(artifact)
+  })
+
+  it("getContractInstance throws when artifact produces wrong class ID", async () => {
+    // Feed the paylinkEmail artifact when escrowtype is paylinkTwitter — class ID won't match
+    const wrongArtifact = await getHardcodedArtifact(DEFAULT_CONTRACTS.paylinkEmail)
+
+    const mockContractService = {
+      getArtifactForContract: vi.fn().mockResolvedValue(wrongArtifact),
+    }
+    const service = new PaylinkService(
+      {} as any,
+      {} as any,
+      {} as any,
+      mockContractService as any,
+      undefined,
+      undefined,
+    )
+
+    await expect(
+      service.getContractInstance(
+        DEFAULT_CONTRACTS.paylinkTwitter,
+        [Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO, Fr.ZERO],
+      ),
+    ).rejects.toThrow("Unexpected class ID for paylinkTwitter")
   })
 })

@@ -2,11 +2,14 @@
  * Patches PaylinkEmail hardcoded addresses (split across lib and contract),
  * recompiles via the build script, and provides a restore function.
  *
+ * Also updates EXPECTED_PAYLINK_CLASS_IDS in memory with the freshly
+ * compiled class ID so the assertion passes at runtime.
+ *
  * Shared constants (TOKEN_ADDRESS) live in the paylink_note lib.
  * EMAIL_REGISTRY_ADDRESS lives in the contract.
  *
  * Usage:
- *   const restore = patchAndCompilePaylinkEmail({
+ *   const restore = await patchAndCompilePaylinkEmail({
  *     tokenAddress: "0x...",
  *     emailRegistryAddress: "0x...",
  *   })
@@ -17,6 +20,11 @@
 import { readFileSync, writeFileSync, copyFileSync, existsSync, unlinkSync } from "fs"
 import { execSync } from "child_process"
 import { resolve } from "path"
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
+import { EXPECTED_PAYLINK_CLASS_IDS } from "../../src/services/PaylinkService"
+import { ContractName } from "../../src/services/contractService/types"
 
 const REPO_ROOT = resolve(__dirname, "../../../../")
 
@@ -66,7 +74,7 @@ function patchFile(filePath: string, globals: Record<string, GlobalDef>) {
   writeFileSync(filePath, source)
 }
 
-export function patchAndCompilePaylinkEmail(addresses: PatchAddresses): () => void {
+export async function patchAndCompilePaylinkEmail(addresses: PatchAddresses): Promise<() => void> {
   // 1. Backup originals
   copyFileSync(LIB_SRC, LIB_BACKUP)
   copyFileSync(CONTRACT_SRC, CONTRACT_BACKUP)
@@ -109,6 +117,17 @@ export function patchAndCompilePaylinkEmail(addresses: PatchAddresses): () => vo
       cwd: REPO_ROOT,
       stdio: "inherit",
     })
+
+    // 5. Update expected class ID in memory
+    const artifactJsonPath = resolve(
+      REPO_ROOT,
+      "packages/aztec-contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
+    )
+    const artifact = loadContractArtifact(
+      JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
+    )
+    const classId = (await getContractClassFromArtifact(artifact)).id.toString()
+    EXPECTED_PAYLINK_CLASS_IDS["paylinkEmail" as ContractName] = classId
   } catch (err) {
     restore()
     throw err

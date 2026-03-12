@@ -163,7 +163,7 @@ describe("PaylinkEmail: failure cases", () => {
     await emailRegistryService.addAudToContract()
 
     // Patch and recompile PaylinkEmail with real addresses
-    restorePatch = patchAndCompilePaylinkEmail({
+    restorePatch = await patchAndCompilePaylinkEmail({
       tokenAddress: token.toString(),
       emailRegistryAddress: emailRegistryAddress.toString(),
     })
@@ -188,7 +188,6 @@ describe("PaylinkEmail: failure cases", () => {
       tokenService,
       contractService,
       emailRegistryAddress,
-      undefined as any,
       mockLedger,
     )
 
@@ -213,7 +212,6 @@ describe("PaylinkEmail: failure cases", () => {
       receiverTokenService,
       contractService,
       emailRegistryAddress,
-      undefined as any,
       mockLedger,
     )
 

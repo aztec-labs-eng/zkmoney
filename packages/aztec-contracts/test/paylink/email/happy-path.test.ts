@@ -145,7 +145,7 @@ describe("PaylinkEmail: deposit flows", () => {
     await emailRegistryService.addAudToContract()
 
     // Patch PaylinkEmail with actual token + registry addresses and recompile
-    restorePatch = patchAndCompilePaylinkEmail({
+    restorePatch = await patchAndCompilePaylinkEmail({
       tokenAddress: token.toString(),
       emailRegistryAddress: emailRegistryAddress.toString(),
     })
@@ -170,7 +170,6 @@ describe("PaylinkEmail: deposit flows", () => {
       tokenService,
       contractService,
       emailRegistryAddress,
-      undefined as any,
       mockLedger,
     )
 
@@ -195,7 +194,6 @@ describe("PaylinkEmail: deposit flows", () => {
       receiverTokenService,
       contractService,
       emailRegistryAddress,
-      undefined as any,
       mockLedger,
     )
 

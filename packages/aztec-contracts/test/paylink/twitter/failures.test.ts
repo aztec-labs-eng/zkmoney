@@ -96,7 +96,7 @@ describe("PaylinkTwitter: failure cases", () => {
     const bridgeSendOpts = await wallet.getDefaultSendOptions(senderAccount.getAddress())
     await bridgeContract.methods.set_token(tokenContract.address).send(bridgeSendOpts)
 
-    restorePatch = patchAndCompilePaylink("paylink_twitter", {
+    restorePatch = await patchAndCompilePaylink("paylink_twitter", {
       tokenAddress: token.toString(),
     })
 
@@ -119,7 +119,6 @@ describe("PaylinkTwitter: failure cases", () => {
       tokenService,
       contractService,
       undefined,
-      undefined as any,
       mockLedger,
     )
 
@@ -144,7 +143,6 @@ describe("PaylinkTwitter: failure cases", () => {
       receiverTokenService,
       contractService,
       undefined,
-      undefined as any,
       mockLedger,
     )
 
