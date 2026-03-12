@@ -954,6 +954,33 @@ export class AttestedLedger {
     await this.lastAnnotatedBlock.set(0)
   }
 
+  /** Dump all KV store contents for support/debug export. */
+  async dumpStore(): Promise<{
+    lastAnnotatedBlock: number | undefined
+    annotations: Record<string, NoteAnnotation>
+    receipts: Record<string, ReceiptRecord>
+    deposits: Record<string, DepositRecord>
+  }> {
+    const annotations: Record<string, NoteAnnotation> = {}
+    for await (const [key, val] of this.annotations.entriesAsync()) {
+      annotations[key] = val
+    }
+
+    const receipts: Record<string, ReceiptRecord> = {}
+    for await (const [key, val] of this.receipts.entriesAsync()) {
+      receipts[key] = val
+    }
+
+    const deposits: Record<string, DepositRecord> = {}
+    for await (const [key, val] of this.deposits.entriesAsync()) {
+      deposits[key] = val
+    }
+
+    const lastAnnotatedBlock = (await this.lastAnnotatedBlock.getAsync()) ?? undefined
+
+    return { lastAnnotatedBlock, annotations, receipts, deposits }
+  }
+
   // -----------------------------------------------------------------------
   // Note annotation sync
   // -----------------------------------------------------------------------

@@ -593,8 +593,8 @@ state root relay).
 1. **Discover** note + `RecipientEvent` via PXE tag-based sync
 2. **Pair** receipt to note via shared `noteHashInner`
 3. **Verify** ECDSA P-256 sig over canonical 171-byte payload (V3 format: domain separator +
-   `noteHashInner` + `amount` + `escrowAnchorHash` + `senderTpkMHash` +
-   `senderKeyHash` + `l1BlockNumber`)
+   `noteHashInner` + `amount` + `escrowAnchorHash` + `senderTpkMHash` + `senderKeyHash` +
+   `l1BlockNumber`)
 4. **Check** `senderKeyHash` consistency (recompute from pubkey)
 5. **Check** `receipt.amount === note.amount`
 6. **Verify** sender enrollment: derive `userId`, call `isEnrolledUser()` on L1
@@ -1135,8 +1135,8 @@ Crypto blob layout (129 bytes → 5 fields):
 128       sig.v            1 byte
 ```
 
-**App Attest compatibility.** The 5-field crypto blob has a capacity of 5 × 31 = **155 bytes**.
-When we migrate from mock P256 signatures to Apple App Attest assertions, the blob layout changes to:
+**App Attest compatibility.** The 5-field crypto blob has a capacity of 5 × 31 = **155 bytes**. When
+we migrate from mock P256 signatures to Apple App Attest assertions, the blob layout changes to:
 
 ```
 0..36     authenticatorData    37 bytes  (rpIdHash 32 + flags 1 + signCounter 4)
@@ -1597,8 +1597,8 @@ should not happen under correct ZK execution but could occur under a soundness f
 first is counted toward `balance`. This prevents a duplicated note from inflating the balance.
 
 **Soundness bug protection**: phantom notes injected via a soundness bug are excluded from `balance`
-because no valid on-chain event (RecipientEvent or SenderEvent) can be produced for them — they
-stay unannotated. Similarly, foreign staged notes discovered via note tagging from another PXE stay
+because no valid on-chain event (RecipientEvent or SenderEvent) can be produced for them — they stay
+unannotated. Similarly, foreign staged notes discovered via note tagging from another PXE stay
 unannotated because `syncNewNoteAnnotations` only annotates from verified on-chain events with valid
 P256 signatures.
 
@@ -1796,8 +1796,8 @@ computeBalances (sync 5 unannotated notes)              12.80       2.08x
 - **No-op sync** (all notes already annotated): `syncNewNoteAnnotations` returns immediately,
   `computeBalances` is faster than PXE simulation because it skips circuit execution.
 - **Sync with work** (5 unannotated notes): 2 PXE event queries (RecipientEvents + SenderEvents) +
-  P256 verification + annotation writes. Bottleneck is `fetchNotes()` (~3ms) and event queries,
-  not annotation lookups.
+  P256 verification + annotation writes. Bottleneck is `fetchNotes()` (~3ms) and event queries, not
+  annotation lookups.
 - Both methods are sub-15ms, negligible for UX.
 
 ---
@@ -3328,29 +3328,29 @@ no old-state trust, no storage proofs, flavor-agnostic, and moderate implementat
 
 ### B.1 Unit tests (`attestedLedger.test.ts`) — 31 tests
 
-| Category                    | Tests                                                                                                                                                                                      |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Receipt core**            | Happy path (P256 sig), wrong key rejection, missing receipt, amount mismatch, senderKeyHash inconsistency, already-annotated rejection, idempotent re-annotation |
-| **Deposit**                 | Deposit annotation by caller intent                                                                                                                                                        |
-| **Balances**                | Nullified notes excluded, un-annotated notes excluded from authoritative, noteHashInner dedup                                                                                              |
-| **Reorg**                   | `rollbackToBlock` deletes above cutoff, re-annotation after rollback, consecutive rollbacks, un-nullified note retains annotation, self-healing by hash, receipts survive rollback         |
-| **SenderEvent**             | Happy path (txHash + noteRandomness match), multi-transfer same tx (correct note selected), invalid signature rejected, pending when no note, idempotent re-annotation                     |
-| **Rehydrate (full reload)** | Batch annotation from events, pending count when notes absent, failed count on bad sig                                                                                                     |
-| **Conservation audit**      | Pass when conservation holds, throw on violation                                                                                                                                           |
+| Category                    | Tests                                                                                                                                                                              |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Receipt core**            | Happy path (P256 sig), wrong key rejection, missing receipt, amount mismatch, senderKeyHash inconsistency, already-annotated rejection, idempotent re-annotation                   |
+| **Deposit**                 | Deposit annotation by caller intent                                                                                                                                                |
+| **Balances**                | Nullified notes excluded, un-annotated notes excluded from authoritative, noteHashInner dedup                                                                                      |
+| **Reorg**                   | `rollbackToBlock` deletes above cutoff, re-annotation after rollback, consecutive rollbacks, un-nullified note retains annotation, self-healing by hash, receipts survive rollback |
+| **SenderEvent**             | Happy path (txHash + noteRandomness match), multi-transfer same tx (correct note selected), invalid signature rejected, pending when no note, idempotent re-annotation             |
+| **Rehydrate (full reload)** | Batch annotation from events, pending count when notes absent, failed count on bad sig                                                                                             |
+| **Conservation audit**      | Pass when conservation holds, throw on violation                                                                                                                                   |
 
 ### B.2 Integration tests (`attestedlLedgerIntegration.test.ts`) — 15 tests
 
-| #     | Test                                                                                                                    | Validates                                   |
-| ----- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| 1     | Mint → `PxeDataSource` decodes correctly                                                                                | Note decoding from live PXE                 |
-| 2     | Mint → deposit annotation → balance                                                                                     | `markNoteAuthoritativeDeposit` on real note |
-| 3     | Transfer → recipient sees note with correct `noteHashInner`                                                             | Note hash precomputation round-trip         |
-| 4     | Transfer → encrypted receipt event discovery + ECDSA P256 signature verification                                        | Full event pipeline                         |
-| 5     | Transfer → full E2E: fetch event → store → annotate → authoritative balance                                             | Complete recipient flow                     |
-| 6     | Sender → change note verified via `SenderEvent` (txHash + noteRandomness linkage)                                       | On-chain sender-event flow                  |
-| 7     | Un-annotated note → `uxSpendable` but not `authoritativeSpendable`                                                      | Fresh ledger behavior                       |
-| 8     | Zero-change transfer: mint → full-amount send → no SenderEvent emitted                                                  | Zero-change behavior                        |
-| F1–F7 | Failure cases: wrong key, tampered amount, hash mismatch, no receipt, bad noteHashInner, re-annotation                  | Receipt rejection                           |
+| #     | Test                                                                                                   | Validates                                   |
+| ----- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------- |
+| 1     | Mint → `PxeDataSource` decodes correctly                                                               | Note decoding from live PXE                 |
+| 2     | Mint → deposit annotation → balance                                                                    | `markNoteAuthoritativeDeposit` on real note |
+| 3     | Transfer → recipient sees note with correct `noteHashInner`                                            | Note hash precomputation round-trip         |
+| 4     | Transfer → encrypted receipt event discovery + ECDSA P256 signature verification                       | Full event pipeline                         |
+| 5     | Transfer → full E2E: fetch event → store → annotate → authoritative balance                            | Complete recipient flow                     |
+| 6     | Sender → change note verified via `SenderEvent` (txHash + noteRandomness linkage)                      | On-chain sender-event flow                  |
+| 7     | Un-annotated note → `uxSpendable` but not `authoritativeSpendable`                                     | Fresh ledger behavior                       |
+| 8     | Zero-change transfer: mint → full-amount send → no SenderEvent emitted                                 | Zero-change behavior                        |
+| F1–F7 | Failure cases: wrong key, tampered amount, hash mismatch, no receipt, bad noteHashInner, re-annotation | Receipt rejection                           |
 
 ### B.3 Deposit integration tests (`depositIntegration.test.ts`) — 5 tests
 
