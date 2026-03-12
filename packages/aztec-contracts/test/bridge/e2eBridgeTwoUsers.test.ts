@@ -61,6 +61,7 @@ import {
 } from "@obsidion/sdk"
 import { createApp } from "../../../backend/bridge-relayer/app.js"
 import { setupAdditionalPXE } from "../utils/helper.js"
+import { createMockAttestedLedger } from "../utils/mockAttestedLedger.js"
 import {
   createJwtPayload,
   setupJwtMocking,
@@ -284,6 +285,8 @@ describe("E2E: 3-party bridge flow — Alice deposits, Bob claims via paylink", 
     const userTokenService = await TokenService.create(
       opts.setup.wallet as unknown as ObsidionWallet,
       opts.setup.accounts[0],
+      "USDC",
+      createMockAttestedLedger(),
     )
 
     const userPaylinkService = new PaylinkService(

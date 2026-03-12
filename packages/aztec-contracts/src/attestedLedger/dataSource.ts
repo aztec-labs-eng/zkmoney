@@ -5,6 +5,8 @@ import { NoteStatus } from "@aztec/stdlib/note"
 interface NoteStore {
   getNotes(filter: Record<string, unknown>, jobId: string): Promise<NoteDao[]>
 }
+
+
 import type { PXE } from "@aztec/pxe/client/lazy"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { BlockNumber } from "@aztec/foundation/branded-types"
@@ -31,6 +33,25 @@ export interface NoteLogSource {
     noteHashInner: string,
     filter: { token: AztecAddress; scope: AztecAddress },
   ): Promise<NoteFacts | undefined>
+
+  /** Latest L2 block number known to the source. */
+  getBlockNumber?(): Promise<number>
+
+  getRecipientEvent?(opts: {
+    noteHashInner: Fr
+    contractAddress: AztecAddress
+    fromBlock: number
+    toBlock: number
+    scopes: AztecAddress[]
+  }): Promise<DecodedRecipientEvent | undefined>
+
+  /** Fetch all RecipientEvents in a block range (single PXE query). */
+  getRecipientEvents?(opts: {
+    contractAddress: AztecAddress
+    fromBlock: number
+    toBlock: number
+    scopes: AztecAddress[]
+  }): Promise<DecodedRecipientEvent[]>
 
   getSenderEvents?(opts: {
     contractAddress: AztecAddress
@@ -167,6 +188,27 @@ export class PxeDataSource implements NoteLogSource {
     return undefined
   }
 
+  /**
+   * Fetch and decode ALL `RecipientEvent`s in the given block range.
+   * Single PXE query — use this for bulk matching instead of per-note getRecipientEvent.
+   */
+  async getRecipientEvents(opts: {
+    contractAddress: AztecAddress
+    fromBlock: number
+    toBlock: number
+    scopes: AztecAddress[]
+  }): Promise<DecodedRecipientEvent[]> {
+    const { eventSelector } = ObsidionTokenContract.events.RecipientEvent
+    const events = await this.pxe.getPrivateEvents(eventSelector, {
+      contractAddress: opts.contractAddress,
+      fromBlock: BlockNumber(opts.fromBlock),
+      toBlock: BlockNumber(opts.toBlock),
+      scopes: opts.scopes,
+    })
+
+    return events.map((e) => decodeRecipientEventFromFields(e.packedEvent))
+  }
+
   /** @deprecated Use getRecipientEvent instead */
   async getReceiptEvent(opts: {
     noteHashInner: Fr
@@ -220,6 +262,11 @@ export class PxeDataSource implements NoteLogSource {
     scopes: AztecAddress[]
   }) {
     return this.getSenderEvents(opts)
+  }
+
+  async getBlockNumber(): Promise<number> {
+    const header = await this.pxe.getSyncedBlockHeader()
+    return header.getBlockNumber()
   }
 }
 
@@ -364,5 +411,15 @@ export class FakeDataSource implements NoteLogSource {
 
   async getNoteByHash(noteHashInner: string): Promise<NoteFacts | undefined> {
     return this.notes.find((n) => n.noteHashInner === noteHashInner)
+  }
+
+  private fakeBlockNumber = 1
+
+  setBlockNumber(n: number): void {
+    this.fakeBlockNumber = n
+  }
+
+  async getBlockNumber(): Promise<number> {
+    return this.fakeBlockNumber
   }
 }

@@ -29,6 +29,7 @@ import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { MessageContext } from "@aztec/stdlib/logs"
 import { PaylinkInitParams } from "../../src/services/PaylinkService"
+import { createMockAttestedLedger } from "../utils/mockAttestedLedger.js"
 
 const profile = shouldProfile()
 
@@ -65,7 +66,7 @@ describe("Pay to Email", () => {
     recipientAccount = _accounts[2]
     contractService = _contractService
 
-    tokenService = await TokenService.create(wallet, senderAccount)
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC", createMockAttestedLedger())
 
     const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
       minter: senderAccount.getAddress(),

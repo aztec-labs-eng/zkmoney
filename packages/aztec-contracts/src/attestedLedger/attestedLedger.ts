@@ -1,5 +1,5 @@
 import { Fr } from "@aztec/foundation/curves/bn254"
-import type { AztecAsyncKVStore, AztecAsyncMap } from "@aztec/kv-store/interfaces"
+import type { AztecAsyncKVStore, AztecAsyncMap, AztecAsyncSingleton } from "@aztec/kv-store/interfaces"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 import { computeUintNoteHashInner } from "./noteHash.js"
@@ -10,7 +10,9 @@ import {
   signReceipt,
   encodeTransferCapsule,
   pubKeyFromHex,
+  pubKeyToHex,
   ecdsaSigFromHex,
+  ecdsaSigToHex,
   verifyReceiptSignature,
   verifySenderKeyHashConsistency,
   computeSenderKeyHash,
@@ -36,7 +38,7 @@ import {
   type RehydrateResult,
 } from "./types.js"
 
-const PRIVATE_BALANCES_SLOT = new Fr(7n)
+export const PRIVATE_BALANCES_SLOT = new Fr(7n)
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -73,6 +75,7 @@ export class AttestedLedger {
   private readonly annotations: AztecAsyncMap<string, NoteAnnotation>
   private readonly receipts: AztecAsyncMap<string, ReceiptRecord>
   private readonly deposits: AztecAsyncMap<string, DepositRecord>
+  private readonly lastAnnotatedBlock: AztecAsyncSingleton<number>
 
   constructor(
     private readonly store: AztecAsyncKVStore,
@@ -85,6 +88,7 @@ export class AttestedLedger {
     this.annotations = store.openMap<string, NoteAnnotation>(`ll:note_annotations:${prefix}`)
     this.receipts = store.openMap<string, ReceiptRecord>(`ll:receipts:${prefix}`)
     this.deposits = store.openMap<string, DepositRecord>(`ll:deposits:${prefix}`)
+    this.lastAnnotatedBlock = store.openSingleton<number>(`ll:last_annotated_block:${prefix}`)
   }
 
   // -----------------------------------------------------------------------
@@ -150,7 +154,7 @@ export class AttestedLedger {
    *
    * Throws on any binding or signature failure.
    */
-  async markNoteAuthoritativeByReceipt(args: { noteHashInner: string }): Promise<void> {
+  async markNoteAuthoritativeByRecipient(args: { noteHashInner: string }): Promise<void> {
     const note = await this.findNoteByHashOrThrow(args.noteHashInner)
 
     const receipt = await this.receipts.getAsync(receiptKey(note.noteHashInner))
@@ -497,7 +501,7 @@ export class AttestedLedger {
   /**
    * Mark a note as authoritative via two-step paylink claim verification.
    *
-   * Step 1: Verify the claimer's own RecipientEvent receipt (same as markNoteAuthoritativeByReceipt).
+   * Step 1: Verify the claimer's own RecipientEvent receipt (same as markNoteAuthoritativeByRecipient).
    * Step 2: Verify the deposit-time RecipientEvent from the escrow's logs.
    *   - depositRecipientEvent.noteHashInner must match the claim receipt's escrowAnchorHash
    *   - depositRecipientEvent's P256 signature must be valid
@@ -562,7 +566,7 @@ export class AttestedLedger {
     const escrowAnchorHash = receipt.escrowAnchorHash
     if (!escrowAnchorHash || escrowAnchorHash === Fr.ZERO.toString()) {
       throw new Error(
-        "escrowAnchorHash missing or zero — use markNoteAuthoritativeByReceipt for normal transfers",
+        "escrowAnchorHash missing or zero — use markNoteAuthoritativeByRecipient for normal transfers",
       )
     }
 
@@ -678,7 +682,7 @@ export class AttestedLedger {
     const escrowAnchorHash = receipt.escrowAnchorHash
     if (!escrowAnchorHash || escrowAnchorHash === Fr.ZERO.toString()) {
       throw new Error(
-        "escrowAnchorHash missing or zero — use markNoteAuthoritativeByReceipt for normal transfers",
+        "escrowAnchorHash missing or zero — use markNoteAuthoritativeByRecipient for normal transfers",
       )
     }
 
@@ -941,7 +945,151 @@ export class AttestedLedger {
           await this.annotations.delete(key)
         }
       }
+      await this.lastAnnotatedBlock.set(blockNumber)
     })
+  }
+
+  /** Reset the sync high-water mark without touching annotations. Test-only. */
+  async resetSyncState(): Promise<void> {
+    await this.lastAnnotatedBlock.set(0)
+  }
+
+  // -----------------------------------------------------------------------
+  // Note annotation sync
+  // -----------------------------------------------------------------------
+
+  /**
+   * Annotate newly discovered notes from on-chain events.
+   *
+   * Uses a high-water mark (`lastAnnotatedBlock`) to only fetch events from
+   * blocks that haven't been processed yet. For each unannotated active note
+   * in the new block range:
+   *
+   * 1. Try to find a matching `RecipientEvent` — if found and P256-valid,
+   *    annotate as `Receipt`.
+   * 2. Try to match against `SenderEvent`s — if found and P256-valid,
+   *    annotate as `ChangeDerived`.
+   * 3. Otherwise leave unannotated (excluded from `balance`, protecting
+   *    against soundness-bug phantom notes).
+   *
+   * No-op when the current block equals `lastAnnotatedBlock`.
+   */
+  async syncNewNoteAnnotations(): Promise<void> {
+    if (!this.noteSource.getBlockNumber) return
+    if (!this.opts.scope || !this.opts.token) return
+
+    const currentBlock = await this.noteSource.getBlockNumber()
+    const lastBlock = (await this.lastAnnotatedBlock.getAsync()) ?? 0
+
+    if (currentBlock <= lastBlock) return
+
+    const fromBlock = lastBlock + 1
+    const toBlock = currentBlock
+    const scopes = [this.opts.scope]
+
+    // Fetch all active notes and find unannotated ones in the new block range
+    const allNotes = await this.fetchNotes()
+    const unannotated: NoteFacts[] = []
+    for (const note of allNotes) {
+      if (note.status !== NoteLiveness.Active) continue
+      if (note.l2BlockNumber < fromBlock || note.l2BlockNumber > toBlock) continue
+      const ann = await this.annotations.getAsync(annotationKey(note.noteHashInner))
+      if (ann) continue
+      unannotated.push(note)
+    }
+
+    if (unannotated.length === 0) {
+      await this.lastAnnotatedBlock.set(currentBlock)
+      return
+    }
+
+    // Fetch all RecipientEvents and SenderEvents in parallel (2 PXE queries total)
+    const recipientEventsPromise = this.noteSource.getRecipientEvents
+      ? this.noteSource.getRecipientEvents({
+          contractAddress: this.opts.token,
+          fromBlock,
+          toBlock,
+          scopes,
+        })
+      : Promise.resolve([] as DecodedRecipientEvent[])
+
+    const senderEventsPromise = this.noteSource.getSenderEvents
+      ? this.noteSource.getSenderEvents({
+          contractAddress: this.opts.token,
+          fromBlock,
+          toBlock,
+          scopes,
+        })
+      : Promise.resolve([])
+
+    const [recipientEvents, senderEvents] = await Promise.all([
+      recipientEventsPromise,
+      senderEventsPromise,
+    ])
+
+    // Build noteHashInner → event map for O(1) lookup
+    const recipientEventMap = new Map<string, DecodedRecipientEvent>()
+    for (const event of recipientEvents) {
+      recipientEventMap.set(event.noteHashInner.toString(), event)
+    }
+
+    // Match unannotated notes against RecipientEvents
+    for (const note of unannotated) {
+      const event = recipientEventMap.get(note.noteHashInner)
+      if (!event) continue
+      try {
+        const eventSenderKeyHash = await computeSenderKeyHash(event.senderPubKey)
+        const payload = buildReceiptPayload({
+          noteHashInner: event.noteHashInner,
+          amount: event.amount,
+          escrowAnchorHash: event.escrowAnchorHash,
+          senderTpkMHash: event.senderTpkMHash,
+          senderKeyHash: eventSenderKeyHash,
+          l1BlockNumber: event.l1BlockNumber,
+        })
+        const sigValid = await verifyReceiptSignature(payload, event.senderPubKey, event.ecdsaSig)
+        if (!sigValid) continue
+
+        const hashValid = await verifySenderKeyHashConsistency(
+          event.senderPubKey,
+          eventSenderKeyHash,
+        )
+        if (!hashValid) continue
+
+        const receipt: ReceiptRecord = {
+          noteHashInner: note.noteHashInner,
+          amount: event.amount.toString(),
+          senderTpkMHash: event.senderTpkMHash.toString(),
+          senderKeyHash: eventSenderKeyHash.toString(),
+          senderPubKeyHex: pubKeyToHex(event.senderPubKey),
+          ecdsaSigHex: ecdsaSigToHex(event.ecdsaSig),
+          l1BlockNumber: event.l1BlockNumber.toString(),
+          verificationStatus: "valid",
+        }
+        await this.receipts.set(receiptKey(note.noteHashInner), receipt)
+
+        const annotation: NoteAnnotation = {
+          noteHashInner: note.noteHashInner,
+          authoritativeStatus: AuthoritativeStatus.Authoritative,
+          provenanceType: ProvenanceType.Receipt,
+          decidedAtL2Block: note.l2BlockNumber,
+        }
+        await this.annotations.set(annotationKey(note.noteHashInner), annotation)
+      } catch {
+        // Skip notes that fail verification — they stay unannotated
+      }
+    }
+
+    // Process SenderEvent matches for still-unannotated notes
+    for (const { decoded, meta } of senderEvents) {
+      try {
+        await this.markChangeNoteAuthoritativeBySenderEvent({ decoded, meta })
+      } catch {
+        // Skip events that fail verification
+      }
+    }
+
+    await this.lastAnnotatedBlock.set(currentBlock)
   }
 
   // -----------------------------------------------------------------------
@@ -949,34 +1097,39 @@ export class AttestedLedger {
   // -----------------------------------------------------------------------
 
   /**
-   * Recompute balances from source-of-truth state.
+   * Sync new note annotations, then recompute balances.
    *
-   * - `uxSpendable`: sum of all **active** notes (PXE view).
-   * - `authoritativeSpendable`: sum of **active** notes whose `noteHashInner`
-   *   has an annotation with `authoritative` status.
+   * - `balance`: sum of **active** notes that have an authoritative annotation
+   *   (any provenance). Un-annotated notes (including phantom notes from
+   *   soundness bugs) are excluded — no valid on-chain event can be produced
+   *   for them, so they stay unannotated.
+   * - `migratableBalance`: sum of active notes with L1-proven provenance
+   *   (deposits). TBD — returns 0n for now.
    *
-   * Un-annotated notes are implicitly `unknown` and excluded from
-   * `authoritativeSpendable`.
+   * Staged notes (local pending tx notes) are included if annotated. Foreign
+   * staged notes discovered via note tagging stay unannotated because
+   * `syncNewNoteAnnotations` only annotates from verified on-chain events,
+   * so they are safely excluded from `balance`.
    */
   async computeBalances(): Promise<BalanceResult> {
+    await this.syncNewNoteAnnotations()
+
     const allNotes = await this.fetchNotes()
 
-    let uxSpendable = 0n
-    let authoritativeSpendable = 0n
-    const seenAuth = new Set<string>()
+    let balance = 0n
+    const seen = new Set<string>()
 
     for (const note of allNotes) {
       if (note.status !== NoteLiveness.Active) continue
-      uxSpendable += note.amount
+      if (seen.has(note.noteHashInner)) continue
 
-      if (seenAuth.has(note.noteHashInner)) continue
       const annotation = await this.annotations.getAsync(annotationKey(note.noteHashInner))
       if (annotation && annotation.authoritativeStatus === AuthoritativeStatus.Authoritative) {
-        authoritativeSpendable += note.amount
-        seenAuth.add(note.noteHashInner)
+        balance += note.amount
+        seen.add(note.noteHashInner)
       }
     }
 
-    return { uxSpendable, authoritativeSpendable }
+    return { balance, migratableBalance: 0n }
   }
 }

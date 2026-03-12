@@ -1,6 +1,6 @@
 # Attested Portal and Ledger
 
-Last updated: 2026-03-11
+Last updated: 2026-03-12
 
 > **Status**: This document is the unified reference for the Obsidion Portal L1/L2 contract suite,
 > the Attested Ledger (provenance system), paylink escrow provenance, and rollup migration strategy.
@@ -68,6 +68,7 @@ Last updated: 2026-03-11
   - [24.4c `auditTxConservation`](#244c-audittxconservation)
   - [24.4d L1-anchored deposit provenance](#244d-l1-anchored-deposit-provenance)
   - [24.5 Balance computation](#245-balance-computation)
+  - [24.6 `syncNewNoteAnnotations` (high-water mark sync)](#246-syncnewnoteannotations-high-water-mark-sync)
 - [25. Reorg handling](#25-reorg-handling)
   - [25.1 PXE reorg behavior](#251-pxe-reorg-behavior)
   - [25.2 `rollbackToBlock(N)`](#252-rollbacktoblockn)
@@ -1567,25 +1568,102 @@ are present. In production, the Obsidion portal emits a richer `DepositToAztec` 
 
 ```typescript
 async computeBalances(): Promise<BalanceResult> {
-  const seenAuth = new Set<string>()
+  await this.syncNewNoteAnnotations()          // sync-before-compute (see §24.6)
+
+  const seen = new Set<string>()
+  let balance = 0n
   for each note from PXE:
     if note.status !== Active → skip
-    uxSpendable += note.amount
-    if seenAuth.has(note.noteHashInner) → skip (dedup)
+    if seen.has(note.noteHashInner) → skip     // dedup
     if annotations[note.noteHashInner] is Authoritative:
-      authoritativeSpendable += note.amount
-      seenAuth.add(note.noteHashInner)
-  return { uxSpendable, authoritativeSpendable }
+      balance += note.amount
+      seen.add(note.noteHashInner)
+  return { balance, migratableBalance: 0n }
 }
 ```
+
+**`balance`**: sum of active notes that have an authoritative annotation (any provenance: deposit,
+receipt, or change-derived). Un-annotated notes are **excluded** — they are not counted toward
+`balance`.
+
+**`migratableBalance`**: TBD, returns `0n`. Will be the sum of L1-proven provenance (deposits) once
+L1 status checking is implemented.
 
 Note liveness and amounts are **always read from PXE** at query time — never cached in the local
 ledger.
 
 **`noteHashInner` deduplication**: if multiple active notes share the same `noteHashInner` (which
 should not happen under correct ZK execution but could occur under a soundness failure), only the
-first is counted toward `authoritativeSpendable`. This prevents a duplicated note from inflating the
-authoritative balance.
+first is counted toward `balance`. This prevents a duplicated note from inflating the balance.
+
+**Soundness bug protection**: phantom notes injected via a soundness bug are excluded from `balance`
+because no valid on-chain event (RecipientEvent or SenderEvent) can be produced for them — they
+stay unannotated. Similarly, foreign staged notes discovered via note tagging from another PXE stay
+unannotated because `syncNewNoteAnnotations` only annotates from verified on-chain events with valid
+P256 signatures.
+
+### 24.6 `syncNewNoteAnnotations` (high-water mark sync)
+
+Called automatically by `computeBalances()` before balance computation. Uses a `lastAnnotatedBlock`
+singleton (persisted in the KV store) to track the highest L2 block for which event-based annotation
+has been performed.
+
+```typescript
+async syncNewNoteAnnotations(): Promise<void> {
+  const currentBlock = await noteSource.getBlockNumber()    // PXE synced header
+  const lastBlock = lastAnnotatedBlock.get() ?? 0
+  if (currentBlock <= lastBlock) return                     // no-op
+
+  // 1. Fetch all notes, find unannotated ones
+  const allNotes = await fetchNotes()
+  const unannotated = allNotes.filter(n =>
+    n.status === Active && !annotations.has(n.noteHashInner)
+  )
+  if (unannotated.length === 0) {
+    lastAnnotatedBlock.set(currentBlock)
+    return
+  }
+
+  // 2. Bulk-fetch events (2 PXE queries total, regardless of note count)
+  const [recipientEvents, senderEvents] = await Promise.all([
+    noteSource.getRecipientEvents({                         // single PXE query
+      contractAddress: token, fromBlock: lastBlock + 1,
+      toBlock: currentBlock, scopes: [scope]
+    }),
+    noteSource.getSenderEvents({                            // single PXE query
+      contractAddress: token, fromBlock: lastBlock + 1,
+      toBlock: currentBlock, scopes: [scope]
+    }),
+  ])
+
+  // 3. Build noteHashInner → event Map for O(1) lookup
+  const recipientEventMap = new Map<string, DecodedRecipientEvent>()
+  for (const event of recipientEvents) {
+    recipientEventMap.set(event.noteHashInner.toString(), event)
+  }
+
+  // 4. Match unannotated notes → verify P256 signature → annotate
+  for (const note of unannotated) {
+    const event = recipientEventMap.get(note.noteHashInner)
+    if (event) → verify P256, upsertReceipt, markNoteAuthoritativeByRecipient
+  }
+
+  // 5. Process SenderEvents for change-derived notes
+  for (const { decoded, meta } of senderEvents) {
+    markChangeNoteAuthoritativeBySenderEvent({ decoded, meta })
+  }
+
+  lastAnnotatedBlock.set(currentBlock)
+}
+```
+
+**Key properties**:
+
+- **No-op when caught up**: if `currentBlock <= lastAnnotatedBlock`, returns immediately (~0ms)
+- **2 PXE queries**: uses `getRecipientEvents` (plural) and `getSenderEvents` to fetch all events in
+  a single block range, then matches in-memory via Map — O(1) lookups per note
+- **Reorg-safe**: `rollbackToBlock(N)` resets `lastAnnotatedBlock` to `N`, so the next
+  `syncNewNoteAnnotations` re-fetches events from `N+1`
 
 ---
 
@@ -1611,6 +1689,8 @@ async rollbackToBlock(blockNumber: number): Promise<void> {
   for each [key, annotation] in annotations:
     if annotation.decidedAtL2Block > blockNumber:
       delete annotations[key]
+
+  lastAnnotatedBlock.set(blockNumber)   // reset high-water mark so sync re-fetches from N+1
 
   // Receipts are NOT deleted — they are signed artifacts independent of chain state.
 }
@@ -1662,11 +1742,18 @@ This works correctly for:
 
 - **`NoteLogSource` interface**: `getNotes(filter)` → `NoteFacts[]`. Queries PXE with
   `ACTIVE_OR_NULLIFIED` to detect spend state.
+- **`getBlockNumber()`**: returns `pxe.getSyncedBlockHeader().getBlockNumber()` — the anchor block
+  PXE has synced to. In-memory, no RPC overhead.
 - **`getRecipientEvent(opts)`**: fetches encrypted receipt events via `pxe.getPrivateEvents()`,
   decodes each via `decodeRecipientEventFromFields()`, returns the single event matching the given
   `noteHashInner`, or `undefined`.
-- **`FakeDataSource`**: in-memory mock for unit tests. Includes reorg simulation helpers:
-  `reactivateNote()`, `reappearNoteAtNewIndex()`, `simulateReorg(blockNumber)`.
+- **`getRecipientEvents(opts)`** (plural): fetches ALL `RecipientEvent`s in a block range via a
+  single `pxe.getPrivateEvents()` call. Used by `syncNewNoteAnnotations` for bulk matching instead
+  of per-note queries.
+- **`getSenderEvents(opts)`**: fetches and decodes all `SenderEvent`s in a block range. Filters out
+  sentinel (zero-change) events.
+- **`FakeDataSource`**: in-memory mock for unit tests. Includes `getBlockNumber()`/
+  `setBlockNumber()` and reorg simulation helpers: `reactivateNote()`, `simulateReorg(blockNumber)`.
 
 ---
 
@@ -1695,6 +1782,23 @@ unconstrained event plaintext construction + tagging for both receipt and sender
 
 For reference, with `CONSTRAINED_ONCHAIN` the contract function was 117,639 gates (+44,861 / +61.6%
 overhead). Switching to `UNCONSTRAINED_ONCHAIN` saved ~34k gates (~76% of the overhead eliminated).
+
+### 27.1 Balance method performance (20 notes, mixed provenance)
+
+```
+Method                                                  avg (ms)   ratio
+──────────────────────────────────────────────────────────────────────────
+getPrivateBalance (PXE sim)                              6.16       1.00x
+computeBalances (sync no-op, all annotated)              4.13       0.67x
+computeBalances (sync 5 unannotated notes)              12.80       2.08x
+```
+
+- **No-op sync** (all notes already annotated): `syncNewNoteAnnotations` returns immediately,
+  `computeBalances` is faster than PXE simulation because it skips circuit execution.
+- **Sync with work** (5 unannotated notes): 2 PXE event queries (RecipientEvents + SenderEvents) +
+  P256 verification + annotation writes. Bottleneck is `fetchNotes()` (~3ms) and event queries,
+  not annotation lookups.
+- Both methods are sub-15ms, negligible for UX.
 
 ---
 

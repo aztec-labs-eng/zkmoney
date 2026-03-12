@@ -9,6 +9,7 @@ import { ContractName } from "./contractService/index.js"
 import { ObsidionTokenContract } from "../artifacts/index.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { AttestedLedger } from "../attestedLedger/attestedLedger.js"
+import type { BalanceResult } from "../attestedLedger/types.js"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { Capsule } from "@aztec/stdlib/tx"
 
@@ -23,7 +24,7 @@ export type Token = {
 export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
   private tokenContract?: ObsidionTokenContract
-  private attestedLedger?: AttestedLedger
+  private attestedLedger!: AttestedLedger
 
   private constructor(wallet: ObsidionWallet, public account: Account, tokenName: ContractName) {
     super(tokenName, wallet)
@@ -33,7 +34,7 @@ export class TokenService extends ServiceContractBase {
     wallet: ObsidionWallet,
     account: Account,
     tokenName: ContractName = "USDC",
-    attestedLedger?: AttestedLedger,
+    attestedLedger: AttestedLedger,
   ): Promise<TokenService> {
     const holderAccount = (await wallet.getAccounts()).some((acc) =>
       acc.item.equals(account.getAddress()),
@@ -119,6 +120,10 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
+  public async getBalances(): Promise<BalanceResult> {
+    return this.attestedLedger.computeBalances()
+  }
+
   public async fetchTokenInformation(): Promise<Token> {
     if (!this.wallet || !this.account) {
       throw new Error("PXE or Aztec Node or Obsidion Account not initialized")
@@ -179,21 +184,13 @@ export class TokenService extends ServiceContractBase {
     const noteRandomness = Fr.random()
     const tokenAddress = this.requireTokenAddress()
 
-    let transferCapsule: Capsule
-    if (this.attestedLedger) {
-      const capsuleData = await this.attestedLedger.buildTransferCapsule({
-        noteHashInner: Fr.ZERO, // TODO: precompute via computeUintNoteHashInner
-        amount: rawAmount,
-        noteRandomness,
-        l1BlockNumber: 0n, // TODO: fetch from L1
-      })
-      transferCapsule = new Capsule(tokenAddress, noteRandomness, capsuleData)
-    } else {
-      // Backwards compat: zero capsule when no attested ledger
-      const capsuleData = Array.from({ length: 16 }, () => Fr.ZERO)
-      capsuleData[3] = noteRandomness
-      transferCapsule = new Capsule(tokenAddress, noteRandomness, capsuleData)
-    }
+    const capsuleData = await this.attestedLedger.buildTransferCapsule({
+      noteHashInner: Fr.ZERO, // TODO: precompute via computeUintNoteHashInner
+      amount: rawAmount,
+      noteRandomness,
+      l1BlockNumber: 0n, // TODO: fetch from L1
+    })
+    const transferCapsule = new Capsule(tokenAddress, noteRandomness, capsuleData)
 
     const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
     sendOptions.capsules = [...(sendOptions.capsules ?? []), transferCapsule]

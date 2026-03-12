@@ -104,10 +104,10 @@ export interface ReceiptRecord {
 
 /** Balance computation result. */
 export interface BalanceResult {
-  /** Sum of all active notes (PXE view). */
-  uxSpendable: bigint
-  /** Sum of active notes that have an `authoritative` annotation. */
-  authoritativeSpendable: bigint
+  /** Sum of active notes that have an authoritative annotation (any provenance). */
+  balance: bigint
+  /** Sum of active notes with L1-proven provenance (deposits). TBD — returns 0n for now. */
+  migratableBalance: bigint
 }
 
 /** Summary returned by `rehydrateSenderChangeNotes`. */

@@ -104,7 +104,7 @@ describe("PaylinkEmail: deposit flows", () => {
     const { jwt: _jwt } = setupJwtMocking(jwtPayload, undefined, generatedAppleFixture.jwks)
     jwt = _jwt
 
-    tokenService = await TokenService.create(wallet, senderAccount)
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC", createMockAttestedLedger())
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
     // Deploy bridge first (it will be the minter)
@@ -178,7 +178,7 @@ describe("PaylinkEmail: deposit flows", () => {
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount)
+    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC", createMockAttestedLedger())
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,

@@ -213,7 +213,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
 
       // Verify balance
       const balances = await db.computeBalances()
-      expect(balances.authoritativeSpendable).toBe(BRIDGE_AMOUNT)
+      expect(balances.balance).toBe(BRIDGE_AMOUNT)
     },
     TIMEOUT,
   )
@@ -234,8 +234,8 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
 
         // Before rehydrate: no annotations
         const balancesBefore = await db.computeBalances()
-        expect(balancesBefore.authoritativeSpendable).toBe(0n)
-        expect(balancesBefore.uxSpendable).toBe(BRIDGE_AMOUNT)
+        expect(balancesBefore.balance).toBe(0n)
+        // un-annotated note excluded from balance
 
         // Scan L1 for deposit events
         const l1 = new L1DataSource(L1_RPC_URL, foundry)
@@ -250,7 +250,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
 
         // After rehydrate: annotation exists
         const balancesAfter = await db.computeBalances()
-        expect(balancesAfter.authoritativeSpendable).toBe(BRIDGE_AMOUNT)
+        expect(balancesAfter.balance).toBe(BRIDGE_AMOUNT)
       } finally {
         await freshStore.delete()
       }
@@ -326,7 +326,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
           expect(result.unmatched).toBe(1)
 
           const balances = await db.computeBalances()
-          expect(balances.authoritativeSpendable).toBe(BRIDGE_AMOUNT)
+          expect(balances.balance).toBe(BRIDGE_AMOUNT)
         } finally {
           await freshStore.delete()
         }
@@ -361,7 +361,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
           expect(result.unmatched).toBe(2)
 
           const balances = await db.computeBalances()
-          expect(balances.authoritativeSpendable).toBe(BRIDGE_AMOUNT)
+          expect(balances.balance).toBe(BRIDGE_AMOUNT)
         } finally {
           await freshStore.delete()
         }

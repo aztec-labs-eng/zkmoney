@@ -56,6 +56,7 @@ import {
   TokenBridgeService,
 } from "../../src/index.js"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
+import { createMockAttestedLedger } from "../utils/mockAttestedLedger.js"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService.js"
 import { computeNonce } from "../../src/email/index.js"
 import { patchAndCompilePaylinkEmail } from "../utils/patchPaylinkEmail.js"
@@ -186,7 +187,7 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
     jwt = _jwt
 
     // --- Deploy token via bridge (so bridge is minter) ---
-    tokenService = await TokenService.create(wallet, senderAccount)
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC", createMockAttestedLedger())
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
     const bridge = await bridgeService.deployBridge(
@@ -282,7 +283,7 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
 
     // --- Receiver services ---
     await receiverWallet.setAccounts([receiverAccount])
-    receiverTokenService = await TokenService.create(receiverWallet, receiverAccount)
+    receiverTokenService = await TokenService.create(receiverWallet, receiverAccount, "USDC", createMockAttestedLedger())
 
     // Receiver AttestedLedger (for claim capsule signing)
     receiverLedger = new AttestedLedger(

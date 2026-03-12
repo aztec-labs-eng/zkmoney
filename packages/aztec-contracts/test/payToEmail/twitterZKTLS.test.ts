@@ -36,6 +36,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { DomainSeparator, PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { TxHash } from "@aztec/stdlib/tx"
+import { createMockAttestedLedger } from "../utils/mockAttestedLedger.js"
 import { poseidon2 } from "@zkpassport/utils"
 import { AztecNode } from "@aztec/aztec.js/node"
 
@@ -102,7 +103,7 @@ describe("Twitter ZK TLS", () => {
     paymentMethod = _paymentMethod
     node = _wallet.node
 
-    tokenService = await TokenService.create(wallet, senderAccount)
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC", createMockAttestedLedger())
 
     const tokenContract = await tokenService.deployToken("USDC", "USDC", 9, {
       minter: senderAccount.getAddress(),
@@ -283,7 +284,7 @@ describe("Twitter ZK TLS", () => {
     receiverWallet = receiverSetup.wallet
     receiverAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
 
-    receiverTokenService = await TokenService.create(receiverWallet, receiverAccount)
+    receiverTokenService = await TokenService.create(receiverWallet, receiverAccount, "USDC", createMockAttestedLedger())
     const tokenArtifact = await tokenService["contractService"].getArtifactForContract("USDC")
     const tokenInstance = await node.getContract(token)
 

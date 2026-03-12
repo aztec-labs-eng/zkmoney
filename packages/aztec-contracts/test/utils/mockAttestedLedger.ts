@@ -1,5 +1,5 @@
 /**
- * Mock AttestedLedger for paylink tests that don't need real attested ledger functionality.
+ * Mock AttestedLedger for tests that don't need real attested ledger functionality.
  *
  * The on-chain token contract reads the capsule but does NOT validate its contents
  * (no P256 signature verification). So we can return all-zero capsule data and
@@ -18,6 +18,15 @@ export function createMockAttestedLedger(): AttestedLedger {
     buildPaylinkCapsuleData: async () => ({
       capsuleData: Array(16).fill(Fr.ZERO) as Fr[],
       noteHashInner: Fr.random(),
+    }),
+    buildTransferCapsule: async (args: { noteRandomness: Fr }) => {
+      const capsuleData = Array(16).fill(Fr.ZERO) as Fr[]
+      capsuleData[3] = args.noteRandomness
+      return capsuleData
+    },
+    computeBalances: async () => ({
+      balance: 0n,
+      migratableBalance: 0n,
     }),
   } as unknown as AttestedLedger
 }

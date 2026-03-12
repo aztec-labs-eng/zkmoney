@@ -152,8 +152,7 @@ describe("LocalLedgerDb", () => {
     noteSource.addNote(note)
 
     const before = await ledger.computeBalances()
-    expect(before.uxSpendable).toBe(500n)
-    expect(before.authoritativeSpendable).toBe(0n)
+    expect(before.balance).toBe(0n)
 
     const receipt = await buildSignedReceipt({
       noteHashInner,
@@ -162,11 +161,10 @@ describe("LocalLedgerDb", () => {
       publicKey: sender.publicKey,
     })
     await ledger.upsertReceipt(receipt)
-    await ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })
+    await ledger.markNoteAuthoritativeByRecipient({ noteHashInner: note.noteHashInner })
 
     const after = await ledger.computeBalances()
-    expect(after.uxSpendable).toBe(500n)
-    expect(after.authoritativeSpendable).toBe(500n)
+    expect(after.balance).toBe(500n)
 
     const annotation = await ledger.getAnnotation(noteHashInner.toString())
     expect(annotation?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
@@ -209,11 +207,11 @@ describe("LocalLedgerDb", () => {
 
     await ledger.upsertReceipt(receipt)
     await expect(
-      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByRecipient({ noteHashInner: note.noteHashInner }),
     ).rejects.toThrow("ECDSA P256 signature verification failed")
 
     const balances = await ledger.computeBalances()
-    expect(balances.authoritativeSpendable).toBe(0n)
+    expect(balances.balance).toBe(0n)
   })
 
   it("rejects when no receipt exists for the note's noteHashInner", async () => {
@@ -237,7 +235,7 @@ describe("LocalLedgerDb", () => {
     await ledger.upsertReceipt(receipt)
 
     await expect(
-      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByRecipient({ noteHashInner: note.noteHashInner }),
     ).rejects.toThrow("Receipt not found")
   })
 
@@ -252,8 +250,7 @@ describe("LocalLedgerDb", () => {
     expect(annotation?.provenanceType).toBe(ProvenanceType.Deposit)
 
     const balances = await ledger.computeBalances()
-    expect(balances.uxSpendable).toBe(1000n)
-    expect(balances.authoritativeSpendable).toBe(1000n)
+    expect(balances.balance).toBe(1000n)
   })
 
   it("upserts the same noteHashInner idempotently", async () => {
@@ -275,7 +272,7 @@ describe("LocalLedgerDb", () => {
     expect(stored!.noteHashInner).toBe(noteHashInner.toString())
   })
 
-  it("excludes nullified notes from both balance figures", async () => {
+  it("excludes nullified notes from balance", async () => {
     const note1 = makeNote({ amount: 400n })
     const note2 = makeNote({ amount: 600n })
     noteSource.addNote(note1)
@@ -285,17 +282,15 @@ describe("LocalLedgerDb", () => {
     await ledger.markNoteAuthoritativeDeposit({ noteHashInner: note2.noteHashInner })
 
     const before = await ledger.computeBalances()
-    expect(before.uxSpendable).toBe(1000n)
-    expect(before.authoritativeSpendable).toBe(1000n)
+    expect(before.balance).toBe(1000n)
 
     noteSource.nullifyNote(note1.siloedNullifier)
 
     const after = await ledger.computeBalances()
-    expect(after.uxSpendable).toBe(600n)
-    expect(after.authoritativeSpendable).toBe(600n)
+    expect(after.balance).toBe(600n)
   })
 
-  it("counts un-annotated notes in uxSpendable but not authoritativeSpendable", async () => {
+  it("excludes un-annotated notes from balance", async () => {
     const annotated = makeNote({ amount: 300n })
     const unannotated = makeNote({ amount: 700n })
     noteSource.addNote(annotated)
@@ -304,8 +299,7 @@ describe("LocalLedgerDb", () => {
     await ledger.markNoteAuthoritativeDeposit({ noteHashInner: annotated.noteHashInner })
 
     const balances = await ledger.computeBalances()
-    expect(balances.uxSpendable).toBe(1000n)
-    expect(balances.authoritativeSpendable).toBe(300n)
+    expect(balances.balance).toBe(300n)
   })
 
   it("rejects receipt when amount does not match note", async () => {
@@ -327,7 +321,7 @@ describe("LocalLedgerDb", () => {
     await ledger.upsertReceipt(receipt)
 
     await expect(
-      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByRecipient({ noteHashInner: note.noteHashInner }),
     ).rejects.toThrow("Amount mismatch")
   })
 
@@ -367,7 +361,7 @@ describe("LocalLedgerDb", () => {
     await ledger.upsertReceipt(receipt)
 
     await expect(
-      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByRecipient({ noteHashInner: note.noteHashInner }),
     ).rejects.toThrow("pubkey ↔ senderKeyHash consistency check failed")
   })
 
@@ -376,13 +370,13 @@ describe("LocalLedgerDb", () => {
     noteSource.addNote(note)
 
     await expect(
-      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByRecipient({ noteHashInner: note.noteHashInner }),
     ).rejects.toThrow("Receipt not found")
   })
 
   it("throws when note does not exist in NoteSource", async () => {
     await expect(
-      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: "0xnonexistent" }),
+      ledger.markNoteAuthoritativeByRecipient({ noteHashInner: "0xnonexistent" }),
     ).rejects.toThrow("Note not found in NoteSource")
   })
 
@@ -408,7 +402,7 @@ describe("LocalLedgerDb", () => {
     await ledger.upsertReceipt(receipt)
 
     await expect(
-      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByRecipient({ noteHashInner: note.noteHashInner }),
     ).rejects.toThrow("Note already annotated")
   })
 
@@ -431,14 +425,14 @@ describe("LocalLedgerDb", () => {
     })
     await ledger.upsertReceipt(receipt)
 
-    await ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })
+    await ledger.markNoteAuthoritativeByRecipient({ noteHashInner: note.noteHashInner })
 
     await expect(
-      ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner }),
+      ledger.markNoteAuthoritativeByRecipient({ noteHashInner: note.noteHashInner }),
     ).resolves.toBeUndefined()
   })
 
-  it("deduplicates noteHashInner in authoritativeSpendable", async () => {
+  it("deduplicates noteHashInner in balance", async () => {
     const sharedHash = Fr.random().toString()
     const note1 = makeNote({ noteHashInner: sharedHash, amount: 500n })
     const note2 = makeNote({ noteHashInner: sharedHash, amount: 500n })
@@ -448,8 +442,7 @@ describe("LocalLedgerDb", () => {
     await ledger.markNoteAuthoritativeDeposit({ noteHashInner: note1.noteHashInner })
 
     const balances = await ledger.computeBalances()
-    expect(balances.uxSpendable).toBe(1000n)
-    expect(balances.authoritativeSpendable).toBe(500n)
+    expect(balances.balance).toBe(500n)
   })
 
   // =======================================================================
@@ -493,7 +486,7 @@ describe("LocalLedgerDb", () => {
       publicKey: sender.publicKey,
     })
     await ledger.upsertReceipt(receipt)
-    await ledger.markNoteAuthoritativeByReceipt({ noteHashInner: note.noteHashInner })
+    await ledger.markNoteAuthoritativeByRecipient({ noteHashInner: note.noteHashInner })
 
     expect(await ledger.getAnnotation(noteHashInner.toString())).toBeDefined()
 
@@ -509,7 +502,7 @@ describe("LocalLedgerDb", () => {
     })
     noteSource.addNote(reappearedNote)
 
-    await ledger.markNoteAuthoritativeByReceipt({ noteHashInner: reappearedNote.noteHashInner })
+    await ledger.markNoteAuthoritativeByRecipient({ noteHashInner: reappearedNote.noteHashInner })
 
     const ann = await ledger.getAnnotation(noteHashInner.toString())
     expect(ann?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
@@ -541,8 +534,7 @@ describe("LocalLedgerDb", () => {
     expect(await ledger.getAnnotation(noteA.noteHashInner)).toBeDefined()
 
     const bal = await ledger.computeBalances()
-    expect(bal.uxSpendable).toBe(100n)
-    expect(bal.authoritativeSpendable).toBe(100n)
+    expect(bal.balance).toBe(100n)
   })
 
   it("un-nullified note retains its annotation after reorg", async () => {
@@ -553,7 +545,7 @@ describe("LocalLedgerDb", () => {
     noteSource.nullifyNote(note.siloedNullifier)
 
     const midBal = await ledger.computeBalances()
-    expect(midBal.authoritativeSpendable).toBe(0n)
+    expect(midBal.balance).toBe(0n)
 
     noteSource.reactivateNote(note.siloedNullifier)
     await ledger.rollbackToBlock(5)
@@ -563,8 +555,7 @@ describe("LocalLedgerDb", () => {
     expect(ann!.decidedAtL2Block).toBe(3)
 
     const bal = await ledger.computeBalances()
-    expect(bal.uxSpendable).toBe(500n)
-    expect(bal.authoritativeSpendable).toBe(500n)
+    expect(bal.balance).toBe(500n)
   })
 
   it("computeBalances works after note reappears at new index (same hash)", async () => {
@@ -586,8 +577,7 @@ describe("LocalLedgerDb", () => {
     noteSource.addNote(reappeared)
 
     const bal = await ledger.computeBalances()
-    expect(bal.uxSpendable).toBe(777n)
-    expect(bal.authoritativeSpendable).toBe(777n)
+    expect(bal.balance).toBe(777n)
   })
 
   it("receipts are not deleted by rollbackToBlock", async () => {

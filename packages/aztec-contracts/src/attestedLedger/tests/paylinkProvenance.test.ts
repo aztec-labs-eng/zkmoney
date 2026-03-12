@@ -598,7 +598,7 @@ describe("Paylink provenance", () => {
       ).rejects.toThrow("Note already annotated")
     })
 
-    it("counts PaylinkClaim notes in authoritativeSpendable", async () => {
+    it("counts PaylinkClaim notes in balance", async () => {
       const depositor = await createMockP256Signer()
       const claimer = await createMockP256Signer()
 
@@ -620,8 +620,7 @@ describe("Paylink provenance", () => {
       noteSource.addNote(claimNote)
 
       const before = await ledger.computeBalances()
-      expect(before.uxSpendable).toBe(750n)
-      expect(before.authoritativeSpendable).toBe(0n)
+      expect(before.balance).toBe(0n)
 
       const claimReceipt = await buildSignedReceiptWithAnchor({
         noteHashInner: claimNoteHash,
@@ -638,8 +637,7 @@ describe("Paylink provenance", () => {
       })
 
       const after = await ledger.computeBalances()
-      expect(after.uxSpendable).toBe(750n)
-      expect(after.authoritativeSpendable).toBe(750n)
+      expect(after.balance).toBe(750n)
     })
   })
 

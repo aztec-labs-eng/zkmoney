@@ -228,8 +228,7 @@ describe("AttestedLedger integration (on-chain)", () => {
       expect(annotation?.provenanceType).toBe(ProvenanceType.Deposit)
 
       const balances = await ledger.computeBalances()
-      expect(balances.uxSpendable).toBe(MINT_AMOUNT)
-      expect(balances.authoritativeSpendable).toBe(MINT_AMOUNT)
+      expect(balances.balance).toBe(MINT_AMOUNT)
     },
     TIMEOUT,
   )
@@ -436,7 +435,7 @@ describe("AttestedLedger integration (on-chain)", () => {
         })
 
         await ledger.upsertReceipt(receipt)
-        await ledger.markNoteAuthoritativeByReceipt({
+        await ledger.markNoteAuthoritativeByRecipient({
           noteHashInner: incoming!.noteHashInner,
         })
 
@@ -445,8 +444,7 @@ describe("AttestedLedger integration (on-chain)", () => {
         expect(annotation?.provenanceType).toBe(ProvenanceType.Receipt)
 
         const balances = await ledger.computeBalances()
-        expect(balances.uxSpendable).toBe(TRANSFER_AMOUNT)
-        expect(balances.authoritativeSpendable).toBe(TRANSFER_AMOUNT)
+        expect(balances.balance).toBe(TRANSFER_AMOUNT)
       },
       TIMEOUT,
     )
@@ -579,7 +577,7 @@ describe("AttestedLedger integration (on-chain)", () => {
             await ledger.upsertReceipt(receipt)
 
             await expect(
-              ledger.markNoteAuthoritativeByReceipt({
+              ledger.markNoteAuthoritativeByRecipient({
                 noteHashInner: incomingNote.noteHashInner,
               }),
             ).rejects.toThrow("ECDSA P256 signature verification failed")
@@ -616,7 +614,7 @@ describe("AttestedLedger integration (on-chain)", () => {
             await ledger.upsertReceipt(receipt)
 
             await expect(
-              ledger.markNoteAuthoritativeByReceipt({
+              ledger.markNoteAuthoritativeByRecipient({
                 noteHashInner: incomingNote.noteHashInner,
               }),
             ).rejects.toThrow("Amount mismatch")
@@ -653,7 +651,7 @@ describe("AttestedLedger integration (on-chain)", () => {
             await ledger.upsertReceipt(receipt)
 
             await expect(
-              ledger.markNoteAuthoritativeByReceipt({
+              ledger.markNoteAuthoritativeByRecipient({
                 noteHashInner: incomingNote.noteHashInner,
               }),
             ).rejects.toThrow("Receipt not found")
@@ -678,7 +676,7 @@ describe("AttestedLedger integration (on-chain)", () => {
             })
 
             await expect(
-              ledger.markNoteAuthoritativeByReceipt({
+              ledger.markNoteAuthoritativeByRecipient({
                 noteHashInner: incomingNote.noteHashInner,
               }),
             ).rejects.toThrow("Receipt not found")
@@ -703,7 +701,7 @@ describe("AttestedLedger integration (on-chain)", () => {
             })
 
             await expect(
-              ledger.markNoteAuthoritativeByReceipt({
+              ledger.markNoteAuthoritativeByRecipient({
                 noteHashInner: "0xnonexistent",
               }),
             ).rejects.toThrow("Note not found in NoteSource")
@@ -742,7 +740,7 @@ describe("AttestedLedger integration (on-chain)", () => {
             await ledger.upsertReceipt(receipt)
 
             await expect(
-              ledger.markNoteAuthoritativeByReceipt({
+              ledger.markNoteAuthoritativeByRecipient({
                 noteHashInner: incomingNote.noteHashInner,
               }),
             ).rejects.toThrow("Note already annotated")
@@ -759,7 +757,7 @@ describe("AttestedLedger integration (on-chain)", () => {
   // 7. Un-annotated note stays non-authoritative
   // -----------------------------------------------------------------------
   it(
-    "un-annotated note contributes to uxSpendable but not authoritativeSpendable",
+    "un-annotated note is excluded from balance",
     async () => {
       const freshStore = await AztecIndexedDBStore.open(logger, "fresh-ledger", true)
       try {
@@ -770,8 +768,7 @@ describe("AttestedLedger integration (on-chain)", () => {
         })
 
         const balances = await ledger.computeBalances()
-        expect(balances.uxSpendable).toBeGreaterThan(0n)
-        expect(balances.authoritativeSpendable).toBe(0n)
+        expect(balances.balance).toBe(0n)
       } finally {
         await freshStore.delete()
       }

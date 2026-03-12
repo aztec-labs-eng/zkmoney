@@ -56,6 +56,7 @@ import {
 } from "@obsidion/sdk"
 import { createApp } from "../../../backend/bridge-relayer/app.js"
 import { setupAdditionalPXE } from "../utils/helper.js"
+import { createMockAttestedLedger } from "../utils/mockAttestedLedger.js"
 import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { AccountManager } from "@aztec/aztec.js/wallet"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
@@ -219,6 +220,8 @@ describe("E2E: 3-party bridge flow — Alice deposits, Bob claims via Twitter pa
     const userTokenService = await TokenService.create(
       setup.wallet as unknown as ObsidionWallet,
       userAccount,
+      "USDC",
+      createMockAttestedLedger(),
     )
 
     const userPaylinkService = new PaylinkService(

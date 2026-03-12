@@ -17,6 +17,7 @@ import { TokenBridgeService } from "../../src/services/TokenBridgeService.js"
 import { ContractService } from "../../src/services/contractService/index.js"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Contract } from "@aztec/aztec.js/contracts"
+import { createMockAttestedLedger } from "../utils/mockAttestedLedger.js"
 
 const profile = shouldProfile()
 
@@ -53,7 +54,7 @@ describe("TokenService (ObsidionToken)", () => {
     userAccount = _accounts[2]
     sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
-    tokenService = await TokenService.create(wallet, userAccount, "DAI")
+    tokenService = await TokenService.create(wallet, userAccount, "DAI", createMockAttestedLedger())
     bridgeService = await TokenBridgeService.create(wallet, deployerAccount, tokenService)
   })
 
@@ -225,7 +226,7 @@ describe("TokenService (ObsidionToken)", () => {
 
   describe("Additional coverage tests", () => {
     it("should handle error when getting balance for undeployed token", async () => {
-      const tempService = await TokenService.create(wallet, userAccount, "WETH")
+      const tempService = await TokenService.create(wallet, userAccount, "WETH", createMockAttestedLedger())
       try {
         await tempService.getPrivateBalance(deployerAccount)
         expect(true).toBe(false)
@@ -235,7 +236,7 @@ describe("TokenService (ObsidionToken)", () => {
     })
 
     it("should set contract service", async () => {
-      const tempService = await TokenService.create(wallet, userAccount, "DAI")
+      const tempService = await TokenService.create(wallet, userAccount, "DAI", createMockAttestedLedger())
       const tokenInfo = await tempService.fetchTokenInformation()
       expect(tokenInfo).toBeDefined()
       expect(tokenInfo.name).toBe("Dai Stablecoin")
