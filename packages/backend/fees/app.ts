@@ -4,7 +4,10 @@ import cors from "cors"
 import dotenv from "dotenv"
 import bridgeRouter from "./src/routes/bridge.js"
 import { createAppAttestRouter } from "./src/routes/appAttest.js"
+import { createQuoteRouter } from "./src/routes/quote.js"
 import { AppAttestService, ApprovalSigner, EnrollmentPortalClient } from "./src/appAttest/index.js"
+import { QuoteSigner, QuoteService, StaticPriceProvider, CoinGeckoPriceProvider } from "./src/quoteService/index.js"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { logger } from "@obsidion/sdk"
 
 dotenv.config()
@@ -42,6 +45,27 @@ if (process.env.APP_ATTEST_SIGNING_KEY) {
   const appAttestService = new AppAttestService(signer, {} as EnrollmentPortalClient)
   app.use("/fees/api/app-attest", createAppAttestRouter(appAttestService))
   logger.log("App Attest routes enabled")
+}
+
+// Quote service routes (only if signing key and FPC address are configured)
+if (process.env.QUOTE_SERVICE_PRIVATE_KEY && process.env.FPC_MULTI_ASSET_ADDRESS) {
+  const quoteKeyBytes = Buffer.from(process.env.QUOTE_SERVICE_PRIVATE_KEY, "hex")
+  const quoteSigner = new QuoteSigner(quoteKeyBytes)
+  const fpcAddress = AztecAddress.fromString(process.env.FPC_MULTI_ASSET_ADDRESS)
+  const rateNum = BigInt(process.env.QUOTE_RATE_NUM || "1")
+  const rateDen = BigInt(process.env.QUOTE_RATE_DEN || "1")
+  const feeBips = Number(process.env.QUOTE_FEE_BIPS || "20")
+  const validitySeconds = Number(process.env.QUOTE_VALIDITY_SECONDS || "300")
+
+  const staticProvider = new StaticPriceProvider(rateNum, rateDen)
+  const useLivePrice = process.env.USE_LIVE_PRICE === "true"
+  const priceProvider = useLivePrice && process.env.COIN_GECKO_API_KEY
+    ? new CoinGeckoPriceProvider(process.env.COIN_GECKO_API_KEY, staticProvider)
+    : staticProvider
+
+  const quoteService = new QuoteService(quoteSigner, fpcAddress, priceProvider, feeBips, validitySeconds)
+  app.use("/fees/api/quote", createQuoteRouter(quoteService))
+  logger.log("Quote service routes enabled")
 }
 
 // Health check

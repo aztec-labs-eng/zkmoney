@@ -1,5 +1,6 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { QuoteSigner, type QuoteParams } from "./quoteSigner.js"
+import type { PriceProvider } from "./priceProvider.js"
 
 export interface QuoteResponse {
   acceptedAsset: string
@@ -11,7 +12,7 @@ export interface QuoteResponse {
 }
 
 /**
- * Orchestrates quote generation for FPCMultiAsset.
+ * Orchestrates quote generation for QuoteFPC.
  *
  * Given a fee juice amount, computes the token payment amount using a
  * configurable exchange rate + operator margin, signs the quote, and
@@ -21,10 +22,7 @@ export class QuoteService {
   constructor(
     private signer: QuoteSigner,
     private fpcAddress: AztecAddress,
-    /** Exchange rate numerator (token per fee juice). */
-    private rateNum: bigint,
-    /** Exchange rate denominator. */
-    private rateDen: bigint,
+    private priceProvider: PriceProvider,
     /** Operator margin in basis points (e.g., 100 = 1%). */
     private feeBips: number,
     /** Quote validity in seconds (default 300). */
@@ -44,12 +42,12 @@ export class QuoteService {
     acceptedAsset: AztecAddress,
     fjAmount: bigint,
   ): Promise<QuoteResponse> {
-    // Compute token payment: ceil(fjAmount * rateNum * (10000 + feeBips) / (rateDen * 10000))
-    const numerator = fjAmount * this.rateNum * BigInt(10000 + this.feeBips)
-    const denominator = this.rateDen * 10000n
-    const aaPaymentAmount = (numerator + denominator - 1n) / denominator
+    const { rateNum, rateDen } = await this.priceProvider.getRate()
 
-    // TODO: check uniswap for usdc/aztec price??
+    // Compute token payment: ceil(fjAmount * rateNum * (10000 + feeBips) / (rateDen * 10000))
+    const numerator = fjAmount * rateNum * BigInt(10000 + this.feeBips)
+    const denominator = rateDen * 10000n
+    const aaPaymentAmount = (numerator + denominator - 1n) / denominator
 
     const validUntil = BigInt(Math.floor(Date.now() / 1000)) + BigInt(this.validitySeconds)
 

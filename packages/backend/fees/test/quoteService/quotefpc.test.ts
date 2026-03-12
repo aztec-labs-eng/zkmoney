@@ -25,6 +25,8 @@
 
 // if u have enough for the fee but not enough for the transfer, the transfer fails as expected.
 
+// to do more debugging, you could use another pxe and query the notes to see if its a pxe issue
+
 import { beforeAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
@@ -35,10 +37,14 @@ import {
   QuoteFPCFeePaymentMethod,
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getInitialTestAccountsData, InitialAccountData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import {
+  Contract,
+  ContractInstanceWithAddress,
+  SendInteractionOptions,
+} from "@aztec/aztec.js/contracts"
 import { Fr } from "@aztec/aztec.js/fields"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
@@ -53,7 +59,9 @@ import { FPCManager } from "../../src/FPCManager.js"
 import { RegisteredFPC } from "../../src/FPCDeployer.js"
 import { QuoteResponse, QuoteService } from "../../src/quoteService/quoteService.js"
 import { QuoteSigner } from "../../src/quoteService/quoteSigner.js"
+import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { ContractArtifact } from "@aztec/aztec.js/abi"
 
 dotenv.config()
 
@@ -81,17 +89,19 @@ describe("QuoteFPC Integration Test", () => {
   let recipientAccount: BaseAccount
   let otherAccount: BaseAccount
   let paymentMethod: QuoteFPCFeePaymentMethod
-
+  let node: AztecNode
   let accountsData: InitialAccountData[]
   let deployedFPC: RegisteredFPC
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let tokenAddress: AztecAddress
   let share: bigint
   let quote: QuoteResponse
+  let tokenContractInstance: ContractInstanceWithAddress
+  let tokenContractArtifact: ContractArtifact
 
   beforeAll(async () => {
     // --- Setup Aztec sandbox ---
-    const node = createAztecNodeClient(SANDBOX_URL)
+    node = createAztecNodeClient(SANDBOX_URL)
     wallet = await ObsidionWalletTest.create(node)
     wallet.enableSimulatedSimulations()
 
@@ -131,7 +141,11 @@ describe("QuoteFPC Integration Test", () => {
     }
 
     // deploy the token that will be used
-    const { contract: usdcToken } = await deployTestToken(
+    const {
+      contract: usdcToken,
+      artifact: tokenContractArtifact2,
+      instance: tokenContractInstance2,
+    } = await deployTestToken(
       wallet,
       deployerAccount.getAddress(),
       deployerAccount.getAddress(),
@@ -145,19 +159,12 @@ describe("QuoteFPC Integration Test", () => {
     )
     tokenContract = usdcToken
     tokenAddress = usdcToken.address
+    tokenContractInstance = tokenContractInstance2
+    tokenContractArtifact = tokenContractArtifact2
 
     const notes = 2n
 
     share = INITIAL_BALANCE / notes
-
-    // const coveGas = 100980000000000n
-
-    // console.log("share:", share)
-
-    // // mint the cover gas to the recipient
-    // await tokenContract.methods
-    //   .mint_to_private(recipientAccount.getAddress(), coveGas)
-    //   .send(deployOptions)
 
     // mint tokens to the recipient
     for (let i = 0; i < notes; i++) {
@@ -165,27 +172,6 @@ describe("QuoteFPC Integration Test", () => {
         .mint_to_private(recipientAccount.getAddress(), share)
         .send(deployOptions)
     }
-
-    // // deploy aztec token
-    // const tokenContract = await TokenContract.deploy(
-    //   wallet,
-    //   deployerAccount.getAddress(),
-    //   "USDC",
-    //   "USDC",
-    //   18n,
-    // ).send(deployOptions)
-
-    // tokenAddress = tokenContract.address
-
-    // const share = INITIAL_BALANCE / 8n
-
-    // // wonder if having multiple notes helps here.
-    // // mint tokens to the recipient
-    // for (let i = 0; i < 8; i++) {
-    //   await tokenContract.methods
-    //     .mint_to_private(recipientAccount.getAddress(), share)
-    //     .send(deployOptions)
-    // }
 
     expect(tokenContract).toBeDefined()
   })
@@ -234,15 +220,48 @@ describe("QuoteFPC Integration Test", () => {
 
   it("gets quote from quote service", async () => {
     const gasSettings = GasSettings.default({
-      maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(1.5),
+      maxFeesPerGas: await wallet.node.getCurrentMinFees(),
     })
     const fjFeeLimitRaw = gasSettings.getFeeLimit()
     const fjFeeAmount = BigInt(fjFeeLimitRaw.toString())
+    const simulatedTransfer = await tokenContract.methods
+      .transfer_private_to_private(
+        recipientAccount.getAddress(),
+        otherAccount.getAddress(),
+        TRANSFER_AMOUNT,
+        0,
+      )
+      .simulate({
+        from: recipientAccount.getAddress(),
+        fee: {
+          gasSettings,
+          estimateGas: true,
+          estimatedGasPadding: 0.1,
+        },
+      })
+
+    console.log("sim gas", simulatedTransfer.estimatedGas)
+
+    const billedGas = simulatedTransfer.estimatedGas.gasLimits.add(
+      simulatedTransfer.estimatedGas.teardownGasLimits,
+    )
+    const currentFees = await wallet.node.getCurrentMinFees()
+    console.log("currentFees", currentFees)
+    const estimatedFeeJuice = billedGas.computeFee(currentFees).toBigInt()
 
     console.log("fjFeeAmount:", fjFeeAmount)
+    console.log("estimatedFeeJuice:", estimatedFeeJuice)
+
+    // Ensure the quote input max fee can cover the simulation-based estimate.
+    expect(fjFeeAmount).toBeGreaterThanOrEqual(estimatedFeeJuice)
 
     const signer = new QuoteSigner(BACKEND_PRIVATE_KEY_BYTES)
-    const quoteService = new QuoteService(signer, deployedFPC.address, 1000n, 1000n, 1000)
+    const quoteService = new QuoteService(
+      signer,
+      deployedFPC.address,
+      new StaticPriceProvider(1000n, 1000n),
+      1000,
+    )
     quote = await quoteService.getQuote(recipientAccount.getAddress(), tokenAddress, fjFeeAmount)
     console.log("quote:", quote)
     expect(quote).toBeDefined()
@@ -267,50 +286,6 @@ describe("QuoteFPC Integration Test", () => {
   })
 
   it("get sends tokens to the deployer", async () => {
-    // // deploy another token
-    // const { contract: otherToken } = await deployTestToken(
-    //   wallet,
-    //   deployerAccount.getAddress(),
-    //   deployerAccount.getAddress(),
-    //   recipientAccount.getAddress(),
-    //   INITIAL_BALANCE,
-    //   undefined,
-    //   "OTHER",
-    //   "OTHER",
-    //   18n,
-    //   {
-    //     fee: { paymentMethod: sponsoredFeePaymentMethod },
-    //     from: deployerAccount.getAddress(),
-    //   },
-    // )
-
-    // // check recipient balance
-    // const recipientBalance = await otherToken.methods
-    //   .balance_of_private(recipientAccount.getAddress())
-    //   .simulate({ from: recipientAccount.getAddress() })
-    // expect(recipientBalance).toBe(INITIAL_BALANCE)
-    // console.log("recipientBalance:", recipientBalance)
-
-    // const sendOptions: SendInteractionOptions = {
-    //   from: recipientAccount.getAddress(),
-    //   fee: { paymentMethod: paymentMethod },
-    // }
-
-    // // send tokens to the other account
-    // const transfer = await otherToken.methods
-    //   .transfer_private_to_private(recipientAccount.getAddress(), otherAccount.getAddress(), 1n, 0)
-    //   .send(sendOptions)
-    // expect(transfer).toBeDefined()
-    // expect(transfer.txHash).not.toBe(undefined)
-    // console.log("transfer.txHash:", transfer.txHash.toString())
-
-    // //balance of the other account
-    // const otherBalance = await otherToken.methods
-    //   .balance_of_private(otherAccount.getAddress())
-    //   .simulate({ from: otherAccount.getAddress() })
-    // expect(otherBalance).toBe(1n)
-    // console.log("otherBalance:", otherBalance)
-
     const recipientBalance = await tokenContract.methods
       .balance_of_private(recipientAccount.getAddress())
       .simulate({ from: recipientAccount.getAddress() })
@@ -336,18 +311,9 @@ describe("QuoteFPC Integration Test", () => {
     expect(transfer.txHash).not.toBe(undefined)
     console.log("transfer.txHash:", transfer.txHash.toString())
 
-    //send empty trannies?
-    // await sendEmptyTxs(wallet, deployerAccount, 2)
-
-    //send some more?
-    // const newsendOptions: SendInteractionOptions = {
-    //   from: recipientAccount.getAddress(),
-    //   fee: { paymentMethod: sponsoredFeePaymentMethod },
-    // }
-    // const transfer2 = await tokenContract.methods
-    //   .transfer_private_to_private(recipientAccount.getAddress(), otherAccount.getAddress(), 1n, 0)
-    //   .send(newsendOptions)
-    // expect(transfer2).toBeDefined()
+    // extract the fee from the receipt
+    const gasUsed = transfer.transactionFee
+    console.log("gasUsed:", gasUsed)
 
     //get the recipient balance
     const recipientBalanceAfter = await tokenContract.methods
@@ -376,5 +342,78 @@ describe("QuoteFPC Integration Test", () => {
     expect(recipientBalanceAfter).toBe(quikmaf)
 
     // expect(otherBalance).toBeGreaterThan(1000)
+  })
+
+  // spinning up a fresh pxe to query the balances, with single note, the new pxe cannot find the notes.
+  it.skip("creates another pxe and queries the balance of the usdc token", async () => {
+    const wallet2 = await ObsidionWalletTest.create(node, {
+      dataDirectory: `pxe-${Date.now()}`,
+    })
+
+    console.log("token address:", tokenAddress)
+    console.log("fpc address:", deployedFPC.address)
+
+    // Get initial test accounts - create all three accounts for flexibility
+    const accountsData = await getInitialTestAccountsData()
+    const accounts2 = await Promise.all(
+      accountsData.map(async (accountData) => {
+        const manager = await wallet.createSchnorrAccount(
+          accountData.secret,
+          accountData.salt,
+          accountData.signingKey,
+        )
+        const completeAddress = await manager.getCompleteAddress()
+        return manager.getAccountContract().getAccount(completeAddress) as BaseAccount
+      }),
+    )
+    const deployerAccount2 = accounts2[0]
+    const recipientAccount2 = accounts2[1]
+    const otherAccount2 = accounts2[2]
+
+    console.log("made it here")
+
+    const tokenInstance = await wallet2.pxe.registerContract({
+      instance: tokenContractInstance,
+      artifact: tokenContractArtifact,
+    })
+
+    console.log("made it here 2")
+
+    // register the fpc
+    const fpcInstance = await wallet2.pxe.registerContract({
+      instance: deployedFPC.instance,
+      artifact: deployedFPC.artifact,
+    })
+
+    console.log("made it here 3")
+
+    // register all as senders
+    await wallet2.registerSender(deployerAccount2.getAddress())
+    await wallet2.registerSender(recipientAccount2.getAddress())
+    await wallet2.registerSender(otherAccount2.getAddress())
+
+    console.log("made it here 4")
+
+    const tokenContract2 = Contract.at(tokenAddress, tokenContractArtifact, wallet2)
+
+    console.log("made it here 5")
+
+    // register the token
+
+    // get the balance of the token
+    const recipientBalance = await tokenContract2.methods
+      .balance_of_private(recipientAccount2.getAddress())
+      .simulate({ from: recipientAccount2.getAddress() })
+    console.log("recipientBalance:", recipientBalance)
+
+    const otherBalance = await tokenContract2.methods
+      .balance_of_private(otherAccount2.getAddress())
+      .simulate({ from: otherAccount2.getAddress() })
+    console.log("otherBalance:", otherBalance)
+
+    const deployerBalance = await tokenContract2.methods
+      .balance_of_private(deployerAccount2.getAddress())
+      .simulate({ from: deployerAccount2.getAddress() })
+    console.log("deployerBalance:", deployerBalance)
   })
 })
