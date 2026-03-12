@@ -3,6 +3,7 @@ import "fake-indexeddb/auto"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { createLogger } from "@aztec/foundation/log"
 import { AztecIndexedDBStore } from "@aztec/kv-store/indexeddb"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
 
@@ -16,6 +17,7 @@ import {
   pubKeyToHex,
   ecdsaSigToHex,
   signReceipt,
+  type DecodedRecipientEvent,
   type DecodedSenderEvent,
 } from "../receiptCrypto.js"
 import {
@@ -940,6 +942,421 @@ describe("LocalLedgerDb", () => {
           txNullifiers: [inputNullifier],
         }),
       ).rejects.toThrow("Conservation violation")
+    })
+
+    it("passes with zero transfer amount", async () => {
+      const sender = await createMockP256Signer()
+      const txHash = Fr.random().toString()
+      const randomness = Fr.random()
+      const inputNullifier = Fr.random().toString()
+
+      const inputNote = makeNote({
+        amount: 100n,
+        status: NoteLiveness.Nullified,
+        siloedNullifier: inputNullifier,
+      })
+      const changeNote = makeNote({
+        amount: 100n,
+        txHash,
+        noteRandomness: randomness.toString(),
+      })
+      noteSource.addNote(inputNote)
+      noteSource.addNote(changeNote)
+
+      const decoded = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 0n,
+        noteRandomness: randomness,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+
+      await expect(
+        ledger.auditTxConservation({
+          txHash,
+          senderEvents: [{ decoded }],
+          txNullifiers: [inputNullifier],
+        }),
+      ).resolves.toBeUndefined()
+    })
+
+    it("passes with empty inputs (no nullifiers)", async () => {
+      const sender = await createMockP256Signer()
+      const txHash = Fr.random().toString()
+      const randomness = Fr.random()
+
+      const changeNote = makeNote({
+        amount: 0n,
+        txHash,
+        noteRandomness: randomness.toString(),
+      })
+      noteSource.addNote(changeNote)
+
+      const decoded = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 0n,
+        noteRandomness: randomness,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+
+      await expect(
+        ledger.auditTxConservation({
+          txHash,
+          senderEvents: [{ decoded }],
+          txNullifiers: [],
+        }),
+      ).resolves.toBeUndefined()
+    })
+
+    it("passes with multiple change notes in a single tx", async () => {
+      const sender = await createMockP256Signer()
+      const txHash = Fr.random().toString()
+      const randomness1 = Fr.random()
+      const randomness2 = Fr.random()
+      const inputNullifier = Fr.random().toString()
+
+      const inputNote = makeNote({
+        amount: 500n,
+        status: NoteLiveness.Nullified,
+        siloedNullifier: inputNullifier,
+      })
+      const changeNote1 = makeNote({
+        amount: 200n,
+        txHash,
+        noteRandomness: randomness1.toString(),
+      })
+      const changeNote2 = makeNote({
+        amount: 100n,
+        txHash,
+        noteRandomness: randomness2.toString(),
+      })
+      noteSource.addNote(inputNote)
+      noteSource.addNote(changeNote1)
+      noteSource.addNote(changeNote2)
+
+      const decoded1 = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 100n,
+        noteRandomness: randomness1,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+      const decoded2 = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 100n,
+        noteRandomness: randomness2,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+
+      await expect(
+        ledger.auditTxConservation({
+          txHash,
+          senderEvents: [{ decoded: decoded1 }, { decoded: decoded2 }],
+          txNullifiers: [inputNullifier],
+        }),
+      ).resolves.toBeUndefined()
+    })
+  })
+
+  // =======================================================================
+  // syncNewNoteAnnotations edge cases
+  // =======================================================================
+
+  describe("syncNewNoteAnnotations", () => {
+    async function buildRecipientEvent(opts: {
+      noteHashInner: Fr
+      amount: bigint
+      privateKey: Buffer
+      publicKey: Buffer
+      senderTpkMHash?: Fr
+      l1BlockNumber?: bigint
+    }): Promise<DecodedRecipientEvent> {
+      const senderKeyHash = await computeSenderKeyHash(opts.publicKey)
+      const senderTpkMHash = opts.senderTpkMHash ?? Fr.random()
+      const l1BlockNumber = opts.l1BlockNumber ?? MOCK_L1_BLOCK
+
+      const payload = buildReceiptPayload({
+        noteHashInner: opts.noteHashInner,
+        amount: opts.amount,
+        senderTpkMHash,
+        senderKeyHash,
+        l1BlockNumber,
+      })
+      const sig = await signReceipt(payload, opts.privateKey)
+
+      return {
+        noteHashInner: opts.noteHashInner,
+        amount: opts.amount,
+        escrowAnchorHash: Fr.ZERO,
+        senderTpkMHash,
+        l1BlockNumber,
+        senderPubKey: opts.publicKey,
+        ecdsaSig: sig,
+      }
+    }
+
+    async function makeSyncLedger(ns: FakeDataSource) {
+      const fakeScope = await AztecAddress.random()
+      const fakeToken = await AztecAddress.random()
+      return new AttestedLedger(store, ns, { scope: fakeScope, token: fakeToken })
+    }
+
+    it("no-ops when currentBlock == lastAnnotatedBlock", async () => {
+      const ns = new FakeDataSource()
+      ns.setBlockNumber(5)
+      const syncLedger = await makeSyncLedger(ns)
+
+      // Mark a note and advance the high-water mark
+      const note = makeNote({ amount: 100n, l2BlockNumber: 3 })
+      ns.addNote(note)
+      await syncLedger.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
+
+      // Sync to advance lastAnnotatedBlock to 5
+      await syncLedger.syncNewNoteAnnotations()
+
+      // Add a new unannotated note at block 4 (within already-processed range)
+      const note2 = makeNote({ amount: 200n, l2BlockNumber: 4 })
+      ns.addNote(note2)
+
+      // Sync again — should no-op because currentBlock (5) <= lastBlock (5)
+      await syncLedger.syncNewNoteAnnotations()
+
+      const bal = await syncLedger.computeBalances()
+      // Only the first note should be in balance (200n note is unannotated and within processed range)
+      expect(bal.balance).toBe(100n)
+    })
+
+    it("annotates notes via RecipientEvent during sync", async () => {
+      const sender = await createMockP256Signer()
+      const ns = new FakeDataSource()
+      ns.setBlockNumber(10)
+      const syncLedger = await makeSyncLedger(ns)
+
+      const noteHashInner = Fr.random()
+      const note = makeNote({
+        noteHashInner: noteHashInner.toString(),
+        amount: 500n,
+        l2BlockNumber: 5,
+      })
+      ns.addNote(note)
+
+      const recipientEvent = await buildRecipientEvent({
+        noteHashInner,
+        amount: 500n,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+      ns.addRecipientEvent(recipientEvent)
+
+      await syncLedger.syncNewNoteAnnotations()
+
+      const ann = await syncLedger.getAnnotation(noteHashInner.toString())
+      expect(ann?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
+      expect(ann?.provenanceType).toBe(ProvenanceType.Receipt)
+    })
+
+    it("skips notes with invalid RecipientEvent signature (other notes still annotated)", async () => {
+      const sender = await createMockP256Signer()
+      const wrongSigner = await createMockP256Signer()
+      const ns = new FakeDataSource()
+      ns.setBlockNumber(10)
+      const syncLedger = await makeSyncLedger(ns)
+
+      // Good note with valid event
+      const goodHash = Fr.random()
+      const goodNote = makeNote({
+        noteHashInner: goodHash.toString(),
+        amount: 300n,
+        l2BlockNumber: 5,
+      })
+      ns.addNote(goodNote)
+      ns.addRecipientEvent(
+        await buildRecipientEvent({
+          noteHashInner: goodHash,
+          amount: 300n,
+          privateKey: sender.privateKey,
+          publicKey: sender.publicKey,
+        }),
+      )
+
+      // Bad note with event signed by wrong key
+      const badHash = Fr.random()
+      const badNote = makeNote({
+        noteHashInner: badHash.toString(),
+        amount: 200n,
+        l2BlockNumber: 6,
+      })
+      ns.addNote(badNote)
+
+      // Sign with wrong key but present correct sender pubkey
+      const badSenderKeyHash = await computeSenderKeyHash(sender.publicKey)
+      const badPayload = buildReceiptPayload({
+        noteHashInner: badHash,
+        amount: 200n,
+        senderTpkMHash: Fr.random(),
+        senderKeyHash: badSenderKeyHash,
+        l1BlockNumber: MOCK_L1_BLOCK,
+      })
+      const badSig = await signReceipt(badPayload, wrongSigner.privateKey)
+      ns.addRecipientEvent({
+        noteHashInner: badHash,
+        amount: 200n,
+        escrowAnchorHash: Fr.ZERO,
+        senderTpkMHash: Fr.random(),
+        l1BlockNumber: MOCK_L1_BLOCK,
+        senderPubKey: sender.publicKey,
+        ecdsaSig: badSig,
+      })
+
+      await syncLedger.syncNewNoteAnnotations()
+
+      // Good note should be annotated
+      const goodAnn = await syncLedger.getAnnotation(goodHash.toString())
+      expect(goodAnn?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
+
+      // Bad note should remain unannotated
+      const badAnn = await syncLedger.getAnnotation(badHash.toString())
+      expect(badAnn).toBeUndefined()
+    })
+
+    it("annotates notes via SenderEvent during sync", async () => {
+      const sender = await createMockP256Signer()
+      const ns = new FakeDataSource()
+      ns.setBlockNumber(10)
+      const syncLedger = await makeSyncLedger(ns)
+
+      const noteRandomness = Fr.random()
+      const txHash = Fr.random().toString()
+      const changeNote = makeNote({
+        amount: 50n,
+        l2BlockNumber: 5,
+        txHash,
+        noteRandomness: noteRandomness.toString(),
+      })
+      ns.addNote(changeNote)
+
+      const decoded = await buildSignedSenderChangeEvent({
+        recipientNoteHashInner: Fr.random(),
+        transferAmount: 50n,
+        noteRandomness,
+        privateKey: sender.privateKey,
+        publicKey: sender.publicKey,
+      })
+      ns.addSenderEvent({ decoded, meta: { txHash, l2BlockNumber: 5 } })
+
+      await syncLedger.syncNewNoteAnnotations()
+
+      const ann = await syncLedger.getAnnotation(changeNote.noteHashInner)
+      expect(ann?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
+      expect(ann?.provenanceType).toBe(ProvenanceType.ChangeDerived)
+    })
+
+    it("advances lastAnnotatedBlock even when no unannotated notes exist", async () => {
+      const ns = new FakeDataSource()
+      ns.setBlockNumber(10)
+      const syncLedger = await makeSyncLedger(ns)
+
+      await syncLedger.syncNewNoteAnnotations()
+
+      // After sync, lastAnnotatedBlock should be 10
+      // Adding a note at block 10 and calling sync again should not annotate it (no-op)
+      const note = makeNote({ amount: 100n, l2BlockNumber: 10 })
+      ns.addNote(note)
+
+      await syncLedger.syncNewNoteAnnotations()
+
+      const ann = await syncLedger.getAnnotation(note.noteHashInner)
+      expect(ann).toBeUndefined()
+    })
+  })
+
+  // =======================================================================
+  // Phantom note exclusion
+  // =======================================================================
+
+  describe("Phantom note exclusion", () => {
+    it("phantom note (no on-chain event) stays excluded from balance", async () => {
+      const sender = await createMockP256Signer()
+      const ns = new FakeDataSource()
+      ns.setBlockNumber(10)
+      const fakeScope = await AztecAddress.random()
+      const fakeToken = await AztecAddress.random()
+      const syncLedger = new AttestedLedger(store, ns, { scope: fakeScope, token: fakeToken })
+
+      // Real note with valid RecipientEvent
+      const realHash = Fr.random()
+      const realNote = makeNote({
+        noteHashInner: realHash.toString(),
+        amount: 500n,
+        l2BlockNumber: 5,
+      })
+      ns.addNote(realNote)
+
+      const senderKeyHash = await computeSenderKeyHash(sender.publicKey)
+      const senderTpkMHash = Fr.random()
+      const payload = buildReceiptPayload({
+        noteHashInner: realHash,
+        amount: 500n,
+        senderTpkMHash,
+        senderKeyHash,
+        l1BlockNumber: MOCK_L1_BLOCK,
+      })
+      const sig = await signReceipt(payload, sender.privateKey)
+      ns.addRecipientEvent({
+        noteHashInner: realHash,
+        amount: 500n,
+        escrowAnchorHash: Fr.ZERO,
+        senderTpkMHash,
+        l1BlockNumber: MOCK_L1_BLOCK,
+        senderPubKey: sender.publicKey,
+        ecdsaSig: sig,
+      })
+
+      // Phantom note — appears in PXE note tree but has no on-chain event
+      const phantomNote = makeNote({
+        amount: 999n,
+        l2BlockNumber: 6,
+      })
+      ns.addNote(phantomNote)
+
+      // Sync — phantom note has no matching event, so it stays unannotated
+      await syncLedger.syncNewNoteAnnotations()
+
+      const phantomAnn = await syncLedger.getAnnotation(phantomNote.noteHashInner)
+      expect(phantomAnn).toBeUndefined()
+
+      const realAnn = await syncLedger.getAnnotation(realHash.toString())
+      expect(realAnn?.authoritativeStatus).toBe(AuthoritativeStatus.Authoritative)
+
+      const bal = await syncLedger.computeBalances()
+      expect(bal.balance).toBe(500n)
+    })
+
+    it("phantom note stays excluded even after multiple sync cycles", async () => {
+      const ns = new FakeDataSource()
+      ns.setBlockNumber(5)
+      const fakeScope = await AztecAddress.random()
+      const fakeToken = await AztecAddress.random()
+      const syncLedger = new AttestedLedger(store, ns, { scope: fakeScope, token: fakeToken })
+
+      const phantomNote = makeNote({ amount: 1000n, l2BlockNumber: 3 })
+      ns.addNote(phantomNote)
+
+      // First sync — phantom note has no event, stays unannotated
+      await syncLedger.syncNewNoteAnnotations()
+      expect(await syncLedger.getAnnotation(phantomNote.noteHashInner)).toBeUndefined()
+
+      // Advance block and sync again
+      ns.setBlockNumber(10)
+      await syncLedger.syncNewNoteAnnotations()
+
+      // Still unannotated — note was in already-processed block range
+      expect(await syncLedger.getAnnotation(phantomNote.noteHashInner)).toBeUndefined()
+
+      const bal = await syncLedger.computeBalances()
+      expect(bal.balance).toBe(0n)
     })
   })
 })

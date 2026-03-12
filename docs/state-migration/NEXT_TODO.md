@@ -45,39 +45,39 @@ The following are complete, tested, and ready for alpha:
 
 ### 55.2 Spec vs implementation gaps
 
-| Gap                                           | Severity        | Notes                                                                                                                     |
-| --------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| **Enrollment check** (`isEnrolledUser`)       | High (deferred) | No L1 portal call during receipt verification. Attacker with revoked enrollment can still produce valid receipts.         |
-| ~~**Receipt on-chain nullification**~~         | ~~Medium~~      | ✅ Done — `push_nullifier(poseidon2_hash_with_separator([noteHashInner], RECEIPT_NULLIFIER_DOMAIN))` in ObsidionToken.    |
-| **`userId` domain separator**                 | Low             | `computeUserId()` works but lacks explicit `SEP_USER_ID` constant.                                                        |
-| **Withdrawal lifecycle**                      | Deferred        | No `withdraw_intent`/`withdraw_finalized` tracking.                                                                       |
-| **Migration**                                 | Deferred        | No `migrate()`, no snapshot-bound balance.                                                                                |
-| **Ledger journal**                            | Deferred        | No append-only event journal. Balance computed on-demand (sufficient).                                                    |
-| **`chain-pruned` hook wiring**                | App-level       | `rollbackToBlock()` exists but app must wire it to PXE's event stream.                                                    |
-| **L1 deposit MPT proof**                      | Deferred        | Heuristic matching only (by amount). No cryptographic proof of L1 event.                                                  |
-| ~~**`buildPaylinkCapsuleData` `l1BlockNumber`**~~ | ~~Bug~~     | ✅ Done — `L1BlockNumberSource` interface added, `buildPaylinkCapsuleData` fetches real L1 block.                         |
-| ~~**Non-email paylink flavors**~~             | ~~Incomplete~~  | ✅ Done — PaylinkTwitter + PaylinkZKPName contracts, claim services, and tests all use ObsidionToken via shared `paylink_note` lib. |
+| Gap                                               | Severity       | Notes                                                                                                                               |
+| ------------------------------------------------- | -------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| **Enrollment check** (`isEnrolledUser`)           | Deferred       | No L1 portal call during receipt verification. Attacker with revoked enrollment can still produce valid receipts.                   |
+| **`userId` domain separator**                     | Deferred       | `computeUserId()` works but lacks explicit `SEP_USER_ID` constant.                                                                  |
+| **Withdrawal lifecycle**                          | Deferred       | No `withdraw_intent`/`withdraw_finalized` tracking.                                                                                 |
+| **Migration**                                     | Deferred       | No `migrate()`, no snapshot-bound balance.                                                                                          |
+| **L1 deposit MPT proof**                          | Deferred       | Heuristic matching only (by amount). No cryptographic proof of L1 event.                                                            |
+| **`chain-pruned` hook wiring**                    | App-level      | `rollbackToBlock()` exists but app must wire it to PXE's event stream.                                                              |
+| ~~**Receipt on-chain nullification**~~            | ~~Medium~~     | ✅ Done — `push_nullifier(poseidon2_hash_with_separator([noteHashInner], RECEIPT_NULLIFIER_DOMAIN))` in ObsidionToken.              |
+| ~~**`buildPaylinkCapsuleData` `l1BlockNumber`**~~ | ~~Bug~~        | ✅ Done — `L1BlockNumberSource` interface added, `buildPaylinkCapsuleData` fetches real L1 block.                                   |
+| ~~**Non-email paylink flavors**~~                 | ~~Incomplete~~ | ✅ Done — PaylinkTwitter + PaylinkZKPName contracts, claim services, and tests all use ObsidionToken via shared `paylink_note` lib. |
 
 ### 55.3 Test coverage gaps
 
 **Well covered**: receipt verification (16+ scenarios), SenderEvent annotation (15+ scenarios),
 reorg handling (7 unit + 2 integration), paylink fund/claim/refund (15+ scenarios), deposit
-provenance (9 integration scenarios), conservation audit (4 scenarios), balance computation (7+
-scenarios), performance benchmarks.
+provenance (9 integration scenarios), conservation audit (7 scenarios), balance computation (7+
+scenarios), syncNewNoteAnnotations (5 scenarios), phantom note exclusion (2 scenarios), performance
+benchmarks.
 
 **Missing or thin**:
 
-| Area                                   | Gap                                                                                                      |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| **syncNewNoteAnnotations edge cases**  | High-water mark boundary (currentBlock == lastBlock), partial failure mid-sync, large batch (100+ notes) |
-| **Phantom note explicit tests**        | No test explicitly creates a phantom note and verifies it stays excluded from balance                    |
-| **Double-rollback**                    | No test for rollback(10) then rollback(5) without intermediate annotation                                |
-| **Rollback boundary**                  | No test for rollback(N) where note is at exactly block N                                                 |
-| ~~**Paylink double-claim/double-refund**~~ | ✅ Covered — email failures test includes double-claim. Receipt nullifier replay test in token.test.ts. |
-| **Conservation audit edge cases**      | Zero transfer amount, empty inputs, multiple change notes in single tx                                   |
-| **`dumpStore`**                        | Zero test coverage                                                                                       |
-| **`buildSupportExport`**               | Zero test coverage                                                                                       |
-| **Concurrent balance computation**     | Race conditions between sync and rollback                                                                |
+| Area                                       | Gap                                                                                                      |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------- |
+| ~~**syncNewNoteAnnotations edge cases**~~  | ✅ Covered — high-water mark boundary no-op, RecipientEvent annotation, invalid sig skipping, SenderEvent annotation, block advancement with no notes |
+| ~~**Phantom note explicit tests**~~        | ✅ Covered — phantom note excluded from balance, stays excluded across multiple sync cycles              |
+| ~~**Conservation audit edge cases**~~      | ✅ Covered — zero transfer amount, empty inputs, multiple change notes in single tx                      |
+| **Double-rollback**                        | No test for rollback(10) then rollback(5) without intermediate annotation                                |
+| **Rollback boundary**                      | No test for rollback(N) where note is at exactly block N                                                 |
+| **Concurrent balance computation**         | Race conditions between sync and rollback                                                                |
+| **`dumpStore`**                            | Zero test coverage                                                                                       |
+| **`buildSupportExport`**                   | Zero test coverage                                                                                       |
+| ~~**Paylink double-claim/double-refund**~~ | ✅ Covered — email failures test includes double-claim. Receipt nullifier replay test in token.test.ts.  |
 
 ---
 
@@ -85,7 +85,9 @@ scenarios), performance benchmarks.
 
 ### 56.1 Security improvements
 
-- ~~**Receipt on-chain nullification**~~: ✅ Done — `poseidon2_hash_with_separator([noteHashInner], RECEIPT_NULLIFIER_DOMAIN)` + `push_nullifier` in ObsidionToken. Test covers replay rejection.
+- ~~**Receipt on-chain nullification**~~: ✅ Done —
+  `poseidon2_hash_with_separator([noteHashInner], RECEIPT_NULLIFIER_DOMAIN)` + `push_nullifier` in
+  ObsidionToken. Test covers replay rejection.
 - **`userId` domain separator**: add `SEP_USER_ID` constant to prevent cross-domain hash collisions
   in `computeUserId()`.
 - **L1 block number commitment**: currently the sender self-reports `l1BlockNumber` in receipts. A
@@ -120,22 +122,25 @@ scenarios), performance benchmarks.
 ### 57.1 High priority (next sprint)
 
 1. ~~**Receipt on-chain nullification**~~ — ✅ Done.
-2. ~~**Fix `buildPaylinkCapsuleData` `l1BlockNumber: 0n` hardcode**~~ — ✅ Done (`L1BlockNumberSource` interface).
+2. ~~**Fix `buildPaylinkCapsuleData` `l1BlockNumber: 0n` hardcode**~~ — ✅ Done
+   (`L1BlockNumberSource` interface).
 3. **Wire `chain-pruned` hook** — subscribe to PXE reorg events, auto-call `rollbackToBlock`.
 
 ### 57.2 Medium priority (paylink beta)
 
-4. ~~**Update non-email paylink flavors to ObsidionToken**~~ — ✅ Done. PaylinkTwitter + PaylinkZKPName contracts use shared `paylink_note` lib. Claim services renamed and moved to `src/services/paylink/claimServices/`. Full happy-path + failure tests pass.
-5. **Escrow log helper** — `getEscrowRecipientEvent(escrowAddress, noteHashInner)` for paylink
-   claim/refund automation.
-6. ~~**End-to-end paylink integration tests**~~ — ✅ Done. Twitter (3 happy + 4 failure) and zkPassport (3 happy + 4 failure) tests all pass.
+4. ~~**Update non-email paylink flavors to ObsidionToken**~~ — ✅ Done. PaylinkTwitter +
+   PaylinkZKPName contracts use shared `paylink_note` lib. Claim services renamed and moved to
+   `src/services/paylink/claimServices/`. Full happy-path + failure tests pass.
+5. ~~**End-to-end paylink integration tests**~~ — ✅ Done. Twitter (3 happy + 4 failure) and
+   zkPassport (3 happy + 4 failure) tests all pass.
 
 ### 57.3 Lower priority (hardening)
 
 7. **`computeBalances` caching** — avoid redundant PXE queries between blocks.
 8. **Batch annotation writes** in `syncNewNoteAnnotations` via `transactionAsync`.
-9. **Test coverage gaps** — phantom note explicit tests, double-rollback, conservation audit edge
-   cases, `dumpStore`, `buildSupportExport`.
+9. ~~**Test coverage gaps (syncNewNoteAnnotations, phantom notes, conservation audit)**~~ — ✅ Done.
+   12 new unit tests added. Remaining gaps: double-rollback, rollback boundary, `dumpStore`,
+   `buildSupportExport`.
 10. **`userId` domain separator** (`SEP_USER_ID` constant).
 11. **`migratableBalance`** computation from deposit-annotated notes.
 

@@ -334,6 +334,15 @@ export class FakeDataSource implements NoteLogSource {
     decoded: DecodedSenderEvent
     meta: { txHash: string; l2BlockNumber: number }
   }> = []
+  private recipientEventsList: DecodedRecipientEvent[] = []
+
+  addRecipientEvent(event: DecodedRecipientEvent): void {
+    this.recipientEventsList.push(event)
+  }
+
+  async getRecipientEvents(): Promise<DecodedRecipientEvent[]> {
+    return [...this.recipientEventsList]
+  }
 
   addNote(note: NoteFacts): void {
     const existing = this.notes.findIndex((n) => n.siloedNullifier === note.siloedNullifier)
