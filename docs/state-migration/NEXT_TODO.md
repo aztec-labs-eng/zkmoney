@@ -48,15 +48,15 @@ The following are complete, tested, and ready for alpha:
 | Gap                                           | Severity        | Notes                                                                                                                     |
 | --------------------------------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | **Enrollment check** (`isEnrolledUser`)       | High (deferred) | No L1 portal call during receipt verification. Attacker with revoked enrollment can still produce valid receipts.         |
-| **Receipt on-chain nullification**            | Medium          | No `push_nullifier` in contract. Cheap to add — prevents naive receipt replay.                                            |
+| ~~**Receipt on-chain nullification**~~         | ~~Medium~~      | ✅ Done — `push_nullifier(poseidon2_hash_with_separator([noteHashInner], RECEIPT_NULLIFIER_DOMAIN))` in ObsidionToken.    |
 | **`userId` domain separator**                 | Low             | `computeUserId()` works but lacks explicit `SEP_USER_ID` constant.                                                        |
 | **Withdrawal lifecycle**                      | Deferred        | No `withdraw_intent`/`withdraw_finalized` tracking.                                                                       |
 | **Migration**                                 | Deferred        | No `migrate()`, no snapshot-bound balance.                                                                                |
 | **Ledger journal**                            | Deferred        | No append-only event journal. Balance computed on-demand (sufficient).                                                    |
 | **`chain-pruned` hook wiring**                | App-level       | `rollbackToBlock()` exists but app must wire it to PXE's event stream.                                                    |
 | **L1 deposit MPT proof**                      | Deferred        | Heuristic matching only (by amount). No cryptographic proof of L1 event.                                                  |
-| **`buildPaylinkCapsuleData` `l1BlockNumber`** | Bug             | Hardcodes `0n` — should fetch latest L1 block.                                                                            |
-| **Non-email paylink flavors**                 | Incomplete      | Twitter and zkPassport paylink contracts + claim services not yet updated to use ObsidionToken. Email flavor is complete. |
+| ~~**`buildPaylinkCapsuleData` `l1BlockNumber`**~~ | ~~Bug~~     | ✅ Done — `L1BlockNumberSource` interface added, `buildPaylinkCapsuleData` fetches real L1 block.                         |
+| ~~**Non-email paylink flavors**~~             | ~~Incomplete~~  | ✅ Done — PaylinkTwitter + PaylinkZKPName contracts, claim services, and tests all use ObsidionToken via shared `paylink_note` lib. |
 
 ### 55.3 Test coverage gaps
 
@@ -73,7 +73,7 @@ scenarios), performance benchmarks.
 | **Phantom note explicit tests**        | No test explicitly creates a phantom note and verifies it stays excluded from balance                    |
 | **Double-rollback**                    | No test for rollback(10) then rollback(5) without intermediate annotation                                |
 | **Rollback boundary**                  | No test for rollback(N) where note is at exactly block N                                                 |
-| **Paylink double-claim/double-refund** | No test for attempting to claim an already-claimed paylink                                               |
+| ~~**Paylink double-claim/double-refund**~~ | ✅ Covered — email failures test includes double-claim. Receipt nullifier replay test in token.test.ts. |
 | **Conservation audit edge cases**      | Zero transfer amount, empty inputs, multiple change notes in single tx                                   |
 | **`dumpStore`**                        | Zero test coverage                                                                                       |
 | **`buildSupportExport`**               | Zero test coverage                                                                                       |
@@ -85,9 +85,7 @@ scenarios), performance benchmarks.
 
 ### 56.1 Security improvements
 
-- **Receipt on-chain nullification**: add `push_nullifier(poseidon2(DOMAIN_SEP, noteHashInner))` to
-  the ObsidionToken contract. Prevents receipt replay without requiring a backend. Cheap to
-  implement (~1-2 hours).
+- ~~**Receipt on-chain nullification**~~: ✅ Done — `poseidon2_hash_with_separator([noteHashInner], RECEIPT_NULLIFIER_DOMAIN)` + `push_nullifier` in ObsidionToken. Test covers replay rejection.
 - **`userId` domain separator**: add `SEP_USER_ID` constant to prevent cross-domain hash collisions
   in `computeUserId()`.
 - **L1 block number commitment**: currently the sender self-reports `l1BlockNumber` in receipts. A
@@ -121,20 +119,16 @@ scenarios), performance benchmarks.
 
 ### 57.1 High priority (next sprint)
 
-1. **Receipt on-chain nullification** — add `push_nullifier` to ObsidionToken contract. ~1-2 hours.
-   Cheap security win.
-2. **Fix `buildPaylinkCapsuleData` `l1BlockNumber: 0n` hardcode** — should use real L1 block.
+1. ~~**Receipt on-chain nullification**~~ — ✅ Done.
+2. ~~**Fix `buildPaylinkCapsuleData` `l1BlockNumber: 0n` hardcode**~~ — ✅ Done (`L1BlockNumberSource` interface).
 3. **Wire `chain-pruned` hook** — subscribe to PXE reorg events, auto-call `rollbackToBlock`.
 
 ### 57.2 Medium priority (paylink beta)
 
-4. **Update non-email paylink flavors to ObsidionToken** — twitter and zkPassport paylink contracts
-   and their claim services currently use Wonderland Token. Need to update contracts, claim
-   services, and corresponding tests to match the email flavor's ObsidionToken integration.
+4. ~~**Update non-email paylink flavors to ObsidionToken**~~ — ✅ Done. PaylinkTwitter + PaylinkZKPName contracts use shared `paylink_note` lib. Claim services renamed and moved to `src/services/paylink/claimServices/`. Full happy-path + failure tests pass.
 5. **Escrow log helper** — `getEscrowRecipientEvent(escrowAddress, noteHashInner)` for paylink
    claim/refund automation.
-6. **End-to-end paylink integration tests** for twitter and zkPassport flavors with ObsidionToken +
-   attested ledger.
+6. ~~**End-to-end paylink integration tests**~~ — ✅ Done. Twitter (3 happy + 4 failure) and zkPassport (3 happy + 4 failure) tests all pass.
 
 ### 57.3 Lower priority (hardening)
 

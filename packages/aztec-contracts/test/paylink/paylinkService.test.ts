@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
 import { PaylinkInitParams, PaylinkService } from "../../src/services/PaylinkService.js"
-import { PaylinkStorageClient } from "../../src/services/PaylinkStorageClient.js"
+import { PaylinkStorageClient } from "../../src/services/paylink/PaylinkStorageClient.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Buffer } from "buffer"
 import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "../../src/email/utils.js"

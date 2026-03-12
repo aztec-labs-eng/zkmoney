@@ -36,9 +36,9 @@ import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
 import { CommitmentInput, ClaimInput, type ClaimService } from "./paylink/types.js"
 import { PaylinkStorageClient } from "./paylink/PaylinkStorageClient.js"
-import { PayToEmailService } from "./PayToEmailService.js"
-import { ZKPEscrowService } from "./ZKPEscrowService.js"
-import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
+import { PaylinkEmailClaimService } from "./paylink/claimServices/PaylinkEmailClaimService.js"
+import { PaylinkZKPNameClaimService } from "./paylink/claimServices/PaylinkZKPNameClaimService.js"
+import { PaylinkTwitterClaimService } from "./paylink/claimServices/PaylinkTwitterClaimService.js"
 import { hashAndTruncate } from "../utils/helper.js"
 import { Capsule } from "@aztec/stdlib/tx"
 import { AttestedLedger } from "../attestedLedger/attestedLedger.js"
@@ -242,30 +242,26 @@ export class PaylinkService extends ServiceBase {
    * @returns The claim service instance
    */
   private getClaimService(paylinkType: ContractName): ClaimService {
-    const tokenAddress = this.tokenService.tokenAddress
     switch (paylinkType) {
       case DEFAULT_CONTRACTS.paylinkEmail:
         if (!this.registryAddress) {
           throw new Error("Registry address is required for email paylinks")
         }
-        return new PayToEmailService(
+        return new PaylinkEmailClaimService(
           this.wallet,
           this.sender,
           this.tokenService,
           this.registryAddress,
         )
 
+      case DEFAULT_CONTRACTS.paylinkZKPName:
       case DEFAULT_CONTRACTS.zkpEscrow: {
-        return new ZKPEscrowService(
-          this.wallet,
-          this.sender,
-          this.registryAddress ?? AztecAddress.ZERO, // TODO: placeholder, dunno if we need
-          tokenAddress,
-        )
+        return new PaylinkZKPNameClaimService(this.wallet, this.sender)
       }
 
+      case DEFAULT_CONTRACTS.paylinkTwitter:
       case DEFAULT_CONTRACTS.twitterTLS: {
-        return new TwitterZKTLSService(this.wallet, this.sender, tokenAddress)
+        return new PaylinkTwitterClaimService(this.wallet, this.sender)
       }
 
       default:
@@ -336,7 +332,9 @@ export class PaylinkService extends ServiceBase {
     ciphertext: Fr[],
     txHash: TxHash,
   ): Promise<ContractBase> {
-    const isUnifiedContract = paylinkType === DEFAULT_CONTRACTS.paylinkEmail
+    const isUnifiedContract = paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
+      paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
+      paylinkType === DEFAULT_CONTRACTS.paylinkZKPName
     const contractName = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
     const artifact = await this.contractService.getArtifactForContract(contractName)
 
@@ -412,7 +410,9 @@ export class PaylinkService extends ServiceBase {
   ) {
     // For unified contracts (paylinkEmail), use the type directly as the contract name
     // and specify the initializer method name (deposit instead of constructor)
-    const isUnifiedContract = paylinkType === DEFAULT_CONTRACTS.paylinkEmail
+    const isUnifiedContract = paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
+      paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
+      paylinkType === DEFAULT_CONTRACTS.paylinkZKPName
     const escrowtype = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
     const initializerName = isUnifiedContract ? "deposit" : undefined
 

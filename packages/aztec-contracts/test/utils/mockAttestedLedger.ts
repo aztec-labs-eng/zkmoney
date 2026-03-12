@@ -15,12 +15,15 @@ export function createMockAttestedLedger(): AttestedLedger {
       escrowAnchorHash: Fr.ZERO,
       amount: 0n,
     }),
-    buildPaylinkCapsuleData: async () => ({
-      capsuleData: Array(16).fill(Fr.ZERO) as Fr[],
-      noteHashInner: Fr.random(),
-    }),
+    buildPaylinkCapsuleData: async () => {
+      const noteHashInner = Fr.random()
+      const capsuleData = Array(16).fill(Fr.ZERO) as Fr[]
+      capsuleData[0] = noteHashInner // unique per call (receipt nullifier key)
+      return { capsuleData, noteHashInner }
+    },
     buildTransferCapsule: async (args: { noteRandomness: Fr }) => {
       const capsuleData = Array(16).fill(Fr.ZERO) as Fr[]
+      capsuleData[0] = Fr.random() // unique noteHashInner per transfer (receipt nullifier key)
       capsuleData[3] = args.noteRandomness
       return capsuleData
     },

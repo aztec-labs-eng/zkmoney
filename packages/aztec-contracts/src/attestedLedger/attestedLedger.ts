@@ -60,6 +60,11 @@ function depositKey(messageKey: string, messageLeafIndex: bigint | string): stri
 // AttestedLedger
 // ---------------------------------------------------------------------------
 
+/** Minimal interface for fetching the current L1 block number. */
+export interface L1BlockNumberSource {
+  getBlockNumber(): Promise<bigint>
+}
+
 export interface AttestedLedgerOpts {
   scope?: AztecAddress
   token?: AztecAddress
@@ -69,6 +74,8 @@ export interface AttestedLedgerOpts {
   p256Signer?: P256Signer
   /** Sender's Aztec master tagging public key hash (Fr hex). Required for capsule building. */
   tpkMHash?: string
+  /** L1 data source for fetching the latest L1 block number. Used in capsule building. */
+  l1BlockNumberSource?: L1BlockNumberSource
 }
 
 export class AttestedLedger {
@@ -443,8 +450,9 @@ export class AttestedLedger {
       randomness: args.noteRandomness,
     })
 
-    // TODO: get the latest L1 block number
-    // const l1BlockNumber = await this.noteSource.getLatestBlockNumber()
+    const l1BlockNumber = this.opts.l1BlockNumberSource
+      ? await this.opts.l1BlockNumberSource.getBlockNumber()
+      : 0n
 
     const capsuleData = await this.buildTransferCapsule({
       noteHashInner,
@@ -452,7 +460,7 @@ export class AttestedLedger {
       escrowAnchorHash: args.escrowAnchorHash,
       noteRandomness: args.noteRandomness,
       senderNoteRandomness: args.senderNoteRandomness,
-      l1BlockNumber: 0n,
+      l1BlockNumber,
     })
 
     return { capsuleData, noteHashInner }

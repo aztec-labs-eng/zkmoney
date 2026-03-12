@@ -1,13 +1,13 @@
-import { EncodedJwtInput } from "../email/utils.js"
+import { EncodedJwtInput } from "../../../email/utils.js"
 import {
   PayToEmailSendTransactionResult,
   PayToEmailClaimTransactionResult,
-} from "../utils/types.js"
-import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { MethodOptions, ServiceBase } from "./ServiceBase.js"
-import type { ClaimService } from "./paylink/types.js"
-import { ContractName, ContractService } from "./contractService/index.js"
-import { TokenService } from "./TokenService.js"
+} from "../../../utils/types.js"
+import { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
+import { MethodOptions, ServiceBase } from "../../ServiceBase.js"
+import type { ClaimService } from "../types.js"
+import { ContractName, ContractService } from "../../contractService/index.js"
+import { TokenService } from "../../TokenService.js"
 import { Account } from "@aztec/aztec.js/account"
 import { TxReceipt } from "@aztec/aztec.js/tx"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -16,10 +16,7 @@ import { ContractBase } from "@aztec/aztec.js/contracts"
 import { Capsule } from "@aztec/stdlib/tx"
 import assert from "assert"
 
-//THERE MAY BE A BIT OF DUPLICATION HERE WITH THE CONTRACT SERVICE
-//Since the pay to email information is not in the contract service, this should be ok for now
-
-export type PayToEmailAsset = {
+export type PaylinkEmailAsset = {
   name: string
   symbol: string
   address: string
@@ -33,7 +30,10 @@ export type PayToEmailAsset = {
   logo?: string
 }
 
-export class PayToEmailService extends ServiceBase implements ClaimService {
+/** @deprecated Use PaylinkEmailAsset instead */
+export type PayToEmailAsset = PaylinkEmailAsset
+
+export class PaylinkEmailClaimService extends ServiceBase implements ClaimService {
   private contractService: ContractService = ContractService.getInstance()
   private sender: Account
   private tokenService: TokenService
@@ -57,10 +57,14 @@ export class PayToEmailService extends ServiceBase implements ClaimService {
   /**
    * Send tokens directly to a wallet address in a non-blocking way
    */
+  // NOTE: this looks misplaced. has nothing to do with claiming.
+  // also paylink service can't call this as this method is not in claim service interface.
+  // Idea: create PaylinkEmailSendService that extends ServiceBase and implements this method.
+  // usePayToEmail simply instantiates it upon the discovery of regsitered email and calls this method.
   public async sendDirectToAddress(
     recipientAddress: string,
     amount: string,
-    asset: PayToEmailAsset,
+    asset: PaylinkEmailAsset,
     options?: MethodOptions<{
       email?: string
     }>,

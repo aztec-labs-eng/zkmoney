@@ -44,24 +44,22 @@ export class TwitterPaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Get the twitter_tls contract name
+   * Get the paylinkTwitter contract name
    */
   getContractName(): ContractName {
-    return DEFAULT_CONTRACTS.twitterTLS
+    return DEFAULT_CONTRACTS.paylinkTwitter
   }
 
   /**
-   * Get constructor arguments for twitter_tls contract
-   * Does NOT include registry_address (not needed for Twitter zkTLS)
+   * Get constructor arguments for paylinkTwitter contract (deposit initializer)
+   * Token is hardcoded in the contract — not passed as a constructor arg.
    */
   getConstructorArgs(args: PaylinkConstructorArgs): unknown[] {
     return [
       args.amount,
       args.hash,
-      args.token,
       args.from_claimable,
       args.until_claimable,
-      // No registry_address for Twitter paylinks!
     ]
   }
 

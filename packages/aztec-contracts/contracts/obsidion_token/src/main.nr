@@ -18,7 +18,12 @@ pub contract ObsidionToken {
         oracle::logging::debug_log_format,
     };
 
+    use aztec::protocol::hash::poseidon2_hash_with_separator;
+
     use crate::balance_set_receipt::BalanceSetReceipt;
+
+    /// Domain separator for receipt nullifiers, preventing collision with note nullifiers.
+    global RECEIPT_NULLIFIER_DOMAIN: u32 = 0x4f425352; // "OBSR" (receipt nullifier domain)
 
     #[event]
     struct RecipientEvent {
@@ -154,6 +159,14 @@ pub contract ObsidionToken {
         };
 
         self.emit(sender_event).deliver_to(from, MessageDelivery.ONCHAIN_UNCONSTRAINED);
+
+        // Push a receipt nullifier to prevent replay of the same capsule data.
+        // Keyed by noteHashInner (capsule[0]) with a domain separator.
+        let receipt_nullifier = poseidon2_hash_with_separator(
+            [data[0]],
+            RECEIPT_NULLIFIER_DOMAIN,
+        );
+        self.context.push_nullifier(receipt_nullifier);
 
         // Safety: best-effort cleanup to prevent accidental reuse.
         unsafe { capsules::delete(self.address, note_randomness) };

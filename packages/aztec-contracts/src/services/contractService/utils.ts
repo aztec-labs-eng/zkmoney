@@ -27,6 +27,8 @@ import ObsidionAccountAlphaArtifactJson from '../../artifacts/target/alpha_accou
 // @ts-ignore
 import ObsidionAccountAlphaTestArtifactJson from '../../artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json' with { type: 'json' };
 import PaylinkEmailContractArtifactJson from '../../artifacts/target/paylink_email/paylink_email-PaylinkEmail.json' with { type: 'json' };
+import PaylinkTwitterContractArtifactJson from '../../artifacts/target/paylink_twitter/paylink_twitter-PaylinkTwitter.json' with { type: 'json' };
+import PaylinkZKPNameContractArtifactJson from '../../artifacts/target/paylink_zkp_name/paylink_zkp_name-PaylinkZKPName.json' with { type: 'json' };
 // import {TokenContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Token.js' with { type: 'json' };
 // import {DripperContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Dripper.js' with { type: 'json' };
 
@@ -179,6 +181,12 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   }
   if (contract === DEFAULT_CONTRACTS.paylinkEmail) {
     artifactJson = PaylinkEmailContractArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.paylinkTwitter) {
+    artifactJson = PaylinkTwitterContractArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.paylinkZKPName) {
+    artifactJson = PaylinkZKPNameContractArtifactJson
   }
 
   return loadContractArtifact(artifactJson as NoirCompiledContract)
