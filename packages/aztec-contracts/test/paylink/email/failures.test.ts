@@ -122,7 +122,12 @@ describe("PaylinkEmail: failure cases", () => {
     const { generateJwt: genJwt } = await import("../../utils/jwt")
     wrongEmailJwt = genJwt(wrongEmailPayload, keyPairs[0])
 
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC", createMockAttestedLedger())
+    tokenService = await TokenService.create(
+      wallet,
+      senderAccount,
+      "USDC",
+      createMockAttestedLedger(),
+    )
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
     // Deploy bridge first (it will be the minter)
@@ -158,8 +163,12 @@ describe("PaylinkEmail: failure cases", () => {
     )
     const emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
     emailRegistryAddress = emailRegistryContract.address
-    emailRegistryArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.emailRegistry)
-    emailRegistryInstance = (await node.getContract(emailRegistryAddress)!) as ContractInstanceWithAddress
+    emailRegistryArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.emailRegistry,
+    )
+    emailRegistryInstance = (await node.getContract(
+      emailRegistryAddress,
+    )!) as ContractInstanceWithAddress
     await emailRegistryService.addAudToContract()
 
     // Patch and recompile PaylinkEmail with real addresses
@@ -195,7 +204,12 @@ describe("PaylinkEmail: failure cases", () => {
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC", createMockAttestedLedger())
+    receiverTokenService = await TokenService.create(
+      receiverWallet,
+      recipientAccount,
+      "USDC",
+      createMockAttestedLedger(),
+    )
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,
@@ -233,10 +247,9 @@ describe("PaylinkEmail: failure cases", () => {
 
   it("claim fails with wrong email (hash mismatch)", async () => {
     // Create paylink committed to recipientEmail
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { email: recipientEmail },
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: recipientEmail,
+    })
 
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
@@ -270,10 +283,9 @@ describe("PaylinkEmail: failure cases", () => {
   // =============================================
 
   it("claim fails when claim window hasn't opened (too early)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { email: recipientEmail },
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: recipientEmail,
+    })
 
     // Claim window far in the future
     const paylinkParams = await paylinkService.createPaylinkContract(
@@ -307,10 +319,9 @@ describe("PaylinkEmail: failure cases", () => {
   // =============================================
 
   it("claim fails when claim window has expired (too late)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { email: recipientEmail },
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: recipientEmail,
+    })
 
     // Claim window in the past
     const paylinkParams = await paylinkService.createPaylinkContract(
@@ -343,11 +354,10 @@ describe("PaylinkEmail: failure cases", () => {
   // Double claim (nullifier already exists)
   // =============================================
 
-  it.skip("double claim fails (nullifier prevents replay)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { email: recipientEmail },
-    )
+  it("double claim fails (nullifier prevents replay)", async () => {
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: recipientEmail,
+    })
 
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
@@ -355,7 +365,7 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: emailRegistryAddress,
-        from_claimable: BigInt(Math.floor(Date.now() / 1000)),
+        from_claimable: 0n,
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -409,10 +419,9 @@ describe("PaylinkEmail: failure cases", () => {
   // =============================================
 
   it("refund fails when called by non-sender (wrong sender_hash)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { email: recipientEmail },
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: recipientEmail,
+    })
 
     // Claim window in the future -> grace period refund
     const paylinkParams = await paylinkService.createPaylinkContract(
@@ -446,10 +455,9 @@ describe("PaylinkEmail: failure cases", () => {
   // =============================================
 
   it("refund_pre_claim fails when claim window is open (now >= from_claimable)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { email: recipientEmail },
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: recipientEmail,
+    })
 
     // Claim window is currently open (from_claimable well in the past)
     const paylinkParams = await paylinkService.createPaylinkContract(
@@ -479,10 +487,9 @@ describe("PaylinkEmail: failure cases", () => {
   })
 
   it("refund_post_claim fails when claim window is still open (now <= until_claimable)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { email: recipientEmail },
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: recipientEmail,
+    })
 
     // Claim window is currently open
     const paylinkParams = await paylinkService.createPaylinkContract(

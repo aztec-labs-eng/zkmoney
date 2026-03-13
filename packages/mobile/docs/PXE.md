@@ -9,7 +9,7 @@ Mobile fork of `@aztec/pxe` (Private Execution Environment).
 This fork is based on upstream `@aztec/pxe` but includes a handful of mobile-specific changes:
 
 - UX hooks for proving progress (`provingProgress` stages)
-- Performance logging helpers (`utils/perf_logger.ts`)
+- Optional `proveTx` performance logging via `PXEConfig.proveTxPerfLogs`
 - A more permissive prover injection check (duck-typing) so non-upstream prover implementations can
   be passed in
 - A small config export tweak to avoid bundler-unfriendly metadata (`getPackageInfo`)
@@ -28,11 +28,10 @@ Upstream reference: `aztec-packages/yarn-project/pxe/src/`
 
 | File                                                | Mobile change                                                                                                                                    |
 | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `config/index.ts`                                   | `getPackageInfo` export commented out (avoids bundler-unfriendly metadata import)                                                                |
+| `config/index.ts`                                   | `getPackageInfo` export commented out and `proveTxPerfLogs` config added for opt-in prove timing logs                                           |
 | `entrypoints/client/bundle/utils.ts`                | Prover injection uses **duck-typing** (`'simulateInit' in prover`) instead of `instanceof BBPrivateKernelProver` so custom provers can be passed |
-| `pxe.ts`                                            | Emits `provingProgress` stage events (`simulating`, `witness-generation`, `mining`) and logs `perfLog.proveTx(...)` timings                      |
+| `pxe.ts`                                            | Emits `provingProgress` stage events (`simulating`, `witness-generation`, `mining`) and logs prove timings only when `proveTxPerfLogs` is enabled |
 | `private_kernel/private_kernel_execution_prover.ts` | Emits `provingProgress` transitions for `witness-generation` → `proving` and completion                                                          |
-| `utils/perf_logger.ts`                              | Mobile-only helper used by `pxe.ts` for structured perf logs                                                                                     |
 
 ---
 
@@ -50,6 +49,11 @@ const simulator = new ACVMRNSimulator()
 const prover = new BBRNPrivateKernelProver(simulator)
 const store = await createStore("pxe_data", config, logger)
 
+const pxeConfig = {
+  ...config,
+  proveTxPerfLogs: true, // Opt in to [Perf][ProveTx] logs on mobile only
+}
+
 const pxe = await createPXE(aztecNode, pxeConfig, {
   prover,
   store,
@@ -59,6 +63,9 @@ const pxe = await createPXE(aztecNode, pxeConfig, {
 
 This injection pattern keeps the PXE surface compatible with upstream, while allowing
 mobile-specific implementations to be swapped in without changing upstream types.
+
+`proveTxPerfLogs` defaults to `false`, so contract tests and other non-mobile consumers stay quiet
+unless they explicitly enable it.
 
 ---
 

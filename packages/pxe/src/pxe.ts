@@ -55,7 +55,6 @@ import { inspect } from 'util';
 
 import { provingProgress } from './proving-progress/index.js';
 import type { AccessScopes } from './access_scopes.js';
-import { perfLog } from './utils/perf_logger.js';
 import { BlockSynchronizer } from './block_synchronizer/index.js';
 import type { PXEConfig } from './config/index.js';
 import { BenchmarkedNodeFactory } from './contract_function_simulator/benchmarked_node.js';
@@ -161,6 +160,7 @@ export class PXE {
     private contractSyncService: ContractSyncService,
     private simulator: CircuitSimulator,
     private proverEnabled: boolean,
+    private proveTxPerfLogs: boolean,
     private proofCreator: PrivateKernelProver,
     private protocolContractsProvider: ProtocolContractsProvider,
     private log: Logger,
@@ -197,6 +197,7 @@ export class PXE {
     const info = await node.getNodeInfo();
 
     const proverEnabled = config.proverEnabled !== undefined ? config.proverEnabled : info.realProofs;
+    const proveTxPerfLogs = config.proveTxPerfLogs ?? false;
     const addressStore = new AddressStore(store);
     const privateEventStore = new PrivateEventStore(store);
     const contractStore = new ContractStore(store);
@@ -256,6 +257,7 @@ export class PXE {
       contractSyncService,
       simulator,
       proverEnabled,
+      proveTxPerfLogs,
       proofCreator,
       protocolContractsProvider,
       log,
@@ -296,6 +298,12 @@ export class PXE {
       simulator: this.simulator,
       contractSyncService: this.contractSyncService,
     });
+  }
+
+  #logProveTxPerf(...args: unknown[]) {
+    if (this.proveTxPerfLogs) {
+      console.log('[Perf][ProveTx]', ...args);
+    }
   }
 
   #contextualizeError(err: Error, ...context: string[]): Error {
@@ -754,7 +762,7 @@ export class PXE {
         const t1 = Date.now();
         await this.blockStateSynchronizer.sync();
         const t2 = Date.now();
-        perfLog.proveTx(`1️⃣ sync ms=${t2 - t1} (${(((t2 - t1) / (t2 - t0)) * 100).toFixed(1)}%)`);
+        this.#logProveTxPerf(`1️⃣ sync ms=${t2 - t1} (${(((t2 - t1) / (t2 - t0)) * 100).toFixed(1)}%)`);
 
         const syncTime = syncTimer.ms();
         const contractFunctionSimulator = this.#getSimulatorForTx();
@@ -762,7 +770,7 @@ export class PXE {
         provingProgress.emitStageStart('simulating');
         privateExecutionResult = await this.#executePrivate(contractFunctionSimulator, txRequest, scopes, jobId);
         const t3 = Date.now();
-        perfLog.proveTx(`2️⃣ #executePrivate ms=${t3 - t2}`);
+        this.#logProveTxPerf(`2️⃣ #executePrivate ms=${t3 - t2}`);
         provingProgress.emitStageComplete('simulating');
 
         provingProgress.emitStageStart('witness-generation');
@@ -778,13 +786,13 @@ export class PXE {
           profileMode: 'none',
         });
         const tProveEnd = Date.now();
-        perfLog.proveTx(
+        this.#logProveTxPerf(
           `3️⃣ #prove (total) ms=${tProveEnd - tProveStart} (${(((tProveEnd - tProveStart) / (tProveEnd - t0)) * 100).toFixed(1)}%)`,
         );
 
         const totalTime = totalTimer.ms();
         const tTotal = Date.now();
-        perfLog.proveTx(`✅ TOTAL proveTx ms=${tTotal - t0}`);
+        this.#logProveTxPerf(`✅ TOTAL proveTx ms=${tTotal - t0}`);
 
         const perFunction = executionSteps.map(({ functionName, timings: { witgen, oracles } }) => ({
           functionName,

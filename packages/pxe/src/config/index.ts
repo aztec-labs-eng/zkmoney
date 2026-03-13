@@ -16,6 +16,8 @@ import { type ChainConfig, chainConfigMappings } from '@aztec/stdlib/config';
 export interface KernelProverConfig {
   /** Whether we are running with real proofs */
   proverEnabled?: boolean;
+  /** Enable proveTx performance logs */
+  proveTxPerfLogs?: boolean;
 }
 
 /**
@@ -54,6 +56,11 @@ export const pxeConfigMappings: ConfigMappingsType<PXEConfig> = {
     env: 'PXE_PROVER_ENABLED',
     description: 'Enable real proofs',
     ...booleanConfigHelper(true),
+  },
+  proveTxPerfLogs: {
+    env: undefined,
+    description: 'Enable PXE proveTx performance logs',
+    ...booleanConfigHelper(false),
   },
   syncChainTip: {
     env: 'PXE_SYNC_CHAIN_TIP',

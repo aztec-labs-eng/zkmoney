@@ -65,7 +65,7 @@ pub contract ObsidionToken {
         private_balances: Owned<BalanceSetReceipt<Context>, Context>,
         /// Permissioned minter (expected to be the token bridge).
         minter: PublicImmutable<AztecAddress, Context>,
-        /// Admin address for future escape-hatch methods.
+        /// Admin address for future escape-hatch methods. Not used yet ( potentially for escape hatch method in prod)
         admin: PublicImmutable<AztecAddress, Context>,
     }
 
@@ -128,23 +128,9 @@ pub contract ObsidionToken {
             opt.unwrap()
         };
 
-        let recipient_event = RecipientEvent {
-            note_hash_inner: data[0],
-            amount: data[1],
-            escrow_anchor_hash: data[2],
-            sender_tpk_m_hash: data[4],
-            l1_block_number: data[5],
-            crypto_a: data[6],
-            crypto_b: data[7],
-            crypto_c: data[8],
-            crypto_d: data[9],
-            crypto_e: data[10],
-        };
-
-        self.emit(recipient_event).deliver_to(to, MessageDelivery.ONCHAIN_UNCONSTRAINED);
-
         debug_log_format("[TRANSFER] emitted encrypted recipient event, counter: {}", [self.context.side_effect_counter as Field]);
 
+        // Emit the sender event ( for change note )
         let sender_event = SenderEvent {
             recipient_note_hash_inner: data[0],
             transfer_amount: data[1],
@@ -159,6 +145,22 @@ pub contract ObsidionToken {
         };
 
         self.emit(sender_event).deliver_to(from, MessageDelivery.ONCHAIN_UNCONSTRAINED);
+        
+        // Emit the recipient event
+        let recipient_event = RecipientEvent {
+            note_hash_inner: data[0],
+            amount: data[1],
+            escrow_anchor_hash: data[2],
+            sender_tpk_m_hash: data[4],
+            l1_block_number: data[5],
+            crypto_a: data[6],
+            crypto_b: data[7],
+            crypto_c: data[8],
+            crypto_d: data[9],
+            crypto_e: data[10],
+        };
+
+        self.emit(recipient_event).deliver_to(to, MessageDelivery.ONCHAIN_UNCONSTRAINED);
 
         // Push a receipt nullifier to prevent replay of the same capsule data.
         // Keyed by noteHashInner (capsule[0]) with a domain separator.
