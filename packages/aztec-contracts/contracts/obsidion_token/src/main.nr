@@ -163,7 +163,7 @@ pub contract ObsidionToken {
         self.emit(recipient_event).deliver_to(to, MessageDelivery.ONCHAIN_UNCONSTRAINED);
 
         // Push a receipt nullifier to prevent replay of the same capsule data.
-        // Keyed by noteHashInner (capsule[0]) with a domain separator.
+        // Keyed by noteHashInner (capsule[0]) with a domain separator. 1035 gates overhead
         let receipt_nullifier = poseidon2_hash_with_separator(
             [data[0]],
             RECEIPT_NULLIFIER_DOMAIN,

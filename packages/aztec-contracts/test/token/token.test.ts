@@ -132,6 +132,7 @@ describe("TokenService (ObsidionToken)", () => {
       fromWallet: BaseAccount,
       to: BaseAccount,
       amount: string,
+      showProfile = false,
     ) {
       const fromInitialBalance = await tokenService.getPrivateBalance(fromWallet)
       const toInitialBalance = await tokenService.getPrivateBalance(to)
@@ -147,7 +148,7 @@ describe("TokenService (ObsidionToken)", () => {
       const result = await tokenService.sendToken(
         to.getAddress(),
         amount,
-        { userAccount: fromWallet },
+        { userAccount: fromWallet, profile: showProfile ? profile : undefined },
       )
 
       await result.txPromise
@@ -177,7 +178,7 @@ describe("TokenService (ObsidionToken)", () => {
     }
 
     it("should transfer exact amounts from private to private", async () => {
-      await verifyTransfer(deployerAccount, recipientAccount, smallTransferAmount)
+      await verifyTransfer(deployerAccount, recipientAccount, smallTransferAmount, true)
       await verifyTransfer(deployerAccount, recipientAccount, mediumTransferAmount)
     })
 
