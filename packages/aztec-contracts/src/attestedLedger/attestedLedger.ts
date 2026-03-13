@@ -1,5 +1,9 @@
 import { Fr } from "@aztec/foundation/curves/bn254"
-import type { AztecAsyncKVStore, AztecAsyncMap, AztecAsyncSingleton } from "@aztec/kv-store/interfaces"
+import type {
+  AztecAsyncKVStore,
+  AztecAsyncMap,
+  AztecAsyncSingleton,
+} from "@aztec/kv-store/interfaces"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 import { computeUintNoteHashInner } from "./noteHash.js"
@@ -7,17 +11,15 @@ import type { NoteLogSource } from "./dataSource.js"
 import {
   buildReceiptPayload,
   buildSenderChangePayload,
-  signReceipt,
   encodeTransferCapsule,
   pubKeyFromHex,
   pubKeyToHex,
   ecdsaSigFromHex,
   ecdsaSigToHex,
-  verifyReceiptSignature,
   verifySenderKeyHashConsistency,
   computeSenderKeyHash,
   isSentinelSenderEvent,
-  type P256Signer,
+  type AssertionProvider,
   type DecodedRecipientEvent,
   type DecodedSenderEvent,
 } from "./receiptCrypto.js"
@@ -70,8 +72,6 @@ export interface AttestedLedgerOpts {
   token?: AztecAddress
   /** Expected sender key hash (Fr hex) for verifying SenderEvent signatures. */
   senderKeyHash?: string
-  /** P256 signer for receipt signing. When provided, enables capsule building. */
-  p256Signer?: P256Signer
   /** Sender's Aztec master tagging public key hash (Fr hex). Required for capsule building. */
   tpkMHash?: string
   /** L1 data source for fetching the latest L1 block number. Used in capsule building. */
@@ -83,10 +83,12 @@ export class AttestedLedger {
   private readonly receipts: AztecAsyncMap<string, ReceiptRecord>
   private readonly deposits: AztecAsyncMap<string, DepositRecord>
   private readonly lastAnnotatedBlock: AztecAsyncSingleton<number>
+  private readonly provider: AssertionProvider
 
   constructor(
     private readonly store: AztecAsyncKVStore,
     private readonly noteSource: NoteLogSource,
+    provider: AssertionProvider,
     private readonly opts: AttestedLedgerOpts = {},
   ) {
     const prefix =
@@ -96,6 +98,8 @@ export class AttestedLedger {
     this.receipts = store.openMap<string, ReceiptRecord>(`ll:receipts:${prefix}`)
     this.deposits = store.openMap<string, DepositRecord>(`ll:deposits:${prefix}`)
     this.lastAnnotatedBlock = store.openSingleton<number>(`ll:last_annotated_block:${prefix}`)
+
+    this.provider = provider
   }
 
   // -----------------------------------------------------------------------
@@ -155,7 +159,7 @@ export class AttestedLedger {
    *  3. Check existing annotation — idempotent if already annotated as receipt,
    *     reject if annotated with a *different* provenance.
    *  4. Amount binding.
-   *  5. Verify ECDSA P256 signature over canonical payload.
+   *  5. Verify assertion signature over canonical payload.
    *  7. Verify pubkey ↔ senderKeyHash consistency.
    *  8. (in transaction) Upsert annotation.
    *
@@ -194,9 +198,9 @@ export class AttestedLedger {
       l1BlockNumber: BigInt(receipt.l1BlockNumber),
     })
 
-    const sigValid = await verifyReceiptSignature(payload, senderPubKey, sig)
+    const sigValid = await this.provider.verify(payload, senderPubKey, sig)
     if (!sigValid) {
-      throw new Error("ECDSA P256 signature verification failed")
+      throw new Error("Assertion signature verification failed")
     }
 
     const hashValid = await verifySenderKeyHashConsistency(
@@ -377,9 +381,6 @@ export class AttestedLedger {
     senderNoteRandomness?: Fr // omit for zero-change
     l1BlockNumber: bigint
   }): Promise<Fr[]> {
-    if (!this.opts.p256Signer) {
-      throw new Error("p256Signer is required for capsule building")
-    }
     if (!this.opts.tpkMHash) {
       throw new Error("tpkMHash is required for capsule building")
     }
@@ -399,10 +400,10 @@ export class AttestedLedger {
       l1BlockNumber: args.l1BlockNumber,
     })
 
-    const receiptSig = await signReceipt(receiptPayload, this.opts.p256Signer.privateKey)
+    const receiptSig = await this.provider.sign(receiptPayload)
 
     let senderPubKey: Buffer | undefined
-    let senderSig: Awaited<ReturnType<typeof signReceipt>> | undefined
+    let senderSig: Awaited<ReturnType<AssertionProvider["sign"]>> | undefined
 
     if (args.senderNoteRandomness) {
       const senderPayload = buildSenderChangePayload({
@@ -414,8 +415,8 @@ export class AttestedLedger {
         l1BlockNumber: args.l1BlockNumber,
       })
 
-      senderSig = await signReceipt(senderPayload, this.opts.p256Signer.privateKey)
-      senderPubKey = this.opts.p256Signer.publicKey
+      senderSig = await this.provider.sign(senderPayload)
+      senderPubKey = this.provider.publicKey
     }
 
     return encodeTransferCapsule({
@@ -425,7 +426,7 @@ export class AttestedLedger {
       noteRandomness: args.noteRandomness,
       senderTpkMHash,
       l1BlockNumber: args.l1BlockNumber,
-      receiptPubKey: this.opts.p256Signer.publicKey,
+      receiptPubKey: this.provider.publicKey,
       receiptSig,
       senderPubKey,
       senderSig,
@@ -557,9 +558,9 @@ export class AttestedLedger {
       l1BlockNumber: BigInt(receipt.l1BlockNumber),
     })
 
-    const sigValid = await verifyReceiptSignature(payload, senderPubKey, sig)
+    const sigValid = await this.provider.verify(payload, senderPubKey, sig)
     if (!sigValid) {
-      throw new Error("ECDSA P256 signature verification failed")
+      throw new Error("Assertion signature verification failed")
     }
 
     const hashValid = await verifySenderKeyHashConsistency(
@@ -595,13 +596,13 @@ export class AttestedLedger {
       l1BlockNumber: args.depositRecipientEvent.l1BlockNumber,
     })
 
-    const depositSigValid = await verifyReceiptSignature(
+    const depositSigValid = await this.provider.verify(
       depositPayload,
       args.depositRecipientEvent.senderPubKey,
       args.depositRecipientEvent.ecdsaSig,
     )
     if (!depositSigValid) {
-      throw new Error("Deposit RecipientEvent ECDSA P256 signature verification failed")
+      throw new Error("Deposit RecipientEvent assertion signature verification failed")
     }
 
     const depositHashValid = await verifySenderKeyHashConsistency(
@@ -673,9 +674,9 @@ export class AttestedLedger {
       l1BlockNumber: BigInt(receipt.l1BlockNumber),
     })
 
-    const sigValid = await verifyReceiptSignature(payload, senderPubKey, sig)
+    const sigValid = await this.provider.verify(payload, senderPubKey, sig)
     if (!sigValid) {
-      throw new Error("ECDSA P256 signature verification failed")
+      throw new Error("Assertion signature verification failed")
     }
 
     const hashValid = await verifySenderKeyHashConsistency(
@@ -711,13 +712,13 @@ export class AttestedLedger {
       l1BlockNumber: args.depositRecipientEvent.l1BlockNumber,
     })
 
-    const depositSigValid = await verifyReceiptSignature(
+    const depositSigValid = await this.provider.verify(
       depositPayload,
       args.depositRecipientEvent.senderPubKey,
       args.depositRecipientEvent.ecdsaSig,
     )
     if (!depositSigValid) {
-      throw new Error("Deposit RecipientEvent ECDSA P256 signature verification failed")
+      throw new Error("Deposit RecipientEvent assertion signature verification failed")
     }
 
     const depositHashValid = await verifySenderKeyHashConsistency(
@@ -753,7 +754,7 @@ export class AttestedLedger {
    * Verify and annotate a sender's change note using a decoded `SenderEvent`.
    *
    * Algorithm:
-   *  1. Verify ECDSA P256 signature over the sender-change payload.
+   *  1. Verify assertion signature over the sender-change payload.
    *  2. Verify pubkey ↔ senderKeyHash consistency (if configured).
    *  3. Locate the change note deterministically by `(txHash, noteRandomness)`.
    *  4. Annotate as `ChangeDerived`.
@@ -783,9 +784,9 @@ export class AttestedLedger {
       l1BlockNumber: decoded.l1BlockNumber,
     })
 
-    const sigValid = await verifyReceiptSignature(payload, decoded.senderPubKey, decoded.ecdsaSig)
+    const sigValid = await this.provider.verify(payload, decoded.senderPubKey, decoded.ecdsaSig)
     if (!sigValid) {
-      throw new Error("SenderEvent ECDSA P256 signature verification failed")
+      throw new Error("SenderEvent assertion signature verification failed")
     }
 
     if (this.opts.senderKeyHash) {
@@ -1082,7 +1083,7 @@ export class AttestedLedger {
           senderKeyHash: eventSenderKeyHash,
           l1BlockNumber: event.l1BlockNumber,
         })
-        const sigValid = await verifyReceiptSignature(payload, event.senderPubKey, event.ecdsaSig)
+        const sigValid = await this.provider.verify(payload, event.senderPubKey, event.ecdsaSig)
         if (!sigValid) continue
 
         const hashValid = await verifySenderKeyHashConsistency(

@@ -11,7 +11,7 @@ import { FakeDataSource } from "../dataSource.js"
 import {
   buildReceiptPayload,
   computeSenderKeyHash,
-  createMockP256Signer,
+  createMockAssertionProvider,
   pubKeyToHex,
   ecdsaSigToHex,
   signReceipt,
@@ -166,7 +166,8 @@ describe("Paylink provenance", () => {
   beforeEach(async () => {
     store = await AztecIndexedDBStore.open(logger, undefined, true)
     noteSource = new FakeDataSource()
-    ledger = new AttestedLedger(store, noteSource)
+    const provider = await createMockAssertionProvider()
+    ledger = new AttestedLedger(store, noteSource, provider)
   })
 
   afterEach(async () => {
@@ -178,13 +179,13 @@ describe("Paylink provenance", () => {
   // =======================================================================
 
   describe("buildTransferCapsule", () => {
-    it("builds a 16-field capsule when p256Signer is configured", async () => {
-      const signer = await createMockP256Signer()
+    it("builds a 16-field capsule when assertionProvider is configured", async () => {
+      const provider = await createMockAssertionProvider()
+      const signer = provider.signer
       const senderKeyHash = await computeSenderKeyHash(signer.publicKey)
       const tpkMHash = Fr.random()
 
-      const ledgerWithSigner = new AttestedLedger(store, noteSource, {
-        p256Signer: signer,
+      const ledgerWithProvider = new AttestedLedger(store, noteSource, provider, {
         tpkMHash: tpkMHash.toString(),
         senderKeyHash: senderKeyHash.toString(),
       })
@@ -192,7 +193,7 @@ describe("Paylink provenance", () => {
       const noteHashInner = Fr.random()
       const amount = 500n
 
-      const result = await ledgerWithSigner.buildTransferCapsule({
+      const result = await ledgerWithProvider.buildTransferCapsule({
         noteHashInner,
         amount,
         noteRandomness: Fr.random(),
@@ -205,32 +206,12 @@ describe("Paylink provenance", () => {
       expect(result[1]!.equals(new Fr(amount))).toBe(true)
     })
 
-    it("throws when p256Signer is not configured", async () => {
-      const tpkMHash = Fr.random()
-      const signer = await createMockP256Signer()
-      const senderKeyHash = await computeSenderKeyHash(signer.publicKey)
-
-      const ledgerNoSigner = new AttestedLedger(store, noteSource, {
-        tpkMHash: tpkMHash.toString(),
-        senderKeyHash: senderKeyHash.toString(),
-      })
-
-      await expect(
-        ledgerNoSigner.buildTransferCapsule({
-          noteHashInner: Fr.random(),
-          amount: 100n,
-          noteRandomness: Fr.random(),
-          l1BlockNumber: MOCK_L1_BLOCK,
-        }),
-      ).rejects.toThrow("p256Signer is required for capsule building")
-    })
-
     it("throws when tpkMHash is not configured", async () => {
-      const signer = await createMockP256Signer()
+      const provider = await createMockAssertionProvider()
+      const signer = provider.signer
       const senderKeyHash = await computeSenderKeyHash(signer.publicKey)
 
-      const ledgerNoTpk = new AttestedLedger(store, noteSource, {
-        p256Signer: signer,
+      const ledgerNoTpk = new AttestedLedger(store, noteSource, provider, {
         senderKeyHash: senderKeyHash.toString(),
       })
 
@@ -245,11 +226,10 @@ describe("Paylink provenance", () => {
     })
 
     it("throws when senderKeyHash is not configured", async () => {
-      const signer = await createMockP256Signer()
+      const provider = await createMockAssertionProvider()
       const tpkMHash = Fr.random()
 
-      const ledgerNoKeyHash = new AttestedLedger(store, noteSource, {
-        p256Signer: signer,
+      const ledgerNoKeyHash = new AttestedLedger(store, noteSource, provider, {
         tpkMHash: tpkMHash.toString(),
       })
 
@@ -264,12 +244,12 @@ describe("Paylink provenance", () => {
     })
 
     it("produces all-zero sender crypto fields when senderNoteRandomness is omitted", async () => {
-      const signer = await createMockP256Signer()
+      const provider = await createMockAssertionProvider()
+      const signer = provider.signer
       const senderKeyHash = await computeSenderKeyHash(signer.publicKey)
       const tpkMHash = Fr.random()
 
-      const ledgerWithSigner = new AttestedLedger(store, noteSource, {
-        p256Signer: signer,
+      const ledgerWithSigner = new AttestedLedger(store, noteSource, provider, {
         tpkMHash: tpkMHash.toString(),
         senderKeyHash: senderKeyHash.toString(),
       })
@@ -296,8 +276,8 @@ describe("Paylink provenance", () => {
 
   describe("markNoteAuthoritativeByPaylinkClaim", () => {
     it("marks note as PaylinkClaim with valid two-step verification", async () => {
-      const depositor = await createMockP256Signer()
-      const claimer = await createMockP256Signer()
+      const depositor = (await createMockAssertionProvider()).signer
+      const claimer = (await createMockAssertionProvider()).signer
 
       const depositNoteHash = Fr.random()
       const claimNoteHash = Fr.random()
@@ -339,8 +319,8 @@ describe("Paylink provenance", () => {
     })
 
     it("is idempotent when re-annotating with PaylinkClaim provenance", async () => {
-      const depositor = await createMockP256Signer()
-      const claimer = await createMockP256Signer()
+      const depositor = (await createMockAssertionProvider()).signer
+      const claimer = (await createMockAssertionProvider()).signer
 
       const depositNoteHash = Fr.random()
       const claimNoteHash = Fr.random()
@@ -383,8 +363,8 @@ describe("Paylink provenance", () => {
     })
 
     it("rejects when escrowAnchorHash is missing or zero", async () => {
-      const depositor = await createMockP256Signer()
-      const claimer = await createMockP256Signer()
+      const depositor = (await createMockAssertionProvider()).signer
+      const claimer = (await createMockAssertionProvider()).signer
 
       const depositNoteHash = Fr.random()
       const claimNoteHash = Fr.random()
@@ -421,8 +401,8 @@ describe("Paylink provenance", () => {
     })
 
     it("rejects when deposit noteHashInner doesn't match escrowAnchorHash", async () => {
-      const depositor = await createMockP256Signer()
-      const claimer = await createMockP256Signer()
+      const depositor = (await createMockAssertionProvider()).signer
+      const claimer = (await createMockAssertionProvider()).signer
 
       const depositNoteHash = Fr.random()
       const wrongDepositHash = Fr.random()
@@ -462,9 +442,9 @@ describe("Paylink provenance", () => {
     })
 
     it("rejects when deposit receipt signature is invalid", async () => {
-      const depositor = await createMockP256Signer()
-      const wrongSigner = await createMockP256Signer()
-      const claimer = await createMockP256Signer()
+      const depositor = (await createMockAssertionProvider()).signer
+      const wrongSigner = (await createMockAssertionProvider()).signer
+      const claimer = (await createMockAssertionProvider()).signer
 
       const depositNoteHash = Fr.random()
       const claimNoteHash = Fr.random()
@@ -498,13 +478,13 @@ describe("Paylink provenance", () => {
           noteHashInner: claimNote.noteHashInner,
           depositRecipientEvent,
         }),
-      ).rejects.toThrow("Deposit RecipientEvent ECDSA P256 signature verification failed")
+      ).rejects.toThrow("Deposit RecipientEvent assertion signature verification failed")
     })
 
     it("rejects when claimer receipt signature is invalid", async () => {
-      const depositor = await createMockP256Signer()
-      const claimer = await createMockP256Signer()
-      const wrongSigner = await createMockP256Signer()
+      const depositor = (await createMockAssertionProvider()).signer
+      const claimer = (await createMockAssertionProvider()).signer
+      const wrongSigner = (await createMockAssertionProvider()).signer
 
       const depositNoteHash = Fr.random()
       const claimNoteHash = Fr.random()
@@ -554,12 +534,12 @@ describe("Paylink provenance", () => {
           noteHashInner: claimNote.noteHashInner,
           depositRecipientEvent,
         }),
-      ).rejects.toThrow("ECDSA P256 signature verification failed")
+      ).rejects.toThrow("Assertion signature verification failed")
     })
 
     it("rejects when note already has different annotation", async () => {
-      const depositor = await createMockP256Signer()
-      const claimer = await createMockP256Signer()
+      const depositor = (await createMockAssertionProvider()).signer
+      const claimer = (await createMockAssertionProvider()).signer
 
       const depositNoteHash = Fr.random()
       const claimNoteHash = Fr.random()
@@ -599,8 +579,8 @@ describe("Paylink provenance", () => {
     })
 
     it("counts PaylinkClaim notes in balance", async () => {
-      const depositor = await createMockP256Signer()
-      const claimer = await createMockP256Signer()
+      const depositor = (await createMockAssertionProvider()).signer
+      const claimer = (await createMockAssertionProvider()).signer
 
       const depositNoteHash = Fr.random()
       const claimNoteHash = Fr.random()
@@ -647,8 +627,8 @@ describe("Paylink provenance", () => {
 
   describe("markNoteAuthoritativeByPaylinkRefund", () => {
     it("marks note as PaylinkRefund with valid verification", async () => {
-      const depositor = await createMockP256Signer()
-      const refunder = await createMockP256Signer()
+      const depositor = (await createMockAssertionProvider()).signer
+      const refunder = (await createMockAssertionProvider()).signer
       const depositorKeyHash = await computeSenderKeyHash(depositor.publicKey)
 
       const depositNoteHash = Fr.random()
@@ -677,7 +657,8 @@ describe("Paylink provenance", () => {
       })
 
       // Create ledger with senderKeyHash matching the depositor
-      const ledgerWithKey = new AttestedLedger(store, noteSource, {
+      const prov = await createMockAssertionProvider()
+      const ledgerWithKey = new AttestedLedger(store, noteSource, prov, {
         senderKeyHash: depositorKeyHash.toString(),
       })
       await ledgerWithKey.upsertReceipt(refundReceipt)
@@ -693,9 +674,9 @@ describe("Paylink provenance", () => {
     })
 
     it("rejects when refunder is not the original depositor", async () => {
-      const depositor = await createMockP256Signer()
-      const refunder = await createMockP256Signer()
-      const unrelatedSigner = await createMockP256Signer()
+      const depositor = (await createMockAssertionProvider()).signer
+      const refunder = (await createMockAssertionProvider()).signer
+      const unrelatedSigner = (await createMockAssertionProvider()).signer
       const unrelatedKeyHash = await computeSenderKeyHash(unrelatedSigner.publicKey)
 
       const depositNoteHash = Fr.random()
@@ -724,7 +705,8 @@ describe("Paylink provenance", () => {
       })
 
       // Create ledger with senderKeyHash that does NOT match the depositor
-      const ledgerWrongKey = new AttestedLedger(store, noteSource, {
+      const prov2 = await createMockAssertionProvider()
+      const ledgerWrongKey = new AttestedLedger(store, noteSource, prov2, {
         senderKeyHash: unrelatedKeyHash.toString(),
       })
       await ledgerWrongKey.upsertReceipt(refundReceipt)
@@ -743,8 +725,8 @@ describe("Paylink provenance", () => {
   // =======================================================================
 
   it("rollbackToBlock deletes paylink annotations above the cutoff", async () => {
-    const depositor = await createMockP256Signer()
-    const claimer = await createMockP256Signer()
+    const depositor = (await createMockAssertionProvider()).signer
+    const claimer = (await createMockAssertionProvider()).signer
 
     const depositNoteHash = Fr.random()
     const claimNoteHash = Fr.random()

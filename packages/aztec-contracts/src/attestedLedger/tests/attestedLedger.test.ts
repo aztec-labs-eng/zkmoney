@@ -13,7 +13,7 @@ import {
   buildReceiptPayload,
   buildSenderChangePayload,
   computeSenderKeyHash,
-  createMockP256Signer,
+  createMockAssertionProvider,
   pubKeyToHex,
   ecdsaSigToHex,
   signReceipt,
@@ -131,7 +131,8 @@ describe("LocalLedgerDb", () => {
   beforeEach(async () => {
     store = await AztecIndexedDBStore.open(logger, undefined, true)
     noteSource = new FakeDataSource()
-    ledger = new AttestedLedger(store, noteSource)
+    const provider = await createMockAssertionProvider()
+    ledger = new AttestedLedger(store, noteSource, provider)
   })
 
   afterEach(async () => {
@@ -143,7 +144,7 @@ describe("LocalLedgerDb", () => {
   // =======================================================================
 
   it("marks a note authoritative after a valid P256-signed receipt", async () => {
-    const sender = await createMockP256Signer()
+    const sender = (await createMockAssertionProvider()).signer
     const noteHashInner = Fr.random()
     const amount = 500n
 
@@ -174,8 +175,8 @@ describe("LocalLedgerDb", () => {
   })
 
   it("rejects a receipt signed with the wrong key", async () => {
-    const realSender = await createMockP256Signer()
-    const wrongSender = await createMockP256Signer()
+    const realSender = (await createMockAssertionProvider()).signer
+    const wrongSender = (await createMockAssertionProvider()).signer
     const noteHashInner = Fr.random()
     const amount = 200n
 
@@ -210,14 +211,14 @@ describe("LocalLedgerDb", () => {
     await ledger.upsertReceipt(receipt)
     await expect(
       ledger.markNoteAuthoritativeByRecipient({ noteHashInner: note.noteHashInner }),
-    ).rejects.toThrow("ECDSA P256 signature verification failed")
+    ).rejects.toThrow("Assertion signature verification failed")
 
     const balances = await ledger.computeBalances()
     expect(balances.balance).toBe(0n)
   })
 
   it("rejects when no receipt exists for the note's noteHashInner", async () => {
-    const sender = await createMockP256Signer()
+    const sender = (await createMockAssertionProvider()).signer
     const receiptNoteHash = Fr.random()
     const actualNoteHash = Fr.random()
     const amount = 300n
@@ -256,7 +257,7 @@ describe("LocalLedgerDb", () => {
   })
 
   it("upserts the same noteHashInner idempotently", async () => {
-    const sender = await createMockP256Signer()
+    const sender = (await createMockAssertionProvider()).signer
     const noteHashInner = Fr.random()
 
     const receipt = await buildSignedReceipt({
@@ -305,7 +306,7 @@ describe("LocalLedgerDb", () => {
   })
 
   it("rejects receipt when amount does not match note", async () => {
-    const sender = await createMockP256Signer()
+    const sender = (await createMockAssertionProvider()).signer
     const noteHashInner = Fr.random()
 
     const note = makeNote({
@@ -328,7 +329,7 @@ describe("LocalLedgerDb", () => {
   })
 
   it("rejects receipt with inconsistent senderKeyHash", async () => {
-    const sender = await createMockP256Signer()
+    const sender = (await createMockAssertionProvider()).signer
     const noteHashInner = Fr.random()
     const amount = 100n
     const fakeSenderKeyHash = Fr.random()
@@ -383,7 +384,7 @@ describe("LocalLedgerDb", () => {
   })
 
   it("rejects annotating a note that already has a non-receipt annotation", async () => {
-    const sender = await createMockP256Signer()
+    const sender = (await createMockAssertionProvider()).signer
     const noteHashInner = Fr.random()
     const amount = 100n
 
@@ -409,7 +410,7 @@ describe("LocalLedgerDb", () => {
   })
 
   it("silently succeeds when re-annotating the same note with receipt provenance", async () => {
-    const sender = await createMockP256Signer()
+    const sender = (await createMockAssertionProvider()).signer
     const noteHashInner = Fr.random()
     const amount = 100n
 
@@ -470,7 +471,7 @@ describe("LocalLedgerDb", () => {
   })
 
   it("re-annotation succeeds after rollback + note reappears at new index", async () => {
-    const sender = await createMockP256Signer()
+    const sender = (await createMockAssertionProvider()).signer
     const noteHashInner = Fr.random()
     const amount = 250n
 
@@ -583,7 +584,7 @@ describe("LocalLedgerDb", () => {
   })
 
   it("receipts are not deleted by rollbackToBlock", async () => {
-    const sender = await createMockP256Signer()
+    const sender = (await createMockAssertionProvider()).signer
     const noteHashInner = Fr.random()
     const receipt = await buildSignedReceipt({
       noteHashInner,
@@ -606,7 +607,7 @@ describe("LocalLedgerDb", () => {
 
   describe("SenderEvent change-note annotation", () => {
     it("annotates a change note via valid sender-change event (txHash + noteRandomness match)", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const noteRandomness = Fr.random()
       const txHash = Fr.random().toString()
 
@@ -639,7 +640,7 @@ describe("LocalLedgerDb", () => {
     })
 
     it("selects correct note when multiple notes share same txHash but different noteRandomness", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const txHash = Fr.random().toString()
       const randomness1 = Fr.random()
       const randomness2 = Fr.random()
@@ -679,8 +680,8 @@ describe("LocalLedgerDb", () => {
     })
 
     it("rejects sender-change event with invalid signature", async () => {
-      const realSender = await createMockP256Signer()
-      const wrongSender = await createMockP256Signer()
+      const realSender = (await createMockAssertionProvider()).signer
+      const wrongSender = (await createMockAssertionProvider()).signer
       const noteRandomness = Fr.random()
       const txHash = Fr.random().toString()
 
@@ -706,11 +707,11 @@ describe("LocalLedgerDb", () => {
           decoded,
           meta: { txHash },
         }),
-      ).rejects.toThrow("SenderEvent ECDSA P256 signature verification failed")
+      ).rejects.toThrow("SenderEvent assertion signature verification failed")
     })
 
     it("returns undefined when no matching note exists yet (pending)", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const noteRandomness = Fr.random()
 
       const decoded = await buildSignedSenderChangeEvent({
@@ -730,7 +731,7 @@ describe("LocalLedgerDb", () => {
     })
 
     it("is idempotent when re-annotating with ChangeDerived provenance", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const noteRandomness = Fr.random()
       const txHash = Fr.random().toString()
 
@@ -766,7 +767,7 @@ describe("LocalLedgerDb", () => {
 
   describe("rehydrateSenderChangeNotes", () => {
     it("annotates change notes from a batch of sender events (simulating full reload)", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const txHash1 = Fr.random().toString()
       const txHash2 = Fr.random().toString()
       const randomness1 = Fr.random()
@@ -818,7 +819,7 @@ describe("LocalLedgerDb", () => {
     })
 
     it("counts events as pending when notes haven't synced yet", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const decoded = await buildSignedSenderChangeEvent({
         recipientNoteHashInner: Fr.random(),
         transferAmount: 50n,
@@ -837,8 +838,8 @@ describe("LocalLedgerDb", () => {
     })
 
     it("counts events as failed when signature is invalid", async () => {
-      const sender = await createMockP256Signer()
-      const wrongSigner = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
+      const wrongSigner = (await createMockAssertionProvider()).signer
       const noteRandomness = Fr.random()
       const txHash = Fr.random().toString()
 
@@ -873,7 +874,7 @@ describe("LocalLedgerDb", () => {
 
   describe("auditTxConservation", () => {
     it("passes when spent inputs == transfers + change", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const txHash = Fr.random().toString()
       const randomness = Fr.random()
       const inputNullifier = Fr.random().toString()
@@ -909,7 +910,7 @@ describe("LocalLedgerDb", () => {
     })
 
     it("throws when conservation is violated", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const txHash = Fr.random().toString()
       const randomness = Fr.random()
       const inputNullifier = Fr.random().toString()
@@ -945,7 +946,7 @@ describe("LocalLedgerDb", () => {
     })
 
     it("passes with zero transfer amount", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const txHash = Fr.random().toString()
       const randomness = Fr.random()
       const inputNullifier = Fr.random().toString()
@@ -981,7 +982,7 @@ describe("LocalLedgerDb", () => {
     })
 
     it("passes with empty inputs (no nullifiers)", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const txHash = Fr.random().toString()
       const randomness = Fr.random()
 
@@ -1010,7 +1011,7 @@ describe("LocalLedgerDb", () => {
     })
 
     it("passes with multiple change notes in a single tx", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const txHash = Fr.random().toString()
       const randomness1 = Fr.random()
       const randomness2 = Fr.random()
@@ -1100,7 +1101,8 @@ describe("LocalLedgerDb", () => {
     async function makeSyncLedger(ns: FakeDataSource) {
       const fakeScope = await AztecAddress.random()
       const fakeToken = await AztecAddress.random()
-      return new AttestedLedger(store, ns, { scope: fakeScope, token: fakeToken })
+      const prov = await createMockAssertionProvider()
+      return new AttestedLedger(store, ns, prov, { scope: fakeScope, token: fakeToken })
     }
 
     it("no-ops when currentBlock == lastAnnotatedBlock", async () => {
@@ -1129,7 +1131,7 @@ describe("LocalLedgerDb", () => {
     })
 
     it("annotates notes via RecipientEvent during sync", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const ns = new FakeDataSource()
       ns.setBlockNumber(10)
       const syncLedger = await makeSyncLedger(ns)
@@ -1158,8 +1160,8 @@ describe("LocalLedgerDb", () => {
     })
 
     it("skips notes with invalid RecipientEvent signature (other notes still annotated)", async () => {
-      const sender = await createMockP256Signer()
-      const wrongSigner = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
+      const wrongSigner = (await createMockAssertionProvider()).signer
       const ns = new FakeDataSource()
       ns.setBlockNumber(10)
       const syncLedger = await makeSyncLedger(ns)
@@ -1222,7 +1224,7 @@ describe("LocalLedgerDb", () => {
     })
 
     it("annotates notes via SenderEvent during sync", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const ns = new FakeDataSource()
       ns.setBlockNumber(10)
       const syncLedger = await makeSyncLedger(ns)
@@ -1278,12 +1280,13 @@ describe("LocalLedgerDb", () => {
 
   describe("Phantom note exclusion", () => {
     it("phantom note (no on-chain event) stays excluded from balance", async () => {
-      const sender = await createMockP256Signer()
+      const sender = (await createMockAssertionProvider()).signer
       const ns = new FakeDataSource()
       ns.setBlockNumber(10)
       const fakeScope = await AztecAddress.random()
       const fakeToken = await AztecAddress.random()
-      const syncLedger = new AttestedLedger(store, ns, { scope: fakeScope, token: fakeToken })
+      const prov = await createMockAssertionProvider()
+      const syncLedger = new AttestedLedger(store, ns, prov, { scope: fakeScope, token: fakeToken })
 
       // Real note with valid RecipientEvent
       const realHash = Fr.random()
@@ -1339,7 +1342,8 @@ describe("LocalLedgerDb", () => {
       ns.setBlockNumber(5)
       const fakeScope = await AztecAddress.random()
       const fakeToken = await AztecAddress.random()
-      const syncLedger = new AttestedLedger(store, ns, { scope: fakeScope, token: fakeToken })
+      const prov = await createMockAssertionProvider()
+      const syncLedger = new AttestedLedger(store, ns, prov, { scope: fakeScope, token: fakeToken })
 
       const phantomNote = makeNote({ amount: 1000n, l2BlockNumber: 3 })
       ns.addNote(phantomNote)

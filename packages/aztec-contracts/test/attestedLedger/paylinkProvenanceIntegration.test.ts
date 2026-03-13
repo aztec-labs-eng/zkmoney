@@ -43,9 +43,10 @@ import {
 import {
   computeSenderKeyHash,
   computeTpkMHash,
-  createMockP256Signer,
+  createMockAssertionProvider,
   pubKeyToHex,
   ecdsaSigToHex,
+  type P256AssertionProvider,
   type P256Signer,
 } from "../../src/attestedLedger/receiptCrypto.js"
 import { L1DataSource } from "../../src/attestedLedger/dataSource.js"
@@ -112,11 +113,13 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
   let tokenAddress: AztecAddress
   let emailRegistryAddress: AztecAddress
 
-  // P256 signers
+  // P256 providers + signers
+  let senderProvider: P256AssertionProvider
   let senderP256: P256Signer
   let senderKeyHash: Fr
   let senderTpkMHash: Fr
 
+  let receiverProvider: P256AssertionProvider
   let receiverP256: P256Signer
   let receiverKeyHash: Fr
   let receiverTpkMHash: Fr
@@ -157,14 +160,16 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
     receiverAccount = receiver.accounts[RECEIVER_ACCOUNT_INDEX]!
     receiverSecretKey = receiver.secretKeys[RECEIVER_ACCOUNT_INDEX]!
 
-    // --- P256 signers ---
-    senderP256 = await createMockP256Signer()
+    // --- P256 providers + signers ---
+    senderProvider = await createMockAssertionProvider()
+    senderP256 = senderProvider.signer
     senderKeyHash = await computeSenderKeyHash(senderP256.publicKey)
     const senderKeys = await deriveKeys(senderSecretKey)
     const senderTpkM = senderKeys.publicKeys.masterTaggingPublicKey
     senderTpkMHash = await computeTpkMHash(senderTpkM.x, senderTpkM.y)
 
-    receiverP256 = await createMockP256Signer()
+    receiverProvider = await createMockAssertionProvider()
+    receiverP256 = receiverProvider.signer
     receiverKeyHash = await computeSenderKeyHash(receiverP256.publicKey)
     const receiverKeys = await deriveKeys(receiverSecretKey)
     const receiverTpkM = receiverKeys.publicKeys.masterTaggingPublicKey
@@ -242,10 +247,10 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
     senderLedger = new AttestedLedger(
       senderStore,
       new PxeDataSource(wallet.pxe, wallet.pxe.noteStore),
+      senderProvider,
       {
         scope: senderAccount.getAddress(),
         token: tokenAddress,
-        p256Signer: senderP256,
         tpkMHash: senderTpkMHash.toString(),
         senderKeyHash: senderKeyHash.toString(),
       },
@@ -288,10 +293,10 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
     receiverLedger = new AttestedLedger(
       receiverStore,
       new PxeDataSource(receiverWallet.pxe, receiverWallet.pxe.noteStore),
+      receiverProvider,
       {
         scope: receiverAccount.getAddress(),
         token: tokenAddress,
-        p256Signer: receiverP256,
         tpkMHash: receiverTpkMHash.toString(),
         senderKeyHash: receiverKeyHash.toString(),
       },

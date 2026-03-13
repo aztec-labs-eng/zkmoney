@@ -14,7 +14,7 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { AttestedLedger, PRIVATE_BALANCES_SLOT } from "../../src/attestedLedger/attestedLedger.js"
 import { PxeDataSource } from "../../src/attestedLedger/dataSource.js"
 import {
-  createMockP256Signer,
+  createMockAssertionProvider,
   computeSenderKeyHash,
   computeTpkMHash,
   buildReceiptPayload,
@@ -22,6 +22,7 @@ import {
   signReceipt,
   pubKeyToHex,
   ecdsaSigToHex,
+  type P256AssertionProvider,
   type P256Signer,
 } from "../../src/attestedLedger/receiptCrypto.js"
 import { VerificationStatus, type NoteFacts } from "../../src/attestedLedger/types.js"
@@ -40,6 +41,7 @@ describe("Balance method performance comparison", () => {
   let recipientAccount: BaseAccount
   let deployerSecretKey: Fr
 
+  let p256Provider: P256AssertionProvider
   let p256Signer: P256Signer
   let senderKeyHash: Fr
   let senderTpkMHash: Fr
@@ -55,7 +57,8 @@ describe("Balance method performance comparison", () => {
     contractService = primary.contractService
 
     // --- P256 signer + key derivation ---
-    p256Signer = await createMockP256Signer()
+    p256Provider = await createMockAssertionProvider()
+    p256Signer = p256Provider.signer
     senderKeyHash = await computeSenderKeyHash(p256Signer.publicKey)
     const deployerKeys = await deriveKeys(deployerSecretKey)
     const deployerTpkM = deployerKeys.publicKeys.masterTaggingPublicKey
@@ -107,10 +110,10 @@ describe("Balance method performance comparison", () => {
     realLedger = new AttestedLedger(
       store,
       new PxeDataSource(wallet.pxe, wallet.pxe.noteStore, PRIVATE_BALANCES_SLOT),
+      p256Provider,
       {
         scope: deployerAccount.getAddress(),
         token: tokenContract.address,
-        p256Signer,
         tpkMHash: senderTpkMHash.toString(),
         senderKeyHash: senderKeyHash.toString(),
       },

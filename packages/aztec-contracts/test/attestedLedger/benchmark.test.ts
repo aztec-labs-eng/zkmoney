@@ -15,7 +15,7 @@ import { type ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.j
 import {
   computeSenderKeyHash,
   computeTpkMHash,
-  createMockP256Signer,
+  createMockAssertionProvider,
   encodeTransferCapsule,
   signReceipt,
   buildReceiptPayload,
@@ -65,7 +65,7 @@ describe("Gate benchmark: wonderland vs obsidion token transfer", () => {
     fee = setup.sponsoredFeePaymentMethod
 
     // --- Identity keys for obsidion receipt ---
-    p256Signer = await createMockP256Signer()
+    p256Signer = (await createMockAssertionProvider()).signer
     senderKeyHash = await computeSenderKeyHash(p256Signer.publicKey)
 
     const senderKeys = await deriveKeys(secretKeys[0]!)

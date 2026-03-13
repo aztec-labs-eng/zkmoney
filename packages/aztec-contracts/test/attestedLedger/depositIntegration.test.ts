@@ -12,6 +12,7 @@ import { foundry } from "viem/chains"
 
 import { PxeDataSource, L1DataSource } from "../../src/attestedLedger/dataSource.js"
 import { AttestedLedger } from "../../src/attestedLedger/attestedLedger.js"
+import { createMockAssertionProvider } from "../../src/attestedLedger/receiptCrypto.js"
 import {
   AuthoritativeStatus,
   NoteLiveness,
@@ -164,7 +165,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
     "annotates deposit note via upsertDeposit + markNoteAuthoritativeDeposit",
     async () => {
       const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-      const db = new AttestedLedger(store, noteSource, {
+      const db = new AttestedLedger(store, noteSource, await createMockAssertionProvider(), {
         scope: ownerAddress,
         token: harness.l2Token.address,
       })
@@ -227,7 +228,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
       const freshStore = await AztecIndexedDBStore.open(logger, "rehydrate-deposit", true)
       try {
         const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-        const db = new AttestedLedger(freshStore, noteSource, {
+        const db = new AttestedLedger(freshStore, noteSource, await createMockAssertionProvider(), {
           scope: ownerAddress,
           token: harness.l2Token.address,
         })
@@ -265,7 +266,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
     // 6. linkDepositToClaimTx throws for unknown key
     it("linkDepositToClaimTx throws for non-existent deposit key", async () => {
       const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-      const db = new AttestedLedger(store, noteSource, {
+      const db = new AttestedLedger(store, noteSource, await createMockAssertionProvider(), {
         scope: ownerAddress,
         token: harness.l2Token.address,
       })
@@ -281,7 +282,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
       "rehydrateDepositNotes is idempotent (second run matches nothing)",
       async () => {
         const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-        const db = new AttestedLedger(store, noteSource, {
+        const db = new AttestedLedger(store, noteSource, await createMockAssertionProvider(), {
           scope: ownerAddress,
           token: harness.l2Token.address,
         })
@@ -310,7 +311,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
         const freshStore = await AztecIndexedDBStore.open(logger, "rehydrate-unclaimed", true)
         try {
           const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-          const db = new AttestedLedger(freshStore, noteSource, {
+          const db = new AttestedLedger(freshStore, noteSource, await createMockAssertionProvider(), {
             scope: ownerAddress,
             token: harness.l2Token.address,
           })
@@ -344,7 +345,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
         const freshStore = await AztecIndexedDBStore.open(logger, "rehydrate-dup-real", true)
         try {
           const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-          const db = new AttestedLedger(freshStore, noteSource, {
+          const db = new AttestedLedger(freshStore, noteSource, await createMockAssertionProvider(), {
             scope: ownerAddress,
             token: harness.l2Token.address,
           })
@@ -376,7 +377,7 @@ describe("L1 deposit → L2 claim → LocalLedger annotation (on-chain)", () => 
         const freshStore = await AztecIndexedDBStore.open(logger, "bogus-dkey", true)
         try {
           const noteSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
-          const db = new AttestedLedger(freshStore, noteSource, {
+          const db = new AttestedLedger(freshStore, noteSource, await createMockAssertionProvider(), {
             scope: ownerAddress,
             token: harness.l2Token.address,
           })

@@ -26,7 +26,7 @@ import {
   buildSenderChangePayload,
   computeSenderKeyHash,
   computeTpkMHash,
-  createMockP256Signer,
+  createMockAssertionProvider,
   encodeTransferCapsule,
   pubKeyToHex,
   ecdsaSigToHex,
@@ -118,7 +118,7 @@ describe("AttestedLedger integration (on-chain)", () => {
     recipientSecretKey = secondary.secretKeys[1]!
 
     // --- Create P256 mock signer for receipt signing ---
-    p256Signer = await createMockP256Signer()
+    p256Signer = (await createMockAssertionProvider()).signer
     senderKeyHash = await computeSenderKeyHash(p256Signer.publicKey)
 
     // --- Derive sender's Aztec tpkM hash from real account keys ---
@@ -130,7 +130,7 @@ describe("AttestedLedger integration (on-chain)", () => {
     const recipientKeys = await deriveKeys(recipientSecretKey)
     const recipientTpkM = recipientKeys.publicKeys.masterTaggingPublicKey
     recipientTpkMHash = await computeTpkMHash(recipientTpkM.x, recipientTpkM.y)
-    const recipientP256 = await createMockP256Signer()
+    const recipientP256 = (await createMockAssertionProvider()).signer
     recipientKeyHash = await computeSenderKeyHash(recipientP256.publicKey)
 
     // --- Deploy ObsidionToken ---
@@ -207,7 +207,7 @@ describe("AttestedLedger integration (on-chain)", () => {
     "marks minted note as authoritative deposit",
     async () => {
       const noteSource = new PxeDataSource(senderWallet.pxe, senderWallet.pxe.noteStore)
-      const ledger = new AttestedLedger(senderStore, noteSource, {
+      const ledger = new AttestedLedger(senderStore, noteSource, await createMockAssertionProvider(), {
         scope: senderAddress,
         token: token.address,
       })
@@ -429,7 +429,7 @@ describe("AttestedLedger integration (on-chain)", () => {
           verificationStatus: VerificationStatus.Pending,
         }
 
-        const ledger = new AttestedLedger(recipientStore, dataSource, {
+        const ledger = new AttestedLedger(recipientStore, dataSource, await createMockAssertionProvider(), {
           scope: recipientAddress,
           token: token.address,
         })
@@ -496,7 +496,7 @@ describe("AttestedLedger integration (on-chain)", () => {
         expect(sigValid).toBe(true)
 
         // Annotate via AttestedLedger
-        const ledger = new AttestedLedger(senderStore, noteSource, {
+        const ledger = new AttestedLedger(senderStore, noteSource, await createMockAssertionProvider(), {
           scope: senderAddress,
           token: token.address,
         })
@@ -556,7 +556,7 @@ describe("AttestedLedger integration (on-chain)", () => {
         async () => {
           const failStore = await AztecIndexedDBStore.open(logger, "fail-wrong-key", true)
           try {
-            const wrongSigner = await createMockP256Signer()
+            const wrongSigner = (await createMockAssertionProvider()).signer
             const wrongKeyHash = await computeSenderKeyHash(wrongSigner.publicKey)
 
             const receipt = {
@@ -570,7 +570,7 @@ describe("AttestedLedger integration (on-chain)", () => {
               verificationStatus: VerificationStatus.Pending,
             }
 
-            const ledger = new AttestedLedger(failStore, failDataSource, {
+            const ledger = new AttestedLedger(failStore, failDataSource, await createMockAssertionProvider(), {
               scope: recipientAddress,
               token: token.address,
             })
@@ -580,7 +580,7 @@ describe("AttestedLedger integration (on-chain)", () => {
               ledger.markNoteAuthoritativeByRecipient({
                 noteHashInner: incomingNote.noteHashInner,
               }),
-            ).rejects.toThrow("ECDSA P256 signature verification failed")
+            ).rejects.toThrow("Assertion signature verification failed")
           } finally {
             await failStore.delete()
           }
@@ -607,7 +607,7 @@ describe("AttestedLedger integration (on-chain)", () => {
               verificationStatus: VerificationStatus.Pending,
             }
 
-            const ledger = new AttestedLedger(failStore, failDataSource, {
+            const ledger = new AttestedLedger(failStore, failDataSource, await createMockAssertionProvider(), {
               scope: recipientAddress,
               token: token.address,
             })
@@ -644,7 +644,7 @@ describe("AttestedLedger integration (on-chain)", () => {
               verificationStatus: VerificationStatus.Pending,
             }
 
-            const ledger = new AttestedLedger(failStore, failDataSource, {
+            const ledger = new AttestedLedger(failStore, failDataSource, await createMockAssertionProvider(), {
               scope: recipientAddress,
               token: token.address,
             })
@@ -670,7 +670,7 @@ describe("AttestedLedger integration (on-chain)", () => {
         async () => {
           const failStore = await AztecIndexedDBStore.open(logger, "fail-no-receipt", true)
           try {
-            const ledger = new AttestedLedger(failStore, failDataSource, {
+            const ledger = new AttestedLedger(failStore, failDataSource, await createMockAssertionProvider(), {
               scope: recipientAddress,
               token: token.address,
             })
@@ -695,7 +695,7 @@ describe("AttestedLedger integration (on-chain)", () => {
         async () => {
           const failStore = await AztecIndexedDBStore.open(logger, "fail-no-note", true)
           try {
-            const ledger = new AttestedLedger(failStore, failDataSource, {
+            const ledger = new AttestedLedger(failStore, failDataSource, await createMockAssertionProvider(), {
               scope: recipientAddress,
               token: token.address,
             })
@@ -720,7 +720,7 @@ describe("AttestedLedger integration (on-chain)", () => {
         async () => {
           const failStore = await AztecIndexedDBStore.open(logger, "fail-already-annotated", true)
           try {
-            const ledger = new AttestedLedger(failStore, failDataSource, {
+            const ledger = new AttestedLedger(failStore, failDataSource, await createMockAssertionProvider(), {
               scope: recipientAddress,
               token: token.address,
             })
@@ -762,7 +762,7 @@ describe("AttestedLedger integration (on-chain)", () => {
       const freshStore = await AztecIndexedDBStore.open(logger, "fresh-ledger", true)
       try {
         const noteSource = new PxeDataSource(recipientWallet.pxe, recipientWallet.pxe.noteStore)
-        const ledger = new AttestedLedger(freshStore, noteSource, {
+        const ledger = new AttestedLedger(freshStore, noteSource, await createMockAssertionProvider(), {
           scope: recipientAddress,
           token: token.address,
         })
@@ -804,14 +804,14 @@ describe("AttestedLedger integration (on-chain)", () => {
       async () => {
         const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-wrong-key", true)
         try {
-          const wrongSigner = await createMockP256Signer()
+          const wrongSigner = (await createMockAssertionProvider()).signer
 
           const tampered: DecodedSenderEvent = {
             ...validSenderEvent.decoded,
             senderPubKey: wrongSigner.publicKey,
           }
 
-          const ledger = new AttestedLedger(failStore, senderNoteSource, {
+          const ledger = new AttestedLedger(failStore, senderNoteSource, await createMockAssertionProvider(), {
             scope: senderAddress,
             token: token.address,
           })
@@ -821,7 +821,7 @@ describe("AttestedLedger integration (on-chain)", () => {
               decoded: tampered,
               meta: { txHash: validSenderEvent.meta.txHash },
             }),
-          ).rejects.toThrow("ECDSA P256 signature verification failed")
+          ).rejects.toThrow("Assertion signature verification failed")
         } finally {
           await failStore.delete()
         }
@@ -837,7 +837,7 @@ describe("AttestedLedger integration (on-chain)", () => {
         try {
           const wrongKeyHash = Fr.random()
 
-          const ledger = new AttestedLedger(failStore, senderNoteSource, {
+          const ledger = new AttestedLedger(failStore, senderNoteSource, await createMockAssertionProvider(), {
             scope: senderAddress,
             token: token.address,
             senderKeyHash: wrongKeyHash.toString(),
@@ -862,7 +862,7 @@ describe("AttestedLedger integration (on-chain)", () => {
       async () => {
         const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-already-deposit", true)
         try {
-          const ledger = new AttestedLedger(failStore, senderNoteSource, {
+          const ledger = new AttestedLedger(failStore, senderNoteSource, await createMockAssertionProvider(), {
             scope: senderAddress,
             token: token.address,
           })
@@ -897,7 +897,7 @@ describe("AttestedLedger integration (on-chain)", () => {
       async () => {
         const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-idempotent", true)
         try {
-          const ledger = new AttestedLedger(failStore, senderNoteSource, {
+          const ledger = new AttestedLedger(failStore, senderNoteSource, await createMockAssertionProvider(), {
             scope: senderAddress,
             token: token.address,
           })
@@ -927,7 +927,7 @@ describe("AttestedLedger integration (on-chain)", () => {
       async () => {
         const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-conservation", true)
         try {
-          const ledger = new AttestedLedger(failStore, senderNoteSource, {
+          const ledger = new AttestedLedger(failStore, senderNoteSource, await createMockAssertionProvider(), {
             scope: senderAddress,
             token: token.address,
           })
@@ -962,7 +962,7 @@ describe("AttestedLedger integration (on-chain)", () => {
       async () => {
         const failStore = await AztecIndexedDBStore.open(logger, "fail-sc-inflate", true)
         try {
-          const ledger = new AttestedLedger(failStore, senderNoteSource, {
+          const ledger = new AttestedLedger(failStore, senderNoteSource, await createMockAssertionProvider(), {
             scope: senderAddress,
             token: token.address,
           })

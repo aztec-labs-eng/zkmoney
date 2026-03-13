@@ -8,7 +8,7 @@ const DOMAIN_SEPARATOR = Buffer.from("OBSIDION_RECEIPT_V3", "ascii")
 const CHANGE_DOMAIN = Buffer.from("OBSIDION_CHANGE_V1", "ascii")
 
 // ---------------------------------------------------------------------------
-// P256 mock signer
+// P256 mock signer (kept for tests that manually sign receipts)
 // ---------------------------------------------------------------------------
 
 export interface P256Signer {
@@ -22,6 +22,47 @@ export async function createMockP256Signer(): Promise<P256Signer> {
   const privateKey = Fr.random().toBuffer()
   const publicKey = await ecdsa.computePublicKey(privateKey)
   return { privateKey, publicKey }
+}
+
+// ---------------------------------------------------------------------------
+// AssertionProvider — injectable sign/verify interface
+// ---------------------------------------------------------------------------
+
+export interface AssertionProvider {
+  /** The public key used by this provider (64 bytes, x || y). */
+  publicKey: Buffer
+  /** Sign a receipt/change payload and return the ECDSA signature. */
+  sign(payload: Buffer): Promise<EcdsaSignature>
+  /** Verify a signature against a payload and public key. */
+  verify(payload: Buffer, pubKey: Buffer, sig: EcdsaSignature): Promise<boolean>
+}
+
+/**
+ * Default AssertionProvider backed by bare ECDSA P256.
+ * Wraps a P256Signer for backwards compatibility.
+ */
+export class P256AssertionProvider implements AssertionProvider {
+  public readonly publicKey: Buffer
+
+  constructor(public readonly signer: P256Signer) {
+    this.publicKey = signer.publicKey
+  }
+
+  async sign(payload: Buffer): Promise<EcdsaSignature> {
+    const hash = sha256(payload)
+    return ecdsa.constructSignature(hash, this.signer.privateKey)
+  }
+
+  async verify(payload: Buffer, pubKey: Buffer, sig: EcdsaSignature): Promise<boolean> {
+    const hash = sha256(payload)
+    return ecdsa.verifySignature(hash, pubKey, sig)
+  }
+}
+
+/** Create a P256AssertionProvider from a freshly generated mock key pair. */
+export async function createMockAssertionProvider(): Promise<P256AssertionProvider> {
+  const signer = await createMockP256Signer()
+  return new P256AssertionProvider(signer)
 }
 
 // ---------------------------------------------------------------------------
