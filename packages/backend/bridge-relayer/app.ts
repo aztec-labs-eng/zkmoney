@@ -29,16 +29,11 @@ import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 import { randomUUID } from "crypto"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
 import { foundry } from "viem/chains"
 import { JobQueue, type Job } from "./src/JobQueue.js"
-import { relayerState } from "./src/RelayerState.js"
 import { BridgeService } from "./src/BridgeService.js"
-import { L2Refunder, type L2RefunderConfig } from "./src/L2Refunder.js"
-import { RefundScheduler } from "./src/RefundScheduler.js"
 import { createRelayerBackend } from "./src/createRelayerBackend.js"
 import type { SetupSignatures } from "@obsidion/l1-bridge"
-import { registerContracts } from "./src/utils.js"
 
 dotenv.config()
 
@@ -56,37 +51,6 @@ const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 const L1_CHAIN_ID = BigInt(process.env.L1_CHAIN_ID ?? "31337")
 const IS_SANDBOX = (process.env.IS_SANDBOX ?? "true") === "true"
 
-// ── BridgeService (initialized async at startup) ──────────────────────────────
-
-async function initBridgeService(): Promise<BridgeService> {
-  if (!RELAYER_PRIVATE_KEY) throw new Error("RELAYER_PRIVATE_KEY env var is required")
-  if (!PORTAL_ADDRESS) throw new Error("PORTAL_ADDRESS env var is required")
-  if (!L1_TOKEN_ADDRESS) throw new Error("L1_TOKEN_ADDRESS env var is required")
-  if (!POLICY_ADDRESS) throw new Error("POLICY_ADDRESS env var is required")
-
-  const { bridgeService } = await createRelayerBackend({
-    aztecNodeUrl: AZTEC_NODE_URL,
-    relayerPrivateKey: RELAYER_PRIVATE_KEY,
-    l1RpcUrl: L1_RPC_URL,
-    l1ChainId: L1_CHAIN_ID,
-    l1Chain: foundry,
-    policyAddress: POLICY_ADDRESS,
-    portalAddress: PORTAL_ADDRESS,
-    tokenAddress: L1_TOKEN_ADDRESS,
-    l2BridgeAddress: L2_BRIDGE_ADDRESS,
-    l2TokenAddress: L2_TOKEN_ADDRESS,
-    l2TimeoutSeconds: 2400, // 40 min max for proven block
-    isSandbox: IS_SANDBOX,
-  })
-
-  console.log(`BridgeService initialized`)
-  console.log(`  Portal: ${PORTAL_ADDRESS}`)
-  console.log(`  Token: ${L1_TOKEN_ADDRESS}`)
-  console.log(`  Sandbox: ${IS_SANDBOX}`)
-
-  return bridgeService
-}
-
 // ── App factory ───────────────────────────────────────────────────────────────
 
 /**
@@ -99,7 +63,6 @@ export function createApp(
   injectedBridgeService: BridgeService,
   sweepQueue = new JobQueue(10),
   withdrawQueue = new JobQueue(50),
-  refundScheduler?: RefundScheduler,
 ): Express {
   const app: Express = express()
 
@@ -162,13 +125,6 @@ export function createApp(
 
       const result = await injectedBridgeService.setupDepositEOA(signatures)
 
-      relayerState.registerUser({
-        eoaAddress: result.eoaAddress,
-        recipientHash: result.recipientHash,
-        derivationIndex,
-        registeredAt: Date.now(),
-      })
-
       res.json({
         eoaAddress: result.eoaAddress,
         recipientHash: result.recipientHash,
@@ -206,109 +162,11 @@ export function createApp(
    * Queue a sweep+claim job. Returns jobId immediately.
    */
   app.post("/sweep", async (req: Request, res: Response) => {
-    const {
-      eoaAddress,
-      recipient,
-      derivationIndex,
-      claimPrivate,
-      commitment,
-      fromClaimable,
-      untilClaimable,
-      registryAddress,
-      paylinkSecret,
-      paylinkAmount,
-      paylinkToken,
-      paylinkType,
-      senderHash,
-      l1SenderAddress,
-    } = req.body
+    const { eoaAddress, recipient, derivationIndex } = req.body
 
     if (!eoaAddress || !recipient) {
       res.status(400).json({ error: "Missing required fields: eoaAddress, recipient" })
       return
-    }
-
-    console.log("req body:", req.body)
-
-    // Validate the deposit EOA holds the correct token and amount before proceeding
-    if (paylinkAmount) {
-      try {
-        const actualBalance = await injectedBridgeService.getDepositBalance(eoaAddress as `0x${string}`)
-        const expectedAmount = BigInt(paylinkAmount)
-        if (actualBalance !== expectedAmount) {
-          res.status(400).json({
-            error: "deposit_mismatch",
-            message: actualBalance === 0n
-              ? "No balance of expected token found in deposit EOA — wrong token may have been sent"
-              : "Deposited amount does not match expected paylink amount",
-            actualBalance: actualBalance.toString(),
-            expectedAmount: expectedAmount.toString(),
-          })
-          return
-        }
-      } catch (err) {
-        console.error("[POST /sweep] balance check failed:", err)
-        res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
-        return
-      }
-    }
-
-    // If the caller provides paylinkSecret, register the paylink contract on the
-    // relayer's PXE now (synchronously, before the job is enqueued) so that the
-    // L2 claim inside processDeposit can resolve it.
-    //
-    // Constructor args vary by type:
-    //   Email (6 args): (amount, hash, token, registry_address, from_claimable, until_claimable)
-    //   Twitter (5 args): (amount, hash, token, from_claimable, until_claimable)
-    if (
-      paylinkSecret &&
-      paylinkAmount &&
-      paylinkToken &&
-      commitment &&
-      fromClaimable &&
-      untilClaimable
-    ) {
-      try {
-        const resolvedType = paylinkType || "l1SendToEmail"
-        let constructorArgs: unknown[]
-
-        if (resolvedType === "l1TwitterTLS") {
-          // Twitter: no registryAddress, includes senderHash
-          constructorArgs = [
-            BigInt(paylinkAmount),
-            Fr.fromString(commitment),
-            AztecAddress.fromString(paylinkToken),
-            BigInt(fromClaimable),
-            BigInt(untilClaimable),
-            senderHash ? new Fr(BigInt(senderHash)) : Fr.ZERO,
-          ]
-        } else {
-          // Email (default): includes registryAddress
-          if (!registryAddress) {
-            res.status(400).json({ error: "registryAddress is required for email paylinks" })
-            return
-          }
-          constructorArgs = [
-            BigInt(paylinkAmount),
-            Fr.fromString(commitment),
-            AztecAddress.fromString(paylinkToken),
-            AztecAddress.fromString(registryAddress),
-            BigInt(fromClaimable),
-            BigInt(untilClaimable),
-            senderHash ? new Fr(BigInt(senderHash)) : Fr.ZERO,
-          ]
-        }
-
-        await injectedBridgeService.registerPaylinkContractBridge(
-          Fr.fromString(paylinkSecret),
-          constructorArgs,
-          resolvedType,
-        )
-      } catch (err) {
-        console.error("[POST /sweep] paylink registration failed:", err)
-        res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
-        return
-      }
     }
 
     const jobId = randomUUID()
@@ -316,66 +174,24 @@ export function createApp(
       id: jobId,
       type: "sweep",
       status: "pending",
-      params: { eoaAddress, recipient, derivationIndex, claimPrivate },
+      params: { eoaAddress, recipient, derivationIndex },
       createdAt: Date.now(),
       updatedAt: Date.now(),
     }
 
     sweepQueue.addJob(job)
-    relayerState.addJob(job)
 
     sweepQueue.enqueue(jobId, async () => {
       const recipientAddress = AztecAddress.fromString(recipient)
       const derivIdx = BigInt(derivationIndex ?? "0")
-      const shouldClaimPrivate = claimPrivate !== false
 
       await injectedBridgeService.registerBridgeContracts()
-
-      const resolvedPaylinkType = paylinkType || "l1SendToEmail"
 
       const result = await injectedBridgeService.processDeposit(
         eoaAddress as `0x${string}`,
         recipientAddress,
         derivIdx,
-        shouldClaimPrivate,
-        commitment ? new Fr(BigInt(commitment)) : Fr.ZERO,
-        fromClaimable ? BigInt(fromClaimable) : 0n,
-        untilClaimable ? BigInt(untilClaimable) : BigInt(Math.floor(Date.now() / 1000) + 86400),
-        registryAddress ? AztecAddress.fromString(registryAddress) : AztecAddress.ZERO,
-        senderHash ? new Fr(BigInt(senderHash)) : Fr.ZERO,
-        resolvedPaylinkType,
       )
-
-      // Store paylink record for refund tracking
-      if (paylinkSecret && l1SenderAddress) {
-        relayerState.addPaylink({
-          id: jobId,
-          paylinkAddress: recipient,
-          paylinkSecret,
-          paylinkType: resolvedPaylinkType,
-          constructorArgs: JSON.stringify({
-            paylinkAmount,
-            commitment,
-            paylinkToken,
-            registryAddress,
-            fromClaimable,
-            untilClaimable,
-            senderHash,
-          }),
-          untilClaimable: Number(untilClaimable),
-          fromClaimable: Number(fromClaimable),
-          amount: String(paylinkAmount),
-          l1SenderAddress,
-          senderHash: senderHash || "",
-          tokenAddress: paylinkToken,
-          bridgeAddress: (await injectedBridgeService.getBridgeAddress()).toString(),
-          l1ChainId: String(L1_CHAIN_ID),
-          portalAddress: PORTAL_ADDRESS,
-          claimBlockNumber: result.claimReceipt.blockNumber,
-          status: "active",
-          createdAt: Date.now(),
-        })
-      }
 
       return {
         sweepTxHash: result.sweep.txHash,
@@ -423,7 +239,6 @@ export function createApp(
     }
 
     withdrawQueue.addJob(job)
-    relayerState.addJob(job)
 
     withdrawQueue.enqueue(jobId, async () => {
       const txHash = await injectedBridgeService.withdrawFromL1({
@@ -455,62 +270,6 @@ export function createApp(
     res.json(jobResponse(job))
   })
 
-  // ── Paylink Endpoints ─────────────────────────────────────────────────────
-
-  /**
-   * GET /paylinks
-   * List all tracked paylinks with status.
-   */
-  app.get("/paylinks", (_req: Request, res: Response) => {
-    res.json(relayerState.listPaylinks())
-  })
-
-  /**
-   * GET /paylinks/:address
-   * Get a single paylink by address.
-   */
-  app.get("/paylinks/:address", (req: Request, res: Response) => {
-    const record = relayerState.getPaylink(req.params.address as string)
-    if (!record) {
-      res.status(404).json({ error: "Paylink not found" })
-      return
-    }
-    res.json(record)
-  })
-
-  /**
-   * POST /paylinks/:address/refund
-   * Manually trigger a refund for a specific paylink.
-   */
-  app.post("/paylinks/:address/refund", async (req: Request, res: Response) => {
-    if (!refundScheduler) {
-      res.status(503).json({ error: "Refund scheduler not configured" })
-      return
-    }
-
-    const record = relayerState.getPaylink(req.params.address as string)
-    if (!record) {
-      res.status(404).json({ error: "Paylink not found" })
-      return
-    }
-    if (record.status !== "active" && record.status !== "failed") {
-      res.status(400).json({ error: `Cannot refund paylink with status: ${record.status}` })
-      return
-    }
-
-    res.json({ status: "refund_queued", paylinkAddress: record.paylinkAddress })
-
-    // Process asynchronously
-    // The refund scheduler's processRefund is private, so we trigger a manual tick
-    // by temporarily updating the record to re-trigger
-    relayerState.updatePaylink(record.paylinkAddress, { status: "active" })
-  })
-
-  // Start refund scheduler if configured
-  if (refundScheduler) {
-    refundScheduler.start()
-  }
-
   return app
 }
 
@@ -521,62 +280,32 @@ async function main() {
   console.log("Bridge Relayer Server")
   console.log("=".repeat(60))
 
-  let relayerResult: Awaited<ReturnType<typeof createRelayerBackend>> | undefined
+  if (!RELAYER_PRIVATE_KEY) throw new Error("RELAYER_PRIVATE_KEY env var is required")
+  if (!PORTAL_ADDRESS) throw new Error("PORTAL_ADDRESS env var is required")
+  if (!L1_TOKEN_ADDRESS) throw new Error("L1_TOKEN_ADDRESS env var is required")
+  if (!POLICY_ADDRESS) throw new Error("POLICY_ADDRESS env var is required")
 
-  try {
-    if (!RELAYER_PRIVATE_KEY) throw new Error("RELAYER_PRIVATE_KEY env var is required")
-    if (!PORTAL_ADDRESS) throw new Error("PORTAL_ADDRESS env var is required")
-    if (!L1_TOKEN_ADDRESS) throw new Error("L1_TOKEN_ADDRESS env var is required")
-    if (!POLICY_ADDRESS) throw new Error("POLICY_ADDRESS env var is required")
-
-    relayerResult = await createRelayerBackend({
-      aztecNodeUrl: AZTEC_NODE_URL,
-      relayerPrivateKey: RELAYER_PRIVATE_KEY,
-      l1RpcUrl: L1_RPC_URL,
-      l1ChainId: L1_CHAIN_ID,
-      l1Chain: foundry,
-      policyAddress: POLICY_ADDRESS,
-      portalAddress: PORTAL_ADDRESS,
-      tokenAddress: L1_TOKEN_ADDRESS,
-      l2BridgeAddress: L2_BRIDGE_ADDRESS,
-      l2TokenAddress: L2_TOKEN_ADDRESS,
-      l2TimeoutSeconds: 2400,
-      isSandbox: IS_SANDBOX,
-    })
-  } catch (err) {
-    console.warn(`[startup] BridgeService init failed: ${err}`)
-    process.exit(1)
-  }
-
-  const { bridgeService, backend, adminAccount, sponsoredFeePaymentMethod, contractService } =
-    relayerResult
+  const { bridgeService } = await createRelayerBackend({
+    aztecNodeUrl: AZTEC_NODE_URL,
+    relayerPrivateKey: RELAYER_PRIVATE_KEY,
+    l1RpcUrl: L1_RPC_URL,
+    l1ChainId: L1_CHAIN_ID,
+    l1Chain: foundry,
+    policyAddress: POLICY_ADDRESS,
+    portalAddress: PORTAL_ADDRESS,
+    tokenAddress: L1_TOKEN_ADDRESS,
+    l2BridgeAddress: L2_BRIDGE_ADDRESS,
+    l2TokenAddress: L2_TOKEN_ADDRESS,
+    l2TimeoutSeconds: 2400,
+    isSandbox: IS_SANDBOX,
+  })
 
   console.log(`BridgeService initialized`)
   console.log(`  Portal: ${PORTAL_ADDRESS}`)
   console.log(`  Token: ${L1_TOKEN_ADDRESS}`)
   console.log(`  Sandbox: ${IS_SANDBOX}`)
 
-  // Set up refund system
-  let refundScheduler: RefundScheduler | undefined
-  if (L2_BRIDGE_ADDRESS && L2_TOKEN_ADDRESS) {
-    const { AztecAddress: AztecAddr } = await import("@aztec/aztec.js/addresses")
-    const l2Refunder = new L2Refunder(
-      backend,
-      adminAccount,
-      contractService,
-      {
-        tokenAddress: AztecAddr.fromString(L2_TOKEN_ADDRESS),
-        bridgeAddress: AztecAddr.fromString(L2_BRIDGE_ADDRESS),
-      },
-      sponsoredFeePaymentMethod,
-    )
-    refundScheduler = new RefundScheduler(l2Refunder, bridgeService)
-    console.log("  Refund scheduler: enabled")
-  } else {
-    console.log("  Refund scheduler: disabled (L2_BRIDGE_ADDRESS or L2_TOKEN_ADDRESS not set)")
-  }
-
-  const app = createApp(bridgeService, undefined, undefined, refundScheduler)
+  const app = createApp(bridgeService)
 
   app.listen(PORT, () => {
     console.log(`\nServer listening on http://localhost:${PORT}`)
@@ -588,9 +317,6 @@ async function main() {
     console.log(`  GET  /sweep/:jobId         - Poll sweep job`)
     console.log(`  POST /withdraw             - Queue L2→L1 withdrawal job`)
     console.log(`  GET  /withdraw/:jobId      - Poll withdrawal job`)
-    console.log(`  GET  /paylinks             - List tracked paylinks`)
-    console.log(`  GET  /paylinks/:address    - Get paylink details`)
-    console.log(`  POST /paylinks/:address/refund - Manual refund trigger`)
     console.log("\nPress Ctrl+C to stop\n")
   })
 }

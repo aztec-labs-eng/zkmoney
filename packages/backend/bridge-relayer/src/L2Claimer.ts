@@ -18,13 +18,12 @@ import {
   L2Actor,
 } from "@aztec/aztec.js/messaging"
 import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge"
-import { ObsidionTokenBridgeContract, type ContractName } from "@obsidion/sdk"
+import { ObsidionTokenBridgeContract } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { sendEmptyTxs } from "@obsidion/sdk"
 import type { BaseAccount } from "@aztec/aztec.js/account"
-import type { FieldLike } from "@aztec/aztec.js/abi"
 
 /**
  * Configuration for L2Claimer
@@ -60,8 +59,6 @@ export interface ClaimParams {
   messageLeafIndex: bigint
   /** Recipient hash from L1 sweep (used to compute message hash) */
   recipientHash: `0x${string}`
-  /** Sender hash from L1 sweep (used to compute message hash) */
-  senderHash: FieldLike
 }
 
 /**
@@ -170,112 +167,12 @@ export class L2Claimer {
   /**
    * Claim bridged tokens to a private balance
    *
-   * The new claim_private signature requires token/portal/l1_chain_id to be
-   * passed in (they're verified via enqueued public call against stored config).
-   *
    * @param params - Claim parameters
    * @param feePaymentMethod - Optional fee payment method
    * @returns Transaction receipt
    */
-  async claimPrivate(
-    params: ClaimParams,
-    commitment: FieldLike,
-    fromClaimable: bigint,
-    untilClaimable: bigint,
-    registryAddress: AztecAddress,
-    senderHash: FieldLike,
-    paylinkType: ContractName = "paylinkEmail",
-    feePaymentMethod?: FeePaymentMethod,
-  ): Promise<TxReceipt> {
-    console.log("\n" + "=".repeat(60))
-    console.log("[claimPrivate] Starting L2 claim")
-    console.log("=".repeat(60))
-    console.log("[claimPrivate] Params:")
-    console.log(`  recipient:        ${params.recipient.toString()}`)
-    console.log(`  amount:           ${params.amount}`)
-    console.log(`  derivationIndex:  ${params.derivationIndex}`)
-    console.log(`  messageLeafIndex: ${params.messageLeafIndex}`)
-    console.log(`  recipientHash:    ${params.recipientHash}`)
-    console.log("[claimPrivate] Config:")
-    console.log(`  bridgeAddress:    ${this.config.bridgeAddress.toString()}`)
-    console.log(`  tokenAddress:     ${this.config.tokenAddress.toString()}`)
-    console.log(`  portalAddress:    ${this.config.portalAddress}`)
-    console.log(`  l1ChainId:        ${this.config.l1ChainId}`)
-    console.log("[claimPrivate] Extra args:")
-    console.log(`  commitment:       ${commitment}`)
-    console.log(`  fromClaimable:    ${fromClaimable}`)
-    console.log(`  untilClaimable:   ${untilClaimable}`)
-    console.log(`  registryAddress:  ${registryAddress.toString()}`)
-    console.log(`  paylinkType:      ${paylinkType}`)
-
-    // Wait for message to be consumable
-    await this.waitForMessageConsumable(params)
-
-    // Get bridge contract
-    console.log("[claimPrivate] Getting bridge contract...")
-    const bridge = await this.getBridgeContract()
-    console.log(`[claimPrivate] Bridge contract at: ${bridge.address.toString()}`)
-
-    // Build send options
-    const sendOptions = {
-      from: this.adminAccount.getAddress(),
-      fee: feePaymentMethod ? { paymentMethod: feePaymentMethod } : undefined,
-    }
-    console.log(`[claimPrivate] Sender (admin): ${this.adminAccount.getAddress().toString()}`)
-
-    // Route to correct claim function based on paylink type
-    console.log(
-      `[claimPrivate] Building claim_private_${
-        paylinkType === "l1TwitterTLS" ? "twitter" : "email"
-      } interaction...`,
-    )
-
-    const commonArgs = [
-      this.config.tokenAddress,
-      EthAddress.fromString(this.config.portalAddress),
-      new Fr(this.config.l1ChainId),
-      params.recipient,
-      params.amount,
-      params.derivationIndex,
-      new Fr(params.messageLeafIndex),
-      commitment,
-      fromClaimable,
-      untilClaimable,
-    ] as const
-
-    let interaction
-    if (paylinkType === "l1TwitterTLS") {
-      interaction = bridge.methods.claim_private_twitter(...commonArgs, senderHash)
-    } else if (paylinkType === "paylinkEmail") {
-      interaction = bridge.methods.claim_private_paylink_email(...commonArgs, senderHash)
-    } else {
-      // Legacy l1SendToEmail
-      interaction = bridge.methods.claim_private_email(...commonArgs, registryAddress, senderHash)
-    }
-
-    console.log("[claimPrivate] Sending transaction...")
-    try {
-      const tx = await interaction.send(sendOptions)
-      console.log(`[claimPrivate] Transaction sent: ${tx.txHash.toString()}`)
-      console.log("[claimPrivate] Waiting for receipt...")
-      this.logger.info(`Claim successful: ${tx.txHash.toString()}`)
-      return tx
-    } catch (err) {
-      console.error("[claimPrivate] Transaction FAILED:")
-      console.error(err)
-      throw err
-    }
-  }
-
-  /**
-   * Claim bridged tokens to a public balance
-   *
-   * @param params - Claim parameters
-   * @param feePaymentMethod - Optional fee payment method
-   * @returns Transaction receipt
-   */
-  async claimPublic(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
-    this.logger.info(`Claiming ${params.amount} tokens to public balance`)
+  async claimPrivate(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
+    this.logger.info(`Claiming ${params.amount} tokens to private balance`)
     this.logger.info(`  Recipient: ${params.recipient.toString()}`)
     this.logger.info(`  Derivation index: ${params.derivationIndex}`)
     this.logger.info(`  Message leaf index: ${params.messageLeafIndex}`)
@@ -294,7 +191,7 @@ export class L2Claimer {
 
     // Execute claim
     const tx = await bridge.methods
-      .claim_public(
+      .claim_private(
         params.recipient,
         params.amount,
         params.derivationIndex,
