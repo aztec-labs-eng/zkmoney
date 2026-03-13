@@ -119,8 +119,8 @@ token: {
     /** drip_to_private(amount: integer) */
     drip_to_private: ((amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** exit_to_l1_private(l1_recipient: struct, amount: integer, authwit_nonce: field) */
-    exit_to_l1_private: ((l1_recipient: EthAddressLike, amount: (bigint | number), authwit_nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** exit_to_l1_private(l1_recipient: struct, amount: integer, authwit_nonce: field, note_randomness: field) */
+    exit_to_l1_private: ((l1_recipient: EthAddressLike, amount: (bigint | number), authwit_nonce: FieldLike, note_randomness: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** get_admin() */
     get_admin: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

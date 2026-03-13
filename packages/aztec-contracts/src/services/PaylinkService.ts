@@ -167,6 +167,7 @@ export class PaylinkService extends ServiceBase {
       amount,
       escrowAnchorHash,
       noteRandomness,
+      senderNoteRandomness: noteRandomness,
     })
     const tokenCapsule = new Capsule(tokenAddress, noteRandomness, result.capsuleData)
 

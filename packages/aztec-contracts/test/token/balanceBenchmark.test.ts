@@ -4,12 +4,11 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { Contract } from "@aztec/aztec.js/contracts"
 import { createLogger } from "@aztec/foundation/log"
 import { AztecIndexedDBStore } from "@aztec/kv-store/indexeddb"
 import { deriveKeys } from "@aztec/stdlib/keys"
 
-import { TokenService, TokenBridgeService, ContractService } from "../../src/index.js"
+import { TokenService, TokenBridgeService } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { AttestedLedger, PRIVATE_BALANCES_SLOT } from "../../src/attestedLedger/attestedLedger.js"
 import { PxeDataSource } from "../../src/attestedLedger/dataSource.js"
@@ -33,7 +32,6 @@ const logger = createLogger("test:balance-benchmark")
 describe("Balance method performance comparison", () => {
   let wallet: ObsidionWalletTest
   let tokenService: TokenService
-  let contractService: ContractService
   let realLedger: AttestedLedger
   let tokenAddress: AztecAddress
 
@@ -54,8 +52,6 @@ describe("Balance method performance comparison", () => {
     deployerAccount = primary.accounts[0]
     recipientAccount = primary.accounts[SENDER_ACCOUNT_INDEX]
     deployerSecretKey = primary.secretKeys[0]
-    contractService = primary.contractService
-
     // --- P256 signer + key derivation ---
     p256Provider = await createMockAssertionProvider()
     p256Signer = p256Provider.signer
@@ -90,10 +86,7 @@ describe("Balance method performance comparison", () => {
     })
     tokenAddress = tokenContract.address
 
-    const bridgeArtifact = await contractService.getArtifactForContract("obsidionTokenBridge")
-    const bridgeContract = Contract.at(bridge.address, bridgeArtifact, wallet)
-    const bridgeSendOpts = await wallet.getDefaultSendOptions(deployerAccount.getAddress())
-    await bridgeContract.methods.set_token(tokenContract.address).send(bridgeSendOpts)
+    await bridgeService.setToken(tokenContract.address, { userAccount: deployerAccount })
 
     // --- Create many notes via drips ---
     // Each drip creates an independent mint note that won't be consumed.

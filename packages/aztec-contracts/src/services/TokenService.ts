@@ -159,6 +159,24 @@ export class TokenService extends ServiceContractBase {
     return this.tokenInfo
   }
 
+  /**
+   * Build a capsule for burn_private (exit to L1).
+   * Same 16-field format as transfer capsule, with recipient fields zeroed.
+   */
+  public async buildBurnCapsule(args: {
+    amount: bigint
+    noteRandomness: Fr
+  }): Promise<{ capsuleData: Fr[]; noteRandomness: Fr }> {
+    const capsuleData = await this.attestedLedger.buildTransferCapsule({
+      noteHashInner: Fr.ZERO,
+      amount: args.amount,
+      noteRandomness: args.noteRandomness,
+      senderNoteRandomness: args.noteRandomness,
+      l1BlockNumber: 0n,
+    })
+    return { capsuleData, noteRandomness: args.noteRandomness }
+  }
+
   // ============================================================
   // PUBLIC WRITE OPERATIONS
   // ============================================================
@@ -188,6 +206,7 @@ export class TokenService extends ServiceContractBase {
       noteHashInner: Fr.ZERO, // TODO: precompute via computeUintNoteHashInner
       amount: rawAmount,
       noteRandomness,
+      senderNoteRandomness: noteRandomness,
       l1BlockNumber: 0n, // TODO: fetch from L1
     })
     const transferCapsule = new Capsule(tokenAddress, noteRandomness, capsuleData)
@@ -391,6 +410,28 @@ export class TokenService extends ServiceContractBase {
     const authwit = await this.wallet.createAuthWit(sender, {
       caller: contractAddress,
       call: await transferCall.getFunctionCall(),
+    })
+
+    return authwit
+  }
+
+  /**
+   * Construct an authwit for a caller to burn_private from a given address.
+   * Used by TokenBridgeService for exit_to_l1_private (bridge calls burn_private on behalf of user).
+   */
+  public async constructBurnCallAuthwit(
+    from: AztecAddress,
+    amount: bigint,
+    caller: AztecAddress,
+    noteRandomness: Fr,
+  ): Promise<AuthWitness> {
+    const tokenContract = await this.requireTokenContract()
+
+    const burnCall = tokenContract.methods.burn_private(from, amount, 0, noteRandomness)
+
+    const authwit = await this.wallet.createAuthWit(from, {
+      caller,
+      call: await burnCall.getFunctionCall(),
     })
 
     return authwit

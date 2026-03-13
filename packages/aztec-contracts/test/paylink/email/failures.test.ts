@@ -35,7 +35,6 @@ import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
-import { Contract } from "@aztec/aztec.js/contracts"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { EmailRegistryService } from "../../../src/services/EmailRegistryService"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -147,10 +146,7 @@ describe("PaylinkEmail: failure cases", () => {
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
 
     // Set token on bridge
-    const bridgeArtifact = await contractService.getArtifactForContract("obsidionTokenBridge")
-    const bridgeContract = Contract.at(bridge.address, bridgeArtifact, wallet)
-    const bridgeSendOpts = await wallet.getDefaultSendOptions(senderAccount.getAddress())
-    await bridgeContract.methods.set_token(tokenContract.address).send(bridgeSendOpts)
+    await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
 
     // Deploy email registry
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])

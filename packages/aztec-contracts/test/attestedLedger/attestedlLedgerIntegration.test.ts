@@ -759,12 +759,18 @@ describe("AttestedLedger integration (on-chain)", () => {
   it(
     "un-annotated note is excluded from balance",
     async () => {
+      // Use sender PXE: the minted note has no RecipientEvent on-chain.
+      // Set senderKeyHash to the fresh provider's key so the consistency
+      // check rejects SenderEvents signed with the original test signer.
       const freshStore = await AztecIndexedDBStore.open(logger, "fresh-ledger", true)
       try {
-        const noteSource = new PxeDataSource(recipientWallet.pxe, recipientWallet.pxe.noteStore)
-        const ledger = new AttestedLedger(freshStore, noteSource, await createMockAssertionProvider(), {
-          scope: recipientAddress,
+        const freshProvider = await createMockAssertionProvider()
+        const freshKeyHash = await computeSenderKeyHash(freshProvider.signer.publicKey)
+        const noteSource = new PxeDataSource(senderWallet.pxe, senderWallet.pxe.noteStore)
+        const ledger = new AttestedLedger(freshStore, noteSource, freshProvider, {
+          scope: senderAddress,
           token: token.address,
+          senderKeyHash: freshKeyHash.toString(),
         })
 
         const balances = await ledger.computeBalances()
@@ -821,7 +827,7 @@ describe("AttestedLedger integration (on-chain)", () => {
               decoded: tampered,
               meta: { txHash: validSenderEvent.meta.txHash },
             }),
-          ).rejects.toThrow("Assertion signature verification failed")
+          ).rejects.toThrow("SenderEvent assertion signature verification failed")
         } finally {
           await failStore.delete()
         }

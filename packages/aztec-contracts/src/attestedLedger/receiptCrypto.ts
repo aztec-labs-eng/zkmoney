@@ -260,9 +260,6 @@ export function isSentinelSenderEvent(decoded: DecodedSenderEvent): boolean {
   return decoded.senderPubKey.every((b) => b === 0)
 }
 
-/** @deprecated Use isSentinelSenderEvent instead */
-export const isSentinelSenderChangeEvent = isSentinelSenderEvent
-
 // ---------------------------------------------------------------------------
 // Merged transfer capsule (16 fields)
 // ---------------------------------------------------------------------------

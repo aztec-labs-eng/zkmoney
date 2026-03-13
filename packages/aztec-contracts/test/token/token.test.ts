@@ -14,9 +14,7 @@ import { readFieldCompressedString } from "@aztec/aztec.js/utils"
 import { shouldProfile } from "../utils/testFlags.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TokenBridgeService } from "../../src/services/TokenBridgeService.js"
-import { ContractService } from "../../src/services/contractService/index.js"
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import { Contract } from "@aztec/aztec.js/contracts"
 import { createMockAttestedLedger } from "../utils/mockAttestedLedger.js"
 
 const profile = shouldProfile()
@@ -31,7 +29,6 @@ describe("TokenService (ObsidionToken)", () => {
   let deployerAccount: BaseAccount
   let recipientAccount: BaseAccount
 
-  let contractService: ContractService
   let tokenContract: ObsidionTokenContract
   let tokenDecimals: number
 
@@ -43,10 +40,8 @@ describe("TokenService (ObsidionToken)", () => {
     const {
       wallet: _wallet,
       accounts: _accounts,
-      contractService: _contractService,
       sponsoredFeePaymentMethod: _sponsoredFeePaymentMethod,
     } = await setupTest(false)
-    contractService = _contractService
 
     wallet = _wallet
     deployerAccount = _accounts[0]
@@ -77,11 +72,8 @@ describe("TokenService (ObsidionToken)", () => {
     expect(tokenContract.address).toBeDefined()
     console.log("tokenAddress:", tokenContract.address.toString())
 
-    // Set token on bridge via direct contract interaction
-    const bridgeArtifact = await contractService.getArtifactForContract("obsidionTokenBridge")
-    const bridgeContract = Contract.at(bridge.address, bridgeArtifact, wallet)
-    const sendOpts = await wallet.getDefaultSendOptions(deployerAccount.getAddress())
-    await bridgeContract.methods.set_token(tokenContract.address).send(sendOpts)
+    // Set token on bridge
+    await bridgeService.setToken(tokenService.tokenAddress, { userAccount: deployerAccount })
 
     tokenDecimals = 9
   })

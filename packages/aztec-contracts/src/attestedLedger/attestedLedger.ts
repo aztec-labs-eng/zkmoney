@@ -1014,6 +1014,13 @@ export class AttestedLedger {
     if (!this.noteSource.getBlockNumber) return
     if (!this.opts.scope || !this.opts.token) return
 
+    // Fetch notes first — this triggers PXE contract sync (syncContractNotes)
+    // which downloads the latest blocks and discovers new notes/events.
+    // We must call getBlockNumber AFTER fetchNotes so the block number
+    // reflects the post-sync state; otherwise notes in newly synced blocks
+    // would be filtered out by the toBlock bound.
+    const allNotes = await this.fetchNotes()
+
     const currentBlock = await this.noteSource.getBlockNumber()
     const lastBlock = (await this.lastAnnotatedBlock.getAsync()) ?? 0
 
@@ -1023,8 +1030,7 @@ export class AttestedLedger {
     const toBlock = currentBlock
     const scopes = [this.opts.scope]
 
-    // Fetch all active notes and find unannotated ones in the new block range
-    const allNotes = await this.fetchNotes()
+    // Find unannotated active notes in the new block range
     const unannotated: NoteFacts[] = []
     for (const note of allNotes) {
       if (note.status !== NoteLiveness.Active) continue
@@ -1039,12 +1045,15 @@ export class AttestedLedger {
       return
     }
 
-    // Fetch all RecipientEvents and SenderEvents in parallel (2 PXE queries total)
+    // Fetch all RecipientEvents and SenderEvents in parallel (2 PXE queries total).
+    // PXE getPrivateEvents uses half-open intervals [fromBlock, toBlock), so we
+    // pass toBlock + 1 to include events at exactly toBlock.
+    const eventToBlock = toBlock + 1
     const recipientEventsPromise = this.noteSource.getRecipientEvents
       ? this.noteSource.getRecipientEvents({
           contractAddress: this.opts.token,
           fromBlock,
-          toBlock,
+          toBlock: eventToBlock,
           scopes,
         })
       : Promise.resolve([] as DecodedRecipientEvent[])
@@ -1053,7 +1062,7 @@ export class AttestedLedger {
       ? this.noteSource.getSenderEvents({
           contractAddress: this.opts.token,
           fromBlock,
-          toBlock,
+          toBlock: eventToBlock,
           scopes,
         })
       : Promise.resolve([])
@@ -1121,7 +1130,7 @@ export class AttestedLedger {
       try {
         await this.markChangeNoteAuthoritativeBySenderEvent({ decoded, meta })
       } catch {
-        // Skip events that fail verification
+        // Skip sender events that fail matching
       }
     }
 

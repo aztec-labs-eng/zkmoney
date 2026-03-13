@@ -6,7 +6,6 @@ interface NoteStore {
   getNotes(filter: Record<string, unknown>, jobId: string): Promise<NoteDao[]>
 }
 
-
 import type { PXE } from "@aztec/pxe/client/lazy"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { BlockNumber } from "@aztec/foundation/branded-types"
@@ -209,17 +208,6 @@ export class PxeDataSource implements NoteLogSource {
     return events.map((e) => decodeRecipientEventFromFields(e.packedEvent))
   }
 
-  /** @deprecated Use getRecipientEvent instead */
-  async getReceiptEvent(opts: {
-    noteHashInner: Fr
-    contractAddress: AztecAddress
-    fromBlock: number
-    toBlock: number
-    scopes: AztecAddress[]
-  }): Promise<DecodedRecipientEvent | undefined> {
-    return this.getRecipientEvent(opts)
-  }
-
   /**
    * Fetch and decode all `SenderEvent`s in the given block range,
    * encrypted to the sender (scoped addresses).
@@ -252,16 +240,6 @@ export class PxeDataSource implements NoteLogSource {
         },
       }))
       .filter((e) => !isSentinelSenderEvent(e.decoded))
-  }
-
-  /** @deprecated Use getSenderEvents instead */
-  async getSenderChangeEvents(opts: {
-    contractAddress: AztecAddress
-    fromBlock: number
-    toBlock: number
-    scopes: AztecAddress[]
-  }) {
-    return this.getSenderEvents(opts)
   }
 
   async getBlockNumber(): Promise<number> {
@@ -360,23 +338,10 @@ export class FakeDataSource implements NoteLogSource {
     this.senderEventsList.push(event)
   }
 
-  /** @deprecated Use addSenderEvent instead */
-  addSenderChangeEvent(event: {
-    decoded: DecodedSenderEvent
-    meta: { txHash: string; l2BlockNumber: number }
-  }): void {
-    this.addSenderEvent(event)
-  }
-
   async getSenderEvents(): Promise<
     Array<{ decoded: DecodedSenderEvent; meta: { txHash: string; l2BlockNumber: number } }>
   > {
     return [...this.senderEventsList]
-  }
-
-  /** @deprecated Use getSenderEvents instead */
-  async getSenderChangeEvents() {
-    return this.getSenderEvents()
   }
 
   nullifyNote(siloedNullifier: string): void {

@@ -183,13 +183,39 @@ pub contract ObsidionToken {
     }
 
     /// Burn tokens from a private balance.
+    /// Emits a SenderEvent for the change note (if any), mirroring transfer_private_to_private.
+    /// `note_randomness` is the capsule slot key and change-note randomness.
     #[external("private")]
-    fn burn_private(from: AztecAddress, amount: u128, _nonce: Field) {
-        _validate_from_private::<3>(self.context, from);
+    fn burn_private(from: AztecAddress, amount: u128, _nonce: Field, note_randomness: Field) {
+        _validate_from_private::<4>(self.context, from);
 
-        self.internal._decrease_private_balance(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES);
+        self.internal._decrease_private_balance_with_change_randomness(from, amount, INITIAL_TRANSFER_CALL_MAX_NOTES, note_randomness);
 
-        // TODO: mint logs for sender change note
+        // Load merged capsule (same 16-field layout as transfer; recipient fields zeroed).
+        let data: [Field; 16] = unsafe {
+            let opt: Option<[Field; 16]> = capsules::load(self.address, note_randomness);
+            assert(opt.is_some(), "missing burn capsule");
+            opt.unwrap()
+        };
+
+        // Emit sender event for change note
+        let sender_event = SenderEvent {
+            recipient_note_hash_inner: data[0],
+            transfer_amount: data[1],
+            note_randomness: data[3],
+            sender_tpk_m_hash: data[4],
+            l1_block_number: data[5],
+            crypto_a: data[11],
+            crypto_b: data[12],
+            crypto_c: data[13],
+            crypto_d: data[14],
+            crypto_e: data[15],
+        };
+
+        self.emit(sender_event).deliver_to(from, MessageDelivery.ONCHAIN_UNCONSTRAINED);
+
+        // Safety: best-effort cleanup to prevent accidental reuse.
+        unsafe { capsules::delete(self.address, note_randomness) };
     }
 
     /** ==========================================================
@@ -243,15 +269,6 @@ pub contract ObsidionToken {
     ) {
         debug_log_format("[INCREASE_W_RAND] to: {}, amount: {}, randomness: {}", [to.to_field(), amount as Field, randomness]);
         self.storage.private_balances.at(to).add_with_randomness(amount, randomness);
-    }
-
-    #[internal("private")]
-    fn _decrease_private_balance(account: AztecAddress, amount: u128, max_notes: u32) {
-        let subtracted = self.storage.private_balances.at(account).try_sub(amount, max_notes);
-        assert(subtracted >= amount, "Balance too low");
-
-        let change = subtracted - amount;
-        self.storage.private_balances.at(account).add(change).deliver(MessageDelivery.ONCHAIN_CONSTRAINED);
     }
 
     /// Like `_decrease_private_balance` but creates the change note with caller-provided

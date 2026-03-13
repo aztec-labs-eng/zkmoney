@@ -26,14 +26,13 @@ import { deriveKeys } from "@aztec/stdlib/keys"
 import { type BaseAccount } from "@aztec/aztec.js/account"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
-import { Contract } from "@aztec/aztec.js/contracts"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 
 import { type ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { PxeDataSource } from "../../src/attestedLedger/dataSource.js"
-import { AttestedLedger } from "../../src/attestedLedger/attestedLedger.js"
+import { AttestedLedger, PRIVATE_BALANCES_SLOT } from "../../src/attestedLedger/attestedLedger.js"
 import {
   AuthoritativeStatus,
   NoteLiveness,
@@ -94,7 +93,6 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
   let senderAccount: BaseAccount
   let deployerAccount: BaseAccount
   let senderSecretKey: Fr
-  let senderFee: SponsoredFeePaymentMethod
   let node: AztecNode
 
   // Receiver PXE (claimer)
@@ -150,7 +148,6 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
     deployerAccount = primary.accounts[DEFAULT_ACCOUNT_INDEX]!
     senderAccount = primary.accounts[SENDER_ACCOUNT_INDEX]!
     senderSecretKey = primary.secretKeys[SENDER_ACCOUNT_INDEX]!
-    senderFee = primary.sponsoredFeePaymentMethod
     node = primary.node
     contractService = primary.contractService
 
@@ -192,7 +189,12 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
     jwt = _jwt
 
     // --- Deploy token via bridge (so bridge is minter) ---
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC", createMockAttestedLedger())
+    tokenService = await TokenService.create(
+      wallet,
+      senderAccount,
+      "USDC",
+      createMockAttestedLedger(),
+    )
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
     const bridge = await bridgeService.deployBridge(
@@ -209,10 +211,7 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
     tokenAddress = tokenContract.address
 
     // Set token on bridge
-    const bridgeArtifact = await contractService.getArtifactForContract("obsidionTokenBridge")
-    const bridgeContract = Contract.at(bridge.address, bridgeArtifact, wallet)
-    const bridgeSendOpts = await wallet.getDefaultSendOptions(senderAccount.getAddress())
-    await bridgeContract.methods.set_token(tokenAddress).send(bridgeSendOpts)
+    await bridgeService.setToken(tokenAddress, { userAccount: senderAccount })
 
     // --- Deploy email registry ---
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
@@ -246,7 +245,7 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
     // --- Sender AttestedLedger ---
     senderLedger = new AttestedLedger(
       senderStore,
-      new PxeDataSource(wallet.pxe, wallet.pxe.noteStore),
+      new PxeDataSource(wallet.pxe, wallet.pxe.noteStore, PRIVATE_BALANCES_SLOT),
       senderProvider,
       {
         scope: senderAccount.getAddress(),
@@ -287,12 +286,17 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
 
     // --- Receiver services ---
     await receiverWallet.setAccounts([receiverAccount])
-    receiverTokenService = await TokenService.create(receiverWallet, receiverAccount, "USDC", createMockAttestedLedger())
+    receiverTokenService = await TokenService.create(
+      receiverWallet,
+      receiverAccount,
+      "USDC",
+      createMockAttestedLedger(),
+    )
 
-    // Receiver AttestedLedger (for claim capsule signing)
+    // Receiver AttestedLedger (for claim capsule signing + balance queries)
     receiverLedger = new AttestedLedger(
       receiverStore,
-      new PxeDataSource(receiverWallet.pxe, receiverWallet.pxe.noteStore),
+      new PxeDataSource(receiverWallet.pxe, receiverWallet.pxe.noteStore, PRIVATE_BALANCES_SLOT),
       receiverProvider,
       {
         scope: receiverAccount.getAddress(),
@@ -301,6 +305,8 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
         senderKeyHash: receiverKeyHash.toString(),
       },
     )
+
+    receiverTokenService.setAttestedLedger(receiverLedger)
 
     receiverPaylinkService = new PaylinkService(
       receiverWallet,
@@ -316,6 +322,19 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
       userAccount: senderAccount,
     })
     await dripTx.txPromise
+
+    // Wire real attested ledger into tokenService for getBalances()
+    tokenService.setAttestedLedger(senderLedger)
+
+    // Mark drip notes as authoritative deposits
+    const dripDataSource = new PxeDataSource(wallet.pxe, wallet.pxe.noteStore)
+    const dripNotes = await dripDataSource.getNotes({
+      token: tokenAddress,
+      scope: senderAccount.getAddress(),
+    })
+    for (const note of dripNotes.filter((n) => n.status === "active")) {
+      await senderLedger.markNoteAuthoritativeDeposit({ noteHashInner: note.noteHashInner })
+    }
 
     logger.info("Setup complete")
   }, 600_000)
@@ -339,8 +358,12 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
       amount: bigint
       ciphertext: Fr[]
     }
+    let senderBalanceBeforeDeposit: bigint
 
     beforeAll(async () => {
+      // Capture sender's attested balance before deposit
+      senderBalanceBeforeDeposit = (await tokenService.getBalances()).balance
+
       // --- Deposit via PaylinkService ---
       const commitment = await paylinkService.computeCommitmentHash(
         DEFAULT_CONTRACTS.paylinkEmail,
@@ -362,11 +385,25 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
       logger.info(`Deposit tx: ${paylinkParams.txHash}`)
     }, TIMEOUT)
 
-    // C1. Claim via PaylinkService and verify balance increase
+    // C0. Sender's attested balance drops by DEPOSIT_AMOUNT, change note annotated
     it(
-      "claimer receives tokens via PaylinkService.claimPaylink",
+      "sender attested balance reduces after deposit and change note is annotated",
       async () => {
-        const balanceBefore = await receiverTokenService.getPrivateBalance(receiverAccount)
+        const balanceAfter = await tokenService.getBalances()
+        logger.info(
+          `Sender balance: before=${senderBalanceBeforeDeposit} after=${balanceAfter.balance}`,
+        )
+
+        expect(balanceAfter.balance).toBe(senderBalanceBeforeDeposit - DEPOSIT_AMOUNT)
+      },
+      TIMEOUT,
+    )
+
+    // C1. Claim via PaylinkService and verify attested balance increase
+    it(
+      "claimer attested balance increases after claim",
+      async () => {
+        const balanceBefore = (await receiverTokenService.getBalances()).balance
 
         // Claim via PaylinkService — attestedLedger auto-resolves escrowAnchorHash
         const claimResult = await receiverPaylinkService.claimPaylink(
@@ -381,8 +418,8 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
         await claimResult.txHash
         await claimResult.txPromise
 
-        const balanceAfter = await receiverTokenService.getPrivateBalance(receiverAccount)
-        expect(balanceAfter).toBeGreaterThan(balanceBefore)
+        const balanceAfter = (await receiverTokenService.getBalances()).balance
+        expect(balanceAfter).toBe(balanceBefore + DEPOSIT_AMOUNT)
       },
       TIMEOUT,
     )
@@ -456,9 +493,9 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
     }, TIMEOUT)
 
     it(
-      "sender gets tokens back via refund_pre_claim",
+      "sender attested balance increases after refund_pre_claim",
       async () => {
-        const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
+        const balanceBefore = (await tokenService.getBalances()).balance
 
         const refundResult = await paylinkService.refundPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,
@@ -471,8 +508,8 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
         await refundResult.txHash
         await refundResult.txPromise
 
-        const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
-        expect(balanceAfter).toBeGreaterThan(balanceBefore)
+        const balanceAfter = (await tokenService.getBalances()).balance
+        expect(balanceAfter).toBe(balanceBefore + DEPOSIT_AMOUNT)
       },
       TIMEOUT,
     )
@@ -514,9 +551,9 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
     }, TIMEOUT)
 
     it(
-      "sender gets tokens back via refund_post_claim",
+      "sender attested balance increases after refund_post_claim",
       async () => {
-        const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
+        const balanceBefore = (await tokenService.getBalances()).balance
 
         const refundResult = await paylinkService.refundPaylink(
           DEFAULT_CONTRACTS.paylinkEmail,
@@ -529,8 +566,8 @@ describe("Paylink provenance integration — real contract (on-chain)", () => {
         await refundResult.txHash
         await refundResult.txPromise
 
-        const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
-        expect(balanceAfter).toBeGreaterThan(balanceBefore)
+        const balanceAfter = (await tokenService.getBalances()).balance
+        expect(balanceAfter).toBe(balanceBefore + DEPOSIT_AMOUNT)
       },
       TIMEOUT,
     )

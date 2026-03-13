@@ -153,8 +153,9 @@ pub contract ObsidionTokenBridge {
     // =========================================================================
 
     /// Burns tokens from the caller's private balance and emits an L2->L1 message.
+    /// `note_randomness` is forwarded to burn_private for change-note SenderEvent emission.
     #[external("private")]
-    fn exit_to_l1_private(l1_recipient: EthAddress, amount: u128, authwit_nonce: Field) {
+    fn exit_to_l1_private(l1_recipient: EthAddress, amount: u128, authwit_nonce: Field, note_randomness: Field) {
         let config = self.storage.config.read();
         let token = self.storage.token.read();
 
@@ -165,6 +166,7 @@ pub contract ObsidionTokenBridge {
             self.msg_sender(),
             amount,
             authwit_nonce,
+            note_randomness,
         ));
     }
 }

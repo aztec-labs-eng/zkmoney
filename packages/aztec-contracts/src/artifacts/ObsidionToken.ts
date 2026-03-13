@@ -153,8 +153,8 @@ admin: {
     /** balance_of_private(owner: struct) */
     balance_of_private: ((owner: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** burn_private(from: struct, amount: integer, _nonce: field) */
-    burn_private: ((from: AztecAddressLike, amount: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** burn_private(from: struct, amount: integer, _nonce: field, note_randomness: field) */
+    burn_private: ((from: AztecAddressLike, amount: (bigint | number), _nonce: FieldLike, note_randomness: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** constructor_with_minter(name: string, symbol: string, decimals: integer, minter: struct, admin: struct) */
     constructor_with_minter: ((name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike, admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

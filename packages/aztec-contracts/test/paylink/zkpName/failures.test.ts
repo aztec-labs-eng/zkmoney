@@ -29,7 +29,6 @@ import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { bundleNameProofFromFixture } from "../../fixtures/zkPassport/zkPassportFixtures"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
-import { Contract } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
@@ -84,10 +83,7 @@ describe("PaylinkZKPName: failure cases", () => {
     tokenArtifact = await contractService.getArtifactForContract("USDC")
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
 
-    const bridgeArtifact = await contractService.getArtifactForContract("obsidionTokenBridge")
-    const bridgeContract = Contract.at(bridge.address, bridgeArtifact, wallet)
-    const bridgeSendOpts = await wallet.getDefaultSendOptions(senderAccount.getAddress())
-    await bridgeContract.methods.set_token(tokenContract.address).send(bridgeSendOpts)
+    await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
 
     restorePatch = await patchAndCompilePaylink("paylink_zkp_name", {
       tokenAddress: token.toString(),
