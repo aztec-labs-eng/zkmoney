@@ -16,6 +16,8 @@ import {
 import { MergeSigner, MergeFPCService } from "./src/ObsidionFPC/index.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { logger } from "@obsidion/sdk"
+import { createPublicClient, http } from "viem"
+import { foundry } from "viem/chains"
 
 dotenv.config()
 
@@ -100,10 +102,19 @@ if (process.env.MERGE_FPC_PRIVATE_KEY && process.env.MERGE_FPC_ADDRESS) {
       ? new CoinGeckoPriceProvider(process.env.COIN_GECKO_API_KEY, mergeStaticProvider)
       : mergeStaticProvider
 
+  const l1PublicClient = createPublicClient({
+    chain: foundry,
+    transport: http(process.env.L1_RPC_URL || "http://localhost:8545"),
+  })
+
   const enrollmentClient = new EnrollmentPortalClient(
-    process.env.L1_RPC_URL || "http://localhost:8545",
+    l1PublicClient,
     (process.env.ENROLLMENT_PORTAL_ADDRESS || "0x0") as `0x${string}`,
   )
+
+  const mergeOperatorAddress = process.env.MERGE_FPC_OPERATOR_ADDRESS
+    ? AztecAddress.fromString(process.env.MERGE_FPC_OPERATOR_ADDRESS)
+    : mergeFpcAddress
 
   const mergeFPCService = new MergeFPCService(
     mergeSigner,
@@ -113,6 +124,7 @@ if (process.env.MERGE_FPC_PRIVATE_KEY && process.env.MERGE_FPC_ADDRESS) {
     mergeValiditySeconds,
     enrollmentClient,
     mergeGasBufferPercent,
+    mergeOperatorAddress,
   )
   app.use("/fees/api/fpc", createMergeFPCRouter(mergeFPCService))
   logger.log("MergeFPC routes enabled")

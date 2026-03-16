@@ -1,8 +1,8 @@
 import express, { Request, Response, Router } from "express"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { logger } from "@obsidion/sdk"
-import type { MergeFPCService } from "../ObsidionFPC/mergeFPCService.js"
-import type { SponsorRequest } from "../ObsidionFPC/types.js"
+import type { MergeFPCService } from "../ObsidionFPC/index.js"
+import type { SponsorRequest, UnifiedFeeRequest } from "../ObsidionFPC/types.js"
 
 /**
  * Create unified FPC routes for both sponsor and quote flows.
@@ -85,6 +85,38 @@ export function createMergeFPCRouter(service: MergeFPCService): Router {
     } catch (error: any) {
       logger.error("Error generating quote:", error)
       return res.status(500).json({
+        error: error.message,
+      })
+    }
+  })
+
+  /**
+   * POST /fees/api/fpc/fee
+   * Unified endpoint: sponsor if eligible, quote fallback on rate limit.
+   */
+  router.post("/fee", async (req: Request, res: Response) => {
+    try {
+      const request: UnifiedFeeRequest = req.body
+
+      if (!request.user || !request.acceptedAsset || !request.fjAmount) {
+        return res.status(400).json({
+          error: "Missing required fields: user, acceptedAsset, fjAmount",
+        })
+      }
+
+      const result = await service.getUnifiedFee(request)
+      return res.json(result)
+    } catch (error: any) {
+      logger.error("Error in unified fee endpoint:", error)
+
+      const statusCode =
+        error.message === "User not enrolled"
+          ? 404
+          : error.message === "Invalid P256 signature"
+            ? 401
+            : 500
+
+      return res.status(statusCode).json({
         error: error.message,
       })
     }

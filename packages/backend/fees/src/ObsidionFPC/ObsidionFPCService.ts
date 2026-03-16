@@ -6,7 +6,7 @@ import { createHash } from "crypto"
 import type { EnrollmentPortalClient } from "../appAttest/enrollmentPortalClient.js"
 import type { PriceProvider } from "../quoteService/priceProvider.js"
 import { ObsidionSigner, type QuoteParams } from "./ObsidionSigner.js"
-import type { SponsorResponse } from "./types.js"
+import type { SponsorResponse, UnifiedFeeRequest, UnifiedFeeResponse } from "./types.js"
 import type { QuoteResponse } from "../quoteService/quoteService.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GasSettings } from "@aztec/stdlib/gas"
@@ -33,6 +33,8 @@ export class ObsidionFPCService {
     private enrollmentClient: EnrollmentPortalClient,
     /** Gas buffer percentage for sponsor flow (default 10). */
     private gasBufferPercent: number = DEFAULT_GAS_BUFFER_PERCENT,
+    /** Operator address that receives token payments in quote flow. */
+    private operatorAddress: AztecAddress = fpcAddress,
   ) {}
 
   /**
@@ -165,6 +167,66 @@ export class ObsidionFPCService {
       aaPaymentAmount: aaPaymentAmount.toString(),
       validUntil: Number(validUntil),
       signature: signature.toString("hex"),
+    }
+  }
+
+  /**
+   * Unified fee endpoint: try sponsor if credentials present, fall back to quote
+   * on rate-limit exhaustion. Other sponsor errors propagate.
+   */
+  async getUnifiedFee(request: UnifiedFeeRequest): Promise<UnifiedFeeResponse> {
+    const hasSponsorCredentials =
+      request.userIdHash && request.tpkMHash && request.p256Signature && request.gasEstimate
+
+    if (hasSponsorCredentials) {
+      try {
+        const userIdHash = (request.userIdHash!.startsWith("0x")
+          ? request.userIdHash!
+          : `0x${request.userIdHash!}`) as `0x${string}`
+        const tpkMHash = (request.tpkMHash!.startsWith("0x")
+          ? request.tpkMHash!
+          : `0x${request.tpkMHash!}`) as `0x${string}`
+
+        const result = await this.approveSponsor(
+          userIdHash,
+          tpkMHash,
+          request.p256Signature!,
+          BigInt(request.gasEstimate!),
+          request.validUntil,
+        )
+
+        return {
+          flow: "sponsor",
+          signature: result.signature,
+          validUntil: result.validUntil,
+          txIndex: result.txIndex,
+          userIdHash: result.userIdHash,
+          maxFee: result.maxFee,
+        }
+      } catch (error: any) {
+        if (error.message === "Daily transaction limit exceeded") {
+          logger.log("Sponsor rate limit exceeded, falling back to quote flow")
+        } else {
+          throw error
+        }
+      }
+    }
+
+    // Quote fallback (or direct quote if no sponsor credentials)
+    const user = AztecAddress.fromString(request.user)
+    const acceptedAsset = AztecAddress.fromString(request.acceptedAsset)
+    const fjAmount = BigInt(request.fjAmount)
+
+    const quoteResult = await this.getQuote(user, acceptedAsset, fjAmount)
+
+    return {
+      flow: "quote",
+      acceptedAsset: quoteResult.acceptedAsset,
+      fjAmount: quoteResult.fjAmount,
+      aaPaymentAmount: quoteResult.aaPaymentAmount,
+      validUntil: quoteResult.validUntil,
+      signature: quoteResult.signature,
+      operatorAddress: this.operatorAddress.toString(),
     }
   }
 
