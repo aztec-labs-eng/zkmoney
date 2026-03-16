@@ -10,6 +10,8 @@ Standalone SQLite-based key-value store for Aztec PXE on React Native, implement
 This is **not a fork** of `@aztec/kv-store`. It's a standalone package that implements the
 `AztecAsyncKVStore` interface using OP-SQLite for React Native.
 
+Upstream reference (interface/types): `aztec-packages/yarn-project/kv-store/src/interfaces/store.ts`
+
 ---
 
 ## Usage
@@ -137,7 +139,6 @@ aztec-sqlite-store/
 │   ├── array.ts          # OPSqliteAztecArray
 │   ├── singleton.ts      # OPSqliteAztecSingleton
 │   ├── utils.ts          # Serialization helpers
-│   └── interfaces/       # Type definitions
 └── package.json
 ```
 
@@ -157,5 +158,5 @@ This package is standalone rather than a fork because:
 ## Known Limitations
 
 - `openCounter()` not yet implemented (throws error)
-- `transactionAsync()` currently executes callback without transaction wrapper
+- `transactionAsync()` currently executes callback without an actual SQLite transaction wrapper
 - `backupTo()` not implemented

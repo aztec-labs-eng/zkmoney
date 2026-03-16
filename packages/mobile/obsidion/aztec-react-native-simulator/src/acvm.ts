@@ -26,7 +26,9 @@ export class ACVMRNSimulator implements CircuitSimulator {
     artifact: NoirCompiledCircuitWithName,
     callback: ForeignCallHandler | undefined,
   ) {
-    // console.log('executeProtocolCircuit...');
+    if (input instanceof Promise) {
+      input = await input
+    }
     const t_total_start = performance.now()
 
     // Step 1: Convert WitnessMap to witness array (hex strings)
@@ -100,7 +102,7 @@ export class ACVMRNSimulator implements CircuitSimulator {
     __protocolExecTotalMs += durationMs || 0
     // eslint-disable-next-line no-console
     console.log(
-      `[Perf][WitnessGen] executeProtocolCircuit #${__protocolExecCount}: duration=${durationMs}ms, total=${__protocolExecTotalMs}ms`,
+      `[Perf][WitnessGen] executeProtocolCircuit #${__protocolExecCount}: ${__protocolExecTotalMs}ms`,
     )
 
     return {
@@ -215,7 +217,7 @@ export class ACVMRNSimulator implements CircuitSimulator {
     // console.log(`[Perf][Native][${funcName}] Result deserialization: ${(t_deser_end - t_deser_start).toFixed(1)}ms`);
 
     const t_total = performance.now() - t0
-    console.log(`[Perf][Simulate][${funcName}] TOTAL executeUserCircuit: ${t_total.toFixed(1)}ms`)
+    console.log(`[Perf][Simulate][${funcName}] executeUserCircuit: ${t_total.toFixed(1)}ms`)
 
     return {
       partialWitness: partialWitnessMap,

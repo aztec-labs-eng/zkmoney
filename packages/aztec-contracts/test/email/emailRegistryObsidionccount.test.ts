@@ -10,13 +10,12 @@ import {
   setupJwtMocking,
   generateMultipleJwts,
   shouldProfile,
-  deployEcdsaK256ModuleAndCreateObsidionAccount,
   APPLE_AUD,
 } from "../utils"
 import {
   ContractService,
+  EcdsaK256AlphaAuthProvider,
   EcdsaK256ModuleContract,
-  EcdsaKAuthenticator,
   EmailRegistryContract,
   EmailTransactionResult,
   ObsidionAccount,
@@ -83,7 +82,6 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
   let subHashBigInt: bigint
   let contractService: ContractService
   let obsidionAccount: ObsidionAccount
-  let ecdsaAuthenticatorContract: EcdsaK256ModuleContract
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let email1: string
   let email2: string
@@ -108,12 +106,11 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
     sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
     // Deploy obsidion account first so we can bind the JWT nonce to its address
-    const {
-      obsidionAccount: _obsidionAccount,
-      ecdsaAuthenticatorContract: _ecdsaAuthenticatorContract,
-    } = await deployEcdsaK256ModuleAndCreateObsidionAccount(wallet, deployerAccount.getAddress())
-    obsidionAccount = _obsidionAccount
-    ecdsaAuthenticatorContract = _ecdsaAuthenticatorContract
+
+    const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+    const ecdsaAuthWitnessProvider = new EcdsaK256AlphaAuthProvider(signingKey)
+    const secretKey = Fr.random()
+    obsidionAccount = await wallet.createObsidionAccount(secretKey, ecdsaAuthWitnessProvider)
     console.log("Obsidion account created at:", obsidionAccount.getAddress().toString())
 
     // Generate nonce preimages and compute nonces bound to the obsidion account address
@@ -244,10 +241,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
     console.log("Creating second obsidion account...")
 
     const ecdsaSigningKey2 = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-    const ecdsaAuthWitnessProvider2 = new EcdsaKAuthenticator(
-      ecdsaAuthenticatorContract.address,
-      ecdsaSigningKey2,
-    )
+    const ecdsaAuthWitnessProvider2 = new EcdsaK256AlphaAuthProvider(ecdsaSigningKey2)
 
     const secretKey2 = Fr.random()
     const obsidionAccount2 = await wallet.createObsidionAccount(

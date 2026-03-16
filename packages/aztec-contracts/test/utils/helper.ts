@@ -16,8 +16,8 @@ import {
   TokenContract,
   CONTRACT_SERVICE_VERSION,
   EcdsaK256ModuleContract,
-  EcdsaKAuthenticator,
   ObsidionAccount,
+  EcdsaK256AlphaAuthProvider,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
@@ -59,6 +59,8 @@ export interface TestSetupResult {
   pxe: PXE
   wallet: ObsidionWalletTest
   accounts: BaseAccount[]
+  /** Secret keys corresponding to each account (same order as `accounts`). */
+  secretKeys: Fr[]
   contractService: ContractService
   /** Use this for direct contract.methods.foo() calls that aren't going through services */
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
@@ -74,8 +76,10 @@ export const setupTest = async (
     wallet.enableSimulatedSimulations()
   }
   const accountsData = await getInitialTestAccountsData()
+  const secretKeys: Fr[] = []
   const accounts = await Promise.all(
     accountsData.map(async (accountData) => {
+      secretKeys.push(accountData.secret)
       const manager = await wallet.createSchnorrAccount(
         accountData.secret,
         accountData.salt,
@@ -115,6 +119,7 @@ export const setupTest = async (
     pxe: wallet.pxe,
     wallet,
     accounts,
+    secretKeys,
     contractService,
     sponsoredFeePaymentMethod,
   }
@@ -135,6 +140,8 @@ export const setupAdditionalPXE = async (
 ): Promise<{
   wallet: ObsidionWalletTest
   accounts: BaseAccount[]
+  /** Secret keys corresponding to each account (same order as `accounts`). */
+  secretKeys: Fr[]
   /** Use this for direct contract.methods.foo() calls that aren't going through services */
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 }> => {
@@ -149,8 +156,10 @@ export const setupAdditionalPXE = async (
 
   // Get initial test accounts - create all three accounts for flexibility
   const accountsData = await getInitialTestAccountsData()
+  const secretKeys: Fr[] = []
   const accounts = await Promise.all(
     accountsData.map(async (accountData) => {
+      secretKeys.push(accountData.secret)
       const manager = await wallet.createSchnorrAccount(
         accountData.secret,
         accountData.salt,
@@ -176,6 +185,7 @@ export const setupAdditionalPXE = async (
   return {
     wallet,
     accounts,
+    secretKeys,
     sponsoredFeePaymentMethod,
   }
 }
@@ -289,35 +299,4 @@ export function calculateTotalGates(profileResult: any): number {
   }
 
   return totalGates
-}
-
-export const deployEcdsaK256ModuleAndCreateObsidionAccount = async (
-  wallet: ObsidionWalletTest,
-  adminAddress: AztecAddress,
-): Promise<{
-  obsidionAccount: ObsidionAccount
-  ecdsaAuthenticatorContract: EcdsaK256ModuleContract
-}> => {
-  const ecdsaArtifact = await ContractService.getInstance().getArtifactForContract(
-    "ecdsaK256Module",
-  )
-  const ecdsaAuthenticatorContract = await EcdsaK256ModuleContract.deploy(
-    wallet,
-    ecdsaArtifact,
-  ).send({ from: adminAddress })
-
-  // Create a random signing key
-  const ecdsaSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
-
-  // Create the authenticator provider
-  const ecdsaAuthWitnessProvider = new EcdsaKAuthenticator(
-    ecdsaAuthenticatorContract.address,
-    ecdsaSigningKey,
-  )
-
-  const secretKey = Fr.random()
-
-  const obsidionAccount = await wallet.createObsidionAccount(secretKey, ecdsaAuthWitnessProvider)
-
-  return { obsidionAccount, ecdsaAuthenticatorContract }
 }

@@ -2,19 +2,28 @@
   "name": "@aztec/pxe",
   "version": "0.1.0",
   "type": "module",
+  "typedocOptions": {
+    "entryPoints": [
+      "./src/entrypoints/server/index.ts",
+      "./src/entrypoints/client/lazy/index.ts",
+      "./src/config/index.ts"
+    ],
+    "name": "PXE",
+    "tsconfig": "./tsconfig.json"
+  },
   "exports": {
     "./server": "./dest/entrypoints/server/index.js",
     "./client/lazy": "./dest/entrypoints/client/lazy/index.js",
     "./client/bundle": "./dest/entrypoints/client/bundle/index.js",
     "./simulator": "./dest/contract_function_simulator/index.js",
     "./config": "./dest/config/index.js",
-    "./testing": "./dest/test/pxe_test_suite.js"
+    "./storage/note_store": "./dest/storage/note_store/index.js"
   },
   "bin": "./dest/bin/index.js",
   "scripts": {
     "build": "pnpm run clean && tsc -b",
-    "build:dev": "tsc -b --watch",
-    "clean": "rm -rf ./dest .tsbuildinfo ./src/config/package_info.ts",
+    "build:dev": "tsc -b --watch", 
+    "clean": "rm -rf ./dest tsconfig.tsbuildinfo ./src/config/package_info.ts",
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --passWithNoTests --maxWorkers=${JEST_MAX_WORKERS:-8}",
     "start": "LOG_LEVEL=${LOG_LEVEL:-debug} && node ./dest/bin/index.js",
     "generate": "node ./scripts/generate_package_info.js",
@@ -65,8 +74,6 @@
   "dependencies": {
     "@aztec/aztec.js": "v4.0.0-devnet.2-patch.1",
     "@aztec/bb-prover": "v4.0.0-devnet.2-patch.1",
-    "@aztec/bb.js": "v4.0.0-devnet.2-patch.1",
-    "@aztec/builder": "v4.0.0-devnet.2-patch.1",
     "@aztec/constants": "v4.0.0-devnet.2-patch.1",
     "@aztec/ethereum": "v4.0.0-devnet.2-patch.1",
     "@aztec/foundation": "v4.0.0-devnet.2-patch.1",
@@ -78,11 +85,11 @@
     "@aztec/simulator": "v4.0.0-devnet.2-patch.1",
     "@aztec/stdlib": "v4.0.0-devnet.2-patch.1",
     "koa": "^2.16.1",
-    "koa-router": "^12.0.0",
+    "koa-router": "^13.1.1",
     "lodash.omit": "^4.5.0",
     "sha3": "^2.1.4",
     "tslib": "^2.4.0",
-    "viem": "2.23.7"
+    "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {
     "@aztec/merkle-tree": "v4.0.0-devnet.2-patch.1",

@@ -5,7 +5,7 @@ import {
   CountedPublicCallRequest,
   KeyValidationHint,
   KeyValidationRequest,
-  KeyValidationRequestAndGenerator,
+  KeyValidationRequestAndSeparator,
   NoteHash,
   Nullifier,
   PaddedSideEffectAmounts,
@@ -27,7 +27,7 @@ import {
   ReadRequest,
   ReadRequestAction,
   ReadRequestResetHints,
-  ScopedKeyValidationRequestAndGenerator,
+  ScopedKeyValidationRequestAndSeparator,
   ScopedNoteHash,
   ScopedNullifier,
   ScopedPrivateLogData,
@@ -44,7 +44,7 @@ import type {
   FixedLengthArray,
   FunctionData as FunctionDataNoir,
   KeyValidationHint as KeyValidationHintNoir,
-  KeyValidationRequestAndGenerator as KeyValidationRequestAndGeneratorNoir,
+  KeyValidationRequestAndSeparator as KeyValidationRequestAndSeparatorNoir,
   KeyValidationRequest as KeyValidationRequestsNoir,
   Field as NoirField,
   NoteHashLeafPreimage as NoteHashLeafPreimageNoir,
@@ -118,11 +118,6 @@ import {
 
 /* eslint-disable camelcase */
 
-/**
- * Maps a function data to a noir function data.
- * @param functionData - The function data.
- * @returns The noir function data.
- */
 export function mapFunctionDataToNoir(functionData: FunctionData): FunctionDataNoir {
   return {
     selector: mapFunctionSelectorToNoir(functionData.selector),
@@ -130,11 +125,6 @@ export function mapFunctionDataToNoir(functionData: FunctionData): FunctionDataN
   };
 }
 
-/**
- * Maps a tx request to a noir tx request.
- * @param txRequest - The tx request.
- * @returns The noir tx request.
- */
 export function mapTxRequestToNoir(txRequest: TxRequest): TxRequestNoir {
   return {
     origin: mapAztecAddressToNoir(txRequest.origin),
@@ -253,11 +243,6 @@ function mapScopedReadRequestFromNoir(scoped: Scoped<Counted<NoirField>>): Scope
   return new ScopedReadRequest(mapReadRequestFromNoir(scoped.inner), mapAztecAddressFromNoir(scoped.contract_address));
 }
 
-/**
- * Maps a KeyValidationRequest to a noir KeyValidationRequest.
- * @param request - The KeyValidationRequest.
- * @returns The noir KeyValidationRequest.
- */
 export function mapKeyValidationRequestToNoir(request: KeyValidationRequest): KeyValidationRequestsNoir {
   return {
     pk_m: mapPointToNoir(request.pkM),
@@ -265,56 +250,46 @@ export function mapKeyValidationRequestToNoir(request: KeyValidationRequest): Ke
   };
 }
 
-export function mapKeyValidationRequestAndGeneratorToNoir(
-  request: KeyValidationRequestAndGenerator,
-): KeyValidationRequestAndGeneratorNoir {
+export function mapKeyValidationRequestAndSeparatorToNoir(
+  request: KeyValidationRequestAndSeparator,
+): KeyValidationRequestAndSeparatorNoir {
   return {
     request: mapKeyValidationRequestToNoir(request.request),
-    sk_app_generator: mapFieldToNoir(request.skAppGenerator),
+    key_type_domain_separator: mapFieldToNoir(request.keyTypeDomainSeparator),
   };
 }
 
-/**
- * Maps a noir KeyValidationRequest to KeyValidationRequest.
- * @param request - The noir KeyValidationRequest.
- * @returns The TS KeyValidationRequest.
- */
 function mapKeyValidationRequestFromNoir(request: KeyValidationRequestsNoir): KeyValidationRequest {
   return new KeyValidationRequest(mapPointFromNoir(request.pk_m), mapFieldFromNoir(request.sk_app));
 }
 
-function mapKeyValidationRequestAndGeneratorFromNoir(
-  request: KeyValidationRequestAndGeneratorNoir,
-): KeyValidationRequestAndGenerator {
-  return new KeyValidationRequestAndGenerator(
+function mapKeyValidationRequestAndSeparatorFromNoir(
+  request: KeyValidationRequestAndSeparatorNoir,
+): KeyValidationRequestAndSeparator {
+  return new KeyValidationRequestAndSeparator(
     mapKeyValidationRequestFromNoir(request.request),
-    mapFieldFromNoir(request.sk_app_generator),
+    mapFieldFromNoir(request.key_type_domain_separator),
   );
 }
 
-function mapScopedKeyValidationRequestAndGeneratorToNoir(
-  request: ScopedKeyValidationRequestAndGenerator,
-): Scoped<KeyValidationRequestAndGeneratorNoir> {
+function mapScopedKeyValidationRequestAndSeparatorToNoir(
+  request: ScopedKeyValidationRequestAndSeparator,
+): Scoped<KeyValidationRequestAndSeparatorNoir> {
   return {
-    inner: mapKeyValidationRequestAndGeneratorToNoir(request.request),
+    inner: mapKeyValidationRequestAndSeparatorToNoir(request.request),
     contract_address: mapAztecAddressToNoir(request.contractAddress),
   };
 }
 
-function mapScopedKeyValidationRequestAndGeneratorFromNoir(
-  request: Scoped<KeyValidationRequestAndGeneratorNoir>,
-): ScopedKeyValidationRequestAndGenerator {
-  return new ScopedKeyValidationRequestAndGenerator(
-    mapKeyValidationRequestAndGeneratorFromNoir(request.inner),
+function mapScopedKeyValidationRequestAndSeparatorFromNoir(
+  request: Scoped<KeyValidationRequestAndSeparatorNoir>,
+): ScopedKeyValidationRequestAndSeparator {
+  return new ScopedKeyValidationRequestAndSeparator(
+    mapKeyValidationRequestAndSeparatorFromNoir(request.inner),
     mapAztecAddressFromNoir(request.contract_address),
   );
 }
 
-/**
- * Maps a call context to a noir call context.
- * @param callContext - The call context.
- * @returns The noir call context.
- */
 export function mapCallContextFromNoir(callContext: CallContextNoir): CallContext {
   return new CallContext(
     mapAztecAddressFromNoir(callContext.msg_sender),
@@ -324,11 +299,6 @@ export function mapCallContextFromNoir(callContext: CallContextNoir): CallContex
   );
 }
 
-/**
- * Maps a call context to a noir call context.
- * @param callContext - The call context.
- * @returns The noir call context.
- */
 export function mapCallContextToNoir(callContext: CallContext): CallContextNoir {
   return {
     msg_sender: mapAztecAddressToNoir(callContext.msgSender),
@@ -373,9 +343,9 @@ function mapPrivateValidationRequestsToNoir(requests: PrivateValidationRequests)
   return {
     note_hash_read_requests: mapClaimedLengthArrayToNoir(requests.noteHashReadRequests, mapScopedReadRequestToNoir),
     nullifier_read_requests: mapClaimedLengthArrayToNoir(requests.nullifierReadRequests, mapScopedReadRequestToNoir),
-    scoped_key_validation_requests_and_generators: mapClaimedLengthArrayToNoir(
-      requests.scopedKeyValidationRequestsAndGenerators,
-      mapScopedKeyValidationRequestAndGeneratorToNoir,
+    scoped_key_validation_requests_and_separators: mapClaimedLengthArrayToNoir(
+      requests.scopedKeyValidationRequestsAndSeparators,
+      mapScopedKeyValidationRequestAndSeparatorToNoir,
     ),
   };
 }
@@ -385,8 +355,8 @@ function mapPrivateValidationRequestsFromNoir(requests: PrivateValidationRequest
     mapClaimedLengthArrayFromNoir(requests.note_hash_read_requests, mapScopedReadRequestFromNoir),
     mapClaimedLengthArrayFromNoir(requests.nullifier_read_requests, mapScopedReadRequestFromNoir),
     mapClaimedLengthArrayFromNoir(
-      requests.scoped_key_validation_requests_and_generators,
-      mapScopedKeyValidationRequestAndGeneratorFromNoir,
+      requests.scoped_key_validation_requests_and_separators,
+      mapScopedKeyValidationRequestAndSeparatorFromNoir,
     ),
   );
 }
@@ -420,11 +390,6 @@ export function mapPrivateAccumulatedDataToNoir(data: PrivateAccumulatedData): P
   };
 }
 
-/**
- * Maps private circuit public inputs to noir private circuit public inputs.
- * @param privateCircuitPublicInputs - The private circuit public inputs.
- * @returns The noir private circuit public inputs.
- */
 export function mapPrivateCircuitPublicInputsToNoir(
   privateCircuitPublicInputs: PrivateCircuitPublicInputs,
 ): PrivateCircuitPublicInputsNoir {
@@ -440,9 +405,9 @@ export function mapPrivateCircuitPublicInputsToNoir(
       privateCircuitPublicInputs.nullifierReadRequests,
       mapScopedReadRequestToNoir,
     ),
-    key_validation_requests_and_generators: mapClaimedLengthArrayToNoir(
-      privateCircuitPublicInputs.keyValidationRequestsAndGenerators,
-      mapKeyValidationRequestAndGeneratorToNoir,
+    key_validation_requests_and_separators: mapClaimedLengthArrayToNoir(
+      privateCircuitPublicInputs.keyValidationRequestsAndSeparators,
+      mapKeyValidationRequestAndSeparatorToNoir,
     ),
     note_hashes: mapClaimedLengthArrayToNoir(privateCircuitPublicInputs.noteHashes, mapNoteHashToNoir),
     nullifiers: mapClaimedLengthArrayToNoir(privateCircuitPublicInputs.nullifiers, mapNullifierToNoir),
@@ -473,7 +438,7 @@ export function mapPrivateCircuitPublicInputsToNoir(
     tx_context: mapTxContextToNoir(privateCircuitPublicInputs.txContext),
     min_revertible_side_effect_counter: mapFieldToNoir(privateCircuitPublicInputs.minRevertibleSideEffectCounter),
     is_fee_payer: privateCircuitPublicInputs.isFeePayer,
-    include_by_timestamp: mapU64ToNoir(privateCircuitPublicInputs.includeByTimestamp),
+    expiration_timestamp: mapU64ToNoir(privateCircuitPublicInputs.expirationTimestamp),
   };
 }
 
@@ -494,11 +459,6 @@ export function mapPublicKeysToNoir(publicKeys: PublicKeys): PublicKeysNoir {
   };
 }
 
-/**
- * Maps a noir function data to a function data.
- * @param functionData - The noir function data.
- * @returns The function data.
- */
 export function mapFunctionDataFromNoir(functionData: FunctionDataNoir): FunctionData {
   return new FunctionData(mapFunctionSelectorFromNoir(functionData.selector), functionData.is_private);
 }
@@ -534,11 +494,6 @@ export function mapPrivateVerificationKeyHintsToNoir(
   };
 }
 
-/**
- * Maps a private call data to a noir private call data.
- * @param privateCallData - The private call data.
- * @returns The noir private call data.
- */
 export function mapPrivateCallDataToNoir(privateCallData: PrivateCallData): PrivateCallDataWithoutPublicInputsNoir {
   return {
     vk: mapVerificationKeyToNoir(privateCallData.vk, MEGA_VK_LENGTH_IN_FIELDS),
@@ -556,7 +511,7 @@ export function mapPrivateKernelCircuitPublicInputsFromNoir(
     mapPrivateAccumulatedDataFromNoir(inputs.end),
     mapPublicCallRequestFromNoir(inputs.public_teardown_call_request),
     mapAztecAddressFromNoir(inputs.fee_payer),
-    mapU64FromNoir(inputs.include_by_timestamp),
+    mapU64FromNoir(inputs.expiration_timestamp),
     inputs.is_private_only,
     mapFieldFromNoir(inputs.claimed_first_nullifier),
     mapNumberFromNoir(inputs.claimed_revertible_counter),
@@ -573,18 +528,13 @@ export function mapPrivateKernelCircuitPublicInputsToNoir(
     min_revertible_side_effect_counter: mapFieldToNoir(inputs.minRevertibleSideEffectCounter),
     public_teardown_call_request: mapPublicCallRequestToNoir(inputs.publicTeardownCallRequest),
     fee_payer: mapAztecAddressToNoir(inputs.feePayer),
-    include_by_timestamp: mapU64ToNoir(inputs.includeByTimestamp),
+    expiration_timestamp: mapU64ToNoir(inputs.expirationTimestamp),
     is_private_only: inputs.isPrivateOnly,
     claimed_first_nullifier: mapFieldToNoir(inputs.claimedFirstNullifier),
     claimed_revertible_counter: mapNumberToNoir(inputs.claimedRevertibleCounter),
   };
 }
 
-/**
- * Maps a private kernel inner data to a noir private kernel inner data.
- * @param privateKernelInnerData - The private kernel inner data.
- * @returns The noir private kernel inner data.
- */
 export function mapPrivateKernelDataToNoir(
   privateKernelInnerData: PrivateKernelData,
 ): PrivateKernelDataWithoutPublicInputsNoir {
@@ -601,7 +551,7 @@ export function mapPrivateKernelTailCircuitPublicInputsForRollupFromNoir(
     mapTxConstantDataFromNoir(inputs.constants),
     mapGasFromNoir(inputs.gas_used),
     mapAztecAddressFromNoir(inputs.fee_payer),
-    mapBigIntFromNoir(inputs.include_by_timestamp),
+    mapBigIntFromNoir(inputs.expiration_timestamp),
     undefined,
     forRollup,
   );
@@ -619,7 +569,7 @@ export function mapPrivateKernelTailCircuitPublicInputsForPublicFromNoir(
     mapTxConstantDataFromNoir(inputs.constants),
     mapGasFromNoir(inputs.gas_used),
     mapAztecAddressFromNoir(inputs.fee_payer),
-    mapBigIntFromNoir(inputs.include_by_timestamp),
+    mapBigIntFromNoir(inputs.expiration_timestamp),
     forPublic,
   );
 }
@@ -678,7 +628,6 @@ function mapSettledReadHintToNoir<TREE_HEIGHT extends number, LEAF_PREIMAGE exte
 ): SettledReadHintNoir<LEAF_PREIMAGE_NOIR> {
   return {
     read_request_index: mapNumberToNoir(hint.readRequestIndex),
-    // Hard code the size to 40 because it's only used in noir for trees of height 40, so it's not generated with a generic.
     membership_witness: mapMembershipWitnessToNoir(
       hint.membershipWitness,
     ) as SettledReadHintNoir<LEAF_PREIMAGE_NOIR>['membership_witness'],
@@ -719,11 +668,6 @@ function mapReadRequestHintsToNoir<
   };
 }
 
-/**
- * Maps a KeyValidationHint to noir.
- * @param hint - The key validation hint.
- * @returns The key validation hint mapped to noir types.
- */
 export function mapKeyValidationHintToNoir(hint: KeyValidationHint): KeyValidationHintNoir {
   return {
     sk_m: mapGrumpkinScalarToNoir(hint.skM),

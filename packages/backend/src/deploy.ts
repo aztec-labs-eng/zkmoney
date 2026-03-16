@@ -16,7 +16,7 @@
 import { readFileSync, writeFileSync, existsSync } from "fs"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
+import { Account, AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
@@ -36,6 +36,7 @@ import {
   EmailRegistryService,
   IdentityRegistryService,
   TokenService,
+  DripService,
   WebauthnModuleContract,
   DevModuleContract,
   SendToEmailContract,
@@ -78,7 +79,7 @@ const NETWORK_DEFAULTS = {
     l1ChainId: 31337,
   },
   testnet: {
-    nodeUrl: "https://next.devnet.aztec-labs.com",
+    nodeUrl: "https://v4-devnet-2.aztec-labs.com",
     l1RpcUrl: "https://eth-sepolia.g.alchemy.com/v2/k41VVkjEmsaCzjgz37tyI",
     l1ChainId: 11155111, // Sepolia
   },
@@ -242,7 +243,7 @@ async function setupFeePaymentMethod(
 
         // Use ObsidionFeeJuicePaymentMethod for our FPC (correct class!)
         const gasSettings = GasSettings.default({
-          maxFeesPerGas: await wallet.node.getCurrentBaseFees(),
+          maxFeesPerGas: await wallet.node.getCurrentMinFees(),
         })
         return new ObsidionFeeJuicePaymentMethod(existingOurFPC, gasSettings)
       }
@@ -280,7 +281,7 @@ async function createSendOptions(
       fee: {
         paymentMethod: feePaymentMethod,
         gasSettings: GasSettings.default({
-          maxFeesPerGas: (await wallet.node.getCurrentBaseFees()).mul(1.5),
+          maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(1.5),
         }),
       },
     }
@@ -310,7 +311,7 @@ async function createDeployOptions(
       fee: {
         paymentMethod: feePaymentMethod,
         gasSettings: GasSettings.default({
-          maxFeesPerGas: await wallet.node.getCurrentBaseFees(),
+          maxFeesPerGas: await wallet.node.getCurrentMinFees(),
         }),
       },
     }
@@ -511,7 +512,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // Setup fee payment first (needed for admin deployment on testnet)
   let feePaymentMethod = await setupFeePaymentMethod(wallet, fpcDeployer, contractService, options)
 
-  let adminAccount: AccountWithSecretKey
+  let adminAccount: Account
   const adminSalt = options.adminSalt ?? Fr.ONE
 
   if (options.adminSecretKey) {
@@ -769,104 +770,102 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         DEFAULT_CONTRACTS.webauthnModule,
       )
       const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-      const result = await WebauthnModuleContract.deploy(wallet, artifact)
-        .send(sendOptions)
-        .wait({ timeout })
-      return { address: result.contract.address }
+      const result = await WebauthnModuleContract.deploy(wallet, artifact).send(sendOptions)
+      return { address: result.address }
     },
     () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.webauthnModule),
   )
 
-  // Dev Module
-  await deployIfNeeded(
-    DEFAULT_CONTRACTS.devModule,
-    async () => {
-      const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.devModule)
-      const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-      const result = await DevModuleContract.deploy(wallet, artifact)
-        .send(sendOptions)
-        .wait({ timeout })
-      return { address: result.contract.address }
-    },
-    () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.devModule),
-  )
+  // // Dev Module
+  // await deployIfNeeded(
+  //   DEFAULT_CONTRACTS.devModule,
+  //   async () => {
+  //     const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.devModule)
+  //     const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
+  //     const result = await DevModuleContract.deploy(wallet, artifact)
+  //       .send(sendOptions)
+  //       .wait({ timeout })
+  //     return { address: result.contract.address }
+  //   },
+  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.devModule),
+  // )
 
-  // Identity Registry
-  await deployIfNeeded(
-    DEFAULT_CONTRACTS.identityRegistry,
-    async () => {
-      const service = new IdentityRegistryService(wallet, adminAccount)
-      const contract = await service.deployIdentityRegistry()
-      return { address: contract.address }
-    },
-    () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.identityRegistry),
-  )
+  // // Identity Registry
+  // await deployIfNeeded(
+  //   DEFAULT_CONTRACTS.identityRegistry,
+  //   async () => {
+  //     const service = new IdentityRegistryService(wallet, adminAccount)
+  //     const contract = await service.deployIdentityRegistry()
+  //     return { address: contract.address }
+  //   },
+  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.identityRegistry),
+  // )
 
   // Email Registry
   let emailRegistryAddress: AztecAddress | null = null
-  await deployIfNeeded(
-    DEFAULT_CONTRACTS.emailRegistry,
-    async () => {
-      if (!googleClientId || !backendUrl) {
-        throw new Error("GOOGLE_CLIENT_ID or BACKEND_URL is not set")
-      }
+  // await deployIfNeeded(
+  //   DEFAULT_CONTRACTS.emailRegistry,
+  //   async () => {
+  //     if (!googleClientId || !backendUrl) {
+  //       throw new Error("GOOGLE_CLIENT_ID or BACKEND_URL is not set")
+  //     }
 
-      const networkId =
-        (await (await wallet.node.getBlock(BlockNumber(1)))?.hash())?.toString() || ""
-      const service = new EmailRegistryService(
-        wallet,
-        adminAccount,
-        backendUrl,
-        googleClientId,
-        networkId,
-      )
-      const contract = await service.deployEmailRegistryAndInitialize()
-      emailRegistryAddress = contract.address
-      return { address: contract.address }
-    },
-    () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.emailRegistry),
-  )
+  //     const networkId =
+  //       (await (await wallet.node.getBlock(BlockNumber(1)))?.hash())?.toString() || ""
+  //     const service = new EmailRegistryService(
+  //       wallet,
+  //       adminAccount,
+  //       backendUrl,
+  //       googleClientId,
+  //       networkId,
+  //     )
+  //     const contract = await service.deployEmailRegistryAndInitialize()
+  //     emailRegistryAddress = contract.address
+  //     return { address: contract.address }
+  //   },
+  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.emailRegistry),
+  // )
 
-  // Get email registry address if not deployed but needed for sendToEmail
-  if (!emailRegistryAddress && shouldDeploy(DEFAULT_CONTRACTS.sendToEmail, options)) {
-    const storedAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.emailRegistry)
-    emailRegistryAddress = storedAddress ?? null
-  }
+  //// Get email registry address if not deployed but needed for sendToEmail
+  // if (!emailRegistryAddress && shouldDeploy(DEFAULT_CONTRACTS.sendToEmail, options)) {
+  //   const storedAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.emailRegistry)
+  //   emailRegistryAddress = storedAddress ?? null
+  // }
 
-  // SendToEmail (needs email registry address)
-  await deployIfNeeded(
-    DEFAULT_CONTRACTS.sendToEmail,
-    async () => {
-      if (!emailRegistryAddress) {
-        throw new Error("Email registry address required for sendToEmail")
-      }
+  // // SendToEmail (needs email registry address)
+  // await deployIfNeeded(
+  //   DEFAULT_CONTRACTS.sendToEmail,
+  //   async () => {
+  //     if (!emailRegistryAddress) {
+  //       throw new Error("Email registry address required for sendToEmail")
+  //     }
 
-      const secret = Fr.random()
-      const pubKeys = (await deriveKeys(secret)).publicKeys
-      const emailHash = Fr.random()
-      const amount = 0
+  //     const secret = Fr.random()
+  //     const pubKeys = (await deriveKeys(secret)).publicKeys
+  //     const emailHash = Fr.random()
+  //     const amount = 0
 
-      const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sendToEmail)
-      const escrow = SendToEmailContract.deployWithPublicKeys(
-        pubKeys,
-        wallet,
-        artifact,
-        amount,
-        emailHash,
-        AztecAddress.ZERO,
-        emailRegistryAddress,
-      )
+  //     const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sendToEmail)
+  //     const escrow = SendToEmailContract.deployWithPublicKeys(
+  //       pubKeys,
+  //       wallet,
+  //       artifact,
+  //       amount,
+  //       emailHash,
+  //       AztecAddress.ZERO,
+  //       emailRegistryAddress,
+  //     )
 
-      await escrow.register({ skipClassPublication: false })
-      const instance = await escrow.getInstance()
-      await wallet.registerContract(instance, artifact, secret)
-      const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-      await escrow.send(sendOptions).wait({ timeout })
+  //     await escrow.register({ skipClassPublication: false })
+  //     const instance = await escrow.getInstance()
+  //     await wallet.registerContract(instance, artifact, secret)
+  //     const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
+  //     await escrow.send(sendOptions).wait({ timeout })
 
-      return { address: instance.address }
-    },
-    () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.sendToEmail),
-  )
+  //     return { address: instance.address }
+  //   },
+  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.sendToEmail),
+  // )
 
   // Obsidion Account (class registration only)
   await deployIfNeeded(
@@ -878,60 +877,58 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const deployOptions = await createDeployOptions(wallet, adminAddress, feePaymentMethod, {
         skipClassPublication: false,
       })
-      const result = await ObsidionAccountContract.deploy(wallet, artifact)
-        .send(deployOptions)
-        .wait({ timeout })
-      return { address: result.contract.address }
+      const result = await ObsidionAccountContract.deploy(wallet, artifact).send(deployOptions)
+      return { address: result.address }
     },
     () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount),
   )
 
-  // MpkJwt Recovery Module (requires email registry)
-  await deployIfNeeded(
-    DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
-    async () => {
-      // Get email registry address - required for recovery module
-      let emailRegAddr: AztecAddress | undefined = emailRegistryAddress ?? undefined
-      if (!emailRegAddr) {
-        emailRegAddr = await contractService.getContractAddress(DEFAULT_CONTRACTS.emailRegistry)
-      }
-      if (!emailRegAddr) {
-        throw new Error("Email registry address required for mpkJwtRecoveryModule")
-      }
+  // // MpkJwt Recovery Module (requires email registry)
+  // await deployIfNeeded(
+  //   DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
+  //   async () => {
+  //     // Get email registry address - required for recovery module
+  //     let emailRegAddr: AztecAddress | undefined = emailRegistryAddress ?? undefined
+  //     if (!emailRegAddr) {
+  //       emailRegAddr = await contractService.getContractAddress(DEFAULT_CONTRACTS.emailRegistry)
+  //     }
+  //     if (!emailRegAddr) {
+  //       throw new Error("Email registry address required for mpkJwtRecoveryModule")
+  //     }
 
-      // Recovery module parameters
-      const minimumDelay = 60n * 60n * 24n // 1 day in seconds
-      const maximumDelay = 60n * 60n * 24n * 30n // 30 days in seconds
-      const minimumExpiry = 60n * 60n * 24n * 7n // 7 days in seconds
-      const maximumExpiry = 60n * 60n * 24n * 365n // 365 days in seconds
+  //     // Recovery module parameters
+  //     const minimumDelay = 60n * 60n * 24n // 1 day in seconds
+  //     const maximumDelay = 60n * 60n * 24n * 30n // 30 days in seconds
+  //     const minimumExpiry = 60n * 60n * 24n * 7n // 7 days in seconds
+  //     const maximumExpiry = 60n * 60n * 24n * 365n // 365 days in seconds
 
-      const service = new MpkJwtRecoveryModuleService(wallet, adminAccount)
-      const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-      const contract = await service.deployModule(
-        adminAddress,
-        emailRegAddr,
-        minimumDelay,
-        maximumDelay,
-        minimumExpiry,
-        maximumExpiry,
-        sendOptions,
-      )
-      return { address: contract.address }
-    },
-    () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.mpkJwtRecoveryModule),
-  )
+  //     const service = new MpkJwtRecoveryModuleService(wallet, adminAccount)
+  //     const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
+  //     const contract = await service.deployModule(
+  //       adminAddress,
+  //       emailRegAddr,
+  //       minimumDelay,
+  //       maximumDelay,
+  //       minimumExpiry,
+  //       maximumExpiry,
+  //       sendOptions,
+  //     )
+  //     return { address: contract.address }
+  //   },
+  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.mpkJwtRecoveryModule),
+  // )
 
-  // AutoShielder Module
-  await deployIfNeeded(
-    DEFAULT_CONTRACTS.autoShielder,
-    async () => {
-      const service = new AutoShielderService(wallet, adminAccount)
-      const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-      const contract = await service.deployModule(sendOptions)
-      return { address: contract.address }
-    },
-    () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.autoShielder),
-  )
+  // // AutoShielder Module
+  // await deployIfNeeded(
+  //   DEFAULT_CONTRACTS.autoShielder,
+  //   async () => {
+  //     const service = new AutoShielderService(wallet, adminAccount)
+  //     const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
+  //     const contract = await service.deployModule(sendOptions)
+  //     return { address: contract.address }
+  //   },
+  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.autoShielder),
+  // )
 
   // ─────────────────────────────────────────────────────────────
   // F. Token Deployments
@@ -941,16 +938,16 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     console.log("\n📦 Step F: Deploying tokens...")
 
     try {
-      const tokenService = await TokenService.create(wallet, adminAccount)
+      // Deploy dripper
+      const usdcService = await TokenService.create(wallet, adminAccount, "USDC")
       const dripperArtifact = await contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.tokenDripper,
       )
-      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
 
-      // Deploy dripper
       const storedDripper = await contractService.getContractAddress(DEFAULT_CONTRACTS.tokenDripper)
       if (!storedDripper || options.forceRedeploy) {
-        const dripper = await tokenService.deployDripper({ deployerAccount: adminAccount })
+        const dripService = await DripService.create(wallet, adminAccount, usdcService)
+        const dripper = await dripService.deployDripper({ deployerAccount: adminAccount })
         const artifactHash = (await computeArtifactHash(dripperArtifact)).toString()
         saveDeploymentProgress("tokenDripper", dripper.address.toString(), artifactHash, options)
         console.log(`   ✅ Token Dripper deployed at: ${dripper.address.toString()}`)
@@ -966,11 +963,17 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const dripperAddress = await contractService.getContractAddress(
         DEFAULT_CONTRACTS.tokenDripper,
       )
+      const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
       const artifactHash = (await computeArtifactHash(tokenArtifact)).toString()
 
       for (const token of tokens) {
         const existing = await contractService.getContractAddress(token.contractName)
         if (!existing || options.forceRedeploy) {
+          const tokenService = await TokenService.create(
+            wallet,
+            adminAccount,
+            token.contractName as any,
+          )
           const deployed = await tokenService.deployToken(
             token.name,
             token.symbol,

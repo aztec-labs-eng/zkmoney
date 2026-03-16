@@ -1,11 +1,14 @@
+import { BarretenbergSync } from '@aztec/bb.js';
+
 import { toBufferBE } from '../../bigint-buffer/index.js';
-// import { setupCustomSnapshotSerializers } from '../../testing/index.js';
+import { setupCustomSnapshotSerializers } from '../../testing/index.js';
 import { pedersenCommit, pedersenHash, pedersenHashBuffer } from './index.js';
 
 describe('pedersen', () => {
-  // beforeAll(() => {
-  //   setupCustomSnapshotSerializers(expect);
-  // });
+  beforeAll(async () => {
+    await BarretenbergSync.initSingleton({ threads: 1 });
+    setupCustomSnapshotSerializers(expect);
+  });
 
   it('pedersen commit', async () => {
     const r = await pedersenCommit([toBufferBE(1n, 32), toBufferBE(1n, 32)]);

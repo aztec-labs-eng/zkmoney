@@ -1,12 +1,9 @@
 import { ContractName } from "./types.js"
 
-export const CONTRACT_SERVICE_VERSION = "0.7.0"
+export const CONTRACT_SERVICE_VERSION = "0.8.0"
 export const networks = ["testnet", "sandbox"]
 
 export const DEFAULT_CONTRACTS = {
-  twitterTLS: "twitter_tls",
-  zkpEscrow: "zkpEscrow",
-  payToEmail: "payToEmail",
   obsidionAccount: "obsidionAccount",
   webauthnModule: "webauthnModule",
   devModule: "devModule",
@@ -19,21 +16,21 @@ export const DEFAULT_CONTRACTS = {
   WETH: "WETH",
   DAI: "DAI",
   USDC: "USDC",
-  tokenDripper: "tokenDripper",
   sendToEmail: "sendToEmail",
   sponsorFPC: "sponsorFPC",
   fpcContract: "fpcContract",
   fpcUSDContract: "fpcUSDContract",
   fpcEURContract: "fpcEURContract",
-  l1SendToEmail: "l1SendToEmail",
-  l1TwitterTLS: "l1TwitterTLS",
   appAttestFPC: "appAttestFPC",
   quoteFPC: "quoteFPC",
+  obsidionAccountAlpha: "obsidionAccountAlpha",
+  obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
+  paylinkEmail: "paylinkEmail",
+  paylinkTwitter: "paylinkTwitter",
+  paylinkZKPName: "paylinkZKPName",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
-  DEFAULT_CONTRACTS.zkpEscrow,
-  DEFAULT_CONTRACTS.payToEmail,
   DEFAULT_CONTRACTS.obsidionAccount,
   DEFAULT_CONTRACTS.webauthnModule,
   DEFAULT_CONTRACTS.devModule,
@@ -47,16 +44,17 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.sendToEmail,
   DEFAULT_CONTRACTS.DAI,
   DEFAULT_CONTRACTS.USDC,
-  DEFAULT_CONTRACTS.tokenDripper,
   DEFAULT_CONTRACTS.sponsorFPC,
   DEFAULT_CONTRACTS.fpcContract,
   DEFAULT_CONTRACTS.fpcUSDContract,
   DEFAULT_CONTRACTS.fpcEURContract,
-  DEFAULT_CONTRACTS.twitterTLS,
-  DEFAULT_CONTRACTS.l1SendToEmail,
-  DEFAULT_CONTRACTS.l1TwitterTLS,
   DEFAULT_CONTRACTS.appAttestFPC,
   DEFAULT_CONTRACTS.quoteFPC,
+  DEFAULT_CONTRACTS.obsidionAccountAlpha,
+  DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
+  DEFAULT_CONTRACTS.paylinkEmail,
+  DEFAULT_CONTRACTS.paylinkTwitter,
+  DEFAULT_CONTRACTS.paylinkZKPName,
 ] as const
 
 /**

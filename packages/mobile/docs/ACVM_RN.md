@@ -10,6 +10,8 @@ execution capabilities.
 `acvm_rn_js` provides native Rust bindings to the Noir ACVM, exposed to JavaScript via JSI
 (JavaScript Interface) for zero-copy data transfer.
 
+Upstream reference (WASM simulator usage): `aztec-packages/yarn-project/simulator/src/private/acvm_wasm.ts`
+
 ### Architecture
 
 ```
@@ -75,14 +77,14 @@ async function beginExecuteUserCircuit(
 ): Promise<ExecutionResult>
 
 async function resumeExecuteUserCircuit(
-  token: number,
+  token: string,
   responses: ForeignCallOutput[],
 ): Promise<ExecutionResult>
 
 type ExecutionResult = {
   done: boolean
   requests: OracleRequest[]
-  token: number
+  token: string
   partialWitness: Map<number, string>
   returnWitness: number[]
 }

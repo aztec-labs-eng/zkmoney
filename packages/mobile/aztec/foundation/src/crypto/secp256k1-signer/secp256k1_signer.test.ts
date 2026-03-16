@@ -1,10 +1,6 @@
-// import { Buffer32 } from '@aztec/foundation/buffer';
-// import { EthAddress } from '@aztec/foundation/eth-address';
-// import { Signature } from '@aztec/foundation/eth-signature';
-
-import { Buffer32 } from '../../buffer/index.js';
-import { EthAddress } from '../../eth-address/index.js';
-import { Signature } from '../../eth-signature/index.js';
+import { Buffer32 } from '@aztec/foundation/buffer';
+import { EthAddress } from '@aztec/foundation/eth-address';
+import { Signature } from '@aztec/foundation/eth-signature';
 
 import { hashMessage, recoverAddress as viemRecoverAddress, recoverPublicKey as viemRecoverPublicKey } from 'viem';
 import { type PrivateKeyAccount, generatePrivateKey, privateKeyToAccount, publicKeyToAddress } from 'viem/accounts';
@@ -26,7 +22,7 @@ describe('Secp256k1Signer', () => {
     lightSigner = new Secp256k1Signer(Buffer32.fromBuffer(Buffer.from(privateKey.slice(2), 'hex')));
   });
 
-  it('Compare implementation against viem', async () => {
+  it('compares implementation against viem', async () => {
     const message = Buffer.from('0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef', 'hex');
     // Use to compare addresses at the end
     const accountAddress = viemSigner.address;

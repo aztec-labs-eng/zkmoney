@@ -219,124 +219,132 @@ export const usePayToEmail = () => {
 
     setIsProcessing(true)
 
-    try {
-      // Create transaction queue item - estimated 30s for full process
-      const newQueueId = await transactionService.startTrackingTx(
-        EmailPaymentActionEnum.PAY,
-        240000,
-        payToEmailService,
-      )
-      setCurrentQueueId(newQueueId)
+    // try {
+    //   // Create transaction queue item - estimated 30s for full process
+    //   const newQueueId = await transactionService.startTrackingTx(
+    //     EmailPaymentActionEnum.PAY,
+    //     240000,
+    //     payToEmailService,
+    //   )
+    //   setCurrentQueueId(newQueueId)
 
-      const usedToken = {
-        symbol: selectedAsset.symbol,
-        name: selectedAsset.name,
-        address: selectedAsset.address,
-        logo: selectedAsset.logo,
-        amount: parseFloat(amount),
-        decimals: selectedAsset.decimals,
-        price: selectedAsset.price || 0,
-        hasUnknownAmount: false,
-      }
+    //   const usedToken = {
+    //     symbol: selectedAsset.symbol,
+    //     name: selectedAsset.name,
+    //     address: selectedAsset.address,
+    //     logo: selectedAsset.logo,
+    //     amount: parseFloat(amount),
+    //     decimals: selectedAsset.decimals,
+    //     price: selectedAsset.price || 0,
+    //     hasUnknownAmount: false,
+    //   }
 
-      // Check if email is registered and we should send directly
-      if (isRegistered && registeredAddress) {
-        // Direct transfer to the registered address using the service
-        const result = await payToEmailService.sendDirectToAddress(
-          registeredAddress,
-          amount,
-          selectedAsset,
-          {
-            email,
-            sendOptions: await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
-          },
-        )
+    //   // Check if email is registered and we should send directly
+    //   if (isRegistered && registeredAddress) {
+    //     // Direct transfer to the registered address using the service
+    //     const result = await payToEmailService.sendDirectToAddress(
+    //       registeredAddress,
+    //       amount,
+    //       selectedAsset,
+    //       {
+    //         email,
+    //         sendOptions: await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
+    //       },
+    //     )
 
-        // Get transaction hash and update the existing transaction record
-        const txHash = (await result.txHash).toString()
+    //     // Get transaction hash and update the existing transaction record
+    //     const txHash = (await result.txHash).toString()
 
-        transactionService.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
-          token: { ...usedToken },
-          recipient: registeredAddress,
-          status: QueueStatus.PENDING,
-        })
+    //     transactionService.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
+    //       token: { ...usedToken },
+    //       recipient: registeredAddress,
+    //       status: QueueStatus.PENDING,
+    //     })
 
-        const txResult = await result.txPromise
-        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
+    //     const txResult = await result.txPromise
+    //     transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
 
-        //auto add the email to the address book
-        autoAddEmailRecipient(email, registeredAddress)
+    //     //auto add the email to the address book
+    //     autoAddEmailRecipient(email, registeredAddress)
 
-        return {
-          success: true,
-          txHash: txHash.toString(),
-          queueId: newQueueId,
-        }
-      } else {
-        // Use the escrow process for unregistered emails via the service
-        const commitmentHash = await paylinkService.computeCommitmentHash(
-          DEFAULT_CONTRACTS.sendToEmail,
-          { email },
-        )
-        const args: PaylinkInitParams = {
-          amount: BigInt(amount),
-          hash: commitmentHash,
-          token: AztecAddress.fromString(selectedAsset.address),
-          from_claimable: BigInt(Math.floor(Date.now() / 1000)), //TODO: PLACEHOLDER
-          until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
-        }
-        const result: PaylinkParams = await paylinkService.createPaylinkContract(
-          args,
-          DEFAULT_CONTRACTS.sendToEmail,
-        )
+    //     return {
+    //       success: true,
+    //       txHash: txHash.toString(),
+    //       queueId: newQueueId,
+    //     }
+    //   } else {
+    //     // Use the escrow process for unregistered emails via the service
+    //     const result = await payToEmailService.createPayToEmail(
+    //       email,
+    //       amount,
+    //       selectedAsset,
+    //       await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
+    //     )
 
-        // Get the initial result data
-        const txHash = (await result.txHash).toString()
+    //     // Get the initial result data
+    //     const {
+    //       payToEmailSecret,
+    //       senderAddress,
+    //       partialAddress,
+    //       email: resultEmail,
+    //       tokenAddress: resultTokenAddress,
+    //     } = result
+    //     const txHash = (await result.txHash).toString()
 
-        // Generate and store the payment link
-        const paylink = paylinkService.generatePaymentLink(result)
+    //     // Generate and store the payment link
+    //     const paylink = payToEmailService.generatePaymentLink(
+    //       payToEmailSecret,
+    //       senderAddress,
+    //       partialAddress,
+    //       resultTokenAddress,
+    //     )
 
-        transactionService.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
-          token: { ...usedToken },
-          recipient: email,
-          payToEmailSecret: result.secret.toString(),
-          obsidionAccountAddress: obsidionAccount.getAddress().toString(), // TODO: Remove
-          partialAddress: result.initHash.toString(), // TODO: change this in the object
-          tokenAddress: selectedAsset.address, // TODO: change this in the object
-          paylink: paylink.toString(),
-        })
+    //     transactionService.recordTransaction(newQueueId, txHash, EmailPaymentActionEnum.PAY, {
+    //       token: { ...usedToken },
+    //       recipient: email,
+    //       payToEmailSecret,
+    //       obsidionAccountAddress: senderAddress,
+    //       partialAddress,
+    //       tokenAddress: resultTokenAddress,
+    //       paylink,
+    //     })
 
-        const txResult = await result.txHash
-        transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult)
+    //     const txResult = await result.txPromise
+    //     transactionService.completeTransaction(newQueueId, QueueStatus.SUCCESS, txResult.txHash)
 
-        return {
-          success: true,
-          txHash,
-          payToEmailSecret: result.secret.toString(),
-          senderAddress: obsidionAccount.getAddress().toString(), // TODO: Remove
-          partialAddress: result.initHash.toString(), // TODO: change this in the object
-          tokenAddress: selectedAsset.address, // TODO: change this in the object
-          paymentLink: paylink.toString(),
-          queueId: newQueueId,
-        }
-      }
-    } catch (error) {
-      console.error("Failed to send payment:", error)
-      if (currentQueueId) {
-        // Update the existing transaction record to failed status
-        transactionService.completeTransaction(
-          currentQueueId,
-          QueueStatus.FAILED,
-          undefined,
-          error instanceof Error ? error.message : "Unknown error",
-        )
-      }
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : "Unknown error occurred",
-      }
-    } finally {
-      setIsProcessing(false)
+    //     return {
+    //       success: true,
+    //       txHash,
+    //       payToEmailSecret,
+    //       senderAddress,
+    //       partialAddress,
+    //       tokenAddress: resultTokenAddress,
+    //       paymentLink: paylink,
+    //       queueId: newQueueId,
+    //     }
+    //   }
+
+    // } catch (error) {
+    //   console.error("Failed to send payment:", error)
+    //   if (currentQueueId) {
+    //     // Update the existing transaction record to failed status
+    //     transactionService.completeTransaction(
+    //       currentQueueId,
+    //       QueueStatus.FAILED,
+    //       undefined,
+    //       error instanceof Error ? error.message : "Unknown error",
+    //     )
+    //   }
+    //   return {
+    //     success: false,
+    //     error: error instanceof Error ? error.message : "Unknown error occurred",
+    //   }
+    // } finally {
+    //   setIsProcessing(false)
+    // }
+    return {
+      success: false,
+      error: "Failed to send payment",
     }
   }
 
@@ -355,64 +363,66 @@ export const usePayToEmail = () => {
 
     setIsProcessing(true)
 
-    try {
-      // Create claim transaction queue item
-      const claimQueueId = await transactionService.startTrackingTx(
-        EmailPaymentActionEnum.CLAIM,
-        300000,
-        payToEmailService,
-      )
-      setCurrentQueueId(claimQueueId)
+    // try {
+    //   // Create claim transaction queue item
+    //   const claimQueueId = await transactionService.startTrackingTx(
+    //     EmailPaymentActionEnum.CLAIM,
+    //     300000,
+    //     payToEmailService,
+    //   )
+    //   setCurrentQueueId(claimQueueId)
 
-      // Call the claim method via service
-      const result = await paylinkService.claimPaylink(
-        DEFAULT_CONTRACTS.sendToEmail,
-        paylinkParams,
-        {
-          provider: provider,
-          jwt: jwt,
-          nonce_preimage: nonce_preimage,
-          authorizationCode: authorizationCode || "",
-        },
-        AztecAddress.fromString(tokenAddress),
-      )
-      const txHash = (await result.txHash).toString()
+    //   // Call the claim method via service
+    //   const result: PayToEmailClaimTransactionResult = await payToEmailService.claimPayment(
+    //     payToEmailSecret,
+    //     senderAddress,
+    //     partialAddress,
+    //     tokenAddress,
+    //     jwt,
+    //     obsidionAccount,
+    //     await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
+    //   )
+    //   const txHash = (await result.txHash).toString()
 
-      transactionService.recordTransaction(claimQueueId, txHash, EmailPaymentActionEnum.CLAIM)
+    //   transactionService.recordTransaction(claimQueueId, txHash, EmailPaymentActionEnum.CLAIM)
 
-      const txResult = await result.txPromise
+    //   const txResult = await result.txPromise
 
-      transactionService.completeTransaction(claimQueueId, QueueStatus.SUCCESS, txResult.txHash)
+    //   transactionService.completeTransaction(claimQueueId, QueueStatus.SUCCESS, txResult.txHash)
 
-      // Mark the original transaction as claimed if possible
-      //TODO: Figure out this
-      // if (obsidionAccount.getAddress().toString() && paylinkParams.secret) {
-      //   markTransactionAsClaimed(payToEmailSecret, senderAddress)
-      // }
+    //   // Mark the original transaction as claimed if possible
+    //   if (senderAddress && payToEmailSecret) {
+    //     markTransactionAsClaimed(payToEmailSecret, senderAddress)
+    //   }
 
-      return {
-        success: true,
-        txHash: txResult.txHash,
-        queueId: claimQueueId,
-      }
-    } catch (error) {
-      console.error("Failed to claim payment:", error)
+    //   return {
+    //     success: true,
+    //     txHash: txResult.txHash,
+    //     queueId: claimQueueId,
+    //   }
+    // } catch (error) {
+    //   console.error("Failed to claim payment:", error)
 
-      if (currentQueueId) {
-        transactionService.completeTransaction(
-          currentQueueId,
-          QueueStatus.FAILED,
-          undefined,
-          error instanceof Error ? error.message : "Unknown error",
-        )
-      }
+    //   if (currentQueueId) {
+    //     transactionService.completeTransaction(
+    //       currentQueueId,
+    //       QueueStatus.FAILED,
+    //       undefined,
+    //       error instanceof Error ? error.message : "Unknown error",
+    //     )
+    //   }
 
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : "Unknown error occurred",
-      }
-    } finally {
-      setIsProcessing(false)
+    //   return {
+    //     success: false,
+    //     error: error instanceof Error ? error.message : "Unknown error occurred",
+    //   }
+    // } finally {
+    //   setIsProcessing(false)
+    // }
+
+    return {
+      success: false,
+      error: "Failed to claim payment",
     }
   }
 
@@ -432,79 +442,78 @@ export const usePayToEmail = () => {
 
     setIsProcessing(true)
 
-    try {
-      // Create refund transaction queue item
-      const refundQueueId = await transactionService.startTrackingTx(
-        EmailPaymentActionEnum.CLAIM_BACK,
-        180000,
-        payToEmailService,
-      )
-      setCurrentQueueId(refundQueueId)
+    // try {
+    //   // Create refund transaction queue item
+    //   const refundQueueId = await transactionService.startTrackingTx(
+    //     EmailPaymentActionEnum.CLAIM_BACK,
+    //     180000,
+    //     payToEmailService,
+    //   )
+    //   setCurrentQueueId(refundQueueId)
 
-      // Call refund method via the PayToEmailService
-      const result = await paylinkService.refundPaylink(
-        DEFAULT_CONTRACTS.sendToEmail,
-        paylinkParams.secret,
-        paylinkParams.initHash,
-        AztecAddress.fromString(tokenAddress),
-        paylinkParams.ciphertext,
-        new TxHash(Fr.fromString(paylinkParams.txHash)),
-        true,
-        {
-          sendOptions: await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
-        },
-      )
-      const txHash = (await result.txHash).toString()
+    //   // Call refund method via the PayToEmailService
+    //   const result: PayToEmailRefundTransactionResult = await payToEmailService.refundPayment(
+    //     payToEmailSecret,
+    //     partialAddress,
+    //     obsidionAccount,
+    //     await obsidionWallet?.getDefaultSendOptions(obsidionAccount.getAddress()),
+    //   )
+    //   const txHash = (await result.txHash).toString()
 
-      transactionService.recordTransaction(
-        refundQueueId,
-        txHash,
-        EmailPaymentActionEnum.CLAIM_BACK,
-        {
-          token: { ...tokenInfo },
-          recipient: undefined,
-          payToEmailSecret,
-          obsidionAccountAddress: obsidionAccount.getAddress().toString(),
-          partialAddress,
-          tokenAddress: undefined,
-          paylink: undefined,
-        },
-      )
+    //   transactionService.recordTransaction(
+    //     refundQueueId,
+    //     txHash,
+    //     EmailPaymentActionEnum.CLAIM_BACK,
+    //     {
+    //       token: { ...tokenInfo },
+    //       recipient: undefined,
+    //       payToEmailSecret,
+    //       obsidionAccountAddress: obsidionAccount.getAddress().toString(),
+    //       partialAddress,
+    //       tokenAddress: undefined,
+    //       paylink: undefined,
+    //     },
+    //   )
 
-      await result.txPromise
+    //   await result.txPromise
 
-      // Update status to completed
-      transactionService.completeTransaction(refundQueueId, QueueStatus.SUCCESS, txHash)
+    //   // Update status to completed
+    //   transactionService.completeTransaction(refundQueueId, QueueStatus.SUCCESS, txHash)
 
-      // Mark the transaction as refunded in storage
-      const obsidionAccountAddress = obsidionAccount.getAddress().toString()
-      if (payToEmailSecret && obsidionAccountAddress) {
-        markTransactionAsRefunded(payToEmailSecret, obsidionAccountAddress)
-      }
+    //   // Mark the transaction as refunded in storage
+    //   const obsidionAccountAddress = obsidionAccount.getAddress().toString()
+    //   if (payToEmailSecret && obsidionAccountAddress) {
+    //     markTransactionAsRefunded(payToEmailSecret, obsidionAccountAddress)
+    //   }
 
-      return {
-        success: true,
-        txHash,
-        queueId: refundQueueId,
-      }
-    } catch (error) {
-      console.error("Failed to refund payment:", error)
+    //   return {
+    //     success: true,
+    //     txHash,
+    //     queueId: refundQueueId,
+    //   }
+    // } catch (error) {
+    //   console.error("Failed to refund payment:", error)
 
-      if (currentQueueId) {
-        transactionService.completeTransaction(
-          currentQueueId,
-          QueueStatus.FAILED,
-          undefined,
-          error instanceof Error ? error.message : "Unknown error",
-        )
-      }
+    //   if (currentQueueId) {
+    //     transactionService.completeTransaction(
+    //       currentQueueId,
+    //       QueueStatus.FAILED,
+    //       undefined,
+    //       error instanceof Error ? error.message : "Unknown error",
+    //     )
+    //   }
 
-      return {
-        success: false,
-        error: error instanceof Error ? error.message : "Unknown error occurred",
-      }
-    } finally {
-      setIsProcessing(false)
+    //   return {
+    //     success: false,
+    //     error: error instanceof Error ? error.message : "Unknown error occurred",
+    //   }
+    // } finally {
+    //   setIsProcessing(false)
+    // }
+
+    return {
+      success: false,
+      error: "Failed to refund payment",
     }
   }
 
@@ -555,7 +564,15 @@ export const usePayToEmail = () => {
       console.error("Payment service not initialized")
       return Promise.resolve("")
     }
-    return paylinkService.generatePaymentLink(params)
+
+    // return payToEmailService.generatePaymentLink(
+    //   payToEmailSecret,
+    //   senderAddress,
+    //   partialAddress,
+    //   tokenAddress,
+    // )
+
+    return Promise.resolve("")
   }
 
   return {

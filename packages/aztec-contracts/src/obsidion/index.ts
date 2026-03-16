@@ -1,7 +1,14 @@
-export * from "./ObsidionAccount.js"
-export * from "./authenticators/index.js"
+// Alpha account (default exports)
+export { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
+export { ObsidionAccountContractManager } from "./alpha/account/ObsidionAccountContractManager.js"
+export { ObsidionAccountEntrypoint } from "./alpha/account/ObsidionAccountEntrypoint.js"
+export * from "./alpha/auth/index.js"
 export * from "./ObsidionWallet.js"
 export * from "./ObsidionWalletTest.js"
-export * from "./ObsidionAccountEntrypoint.js"
-export * from "./recovery/index.js"
-export * from "./ObsidionAccountContractManager.js"
+
+// Old modular account classes (moved to ./account/, commented out to avoid cascading changes)
+// export * from "./account/ObsidionAccount.js"
+// export * from "./account/ObsidionAccountContractManager.js"
+// export * from "./account/ObsidionAccountEntrypoint.js"
+// export * from "./authenticators/index.js"
+// export * from "./recovery/index.js"

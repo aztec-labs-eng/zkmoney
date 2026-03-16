@@ -1,9 +1,6 @@
-// import { randomBytes } from '@aztec/foundation/crypto';
-// import { Fr } from '@aztec/foundation/fields';
-// import { BufferReader, mapTuple } from '@aztec/foundation/serialize';
-import { randomBytes } from '../random/index.js';
-import { Fr } from '../../curves/bn254/index.js';
-import { BufferReader, mapTuple } from '../../serialize/index.js';
+import { randomBytes } from '@aztec/foundation/crypto/random';
+import { Fr } from '@aztec/foundation/curves/bn254';
+import { BufferReader, mapTuple } from '@aztec/foundation/serialize';
 
 import type { Signature } from '../signature/index.js';
 

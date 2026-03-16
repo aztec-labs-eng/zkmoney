@@ -14,6 +14,8 @@ import {
   DEFAULT_CONTRACTS,
 } from "../../src"
 import { setupTest } from "../utils"
+import { profile } from "../utils/profiler.js"
+import { shouldProfile } from "../utils/testFlags.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { DeployOptions } from "@aztec/aztec.js/contracts"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -92,7 +94,10 @@ describe("WebAuthn Authenticator", () => {
     const xArray = Array.from(Buffer.from(pubkey.slice(0, 64), "hex")).map((b) => BigInt(b))
     const yArray = Array.from(Buffer.from(pubkey.slice(64), "hex")).map((b) => BigInt(b))
 
-    await webauthnContract.methods.install(xArray, yArray, 0n).send(deployOptions)
+    const installCall = webauthnContract.methods.install(xArray, yArray, 0n)
+    if (shouldProfile()) await profile(installCall, deployOptions)
+
+    await installCall.send(deployOptions)
 
     const pubkeys = await webauthnAuthenticatorService.getPublicKeys(deployer.getAddress(), 0n)
     console.log("Pubkeys: ", pubkeys)
@@ -116,19 +121,33 @@ describe("WebAuthn Authenticator", () => {
     expect(latestPubkeyIndexAfter).toBe(1n)
   })
 
-  it("validate the signature", async () => {
+  it("validate the signature (unconstrained)", async () => {
     let authWitness = await getMockAuthWitness(webauthnContract.address)
 
-    // Simulate the validation - private functions may have decode issues
-    // so temporarily we're using validate_unconstrained instead of validate
     const result = await webauthnContract.methods
       .validate_unconstrained(authWitness.requestHash, deployer.getAddress())
       .simulate({
         ...deployOptions,
         authWitnesses: [authWitness],
       })
-    console.log("Validate result: ", result)
+    console.log("Validate unconstrained result: ", result)
     expect(result).toBe(true)
+  })
+
+  it("validate the signature (constrained)", async () => {
+    let authWitness = await getMockAuthWitness(webauthnContract.address)
+
+    const validateCall = webauthnContract.methods.validate(authWitness.requestHash)
+    const simulateOptions = {
+      ...deployOptions,
+      authWitnesses: [authWitness],
+    }
+
+    if (shouldProfile()) {
+      await profile(validateCall, simulateOptions)
+    } else {
+      await validateCall.simulate(simulateOptions)
+    }
   })
 })
 

@@ -282,23 +282,19 @@ export async function abiEncode(abi: any, inputs: Record<string, any>): Promise<
     throw new Error("JSI not available - cannot encode ABI")
   }
 
-  // Encode to MessagePack (using configured encoder)
-  const binaryAbi = convertHexStringsToBinary(abi) // Convert ABI hex → binary too!
+  const binaryAbi = convertHexStringsToBinary(abi)
   const abiMsgpack = encoder.encode(binaryAbi)
 
-  const binaryInputs = convertHexStringsToBinary(inputs) // Convert hex → Uint8Array (OPTIMIZED!)
-  const inputsMsgpack = encoder.encode(binaryInputs) // Encode binary (FAST!)
+  const binaryInputs = convertHexStringsToBinary(inputs)
+  const inputsMsgpack = encoder.encode(binaryInputs)
 
   const abiMsgpackAB = toArrayBuffer(abiMsgpack)
   const inputsMsgpackAB = toArrayBuffer(inputsMsgpack)
 
-  // Call JSI function (zero-copy!)
   const resultAB = await jsi.abiEncodeJSI(abiMsgpackAB, inputsMsgpackAB)
 
-  // Decode MessagePack result (binary witness format) - FAST!
   const witnessBinary = decoder.decode(new Uint8Array(resultAB)) as Uint8Array
 
-  // Parse binary format directly to Map - FAST!
   const witnessMap = parseBinaryToWitnessMap(witnessBinary)
 
   return witnessMap

@@ -1,18 +1,19 @@
 import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
-import { ObsidionAuthenticatorService } from "../services/modules/auth/interfaces.js"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
   FPCPaymentType,
   getFPCContractName,
 } from "../services/contractService/index.js"
-import { publishContractClass } from "@aztec/aztec.js/deployment"
+import { ContractName } from "../services/contractService/types.js"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
-import { createPXE as createPXEServer } from "@aztec/pxe/server"
-import { ObsidionAccount } from "./ObsidionAccount.js"
-import { ObsidionAuthenticatorInterface } from "./authenticators/index.js"
-import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
+import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
+import {
+  ObsidionAccountContractManager,
+  AlphaContractManagerOptions,
+} from "./alpha/account/ObsidionAccountContractManager.js"
+import { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import { ExecutionPayload, mergeExecutionPayloads, TxSimulationResult } from "@aztec/stdlib/tx"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -21,10 +22,9 @@ import { Account, SignerlessAccount } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
-import { FunctionCall } from "@aztec/stdlib/abi"
-import { createTxFromPublicCalls, FEE_MULTIPLIER, isNodeJS } from "../utils/index.js"
+import { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
+import { createTxFromPublicCalls, FEE_MULTIPLIER } from "../utils/index.js"
 import type { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
-import { AUTH_TYPE } from "../utils/types.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
@@ -44,68 +44,21 @@ export type GetObsidionAccountWalletOptions = {
   register?: boolean
 }
 
-/**
- * Options for fee payment configuration
- */
 export interface FeePaymentOptions {
-  /** Private or public fee payment (only used for non-sponsored FPCs) */
   visibility?: Visibility
-  /** FPC payment type - defaults to SPONSOR_FPC */
   fpcPaymentType?: FPCPaymentType
-  /** Custom gas settings - defaults to base fees * 1.5 */
   gasSettings?: GasSettings
 }
 
 /**
- * ObsidionWallet is a wallet that can be used to interact with the Obsidion protocol.
- * It extends BaseWallet for production-ready behavior.
- * It acts as a wrapper to the PXE and AztecNode.
- * It also serves as account factory and manager.
- * It also serves as authenticator service registry.
+ * ObsidionWallet for the alpha (non-modular) account system.
+ * No authenticator/recovery service registries -- auth is handled by AlphaAuthProvider.
  */
 export class ObsidionWallet extends BaseWallet {
-  // Internal account registry (private for encapsulation)
   protected accounts: Map<string, Account> = new Map()
-  // Service registry for authenticator services
-  private authenticatorServices: Map<AUTH_TYPE, ObsidionAuthenticatorService> = new Map()
-  // Service registry for recovery module services (opt-in)
-  private recoveryServices: Map<string, unknown> = new Map()
 
   constructor(public pxe: PXE, public node: AztecNode) {
     super(pxe, node)
-  }
-
-  /**
-   * Register an authenticator service for a specific auth type.
-   * @param type - The auth type (e.g., AUTH_TYPE.ECDSA_K256)
-   * @param service - The authenticator service implementation
-   */
-  public registerAuthenticatorService(
-    type: AUTH_TYPE,
-    service: ObsidionAuthenticatorService,
-  ): void {
-    this.authenticatorServices.set(type, service)
-  }
-
-  /**
-   * Get the registered authenticator service for a specific auth type.
-   * @param type - The auth type to look up
-   * @returns The registered service, or undefined if not found
-   */
-  public getAuthenticatorService(type: AUTH_TYPE): ObsidionAuthenticatorService | undefined {
-    return this.authenticatorServices.get(type)
-  }
-
-  /**
-   * Register a recovery module service for a specific recovery type.
-   * Recovery services are opt-in and not required for normal account usage.
-   */
-  public registerRecoveryService(type: string, service: unknown): void {
-    this.recoveryServices.set(type, service)
-  }
-
-  public getRecoveryService<T>(type: string): T | undefined {
-    return this.recoveryServices.get(type) as T | undefined
   }
 
   static async create(
@@ -121,9 +74,7 @@ export class ObsidionWallet extends BaseWallet {
     const rollupAddress = l1Contracts.rollupAddress
     pxeConfig.dataDirectory = `pxe-${rollupAddress}`
 
-    const pxe = isNodeJS()
-      ? await createPXEServer(node, pxeConfig, options)
-      : await createPXELazy(node, pxeConfig, options)
+    const pxe = await createPXELazy(node, pxeConfig, options)
     return new ObsidionWallet(pxe, node)
   }
 
@@ -131,81 +82,63 @@ export class ObsidionWallet extends BaseWallet {
     return new ObsidionWallet(pxe, node)
   }
 
-  /**
-   * Add a single account to the wallet's internal registry.
-   * Use this for ObsidionAccount instances created via createObsidionAccount()
-   * or getObsidionAccountWallet().
-   *
-   * Note: For bulk adding non-Obsidion accounts (e.g., standard Schnorr accounts for
-   * deployer/FPC purposes), use setAccounts() instead.
-   */
   protected addAccount(address: AztecAddress, account: Account): void {
     this.accounts.set(address.toString(), account)
   }
 
-  async setAccounts(accounts: Account[]) {
-    for (const account of accounts) {
-      this.addAccount(account.getAddress(), account)
+  protected async getAccountArtifact(): Promise<ContractArtifact> {
+    return ContractService.getInstance().getArtifactForContract(this.getAccountContractName())
+  }
+
+  protected getAccountContractName(): ContractName {
+    return DEFAULT_CONTRACTS.obsidionAccountAlpha
+  }
+
+  protected async getContractManagerOptions(): Promise<AlphaContractManagerOptions> {
+    return {
+      artifact: await this.getAccountArtifact(),
+      contractName: this.getAccountContractName(),
     }
   }
 
-  /**
-   * Create a new Obsidion account.
-   *
-   * After nuke-lazy refactor:
-   * - Uses constant salt (DEFAULT_ACCOUNT_SALT)
-   * - Sets pubkeyIndex to 0 for first tx (setup entrypoint)
-   * - Account is initialized on first tx via entrypoint_setup
-   */
+  protected createInitializationChecker() {
+    return async (address: AztecAddress) => {
+      const metadata = await this.getContractMetadata(address)
+      return metadata.isContractInitialized
+    }
+  }
+
   async createObsidionAccount(
     secretKey: Fr,
-    authenticator: ObsidionAuthenticatorInterface,
+    authProvider: AlphaAuthProvider,
     options?: CreateObsidionAccountWalletOptions,
   ) {
     const { updateStatus } = options ?? {}
     updateStatus?.(`Crafting account...`)
 
-    console.log("Creating obsidion account with params:", {
-      secretKey: secretKey.toString(),
-      authenticator: {
-        type: authenticator.constructor.name,
-      },
-    })
-
-    const accountContractManager = await ObsidionAccountContractManager.create(secretKey, true)
-
-    console.log("accountContractManager address: ", accountContractManager.address.toString())
-
-    // Set pubkey index to 0 for first tx (setup entrypoint installs at index 0)
-    authenticator.setPubkeyIndex(0n)
-
-    // Instantiate ObsidionAccountWalletWithKey
-    const obsidionAccount = new ObsidionAccount(
-      this,
-      await accountContractManager.getCompleteAddress(),
-      accountContractManager,
-      authenticator,
-      await this.node.getNodeInfo(),
+    const accountContractManager = await ObsidionAccountContractManager.create(
+      secretKey,
+      await this.getContractManagerOptions(),
+      true,
     )
 
-    console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
-    this.addAccount(accountContractManager.address, obsidionAccount)
+    const obsidionAccount = new ObsidionAccount(
+      await accountContractManager.getCompleteAddress(),
+      accountContractManager,
+      authProvider,
+      await this.node.getNodeInfo(),
+      this.createInitializationChecker(),
+    )
 
+    this.addAccount(accountContractManager.address, obsidionAccount)
     return obsidionAccount
   }
 
   private getObsidionAccountPromise: Promise<ObsidionAccount> | null = null
 
-  /**
-   * Get an existing Obsidion account wallet.
-   *
-   * After nuke-lazy refactor:
-   * - Uses provided salt (or queries should be done externally)
-   * - Queries isInitialized to determine setup vs normal mode
-   */
   public async getObsidionAccountWallet(
     secretKey: Fr,
-    authenticator: ObsidionAuthenticatorInterface,
+    authProvider: AlphaAuthProvider,
     options: GetObsidionAccountWalletOptions,
   ): Promise<ObsidionAccount> {
     if (this.getObsidionAccountPromise) {
@@ -214,57 +147,37 @@ export class ObsidionWallet extends BaseWallet {
 
     this.getObsidionAccountPromise = (async () => {
       try {
-        console.log("Getting obsidion account wallet with params:", {
-          secretKey: secretKey.toString(),
-          authenticator: {
-            type: authenticator.constructor.name,
-          },
-          options: options.completeAddress?.toString() ?? "undefined",
-          register: options.register ?? false,
-        })
-
-        // For existing accounts, use the stored CompleteAddress to avoid re-deriving
-        // the address from the current artifact (which may have changed)
         let accountContractManager: ObsidionAccountContractManager
         let compAddress: CompleteAddress
+        const cmOptions = await this.getContractManagerOptions()
 
-        // TODO: make this cleaner
         if (options.completeAddress) {
-          // Existing account: use stored CompleteAddress (has correct address from original artifact)
           accountContractManager = await ObsidionAccountContractManager.createFromCompleteAddress(
             secretKey,
             options.completeAddress,
+            cmOptions,
             options.register ?? false,
           )
           compAddress = options.completeAddress
         } else {
-          // New account or no stored address: derive from current artifact
           accountContractManager = await ObsidionAccountContractManager.create(
             secretKey,
+            cmOptions,
             options.register ?? false,
           )
           compAddress = await accountContractManager.getCompleteAddress()
         }
 
-        console.log("accountContractManager address: ", accountContractManager.address.toString())
-
-        // Default pubkeyIndex to 0 - caller should use switchAuthenticator() to query actual state
-        // which will set the correct pubkeyIndex based on on-chain state
-        authenticator.setPubkeyIndex(0n)
-
         const obsidionAccount = new ObsidionAccount(
-          this,
           compAddress,
           accountContractManager,
-          authenticator,
+          authProvider,
           await this.node.getNodeInfo(),
+          this.createInitializationChecker(),
         )
-
-        console.log("obsidionAccount address: ", obsidionAccount.getAddress().toString())
 
         this.addAccount(accountContractManager.address, obsidionAccount)
 
-        // wait 0.5 secs
         await new Promise((resolve) => setTimeout(resolve, 500))
 
         return obsidionAccount
@@ -284,7 +197,6 @@ export class ObsidionWallet extends BaseWallet {
     const contractService = ContractService.getInstance()
     const gas = options?.gasSettings || (await this.getGasSettings())
 
-    // Default to sponsored FPC if no payment type specified
     const paymentType = options?.fpcPaymentType ?? FPCPaymentType.SPONSOR_FPC
     const contractName = getFPCContractName(paymentType)
     const fpcAddress = await contractService.getContractAddress(contractName)
@@ -295,12 +207,9 @@ export class ObsidionWallet extends BaseWallet {
 
     let paymentMethod: FeePaymentMethod
 
-    // For sponsored FPC, use ObsidionFeeJuicePaymentMethod
-    // This means ObsidionWallet doesn't accept Aztec's SponsoredFPC.
     if (paymentType === FPCPaymentType.SPONSOR_FPC) {
       paymentMethod = new ObsidionFeeJuicePaymentMethod(fpcAddress, gas)
     } else {
-      // For other FPCs (USDC, EURC), use visibility-based payment method
       const visibility = options?.visibility ?? Visibility.PUBLIC
       if (visibility === Visibility.PRIVATE) {
         paymentMethod = new PrivateFeePaymentMethod(fpcAddress, from, this, gas)
@@ -311,29 +220,16 @@ export class ObsidionWallet extends BaseWallet {
 
     return {
       from,
-      fee: {
-        paymentMethod,
-      },
+      fee: { paymentMethod },
     }
   }
 
-  /**
-   * Get default gas settings
-   * Helper for creating fee payment methods
-   *
-   * @returns Gas settings with current base fees * FEE_MULTIPLIER.
-   */
-  // TODO: probs best to not have the cranked multiplier
   protected async getGasSettings(): Promise<GasSettings> {
     return GasSettings.default({
       maxFeesPerGas: (await this.node.getCurrentMinFees()).mul(FEE_MULTIPLIER),
     })
   }
 
-  /**
-   * Get an account from the wallet's internal registry by address.
-   * Required by BaseWallet abstract class.
-   */
   public async getAccountFromAddress(address: AztecAddress): Promise<Account> {
     let account: Account | undefined
     if (address.equals(AztecAddress.ZERO)) {
@@ -354,56 +250,18 @@ export class ObsidionWallet extends BaseWallet {
     }))
   }
 
-  public async getDeployPayloadPromise(secretKey: Fr): Promise<ExecutionPayload | undefined> {
-    console.log("getDeployPayloadPromise")
-    const accountContractManager = await ObsidionAccountContractManager.create(secretKey)
-    const instance = await accountContractManager.getContractInstance()
-    const contractClassFromNode = await this.node.getContractClass(instance.currentContractClassId)
-
-    const payloads: ExecutionPayload[] = []
-
-    /// In testnet where l1 chain id is 11155111, class has already been registered so we can skip this.
-    if (contractClassFromNode === undefined) {
-      const artifact = await accountContractManager.getContractArtifact()
-      const classRegister = await publishContractClass(this, artifact)
-      payloads.push(await classRegister.request())
-    }
-
-    if (payloads.length > 0) {
-      return mergeExecutionPayloads(payloads)
-    }
-
-    return undefined
-  }
-
   async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
-    // avoid unnecessary calls to node
     if (calls.length === 0) {
       return []
     }
 
-    // Wait for world state to be synced to the latest block
-    const chainTip = await this.node.getBlockNumber()
-    let syncStatus = await this.node.getWorldStateSyncStatus()
-
-    let retries = 0
-    while (syncStatus.latestBlockNumber < chainTip && retries < 20) {
-      await new Promise((resolve) => setTimeout(resolve, 100))
-      syncStatus = await this.node.getWorldStateSyncStatus()
-      retries++
-    }
-
-    const tx = await createTxFromPublicCalls(await this._getNodeInfo(), calls)
+    const nodeInfo = await this._getCachedNodeInfo()
+    const tx = await createTxFromPublicCalls(nodeInfo, calls)
     const result = await this.node.simulatePublicCalls(tx, true)
     const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
     return returnValues
   }
 
-  /**
-   * Simulate a single public call and return the result in the requested format.
-   * @param call - The function call to simulate
-   * @param returnType - The expected return type: 'fr' (default), 'bool', 'address', or 'bigint'
-   */
   async simulatePublicCall(call: FunctionCall): Promise<Fr | undefined>
   async simulatePublicCall(call: FunctionCall, returnType: "fr"): Promise<Fr | undefined>
   async simulatePublicCall(call: FunctionCall, returnType: "bool"): Promise<boolean>
@@ -430,29 +288,6 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
-  // /**
-  //  * Creates fake account data for simulation purposes.
-  //  * Uses stub accounts to simulate transactions without requiring actual account keys.
-  //  */
-  // private async getFakeAccountDataFor(address: AztecAddress) {
-  //   const originalAccount = await this.getAccountFromAddress(address)
-  //   const originalAddress = originalAccount.getCompleteAddress()
-  //   const contractInstance = await this.pxe.getContractInstance(originalAddress.address)
-  //   if (!contractInstance) {
-  //     throw new Error(`No contract instance found for address: ${originalAddress.address}`)
-  //   }
-  //   const stubAccount = createStubAccount(originalAddress)
-  //   const StubAccountContractArtifact = await getStubAccountContractArtifact()
-  //   const instance = await getContractInstanceFromInstantiationParams(StubAccountContractArtifact, {
-  //     salt: Fr.random(),
-  //   })
-  //   return { account: stubAccount, instance, artifact: StubAccountContractArtifact }
-  // }
-
-  /**
-   * Simulates a transaction using stub accounts for production-ready behavior.
-   * Always uses stub accounts to ensure consistent simulation without exposing keys.
-   */
   override async simulateTx(
     executionPayload: ExecutionPayload,
     opts: SimulateInteractionOptions,
@@ -476,7 +311,6 @@ export class ObsidionWallet extends BaseWallet {
       ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
       : executionPayload
 
-    // Use REAL account to create the tx request (with correct auth witnesses)
     const realAccount = await this.getAccountFromAddress(opts.from)
     const txRequest = await realAccount.createTxExecutionRequest(
       finalPayload,
@@ -493,9 +327,21 @@ export class ObsidionWallet extends BaseWallet {
     })
   }
 
-  private async _getNodeInfo() {
-    const info = await this.node.getNodeInfo()
-    const blockHeader = (await this.node.getBlockHeader())!
-    return { info, blockHeader }
+  private static readonly NODE_INFO_CACHE_TTL_MS = 30_000
+  private _nodeInfoPromise: Promise<{ info: any; blockHeader: any }> | null = null
+  private _nodeInfoCacheExpiry = 0
+
+  private async _getCachedNodeInfo(): Promise<{ info: any; blockHeader: any }> {
+    const now = Date.now()
+    if (this._nodeInfoPromise && now < this._nodeInfoCacheExpiry) {
+      return this._nodeInfoPromise
+    }
+    this._nodeInfoPromise = (async () => {
+      const info = await this.node.getNodeInfo()
+      const blockHeader = (await this.node.getBlockHeader())!
+      return { info, blockHeader }
+    })()
+    this._nodeInfoCacheExpiry = now + ObsidionWallet.NODE_INFO_CACHE_TTL_MS
+    return this._nodeInfoPromise
   }
 }

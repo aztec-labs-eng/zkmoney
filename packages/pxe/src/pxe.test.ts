@@ -1,7 +1,7 @@
 import { BBBundlePrivateKernelProver } from '@aztec/bb-prover/client/bundle';
+import { GENESIS_BLOCK_HEADER_HASH } from '@aztec/constants';
 import type { L1ContractAddresses } from '@aztec/ethereum/l1-contract-addresses';
-import { BlockNumber } from '@aztec/foundation/branded-types';
-import { omit } from '@aztec/foundation/collection';
+import { BlockNumber, CheckpointNumber } from '@aztec/foundation/branded-types';
 import { Fr } from '@aztec/foundation/curves/bn254';
 import { EthAddress } from '@aztec/foundation/eth-address';
 import { AztecLMDBStoreV2, openTmpStore } from '@aztec/kv-store/lmdb-v2';
@@ -10,9 +10,10 @@ import { BundledProtocolContractsProvider } from '@aztec/protocol-contracts/prov
 import { WASMSimulator } from '@aztec/simulator/client';
 import { EventSelector } from '@aztec/stdlib/abi';
 import { AztecAddress } from '@aztec/stdlib/aztec-address';
-import { L2BlockHash } from '@aztec/stdlib/block';
+import { BlockHash, GENESIS_CHECKPOINT_HEADER_HASH } from '@aztec/stdlib/block';
 import { getContractClassFromArtifact } from '@aztec/stdlib/contract';
 import type { AztecNode } from '@aztec/stdlib/interfaces/client';
+import { SiloedTag } from '@aztec/stdlib/logs';
 import {
   randomContractArtifact,
   randomContractInstanceWithAddress,
@@ -25,7 +26,7 @@ import type { MockProxy } from 'jest-mock-extended/lib/Mock.js';
 
 import type { PXEConfig } from './config/index.js';
 import { PXE, type PackedPrivateEvent } from './pxe.js';
-import { PrivateEventDataProvider } from './storage/index.js';
+import { PrivateEventStore } from './storage/private_event_store/private_event_store.js';
 
 describe('PXE', () => {
   let pxe: PXE;
@@ -74,9 +75,17 @@ describe('PXE', () => {
         instanceRegistry: await AztecAddress.random(),
         multiCallEntrypoint: await AztecAddress.random(),
       },
+      realProofs: true,
     });
 
-    pxe = await PXE.create(node, kvStore, kernelProver, simulator, protocolContractsProvider, config);
+    pxe = await PXE.create({
+      node,
+      store: kvStore,
+      proofCreator: kernelProver,
+      simulator,
+      protocolContractsProvider,
+      config,
+    });
   }, 120_000);
 
   it('registers an account and returns it as an account only and not as a recipient', async () => {
@@ -115,12 +124,10 @@ describe('PXE', () => {
     const instance = await randomContractInstanceWithAddress({ contractClassId });
 
     await pxe.registerContractClass(artifact);
-    expect((await pxe.getContractClassMetadata(contractClassId)).contractClass).toMatchObject(
-      omit(contractClass, 'privateFunctionsRoot', 'publicBytecodeCommitment'),
-    );
+    expect(await pxe.getContractArtifact(contractClassId)).toEqual(artifact);
 
     await pxe.registerContract({ instance });
-    expect((await pxe.getContractMetadata(instance.address)).contractInstance).toEqual(instance);
+    expect(await pxe.getContractInstance(instance.address)).toEqual(instance);
   });
 
   it('refuses to register a class with a mismatched address', async () => {
@@ -153,15 +160,14 @@ describe('PXE', () => {
   // These tests are meant to quickly exercise PXE as a
   // frontier API so we don't need to rely on slower E2E
   // tests (which in turn are more meaningful for acceptance).
-  // For finer grained tests check out storage/private_event_data_provider.test.ts
+  // For finer grained tests check out storage/private_event_store.test.ts
   describe('getPrivateEvents', () => {
     let contractAddress: AztecAddress;
     let eventSelector: EventSelector;
     let lastKnownBlockNumber: BlockNumber;
-    let l2BlockHash: L2BlockHash;
+    let l2BlockHash: BlockHash;
     let scope: AztecAddress;
-    let privateEventDataProvider: PrivateEventDataProvider;
-    let eventIndex = 0;
+    let privateEventStore: PrivateEventStore;
 
     beforeEach(async () => {
       // Set up basic state
@@ -174,12 +180,28 @@ describe('PXE', () => {
       });
       node.getBlockHeader.mockResolvedValue(blockHeader);
 
+      // Mock getL2Tips which is needed for syncing tagged logs
+      const tipId = {
+        block: { number: lastKnownBlockNumber, hash: GENESIS_BLOCK_HEADER_HASH.toString() },
+        checkpoint: {
+          number: CheckpointNumber.fromBlockNumber(lastKnownBlockNumber),
+          hash: GENESIS_CHECKPOINT_HEADER_HASH.toString(),
+        },
+      };
+      node.getL2Tips.mockResolvedValue({
+        proposed: { number: lastKnownBlockNumber, hash: GENESIS_BLOCK_HEADER_HASH.toString() },
+        checkpointed: tipId,
+        proven: tipId,
+        finalized: tipId,
+      });
+
       // This is read when PXE tries to resolve the
       // class id of a contract instance
       node.getPublicStorageAt.mockResolvedValue(Fr.ZERO);
 
-      // Used to sync private logs from the node.
-      node.getLogsByTags.mockResolvedValue([]);
+      // Used to sync private logs from the node - the return array needs to have the same length as the number of tags
+      // on the input.
+      node.getPrivateLogsByTags.mockImplementation((tags: SiloedTag[]) => Promise.resolve(tags.map(() => [])));
 
       // Necessary to sync contract private state
       await pxe.registerContractClass(TestContractArtifact);
@@ -192,12 +214,14 @@ describe('PXE', () => {
 
       contractAddress = contractInstance.address;
       eventSelector = EventSelector.random();
-      l2BlockHash = L2BlockHash.random();
+      l2BlockHash = BlockHash.random();
 
       scope = await AztecAddress.random();
 
-      privateEventDataProvider = new PrivateEventDataProvider(kvStore);
+      privateEventStore = new PrivateEventStore(kvStore);
     });
+
+    let eventCounter = 0;
 
     async function storeEvent(blockNumber?: number): Promise<PackedPrivateEvent> {
       const event = {
@@ -208,13 +232,25 @@ describe('PXE', () => {
         eventSelector,
       };
 
-      await privateEventDataProvider.storePrivateEventLog(eventSelector, event.packedEvent, eventIndex++, {
-        contractAddress,
-        scope,
-        txHash: event.txHash,
-        l2BlockNumber: event.l2BlockNumber,
-        l2BlockHash: event.l2BlockHash,
-      });
+      const randomness = Fr.random();
+      const siloedEventCommitment = Fr.random();
+
+      await privateEventStore.storePrivateEventLog(
+        eventSelector,
+        randomness,
+        event.packedEvent,
+        siloedEventCommitment,
+        {
+          contractAddress,
+          scope,
+          txHash: event.txHash,
+          l2BlockNumber: event.l2BlockNumber,
+          l2BlockHash: event.l2BlockHash,
+          txIndexInBlock: 0,
+          eventIndexInTx: eventCounter++,
+        },
+        'test',
+      );
 
       return event;
     }
@@ -223,6 +259,7 @@ describe('PXE', () => {
       // Store a couple of events to exercise `getPrivateEvents`
       const event1 = await storeEvent();
       const event2 = await storeEvent();
+      await privateEventStore.commit('test');
 
       const events = await pxe.getPrivateEvents(eventSelector, {
         contractAddress,
@@ -263,6 +300,8 @@ describe('PXE', () => {
           storeEvent(lastKnownBlockNumber + 1),
           storeEvent(lastKnownBlockNumber + 1),
         ]);
+
+        await privateEventStore.commit('test');
       });
 
       it('filters by txHash', async () => {

@@ -49,35 +49,20 @@ export class NamePaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Get the zkpEscrow contract name
+   * Get the paylinkZKPName contract name
    */
   getContractName(): ContractName {
-    return DEFAULT_CONTRACTS.zkpEscrow
+    return DEFAULT_CONTRACTS.paylinkZKPName
   }
 
   /**
-   * Get the L1 contract name for name paylinks (not supported)
-   */
-  getL1ContractName(): ContractName {
-    throw new Error("L1 not supported for name paylinks")
-  }
-
-  /**
-   * Get constructor arguments for zkpEscrow contract
-   * Includes registry_address for identity verification
+   * Get constructor arguments for paylinkZKPName contract (deposit initializer)
+   * Token is hardcoded in the contract — not passed as a constructor arg.
    */
   getConstructorArgs(args: PaylinkConstructorArgs): unknown[] {
-    // Name paylinks require registry_address for identity verification
-    assert(
-      args.registry_address !== undefined && args.registry_address !== null,
-      "registry_address is required for name paylinks"
-    )
-
     return [
       args.amount,
       args.hash,
-      args.token,
-      args.registry_address, // Identity registry is required
       args.from_claimable,
       args.until_claimable,
     ]

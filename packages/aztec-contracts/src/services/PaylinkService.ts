@@ -12,43 +12,56 @@ import { ContractName } from "./contractService/types.js"
 import {
   computeContractAddressFromInstance,
   ContractInstance,
-  ContractInstanceWithAddress,
   getContractClassFromArtifact,
   getContractInstanceFromInstantiationParams,
 } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
-import {
-  computeAppNullifierHidingKey,
-  deriveKeys,
-  deriveMasterNullifierHidingKey,
-} from "@aztec/stdlib/keys"
+import { deriveKeys } from "@aztec/stdlib/keys"
+import { TxReceipt } from "@aztec/aztec.js/tx"
 import { Contract, ContractBase, ContractFunctionInteraction } from "@aztec/aztec.js/contracts"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { ProvenTx } from "../obsidion/ObsidionWalletTest.js"
-import { DomainSeparator, PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
+import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { TxEffect, TxHash } from "@aztec/stdlib/tx"
 import { MessageContext } from "@aztec/stdlib/logs"
 import assert from "assert"
 import { Aes128 } from "@aztec/foundation/crypto/aes128"
-import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { randomBytes } from "@aztec/foundation/crypto/random"
 import { Buffer } from "buffer"
-import { PaylinkStorageClient } from "./PaylinkStorageClient.js"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { siloNullifier } from "@aztec/stdlib/hash"
 import { MerkleTreeId } from "@aztec/stdlib/trees"
-import { PayLinkAsset } from "./paylink/types.js"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
-import { CommitmentInput, ClaimInput, PaylinkClaimParams } from "./paylink/types.js"
-import { PayToEmailService } from "./PayToEmailService.js"
-import { ZKPEscrowService } from "./ZKPEscrowService.js"
-import { TwitterZKTLSService } from "./TwitterZKTLSService.js"
+import { CommitmentInput, ClaimInput, type ClaimService } from "./paylink/types.js"
+import { PaylinkStorageClient } from "./paylink/PaylinkStorageClient.js"
+import { PaylinkEmailClaimService } from "./paylink/claimServices/PaylinkEmailClaimService.js"
+import { PaylinkZKPNameClaimService } from "./paylink/claimServices/PaylinkZKPNameClaimService.js"
+import { PaylinkTwitterClaimService } from "./paylink/claimServices/PaylinkTwitterClaimService.js"
 import { hashAndTruncate } from "../utils/helper.js"
-import { Base } from "ox/Transaction"
+import { Capsule } from "@aztec/stdlib/tx"
+import { AttestedLedger } from "../attestedLedger/attestedLedger.js"
+
+// Capsule slot constants matching Noir's paylink_note lib
+const DEPOSIT_CAPSULE_SLOT = 0x504c5f4445504f534954n // "PL_DEPOSIT"
+const CLAIM_CAPSULE_SLOT = 0x504c5f434c41494dn // "PL_CLAIM"
+const REFUND_CAPSULE_SLOT = 0x504c5f524546554e44n // "PL_REFUND"
 
 const DOMAIN = "https://claim.zk.money"
+
+/**
+ * Expected contract class IDs for each paylink flavor.
+ * Computed from the hardcoded artifacts — any mismatch means an unsupported
+ * or tampered contract is being instantiated.
+ *
+ * These must be updated whenever the paylink contracts are recompiled.
+ */
+export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
+  paylinkEmail: "0x082c9a114b3f9ffd344186681b2cd3d0fae382d1863fa50bdbed8836d2b9cac4",
+  paylinkTwitter: "0x0319abf2ad5bb60d4aa1699b5835b1684c8bfd1658c92486eb0cc73ca05b22c6",
+  paylinkZKPName: "0x215b101231c306505eeadb07304f4622e49a35060a9fbeec71648c8a2a751931",
+}
 
 export type PaylinkInitParams = {
   // the amount of the paylink
@@ -75,7 +88,6 @@ export type PaylinkParams = {
   paylinkType: string
   amount: bigint
   ciphertext: Fr[]
-  appAttest: string // This is a placeholder
 }
 
 export class PaylinkService extends ServiceBase {
@@ -84,14 +96,8 @@ export class PaylinkService extends ServiceBase {
   private contractService: ContractService // could also just get it from the singleton
   private storageClient: PaylinkStorageClient
   private registryAddress?: AztecAddress // For email and identity verification
-  public escrowAddress?: AztecAddress // For escrow contracts
+  private attestedLedger?: AttestedLedger
   public txEffect?: TxEffect
-  private asset: PayLinkAsset = {
-    name: "USDC",
-    symbol: "USDC",
-    address: "",
-    decimals: 9,
-  } // TODO: Should this be hardcoded
 
   constructor(
     wallet: ObsidionWallet,
@@ -99,14 +105,73 @@ export class PaylinkService extends ServiceBase {
     tokenService: TokenService,
     contractService: ContractService,
     registryAddress?: AztecAddress,
-    storageClient?: PaylinkStorageClient,
+    attestedLedger?: AttestedLedger,
   ) {
     super(wallet)
     this.sender = sender
     this.tokenService = tokenService
     this.contractService = contractService
     this.registryAddress = registryAddress
-    this.storageClient = storageClient || new PaylinkStorageClient()
+    this.storageClient = new PaylinkStorageClient()
+    this.attestedLedger = attestedLedger
+  }
+
+  private requireAttestedLedger(): AttestedLedger {
+    if (!this.attestedLedger) {
+      throw new Error("AttestedLedger is required for paylink capsule operations")
+    }
+    return this.attestedLedger
+  }
+
+  /**
+   * Build two capsules for a paylink transfer:
+   * 1. A 1-field capsule at (paylinkContractAddress, methodSlot) → [noteRandomness]
+   * 2. A signed 16-field token capsule at (tokenAddress, noteRandomness)
+   *
+   * For deposit: escrowAnchorHash = ZERO, amount from `depositAmount`.
+   * For claim/refund: escrowAnchorHash + amount auto-resolved via resolveEscrowNote.
+   */
+  private async buildPaylinkTransferCapsules(
+    paylinkContractAddress: AztecAddress,
+    slotBigint: bigint,
+    recipientAddress: AztecAddress,
+    depositAmount?: bigint,
+  ): Promise<{ capsules: Capsule[]; noteRandomness: Fr }> {
+    const attestedLedger = this.requireAttestedLedger()
+    const tokenAddress = this.tokenService.tokenAddress
+    const noteRandomness = Fr.random()
+
+    // 1-field capsule for the paylink contract: just [noteRandomness]
+    const paylinkCapsule = new Capsule(paylinkContractAddress, new Fr(slotBigint), [noteRandomness])
+
+    const isDeposit = slotBigint === DEPOSIT_CAPSULE_SLOT
+
+    let amount: bigint
+    let escrowAnchorHash: Fr | undefined
+
+    if (isDeposit) {
+      if (depositAmount === undefined) {
+        throw new Error("depositAmount is required for deposit capsules")
+      }
+      amount = depositAmount
+      escrowAnchorHash = Fr.ZERO
+    } else {
+      // Claim or refund: discover escrowAnchorHash + amount from the escrow's deposit note
+      const escrowNote = await attestedLedger.resolveEscrowNote(paylinkContractAddress)
+      amount = escrowNote.amount
+      escrowAnchorHash = escrowNote.escrowAnchorHash
+    }
+
+    const result = await attestedLedger.buildPaylinkCapsuleData({
+      recipientAddress,
+      amount,
+      escrowAnchorHash,
+      noteRandomness,
+      senderNoteRandomness: noteRandomness,
+    })
+    const tokenCapsule = new Capsule(tokenAddress, noteRandomness, result.capsuleData)
+
+    return { capsules: [paylinkCapsule, tokenCapsule], noteRandomness }
   }
 
   /**
@@ -189,30 +254,28 @@ export class PaylinkService extends ServiceBase {
    * @param paylinkType - The type of paylink
    * @returns The claim service instance
    */
-  private getClaimService(
-    paylinkType: ContractName,
-  ): PayToEmailService | ZKPEscrowService | TwitterZKTLSService {
+  private getClaimService(paylinkType: ContractName): ClaimService {
     switch (paylinkType) {
-      case DEFAULT_CONTRACTS.sendToEmail:
+      case DEFAULT_CONTRACTS.paylinkEmail:
         if (!this.registryAddress) {
           throw new Error("Registry address is required for email paylinks")
         }
-        return new PayToEmailService(
+        return new PaylinkEmailClaimService(
           this.wallet,
           this.sender,
           this.tokenService,
           this.registryAddress,
         )
 
-      case DEFAULT_CONTRACTS.zkpEscrow:
-        return new ZKPEscrowService(
-          this.wallet,
-          this.sender,
-          this.registryAddress ?? AztecAddress.ZERO, // TODO: placeholder, dunno if we need
-        )
+      case DEFAULT_CONTRACTS.paylinkZKPName:
+      case DEFAULT_CONTRACTS.zkpEscrow: {
+        return new PaylinkZKPNameClaimService(this.wallet, this.sender)
+      }
 
-      case DEFAULT_CONTRACTS.twitterTLS:
-        return new TwitterZKTLSService(this.wallet, this.sender)
+      case DEFAULT_CONTRACTS.paylinkTwitter:
+      case DEFAULT_CONTRACTS.twitterTLS: {
+        return new PaylinkTwitterClaimService(this.wallet, this.sender)
+      }
 
       default:
         throw new Error(`Unsupported paylink type: ${paylinkType}`)
@@ -241,13 +304,11 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     claimParams: PaylinkParams,
     proof: ClaimInput,
-    tokenAddress: AztecAddress, // TODO: this is a placeholder
+    options?: MethodOptions,
   ): Promise<{
-    txPromise: Promise<{ txHash: string; receipt: import("@aztec/aztec.js/tx").TxReceipt }>
+    txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
     txHash: Promise<string>
   }> {
-    // Get contract name + artifact for this paylink type
-
     const contractInstance = await this.reconstructPaylinkContractAndConsumeNote(
       paylinkType,
       claimParams.secret,
@@ -256,26 +317,23 @@ export class PaylinkService extends ServiceBase {
       new TxHash(Fr.fromString(claimParams.txHash)),
     )
 
-    await this.tokenService.fetchTokenInformation(tokenAddress.toString())
-
     // Prepare the proof data using the processor
     const preparedProof = await this.prepareClaimInputs(paylinkType, proof)
+
+    // Build claim capsules (one for paylink contract, one for token contract)
+    const { capsules: claimCapsules } = await this.buildPaylinkTransferCapsules(
+      contractInstance.address,
+      CLAIM_CAPSULE_SLOT,
+      this.sender.getAddress(), // claim goes to claimer
+    )
 
     // Get the appropriate service and call claimPayment
     const service = this.getClaimService(paylinkType)
 
-    const options = this.wallet.getDefaultSendOptions(this.sender.getAddress())
-
-    const result = await service.claimPayment(
-      contractInstance,
-      tokenAddress,
-      preparedProof as any,
-      this.sender,
-      options,
-    )
-
-    // Store the contract address from the service for later use
-    this.escrowAddress = service.contractAddress
+    const result = await service.claimPayment(contractInstance, preparedProof, this.sender, {
+      ...options,
+      capsules: claimCapsules,
+    })
 
     return result
   }
@@ -287,18 +345,23 @@ export class PaylinkService extends ServiceBase {
     ciphertext: Fr[],
     txHash: TxHash,
   ): Promise<ContractBase> {
-    const contractName = this.getContractNameForType(paylinkType)
+    const isUnifiedContract =
+      paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
+      paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
+      paylinkType === DEFAULT_CONTRACTS.paylinkZKPName
+    const contractName = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
     const artifact = await this.contractService.getArtifactForContract(contractName)
 
     // Register the contract to get its address (constant for all types)
     const contractAddress = await this.registerPaylinkContract(secret, initHash, artifact)
-    this.escrowAddress = contractAddress
 
     // Create ContractBase instance for consuming the note
     const contractInstance = Contract.at(contractAddress, artifact, this.wallet)
 
-    // Consume the note first — required before claiming (constant for all paylink types)
-    await this.consumeNote(contractInstance, ciphertext, txHash)
+    // Consume the note — required before claiming (OFFCHAIN delivery).
+    if (ciphertext.length > 0) {
+      await this.consumeNote(contractInstance, ciphertext, txHash)
+    }
 
     return contractInstance
   }
@@ -311,7 +374,6 @@ export class PaylinkService extends ServiceBase {
     paylinkType: ContractName,
     secret: Fr,
     initHash: Fr,
-    tokenAddress: AztecAddress,
     ciphertext: Fr[],
     txHash: TxHash,
     gracePeriod: boolean,
@@ -325,19 +387,26 @@ export class PaylinkService extends ServiceBase {
       txHash,
     )
 
+    // Build refund capsules (one for paylink contract, one for token contract)
+    const { capsules: refundCapsules } = await this.buildPaylinkTransferCapsules(
+      contractInstance.address,
+      REFUND_CAPSULE_SLOT,
+      this.sender.getAddress(), // refund goes back to depositor
+    )
+
     const initFn = async () => {
       let interaction: ContractFunctionInteraction
       if (gracePeriod) {
-        interaction = contractInstance.methods.refund_grace_period!(tokenAddress)
+        interaction = contractInstance.methods.refund_pre_claim!()
       } else {
-        interaction = contractInstance.methods.refund_post_claim!(tokenAddress)
+        interaction = contractInstance.methods.refund_post_claim!()
       }
-      //simualte
-      const sim = await interaction.simulate({ from: this.sender.getAddress() })
+
       return { interaction }
     }
 
     const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
+    sendOptions.capsules = [...(sendOptions.capsules ?? []), ...refundCapsules]
 
     const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
@@ -348,9 +417,19 @@ export class PaylinkService extends ServiceBase {
   }
 
   // TODO: this is going to take alot of work to clean up and not just be happy path
-  public async createPaylinkContract(args: PaylinkInitParams, paylinkType: ContractName) {
-    // Get the correct contract name for this paylink type
-    const escrowtype = this.getContractNameForType(paylinkType)
+  public async createPaylinkContract(
+    args: PaylinkInitParams,
+    paylinkType: ContractName,
+    options?: MethodOptions,
+  ) {
+    // For unified contracts (paylinkEmail), use the type directly as the contract name
+    // and specify the initializer method name (deposit instead of constructor)
+    const isUnifiedContract =
+      paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
+      paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
+      paylinkType === DEFAULT_CONTRACTS.paylinkZKPName
+    const escrowtype = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
+    const initializerName = isUnifiedContract ? "deposit" : undefined
 
     // Use the processor to get the correctly-ordered constructor args for this paylink type
     const constructorArgs = this.getConstructorArgs(paylinkType, args)
@@ -359,27 +438,46 @@ export class PaylinkService extends ServiceBase {
     const { instance, secret, artifact } = await this.getContractInstance(
       escrowtype,
       constructorArgs,
+      initializerName,
     )
-
-    console.log("instance: ", instance)
 
     // register the contract
     await this.wallet.registerContract(instance, artifact, secret)
 
-    // create the auth witness
+    // Build capsules first so we know the noteRandomness for the authwit
+    const { capsules: depositCapsules, noteRandomness } = await this.buildPaylinkTransferCapsules(
+      instance.address,
+      DEPOSIT_CAPSULE_SLOT,
+      instance.address, // deposit goes to escrow contract
+      args.amount,
+    )
+
+    // create the auth witness (must match the noteRandomness used in the actual transfer)
     const authwit = await this.tokenService.constructTransferCallAuthwit(
-      this.asset, // this will be fine in prod once the address is set
       args.amount,
       this.sender.getAddress(),
       instance.address,
-      args.token, // PLACEHOLDER
+      noteRandomness,
     )
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
 
-    const interaction = contract.methods.constructor(...constructorArgs)
+    const interaction = isUnifiedContract
+      ? contract.methods.deposit!(...constructorArgs)
+      : contract.methods.constructor(...constructorArgs)
 
-    const { provenTx, ciphertext } = await this.proveAndExtractCiphertext(interaction, authwit)
+    if (options?.profile) {
+      await this.profileInteraction(
+        interaction.with({ authWitnesses: [authwit], capsules: depositCapsules }),
+        { from: this.sender.getAddress() },
+      )
+    }
+
+    const { provenTx, ciphertext } = await this.proveAndExtractCiphertext(
+      interaction,
+      authwit,
+      depositCapsules,
+    )
 
     // send the transaction
     const sentTx = provenTx.send()
@@ -388,11 +486,6 @@ export class PaylinkService extends ServiceBase {
     const tx = await sentTx
 
     const txHash = tx.txHash.toString()
-
-    // once we get the txHash and the transaction is mined, we can create the paylink
-
-    // TODO: app attest wooo
-    const appAttest = "TODO"
 
     // TODO: how much of this is dealt with on the frontend?
     // we can just return the paylink params
@@ -403,7 +496,6 @@ export class PaylinkService extends ServiceBase {
       paylinkType: paylinkType,
       amount: args.amount,
       ciphertext: ciphertext,
-      appAttest: appAttest,
     }
 
     return paylinkParams
@@ -412,7 +504,11 @@ export class PaylinkService extends ServiceBase {
   // For a paylink escrow contract, if we dont want to deploy the contract,
   // we are going to need to create the contract instance that we are going to register in
   // the pxe before sending the initialization transaction
-  public async getContractInstance(escrowtype: ContractName, constructorArgs: unknown[]) {
+  public async getContractInstance(
+    escrowtype: ContractName,
+    constructorArgs: unknown[],
+    initializerName?: string,
+  ) {
     const secret = Fr.random()
 
     const artifact = await this.contractService.getArtifactForContract(escrowtype)
@@ -421,9 +517,17 @@ export class PaylinkService extends ServiceBase {
       constructorArgs,
       salt: new Fr(0n),
       publicKeys: (await deriveKeys(secret)).publicKeys,
+      ...(initializerName ? { constructorArtifact: initializerName } : {}),
     })
 
-    console.log("classID: ", instance.currentContractClassId)
+    // Assert class ID matches expected value for supported paylink types
+    const expectedClassId = EXPECTED_PAYLINK_CLASS_IDS[escrowtype]
+    if (expectedClassId) {
+      assert(
+        instance.currentContractClassId.toString() === expectedClassId,
+        `Unexpected class ID for ${escrowtype}: got ${instance.currentContractClassId.toString()}, expected ${expectedClassId}`,
+      )
+    }
 
     return { instance, secret, artifact }
   }
@@ -450,32 +554,36 @@ export class PaylinkService extends ServiceBase {
     return computeContractAddressFromInstance(preInstance)
   }
 
-  // // Given: contract address, contract secret, constructor txHash
+  /**
+   * Check if a paylink has been claimed by looking for its nullifier in the tree.
+   *
+   * The paylink contract's `_get_note` pushes a custom nullifier:
+   *   Poseidon2::hash([contract_address, storage_slot], 2)
+   * using noir stdlib's Poseidon2 (IV = message_size * 2^64).
+   *
+   * The kernel then siloes it: siloNullifier(contract_address, inner_nullifier).
+   *
+   * IMPORTANT: noir stdlib's Poseidon2::hash differs from aztec's poseidon2HashWithSeparator.
+   * Must use @zkpassport/poseidon2 (matches noir stdlib) for the inner nullifier.
+   *
+   * The storage_slot for `paylink_email_note` (first field in Storage) is 1.
+   */
+  private static readonly PAYLINK_NOTE_STORAGE_SLOT = 1n
+
   public async isPaylinkClaimed(
     paylinkType: ContractName,
     initHash: Fr,
     contractSecret: Fr,
-    constructorTxHash: TxHash,
   ): Promise<boolean> {
-    // TODO: abstract this, generate the address
     const contractAddress = await this.getContractAddress(paylinkType, initHash, contractSecret)
 
-    // 1. Get note hash [0] from constructor transaction
-    this.txEffect = (await this.wallet.node.getTxEffect(constructorTxHash))?.data
-    const paylinkNoteHash = this.txEffect?.noteHashes[0] // First note hash is PaylinkNote!
-    // console.log("paylinkNoteHash: ", this.txEffect?.noteHashes)
-
-    // 2. Derive nullifier using contract's keys
-    const masterNullifierKey = deriveMasterNullifierHidingKey(contractSecret)
-    const nhkApp = await computeAppNullifierHidingKey(masterNullifierKey, contractAddress)
-
-    const innerNullifier = await poseidon2HashWithSeparator(
-      [paylinkNoteHash!, nhkApp],
-      DomainSeparator.NOTE_NULLIFIER,
+    // Replicate the contract's custom nullifier: Poseidon2::hash([contract_address, storage_slot], 2)
+    // Uses @zkpassport/poseidon2 which matches noir stdlib's Poseidon2::hash
+    const innerNullifier = new Fr(
+      poseidon2Hash([contractAddress.toBigInt(), PaylinkService.PAYLINK_NOTE_STORAGE_SLOT]),
     )
     const siloedNullifier = await siloNullifier(contractAddress, innerNullifier)
 
-    // 3. Check if nullifier exists in the tree
     const [leafIndex] = await this.wallet.node.findLeavesIndexes(
       "latest",
       MerkleTreeId.NULLIFIER_TREE,
@@ -508,8 +616,12 @@ export class PaylinkService extends ServiceBase {
   public async proveAndExtractCiphertext(
     interaction: ContractFunctionInteraction,
     authWitness: AuthWitness,
+    capsules?: Capsule[],
   ): Promise<{ provenTx: ProvenTx; ciphertext: Fr[] }> {
-    const executionPayload = await interaction.request({ authWitnesses: [authWitness] })
+    const executionPayload = await interaction.request({
+      authWitnesses: [authWitness],
+      ...(capsules ? { capsules } : {}),
+    })
 
     // TODO: thought we made this part of the wallet?
     const gasSettings = GasSettings.default({
@@ -629,7 +741,6 @@ export class PaylinkService extends ServiceBase {
         paylinkType: data.paylinkType,
         amount: data.amount.toString(),
         ciphertext: data.ciphertext.map((fr) => fr.toString()),
-        appAttest: data.appAttest,
       }),
     )
 
@@ -667,7 +778,36 @@ export class PaylinkService extends ServiceBase {
       ciphertext: data.ciphertext
         ? data.ciphertext.map((frStr: string) => Fr.fromString(frStr))
         : [],
-      appAttest: data.appAttest,
     }
+  }
+
+  /**
+   * Register a paylink contract instance using initHash and classID.
+   * This works for both deployed and non-deployed contracts.
+   */
+  private async registerPaylinkContract(
+    secret: Fr,
+    initHash: Fr,
+    artifact: ContractArtifact,
+  ): Promise<AztecAddress> {
+    const publicKeys = (await deriveKeys(secret)).publicKeys
+    const classID = (await getContractClassFromArtifact(artifact)).id
+
+    const preInstance: ContractInstance = {
+      currentContractClassId: classID,
+      originalContractClassId: classID,
+      initializationHash: initHash,
+      publicKeys: publicKeys,
+      salt: new Fr(0n),
+      deployer: AztecAddress.ZERO,
+      version: 1,
+    }
+    const address = await computeContractAddressFromInstance(preInstance)
+
+    const instance = { ...preInstance, address }
+
+    await this.wallet.registerContract(instance, artifact, secret)
+
+    return instance.address
   }
 }

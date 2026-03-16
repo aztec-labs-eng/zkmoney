@@ -224,7 +224,7 @@ pub extern "C" fn acvm_exec_protocol_jsi(
             .map_err(|e| format!("Failed to parse ACIR: {:?}", e))?;
         
         // Execute protocol circuit
-        let blackbox_solver = Bn254BlackBoxSolver(false);
+        let blackbox_solver = Bn254BlackBoxSolver;
         let main_circuit = &program.functions[0];
         let mut acvm = ACVM::new(
             &blackbox_solver,
@@ -326,7 +326,7 @@ pub extern "C" fn acvm_begin_user_jsi(
         let program_box = Box::new(program);
         let program_ref: &'static Program<FieldElement> = Box::leak(program_box);
         
-        let blackbox_solver = Bn254BlackBoxSolver(false);
+        let blackbox_solver = Bn254BlackBoxSolver;
         let mut acvm = ACVM::new(
             Box::leak(Box::new(blackbox_solver)),
             &program_ref.functions[0].opcodes,

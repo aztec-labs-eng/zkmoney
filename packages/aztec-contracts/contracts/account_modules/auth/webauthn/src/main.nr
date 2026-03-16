@@ -1,6 +1,5 @@
 use aztec::macros::aztec;
 mod utils;
-mod base64;
 mod webauthn_authwit;
 
 /// WebAuthn authenticator module.
@@ -31,8 +30,7 @@ contract WebauthnModule {
     use parser::{u8_32_to_field_array, u8_43_to_field_array};
 
     use crate::webauthn_authwit::{WebauthnAuthWitness, get_webauthn_auth_witness, AUTHENTICATOR_DATA_LEN, CHALLENGE_LEN, MAX_CLIENT_DATA_JSON_LEN, SIGNATURE_LEN};
-    use crate::base64::base64_encode_url_safe_no_pad;
-    use crate::utils::concat;
+    use base64::BASE64_URL_ENCODER;
 
     #[storage]
     struct Storage<Context> {
@@ -172,28 +170,29 @@ contract WebauthnModule {
         debug_log_format("outer_hash_bytes {}", u8_32_to_field_array(outer_hash_bytes));
 
         // Verify challenge (outer hash) matches the one in the client_data_json
-        let challenge_base64: [u8; CHALLENGE_LEN] = base64_encode_url_safe_no_pad(outer_hash_bytes, [0; CHALLENGE_LEN]);
+        let challenge_base64: [u8; CHALLENGE_LEN] = BASE64_URL_ENCODER::encode(outer_hash_bytes);
         debug_log_format("challenge_base64 {}", u8_43_to_field_array(challenge_base64));
 
-        for i in 0..43 {
+        for i in 0..CHALLENGE_LEN {
             assert(challenge_base64[i] == client_data_json[36 + i]);
         }
 
-        // Turn into bounded vec
-        let authenticator_data_vec = BoundedVec::from_parts(authenticator_data, AUTHENTICATOR_DATA_LEN);
-        let client_data_json_vec = BoundedVec::from_parts(client_data_json, client_data_json_len);
-
-        // Compute client_data_json_hash
+        // Hash client_data_json directly (no BoundedVec needed)
         let client_data_json_hash: [u8; 32] = sha256_var(
-            client_data_json_vec.storage(),
-            client_data_json_vec.len() as u64,
+            client_data_json,
+            client_data_json_len as u64,
         );
 
-        // Concatenate authenticator_data and client_data_json_hash
-        let concatenated: BoundedVec<u8, AUTHENTICATOR_DATA_LEN + 32> = concat(authenticator_data_vec, client_data_json_hash);
+        // Concatenate authenticator_data || client_data_json_hash using fixed-size array
+        let mut signed_data: [u8; AUTHENTICATOR_DATA_LEN + 32] = [0; AUTHENTICATOR_DATA_LEN + 32];
+        for i in 0..AUTHENTICATOR_DATA_LEN {
+            signed_data[i] = authenticator_data[i];
+        }
+        for i in 0..32 {
+            signed_data[AUTHENTICATOR_DATA_LEN + i] = client_data_json_hash[i];
+        }
 
-        // Hash the concatenated data
-        let hashed_data = sha256_var(concatenated.storage(), concatenated.len() as u64);
+        let hashed_data = sha256_var(signed_data, (AUTHENTICATOR_DATA_LEN + 32) as u64);
 
         debug_log_format("hashed_data {}", u8_32_to_field_array(hashed_data));
 

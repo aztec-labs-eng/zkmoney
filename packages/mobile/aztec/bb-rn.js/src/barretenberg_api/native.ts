@@ -75,8 +75,15 @@ export class BarretenbergApiNative {
       inputBytes.set(inputsBuffer[i].toBuffer(), i * 32);
     }
 
-    const resultAB = await bbrn.poseidon2Hash(toAB(inputBytes.buffer));
-    return Fr.fromBuffer(Buffer.from(new Uint8Array(resultAB)));
+    // console.log(`[bb-rn:poseidon2Hash] fields=${inputsBuffer.length} totalBytes=${inputBytes.byteLength}`);
+    try {
+      const resultAB = await bbrn.poseidon2Hash(toAB(inputBytes.buffer));
+      // console.log(`[bb-rn:poseidon2Hash] OK resultLen=${resultAB.byteLength}`);
+      return Fr.fromBuffer(Buffer.from(new Uint8Array(resultAB)));
+    } catch (e: any) {
+      // console.error(`[bb-rn:poseidon2Hash] FAILED: ${e?.message ?? e}`);
+      throw e;
+    }
   }
 
   async poseidon2Hashes(inputsBuffer: Fr[]): Promise<Fr> {
@@ -289,8 +296,11 @@ export class BarretenbergApiNative {
    * @returns [proof, vk] tuple
    */
   async acirProveAztecClient(rawStepsMsgpack: Uint8Array): Promise<[Uint8Array, Uint8Array]> {
-    // Direct buffer pass — Nitro handles zero-copy!
-    const [proofAB, vkAB] = await bbrn.chonkProve(toAB(rawStepsMsgpack.buffer));
+    const { buffer, byteOffset, byteLength } = rawStepsMsgpack;
+    const ab = (byteOffset === 0 && byteLength === buffer.byteLength)
+      ? toAB(buffer)
+      : buffer.slice(byteOffset, byteOffset + byteLength) as ArrayBuffer;
+    const [proofAB, vkAB] = await bbrn.chonkProve(ab);
     return [new Uint8Array(proofAB), new Uint8Array(vkAB)];
   }
 

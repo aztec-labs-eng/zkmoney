@@ -10,7 +10,7 @@ import type {
 } from "react-native-passkey"
 
 // RP ID for iOS passkey domain
-const PASSKEY_RP_ID = "ios-passkey-domain-server.vercel.app"
+const PASSKEY_RP_ID = "obsidion.xyz"
 const PASSKEY_RP_NAME = "Obsidion Wallet"
 
 /**

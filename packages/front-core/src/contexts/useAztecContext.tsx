@@ -91,7 +91,7 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
       // setAztecNode(node)
       console.log("node created")
 
-      let newPxe: PXE | null = null
+      let newPxe: PXE | undefined
       if (network.pxeUrl !== "") {
         throw new Error("PXE URL should be empty")
       } else {
@@ -103,6 +103,9 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
 
         const pxeConfig = Object.assign(getPXEConfig(), {
           proverEnabled,
+          // wallet-mobile injects a native prover/store/simulator through initializePXE,
+          // so enable proveTx perf logs for that runtime only.
+          proveTxPerfLogs: !!customProver || !!customStore || !!customSimulator,
           dataDirectory: network.name,
           l1ChainId: isProd ? L1_CHAIN_ID.SEPOLIA : L1_CHAIN_ID.LOCAL,
         })

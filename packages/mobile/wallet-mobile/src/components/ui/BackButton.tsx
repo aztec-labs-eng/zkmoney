@@ -8,7 +8,12 @@ interface BackButtonProps {
 }
 export const BackButton = ({ onPress, closeIcon = false }: BackButtonProps) => {
   return (
-    <TouchableOpacity style={styles.backButton} onPress={onPress} activeOpacity={0.7}>
+    <TouchableOpacity
+      style={styles.backButton}
+      onPress={onPress}
+      activeOpacity={0.7}
+      hitSlop={{ top: 16, bottom: 16, left: 16, right: 16 }}
+    >
       {closeIcon ? (
         <Icon name="x" size={20} color="#efefef" />
       ) : (
@@ -20,9 +25,9 @@ export const BackButton = ({ onPress, closeIcon = false }: BackButtonProps) => {
 
 const styles = StyleSheet.create({
   backButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 1332,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: "#3e415a",
     alignItems: "center",
     justifyContent: "center",

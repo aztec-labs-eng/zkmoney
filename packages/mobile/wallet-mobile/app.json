@@ -1,21 +1,21 @@
 {
   "expo": {
-    "name": "wallet-mobile",
+    "name": "Obsidion",
     "slug": "wallet-mobile",
-    "version": "1.0.0",
+    "version": "0.0.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "scheme": "walletmobile",
+    "scheme": "wallet-mobile",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/splash-icon.png",
+      "image": "./assets/wallet-logo.png",
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.anonymous.walletmobile"
+      "bundleIdentifier": "xyz.obsidion.mobile"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -24,8 +24,10 @@
       "ENV": "production",
       "USE_HARDCODED_ARTIFACT": "false",
       "USE_LOCAL_ARTIFACT_FOR_TOKEN": "false",
-      "STORE_SECRET_KEY_TO_LOCAL_STORAGE": "false",
-      "PXE_URL": "http://localhost:8080"
+      "STORE_SECRET_KEY_TO_LOCAL_STORAGE": "false"
+    },
+    "android": {
+      "package": "xyz.obsidion.mobile"
     }
   }
 }

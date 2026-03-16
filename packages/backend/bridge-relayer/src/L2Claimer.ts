@@ -17,18 +17,13 @@ import {
   L1Actor,
   L2Actor,
 } from "@aztec/aztec.js/messaging"
-import {
-  computeClaimContentHash,
-  computeStealthRecipientHash,
-  CONSTANT_SECRET_HASH,
-} from "@obsidion/l1-bridge"
-import { ObsidionTokenBridgeContract, type ContractName } from "@obsidion/sdk"
+import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge"
+import { ObsidionTokenBridgeContract } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { sendEmptyTxs } from "@obsidion/sdk"
 import type { BaseAccount } from "@aztec/aztec.js/account"
-import type { FieldLike } from "@aztec/aztec.js/abi"
 
 /**
  * Configuration for L2Claimer
@@ -66,19 +61,8 @@ export interface StealthClaimParams {
   nonce: bigint
   /** L1→L2 message leaf index from sweep result */
   messageLeafIndex: bigint
-}
-
-/**
- * Paylink-specific parameters (constructor args for the paylink contract).
- * Separated from claim params because they are NOT part of the claim itself.
- */
-export interface PaylinkParams {
-  commitment: FieldLike
-  fromClaimable: bigint
-  untilClaimable: bigint
-  registryAddress: AztecAddress
-  senderHash: FieldLike
-  paylinkType: ContractName
+  /** Recipient hash from L1 sweep (used to compute message hash) */
+  recipientHash: `0x${string}`
 }
 
 /**
@@ -197,159 +181,14 @@ export class L2Claimer {
   // ===========================================================================
 
   /**
-   * Build send options for a transaction
-   */
-  private getSendOptions(feePaymentMethod?: FeePaymentMethod) {
-    return {
-      from: this.adminAccount.getAddress(),
-      fee: feePaymentMethod ? { paymentMethod: feePaymentMethod } : undefined,
-    }
-  }
-
-  /**
-   * Build the common args tuple shared by all stealth claim methods:
-   * [token, portal, chainId, recipient, amount, sharedSecret, stealthTag, nonce, messageLeafIndex]
-   */
-  private buildStealthCommonArgs(params: StealthClaimParams) {
-    return [
-      this.config.tokenAddress,
-      EthAddress.fromString(this.config.portalAddress),
-      new Fr(this.config.l1ChainId),
-      params.recipient,
-      params.amount,
-      Fr.fromBufferReduce(
-        Buffer.from(BigInt(params.sharedSecret).toString(16).padStart(64, "0"), "hex"),
-      ),
-      Fr.fromBufferReduce(
-        Buffer.from(BigInt(params.stealthTag).toString(16).padStart(64, "0"), "hex"),
-      ),
-      params.nonce,
-      new Fr(params.messageLeafIndex),
-    ] as const
-  }
-
-  // TODO: has this been moved to the paylink contract? cc@porco
-  // // ===========================================================================
-  // // Claim methods
-  // // ===========================================================================
-
-  // /**
-  //  * Claim stealth-deposited tokens + initialize a paylink contract.
-  //  *
-  //  * Routes to claim_private_stealth_email or claim_private_stealth_twitter.
-  //  *
-  //  * @param params - Stealth claim parameters
-  //  * @param paylink - Paylink constructor args
-  //  * @param feePaymentMethod - Optional fee payment method
-  //  * @returns Transaction receipt
-  //  */
-  // async claimStealthPaylink(
-  //   params: StealthClaimParams,
-  //   paylink: PaylinkParams,
-  //   feePaymentMethod?: FeePaymentMethod,
-  // ): Promise<TxReceipt> {
-  //   console.log("\n" + "=".repeat(60))
-  //   console.log("[claimStealthPaylink] Starting L2 stealth paylink claim")
-  //   console.log("=".repeat(60))
-  //   console.log(`  recipient:        ${params.recipient.toString()}`)
-  //   console.log(`  amount:           ${params.amount}`)
-  //   console.log(`  stealthTag:       ${params.stealthTag}`)
-  //   console.log(`  nonce:            ${params.nonce}`)
-  //   console.log(`  paylinkType:      ${paylink.paylinkType}`)
-
-  //   await this.waitForMessageConsumable(params)
-
-  //   const bridge = await this.getBridgeContract()
-  //   const sendOptions = this.getSendOptions(feePaymentMethod)
-
-  //   const stealthArgs = this.buildStealthCommonArgs(params)
-  //   const fullArgs = [
-  //     ...stealthArgs,
-  //     paylink.commitment,
-  //     paylink.fromClaimable,
-  //     paylink.untilClaimable,
-  //   ] as const
-
-  //   console.log(
-  //     `[claimStealthPaylink] Building claim_private_stealth_${
-  //       paylink.paylinkType === "l1TwitterTLS" ? "twitter" : "email"
-  //     } interaction...`,
-  //   )
-
-  //   const interaction =
-  //     paylink.paylinkType === "l1TwitterTLS"
-  //       ? bridge.methods.claim_private_stealth_twitter(...fullArgs, paylink.senderHash)
-  //       : bridge.methods.claim_private_stealth_email(
-  //           ...fullArgs,
-  //           paylink.registryAddress,
-  //           paylink.senderHash,
-  //         )
-
-  //   console.log("[claimStealthPaylink] Sending transaction...")
-  //   try {
-  //     const tx = await interaction.send(sendOptions)
-  //     console.log(`[claimStealthPaylink] Transaction sent: ${tx.txHash.toString()}`)
-  //     this.logger.info(`Stealth paylink claim successful: ${tx.txHash.toString()}`)
-  //     return tx
-  //   } catch (err) {
-  //     console.error("[claimStealthPaylink] Transaction FAILED:", err)
-  //     throw err
-  //   }
-  // }
-
-  /**
-   * Claim stealth-deposited tokens directly (no paylink).
+   * Claim bridged tokens to a private balance
    *
-   * Used for ENS gateway deposits where the recipient is a normal L2 address.
-   * Calls claim_private_stealth_direct which only runs _consume_and_mint_stealth.
-   *
-   * @param params - Stealth claim parameters
+   * @param params - Claim parameters
    * @param feePaymentMethod - Optional fee payment method
    * @returns Transaction receipt
    */
-  async claimStealthDirect(
-    params: StealthClaimParams,
-    feePaymentMethod?: FeePaymentMethod,
-  ): Promise<TxReceipt> {
-    console.log("\n" + "=".repeat(60))
-    console.log("[claimStealthDirect] Starting L2 direct stealth claim")
-    console.log("=".repeat(60))
-    console.log(`  recipient:        ${params.recipient.toString()}`)
-    console.log(`  amount:           ${params.amount}`)
-    console.log(`  stealthTag:       ${params.stealthTag}`)
-    console.log(`  nonce:            ${params.nonce}`)
-
-    await this.waitForMessageConsumable(params)
-
-    const bridge = await this.getBridgeContract()
-    const sendOptions = this.getSendOptions(feePaymentMethod)
-
-    const interaction = bridge.methods.claim_private(...this.buildStealthCommonArgs(params))
-
-    console.log("[claimStealthDirect] Sending transaction...")
-    try {
-      const tx = await interaction.send(sendOptions)
-      console.log(`[claimStealthDirect] Transaction sent: ${tx.txHash.toString()}`)
-      this.logger.info(`Direct stealth claim successful: ${tx.txHash.toString()}`)
-      return tx
-    } catch (err) {
-      console.error("[claimStealthDirect] Transaction FAILED:", err)
-      throw err
-    }
-  }
-
-  /**
-   * Claim bridged tokens to a public balance (stealth flow)
-   *
-   * @param params - Stealth claim parameters
-   * @param feePaymentMethod - Optional fee payment method
-   * @returns Transaction receipt
-   */
-  async claimPublic(
-    params: StealthClaimParams,
-    feePaymentMethod?: FeePaymentMethod,
-  ): Promise<TxReceipt> {
-    this.logger.info(`Claiming ${params.amount} tokens to public balance`)
+  async claimPrivate(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
+    this.logger.info(`Claiming ${params.amount} tokens to private balance`)
     this.logger.info(`  Recipient: ${params.recipient.toString()}`)
     this.logger.info(`  Stealth tag: ${params.stealthTag}`)
     this.logger.info(`  Nonce: ${params.nonce}`)
@@ -361,7 +200,12 @@ export class L2Claimer {
     const sendOptions = this.getSendOptions(feePaymentMethod)
 
     const tx = await bridge.methods
-      .claim_public(...this.buildStealthCommonArgs(params))
+      .claim_private(
+        params.recipient,
+        params.amount,
+        params.derivationIndex,
+        new Fr(params.messageLeafIndex),
+      )
       .send(sendOptions)
 
     this.logger.info(`Claim successful: ${tx.txHash.toString()}`)
