@@ -346,12 +346,12 @@ export class TokenService extends ServiceContractBase {
       ...sendOptions,
     })
 
-    this.contractAddress = deploy.address
-    this.tokenContract = undefined
-    this.tokenInfo = undefined
-    await this.contractService.setContractAddress(this.contractName, deploy.address)
+    this.tokenContract = deploy.contract as ObsidionTokenContract
+    this.contractAddress = this.tokenContract.address
 
-    return deploy as ObsidionTokenContract
+    await this.contractService.setContractAddress(this.contractName, this.tokenContract.address)
+
+    return this.tokenContract
   }
 
   // ============================================================

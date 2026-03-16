@@ -26,13 +26,13 @@
     "build:keys": "pnpm --prefix ../obsidion/react-native-keys build"
   },
   "dependencies": {
-    "@aztec/aztec.js": "4.0.0-devnet.2-patch.1",
+    "@aztec/aztec.js": "4.1.0-rc.2",
     "@aztec/bb.js": "workspace:*",
     "@aztec/foundation": "workspace:*",
     "@aztec/noir-acvm_js": "workspace:*",
     "@aztec/noir-noirc_abi": "workspace:*",
     "@aztec/pxe": "workspace:*",
-    "@aztec/stdlib": "4.0.0-devnet.2-patch.1",
+    "@aztec/stdlib": "4.1.0-rc.2",
     "@babel/runtime": "^7.28.4",
     "@expo/metro-runtime": "~3.2.0",
     "@noble/curves": "^1.7.0",
