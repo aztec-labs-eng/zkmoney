@@ -34,12 +34,10 @@ export class PaylinkProcessorFactory {
         processor = new EmailPaylinkProcessor()
         break
 
-      case DEFAULT_CONTRACTS.zkpEscrow:
       case DEFAULT_CONTRACTS.paylinkZKPName:
         processor = new NamePaylinkProcessor()
         break
 
-      case DEFAULT_CONTRACTS.twitterTLS:
       case DEFAULT_CONTRACTS.paylinkTwitter:
         processor = new TwitterPaylinkProcessor()
         break
@@ -60,8 +58,6 @@ export class PaylinkProcessorFactory {
   static getSupportedTypes(): ContractName[] {
     return [
       DEFAULT_CONTRACTS.sendToEmail,
-      DEFAULT_CONTRACTS.zkpEscrow,
-      DEFAULT_CONTRACTS.twitterTLS,
       DEFAULT_CONTRACTS.paylinkEmail,
       DEFAULT_CONTRACTS.paylinkTwitter,
       DEFAULT_CONTRACTS.paylinkZKPName,

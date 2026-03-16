@@ -268,14 +268,10 @@ export class PaylinkService extends ServiceBase {
         )
 
       case DEFAULT_CONTRACTS.paylinkZKPName:
-      case DEFAULT_CONTRACTS.zkpEscrow: {
         return new PaylinkZKPNameClaimService(this.wallet, this.sender)
-      }
 
       case DEFAULT_CONTRACTS.paylinkTwitter:
-      case DEFAULT_CONTRACTS.twitterTLS: {
         return new PaylinkTwitterClaimService(this.wallet, this.sender)
-      }
 
       default:
         throw new Error(`Unsupported paylink type: ${paylinkType}`)
