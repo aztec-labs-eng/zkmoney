@@ -15,8 +15,8 @@
       "@aztec/foundation": "workspace:*",
       "@aztec/noir-acvm_js": "workspace:*",
       "@aztec/noir-noirc_abi": "workspace:*",
-      "@aztec/simulator": "4.1.0-rc.2",
-      "@aztec/stdlib": "4.1.0-rc.2",
+      "@aztec/simulator": "4.1.0-nightly.20260316",
+      "@aztec/stdlib": "4.1.0-nightly.20260316",
       "tslib": "^2.4.0"
     },
     "devDependencies": {
