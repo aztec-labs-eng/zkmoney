@@ -3,13 +3,13 @@ import { ContractArtifact } from "@aztec/stdlib/abi"
 import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import {
   FPCContract,
-  QuoteFPCContract,
   FPCPaymentType,
   DEFAULT_CONTRACTS,
   SponsorFPCContract,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   getFPCContractName,
+  ObsidionFPCContract,
 } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
@@ -241,16 +241,18 @@ export class FPCDeployer {
    * @param deployOptions - Optional deployment options
    * @returns Deployed FPC contract details
    */
-  async deployQuoteFPC(
+  async deployObsidionFPC(
     operatorAddress: AztecAddress,
     operatorPubkeyX: Fr,
     operatorPubkeyY: Fr,
     deployerAddress: AztecAddress,
     deployOptions?: SendInteractionOptions,
   ): Promise<RegisteredFPC> {
-    const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.quoteFPC)
+    const artifact = await this.contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.obsidionFPC,
+    )
 
-    const deployment = await QuoteFPCContract.deploy(
+    const deployment = await ObsidionFPCContract.deploy(
       this.wallet,
       artifact,
       operatorAddress,
@@ -272,12 +274,12 @@ export class FPCDeployer {
     await this.wallet.pxe.registerContract({ instance, artifact })
     await this.wallet.pxe.registerContractClass(artifact)
 
-    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.quoteFPC, fpcAddress)
+    await this.contractService.setContractAddress(DEFAULT_CONTRACTS.obsidionFPC, fpcAddress)
 
     return {
       address: fpcAddress,
       assetAddress: AztecAddress.ZERO, // Multi-asset: no single accepted asset
-      paymentType: FPCPaymentType.QUOTE_FPC,
+      paymentType: FPCPaymentType.OBSIDION_FPC,
       instance,
       artifact,
     }

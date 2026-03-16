@@ -1,4 +1,4 @@
-// mod tests;
+mod tests;
 
 
 use aztec::{
