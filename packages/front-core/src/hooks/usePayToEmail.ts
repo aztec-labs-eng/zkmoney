@@ -1,16 +1,12 @@
 import { useState, useEffect } from "react"
 import {
-  JwtInput,
-  PayToEmailClaimTransactionResult,
-  PayToEmailRefundTransactionResult,
   QueueStatus,
   Visibility,
   EmailPaymentActionEnum,
   PaylinkService,
   ContractService,
-  PayToEmailService,
+  // PayToEmailService, // deprecated in favor of PaylinkService
   PaylinkParams,
-  PaylinkInitParams,
   DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
 import {
@@ -74,7 +70,7 @@ export const usePayToEmail = () => {
   const { tokenService } = useAssetContext()
   const { autoAddEmailRecipient, registryUrl, emailRegistryAddress } = useEmailContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
-  const [payToEmailService, setPayToEmailService] = useState<PayToEmailService | null>(null)
+  // const [payToEmailService, setPayToEmailService] = useState<PayToEmailService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
 
@@ -85,7 +81,7 @@ export const usePayToEmail = () => {
       if (!obsidionWallet || !tokenService || !obsidionAccount || !emailRegistryAddress) return
 
       try {
-        // Initialize the PayToEmailService with the user's wallet
+        // Initialize the PaylinkService with the user's wallet
         const paylinkService = new PaylinkService(
           obsidionWallet,
           obsidionAccount,
@@ -94,20 +90,11 @@ export const usePayToEmail = () => {
           emailRegistryAddress,
         )
 
-        // also need to create the paytoemail service
-        const payToEmailService = new PayToEmailService(
-          obsidionWallet,
-          obsidionAccount,
-          tokenService,
-          emailRegistryAddress,
-        )
-
         // Set a small delay to ensure any internal setup is complete
         // This helps prevent issues with PXE contract registration
         await new Promise((resolve) => setTimeout(resolve, 100))
 
         setPaylinkService(paylinkService)
-        setPayToEmailService(payToEmailService)
       } catch (error) {
         console.error("Error initializing pay-to-email service", error)
       }
@@ -213,7 +200,7 @@ export const usePayToEmail = () => {
     isRegistered: boolean,
     registeredAddress?: string,
   ): Promise<EmailPaymentResult> => {
-    if (!payToEmailService || !paylinkService || !obsidionWallet || !obsidionAccount) {
+    if (!paylinkService || !obsidionWallet || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -224,7 +211,7 @@ export const usePayToEmail = () => {
     //   const newQueueId = await transactionService.startTrackingTx(
     //     EmailPaymentActionEnum.PAY,
     //     240000,
-    //     payToEmailService,
+    //     paylinkService,
     //   )
     //   setCurrentQueueId(newQueueId)
 
@@ -357,7 +344,7 @@ export const usePayToEmail = () => {
     tokenAddress: string,
     authorizationCode?: string,
   ): Promise<EmailClaimResult> => {
-    if (!payToEmailService || !paylinkService || !obsidionWallet || !obsidionAccount) {
+    if (!paylinkService || !obsidionWallet || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -368,7 +355,7 @@ export const usePayToEmail = () => {
     //   const claimQueueId = await transactionService.startTrackingTx(
     //     EmailPaymentActionEnum.CLAIM,
     //     300000,
-    //     payToEmailService,
+    //     paylinkService,
     //   )
     //   setCurrentQueueId(claimQueueId)
 
@@ -436,7 +423,7 @@ export const usePayToEmail = () => {
     paylinkParams: PaylinkParams,
     tokenInfo?: any,
   ): Promise<EmailRefundResult> => {
-    if (!payToEmailService || !paylinkService || !obsidionWallet || !obsidionAccount) {
+    if (!paylinkService || !obsidionWallet || !obsidionAccount) {
       return { success: false, error: "Payment service not initialized" }
     }
 
@@ -447,7 +434,7 @@ export const usePayToEmail = () => {
     //   const refundQueueId = await transactionService.startTrackingTx(
     //     EmailPaymentActionEnum.CLAIM_BACK,
     //     180000,
-    //     payToEmailService,
+    //     paylinkService,
     //   )
     //   setCurrentQueueId(refundQueueId)
 
@@ -576,7 +563,7 @@ export const usePayToEmail = () => {
   }
 
   return {
-    payToEmailService,
+    paylinkService,
     isProcessing,
     currentQueueId,
     sendPaymentToEmail,

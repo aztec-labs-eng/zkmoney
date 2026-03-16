@@ -255,9 +255,9 @@ checksum = "c08606f8c3cbf4ce6ec8e28fb0014a2c086708fe954eaa885384a6165172e7e8"
 
 [[package]]
 name = "barretenberg-rs"
-version = "4.0.0-nightly.20260218"
+version = "4.1.0-rc.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fc426479de71b630d6c4f2971f95a0f09fdd7df8c7daf9df0f03ab2dd7187d7e"
+checksum = "272ed0270f2770c74874d5e7dc689780c2e92a16b1363d0f319d8d02317feacd"
 dependencies = [
  "hex",
  "libc",
@@ -288,7 +288,7 @@ checksum = "2af50177e190e07a26ab74f8b1efbfe2ef87da2116221318cb1c2e82baf7de06"
 
 [[package]]
 name = "bbrn"
-version = "4.0.0-devnet.2-patch.1"
+version = "4.1.0-nightly.20260316"
 dependencies = [
  "acir",
  "acvm",

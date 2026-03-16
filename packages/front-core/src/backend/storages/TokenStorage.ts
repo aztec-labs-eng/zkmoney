@@ -1,4 +1,4 @@
-import { Balances, Token } from "@obsidion/sdk"
+import { Token } from "@obsidion/sdk"
 import { assert } from "ts-essentials"
 import { AccountStorage, BalanceStorage, NetworkStorage, TOKENS_LOCAL_STORAGE_KEY } from "./"
 import { IStorageAdapter } from "./adapter"
@@ -77,7 +77,7 @@ export class TokenStorage {
     console.log("[tokenService.getBalancesFromLocalStorage]...")
     const currentAccount = await AccountStorage.get().getCurrentAccount()
     assert(currentAccount, "No account selected")
-    const balances: Balances = {}
+    const balances: { [address: string]: bigint } = {}
 
     // Get all tokens instead of account tokens
     const allTokens = await this.getTokens()
@@ -150,7 +150,7 @@ export class TokenStorage {
         token.address,
       )
       // Only include tokens with non-zero balances
-      if (balance && (balance.privateBalance > 0 || balance.publicBalance > 0)) {
+      if (balance && balance > 0n) {
         tokensWithBalance.push(token)
       }
     }

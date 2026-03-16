@@ -106,7 +106,7 @@ export class TokenService extends ServiceContractBase {
   // PUBLIC QUERY OPERATIONS
   // ============================================================
 
-  public async getPrivateBalance(userAccount: Account = this.account): Promise<bigint> {
+  public async getBalance(userAccount: Account = this.account): Promise<bigint> {
     try {
       const tokenContract = await this.requireTokenContract()
       const rawPrivateBalance = await tokenContract.methods
@@ -120,9 +120,9 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
-  public async getBalances(): Promise<BalanceResult> {
-    return this.attestedLedger.computeBalances()
-  }
+  // public async getBalances(): Promise<BalanceResult> {
+  //   return this.attestedLedger.computeBalances()
+  // }
 
   public async fetchTokenInformation(): Promise<Token> {
     if (!this.wallet || !this.account) {
