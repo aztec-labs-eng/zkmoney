@@ -283,6 +283,15 @@ function isEnrolledUser(bytes32 userId) external view returns (bool);
 > **Trust assumption**: `userId` derivation is offchain; admin could enroll a mismatched `userId`.
 > Pubkey coordinates are stored to ensure assertions verify against the enrolled key.
 
+> **Multi-device note**: As currently specified, enrollments are keyed by
+> `userId = poseidon2Hash([tpkMHash, sender_key_hash])`, so the same `tpkMHash` can be enrolled
+> multiple times with different device keys, producing multiple simultaneously active `userId`s. If
+> we want to prevent the same account from being active across different devices at the same time in
+> order to mitigate race conditions, we can add an extra uniqueness constraint such as: (a) at most
+> one active enrollment layer must add an extra uniqueness constraint such as: (a) at most one
+> active enrollment per `tpkMHash`, or (b) a dedicated `activeDeviceForTpkMHash` mapping / nullifier
+> / versioning rule that makes new enrollment rotate or supersede the previous active device.
+
 ### 4.4 Deposits (sweep custody)
 
 Deposits use stealth addresses — no portal interaction or L1→L2 messages:
@@ -936,9 +945,9 @@ The contract does **not** have public state for total supply (removed to simplif
    binding all receipt fields, `sha256(payload)`, sign with ECDSA P256.
 4. **Build and sign sender-change event** (signature 2): construct the canonical 170-byte
    sender-change payload, `sha256(payload)`, sign with ECDSA P256. Callers **must** pass
-   `senderNoteRandomness` to `buildTransferCapsule` for all transfers that may produce change
-   (i.e., `sendToken`, `buildBurnCapsule`, `buildPaylinkTransferCapsules`). Omitting it produces
-   an all-zero sentinel SenderEvent that `syncNewNoteAnnotations` skips, leaving the change note
+   `senderNoteRandomness` to `buildTransferCapsule` for all transfers that may produce change (i.e.,
+   `sendToken`, `buildBurnCapsule`, `buildPaylinkTransferCapsules`). Omitting it produces an
+   all-zero sentinel SenderEvent that `syncNewNoteAnnotations` skips, leaving the change note
    unannotated.
 5. **Encode merged transfer capsule**: pack all recipient + sender data into a single 16-field
    `Fr[]` via `encodeTransferCapsule`. Capsule slot key: `k = noteRandomness`. For zero-change
@@ -955,9 +964,9 @@ The contract does **not** have public state for total supply (removed to simplif
    nullify sender's input notes, create change note using the **same** `note_randomness` as the
    recipient note (shared randomness — see §23.1). When change is zero, `add_with_randomness` is a
    no-op (no note created). `burn_private` also calls
-   `_decrease_private_balance_with_change_randomness` (not the original `_decrease_private_balance`),
-   loads a burn capsule, and emits a `SenderEvent` for the change note — mirroring
-   `transfer_private_to_private`.
+   `_decrease_private_balance_with_change_randomness` (not the original
+   `_decrease_private_balance`), loads a burn capsule, and emits a `SenderEvent` for the change note
+   — mirroring `transfer_private_to_private`.
 3. `_increase_private_balance_with_randomness(to, amount, randomness)` — create recipient note using
    caller-provided randomness via inlined `create_and_deliver_note_with_randomness`.
 4. Load merged transfer capsule: `capsules::load(self.address, note_randomness)` → `[Field; 16]`.
@@ -1402,8 +1411,8 @@ interface DepositRecord {
 }
 ```
 
-> **Note**: Sender-side change note annotation is derived entirely from on-chain `SenderEvent`s
-> (see §24.4a below).
+> **Note**: Sender-side change note annotation is derived entirely from on-chain `SenderEvent`s (see
+> §24.4a below).
 
 All stored types have Zod schemas for runtime validation of values loaded from the KV store.
 
@@ -1466,8 +1475,8 @@ structural and replay impossible by construction (one `noteHashInner` can have a
   updated with the matched `noteHashInner` for traceability back to the L1 event. For full-reload
   recovery, see §24.4d below.
 
-- **Change notes**: Change note annotation is derived from on-chain `SenderEvent`s. Change notes
-  are created by `transfer_private_to_private`, `burn_private` (used by `exit_to_l1_private`), and
+- **Change notes**: Change note annotation is derived from on-chain `SenderEvent`s. Change notes are
+  created by `transfer_private_to_private`, `burn_private` (used by `exit_to_l1_private`), and
   paylink `deposit()` — any operation where the sender spends more than the transfer amount and
   receives change. See §24.4a below.
 
@@ -1707,9 +1716,9 @@ to the attested ledger:
 - **`getBalances()`**: calls `attestedLedger.computeBalances()`, which triggers
   `syncNewNoteAnnotations` before computing the balance. Returns `BalanceResult` with
   `authoritativeSpendable`, `uxSpendable`, and `balance` (= `authoritativeSpendable`).
-- **`setAttestedLedger(ledger)`**: swaps the attested ledger instance at runtime. Used when the
-  real ledger is constructed after token deployment (e.g., tests create with mock ledger for
-  deploy/drip, then swap in the real ledger once contract addresses are known).
+- **`setAttestedLedger(ledger)`**: swaps the attested ledger instance at runtime. Used when the real
+  ledger is constructed after token deployment (e.g., tests create with mock ledger for deploy/drip,
+  then swap in the real ledger once contract addresses are known).
 - **`buildBurnCapsule({ amount, noteRandomness })`**: builds a transfer capsule with
   `senderNoteRandomness` for `burn_private` calls (used by `TokenBridgeService.exitToL1Private`).
 - **`constructBurnCallAuthwit(from, amount, caller, noteRandomness)`**: creates an authwit for a
@@ -1861,20 +1870,20 @@ computeBalances (sync 5 unannotated notes)              12.80       2.08x
 The following components are **mocked or absent** in the current implementation. Each must be
 resolved before production deployment.
 
-| Component                          | Current status                                                                       | Production requirement                                                                         |
-| ---------------------------------- | ------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Component                           | Current status                                                                                                                                                                            | Production requirement                                                                         |
+| ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | **AssertionProvider (P256 signer)** | Injectable `AssertionProvider` interface (`sign`, `verify`, `publicKey`). Default impl: `P256AssertionProvider` wrapping Barretenberg `Ecdsa`. Tests use `createMockAssertionProvider()`. | Apple App Attest P256 key via Secure Enclave (implements `AssertionProvider`)                  |
-| **Enrollment check**               | Absent — no `isEnrolledUser()` call                                                  | L1 portal `isEnrolledUser(user_id)` check during receipt verification                          |
-| **L1 interaction**                 | Absent — no L1 event binding                                                         | Deposit provenance: verify L1 transfer event via MPT proof. Withdrawal: L1 portal interaction  |
-| **Backend interaction**            | Absent — no server communication                                                     | Receipt nullification backend, note-discovery relay server, SE key exchange                    |
-| **Secure Enclave encryption**      | Absent — signatures are in plaintext in the encrypted event                          | Optional defense-in-depth; no longer primary mitigation (see §29.6, §30). Deferred past alpha. |
-| **Migration**                      | Not implemented                                                                      | `migrate()` function with `user_id` binding, Merkle inclusion proof, tpk PoK                   |
-| **Withdrawal lifecycle**           | Not implemented                                                                      | `withdraw_intent`, `withdraw_finalized` tracking in the attested ledger                        |
-| **Ledger entries journal**         | Not implemented                                                                      | Append-only journal for recomputing balances from events                                       |
-| **`userId` domain separator**      | Absent — `computeUserId` uses `poseidon2Hash([tpkMHash, keyHash])` without separator | Add `SEP_USER_ID` constant for domain separation                                               |
-| **Multi-device sync**              | Not considered                                                                       | Per-device SE keys, primary device designation, cross-device receipt sharing                   |
-| **Receipt on-chain nullification** | Not implemented                                                                      | `push_nullifier(poseidon2Hash([DOMAIN_SEP, noteHashInner]))` in contract                       |
-| **Certificate pinning**            | Not implemented                                                                      | HTTPS certificate pinning to prevent self-MITM on backend calls                                |
+| **Enrollment check**                | Absent — no `isEnrolledUser()` call                                                                                                                                                       | L1 portal `isEnrolledUser(user_id)` check during receipt verification                          |
+| **L1 interaction**                  | Absent — no L1 event binding                                                                                                                                                              | Deposit provenance: verify L1 transfer event via MPT proof. Withdrawal: L1 portal interaction  |
+| **Backend interaction**             | Absent — no server communication                                                                                                                                                          | Receipt nullification backend, note-discovery relay server, SE key exchange                    |
+| **Secure Enclave encryption**       | Absent — signatures are in plaintext in the encrypted event                                                                                                                               | Optional defense-in-depth; no longer primary mitigation (see §29.6, §30). Deferred past alpha. |
+| **Migration**                       | Not implemented                                                                                                                                                                           | `migrate()` function with `user_id` binding, Merkle inclusion proof, tpk PoK                   |
+| **Withdrawal lifecycle**            | Not implemented                                                                                                                                                                           | `withdraw_intent`, `withdraw_finalized` tracking in the attested ledger                        |
+| **Ledger entries journal**          | Not implemented                                                                                                                                                                           | Append-only journal for recomputing balances from events                                       |
+| **`userId` domain separator**       | Absent — `computeUserId` uses `poseidon2Hash([tpkMHash, keyHash])` without separator                                                                                                      | Add `SEP_USER_ID` constant for domain separation                                               |
+| **Multi-device sync**               | Not considered                                                                                                                                                                            | Per-device SE keys, primary device designation, cross-device receipt sharing                   |
+| **Receipt on-chain nullification**  | Not implemented                                                                                                                                                                           | `push_nullifier(poseidon2Hash([DOMAIN_SEP, noteHashInner]))` in contract                       |
+| **Certificate pinning**             | Not implemented                                                                                                                                                                           | HTTPS certificate pinning to prevent self-MITM on backend calls                                |
 
 ---
 
@@ -3358,27 +3367,27 @@ no old-state trust, no storage proofs, flavor-agnostic, and moderate implementat
 
 ## A. File map
 
-| File                                                     | Purpose                                                                                                                                                              |
-| -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `contracts/obsidion_token/src/main.nr`                   | Contract: RecipientEvent + SenderEvent structs, transfer function, single merged capsule loading, dual event emission                                                |
-| `contracts/obsidion_token/src/notes.nr`                  | Re-exports `UintNote` from `aztec-nr/uint-note`                                                                                                                      |
-| `contracts/obsidion_token/src/note_with_randomness.nr`   | Inlined note creation with caller-provided randomness                                                                                                                |
-| `contracts/obsidion_token/src/balance_set_receipt.nr`    | Balance set with `add_with_randomness()`                                                                                                                             |
-| `src/attestedLedger/types.ts`                            | `NoteAnnotation`, `ReceiptRecord`, `DepositRecord`, `L1DepositEvent`, `NoteFacts`, `BalanceResult`, `RehydrateResult`, `RehydrateDepositResult` types + Zod schemas  |
-| `src/attestedLedger/attestedLedger.ts`                   | Attested ledger: receipt storage, deposit storage, sender-change-event annotation, L1-deposit annotation + rehydration, conservation audit, `rollbackToBlock`        |
-| `src/attestedLedger/dataSource.ts`                       | `PxeDataSource` (notes + receipt events + sender-change events), `NoteLogSource` interface, `FakeDataSource`, `L1DataSource` (block number + deposit event scanning) |
-| `src/attestedLedger/receiptCrypto.ts`                    | `AssertionProvider` interface, `P256AssertionProvider` default impl, receipt + sender-change payload construction, signing, verification, byte-safe packing, merged `encodeTransferCapsule` |
-| `src/attestedLedger/noteHash.ts`                         | `computeUintNoteHashInner` for client-side precomputation (two-round Poseidon2)                                                                                      |
-| `docs/state-migration/SIGNATURE_SECURITY.md`             | Signature extraction threat analysis and SE encryption mitigation                                                                                                    |
-| `test/attestedLedger/attestedlLedgerIntegration.test.ts` | Full E2E integration test (two-PXE sandbox, receipt + sender-change events)                                                                                          |
-| `test/attestedLedger/depositIntegration.test.ts`         | Cross-chain deposit integration test (L1 deposit → L2 claim → annotate → rehydrate)                                                                                  |
-| `test/attestedLedger/benchmark.test.ts`                  | Gate count comparison: Wonderland vs. ObsidionToken (1 merged capsule + 2 events)                                                                                    |
-| `test/aztec/cross_chain_test_harness.ts`                 | L1/L2 bridge test harness (token portal + bridge deployment, L1 minting, message passing)                                                                            |
-| `src/attestedLedger/tests/attestedLedger.test.ts`        | Unit tests with `FakeDataSource` (40 tests: receipt, sender-change event, rehydrate, conservation audit, reorg, syncNewNoteAnnotations, phantom note exclusion)      |
-| `src/attestedLedger/tests/paylinkProvenance.test.ts`     | Paylink provenance unit tests (15 tests: buildTransferCapsule, PaylinkClaim, PaylinkRefund, rollback)                                                                |
-| `test/attestedLedger/exitProvenanceIntegration.test.ts`  | Exit-to-L1 provenance integration test — verifies change note annotation after `exit_to_l1_private` via TokenService + TokenBridgeService                           |
-| `test/attestedLedger/paylinkProvenanceIntegration.test.ts` | Paylink provenance integration test — verifies sender balance reduction after deposit, claim, refund flows                                                         |
-| `test/token/tokenBridge.test.ts`                         | TokenBridgeService exit-to-L1 integration test (partial exit, full exit, insufficient balance)                                                                       |
+| File                                                       | Purpose                                                                                                                                                                                     |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `contracts/obsidion_token/src/main.nr`                     | Contract: RecipientEvent + SenderEvent structs, transfer function, single merged capsule loading, dual event emission                                                                       |
+| `contracts/obsidion_token/src/notes.nr`                    | Re-exports `UintNote` from `aztec-nr/uint-note`                                                                                                                                             |
+| `contracts/obsidion_token/src/note_with_randomness.nr`     | Inlined note creation with caller-provided randomness                                                                                                                                       |
+| `contracts/obsidion_token/src/balance_set_receipt.nr`      | Balance set with `add_with_randomness()`                                                                                                                                                    |
+| `src/attestedLedger/types.ts`                              | `NoteAnnotation`, `ReceiptRecord`, `DepositRecord`, `L1DepositEvent`, `NoteFacts`, `BalanceResult`, `RehydrateResult`, `RehydrateDepositResult` types + Zod schemas                         |
+| `src/attestedLedger/attestedLedger.ts`                     | Attested ledger: receipt storage, deposit storage, sender-change-event annotation, L1-deposit annotation + rehydration, conservation audit, `rollbackToBlock`                               |
+| `src/attestedLedger/dataSource.ts`                         | `PxeDataSource` (notes + receipt events + sender-change events), `NoteLogSource` interface, `FakeDataSource`, `L1DataSource` (block number + deposit event scanning)                        |
+| `src/attestedLedger/receiptCrypto.ts`                      | `AssertionProvider` interface, `P256AssertionProvider` default impl, receipt + sender-change payload construction, signing, verification, byte-safe packing, merged `encodeTransferCapsule` |
+| `src/attestedLedger/noteHash.ts`                           | `computeUintNoteHashInner` for client-side precomputation (two-round Poseidon2)                                                                                                             |
+| `docs/state-migration/SIGNATURE_SECURITY.md`               | Signature extraction threat analysis and SE encryption mitigation                                                                                                                           |
+| `test/attestedLedger/attestedlLedgerIntegration.test.ts`   | Full E2E integration test (two-PXE sandbox, receipt + sender-change events)                                                                                                                 |
+| `test/attestedLedger/depositIntegration.test.ts`           | Cross-chain deposit integration test (L1 deposit → L2 claim → annotate → rehydrate)                                                                                                         |
+| `test/attestedLedger/benchmark.test.ts`                    | Gate count comparison: Wonderland vs. ObsidionToken (1 merged capsule + 2 events)                                                                                                           |
+| `test/aztec/cross_chain_test_harness.ts`                   | L1/L2 bridge test harness (token portal + bridge deployment, L1 minting, message passing)                                                                                                   |
+| `src/attestedLedger/tests/attestedLedger.test.ts`          | Unit tests with `FakeDataSource` (40 tests: receipt, sender-change event, rehydrate, conservation audit, reorg, syncNewNoteAnnotations, phantom note exclusion)                             |
+| `src/attestedLedger/tests/paylinkProvenance.test.ts`       | Paylink provenance unit tests (15 tests: buildTransferCapsule, PaylinkClaim, PaylinkRefund, rollback)                                                                                       |
+| `test/attestedLedger/exitProvenanceIntegration.test.ts`    | Exit-to-L1 provenance integration test — verifies change note annotation after `exit_to_l1_private` via TokenService + TokenBridgeService                                                   |
+| `test/attestedLedger/paylinkProvenanceIntegration.test.ts` | Paylink provenance integration test — verifies sender balance reduction after deposit, claim, refund flows                                                                                  |
+| `test/token/tokenBridge.test.ts`                           | TokenBridgeService exit-to-L1 integration test (partial exit, full exit, insufficient balance)                                                                                              |
 
 ---
 
@@ -3388,67 +3397,67 @@ no old-state trust, no storage proofs, flavor-agnostic, and moderate implementat
 
 #### `attestedLedger.test.ts` — 40 tests
 
-| Category                       | Tests                                                                                                                                                                              |
-| ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Receipt core**               | Happy path (P256 sig), wrong key rejection, missing receipt, amount mismatch, senderKeyHash inconsistency, already-annotated rejection, idempotent re-annotation                   |
-| **Deposit**                    | Deposit annotation by caller intent                                                                                                                                                |
-| **Balances**                   | Nullified notes excluded, un-annotated notes excluded from authoritative, noteHashInner dedup                                                                                      |
-| **Reorg**                      | `rollbackToBlock` deletes above cutoff, re-annotation after rollback, consecutive rollbacks, un-nullified note retains annotation, self-healing by hash, receipts survive rollback |
-| **SenderEvent**                | Happy path (txHash + noteRandomness match), multi-transfer same tx (correct note selected), invalid signature rejected, pending when no note, idempotent re-annotation             |
-| **Rehydrate (full reload)**    | Batch annotation from events, pending count when notes absent, failed count on bad sig                                                                                             |
-| **Conservation audit**         | Pass when conservation holds, throw on violation, zero transfer, empty inputs, multiple change notes                                                                               |
-| **syncNewNoteAnnotations**     | No-op when caught up, annotates via RecipientEvent, skips invalid sigs, annotates via SenderEvent, advances lastAnnotatedBlock when no unannotated notes                           |
-| **Phantom note exclusion**     | Phantom note (no event) excluded from balance, stays excluded after multiple sync cycles                                                                                           |
+| Category                    | Tests                                                                                                                                                                              |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Receipt core**            | Happy path (P256 sig), wrong key rejection, missing receipt, amount mismatch, senderKeyHash inconsistency, already-annotated rejection, idempotent re-annotation                   |
+| **Deposit**                 | Deposit annotation by caller intent                                                                                                                                                |
+| **Balances**                | Nullified notes excluded, un-annotated notes excluded from authoritative, noteHashInner dedup                                                                                      |
+| **Reorg**                   | `rollbackToBlock` deletes above cutoff, re-annotation after rollback, consecutive rollbacks, un-nullified note retains annotation, self-healing by hash, receipts survive rollback |
+| **SenderEvent**             | Happy path (txHash + noteRandomness match), multi-transfer same tx (correct note selected), invalid signature rejected, pending when no note, idempotent re-annotation             |
+| **Rehydrate (full reload)** | Batch annotation from events, pending count when notes absent, failed count on bad sig                                                                                             |
+| **Conservation audit**      | Pass when conservation holds, throw on violation, zero transfer, empty inputs, multiple change notes                                                                               |
+| **syncNewNoteAnnotations**  | No-op when caught up, annotates via RecipientEvent, skips invalid sigs, annotates via SenderEvent, advances lastAnnotatedBlock when no unannotated notes                           |
+| **Phantom note exclusion**  | Phantom note (no event) excluded from balance, stays excluded after multiple sync cycles                                                                                           |
 
 #### `paylinkProvenance.test.ts` — 15 tests
 
-| Category                              | Tests                                                                                                                        |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| **buildTransferCapsule**              | Builds 16-field capsule, throws without tpkMHash/senderKeyHash, all-zero sender fields when senderNoteRandomness omitted     |
-| **PaylinkClaim**                      | Valid two-step verification, idempotent re-annotation, rejects zero/missing escrowAnchorHash, deposit mismatch, bad sigs     |
-| **PaylinkRefund**                     | Valid refund, rejects when refunder is not original depositor                                                                 |
-| **Rollback**                          | Paylink annotations deleted above cutoff                                                                                     |
+| Category                 | Tests                                                                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
+| **buildTransferCapsule** | Builds 16-field capsule, throws without tpkMHash/senderKeyHash, all-zero sender fields when senderNoteRandomness omitted |
+| **PaylinkClaim**         | Valid two-step verification, idempotent re-annotation, rejects zero/missing escrowAnchorHash, deposit mismatch, bad sigs |
+| **PaylinkRefund**        | Valid refund, rejects when refunder is not original depositor                                                            |
+| **Rollback**             | Paylink annotations deleted above cutoff                                                                                 |
 
 ### B.2 Integration tests (`attestedlLedgerIntegration.test.ts`) — 20 tests
 
-| #     | Test                                                                                                           | Validates                                    |
-| ----- | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| 1     | Mint → `PxeDataSource` decodes correctly                                                                       | Note decoding from live PXE                  |
-| 2     | Mint → deposit annotation → balance                                                                            | `markNoteAuthoritativeDeposit` on real note  |
-| 3     | Transfer → recipient sees note with correct `noteHashInner`                                                    | Note hash precomputation round-trip          |
-| 4     | Transfer → encrypted receipt event discovery + ECDSA P256 signature verification                               | Full event pipeline                          |
-| 5     | Transfer → full E2E: fetch event → store → annotate → authoritative balance                                    | Complete recipient flow                      |
-| 6     | Sender → change note verified via `SenderEvent` (txHash + noteRandomness linkage)                              | On-chain sender-event flow                   |
-| 7     | Un-annotated note → excluded from balance (fresh ledger with mismatched senderKeyHash)                         | Fresh ledger behavior                        |
-| 8     | Zero-change transfer: mint → full-amount send → no SenderEvent emitted                                        | Zero-change behavior                         |
-| F1–F6 | SenderEvent failure cases: wrong key, senderKeyHash mismatch, already-annotated, idempotent, conservation pass/fail | SenderEvent rejection + conservation audit |
-| F7–F12 | Receipt failure cases: wrong key, tampered amount, hash mismatch, no receipt, bad noteHashInner, re-annotation | Receipt rejection                           |
+| #      | Test                                                                                                                | Validates                                   |
+| ------ | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| 1      | Mint → `PxeDataSource` decodes correctly                                                                            | Note decoding from live PXE                 |
+| 2      | Mint → deposit annotation → balance                                                                                 | `markNoteAuthoritativeDeposit` on real note |
+| 3      | Transfer → recipient sees note with correct `noteHashInner`                                                         | Note hash precomputation round-trip         |
+| 4      | Transfer → encrypted receipt event discovery + ECDSA P256 signature verification                                    | Full event pipeline                         |
+| 5      | Transfer → full E2E: fetch event → store → annotate → authoritative balance                                         | Complete recipient flow                     |
+| 6      | Sender → change note verified via `SenderEvent` (txHash + noteRandomness linkage)                                   | On-chain sender-event flow                  |
+| 7      | Un-annotated note → excluded from balance (fresh ledger with mismatched senderKeyHash)                              | Fresh ledger behavior                       |
+| 8      | Zero-change transfer: mint → full-amount send → no SenderEvent emitted                                              | Zero-change behavior                        |
+| F1–F6  | SenderEvent failure cases: wrong key, senderKeyHash mismatch, already-annotated, idempotent, conservation pass/fail | SenderEvent rejection + conservation audit  |
+| F7–F12 | Receipt failure cases: wrong key, tampered amount, hash mismatch, no receipt, bad noteHashInner, re-annotation      | Receipt rejection                           |
 
 ### B.2a Exit provenance integration (`exitProvenanceIntegration.test.ts`) — 2 tests
 
-| #   | Test                                       | Validates                                                                    |
-| --- | ------------------------------------------ | ---------------------------------------------------------------------------- |
-| 1   | Partial exit → change note as ChangeDerived | `tokenService.getBalances()` reflects reduced balance after bridge exit      |
-| 2   | Full exit → zero balance                    | No change note created, balance drops to zero                                |
+| #   | Test                                        | Validates                                                               |
+| --- | ------------------------------------------- | ----------------------------------------------------------------------- |
+| 1   | Partial exit → change note as ChangeDerived | `tokenService.getBalances()` reflects reduced balance after bridge exit |
+| 2   | Full exit → zero balance                    | No change note created, balance drops to zero                           |
 
 ### B.2b Paylink provenance integration (`paylinkProvenanceIntegration.test.ts`) — 6 tests
 
-| #   | Test                                                 | Validates                                                        |
-| --- | ---------------------------------------------------- | ---------------------------------------------------------------- |
-| 1   | Sender attested balance reduces after paylink deposit | Change note annotated via SenderEvent, balance = drip - deposit  |
-| 2   | Claimer receives tokens via claim                    | Paylink claim flow end-to-end                                    |
-| 3   | isPaylinkClaimed returns true                        | Contract state                                                   |
-| 4   | Receiver sees claimed note                           | PxeDataSource visibility                                         |
-| 5   | Sender gets tokens back via refund_pre_claim          | Grace period refund                                              |
-| 6   | Sender gets tokens back via refund_post_claim         | Expired window refund                                            |
+| #   | Test                                                  | Validates                                                       |
+| --- | ----------------------------------------------------- | --------------------------------------------------------------- |
+| 1   | Sender attested balance reduces after paylink deposit | Change note annotated via SenderEvent, balance = drip - deposit |
+| 2   | Claimer receives tokens via claim                     | Paylink claim flow end-to-end                                   |
+| 3   | isPaylinkClaimed returns true                         | Contract state                                                  |
+| 4   | Receiver sees claimed note                            | PxeDataSource visibility                                        |
+| 5   | Sender gets tokens back via refund_pre_claim          | Grace period refund                                             |
+| 6   | Sender gets tokens back via refund_post_claim         | Expired window refund                                           |
 
 ### B.2c Token bridge integration (`tokenBridge.test.ts`) — 3 tests
 
-| #   | Test                                     | Validates                                                 |
-| --- | ---------------------------------------- | --------------------------------------------------------- |
-| 1   | Partial exit reduces private balance     | `TokenBridgeService.exitToL1Private` with burn capsule    |
-| 2   | Full exit zeroes balance                 | Complete exit flow                                        |
-| 3   | Exit more than available fails           | Insufficient balance rejection                            |
+| #   | Test                                 | Validates                                              |
+| --- | ------------------------------------ | ------------------------------------------------------ |
+| 1   | Partial exit reduces private balance | `TokenBridgeService.exitToL1Private` with burn capsule |
+| 2   | Full exit zeroes balance             | Complete exit flow                                     |
+| 3   | Exit more than available fails       | Insufficient balance rejection                         |
 
 ### B.3 Deposit integration tests (`depositIntegration.test.ts`) — 5 tests
 
