@@ -104,10 +104,10 @@ Not all packages require forking. We use these criteria to decide:
 
 | Package          | Fork? | Reason                                         | Documentation                             |
 | ---------------- | ----- | ---------------------------------------------- | ----------------------------------------- |
-| `foundation`     | Yes   | Not injectable, sync/async, import/export      | [FOUNDATION.md](./docs/FOUNDATION.md)     |
+| `foundation`     | Yes   | JSI async crypto, mobile logging               | [FOUNDATION.md](./docs/FOUNDATION.md)     |
 | `bb.js`          | Yes   | Not injectable, uses WASM                      | [BBJS.md](./docs/BBJS.md)                 |
-| `pxe`            | Yes   | Sync/async, import/export, non-mobile refactor | [PXE.md](./docs/PXE.md)                   |
-| `simulator`      | Yes   | Not injectable                                 | [SIMULATOR.md](./docs/SIMULATOR.md)       |
+| `pxe`            | Yes   | Proving progress UX, perf logging, syncContractNotes | [PXE.md](./docs/PXE.md)             |
+| `simulator`      | No    | Implements `CircuitSimulator` interface        | [SIMULATOR.md](./docs/SIMULATOR.md)       |
 | `prover`         | No    | Implements `PrivateKernelProver` interface     | [PROVER.md](./docs/PROVER.md)             |
 | `kv-store`       | No    | Implements `AztecAsyncKVStore` interface       | [STORE.md](./docs/STORE.md)               |
 | `noir-acvm_js`   | Yes   | Uses WASM                                      | [ACVM_RN.md](./docs/ACVM_RN.md)           |
@@ -127,17 +127,17 @@ These packages replace upstream WASM with native Rust via JSI:
 
 These implement upstream interfaces without forking—injected into PXE at runtime:
 
-| Package                                                             | Implements            | Documentation                 |
-| ------------------------------------------------------------------- | --------------------- | ----------------------------- |
-| [`aztec-react-native-prover`](./obsidion/aztec-react-native-prover) | `PrivateKernelProver` | [PROVER.md](./docs/PROVER.md) |
-| [`aztec-sqlite-store`](./obsidion/aztec-sqlite-store)               | `AztecAsyncKVStore`   | [STORE.md](./docs/STORE.md)   |
+| Package                                                                         | Implements            | Documentation                         |
+| ------------------------------------------------------------------------------- | --------------------- | ------------------------------------- |
+| [`aztec-react-native-prover`](./obsidion/aztec-react-native-prover)             | `PrivateKernelProver` | [PROVER.md](./docs/PROVER.md)         |
+| [`aztec-react-native-simulator`](./obsidion/aztec-react-native-simulator)       | `CircuitSimulator`    | [SIMULATOR.md](./docs/SIMULATOR.md)   |
+| [`aztec-sqlite-store`](./obsidion/aztec-sqlite-store)                           | `AztecAsyncKVStore`   | [STORE.md](./docs/STORE.md)           |
 
 ### Aztec Forks
 
 | Package                            | Upstream            | Documentation                         |
 | ---------------------------------- | ------------------- | ------------------------------------- |
 | [`foundation`](./aztec/foundation) | `@aztec/foundation` | [FOUNDATION.md](./docs/FOUNDATION.md) |
-| [`simulator`](./aztec/simulator)   | `@aztec/simulator`  | [SIMULATOR.md](./docs/SIMULATOR.md)   |
 | [`pxe`](./aztec/pxe)               | `@aztec/pxe`        | [PXE.md](./docs/PXE.md)               |
 
 ### Wrapper Packages
@@ -186,8 +186,7 @@ packages/mobile/
 ├── aztec/                                # Aztec package forks
 │   ├── bb-rn.js/                         # @aztec/bb.js fork (JSI native)
 │   ├── foundation/                       # @aztec/foundation fork
-│   ├── simulator/                        # @aztec/simulator fork
-│   └── pxe/                              # @aztec/pxe fork
+│   └── pxe/                              # @aztec/pxe wrapper (re-exports packages/pxe)
 │
 ├── noir/                                 # Noir native modules
 │   ├── acvm_rn_js/                       # @aztec/noir-acvm_js replacement
@@ -195,7 +194,9 @@ packages/mobile/
 │
 ├── obsidion/                             # Standalone + wrapper packages
 │   ├── aztec-react-native-prover/        # PrivateKernelProver impl
+│   ├── aztec-react-native-simulator/     # CircuitSimulator impl
 │   ├── aztec-sqlite-store/               # AztecAsyncKVStore impl
+│   ├── react-native-keys/               # Secure master key storage via JSI
 │   ├── front-core-mobile/                # Wrapper for @obsidion/front-core
 │   └── aztec-contracts-mobile/           # Wrapper for @obsidion/sdk
 │

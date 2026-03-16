@@ -79,7 +79,7 @@ const NETWORK_DEFAULTS = {
     l1ChainId: 31337,
   },
   testnet: {
-    nodeUrl: "https://v4-devnet-2.aztec-labs.com",
+    nodeUrl: "https://rpc.testnet.aztec-labs.com",
     l1RpcUrl: "https://eth-sepolia.g.alchemy.com/v2/k41VVkjEmsaCzjgz37tyI",
     l1ChainId: 11155111, // Sepolia
   },
