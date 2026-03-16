@@ -36,8 +36,7 @@ pub fn verify_attestation_hashing(
             hash_input[j] = allowed_url.storage()[j] as Field;
         }
     }
-    // TODO when larger storage size in contract is supported, hashing is not needed anymore
-    // TODO can we hash without the padding of zeroes?
+
     let allowed_url_match = Poseidon2::hash(hash_input, MAX_URL_LEN);
 
     // 3. Hash plain_json_response and check with input hash

@@ -26,47 +26,47 @@ fn make_pub_key(x: [u8; 32], y: [u8; 32]) -> std::embedded_curve_ops::EmbeddedCu
 fn test_valid_approval() {
     let input = setup_app_attest_valid();
     let pub_key = make_pub_key(input.backend_pub_key_x, input.backend_pub_key_y);
-    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash);
+    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash, 421);
 }
 
 #[test]
 fn test_valid_mid_index() {
     let input = setup_app_attest_valid_mid_index();
     let pub_key = make_pub_key(input.backend_pub_key_x, input.backend_pub_key_y);
-    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash);
+    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash, 421);
 }
 
 #[test]
 fn test_index_at_limit() {
     let input = setup_app_attest_index_at_limit();
     let pub_key = make_pub_key(input.backend_pub_key_x, input.backend_pub_key_y);
-    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash);
+    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash, 421);
 }
 
 #[test(should_fail_with = "tx_index exceeds daily limit")]
 fn test_index_over_limit() {
     let input = setup_app_attest_index_over_limit();
     let pub_key = make_pub_key(input.backend_pub_key_x, input.backend_pub_key_y);
-    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash);
+    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash, 421);
 }
 
 #[test(should_fail_with = "invalid backend signature")]
 fn test_wrong_key() {
     let input = setup_app_attest_wrong_key();
     let pub_key = make_pub_key(input.backend_pub_key_x, input.backend_pub_key_y);
-    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash);
+    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash, 421);
 }
 
 #[test(should_fail_with = "invalid backend signature")]
 fn test_tampered_date() {
     let input = setup_app_attest_tampered_date();
     let pub_key = make_pub_key(input.backend_pub_key_x, input.backend_pub_key_y);
-    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash);
+    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash, 421);
 }
 
 #[test(should_fail_with = "invalid backend signature")]
 fn test_tampered_index() {
     let input = setup_app_attest_tampered_index();
     let pub_key = make_pub_key(input.backend_pub_key_x, input.backend_pub_key_y);
-    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash);
+    verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, input.user_id_hash, input.tpk_m_hash, 421);
 }

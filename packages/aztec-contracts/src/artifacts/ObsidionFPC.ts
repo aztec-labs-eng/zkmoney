@@ -10,9 +10,9 @@ import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
 /**
- * Type-safe interface for contract AppAttestFPC;
+ * Type-safe interface for contract ObsidionFPC;
  */
-export class AppAttestFPCContract extends ContractBase {
+export class ObsidionFPCContract extends ContractBase {
   
   private constructor(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
     super(address, artifact, wallet)
@@ -27,19 +27,19 @@ export class AppAttestFPCContract extends ContractBase {
    * @returns A new Contract instance.
    */
   public static at(address: AztecAddress, artifact: ContractArtifact, wallet: Wallet) {
-    return Contract.at(address, artifact, wallet) as AppAttestFPCContract
+    return Contract.at(address, artifact, wallet) as ObsidionFPCContract
   }
 
   
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, backend_pub_key: { x: FieldLike, y: FieldLike }) {
-    return new DeployMethod<AppAttestFPCContract>(
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, operator: AztecAddressLike, operator_pubkey_x: FieldLike, operator_pubkey_y: FieldLike) {
+    return new DeployMethod<ObsidionFPCContract>(
       PublicKeys.default(),
       wallet,
       artifact,
-      (instance, w) => AppAttestFPCContract.at(instance.address, artifact, w),
+      (instance, w) => ObsidionFPCContract.at(instance.address, artifact, w),
       Array.from(arguments).slice(2),
     )
   }
@@ -50,13 +50,13 @@ export class AppAttestFPCContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
-    artifact: ContractArtifact, backend_pub_key: { x: FieldLike, y: FieldLike },
+    artifact: ContractArtifact, operator: AztecAddressLike, operator_pubkey_x: FieldLike, operator_pubkey_y: FieldLike,
   ) {
-    return new DeployMethod<AppAttestFPCContract>(
+    return new DeployMethod<ObsidionFPCContract>(
       publicKeys,
       wallet,
       artifact,
-      (instance, w) => AppAttestFPCContract.at(instance.address, artifact, w),
+      (instance, w) => ObsidionFPCContract.at(instance.address, artifact, w),
       Array.from(arguments).slice(3),
     )
   }
@@ -64,15 +64,15 @@ export class AppAttestFPCContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract using the specified constructor method.
    */
-  public static deployWithOpts<M extends keyof AppAttestFPCContract["methods"]>(
+  public static deployWithOpts<M extends keyof ObsidionFPCContract["methods"]>(
     opts: { publicKeys?: PublicKeys; method?: M; wallet: Wallet; artifact: ContractArtifact },
-    ...args: Parameters<AppAttestFPCContract["methods"][M]>
+    ...args: Parameters<ObsidionFPCContract["methods"][M]>
   ) {
-    return new DeployMethod<AppAttestFPCContract>(
+    return new DeployMethod<ObsidionFPCContract>(
       opts.publicKeys ?? PublicKeys.default(),
       opts.wallet,
       opts.artifact,
-      (instance, w) => AppAttestFPCContract.at(instance.address, opts.artifact, w),
+      (instance, w) => ObsidionFPCContract.at(instance.address, opts.artifact, w),
       Array.from(arguments).slice(1),
       opts.method ?? "constructor",
     )
@@ -95,23 +95,26 @@ export class AppAttestFPCContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'backend_pub_key'> {
+  public static get storage(): ContractStorageLayout<'config'> {
       return {
-        backend_pub_key: {
+        config: {
       slot: new Fr(1n),
     }
-      } as ContractStorageLayout<'backend_pub_key'>;
+      } as ContractStorageLayout<'config'>;
     }
     
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** constructor(backend_pub_key: struct) */
-    constructor: ((backend_pub_key: { x: FieldLike, y: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** constructor(operator: struct, operator_pubkey_x: field, operator_pubkey_y: field) */
+    constructor: ((operator: AztecAddressLike, operator_pubkey_x: FieldLike, operator_pubkey_y: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** fee_entrypoint_private(max_fee: integer, nonce: field, signature: array, valid_until: integer, tx_index: integer, user_id_hash: array) */
-    fee_entrypoint_private: ((max_fee: (bigint | number), nonce: FieldLike, signature: (bigint | number)[], valid_until: (bigint | number), tx_index: (bigint | number), user_id_hash: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** fee_entrypoint_quote(accepted_asset: struct, authwit_nonce: field, fj_fee_amount: integer, aa_payment_amount: integer, valid_until: integer, quote_sig: array) */
+    fee_entrypoint_quote: ((accepted_asset: AztecAddressLike, authwit_nonce: FieldLike, fj_fee_amount: (bigint | number), aa_payment_amount: (bigint | number), valid_until: (bigint | number), quote_sig: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** fee_entrypoint_sponsor(max_fee: integer, nonce: field, signature: array, valid_until: integer, tx_index: integer, user_id_hash: field) */
+    fee_entrypoint_sponsor: ((max_fee: (bigint | number), nonce: FieldLike, signature: (bigint | number)[], valid_until: (bigint | number), tx_index: (bigint | number), user_id_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

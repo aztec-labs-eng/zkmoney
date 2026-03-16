@@ -65,13 +65,13 @@ export class QuoteFPCFeePaymentMethod implements FeePaymentMethod {
       call: transferCall,
     })
 
-    // Build fee_entrypoint call
+    // Build fee_entrypoint_quote call
     const feeSelector = await FunctionSelector.fromSignature(
-      "fee_entrypoint((Field),Field,u128,u128,u64,[u8;64])",
+      "fee_entrypoint_quote((Field),Field,u128,u128,u64,[u8;64])",
     )
 
     const feeCall = FunctionCall.from({
-      name: "fee_entrypoint",
+      name: "fee_entrypoint_quote",
       to: this.paymentContract,
       selector: feeSelector,
       type: FunctionType.PRIVATE,

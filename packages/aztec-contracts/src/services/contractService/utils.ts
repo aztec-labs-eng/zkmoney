@@ -25,8 +25,7 @@ import TwitterTLSContractArtifactJson from '../../artifacts/target/twitter_tls/t
 import ObsidionTokenBridgeArtifactJson from '../../artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json' with { type: 'json' };
 import L1SendToEmailContractArtifactJson from '../../artifacts/target/l1_send_to_email/l1_send_to_email-L1SendToEmail.json' with { type: 'json' };
 import L1TwitterTLSContractArtifactJson from '../../artifacts/target/l1_twitter_tls/l1_twitter_tls-L1TwitterTLS.json' with { type: 'json' };
-import AppAttestFPCContractArtifactJson from '../../artifacts/target/app_attest_fpc/app_attest_fpc-AppAttestFPC.json' with { type: 'json' };
-import QuoteFPCContractArtifactJson from '../../artifacts/target/quote_fpc/quote_fpc-QuoteFPC.json' with { type: 'json' };
+import ObsidionFPCContractArtifactJson from '../../artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json' with { type: 'json' };
 // import {TokenContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Token.js' with { type: 'json' };
 // import {DripperContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Dripper.js' with { type: 'json' };
 
@@ -189,11 +188,8 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   if (contract === DEFAULT_CONTRACTS.l1TwitterTLS) {
     artifactJson = L1TwitterTLSContractArtifactJson
   }
-  if (contract === DEFAULT_CONTRACTS.appAttestFPC) {
-    artifactJson = AppAttestFPCContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.quoteFPC) {
-    artifactJson = QuoteFPCContractArtifactJson
+  if (contract === DEFAULT_CONTRACTS.obsidionFPC) {
+    artifactJson = ObsidionFPCContractArtifactJson
   }
 
   return loadContractArtifact(artifactJson as NoirCompiledContract)
