@@ -147,27 +147,13 @@ fn main(
         "Amount exceeds per-slot limit",
     );
 
-    // ── Step 8: Bind proof to the L2→L1 exit message ──────────────────
+    // ── Note on content_hash ───────────────────────────────────────────
     //
-    // content_hash is the sha256ToField of the L2→L1 exit message content.
-    // It is a public input so the portal can verify it matches the Outbox
-    // message it consumes. The circuit doesn't need to recompute it — it
-    // just needs to be present as a public input so the proof is bound to
-    // this specific withdrawal.
-    //
-    // The portal independently verifies:
-    //   1. The L2→L1 message exists in the Outbox (epoch was proven)
-    //   2. The message content matches (recipient, amount)
-    //   3. The ZK proof is valid with this content_hash as public input
-    //
-    // This three-way binding ensures the proof can only be used for
-    // the specific withdrawal it was generated for.
-    //
-    // NOTE: content_hash is already constrained as a public input.
-    // No additional assertion needed — the verifier contract checks
-    // that the proof was generated with exactly these public inputs.
-    // We reference it here to make the binding explicit in the code.
-    let _bound_to_exit = content_hash;
+    // content_hash is a public input — the verifier contract inherently
+    // checks that the proof was generated with exactly these public inputs.
+    // No in-circuit assertion needed. The portal binds the proof to a
+    // specific withdrawal by verifying that content_hash matches the
+    // L2→L1 Outbox message it consumes in the same withdraw() call.
 }
 
 // ═══════════════════════════════════════════════════════════════════════
