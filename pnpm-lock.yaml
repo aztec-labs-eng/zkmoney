@@ -21,47 +21,47 @@ importers:
   packages/aztec-contracts:
     dependencies:
       '@aztec/accounts':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/aztec.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/constants':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/entrypoints':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/ethereum':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/kv-store':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/l1-artifacts':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/noir-contracts.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/noir-protocol-circuits-types':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/protocol-contracts':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe
       '@aztec/stdlib':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/wallet-sdk':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@noble/curves':
         specifier: ^1.9.7
         version: 1.9.7
@@ -100,7 +100,7 @@ importers:
         version: 4.17.23
       ox:
         specifier: ^0.6.9
-        version: 0.6.12(typescript@5.7.3)(zod@3.23.8)
+        version: 0.6.12(typescript@5.7.3)(zod@3.25.76)
       ts-essentials:
         specifier: ^10.0.4
         version: 10.1.1(typescript@5.7.3)
@@ -112,7 +112,7 @@ importers:
         version: 5.7.3
       viem:
         specifier: npm:@aztec/viem@2.38.2
-        version: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)'
+        version: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)'
       vite-plugin-wasm:
         specifier: ^3.3.0
         version: 3.5.0(vite@5.4.21(@types/node@18.19.130))
@@ -123,8 +123,8 @@ importers:
         specifier: ^0.0.10
         version: 0.0.10
       zod:
-        specifier: 3.23.8
-        version: 3.23.8
+        specifier: ^3.23.8
+        version: 3.25.76
     devDependencies:
       '@obsidion/bridge-relayer':
         specifier: workspace:*
@@ -157,26 +157,26 @@ importers:
   packages/backend:
     dependencies:
       '@aztec/accounts':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/aztec.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/ethereum':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/noir-contracts.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe
       '@aztec/stdlib':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
@@ -254,26 +254,26 @@ importers:
   packages/backend/bridge-relayer:
     dependencies:
       '@aztec/accounts':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/aztec.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/ethereum':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/noir-contracts.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../../pxe
       '@aztec/stdlib':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@noble/curves':
         specifier: ^1.9.0
         version: 1.9.7
@@ -376,11 +376,11 @@ importers:
   packages/backend/fees:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/entrypoints':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../../aztec-contracts
@@ -425,29 +425,29 @@ importers:
   packages/front-core:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/entrypoints':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/ethereum':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/kv-store':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe
       '@aztec/simulator':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@aztec/stdlib':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
@@ -465,7 +465,7 @@ importers:
         version: 4.17.12
       '@zkpassport/sdk':
         specifier: 0.12.4
-        version: 0.12.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+        version: 0.12.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       classnames:
         specifier: ^2.5.1
         version: 2.5.1
@@ -477,7 +477,7 @@ importers:
         version: 4.17.23
       ox:
         specifier: ^0.6.9
-        version: 0.6.12(typescript@5.7.3)(zod@3.23.8)
+        version: 0.6.12(typescript@5.7.3)(zod@3.25.76)
       react:
         specifier: 18.3.1
         version: 18.3.1
@@ -494,8 +494,8 @@ importers:
         specifier: ^11.1.0
         version: 11.1.0
       zod:
-        specifier: 3.23.8
-        version: 3.23.8
+        specifier: ^3.23.8
+        version: 3.25.76
     devDependencies:
       '@eslint/js':
         specifier: ^9.21.0
@@ -592,20 +592,20 @@ importers:
         version: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
     devDependencies:
       '@aztec/accounts':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/aztec.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe
       '@aztec/stdlib':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@types/node':
         specifier: ^22.19.6
         version: 22.19.13
@@ -622,41 +622,41 @@ importers:
   packages/paylink-web:
     dependencies:
       '@aztec/accounts':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/aztec.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/bb.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/constants':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/entrypoints':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/noir-acvm_js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/noir-noirc_abi':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/protocol-contracts':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe
       '@aztec/stdlib':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/wallet-sdk':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@obsidion/l1-bridge':
         specifier: workspace:*
         version: link:../l1-bridge
@@ -668,7 +668,7 @@ importers:
         version: 0.2.1(patch_hash=syrqwivzgfh3f64nruzihjliiq)(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       '@rainbow-me/rainbowkit':
         specifier: ^2.2.10
-        version: 2.2.10(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.7.3)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(zod@3.23.8))
+        version: 2.2.10(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.7.3)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(zod@3.25.76))
       '@react-oauth/google':
         specifier: ^0.12.1
         version: 0.12.2(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -695,7 +695,7 @@ importers:
         version: 2.2.6
       ox:
         specifier: ^0.6.9
-        version: 0.6.12(typescript@5.7.3)(zod@3.23.8)
+        version: 0.6.12(typescript@5.7.3)(zod@3.25.76)
       react:
         specifier: 18.3.1
         version: 18.3.1
@@ -716,13 +716,13 @@ importers:
         version: 10.1.1(typescript@5.7.3)
       viem:
         specifier: ^2.46.3
-        version: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+        version: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       wagmi:
         specifier: ^2.19.5
-        version: 2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(zod@3.23.8)
+        version: 2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(zod@3.25.76)
       zod:
-        specifier: 3.23.8
-        version: 3.23.8
+        specifier: ^3.23.8
+        version: 3.25.76
     devDependencies:
       '@eslint/js':
         specifier: ^9.21.0
@@ -767,41 +767,41 @@ importers:
   packages/pxe:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/bb-prover':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
       '@aztec/constants':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/ethereum':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/key-store':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/kv-store':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/noir-protocol-circuits-types':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/noir-types':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/protocol-contracts':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/simulator':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
       '@aztec/stdlib':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       koa:
         specifier: ^2.16.1
         version: 2.16.4
@@ -822,11 +822,11 @@ importers:
         version: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)'
     devDependencies:
       '@aztec/merkle-tree':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/noir-test-contracts.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@jest/globals':
         specifier: ^30.0.0
         version: 30.2.0
@@ -861,26 +861,26 @@ importers:
   packages/wallet-web:
     dependencies:
       '@aztec/aztec.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/bb.js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/foundation':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/noir-acvm_js':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/noir-noirc_abi':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe
       '@aztec/stdlib':
-        specifier: v4.0.0-devnet.2-patch.1
-        version: 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-nightly.20260316
+        version: 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
@@ -1259,16 +1259,16 @@ packages:
     resolution: {integrity: sha512-oLvsaPMTBejkkmHhjf09xTgk71mOqyr/409NKhRIL08If7AhVfUsJhVsx386uJaqNd42v9kWamQ9lFbkoC2dYw==}
     engines: {node: '>=18.0.0'}
 
-  '@aztec/accounts@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-1zylLQOQjWK6/heWo2c2y+VKee+E5fFWptk/x8mxZFD5F8Z2jcw82TGN1keKp38V7qk0K8jROCYq/QCEZy3SKg==}
+  '@aztec/accounts@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-A5Onrdaj1IZkbHmIuagmejyXLdxb1Fr4nRpw513fVfHQ1ClUl6X7pQrrSRRoykUkgvjkJ3Jt0E4Z/VZ55wEsjA==}
     engines: {node: '>=20.10'}
 
-  '@aztec/aztec.js@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-tyaKVxp/Ba2FqTtPrM0u0j8ravdqWIggKtCxO+yusyg3sV/dZGa44BFoqrPX3pXPVITrcQGgRfqhOA13hNcc/Q==}
+  '@aztec/aztec.js@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-Y/zbB1gsGG10u62iThQCUjhIsZD9F0j+HHO5CNZ67HND0C7z954NjeLRWaK520FvrR4tVTiZEYbCKrsBNcemWg==}
     engines: {node: '>=20.10'}
 
-  '@aztec/bb-prover@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-7jVwLQFWuIcbeev4jxAYvcm71RH7wm/mXc3tEt5X90QAvhvDOSqNOMQal7wr2Ars8h6OTvx45S4qFkITiJyLAA==}
+  '@aztec/bb-prover@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-Tuzr1+fR/OPEwlbrAe+zcZ5YK4DOTCD88bMFcq1nzbWl3ZHJDDfknqoXhSJfIJJ4bwxjo1UdNhTBUj9m1vOBHQ==}
     engines: {node: '>=20.10'}
     hasBin: true
 
@@ -1276,101 +1276,92 @@ packages:
     resolution: {integrity: sha512-sI8lA2L8RMACsi6iBtcuKgGLx4crMzoAaTNtfP3VAaOpjoIwB3O/AMETz5IDGdkOA6tOqM2R0nWh1J+wDYPlVQ==}
     hasBin: true
 
-  '@aztec/bb.js@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-SEOidi9kKFSE+DGA4w9h+PPJwXGXZ8VzG0xgrZgmx9cWFZMW7BW6k2kqkrmcd1n4YXrDYAztuLacw5oDvebuzg==}
+  '@aztec/bb.js@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-IaYV/1sBfjEwXHo5toebb4EFYEfUzoKndv0T4lLySME/PeDnra71vQeu78GsMVoWmPAwOMvODQQ5G9epmM17cw==}
     hasBin: true
 
-  '@aztec/blob-lib@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-UxjqZSUd/B+puRp1hOYcrymsvSgMt+qFijwm6ygQtsnntb5+IJ35TYFGWXPEgvQnE5T0/+nIEJqwc2NvOlohcA==}
+  '@aztec/blob-lib@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-2OUHc8uzbGWYILgVG1JrvXihxbduwMzHt9/riQsY6iYxm7iU85wSB9YR34lzLS99xlhPLjgc0tgf9S4UDi13IQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/builder@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-gzhHfqo4fRrYkB++0jJVGdXsKFBRQCmxQRJe+4fFRT7utarK12Kfgt99WYwhTUBR5fpxrz8xp8iLuF1qHJNAOQ==}
+  '@aztec/constants@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-IR03TpBJuw4QK7xscLDwc2GordwWZqDQ7WzSENJwqC8BhZBJn56LGbp0lbwU+msyZL+OCWWrF7FzkssWwdFQ3w==}
     engines: {node: '>=20.10'}
 
-  '@aztec/constants@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-rVM0ATvof5Ve4GHGbnvOvJ468CCeYVPrfLGvLs9dv567EHU7Z78y3P4vXm8JsW1pqXXcldqn2f9591R7dKMYHg==}
+  '@aztec/entrypoints@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-MONkiV9TuG4hip3JWjMG3h5TbeVd36f+viu4Th/vtp28LY7zzxuE13WisMwozFiJialtrXIy/UTp/D5kK7/r2g==}
     engines: {node: '>=20.10'}
 
-  '@aztec/entrypoints@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-BqmKOuvMmWjL1MQFLIQUiCN9LBfqyFvOqFzLhxqnhQsKmjRMjmOFra5OBQMjmi04P7a1nIg45UgV+q41CoC/ag==}
+  '@aztec/ethereum@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-9MPadnti+PvCNguRahGtG8hu1/WA37adWyVr2n2kp3FtqMOn//+MEwJEzzkjElsJEJV+5iPHtiUCWwIZxTS7tQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/ethereum@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-MqdZBa3V/b8X80aVRa26V5yxo8gWWcSPfG7r4EaMQ2otA7t8MHRLJffN1TNwkYqJPCBuLiZpVGYM2gQw1qmx/A==}
+  '@aztec/foundation@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-NE/v9rWULXS0XiDm5gSoS2pN4G75tVZ7mTebY9CrGl5g14VKhqSwAODOHl+W5wEs5TMBlmWNhC/vYf6lCuHhxA==}
     engines: {node: '>=20.10'}
 
-  '@aztec/foundation@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-s61AqiRhueNVqvCh+11QY/pWExmBtMYq1aD0nXt7ocpkbVEjbuP/1AzmIej5UDcUnC2l+2Z89dDiz4uXDd8pyQ==}
+  '@aztec/key-store@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-7QaMaR4uGSnlq+4HCtiKVuXoczJEALBoR3of0HWkOYHbhgZO55cxjnhAwqK13vYWvCrzbASozcTp6X+wi7w9pQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/key-store@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-UNMWNrfOCrRa9zKeHDOVN0YXUGhgMU477foTPcZ5YvAtYTJlQ8znbJ6xiaMWEJEroDIl5aorGlLIdxY3sseKRw==}
+  '@aztec/kv-store@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-5i2aV2aPqWdjNvQ66PMkh4+x42g2Imu1FdSSGAiRzOHVZQEGjC+RZe9ErP3qaq4q25+LUv0KLlRGHuD9i5Z7pg==}
     engines: {node: '>=20.10'}
 
-  '@aztec/kv-store@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-z4IyhmseSFnP2shRtf6wmQxxMBwr7atdUnpYGP+y2L6LWtTvQ4wnHNY7wx/nSFcJ79bkyJF+j5DxJPCgcxDk7g==}
+  '@aztec/l1-artifacts@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-0M+4WanqZS2hDNsd6tL0CTrUvc1n8IhNRPRgTC18S8riJfrcHTB844dZ9xabOT1Aa+qDFXQ6RMbQPInsZHoCVQ==}
+
+  '@aztec/merkle-tree@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-BMuHVrbh0Ij0bNKRa1Y7FEWdM9/rTYudAMPuyp35ICahfaFNpXWEEjK4Becqlc+4ZVPp45EyaD9BMzvKTwuMpg==}
     engines: {node: '>=20.10'}
 
-  '@aztec/l1-artifacts@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-Tj7BtWas0Z2zP390hLrZGBgvvmWJ33YIxwb+m8M/qdeAQNhszn3KFX0dPRH6kNiuBl/iikxLhjL+C5R1eLkgnA==}
-
-  '@aztec/merkle-tree@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-vmKwpOeKSE72Uj8XgOqdjys9jyEEfcJWIoVG2c/b/1hVBsp3+nARWIB73ksqjzfSbxSq3INZMYYjEWTiFfDbDA==}
+  '@aztec/native@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-UyGmfSkco47WwIawtoVMGJxXJHxqTMC+lKHOsKrSOLB40avmDBrPnYx9jW6c9Md2engRjeFf8+ZLdCCMQBHoOA==}
     engines: {node: '>=20.10'}
 
-  '@aztec/native@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-ljlDodg+QDpJjdobfu//6sb8J2crGNUmZfEDBQtq1FU/3WZGDEVw+Dpie3IM+U92Ca6nhe1/xCEy1GTacpuFpg==}
+  '@aztec/noir-acvm_js@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-5rAc3/GttQI/IfGsJFphWnCK+WXNPUpwBEmiHTnXgJjV5azDoBQnuBHo2FyJM62NOJ1PghGyMR0F0EAbakcl6Q==}
+
+  '@aztec/noir-contracts.js@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-mktbyvnl530KnFCdgdCNyq/KVahD+PSHNb+gIeIjNDbeSnuVus6NMngLLiLA9v+4SjjxzB2IGA+s9W1sVi+6wg==}
     engines: {node: '>=20.10'}
 
-  '@aztec/noir-acvm_js@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-wXi4cqLN/5jENfJtHTg5MZSBoU1/OPbAXozWmpi6yP26rBmVQY7c4Fq0D7HwxoGgBoYfflweszM9ZEhKS8Srlg==}
-
-  '@aztec/noir-contracts.js@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-BMyF++ifcnwd6ydcYJ9EmCvA1MEr0XkoAJhVImqUkYGQmGo9qXFlspQ908pz4nsfJ6Id4bz3DlReJFiuufvQAQ==}
-    engines: {node: '>=20.10'}
-
-  '@aztec/noir-noir_codegen@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-E0mHd74YwJ6ZrBk64zjdN37DywavGMoRQZicDdc1CRIu/rKU94de+KJbH7xH+fIDQ1H23uEV555uajNo36zhDA==}
+  '@aztec/noir-noir_codegen@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-F8fdLQ33JwqdJp0SgTKXah/tfMGqN5bA9TTbnm+XytC+8aN1EaDETO48ldTZxKJ5aXk2+G0PXbiMvl/M+KQr9g==}
     hasBin: true
 
-  '@aztec/noir-noirc_abi@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-9cxLL0BZi0Jw7VT8OK9qYbH7Z7tdz0TIfDHDfiFsXSmtABflAN7XMZ1DwJnwIqPDoTVTBTev99Y9Wh01zyBbWg==}
+  '@aztec/noir-noirc_abi@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-u/kFwcFX2WmJY4EW22FgF8XeJKUcvY8eY1aK8bRe3GfdWLfR42qz9akryfclmv108f0uTCngNXgVd7Uif/OwDA==}
 
-  '@aztec/noir-protocol-circuits-types@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-rzMyITJvLprXu+TXGSUeisrbl5A1cVZGui5KlaPo+FrqL+GKbBypvqicMgGnirHQ5uDbYH2j/W9IYnlYvwDhoA==}
+  '@aztec/noir-protocol-circuits-types@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-IvaYuDifOfEXN4dMaWxxwGaVsnDWmNs3Qas1N9JUxM18IAhfUyHsnEdb9CqWhpBvVfeXex8VzkT8XUgN6OJaKw==}
     engines: {node: '>=20.10'}
 
-  '@aztec/noir-test-contracts.js@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-s35Ax+nH0eIN/368PwaRPVtVriTYGLcZvth2iQ72+6s45DFkiSvQKMidLKxgw1A4972Gz839rwb8P7blyBUXug==}
+  '@aztec/noir-test-contracts.js@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-c1/39TP7NlCrF0oNT4WiH932SU0lzC6qMLU+fzvlWLI81KyXyKoGjmWRjGPj9iAfDwFBk9/cI7XnHl6j6EwOTQ==}
     engines: {node: '>=20.10'}
 
-  '@aztec/noir-types@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-W6bY7YyYXNYYOt/xbIfiZEh8k+pDraxmK1UiU67JO+UYMz4cEru7utJ0vhJ7zbBhvZxRNP9Y59TjfKy5vBYyag==}
+  '@aztec/noir-types@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-kj4F3R+2nYQ2VdxcHKkzG/zGlozkU++mE0HbwAqZ5mdzaWuh3J4tahEfPtinkfTGSXH5Shk+XsVIf/JgoD/efA==}
 
-  '@aztec/protocol-contracts@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-7gcHZvqD2RgdtSp28KWS3Xsr7PbiYNj1GP3tcHtmCzCCFJnTCiruNdDWpW1Z4zojlcAWlddUG95enrjTliI8ZA==}
+  '@aztec/protocol-contracts@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-DanEn77eJo8Oii4J4aP5S1c2PDMppU6UT3ikxO+wdtggwQ9v5ZVmw7vD+MWeP6jEGtJXnQ+v7mPmU9mYxFgM3A==}
     engines: {node: '>=20.10'}
 
-  '@aztec/pxe@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-AJcBsKQhYxitn8QM5HN1Rwoz7D5dCuYh2U5T6VIFRyGC4c0hp+lFoY20/5D2rG04O2JdUx1cDJDhg2R7ZVw+vQ==}
-    engines: {node: '>=20.10'}
-    hasBin: true
-
-  '@aztec/simulator@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-etecxwltlKQ9vdSPtC1iByNcWrWfSLFQZeXviFpBV8Uj67v0H3nJ+86wgG9ivJ0yreWo+pgTKeX7GRyz+W/J6g==}
+  '@aztec/simulator@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-RXxB5tjPEEJRoOfynssl/s8GOiHRKIc0B4cI0HTJSnSVKWDPkDsgik3CsFWqY6N8KMKzqJt1YWVUe1HmYAKN/A==}
     engines: {node: '>=20.10'}
 
-  '@aztec/stdlib@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-pgNAoejMOw7Xv+q+TkQScZ70D4eQxh5qUMyrwy1gYR3NXuHZahqKwg87eWP1JvqIitWD2n0jW2w49hU3rHmErg==}
+  '@aztec/stdlib@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-hmG+lXA2dca/kHk2tgkThOH5iPgMHXOHyq6zjhxmnABSiRJl3B3aLas3bkWFozUfGDOwLRKvH0q3Qx0b7VK4iA==}
     engines: {node: '>=20.10'}
 
-  '@aztec/telemetry-client@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-hrLHKcUYP9p4/5OzQxYhD9fUrywalOn/WwxladNICc4AoAkirbvS8cC6I03JfuQXVe5fR6GhEpr3J2nI7/dVtA==}
+  '@aztec/telemetry-client@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-n/hdVccrTjU/Z34rxDVDNNBelK+qBVzjjcwS6dzEmqXMQkrBvQQNUVNb1Y+24YiyvNiQ0HcvEjGQ+AddysRTmg==}
     engines: {node: '>=20.10'}
 
-  '@aztec/validator-ha-signer@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-vp9dMqK5RzDzpKwnXSb99XNosOExDBUsjCAFDPoRz5RJZlEvgHOptPKB45YiQlHkWxZGLXKQil26DP+LcxALeA==}
+  '@aztec/validator-ha-signer@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-lQeXOWOWEJsvCt/sLFupUoC8IRbD4wdj99KavdEckbnWP2O20nyDI4vSg31FlzlEKDWmKvMK+pQWhG/lz3TAsw==}
     engines: {node: '>=20.10'}
 
   '@aztec/viem@2.38.2':
@@ -1381,12 +1372,12 @@ packages:
       typescript:
         optional: true
 
-  '@aztec/wallet-sdk@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-Hmp/Dz/Pt0c8+h231LRTwUAt7MiKa94q3KTsTQir9xIz+ZyJKTnvrWBIzgCbLAUZQy/XpOSWrHsLk99FOX2EKg==}
+  '@aztec/wallet-sdk@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-lVqzEm1unbh5yavy/l+J9bbcKbHbIAEQcieUofLRO0bvNzzshacLoZ+w08CLMZbNEosF8QrRTW1ZZqhFoV62Dw==}
     engines: {node: '>=20.10'}
 
-  '@aztec/world-state@4.0.0-devnet.2-patch.1':
-    resolution: {integrity: sha512-3NqI9Y8rhWp4pWD5qTO3QGoXTIajuTwoz3Up2/Sif7q/blBfnqfU5fiImiZgXER7waxDtJkBzeji02KhJip0uA==}
+  '@aztec/world-state@4.1.0-nightly.20260316':
+    resolution: {integrity: sha512-I9xuZKOUefSR/wy/FygMgAyX+zCt4vxw/uErbazuVXAtbIOCqxPUcP4853EFIpmZQgWD0Vvkkb6eHRR6n5gHDA==}
     engines: {node: '>=20.10'}
 
   '@babel/code-frame@7.29.0':
@@ -11657,9 +11648,6 @@ packages:
   zod@3.22.4:
     resolution: {integrity: sha512-iC+8Io04lddc+mVqQ9AZ7OQ2MrUKGN+oIQyq1vemgt46jwCwLfhq7/pwnBnNXXXZb8VTVLKwp9EDkx+ryxIWmg==}
 
-  zod@3.23.8:
-    resolution: {integrity: sha512-XBx9AXhXktjUqnepgTiE5flcKIYWi/rme0Eaj+5Y0lftuGBq+jyRu/md4WnuxqgP1ubdpNCsYEYPxrzVHD8d6g==}
-
   zod@3.25.76:
     resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
 
@@ -12188,13 +12176,13 @@ snapshots:
 
   '@aws/lambda-invoke-store@0.2.3': {}
 
-  '@aztec/accounts@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+  '@aztec/accounts@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
-      '@aztec/aztec.js': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/entrypoints': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/ethereum': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/aztec.js': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/entrypoints': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/ethereum': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       tslib: 2.8.1
     transitivePeerDependencies:
       - '@types/pg'
@@ -12207,19 +12195,19 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/aztec.js@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+  '@aztec/aztec.js@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/entrypoints': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/ethereum': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/l1-artifacts': 4.0.0-devnet.2-patch.1
-      '@aztec/protocol-contracts': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/entrypoints': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/ethereum': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/l1-artifacts': 4.1.0-nightly.20260316
+      '@aztec/protocol-contracts': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       axios: 1.13.6
       tslib: 2.8.1
-      viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)'
-      zod: 3.23.8
+      viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)'
+      zod: 3.25.76
     transitivePeerDependencies:
       - '@types/pg'
       - aws-crt
@@ -12231,46 +12219,18 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/bb-prover@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@aztec/bb-prover@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)':
     dependencies:
-      '@aztec/bb.js': 4.0.0-devnet.2-patch.1
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-noirc_abi': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-protocol-circuits-types': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/noir-types': 4.0.0-devnet.2-patch.1
-      '@aztec/simulator': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/telemetry-client': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@aztec/world-state': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      commander: 12.1.0
-      pako: 2.1.0
-      source-map-support: 0.5.21
-      tslib: 2.8.1
-    transitivePeerDependencies:
-      - '@types/pg'
-      - aws-crt
-      - bufferutil
-      - debug
-      - encoding
-      - pg-native
-      - supports-color
-      - typescript
-      - utf-8-validate
-      - zod
-
-  '@aztec/bb-prover@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)':
-    dependencies:
-      '@aztec/bb.js': 4.0.0-devnet.2-patch.1
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-noirc_abi': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-protocol-circuits-types': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/noir-types': 4.0.0-devnet.2-patch.1
-      '@aztec/simulator': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/telemetry-client': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
-      '@aztec/world-state': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/bb.js': 4.1.0-nightly.20260316
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/noir-noirc_abi': 4.1.0-nightly.20260316
+      '@aztec/noir-protocol-circuits-types': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/noir-types': 4.1.0-nightly.20260316
+      '@aztec/simulator': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/telemetry-client': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
+      '@aztec/world-state': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       commander: 12.1.0
       pako: 2.1.0
       source-map-support: 0.5.21
@@ -12297,7 +12257,7 @@ snapshots:
       pino: 9.14.0
       tslib: 2.8.1
 
-  '@aztec/bb.js@4.0.0-devnet.2-patch.1':
+  '@aztec/bb.js@4.1.0-nightly.20260316':
     dependencies:
       comlink: 4.4.2
       commander: 12.1.0
@@ -12306,20 +12266,30 @@ snapshots:
       pako: 2.1.0
       tslib: 2.8.1
 
-  '@aztec/blob-lib@4.0.0-devnet.2-patch.1':
+  '@aztec/blob-lib@4.1.0-nightly.20260316':
     dependencies:
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/foundation': 4.1.0-nightly.20260316
       '@crate-crypto/node-eth-kzg': 0.10.0
       tslib: 2.8.1
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/builder@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+  '@aztec/constants@4.1.0-nightly.20260316':
     dependencies:
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      commander: 12.1.0
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      tslib: 2.8.1
+    transitivePeerDependencies:
+      - supports-color
+
+  '@aztec/entrypoints@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+    dependencies:
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/protocol-contracts': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      tslib: 2.8.1
+      zod: 3.25.76
     transitivePeerDependencies:
       - '@types/pg'
       - aws-crt
@@ -12331,45 +12301,19 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/constants@4.0.0-devnet.2-patch.1':
+  '@aztec/ethereum@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      tslib: 2.8.1
-    transitivePeerDependencies:
-      - supports-color
-
-  '@aztec/entrypoints@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
-    dependencies:
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/protocol-contracts': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      tslib: 2.8.1
-      zod: 3.23.8
-    transitivePeerDependencies:
-      - '@types/pg'
-      - aws-crt
-      - bufferutil
-      - debug
-      - encoding
-      - pg-native
-      - supports-color
-      - typescript
-      - utf-8-validate
-
-  '@aztec/ethereum@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
-    dependencies:
-      '@aztec/blob-lib': 4.0.0-devnet.2-patch.1
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/l1-artifacts': 4.0.0-devnet.2-patch.1
+      '@aztec/blob-lib': 4.1.0-nightly.20260316
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/l1-artifacts': 4.1.0-nightly.20260316
       '@viem/anvil': 0.0.10(bufferutil@4.1.0)(utf-8-validate@6.0.6)
       dotenv: 16.6.1
       lodash.chunk: 4.2.0
       lodash.pickby: 4.6.0
       tslib: 2.8.1
-      viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)'
-      zod: 3.23.8
+      viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)'
+      zod: 3.25.76
     transitivePeerDependencies:
       - bufferutil
       - debug
@@ -12377,9 +12321,9 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/foundation@4.0.0-devnet.2-patch.1':
+  '@aztec/foundation@4.1.0-nightly.20260316':
     dependencies:
-      '@aztec/bb.js': 4.0.0-devnet.2-patch.1
+      '@aztec/bb.js': 4.1.0-nightly.20260316
       '@koa/cors': 5.0.0
       '@noble/curves': 1.7.0
       '@noble/hashes': 1.8.0
@@ -12400,16 +12344,16 @@ snapshots:
       pino-pretty: 13.1.3
       sha3: 2.1.4
       undici: 5.29.0
-      zod: 3.23.8
+      zod: 3.25.76
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/key-store@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+  '@aztec/key-store@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/kv-store': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/kv-store': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       tslib: 2.8.1
     transitivePeerDependencies:
       - '@types/pg'
@@ -12422,13 +12366,13 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/kv-store@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+  '@aztec/kv-store@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/ethereum': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/native': 4.0.0-devnet.2-patch.1
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/ethereum': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/native': 4.1.0-nightly.20260316
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       idb: 8.0.3
       lmdb: 3.5.1
       msgpackr: 1.11.8
@@ -12445,15 +12389,15 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/l1-artifacts@4.0.0-devnet.2-patch.1':
+  '@aztec/l1-artifacts@4.1.0-nightly.20260316':
     dependencies:
       tslib: 2.8.1
 
-  '@aztec/merkle-tree@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+  '@aztec/merkle-tree@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/kv-store': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/kv-store': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       sha256: 0.2.0
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -12467,19 +12411,19 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/native@4.0.0-devnet.2-patch.1':
+  '@aztec/native@4.1.0-nightly.20260316':
     dependencies:
-      '@aztec/bb.js': 4.0.0-devnet.2-patch.1
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
+      '@aztec/bb.js': 4.1.0-nightly.20260316
+      '@aztec/foundation': 4.1.0-nightly.20260316
       msgpackr: 1.11.8
     transitivePeerDependencies:
       - supports-color
 
-  '@aztec/noir-acvm_js@4.0.0-devnet.2-patch.1': {}
+  '@aztec/noir-acvm_js@4.1.0-nightly.20260316': {}
 
-  '@aztec/noir-contracts.js@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+  '@aztec/noir-contracts.js@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
-      '@aztec/aztec.js': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/aztec.js': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       tslib: 2.8.1
     transitivePeerDependencies:
       - '@types/pg'
@@ -12492,26 +12436,26 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/noir-noir_codegen@4.0.0-devnet.2-patch.1':
+  '@aztec/noir-noir_codegen@4.1.0-nightly.20260316':
     dependencies:
-      '@aztec/noir-types': 4.0.0-devnet.2-patch.1
+      '@aztec/noir-types': 4.1.0-nightly.20260316
       glob: 13.0.6
       ts-command-line-args: 2.5.1
 
-  '@aztec/noir-noirc_abi@4.0.0-devnet.2-patch.1':
+  '@aztec/noir-noirc_abi@4.1.0-nightly.20260316':
     dependencies:
-      '@aztec/noir-types': 4.0.0-devnet.2-patch.1
+      '@aztec/noir-types': 4.1.0-nightly.20260316
 
-  '@aztec/noir-protocol-circuits-types@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+  '@aztec/noir-protocol-circuits-types@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
-      '@aztec/blob-lib': 4.0.0-devnet.2-patch.1
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-acvm_js': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-noir_codegen': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-noirc_abi': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-types': 4.0.0-devnet.2-patch.1
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/blob-lib': 4.1.0-nightly.20260316
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/noir-acvm_js': 4.1.0-nightly.20260316
+      '@aztec/noir-noir_codegen': 4.1.0-nightly.20260316
+      '@aztec/noir-noirc_abi': 4.1.0-nightly.20260316
+      '@aztec/noir-types': 4.1.0-nightly.20260316
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       change-case: 5.4.4
       tslib: 2.8.1
     transitivePeerDependencies:
@@ -12525,9 +12469,9 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/noir-test-contracts.js@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+  '@aztec/noir-test-contracts.js@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
-      '@aztec/aztec.js': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/aztec.js': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       tslib: 2.8.1
     transitivePeerDependencies:
       - '@types/pg'
@@ -12540,13 +12484,13 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/noir-types@4.0.0-devnet.2-patch.1': {}
+  '@aztec/noir-types@4.1.0-nightly.20260316': {}
 
-  '@aztec/protocol-contracts@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+  '@aztec/protocol-contracts@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       lodash.chunk: 4.2.0
       lodash.omit: 4.5.0
       tslib: 2.8.1
@@ -12561,52 +12505,19 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/pxe@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@aztec/simulator@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
-      '@aztec/bb-prover': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@aztec/bb.js': 4.0.0-devnet.2-patch.1
-      '@aztec/builder': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/ethereum': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/key-store': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/kv-store': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/noir-protocol-circuits-types': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/noir-types': 4.0.0-devnet.2-patch.1
-      '@aztec/protocol-contracts': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/simulator': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      koa: 2.16.4
-      koa-router: 13.1.1
-      lodash.omit: 4.5.0
-      sha3: 2.1.4
-      tslib: 2.8.1
-      viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)'
-    transitivePeerDependencies:
-      - '@types/pg'
-      - aws-crt
-      - bufferutil
-      - debug
-      - encoding
-      - pg-native
-      - supports-color
-      - typescript
-      - utf-8-validate
-      - zod
-
-  '@aztec/simulator@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
-    dependencies:
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/native': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-acvm_js': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-noirc_abi': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-protocol-circuits-types': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/noir-types': 4.0.0-devnet.2-patch.1
-      '@aztec/protocol-contracts': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/telemetry-client': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@aztec/world-state': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/native': 4.1.0-nightly.20260316
+      '@aztec/noir-acvm_js': 4.1.0-nightly.20260316
+      '@aztec/noir-noirc_abi': 4.1.0-nightly.20260316
+      '@aztec/noir-protocol-circuits-types': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/noir-types': 4.1.0-nightly.20260316
+      '@aztec/protocol-contracts': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/telemetry-client': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@aztec/world-state': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       lodash.clonedeep: 4.5.0
       lodash.merge: 4.6.2
       tslib: 2.8.1
@@ -12622,19 +12533,19 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/simulator@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)':
+  '@aztec/simulator@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)':
     dependencies:
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/native': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-acvm_js': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-noirc_abi': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-protocol-circuits-types': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/noir-types': 4.0.0-devnet.2-patch.1
-      '@aztec/protocol-contracts': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/telemetry-client': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
-      '@aztec/world-state': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/native': 4.1.0-nightly.20260316
+      '@aztec/noir-acvm_js': 4.1.0-nightly.20260316
+      '@aztec/noir-noirc_abi': 4.1.0-nightly.20260316
+      '@aztec/noir-protocol-circuits-types': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/noir-types': 4.1.0-nightly.20260316
+      '@aztec/protocol-contracts': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/telemetry-client': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
+      '@aztec/world-state': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       lodash.clonedeep: 4.5.0
       lodash.merge: 4.6.2
       tslib: 2.8.1
@@ -12650,17 +12561,17 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/stdlib@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+  '@aztec/stdlib@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
       '@aws-sdk/client-s3': 3.1002.0
-      '@aztec/bb.js': 4.0.0-devnet.2-patch.1
-      '@aztec/blob-lib': 4.0.0-devnet.2-patch.1
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/ethereum': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/l1-artifacts': 4.0.0-devnet.2-patch.1
-      '@aztec/noir-noirc_abi': 4.0.0-devnet.2-patch.1
-      '@aztec/validator-ha-signer': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/bb.js': 4.1.0-nightly.20260316
+      '@aztec/blob-lib': 4.1.0-nightly.20260316
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/ethereum': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/l1-artifacts': 4.1.0-nightly.20260316
+      '@aztec/noir-noirc_abi': 4.1.0-nightly.20260316
+      '@aztec/validator-ha-signer': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@google-cloud/storage': 7.19.0
       axios: 1.13.6
       json-stringify-deterministic: 1.0.12
@@ -12671,8 +12582,8 @@ snapshots:
       msgpackr: 1.11.8
       pako: 2.1.0
       tslib: 2.8.1
-      viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)'
-      zod: 3.23.8
+      viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)'
+      zod: 3.25.76
     transitivePeerDependencies:
       - '@types/pg'
       - aws-crt
@@ -12684,10 +12595,10 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/telemetry-client@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@aztec/telemetry-client@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@opentelemetry/api': 1.9.0
       '@opentelemetry/api-logs': 0.55.0
       '@opentelemetry/core': 1.30.1(@opentelemetry/api@1.9.0)
@@ -12703,7 +12614,7 @@ snapshots:
       '@opentelemetry/sdk-trace-node': 1.30.1(@opentelemetry/api@1.9.0)
       '@opentelemetry/semantic-conventions': 1.40.0
       prom-client: 15.1.3
-      viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)'
+      viem: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)'
     transitivePeerDependencies:
       - '@types/pg'
       - aws-crt
@@ -12716,10 +12627,10 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/telemetry-client@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)':
+  '@aztec/telemetry-client@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)':
     dependencies:
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@opentelemetry/api': 1.9.0
       '@opentelemetry/api-logs': 0.55.0
       '@opentelemetry/core': 1.30.1(@opentelemetry/api@1.9.0)
@@ -12748,14 +12659,14 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/validator-ha-signer@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+  '@aztec/validator-ha-signer@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
-      '@aztec/ethereum': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
+      '@aztec/ethereum': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/foundation': 4.1.0-nightly.20260316
       node-pg-migrate: 8.0.4(pg@8.20.0)
       pg: 8.20.0
       tslib: 2.8.1
-      zod: 3.23.8
+      zod: 3.25.76
     transitivePeerDependencies:
       - '@types/pg'
       - bufferutil
@@ -12765,15 +12676,15 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
       '@noble/curves': 1.9.1
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.1.0(typescript@5.7.3)(zod@3.23.8)
+      abitype: 1.1.0(typescript@5.7.3)(zod@3.25.76)
       isows: 1.0.7(ws@8.18.3(bufferutil@4.1.0)(utf-8-validate@6.0.6))
-      ox: 0.9.6(typescript@5.7.3)(zod@3.23.8)
+      ox: 0.9.6(typescript@5.7.3)(zod@3.25.76)
       ws: 8.18.3(bufferutil@4.1.0)(utf-8-validate@6.0.6)
     optionalDependencies:
       typescript: 5.7.3
@@ -12799,14 +12710,14 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@aztec/wallet-sdk@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@aztec/wallet-sdk@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
-      '@aztec/aztec.js': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/entrypoints': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/pxe': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/aztec.js': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/entrypoints': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/pxe': link:packages/pxe
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
     transitivePeerDependencies:
       - '@types/pg'
       - aws-crt
@@ -12817,20 +12728,19 @@ snapshots:
       - supports-color
       - typescript
       - utf-8-validate
-      - zod
 
-  '@aztec/world-state@4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
+  '@aztec/world-state@4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)':
     dependencies:
-      '@aztec/constants': 4.0.0-devnet.2-patch.1
-      '@aztec/foundation': 4.0.0-devnet.2-patch.1
-      '@aztec/kv-store': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/merkle-tree': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/native': 4.0.0-devnet.2-patch.1
-      '@aztec/protocol-contracts': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/stdlib': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@aztec/telemetry-client': 4.0.0-devnet.2-patch.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@aztec/constants': 4.1.0-nightly.20260316
+      '@aztec/foundation': 4.1.0-nightly.20260316
+      '@aztec/kv-store': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/merkle-tree': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/native': 4.1.0-nightly.20260316
+      '@aztec/protocol-contracts': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/stdlib': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+      '@aztec/telemetry-client': 4.1.0-nightly.20260316(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       tslib: 2.8.1
-      zod: 3.23.8
+      zod: 3.25.76
     transitivePeerDependencies:
       - '@types/pg'
       - aws-crt
@@ -13031,16 +12941,16 @@ snapshots:
       '@babel/helper-string-parser': 7.27.1
       '@babel/helper-validator-identifier': 7.28.5
 
-  '@base-org/account@2.4.0(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@base-org/account@2.4.0(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
       '@coinbase/cdp-sdk': 1.44.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@noble/hashes': 1.4.0
       clsx: 1.2.1
       eventemitter3: 5.0.1
       idb-keyval: 6.2.1
-      ox: 0.6.9(typescript@5.7.3)(zod@3.23.8)
+      ox: 0.6.9(typescript@5.7.3)(zod@3.25.76)
       preact: 10.24.2
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       zustand: 5.0.3(@types/react@18.3.28)(react@18.3.1)(use-sync-external-store@1.4.0(react@18.3.1))
     transitivePeerDependencies:
       - '@types/react'
@@ -13124,15 +13034,15 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@coinbase/wallet-sdk@4.3.6(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@coinbase/wallet-sdk@4.3.6(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
       '@noble/hashes': 1.4.0
       clsx: 1.2.1
       eventemitter3: 5.0.1
       idb-keyval: 6.2.1
-      ox: 0.6.9(typescript@5.7.3)(zod@3.23.8)
+      ox: 0.6.9(typescript@5.7.3)(zod@3.25.76)
       preact: 10.24.2
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       zustand: 5.0.3(@types/react@18.3.28)(react@18.3.1)(use-sync-external-store@1.4.0(react@18.3.1))
     transitivePeerDependencies:
       - '@types/react'
@@ -13744,11 +13654,11 @@ snapshots:
 
   '@fastify/busboy@2.1.1': {}
 
-  '@gemini-wallet/core@0.3.2(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))':
+  '@gemini-wallet/core@0.3.2(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))':
     dependencies:
       '@metamask/rpc-errors': 7.0.2
       eventemitter3: 5.0.1
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
     transitivePeerDependencies:
       - supports-color
 
@@ -14649,7 +14559,7 @@ snapshots:
 
   '@protobufjs/utf8@1.1.0': {}
 
-  '@rainbow-me/rainbowkit@2.2.10(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.7.3)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(zod@3.23.8))':
+  '@rainbow-me/rainbowkit@2.2.10(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)(typescript@5.7.3)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(zod@3.25.76))':
     dependencies:
       '@tanstack/react-query': 5.90.21(react@18.3.1)
       '@vanilla-extract/css': 1.17.3
@@ -14661,8 +14571,8 @@ snapshots:
       react-dom: 18.3.1(react@18.3.1)
       react-remove-scroll: 2.6.2(@types/react@18.3.28)(react@18.3.1)
       ua-parser-js: 1.0.41
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      wagmi: 2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(zod@3.23.8)
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      wagmi: 2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(zod@3.25.76)
     transitivePeerDependencies:
       - '@types/react'
       - babel-plugin-macros
@@ -14686,24 +14596,24 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@reown/appkit-common@1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@reown/appkit-common@1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
       big.js: 6.2.2
       dayjs: 1.11.13
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
     transitivePeerDependencies:
       - bufferutil
       - typescript
       - utf-8-validate
       - zod
 
-  '@reown/appkit-controllers@1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@reown/appkit-controllers@1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
-      '@reown/appkit-common': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@reown/appkit-common': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@reown/appkit-wallet': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
-      '@walletconnect/universal-provider': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/universal-provider': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       valtio: 1.13.2(@types/react@18.3.28)(react@18.3.1)
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -14732,12 +14642,12 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@reown/appkit-pay@1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@reown/appkit-pay@1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
-      '@reown/appkit-common': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@reown/appkit-controllers': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@reown/appkit-ui': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@reown/appkit-utils': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(valtio@1.13.2(@types/react@18.3.28)(react@18.3.1))(zod@3.23.8)
+      '@reown/appkit-common': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@reown/appkit-controllers': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@reown/appkit-ui': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@reown/appkit-utils': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(valtio@1.13.2(@types/react@18.3.28)(react@18.3.1))(zod@3.25.76)
       lit: 3.3.0
       valtio: 1.13.2(@types/react@18.3.28)(react@18.3.1)
     transitivePeerDependencies:
@@ -14772,12 +14682,12 @@ snapshots:
     dependencies:
       buffer: 6.0.3
 
-  '@reown/appkit-scaffold-ui@1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(valtio@1.13.2(@types/react@18.3.28)(react@18.3.1))(zod@3.23.8)':
+  '@reown/appkit-scaffold-ui@1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(valtio@1.13.2(@types/react@18.3.28)(react@18.3.1))(zod@3.25.76)':
     dependencies:
-      '@reown/appkit-common': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@reown/appkit-controllers': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@reown/appkit-ui': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@reown/appkit-utils': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(valtio@1.13.2(@types/react@18.3.28)(react@18.3.1))(zod@3.23.8)
+      '@reown/appkit-common': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@reown/appkit-controllers': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@reown/appkit-ui': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@reown/appkit-utils': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(valtio@1.13.2(@types/react@18.3.28)(react@18.3.1))(zod@3.25.76)
       '@reown/appkit-wallet': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       lit: 3.3.0
     transitivePeerDependencies:
@@ -14809,10 +14719,10 @@ snapshots:
       - valtio
       - zod
 
-  '@reown/appkit-ui@1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@reown/appkit-ui@1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
-      '@reown/appkit-common': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@reown/appkit-controllers': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@reown/appkit-common': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@reown/appkit-controllers': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@reown/appkit-wallet': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       lit: 3.3.0
       qrcode: 1.5.3
@@ -14844,16 +14754,16 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@reown/appkit-utils@1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(valtio@1.13.2(@types/react@18.3.28)(react@18.3.1))(zod@3.23.8)':
+  '@reown/appkit-utils@1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(valtio@1.13.2(@types/react@18.3.28)(react@18.3.1))(zod@3.25.76)':
     dependencies:
-      '@reown/appkit-common': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@reown/appkit-controllers': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@reown/appkit-common': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@reown/appkit-controllers': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@reown/appkit-polyfills': 1.7.8
       '@reown/appkit-wallet': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@walletconnect/logger': 2.1.2
-      '@walletconnect/universal-provider': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/universal-provider': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       valtio: 1.13.2(@types/react@18.3.28)(react@18.3.1)
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -14893,21 +14803,21 @@ snapshots:
       - typescript
       - utf-8-validate
 
-  '@reown/appkit@1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@reown/appkit@1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
-      '@reown/appkit-common': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@reown/appkit-controllers': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@reown/appkit-pay': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@reown/appkit-common': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@reown/appkit-controllers': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@reown/appkit-pay': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@reown/appkit-polyfills': 1.7.8
-      '@reown/appkit-scaffold-ui': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(valtio@1.13.2(@types/react@18.3.28)(react@18.3.1))(zod@3.23.8)
-      '@reown/appkit-ui': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@reown/appkit-utils': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(valtio@1.13.2(@types/react@18.3.28)(react@18.3.1))(zod@3.23.8)
+      '@reown/appkit-scaffold-ui': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(valtio@1.13.2(@types/react@18.3.28)(react@18.3.1))(zod@3.25.76)
+      '@reown/appkit-ui': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@reown/appkit-utils': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(valtio@1.13.2(@types/react@18.3.28)(react@18.3.1))(zod@3.25.76)
       '@reown/appkit-wallet': 1.7.8(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@walletconnect/types': 2.21.0
-      '@walletconnect/universal-provider': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/universal-provider': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       bs58: 6.0.0
       valtio: 1.13.2(@types/react@18.3.28)(react@18.3.1)
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -15031,9 +14941,9 @@ snapshots:
 
   '@rtsao/scc@1.1.0': {}
 
-  '@safe-global/safe-apps-provider@0.18.6(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@safe-global/safe-apps-provider@0.18.6(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
-      '@safe-global/safe-apps-sdk': 9.1.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@safe-global/safe-apps-sdk': 9.1.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       events: 3.3.0
     transitivePeerDependencies:
       - bufferutil
@@ -15041,10 +14951,10 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@safe-global/safe-apps-sdk@9.1.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@safe-global/safe-apps-sdk@9.1.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
       '@safe-global/safe-gateway-typescript-sdk': 3.23.1
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
     transitivePeerDependencies:
       - bufferutil
       - typescript
@@ -17040,19 +16950,19 @@ snapshots:
       loupe: 3.2.1
       tinyrainbow: 2.0.0
 
-  '@wagmi/connectors@6.2.0(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(@wagmi/core@2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)))(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(zod@3.23.8))(zod@3.23.8)':
+  '@wagmi/connectors@6.2.0(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(@wagmi/core@2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)))(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(zod@3.25.76))(zod@3.25.76)':
     dependencies:
-      '@base-org/account': 2.4.0(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@coinbase/wallet-sdk': 4.3.6(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@gemini-wallet/core': 0.3.2(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))
+      '@base-org/account': 2.4.0(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@coinbase/wallet-sdk': 4.3.6(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@gemini-wallet/core': 0.3.2(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))
       '@metamask/sdk': 0.33.1(bufferutil@4.1.0)(utf-8-validate@6.0.6)
-      '@safe-global/safe-apps-provider': 0.18.6(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@safe-global/safe-apps-sdk': 9.1.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@wagmi/core': 2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))
-      '@walletconnect/ethereum-provider': 2.21.1(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@safe-global/safe-apps-provider': 0.18.6(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@safe-global/safe-apps-sdk': 9.1.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@wagmi/core': 2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))
+      '@walletconnect/ethereum-provider': 2.21.1(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       cbw-sdk: '@coinbase/wallet-sdk@3.9.3'
-      porto: 0.2.35(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(@wagmi/core@2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)))(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(zod@3.23.8))
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      porto: 0.2.35(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(@wagmi/core@2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)))(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(zod@3.25.76))
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
     optionalDependencies:
       typescript: 5.7.3
     transitivePeerDependencies:
@@ -17093,11 +17003,11 @@ snapshots:
       - wagmi
       - zod
 
-  '@wagmi/core@2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))':
+  '@wagmi/core@2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))':
     dependencies:
       eventemitter3: 5.0.1
       mipd: 0.0.7(typescript@5.7.3)
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       zustand: 5.0.0(@types/react@18.3.28)(react@18.3.1)(use-sync-external-store@1.4.0(react@18.3.1))
     optionalDependencies:
       '@tanstack/query-core': 5.90.20
@@ -17108,7 +17018,7 @@ snapshots:
       - react
       - use-sync-external-store
 
-  '@walletconnect/core@2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@walletconnect/core@2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
       '@walletconnect/heartbeat': 1.2.2
       '@walletconnect/jsonrpc-provider': 1.0.14
@@ -17122,7 +17032,7 @@ snapshots:
       '@walletconnect/safe-json': 1.0.2
       '@walletconnect/time': 1.0.2
       '@walletconnect/types': 2.21.0
-      '@walletconnect/utils': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/utils': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@walletconnect/window-getters': 1.0.1
       es-toolkit: 1.33.0
       events: 3.3.0
@@ -17152,7 +17062,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@walletconnect/core@2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@walletconnect/core@2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
       '@walletconnect/heartbeat': 1.2.2
       '@walletconnect/jsonrpc-provider': 1.0.14
@@ -17166,7 +17076,7 @@ snapshots:
       '@walletconnect/safe-json': 1.0.2
       '@walletconnect/time': 1.0.2
       '@walletconnect/types': 2.21.1
-      '@walletconnect/utils': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/utils': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@walletconnect/window-getters': 1.0.1
       es-toolkit: 1.33.0
       events: 3.3.0
@@ -17200,18 +17110,18 @@ snapshots:
     dependencies:
       tslib: 1.14.1
 
-  '@walletconnect/ethereum-provider@2.21.1(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@walletconnect/ethereum-provider@2.21.1(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
-      '@reown/appkit': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@reown/appkit': 1.7.8(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@walletconnect/jsonrpc-http-connection': 1.0.8
       '@walletconnect/jsonrpc-provider': 1.0.14
       '@walletconnect/jsonrpc-types': 1.0.4
       '@walletconnect/jsonrpc-utils': 1.0.8
       '@walletconnect/keyvaluestorage': 1.1.1
-      '@walletconnect/sign-client': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/sign-client': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@walletconnect/types': 2.21.1
-      '@walletconnect/universal-provider': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
-      '@walletconnect/utils': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/universal-provider': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
+      '@walletconnect/utils': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       events: 3.3.0
     transitivePeerDependencies:
       - '@azure/app-configuration'
@@ -17334,16 +17244,16 @@ snapshots:
     dependencies:
       tslib: 1.14.1
 
-  '@walletconnect/sign-client@2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@walletconnect/sign-client@2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
-      '@walletconnect/core': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/core': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@walletconnect/events': 1.0.1
       '@walletconnect/heartbeat': 1.2.2
       '@walletconnect/jsonrpc-utils': 1.0.8
       '@walletconnect/logger': 2.1.2
       '@walletconnect/time': 1.0.2
       '@walletconnect/types': 2.21.0
-      '@walletconnect/utils': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/utils': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       events: 3.3.0
     transitivePeerDependencies:
       - '@azure/app-configuration'
@@ -17370,16 +17280,16 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@walletconnect/sign-client@2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@walletconnect/sign-client@2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
-      '@walletconnect/core': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/core': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@walletconnect/events': 1.0.1
       '@walletconnect/heartbeat': 1.2.2
       '@walletconnect/jsonrpc-utils': 1.0.8
       '@walletconnect/logger': 2.1.2
       '@walletconnect/time': 1.0.2
       '@walletconnect/types': 2.21.1
-      '@walletconnect/utils': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/utils': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       events: 3.3.0
     transitivePeerDependencies:
       - '@azure/app-configuration'
@@ -17468,7 +17378,7 @@ snapshots:
       - ioredis
       - uploadthing
 
-  '@walletconnect/universal-provider@2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@walletconnect/universal-provider@2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
       '@walletconnect/events': 1.0.1
       '@walletconnect/jsonrpc-http-connection': 1.0.8
@@ -17477,9 +17387,9 @@ snapshots:
       '@walletconnect/jsonrpc-utils': 1.0.8
       '@walletconnect/keyvaluestorage': 1.1.1
       '@walletconnect/logger': 2.1.2
-      '@walletconnect/sign-client': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/sign-client': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@walletconnect/types': 2.21.0
-      '@walletconnect/utils': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/utils': 2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       es-toolkit: 1.33.0
       events: 3.3.0
     transitivePeerDependencies:
@@ -17508,7 +17418,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@walletconnect/universal-provider@2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@walletconnect/universal-provider@2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
       '@walletconnect/events': 1.0.1
       '@walletconnect/jsonrpc-http-connection': 1.0.8
@@ -17517,9 +17427,9 @@ snapshots:
       '@walletconnect/jsonrpc-utils': 1.0.8
       '@walletconnect/keyvaluestorage': 1.1.1
       '@walletconnect/logger': 2.1.2
-      '@walletconnect/sign-client': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/sign-client': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@walletconnect/types': 2.21.1
-      '@walletconnect/utils': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      '@walletconnect/utils': 2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       es-toolkit: 1.33.0
       events: 3.3.0
     transitivePeerDependencies:
@@ -17548,7 +17458,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@walletconnect/utils@2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@walletconnect/utils@2.21.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
       '@noble/ciphers': 1.2.1
       '@noble/curves': 1.8.1
@@ -17566,7 +17476,7 @@ snapshots:
       detect-browser: 5.3.0
       query-string: 7.1.3
       uint8arrays: 3.1.0
-      viem: 2.23.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.23.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -17592,7 +17502,7 @@ snapshots:
       - utf-8-validate
       - zod
 
-  '@walletconnect/utils@2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@walletconnect/utils@2.21.1(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
       '@noble/ciphers': 1.2.1
       '@noble/curves': 1.8.1
@@ -17610,7 +17520,7 @@ snapshots:
       detect-browser: 5.3.0
       query-string: 7.1.3
       uint8arrays: 3.1.0
-      viem: 2.23.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.23.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
     transitivePeerDependencies:
       - '@azure/app-configuration'
       - '@azure/cosmos'
@@ -17667,7 +17577,7 @@ snapshots:
       - supports-color
       - utf-8-validate
 
-  '@zkpassport/sdk@0.12.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)':
+  '@zkpassport/sdk@0.12.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)':
     dependencies:
       '@aztec/bb.js': 2.0.3
       '@noble/ciphers': 1.3.0
@@ -17681,7 +17591,7 @@ snapshots:
       pako: 2.1.0
       tslib: 2.8.1
       typescript: 5.7.3
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       ws: 8.19.0(bufferutil@4.1.0)(utf-8-validate@6.0.6)
     transitivePeerDependencies:
       - bufferutil
@@ -17763,15 +17673,15 @@ snapshots:
       typescript: 5.7.3
       zod: 3.25.76
 
-  abitype@1.0.8(typescript@5.7.3)(zod@3.23.8):
+  abitype@1.0.8(typescript@5.7.3)(zod@3.25.76):
     optionalDependencies:
       typescript: 5.7.3
-      zod: 3.23.8
+      zod: 3.25.76
 
-  abitype@1.1.0(typescript@5.7.3)(zod@3.23.8):
+  abitype@1.1.0(typescript@5.7.3)(zod@3.25.76):
     optionalDependencies:
       typescript: 5.7.3
-      zod: 3.23.8
+      zod: 3.25.76
 
   abitype@1.1.0(typescript@5.7.3)(zod@4.3.6):
     optionalDependencies:
@@ -17782,11 +17692,6 @@ snapshots:
     optionalDependencies:
       typescript: 5.7.3
       zod: 3.22.4
-
-  abitype@1.2.3(typescript@5.7.3)(zod@3.23.8):
-    optionalDependencies:
-      typescript: 5.7.3
-      zod: 3.23.8
 
   abitype@1.2.3(typescript@5.7.3)(zod@3.25.76):
     optionalDependencies:
@@ -23316,21 +23221,6 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
-  ox@0.14.0(typescript@5.7.3)(zod@3.23.8):
-    dependencies:
-      '@adraffy/ens-normalize': 1.11.1
-      '@noble/ciphers': 1.3.0
-      '@noble/curves': 1.9.1
-      '@noble/hashes': 1.8.0
-      '@scure/bip32': 1.7.0
-      '@scure/bip39': 1.6.0
-      abitype: 1.2.3(typescript@5.7.3)(zod@3.23.8)
-      eventemitter3: 5.0.1
-    optionalDependencies:
-      typescript: 5.7.3
-    transitivePeerDependencies:
-      - zod
-
   ox@0.14.0(typescript@5.7.3)(zod@3.25.76):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
@@ -23361,42 +23251,42 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
-  ox@0.6.12(typescript@5.7.3)(zod@3.23.8):
+  ox@0.6.12(typescript@5.7.3)(zod@3.25.76):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/curves': 1.9.7
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.2.3(typescript@5.7.3)(zod@3.23.8)
+      abitype: 1.2.3(typescript@5.7.3)(zod@3.25.76)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.7.3
     transitivePeerDependencies:
       - zod
 
-  ox@0.6.7(typescript@5.7.3)(zod@3.23.8):
+  ox@0.6.7(typescript@5.7.3)(zod@3.25.76):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/curves': 1.9.7
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.2.3(typescript@5.7.3)(zod@3.23.8)
+      abitype: 1.2.3(typescript@5.7.3)(zod@3.25.76)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.7.3
     transitivePeerDependencies:
       - zod
 
-  ox@0.6.9(typescript@5.7.3)(zod@3.23.8):
+  ox@0.6.9(typescript@5.7.3)(zod@3.25.76):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/curves': 1.9.7
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.2.3(typescript@5.7.3)(zod@3.23.8)
+      abitype: 1.2.3(typescript@5.7.3)(zod@3.25.76)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.7.3
@@ -23418,7 +23308,7 @@ snapshots:
     transitivePeerDependencies:
       - zod
 
-  ox@0.9.6(typescript@5.7.3)(zod@3.23.8):
+  ox@0.9.6(typescript@5.7.3)(zod@3.25.76):
     dependencies:
       '@adraffy/ens-normalize': 1.11.1
       '@noble/ciphers': 1.3.0
@@ -23426,7 +23316,7 @@ snapshots:
       '@noble/hashes': 1.8.0
       '@scure/bip32': 1.7.0
       '@scure/bip39': 1.6.0
-      abitype: 1.1.0(typescript@5.7.3)(zod@3.23.8)
+      abitype: 1.1.0(typescript@5.7.3)(zod@3.25.76)
       eventemitter3: 5.0.1
     optionalDependencies:
       typescript: 5.7.3
@@ -23746,21 +23636,21 @@ snapshots:
 
   pony-cause@2.1.11: {}
 
-  porto@0.2.35(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(@wagmi/core@2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)))(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(zod@3.23.8)):
+  porto@0.2.35(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(@wagmi/core@2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)))(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(zod@3.25.76)):
     dependencies:
-      '@wagmi/core': 2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))
+      '@wagmi/core': 2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))
       hono: 4.12.5
       idb-keyval: 6.2.2
       mipd: 0.0.7(typescript@5.7.3)
       ox: 0.9.17(typescript@5.7.3)(zod@4.3.6)
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       zod: 4.3.6
       zustand: 5.0.11(@types/react@18.3.28)(react@18.3.1)(use-sync-external-store@1.4.0(react@18.3.1))
     optionalDependencies:
       '@tanstack/react-query': 5.90.21(react@18.3.1)
       react: 18.3.1
       typescript: 5.7.3
-      wagmi: 2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(zod@3.23.8)
+      wagmi: 2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(zod@3.25.76)
     transitivePeerDependencies:
       - '@types/react'
       - immer
@@ -25757,15 +25647,15 @@ snapshots:
       '@types/unist': 3.0.3
       vfile-message: 4.0.3
 
-  viem@2.23.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8):
+  viem@2.23.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76):
     dependencies:
       '@noble/curves': 1.8.1
       '@noble/hashes': 1.7.1
       '@scure/bip32': 1.6.2
       '@scure/bip39': 1.5.4
-      abitype: 1.0.8(typescript@5.7.3)(zod@3.23.8)
+      abitype: 1.0.8(typescript@5.7.3)(zod@3.25.76)
       isows: 1.0.6(ws@8.18.0(bufferutil@4.1.0)(utf-8-validate@6.0.6))
-      ox: 0.6.7(typescript@5.7.3)(zod@3.23.8)
+      ox: 0.6.7(typescript@5.7.3)(zod@3.25.76)
       ws: 8.18.0(bufferutil@4.1.0)(utf-8-validate@6.0.6)
     optionalDependencies:
       typescript: 5.7.3
@@ -25783,23 +25673,6 @@ snapshots:
       abitype: 1.2.3(typescript@5.7.3)(zod@3.22.4)
       isows: 1.0.7(ws@8.18.3(bufferutil@4.1.0)(utf-8-validate@6.0.6))
       ox: 0.14.0(typescript@5.7.3)(zod@3.22.4)
-      ws: 8.18.3(bufferutil@4.1.0)(utf-8-validate@6.0.6)
-    optionalDependencies:
-      typescript: 5.7.3
-    transitivePeerDependencies:
-      - bufferutil
-      - utf-8-validate
-      - zod
-
-  viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8):
-    dependencies:
-      '@noble/curves': 1.9.1
-      '@noble/hashes': 1.8.0
-      '@scure/bip32': 1.7.0
-      '@scure/bip39': 1.6.0
-      abitype: 1.2.3(typescript@5.7.3)(zod@3.23.8)
-      isows: 1.0.7(ws@8.18.3(bufferutil@4.1.0)(utf-8-validate@6.0.6))
-      ox: 0.14.0(typescript@5.7.3)(zod@3.23.8)
       ws: 8.18.3(bufferutil@4.1.0)(utf-8-validate@6.0.6)
     optionalDependencies:
       typescript: 5.7.3
@@ -26303,14 +26176,14 @@ snapshots:
     dependencies:
       xml-name-validator: 5.0.0
 
-  wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(zod@3.23.8):
+  wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(zod@3.25.76):
     dependencies:
       '@tanstack/react-query': 5.90.21(react@18.3.1)
-      '@wagmi/connectors': 6.2.0(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(@wagmi/core@2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)))(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))(zod@3.23.8))(zod@3.23.8)
-      '@wagmi/core': 2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8))
+      '@wagmi/connectors': 6.2.0(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(@wagmi/core@2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)))(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(wagmi@2.19.5(@tanstack/query-core@5.90.20)(@tanstack/react-query@5.90.21(react@18.3.1))(@types/react@18.3.28)(bufferutil@4.1.0)(react@18.3.1)(typescript@5.7.3)(utf-8-validate@6.0.6)(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))(zod@3.25.76))(zod@3.25.76)
+      '@wagmi/core': 2.22.1(@tanstack/query-core@5.90.20)(@types/react@18.3.28)(react@18.3.1)(typescript@5.7.3)(use-sync-external-store@1.4.0(react@18.3.1))(viem@2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76))
       react: 18.3.1
       use-sync-external-store: 1.4.0(react@18.3.1)
-      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.23.8)
+      viem: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
     optionalDependencies:
       typescript: 5.7.3
     transitivePeerDependencies:
@@ -26567,8 +26440,6 @@ snapshots:
   yocto-queue@1.2.2: {}
 
   zod@3.22.4: {}
-
-  zod@3.23.8: {}
 
   zod@3.25.76: {}
 

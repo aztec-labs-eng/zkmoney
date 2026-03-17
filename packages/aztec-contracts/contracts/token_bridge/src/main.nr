@@ -132,10 +132,14 @@ pub contract ObsidionTokenBridge {
         let config = self.storage.config.read();
         let token = self.storage.token.read();
 
-        let recipient_hash = compute_recipient_hash(
+        // Verify claimer knows the shared secret that produced this stealth_tag
+        let expected_tag = compute_stealth_tag(shared_secret, recipient);
+        assert(expected_tag == stealth_tag, "invalid stealth proof");
+
+        let recipient_hash = compute_stealth_recipient_hash(
             config.portal,
-            recipient,
-            derivation_index,
+            expected_tag,
+            nonce,
             config.l1_chain_id,
         );
 

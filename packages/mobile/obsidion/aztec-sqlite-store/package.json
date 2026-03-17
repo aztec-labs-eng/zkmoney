@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@aztec/foundation": "workspace:*",
-    "@aztec/kv-store": "4.0.0-devnet.2-patch.1",
+    "@aztec/kv-store": "4.1.0-nightly.20260316",
     "@op-engineering/op-sqlite": "^10.1.0",
     "msgpackr": "^1.11.5",
     "ohash": "^2.0.11"

@@ -472,11 +472,11 @@ export class EmailRegistryService extends ServiceContractBase {
       return valid
     } catch (error) {
       console.log("simulatePublicCall failed, falling back:", error)
-      const valid = await emailRegistry.methods
+      const simResult = await emailRegistry.methods
         .is_valid_jwk(jwkId)
         .simulate({ from: this.getDeployer() })
-      console.log("valid (fallback): ", valid)
-      return valid
+      console.log("valid (fallback): ", simResult.result !== 0n)
+      return simResult.result !== 0n
     }
   }
 
@@ -487,10 +487,10 @@ export class EmailRegistryService extends ServiceContractBase {
       return await this.wallet.simulatePublicCall(call, "bool")
     } catch (error) {
       console.log("simulatePublicCall failed, falling back:", error)
-      const result = await emailRegistry.methods
+      const simResult = await emailRegistry.methods
         .is_aud_allowed(audHash)
         .simulate({ from: this.getDeployer() })
-      return result !== 0n
+      return simResult.result !== 0n
     }
   }
 

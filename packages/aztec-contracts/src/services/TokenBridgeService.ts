@@ -161,37 +161,28 @@ export class TokenBridgeService extends ServiceContractBase {
     await this.ensureContractsRegistered()
 
     const deployerAccount = options?.deployerAccount ?? this.account
-
-    const bridgeArtifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.obsidionTokenBridge,
-    )
-
     const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
 
-    const deployMethod = ObsidionTokenBridgeContract.deploy(
-      this.wallet,
-      bridgeArtifact,
-      admin,
-      portal,
-      l1ChainId,
-    )
-
     if (options?.profile) {
+      const bridgeArtifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionTokenBridge,
+      )
+      const deployMethod = ObsidionTokenBridgeContract.deploy(
+        this.wallet,
+        bridgeArtifact,
+        admin,
+        portal,
+        l1ChainId,
+      )
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const bridge = await deployMethod.send({
+    const bridge = await this.deployContract([admin, portal, l1ChainId], {
       ...sendOptions,
       contractAddressSalt: Fr.random(),
       universalDeploy: true,
     })
 
-    this.contractAddress = bridge.address
-    await this.contractService.setContractAddress(
-      DEFAULT_CONTRACTS.obsidionTokenBridge,
-      bridge.address,
-    )
-
-    return bridge
+    return bridge as ObsidionTokenBridgeContract
   }
 }

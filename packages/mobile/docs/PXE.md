@@ -2,16 +2,20 @@
 
 Mobile fork of `@aztec/pxe` (Private Execution Environment).
 
+Last synced: v4.1.0-nightly.20260316
+
 ---
 
 ## Overview
 
-This fork is based on upstream `@aztec/pxe` but includes a handful of mobile-specific changes:
+The PXE implementation lives in `packages/pxe/` (shared between web and mobile). The mobile wrapper
+at `packages/mobile/aztec/pxe/` is a thin re-export (`export * from "@aztec/pxe-impl"`).
+
+This fork is based on upstream `@aztec/pxe` but includes a handful of Obsidion-specific changes:
 
 - UX hooks for proving progress (`provingProgress` stages)
 - Optional `proveTx` performance logging via `PXEConfig.proveTxPerfLogs`
-- A more permissive prover injection check (duck-typing) so non-upstream prover implementations can
-  be passed in
+- `syncContractNotes()` method for on-demand note discovery (used by `PxeDataSource`)
 - A small config export tweak to avoid bundler-unfriendly metadata (`getPackageInfo`)
 
 In practice, mobile apps typically inject:
@@ -26,12 +30,46 @@ In practice, mobile apps typically inject:
 
 Upstream reference: `aztec-packages/yarn-project/pxe/src/`
 
-| File                                                | Mobile change                                                                                                                                    |
-| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `config/index.ts`                                   | `getPackageInfo` export commented out and `proveTxPerfLogs` config added for opt-in prove timing logs                                           |
-| `entrypoints/client/bundle/utils.ts`                | Prover injection uses **duck-typing** (`'simulateInit' in prover`) instead of `instanceof BBPrivateKernelProver` so custom provers can be passed |
-| `pxe.ts`                                            | Emits `provingProgress` stage events (`simulating`, `witness-generation`, `mining`) and logs prove timings only when `proveTxPerfLogs` is enabled |
-| `private_kernel/private_kernel_execution_prover.ts` | Emits `provingProgress` transitions for `witness-generation` → `proving` and completion                                                          |
+| File                                                | Obsidion change                                                                                                        |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `config/index.ts`                                   | `getPackageInfo` export commented out; `proveTxPerfLogs` config field added for opt-in prove timing logs               |
+| `pxe.ts`                                            | `syncContractNotes()` public method added; emits `provingProgress` stage events; logs prove timings when enabled       |
+| `private_kernel/private_kernel_execution_prover.ts` | Emits `provingProgress` transitions for `witness-generation` -> `proving` and completion                                |
+| `proving-progress/index.ts`                         | **New file** (not in upstream). `ProvingProgressEmitter` singleton for proving UI feedback                               |
+
+### syncContractNotes
+
+This is an Obsidion-custom method on the PXE class that runs block sync + contract note discovery
+without executing a user function. It's used by `PxeDataSource` (in `@obsidion/sdk`) to ensure
+recently created notes are discoverable before querying the NoteStore directly.
+
+```typescript
+public async syncContractNotes(
+  contractAddress: AztecAddress,
+  scopes: AztecAddress[],
+): Promise<void>
+```
+
+---
+
+## Upgrade Procedure
+
+1. Rename `packages/pxe/src` to `packages/pxe/_src`
+2. Copy upstream `yarn-project/pxe/src/` into `packages/pxe/src/`
+3. Copy back `proving-progress/index.ts` from `_src/` (mobile-only, not in upstream)
+4. Re-apply Obsidion patches to these files (reference `_src/` for exact changes):
+   - `config/index.ts` — comment out `getPackageInfo`, add `proveTxPerfLogs` config field
+   - `pxe.ts` — add `provingProgress` import, `proveTxPerfLogs` constructor field,
+     `#logProveTxPerf()` method, perf timestamps + `provingProgress.emit*()` calls in `proveTx()`,
+     and the `syncContractNotes()` method
+   - `private_kernel/private_kernel_execution_prover.ts` — add `provingProgress` import and
+     emit calls in the proving phase
+5. Update `package.json` if upstream added new dependencies
+6. Run `pnpm build` and fix compilation errors
+7. Delete `_src/`
+
+**Important**: When upstream renames methods (e.g. `#simulateUtility` -> `#executeUtility` in v4.1.0),
+update `syncContractNotes` to call the new name.
 
 ---
 

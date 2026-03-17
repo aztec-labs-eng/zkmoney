@@ -106,7 +106,7 @@ export class TokenService extends ServiceContractBase {
   // PUBLIC QUERY OPERATIONS
   // ============================================================
 
-  public async getPrivateBalance(userAccount: Account = this.account): Promise<bigint> {
+  public async getBalance(userAccount: Account = this.account): Promise<bigint> {
     try {
       const tokenContract = await this.requireTokenContract()
       const rawPrivateBalance = await tokenContract.methods
@@ -120,9 +120,9 @@ export class TokenService extends ServiceContractBase {
     }
   }
 
-  public async getBalances(): Promise<BalanceResult> {
-    return this.attestedLedger.computeBalances()
-  }
+  // public async getBalances(): Promise<BalanceResult> {
+  //   return this.attestedLedger.computeBalances()
+  // }
 
   public async fetchTokenInformation(): Promise<Token> {
     if (!this.wallet || !this.account) {
@@ -346,12 +346,12 @@ export class TokenService extends ServiceContractBase {
       ...sendOptions,
     })
 
-    this.contractAddress = deploy.address
-    this.tokenContract = undefined
-    this.tokenInfo = undefined
-    await this.contractService.setContractAddress(this.contractName, deploy.address)
+    this.tokenContract = deploy.contract as ObsidionTokenContract
+    this.contractAddress = this.tokenContract.address
 
-    return deploy as ObsidionTokenContract
+    await this.contractService.setContractAddress(this.contractName, this.tokenContract.address)
+
+    return this.tokenContract
   }
 
   // ============================================================

@@ -30,6 +30,6 @@ export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-art
 // TODO: update this to the new email registry url
 // export const EMAIL_REGISTRY_URL = "https://registry.obsidion.xyz/email"
 export const EMAIL_REGISTRY_URL = "http://localhost:5010/email"
-export const TESTNET_NODE_URL = "https://v4-devnet-2.aztec-labs.com"
+export const TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
 
 export const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL || "http://localhost:8080"
