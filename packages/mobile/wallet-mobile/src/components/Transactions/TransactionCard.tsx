@@ -1,40 +1,61 @@
-import { resolveImageSource, truncateMiddle } from "@/utils/helpers"
-import { Transaction } from "@/utils/types"
+import { resolveImageSource, truncateMiddle, displaySymbol } from "@/utils/helpers"
+import {
+  Transaction,
+  TokenTransaction,
+  FaucetTransaction,
+} from "@obsidion/front-core"
 import { View, Image, Text, StyleSheet } from "react-native"
 
+function isTokenOrFaucetTx(tx: Transaction): tx is TokenTransaction | FaucetTransaction {
+  return "token" in tx && tx.token != null
+}
+
 const TransactionCard = ({ transaction }: { transaction: Transaction }) => {
+  if (!isTokenOrFaucetTx(transaction)) return null
+
+  const { token, status } = transaction
+  const action = transaction.action
+  const isSend = action === "send"
+  const isFaucet = action === "faucet"
+  const label = isFaucet ? "Faucet" : isSend ? "Sent" : "Received"
+  const sign = isSend ? "-" : "+"
+  const fiatAmount = token.amount * token.price
+  const toOrFrom =
+    isSend && "to" in transaction && transaction.to
+      ? `To: ${truncateMiddle(transaction.to, 15)}`
+      : isFaucet
+        ? "Faucet drip"
+        : ""
+
   return (
     <>
       <View style={styles.transactionLeft}>
         <Image
-          source={resolveImageSource(transaction.token.logo) ?? { uri: "obsidion-logo" }}
+          source={resolveImageSource(token.logo) ?? { uri: "obsidion-logo" }}
           style={styles.transactionIcon}
         />
         <View style={styles.transactionInfo}>
-          <Text style={styles.transactionType}>
-            {transaction.type === "sent" ? "Sent" : "Received"}
-          </Text>
-          <Text style={styles.transactionAddress}>
-            {transaction.type === "sent" ? "To" : "From"}:{" "}
-            {truncateMiddle(transaction.token.address, 15)}
-          </Text>
+          <Text style={styles.transactionType}>{label}</Text>
+          {toOrFrom ? (
+            <Text style={styles.transactionAddress}>{toOrFrom}</Text>
+          ) : null}
         </View>
       </View>
       <View style={styles.transactionRight}>
         <Text
           style={[
             styles.transactionAmount,
-            transaction.type === "received" && styles.positiveAmount,
+            !isSend && styles.positiveAmount,
           ]}
         >
-          {transaction.type === "sent" ? "-" : "+"}$
-          {transaction.fiatAmount.toLocaleString("en-US", {
+          {sign}$
+          {fiatAmount.toLocaleString("en-US", {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2,
           })}
         </Text>
         <Text style={styles.transactionCrypto}>
-          {transaction.amount.toFixed(3)} {transaction.token.symbol}
+          {token.amount.toFixed(3)} {displaySymbol(token.symbol)}
         </Text>
       </View>
     </>

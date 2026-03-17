@@ -1,107 +1,123 @@
-import React, { useEffect, useState } from "react"
+import React, { useEffect, useState, useCallback, useRef } from "react"
 import { View, StyleSheet, ScrollView, Text, TouchableOpacity, Alert } from "react-native"
 import {
   useAccountContext,
   useAssetContext,
-  Asset,
   ASSET_CONSTANTS,
   useFaucet,
+  TransactionStore,
+  TransactionQueueManager,
+  globalEventEmitter,
+  Transaction as FCTransaction,
 } from "@obsidion/front-core"
 import { ContractService, Visibility } from "@obsidion/sdk"
 import Icon from "react-native-vector-icons/Feather"
 import IonIcon from "react-native-vector-icons/Ionicons"
 import { BalanceCard, HomeScreenHeader } from "../components/HomeScreen"
-import { FaucetFlowModal } from "../components/Faucet"
 import { SendFlowModal } from "../components/Send"
 import { ReceiveModal } from "../components/Receive"
 import TransactionsList from "../components/Transactions/TransactionsList"
-import { Account, Token } from "../utils/types"
-import {
-  transactions as mockTransactions,
-  tokens as mockTokens,
-  account as mockAccount,
-} from "../utils/MockData"
 
 export function AccountScreen() {
   const { obsidionAccount } = useAccountContext()
-  const { assets, loadAssets, tokenService } = useAssetContext()
+  const { assets, loadAssets, tokenService, assetsLoading } = useAssetContext()
   const { getFaucet } = useFaucet(tokenService)
-  const [faucetModalVisible, setFaucetModalVisible] = useState(false)
   const [sendModalVisible, setSendModalVisible] = useState(false)
   const [receiveModalVisible, setReceiveModalVisible] = useState(false)
-  const [isSending, setIsSending] = useState(false)
+  const [isFauceting, setIsFauceting] = useState(false)
+  const [transactions, setTransactions] = useState<FCTransaction[]>([])
 
-  // TEMPORARY: Test faucet function
-  const handleTestFaucet = async () => {
-    if (isSending) return
+  const usdcAsset = assets?.find((a) => a.symbol === "USDC") ?? null
+  const balanceUsd = usdcAsset ? usdcAsset.balance * usdcAsset.price : 0
 
-    setIsSending(true)
-    Alert.alert("Testing Faucet", "Requesting WETH tokens...")
-
+  const loadTransactions = useCallback(async () => {
     try {
-      const result = await getFaucet("WETH")
+      const txs = await TransactionStore.getTransactions()
+      setTransactions(txs)
+    } catch {
+      setTransactions([])
+    }
+  }, [])
+
+  const isActive = useRef(true)
+
+  useEffect(() => {
+    if (!obsidionAccount) return
+
+    isActive.current = true
+    loadTransactions()
+
+    const refreshInterval = setInterval(() => {
+      if (isActive.current) {
+        loadTransactions()
+      }
+    }, 3000)
+
+    const handleQueueUpdate = () => {
+      if (isActive.current) loadTransactions()
+    }
+    const handleAccountUpdate = () => {
+      if (isActive.current) loadTransactions()
+    }
+
+    const queueManager = TransactionQueueManager.getInstance()
+    queueManager.on("queueUpdated", handleQueueUpdate)
+    globalEventEmitter.onAccountUpdated(handleAccountUpdate)
+
+    return () => {
+      isActive.current = false
+      clearInterval(refreshInterval)
+      queueManager.off("queueUpdated", handleQueueUpdate)
+      globalEventEmitter.offAccountUpdated(handleAccountUpdate)
+    }
+  }, [obsidionAccount, loadTransactions])
+
+  // Initial asset loading is handled by useAsset hook's init in the provider.
+  // No need for a second loadAssets call here — it was causing redundant
+  // concurrent RPC calls (duplicate fetchTokenInformation, getBalances, etc.).
+
+  const handleFaucet = async () => {
+    if (isFauceting) return
+
+    setIsFauceting(true)
+    try {
+      const result = await getFaucet("USDC")
 
       if (result) {
-        Alert.alert("Success!", "Faucet tokens added successfully")
+        Alert.alert("Success", "USDC faucet tokens added")
 
-        // Reload assets to show updated balance
-        const weth = ASSET_CONSTANTS.WETH
-        const wethAddr = await ContractService.getInstance().getContractAddress("WETH")
+        const usdc = ASSET_CONSTANTS.USDC
+        const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
 
-        if (wethAddr) {
+        if (usdcAddr) {
           await loadAssets({
             bypassLoadingCheck: true,
             onlyPrivateOrPublic: Visibility.PRIVATE,
             tokensToUpdateBalance: [
               {
-                address: wethAddr.toString(),
-                symbol: weth.symbol,
-                decimals: weth.decimals,
-                name: weth.name,
+                address: usdcAddr.toString(),
+                symbol: usdc.symbol,
+                decimals: usdc.decimals,
+                name: usdc.name,
               },
             ],
           })
         }
+
+        await loadTransactions()
       } else {
         Alert.alert("Failed", "Faucet request failed")
       }
     } catch (error) {
-      console.error("Faucet test error:", error)
+      console.error("Faucet error:", error)
       Alert.alert(
         "Error",
         `Faucet failed: ${error instanceof Error ? error.message : "Unknown error"}`,
       )
     } finally {
-      setIsSending(false)
+      setIsFauceting(false)
     }
   }
-
-  // // Load assets on mount
-  // useEffect(() => {
-  //   const loadInitialAssets = async () => {
-  //     const weth = ASSET_CONSTANTS.WETH
-  //     const wethAddr = await ContractService.getInstance().getContractAddress("WETH")
-
-  //     if (wethAddr) {
-  //       await loadAssets({
-  //         bypassLoadingCheck: true,
-  //         onlyPrivateOrPublic: Visibility.PRIVATE,
-  //         tokensToUpdateBalance: [
-  //           {
-  //             address: wethAddr.toString(),
-  //             symbol: weth.symbol,
-  //             decimals: weth.decimals,
-  //             name: weth.name,
-  //           },
-  //         ],
-  //       })
-  //     }
-  //   }
-
-  //   if (obsidionAccount) {
-  //     loadInitialAssets()
-  //   }
-  // }, [obsidionAccount])
 
   if (!obsidionAccount) {
     return (
@@ -111,25 +127,14 @@ export function AccountScreen() {
     )
   }
 
-  // Convert front-core Account to UI Account type
-  // Using mock data for now - TODO: Replace with real data when available
-  const account: Account = {
-    name: mockAccount.name,
-    address: obsidionAccount.getAddress().toString(),
-    icon: mockAccount.icon,
-    totalBalance: mockAccount.totalBalance,
-    transactions: mockTransactions,
-  }
-
-  // Convert front-core Assets to UI Token type
-  // For now, use mock tokens - TODO: Replace with real assets when available
-  const tokens: Token[] = mockTokens
+  const accountAddress = obsidionAccount.getAddress().toString()
 
   return (
     <View style={styles.container}>
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
-        <HomeScreenHeader account={account} />
-        <BalanceCard account={account} />
+        <HomeScreenHeader name="Mobile Account" />
+        <BalanceCard balanceUsd={balanceUsd} address={accountAddress} loading={assetsLoading} />
+
 
         {/* Action Buttons */}
         <View style={styles.actionsContainer}>
@@ -155,44 +160,53 @@ export function AccountScreen() {
             <Text style={styles.actionButtonText}>Send</Text>
           </TouchableOpacity>
 
-          {/* <TouchableOpacity style={styles.actionButton} onPress={() => {}} activeOpacity={0.7}>
-            <View style={styles.iconCircle}>
-              <Icon name="users" size={26} color="#ffffff" />
-            </View>
-            <Text style={styles.actionButtonText}>Contacts</Text>
-          </TouchableOpacity> */}
-
           <TouchableOpacity
             style={styles.actionButton}
-            onPress={handleTestFaucet}
+            onPress={handleFaucet}
             activeOpacity={0.7}
-            disabled={isSending}
+            disabled={isFauceting}
           >
-            <View style={[styles.iconCircle, isSending && styles.iconCircleDisabled]}>
+            <View style={[styles.iconCircle, isFauceting && styles.iconCircleDisabled]}>
               <IonIcon name="water" size={24} color="#ffffff" />
             </View>
-            <Text style={styles.actionButtonText}>{isSending ? "Sending..." : "Faucet"}</Text>
+            <Text style={styles.actionButtonText}>{isFauceting ? "Sending..." : "Faucet"}</Text>
           </TouchableOpacity>
         </View>
 
         {/* Transactions List */}
-        <TransactionsList transactions={account.transactions} />
+        <TransactionsList transactions={transactions} />
       </ScrollView>
 
       {/* Modals */}
-      <FaucetFlowModal
-        visible={faucetModalVisible}
-        tokens={tokens}
-        onClose={() => setFaucetModalVisible(false)}
-      />
       <SendFlowModal
         visible={sendModalVisible}
-        tokens={tokens}
-        onClose={() => setSendModalVisible(false)}
+        ethAsset={usdcAsset}
+        onClose={() => {
+          setSendModalVisible(false)
+        }}
+        onSendComplete={async () => {
+          loadTransactions()
+          const usdc = ASSET_CONSTANTS.USDC
+          const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+          if (usdcAddr) {
+            loadAssets({
+              bypassLoadingCheck: true,
+              onlyPrivateOrPublic: Visibility.PRIVATE,
+              tokensToUpdateBalance: [
+                {
+                  address: usdcAddr.toString(),
+                  symbol: usdc.symbol,
+                  decimals: usdc.decimals,
+                  name: usdc.name,
+                },
+              ],
+            })
+          }
+        }}
       />
       <ReceiveModal
         visible={receiveModalVisible}
-        address={account.address}
+        address={accountAddress}
         onClose={() => setReceiveModalVisible(false)}
       />
     </View>

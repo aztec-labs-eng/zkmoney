@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react"
 import { NoteStore, Account } from "src/types"
-import { NotesFilter } from "@aztec/stdlib/note"
+// import { NotesFilter } from "@aztec/stdlib/note"
 import { compAddrToAztecAddr } from "src/utils"
 
 export function useNotePolling(

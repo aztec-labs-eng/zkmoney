@@ -114,14 +114,14 @@ impl BalanceSetReceipt<&mut PrivateContext> {
 }
 
 pub fn preprocess_notes_min_sum(
-    notes: [Option<RetrievedNote<UintNote>>; MAX_NOTE_HASH_READ_REQUESTS_PER_CALL],
+    notes: [Option<HintedNote<UintNote>>; MAX_NOTE_HASH_READ_REQUESTS_PER_CALL],
     min_sum: u128,
-) -> [Option<RetrievedNote<UintNote>>; MAX_NOTE_HASH_READ_REQUESTS_PER_CALL] {
-    let mut selected = [Option::none(); MAX_NOTE_HASH_READ_REQUESTS_PER_CALL];
+) -> [Option<HintedNote<UintNote>>; MAX_NOTE_HASH_READ_REQUESTS_PER_CALL] {
+    let mut selected: [Option<HintedNote<UintNote>>; MAX_NOTE_HASH_READ_REQUESTS_PER_CALL] = [Option::none(); MAX_NOTE_HASH_READ_REQUESTS_PER_CALL];
     let mut sum = 0 as u128;
     for i in 0..notes.len() {
         if notes[i].is_some() & sum < min_sum {
-            let retrieved_note = notes[i].unwrap_unchecked();
+            let retrieved_note: HintedNote<UintNote> = notes[i].unwrap_unchecked();
             selected[i] = Option::some(retrieved_note);
             sum = sum.add(retrieved_note.note.value);
         }

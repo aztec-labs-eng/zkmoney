@@ -103,7 +103,8 @@ export class RunningPromise {
    */
   public async trigger() {
     if (!this.running) {
-      return this.fn();
+      const result = await this.fn();
+      return result;
     }
 
     let requested = this.requested;
@@ -111,6 +112,7 @@ export class RunningPromise {
       requested = promiseWithResolvers<void>();
       this.requested = requested;
       this.interruptibleSleep.interrupt();
+    } else {
     }
     await requested!.promise;
   }

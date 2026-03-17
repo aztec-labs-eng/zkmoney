@@ -1,1 +1,1 @@
-pub use dep::uint_note::uint_note::UintNote;
+pub use uint_note::UintNote;

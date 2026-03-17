@@ -28,16 +28,11 @@ import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 import { randomUUID } from "crypto"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
 import { foundry } from "viem/chains"
 import { JobQueue, type Job } from "./src/JobQueue.js"
-import { relayerState } from "./src/RelayerState.js"
 import { BridgeService } from "./src/BridgeService.js"
-import { L2toL1Refunder, type L2RefunderConfig } from "./src/L2toL1Refunder.js"
-import { RefundScheduler } from "./src/RefundScheduler.js"
 import { createRelayerBackend } from "./src/createRelayerBackend.js"
-import { registerContracts } from "./src/utils.js"
-import { registerPaylinkIfNeeded, storePaylinkRecord } from "./src/paylinkHelpers.js"
+import type { SetupSignatures } from "@obsidion/l1-bridge"
 
 dotenv.config()
 
@@ -58,38 +53,6 @@ const FACTORY_ADDRESS = process.env.FACTORY_ADDRESS as `0x${string}` | undefined
 const TWITTER_CONSUMER_KEY = process.env.TWITTER_CONSUMER_KEY ?? ""
 const TWITTER_CONSUMER_SECRET = process.env.TWITTER_CONSUMER_SECRET ?? ""
 
-// ── BridgeService (initialized async at startup) ──────────────────────────────
-
-async function initBridgeService(): Promise<BridgeService> {
-  if (!RELAYER_PRIVATE_KEY) throw new Error("RELAYER_PRIVATE_KEY env var is required")
-  if (!PORTAL_ADDRESS) throw new Error("PORTAL_ADDRESS env var is required")
-  if (!L1_TOKEN_ADDRESS) throw new Error("L1_TOKEN_ADDRESS env var is required")
-  if (!POLICY_ADDRESS) throw new Error("POLICY_ADDRESS env var is required")
-
-  const { bridgeService } = await createRelayerBackend({
-    aztecNodeUrl: AZTEC_NODE_URL,
-    relayerPrivateKey: RELAYER_PRIVATE_KEY,
-    l1RpcUrl: L1_RPC_URL,
-    l1ChainId: L1_CHAIN_ID,
-    l1Chain: foundry,
-    policyAddress: POLICY_ADDRESS,
-    portalAddress: PORTAL_ADDRESS,
-    tokenAddress: L1_TOKEN_ADDRESS,
-    l2BridgeAddress: L2_BRIDGE_ADDRESS,
-    l2TokenAddress: L2_TOKEN_ADDRESS,
-    factoryAddress: FACTORY_ADDRESS,
-    l2TimeoutSeconds: 2400, // 40 min max for proven block
-    isSandbox: IS_SANDBOX,
-  })
-
-  console.log(`BridgeService initialized`)
-  console.log(`  Portal: ${PORTAL_ADDRESS}`)
-  console.log(`  Token: ${L1_TOKEN_ADDRESS}`)
-  console.log(`  Sandbox: ${IS_SANDBOX}`)
-
-  return bridgeService
-}
-
 // ── App factory ───────────────────────────────────────────────────────────────
 
 /**
@@ -102,7 +65,6 @@ export function createApp(
   injectedBridgeService: BridgeService,
   sweepQueue = new JobQueue(10),
   withdrawQueue = new JobQueue(50),
-  refundScheduler?: RefundScheduler,
 ): Express {
   const app: Express = express()
 
@@ -141,6 +103,42 @@ export function createApp(
   })
 
   /**
+   * POST /setup
+   * Register a deposit EOA. Client has already created the EIP-7702 signatures.
+   */
+  app.post("/setup", async (req: Request, res: Response) => {
+    const { authorization, initSignature, eoaAddress, recipientHash, derivationIndex } = req.body
+
+    if (!eoaAddress || !recipientHash || derivationIndex === undefined) {
+      res
+        .status(400)
+        .json({ error: "Missing required fields: eoaAddress, recipientHash, derivationIndex" })
+      return
+    }
+
+    try {
+      const signatures: SetupSignatures = {
+        authorization,
+        initSignature,
+        eoaAddress,
+        recipientHash,
+        derivationIndex,
+      }
+
+      const result = await injectedBridgeService.setupDepositEOA(signatures)
+
+      res.json({
+        eoaAddress: result.eoaAddress,
+        recipientHash: result.recipientHash,
+        txHash: result.txHash,
+      })
+    } catch (err) {
+      console.error("[POST /setup] error:", err)
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
+    }
+  })
+
+  /**
    * GET /balance/:eoaAddress
    * Returns ERC20 balance of the deposit EOA.
    */
@@ -173,27 +171,7 @@ export function createApp(
    */
   // TODO: Do we need to include the paylink params at all?
   app.post("/sweep", async (req: Request, res: Response) => {
-    const {
-      depositAddress,
-      salt,
-      recipientHash,
-      refundAddress,
-      recipient,
-      ephemeralPubKey,
-      stealthTag,
-      sharedSecret,
-      nonce,
-      commitment,
-      fromClaimable,
-      untilClaimable,
-      registryAddress,
-      paylinkSecret,
-      paylinkAmount,
-      paylinkToken,
-      paylinkType,
-      senderHash,
-      l1SenderAddress,
-    } = req.body
+    const { eoaAddress, recipient, derivationIndex } = req.body
 
     if (!salt || !recipientHash || !refundAddress || !recipient || !stealthTag || !sharedSecret) {
       res.status(400).json({
@@ -203,90 +181,28 @@ export function createApp(
       return
     }
 
-    // Register paylink contract on PXE if needed
-    const ok = await registerPaylinkIfNeeded(
-      {
-        paylinkSecret,
-        paylinkAmount,
-        paylinkToken,
-        commitment,
-        fromClaimable,
-        untilClaimable,
-        registryAddress,
-        senderHash,
-        paylinkType,
-      },
-      injectedBridgeService,
-      res,
-    )
-    if (!ok) return
-
     const jobId = randomUUID()
     const job: Job = {
       id: jobId,
       type: "sweep",
       status: "pending",
-      params: { depositAddress, salt, recipientHash, refundAddress, recipient, stealthTag, nonce },
+      params: { eoaAddress, recipient, derivationIndex },
       createdAt: Date.now(),
       updatedAt: Date.now(),
     }
 
     sweepQueue.addJob(job)
-    relayerState.addJob(job)
 
     sweepQueue.enqueue(jobId, async () => {
       const recipientAddress = AztecAddress.fromString(recipient)
-      const resolvedPaylinkType = paylinkType || "direct"
+      const derivIdx = BigInt(derivationIndex ?? "0")
 
       await injectedBridgeService.registerBridgeContracts()
 
-      const paylinkParams =
-        resolvedPaylinkType !== "direct"
-          ? {
-              commitment: commitment ? new Fr(BigInt(commitment)) : Fr.ZERO,
-              fromClaimable: fromClaimable ? BigInt(fromClaimable) : 0n,
-              untilClaimable: untilClaimable
-                ? BigInt(untilClaimable)
-                : BigInt(Math.floor(Date.now() / 1000) + 86400),
-              registryAddress: registryAddress
-                ? AztecAddress.fromString(registryAddress)
-                : AztecAddress.ZERO,
-              senderHash: senderHash ? new Fr(BigInt(senderHash)) : Fr.ZERO,
-              paylinkType: resolvedPaylinkType,
-            }
-          : undefined
-
-      const result = await injectedBridgeService.processStealthDeposit(
-        salt as `0x${string}`,
-        recipientHash as `0x${string}`,
-        refundAddress as `0x${string}`,
+      const result = await injectedBridgeService.processDeposit(
+        eoaAddress as `0x${string}`,
         recipientAddress,
-        sharedSecret,
-        stealthTag,
-        BigInt(nonce ?? "0"),
-        paylinkParams,
-        resolvedPaylinkType,
-      )
-
-      // Store paylink record for refund tracking
-      await storePaylinkRecord(
-        {
-          paylinkSecret,
-          l1SenderAddress,
-          paylinkType: resolvedPaylinkType,
-          paylinkAmount,
-          commitment,
-          paylinkToken,
-          registryAddress,
-          fromClaimable,
-          untilClaimable,
-          senderHash,
-          recipient,
-        },
-        jobId,
-        result.claimReceipt?.blockNumber ?? 0,
-        injectedBridgeService,
-        { l1ChainId: String(L1_CHAIN_ID), portalAddress: PORTAL_ADDRESS },
+        derivIdx,
       )
 
       return {
@@ -336,7 +252,6 @@ export function createApp(
     }
 
     withdrawQueue.addJob(job)
-    relayerState.addJob(job)
 
     withdrawQueue.enqueue(jobId, async () => {
       const txHash = await injectedBridgeService.withdrawFromL1({
@@ -368,184 +283,6 @@ export function createApp(
     res.json(jobResponse(job))
   })
 
-  // ── Paylink Endpoints ─────────────────────────────────────────────────────
-
-  /**
-   * GET /paylinks
-   * List all tracked paylinks with status.
-   */
-  app.get("/paylinks", (_req: Request, res: Response) => {
-    res.json(relayerState.listPaylinks())
-  })
-
-  /**
-   * GET /paylinks/:address
-   * Get a single paylink by address.
-   */
-  app.get("/paylinks/:address", (req: Request, res: Response) => {
-    const record = relayerState.getPaylink(req.params.address as string)
-    if (!record) {
-      res.status(404).json({ error: "Paylink not found" })
-      return
-    }
-    res.json(record)
-  })
-
-  /**
-   * POST /paylinks/:address/refund
-   * Manually trigger a refund for a specific paylink.
-   */
-  app.post("/paylinks/:address/refund", async (req: Request, res: Response) => {
-    if (!refundScheduler) {
-      res.status(503).json({ error: "Refund scheduler not configured" })
-      return
-    }
-
-    const record = relayerState.getPaylink(req.params.address as string)
-    if (!record) {
-      res.status(404).json({ error: "Paylink not found" })
-      return
-    }
-    if (record.status !== "active" && record.status !== "failed") {
-      res.status(400).json({ error: `Cannot refund paylink with status: ${record.status}` })
-      return
-    }
-
-    res.json({ status: "refund_queued", paylinkAddress: record.paylinkAddress })
-
-    // Process asynchronously
-    // The refund scheduler's processRefund is private, so we trigger a manual tick
-    // by temporarily updating the record to re-trigger
-    relayerState.updatePaylink(record.paylinkAddress, { status: "active" })
-  })
-
-  // ── Twitter OAuth Proxy ──────────────────────────────────────────────────
-  // Twitter's API does not support browser CORS, so we proxy the OAuth
-  // request_token and access_token calls through the relayer.
-
-  /**
-   * POST /twitter/request_token
-   * Body: { callbackUrl: string }
-   * Proxies OAuth 1.0a request_token to Twitter and returns the response.
-   */
-  // TODO: This should live somewhere else
-  app.post("/twitter/request_token", async (req: Request, res: Response) => {
-    console.log("TWITTER_CONSUMER_KEY", TWITTER_CONSUMER_KEY)
-    console.log("TWITTER_CONSUMER_SECRET", TWITTER_CONSUMER_SECRET)
-
-    if (!TWITTER_CONSUMER_KEY || !TWITTER_CONSUMER_SECRET) {
-      res.status(503).json({ error: "Twitter OAuth not configured" })
-      return
-    }
-
-    try {
-      const { callbackUrl } = req.body
-      if (!callbackUrl) {
-        res.status(400).json({ error: "Missing callbackUrl" })
-        return
-      }
-
-      const { default: OAuth } = await import("oauth-1.0a")
-      const { default: CryptoJS } = await import("crypto-js")
-
-      const oauth = new OAuth({
-        consumer: { key: TWITTER_CONSUMER_KEY, secret: TWITTER_CONSUMER_SECRET },
-        signature_method: "HMAC-SHA1",
-        hash_function(baseString: string, key: string) {
-          return CryptoJS.HmacSHA1(baseString, key).toString(CryptoJS.enc.Base64)
-        },
-      })
-
-      const url = "https://api.twitter.com/oauth/request_token"
-      const requestData = { url, method: "POST", data: { oauth_callback: callbackUrl } }
-      const authHeader = oauth.toHeader(oauth.authorize(requestData))
-
-      const twitterRes = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Authorization": authHeader.Authorization,
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: `oauth_callback=${encodeURIComponent(callbackUrl)}`,
-      })
-
-      if (!twitterRes.ok) {
-        const text = await twitterRes.text()
-        res.status(twitterRes.status).json({ error: text })
-        return
-      }
-
-      const body = await twitterRes.text()
-      res.json({ body })
-    } catch (err) {
-      console.error("[POST /twitter/request_token] error:", err)
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
-    }
-  })
-
-  /**
-   * POST /twitter/access_token
-   * Body: { oauthToken, oauthTokenSecret, oauthVerifier }
-   * Proxies OAuth 1.0a access_token exchange to Twitter.
-   */
-  // TODO: This should live somewhere else
-  app.post("/twitter/access_token", async (req: Request, res: Response) => {
-    if (!TWITTER_CONSUMER_KEY || !TWITTER_CONSUMER_SECRET) {
-      res.status(503).json({ error: "Twitter OAuth not configured" })
-      return
-    }
-
-    try {
-      const { oauthToken, oauthTokenSecret, oauthVerifier } = req.body
-      if (!oauthToken || !oauthTokenSecret || !oauthVerifier) {
-        res.status(400).json({ error: "Missing oauthToken, oauthTokenSecret, or oauthVerifier" })
-        return
-      }
-
-      const { default: OAuth } = await import("oauth-1.0a")
-      const { default: CryptoJS } = await import("crypto-js")
-
-      const oauth = new OAuth({
-        consumer: { key: TWITTER_CONSUMER_KEY, secret: TWITTER_CONSUMER_SECRET },
-        signature_method: "HMAC-SHA1",
-        hash_function(baseString: string, key: string) {
-          return CryptoJS.HmacSHA1(baseString, key).toString(CryptoJS.enc.Base64)
-        },
-      })
-
-      const url = "https://api.twitter.com/oauth/access_token"
-      const requestData = { url, method: "POST" }
-      const token = { key: oauthToken, secret: oauthTokenSecret }
-      const authHeader = oauth.toHeader(oauth.authorize(requestData, token))
-
-      const twitterRes = await fetch(url, {
-        method: "POST",
-        headers: {
-          "Authorization": authHeader.Authorization,
-          "Content-Type": "application/x-www-form-urlencoded",
-        },
-        body: `oauth_verifier=${encodeURIComponent(oauthVerifier)}`,
-      })
-
-      if (!twitterRes.ok) {
-        const text = await twitterRes.text()
-        res.status(twitterRes.status).json({ error: text })
-        return
-      }
-
-      const body = await twitterRes.text()
-      res.json({ body })
-    } catch (err) {
-      console.error("[POST /twitter/access_token] error:", err)
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
-    }
-  })
-
-  // Start refund scheduler if configured
-  if (refundScheduler) {
-    refundScheduler.start()
-  }
-
   return app
 }
 
@@ -556,62 +293,32 @@ async function main() {
   console.log("Bridge Relayer Server")
   console.log("=".repeat(60))
 
-  let relayerResult: Awaited<ReturnType<typeof createRelayerBackend>> | undefined
+  if (!RELAYER_PRIVATE_KEY) throw new Error("RELAYER_PRIVATE_KEY env var is required")
+  if (!PORTAL_ADDRESS) throw new Error("PORTAL_ADDRESS env var is required")
+  if (!L1_TOKEN_ADDRESS) throw new Error("L1_TOKEN_ADDRESS env var is required")
+  if (!POLICY_ADDRESS) throw new Error("POLICY_ADDRESS env var is required")
 
-  try {
-    if (!RELAYER_PRIVATE_KEY) throw new Error("RELAYER_PRIVATE_KEY env var is required")
-    if (!PORTAL_ADDRESS) throw new Error("PORTAL_ADDRESS env var is required")
-    if (!L1_TOKEN_ADDRESS) throw new Error("L1_TOKEN_ADDRESS env var is required")
-    if (!POLICY_ADDRESS) throw new Error("POLICY_ADDRESS env var is required")
-
-    relayerResult = await createRelayerBackend({
-      aztecNodeUrl: AZTEC_NODE_URL,
-      relayerPrivateKey: RELAYER_PRIVATE_KEY,
-      l1RpcUrl: L1_RPC_URL,
-      l1ChainId: L1_CHAIN_ID,
-      l1Chain: foundry,
-      policyAddress: POLICY_ADDRESS,
-      portalAddress: PORTAL_ADDRESS,
-      tokenAddress: L1_TOKEN_ADDRESS,
-      l2BridgeAddress: L2_BRIDGE_ADDRESS,
-      l2TokenAddress: L2_TOKEN_ADDRESS,
-      l2TimeoutSeconds: 2400,
-      isSandbox: IS_SANDBOX,
-    })
-  } catch (err) {
-    console.warn(`[startup] BridgeService init failed: ${err}`)
-    process.exit(1)
-  }
-
-  const { bridgeService, backend, adminAccount, sponsoredFeePaymentMethod, contractService } =
-    relayerResult
+  const { bridgeService } = await createRelayerBackend({
+    aztecNodeUrl: AZTEC_NODE_URL,
+    relayerPrivateKey: RELAYER_PRIVATE_KEY,
+    l1RpcUrl: L1_RPC_URL,
+    l1ChainId: L1_CHAIN_ID,
+    l1Chain: foundry,
+    policyAddress: POLICY_ADDRESS,
+    portalAddress: PORTAL_ADDRESS,
+    tokenAddress: L1_TOKEN_ADDRESS,
+    l2BridgeAddress: L2_BRIDGE_ADDRESS,
+    l2TokenAddress: L2_TOKEN_ADDRESS,
+    l2TimeoutSeconds: 2400,
+    isSandbox: IS_SANDBOX,
+  })
 
   console.log(`BridgeService initialized`)
   console.log(`  Portal: ${PORTAL_ADDRESS}`)
   console.log(`  Token: ${L1_TOKEN_ADDRESS}`)
   console.log(`  Sandbox: ${IS_SANDBOX}`)
 
-  // Set up refund system
-  let refundScheduler: RefundScheduler | undefined
-  if (L2_BRIDGE_ADDRESS && L2_TOKEN_ADDRESS) {
-    const { AztecAddress: AztecAddr } = await import("@aztec/aztec.js/addresses")
-    const l2Refunder = new L2toL1Refunder(
-      backend,
-      adminAccount,
-      contractService,
-      {
-        tokenAddress: AztecAddr.fromString(L2_TOKEN_ADDRESS),
-        bridgeAddress: AztecAddr.fromString(L2_BRIDGE_ADDRESS),
-      },
-      sponsoredFeePaymentMethod,
-    )
-    refundScheduler = new RefundScheduler(l2Refunder, bridgeService)
-    console.log("  Refund scheduler: enabled")
-  } else {
-    console.log("  Refund scheduler: disabled (L2_BRIDGE_ADDRESS or L2_TOKEN_ADDRESS not set)")
-  }
-
-  const app = createApp(bridgeService, undefined, undefined, refundScheduler)
+  const app = createApp(bridgeService)
 
   app.listen(PORT, () => {
     console.log(`\nServer listening on http://localhost:${PORT}`)
@@ -622,11 +329,6 @@ async function main() {
     console.log(`  GET  /sweep/:jobId         - Poll sweep job`)
     console.log(`  POST /withdraw             - Queue L2→L1 withdrawal job`)
     console.log(`  GET  /withdraw/:jobId      - Poll withdrawal job`)
-    console.log(`  GET  /paylinks             - List tracked paylinks`)
-    console.log(`  GET  /paylinks/:address    - Get paylink details`)
-    console.log(`  POST /paylinks/:address/refund - Manual refund trigger`)
-    console.log(`  POST /twitter/request_token    - Twitter OAuth request token`)
-    console.log(`  POST /twitter/access_token     - Twitter OAuth access token`)
     console.log("\nPress Ctrl+C to stop\n")
   })
 }

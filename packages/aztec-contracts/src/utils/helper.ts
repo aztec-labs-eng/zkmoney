@@ -1,4 +1,4 @@
-import { BaseAccount } from "@aztec/aztec.js/account"
+import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { ExecutionPayload, TxReceipt } from "@aztec/stdlib/tx"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/index.js"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
@@ -101,10 +101,7 @@ export const isValidBool = (response: Fr[][]): boolean => {
 
 let feeJuiceContract: FeeJuiceContract | undefined
 
-export const sendEmptyTx = async (
-  wallet: ObsidionWallet,
-  account: BaseAccount,
-): Promise<TxReceipt> => {
+export const sendEmptyTx = async (wallet: ObsidionWallet, account: Account): Promise<TxReceipt> => {
   console.log("sendEmptyTx...")
 
   const paymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
@@ -122,7 +119,7 @@ export const sendEmptyTx = async (
   })
 }
 
-export const sendEmptyTxs = async (wallet: ObsidionWallet, account: BaseAccount, count: number) => {
+export const sendEmptyTxs = async (wallet: ObsidionWallet, account: Account, count: number) => {
   for (let i = 0; i < count; i++) {
     const currentBlock = await wallet.node.getBlockNumber()
     await sendEmptyTx(wallet, account)

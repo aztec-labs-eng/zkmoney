@@ -1,3 +1,14 @@
+// Polyfill Set methods (intersection, union, etc.) for Hermes
+if (typeof (Set.prototype as any).intersection === "undefined") {
+  ;(Set.prototype as any).intersection = function <T>(other: Set<T>): Set<T> {
+    const result = new Set<T>()
+    for (const item of this) {
+      if (other.has(item as T)) result.add(item as T)
+    }
+    return result
+  }
+}
+
 // Silence warnings before anything else loads
 
 // React Native polyfills for crypto and web APIs

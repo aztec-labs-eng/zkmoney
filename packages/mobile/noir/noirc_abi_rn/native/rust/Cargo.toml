@@ -1,6 +1,6 @@
 [package]
 name = "noirc_abi_rn"
-version = "3.0.0-devnet.20251212"
+version = "4.0.0-devnet.2-patch.1"
 edition = "2021"
 
 [lib]
@@ -16,12 +16,12 @@ serde_bytes = "0.11"
 
 # Pin to Noir monorepo commit (same as acvm_rn_js)
 # https://github.com/noir-lang/noir
-noirc_abi = { git = "https://github.com/noir-lang/noir", rev = "1a930357477fc0c210dc5a8960680282d4cfa24e", package = "noirc_abi", features = ["bn254"] }
-acir = { git = "https://github.com/noir-lang/noir", rev = "1a930357477fc0c210dc5a8960680282d4cfa24e", package = "acir" }
-acir_field = { git = "https://github.com/noir-lang/noir", rev = "1a930357477fc0c210dc5a8960680282d4cfa24e", package = "acir_field" }
-acvm = { git = "https://github.com/noir-lang/noir", rev = "1a930357477fc0c210dc5a8960680282d4cfa24e", package = "acvm", features = ["bn254"] }
-iter-extended = { git = "https://github.com/noir-lang/noir", rev = "1a930357477fc0c210dc5a8960680282d4cfa24e", package = "iter-extended" }
-noirc_printable_type = { git = "https://github.com/noir-lang/noir", rev = "1a930357477fc0c210dc5a8960680282d4cfa24e", package = "noirc_printable_type" }
+noirc_abi = { git = "https://github.com/noir-lang/noir.git", rev = "v1.0.0-beta.19", package = "noirc_abi", features = ["bn254"] }
+acir = { git = "https://github.com/noir-lang/noir.git", rev = "v1.0.0-beta.19", package = "acir" }
+acir_field = { git = "https://github.com/noir-lang/noir.git", rev = "v1.0.0-beta.19", package = "acir_field" }
+acvm = { git = "https://github.com/noir-lang/noir.git", rev = "v1.0.0-beta.19", package = "acvm", features = ["bn254"] }
+iter-extended = { git = "https://github.com/noir-lang/noir.git", rev = "v1.0.0-beta.19", package = "iter-extended" }
+noirc_printable_type = { git = "https://github.com/noir-lang/noir.git", rev = "v1.0.0-beta.19", package = "noirc_printable_type" }
 
 [profile.release]
 strip = "symbols"

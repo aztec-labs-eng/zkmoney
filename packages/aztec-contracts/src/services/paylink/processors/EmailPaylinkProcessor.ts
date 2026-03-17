@@ -56,28 +56,13 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Get the L1 contract name for email paylinks
-   */
-  getL1ContractName(): ContractName {
-    return DEFAULT_CONTRACTS.l1SendToEmail
-  }
-
-  /**
    * Get constructor arguments for sendToEmail contract
    * Includes registry_address for email verification
    */
   getConstructorArgs(args: PaylinkConstructorArgs): unknown[] {
-    // Email paylinks require registry_address
-    assert(
-      args.registry_address !== undefined && args.registry_address !== null,
-      "registry_address is required for email paylinks",
-    )
-
     return [
       args.amount,
       args.hash,
-      args.token,
-      args.registry_address, // Email registry is required
       args.from_claimable,
       args.until_claimable,
     ]

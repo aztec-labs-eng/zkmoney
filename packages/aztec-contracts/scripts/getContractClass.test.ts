@@ -1,38 +1,39 @@
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { TokenContractArtifact } from "@aztec/noir-contracts.js/Token"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { computeArtifactHash } from "@aztec/stdlib/contract"
 import { describe, it } from "vitest"
+import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
+import { Fr } from "@aztec/foundation/curves/bn254"
 // pnpm test scripts/getContractClass.test.ts
 
-// const pxe = createPXEClient("https://pxe.alpha-testnet.aztec.network")
-const node = createAztecNodeClient("https://next.devnet.aztec-labs.com")
-// const node = createAztecNodeClient("http://localhost:8080")
-
-export async function getArtifactHashByAddress() {
-  const address = AztecAddress.fromString(
-    "0x179ffabc2686693f6852eb8b0ef7a5c201759af8521e7696a8705a212b411e9c",
-  )
-
-  const instance = await node.getContract(address)
-  if (!instance) {
-    throw new Error("Contract not found")
-  }
-
-  console.log("instance: ", instance)
-
-  const classId = instance.currentContractClassId
-
-  const contractClass = await node.getContractClass(classId)
-  if (!contractClass) {
-    throw new Error("Contract class not found")
-  }
-
-  console.log("contractClass: ", contractClass.id.toString())
-}
+const node = createAztecNodeClient("https://v4-devnet-2.aztec-labs.com")
 
 describe("Script", async () => {
-  it("script", async () => {
-    await getArtifactHashByAddress()
+  it("get webauthnModule on-chain class id", async () => {
+    const address = AztecAddress.fromString(
+      "0x13fa945a048fea6d6985476f4c31ba08d11250352793466cf662fab2c83c050b",
+    )
+
+    const instance = await node.getContract(address)
+    if (!instance) {
+      throw new Error("Contract not found")
+    }
+
+    console.log("instance: ", instance)
+    console.log("currentContractClassId: ", instance.currentContractClassId.toString())
+    console.log("originalContractClassId: ", instance.originalContractClassId.toString())
+  })
+
+  it("poseidon2Hash reference values (WASM bb.js)", async () => {
+    const r1 = await poseidon2Hash([new Fr(4), new Fr(8)])
+    console.log("poseidon2Hash([4, 8]) =", r1.toString())
+
+    const r2 = await poseidon2Hash([])
+    console.log("poseidon2Hash([]) =", r2.toString())
+
+    const r3 = await poseidon2Hash([Fr.ZERO])
+    console.log("poseidon2Hash([0]) =", r3.toString())
+
+    const r4 = await poseidon2Hash([new Fr(1), new Fr(2), new Fr(3)])
+    console.log("poseidon2Hash([1,2,3]) =", r4.toString())
   })
 })

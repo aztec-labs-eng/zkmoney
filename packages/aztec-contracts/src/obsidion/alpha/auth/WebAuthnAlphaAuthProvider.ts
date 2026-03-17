@@ -1,0 +1,67 @@
+import { Fr } from "@aztec/aztec.js/fields"
+import { AuthWitness } from "@aztec/stdlib/auth-witness"
+import { AlphaAuthProvider } from "./AlphaAuthProvider.js"
+
+const MAX_WITNESS_LEN = 500
+const PUBKEY_X_INDEX = 0
+const PUBKEY_Y_INDEX = 32
+const SIGNATURE_INDEX = 64
+const AUTHENTICATOR_DATA_INDEX = 128
+const CLIENT_DATA_JSON_LEN_INDEX = 165
+const CLIENT_DATA_JSON_INDEX = 166
+
+export interface WebAuthnSignResult {
+  signature: Uint8Array // 64 bytes
+  authenticatorData: Uint8Array // 37 bytes
+  clientDataJSON: Uint8Array // variable, max 256 bytes
+}
+
+/**
+ * WebAuthn P-256 auth provider for alpha account (production).
+ *
+ * Witness layout:
+ *   [0..31]:   pub_key_x (32 bytes)
+ *   [32..63]:  pub_key_y (32 bytes)
+ *   [64..127]: signature (64 bytes)
+ *   [128..164]: authenticator_data (37 bytes)
+ *   [165]:     client_data_json_len
+ *   [166..421]: client_data_json (256 bytes max)
+ */
+export class WebAuthnAlphaAuthProvider implements AlphaAuthProvider {
+  constructor(
+    private pubkeyX: Buffer,
+    private pubkeyY: Buffer,
+    private signFn: (challenge: Buffer) => Promise<WebAuthnSignResult>,
+  ) {}
+
+  async getPubkeys(): Promise<[Buffer, Buffer]> {
+    return [this.pubkeyX, this.pubkeyY]
+  }
+
+  async createAuthWit(messageHash: Fr): Promise<AuthWitness> {
+    const witness: Fr[] = new Array(MAX_WITNESS_LEN).fill(Fr.ZERO)
+
+    for (let i = 0; i < 32; i++) {
+      witness[PUBKEY_X_INDEX + i] = new Fr(this.pubkeyX[i]!)
+      witness[PUBKEY_Y_INDEX + i] = new Fr(this.pubkeyY[i]!)
+    }
+
+    const result = await this.signFn(messageHash.toBuffer())
+
+    for (let i = 0; i < 64; i++) {
+      witness[SIGNATURE_INDEX + i] = new Fr(result.signature[i]!)
+    }
+
+    for (let i = 0; i < 37; i++) {
+      witness[AUTHENTICATOR_DATA_INDEX + i] = new Fr(result.authenticatorData[i]!)
+    }
+
+    witness[CLIENT_DATA_JSON_LEN_INDEX] = new Fr(result.clientDataJSON.length)
+
+    for (let i = 0; i < result.clientDataJSON.length; i++) {
+      witness[CLIENT_DATA_JSON_INDEX + i] = new Fr(result.clientDataJSON[i]!)
+    }
+
+    return new AuthWitness(messageHash, witness)
+  }
+}

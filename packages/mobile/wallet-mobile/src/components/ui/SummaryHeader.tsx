@@ -1,33 +1,26 @@
 import { Image, View, Text, StyleSheet } from "react-native"
-import { Token, TransactionEnum, TransactionState } from "@/utils/types"
+import { TransactionEnum, TransactionState } from "@/utils/types"
 import { resolveImageSource } from "@/utils/helpers"
 import { GreenComplete } from "@/assets/images/me/GreenComplete"
 import { SpinningLoader } from "./SpinningLoader"
 import { RedFailed } from "@/assets/images/me/RedFailed"
 
 interface SummaryHeaderProps {
-  selectedToken: Token | null
+  symbol: string
+  logo?: string
   usdAmount: number
   tokenAmount: number
   state?: TransactionState
-  onEdit?: () => void
 }
 
 export const SummaryHeader = ({
-  selectedToken,
-  usdAmount,
+  symbol,
+  logo,
   tokenAmount,
   state = TransactionEnum.Summary,
 }: SummaryHeaderProps) => {
-  if (!selectedToken) return null
-
-  // TODO: Make currency dynamic based on user preferences
-  const fiatCurrency = "USD"
-  const fiatCurrencyIcon = "$"
-
   return (
     <View style={styles.content}>
-      {/* Icon */}
       {state === TransactionEnum.Sending && <SpinningLoader />}
 
       {state === TransactionEnum.Success && (
@@ -42,25 +35,20 @@ export const SummaryHeader = ({
         </View>
       )}
 
-      {state === TransactionEnum.Summary && (
+      {state === TransactionEnum.Summary && logo && (
         <View style={styles.tokenIconContainer}>
           <Image
-            source={resolveImageSource(selectedToken?.logo) ?? { uri: "obsidion-logo" }}
+            source={resolveImageSource(logo) ?? { uri: "obsidion-logo" }}
             style={styles.tokenIcon}
           />
         </View>
       )}
 
-      {/* Amount Display */}
       <View style={styles.amountSection}>
         <View style={styles.mainAmountWrapper}>
-          <Text style={styles.currencySymbol}>{fiatCurrencyIcon}</Text>
-          <Text style={styles.mainAmount}>{usdAmount.toFixed(2)}</Text>
-          <Text style={styles.currencyLabel}>{fiatCurrency}</Text>
+          <Text style={styles.mainAmount}>{tokenAmount.toFixed(2)}</Text>
+          <Text style={styles.currencyLabel}>{symbol}</Text>
         </View>
-        <Text style={styles.convertedAmount}>
-          ~{tokenAmount.toPrecision(6)} {selectedToken?.symbol}
-        </Text>
       </View>
     </View>
   )
@@ -90,10 +78,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  successIcon: {
-    width: 66,
-    height: 66,
-  },
   amountSection: {
     alignItems: "center",
     gap: 8,
@@ -102,13 +86,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 8,
-  },
-  currencySymbol: {
-    fontFamily: "Inter",
-    fontWeight: "600",
-    fontSize: 32,
-    color: "#efefef",
-    lineHeight: 32,
   },
   mainAmount: {
     fontFamily: "Inter",
@@ -125,13 +102,5 @@ const styles = StyleSheet.create({
     letterSpacing: -0.154,
     lineHeight: 21,
     paddingBottom: 4,
-  },
-  convertedAmount: {
-    fontFamily: "Inter",
-    fontWeight: "500",
-    fontSize: 14,
-    color: "#9ca3af",
-    letterSpacing: -0.154,
-    lineHeight: 21,
   },
 })

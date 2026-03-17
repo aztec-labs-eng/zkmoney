@@ -1,4 +1,4 @@
-export * from "./appAttest/index.js"
+export * from "./attestedLedger/index.js"
 export * from "./artifacts/index.js"
 export * from "./email/index.js"
 export * from "./feePaymentMethod/index.js"

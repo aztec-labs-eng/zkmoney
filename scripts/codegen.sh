@@ -150,7 +150,7 @@ FAILED_CONTRACTS=0
 SPINNER=('-' '\' '|' '/')
 
 # 1) Find each folder that has Nargo.toml
-for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/.git/*'); do
+for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
   
   if [[ "$DEBUG" -eq 1 ]]; then

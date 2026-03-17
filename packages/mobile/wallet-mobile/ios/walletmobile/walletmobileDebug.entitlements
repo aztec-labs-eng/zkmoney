@@ -4,7 +4,7 @@
 <dict>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
-		<string>webcredentials:ios-passkey-domain-server.vercel.app</string>
+		<string>webcredentials:obsidion.xyz</string>
 	</array>
 </dict>
 </plist>

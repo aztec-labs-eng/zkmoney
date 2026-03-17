@@ -10,6 +10,9 @@ import {
   getSponsoredFeePaymentMethod,
   getFPCContractName,
   ObsidionFPCContract,
+  ObsidionWallet,
+  ContractService,
+  fetchAcceptedAsset,
 } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"

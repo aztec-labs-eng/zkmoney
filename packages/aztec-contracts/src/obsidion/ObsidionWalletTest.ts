@@ -16,7 +16,8 @@ import {
 import { FeePaymentOptions, ObsidionWallet } from "./ObsidionWallet.js"
 import { AztecNode, waitForTx } from "@aztec/aztec.js/node"
 import { NO_WAIT, NoWait, SendInteractionOptions, WaitOpts } from "@aztec/aztec.js/contracts"
-import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
+// import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
+import { PXE, PXECreationOptions, PXEConfig, getPXEConfig } from "@aztec/pxe/client/lazy"
 import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/index.js"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -25,6 +26,9 @@ import type { FeeOptions } from "@aztec/wallet-sdk/base-wallet"
 import type { FieldsOf } from "@aztec/foundation/types"
 import { inspect } from "util"
 import { SimulationError } from "@aztec/stdlib/errors"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { ContractService, DEFAULT_CONTRACTS } from "../services/contractService/index.js"
+import { ContractName } from "../services/contractService/types.js"
 
 /**
  * Test-only wallet extension with unsafe utilities.
@@ -43,6 +47,14 @@ export class ObsidionWalletTest extends ObsidionWallet {
 
   constructor(pxe: PXE, node: AztecNode) {
     super(pxe, node)
+  }
+
+  protected override async getAccountArtifact(): Promise<ContractArtifact> {
+    return ContractService.getInstance().getArtifactForContract(this.getAccountContractName())
+  }
+
+  protected override getAccountContractName(): ContractName {
+    return DEFAULT_CONTRACTS.obsidionAccountAlphaTest
   }
 
   // Heper to add non-obsidion accounts to the wallet, e.g. test accounts.
@@ -66,7 +78,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
     const rollupAddress = l1Contracts.rollupAddress
     pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
-    const pxe = await createPXE(node, pxeConfig, options)
+    const pxe = await (await import("@aztec/pxe/server")).createPXE(node, pxeConfig, options)
     return new ObsidionWalletTest(pxe, node)
   }
 

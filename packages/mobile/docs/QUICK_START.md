@@ -14,7 +14,7 @@ Before starting, ensure you have the following installed:
 - **macOS** (Apple Silicon or Intel) _Intel Mac not tested_
 - **Xcode 15+** (with iOS 15.1+ SDK)
 - **Node.js 18+** and **pnpm 8+**
-- **Rust 1.85.0** (for native modules and CRS download)
+- **Rust 1.89.0** (for native modules and CRS download)
 - **CocoaPods** (for iOS dependencies)
 - **Apple Developer Account** (for physical device deployment)
 
@@ -31,15 +31,15 @@ Before starting, ensure you have the following installed:
 # Install Rust (if not already installed)
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source $HOME/.cargo/env
-rustup install 1.85.0
+rustup install 1.89.0
 
-*noir dep requires rust 1.85.0*
+*noir dep requires rust 1.89.0*
 
 # Install CocoaPods (if not already installed)
 sudo gem install cocoapods
 
 # Verify installations
-rustc --version  # Should be 1.85.0 or higher
+rustc --version  # Should be 1.89.0 or higher
 xcodebuild -version  # Should be 15.0 or higher. ideally 16.2
 node --version  # Should be 18+
 pnpm --version  # Should be 8+

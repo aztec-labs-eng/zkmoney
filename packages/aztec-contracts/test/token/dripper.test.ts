@@ -1,11 +1,12 @@
 import { beforeAll, describe, expect, it } from "vitest"
 import { setupTest } from "../utils"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { Token, TokenContract, TokenService, Visibility } from "../../src"
+import { DripService, Token, TokenContract, TokenService, Visibility } from "../../src"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { DripperContract } from "../../src/artifacts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { shouldProfile } from "../utils/testFlags.js"
+import { createMockAttestedLedger } from "../utils/mockAttestedLedger.js"
 
 const profile = shouldProfile()
 
@@ -15,6 +16,7 @@ describe("Dripper", () => {
   let tokenContract: TokenContract
   let options: SendInteractionOptions
   let tokenService: TokenService
+  let dripService: DripService
   let token: Token
   let dripperContract: DripperContract
   let dripperAddress: AztecAddress
@@ -31,7 +33,8 @@ describe("Dripper", () => {
       sponsoredFeePaymentMethod,
     } = await setupTest()
 
-    tokenService = await TokenService.create(_wallet, _accounts[0])
+    tokenService = await TokenService.create(_wallet, _accounts[0], "USDC", createMockAttestedLedger())
+    dripService = await DripService.create(_wallet, _accounts[0], tokenService)
 
     deployerAccount = _accounts[0]
     recipientAccount = _accounts[1]
@@ -49,7 +52,7 @@ describe("Dripper", () => {
   })
 
   it("should deploy dripper", async () => {
-    dripperContract = await tokenService.deployDripper({
+    dripperContract = await dripService.deployDripper({
       deployerAccount,
       sendOptions: options,
     })
@@ -72,74 +75,39 @@ describe("Dripper", () => {
   it("should drip to public", async () => {
     options.from = recipientAccount.getAddress()
 
-    const tokenAddress = AztecAddress.fromString(token.address)
-
-    const balanceBefore = await tokenService.getPublicBalance(
-      tokenAddress,
-      recipientAccount.getAddress(),
-    )
+    const balanceBefore = await tokenService.getPublicBalance(recipientAccount.getAddress())
     console.log("balanceBefore: ", balanceBefore)
 
-    const dripTx = await tokenService.dripToken(
-      tokenAddress,
-      amount.toString(),
-      Visibility.PUBLIC,
-      {
-        userAccount: recipientAccount,
-        sendOptions: options,
-        profile,
-      },
-    )
+    const dripTx = await dripService.dripToken(amount.toString(), Visibility.PUBLIC, {
+      userAccount: recipientAccount,
+      sendOptions: options,
+      profile,
+    })
 
     await dripTx.txPromise
 
-    const balanceAfter = await tokenService.getPublicBalance(
-      AztecAddress.fromString(token.address),
-      recipientAccount.getAddress(),
-    )
+    const balanceAfter = await tokenService.getPublicBalance(recipientAccount.getAddress())
     console.log("balanceAfter: ", balanceAfter)
-    expect(balanceAfter - balanceBefore).toBe(
-      await tokenService.parseAmount(
-        amount.toString(),
-        AztecAddress.fromString(token.address),
-        token.decimals,
-      ),
-    )
+    expect(balanceAfter - balanceBefore).toBe(await tokenService.parseAmount(amount.toString()))
   })
 
   it("should drip to private", async () => {
     options.from = recipientAccount.getAddress()
 
-    const tokenAddress = AztecAddress.fromString(token.address)
-
-    const balanceBefore = await tokenService.getPrivateBalance(tokenAddress, recipientAccount)
+    const balanceBefore = await tokenService.getPrivateBalance(recipientAccount)
     console.log("balanceBefore: ", balanceBefore)
 
-    const dripTx = await tokenService.dripToken(
-      tokenAddress,
-      amount.toString(),
-      Visibility.PRIVATE,
-      {
-        userAccount: recipientAccount,
-        sendOptions: options,
-        profile,
-      },
-    )
+    const dripTx = await dripService.dripToken(amount.toString(), Visibility.PRIVATE, {
+      userAccount: recipientAccount,
+      sendOptions: options,
+      profile,
+    })
     await dripTx.txPromise
 
     // need to be explicit about the account we are getting the balance from,
     // having this.account as the simulator will not work
-    const balanceAfter = await tokenService.getPrivateBalance(
-      AztecAddress.fromString(token.address),
-      recipientAccount,
-    )
+    const balanceAfter = await tokenService.getPrivateBalance(recipientAccount)
     console.log("balanceAfter: ", balanceAfter)
-    expect(balanceAfter - balanceBefore).toBe(
-      await tokenService.parseAmount(
-        amount.toString(),
-        AztecAddress.fromString(token.address),
-        token.decimals,
-      ),
-    )
+    expect(balanceAfter - balanceBefore).toBe(await tokenService.parseAmount(amount.toString()))
   })
 })

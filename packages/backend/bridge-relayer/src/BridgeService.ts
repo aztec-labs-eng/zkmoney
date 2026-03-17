@@ -9,8 +9,6 @@
 
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
-import { deriveKeys } from "@aztec/aztec.js/keys"
-import { getContractInstanceFromInstantiationParams } from "@aztec/aztec.js/contracts"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 import {
   BridgeManager,
@@ -26,7 +24,7 @@ import {
   type PaylinkParams,
 } from "./L2Claimer.js"
 import { L1Withdrawer, type L1WithdrawerConfig } from "./L1Withdrawer.js"
-import { ServiceContractBase, ObsidionTokenBridgeContract, type ContractName } from "@obsidion/sdk"
+import { ServiceContractBase, ObsidionTokenBridgeContract } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -325,36 +323,10 @@ export class BridgeService extends ServiceContractBase {
   }
 
   /**
-   * Register a paylink contract on the relayer's PXE.
-   *
-   * Must be called before processDeposit when the recipient is a paylink contract,
-   * so the relayer's PXE can resolve the contract during the L2 claim.
-   *
-   * @param paylinkSecret - Secret used to derive the paylink's public keys
-   * @param constructorArgs - The same args passed to getContractInstanceFromInstantiationParams
+   * Get the L1 BridgeManager for direct L1 operations
    */
-  async registerPaylinkContractBridge(
-    paylinkSecret: Fr,
-    constructorArgs: unknown[],
-    paylinkType: ContractName = "l1SendToEmail",
-  ): Promise<AztecAddress> {
-    const artifact = await this.contractService.getArtifactForContract(paylinkType)
-    const bridgeAddress = await this.getContractAddress()
-    const instance = await getContractInstanceFromInstantiationParams(artifact, {
-      constructorArgs,
-      salt: new Fr(0n),
-      publicKeys: (await deriveKeys(paylinkSecret)).publicKeys,
-      deployer: bridgeAddress,
-    })
-    console.log("instance paylink, bridge: ", instance.address.toString())
-    const register = await (this.wallet as ObsidionWalletBackend).registerContract(
-      instance,
-      artifact,
-      paylinkSecret,
-    )
-    console.log("register: ", register)
-    this.serviceLogger.info(`Registered paylink contract at: ${instance.address.toString()}`)
-    return instance.address
+  getBridgeManager(): BridgeManager {
+    return this.bridgeManager
   }
 
   /**
@@ -384,17 +356,14 @@ export class BridgeService extends ServiceContractBase {
   // ===========================================================================
 
   /**
-   * Claim bridged tokens on L2 (public balance)
+   * Claim bridged tokens on L2 (private balance)
    *
-   * @param params Stealth claim parameters
+   * @param params Claim parameters
    * @param feePaymentMethod Optional fee payment method
    * @returns Transaction receipt
    */
-  async claimOnL2Public(
-    params: StealthClaimParams,
-    feePaymentMethod?: FeePaymentMethod,
-  ): Promise<TxReceipt> {
-    return this.getL2Claimer().claimPublic(params, feePaymentMethod)
+  async claimOnL2(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
+    return this.getL2Claimer().claimPrivate(params, feePaymentMethod)
   }
 
   // ===========================================================================
@@ -440,8 +409,16 @@ export class BridgeService extends ServiceContractBase {
   // ===========================================================================
 
   /**
-   * Get the SweepManager for direct stealth operations
-   * @throws Error if factory address is not configured
+   * Process a complete deposit: sweep L1 + claim L2 (public balance)
+   *
+   * Use this after a user has deposited tokens to their deposit EOA.
+   * The relayer detects the deposit and executes the full flow.
+   *
+   * @param eoaAddress The deposit EOA address
+   * @param recipient The L2 recipient address
+   * @param derivationIndex The EOA derivation index
+   * @param feePaymentMethod Optional L2 fee payment method
+   * @returns Bridge result with L1 sweep and L2 claim details
    */
   getSweepManager(): SweepManager {
     if (!this.sweepManager) {
@@ -470,23 +447,13 @@ export class BridgeService extends ServiceContractBase {
     recipientHash: `0x${string}`,
     refundAddress: `0x${string}`,
     recipient: AztecAddress,
-    sharedSecret: string,
-    stealthTag: string,
-    nonce: bigint,
-    paylink: PaylinkParams | undefined,
-    paylinkType: ContractName | "direct" = "l1SendToEmail",
+    derivationIndex: bigint,
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<BridgeResult> {
-    const sm = this.getSweepManager()
+    this.serviceLogger.info(`Processing deposit from ${eoaAddress} for ${recipient.toString()}`)
 
-    // Step 1: Deploy via factory (constructor auto-sweeps to portal)
-    console.log("\n[processStealthDeposit] Step 1: Deploying StealthDeposit (auto-sweep)...")
-    const sweep = await sm.submitSweep(salt, recipientHash, refundAddress)
-    console.log(`[processStealthDeposit] Sweep result:`)
-    console.log(`  txHash:           ${sweep.txHash}`)
-    console.log(`  depositAddress:   ${sweep.depositAddress}`)
-    console.log(`  amount:           ${sweep.amount}`)
-    console.log(`  messageLeafIndex: ${sweep.messageLeafIndex}`)
+    // Step 1: Sweep L1 deposit to portal
+    const sweep = await this.sweepDeposit(eoaAddress)
 
     // Step 2: Claim on L2 using stealth params
     console.log("\n[processStealthDeposit] Step 2: Claiming on L2 (stealth private)...")
@@ -497,18 +464,11 @@ export class BridgeService extends ServiceContractBase {
       stealthTag,
       nonce,
       messageLeafIndex: sweep.messageLeafIndex,
+      recipientHash: sweep.recipientHash,
     }
 
-    const claimReceipt =
-      paylinkType === "direct" || !paylink
-        ? await this.getL2Claimer().claimStealthDirect(stealthClaimParams, feePaymentMethod)
-        : (undefined as unknown as TxReceipt)
-    // TODO: add back in when we have paylink contracts
-    // : await this.getL2Claimer().claimStealthPaylink(
-    //     stealthClaimParams,
-    //     paylink,
-    //     feePaymentMethod,
-    //   )
+    // Step 3: Claim on L2
+    const claimReceipt = await this.claimOnL2(claimParams, feePaymentMethod)
 
     this.serviceLogger.info(`Stealth deposit processed successfully`)
     this.serviceLogger.info(`  L1 sweep tx: ${sweep.txHash}`)

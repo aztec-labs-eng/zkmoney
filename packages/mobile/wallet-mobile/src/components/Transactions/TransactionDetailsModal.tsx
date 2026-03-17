@@ -1,18 +1,15 @@
 import React from "react"
-import {
-  View,
-  Text,
-  StyleSheet,
-  Modal,
-  ScrollView,
-} from "react-native"
-import { formatDate, getAccountAlias, getAlias, truncateMiddle } from "@/utils/helpers"
+import { View, Text, StyleSheet, Modal, ScrollView } from "react-native"
+import { truncateMiddle, formatTimestamp, displaySymbol } from "@/utils/helpers"
 import DetailsCard from "./DetailsCard"
-import { Transaction } from "@/utils/types"
+import {
+  Transaction,
+  TokenTransaction,
+  FaucetTransaction,
+} from "@obsidion/front-core"
 import { PrimaryButton } from "../ui/PrimaryButton"
 import { BackButton } from "../ui/BackButton"
 import { TRUNCATE_LENGTH } from "@/utils/constants"
-import { SummaryHeader } from "../ui/SummaryHeader"
 
 interface TransactionDetailsModalProps {
   transaction: Transaction | null
@@ -20,17 +17,23 @@ interface TransactionDetailsModalProps {
   onClose: () => void
 }
 
-
+function isTokenOrFaucetTx(tx: Transaction): tx is TokenTransaction | FaucetTransaction {
+  return "token" in tx && tx.token != null
+}
 
 const TransactionDetailsModal = ({
   transaction,
   visible,
   onClose,
 }: TransactionDetailsModalProps) => {
-  // const { preferences } = useObsidionWallet()
-  if (!transaction) return null
+  if (!transaction || !isTokenOrFaucetTx(transaction)) return null
 
-
+  const { token, status, timestamp } = transaction
+  const action = transaction.action
+  const isSend = action === "send"
+  const isFaucet = action === "faucet"
+  const fiatAmount = token.amount * token.price
+  const statusLabel = status.charAt(0).toUpperCase() + status.slice(1)
 
   return (
     <Modal
@@ -52,80 +55,70 @@ const TransactionDetailsModal = ({
             style={styles.content}
             showsVerticalScrollIndicator={false}
           >
+            {/* Amount */}
+            <View style={styles.amountSection}>
+              <View style={styles.mainAmount}>
+                <Text style={styles.dollarSign}>$</Text>
+                <Text style={styles.amount}>
+                  {fiatAmount.toLocaleString("en-US", {
+                    minimumFractionDigits: 2,
+                    maximumFractionDigits: 2,
+                  })}
+                </Text>
+                <Text style={styles.currency}>USD</Text>
+              </View>
+              <Text style={styles.tokenValue}>
+                ~{token.amount.toPrecision(6)} {displaySymbol(token.symbol)}
+              </Text>
+            </View>
 
-            <SummaryHeader
-              selectedToken={transaction.token}
-              usdAmount={transaction.fiatAmount}
-              tokenAmount={transaction.amount}
-            />
-
-            <View style={styles.bottomPad}/>
-
+            <View style={styles.bottomPad} />
 
             {/* Details */}
             <DetailsCard
               items={[
                 {
-                  label: "From",
-                  value: (
-                    <View style={styles.detailValue}>
-                      <Text style={styles.detailBold}>
-                        {getAccountAlias(transaction.sender ?? "")}{" "}
-                      </Text>
-                      <Text style={styles.detailNormal}>
-                        ({truncateMiddle(transaction.token.address, TRUNCATE_LENGTH)})
-                      </Text>
-                    </View>
-                  ),
+                  label: "Type",
+                  value: isFaucet ? "Faucet" : isSend ? "Sent" : "Received",
+                  valueStyle: styles.detailBold,
                 },
-                {
-                  label: "To",
-                  value: (
-                    <View style={styles.detailValue}>
-                      <Text style={styles.detailBold}>
-                        {getAlias(transaction.recipient ?? "", "recipient")}{" "}
-                      </Text>
-                      <Text style={styles.detailNormal}>
-                        ({truncateMiddle(transaction.token.address, TRUNCATE_LENGTH)})
-                      </Text>
-                    </View>
-                  ),
-                },
+                ...(isSend && "to" in transaction && transaction.to
+                  ? [
+                      {
+                        label: "To",
+                        value: (
+                          <View style={styles.detailValue}>
+                            <Text style={styles.detailNormal}>
+                              {truncateMiddle(transaction.to, TRUNCATE_LENGTH)}
+                            </Text>
+                          </View>
+                        ),
+                      },
+                    ]
+                  : []),
                 {
                   label: "Date",
-                  value: formatDate(transaction.timestamp),
+                  value: formatTimestamp(timestamp),
                   valueStyle: styles.detailBold,
                 },
                 {
                   label: "Network",
-                  value: transaction.network,
-                },
-                {
-                  label: "Network Fee",
-                  value: "$0.15",
-                  valueStyle: styles.detailBold,
+                  value: "Aztec Testnet",
                 },
                 {
                   label: "Status",
-                  value:
-                    transaction.status.charAt(0).toUpperCase() +
-                    transaction.status.slice(1),
+                  value: statusLabel,
                   valueStyle: {
                     ...styles.detailBold,
-                    ...(transaction.status === "completed" && styles.statusCompleted),
-                    ...(transaction.status === "failed" && styles.statusFailed),
-                    ...(transaction.status === "pending" && styles.statusPending),
+                    ...(status === "success" && styles.statusCompleted),
+                    ...(status === "failed" && styles.statusFailed),
+                    ...(status === "pending" && styles.statusPending),
                   },
                 },
               ]}
             />
 
-            {/* Close Button */}
-            <PrimaryButton
-              text="Close"
-              onPress={onClose}
-              primary={false}
-            />
+            <PrimaryButton text="Close" onPress={onClose} primary={false} />
           </ScrollView>
         </View>
       </View>
@@ -166,35 +159,14 @@ const styles = StyleSheet.create({
     color: "#efefef",
     lineHeight: 20,
   },
-  closeButton: {
-    width: 32,
-    height: 32,
-    borderRadius: 1332,
-    backgroundColor: "#3e415a",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  closeIcon: {
-    fontSize: 18,
-    color: "#efefef",
-  },
   content: {
     paddingHorizontal: 16,
     paddingBottom: 24,
   },
   amountSection: {
     alignItems: "center",
-    gap: 24,
-    marginBottom: 32,
-  },
-  tokenIcon: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-  },
-  valueWrapper: {
-    alignItems: "center",
     gap: 8,
+    marginBottom: 16,
   },
   mainAmount: {
     flexDirection: "row",
@@ -222,10 +194,6 @@ const styles = StyleSheet.create({
     letterSpacing: -0.154,
     lineHeight: 21,
     paddingBottom: 4,
-  },
-  tokenAmount: {
-    flexDirection: "row",
-    gap: 8,
   },
   tokenValue: {
     fontFamily: "Inter",
@@ -264,21 +232,6 @@ const styles = StyleSheet.create({
   },
   statusPending: {
     color: "#f59e0b",
-  },
-  closeButtonBottom: {
-    backgroundColor: "#3e415a",
-    paddingVertical: 16,
-    paddingHorizontal: 58,
-    borderRadius: 9999,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  closeButtonText: {
-    fontFamily: "Inter",
-    fontWeight: "600",
-    fontSize: 16,
-    color: "#efefef",
-    lineHeight: 22,
   },
 })
 

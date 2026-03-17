@@ -26,7 +26,7 @@ export type ParityPublicInputs = {
 };
 
 export type ParityRootPrivateInputs = {
-  children: FixedLengthArray<ProofData<ParityPublicInputs, 457, 115>, 4>;
+  children: FixedLengthArray<ProofData<ParityPublicInputs, 449, 115>, 4>;
 };
 
 export type ProofData<A, B extends number, C extends number> = {
@@ -159,26 +159,26 @@ export type PrivateCircuitPublicInputs = {
   call_context: CallContext;
   args_hash: Field;
   returns_hash: Field;
+  anchor_block_header: BlockHeader;
+  tx_context: TxContext;
   min_revertible_side_effect_counter: u32;
   is_fee_payer: boolean;
-  include_by_timestamp: u64;
-  note_hash_read_requests: ClaimedLengthArray<16, Scoped<Counted<Field>>>;
-  nullifier_read_requests: ClaimedLengthArray<16, Scoped<Counted<Field>>>;
-  key_validation_requests_and_generators: ClaimedLengthArray<16, KeyValidationRequestAndGenerator>;
-  note_hashes: ClaimedLengthArray<16, Counted<Field>>;
-  nullifiers: ClaimedLengthArray<16, Counted<Nullifier>>;
-  private_call_requests: ClaimedLengthArray<8, PrivateCallRequest>;
-  public_call_requests: ClaimedLengthArray<32, Counted<PublicCallRequest>>;
-  public_teardown_call_request: PublicCallRequest;
-  l2_to_l1_msgs: ClaimedLengthArray<8, Counted<L2ToL1Message>>;
-  private_logs: ClaimedLengthArray<16, Counted<PrivateLogData>>;
-  contract_class_logs_hashes: ClaimedLengthArray<1, Counted<LogHash>>;
+  expiration_timestamp: u64;
   start_side_effect_counter: u32;
   end_side_effect_counter: u32;
   expected_non_revertible_side_effect_counter: u32;
   expected_revertible_side_effect_counter: u32;
-  anchor_block_header: BlockHeader;
-  tx_context: TxContext;
+  note_hash_read_requests: ClaimedLengthArray<16, Scoped<Counted<Field>>>;
+  nullifier_read_requests: ClaimedLengthArray<16, Scoped<Counted<Field>>>;
+  key_validation_requests_and_separators: ClaimedLengthArray<16, KeyValidationRequestAndSeparator>;
+  private_call_requests: ClaimedLengthArray<8, PrivateCallRequest>;
+  public_call_requests: ClaimedLengthArray<32, Counted<PublicCallRequest>>;
+  public_teardown_call_request: PublicCallRequest;
+  note_hashes: ClaimedLengthArray<16, Counted<Field>>;
+  nullifiers: ClaimedLengthArray<16, Counted<Nullifier>>;
+  l2_to_l1_msgs: ClaimedLengthArray<8, Counted<L2ToL1Message>>;
+  private_logs: ClaimedLengthArray<16, Counted<PrivateLogData>>;
+  contract_class_logs_hashes: ClaimedLengthArray<1, Counted<LogHash>>;
 };
 
 export type CallContext = {
@@ -186,6 +186,15 @@ export type CallContext = {
   contract_address: AztecAddress;
   function_selector: FunctionSelector;
   is_static_call: boolean;
+};
+
+export type BlockHeader = {
+  last_archive: AppendOnlyTreeSnapshot;
+  state: StateReference;
+  sponge_blob_hash: Field;
+  global_variables: GlobalVariables;
+  total_fees: Field;
+  total_mana_used: Field;
 };
 
 export type ClaimedLengthArray<A extends number, B> = {
@@ -198,15 +207,6 @@ export type PublicCallRequest = {
   contract_address: AztecAddress;
   is_static_call: boolean;
   calldata_hash: Field;
-};
-
-export type BlockHeader = {
-  last_archive: AppendOnlyTreeSnapshot;
-  state: StateReference;
-  sponge_blob_hash: Field;
-  global_variables: GlobalVariables;
-  total_fees: Field;
-  total_mana_used: Field;
 };
 
 export type AppendOnlyTreeSnapshot = {
@@ -247,7 +247,7 @@ export type PrivateKernelCircuitPublicInputs = {
   end: PrivateAccumulatedData;
   public_teardown_call_request: PublicCallRequest;
   fee_payer: AztecAddress;
-  include_by_timestamp: u64;
+  expiration_timestamp: u64;
   is_private_only: boolean;
   claimed_first_nullifier: Field;
   claimed_revertible_counter: u32;
@@ -263,7 +263,7 @@ export type PrivateTxConstantData = {
 export type PrivateValidationRequests = {
   note_hash_read_requests: ClaimedLengthArray<64, Scoped<Counted<Field>>>;
   nullifier_read_requests: ClaimedLengthArray<64, Scoped<Counted<Field>>>;
-  scoped_key_validation_requests_and_generators: ClaimedLengthArray<64, Scoped<KeyValidationRequestAndGenerator>>;
+  scoped_key_validation_requests_and_separators: ClaimedLengthArray<64, Scoped<KeyValidationRequestAndSeparator>>;
 };
 
 export type PrivateAccumulatedData = {
@@ -274,11 +274,6 @@ export type PrivateAccumulatedData = {
   contract_class_logs_hashes: ClaimedLengthArray<1, Scoped<Counted<LogHash>>>;
   public_call_requests: ClaimedLengthArray<32, Counted<PublicCallRequest>>;
   private_call_stack: ClaimedLengthArray<16, PrivateCallRequest>;
-};
-
-export type Option = {
-  _is_some: boolean;
-  _value: u32;
 };
 
 export type PrivateKernelDataWithoutPublicInputs = {
@@ -292,7 +287,7 @@ export type PaddedSideEffects = {
 };
 
 export type Log = {
-  fields: FixedLengthArray<Field, 18>;
+  fields: FixedLengthArray<Field, 16>;
   length: u32;
 };
 
@@ -351,7 +346,7 @@ export type PrivateToRollupKernelCircuitPublicInputs = {
   end: PrivateToRollupAccumulatedData;
   gas_used: Gas;
   fee_payer: AztecAddress;
-  include_by_timestamp: u64;
+  expiration_timestamp: u64;
 };
 
 export type TxConstantData = {
@@ -390,7 +385,7 @@ export type PrivateToPublicKernelCircuitPublicInputs = {
   public_teardown_call_request: PublicCallRequest;
   gas_used: Gas;
   fee_payer: AztecAddress;
-  include_by_timestamp: u64;
+  expiration_timestamp: u64;
 };
 
 export type PrivateToPublicAccumulatedData = {
@@ -402,18 +397,18 @@ export type PrivateToPublicAccumulatedData = {
   public_call_requests: FixedLengthArray<PublicCallRequest, 32>;
 };
 
-export type PublicTubePrivateInputs = {
-  hiding_kernel_proof_data: ProofData<PrivateToPublicKernelCircuitPublicInputs, 2084, 127>;
+export type PublicChonkVerifierPrivateInputs = {
+  hiding_kernel_proof_data: ProofData<PrivateToPublicKernelCircuitPublicInputs, 1935, 127>;
   prover_id: Field;
 };
 
-export type PublicTubePublicInputs = {
+export type PublicChonkVerifierPublicInputs = {
   private_tail: PrivateToPublicKernelCircuitPublicInputs;
   prover_id: Field;
 };
 
 export type PrivateTxBaseRollupPrivateInputs = {
-  hiding_kernel_proof_data: ProofData<PrivateToRollupKernelCircuitPublicInputs, 2084, 127>;
+  hiding_kernel_proof_data: ProofData<PrivateToRollupKernelCircuitPublicInputs, 1935, 127>;
   constants: BlockConstantData;
   start_tree_snapshots: PartialStateReference;
   start_sponge_blob: SpongeBlob;
@@ -435,7 +430,6 @@ export type BlockConstantData = {
 export type SpongeBlob = {
   sponge: Poseidon2Sponge;
   num_absorbed_fields: u32;
-  num_expected_fields: u32;
 };
 
 export type TreeSnapshotDiffHints = {
@@ -474,228 +468,17 @@ export type TxRollupPublicInputs = {
 };
 
 export type PublicTxBaseRollupPrivateInputs = {
-  public_tube_proof_data: ProofData<PublicTubePublicInputs, 535, 115>;
-  avm_proof_data: ProofData<AvmCircuitPublicInputs, 20000, 1000>;
+  public_chonk_verifier_proof_data: ProofData<PublicChonkVerifierPublicInputs, 519, 115>;
+  avm_proof_data: ProofDataForFixedVk;
   start_sponge_blob: SpongeBlob;
   last_archive: AppendOnlyTreeSnapshot;
   anchor_block_archive_sibling_path: FixedLengthArray<Field, 30>;
   contract_class_log_fields: FixedLengthArray<FixedLengthArray<Field, 3023>, 1>;
 };
 
-export type TxMergeRollupPrivateInputs = {
-  previous_rollups: FixedLengthArray<ProofData<TxRollupPublicInputs, 535, 115>, 2>;
-};
-
-export type BlockRootRollupPrivateInputs = {
-  previous_rollups: FixedLengthArray<ProofData<TxRollupPublicInputs, 535, 115>, 2>;
-  new_archive_sibling_path: FixedLengthArray<Field, 30>;
-};
-
-export type BlockRollupPublicInputs = {
-  constants: CheckpointConstantData;
-  previous_archive: AppendOnlyTreeSnapshot;
-  new_archive: AppendOnlyTreeSnapshot;
-  start_state: StateReference;
-  end_state: StateReference;
-  start_sponge_blob: SpongeBlob;
-  end_sponge_blob: SpongeBlob;
-  start_timestamp: u64;
-  end_timestamp: u64;
-  in_hash: Field;
-  out_hash: Field;
-  accumulated_fees: Field;
-  accumulated_mana_used: Field;
-};
-
-export type CheckpointConstantData = {
-  chain_id: Field;
-  version: Field;
-  vk_tree_root: Field;
-  protocol_contracts_hash: Field;
-  prover_id: Field;
-  slot_number: Field;
-  coinbase: EthAddress;
-  fee_recipient: AztecAddress;
-  gas_fees: GasFees;
-};
-
-export type BlockRootSingleTxRollupPrivateInputs = {
-  previous_rollup: ProofData<TxRollupPublicInputs, 535, 115>;
-  new_archive_sibling_path: FixedLengthArray<Field, 30>;
-};
-
-export type BlockRootFirstRollupPrivateInputs = {
-  parity_root: ProofData<ParityPublicInputs, 457, 115>;
-  previous_rollups: FixedLengthArray<ProofData<TxRollupPublicInputs, 535, 115>, 2>;
-  previous_l1_to_l2: AppendOnlyTreeSnapshot;
-  new_l1_to_l2_message_subtree_root_sibling_path: FixedLengthArray<Field, 26>;
-  new_archive_sibling_path: FixedLengthArray<Field, 30>;
-};
-
-export type BlockRootSingleTxFirstRollupPrivateInputs = {
-  parity_root: ProofData<ParityPublicInputs, 457, 115>;
-  previous_rollup: ProofData<TxRollupPublicInputs, 535, 115>;
-  previous_l1_to_l2: AppendOnlyTreeSnapshot;
-  new_l1_to_l2_message_subtree_root_sibling_path: FixedLengthArray<Field, 26>;
-  new_archive_sibling_path: FixedLengthArray<Field, 30>;
-};
-
-export type BlockRootEmptyTxFirstRollupPrivateInputs = {
-  parity_root: ProofData<ParityPublicInputs, 457, 115>;
-  previous_archive: AppendOnlyTreeSnapshot;
-  previous_state: StateReference;
-  constants: CheckpointConstantData;
-  start_sponge_blob: SpongeBlob;
-  timestamp: u64;
-  new_l1_to_l2_message_subtree_root_sibling_path: FixedLengthArray<Field, 26>;
-  new_archive_sibling_path: FixedLengthArray<Field, 30>;
-};
-
-export type BlockMergeRollupPrivateInputs = {
-  previous_rollups: FixedLengthArray<ProofData<BlockRollupPublicInputs, 535, 115>, 2>;
-};
-
-export type CheckpointRootRollupPrivateInputs = {
-  previous_rollups: FixedLengthArray<ProofData<BlockRollupPublicInputs, 535, 115>, 2>;
-  hints: CheckpointRootRollupHints;
-};
-
-export type CheckpointRootRollupHints = {
-  previous_block_header: BlockHeader;
-  previous_archive_sibling_path: FixedLengthArray<Field, 30>;
-  start_blob_accumulator: BlobAccumulator;
-  final_blob_challenges: FinalBlobBatchingChallenges;
-  blobs_fields: FixedLengthArray<Field, 12288>;
-  blob_commitments: FixedLengthArray<BLS12_381, 3>;
-  blobs_hash: Field;
-};
-
-export type BlobAccumulator = {
-  blob_commitments_hash_acc: Field;
-  z_acc: Field;
-  y_acc: BLS12_381_Fr;
-  c_acc: BLS12_381;
-  gamma_acc: Field;
-  gamma_pow_acc: BLS12_381_Fr;
-};
-
-export type FinalBlobBatchingChallenges = {
-  z: Field;
-  gamma: BLS12_381_Fr;
-};
-
-export type BLS12_381 = {
-  x: BLS12_381_Fq;
-  y: BLS12_381_Fq;
-  is_infinity: boolean;
-};
-
-export type BLS12_381_Fr = {
-  limbs: FixedLengthArray<u128, 3>;
-};
-
-export type BLS12_381_Fq = {
-  limbs: FixedLengthArray<u128, 4>;
-};
-
-export type CheckpointRollupPublicInputs = {
-  constants: EpochConstantData;
-  previous_archive: AppendOnlyTreeSnapshot;
-  new_archive: AppendOnlyTreeSnapshot;
-  checkpoint_header_hashes: FixedLengthArray<Field, 48>;
-  fees: FixedLengthArray<FeeRecipient, 48>;
-  start_blob_accumulator: BlobAccumulator;
-  end_blob_accumulator: BlobAccumulator;
-  final_blob_challenges: FinalBlobBatchingChallenges;
-};
-
-export type EpochConstantData = {
-  chain_id: Field;
-  version: Field;
-  vk_tree_root: Field;
-  protocol_contracts_hash: Field;
-  prover_id: Field;
-};
-
-export type FeeRecipient = {
-  recipient: EthAddress;
-  value: Field;
-};
-
-export type CheckpointRootSingleBlockRollupPrivateInputs = {
-  previous_rollup: ProofData<BlockRollupPublicInputs, 535, 115>;
-  hints: CheckpointRootRollupHints;
-};
-
-export type CheckpointMergeRollupPrivateInputs = {
-  previous_rollups: FixedLengthArray<ProofData<CheckpointRollupPublicInputs, 535, 115>, 2>;
-};
-
-export type RootRollupPrivateInputs = {
-  previous_rollups: FixedLengthArray<ProofData<CheckpointRollupPublicInputs, 535, 115>, 2>;
-};
-
-export type RootRollupPublicInputs = {
-  previous_archive_root: Field;
-  new_archive_root: Field;
-  checkpoint_header_hashes: FixedLengthArray<Field, 48>;
-  fees: FixedLengthArray<FeeRecipient, 48>;
-  constants: EpochConstantData;
-  blob_public_inputs: FinalBlobAccumulator;
-};
-
-export type FinalBlobAccumulator = {
-  blob_commitments_hash: Field;
-  z: Field;
-  y: BLS12_381_Fr;
-  c: FixedLengthArray<Field, 2>;
-};
-
-export type Nullifier = {
-  value: Field;
-  note_hash: Field;
-};
-
-export type PrivateLogData = {
-  log: Log;
-  note_hash_counter: u32;
-};
-
-export type LogHash = {
-  value: Field;
-  length: u32;
-};
-
-export type PrivateCallRequest = {
-  call_context: CallContext;
-  args_hash: Field;
-  returns_hash: Field;
-  start_side_effect_counter: u32;
-  end_side_effect_counter: u32;
-};
-
-export type KeyValidationRequestAndGenerator = {
-  request: KeyValidationRequest;
-  sk_app_generator: Field;
-};
-
-export type KeyValidationRequest = {
-  pk_m: EmbeddedCurvePoint;
-  sk_app: Field;
-};
-
-export type NoteHashLeafPreimage = {
-  value: Field;
-};
-
-export type L2ToL1Message = {
-  recipient: EthAddress;
-  content: Field;
-};
-
-export type Counted<A> = {
-  inner: A;
-  counter: u32;
+export type ProofDataForFixedVk = {
+  public_inputs: AvmCircuitPublicInputs;
+  proof: FixedLengthArray<Field, 16400>;
 };
 
 export type AvmCircuitPublicInputs = {
@@ -773,38 +556,238 @@ export type PublicDataWrite = {
   value: Field;
 };
 
+export type TxMergeRollupPrivateInputs = {
+  previous_rollups: FixedLengthArray<ProofData<TxRollupPublicInputs, 519, 115>, 2>;
+};
+
+export type BlockRootRollupPrivateInputs = {
+  previous_rollups: FixedLengthArray<ProofData<TxRollupPublicInputs, 519, 115>, 2>;
+  new_archive_sibling_path: FixedLengthArray<Field, 30>;
+};
+
+export type BlockRollupPublicInputs = {
+  constants: CheckpointConstantData;
+  previous_archive: AppendOnlyTreeSnapshot;
+  new_archive: AppendOnlyTreeSnapshot;
+  start_state: StateReference;
+  end_state: StateReference;
+  start_sponge_blob: SpongeBlob;
+  end_sponge_blob: SpongeBlob;
+  timestamp: u64;
+  block_headers_hash: Field;
+  in_hash: Field;
+  out_hash: Field;
+  accumulated_fees: Field;
+  accumulated_mana_used: Field;
+};
+
+export type CheckpointConstantData = {
+  chain_id: Field;
+  version: Field;
+  vk_tree_root: Field;
+  protocol_contracts_hash: Field;
+  prover_id: Field;
+  slot_number: Field;
+  coinbase: EthAddress;
+  fee_recipient: AztecAddress;
+  gas_fees: GasFees;
+};
+
+export type BlockRootSingleTxRollupPrivateInputs = {
+  previous_rollup: ProofData<TxRollupPublicInputs, 519, 115>;
+  new_archive_sibling_path: FixedLengthArray<Field, 30>;
+};
+
+export type BlockRootFirstRollupPrivateInputs = {
+  parity_root: ProofData<ParityPublicInputs, 449, 115>;
+  previous_rollups: FixedLengthArray<ProofData<TxRollupPublicInputs, 519, 115>, 2>;
+  previous_l1_to_l2: AppendOnlyTreeSnapshot;
+  new_l1_to_l2_message_subtree_root_sibling_path: FixedLengthArray<Field, 26>;
+  new_archive_sibling_path: FixedLengthArray<Field, 30>;
+};
+
+export type BlockRootSingleTxFirstRollupPrivateInputs = {
+  parity_root: ProofData<ParityPublicInputs, 449, 115>;
+  previous_rollup: ProofData<TxRollupPublicInputs, 519, 115>;
+  previous_l1_to_l2: AppendOnlyTreeSnapshot;
+  new_l1_to_l2_message_subtree_root_sibling_path: FixedLengthArray<Field, 26>;
+  new_archive_sibling_path: FixedLengthArray<Field, 30>;
+};
+
+export type BlockRootEmptyTxFirstRollupPrivateInputs = {
+  parity_root: ProofData<ParityPublicInputs, 449, 115>;
+  previous_archive: AppendOnlyTreeSnapshot;
+  previous_state: StateReference;
+  constants: CheckpointConstantData;
+  timestamp: u64;
+  new_l1_to_l2_message_subtree_root_sibling_path: FixedLengthArray<Field, 26>;
+  new_archive_sibling_path: FixedLengthArray<Field, 30>;
+};
+
+export type BlockMergeRollupPrivateInputs = {
+  previous_rollups: FixedLengthArray<ProofData<BlockRollupPublicInputs, 519, 115>, 2>;
+};
+
+export type CheckpointRootRollupPrivateInputs = {
+  previous_rollups: FixedLengthArray<ProofData<BlockRollupPublicInputs, 519, 115>, 2>;
+  hints: CheckpointRootRollupHints;
+};
+
+export type CheckpointRootRollupHints = {
+  previous_block_header: BlockHeader;
+  previous_archive_sibling_path: FixedLengthArray<Field, 30>;
+  previous_out_hash: AppendOnlyTreeSnapshot;
+  new_out_hash_sibling_path: FixedLengthArray<Field, 5>;
+  start_blob_accumulator: BlobAccumulator;
+  final_blob_challenges: FinalBlobBatchingChallenges;
+  blobs_fields: FixedLengthArray<Field, 24576>;
+  blob_commitments: FixedLengthArray<BLS12_381, 6>;
+  blobs_hash: Field;
+};
+
+export type BlobAccumulator = {
+  blob_commitments_hash_acc: Field;
+  z_acc: Field;
+  y_acc: BLS12_381_Fr;
+  c_acc: BLS12_381;
+  gamma_acc: Field;
+  gamma_pow_acc: BLS12_381_Fr;
+};
+
+export type FinalBlobBatchingChallenges = {
+  z: Field;
+  gamma: BLS12_381_Fr;
+};
+
+export type BLS12_381 = {
+  x: BLS12_381_Fq;
+  y: BLS12_381_Fq;
+  is_infinity: boolean;
+};
+
+export type BLS12_381_Fr = {
+  limbs: FixedLengthArray<u128, 3>;
+};
+
+export type BLS12_381_Fq = {
+  limbs: FixedLengthArray<u128, 4>;
+};
+
+export type CheckpointRollupPublicInputs = {
+  constants: EpochConstantData;
+  previous_archive: AppendOnlyTreeSnapshot;
+  new_archive: AppendOnlyTreeSnapshot;
+  previous_out_hash: AppendOnlyTreeSnapshot;
+  new_out_hash: AppendOnlyTreeSnapshot;
+  checkpoint_header_hashes: FixedLengthArray<Field, 32>;
+  fees: FixedLengthArray<FeeRecipient, 32>;
+  start_blob_accumulator: BlobAccumulator;
+  end_blob_accumulator: BlobAccumulator;
+  final_blob_challenges: FinalBlobBatchingChallenges;
+};
+
+export type EpochConstantData = {
+  chain_id: Field;
+  version: Field;
+  vk_tree_root: Field;
+  protocol_contracts_hash: Field;
+  prover_id: Field;
+};
+
+export type FeeRecipient = {
+  recipient: EthAddress;
+  value: Field;
+};
+
+export type CheckpointRootSingleBlockRollupPrivateInputs = {
+  previous_rollup: ProofData<BlockRollupPublicInputs, 519, 115>;
+  hints: CheckpointRootRollupHints;
+};
+
+export type CheckpointMergeRollupPrivateInputs = {
+  previous_rollups: FixedLengthArray<ProofData<CheckpointRollupPublicInputs, 519, 115>, 2>;
+};
+
+export type RootRollupPrivateInputs = {
+  previous_rollups: FixedLengthArray<ProofData<CheckpointRollupPublicInputs, 519, 115>, 2>;
+};
+
+export type RootRollupPublicInputs = {
+  previous_archive_root: Field;
+  new_archive_root: Field;
+  out_hash: Field;
+  checkpoint_header_hashes: FixedLengthArray<Field, 32>;
+  fees: FixedLengthArray<FeeRecipient, 32>;
+  constants: EpochConstantData;
+  blob_public_inputs: FinalBlobAccumulator;
+};
+
+export type FinalBlobAccumulator = {
+  blob_commitments_hash: Field;
+  z: Field;
+  y: BLS12_381_Fr;
+  c: FixedLengthArray<Field, 2>;
+};
+
+export type Nullifier = {
+  value: Field;
+  note_hash: Field;
+};
+
+export type PrivateLogData = {
+  log: Log;
+  note_hash_counter: u32;
+};
+
+export type LogHash = {
+  value: Field;
+  length: u32;
+};
+
+export type PrivateCallRequest = {
+  call_context: CallContext;
+  args_hash: Field;
+  returns_hash: Field;
+  start_side_effect_counter: u32;
+  end_side_effect_counter: u32;
+};
+
+export type KeyValidationRequestAndSeparator = {
+  request: KeyValidationRequest;
+  key_type_domain_separator: Field;
+};
+
+export type KeyValidationRequest = {
+  pk_m: EmbeddedCurvePoint;
+  sk_app: Field;
+};
+
+export type NoteHashLeafPreimage = {
+  value: Field;
+};
+
+export type L2ToL1Message = {
+  recipient: EthAddress;
+  content: Field;
+};
+
+export type Counted<A> = {
+  inner: A;
+  counter: u32;
+};
+
 export type ParityBaseInputType = {
   inputs: ParityBasePrivateInputs;
 };
 
 export type ParityBaseReturnType = ParityPublicInputs;
 
-export async function ParityBase(
-  inputs: ParityBasePrivateInputs,
-  ParityBase_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<ParityPublicInputs> {
-  const program = new Noir(ParityBase_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as ParityPublicInputs;
-}
 export type ParityRootInputType = {
   inputs: ParityRootPrivateInputs;
 };
 
 export type ParityRootReturnType = ParityPublicInputs;
 
-export async function ParityRoot(
-  inputs: ParityRootPrivateInputs,
-  ParityRoot_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<ParityPublicInputs> {
-  const program = new Noir(ParityRoot_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as ParityPublicInputs;
-}
 export type PrivateKernelInitInputType = {
   tx_request: TxRequest;
   vk_tree_root: Field;
@@ -818,30 +801,6 @@ export type PrivateKernelInitInputType = {
 
 export type PrivateKernelInitReturnType = PrivateKernelCircuitPublicInputs;
 
-export async function PrivateKernelInit(
-  tx_request: TxRequest,
-  vk_tree_root: Field,
-  protocol_contracts: ProtocolContracts,
-  private_call: PrivateCallDataWithoutPublicInputs,
-  is_private_only: boolean,
-  first_nullifier_hint: Field,
-  app_public_inputs: PrivateCircuitPublicInputs,
-  PrivateKernelInit_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<PrivateKernelCircuitPublicInputs> {
-  const program = new Noir(PrivateKernelInit_circuit);
-  const args: InputMap = {
-    tx_request,
-    vk_tree_root,
-    protocol_contracts,
-    private_call,
-    is_private_only,
-    first_nullifier_hint,
-    app_public_inputs,
-  };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as PrivateKernelCircuitPublicInputs;
-}
 export type PrivateKernelInnerInputType = {
   previous_kernel: PrivateKernelDataWithoutPublicInputs;
   previous_kernel_public_inputs: PrivateKernelCircuitPublicInputs;
@@ -851,19 +810,6 @@ export type PrivateKernelInnerInputType = {
 
 export type PrivateKernelInnerReturnType = PrivateKernelCircuitPublicInputs;
 
-export async function PrivateKernelInner(
-  previous_kernel: PrivateKernelDataWithoutPublicInputs,
-  previous_kernel_public_inputs: PrivateKernelCircuitPublicInputs,
-  private_call: PrivateCallDataWithoutPublicInputs,
-  app_public_inputs: PrivateCircuitPublicInputs,
-  PrivateKernelInner_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<PrivateKernelCircuitPublicInputs> {
-  const program = new Noir(PrivateKernelInner_circuit);
-  const args: InputMap = { previous_kernel, previous_kernel_public_inputs, private_call, app_public_inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as PrivateKernelCircuitPublicInputs;
-}
 export type PrivateKernelResetInputType = {
   previous_kernel: PrivateKernelDataWithoutPublicInputs;
   previous_kernel_public_inputs: PrivateKernelCircuitPublicInputs;
@@ -873,66 +819,23 @@ export type PrivateKernelResetInputType = {
 
 export type PrivateKernelResetReturnType = PrivateKernelCircuitPublicInputs;
 
-export async function PrivateKernelReset(
-  previous_kernel: PrivateKernelDataWithoutPublicInputs,
-  previous_kernel_public_inputs: PrivateKernelCircuitPublicInputs,
-  padded_side_effects: PaddedSideEffects,
-  hints: PrivateKernelResetHints<64, 64, 64, 64, 64, 64>,
-  PrivateKernelReset_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<PrivateKernelCircuitPublicInputs> {
-  const program = new Noir(PrivateKernelReset_circuit);
-  const args: InputMap = { previous_kernel, previous_kernel_public_inputs, padded_side_effects, hints };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as PrivateKernelCircuitPublicInputs;
-}
 export type PrivateKernelTailInputType = {
   previous_kernel: PrivateKernelDataWithoutPublicInputs;
   previous_kernel_public_inputs: PrivateKernelCircuitPublicInputs;
-  include_by_timestamp_upper_bound: u64;
+  expiration_timestamp_upper_bound: u64;
 };
 
 export type PrivateKernelTailReturnType = PrivateToRollupKernelCircuitPublicInputs;
 
-export async function PrivateKernelTail(
-  previous_kernel: PrivateKernelDataWithoutPublicInputs,
-  previous_kernel_public_inputs: PrivateKernelCircuitPublicInputs,
-  include_by_timestamp_upper_bound: u64,
-  PrivateKernelTail_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<PrivateToRollupKernelCircuitPublicInputs> {
-  const program = new Noir(PrivateKernelTail_circuit);
-  const args: InputMap = { previous_kernel, previous_kernel_public_inputs, include_by_timestamp_upper_bound };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as PrivateToRollupKernelCircuitPublicInputs;
-}
 export type PrivateKernelTailToPublicInputType = {
   previous_kernel: PrivateKernelDataWithoutPublicInputs;
   previous_kernel_public_inputs: PrivateKernelCircuitPublicInputs;
   padded_side_effect_amounts: PaddedSideEffectAmounts;
-  include_by_timestamp_upper_bound: u64;
+  expiration_timestamp_upper_bound: u64;
 };
 
 export type PrivateKernelTailToPublicReturnType = PrivateToPublicKernelCircuitPublicInputs;
 
-export async function PrivateKernelTailToPublic(
-  previous_kernel: PrivateKernelDataWithoutPublicInputs,
-  previous_kernel_public_inputs: PrivateKernelCircuitPublicInputs,
-  padded_side_effect_amounts: PaddedSideEffectAmounts,
-  include_by_timestamp_upper_bound: u64,
-  PrivateKernelTailToPublic_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<PrivateToPublicKernelCircuitPublicInputs> {
-  const program = new Noir(PrivateKernelTailToPublic_circuit);
-  const args: InputMap = {
-    previous_kernel,
-    previous_kernel_public_inputs,
-    padded_side_effect_amounts,
-    include_by_timestamp_upper_bound,
-  };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as PrivateToPublicKernelCircuitPublicInputs;
-}
 export type HidingKernelToRollupInputType = {
   previous_kernel_public_inputs: PrivateToRollupKernelCircuitPublicInputs;
   previous_kernel_vk_data: VkData<127>;
@@ -940,17 +843,6 @@ export type HidingKernelToRollupInputType = {
 
 export type HidingKernelToRollupReturnType = PrivateToRollupKernelCircuitPublicInputs;
 
-export async function HidingKernelToRollup(
-  previous_kernel_public_inputs: PrivateToRollupKernelCircuitPublicInputs,
-  previous_kernel_vk_data: VkData<127>,
-  HidingKernelToRollup_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<PrivateToRollupKernelCircuitPublicInputs> {
-  const program = new Noir(HidingKernelToRollup_circuit);
-  const args: InputMap = { previous_kernel_public_inputs, previous_kernel_vk_data };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as PrivateToRollupKernelCircuitPublicInputs;
-}
 export type HidingKernelToPublicInputType = {
   previous_kernel_public_inputs: PrivateToPublicKernelCircuitPublicInputs;
   previous_kernel_vk_data: VkData<127>;
@@ -958,287 +850,6 @@ export type HidingKernelToPublicInputType = {
 
 export type HidingKernelToPublicReturnType = PrivateToPublicKernelCircuitPublicInputs;
 
-export async function HidingKernelToPublic(
-  previous_kernel_public_inputs: PrivateToPublicKernelCircuitPublicInputs,
-  previous_kernel_vk_data: VkData<127>,
-  HidingKernelToPublic_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<PrivateToPublicKernelCircuitPublicInputs> {
-  const program = new Noir(HidingKernelToPublic_circuit);
-  const args: InputMap = { previous_kernel_public_inputs, previous_kernel_vk_data };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as PrivateToPublicKernelCircuitPublicInputs;
-}
-export type TubePublicInputType = {
-  inputs: PublicTubePrivateInputs;
-};
-
-export type TubePublicReturnType = PublicTubePublicInputs;
-
-export async function TubePublic(
-  inputs: PublicTubePrivateInputs,
-  TubePublic_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<PublicTubePublicInputs> {
-  const program = new Noir(TubePublic_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as PublicTubePublicInputs;
-}
-export type RollupTxBasePrivateInputType = {
-  inputs: PrivateTxBaseRollupPrivateInputs;
-};
-
-export type RollupTxBasePrivateReturnType = TxRollupPublicInputs;
-
-export async function RollupTxBasePrivate(
-  inputs: PrivateTxBaseRollupPrivateInputs,
-  RollupTxBasePrivate_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<TxRollupPublicInputs> {
-  const program = new Noir(RollupTxBasePrivate_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as TxRollupPublicInputs;
-}
-export type RollupTxBasePublicInputType = {
-  inputs: PublicTxBaseRollupPrivateInputs;
-};
-
-export type RollupTxBasePublicReturnType = TxRollupPublicInputs;
-
-export async function RollupTxBasePublic(
-  inputs: PublicTxBaseRollupPrivateInputs,
-  RollupTxBasePublic_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<TxRollupPublicInputs> {
-  const program = new Noir(RollupTxBasePublic_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as TxRollupPublicInputs;
-}
-export type RollupTxMergeInputType = {
-  inputs: TxMergeRollupPrivateInputs;
-};
-
-export type RollupTxMergeReturnType = TxRollupPublicInputs;
-
-export async function RollupTxMerge(
-  inputs: TxMergeRollupPrivateInputs,
-  RollupTxMerge_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<TxRollupPublicInputs> {
-  const program = new Noir(RollupTxMerge_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as TxRollupPublicInputs;
-}
-export type RollupBlockRootInputType = {
-  inputs: BlockRootRollupPrivateInputs;
-};
-
-export type RollupBlockRootReturnType = BlockRollupPublicInputs;
-
-export async function RollupBlockRoot(
-  inputs: BlockRootRollupPrivateInputs,
-  RollupBlockRoot_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<BlockRollupPublicInputs> {
-  const program = new Noir(RollupBlockRoot_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as BlockRollupPublicInputs;
-}
-export type RollupBlockRootSingleTxInputType = {
-  inputs: BlockRootSingleTxRollupPrivateInputs;
-};
-
-export type RollupBlockRootSingleTxReturnType = BlockRollupPublicInputs;
-
-export async function RollupBlockRootSingleTx(
-  inputs: BlockRootSingleTxRollupPrivateInputs,
-  RollupBlockRootSingleTx_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<BlockRollupPublicInputs> {
-  const program = new Noir(RollupBlockRootSingleTx_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as BlockRollupPublicInputs;
-}
-export type RollupBlockRootFirstInputType = {
-  inputs: BlockRootFirstRollupPrivateInputs;
-};
-
-export type RollupBlockRootFirstReturnType = BlockRollupPublicInputs;
-
-export async function RollupBlockRootFirst(
-  inputs: BlockRootFirstRollupPrivateInputs,
-  RollupBlockRootFirst_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<BlockRollupPublicInputs> {
-  const program = new Noir(RollupBlockRootFirst_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as BlockRollupPublicInputs;
-}
-export type RollupBlockRootFirstSingleTxInputType = {
-  inputs: BlockRootSingleTxFirstRollupPrivateInputs;
-};
-
-export type RollupBlockRootFirstSingleTxReturnType = BlockRollupPublicInputs;
-
-export async function RollupBlockRootFirstSingleTx(
-  inputs: BlockRootSingleTxFirstRollupPrivateInputs,
-  RollupBlockRootFirstSingleTx_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<BlockRollupPublicInputs> {
-  const program = new Noir(RollupBlockRootFirstSingleTx_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as BlockRollupPublicInputs;
-}
-export type RollupBlockRootFirstEmptyTxInputType = {
-  inputs: BlockRootEmptyTxFirstRollupPrivateInputs;
-};
-
-export type RollupBlockRootFirstEmptyTxReturnType = BlockRollupPublicInputs;
-
-export async function RollupBlockRootFirstEmptyTx(
-  inputs: BlockRootEmptyTxFirstRollupPrivateInputs,
-  RollupBlockRootFirstEmptyTx_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<BlockRollupPublicInputs> {
-  const program = new Noir(RollupBlockRootFirstEmptyTx_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as BlockRollupPublicInputs;
-}
-export type RollupBlockMergeInputType = {
-  inputs: BlockMergeRollupPrivateInputs;
-};
-
-export type RollupBlockMergeReturnType = BlockRollupPublicInputs;
-
-export async function RollupBlockMerge(
-  inputs: BlockMergeRollupPrivateInputs,
-  RollupBlockMerge_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<BlockRollupPublicInputs> {
-  const program = new Noir(RollupBlockMerge_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as BlockRollupPublicInputs;
-}
-export type RollupCheckpointRootInputType = {
-  inputs: CheckpointRootRollupPrivateInputs;
-};
-
-export type RollupCheckpointRootReturnType = CheckpointRollupPublicInputs;
-
-export async function RollupCheckpointRoot(
-  inputs: CheckpointRootRollupPrivateInputs,
-  RollupCheckpointRoot_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<CheckpointRollupPublicInputs> {
-  const program = new Noir(RollupCheckpointRoot_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as CheckpointRollupPublicInputs;
-}
-export type RollupCheckpointRootSingleBlockInputType = {
-  inputs: CheckpointRootSingleBlockRollupPrivateInputs;
-};
-
-export type RollupCheckpointRootSingleBlockReturnType = CheckpointRollupPublicInputs;
-
-export async function RollupCheckpointRootSingleBlock(
-  inputs: CheckpointRootSingleBlockRollupPrivateInputs,
-  RollupCheckpointRootSingleBlock_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<CheckpointRollupPublicInputs> {
-  const program = new Noir(RollupCheckpointRootSingleBlock_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as CheckpointRollupPublicInputs;
-}
-export type RollupCheckpointMergeInputType = {
-  inputs: CheckpointMergeRollupPrivateInputs;
-};
-
-export type RollupCheckpointMergeReturnType = CheckpointRollupPublicInputs;
-
-export async function RollupCheckpointMerge(
-  inputs: CheckpointMergeRollupPrivateInputs,
-  RollupCheckpointMerge_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<CheckpointRollupPublicInputs> {
-  const program = new Noir(RollupCheckpointMerge_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as CheckpointRollupPublicInputs;
-}
-export type RollupRootInputType = {
-  inputs: RootRollupPrivateInputs;
-};
-
-export type RollupRootReturnType = RootRollupPublicInputs;
-
-export async function RollupRoot(
-  inputs: RootRollupPrivateInputs,
-  RollupRoot_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<RootRollupPublicInputs> {
-  const program = new Noir(RollupRoot_circuit);
-  const args: InputMap = { inputs };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as RootRollupPublicInputs;
-}
-export type TsTypesInputType = {
-  _nullifier: Nullifier;
-  _private_log_data: PrivateLogData;
-  _log_hash: LogHash;
-  _private_call_request: PrivateCallRequest;
-  _public_call_request: PublicCallRequest;
-  _key_validation_request: KeyValidationRequestAndGenerator;
-  _note_hash_leaf_preimage: NoteHashLeafPreimage;
-  _nullifier_leaf_preimage: NullifierLeafPreimage;
-  _l2_to_l1_message: L2ToL1Message;
-  _counted: Counted<u32>;
-  _avm_circuit_public_inputs: AvmCircuitPublicInputs;
-};
-
-export async function TsTypes(
-  _nullifier: Nullifier,
-  _private_log_data: PrivateLogData,
-  _log_hash: LogHash,
-  _private_call_request: PrivateCallRequest,
-  _public_call_request: PublicCallRequest,
-  _key_validation_request: KeyValidationRequestAndGenerator,
-  _note_hash_leaf_preimage: NoteHashLeafPreimage,
-  _nullifier_leaf_preimage: NullifierLeafPreimage,
-  _l2_to_l1_message: L2ToL1Message,
-  _counted: Counted<u32>,
-  _avm_circuit_public_inputs: AvmCircuitPublicInputs,
-  TsTypes_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<null> {
-  const program = new Noir(TsTypes_circuit);
-  const args: InputMap = {
-    _nullifier,
-    _private_log_data,
-    _log_hash,
-    _private_call_request,
-    _public_call_request,
-    _key_validation_request,
-    _note_hash_leaf_preimage,
-    _nullifier_leaf_preimage,
-    _l2_to_l1_message,
-    _counted,
-    _avm_circuit_public_inputs,
-  };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as null;
-}
 export type PrivateKernelReset_32_4_32_4_4_4_4_4_4InputType = {
   previous_kernel: PrivateKernelDataWithoutPublicInputs;
   previous_kernel_public_inputs: PrivateKernelCircuitPublicInputs;
@@ -1247,17 +858,3 @@ export type PrivateKernelReset_32_4_32_4_4_4_4_4_4InputType = {
 };
 
 export type PrivateKernelReset_32_4_32_4_4_4_4_4_4ReturnType = PrivateKernelCircuitPublicInputs;
-
-export async function PrivateKernelReset_32_4_32_4_4_4_4_4_4(
-  previous_kernel: PrivateKernelDataWithoutPublicInputs,
-  previous_kernel_public_inputs: PrivateKernelCircuitPublicInputs,
-  padded_side_effects: PaddedSideEffects,
-  hints: PrivateKernelResetHints<32, 4, 32, 4, 4, 4>,
-  PrivateKernelReset_32_4_32_4_4_4_4_4_4_circuit: CompiledCircuit,
-  foreignCallHandler?: ForeignCallHandler,
-): Promise<PrivateKernelCircuitPublicInputs> {
-  const program = new Noir(PrivateKernelReset_32_4_32_4_4_4_4_4_4_circuit);
-  const args: InputMap = { previous_kernel, previous_kernel_public_inputs, padded_side_effects, hints };
-  const { returnValue } = await program.execute(args, foreignCallHandler);
-  return returnValue as PrivateKernelCircuitPublicInputs;
-}

@@ -1,6 +1,6 @@
 import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
 import { AccountManager } from "@aztec/aztec.js/wallet"
-import { BaseAccount, type AccountWithSecretKey, type Salt } from "@aztec/aztec.js/account"
+import { Account, BaseAccount, type AccountWithSecretKey, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import type { AztecNode } from "@aztec/aztec.js/node"
@@ -131,7 +131,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     salt?: Salt,
     signingKey?: Fq,
     feePaymentMethod?: FeePaymentMethod,
-  ): Promise<{ manager: AccountManager; account: BaseAccount }> {
+  ): Promise<{ manager: AccountManager; account: Account }> {
     const sk = signingKey ?? deriveMasterIncomingViewingSecretKey(secret)
     const contract = new SchnorrAccountContract(sk)
     const accountSalt = salt ?? Fr.random()
@@ -148,7 +148,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
 
     const completeAddress = await accountManager.getCompleteAddress()
     // Casting here to base account, changed from accountwithsecretkey which is less versatile
-    const account = accountManager.getAccountContract().getAccount(completeAddress) as BaseAccount
+    const account = accountManager.getAccountContract().getAccount(completeAddress) as Account
     this.addAccount(account.getAddress(), account)
 
     // Check if the contract is already initialized on-chain by checking the nullifier tree

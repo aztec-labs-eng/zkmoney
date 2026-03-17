@@ -2,17 +2,26 @@ import React, { useState } from "react"
 import { View, Text, StyleSheet, TouchableOpacity } from "react-native"
 import TransactionDetailsModal from "./TransactionDetailsModal"
 import TransactionCard from "./TransactionCard"
-import { Transaction } from "@/utils/types"
+import { Transaction } from "@obsidion/front-core"
 
 interface TransactionsListProps {
   transactions: Transaction[]
+  maxItems?: number
 }
 
-const TransactionsList = ({ transactions }: TransactionsListProps) => {
+const TransactionsList = ({ transactions, maxItems }: TransactionsListProps) => {
   const [selectedTransaction, setSelectedTransaction] = useState<Transaction | null>(null)
 
-  if (!transactions || transactions.length === 0) {
-    return null
+  const sorted = [...transactions].sort((a, b) => b.timestamp - a.timestamp)
+  const displayed = maxItems ? sorted.slice(0, maxItems) : sorted
+
+  if (!sorted || sorted.length === 0) {
+    return (
+      <View style={styles.transactionsSection}>
+        <Text style={styles.sectionTitle}>Transactions</Text>
+        <Text style={styles.emptyText}>No transactions yet</Text>
+      </View>
+    )
   }
 
   return (
@@ -20,9 +29,9 @@ const TransactionsList = ({ transactions }: TransactionsListProps) => {
       <Text style={styles.sectionTitle}>Transactions</Text>
 
       <View style={styles.transactionsList}>
-        {transactions.map((transaction, index) => (
+        {displayed.map((transaction, index) => (
           <TouchableOpacity
-            key={index}
+            key={transaction.txHash || index}
             style={styles.transactionItem}
             onPress={() => setSelectedTransaction(transaction)}
             activeOpacity={0.7}
@@ -54,6 +63,14 @@ const styles = StyleSheet.create({
     color: "#efefef",
     letterSpacing: 0.3,
     lineHeight: 27,
+  },
+  emptyText: {
+    fontFamily: "Inter",
+    fontWeight: "400",
+    fontSize: 14,
+    color: "#9ca3af",
+    textAlign: "center",
+    paddingVertical: 20,
   },
   transactionsList: {
     gap: 12,

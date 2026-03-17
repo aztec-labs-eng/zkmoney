@@ -1,6 +1,6 @@
-import { Buffer32 } from '../../buffer/index.js';
-import type { EthAddress } from '../../eth-address/index.js';
-import type { Signature } from '../../eth-signature/index.js';
+import { Buffer32 } from '@aztec/foundation/buffer';
+import type { EthAddress } from '@aztec/foundation/eth-address';
+import type { Signature } from '@aztec/foundation/eth-signature';
 
 import { addressFromPrivateKey, makeEthSignDigest, signMessage } from './utils.js';
 

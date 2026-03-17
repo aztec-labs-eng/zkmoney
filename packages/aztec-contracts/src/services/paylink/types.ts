@@ -1,9 +1,33 @@
 import { Fr } from "@aztec/aztec.js/fields"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { Account } from "@aztec/aztec.js/account"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractBase } from "@aztec/aztec.js/contracts"
+import { TxReceipt } from "@aztec/aztec.js/tx"
 import { ParsedHashingData } from "../../twitter/att_verifier_parsing/src/types.js"
 import { AttestationFile } from "../../twitter/att_verifier_parsing/src/index.js"
 import { ProofResult } from "@zkpassport/utils/dist/esm/index.js"
+import type { MethodOptions } from "../ServiceBase.js"
+import { Capsule } from "@aztec/stdlib/tx"
+
+/**
+ * Shared interface for all paylink claim services (email, zkPassport, twitter).
+ * Enables PaylinkService to route claims without `as any` casts.
+ */
+export interface ClaimService {
+  claimPayment(
+    contractInstance: ContractBase,
+    proof: unknown,
+    recipient: Account,
+    options?: MethodOptions<{ capsules?: Capsule[] }>,
+  ): Promise<ClaimTransactionResult>
+  contractAddress?: AztecAddress
+}
+
+export type ClaimTransactionResult = {
+  txPromise: Promise<{ txHash: string; receipt: TxReceipt }>
+  txHash: Promise<string>
+}
 
 /**
  * Email paylink commitment input - just the email

@@ -1,121 +1,92 @@
-# Simulator
+# Simulator (React Native)
 
-Mobile fork of `@aztec/simulator` with native ACVM circuit execution.
+Standalone React Native circuit simulator for Aztec Protocol, providing a native ACVM-backed
+`CircuitSimulator` implementation.
+
+Upstream references:
+
+- `aztec-packages/yarn-project/simulator/src/private/acvm_wasm.ts` (WASM execution path)
+- `aztec-packages/yarn-project/simulator/src/private/acvm_native.ts` (Node/native-binary execution path)
 
 ---
 
 ## Overview
 
-This fork adds `ACVMRNSimulator`, a native circuit simulator that uses `acvm_rn_js` (JSI bindings to
-Noir ACVM) instead of the upstream WASM-based `WASMSimulator`.
+This is **not a fork** of `@aztec/simulator`. The mobile stack uses a standalone package:
+
+- `@obsidion/aztec-react-native-simulator`
+
+It implements the upstream `CircuitSimulator` interface (types from `@aztec/simulator/client`) but
+executes circuits via the React Native JSI ACVM module (`@aztec/noir-acvm_js`, aliased to `acvm_rn_js`
+in the mobile workspace).
 
 ---
 
-## Changes from Upstream
-
-| File                 | Change                                        |
-| -------------------- | --------------------------------------------- |
-| `client.ts`          | Adds export for `ACVMRNSimulator`             |
-| `private/acvm_rn.ts` | New file implementing `ACVMRNSimulator` class |
-
-All other files remain identical to upstream.
-
----
-
-## ACVMRNSimulator
-
-The `ACVMRNSimulator` class implements the `CircuitSimulator` interface using native ACVM:
+## Usage
 
 ```typescript
-import { ACVMRNSimulator } from "@aztec/simulator/client"
+import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 
 const simulator = new ACVMRNSimulator()
-
-// Execute protocol circuit (no oracle calls)
-const result = await simulator.executeProtocolCircuit(witness, artifact, callback)
-// Returns: { status, witness, duration, witnessBinary }
-
-// Execute user circuit (with oracle callbacks)
-const result = await simulator.executeUserCircuit(witness, artifact, callback)
-// Returns: { partialWitness, returnWitness }
 ```
 
-### Key Features
-
-1. **Bytecode caching**: Protocol circuit bytecode is cached by artifact name to avoid repeated
-   base64 decoding (~50ms saved per call)
-
-2. **Binary witness path**: Returns `witnessBinary` alongside `Map<number, Fr>` witness, enabling
-   downstream `abiDecodeBinary` optimization (~130ms saved)
-
-3. **Oracle callback loop**: For user circuits, implements pause/resume pattern:
-
-   ```typescript
-   let res = await beginExecuteUserCircuit(acirBytes, witnessPairs)
-   while (!res.done) {
-     const responses: ForeignCallOutput[] = []
-     for (const request of res.requests) {
-       const result = await callback[request.name](...request.args)
-       responses.push(...result)
-     }
-     res = await resumeExecuteUserCircuit(res.token, responses)
-   }
-   ```
+The simulator can then be injected into the mobile prover (`@obsidion/aztec-react-native-prover`)
+and used transitively through the PXE.
 
 ---
 
-## Native Module Dependencies
+## What differs from upstream
 
-The simulator uses `@aztec/noir-acvm_js` which is aliased to `acvm_rn_js` in the mobile workspace:
+Upstream provides (at least) two execution strategies:
 
-```typescript
-import {
-  beginExecuteUserCircuit,
-  executeProtocolCircuit,
-  resumeExecuteUserCircuit,
-  type ForeignCallHandler,
-  type ForeignCallOutput,
-} from "@aztec/noir-acvm_js"
-```
+- **WASM simulator** (`WASMSimulator`): decodes base64 bytecode and runs `executeCircuit()` via WASM
+  (see `acvm_wasm.ts`).
+- **Native (Node) simulator**: shells out to an ACVM binary and parses witness TOML (see `acvm_native.ts`).
 
-See [ACVM_RN.md](./ACVM_RN.md) for native module details.
+Mobile replaces both with:
 
----
-
-## Performance
-
-| Metric                     | WASM (upstream) | Native (mobile) |
-| -------------------------- | --------------- | --------------- |
-| Protocol circuit execution | ~1-2s           | ~0.5-1s         |
-| User circuit with oracles  | ~2-5s           | ~1-3s           |
-| Bytecode decode (cached)   | N/A             | <1ms            |
-| Witness binary decode      | N/A             | ~10-30ms        |
-
-The native implementation is approximately 2x faster than WASM due to:
-
-1. No WASM instantiation overhead
-2. Direct JSI calls instead of JS↔WASM bridge
-3. Binary witness path avoiding hex string conversions
+- **JSI-native ACVM**: calls `executeProtocolCircuit`, `beginExecuteUserCircuit`, `resumeExecuteUserCircuit`
+  directly over JSI (no filesystem, no subprocess, no WASM init).
+- **Protocol bytecode caching** by `artifact.name` to avoid repeated base64 decoding.
+- **Binary witness fast-path**: retains `witnessBinary` alongside the decoded `Map<number, Fr>`, enabling
+  downstream fast ABI decode and avoiding repeated hex→binary conversions.
 
 ---
 
-## Standalone Package Potential
+## ACVMRNSimulator API
 
-This fork could be extracted into a standalone `@aztec/simulator-rn` package **if PXE accepts a
-simulator option**. Currently, the simulator is not injectable—PXE instantiates it internally—which
-is why we need to fork the simulator package.
+`ACVMRNSimulator` implements the upstream `CircuitSimulator` interface:
 
-If upstream adds simulator injection (similar to how prover and store are injectable), all required
-types are already importable from the published `@aztec/simulator` package:
+- `executeProtocolCircuit(input, artifact, callback?)`
+- `executeUserCircuit(input, artifact, callback)`
 
-```typescript
-import type {
-  ACIRCallback,
-  ACIRExecutionResult,
-  ACVMWitness,
-  CircuitSimulator,
-} from "@aztec/simulator/client"
+For protocol circuits it returns an object compatible with upstream expectations and additionally
+attaches `witnessBinary` for performance.
+
+For user circuits it implements the pause/resume foreign-call loop using:
+
+- `beginExecuteUserCircuit(...)`
+- `resumeExecuteUserCircuit(token, responses)`
+
+---
+
+## Performance notes
+
+Exact timings are device- and circuit-dependent, but the native ACVM path is generally faster than
+WASM on mobile due to:
+
+- no WASM initialization/bridge overhead
+- zero-copy JSI transfers of bytecode and witnesses
+- avoiding repeated base64 decode and avoiding hex-string hot paths where possible
+
+---
+
+## File Structure
+
 ```
-
-This would make it possible to create a clean, standalone implementation that only depends on
-`@aztec/simulator` for types, eliminating the need for this fork.
+aztec-react-native-simulator/
+├── src/
+│   ├── index.ts   # exports ACVMRNSimulator
+│   └── acvm.ts    # ACVMRNSimulator implementation
+└── package.json
+```

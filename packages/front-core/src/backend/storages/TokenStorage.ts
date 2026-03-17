@@ -111,7 +111,7 @@ export class TokenStorage {
   }
 
   public async addToken(token: Token) {
-    console.log("[tokenService.addToken]...")
+    // console.log("[tokenService.addToken]...")
     const tokens = (await this.loadTokensFromLocalStorage()) ?? new Map<string, Token>()
     assert(token.name, "Token name is required")
     assert(token.symbol, "Token symbol is required")

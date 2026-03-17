@@ -78,7 +78,11 @@ export const profileTxRequest = async (
   txRequest: TxExecutionRequest,
   label?: string,
 ): Promise<TxProfileResult> => {
-  const result = await pxe.profileTx(txRequest, "gates", true)
+  const result = await pxe.profileTx(txRequest, {
+    profileMode: "gates",
+    skipProofGeneration: true,
+    scopes: "ALL_SCOPES",
+  })
 
   let totalGateCount = 0
   const steps: ExecutionStep[] = []

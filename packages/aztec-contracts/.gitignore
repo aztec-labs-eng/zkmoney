@@ -7,3 +7,4 @@ tsconfig.tsbuildinfo
 codegenCache.json
 pxe-*
 twitterTLSFixture.ts
+.bak

@@ -1,17 +1,16 @@
-import { View, StyleSheet, Text, TouchableOpacity, Alert } from "react-native"
+import { View, StyleSheet, Text, TouchableOpacity, Alert, ActivityIndicator } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { Eye, Copy } from "@/assets/images/me"
 import { formatNumber, truncateMiddle } from "@/utils/helpers"
-import { Account } from "@/utils/types"
 
 interface BalanceCardProps {
-  account: Account
+  balanceUsd: number
+  address: string
+  loading?: boolean
 }
 
-export const BalanceCard = ({ account }: BalanceCardProps) => {
-  const balance = account.totalBalance.total
-  const address = account.address
-  const currency = "USD" // Default to USD, can be made dynamic later
+export const BalanceCard = ({ balanceUsd, address, loading }: BalanceCardProps) => {
+  const currency = "USD"
 
   const handleCopyAddress = async () => {
     await Clipboard.setStringAsync(address)
@@ -26,9 +25,15 @@ export const BalanceCard = ({ account }: BalanceCardProps) => {
       </View>
 
       <View style={styles.balanceAmount}>
-        <Text style={styles.dollarSign}>$</Text>
-        <Text style={styles.amount}>{formatNumber(balance, 2, true)}</Text>
-        <Text style={styles.currency}>{currency.toUpperCase()}</Text>
+        {loading ? (
+          <ActivityIndicator size="large" color="#5b5fc7" style={styles.loadingIndicator} />
+        ) : (
+          <>
+            <Text style={styles.dollarSign}>$</Text>
+            <Text style={styles.amount}>{formatNumber(balanceUsd, 2, true)}</Text>
+            <Text style={styles.currency}>{currency.toUpperCase()}</Text>
+          </>
+        )}
       </View>
 
       <TouchableOpacity style={styles.addressFrame} onPress={handleCopyAddress} activeOpacity={0.7}>
@@ -67,6 +72,10 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     justifyContent: "center",
     gap: 10,
+    minHeight: 48,
+  },
+  loadingIndicator: {
+    paddingVertical: 4,
   },
   dollarSign: {
     fontFamily: "Inter",
