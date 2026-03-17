@@ -31,10 +31,9 @@ Last updated: 2026-03-17
 - [16. `tpk_m` privacy on L1](#16-tpk_m-privacy-on-l1)
 - [17. Variant B+ — Progressive slots with full privacy (alternative)](#17-variant-b--progressive-slots-with-full-privacy-alternative)
 - [18. Withdrawal limit exhaustion](#18-withdrawal-limit-exhaustion)
-- [19. L2 composability loss](#19-l2-composability-loss)
-- [20. Jailbreak and DeviceCheck bypass risks](#20-jailbreak-and-devicecheck-bypass-risks)
-- [21. Android](#21-android)
-- [22. Contingency: App Store delisting](#22-contingency-app-store-delisting)
+- [19. Jailbreak and DeviceCheck bypass risks](#19-jailbreak-and-devicecheck-bypass-risks)
+- [20. Android](#20-android)
+- [21. Contingency: App Store delisting](#21-contingency-app-store-delisting)
 
 ---
 
@@ -822,32 +821,7 @@ can see and spend their tokens on L2, but they can't exit to L1 beyond the cap.
 
 ---
 
-## 19. L2 composability loss
-
-### The tradeoff
-
-In the attested ledger design, any L2 contract could theoretically verify note provenance (receipts
-are on-chain encrypted events). In the per-device-limit design, there is no on-chain provenance
-signal — all notes are equal.
-
-**What this means:**
-
-- No programmatic way for L2 DeFi contracts to distinguish legitimate from fabricated notes
-- If Obsidion tokens interact with other L2 protocols (DEXs, lending), those protocols cannot filter
-  by provenance
-
-**Why this is acceptable for v1:**
-
-- There is no L2 DeFi ecosystem on Aztec yet
-- Obsidion tokens are primarily used for transfers and payments, not DeFi composability
-- If L2 DeFi emerges, provenance can be layered back as an optional feature
-
-This is a conscious tradeoff: we gain simplicity now, and the door to provenance remains open for
-later.
-
----
-
-## 20. Jailbreak and DeviceCheck bypass risks
+## 19. Jailbreak and DeviceCheck bypass risks
 
 ### The concern
 
@@ -877,7 +851,7 @@ The key insight: **don't rely on DeviceCheck alone**. It's one layer in a stack.
 
 ---
 
-## 21. Android
+## 20. Android
 
 DeviceCheck is iOS-only. Google's equivalent is the
 [Play Integrity API](https://developer.android.com/google/play/integrity), which provides similar
@@ -891,7 +865,7 @@ platform-specific and will need platform-specific implementations.
 
 ---
 
-## 22. Contingency: App Store delisting
+## 21. Contingency: App Store delisting
 
 If Apple delists the app, the mobile client becomes unavailable. A **web-based exit UI** allows
 already-registered users to withdraw their funds. No new registrations, deposits, or transfers —
