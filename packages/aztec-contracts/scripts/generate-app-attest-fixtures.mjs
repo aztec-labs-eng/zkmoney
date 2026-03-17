@@ -22,7 +22,7 @@ const outputDir = join(root, "test", "app-attest")
 
 mkdirSync(outputDir, { recursive: true })
 
-const DOM_SEP_APP_ATTEST_APPROVAL = 421
+const DOM_SEP_APP_ATTEST_APPROVAL = 0xa5ab8191
 
 // Deterministic test private key (32 bytes for Grumpkin scalar)
 const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([

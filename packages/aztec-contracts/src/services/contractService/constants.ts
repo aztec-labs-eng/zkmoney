@@ -21,8 +21,7 @@ export const DEFAULT_CONTRACTS = {
   fpcContract: "fpcContract",
   fpcUSDContract: "fpcUSDContract",
   fpcEURContract: "fpcEURContract",
-  appAttestFPC: "appAttestFPC",
-  quoteFPC: "quoteFPC",
+  obsidionFPC: "obsidionFPC",
   obsidionAccountAlpha: "obsidionAccountAlpha",
   obsidionAccountAlphaTest: "obsidionAccountAlphaTest",
   paylinkEmail: "paylinkEmail",
@@ -48,8 +47,7 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.fpcContract,
   DEFAULT_CONTRACTS.fpcUSDContract,
   DEFAULT_CONTRACTS.fpcEURContract,
-  DEFAULT_CONTRACTS.appAttestFPC,
-  DEFAULT_CONTRACTS.quoteFPC,
+  DEFAULT_CONTRACTS.obsidionFPC,
   DEFAULT_CONTRACTS.obsidionAccountAlpha,
   DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
   DEFAULT_CONTRACTS.paylinkEmail,
@@ -64,8 +62,10 @@ export enum FPCPaymentType {
   USDC = "USDC",
   EURC = "EURC",
   SPONSOR_FPC = "sponsorFPC",
-  QUOTE_FPC = "quoteFPC",
+  OBSIDION_FPC = "obsidionFPC",
 }
+
+// TODO: For the FPC, maybe we keep the names AppAttest and Quote, but they point to other functions.
 
 /**
  * Maps FPC payment type to the corresponding contract name
@@ -78,8 +78,8 @@ export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
       return DEFAULT_CONTRACTS.fpcEURContract
     case FPCPaymentType.SPONSOR_FPC:
       return DEFAULT_CONTRACTS.sponsorFPC
-    case FPCPaymentType.QUOTE_FPC:
-      return DEFAULT_CONTRACTS.quoteFPC
+    case FPCPaymentType.OBSIDION_FPC:
+      return DEFAULT_CONTRACTS.obsidionFPC
     default:
       throw new Error(`Unknown FPC payment type: ${paymentType}`)
   }

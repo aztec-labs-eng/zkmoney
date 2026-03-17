@@ -325,7 +325,7 @@ export class FPCManager {
    * @param options - Deployment and funding options
    * @returns Deployed FPC contract details
    */
-  async deployAndFundQuoteFPC(
+  async deployAndFundObsidionFPC(
     operatorAddress: AztecAddress,
     operatorPubkeyX: Fr,
     operatorPubkeyY: Fr,
@@ -355,7 +355,7 @@ export class FPCManager {
       deployOptions.fee = { paymentMethod: existingSponsoredPaymentMethod }
     }
 
-    const fpc = await this.fpcService.deployQuoteFPC(
+    const fpc = await this.fpcService.deployObsidionFPC(
       operatorAddress,
       operatorPubkeyX,
       operatorPubkeyY,

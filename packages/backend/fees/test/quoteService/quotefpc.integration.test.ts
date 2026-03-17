@@ -4,6 +4,7 @@ import { QuoteService } from "../../src/quoteService/quoteService.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Schnorr, SchnorrSignature } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
+import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
 
 /**
  * Integration test for the FPCMultiAsset quote flow.
@@ -33,7 +34,7 @@ describe("FPCMultiAsset Integration", () => {
 
   beforeAll(() => {
     signer = new QuoteSigner(TEST_PRIVATE_KEY_BYTES)
-    service = new QuoteService(signer, fpcAddress, 1n, 1n, 100, 300)
+    service = new QuoteService(signer, fpcAddress, new StaticPriceProvider(1n, 1n), 100, 300)
     schnorr = new Schnorr()
   })
 

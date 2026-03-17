@@ -4,13 +4,15 @@ import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import { Fr } from "@aztec/aztec.js/fields"
 
-const DOM_SEP_APP_ATTEST_APPROVAL = 421
+// Must match ObsidionFPC's SPONSOR_SELECTOR (0xa5ab8191)
+// Computed from FunctionSelector.fromSignature("fee_entrypoint_sponsor(u128,Field,[u8;64],u64,u16,Field)")
+const DOM_SEP_APP_ATTEST_APPROVAL = 0xa5ab8191
 
 /**
  * Signs approval messages for App Attest FPC transactions.
  *
  * Message format (must match lib.nr):
- *   hash = Poseidon2WithSeparator([validUntil, txIndex, userIdHash, tpkMHash], 421)
+ *   hash = Poseidon2WithSeparator([validUntil, txIndex, userIdHash, tpkMHash], SPONSOR_SELECTOR)
  *   signature = schnorr.constructSignature(hash.toBeBytes(), privateKey)
  */
 export class ApprovalSigner {

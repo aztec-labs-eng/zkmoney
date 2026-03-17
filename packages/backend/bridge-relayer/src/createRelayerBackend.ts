@@ -94,7 +94,6 @@ export async function createRelayerBackend(
     l1Config: {
       l1RpcUrl: config.l1RpcUrl,
       chainId: config.l1ChainId,
-      policyAddress: config.policyAddress,
       portalAddress: config.portalAddress,
       tokenAddress: config.tokenAddress,
       l2BridgeAddress: config.l2BridgeAddress ?? l2BridgePlaceholder,

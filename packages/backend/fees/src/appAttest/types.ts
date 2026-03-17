@@ -1,3 +1,5 @@
+import { Fr } from "@aztec/aztec.js/fields"
+
 /**
  * Request body for POST /fees/api/app-attest/approve
  */
@@ -23,5 +25,5 @@ export interface ApproveResponse {
   /** 0-based transaction index within daily window */
   txIndex: number
   /** Hex-encoded user ID hash */
-  userIdHash: string
+  userIdHash: Fr
 }
