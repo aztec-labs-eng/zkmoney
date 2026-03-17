@@ -29,6 +29,7 @@
 //   the circuit does not need to re-derive or verify the Aztec address.
 
 use std::hash::poseidon2;
+use crate::merkle_tree::{check_membership, MembershipWitness};
 
 // ═══════════════════════════════════════════════════════════════════════
 //  Constants
@@ -78,10 +79,8 @@ fn main(
     // Slot index for this withdrawal (0..max_slots-1).
     slot_index: u64,
 
-    // Merkle proof: sibling hashes from leaf to root.
-    merkle_path: [Field; TREE_HEIGHT],
-    // Merkle proof: left/right indicator per level (0 = left, 1 = right).
-    merkle_path_indices: [Field; TREE_HEIGHT],
+    // Merkle membership witness (leaf_index + sibling_path).
+    membership_witness: MembershipWitness<TREE_HEIGHT>,
 ) {
     // ── Step 1: Derive tpk_m from secret ──────────────────────────────
     //
@@ -107,8 +106,13 @@ fn main(
     // ── Step 3: Verify Merkle membership ──────────────────────────────
     //
     // Prove that `leaf` is in the tree with root == `registered_root`.
-    let computed_root = compute_merkle_root(leaf, merkle_path, merkle_path_indices);
-    assert(computed_root == registered_root, "Merkle membership check failed");
+    // Uses Noir stdlib's check_membership which internally computes the
+    // root from (leaf, leaf_index, sibling_path) using Poseidon2 and
+    // compares against the provided root.
+    assert(
+        check_membership(leaf, membership_witness, registered_root),
+        "Merkle membership check failed",
+    );
 
     // ── Step 4: Compute and verify nullifier ──────────────────────────
     //
@@ -161,30 +165,6 @@ fn main(
     // No in-circuit assertion needed. The portal binds the proof to a
     // specific withdrawal by verifying that content_hash matches the
     // L2→L1 Outbox message it consumes in the same withdraw() call.
-}
-
-// ═══════════════════════════════════════════════════════════════════════
-//  Helper: Merkle root computation
-// ═══════════════════════════════════════════════════════════════════════
-
-fn compute_merkle_root(
-    leaf: Field,
-    path: [Field; TREE_HEIGHT],
-    path_indices: [Field; TREE_HEIGHT],
-) -> Field {
-    let mut current = leaf;
-    for i in 0..TREE_HEIGHT {
-        let sibling = path[i];
-        // path_indices[i] == 0 means current is left child
-        // path_indices[i] == 1 means current is right child
-        let (left, right) = if path_indices[i] == 0 {
-            (current, sibling)
-        } else {
-            (sibling, current)
-        };
-        current = poseidon2::Poseidon2::hash([left, right], 2);
-    }
-    current
 }
 
 // ═══════════════════════════════════════════════════════════════════════
