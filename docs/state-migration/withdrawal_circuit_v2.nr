@@ -5,12 +5,15 @@
 // without revealing which user is withdrawing.
 //
 // What the L1 portal sees (public inputs only):
-//   - registered_root:    Merkle root of all registered users
-//   - nullifier:          unique per (user, slot) — unlinkable across withdrawals
-//   - content_hash:       binds to the specific L2→L1 exit message
-//   - amount:             withdrawal amount (checked against per-slot limit)
-//   - current_timestamp:  approximate block.timestamp (portal checks proximity)
-//   - per_slot_limit:     max amount per slot (portal-defined constant)
+//   - registered_root:       Merkle root of all registered users
+//   - nullifier:             unique per (user, slot) — unlinkable across withdrawals
+//   - content_hash:          binds to the specific L2→L1 exit message
+//   - amount:                withdrawal amount (checked against per-withdraw limit)
+//   - current_timestamp:     approximate block.timestamp (portal verifies proximity)
+//   - per_withdraw_limit:    max amount per withdrawal (global config on portal)
+//   - max_slots:             lifetime slot cap (global config on portal)
+//   - schedule_thresholds:   elapsed-time thresholds for slot unlocking (global config)
+//   - schedule_slots:        cumulative slots unlocked per tier (global config)
 //
 // What the L1 portal CANNOT see:
 //   - which user is withdrawing
@@ -34,21 +37,10 @@ use std::hash::poseidon2;
 /// Merkle tree height for the registration tree. 2^20 ≈ 1M users.
 global TREE_HEIGHT: u32 = 20;
 
-/// Maximum number of withdrawal slots per user (lifetime cap = MAX_SLOTS × per_slot_limit).
-global MAX_SLOTS: u64 = 25;
-
-/// Slot unlocking schedule: (elapsed_seconds_threshold, cumulative_slots_unlocked).
-/// e.g., after 30 days → 3 slots, after 90 days → 6, after 180 days → 13, after that → 25.
-///
-/// In a real circuit these would likely be comptime globals or hardcoded.
-/// Using an array here for clarity.
-global SCHEDULE_THRESHOLDS: [u64; 4] = [
-    0,          // at registration: slots 0..2
-    2592000,    // 30 days:         slots 0..5
-    7776000,    // 90 days:         slots 0..12
-    15552000,   // 180 days:        slots 0..24
-];
-global SCHEDULE_SLOTS: [u64; 4] = [3, 6, 13, MAX_SLOTS];
+/// Number of tiers in the unlocking schedule. Fixed at compile time
+/// (circuit structure must be static), but the actual threshold/slot
+/// values are public inputs configurable on the portal contract.
+global SCHEDULE_TIERS: u32 = 4;
 
 // ═══════════════════════════════════════════════════════════════════════
 //  Main circuit
@@ -56,12 +48,22 @@ global SCHEDULE_SLOTS: [u64; 4] = [3, 6, 13, MAX_SLOTS];
 
 fn main(
     // ── Public inputs (visible to L1 portal) ──────────────────────────
+    //
+    // These must match exactly what the portal passes to the verifier.
+    // Order matters — the verifier checks positional public inputs.
+
     registered_root: pub Field,
     nullifier: pub Field,
     content_hash: pub Field,
     amount: pub Field,
     current_timestamp: pub u64,
-    per_slot_limit: pub Field,
+
+    // Global config — stored on the portal contract, passed as public
+    // inputs so the schedule can be updated without redeploying the circuit.
+    per_withdraw_limit: pub Field,
+    max_slots: pub u64,
+    schedule_thresholds: pub [u64; SCHEDULE_TIERS],
+    schedule_slots: pub [u64; SCHEDULE_TIERS],
 
     // ── Private inputs (hidden from L1) ───────────────────────────────
 
@@ -73,7 +75,7 @@ fn main(
     // Registration timestamp (embedded in the Merkle leaf).
     registered_at: u64,
 
-    // Slot index for this withdrawal (0..MAX_SLOTS-1).
+    // Slot index for this withdrawal (0..max_slots-1).
     slot_index: u64,
 
     // Merkle proof: sibling hashes from leaf to root.
@@ -125,26 +127,31 @@ fn main(
 
     // ── Step 5: Enforce slot bounds ───────────────────────────────────
     //
-    // slot_index must be < MAX_SLOTS (absolute lifetime cap).
-    assert(slot_index < MAX_SLOTS, "Slot index exceeds MAX_SLOTS");
+    // slot_index must be < max_slots (absolute lifetime cap).
+    // max_slots is a public input from the portal's global config.
+    assert(slot_index < max_slots, "Slot index exceeds max_slots");
 
     // ── Step 6: Enforce progressive time-gating ───────────────────────
     //
-    // The number of unlocked slots depends on how long ago the user registered.
-    // This is what makes device farming slow — a freshly registered device
-    // can only access a few slots. More slots unlock over months.
+    // The number of unlocked slots depends on how long ago the user
+    // registered. The schedule is passed as public inputs from the portal
+    // contract, so it can be updated without redeploying the circuit.
     let elapsed = current_timestamp - registered_at;
-    let max_unlocked = get_max_unlocked_slots(elapsed);
+    let max_unlocked = get_max_unlocked_slots(
+        elapsed,
+        schedule_thresholds,
+        schedule_slots,
+    );
     assert(slot_index < max_unlocked, "Slot not yet unlocked (time-gated)");
 
-    // ── Step 7: Enforce per-slot amount limit ─────────────────────────
+    // ── Step 7: Enforce per-withdraw amount limit ─────────────────────
     //
     // The portal also checks this in Solidity, but having it in the circuit
     // means even a malicious portal can't authorize over-limit withdrawals
     // against this proof.
     assert(
-        amount as u64 <= per_slot_limit as u64,
-        "Amount exceeds per-slot limit",
+        amount as u64 <= per_withdraw_limit as u64,
+        "Amount exceeds per-withdraw limit",
     );
 
     // ── Note on content_hash ───────────────────────────────────────────
@@ -186,25 +193,28 @@ fn compute_merkle_root(
 
 /// Returns the number of slots unlocked based on elapsed time since registration.
 ///
-/// Schedule (hardcoded — changing it requires a new circuit + verifier):
+/// The schedule is passed as public inputs (not hardcoded), so the portal
+/// contract can update it without redeploying the circuit/verifier.
+///
+/// Example schedule (configured on portal):
+///   thresholds = [0, 2592000, 7776000, 15552000]  (0, 30d, 90d, 180d)
+///   slots      = [3, 6, 13, 25]
+///
+/// This means:
 ///   0     – 30d:   3 slots  ($6,000 at $2,000/slot)
 ///   30d   – 90d:   6 slots  ($12,000)
 ///   90d   – 180d: 13 slots  ($26,000)
 ///   180d+:        25 slots  ($50,000)
-///
-/// This schedule is the core anti-farming mechanism. An attacker who registers
-/// 100 devices can only extract $600k in the first month (100 × $6k), but must
-/// hold all devices for 6 months to reach $5M (100 × $50k). Combined with
-/// device cost ($300/phone) and registration friction (SMS, deposit, delay),
-/// this makes large-scale farming economically unattractive.
-fn get_max_unlocked_slots(elapsed: u64) -> u64 {
-    let mut result: u64 = SCHEDULE_SLOTS[0]; // base: 3 slots from day 0
+fn get_max_unlocked_slots(
+    elapsed: u64,
+    thresholds: [u64; SCHEDULE_TIERS],
+    slots: [u64; SCHEDULE_TIERS],
+) -> u64 {
+    let mut result: u64 = slots[0];
 
-    // Walk the schedule. Each threshold that's been passed unlocks more slots.
-    // Comptime-unrolled since SCHEDULE length is known.
-    for i in 1..4 {
-        if elapsed >= SCHEDULE_THRESHOLDS[i] {
-            result = SCHEDULE_SLOTS[i];
+    for i in 1..SCHEDULE_TIERS {
+        if elapsed >= thresholds[i] {
+            result = slots[i];
         }
     }
 
@@ -220,18 +230,15 @@ fn get_max_unlocked_slots(elapsed: u64) -> u64 {
 //     the circuit. Noir's stdlib has Grumpkin support via `std::embedded_curve_ops`.
 //
 //  2. Content hash: The L2→L1 message content hash uses sha256_to_field
-//     (sha256 truncated to 254 bits). SHA256 in a ZK circuit is expensive
-//     (~30k constraints). If we can change the bridge to use poseidon2 for
-//     the content hash, this becomes much cheaper. However, since content_hash
-//     is a public input (not recomputed in-circuit), this is not a concern
-//     for this circuit — the expense would only matter if the circuit needed
-//     to recompute the hash.
+//     (sha256 truncated to 254 bits). Since content_hash is a public input
+//     (not recomputed in-circuit), this is not a concern for this circuit.
 //
-//  3. Slot limit flexibility: The current model uses fixed per-slot amounts.
-//     For more flexibility, we could allow variable amounts per slot but
-//     track cumulative totals via a chained commitment scheme. This adds
-//     complexity — see the "cumulative commitment" approach discussed in
-//     PER_DEVICE_LIMIT_V2.md §17.
+//  3. Schedule updates: The portal admin can update the schedule thresholds
+//     and slot counts on-chain. Consider adding a timelock to schedule
+//     changes to prevent a compromised admin from silently weakening limits.
+//     The number of tiers (SCHEDULE_TIERS) is fixed at compile time — adding
+//     more tiers requires a new circuit. Unused tiers can be set to
+//     (threshold=MAX_U64, slots=0) to effectively disable them.
 //
 //  4. Revocation: This circuit has NO revocation mechanism. A compromised
 //     key can drain all its unlocked slots. Options:
@@ -244,8 +251,9 @@ fn get_max_unlocked_slots(elapsed: u64) -> u64 {
 //
 //  5. UltraHonk verification on L1: The proof is verified by a Solidity
 //     verifier contract generated by `bb` (Barretenberg). The verifier is
-//     specific to this circuit — any change to the circuit requires
-//     regenerating the verifier contract.
+//     specific to this circuit — changing the NUMBER of public inputs or
+//     tiers requires regenerating the verifier. Changing the VALUES of
+//     schedule thresholds/slots does NOT require a new verifier.
 //
 //  6. Proof size: UltraHonk proofs are ~2-4 KB. Verification gas cost on
 //     L1 is ~250-350k gas. This is a one-time cost per withdrawal.

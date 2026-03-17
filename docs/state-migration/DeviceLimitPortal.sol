@@ -48,7 +48,7 @@ contract DeviceLimitPortal {
     error WindowLimitExceeded();
     error LifetimeLimitExceeded();
     error InvalidZkProof();
-    error SlotLimitExceeded();
+
     error NullifierAlreadyUsed();
 
     // ═══════════════════════════════════════════════════════════════════
@@ -103,11 +103,24 @@ contract DeviceLimitPortal {
     /// @notice Rolling window duration in seconds (e.g. 30 days).
     uint64 public windowDuration;
 
-    // --- Variant B limits ---
+    // --- Variant B+ global config (passed as public inputs to the ZK circuit) ---
 
-    /// @notice Max amount per withdrawal slot (e.g. 2000e6 for 2000 USDC).
-    ///         Lifetime limit = MAX_SLOTS × perSlotLimit (enforced in ZK circuit).
-    uint256 public perSlotLimit;
+    /// @notice Max amount per withdrawal (e.g. 2000e6 for 2000 USDC).
+    uint256 public perWithdrawLimit;
+
+    /// @notice Lifetime slot cap per user (e.g. 25).
+    uint64 public maxSlots;
+
+    /// @notice Number of schedule tiers. Fixed at 4 (must match circuit's SCHEDULE_TIERS).
+    uint256 public constant SCHEDULE_TIERS = 4;
+
+    /// @notice Elapsed-time thresholds (seconds) for progressive slot unlocking.
+    ///         e.g. [0, 2592000, 7776000, 15552000] = [0, 30d, 90d, 180d]
+    uint64[SCHEDULE_TIERS] public scheduleThresholds;
+
+    /// @notice Cumulative slots unlocked per tier.
+    ///         e.g. [3, 6, 13, 25]
+    uint64[SCHEDULE_TIERS] public scheduleSlots;
 
     // ═══════════════════════════════════════════════════════════════════
     //  State — Variant A (simple mapping)
@@ -151,9 +164,15 @@ contract DeviceLimitPortal {
         bytes32 _l2Bridge,
         address _admin,
         address _verifier,
+        // Variant A config
         uint256 _perKeyWindowLimit,
         uint256 _perKeyLifetimeLimit,
-        uint64 _windowDuration
+        uint64 _windowDuration,
+        // Variant B+ config
+        uint256 _perWithdrawLimit,
+        uint64 _maxSlots,
+        uint64[SCHEDULE_TIERS] calldata _scheduleThresholds,
+        uint64[SCHEDULE_TIERS] calldata _scheduleSlots
     ) external {
         if (initialized) revert AlreadyInitialized();
 
@@ -162,9 +181,18 @@ contract DeviceLimitPortal {
         l2Bridge = _l2Bridge;
         admin = _admin;
         verifier = IHonkVerifier(_verifier);
+
+        // Variant A
         perKeyWindowLimit = _perKeyWindowLimit;
         perKeyLifetimeLimit = _perKeyLifetimeLimit;
         windowDuration = _windowDuration;
+
+        // Variant B+
+        perWithdrawLimit = _perWithdrawLimit;
+        maxSlots = _maxSlots;
+        scheduleThresholds = _scheduleThresholds;
+        scheduleSlots = _scheduleSlots;
+
         initialized = true;
 
         _refreshRollupAddresses();
@@ -179,7 +207,8 @@ contract DeviceLimitPortal {
         admin = _newAdmin;
     }
 
-    function setLimits(
+    /// @notice Update Variant A limits.
+    function setLimitsA(
         uint256 _windowLimit,
         uint256 _lifetimeLimit,
         uint64 _windowDuration
@@ -188,6 +217,21 @@ contract DeviceLimitPortal {
         perKeyLifetimeLimit = _lifetimeLimit;
         windowDuration = _windowDuration;
         emit LimitsUpdated(_windowLimit, _lifetimeLimit, _windowDuration);
+    }
+
+    /// @notice Update Variant B+ schedule config.
+    ///         Consider adding a timelock to prevent a compromised admin
+    ///         from silently weakening limits.
+    function setScheduleB(
+        uint256 _perWithdrawLimit,
+        uint64 _maxSlots,
+        uint64[SCHEDULE_TIERS] calldata _scheduleThresholds,
+        uint64[SCHEDULE_TIERS] calldata _scheduleSlots
+    ) external onlyAdmin {
+        perWithdrawLimit = _perWithdrawLimit;
+        maxSlots = _maxSlots;
+        scheduleThresholds = _scheduleThresholds;
+        scheduleSlots = _scheduleSlots;
     }
 
     // ═══════════════════════════════════════════════════════════════════
@@ -369,61 +413,41 @@ contract DeviceLimitPortal {
     /**
      * @notice Withdraw with privacy-preserving registration proof.
      *
-     * @dev In this variant, the portal never sees the tpk_m or its hash.
-     *   Instead, the ZK proof demonstrates:
+     * @dev The portal never sees the tpk_m or its hash. All limit enforcement
+     *   happens inside the ZK circuit. The portal only checks: nullifier not
+     *   spent, proof valid against public inputs, Outbox message consumed.
      *
-     *   Public inputs:
-     *     [0] registeredRoot   — the current Merkle root of registered keys
-     *     [1] contentHash      — binds to this specific L2→L1 exit message
-     *     [2] nullifier        — prevents double-use of each withdrawal "slot"
-     *     [3] slotAmount       — the fixed amount for this slot (or claimed amount)
+     *   Public inputs (must match withdrawal_circuit_v2.nr's main() exactly):
+     *     [0]  registeredRoot
+     *     [1]  nullifier
+     *     [2]  contentHash
+     *     [3]  amount
+     *     [4]  currentTimestamp
+     *     [5]  perWithdrawLimit
+     *     [6]  maxSlots
+     *     [7]  scheduleThresholds[0]
+     *     [8]  scheduleThresholds[1]
+     *     [9]  scheduleThresholds[2]
+     *     [10] scheduleThresholds[3]
+     *     [11] scheduleSlots[0]
+     *     [12] scheduleSlots[1]
+     *     [13] scheduleSlots[2]
+     *     [14] scheduleSlots[3]
      *
-     *   Private inputs (all hidden from L1):
-     *     - tpkmSecret
-     *     - tpkmHash (leaf in the Merkle tree)
-     *     - Merkle path proving tpkmHash ∈ registeredRoot
-     *     - slotIndex (0, 1, 2, ... up to MAX_SLOTS)
-     *     - aztecAddress (derived from same tpk_m — binding is inherent)
-     *
-     *   The circuit proves:
-     *     1. H(pubkey(tpkmSecret)) == tpkmHash
-     *     2. tpkmHash is a leaf in the tree with root == registeredRoot
-     *     3. nullifier == poseidon2(tpkmSecret, slotIndex)
-     *     4. slotIndex < MAX_SLOTS (enforces lifetime limit as MAX_SLOTS × slotAmount)
-     *     5. contentHash matches an exit from the Aztec address tied to tpkmSecret
-     *
-     *   Withdrawal limit model:
-     *     Instead of tracking cumulative amounts, each registered key gets MAX_SLOTS
-     *     withdrawal "slots." Each slot allows withdrawing up to `perSlotLimit`.
-     *     Consuming a slot burns a nullifier. Once all slots are used, the key is exhausted.
-     *
-     *     Example: MAX_SLOTS = 25, perSlotLimit = 2000 USDC → lifetime limit = $50,000
-     *
-     *     This is less flexible than Variant A's rolling window, but it achieves limit
-     *     enforcement without the portal ever learning which key is withdrawing.
-     *
-     *   Privacy properties:
-     *     - The portal sees: a valid proof, a Merkle root, a nullifier, and an amount.
-     *     - The portal does NOT see: which key, which user, any link between withdrawals
-     *       from the same key (nullifiers are unlinkable without the private key).
-     *     - An observer can count total withdrawals and amounts, but cannot attribute
-     *       them to specific registered keys.
-     *
-     *   Tradeoff vs Variant A:
-     *     - Pro: Full privacy — tpk_m never touches L1 state or calldata.
-     *     - Con: Fixed slot model instead of flexible rolling window.
-     *     - Con: Larger ZK circuit (Merkle proof + nullifier derivation + key derivation).
-     *     - Con: Cannot revoke a specific key on-chain (portal doesn't know which key
-     *       a nullifier belongs to). Revocation requires updating the Merkle root to a
-     *       new tree excluding the revoked key — expensive for large trees.
+     *   The circuit proves (user never reveals identity):
+     *     1. Ownership of a tpk_m registered in the Merkle tree
+     *     2. Nullifier is correctly derived from (tpk_m_secret, slotIndex)
+     *     3. slotIndex < maxSlots
+     *     4. slotIndex < unlocked slots based on schedule + registration time
+     *     5. amount <= perWithdrawLimit
      *
      * @param _recipient        L1 address to receive tokens
-     * @param _amount           Amount to withdraw (must be <= perSlotLimit)
+     * @param _amount           Amount to withdraw
      * @param _withCaller       Whether to bind msg.sender as expected L1 caller
      * @param _checkpointNumber L2 checkpoint containing the exit message
      * @param _leafIndex        Message leaf index in outbox tree
      * @param _path             Merkle proof for the outbox message
-     * @param _nullifier        Nullifier = poseidon2(tpkmSecret, slotIndex)
+     * @param _nullifier        Nullifier = poseidon2(tpk_m_secret, slotIndex)
      * @param _proof            UltraHonk proof bytes
      */
     function withdrawB(
@@ -438,15 +462,10 @@ contract DeviceLimitPortal {
     ) external {
         if (!initialized) revert NotInitialized();
 
-        // --- 1. Check nullifier (replay protection + limit enforcement) ---
+        // --- 1. Check nullifier not already spent ---
         if (usedNullifiers[_nullifier]) revert NullifierAlreadyUsed();
 
-        // --- 2. Check amount is within per-slot limit ---
-        //     (The ZK circuit also enforces slotIndex < MAX_SLOTS, so total lifetime
-        //      withdrawal is bounded by MAX_SLOTS × perSlotLimit.)
-        if (_amount > perSlotLimit) revert SlotLimitExceeded();
-
-        // --- 3. Build and consume L2→L1 message ---
+        // --- 2. Build and consume L2→L1 message ---
         bytes32 contentHash = _sha256ToField(
             abi.encodeWithSignature(
                 "withdraw(address,uint256,address)",
@@ -467,23 +486,34 @@ contract DeviceLimitPortal {
             _path
         );
 
-        // --- 4. Verify ZK proof ---
+        // --- 3. Verify ZK proof ---
         //
-        // Public inputs:
-        //   [0] = registeredRoot  (current Merkle root — proves key is registered)
-        //   [1] = contentHash     (binds proof to this withdrawal's L2→L1 message)
-        //   [2] = nullifier       (prevents slot reuse, unlinkable without private key)
-        //   [3] = amount as field (circuit checks amount <= perSlotLimit)
+        // Public inputs match withdrawal_circuit_v2.nr main() signature.
+        // The circuit enforces all limit checks (amount, slot bounds,
+        // time-gating). The portal just passes the current config values
+        // as public inputs so the verifier can confirm the proof was
+        // generated against the correct schedule.
         //
-        bytes32[] memory publicInputs = new bytes32[](4);
-        publicInputs[0] = registeredRoot;
-        publicInputs[1] = contentHash;
-        publicInputs[2] = _nullifier;
-        publicInputs[3] = bytes32(_amount);
+        bytes32[] memory pi = new bytes32[](15);
+        pi[0]  = registeredRoot;
+        pi[1]  = _nullifier;
+        pi[2]  = contentHash;
+        pi[3]  = bytes32(_amount);
+        pi[4]  = bytes32(uint256(block.timestamp));
+        pi[5]  = bytes32(perWithdrawLimit);
+        pi[6]  = bytes32(uint256(maxSlots));
+        pi[7]  = bytes32(uint256(scheduleThresholds[0]));
+        pi[8]  = bytes32(uint256(scheduleThresholds[1]));
+        pi[9]  = bytes32(uint256(scheduleThresholds[2]));
+        pi[10] = bytes32(uint256(scheduleThresholds[3]));
+        pi[11] = bytes32(uint256(scheduleSlots[0]));
+        pi[12] = bytes32(uint256(scheduleSlots[1]));
+        pi[13] = bytes32(uint256(scheduleSlots[2]));
+        pi[14] = bytes32(uint256(scheduleSlots[3]));
 
-        if (!verifier.verify(_proof, publicInputs)) revert InvalidZkProof();
+        if (!verifier.verify(_proof, pi)) revert InvalidZkProof();
 
-        // --- 5. Burn nullifier + transfer ---
+        // --- 4. Burn nullifier + transfer ---
         usedNullifiers[_nullifier] = true;
         underlying.safeTransfer(_recipient, _amount);
         emit WithdrawFromAztec(_recipient, _amount);
