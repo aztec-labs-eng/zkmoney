@@ -14,13 +14,12 @@ Last updated: 2026-03-17
 - [1. Motivation](#1-motivation)
 - [2. Apple DeviceCheck primer](#2-apple-devicecheck-primer)
 - [3. Apple App Attest primer](#3-apple-app-attest-primer)
-- [4. Key hierarchy](#4-key-hierarchy)
-- [5. Registration flow](#5-registration-flow)
-- [6. L1 portal changes](#6-l1-portal-changes)
-- [7. Withdrawal flow](#7-withdrawal-flow)
-- [8. Phone loss and recovery](#8-phone-loss-and-recovery)
-- [9. Global reset via DeviceCheck timestamp](#9-global-reset-via-devicecheck-timestamp)
-- [10. What gets removed (vs attested ledger design)](#10-what-gets-removed-vs-attested-ledger-design)
+- [4. Registration flow](#4-registration-flow)
+- [5. L1 portal changes](#5-l1-portal-changes)
+- [6. Withdrawal flow](#6-withdrawal-flow)
+- [7. Phone loss and recovery](#7-phone-loss-and-recovery)
+- [8. Global reset via DeviceCheck timestamp](#8-global-reset-via-devicecheck-timestamp)
+- [9. What gets removed (vs attested ledger design)](#9-what-gets-removed-vs-attested-ledger-design)
 
 ### Part II — Discussion & Open Questions
 
@@ -29,7 +28,7 @@ Last updated: 2026-03-17
 - [14. Mitigating device farming](#14-mitigating-device-farming)
 - [15. Server as trust bottleneck](#15-server-as-trust-bottleneck)
 - [16. `tpk_m` privacy on L1](#16-tpk_m-privacy-on-l1)
-- [17. Variant B+ — Progressive slots with full privacy (alternative)](#17-variant-b--progressive-slots-with-full-privacy-alternative)
+- [17. Variant B+ — Progressive slots with full privacy](#17-variant-b--progressive-slots-with-full-privacy)
 - [18. Withdrawal limit exhaustion](#18-withdrawal-limit-exhaustion)
 - [19. Jailbreak and DeviceCheck bypass risks](#19-jailbreak-and-devicecheck-bypass-risks)
 - [20. Android](#20-android)
@@ -137,26 +136,7 @@ per-transfer or per-withdrawal.
 
 ---
 
-## 4. Key hierarchy
-
-```
-Master Secret Key (stored in Apple Keychain, recoverable via iCloud/seed)
-  └── Aztec key set
-        ├── tpk_m (master tagging public key) ← reused as withdrawal registration key
-        ├── ivsk, ovsk, tsk, ...
-        └── Aztec address (derived from protocol keys including tpk_m)
-```
-
-**We reuse `tpk_m` (the master tagging public key) as the per-device registration identifier.** The
-Aztec protocol does not currently use `tpk_m` for anything, so we repurpose it as the key registered
-on the L1 portal for withdrawal authorization. No additional key derivation is needed.
-
-Since `tpk_m` is a Grumpkin point (BN254-native), the ZK proof of knowledge at withdrawal time is
-cheap — simple Poseidon2 hash + scalar multiplication, no expensive non-native arithmetic.
-
----
-
-## 5. Registration flow
+## 4. Registration flow
 
 ```
 ┌──────────┐     ┌──────────┐     ┌───────────────┐     ┌──────────┐
@@ -211,8 +191,7 @@ cheap — simple Poseidon2 hash + scalar multiplication, no expensive non-native
    credential cert → SE public key). Confirms bundle ID matches ours.
 6. Server verifies the assertion signature over the payload using the attested SE key.
 7. Server queries Apple DeviceCheck for bit0.
-8. If bit0 is already true, this device has previously registered. Reject. (See §9 for the
-   revocation/re-registration path.)
+8. If bit0 is already true, this device has previously registered. Reject.
 9. If tpk_m is already in the server's DB (e.g., user recovered master key on a new device
    after the old one was wiped), the key is already registered on-chain. Return success without
    re-registering.
@@ -224,7 +203,7 @@ cheap — simple Poseidon2 hash + scalar multiplication, no expensive non-native
 
 ---
 
-## 6. L1 portal changes
+## 5. L1 portal changes
 
 Compared to the attested portal design (`AttestedPortal.sol`), the portal is significantly simpler:
 
@@ -292,7 +271,7 @@ Unchanged — stealth addresses, storage proofs, sweep bots, same as current des
 
 ---
 
-## 7. Withdrawal flow
+## 6. Withdrawal flow
 
 ```
 ┌──────────┐                    ┌──────────┐     ┌──────────┐
@@ -329,7 +308,7 @@ ownership of the registered tpk_m without revealing it.
 
 ---
 
-## 8. Phone loss and recovery
+## 7. Phone loss and recovery
 
 | Scenario                       | What happens                                                                                                                                                      |
 | ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -342,7 +321,7 @@ detects the tpk_m is already registered and returns success without re-signing.
 
 ---
 
-## 9. Global reset via DeviceCheck timestamp
+## 8. Global reset via DeviceCheck timestamp
 
 Apple's DeviceCheck query returns a `last_update_time` with each bit query. If we ever need to do a
 global reset (e.g., migration to a new system, critical bug in registration logic):
@@ -359,7 +338,7 @@ This gives us an escape hatch without needing a new Apple developer account. The
 
 ---
 
-## 10. What gets removed (vs attested ledger design)
+## 9. What gets removed (vs attested ledger design)
 
 ### Removed entirely
 
@@ -605,23 +584,28 @@ unrelated addresses.
 without the private key. An observer sees N withdrawals but cannot tell if they came from 1 user or
 N users.
 
-### Decision: Variant A for v1, but Variant B+ may change the calculus
+### Two options under consideration
 
-For v1, **Variant A is the baseline path**:
+**Variant A** (simple mapping):
 
-- Simple `mapping(tpkmHash => Registration)` with rolling window + lifetime limits
-- Easy revocation (admin flips `active` flag)
+- `mapping(tpkmHash => Registration)` with rolling window + lifetime limits
 - Simpler ZK circuit (no Merkle membership proof needed)
 - `tpkmHash` as public input to the withdrawal proof
-- Accept the cross-withdrawal linkability for now
+- Accepts cross-withdrawal linkability
 
-However, **Variant B+ (§17)** proposes moving limit enforcement entirely into the ZK circuit using
-progressive time-gated slots. This eliminates cross-withdrawal linkability while preserving
-anti-farming properties — potentially making it viable for v1 if circuit costs are acceptable.
+**Variant B+** (progressive slots with full privacy — see §17):
+
+- All limit enforcement in the ZK circuit, no per-user state on-chain
+- Portal only stores Merkle root + spent nullifiers
+- Fully unlinkable withdrawals
+- Progressive time-gated slot unlocking (same anti-farming properties)
+
+Both are viable. The choice depends on how much cross-withdrawal privacy matters vs circuit
+complexity budget. See §17 for the full Variant B+ design.
 
 ---
 
-## 17. Variant B+ — Progressive slots with full privacy (alternative)
+## 17. Variant B+ — Progressive slots with full privacy
 
 ### The core idea
 
@@ -629,9 +613,8 @@ Instead of tracking per-user withdrawal totals on-chain (which requires exposing
 **all limit enforcement into the ZK circuit**. The portal stores no per-user state at all — just a
 Merkle root of registered users and a set of spent nullifiers.
 
-This is a potential game-changer: it achieves the anti-farming properties of rolling windows (time-
-gated extraction) with the full privacy of Variant B (unlinkable withdrawals), without the inflexible
-fixed-amount-per-slot constraint.
+This achieves the anti-farming properties of rolling windows (time-gated extraction) with full
+privacy (unlinkable withdrawals).
 
 ### How it works
 
@@ -767,23 +750,25 @@ cannot selectively block a compromised key. Options:
 
 3. **Accept the capped risk**: A compromised key can drain at most `unlocked_slots × per_slot_limit`.
    For a recently registered key that's only $6k. For a 6-month-old key it's $50k. This may be
-   acceptable given that compromise is rare and the support/revocation flow (§9) adds friction.
+   acceptable given that compromise is rare and the slots cap the damage.
 
 > **Recommendation**: Option 1 (blocklist tree) is likely the best balance. It adds moderate circuit
 > complexity but keeps revocation cheap on-chain (just an append).
 
-### When to choose Variant B+ over Variant A
+### Decision factors
 
-Variant B+ should be preferred if:
+| Factor                         | Favors A | Favors B+ |
+| ------------------------------ | -------- | --------- |
+| Cross-withdrawal privacy       |          | x         |
+| Simpler portal contract        | x        |           |
+| Simpler ZK circuit             | x        |           |
+| Flexible limit model (rolling) | x        |           |
+| No per-user on-chain state     |          | x         |
+| Lower L1 gas per withdrawal    |          | x (nullifier write only) |
 
-- Cross-withdrawal privacy is important to the product (users splitting exits across L1 addresses)
-- The one-time slot model is acceptable for normal usage patterns
-- The circuit overhead is within proving time budget (estimated: ~200-300k additional constraints
-  for Merkle proof + time logic over Variant A)
-
-The slot model is less flexible than rolling windows, but for a wallet where most users withdraw
-infrequently, 25 lifetime slots at $2k each ($50k total) is ample. Power users who need more can
-register additional devices (intentional multi-device) or request limit increases through the server.
+For either variant, 25 lifetime slots at $2k each ($50k total) is ample for most users. Power users
+who need more can register additional devices (intentional multi-device) or request limit increases
+through the server.
 
 ---
 
