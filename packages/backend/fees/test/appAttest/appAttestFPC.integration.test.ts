@@ -365,8 +365,8 @@ describe("AppAttestFPC Integration Test", () => {
       Fr.ZERO, // cert_chain_vkey_hash (not used in backend-based sponsor flow)
     )
 
-    const contract = await deployment.send(deployOptions)
-    fpcAddress = contract.address
+    const deployResult = await deployment.send(deployOptions)
+    fpcAddress = deployResult.contract.address
 
     console.log("ObsidionFPC deployed at:", fpcAddress.toString())
 
@@ -401,7 +401,6 @@ describe("AppAttestFPC Integration Test", () => {
 
       await waitForL1ToL2MessageReady(wallet.node, Fr.fromHexString(result.messageHash), {
         timeoutSeconds: 120,
-        forPublicConsumption: true,
       })
 
       const claim = await feeJuiceContract.methods
@@ -468,7 +467,7 @@ describe("AppAttestFPC Integration Test", () => {
 
       await profileInteraction(interaction, sendOptions)
       const tx = await interaction.send(sendOptions)
-      console.log("tx fee:", tx.transactionFee)
+      console.log("tx fee:", tx.receipt.transactionFee)
 
       const balance = await tokenContract.methods
         .balance_of_private(deployerAccount.getAddress())

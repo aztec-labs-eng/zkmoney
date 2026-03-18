@@ -323,7 +323,7 @@ export class ObsidionWallet extends BaseWallet {
       simulatePublic: true,
       skipTxValidation: true,
       skipFeeEnforcement: true,
-      scopes: this.scopesFor(opts.from),
+      scopes: this.scopesFrom(opts.from),
     })
   }
 
