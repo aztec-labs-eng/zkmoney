@@ -8,25 +8,30 @@ use crate::utils::{find_subarray_index, get_array_slice, unsafe_get_asn1_element
 use constants::{AAGUID_DEVELOPMENT, AAGUID_PRODUCTION, OID_APPLE_NONCE_ID};
 use crate::cert_chain::get_client_data_hash;
 
-/// Extract the 32-byte nonce from Apple's App Attest certificate extension.
+/// Extract the 32-byte nonce from Apple's App Attest certificate extension
 /// OID: 1.2.840.113635.100.8.2
+/// The nonce is stored in an ASN.1 OCTET STRING within the extension
 pub fn get_nonce_from_credential_tbs<let TBS_MAX_LEN: u32>(tbs: [u8; TBS_MAX_LEN]) -> [u8; 32] {
+    // Find Apple App Attest nonce extension OID in the TBS certificate
     let oid_offset = find_subarray_index(OID_APPLE_NONCE_ID, tbs);
     assert(oid_offset < TBS_MAX_LEN, "Nonce OID not found in credential certificate");
-
+    // Look for OCTET STRING tag (04 20) within the next 10 bytes
     let NONCE_SEARCH_DISTANCE = 10;
-    let mut nonce_offset = TBS_MAX_LEN;
+    // We need to scan forward from the OID position to find the nonce
+    let mut nonce_offset = TBS_MAX_LEN; // Default to not found
     let mut found = false;
+    // Search for the OCTET STRING pattern (04 20) which indicates 32 bytes follow
     for i in 0..NONCE_SEARCH_DISTANCE {
         if (tbs[oid_offset + 11 + i] == 0x04) & (tbs[oid_offset + 11 + i + 1] == 0x20) & !found {
-            nonce_offset = oid_offset + 11 + i + 2;
+            nonce_offset = oid_offset + 11 + i + 2; // Skip the OCTET STRING tag and length
             found = true;
         }
     }
+    // Ensure we found the nonce
     assert(nonce_offset < TBS_MAX_LEN, "Nonce not found in credential certificate");
     assert(found, "Nonce not found in credential certificate");
-
-    let mut nonce: [u8; 32] = [0u8; 32];
+    // Extract the 32-byte nonce
+    let mut nonce = [0u8; 32];
     for i in 0..32 {
         nonce[i] = tbs[nonce_offset + i];
     }

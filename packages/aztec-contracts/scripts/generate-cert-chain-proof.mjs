@@ -9,11 +9,12 @@
  *   - app_attest_chain:          Full circuit (all steps, ~300k)
  *
  * Usage:
- *   node scripts/generate-cert-chain-proof.mjs                # run all sub-circuits
- *   node scripts/generate-cert-chain-proof.mjs nonce           # run only nonce sub-circuit
- *   node scripts/generate-cert-chain-proof.mjs key_derivation  # run only key_derivation
- *   node scripts/generate-cert-chain-proof.mjs cert_verify     # run only cert_verify
- *   node scripts/generate-cert-chain-proof.mjs full            # run the full circuit
+ *   node scripts/generate-cert-chain-proof.mjs                       # execute all sub-circuits
+ *   node scripts/generate-cert-chain-proof.mjs nonce                  # execute only nonce
+ *   node scripts/generate-cert-chain-proof.mjs key_derivation         # execute only key_derivation
+ *   node scripts/generate-cert-chain-proof.mjs cert_verify            # execute only cert_verify
+ *   node scripts/generate-cert-chain-proof.mjs full                   # execute the full circuit
+ *   node scripts/generate-cert-chain-proof.mjs key_derivation --prove # + generate & verify proof via bb
  */
 
 import { readFileSync, writeFileSync, existsSync } from "fs"
@@ -100,12 +101,13 @@ const SUB_CIRCUITS = {
 }
 
 /**
- * Write Prover.toml and run nargo execute for a single sub-circuit.
- * Returns { success, compiled, error }.
+ * Write Prover.toml and run nargo compile + execute + bb prove for a sub-circuit.
+ * Returns { success, compiled, executed, proved, error }.
  */
-function runSubCircuit(key, fixture) {
+function runSubCircuit(key, fixture, { prove = false } = {}) {
   const circuit = SUB_CIRCUITS[key]
   const circuitDir = join(circuitsDir, circuit.name)
+  const targetDir = join(circuitDir, "target")
 
   console.log(`\n${"=".repeat(60)}`)
   console.log(`Sub-circuit: ${circuit.name}`)
@@ -129,10 +131,10 @@ function runSubCircuit(key, fixture) {
     console.log(`Compile succeeded for ${circuit.name}`)
   } catch (error) {
     console.error(`\nCompile FAILED for ${circuit.name} (may be OOM)`)
-    return { success: false, compiled: false, error: "compile" }
+    return { success: false, compiled: false, executed: false, proved: false, error: "compile" }
   }
 
-  // Try nargo execute
+  // Try nargo execute (witness generation)
   console.log(`\nExecuting ${circuit.name}...`)
   try {
     execSync("nargo execute", {
@@ -141,11 +143,63 @@ function runSubCircuit(key, fixture) {
       timeout: 600_000, // 10 minutes
     })
     console.log(`Execute succeeded for ${circuit.name}! Witness is valid.`)
-    return { success: true, compiled: true, error: null }
   } catch (error) {
     console.error(`\nExecute FAILED for ${circuit.name}`)
-    return { success: false, compiled: true, error: "execute" }
+    return { success: false, compiled: true, executed: false, proved: false, error: "execute" }
   }
+
+  if (!prove) {
+    return { success: true, compiled: true, executed: true, proved: false, error: null }
+  }
+
+  // Generate proof via bb (barretenberg)
+  const bytecodeFile = join(targetDir, `${circuit.name}.json`)
+  const witnessFile = join(targetDir, `${circuit.name}.gz`)
+  const proofFile = join(targetDir, "proof")
+  const vkFile = join(targetDir, "vk")
+
+  // Step 1: Write verification key (needed by prove)
+  console.log(`\nWriting VK for ${circuit.name}...`)
+  try {
+    execSync(
+      `bb write_vk -b "${bytecodeFile}" -o "${vkFile}"`,
+      { cwd: circuitDir, stdio: "inherit", timeout: 600_000 },
+    )
+    console.log(`VK written: ${vkFile}`)
+  } catch (error) {
+    console.error(`\nWrite VK FAILED for ${circuit.name}`)
+    return { success: false, compiled: true, executed: true, proved: false, error: "write_vk" }
+  }
+
+  // Step 2: Generate proof (JSON format for readability)
+  console.log(`\nProving ${circuit.name} via bb...`)
+  try {
+    execSync(
+      `bb prove -b "${bytecodeFile}" -w "${witnessFile}" -k "${vkFile}" -o "${proofFile}" --output_format json`,
+      { cwd: circuitDir, stdio: "inherit", timeout: 600_000 },
+    )
+    console.log(`Proof generated: ${proofFile}`)
+  } catch (error) {
+    console.error(`\nProve FAILED for ${circuit.name}`)
+    return { success: false, compiled: true, executed: true, proved: false, error: "prove" }
+  }
+
+  // Step 3: Verify proof
+  // JSON output: target/proof/proof.json, target/proof/public_inputs.json
+  // VK output: target/vk/vk
+  console.log(`\nVerifying ${circuit.name} proof...`)
+  try {
+    execSync(
+      `bb verify -k "${vkFile}/vk" -p "${proofFile}/proof.json" -i "${proofFile}/public_inputs.json"`,
+      { cwd: circuitDir, stdio: "inherit", timeout: 600_000 },
+    )
+    console.log(`Proof verified for ${circuit.name}!`)
+  } catch (error) {
+    console.error(`\nVerify FAILED for ${circuit.name}`)
+    return { success: false, compiled: true, executed: true, proved: true, error: "verify" }
+  }
+
+  return { success: true, compiled: true, executed: true, proved: true, error: null }
 }
 
 function main() {
@@ -160,14 +214,16 @@ function main() {
   console.log(`Reading fixture: ${fixturePath}`)
   const fixture = JSON.parse(readFileSync(fixturePath, "utf-8"))
 
-  // Determine which circuits to run
-  const arg = process.argv[2]
+  // Parse args: [circuit_name] [--prove]
+  const args = process.argv.slice(2)
+  const prove = args.includes("--prove")
+  const circuitArg = args.find((a) => !a.startsWith("--"))
   let circuitKeys
 
-  if (arg && SUB_CIRCUITS[arg]) {
-    circuitKeys = [arg]
-  } else if (arg) {
-    console.error(`Unknown circuit: ${arg}`)
+  if (circuitArg && SUB_CIRCUITS[circuitArg]) {
+    circuitKeys = [circuitArg]
+  } else if (circuitArg) {
+    console.error(`Unknown circuit: ${circuitArg}`)
     console.error(`Available: ${Object.keys(SUB_CIRCUITS).join(", ")}`)
     process.exit(1)
   } else {
@@ -175,10 +231,16 @@ function main() {
     circuitKeys = ["nonce", "key_derivation", "cert_verify"]
   }
 
+  if (prove) {
+    console.log("Mode: compile + execute + prove (bb)")
+  } else {
+    console.log("Mode: compile + execute only (use --prove to generate proofs)")
+  }
+
   // Run each circuit and collect results
   const results = {}
   for (const key of circuitKeys) {
-    results[key] = runSubCircuit(key, fixture)
+    results[key] = runSubCircuit(key, fixture, { prove })
   }
 
   // Summary
@@ -187,11 +249,12 @@ function main() {
   console.log("=".repeat(60))
   for (const [key, result] of Object.entries(results)) {
     const circuit = SUB_CIRCUITS[key]
-    const status = result.success
-      ? "PASS"
-      : result.compiled
-        ? "FAIL (execute)"
-        : "FAIL (compile/OOM)"
+    let status
+    if (result.success) {
+      status = prove ? "PASS (proved + verified)" : "PASS (witness)"
+    } else {
+      status = `FAIL (${result.error})`
+    }
     console.log(`  ${circuit.name}: ${status}`)
   }
 

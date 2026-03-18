@@ -84,7 +84,7 @@ fn main(
     assert(auth_data_valid, "Auth data and client data verification failed");
 
     // // Step 5: Verify P-256 public key is in the credential TBS
-    // verify_ecdsa_pubkey_in_tbs(credential_pk_x, credential_pk_y, credential_tbs);
+    verify_ecdsa_pubkey_in_tbs(credential_pk_x, credential_pk_y, credential_tbs);
 
     // // Step 6-7: Derive Grumpkin key from P-256 key pair
     let (grumpkin_pk_x, grumpkin_pk_y, _sk_grumpkin) = derive_grumpkin_key(

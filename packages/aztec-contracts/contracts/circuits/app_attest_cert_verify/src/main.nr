@@ -26,7 +26,7 @@ fn main(
     intermediate_sig: [u8; 96],
     credential_tbs: [u8; CREDENTIAL_TBS_MAX_LEN],
     credential_sig: [u8; 96],
-) -> pub bool {
+) {
     // Step 1: Verify intermediate certificate (root -> intermediate, P-384/SHA-384)
     let intermediate_valid = verify_intermediate_certificate(
         apple_root_key_x,
@@ -46,6 +46,4 @@ fn main(
         credential_sig,
     );
     assert(credential_valid, "Credential certificate verification failed");
-
-    true
 }
