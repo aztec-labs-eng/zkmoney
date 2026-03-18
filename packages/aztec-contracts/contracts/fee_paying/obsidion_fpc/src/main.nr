@@ -83,7 +83,7 @@ pub contract ObsidionFPC {
         max_fee: u128,
         nonce: Field,
         signature: [u8; 64],
-        valid_until: u64,
+        date: u64,
         tx_index: u16,
         user_id_hash: Field,
     ) {
@@ -106,11 +106,11 @@ pub contract ObsidionFPC {
         };
 
         // Verify the backend's Schnorr approval using the function selector as domain separator
-        verify_app_attest_approval(operator_pubkey, signature, valid_until, tx_index, user_id_hash, tpk_m_hash, SPONSOR_SELECTOR);
+        verify_app_attest_approval(operator_pubkey, signature, date, tx_index, user_id_hash, tpk_m_hash, SPONSOR_SELECTOR);
 
         // Compute nullifier from approval fields using the same selector as domain separator
         let nullifier = poseidon2_hash_with_separator(
-            [valid_until as Field, tx_index as Field, user_id_hash, tpk_m_hash],
+            [date as Field, tx_index as Field, user_id_hash, tpk_m_hash],
             SPONSOR_SELECTOR,
         );
         self.context.push_nullifier(nullifier);
@@ -155,7 +155,7 @@ pub contract ObsidionFPC {
         grumpkin_pk_y: Field,
         // Layer 2: Schnorr sig from derived Grumpkin key (per-tx)
         signature: [u8; 64],
-        valid_until: u64,
+        date: u64,
         tx_index: u16,
         user_id_hash: Field,
     ) {
@@ -200,7 +200,7 @@ pub contract ObsidionFPC {
         verify_app_attest_approval(
             derived_pubkey,
             signature,
-            valid_until,
+            date,
             tx_index,
             user_id_hash,
             tpk_m_hash,
@@ -209,7 +209,7 @@ pub contract ObsidionFPC {
 
         // 6. Compute and push nullifier to prevent replay
         let nullifier = poseidon2_hash_with_separator(
-            [valid_until as Field, tx_index as Field, user_id_hash, tpk_m_hash],
+            [date as Field, tx_index as Field, user_id_hash, tpk_m_hash],
             SPONSOR_ZK_SELECTOR,
         );
         self.context.push_nullifier(nullifier);

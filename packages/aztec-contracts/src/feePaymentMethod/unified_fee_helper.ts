@@ -10,7 +10,7 @@ import { ZKAppAttestFeePaymentMethod } from "./zk_app_attest_fee_payment_method.
 interface SponsorFlowResponse {
   flow: "sponsor"
   signature: string
-  validUntil: number
+  date: number
   txIndex: number
   userIdHash: string
   maxFee: string
@@ -28,7 +28,7 @@ interface SponsorZKFlowResponse {
   grumpkinPkY: string
   /** 64-byte Schnorr signature (base64). */
   signature: string
-  validUntil: number
+  date: number
   txIndex: number
   userIdHash: string
   maxFee: string
@@ -73,7 +73,7 @@ export function createPaymentMethodFromResponse(
       fpcAddress,
       gasSettings,
       signatureBytes,
-      response.validUntil,
+      response.date,
       response.txIndex,
       userIdHash,
       maxFee,
@@ -96,7 +96,7 @@ export function createPaymentMethodFromResponse(
       grumpkinPkX,
       grumpkinPkY,
       signatureBytes,
-      response.validUntil,
+      response.date,
       response.txIndex,
       userIdHash,
       maxFee,

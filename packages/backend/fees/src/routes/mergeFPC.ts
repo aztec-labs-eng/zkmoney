@@ -38,7 +38,7 @@ export function createMergeFPCRouter(service: MergeFPCService): Router {
         tpkMHash,
         request.p256Signature,
         BigInt(request.gasEstimate),
-        request.validUntil,
+        request.date,
       )
 
       return res.json(result)

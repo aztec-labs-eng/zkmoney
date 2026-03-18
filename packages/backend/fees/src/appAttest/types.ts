@@ -10,8 +10,8 @@ export interface ApproveRequest {
   tpkMHash: string
   /** Hex-encoded P256 signature (64 bytes r||s) */
   p256Signature: string
-  /** Unix timestamp (seconds) when the approval expires (optional, server computes default) */
-  validUntil?: number
+  /** YYYYMMDD integer for the UTC date (optional, server computes default) */
+  date?: number
 }
 
 /**
@@ -20,8 +20,8 @@ export interface ApproveRequest {
 export interface ApproveResponse {
   /** Base64-encoded 64-byte Schnorr signature */
   signature: string
-  /** Unix timestamp (seconds) when the approval expires */
-  validUntil: number
+  /** YYYYMMDD integer for the UTC date */
+  date: number
   /** 0-based transaction index within daily window */
   txIndex: number
   /** Hex-encoded user ID hash */

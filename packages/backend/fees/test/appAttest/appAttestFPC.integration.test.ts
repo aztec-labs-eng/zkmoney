@@ -45,6 +45,7 @@ import { sendEmptyTxs } from "../../../../aztec-contracts/src/utils/helper.js"
 import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"
 import { EnrollmentPortalClient } from "../../src/appAttest/enrollmentPortalClient.js"
 import { MergeFPCService, MergeSigner } from "../../src/ObsidionFPC/index.js"
+import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
 import type { SponsorResponse } from "../../src/ObsidionFPC/types.js"
 
@@ -94,21 +95,20 @@ async function getObsidionFPCArtifact() {
 }
 
 /**
- * Helper: build P256 signature over (userIdHash || tpkMHash || validUntil || txIndex)
+ * Helper: build P256 signature over (userIdHash || tpkMHash || date || txIndex)
  */
-// TODO: do we also sign over the gas estimate?
 function signP256Approval(
   p256PrivKey: Uint8Array,
   userIdHashHex: string,
   tpkMHashHex: string,
-  validUntil: number,
+  date: number,
   txIndex: number,
 ): string {
-  const preimage = Buffer.alloc(74)
+  const preimage = Buffer.alloc(70)
   hexToBuffer(userIdHashHex).copy(preimage, 0)
   hexToBuffer(tpkMHashHex).copy(preimage, 32)
-  preimage.writeBigUInt64BE(BigInt(validUntil), 64)
-  preimage.writeUInt16BE(txIndex, 72)
+  preimage.writeUInt32BE(date, 64)
+  preimage.writeUInt16BE(txIndex, 68)
 
   const hash = createHash("sha256").update(preimage).digest()
   const p256Sig = p256.sign(hash, p256PrivKey)
@@ -129,7 +129,7 @@ async function simulateAndApprove(opts: {
   p256PrivKey: Uint8Array
   userIdHashHex: `0x${string}`
   tpkMHashHex: `0x${string}`
-  validUntil: number
+  date: number
   txIndex: number
 }): Promise<{ sendOptions: SendInteractionOptions; approval: SponsorResponse }> {
   // 1. Simulate with sponsored fee to estimate gas
@@ -156,7 +156,7 @@ async function simulateAndApprove(opts: {
     opts.p256PrivKey,
     opts.userIdHashHex,
     opts.tpkMHashHex,
-    opts.validUntil,
+    opts.date,
     opts.txIndex,
   )
 
@@ -166,7 +166,7 @@ async function simulateAndApprove(opts: {
     opts.tpkMHashHex,
     p256SigHex,
     gasEstimate,
-    opts.validUntil,
+    opts.date,
   )
   const expectedMaxFee = gasEstimate + (gasEstimate * BigInt(SPONSOR_GAS_BUFFER_PERCENT)) / 100n
   expect(BigInt(approval.maxFee)).toBe(expectedMaxFee)
@@ -441,7 +441,7 @@ describe("AppAttestFPC Integration Test", () => {
     })
 
     it("should mint tokens using sponsor fee payment", async () => {
-      const validUntil = Math.floor(Date.now() / 1000) + 300
+      const date = getUtcDateInt()
       const txIndex = 0 // first call to rate limiter
 
       const interaction = tokenContract.methods.mint_to_private(
@@ -459,7 +459,7 @@ describe("AppAttestFPC Integration Test", () => {
         p256PrivKey,
         userIdHashHex,
         tpkMHashHex,
-        validUntil,
+        date,
         txIndex,
       })
 
@@ -477,7 +477,7 @@ describe("AppAttestFPC Integration Test", () => {
     })
 
     it.skip("should transfer tokens using sponsor fee payment (txIndex=1)", async () => {
-      const validUntil = Math.floor(Date.now() / 1000) + 300
+      const date = getUtcDateInt()
       const txIndex = 1
 
       const TRANSFER_AMOUNT = 1000000n
@@ -499,7 +499,7 @@ describe("AppAttestFPC Integration Test", () => {
         p256PrivKey,
         userIdHashHex,
         tpkMHashHex,
-        validUntil,
+        date,
         txIndex,
       })
 

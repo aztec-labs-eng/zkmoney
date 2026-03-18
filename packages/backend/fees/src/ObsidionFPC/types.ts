@@ -10,8 +10,8 @@ export interface SponsorRequest {
   p256Signature: string
   /** Client's gas estimate (stringified bigint) */
   gasEstimate: string
-  /** Unix timestamp (seconds) when the approval expires (optional, server computes default) */
-  validUntil?: number
+  /** YYYYMMDD integer for the UTC date (optional, server computes default) */
+  date?: number
 }
 
 /**
@@ -20,8 +20,8 @@ export interface SponsorRequest {
 export interface SponsorResponse {
   /** Base64-encoded 64-byte Schnorr signature */
   signature: string
-  /** Unix timestamp (seconds) when the approval expires */
-  validUntil: number
+  /** YYYYMMDD integer for the UTC date */
+  date: number
   /** 0-based transaction index within daily window */
   txIndex: number
   /** Hex-encoded user ID hash (0x-prefixed string, JSON-serializable) */
@@ -52,14 +52,14 @@ export interface UnifiedFeeRequest {
   p256Signature?: string
   /** Client's gas estimate as stringified bigint (sponsor-specific, optional) */
   gasEstimate?: string
-  /** Unix timestamp (seconds) when the approval expires (optional) */
-  validUntil?: number
+  /** YYYYMMDD integer for the UTC date (optional) */
+  date?: number
 }
 
 export interface SponsorFlowResponse {
   flow: "sponsor"
   signature: string
-  validUntil: number
+  date: number
   txIndex: number
   userIdHash: string
   maxFee: string

@@ -56,6 +56,7 @@ import { sendEmptyTxs } from "../../../../aztec-contracts/src/utils/helper.js"
 import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"
 import { EnrollmentPortalClient } from "../../src/appAttest/enrollmentPortalClient.js"
 import { MergeFPCService, MergeSigner } from "../../src/ObsidionFPC/index.js"
+import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
 import { normalizeHex } from "../../src/appAttest/hex.js"
 import { userRateLimitStore, clearUserRateLimitStore } from "../../src/appAttest/rateLimiter.js"
@@ -103,20 +104,20 @@ async function getObsidionFPCArtifact() {
 }
 
 /**
- * Helper: build P256 signature over (userIdHash || tpkMHash || validUntil || txIndex)
+ * Helper: build P256 signature over (userIdHash || tpkMHash || date || txIndex)
  */
 function signP256Approval(
   p256PrivKey: Uint8Array,
   userIdHashHex: string,
   tpkMHashHex: string,
-  validUntil: number,
+  date: number,
   txIndex: number,
 ): string {
-  const preimage = Buffer.alloc(74)
+  const preimage = Buffer.alloc(70)
   hexToBuffer(userIdHashHex).copy(preimage, 0)
   hexToBuffer(tpkMHashHex).copy(preimage, 32)
-  preimage.writeBigUInt64BE(BigInt(validUntil), 64)
-  preimage.writeUInt16BE(txIndex, 72)
+  preimage.writeUInt32BE(date, 64)
+  preimage.writeUInt16BE(txIndex, 68)
 
   const hash = createHash("sha256").update(preimage).digest()
   const p256Sig = p256.sign(hash, p256PrivKey)
@@ -356,7 +357,7 @@ describe("Unified /fee endpoint integration", () => {
 
   describe("sponsor flow via /fee", () => {
     it("should return sponsor response when within rate limit", async () => {
-      const validUntil = Math.floor(Date.now() / 1000) + 300
+      const date = getUtcDateInt()
       const txIndex = 0
 
       // Simulate to get a gas estimate
@@ -377,7 +378,7 @@ describe("Unified /fee endpoint integration", () => {
         p256PrivKey,
         userIdHashHex,
         tpkMHashHex,
-        validUntil,
+        date,
         txIndex,
       )
 
@@ -391,7 +392,7 @@ describe("Unified /fee endpoint integration", () => {
           tpkMHash: tpkMHashHex,
           p256Signature: p256SigHex,
           gasEstimate: gasEstimate.toString(),
-          validUntil,
+          date,
         })
         .expect(200)
 
@@ -400,7 +401,7 @@ describe("Unified /fee endpoint integration", () => {
       if (body.flow === "sponsor") {
         expect(body.signature).toBeDefined()
         expect(body.txIndex).toBe(0)
-        expect(body.validUntil).toBe(validUntil)
+        expect(body.date).toBe(date)
         expect(body.maxFee).toBeDefined()
         expect(body.userIdHash).toBeDefined()
       }
@@ -428,11 +429,12 @@ describe("Unified /fee endpoint integration", () => {
     it("should fall back to quote when rate limit exhausted", async () => {
       // Exhaust rate limit
       const normalizedId = normalizeHex(userIdHashHex)
-      userRateLimitStore.set(normalizedId, { count: 20, resetTime: Date.now() + 86400000 })
+      const dateKey = `${normalizedId}:${getUtcDateInt()}`
+      userRateLimitStore.set(dateKey, { count: 20, dateKey })
 
-      const validUntil = Math.floor(Date.now() / 1000) + 300
+      const date = getUtcDateInt()
       const gasEstimate = 1000000n
-      const p256SigHex = signP256Approval(p256PrivKey, userIdHashHex, tpkMHashHex, validUntil, 20)
+      const p256SigHex = signP256Approval(p256PrivKey, userIdHashHex, tpkMHashHex, date, 20)
 
       const gasSettings = GasSettings.default({
         maxFeesPerGas: await wallet.node.getCurrentMinFees(),
@@ -449,7 +451,7 @@ describe("Unified /fee endpoint integration", () => {
           tpkMHash: tpkMHashHex,
           p256Signature: p256SigHex,
           gasEstimate: gasEstimate.toString(),
-          validUntil,
+          date,
         })
         .expect(200)
 
@@ -551,7 +553,7 @@ describe("Unified /fee endpoint integration", () => {
     })
 
     it("should return 401 for invalid P256 signature", async () => {
-      const validUntil = Math.floor(Date.now() / 1000) + 300
+      const date = getUtcDateInt()
       // Reset rate limit so we can test P256 validation
       clearUserRateLimitStore()
 
@@ -565,7 +567,7 @@ describe("Unified /fee endpoint integration", () => {
           tpkMHash: tpkMHashHex,
           p256Signature: "00".repeat(64), // invalid sig
           gasEstimate: "1000000",
-          validUntil,
+          date,
         })
         .expect(401)
 

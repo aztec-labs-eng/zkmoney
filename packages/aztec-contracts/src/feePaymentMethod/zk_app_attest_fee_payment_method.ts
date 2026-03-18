@@ -14,7 +14,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
  *
  * Layer 1 (cached): Recursive proof of Apple App Attest certificate chain,
  *   with public outputs [grumpkin_pk_x, grumpkin_pk_y].
- * Layer 2 (per-tx): Schnorr signature over poseidon2(valid_until, tx_index,
+ * Layer 2 (per-tx): Schnorr signature over poseidon2(date, tx_index,
  *   user_id_hash, tpk_m_hash) using the derived Grumpkin key.
  */
 export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
@@ -33,8 +33,8 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
     private grumpkinPkY: Fr,
     /** 64-byte Schnorr signature from derived Grumpkin key. */
     private signature: number[],
-    /** Unix timestamp (seconds) when the approval expires. */
-    private validUntil: number,
+    /** YYYYMMDD integer for the UTC date. */
+    private date: number,
     /** 0-based transaction index within the daily window. */
     private txIndex: number,
     /** User ID hash as a Field value. */
@@ -69,7 +69,7 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
             this.grumpkinPkX,
             this.grumpkinPkY,
             ...this.signature.map((byte) => new Fr(BigInt(byte))),
-            new Fr(BigInt(this.validUntil)),
+            new Fr(BigInt(this.date)),
             new Fr(BigInt(this.txIndex)),
             this.userIdHash,
           ],
