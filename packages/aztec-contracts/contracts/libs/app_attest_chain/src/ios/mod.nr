@@ -26,7 +26,7 @@ pub fn get_nonce_from_credential_tbs<let TBS_MAX_LEN: u32>(tbs: [u8; TBS_MAX_LEN
     assert(nonce_offset < TBS_MAX_LEN, "Nonce not found in credential certificate");
     assert(found, "Nonce not found in credential certificate");
 
-    let mut nonce = [0u8; 32];
+    let mut nonce: [u8; 32] = [0u8; 32];
     for i in 0..32 {
         nonce[i] = tbs[nonce_offset + i];
     }

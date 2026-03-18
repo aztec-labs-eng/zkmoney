@@ -5,9 +5,28 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
 import { AppAttestFeePaymentMethod } from "./app_attest_fee_payment_method.js"
 import { QuoteFPCFeePaymentMethod } from "./quote_fee_payment_method.js"
+import { ZKAppAttestFeePaymentMethod } from "./zk_app_attest_fee_payment_method.js"
 
 interface SponsorFlowResponse {
   flow: "sponsor"
+  signature: string
+  validUntil: number
+  txIndex: number
+  userIdHash: string
+  maxFee: string
+}
+
+interface SponsorZKFlowResponse {
+  flow: "sponsor_zk"
+  /** Cert chain verification key as hex-encoded Field array. */
+  certChainVkey: string[]
+  /** Cert chain proof as hex-encoded Field array. */
+  certChainProof: string[]
+  /** Grumpkin public key X coordinate (hex-encoded Field). */
+  grumpkinPkX: string
+  /** Grumpkin public key Y coordinate (hex-encoded Field). */
+  grumpkinPkY: string
+  /** 64-byte Schnorr signature (base64). */
   signature: string
   validUntil: number
   txIndex: number
@@ -25,7 +44,7 @@ interface QuoteFlowResponse {
   operatorAddress: string
 }
 
-type UnifiedFeeResponse = SponsorFlowResponse | QuoteFlowResponse
+type UnifiedFeeResponse = SponsorFlowResponse | SponsorZKFlowResponse | QuoteFlowResponse
 
 export interface CreatePaymentMethodParams {
   response: UnifiedFeeResponse
@@ -53,6 +72,29 @@ export function createPaymentMethodFromResponse(
     return new AppAttestFeePaymentMethod(
       fpcAddress,
       gasSettings,
+      signatureBytes,
+      response.validUntil,
+      response.txIndex,
+      userIdHash,
+      maxFee,
+    )
+  }
+
+  if (response.flow === "sponsor_zk") {
+    const certChainVkey = response.certChainVkey.map((hex) => Fr.fromHexString(hex))
+    const certChainProof = response.certChainProof.map((hex) => Fr.fromHexString(hex))
+    const grumpkinPkX = Fr.fromHexString(response.grumpkinPkX)
+    const grumpkinPkY = Fr.fromHexString(response.grumpkinPkY)
+    const signatureBytes = Array.from(Buffer.from(response.signature, "base64"))
+    const maxFee = BigInt(response.maxFee)
+    const userIdHash = Fr.fromHexString(response.userIdHash)
+    return new ZKAppAttestFeePaymentMethod(
+      fpcAddress,
+      gasSettings,
+      certChainVkey,
+      certChainProof,
+      grumpkinPkX,
+      grumpkinPkY,
       signatureBytes,
       response.validUntil,
       response.txIndex,

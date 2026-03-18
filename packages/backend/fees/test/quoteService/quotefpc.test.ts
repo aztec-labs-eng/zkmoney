@@ -201,6 +201,7 @@ describe("QuoteFPC Integration Test", () => {
       deployerAccount.getAddress(),
       Fr.fromBufferReduce(pubKey.x),
       Fr.fromBufferReduce(pubKey.y),
+      Fr.ZERO, // cert_chain_vkey_hash (not used in backend-based sponsor flow)
       {
         network: "sandbox",
         feeJuiceAmount: FEE_JUICE_AMOUNT,

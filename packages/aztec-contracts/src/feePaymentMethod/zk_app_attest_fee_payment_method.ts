@@ -1,0 +1,97 @@
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { Fr } from "@aztec/aztec.js/fields"
+import { FunctionCall, FunctionSelector } from "@aztec/stdlib/abi"
+import { FunctionType } from "@aztec/stdlib/abi"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { ExecutionPayload } from "@aztec/stdlib/tx"
+import { GasSettings } from "@aztec/stdlib/gas"
+
+/**
+ * Fee payment method for the ObsidionFPC contract (ZK sponsor flow).
+ *
+ * Eliminates backend trust by packaging a cached cert chain proof and a
+ * per-tx Schnorr signature from the derived Grumpkin key.
+ *
+ * Layer 1 (cached): Recursive proof of Apple App Attest certificate chain,
+ *   with public outputs [grumpkin_pk_x, grumpkin_pk_y].
+ * Layer 2 (per-tx): Schnorr signature over poseidon2(valid_until, tx_index,
+ *   user_id_hash, tpk_m_hash) using the derived Grumpkin key.
+ */
+export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
+  constructor(
+    /** Address of the deployed ObsidionFPC contract. */
+    private paymentContract: AztecAddress,
+    /** Gas settings for fee computation. */
+    protected gasSettings: GasSettings,
+    /** Cert chain verification key (115 Fields). */
+    private certChainVkey: Fr[],
+    /** Cert chain proof (500 Fields). */
+    private certChainProof: Fr[],
+    /** Grumpkin public key X from cert chain proof output. */
+    private grumpkinPkX: Fr,
+    /** Grumpkin public key Y from cert chain proof output. */
+    private grumpkinPkY: Fr,
+    /** 64-byte Schnorr signature from derived Grumpkin key. */
+    private signature: number[],
+    /** Unix timestamp (seconds) when the approval expires. */
+    private validUntil: number,
+    /** 0-based transaction index within the daily window. */
+    private txIndex: number,
+    /** User ID hash as a Field value. */
+    private userIdHash: Fr,
+    /** Optional max fee override. If not provided, uses gas settings fee limit. */
+    private maxFee?: bigint,
+  ) {}
+
+  async getExecutionPayload(): Promise<ExecutionPayload> {
+    const feeLimit =
+      this.maxFee !== undefined ? new Fr(this.maxFee) : this.gasSettings.getFeeLimit()
+    const nonce = Fr.random()
+
+    const selector = await FunctionSelector.fromSignature(
+      "fee_entrypoint_sponsor_zk(u128,Field,[Field;115],[Field;500],Field,Field,[u8;64],u64,u16,Field)",
+    )
+
+    return new ExecutionPayload(
+      [
+        FunctionCall.from({
+          name: "fee_entrypoint_sponsor_zk",
+          to: this.paymentContract,
+          selector,
+          type: FunctionType.PRIVATE,
+          isStatic: false,
+          hideMsgSender: false,
+          args: [
+            feeLimit,
+            nonce,
+            ...this.certChainVkey,
+            ...this.certChainProof,
+            this.grumpkinPkX,
+            this.grumpkinPkY,
+            ...this.signature.map((byte) => new Fr(BigInt(byte))),
+            new Fr(BigInt(this.validUntil)),
+            new Fr(BigInt(this.txIndex)),
+            this.userIdHash,
+          ],
+          returnTypes: [],
+        }),
+      ],
+      [],
+      [],
+      [],
+      this.paymentContract,
+    )
+  }
+
+  getAsset(): Promise<AztecAddress> {
+    return Promise.resolve(this.paymentContract)
+  }
+
+  getFeePayer(): Promise<AztecAddress> {
+    return Promise.resolve(this.paymentContract)
+  }
+
+  getGasSettings(): GasSettings | undefined {
+    return this.gasSettings
+  }
+}

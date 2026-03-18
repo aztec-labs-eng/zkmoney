@@ -362,6 +362,7 @@ describe("Sponsor → Quote Fallback Integration", () => {
       deployerAccount.getAddress(),
       pubKeyX,
       pubKeyY,
+      Fr.ZERO, // cert_chain_vkey_hash (not used in backend-based sponsor flow)
     )
 
     const contract = await deployment.send(deployOptions)
