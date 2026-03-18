@@ -23,7 +23,6 @@ pub contract ObsidionAccountAlpha {
     };
 
     use aztec::macros::functions::initialization_utils::{
-        mark_as_initialized_private,
         assert_is_initialized_private,
     };
 
@@ -38,6 +37,7 @@ pub contract ObsidionAccountAlpha {
         set_as_fee_payer,
         set_sender,
         push_tx_nullifier_if_cancellable,
+        mark_as_initialized_private,
         INTENT_HASHES_LEN,
     };
 

@@ -16,8 +16,8 @@
     "deploy:sponsor-fpc": "tsx scripts/deploySponsorFPC.ts"
   },
   "dependencies": {
-    "@aztec/aztec.js": "v4.1.0-nightly.20260316",
-    "@aztec/entrypoints": "v4.1.0-nightly.20260316",
+    "@aztec/aztec.js": "v4.1.0-nightly.20260318",
+    "@aztec/entrypoints": "v4.1.0-nightly.20260318",
     "@obsidion/sdk": "workspace:*",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",

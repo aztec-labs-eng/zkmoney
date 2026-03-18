@@ -61,11 +61,11 @@
     "@aztec/stdlib": ">=0.85.0"
   },
   "devDependencies": {
-    "@aztec/accounts": "v4.1.0-nightly.20260316",
-    "@aztec/aztec.js": "v4.1.0-nightly.20260316",
-    "@aztec/foundation": "v4.1.0-nightly.20260316",
-    "@aztec/pxe": "v4.1.0-nightly.20260316",
-    "@aztec/stdlib": "v4.1.0-nightly.20260316",
+    "@aztec/accounts": "v4.1.0-nightly.20260318",
+    "@aztec/aztec.js": "v4.1.0-nightly.20260318",
+    "@aztec/foundation": "v4.1.0-nightly.20260318",
+    "@aztec/pxe": "v4.1.0-nightly.20260318",
+    "@aztec/stdlib": "v4.1.0-nightly.20260318",
     "@types/node": "^22.19.6",
     "prettier": "^3.0.0",
     "typescript": "^5.0.0",

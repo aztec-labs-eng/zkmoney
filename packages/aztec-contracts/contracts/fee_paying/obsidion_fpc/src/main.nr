@@ -44,7 +44,7 @@ pub contract ObsidionFPC {
         /// Operator signing public key y coordinate.
         operator_pubkey_y: Field,
         /// Expected verification key hash for the cert chain circuit.
-        /// This is the trust anchor — only proofs from the correct circuit are accepted.
+        /// This is the trust anchor - only proofs from the correct circuit are accepted.
         cert_chain_vkey_hash: Field,
     }
 
