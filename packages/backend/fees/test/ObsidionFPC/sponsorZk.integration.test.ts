@@ -18,7 +18,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
+import { ContractFunctionInteraction, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
@@ -156,6 +156,7 @@ describe("ZK Sponsor Flow Integration", () => {
   let grumpkinPrivKey: GrumpkinScalar
   let schnorr: Schnorr
   let userIdHashFr: Fr
+  let tpkMHash: Fr
 
   beforeAll(async () => {
     // Load cert chain fixture and derive keys
@@ -303,19 +304,20 @@ describe("ZK Sponsor Flow Integration", () => {
     )
     tokenContract = token
     console.log("Token deployed:", token.address.toString())
+
+    // Compute tpkMHash once — it doesn't change between tests
+    const accountsData2 = await getInitialTestAccountsData()
+    const keys = await deriveKeys(accountsData2[0].secret)
+    const tpkM = keys.publicKeys.masterTaggingPublicKey
+    tpkMHash = await poseidon2Hash([tpkM.x, tpkM.y])
   })
 
-  it("should send a ZK-sponsored transaction", async () => {
-    const date = getUtcDateInt()
-    const txIndex = 0
-
-    // Get the user's tpkM hash
-    const accountsData = await getInitialTestAccountsData()
-    const keys = await deriveKeys(accountsData[0].secret)
-    const tpkM = keys.publicKeys.masterTaggingPublicKey
-    const tpkMHash = await poseidon2Hash([tpkM.x, tpkM.y])
-
-    // Compute the approval hash and sign with the derived Grumpkin key
+  /**
+   * Build a ZK fee payment method for a given date + txIndex.
+   * Returns { paymentMethod, sendOptions } ready for send().
+   */
+  async function buildZkPaymentMethod(date: number, txIndex: number) {
+    // Sign the approval hash with the derived Grumpkin key
     const approvalHash = await poseidon2HashWithSeparator(
       [BigInt(date), BigInt(txIndex), userIdHashFr, tpkMHash],
       SPONSOR_ZK_SELECTOR,
@@ -332,7 +334,7 @@ describe("ZK Sponsor Flow Integration", () => {
       maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(1.5),
     })
 
-    const interaction = tokenContract.methods.mint_to_private(
+    const interaction: ContractFunctionInteraction = tokenContract.methods.mint_to_private(
       deployerAccount.getAddress(),
       1n,
     )
@@ -342,10 +344,9 @@ describe("ZK Sponsor Flow Integration", () => {
       fee: { gasSettings, estimateGas: true, estimatedGasPadding: 0.1 },
     })
 
-    const billedGas = simResult.estimatedGas.gasLimits.add(simResult.estimatedGas.teardownGasLimits)
+    const billedGas = simResult.estimatedGas!.gasLimits.add(simResult.estimatedGas!.teardownGasLimits)
     const maxFee = billedGas.computeFee(gasSettings.maxFeesPerGas).toBigInt() * 200n // large buffer for ZK overhead
 
-    // Build ZK fee payment method
     const paymentMethod = new ZKAppAttestFeePaymentMethod(
       fpcAddress,
       gasSettings,
@@ -365,12 +366,67 @@ describe("ZK Sponsor Flow Integration", () => {
       fee: { paymentMethod },
     }
 
-    console.log("Sending ZK-sponsored tx...")
+    return { paymentMethod, sendOptions, interaction }
+  }
+
+  it("should send a ZK-sponsored transaction (txIndex=0)", async () => {
+    const date = getUtcDateInt()
+    const { sendOptions, interaction } = await buildZkPaymentMethod(date, 0)
+
+    console.log("Sending ZK-sponsored tx (txIndex=0)...")
     await profileInteraction(interaction, sendOptions)
+
     const tx = await interaction.send(sendOptions)
     expect(tx).toBeDefined()
-    expect(tx.txHash).toBeDefined()
-    console.log("ZK sponsor tx hash:", tx.txHash.toString())
-    console.log("ZK sponsor tx fee:", tx.transactionFee)
+
+    console.log("ZK sponsor tx fee:", tx.receipt.transactionFee)
+    console.log("ZK sponsor tx hash:", tx.receipt.txHash.toString())
+
+    const balance = await tokenContract.methods
+      .balance_of_private(deployerAccount.getAddress())
+      .simulate({ from: deployerAccount.getAddress() })
+    console.log("balance:", balance)
+  })
+
+  it("should send a second ZK-sponsored tx (txIndex=1)", async () => {
+    const date = getUtcDateInt()
+    const { sendOptions, interaction } = await buildZkPaymentMethod(date, 1)
+
+    console.log("Sending ZK-sponsored tx (txIndex=1)...")
+    const tx = await interaction.send(sendOptions)
+    expect(tx).toBeDefined()
+
+    console.log("ZK sponsor tx (txIndex=1) fee:", tx.receipt.transactionFee)
+    console.log("ZK sponsor tx (txIndex=1) hash:", tx.receipt.txHash.toString())
+  })
+
+  it("should reject duplicate nullifier (same date + txIndex)", async () => {
+    const date = getUtcDateInt()
+    // txIndex=0 was already consumed by the first test — replaying should fail
+    const { sendOptions } = await buildZkPaymentMethod(date, 0)
+
+    const replayInteraction = tokenContract.methods.mint_to_private(
+      deployerAccount.getAddress(),
+      1n,
+    )
+
+    await expect(
+      replayInteraction.send(sendOptions),
+    ).rejects.toThrow()
+  })
+
+  it("should reject txIndex >= MAX_DAILY_TX (txIndex=20)", async () => {
+    const date = getUtcDateInt()
+    // The contract asserts tx_index < 20, so txIndex=20 should fail during simulation
+    const { sendOptions } = await buildZkPaymentMethod(date, 20)
+
+    const interaction = tokenContract.methods.mint_to_private(
+      deployerAccount.getAddress(),
+      1n,
+    )
+
+    await expect(
+      interaction.send(sendOptions),
+    ).rejects.toThrow()
   })
 })
