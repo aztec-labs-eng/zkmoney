@@ -24,7 +24,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { ProvenTx } from "../obsidion/ObsidionWalletTest.js"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
-import { TxEffect, TxHash } from "@aztec/stdlib/tx"
+import { TxEffect, TxHash, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import { MessageContext } from "@aztec/stdlib/logs"
 import assert from "assert"
 import { Aes128 } from "@aztec/foundation/crypto/aes128"
@@ -41,6 +41,7 @@ import { PaylinkZKPNameClaimService } from "./paylink/claimServices/PaylinkZKPNa
 import { PaylinkTwitterClaimService } from "./paylink/claimServices/PaylinkTwitterClaimService.js"
 import { hashAndTruncate } from "../utils/helper.js"
 import { Capsule } from "@aztec/stdlib/tx"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { AttestedLedger } from "../attestedLedger/attestedLedger.js"
 
 // Capsule slot constants matching Noir's paylink_note lib
@@ -255,27 +256,33 @@ export class PaylinkService extends ServiceBase {
    * @returns The claim service instance
    */
   private getClaimService(paylinkType: ContractName): ClaimService {
+    let service: ClaimService & ServiceBase
     switch (paylinkType) {
       case DEFAULT_CONTRACTS.paylinkEmail:
         if (!this.registryAddress) {
           throw new Error("Registry address is required for email paylinks")
         }
-        return new PaylinkEmailClaimService(
+        service = new PaylinkEmailClaimService(
           this.wallet,
           this.sender,
           this.tokenService,
           this.registryAddress,
         )
+        break
 
       case DEFAULT_CONTRACTS.paylinkZKPName:
-        return new PaylinkZKPNameClaimService(this.wallet, this.sender)
+        service = new PaylinkZKPNameClaimService(this.wallet, this.sender)
+        break
 
       case DEFAULT_CONTRACTS.paylinkTwitter:
-        return new PaylinkTwitterClaimService(this.wallet, this.sender)
+        service = new PaylinkTwitterClaimService(this.wallet, this.sender)
+        break
 
       default:
         throw new Error(`Unsupported paylink type: ${paylinkType}`)
     }
+    this._profileDelegate = service
+    return service
   }
 
   /**
@@ -475,11 +482,17 @@ export class PaylinkService extends ServiceBase {
       : contract.methods.constructor(...constructorArgs)
     console.log(`[PaylinkService] Interaction created (${isUnifiedContract ? 'deposit' : 'constructor'})`)
 
+    const feePaymentMethod = options?.sendOptions?.fee?.paymentMethod
+
     if (options?.profile) {
       console.log(`[PaylinkService] Profiling interaction...`)
       await this.profileInteraction(
         interaction.with({ authWitnesses: [authwit], capsules: depositCapsules }),
-        { from: this.sender.getAddress(), additionalScopes: [instance.address] },
+        {
+          from: this.sender.getAddress(),
+          additionalScopes: [instance.address],
+          ...(feePaymentMethod ? { fee: { paymentMethod: feePaymentMethod } } : {}),
+        },
       )
       console.log(`[PaylinkService] Profiling complete`)
     }
@@ -490,6 +503,7 @@ export class PaylinkService extends ServiceBase {
       authwit,
       depositCapsules,
       instance.address,
+      feePaymentMethod,
     )
     console.log(`[PaylinkService] Deposit transaction proven successfully`)
 
@@ -635,6 +649,7 @@ export class PaylinkService extends ServiceBase {
     authWitness: AuthWitness,
     capsules?: Capsule[],
     contractAddress?: AztecAddress,
+    feePaymentMethod?: FeePaymentMethod,
   ): Promise<{ provenTx: ProvenTx; ciphertext: Fr[] }> {
     console.log(`[PaylinkService] Building execution payload...`)
     const executionPayload = await interaction.request({
@@ -648,17 +663,26 @@ export class PaylinkService extends ServiceBase {
       maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
     })
 
+    // If a feePaymentMethod is provided, merge its payload and use EXTERNAL
+    let finalPayload = executionPayload
+    let feePaymentMethodOptions = AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE
+
+    if (feePaymentMethod) {
+      const feePayload = await feePaymentMethod.getExecutionPayload()
+      finalPayload = mergeExecutionPayloads([feePayload, executionPayload])
+      feePaymentMethodOptions = AccountFeePaymentMethodOptions.EXTERNAL
+    }
+
     const chainInfo = await this.wallet.getChainInfo()
     console.log(`[PaylinkService] Creating tx execution request for sender: ${this.sender.getAddress().toString()}`)
-    // TODO: Who is paying for this will need to be specified
     const txRequest = await this.sender.createTxExecutionRequest(
-      executionPayload,
+      finalPayload,
       gasSettings,
       chainInfo,
       {
         txNonce: Fr.random(),
         cancellable: false,
-        feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE, //TODO: this will not be the case in prod
+        feePaymentMethodOptions,
       },
     )
     console.log(`[PaylinkService] Tx execution request created, proving...`)

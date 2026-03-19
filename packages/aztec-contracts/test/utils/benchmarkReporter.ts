@@ -22,24 +22,41 @@ export interface BenchmarkEntry {
   txInspection?: TxInspection
 }
 
-const OUTPUT_DIR = resolve(__dirname, "../../benchmark-results")
+const OUTPUT_DIR = resolve(__dirname, "../../benchmark")
+
+/**
+ * Collect profile steps from a service into BenchmarkEntry fields.
+ * Returns an empty object when profiling is disabled or no steps were captured.
+ */
+export function profileStepsFor(
+  svc: { lastProfileSteps?: ProfileStep[] | undefined },
+  profiling: boolean,
+): Pick<BenchmarkEntry, "profileSteps" | "totalGates"> {
+  const steps = profiling ? svc.lastProfileSteps : undefined
+  if (!steps || steps.length === 0) return {}
+  return {
+    profileSteps: steps,
+    totalGates: steps.reduce((sum, s) => sum + s.gateCount, 0),
+  }
+}
 
 /**
  * Print a summary table to stdout and write results to disk.
  */
 export function writeBenchmarkReport(entries: BenchmarkEntry[], filename: string) {
-  mkdirSync(OUTPUT_DIR, { recursive: true })
+  const dir = resolve(OUTPUT_DIR, filename)
+  mkdirSync(dir, { recursive: true })
 
   // ── Console table ──
   printSummaryTable(entries)
 
   // ── JSON output ──
-  const jsonPath = resolve(OUTPUT_DIR, `${filename}.json`)
+  const jsonPath = resolve(dir, `${filename}.json`)
   writeFileSync(jsonPath, JSON.stringify(entries, bigintReplacer, 2))
   console.log(`\nJSON results written to: ${jsonPath}`)
 
   // ── Markdown output ──
-  const mdPath = resolve(OUTPUT_DIR, `${filename}.md`)
+  const mdPath = resolve(dir, `${filename}.md`)
   writeFileSync(mdPath, buildMarkdown(entries))
   console.log(`Markdown results written to: ${mdPath}`)
 }
@@ -48,11 +65,31 @@ function bigintReplacer(_key: string, value: unknown): unknown {
   return typeof value === "bigint" ? value.toString() : value
 }
 
+function computeTotalGates(entry: BenchmarkEntry): number | undefined {
+  if (entry.totalGates !== undefined) return entry.totalGates
+  if (entry.profileSteps && entry.profileSteps.length > 0) {
+    return entry.profileSteps.reduce((sum, s) => sum + s.gateCount, 0)
+  }
+  return undefined
+}
+
+function countKernelInner(steps: ProfileStep[]): number {
+  return steps.filter((s) => s.method === "private_kernel_inner").length
+}
+
+function largestCircuit(steps: ProfileStep[]): ProfileStep | undefined {
+  if (steps.length === 0) return undefined
+  return steps.reduce((max, s) => (s.gateCount > max.gateCount ? s : max), steps[0])
+}
+
 function printSummaryTable(entries: BenchmarkEntry[]) {
   const col = {
-    flow: 18,
+    flow: 20,
     fn: 30,
-    gates: 12,
+    gates: 13,
+    kernelInner: 14,
+    largest: 36,
+    largestGates: 13,
     fee: 15,
     nullifiers: 11,
     noteHashes: 11,
@@ -75,12 +112,20 @@ function printSummaryTable(entries: BenchmarkEntry[]) {
 
   console.log(hr("\u250c", "\u252c", "\u2510"))
   console.log(
-    `\u2502${pad("Flow", col.flow)}\u2502${pad("Function", col.fn)}\u2502${pad("Gates", col.gates, true)}\u2502${pad("Tx Fee", col.fee, true)}\u2502${pad("Nullifiers", col.nullifiers, true)}\u2502${pad("NoteHashes", col.noteHashes, true)}\u2502${pad("PrivLogs", col.privLogs, true)}\u2502${pad("PubWrites", col.pubWrites, true)}\u2502`,
+    `\u2502${pad("Flow", col.flow)}\u2502${pad("Function", col.fn)}` +
+    `\u2502${pad("Total Gates", col.gates, true)}\u2502${pad("Kernel Inner #", col.kernelInner, true)}\u2502${pad("Largest Circuit", col.largest)}\u2502${pad("Circuit Gates", col.largestGates, true)}` +
+    `\u2502${pad("Tx Fee", col.fee, true)}\u2502${pad("Nullifiers", col.nullifiers, true)}\u2502${pad("NoteHashes", col.noteHashes, true)}\u2502${pad("PrivLogs", col.privLogs, true)}\u2502${pad("PubWrites", col.pubWrites, true)}\u2502`,
   )
   console.log(hr("\u251c", "\u253c", "\u2524"))
 
   for (const e of entries) {
-    const gates = e.totalGates?.toString() ?? "-"
+    const totalGates = computeTotalGates(e)
+    const gates = totalGates?.toString() ?? "-"
+    const steps = e.profileSteps ?? []
+    const kernelCount = steps.length > 0 ? countKernelInner(steps).toString() : "-"
+    const biggest = largestCircuit(steps)
+    const largestName = biggest?.method ?? "-"
+    const largestGates = biggest?.gateCount.toString() ?? "-"
     const fee = e.txInspection?.transactionFee.toString() ?? "-"
     const nullifiers = e.txInspection?.nullifierCount.toString() ?? "-"
     const noteHashes = e.txInspection?.noteHashCount.toString() ?? "-"
@@ -88,7 +133,9 @@ function printSummaryTable(entries: BenchmarkEntry[]) {
     const pubWrites = e.txInspection?.publicDataWriteCount.toString() ?? "-"
 
     console.log(
-      `\u2502${pad(e.flowName, col.flow)}\u2502${pad(e.functionName, col.fn)}\u2502${pad(gates, col.gates, true)}\u2502${pad(fee, col.fee, true)}\u2502${pad(nullifiers, col.nullifiers, true)}\u2502${pad(noteHashes, col.noteHashes, true)}\u2502${pad(privLogs, col.privLogs, true)}\u2502${pad(pubWrites, col.pubWrites, true)}\u2502`,
+      `\u2502${pad(e.flowName, col.flow)}\u2502${pad(e.functionName, col.fn)}` +
+      `\u2502${pad(gates, col.gates, true)}\u2502${pad(kernelCount, col.kernelInner, true)}\u2502${pad(largestName, col.largest)}\u2502${pad(largestGates, col.largestGates, true)}` +
+      `\u2502${pad(fee, col.fee, true)}\u2502${pad(nullifiers, col.nullifiers, true)}\u2502${pad(noteHashes, col.noteHashes, true)}\u2502${pad(privLogs, col.privLogs, true)}\u2502${pad(pubWrites, col.pubWrites, true)}\u2502`,
     )
   }
 
@@ -105,19 +152,27 @@ function buildMarkdown(entries: BenchmarkEntry[]): string {
     ``,
     `## Summary`,
     ``,
-    `| Flow | Function | Total Gates | Tx Fee | Nullifiers | Note Hashes | Private Logs | Public Writes |`,
-    `|------|----------|------------|--------|------------|-------------|--------------|---------------|`,
+    `| Flow | Function | Total Gates | Kernel Inner # | Largest Circuit | Circuit Gates | Tx Fee | Nullifiers | Note Hashes | Private Logs | Public Writes |`,
+    `|------|----------|-------------|----------------|-----------------|---------------|--------|------------|-------------|--------------|---------------|`,
   ]
 
   for (const e of entries) {
-    const gates = e.totalGates?.toString() ?? "-"
+    const totalGates = computeTotalGates(e)
+    const gates = totalGates?.toString() ?? "-"
+    const steps = e.profileSteps ?? []
+    const kernelCount = steps.length > 0 ? countKernelInner(steps).toString() : "-"
+    const biggest = largestCircuit(steps)
+    const largestName = biggest?.method ?? "-"
+    const largestGates = biggest?.gateCount.toString() ?? "-"
     const fee = e.txInspection?.transactionFee.toString() ?? "-"
     const nullifiers = e.txInspection?.nullifierCount.toString() ?? "-"
     const noteHashes = e.txInspection?.noteHashCount.toString() ?? "-"
     const privLogs = e.txInspection?.privateLogCount.toString() ?? "-"
     const pubWrites = e.txInspection?.publicDataWriteCount.toString() ?? "-"
 
-    lines.push(`| ${e.flowName} | ${e.functionName} | ${gates} | ${fee} | ${nullifiers} | ${noteHashes} | ${privLogs} | ${pubWrites} |`)
+    lines.push(
+      `| ${e.flowName} | ${e.functionName} | ${gates} | ${kernelCount} | ${largestName} | ${largestGates} | ${fee} | ${nullifiers} | ${noteHashes} | ${privLogs} | ${pubWrites} |`,
+    )
   }
 
   // Detailed gate profiles
@@ -126,21 +181,20 @@ function buildMarkdown(entries: BenchmarkEntry[]): string {
     lines.push(``, `## Gate Count Details`, ``)
 
     for (const e of profiledEntries) {
+      const totalGates = computeTotalGates(e)
       lines.push(`### ${e.flowName}: ${e.functionName}`, ``)
-      lines.push(`| Step | Method | Gate Count |`)
-      lines.push(`|------|--------|-----------|`)
+      lines.push(`| ID | Method | Gate Count |`)
+      lines.push(`|----|--------|-----------|`)
 
       for (let i = 0; i < e.profileSteps!.length; i++) {
         const step = e.profileSteps![i]
         lines.push(`| ${i + 1} | ${step.method} | ${step.gateCount} |`)
       }
 
-      lines.push(`| | **TOTAL** | **${e.totalGates}** |`)
+      lines.push(`| | **TOTAL** | **${totalGates ?? 0}** |`)
       lines.push(``)
     }
   }
 
   return lines.join("\n") + "\n"
 }
-
-

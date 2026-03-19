@@ -48,9 +48,10 @@ import { resolve } from "path"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { createMockAttestedLedger } from "../../utils/mockAttestedLedger.js"
 import { inspectTransaction } from "../../utils/txInspector.js"
-import { writeBenchmarkReport, BenchmarkEntry } from "../../utils/benchmarkReporter.js"
+import { writeBenchmarkReport, BenchmarkEntry, profileStepsFor } from "../../utils/benchmarkReporter.js"
 
 const profile = shouldProfile()
+
 
 describe("PaylinkEmail: deposit flows", () => {
   const benchmarkResults: BenchmarkEntry[] = []
@@ -238,6 +239,7 @@ describe("PaylinkEmail: deposit flows", () => {
       flowName: "paylink-email",
       functionName: "deposit (google)",
       txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+      ...profileStepsFor(paylinkService, profile),
     })
 
     // Verify not claimed
@@ -268,6 +270,7 @@ describe("PaylinkEmail: deposit flows", () => {
       flowName: "paylink-email",
       functionName: "claim (google)",
       txInspection: await inspectTransaction(new TxHash(Fr.fromString((await claimResult.txPromise).txHash)), node),
+      ...profileStepsFor(receiverPaylinkService, profile),
     })
 
     const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
@@ -305,6 +308,7 @@ describe("PaylinkEmail: deposit flows", () => {
       flowName: "paylink-email",
       functionName: "deposit (apple)",
       txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+      ...profileStepsFor(paylinkService, profile),
     })
 
     const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
@@ -327,6 +331,7 @@ describe("PaylinkEmail: deposit flows", () => {
       flowName: "paylink-email",
       functionName: "claim (apple)",
       txInspection: await inspectTransaction(new TxHash(Fr.fromString((await claimResult.txPromise).txHash)), node),
+      ...profileStepsFor(receiverPaylinkService, profile),
     })
 
     const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
@@ -361,6 +366,7 @@ describe("PaylinkEmail: deposit flows", () => {
       flowName: "paylink-email",
       functionName: "deposit (refund_pre_claim)",
       txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+      ...profileStepsFor(paylinkService, profile),
     })
 
     const balanceBefore = await tokenService.getBalance(senderAccount)
@@ -382,6 +388,7 @@ describe("PaylinkEmail: deposit flows", () => {
       flowName: "paylink-email",
       functionName: "refund_pre_claim",
       txInspection: await inspectTransaction(new TxHash(Fr.fromString((await refundResult.txPromise).txHash)), node),
+      ...profileStepsFor(paylinkService, profile),
     })
 
     const balanceAfter = await tokenService.getBalance(senderAccount)
@@ -416,6 +423,7 @@ describe("PaylinkEmail: deposit flows", () => {
       flowName: "paylink-email",
       functionName: "deposit (refund_post_claim)",
       txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+      ...profileStepsFor(paylinkService, profile),
     })
 
     const balanceBefore = await tokenService.getBalance(senderAccount)
@@ -437,6 +445,7 @@ describe("PaylinkEmail: deposit flows", () => {
       flowName: "paylink-email",
       functionName: "refund_post_claim",
       txInspection: await inspectTransaction(new TxHash(Fr.fromString((await refundResult.txPromise).txHash)), node),
+      ...profileStepsFor(paylinkService, profile),
     })
 
     const balanceAfter = await tokenService.getBalance(senderAccount)
