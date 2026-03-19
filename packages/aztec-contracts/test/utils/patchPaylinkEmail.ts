@@ -112,10 +112,13 @@ export async function patchAndCompilePaylinkEmail(addresses: PatchAddresses): Pr
       patchFile(CONTRACT_SRC, contractGlobals)
     }
 
-    // 4. Compile
+    // 4. Compile — explicitly set VERSION to avoid inheriting stale env values
+    const version = JSON.parse(readFileSync(resolve(REPO_ROOT, "package.json"), "utf-8"))
+      .scripts["update-versions"].match(/--newVersion\s+([\w.-]+)/)?.[1]
     execSync(`bash ${REPO_ROOT}/scripts/build_contracts.sh -c paylink_email`, {
       cwd: REPO_ROOT,
       stdio: "inherit",
+      env: { ...process.env, VERSION: version ?? "" },
     })
 
     // 5. Update expected class ID in memory
