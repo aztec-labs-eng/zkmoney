@@ -21,11 +21,15 @@ import {
   GOOGLE_CLIENT_ID,
   BACKEND_URL,
   APPLE_AUD,
+  setupObsidionFPC,
+  registerObsidionFPCOnPXE,
+  computeTpkMHash,
+  buildZkPaymentMethod,
+  ObsidionFPCFixture,
 } from "../../utils"
 import { patchAndCompilePaylinkEmail } from "../../utils/patchPaylinkEmail"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService, MethodOptions } from "../../../src"
-import { L1_CHAIN_ID } from "../../../src/utils/constants.js"
+import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { AztecNode } from "@aztec/aztec.js/node"
@@ -40,110 +44,18 @@ import { computeNonce } from "../../../src/email"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
-import { resolve, join } from "path"
+import { resolve } from "path"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { createMockAttestedLedger } from "../../utils/mockAttestedLedger.js"
 import { inspectTransaction } from "../../utils/txInspector.js"
 import { writeBenchmarkReport, BenchmarkEntry, profileStepsFor } from "../../utils/benchmarkReporter.js"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { ObsidionFPCContract } from "../../../src/artifacts/ObsidionFPC.js"
 import { BenchmarkFeePaymentMethod } from "../../../src/feePaymentMethod/benchmark_fee_payment_method.js"
 import { BenchmarkTeardownFeePaymentMethod } from "../../../src/feePaymentMethod/benchmark_teardown_fee_payment_method.js"
-import { ZKAppAttestFeePaymentMethod } from "../../../src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
-import { sendEmptyTxs } from "../../../src/utils/helper.js"
-import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
-import { L1FeeJuicePortalManager } from "@aztec/aztec.js/ethereum"
-import { createExtendedL1Client } from "@aztec/ethereum/client"
-import { createEthereumChain } from "@aztec/ethereum/chain"
-import { mnemonicToAccount } from "viem/accounts"
-import { deriveKeys } from "@aztec/stdlib/keys"
-import { poseidon2Hash as poseidon2HashFoundation } from "@aztec/foundation/crypto/poseidon"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
-import { Schnorr } from "@aztec/foundation/crypto/schnorr"
-import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { createLogger } from "@aztec/foundation/log"
-import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import { createHash } from "crypto"
 
 const profile = shouldProfile()
-
-// ── Constants ──
-
-const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
-const MNEMONIC = "test test test test test test test test test test test junk"
-const L1_RPC_URL = "http://localhost:8545"
-const KEY_DERIVATION_DOMAIN_SEP = 0x41505041 // "APPA"
-const SPONSOR_ZK_SELECTOR = 0x3c8872e1
-
-const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
-  0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b, 0x2a, 0x84, 0x15, 0xc7,
-  0xda, 0x31, 0x29, 0x1a, 0x5e, 0x96, 0xbb, 0x7a, 0x56, 0x63, 0x9e, 0x17, 0x7d, 0x30, 0x1b, 0xeb,
-])
-
-// Paths to ZK fixtures (relative to this file -> packages/aztec-contracts root)
-const PROOF_DIR = resolve(__dirname, "../../../contracts/circuits/app_attest_key_derivation/target/proof")
-const VK_DIR = resolve(__dirname, "../../../contracts/circuits/app_attest_key_derivation/target/vk")
-const CERT_CHAIN_FIXTURE = resolve(__dirname, "../../fixtures/cert-chain/cert-chain-valid_dev.json")
-
-// ── Helpers ──
-
-function bytesToField(bytes: number[]): Fr {
-  return Fr.fromBufferReduce(Buffer.from(bytes))
-}
-
-function loadVkey(): Fr[] {
-  const vkBuf = readFileSync(join(VK_DIR, "vk"))
-  const fields: Fr[] = []
-  for (let i = 0; i < 115; i++) {
-    fields.push(Fr.fromBuffer(Buffer.from(vkBuf.subarray(i * 32, (i + 1) * 32))))
-  }
-  return fields
-}
-
-function loadProof(): Fr[] {
-  const proofJson = JSON.parse(readFileSync(join(PROOF_DIR, "proof.json"), "utf-8"))
-  return (proofJson.proof as string[]).map((hex: string) => Fr.fromHexString(hex))
-}
-
-async function getObsidionFPCArtifact() {
-  const artifactJson = await import(
-    "../../../src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
-    { with: { type: "json" } }
-  )
-  return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)
-}
-
-async function deriveGrumpkinKey(fixture: any) {
-  const skField = bytesToField(fixture.p256_private_key)
-  const pkXField = bytesToField(fixture.credential_pk_x)
-  const pkYField = bytesToField(fixture.credential_pk_y)
-  const domainSep = new Fr(BigInt(KEY_DERIVATION_DOMAIN_SEP))
-
-  const skGrumpkin = await poseidon2HashFoundation([skField, pkXField, pkYField, domainSep])
-
-  const schnorr = new Schnorr()
-  const privateKey = GrumpkinScalar.fromBuffer(skGrumpkin.toBuffer())
-  const pubKey = await schnorr.computePublicKey(privateKey)
-  const buf = pubKey.toBuffer()
-
-  return {
-    privateKey,
-    schnorr,
-    publicKeyX: Fr.fromBuffer(Buffer.from(buf.subarray(0, 32))),
-    publicKeyY: Fr.fromBuffer(Buffer.from(buf.subarray(32, 64))),
-  }
-}
-
-async function computeVkeyHash(vkey: Fr[]): Promise<Fr> {
-  return poseidon2HashFoundation(vkey)
-}
-
-function getUtcDateInt(): number {
-  const now = new Date()
-  return now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate()
-}
 
 // ── Test suite ──
 
@@ -172,25 +84,16 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let receiverSponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 
-  // ObsidionFPC state
+  // ObsidionFPC fixture (populated in beforeAll)
+  let fpcFixture: ObsidionFPCFixture
   let fpcAddress: AztecAddress
-  let fpcArtifact: ContractArtifact
-
-  // ZK sponsor state
-  let certChainVkey: Fr[]
-  let certChainProof: Fr[]
-  let grumpkinPkX: Fr
-  let grumpkinPkY: Fr
-  let grumpkinPrivKey: GrumpkinScalar
-  let schnorrInstance: Schnorr
-  let zkUserIdHashFr: Fr
 
   // tpkMHash per account (sender + receiver)
   let senderTpkMHash: Fr
   let receiverTpkMHash: Fr
 
   // Incrementing txIndex counter to avoid nullifier collisions
-  let txIndexCounter = 0
+  const txIndexRef = { value: 0 }
 
   const recipientEmail = "johnny@obsidion.xyz"
 
@@ -212,109 +115,15 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     node = _wallet.node
     sponsoredFeePaymentMethod = _fpm
 
-    const bootstrapDeployOptions = {
-      from: deployerAccount.getAddress(),
-      fee: { paymentMethod: sponsoredFeePaymentMethod },
-    }
-
-    // ── 2. Load ZK cert chain fixtures ──
-    const fixture = JSON.parse(readFileSync(CERT_CHAIN_FIXTURE, "utf-8"))
-    certChainVkey = loadVkey()
-    certChainProof = loadProof()
-
-    // ── 3. Derive Grumpkin key from fixture ──
-    const derived = await deriveGrumpkinKey(fixture)
-    grumpkinPrivKey = derived.privateKey
-    grumpkinPkX = derived.publicKeyX
-    grumpkinPkY = derived.publicKeyY
-    schnorrInstance = derived.schnorr
-
-    // Compute ZK userIdHash from P256 public key
-    const p256PubUncompressed = Buffer.concat([
-      Buffer.from([0x04]),
-      Buffer.from(fixture.credential_pk_x),
-      Buffer.from(fixture.credential_pk_y),
-    ])
-    const zkUserIdDigest = createHash("sha256").update(p256PubUncompressed).digest()
-    zkUserIdHashFr = Fr.fromBufferReduce(zkUserIdDigest)
+    // ── 2. Deploy + fund ObsidionFPC ──
+    fpcFixture = await setupObsidionFPC(wallet, deployerAccount, sponsoredFeePaymentMethod)
+    fpcAddress = fpcFixture.fpcAddress
 
     // Compute tpkMHash for sender
     const accountsData = await getInitialTestAccountsData()
-    const senderKeys = await deriveKeys(accountsData[SENDER_ACCOUNT_INDEX].secret)
-    const senderTpkM = senderKeys.publicKeys.masterTaggingPublicKey
-    senderTpkMHash = await poseidon2HashFoundation([senderTpkM.x, senderTpkM.y])
+    senderTpkMHash = await computeTpkMHash(accountsData[SENDER_ACCOUNT_INDEX].secret)
 
-    // ── 4. Deploy ObsidionFPC ──
-    const vkeyHash = await computeVkeyHash(certChainVkey)
-    fpcArtifact = await getObsidionFPCArtifact()
-
-    // Derive operator Schnorr pubkey from BACKEND_PRIVATE_KEY_BYTES (same as feeBenchmark reference test)
-    const operatorSchnorr = new Schnorr()
-    const operatorPrivKey = GrumpkinScalar.fromBuffer(BACKEND_PRIVATE_KEY_BYTES)
-    const operatorPubKey = await operatorSchnorr.computePublicKey(operatorPrivKey)
-    const operatorPubBuf = operatorPubKey.toBuffer()
-    const operatorPkX = Fr.fromBuffer(Buffer.from(operatorPubBuf.subarray(0, 32)))
-    const operatorPkY = Fr.fromBuffer(Buffer.from(operatorPubBuf.subarray(32, 64)))
-
-    console.log("Deploying ObsidionFPC...")
-    const fpcDeployment = ObsidionFPCContract.deploy(
-      wallet,
-      fpcArtifact,
-      deployerAccount.getAddress(),
-      operatorPkX,
-      operatorPkY,
-      vkeyHash,
-    )
-
-    const fpcContract = await fpcDeployment.send(bootstrapDeployOptions)
-    fpcAddress = fpcContract.contract.address
-    console.log("ObsidionFPC deployed at:", fpcAddress.toString())
-
-    const fpcInstance = await node.getContract(fpcAddress)
-    await wallet.pxe.registerContract({
-      instance: fpcInstance!,
-      artifact: fpcArtifact,
-    })
-    await wallet.pxe.registerContractClass(fpcArtifact)
-
-    // ── 5. Fund ObsidionFPC with fee juice via L1 bridge ──
-    console.log("Bridging fee juice to ObsidionFPC...")
-    const hdAccount = mnemonicToAccount(MNEMONIC, { addressIndex: 0 })
-    const l1Client = createExtendedL1Client(
-      [L1_RPC_URL],
-      hdAccount,
-      createEthereumChain([L1_RPC_URL], L1_CHAIN_ID.LOCAL).chainInfo,
-    )
-
-    const portalManager = await L1FeeJuicePortalManager.new(
-      node,
-      l1Client,
-      createLogger("FeeJuice"),
-    )
-
-    const feeJuiceContract = FeeJuiceContract.at(
-      (await node.getProtocolContractAddresses()).feeJuice,
-      wallet,
-    )
-
-    const bridgeResult = await portalManager.bridgeTokensPublic(fpcAddress, FEE_JUICE_AMOUNT, true)
-
-    await sendEmptyTxs(wallet, deployerAccount, 2)
-
-    await waitForL1ToL2MessageReady(node, Fr.fromHexString(bridgeResult.messageHash), {
-      timeoutSeconds: 120,
-    })
-
-    await feeJuiceContract.methods
-      .claim(fpcAddress, bridgeResult.claimAmount, bridgeResult.claimSecret, bridgeResult.messageLeafIndex)
-      .send({ from: deployerAccount.getAddress() })
-
-    const fpcBalance = await feeJuiceContract.methods
-      .balance_of_public(fpcAddress)
-      .simulate({ from: deployerAccount.getAddress() })
-    console.log("ObsidionFPC fee juice balance:", fpcBalance.toString())
-
-    // ── 6. Deploy token, email registry, patch+compile paylink ──
+    // ── 3. Deploy token, email registry, patch+compile paylink ──
 
     // Generate nonce preimages and compute nonces bound to recipientAccount's address
     googleNoncePreimage = Fr.random().toBigInt()
@@ -391,25 +200,19 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       mockLedger,
     )
 
-    // ── 7. Setup receiver PXE ──
+    // ── 4. Setup receiver PXE ──
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
     receiverSponsoredFeePaymentMethod = receiverSetup.sponsoredFeePaymentMethod
 
     // Compute tpkMHash for receiver
-    const receiverKeys = await deriveKeys(accountsData[RECEIVER_ACCOUNT_INDEX].secret)
-    const receiverTpkM = receiverKeys.publicKeys.masterTaggingPublicKey
-    receiverTpkMHash = await poseidon2HashFoundation([receiverTpkM.x, receiverTpkM.y])
+    receiverTpkMHash = await computeTpkMHash(accountsData[RECEIVER_ACCOUNT_INDEX].secret)
 
     receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC", createMockAttestedLedger())
 
     // Register ObsidionFPC on receiver PXE
-    await receiverWallet.pxe.registerContract({
-      instance: fpcInstance!,
-      artifact: fpcArtifact,
-    })
-    await receiverWallet.pxe.registerContractClass(fpcArtifact)
+    await registerObsidionFPCOnPXE(receiverWallet, fpcFixture)
 
     // Register token + email registry on receiver PXE
     await receiverWallet.pxe.registerContract({
@@ -772,43 +575,9 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   // =============================================
 
   describe("sponsor_zk flow", () => {
-    async function buildZkPaymentMethod(tpkMHash: Fr): Promise<ZKAppAttestFeePaymentMethod> {
-      const gasSettings = await getGasSettings()
-      const date = getUtcDateInt()
-      const txIndex = txIndexCounter++
-
-      const approvalHash = await poseidon2HashWithSeparator(
-        [BigInt(date), BigInt(txIndex), zkUserIdHashFr, tpkMHash],
-        SPONSOR_ZK_SELECTOR,
-      )
-
-      const signature = await schnorrInstance.constructSignature(
-        approvalHash.toBuffer(),
-        grumpkinPrivKey,
-      )
-      const sigBytes = Array.from(signature.toBuffer())
-
-      // Use a large buffer for ZK overhead
-      const baseEstimate = gasSettings.getFeeLimit().toBigInt()
-      const maxFee = baseEstimate * 200n
-
-      return new ZKAppAttestFeePaymentMethod(
-        fpcAddress,
-        gasSettings,
-        certChainVkey,
-        certChainProof,
-        grumpkinPkX,
-        grumpkinPkY,
-        sigBytes,
-        date,
-        txIndex,
-        zkUserIdHashFr,
-        maxFee,
-      )
-    }
-
     it("deposit -> claim (Google JWT) with sponsor_zk FPC", async () => {
-      const senderPaymentMethod = await buildZkPaymentMethod(senderTpkMHash)
+      const gasSettings = await getGasSettings()
+      const senderPaymentMethod = await buildZkPaymentMethod(fpcFixture, senderTpkMHash, txIndexRef, gasSettings)
       const feeOptions = {
         sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
         profile,
@@ -850,7 +619,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       // Claim via L2 with sponsor_zk FPC (using receiver's tpkMHash)
       const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
-      const receiverPaymentMethod = await buildZkPaymentMethod(receiverTpkMHash)
+      const receiverPaymentMethod = await buildZkPaymentMethod(fpcFixture, receiverTpkMHash, txIndexRef, gasSettings)
       const receiverFeeOptions = {
         sendOptions: { from: recipientAccount.getAddress(), fee: { paymentMethod: receiverPaymentMethod } },
         profile,
@@ -889,7 +658,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     })
 
     it("deposit -> refund pre-claim with sponsor_zk FPC", async () => {
-      const senderPaymentMethod = await buildZkPaymentMethod(senderTpkMHash)
+      const gasSettings = await getGasSettings()
+      const senderPaymentMethod = await buildZkPaymentMethod(fpcFixture, senderTpkMHash, txIndexRef, gasSettings)
       const feeOptions = {
         sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
         profile,
@@ -924,7 +694,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       const balanceBefore = await tokenService.getBalance(senderAccount)
 
       // Refund during grace period with sponsor_zk FPC
-      const refundPaymentMethod = await buildZkPaymentMethod(senderTpkMHash)
+      const refundPaymentMethod = await buildZkPaymentMethod(fpcFixture, senderTpkMHash, txIndexRef, gasSettings)
       const refundResult = await paylinkService.refundPaylink(
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams.secret,
