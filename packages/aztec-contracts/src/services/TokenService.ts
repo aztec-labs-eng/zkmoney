@@ -114,7 +114,7 @@ export class TokenService extends ServiceContractBase {
         .simulate({
           from: userAccount.getAddress(),
         })
-      return BigInt(rawPrivateBalance.toString())
+      return BigInt(rawPrivateBalance.result.toString())
     } catch (error) {
       throw new Error(`Failed to get private balance for ${this.requireTokenAddress()}: ${error}`)
     }

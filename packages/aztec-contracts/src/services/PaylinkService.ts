@@ -407,7 +407,11 @@ export class PaylinkService extends ServiceBase {
     const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
 
     return this.sendAndWait(initFn, buildResult, {
-      sendOptions: { ...sendOptions, from: this.sender.getAddress() },
+      sendOptions: {
+        ...sendOptions,
+        from: this.sender.getAddress(),
+        additionalScopes: [contractInstance.address],
+      },
       profile: options?.profile,
     })
   }
@@ -438,50 +442,67 @@ export class PaylinkService extends ServiceBase {
     )
 
     // register the contract
+    console.log(`[PaylinkService] Registering contract instance at ${instance.address.toString()}`)
+    console.log(`[PaylinkService] Contract class ID: ${instance.currentContractClassId.toString()}`)
+    console.log(`[PaylinkService] Sender address: ${this.sender.getAddress().toString()}`)
     await this.wallet.registerContract(instance, artifact, secret)
+    console.log(`[PaylinkService] Contract registered successfully`)
 
     // Build capsules first so we know the noteRandomness for the authwit
+    console.log(`[PaylinkService] Building deposit capsules...`)
     const { capsules: depositCapsules, noteRandomness } = await this.buildPaylinkTransferCapsules(
       instance.address,
       DEPOSIT_CAPSULE_SLOT,
       instance.address, // deposit goes to escrow contract
       args.amount,
     )
+    console.log(`[PaylinkService] Deposit capsules built, noteRandomness: ${noteRandomness.toString()}`)
 
     // create the auth witness (must match the noteRandomness used in the actual transfer)
+    console.log(`[PaylinkService] Constructing auth witness...`)
     const authwit = await this.tokenService.constructTransferCallAuthwit(
       args.amount,
       this.sender.getAddress(),
       instance.address,
       noteRandomness,
     )
+    console.log(`[PaylinkService] Auth witness constructed`)
 
     const contract = Contract.at(instance.address, artifact, this.wallet)
 
     const interaction = isUnifiedContract
       ? contract.methods.deposit!(...constructorArgs)
       : contract.methods.constructor(...constructorArgs)
+    console.log(`[PaylinkService] Interaction created (${isUnifiedContract ? 'deposit' : 'constructor'})`)
 
     if (options?.profile) {
+      console.log(`[PaylinkService] Profiling interaction...`)
       await this.profileInteraction(
         interaction.with({ authWitnesses: [authwit], capsules: depositCapsules }),
-        { from: this.sender.getAddress() },
+        { from: this.sender.getAddress(), additionalScopes: [instance.address] },
       )
+      console.log(`[PaylinkService] Profiling complete`)
     }
 
+    console.log(`[PaylinkService] Proving deposit transaction...`)
     const { provenTx, ciphertext } = await this.proveAndExtractCiphertext(
       interaction,
       authwit,
       depositCapsules,
+      instance.address,
     )
+    console.log(`[PaylinkService] Deposit transaction proven successfully`)
 
     // send the transaction
+    console.log(`[PaylinkService] Sending deposit transaction...`)
     const sentTx = provenTx.send()
 
     // TODO: will have to do the good ole promise chain here
     const tx = await sentTx
+    console.log(`[PaylinkService] Deposit transaction sent`)
 
     const txHash = tx.txHash.toString()
+    console.log(`[PaylinkService] Deposit txHash: ${txHash}`)
 
     // TODO: how much of this is dealt with on the frontend?
     // we can just return the paylink params
@@ -613,11 +634,14 @@ export class PaylinkService extends ServiceBase {
     interaction: ContractFunctionInteraction,
     authWitness: AuthWitness,
     capsules?: Capsule[],
+    contractAddress?: AztecAddress,
   ): Promise<{ provenTx: ProvenTx; ciphertext: Fr[] }> {
+    console.log(`[PaylinkService] Building execution payload...`)
     const executionPayload = await interaction.request({
       authWitnesses: [authWitness],
       ...(capsules ? { capsules } : {}),
     })
+    console.log(`[PaylinkService] Execution payload built`)
 
     // TODO: thought we made this part of the wallet?
     const gasSettings = GasSettings.default({
@@ -625,6 +649,7 @@ export class PaylinkService extends ServiceBase {
     })
 
     const chainInfo = await this.wallet.getChainInfo()
+    console.log(`[PaylinkService] Creating tx execution request for sender: ${this.sender.getAddress().toString()}`)
     // TODO: Who is paying for this will need to be specified
     const txRequest = await this.sender.createTxExecutionRequest(
       executionPayload,
@@ -636,8 +661,11 @@ export class PaylinkService extends ServiceBase {
         feePaymentMethodOptions: AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE, //TODO: this will not be the case in prod
       },
     )
+    console.log(`[PaylinkService] Tx execution request created, proving...`)
 
-    const txProvingResult = await this.wallet.pxe.proveTx(txRequest, [this.sender.getAddress()])
+    const txProvingResult = await this.wallet.pxe.proveTx(txRequest, [this.sender.getAddress(), contractAddress!
+    ])
+    console.log(`[PaylinkService] Tx proven successfully`)
     const provenTx = new ProvenTx(
       this.wallet.node,
       await txProvingResult.toTx(),

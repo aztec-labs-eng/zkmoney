@@ -14,7 +14,7 @@ import {
   NO_WAIT,
 } from "@aztec/aztec.js/contracts"
 import { Account } from "@aztec/aztec.js/account"
-import { ExecutionPayload, TxExecutionRequest, TxReceipt, TxHash } from "@aztec/stdlib/tx"
+import { ExecutionPayload, TxExecutionRequest, TxReceipt, TxHash, TxProfileResult } from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
 import { FieldsOf } from "@aztec/foundation/types"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
@@ -157,7 +157,7 @@ export class ServiceBase extends EventEmitter {
     interaction: ContractFunctionInteraction | DeployMethod,
     options: SimulateInteractionOptions,
   ): Promise<void> {
-    const result = await interaction.profile({
+    const result: TxProfileResult = await interaction.profile({
       ...options,
       profileMode: "gates",
       skipProofGeneration: true,
@@ -194,7 +194,10 @@ export class ServiceBase extends EventEmitter {
             const interactionToProfile = capsules?.length
               ? init.interaction.with({ capsules })
               : init.interaction
-            await this.profileInteraction(interactionToProfile, { from: options.sendOptions.from })
+            await this.profileInteraction(interactionToProfile, {
+              from: options.sendOptions.from,
+              additionalScopes: options.sendOptions.additionalScopes,
+            })
           }
 
           // Send the transaction (sendOptions must be provided by the service method)
@@ -203,7 +206,7 @@ export class ServiceBase extends EventEmitter {
           }
 
           // Send with NO_WAIT to get txHash immediately
-          const txHash = await init.interaction.send({
+          const { txHash } = await init.interaction.send({
             ...options.sendOptions,
             wait: NO_WAIT,
           })
