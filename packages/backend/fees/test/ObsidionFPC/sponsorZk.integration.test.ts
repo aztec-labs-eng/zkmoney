@@ -60,15 +60,15 @@ const SPONSOR_ZK_SELECTOR = 0x3c8872e1
 // Paths to fixture proof/vkey
 const PROOF_DIR = join(
   __dirname,
-  "../../../../aztec-contracts/contracts/circuits/app_attest_key_derivation/target/proof",
+  "../../../../aztec-contracts/test/fixtures/circuits/app_attest_key_derivation/target/proof",
 )
 const VK_DIR = join(
   __dirname,
-  "../../../../aztec-contracts/contracts/circuits/app_attest_key_derivation/target/vk",
+  "../../../../aztec-contracts/test/fixtures/circuits/app_attest_key_derivation/target/vk",
 )
 const CERT_CHAIN_FIXTURE = join(
   __dirname,
-  "../../../../aztec-contracts/test/cert-chain/cert-chain-valid_dev.json",
+  "../../../../aztec-contracts/test/fixtures/cert-chain/cert-chain-valid_dev.json",
 )
 
 /**

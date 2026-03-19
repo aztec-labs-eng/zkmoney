@@ -113,6 +113,9 @@ export class ObsidionFPCContract extends ContractBase {
     /** fee_entrypoint_benchmark(max_fee: integer) */
     fee_entrypoint_benchmark: ((max_fee: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** fee_entrypoint_benchmark_teardown(max_fee: integer) */
+    fee_entrypoint_benchmark_teardown: ((max_fee: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** fee_entrypoint_quote(accepted_asset: struct, authwit_nonce: field, fj_fee_amount: integer, aa_payment_amount: integer, valid_until: integer, quote_sig: array) */
     fee_entrypoint_quote: ((accepted_asset: AztecAddressLike, authwit_nonce: FieldLike, fj_fee_amount: (bigint | number), aa_payment_amount: (bigint | number), valid_until: (bigint | number), quote_sig: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 

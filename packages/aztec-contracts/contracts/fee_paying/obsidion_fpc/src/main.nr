@@ -289,6 +289,23 @@ pub contract ObsidionFPC {
             self.context.end_setup();
         }
     }
+
+    #[external("private")]
+    #[allow_phase_change]
+    fn fee_entrypoint_benchmark_teardown(max_fee: u128) {
+        let max_fees = self.context.gas_settings().max_fees_per_gas;
+        let enforce_setup_phase = (max_fees.fee_per_da_gas > 0) | (max_fees.fee_per_l2_gas > 0);
+        if enforce_setup_phase {
+            assert(!self.context.in_revertible_phase(), "fee_entrypoint must run in setup phase");
+        }
+        self.set_as_teardown(ObsidionFPC::at(self.address)._sponsor_teardown(
+            max_fee,
+        ));
+        self.context.set_as_fee_payer();
+        if enforce_setup_phase | !self.context.in_revertible_phase() {
+            self.context.end_setup();
+        }
+    }
 }
 
 
