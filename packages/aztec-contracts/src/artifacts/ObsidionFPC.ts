@@ -110,14 +110,17 @@ export class ObsidionFPCContract extends ContractBase {
     /** constructor(operator: struct, operator_pubkey_x: field, operator_pubkey_y: field, cert_chain_vkey_hash: field) */
     constructor: ((operator: AztecAddressLike, operator_pubkey_x: FieldLike, operator_pubkey_y: FieldLike, cert_chain_vkey_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** fee_entrypoint_benchmark(max_fee: integer) */
+    fee_entrypoint_benchmark: ((max_fee: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** fee_entrypoint_quote(accepted_asset: struct, authwit_nonce: field, fj_fee_amount: integer, aa_payment_amount: integer, valid_until: integer, quote_sig: array) */
     fee_entrypoint_quote: ((accepted_asset: AztecAddressLike, authwit_nonce: FieldLike, fj_fee_amount: (bigint | number), aa_payment_amount: (bigint | number), valid_until: (bigint | number), quote_sig: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** fee_entrypoint_sponsor(max_fee: integer, nonce: field, signature: array, valid_until: integer, tx_index: integer, user_id_hash: field) */
-    fee_entrypoint_sponsor: ((max_fee: (bigint | number), nonce: FieldLike, signature: (bigint | number)[], valid_until: (bigint | number), tx_index: (bigint | number), user_id_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** fee_entrypoint_sponsor(max_fee: integer, nonce: field, signature: array, date: integer, tx_index: integer, user_id_hash: field) */
+    fee_entrypoint_sponsor: ((max_fee: (bigint | number), nonce: FieldLike, signature: (bigint | number)[], date: (bigint | number), tx_index: (bigint | number), user_id_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** fee_entrypoint_sponsor_zk(max_fee: integer, nonce: field, cert_chain_vkey: array, cert_chain_proof: array, grumpkin_pk_x: field, grumpkin_pk_y: field, signature: array, valid_until: integer, tx_index: integer, user_id_hash: field) */
-    fee_entrypoint_sponsor_zk: ((max_fee: (bigint | number), nonce: FieldLike, cert_chain_vkey: FieldLike[], cert_chain_proof: FieldLike[], grumpkin_pk_x: FieldLike, grumpkin_pk_y: FieldLike, signature: (bigint | number)[], valid_until: (bigint | number), tx_index: (bigint | number), user_id_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** fee_entrypoint_sponsor_zk(max_fee: integer, nonce: field, cert_chain_vkey: array, cert_chain_proof: array, grumpkin_pk_x: field, grumpkin_pk_y: field, signature: array, date: integer, tx_index: integer, user_id_hash: field) */
+    fee_entrypoint_sponsor_zk: ((max_fee: (bigint | number), nonce: FieldLike, cert_chain_vkey: FieldLike[], cert_chain_proof: FieldLike[], grumpkin_pk_x: FieldLike, grumpkin_pk_y: FieldLike, signature: (bigint | number)[], date: (bigint | number), tx_index: (bigint | number), user_id_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** offchain_receive(messages: struct) */
     offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

@@ -214,10 +214,10 @@ pub contract ObsidionFPC {
         );
         self.context.push_nullifier(nullifier);
 
-        // 7. Set teardown and fee payer
-        self.set_as_teardown(ObsidionFPC::at(self.address)._sponsor_teardown(
-            max_fee,
-        ));
+        // // 7. Set teardown and fee payer
+        // self.set_as_teardown(ObsidionFPC::at(self.address)._sponsor_teardown(
+        //     max_fee,
+        // ));
 
         self.context.set_as_fee_payer();
         if enforce_setup_phase | !self.context.in_revertible_phase() {
@@ -267,6 +267,23 @@ pub contract ObsidionFPC {
             .transfer_private_to_private(sender, config.operator, aa_payment_amount, authwit_nonce)
             .call(self.context);
 
+        self.context.set_as_fee_payer();
+        if enforce_setup_phase | !self.context.in_revertible_phase() {
+            self.context.end_setup();
+        }
+    }
+
+    /// Bare-bones fee entrypoint for benchmarking the raw FPC overhead.
+    /// No auth, no nullifier, no storage reads - just phase enforcement,
+    /// teardown setup, and fee payer assignment.
+    #[external("private")]
+    #[allow_phase_change]
+    fn fee_entrypoint_benchmark(max_fee: u128) {
+        let max_fees = self.context.gas_settings().max_fees_per_gas;
+        let enforce_setup_phase = (max_fees.fee_per_da_gas > 0) | (max_fees.fee_per_l2_gas > 0);
+        if enforce_setup_phase {
+            assert(!self.context.in_revertible_phase(), "fee_entrypoint must run in setup phase");
+        }
         self.context.set_as_fee_payer();
         if enforce_setup_phase | !self.context.in_revertible_phase() {
             self.context.end_setup();

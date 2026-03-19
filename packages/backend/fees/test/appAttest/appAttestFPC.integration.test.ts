@@ -146,10 +146,12 @@ async function simulateAndApprove(opts: {
     },
   })
 
+  console.log("simResult:", JSON.stringify(simResult, (_, v) => (typeof v === "bigint" ? v.toString() : v)))
+
   // 2. Compute gas estimate from simulation
   const billedGas = simResult.estimatedGas.gasLimits.add(simResult.estimatedGas.teardownGasLimits)
   const gasEstimate = billedGas.computeFee(gasSettings.maxFeesPerGas).toBigInt()
-  console.log("Gas estimate:", gasEstimate)
+  console.log("Gas estimate:", JSON.stringify(gasEstimate, (_, v) => (typeof v === "bigint" ? v.toString() : v)))
 
   // 3. Sign P256 approval
   const p256SigHex = signP256Approval(
@@ -186,13 +188,13 @@ async function simulateAndApprove(opts: {
       estimateGas: true,
     },
   })
-  console.log("simResult:", simResult)
+  console.log("simResult2:", JSON.stringify(simResult2, (_, v) => (typeof v === "bigint" ? v.toString() : v)))
   // gas estimate from the payment method
   let gasEstimate2 = simResult2.estimatedGas.gasLimits.add(
     simResult2.estimatedGas.teardownGasLimits,
   )
   gasEstimate2 = gasEstimate2.computeFee(gasSettings.maxFeesPerGas).toBigInt()
-  console.log("gasEstimate2:", gasEstimate2)
+  console.log("gasEstimate2:", JSON.stringify(gasEstimate2, (_, v) => (typeof v === "bigint" ? v.toString() : v)))
 
   return {
     sendOptions: {
@@ -413,8 +415,11 @@ describe("AppAttestFPC Integration Test", () => {
         .balance_of_public(fpcAddress)
         .simulate({ from: deployerAccount.getAddress() })
 
-      console.log("ObsidionFPC fee juice balance:", balance.toString())
-      expect(balance).toBe(FEE_JUICE_AMOUNT)
+      console.log(
+        "ObsidionFPC fee juice balance:",
+        JSON.stringify(balance, (_, v) => (typeof v === "bigint" ? v.toString() : v))
+      );
+      expect(balance.result).toBe(FEE_JUICE_AMOUNT)
     })
   })
 
@@ -468,11 +473,12 @@ describe("AppAttestFPC Integration Test", () => {
       await profileInteraction(interaction, sendOptions)
       const tx = await interaction.send(sendOptions)
       console.log("tx fee:", tx.receipt.transactionFee)
+      console.log("tx:", JSON.stringify(tx, (_, v) => (typeof v === "bigint" ? v.toString() : v)))
 
       const balance = await tokenContract.methods
         .balance_of_private(deployerAccount.getAddress())
         .simulate({ from: deployerAccount.getAddress() })
-      expect(balance).toBe(1000000000000000000n)
+      expect(balance.result).toBe(1000000000000000000n)
     })
 
     it.skip("should transfer tokens using sponsor fee payment (txIndex=1)", async () => {
