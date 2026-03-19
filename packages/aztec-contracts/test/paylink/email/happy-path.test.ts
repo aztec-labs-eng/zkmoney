@@ -47,10 +47,13 @@ import { readFileSync } from "fs"
 import { resolve } from "path"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { createMockAttestedLedger } from "../../utils/mockAttestedLedger.js"
+import { inspectTransaction } from "../../utils/txInspector.js"
+import { writeBenchmarkReport, BenchmarkEntry } from "../../utils/benchmarkReporter.js"
 
 const profile = shouldProfile()
 
 describe("PaylinkEmail: deposit flows", () => {
+  const benchmarkResults: BenchmarkEntry[] = []
   let wallet: ObsidionWalletTest
   let deployerAccount: BaseAccount
   let senderAccount: BaseAccount
@@ -203,6 +206,9 @@ describe("PaylinkEmail: deposit flows", () => {
   afterAll(() => {
     restoreFetch()
     if (restorePatch) restorePatch()
+    if (benchmarkResults.length > 0) {
+      writeBenchmarkReport(benchmarkResults, "paylink-email-benchmark")
+    }
   })
 
   // =============================================
@@ -228,6 +234,12 @@ describe("PaylinkEmail: deposit flows", () => {
       { profile },
     )
 
+    benchmarkResults.push({
+      flowName: "paylink-email",
+      functionName: "deposit (google)",
+      txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+    })
+
     // Verify not claimed
     const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -237,7 +249,7 @@ describe("PaylinkEmail: deposit flows", () => {
     expect(isClaimed).toBe(false)
 
     // Claim via L2
-    const balanceBefore = await receiverTokenService.getPrivateBalance(recipientAccount)
+    const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -252,7 +264,13 @@ describe("PaylinkEmail: deposit flows", () => {
     await claimResult.txHash
     await claimResult.txPromise
 
-    const balanceAfter = await receiverTokenService.getPrivateBalance(recipientAccount)
+    benchmarkResults.push({
+      flowName: "paylink-email",
+      functionName: "claim (google)",
+      txInspection: await inspectTransaction(new TxHash(Fr.fromString((await claimResult.txPromise).txHash)), node),
+    })
+
+    const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
     // Verify claimed after claim
@@ -283,7 +301,13 @@ describe("PaylinkEmail: deposit flows", () => {
       { profile },
     )
 
-    const balanceBefore = await receiverTokenService.getPrivateBalance(recipientAccount)
+    benchmarkResults.push({
+      flowName: "paylink-email",
+      functionName: "deposit (apple)",
+      txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+    })
+
+    const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -299,7 +323,13 @@ describe("PaylinkEmail: deposit flows", () => {
     await claimResult.txHash
     await claimResult.txPromise
 
-    const balanceAfter = await receiverTokenService.getPrivateBalance(recipientAccount)
+    benchmarkResults.push({
+      flowName: "paylink-email",
+      functionName: "claim (apple)",
+      txInspection: await inspectTransaction(new TxHash(Fr.fromString((await claimResult.txPromise).txHash)), node),
+    })
+
+    const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 
@@ -327,7 +357,13 @@ describe("PaylinkEmail: deposit flows", () => {
       { profile },
     )
 
-    const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
+    benchmarkResults.push({
+      flowName: "paylink-email",
+      functionName: "deposit (refund_pre_claim)",
+      txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+    })
+
+    const balanceBefore = await tokenService.getBalance(senderAccount)
 
     // Refund during grace period (gracePeriod = true -> refund_pre_claim)
     const refundResult = await paylinkService.refundPaylink(
@@ -342,7 +378,13 @@ describe("PaylinkEmail: deposit flows", () => {
     await refundResult.txHash
     await refundResult.txPromise
 
-    const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
+    benchmarkResults.push({
+      flowName: "paylink-email",
+      functionName: "refund_pre_claim",
+      txInspection: await inspectTransaction(new TxHash(Fr.fromString((await refundResult.txPromise).txHash)), node),
+    })
+
+    const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 
@@ -370,7 +412,13 @@ describe("PaylinkEmail: deposit flows", () => {
       { profile },
     )
 
-    const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
+    benchmarkResults.push({
+      flowName: "paylink-email",
+      functionName: "deposit (refund_post_claim)",
+      txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+    })
+
+    const balanceBefore = await tokenService.getBalance(senderAccount)
 
     // Refund after claim window expired (gracePeriod = false -> refund_post_claim)
     const refundResult = await paylinkService.refundPaylink(
@@ -385,7 +433,13 @@ describe("PaylinkEmail: deposit flows", () => {
     await refundResult.txHash
     await refundResult.txPromise
 
-    const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
+    benchmarkResults.push({
+      flowName: "paylink-email",
+      functionName: "refund_post_claim",
+      txInspection: await inspectTransaction(new TxHash(Fr.fromString((await refundResult.txPromise).txHash)), node),
+    })
+
+    const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 
