@@ -28,14 +28,14 @@ export class TwitterPaylinkProcessor extends BasePaylinkProcessor {
   async computeCommitmentHash(input: CommitmentInput): Promise<Fr> {
     let username = typeof input === "string" ? input : (input as TwitterCommitmentInput).username
 
-    // assert(typeof username === "string", "Username must be a string")
+    assert(typeof username === "string", "Username must be a string")
 
-    // // The string must be quoted
-    // // assumption is that the actual twitter username is valid
-    // // Remove all leading/trailing quotes (both single and double)
-    // username = username.replace(/^["']|["']$/g, "")
-    // assert(username.length > 0, "Username must not be empty")
-    // username = `"${username}"`
+    // The string must be quoted
+    // assumption is that the actual twitter username is valid
+    // Remove all leading/trailing quotes (both single and double)
+    username = username.replace(/^["']|["']$/g, "")
+    assert(username.length > 0, "Username must not be empty")
+    username = `"${username}"`
 
     const usernameBytes = Buffer.from(username, "utf8")
     const usernameHash = sha256(usernameBytes)
