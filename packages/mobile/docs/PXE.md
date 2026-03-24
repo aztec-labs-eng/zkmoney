@@ -2,7 +2,7 @@
 
 Mobile fork of `@aztec/pxe` (Private Execution Environment).
 
-Last synced: v4.1.0-nightly.20260316
+Last synced: v4.1.0-rc.4
 
 ---
 

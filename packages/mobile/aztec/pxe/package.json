@@ -11,10 +11,9 @@
     "./storage/note_store": "./dest/storage/note_store/index.js"
   },
   "scripts": {
-    "build": "echo 'pxe-mobile is a wrapper — build the main @aztec/pxe instead'"
+    "build": "rm -rf dest && ln -s ../../../pxe/dest dest"
   },
   "dependencies": {
-    "@aztec/pxe-impl": "link:../../../pxe",
     "@aztec/foundation": "workspace:*",
     "@aztec/bb.js": "workspace:*"
   }

@@ -3,7 +3,7 @@
 Mobile fork of `@aztec/foundation` adapted for React Native.
 
 Upstream source: `aztec-packages/yarn-project/foundation`
-Last synced: v4.1.0-nightly.20260316
+Last synced: v4.1.0-rc.4
 
 ---
 
