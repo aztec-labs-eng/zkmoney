@@ -32,7 +32,7 @@
  *
  * WHAT METRO RESOLVERS STILL NEED TO DO:
  * =======================================
- * 1. Block irrelevant packages (backend, wallet-web, example-app) - via blockList
+ * 1. Block irrelevant packages (backend, wallet-web) - via blockList
  * 2. Handle special cases (ethers/utils) - via aliases
  * 3. Workspace package resolution (front-core, aztec-contracts symlinks)
  *

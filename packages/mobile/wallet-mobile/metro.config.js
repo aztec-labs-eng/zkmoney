@@ -9,7 +9,7 @@
  * - Metro resolvers handle:
  *   1. Node.js polyfills/mocks (fs, net, crypto, etc.)
  *   2. Workspace package resolution
- *   3. Blocking irrelevant packages (backend, wallet-web, example-app)
+ *   3. Blocking irrelevant packages (backend, wallet-web)
  *
  * Key: pnpm.overrides + wrapper packages do the heavy lifting at install time,
  * Metro just needs to resolve the actual files correctly.
@@ -115,7 +115,7 @@ const createBlockRegex = (relativePath) => {
 // Exclude irrelevant workspace packages from Metro graph
 config.resolver.blockList = exclusionList([
   // Entire irrelevant workspace packages
-  ...["../../backend", "../../example-app", "../../wallet-web"].map(createBlockRegex),
+  ...["../../backend", "../../wallet-web"].map(createBlockRegex),
 
   // Block node_modules and dist in front-core/aztec-contracts
   ...["../../front-core/node_modules", "../../front-core/dist"].map(createBlockRegex),
