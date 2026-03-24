@@ -502,13 +502,8 @@ describe("PaylinkService Encryption and URL Tests", () => {
       )
       expect(commitment).toBeDefined()
 
-      // From the zktls SDK (raw SHA256 hex). Must use fromBufferReduce because 256-bit hash can exceed Fr modulus.
-
-      // expect(expectedCommitment.toString()).toBe(commitment.toString())
-
-      // recreate
-      // add quotes
-      const quotedUsername = `${input.username}`
+      // Processor normalizes to quoted format to match Twitter API JSON response
+      const quotedUsername = `"${input.username}"`
       const usernameBytes = Buffer.from(quotedUsername, "utf8")
       const usernameHash = sha256(usernameBytes)
       const usernameFr = Fr.fromBufferReduce(Buffer.from(usernameHash))
@@ -516,6 +511,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
     })
 
     it("deals with twitter commitment with quotes", async () => {
+      // Quotes are stripped before hashing — all these should produce sha256("niallinio")
       const input = { username: '"niallinio"' }
       const commitment = await service.computeCommitmentHash(
         DEFAULT_CONTRACTS.paylinkTwitter,
@@ -523,13 +519,13 @@ describe("PaylinkService Encryption and URL Tests", () => {
       )
       expect(commitment).toBeDefined()
 
-      // recreate
-      const usernameBytes = Buffer.from(input.username, "utf8")
+      // The processor strips then re-adds double quotes to match Twitter API format
+      const usernameBytes = Buffer.from('"niallinio"', "utf8")
       const usernameHash = sha256(usernameBytes)
       const usernameFr = Fr.fromBufferReduce(Buffer.from(usernameHash))
       expect(usernameFr.toString()).toBe(commitment.toString())
 
-      //deals with input as a string
+      // deals with input as a string (no quotes)
       const input2 = "niallinio"
       const commitment2 = await service.computeCommitmentHash(
         DEFAULT_CONTRACTS.paylinkTwitter,
@@ -537,6 +533,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
       )
       expect(commitment2.toString()).toBe(commitment.toString())
 
+      // trailing quote is stripped
       const input3 = { username: "niallinio'" }
       const commitment3 = await service.computeCommitmentHash(
         DEFAULT_CONTRACTS.paylinkTwitter,

@@ -203,10 +203,11 @@ export class ServiceBase extends EventEmitter {
           }
 
           // Send with NO_WAIT to get txHash immediately
-          const txHash = await init.interaction.send({
+          const sendResult = await init.interaction.send({
             ...options.sendOptions,
             wait: NO_WAIT,
           })
+          const txHash = (sendResult as any).txHash ?? sendResult
 
           return { ...init, txHash: txHash.toString() }
         } catch (error) {

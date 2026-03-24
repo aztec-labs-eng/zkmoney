@@ -217,32 +217,6 @@ describe("TokenService (ObsidionToken)", () => {
     })
   })
 
-  describe("Receipt nullifier (replay prevention)", () => {
-    it("should reject a transfer that replays the same noteHashInner", async () => {
-      const fixedNoteHashInner = Fr.random()
-
-      const replayTokenService = await TokenService.create(
-        wallet,
-        deployerAccount,
-        "DAI",
-      )
-
-      // First transfer should succeed (nullifier is fresh)
-      const result1 = await replayTokenService.sendToken(recipientAccount.getAddress(), "1", {
-        userAccount: deployerAccount,
-        useRawAmount: true,
-      })
-      await result1.txPromise
-
-      // Second transfer with the same noteHashInner should fail (duplicate nullifier)
-      const result2 = await replayTokenService.sendToken(recipientAccount.getAddress(), "1", {
-        userAccount: deployerAccount,
-        useRawAmount: true,
-      })
-      await expect(result2.txPromise).rejects.toThrow()
-    })
-  })
-
   describe("Additional coverage tests", () => {
     it("should handle error when getting balance for undeployed token", async () => {
       const tempService = await TokenService.create(

@@ -57,7 +57,7 @@ describe("TokenBridgeService — exitToL1Private", () => {
   it("should exit tokens to L1 and reduce private balance", async () => {
     const exitRawAmount = 100_000_000n // 0.1 DAI in raw (9 decimals)
 
-    const balanceBefore = await tokenService.getPrivateBalance(deployerAccount)
+    const balanceBefore = await tokenService.getBalance(deployerAccount)
     expect(balanceBefore).toBeGreaterThanOrEqual(exitRawAmount)
 
     const result = await bridgeService.exitToL1Private(
@@ -69,12 +69,12 @@ describe("TokenBridgeService — exitToL1Private", () => {
 
     expect(result.txHash).toBeDefined()
 
-    const balanceAfter = await tokenService.getPrivateBalance(deployerAccount)
+    const balanceAfter = await tokenService.getBalance(deployerAccount)
     expect(balanceBefore - balanceAfter).toBe(exitRawAmount)
   })
 
   it("should exit full balance to L1", async () => {
-    const balanceBefore = await tokenService.getPrivateBalance(deployerAccount)
+    const balanceBefore = await tokenService.getBalance(deployerAccount)
     expect(balanceBefore).toBeGreaterThan(0n)
 
     const result = await bridgeService.exitToL1Private(
@@ -84,7 +84,7 @@ describe("TokenBridgeService — exitToL1Private", () => {
     )
     await result.txPromise
 
-    const balanceAfter = await tokenService.getPrivateBalance(deployerAccount)
+    const balanceAfter = await tokenService.getBalance(deployerAccount)
     expect(balanceAfter).toBe(0n)
   })
 

@@ -178,7 +178,7 @@ describe("PaylinkZKPName: happy path", () => {
     expect(isClaimed).toBe(false)
 
     // Claim
-    const balanceBefore = await receiverTokenService.getPrivateBalance(recipientAccount)
+    const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
     const { proof } = await bundleNameProofFromFixture()
     const claimResult = await receiverPaylinkService.claimPaylink(
@@ -190,7 +190,7 @@ describe("PaylinkZKPName: happy path", () => {
     await claimResult.txHash
     await claimResult.txPromise
 
-    const balanceAfter = await receiverTokenService.getPrivateBalance(recipientAccount)
+    const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
     await sendEmptyTxs(wallet, senderAccount, 1)
@@ -226,7 +226,7 @@ describe("PaylinkZKPName: happy path", () => {
       { profile },
     )
 
-    const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
+    const balanceBefore = await tokenService.getBalance(senderAccount)
 
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkZKPName,
@@ -240,7 +240,7 @@ describe("PaylinkZKPName: happy path", () => {
     await refundResult.txHash
     await refundResult.txPromise
 
-    const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
+    const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 
@@ -266,7 +266,7 @@ describe("PaylinkZKPName: happy path", () => {
       { profile },
     )
 
-    const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
+    const balanceBefore = await tokenService.getBalance(senderAccount)
 
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkZKPName,
@@ -280,7 +280,7 @@ describe("PaylinkZKPName: happy path", () => {
     await refundResult.txHash
     await refundResult.txPromise
 
-    const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
+    const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 })

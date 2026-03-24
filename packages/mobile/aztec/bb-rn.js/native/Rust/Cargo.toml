@@ -1,6 +1,6 @@
 [package]
 name = "bbrn"
-version = "4.1.0-nightly.20260316"
+version = "4.1.0-rc.4"
 authors = ["Porco"]
 license = "Apache-2.0"
 edition = "2021"

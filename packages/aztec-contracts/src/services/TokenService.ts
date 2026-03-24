@@ -99,12 +99,12 @@ export class TokenService extends ServiceContractBase {
   public async getBalance(userAccount: Account = this.account): Promise<bigint> {
     try {
       const tokenContract = await this.requireTokenContract()
-      const rawPrivateBalance = await tokenContract.methods
+      const simulationResult = await tokenContract.methods
         .balance_of_private(userAccount.getAddress())
         .simulate({
           from: userAccount.getAddress(),
         })
-      return BigInt(rawPrivateBalance.toString())
+      return BigInt(simulationResult.result.toString())
     } catch (error) {
       throw new Error(`Failed to get private balance for ${this.requireTokenAddress()}: ${error}`)
     }
