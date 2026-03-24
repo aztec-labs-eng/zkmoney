@@ -30,9 +30,9 @@ import { randomUUID } from "crypto"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { foundry } from "viem/chains"
 import { JobQueue, type Job } from "./src/JobQueue.js"
+import { relayerState } from "./src/RelayerState.js"
 import { BridgeService } from "./src/BridgeService.js"
 import { createRelayerBackend } from "./src/createRelayerBackend.js"
-import type { SetupSignatures } from "@obsidion/l1-bridge"
 
 dotenv.config()
 
@@ -42,16 +42,12 @@ const PORT = parseInt(process.env.PORT ?? "3457", 10)
 const RELAYER_PRIVATE_KEY = process.env.RELAYER_PRIVATE_KEY as `0x${string}`
 const PORTAL_ADDRESS = process.env.PORTAL_ADDRESS as `0x${string}`
 const L1_TOKEN_ADDRESS = process.env.L1_TOKEN_ADDRESS as `0x${string}`
-const POLICY_ADDRESS = process.env.POLICY_ADDRESS as `0x${string}`
 const L2_BRIDGE_ADDRESS = process.env.L2_BRIDGE_ADDRESS as `0x${string}` | undefined
 const L2_TOKEN_ADDRESS = process.env.L2_TOKEN_ADDRESS as `0x${string}` | undefined
 const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
 const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 const L1_CHAIN_ID = BigInt(process.env.L1_CHAIN_ID ?? "31337")
 const IS_SANDBOX = (process.env.IS_SANDBOX ?? "true") === "true"
-const FACTORY_ADDRESS = process.env.FACTORY_ADDRESS as `0x${string}` | undefined
-const TWITTER_CONSUMER_KEY = process.env.TWITTER_CONSUMER_KEY ?? ""
-const TWITTER_CONSUMER_SECRET = process.env.TWITTER_CONSUMER_SECRET ?? ""
 
 // ── App factory ───────────────────────────────────────────────────────────────
 
@@ -103,42 +99,6 @@ export function createApp(
   })
 
   /**
-   * POST /setup
-   * Register a deposit EOA. Client has already created the EIP-7702 signatures.
-   */
-  app.post("/setup", async (req: Request, res: Response) => {
-    const { authorization, initSignature, eoaAddress, recipientHash, derivationIndex } = req.body
-
-    if (!eoaAddress || !recipientHash || derivationIndex === undefined) {
-      res
-        .status(400)
-        .json({ error: "Missing required fields: eoaAddress, recipientHash, derivationIndex" })
-      return
-    }
-
-    try {
-      const signatures: SetupSignatures = {
-        authorization,
-        initSignature,
-        eoaAddress,
-        recipientHash,
-        derivationIndex,
-      }
-
-      const result = await injectedBridgeService.setupDepositEOA(signatures)
-
-      res.json({
-        eoaAddress: result.eoaAddress,
-        recipientHash: result.recipientHash,
-        txHash: result.txHash,
-      })
-    } catch (err) {
-      console.error("[POST /setup] error:", err)
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
-    }
-  })
-
-  /**
    * GET /balance/:eoaAddress
    * Returns ERC20 balance of the deposit EOA.
    */
@@ -169,14 +129,14 @@ export function createApp(
    * deploys the StealthDeposit contract (constructor auto-sweeps) and
    * claims on L2 using stealth parameters.
    */
-  // TODO: Do we need to include the paylink params at all?
   app.post("/sweep", async (req: Request, res: Response) => {
-    const { eoaAddress, recipient, derivationIndex } = req.body
+    const { salt, recipientHash, refundAddress, recipient, sharedSecret, stealthTag, nonce } =
+      req.body
 
-    if (!salt || !recipientHash || !refundAddress || !recipient || !stealthTag || !sharedSecret) {
+    if (!salt || !recipientHash || !refundAddress || !recipient || !sharedSecret || !stealthTag) {
       res.status(400).json({
         error:
-          "Missing required fields: salt, recipientHash, refundAddress, recipient, stealthTag, sharedSecret",
+          "Missing required fields: salt, recipientHash, refundAddress, recipient, sharedSecret, stealthTag",
       })
       return
     }
@@ -186,30 +146,37 @@ export function createApp(
       id: jobId,
       type: "sweep",
       status: "pending",
-      params: { eoaAddress, recipient, derivationIndex },
+      params: { salt, recipientHash, refundAddress, recipient },
       createdAt: Date.now(),
       updatedAt: Date.now(),
     }
 
     sweepQueue.addJob(job)
+    relayerState.addJob(job)
 
     sweepQueue.enqueue(jobId, async () => {
       const recipientAddress = AztecAddress.fromString(recipient)
-      const derivIdx = BigInt(derivationIndex ?? "0")
 
       await injectedBridgeService.registerBridgeContracts()
 
       const result = await injectedBridgeService.processDeposit(
-        eoaAddress as `0x${string}`,
+        salt as `0x${string}`,
+        recipientHash as `0x${string}`,
+        refundAddress as `0x${string}`,
         recipientAddress,
-        derivIdx,
+        {
+          recipient: recipientAddress,
+          sharedSecret: sharedSecret as string,
+          stealthTag: stealthTag as string,
+          nonce: BigInt(nonce ?? "0"),
+        },
       )
 
       return {
         sweepTxHash: result.sweep.txHash,
         claimTxHash: result.claimReceipt.txHash.toString(),
         amount: result.amount.toString(),
-        depositAddress: result.sweep.eoaAddress,
+        depositAddress: result.sweep.depositAddress,
       }
     })
 
@@ -234,10 +201,10 @@ export function createApp(
    * Queue an L2→L1 withdrawal finalization. Returns jobId immediately.
    */
   app.post("/withdraw", async (req: Request, res: Response) => {
-    const { blockNumber, amount, recipient } = req.body
+    const { blockNumber, amount, recipient, l2TxHash } = req.body
 
-    if (blockNumber === undefined || !amount || !recipient) {
-      res.status(400).json({ error: "Missing required fields: blockNumber, amount, recipient" })
+    if (blockNumber === undefined || !amount || !recipient || !l2TxHash) {
+      res.status(400).json({ error: "Missing required fields: blockNumber, amount, recipient, l2TxHash" })
       return
     }
 
@@ -258,6 +225,7 @@ export function createApp(
         blockNumber: Number(blockNumber),
         amount: BigInt(amount),
         recipient: recipient as `0x${string}`,
+        l2TxHash: l2TxHash as string,
       })
 
       return {
@@ -296,7 +264,6 @@ async function main() {
   if (!RELAYER_PRIVATE_KEY) throw new Error("RELAYER_PRIVATE_KEY env var is required")
   if (!PORTAL_ADDRESS) throw new Error("PORTAL_ADDRESS env var is required")
   if (!L1_TOKEN_ADDRESS) throw new Error("L1_TOKEN_ADDRESS env var is required")
-  if (!POLICY_ADDRESS) throw new Error("POLICY_ADDRESS env var is required")
 
   const { bridgeService } = await createRelayerBackend({
     aztecNodeUrl: AZTEC_NODE_URL,
@@ -304,7 +271,6 @@ async function main() {
     l1RpcUrl: L1_RPC_URL,
     l1ChainId: L1_CHAIN_ID,
     l1Chain: foundry,
-    policyAddress: POLICY_ADDRESS,
     portalAddress: PORTAL_ADDRESS,
     tokenAddress: L1_TOKEN_ADDRESS,
     l2BridgeAddress: L2_BRIDGE_ADDRESS,

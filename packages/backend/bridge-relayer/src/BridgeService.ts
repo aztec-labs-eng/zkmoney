@@ -1,10 +1,8 @@
 /**
  * Bridge Service - Orchestrates the full L1→L2 bridging flow
  *
- * This service combines L1 operations (via BridgeManager) and L2 operations
- * (via L2Claimer) to provide a complete CEX-style deposit experience.
- *
- * Extends ServiceContractBase to provide L2 bridge contract deployment capabilities.
+ * Uses SweepManager (CREATE2 stealth deposits) for L1 operations
+ * and L2Claimer for claiming tokens on L2.
  */
 
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
@@ -17,12 +15,7 @@ import {
   type StealthSweepResult,
   type SweepManagerConfig,
 } from "@obsidion/l1-bridge"
-import {
-  L2Claimer,
-  type L2ClaimerConfig,
-  type StealthClaimParams,
-  type PaylinkParams,
-} from "./L2Claimer.js"
+import { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "./L2Claimer.js"
 import { L1Withdrawer, type L1WithdrawerConfig } from "./L1Withdrawer.js"
 import { ServiceContractBase, ObsidionTokenBridgeContract } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
@@ -30,7 +23,7 @@ import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { TxReceipt } from "@aztec/stdlib/tx"
 import type { Chain } from "viem"
-import type { BridgeResult, UserRegistration } from "./types.js"
+import type { BridgeResult } from "./types.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
 /**
@@ -49,52 +42,19 @@ export interface BridgeServiceConfig {
   l2TimeoutSeconds?: number
   /** Whether running in sandbox mode */
   isSandbox?: boolean
-  /** StealthDepositFactory address (optional — enables stealth deposits) */
+  /** StealthDepositFactory address (required for sweep operations) */
   factoryAddress?: `0x${string}`
 }
 
 /**
  * Parameters for deploying the L2 bridge
- *
- * Note: tokenAddress can be AztecAddress.ZERO initially. Use setToken() after
- * deploying the token contract with the bridge as minter.
  */
 export interface DeployL2BridgeParams {
-  /** Admin address (can update bridge config) */
   adminAddress?: AztecAddress
-  /** L2 token contract address (can be ZERO initially, set later via setToken) */
   tokenAddress: AztecAddress
-  /** L1 portal contract address */
   portalAddress: `0x${string}`
 }
 
-/**
- * Bridge Service - Complete L1→L2 flow orchestration
- *
- * Extends ServiceContractBase to provide L2 bridge contract deployment.
- *
- * ## Flow
- *
- * 1. **Deploy L2 Bridge** (one-time)
- *    - Deploy ObsidionTokenBridge contract on L2
- *    - Set bridge as minter on the L2 token contract
- *
- * 2. **Setup (one-time per user)**
- *    - User signs EIP-7702 authorization + init params (client-side)
- *    - Relayer submits setup tx (sponsors gas)
- *
- * 3. **Deposit (each deposit)**
- *    - User transfers ERC20 to deposit EOA
- *    - Relayer detects deposit and sweeps to portal
- *    - Relayer waits for L1→L2 message
- *    - Relayer claims tokens on L2
- *
- * ## Security Model
- *
- * - **L1**: User signs; relayer only sponsors gas
- * - **L2**: Relayer claims on user's behalf (permissionless with correct params)
- * - **Custody**: User's L1 EOA is controlled by their L2 secret key
- */
 export class BridgeService extends ServiceContractBase {
   private bridgeManager: BridgeManager
   private sweepManager?: SweepManager
@@ -103,23 +63,23 @@ export class BridgeService extends ServiceContractBase {
   private serviceLogger: Logger
   private serviceConfig: BridgeServiceConfig
   private adminAccount: BaseAccount
+  private tokenAddress?: AztecAddress
 
   constructor(
     config: BridgeServiceConfig,
     wallet: ObsidionWalletBackend,
     adminAccount: BaseAccount,
   ) {
-    // Initialize ServiceContractBase with "obsidionTokenBridge" as the contract name
     super("obsidionTokenBridge", wallet, undefined, adminAccount)
 
     this.serviceConfig = config
     this.adminAccount = adminAccount
     this.serviceLogger = createLogger("BridgeService")
 
-    // Initialize L1 manager (EIP-7702 flow)
+    // L1 read operations (balance checks)
     this.bridgeManager = new BridgeManager(config.l1Config)
 
-    // Initialize SweepManager (CREATE2 stealth flow) if factory address is configured
+    // CREATE2 stealth sweep flow
     if (config.factoryAddress) {
       const sweepConfig: SweepManagerConfig = {
         l1RpcUrl: config.l1Config.l1RpcUrl,
@@ -133,18 +93,10 @@ export class BridgeService extends ServiceContractBase {
     }
   }
 
-  /**
-   * Deploy the L2 bridge contract
-   *
-   * New deployment flow (mutable config):
-   * 1. Deploy bridge with token=ZERO (or placeholder)
-   * 2. Deploy token with bridge as minter
-   * 3. Call setToken() to update bridge config
-   *
-   * @param params - Deployment parameters (admin, token, portal address)
-   * @param sendOptions - Optional send options for the deployment transaction
-   * @returns The deployed bridge contract
-   */
+  // ===========================================================================
+  // L2 Bridge Deployment & Config
+  // ===========================================================================
+
   async deployL2Bridge(
     params: DeployL2BridgeParams,
     sendOptions?: SendInteractionOptions,
@@ -152,13 +104,7 @@ export class BridgeService extends ServiceContractBase {
     const adminAddress = params.adminAddress ?? this.adminAccount.getAddress()
 
     this.serviceLogger.info("Deploying L2 bridge contract...")
-    this.serviceLogger.info(`  Admin: ${adminAddress.toString()}`)
-    this.serviceLogger.info(`  Token: ${params.tokenAddress.toString()}`)
-    this.serviceLogger.info(`  Portal: ${params.portalAddress}`)
-    this.serviceLogger.info(`  L1 Chain ID: ${this.serviceConfig.l1ChainId}`)
 
-    // Deploy using parent class method
-    // Constructor: constructor(admin, token, portal, l1_chain_id)
     const deployed = await this.deployContract(
       [
         adminAddress,
@@ -174,53 +120,32 @@ export class BridgeService extends ServiceContractBase {
     }
 
     this.serviceLogger.info(`L2 bridge deployed at: ${deployed.address.toString()}`)
-
-    // Initialize L2 claimer now that bridge is deployed
     await this.initializeL2Claimer()
-
     return deployed as ObsidionTokenBridgeContract
   }
 
-  /**
-   * Set the token address on the bridge (admin only)
-   *
-   * Use this after deploying the token with the bridge as minter.
-   * This also initializes the L2Claimer with the token address.
-   *
-   * @param tokenAddress - The L2 token contract address
-   * @param sendOptions - Optional send options
-   * @returns Transaction receipt
-   */
   async setToken(
     tokenAddress: AztecAddress,
     sendOptions?: SendInteractionOptions,
   ): Promise<TxReceipt> {
     const bridge = await this.getBridgeContract()
-
     this.serviceLogger.info(`Setting token on bridge to: ${tokenAddress.toString()}`)
 
-    const receipt = await bridge.methods
+    const result = await bridge.methods
       .set_token(tokenAddress)
       .send(sendOptions ?? { from: this.adminAccount.getAddress() })
 
-    this.serviceLogger.info(`Token set successfully: ${receipt.txHash.toString()}`)
-
-    // Store token address and initialize L2Claimer
+    const receipt = (result as any).receipt ?? result
     this.tokenAddress = tokenAddress
     await this.initializeL2Claimer()
-
     return receipt
   }
 
-  /** Token address (set after setToken is called) */
-  private tokenAddress?: AztecAddress
+  async initializeL2ClaimerWithToken(tokenAddress: AztecAddress): Promise<void> {
+    this.tokenAddress = tokenAddress
+    await this.initializeL2Claimer()
+  }
 
-  /**
-   * Initialize L2 claimer after bridge deployment
-   *
-   * Note: This requires tokenAddress to be set. Call initializeL2Claimer()
-   * after setToken() to ensure the claimer has the full config.
-   */
   private async initializeL2Claimer(): Promise<void> {
     if (!this.tokenAddress) {
       this.serviceLogger.warn("L2Claimer not initialized - tokenAddress not set")
@@ -230,109 +155,74 @@ export class BridgeService extends ServiceContractBase {
     const bridgeAddress = await this.getContractAddress()
     const bridgeArtifact = await this.contractService.getArtifactForContract(this.contractName)
 
-    const l2Config: L2ClaimerConfig = {
-      bridgeAddress,
-      bridgeArtifact,
-      tokenAddress: this.tokenAddress,
-      portalAddress: this.serviceConfig.l1Config.portalAddress,
-      l1ChainId: this.serviceConfig.l1ChainId,
-      timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
-      isSandbox: this.serviceConfig.isSandbox ?? true,
-    }
-
     this.l2Claimer = new L2Claimer(
       this.wallet as ObsidionWalletBackend,
       this.adminAccount,
-      l2Config,
+      {
+        bridgeAddress,
+        bridgeArtifact,
+        tokenAddress: this.tokenAddress,
+        portalAddress: this.serviceConfig.l1Config.portalAddress,
+        l1ChainId: this.serviceConfig.l1ChainId,
+        timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
+        isSandbox: this.serviceConfig.isSandbox ?? true,
+      },
     )
   }
 
-  /**
-   * Initialize L2 claimer with a specific token address
-   *
-   * Use this when the token address is known (after deploying token).
-   */
-  async initializeL2ClaimerWithToken(tokenAddress: AztecAddress): Promise<void> {
-    this.tokenAddress = tokenAddress
-    await this.initializeL2Claimer()
-  }
-
-  /**
-   * Initialize the L1 Withdrawer using node info for outbox/rollup addresses.
-   *
-   * Called lazily on first use of withdrawFromL1.
-   */
   private async initializeL1Withdrawer(): Promise<void> {
     const nodeInfo = await (this.wallet as ObsidionWalletBackend).node.getNodeInfo()
-    const outboxAddress = nodeInfo.l1ContractAddresses.outboxAddress.toString() as `0x${string}`
-    const rollupAddress = nodeInfo.l1ContractAddresses.rollupAddress.toString() as `0x${string}`
-
-    const l1WithdrawerConfig: L1WithdrawerConfig = {
-      portalAddress: this.serviceConfig.l1Config.portalAddress,
-      tokenAddress: this.serviceConfig.l1Config.tokenAddress,
-      outboxAddress,
-      rollupAddress,
-      l1RpcUrl: this.serviceConfig.l1Config.l1RpcUrl,
-      relayerPrivateKey: this.serviceConfig.relayerPrivateKey,
-      l1Chain: this.serviceConfig.l1Chain,
-      timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
-      isSandbox: this.serviceConfig.isSandbox ?? true,
-    }
 
     this.l1Withdrawer = new L1Withdrawer(
       (this.wallet as ObsidionWalletBackend).node,
       this.wallet as ObsidionWalletBackend,
       this.adminAccount,
-      l1WithdrawerConfig,
+      {
+        portalAddress: this.serviceConfig.l1Config.portalAddress,
+        tokenAddress: this.serviceConfig.l1Config.tokenAddress,
+        outboxAddress: nodeInfo.l1ContractAddresses.outboxAddress.toString() as `0x${string}`,
+        rollupAddress: nodeInfo.l1ContractAddresses.rollupAddress.toString() as `0x${string}`,
+        l1RpcUrl: this.serviceConfig.l1Config.l1RpcUrl,
+        relayerPrivateKey: this.serviceConfig.relayerPrivateKey,
+        l1Chain: this.serviceConfig.l1Chain,
+        timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
+        isSandbox: this.serviceConfig.isSandbox ?? true,
+      },
     )
   }
 
-  /**
-   * Ensure the bridge and token contract artifacts are registered on the PXE.
-   *
-   * Must be called before processStealthDeposit so the PXE can resolve
-   * public_dispatch during transaction simulation.
-   */
   async registerBridgeContracts(): Promise<void> {
-    console.log("[registerBridgeContracts] Ensuring contracts are registered on PXE...")
     const bridgeAddress = await this.getContractAddress()
-    console.log(`[registerBridgeContracts] Bridge address: ${bridgeAddress.toString()}`)
     await this.contractService.registerContractWithAddress(bridgeAddress, "obsidionTokenBridge")
 
     if (this.tokenAddress) {
-      console.log(`[registerBridgeContracts] Token address: ${this.tokenAddress.toString()}`)
       await this.contractService.registerContractWithAddress(this.tokenAddress, "USDC")
-    } else {
-      console.warn("[registerBridgeContracts] WARNING: tokenAddress is not set on BridgeService!")
     }
-    console.log("[registerBridgeContracts] Done")
   }
 
-  /**
-   * Get the L2 bridge contract address
-   */
+  // ===========================================================================
+  // Accessors
+  // ===========================================================================
+
   async getBridgeAddress(): Promise<AztecAddress> {
     return this.getContractAddress()
   }
 
-  /**
-   * Get the L2 bridge contract
-   */
   async getBridgeContract(): Promise<ObsidionTokenBridgeContract> {
     return (await this.getContract()) as ObsidionTokenBridgeContract
   }
 
-  /**
-   * Get the L1 BridgeManager for direct L1 operations
-   */
   getBridgeManager(): BridgeManager {
     return this.bridgeManager
   }
 
-  /**
-   * Get the L2 Claimer for direct L2 operations
-   * @throws Error if bridge has not been deployed yet
-   */
+  getSweepManager(): SweepManager {
+    if (!this.sweepManager) {
+      throw new Error("SweepManager not configured. Set factoryAddress in config.")
+    }
+    return this.sweepManager
+  }
+
   getL2Claimer(): L2Claimer {
     if (!this.l2Claimer) {
       throw new Error("L2 claimer not initialized. Deploy the bridge first with deployL2Bridge()")
@@ -341,148 +231,80 @@ export class BridgeService extends ServiceContractBase {
   }
 
   // ===========================================================================
-  // L1 Operations (delegated to BridgeManager)
+  // L1 Operations
   // ===========================================================================
 
-  /**
-   * Check the token balance of a deposit EOA
-   */
   async getDepositBalance(eoaAddress: `0x${string}`): Promise<bigint> {
     return this.bridgeManager.getDepositBalance(eoaAddress)
   }
 
   // ===========================================================================
-  // L2 Operations (delegated to L2Claimer)
+  // L2 Operations
   // ===========================================================================
 
-  /**
-   * Claim bridged tokens on L2 (private balance)
-   *
-   * @param params Claim parameters
-   * @param feePaymentMethod Optional fee payment method
-   * @returns Transaction receipt
-   */
-  async claimOnL2(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
+  async claimOnL2(
+    params: ClaimParams,
+    feePaymentMethod?: FeePaymentMethod,
+  ): Promise<TxReceipt> {
     return this.getL2Claimer().claimPrivate(params, feePaymentMethod)
   }
 
   // ===========================================================================
-  // L2→L1 Withdrawal Operations
+  // L2→L1 Withdrawal
   // ===========================================================================
 
-  /**
-   * Finalize an L2→L1 withdrawal by consuming the outbox message on L1.
-   *
-   * Call this after a paylink claim() tx has been checkpointed. The relayer
-   * waits for the block to be proven, then submits the membership proof to
-   * ObsidionTokenPortal.withdraw() to release ERC20 to the L1 recipient.
-   *
-   * The withdrawal is permissionless (withCaller=false) so the relayer cannot
-   * redirect funds — they always go to the specified recipient.
-   *
-   * @param params.blockNumber - Block number of the claim tx
-   * @param params.amount - Amount of tokens to withdraw
-   * @param params.recipient - L1 recipient address
-   * @returns L1 transaction hash (or "0x" if portal doesn't return one)
-   */
   async withdrawFromL1(params: {
     blockNumber: number
     amount: bigint
     recipient: `0x${string}`
+    l2TxHash: string
   }): Promise<`0x${string}`> {
     if (!this.l1Withdrawer) {
       await this.initializeL1Withdrawer()
     }
 
-    const bridgeAddress = await this.getContractAddress()
-
     return this.l1Withdrawer!.withdrawToL1({
       blockNumber: params.blockNumber,
       amount: params.amount,
       recipient: params.recipient,
-      l2BridgeAddress: bridgeAddress,
+      l2BridgeAddress: await this.getContractAddress(),
+      l2TxHash: params.l2TxHash,
     })
   }
 
   // ===========================================================================
-  // Stealth CREATE2 Operations (delegated to SweepManager)
+  // Full Flow: Stealth Sweep + L2 Claim
   // ===========================================================================
 
-  /**
-   * Process a complete deposit: sweep L1 + claim L2 (public balance)
-   *
-   * Use this after a user has deposited tokens to their deposit EOA.
-   * The relayer detects the deposit and executes the full flow.
-   *
-   * @param eoaAddress The deposit EOA address
-   * @param recipient The L2 recipient address
-   * @param derivationIndex The EOA derivation index
-   * @param feePaymentMethod Optional L2 fee payment method
-   * @returns Bridge result with L1 sweep and L2 claim details
-   */
-  getSweepManager(): SweepManager {
-    if (!this.sweepManager) {
-      throw new Error("SweepManager not configured. Set factoryAddress in config.")
-    }
-    return this.sweepManager
-  }
-
-  /**
-   * Process a stealth deposit: deploy via factory (auto-sweep) + claim on L2
-   *
-   * @param salt The deterministic salt
-   * @param recipientHash The stealth recipient hash
-   * @param refundAddress The sender's refund address
-   * @param recipient The L2 recipient address
-   * @param sharedSecret The ECDH shared secret (for stealth claim verification)
-   * @param stealthTag The stealth tag
-   * @param nonce The deposit nonce
-   * @param paylink Paylink params (pass undefined for direct claims)
-   * @param paylinkType "l1SendToEmail", "l1TwitterTLS", or "direct"
-   * @param feePaymentMethod Optional L2 fee payment
-   * @returns Bridge result with sweep and claim details
-   */
-  async processStealthDeposit(
+  async processDeposit(
     salt: `0x${string}`,
     recipientHash: `0x${string}`,
     refundAddress: `0x${string}`,
     recipient: AztecAddress,
-    derivationIndex: bigint,
+    claimParams: Omit<ClaimParams, "amount" | "messageLeafIndex" | "recipientHash">,
     feePaymentMethod?: FeePaymentMethod,
   ): Promise<BridgeResult> {
-    this.serviceLogger.info(`Processing deposit from ${eoaAddress} for ${recipient.toString()}`)
+    this.serviceLogger.info(`Processing stealth deposit for ${recipient.toString()}`)
 
-    // Step 1: Sweep L1 deposit to portal
-    const sweep = await this.sweepDeposit(eoaAddress)
+    // Step 1: Deploy stealth contract + sweep via factory
+    const sweep = await this.getSweepManager().submitSweep(salt, recipientHash, refundAddress)
+    this.serviceLogger.info(`Sweep complete: ${sweep.txHash}`)
+    this.serviceLogger.info(`  Amount: ${sweep.amount}, Message leaf: ${sweep.messageLeafIndex}`)
 
-    // Step 2: Claim on L2 using stealth params
-    console.log("\n[processStealthDeposit] Step 2: Claiming on L2 (stealth private)...")
-    const stealthClaimParams: StealthClaimParams = {
-      recipient,
+    // Step 2: Claim on L2
+    const fullClaimParams: ClaimParams = {
+      ...claimParams,
       amount: sweep.amount,
-      sharedSecret,
-      stealthTag,
-      nonce,
       messageLeafIndex: sweep.messageLeafIndex,
       recipientHash: sweep.recipientHash,
     }
 
-    // Step 3: Claim on L2
-    const claimReceipt = await this.claimOnL2(claimParams, feePaymentMethod)
+    const claimReceipt = await this.claimOnL2(fullClaimParams, feePaymentMethod)
 
-    this.serviceLogger.info(`Stealth deposit processed successfully`)
-    this.serviceLogger.info(`  L1 sweep tx: ${sweep.txHash}`)
-    this.serviceLogger.info(`  L2 claim tx: ${claimReceipt.txHash.toString()}`)
+    this.serviceLogger.info(`Deposit processed: sweep=${sweep.txHash}, claim=${claimReceipt.txHash}`)
 
     return {
-      sweep: {
-        eoaAddress: sweep.depositAddress,
-        amount: sweep.amount,
-        recipientHash: sweep.recipientHash,
-        messageLeafIndex: sweep.messageLeafIndex,
-        messageKey: sweep.messageKey,
-        txHash: sweep.txHash,
-      },
+      sweep,
       claimReceipt,
       recipient,
       amount: sweep.amount,

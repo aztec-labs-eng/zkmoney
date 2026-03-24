@@ -186,7 +186,7 @@ describe("E2E: CREATE2 stealth public claim flow", () => {
       undefined,
       sponsoredFeePaymentMethod,
     )
-    adminAccount = account
+    adminAccount = account as BaseAccount
     console.log(`   Admin account: ${adminAccount.getAddress().toString()}`)
 
     // -- ContractService ------------------------------------------------------
@@ -225,7 +225,6 @@ describe("E2E: CREATE2 stealth public claim flow", () => {
       l1Config: {
         l1RpcUrl: L1_RPC_URL,
         chainId: L1_CHAIN_ID,
-        policyAddress: l1Deployment.bridgePolicy,
         portalAddress,
         tokenAddress: l1TokenAddress,
         l2BridgeAddress: l2BridgePlaceholder,
@@ -312,7 +311,6 @@ describe("E2E: CREATE2 stealth public claim flow", () => {
     )
 
     const userAccount = await accountManager.getAccount()
-    await obsidionWallet.setAccounts([userAccount])
     aliceL2Address = userAccount.getAddress()
 
     // add to the pxe
@@ -411,13 +409,14 @@ describe("E2E: CREATE2 stealth public claim flow", () => {
     expect(sweepResult.amount).toBe(DEPOSIT_AMOUNT)
 
     // Step d: Claim on L2 (public balance)
-    const claimReceipt = await bridgeService.claimOnL2Public({
+    const claimReceipt = await bridgeService.claimOnL2({
       recipient: aliceL2Address,
       amount: sweepResult.amount,
       sharedSecret,
       stealthTag,
       nonce: NONCE,
       messageLeafIndex: sweepResult.messageLeafIndex,
+      recipientHash: sweepResult.recipientHash,
     })
     console.log(`   L2 public claim tx: ${claimReceipt.txHash}`)
 

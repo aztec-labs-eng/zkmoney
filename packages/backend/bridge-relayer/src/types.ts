@@ -1,13 +1,13 @@
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { TxReceipt } from "@aztec/stdlib/tx"
-import type { SweepResult } from "@obsidion/l1-bridge"
+import type { StealthSweepResult } from "@obsidion/l1-bridge"
 
 /**
  * Result of the full L1→L2 bridging flow
  */
 export interface BridgeResult {
   /** L1 sweep result */
-  sweep: SweepResult
+  sweep: StealthSweepResult
   /** L2 claim transaction receipt */
   claimReceipt: TxReceipt
   /** L2 recipient address */
