@@ -263,11 +263,6 @@ export const useContractService = (
       await contractService.removeContract(DEFAULT_CONTRACTS.identityRegistry)
     }
 
-    // email payment / account escrow
-    if (contractsChanged.includes(DEFAULT_CONTRACTS.sendToEmail)) {
-      await contractService.removeContract(DEFAULT_CONTRACTS.sendToEmail)
-    }
-
     // token
     if (
       contractsChanged.includes(DEFAULT_CONTRACTS.WETH) ||

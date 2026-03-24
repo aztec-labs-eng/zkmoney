@@ -8,13 +8,7 @@ import {
   SelectedAssetStorage,
   TokenPriceStorage,
 } from "src/backend"
-import {
-  TokenService,
-  Token,
-  ContractService,
-  ContractName,
-  AttestedLedger,
-} from "@obsidion/sdk"
+import { TokenService, Token, ContractService, ContractName } from "@obsidion/sdk"
 import { Asset } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
@@ -65,12 +59,7 @@ export const useAsset = (options?: UseAssetOptions) => {
         }
       } else {
         // TODO: pass real AttestedLedger once available in front-core
-        const newTokenService = await TokenService.create(
-          obsidionWallet,
-          obsidionAccount,
-          "USDC",
-          null as unknown as AttestedLedger,
-        )
+        const newTokenService = await TokenService.create(obsidionWallet, obsidionAccount, "USDC")
         setTokenService(newTokenService)
 
         let initialTokens: Token[] | undefined
