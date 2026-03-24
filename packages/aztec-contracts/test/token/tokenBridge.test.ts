@@ -7,7 +7,6 @@ import { TokenService } from "../../src/index.js"
 import { TokenBridgeService } from "../../src/services/TokenBridgeService.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { setupTest } from "../utils"
-import { createMockAttestedLedger } from "../utils/mockAttestedLedger.js"
 
 describe("TokenBridgeService — exitToL1Private", () => {
   let wallet: ObsidionWalletTest
@@ -30,8 +29,7 @@ describe("TokenBridgeService — exitToL1Private", () => {
     deployerAccount = _accounts[0]
     userAccount = _accounts[1]
 
-    // Create services with mock attested ledger
-    tokenService = await TokenService.create(wallet, deployerAccount, "DAI", createMockAttestedLedger())
+    tokenService = await TokenService.create(wallet, deployerAccount, "DAI")
     bridgeService = await TokenBridgeService.create(wallet, deployerAccount, tokenService)
 
     // Deploy bridge (it will be the minter)

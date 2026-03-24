@@ -46,7 +46,6 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { shouldProfile } from "../../utils/testFlags.js"
-import { createMockAttestedLedger } from "../../utils/mockAttestedLedger.js"
 
 const profile = shouldProfile()
 
@@ -103,7 +102,7 @@ describe("PaylinkEmail: deposit flows", () => {
     const { jwt: _jwt } = setupJwtMocking(jwtPayload, undefined, generatedAppleFixture.jwks)
     jwt = _jwt
 
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC", createMockAttestedLedger())
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
     // Deploy bridge first (it will be the minter)
@@ -158,22 +157,19 @@ describe("PaylinkEmail: deposit flows", () => {
 
     await wallet.setAccounts([senderAccount])
 
-    const mockLedger = createMockAttestedLedger()
-
     paylinkService = new PaylinkService(
       wallet,
       senderAccount,
       tokenService,
       contractService,
       emailRegistryAddress,
-      mockLedger,
     )
 
     // Set up receiver PXE
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC", createMockAttestedLedger())
+    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,
@@ -190,7 +186,6 @@ describe("PaylinkEmail: deposit flows", () => {
       receiverTokenService,
       contractService,
       emailRegistryAddress,
-      mockLedger,
     )
 
     // Mint tokens for the sender via bridge drip (human-readable amount)

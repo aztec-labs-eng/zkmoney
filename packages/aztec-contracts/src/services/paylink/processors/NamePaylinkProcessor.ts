@@ -69,7 +69,7 @@ export class NamePaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Parse raw zkPassport proof bundle into OuterCircuitInputs for ZKPEscrowService.
+   * Parse raw zkPassport proof bundle into OuterCircuitInputs for PaylinkZKPName.
    * @param proof - Raw proof bundle { proof_a, proof_b, proof_c, proof_d }
    */
   async prepareClaimInputs(proof: ClaimInput): Promise<OuterCircuitInputs> {

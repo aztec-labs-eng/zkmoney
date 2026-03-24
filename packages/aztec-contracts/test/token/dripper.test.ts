@@ -6,7 +6,6 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { DripperContract } from "../../src/artifacts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { shouldProfile } from "../utils/testFlags.js"
-import { createMockAttestedLedger } from "../utils/mockAttestedLedger.js"
 
 const profile = shouldProfile()
 
@@ -33,7 +32,7 @@ describe("Dripper", () => {
       sponsoredFeePaymentMethod,
     } = await setupTest()
 
-    tokenService = await TokenService.create(_wallet, _accounts[0], "USDC", createMockAttestedLedger())
+    tokenService = await TokenService.create(_wallet, _accounts[0], "USDC")
     dripService = await DripService.create(_wallet, _accounts[0], tokenService)
 
     deployerAccount = _accounts[0]
