@@ -19,6 +19,10 @@ const path = require("path")
 const { createCustomResolver } = require("./metroResolvers")
 const config = getDefaultConfig(__dirname)
 
+// Explicit projectRoot — pnpm workspace hoisting can cause Metro to resolve
+// the parent packages/mobile/ as root instead of wallet-mobile/
+config.projectRoot = __dirname
+
 // Compatible with both Metro <0.77 and >=0.80 and PNPM layouts
 let exclusionList
 try {

@@ -801,7 +801,7 @@ export const useAutoEmailLookup = (
   const [lookupResult, setLookupResult] = useState<EmailLookupResult | null>(null)
   const [lookupError, setLookupError] = useState<string | null>(null)
   const { autoLookupEmailAddress } = useEmail(registryUrl, googleClientId)
-  const debouncedLookupRef = useRef<ReturnType<typeof debounce>>()
+  const debouncedLookupRef = useRef<ReturnType<typeof debounce> | null>(null)
 
   // Reset states when email changes
   useEffect(() => {

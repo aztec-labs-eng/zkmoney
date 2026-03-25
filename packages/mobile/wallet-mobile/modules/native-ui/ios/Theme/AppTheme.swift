@@ -59,6 +59,17 @@ enum AppTheme {
         endPoint: .topTrailing
     )
 
+    // Accent colors used by AccountCreation and other screens
+    static let purpleAccent = cardGradientStart
+    static let cyanAccent = cardGradientEnd
+
+    // Full-screen background gradient (linear approximation of radial)
+    static let backgroundGradient = LinearGradient(
+        stops: backgroundGradientStops,
+        startPoint: .bottom,
+        endPoint: .top
+    )
+
     // MARK: - Radial background (from Figma)
     // Radial gradient centered at bottom, purple glow fading to dark
 

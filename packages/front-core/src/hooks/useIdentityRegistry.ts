@@ -55,7 +55,7 @@ export const useIdentityRegistry = () => {
   const transactionService = TransactionService.getInstance()
 
   // Use refs to store proofs to avoid state update issues
-  const proofsRef = useRef<ProofResult>()
+  const proofsRef = useRef<ProofResult | undefined>(undefined)
 
   // Check if the user already has a zkID when component loads and validate against on-chain state
   useEffect(() => {

@@ -20,7 +20,6 @@ import {
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
-// @ts-ignore — subpath export resolved by Metro, not visible to TS
 import { createLogger } from "@aztec/foundation/log"
 
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "../src/backend"
