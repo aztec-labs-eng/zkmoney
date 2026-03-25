@@ -35,7 +35,7 @@ Upstream reference: `aztec-packages/yarn-project/pxe/src/`
 | `config/index.ts`                                   | `getPackageInfo` export commented out; `proveTxPerfLogs` config field added for opt-in prove timing logs               |
 | `pxe.ts`                                            | `syncContractNotes()` public method added; emits `provingProgress` stage events; logs prove timings when enabled       |
 | `private_kernel/private_kernel_execution_prover.ts` | Emits `provingProgress` transitions for `witness-generation` -> `proving` and completion                                |
-| `proving-progress/index.ts`                         | **New file** (not in upstream). `ProvingProgressEmitter` singleton for proving UI feedback                               |
+| `proving-progress/index.ts`                         | **New file** (not in upstream). `ProvingProgressEmitter` singleton for proving UI feedback. Exported as `@aztec/pxe/proving-progress` subpath. |
 | `entrypoints/client/lazy/utils.ts`                  | Duck-type check for injected prover (`'createChonkProof' in proverOrOptions`) before `instanceof BBPrivateKernelProver`. Without this, mobile's `BBRNPrivateKernelProver` falls through to WASM-based `BBLazyPrivateKernelProver`. |
 
 ### syncContractNotes
@@ -108,6 +108,17 @@ mobile-specific implementations to be swapped in without changing upstream types
 
 `proveTxPerfLogs` defaults to `false`, so contract tests and other non-mobile consumers stay quiet
 unless they explicitly enable it.
+
+### proving-progress singleton
+
+The `provingProgress` singleton lives in `packages/pxe/src/proving-progress/index.ts` and is
+exported as the `@aztec/pxe/proving-progress` subpath. The mobile PXE fork's `package.json` must
+include this export so Metro can resolve it.
+
+**Important**: The UI components (`ProvingProgressToast`, `TransactionCompletionModal`) must import
+from `@aztec/pxe/proving-progress`, NOT from `@aztec/foundation/proving-progress`. The foundation
+fork has a separate copy that is NOT the same singleton — events won't cross if different modules
+are used. During upgrades, verify the import path is consistent across PXE and UI.
 
 ---
 

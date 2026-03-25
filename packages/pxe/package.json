@@ -17,7 +17,8 @@
     "./client/bundle": "./dest/entrypoints/client/bundle/index.js",
     "./simulator": "./dest/contract_function_simulator/index.js",
     "./config": "./dest/config/index.js",
-    "./storage/note_store": "./dest/storage/note_store/index.js"
+    "./storage/note_store": "./dest/storage/note_store/index.js",
+    "./proving-progress": "./dest/proving-progress/index.js"
   },
   "bin": "./dest/bin/index.js",
   "scripts": {
