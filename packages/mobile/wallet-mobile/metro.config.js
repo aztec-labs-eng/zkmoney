@@ -48,6 +48,8 @@ config.transformer = {
     ...config.transformer?.minifierConfig,
     warnings: false,
   },
+  // Required for Expo Router file-based routing
+  unstable_allowRequireContext: true,
 }
 
 // ============================================================================

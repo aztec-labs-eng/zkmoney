@@ -1,0 +1,151 @@
+// ============================================================================
+// CRITICAL: Polyfills MUST load before ANY other imports
+// ============================================================================
+import "../src/polyfills"
+
+import React, { useEffect, useState } from "react"
+import { View, Text, StyleSheet, ActivityIndicator } from "react-native"
+import { SafeAreaProvider } from "react-native-safe-area-context"
+import { Stack } from "expo-router"
+import { StatusBar } from "expo-status-bar"
+import { ADDRESS_REGISTRY_URL, EMAIL_REGISTRY_URL } from "@obsidion/sdk"
+
+import {
+  ObsidionCoreProvider,
+  ObsidionAppProvider,
+  useAztecContext,
+  useStorageContext,
+} from "@obsidion/front-core"
+
+import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
+import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
+import { createStore } from "@obsidion/aztec-sqlite-store"
+// @ts-ignore — subpath export resolved by Metro, not visible to TS
+import { createLogger } from "@aztec/foundation/log"
+
+import { AsyncStorageAdapter, MobileContractServiceStorage } from "../src/backend"
+import { useAuthenticator } from "../src/hooks"
+
+const asyncStorageAdapter = new AsyncStorageAdapter()
+const contractServiceStorage = new MobileContractServiceStorage("testnet")
+
+const useWindowDimensions = () => ({ width: 375, height: 812 })
+const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
+
+const contractServiceOptions = {
+  useHardcodedArtifact: true,
+  useLocalArtifactForToken: true,
+  addressRegistryURL: ADDRESS_REGISTRY_URL,
+}
+
+function PXEInitializer({ children }: { children: React.ReactNode }) {
+  const { storageAdapter } = useStorageContext()
+  const { currentNetwork, initializePXE } = useAztecContext()
+  const [pxeReady, setPxeReady] = useState(false)
+  const [pxeError, setPxeError] = useState<string | null>(null)
+
+  useEffect(() => {
+    const initPXE = async () => {
+      if (currentNetwork !== null) {
+        setPxeError(null)
+        try {
+          console.log("[_layout.tsx] Initializing PXE...")
+          const simulator = new ACVMRNSimulator()
+          const prover = new BBRNPrivateKernelProver(simulator)
+          const storeLogger = createLogger("pxe:store:sqlite")
+          const store = await createStore(
+            "pxe_data",
+            { dataDirectory: currentNetwork.name },
+            storeLogger,
+          )
+          await initializePXE(prover, store, simulator)
+          console.log("[_layout.tsx] PXE initialized")
+          setPxeReady(true)
+        } catch (error) {
+          console.error("[_layout.tsx] PXE init failed:", error)
+          setPxeError(error instanceof Error ? error.message : "PXE initialization failed")
+        }
+      }
+    }
+    initPXE()
+  }, [currentNetwork])
+
+  if (!storageAdapter || !pxeReady) {
+    if (pxeError) {
+      return (
+        <View style={styles.loadingContainer}>
+          <Text style={styles.errorText}>Failed to initialize wallet</Text>
+          <Text style={styles.errorDetail}>{pxeError}</Text>
+        </View>
+      )
+    }
+    return (
+      <View style={styles.loadingContainer}>
+        <ActivityIndicator size="large" color="#5b5fc7" />
+        <Text style={styles.loadingText}>
+          {!storageAdapter ? "Loading..." : "Initializing wallet..."}
+        </Text>
+      </View>
+    )
+  }
+
+  return (
+    <ObsidionAppProvider
+      registryUrl={EMAIL_REGISTRY_URL}
+      googleClientId={""}
+      useAuthenticator={useAuthenticator}
+      assetOptions={{ initialTokensToLoad: ["USDC"] }}
+    >
+      {children}
+    </ObsidionAppProvider>
+  )
+}
+
+export default function RootLayout() {
+  console.log("[_layout.tsx] Root layout starting...")
+
+  return (
+    <SafeAreaProvider>
+      <ObsidionCoreProvider
+        env={"production"}
+        storageAdapter={asyncStorageAdapter}
+        contractServiceStorage={contractServiceStorage}
+        contractServiceOptions={contractServiceOptions}
+        useWindowDimensions={useWindowDimensions}
+        useThemeSystem={useThemeSystem}
+      >
+        <PXEInitializer>
+          <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="(tabs)" />
+          </Stack>
+          <StatusBar style="light" />
+        </PXEInitializer>
+      </ObsidionCoreProvider>
+    </SafeAreaProvider>
+  )
+}
+
+const styles = StyleSheet.create({
+  loadingContainer: {
+    flex: 1,
+    backgroundColor: "#111534",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 16,
+  },
+  loadingText: {
+    color: "#9ca3af",
+    fontSize: 16,
+  },
+  errorText: {
+    color: "#ff4444",
+    fontSize: 18,
+    fontWeight: "600",
+  },
+  errorDetail: {
+    color: "#9ca3af",
+    fontSize: 14,
+    textAlign: "center",
+    paddingHorizontal: 32,
+  },
+})
