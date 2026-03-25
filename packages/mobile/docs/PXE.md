@@ -36,6 +36,7 @@ Upstream reference: `aztec-packages/yarn-project/pxe/src/`
 | `pxe.ts`                                            | `syncContractNotes()` public method added; emits `provingProgress` stage events; logs prove timings when enabled       |
 | `private_kernel/private_kernel_execution_prover.ts` | Emits `provingProgress` transitions for `witness-generation` -> `proving` and completion                                |
 | `proving-progress/index.ts`                         | **New file** (not in upstream). `ProvingProgressEmitter` singleton for proving UI feedback                               |
+| `entrypoints/client/lazy/utils.ts`                  | Duck-type check for injected prover (`'createChonkProof' in proverOrOptions`) before `instanceof BBPrivateKernelProver`. Without this, mobile's `BBRNPrivateKernelProver` falls through to WASM-based `BBLazyPrivateKernelProver`. |
 
 ### syncContractNotes
 
@@ -64,6 +65,9 @@ public async syncContractNotes(
      and the `syncContractNotes()` method
    - `private_kernel/private_kernel_execution_prover.ts` — add `provingProgress` import and
      emit calls in the proving phase
+   - `entrypoints/client/lazy/utils.ts` — add duck-type check for injected prover before
+     `instanceof BBPrivateKernelProver` (checks `'createChonkProof' in proverOrOptions`).
+     Without this, mobile's native prover is ignored and WASM prover is used instead.
 5. Update `package.json` if upstream added new dependencies
 6. Run `pnpm build` and fix compilation errors
 7. Delete `_src/`

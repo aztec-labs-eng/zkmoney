@@ -8,7 +8,7 @@ import {
   SelectedAssetStorage,
   TokenPriceStorage,
 } from "src/backend"
-import { TokenService, Token, ContractService, ContractName } from "@obsidion/sdk"
+import { TokenService, TokenBridgeService, Token, ContractService, ContractName } from "@obsidion/sdk"
 import { Asset } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
@@ -32,6 +32,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   const { obsidionAccount } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
+  const [bridgeService, setBridgeService] = useState<TokenBridgeService | null>(null)
   const [globalTokens, setGlobalTokens] = useState<Token[]>([])
 
   const [assets, setAssets] = useState<Asset[] | null>(null)
@@ -61,6 +62,13 @@ export const useAsset = (options?: UseAssetOptions) => {
         // TODO: pass real AttestedLedger once available in front-core
         const newTokenService = await TokenService.create(obsidionWallet, obsidionAccount, "USDC")
         setTokenService(newTokenService)
+
+        const newBridgeService = await TokenBridgeService.create(
+          obsidionWallet,
+          obsidionAccount,
+          newTokenService,
+        )
+        setBridgeService(newBridgeService)
 
         let initialTokens: Token[] | undefined
         if (options?.initialTokensToLoad) {
@@ -325,8 +333,10 @@ export const useAsset = (options?: UseAssetOptions) => {
     // Default fallback from existing asset or 0
     const defaultBalance = existingAsset?.balance ?? 0
 
-    const balance =
+    const decimals = token.decimals ?? constAssetParams?.decimals ?? 0
+    const rawBalance =
       isBalanceFetched && tokenBalance !== undefined ? Number(tokenBalance) : defaultBalance
+    const balance = decimals > 0 ? rawBalance / 10 ** decimals : rawBalance
 
     return {
       ...constAssetParams,
@@ -444,6 +454,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   return {
     // services
     tokenService,
+    bridgeService,
 
     // assets
     assets,

@@ -20,8 +20,8 @@ import TransactionsList from "../components/Transactions/TransactionsList"
 
 export function AccountScreen() {
   const { obsidionAccount } = useAccountContext()
-  const { assets, loadAssets, tokenService, assetsLoading } = useAssetContext()
-  const { getFaucet } = useFaucet(tokenService)
+  const { assets, loadAssets, bridgeService, assetsLoading } = useAssetContext()
+  const { getFaucet } = useFaucet(bridgeService)
   const [sendModalVisible, setSendModalVisible] = useState(false)
   const [receiveModalVisible, setReceiveModalVisible] = useState(false)
   const [isFauceting, setIsFauceting] = useState(false)

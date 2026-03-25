@@ -4,7 +4,7 @@ import { createLogger } from '@aztec/foundation/log';
 import { createStore } from '@aztec/kv-store/indexeddb';
 import { LazyProtocolContractsProvider } from '@aztec/protocol-contracts/providers/lazy';
 import { WASMSimulator } from '@aztec/simulator/client';
-import type { AztecNode } from '@aztec/stdlib/interfaces/client';
+import type { AztecNode, PrivateKernelProver } from '@aztec/stdlib/interfaces/client';
 
 import type { PXEConfig } from '../../../config/index.js';
 import { PXE } from '../../../pxe.js';
@@ -44,7 +44,10 @@ export async function createPXE(
   const proverLogger = loggers.prover ?? createLogger('pxe:bb:wasm:bundle', { actor });
 
   let prover;
-  if (options.proverOrOptions instanceof BBPrivateKernelProver) {
+  if (options.proverOrOptions && 'createChonkProof' in options.proverOrOptions) {
+    // Already a PrivateKernelProver instance (e.g., BBRNPrivateKernelProver on mobile)
+    prover = options.proverOrOptions as PrivateKernelProver;
+  } else if (options.proverOrOptions instanceof BBPrivateKernelProver) {
     prover = options.proverOrOptions;
   } else {
     prover = new BBLazyPrivateKernelProver(simulator, { ...options.proverOrOptions, logger: proverLogger });
