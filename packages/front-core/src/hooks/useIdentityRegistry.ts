@@ -66,7 +66,7 @@ export const useIdentityRegistry = () => {
 
   useEffect(() => {
     const initIdentityRegistryService = async () => {
-      console.log("initIdentityRegistryService", obsidionWallet, obsidionAccount)
+      // console.log("initIdentityRegistryService", obsidionWallet, obsidionAccount)
       if (!obsidionWallet) return
 
       try {
@@ -89,7 +89,7 @@ export const useIdentityRegistry = () => {
         console.error("Failed to initialize identity registry service", error)
       }
     }
-    initIdentityRegistryService()
+    // initIdentityRegistryService()
   }, [obsidionWallet])
 
   const initZKPassport = useCallback(async () => {

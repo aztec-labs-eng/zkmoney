@@ -131,11 +131,10 @@ export class BridgeService extends ServiceContractBase {
     const bridge = await this.getBridgeContract()
     this.serviceLogger.info(`Setting token on bridge to: ${tokenAddress.toString()}`)
 
-    const result = await bridge.methods
+    const { receipt } = await bridge.methods
       .set_token(tokenAddress)
       .send(sendOptions ?? { from: this.adminAccount.getAddress() })
 
-    const receipt = (result as any).receipt ?? result
     this.tokenAddress = tokenAddress
     await this.initializeL2Claimer()
     return receipt

@@ -143,7 +143,7 @@ function AppInner() {
 
 export default function App() {
   console.log("[App.tsx] App starting...")
-  const [authenticated, setAuthenticated] = useState(false)
+  // const [authenticated, setAuthenticated] = useState(false)
 
   try {
     const envValue = "production"
@@ -154,13 +154,13 @@ export default function App() {
       addressRegistryURL: ADDRESS_REGISTRY_URL,
     }
 
-    if (!authenticated) {
-      return (
-        <SafeAreaProvider>
-          <AccessGateScreen onAuthenticated={() => setAuthenticated(true)} />
-        </SafeAreaProvider>
-      )
-    }
+    // if (!authenticated) {
+    //   return (
+    //     <SafeAreaProvider>
+    //      {/* <AccessGateScreen onAuthenticated={() => setAuthenticated(true)} /> */}
+    //     </SafeAreaProvider>
+    //   )
+    // }
 
     return (
       <SafeAreaProvider>

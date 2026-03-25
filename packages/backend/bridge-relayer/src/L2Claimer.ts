@@ -163,7 +163,7 @@ export class L2Claimer {
       fee: feePaymentMethod ? { paymentMethod: feePaymentMethod } : undefined,
     }
 
-    const result = await bridge.methods
+    const { receipt } = await bridge.methods
       .claim_private(
         params.recipient,
         params.amount,
@@ -174,7 +174,6 @@ export class L2Claimer {
       )
       .send(sendOptions)
 
-    const receipt = (result as any).receipt ?? result
     this.logger.info(`Claim successful: ${receipt.txHash.toString()}`)
     return receipt
   }

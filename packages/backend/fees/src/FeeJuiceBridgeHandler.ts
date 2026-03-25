@@ -185,9 +185,10 @@ export class FeeJuiceBridgeHandler {
    */
   async getL2Balance(address: AztecAddress, from?: AztecAddress): Promise<bigint> {
     await this.initialize()
-    return await this.feeJuiceContract!.methods.balance_of_public(address).simulate({
+    const { result } = await this.feeJuiceContract!.methods.balance_of_public(address).simulate({
       from: from || address,
     })
+    return BigInt(result.toString())
   }
 
   /**
@@ -226,8 +227,20 @@ export class FeeJuiceBridgeHandler {
       }
     }
 
-    // Bridge tokens from L1 to L2 (pass false for mint since we handled it above)
-    const result = await this.portalManager!.bridgeTokensPublic(recipient, amount, true)
+    // Bridge tokens from L1 to L2
+    // mint=true only for sandbox (pre-mints on L1 handler before bridging)
+    // For testnet, L1 account must already hold fee juice tokens
+    const shouldMint = mint ?? false
+    this.logger.info(`bridgeTokensPublic: recipient=${recipient.toString()}, amount=${amount}, mint=${shouldMint}`)
+
+    // Check L1 balance before bridging
+    const l1Balance = await this.getL1Balance()
+    this.logger.info(`L1 fee juice balance: ${l1Balance}`)
+    if (!shouldMint && l1Balance < amount) {
+      this.logger.warn(`WARNING: L1 balance (${l1Balance}) < bridge amount (${amount}). Bridge will likely fail.`)
+    }
+
+    const result = await this.portalManager!.bridgeTokensPublic(recipient, amount, shouldMint)
 
     this.logger.info(`Bridged tokens, waiting for L1->L2 message...`)
 
@@ -303,14 +316,14 @@ export class FeeJuiceBridgeHandler {
       sendOptions.fee = { paymentMethod: feePaymentMethod }
     }
 
-    const tx = await this.feeJuiceContract!.methods.claim(
+    const { receipt } = await this.feeJuiceContract!.methods.claim(
       recipient,
       bridgeResult.claimAmount,
       bridgeResult.claimSecret,
       bridgeResult.messageLeafIndex,
     ).send(sendOptions)
 
-    this.logger.info(`Claimed fee juice: ${tx.txHash.toString()}`)
+    this.logger.info(`Claimed fee juice: ${receipt.txHash.toString()}`)
 
     // Verify balance
     if (!noVerifyBalance) {
