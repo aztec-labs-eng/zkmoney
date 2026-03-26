@@ -1,8 +1,3 @@
-// ============================================================================
-// CRITICAL: Polyfills MUST load before ANY other imports
-// ============================================================================
-import "../src/polyfills"
-
 import React, { useEffect, useState } from "react"
 import { View, Text, StyleSheet, ActivityIndicator } from "react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"

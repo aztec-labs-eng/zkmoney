@@ -105,6 +105,12 @@ config.resolver.extraNodeModules = {
   "util/types": require.resolve("./mocks/util-types-mock.js"),
   "node:util": require.resolve("./mocks/node-util-mock.js"),
   "child_process": require.resolve("./mocks/child_process-empty.js"),
+  "stream": require.resolve("./mocks/stream-mock.js"),
+  "@aztec/bb-prover/client": require.resolve("./mocks/bb-prover-mock.js"),
+  "@aztec/bb-prover/client/lazy": require.resolve("./mocks/bb-prover-mock.js"),
+  "worker_threads": require.resolve("./mocks/worker_threads-mock.js"),
+  "url": require.resolve("./mocks/url-mock.js"),
+  "node:child_process": require.resolve("./mocks/child_process-empty.js"),
   "async_hooks": require.resolve("./mocks/async_hooks-mocks.js"),
   "module": require.resolve("./mocks/module-mock.js"),
   // Note: svelte/store is handled in metroResolvers/index.js (must intercept early
@@ -122,7 +128,6 @@ const createBlockRegex = (relativePath) => {
 config.resolver.blockList = exclusionList([
   // Entire irrelevant workspace packages
   ...["../../backend", "../../wallet-web"].map(createBlockRegex),
-
 
   // Block node_modules and dist in front-core/aztec-contracts
   ...["../../front-core/node_modules", "../../front-core/dist"].map(createBlockRegex),

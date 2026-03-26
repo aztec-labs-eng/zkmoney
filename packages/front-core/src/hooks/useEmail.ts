@@ -97,7 +97,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         console.log("Error initializing email registry service", error)
       }
     }
-    initEmailService()
+    // initEmailService()
   }, [obsidionWallet, obsidionAccount, registryUrl, googleClientId])
 
   // periodical check if jwik isn't expired and update jwk if expired
