@@ -59,26 +59,28 @@ struct GetStartedCardView: View {
                             .font(.system(size: 12, weight: .regular))
                             .foregroundColor(AppTheme.secondaryText)
                     }
-                    .frame(width: 153, alignment: .leading)
+                    .frame(maxWidth: (card.hasImage ?? false) ? 153 : .infinity, alignment: .leading)
 
-                    Spacer(minLength: 12)
+                    if card.hasImage ?? false {
+                        Spacer(minLength: 12)
 
-                    // Right: illustration — 153x148
-                    ZStack {
-                        if let imgName = card.imageName {
-                            Image(imgName, bundle: NativeUIBundle.bundle)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 100, height: 100)
-                        } else if card.hasImage == true {
-                            Image("card-gem-1", bundle: NativeUIBundle.bundle)
-                                .resizable()
-                                .aspectRatio(contentMode: .fit)
-                                .frame(width: 100, height: 100)
+                        // Right: illustration — 153x148
+                        ZStack {
+                            if let imgName = card.imageName {
+                                Image(imgName, bundle: NativeUIBundle.bundle)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .frame(width: 100, height: 100)
+                            } else {
+                                Image("card-gem-1", bundle: NativeUIBundle.bundle)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .frame(width: 100, height: 100)
+                            }
                         }
+                        .frame(width: 153, height: 148)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
                     }
-                    .frame(width: 153, height: 148)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 12)

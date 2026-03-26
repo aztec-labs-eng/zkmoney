@@ -43,7 +43,7 @@ export const HomeEmptyView = () => {
     <View style={styles.container}>
       {!obsidionWallet ? (
         <View style={styles.loadingContainer}>
-          <Text style={styles.title}>Loading Obsidion Wallet...</Text>
+          <Text style={styles.title}>Loading zkMoney...</Text>
           <SpinningLoader />
         </View>
       ) : (
@@ -57,7 +57,7 @@ export const HomeEmptyView = () => {
             <>
               <View style={styles.content}>
                 <Image source={{ uri: "wallet-logo" }} style={styles.logo} resizeMode="contain" />
-                <Text style={styles.title}>Obsidion Wallet</Text>
+                <Text style={styles.title}>zkMoney</Text>
                 <InfoBanner message="Account creation is only currently available in Developer Mode." />
               </View>
 

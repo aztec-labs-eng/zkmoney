@@ -45,7 +45,6 @@ import {
   ContractName,
   ObsidionFeeJuicePaymentMethod,
 } from "@obsidion/sdk"
-import { deriveKeys } from "@aztec/stdlib/keys"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "./ObsidionWalletBackend.js"

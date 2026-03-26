@@ -12,6 +12,7 @@
     "run:deploy": "rm -rf pxe-* && tsx scripts/deploy.ts",
     "run:deploy:sandbox": "rm -rf pxe-* && tsx scripts/deploy.ts --network sandbox",
     "run:deploy:testnet": "rm -rf pxe-* && tsx scripts/deploy.ts --network testnet",
+    "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts",
     "deploy:legacy": "rm -rf pxe-* && vite-node --config vite.config.ts --env-file=.env ./index.ts",
     "test": "vitest run",
     "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts"

@@ -61,7 +61,7 @@ function HomeWithAccount() {
       {
         id: "gem-1",
         label: "Private",
-        title: "obsidion",
+        title: "zkMoney",
         description: "Your privacy-first wallet",
         step: 1,
         totalSteps: 3,
@@ -71,7 +71,7 @@ function HomeWithAccount() {
       {
         id: "gem-2",
         label: "Secure",
-        title: "obsidion",
+        title: "zkMoney",
         description: "Zero-knowledge proofs",
         step: 2,
         totalSteps: 3,
@@ -81,7 +81,7 @@ function HomeWithAccount() {
       {
         id: "balance",
         label: "USDC",
-        title: `$${totalBalanceUsd}`,
+        title: `$${parseFloat(totalBalanceUsd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         description: "Available balance",
         step: 3,
         totalSteps: 3,

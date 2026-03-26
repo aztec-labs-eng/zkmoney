@@ -15,7 +15,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-               BuildableName = "Obsidion.app"
+               BuildableName = "zkMoney.app"
                BlueprintName = "walletmobile"
                ReferencedContainer = "container:walletmobile.xcodeproj">
             </BuildableReference>
@@ -55,7 +55,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-            BuildableName = "Obsidion.app"
+            BuildableName = "zkMoney.app"
             BlueprintName = "walletmobile"
             ReferencedContainer = "container:walletmobile.xcodeproj">
          </BuildableReference>
@@ -79,7 +79,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "13B07F861A680F5B00A75B9A"
-            BuildableName = "Obsidion.app"
+            BuildableName = "zkMoney.app"
             BlueprintName = "walletmobile"
             ReferencedContainer = "container:walletmobile.xcodeproj">
          </BuildableReference>

@@ -103,7 +103,7 @@ export const useIdentityRegistry = () => {
       const zkPassport = new ZKPassport()
       const serviceScope = "obsidion-wallet-personhood"
       const queryBuilder = await zkPassport.request({
-        name: "Obsidion Wallet",
+        name: "zkMoney",
         logo: getWalletLogoUrl(),
         purpose: "Prove your personhood",
         scope: serviceScope,
@@ -254,7 +254,7 @@ export const useIdentityRegistry = () => {
               (!identityRegistryService ? "Identity registry service not found. " : "") +
               (!contractProofData ? "Contract proof data not found. " : "") +
               (!obsidionAccount ? "Kernel account not found. " : "") +
-              (!obsidionWallet ? "Obsidion wallet not found. " : ""),
+              (!obsidionWallet ? "zkMoney wallet not found. " : ""),
           )
           setIsAddingZkID(false)
           return false
