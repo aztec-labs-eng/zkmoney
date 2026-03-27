@@ -147,6 +147,7 @@ config.resolver.blockList = exclusionList([
   ...[
     "../aztec/foundation",
     "../aztec/pxe",
+    "../aztec/simulator",
     "../noir/acvm_rn_js",
     "../noir/noirc_abi_rn",
     "../aztec/bb-rn.js",
@@ -230,6 +231,7 @@ config.watchFolders = [
   path.resolve(__dirname, "../aztec/foundation"),
   path.resolve(__dirname, "../aztec/bb-rn.js"),
   path.resolve(__dirname, "../aztec/pxe"),
+  path.resolve(__dirname, "../aztec/simulator"),
   path.resolve(__dirname, "../../pxe/dest"), // symlink target for mobile pxe fork's dest/
   path.resolve(__dirname, "../noir/acvm_rn_js"),
   path.resolve(__dirname, "../noir/noirc_abi_rn"),
