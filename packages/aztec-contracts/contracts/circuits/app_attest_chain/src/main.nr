@@ -25,7 +25,6 @@ use app_attest_chain_lib::{
     tbs_pubkey::verify_ecdsa_pubkey_in_tbs,
     ios::{
         verify_auth_data_and_client_data,
-        verify_environment,
     },
     key_derivation::derive_grumpkin_key,
 };
@@ -53,8 +52,6 @@ fn main(
     // Authenticator data and client data for nonce binding
     auth_data: [u8; AUTH_DATA_MAX_LEN],
     client_data: [u8; CLIENT_DATA_MAX_LEN],
-    // Environment: 0x00 = development, 0x01 = production
-    environment: u8,
     // The P-256 private key (SECRET - never leaves the device)
     p256_private_key: [u8; 32],
 ) -> pub (Field, Field) {
@@ -86,20 +83,16 @@ fn main(
     );
     assert(auth_data_valid, "Auth data and client data verification failed");
 
-    // Step 4: Verify environment (AAGUID check)
-    let env_valid = verify_environment(environment, auth_data);
-    assert(env_valid, "Environment verification failed");
-
-    // Step 5: Verify P-256 public key is in the credential TBS
+    // // Step 5: Verify P-256 public key is in the credential TBS
     verify_ecdsa_pubkey_in_tbs(credential_pk_x, credential_pk_y, credential_tbs);
 
-    // Step 6-7: Verify private key ownership and derive Grumpkin key
+    // // Step 6-7: Derive Grumpkin key from P-256 key pair
     let (grumpkin_pk_x, grumpkin_pk_y, _sk_grumpkin) = derive_grumpkin_key(
         p256_private_key,
         credential_pk_x,
         credential_pk_y,
     );
 
-    // Step 8: Return derived Grumpkin public key as public outputs
+    // // Step 8: Return derived Grumpkin public key as public outputs
     (grumpkin_pk_x, grumpkin_pk_y)
 }

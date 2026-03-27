@@ -19,6 +19,14 @@ import { hexToBuffer, normalizeHex } from "../appAttest/hex.js"
 const DEFAULT_GAS_BUFFER_PERCENT = 10
 
 /**
+ * Returns the current UTC date as a packed YYYYMMDD integer (e.g. 20260318).
+ */
+export function getUtcDateInt(): number {
+  const now = new Date()
+  return now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate()
+}
+
+/**
  * Unified FPC service for MergeFPC — handles both sponsor and quote flows.
  */
 export class ObsidionFPCService {
@@ -42,7 +50,7 @@ export class ObsidionFPCService {
    *
    * Flow:
    * 1. Look up enrollment from L1
-   * 2. Verify P256 signature over (userIdHash || tpkMHash || validUntil || txIndex)
+   * 2. Verify P256 signature over (userIdHash || tpkMHash || date || txIndex)
    * 3. Check rate limit
    * 4. Compute maxFee from gasEstimate + buffer
    * 5. Schnorr-sign the approval
@@ -52,7 +60,7 @@ export class ObsidionFPCService {
     tpkMHashHex: `0x${string}`,
     p256SignatureHex: string,
     gasEstimate: bigint,
-    validUntil?: number,
+    date?: number,
   ): Promise<SponsorResponse> {
     const normalizedUserIdHashHex = normalizeHex(userIdHashHex)
     const normalizedTpkMHashHex = normalizeHex(tpkMHashHex)
@@ -65,9 +73,9 @@ export class ObsidionFPCService {
       throw new Error("User not enrolled")
     }
 
-    // Use provided validUntil or compute: now + 5 minutes
-    if (validUntil === undefined) {
-      validUntil = Math.floor(Date.now() / 1000) + 300
+    // Use provided date or compute today's UTC date as YYYYMMDD
+    if (date === undefined) {
+      date = getUtcDateInt()
     }
 
     // Get txIndex from rate limiter
@@ -76,12 +84,12 @@ export class ObsidionFPCService {
       throw new Error("Daily transaction limit exceeded")
     }
 
-    // Build 74-byte preimage: userIdHash(32) || tpkMHash(32) || validUntil(8 BE) || txIndex(2 BE)
-    const preimage = Buffer.alloc(74)
+    // Build 70-byte preimage: userIdHash(32) || tpkMHash(32) || date(4 BE) || txIndex(2 BE)
+    const preimage = Buffer.alloc(70)
     hexToBuffer(normalizedUserIdHashHex).copy(preimage, 0)
     hexToBuffer(normalizedTpkMHashHex).copy(preimage, 32)
-    preimage.writeBigUInt64BE(BigInt(validUntil), 64)
-    preimage.writeUInt16BE(txIndex, 72)
+    preimage.writeUInt32BE(date, 64)
+    preimage.writeUInt16BE(txIndex, 68)
 
     // SHA256 hash the preimage
     const hash = createHash("sha256").update(preimage).digest()
@@ -109,19 +117,19 @@ export class ObsidionFPCService {
     const userIdHash = Fr.fromBufferReduce(hexToBuffer(normalizedUserIdHashHex))
     const tpkMHash = Fr.fromBufferReduce(hexToBuffer(normalizedTpkMHashHex))
     const signature = await this.signer.signSponsorApproval(
-      validUntil,
+      date,
       txIndex,
       userIdHash,
       tpkMHash,
     )
 
     logger.log(
-      `Approved sponsor tx for user ${userIdHashHex}: validUntil=${validUntil}, txIndex=${txIndex}, gasEstimate=${gasEstimate}, gasBufferPercent=${this.gasBufferPercent}, maxFee=${maxFee}`,
+      `Approved sponsor tx for user ${userIdHashHex}: date=${date}, txIndex=${txIndex}, gasEstimate=${gasEstimate}, gasBufferPercent=${this.gasBufferPercent}, maxFee=${maxFee}`,
     )
 
     return {
       signature: signature.toString("base64"),
-      validUntil,
+      date,
       txIndex,
       userIdHash: userIdHash.toString(),
       maxFee: maxFee.toString(),
@@ -192,13 +200,13 @@ export class ObsidionFPCService {
           tpkMHash,
           request.p256Signature!,
           BigInt(request.gasEstimate!),
-          request.validUntil,
+          request.date,
         )
 
         return {
           flow: "sponsor",
           signature: result.signature,
-          validUntil: result.validUntil,
+          date: result.date,
           txIndex: result.txIndex,
           userIdHash: result.userIdHash,
           maxFee: result.maxFee,
@@ -245,7 +253,7 @@ export class ObsidionFPCService {
       fpcAddress,
       gasSettings,
       signatureBytes,
-      response.validUntil,
+      response.date,
       response.txIndex,
       userIdHash,
       maxFee,

@@ -11,7 +11,7 @@ import { FieldLike } from "@aztec/aztec.js/abi"
  * Fee payment method for the MergeFPC contract (sponsor flow).
  *
  * This FPC verifies a Schnorr approval signature from the backend before
- * paying fees. The signature covers poseidon2(valid_until, tx_index, user_id_hash, tpk_m_hash)
+ * paying fees. The signature covers poseidon2(date, tx_index, user_id_hash, tpk_m_hash)
  * with the function selector as domain separator.
  */
 export class AppAttestFeePaymentMethod implements FeePaymentMethod {
@@ -29,9 +29,9 @@ export class AppAttestFeePaymentMethod implements FeePaymentMethod {
      */
     private signature: number[],
     /**
-     * Unix timestamp (seconds) when the approval expires.
+     * YYYYMMDD integer for the UTC date.
      */
-    private validUntil: number,
+    private date: number,
     /**
      * 0-based transaction index within the daily window.
      */
@@ -71,7 +71,7 @@ export class AppAttestFeePaymentMethod implements FeePaymentMethod {
             feeLimit,
             nonce,
             ...this.signature.map((byte) => new Fr(BigInt(byte))),
-            new Fr(BigInt(this.validUntil)),
+            new Fr(BigInt(this.date)),
             new Fr(BigInt(this.txIndex)),
             this.userIdHash,
           ],

@@ -30,20 +30,20 @@ describe("approvalSigner", () => {
     const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
     const userIdField = Fr.fromBufferReduce(Buffer.from(userIdHash))
     const tpkMField = Fr.fromBufferReduce(Buffer.from(tpkMHash))
-    const sig = await signer.signApproval(1773100800, 0, userIdField, tpkMField)
+    const sig = await signer.signApproval(20260308, 0, userIdField, tpkMField)
     expect(sig.length).toBe(64)
   })
 
   it("should produce verifiable signatures", async () => {
     const userIdHash = createHash("sha256").update("test-device-001").digest()
     const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
-    const validUntil = 1773100800
+    const date = 20260308
     const txIndex = 0
 
-    const sig = await signer.signApproval(validUntil, txIndex, userIdHash, tpkMHash)
+    const sig = await signer.signApproval(date, txIndex, userIdHash, tpkMHash)
 
     // Reconstruct the hash the same way
-    const hash = await ApprovalSigner.computeApprovalHash(validUntil, txIndex, userIdHash, tpkMHash)
+    const hash = await ApprovalSigner.computeApprovalHash(date, txIndex, userIdHash, tpkMHash)
 
     // Verify with Schnorr
     const privKey = GrumpkinScalar.fromBuffer(BACKEND_PRIVATE_KEY_BYTES)
@@ -74,11 +74,11 @@ describe("approvalSigner", () => {
 
     const userIdHash = createHash("sha256").update("test-device-001").digest()
     const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
-    const validUntil = noirFixture.valid_until
+    const date = noirFixture.date
     const txIndex = noirFixture.tx_index
 
     // Compute the Poseidon2 hash
-    const hash = await ApprovalSigner.computeApprovalHash(validUntil, txIndex, userIdHash, tpkMHash)
+    const hash = await ApprovalSigner.computeApprovalHash(date, txIndex, userIdHash, tpkMHash)
 
     // Verify the hash matches
     expect(Array.from(hash)).toEqual(noirFixture.hash)
@@ -89,19 +89,19 @@ describe("approvalSigner", () => {
     expect(Array.from(pubKey.y)).toEqual(noirFixture.backend_pub_key_y)
   })
 
-  it("should produce different signatures for different validUntil values", async () => {
+  it("should produce different signatures for different date values", async () => {
     const userIdHash = createHash("sha256").update("test-device-001").digest()
     const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
-    const sig1 = await signer.signApproval(1773100800, 0, userIdHash, tpkMHash)
-    const sig2 = await signer.signApproval(1773100900, 0, userIdHash, tpkMHash)
+    const sig1 = await signer.signApproval(20260308, 0, userIdHash, tpkMHash)
+    const sig2 = await signer.signApproval(20260309, 0, userIdHash, tpkMHash)
     expect(sig1.equals(sig2)).toBe(false)
   })
 
   it("should produce different signatures for different tx indices", async () => {
     const userIdHash = createHash("sha256").update("test-device-001").digest()
     const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
-    const sig1 = await signer.signApproval(1773100800, 0, userIdHash, tpkMHash)
-    const sig2 = await signer.signApproval(1773100800, 1, userIdHash, tpkMHash)
+    const sig1 = await signer.signApproval(20260308, 0, userIdHash, tpkMHash)
+    const sig2 = await signer.signApproval(20260308, 1, userIdHash, tpkMHash)
     expect(sig1.equals(sig2)).toBe(false)
   })
 })

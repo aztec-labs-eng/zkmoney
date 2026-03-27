@@ -248,6 +248,7 @@ export class FPCDeployer {
     operatorAddress: AztecAddress,
     operatorPubkeyX: Fr,
     operatorPubkeyY: Fr,
+    certChainVkeyHash: Fr,
     deployerAddress: AztecAddress,
     deployOptions?: SendInteractionOptions,
   ): Promise<RegisteredFPC> {
@@ -261,6 +262,7 @@ export class FPCDeployer {
       operatorAddress,
       operatorPubkeyX,
       operatorPubkeyY,
+      certChainVkeyHash,
     ).send(deployOptions || { from: deployerAddress })
 
     const fpcAddress = deployment.address

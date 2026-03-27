@@ -10,9 +10,9 @@ import { publishContractClass } from "@aztec/aztec.js/deployment"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
 import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
 // import { createPXE as createPXEServer } from "@aztec/pxe/server"
-import { ObsidionAccount } from "./ObsidionAccount.js"
+import { ObsidionAccount } from "./account/ObsidionAccount.js"
 import { ObsidionAuthenticatorInterface } from "./authenticators/index.js"
-import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
+import { ObsidionAccountContractManager } from "./account/ObsidionAccountContractManager.js"
 import { ExecutionPayload, mergeExecutionPayloads, TxSimulationResult } from "@aztec/stdlib/tx"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -474,7 +474,7 @@ export class ObsidionWallet extends BaseWallet {
       simulatePublic: true,
       skipTxValidation: true,
       skipFeeEnforcement: true,
-      scopes: this.scopesFor(opts.from),
+      scopes: this.scopesFrom(opts.from),
     })
   }
 

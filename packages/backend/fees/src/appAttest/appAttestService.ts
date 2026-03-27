@@ -27,7 +27,7 @@ export class AppAttestFPCService {
    *
    * Flow:
    * 1. Look up enrollment from L1
-   * 2. Verify P256 signature over (userIdHash || tpkMHash || validUntil || txIndex)
+   * 2. Verify P256 signature over (userIdHash || tpkMHash || date || txIndex)
    * 3. Check rate limit
    * 4. Schnorr-sign the approval
    */
@@ -35,7 +35,7 @@ export class AppAttestFPCService {
     userIdHashHex: string,
     tpkMHashHex: string,
     p256SignatureHex: string,
-    validUntil?: number,
+    date?: number,
   ): Promise<ApproveResponse> {
     // Check enrollment via L1
     const normalizedUserIdHashHex = normalizeHex(userIdHashHex)
@@ -47,9 +47,10 @@ export class AppAttestFPCService {
       throw new Error("User not enrolled")
     }
 
-    // Use provided validUntil or compute: now + 5 minutes
-    if (validUntil === undefined) {
-      validUntil = Math.floor(Date.now() / 1000) + 300
+    // Use provided date or compute today's UTC date as YYYYMMDD
+    if (date === undefined) {
+      const { getUtcDateInt } = await import("../ObsidionFPC/ObsidionFPCService.js")
+      date = getUtcDateInt()
     }
 
     // Get txIndex from rate limiter
@@ -58,12 +59,12 @@ export class AppAttestFPCService {
       throw new Error("Daily transaction limit exceeded")
     }
 
-    // Build 74-byte preimage: userIdHash(32) || tpkMHash(32) || validUntil(8 BE) || txIndex(2 BE)
-    const preimage = Buffer.alloc(74)
+    // Build 70-byte preimage: userIdHash(32) || tpkMHash(32) || date(4 BE) || txIndex(2 BE)
+    const preimage = Buffer.alloc(70)
     hexToBuffer(normalizedUserIdHashHex).copy(preimage, 0)
     hexToBuffer(normalizedTpkMHashHex).copy(preimage, 32)
-    preimage.writeBigUInt64BE(BigInt(validUntil), 64)
-    preimage.writeUInt16BE(txIndex, 72)
+    preimage.writeUInt32BE(date, 64)
+    preimage.writeUInt16BE(txIndex, 68)
 
     // SHA256 hash the preimage
     const hash = createHash("sha256").update(preimage).digest()
@@ -87,9 +88,9 @@ export class AppAttestFPCService {
     // Sign the approval
     const userIdHash = Fr.fromBufferReduce(hexToBuffer(normalizedUserIdHashHex))
     const tpkMHash = hexToBuffer(normalizedTpkMHashHex)
-    const signature = await this.signer.signApproval(validUntil, txIndex, userIdHash, tpkMHash)
+    const signature = await this.signer.signApproval(date, txIndex, userIdHash, tpkMHash)
 
-    return { signature: signature.toString("base64"), validUntil, txIndex, userIdHash }
+    return { signature: signature.toString("base64"), date, txIndex, userIdHash }
   }
 
   /**
@@ -105,7 +106,7 @@ export class AppAttestFPCService {
       fpcAddress,
       gasSettings,
       signatureBytes,
-      approval.validUntil,
+      approval.date,
       approval.txIndex,
       approval.userIdHash,
     )

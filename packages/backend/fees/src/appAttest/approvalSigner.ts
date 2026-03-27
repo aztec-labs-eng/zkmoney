@@ -12,7 +12,7 @@ const DOM_SEP_APP_ATTEST_APPROVAL = 0xa5ab8191
  * Signs approval messages for App Attest FPC transactions.
  *
  * Message format (must match lib.nr):
- *   hash = Poseidon2WithSeparator([validUntil, txIndex, userIdHash, tpkMHash], SPONSOR_SELECTOR)
+ *   hash = Poseidon2WithSeparator([date, txIndex, userIdHash, tpkMHash], SPONSOR_SELECTOR)
  *   signature = schnorr.constructSignature(hash.toBeBytes(), privateKey)
  */
 export class ApprovalSigner {
@@ -41,7 +41,7 @@ export class ApprovalSigner {
    * Must match lib.nr's verify_app_attest_approval.
    */
   static async computeApprovalHash(
-    validUntil: number,
+    date: number,
     txIndex: number,
     userIdHash: Uint8Array | FieldLike,
     tpkMHash: Uint8Array | FieldLike,
@@ -56,7 +56,7 @@ export class ApprovalSigner {
         : tpkMHash
 
     const hashFr = await poseidon2HashWithSeparator(
-      [BigInt(validUntil), BigInt(txIndex), uidField, tpkField],
+      [BigInt(date), BigInt(txIndex), uidField, tpkField],
       DOM_SEP_APP_ATTEST_APPROVAL,
     )
 
@@ -67,19 +67,19 @@ export class ApprovalSigner {
   /**
    * Sign an approval message.
    *
-   * @param validUntil - Unix timestamp (seconds) when the approval expires
+   * @param date       - YYYYMMDD integer for the UTC date
    * @param txIndex    - 0-based transaction index within the daily window
    * @param userIdHash - 32-byte user ID hash (SHA256 of P256 pubkey)
    * @param tpkMHash   - 32-byte Poseidon2 hash of the user's master tagging public key
    * @returns 64-byte Schnorr signature
    */
   async signApproval(
-    validUntil: number,
+    date: number,
     txIndex: number,
     userIdHash: Uint8Array | FieldLike,
     tpkMHash: Uint8Array | FieldLike,
   ): Promise<Buffer> {
-    const hash = await ApprovalSigner.computeApprovalHash(validUntil, txIndex, userIdHash, tpkMHash)
+    const hash = await ApprovalSigner.computeApprovalHash(date, txIndex, userIdHash, tpkMHash)
     const signature = await this.schnorr.constructSignature(hash, this.privateKey)
     return Buffer.from(signature.toBuffer())
   }

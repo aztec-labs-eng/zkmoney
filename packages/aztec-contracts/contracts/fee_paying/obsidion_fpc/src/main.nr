@@ -44,7 +44,7 @@ pub contract ObsidionFPC {
         /// Operator signing public key y coordinate.
         operator_pubkey_y: Field,
         /// Expected verification key hash for the cert chain circuit.
-        /// This is the trust anchor — only proofs from the correct circuit are accepted.
+        /// This is the trust anchor - only proofs from the correct circuit are accepted.
         cert_chain_vkey_hash: Field,
     }
 
@@ -83,7 +83,7 @@ pub contract ObsidionFPC {
         max_fee: u128,
         nonce: Field,
         signature: [u8; 64],
-        valid_until: u64,
+        date: u64,
         tx_index: u16,
         user_id_hash: Field,
     ) {
@@ -106,11 +106,11 @@ pub contract ObsidionFPC {
         };
 
         // Verify the backend's Schnorr approval using the function selector as domain separator
-        verify_app_attest_approval(operator_pubkey, signature, valid_until, tx_index, user_id_hash, tpk_m_hash, SPONSOR_SELECTOR);
+        verify_app_attest_approval(operator_pubkey, signature, date, tx_index, user_id_hash, tpk_m_hash, SPONSOR_SELECTOR);
 
         // Compute nullifier from approval fields using the same selector as domain separator
         let nullifier = poseidon2_hash_with_separator(
-            [valid_until as Field, tx_index as Field, user_id_hash, tpk_m_hash],
+            [date as Field, tx_index as Field, user_id_hash, tpk_m_hash],
             SPONSOR_SELECTOR,
         );
         self.context.push_nullifier(nullifier);
@@ -155,7 +155,7 @@ pub contract ObsidionFPC {
         grumpkin_pk_y: Field,
         // Layer 2: Schnorr sig from derived Grumpkin key (per-tx)
         signature: [u8; 64],
-        valid_until: u64,
+        date: u64,
         tx_index: u16,
         user_id_hash: Field,
     ) {
@@ -200,7 +200,7 @@ pub contract ObsidionFPC {
         verify_app_attest_approval(
             derived_pubkey,
             signature,
-            valid_until,
+            date,
             tx_index,
             user_id_hash,
             tpk_m_hash,
@@ -209,15 +209,15 @@ pub contract ObsidionFPC {
 
         // 6. Compute and push nullifier to prevent replay
         let nullifier = poseidon2_hash_with_separator(
-            [valid_until as Field, tx_index as Field, user_id_hash, tpk_m_hash],
+            [date as Field, tx_index as Field, user_id_hash, tpk_m_hash],
             SPONSOR_ZK_SELECTOR,
         );
         self.context.push_nullifier(nullifier);
 
-        // 7. Set teardown and fee payer
-        self.set_as_teardown(ObsidionFPC::at(self.address)._sponsor_teardown(
-            max_fee,
-        ));
+        // // 7. Set teardown and fee payer
+        // self.set_as_teardown(ObsidionFPC::at(self.address)._sponsor_teardown(
+        //     max_fee,
+        // ));
 
         self.context.set_as_fee_payer();
         if enforce_setup_phase | !self.context.in_revertible_phase() {
@@ -272,4 +272,45 @@ pub contract ObsidionFPC {
             self.context.end_setup();
         }
     }
+
+    /// Bare-bones fee entrypoint for benchmarking the raw FPC overhead.
+    /// No auth, no nullifier, no storage reads - just phase enforcement,
+    /// teardown setup, and fee payer assignment.
+    #[external("private")]
+    #[allow_phase_change]
+    fn fee_entrypoint_benchmark(max_fee: u128) {
+        let max_fees = self.context.gas_settings().max_fees_per_gas;
+        let enforce_setup_phase = (max_fees.fee_per_da_gas > 0) | (max_fees.fee_per_l2_gas > 0);
+        if enforce_setup_phase {
+            assert(!self.context.in_revertible_phase(), "fee_entrypoint must run in setup phase");
+        }
+        self.context.set_as_fee_payer();
+        if enforce_setup_phase | !self.context.in_revertible_phase() {
+            self.context.end_setup();
+        }
+    }
+
+    #[external("private")]
+    #[allow_phase_change]
+    fn fee_entrypoint_benchmark_teardown(max_fee: u128) {
+        let max_fees = self.context.gas_settings().max_fees_per_gas;
+        let enforce_setup_phase = (max_fees.fee_per_da_gas > 0) | (max_fees.fee_per_l2_gas > 0);
+        if enforce_setup_phase {
+            assert(!self.context.in_revertible_phase(), "fee_entrypoint must run in setup phase");
+        }
+        self.set_as_teardown(ObsidionFPC::at(self.address)._sponsor_teardown(
+            max_fee,
+        ));
+        self.context.set_as_fee_payer();
+        if enforce_setup_phase | !self.context.in_revertible_phase() {
+            self.context.end_setup();
+        }
+    }
 }
+
+
+// let anchor_ts = context.get_anchor_block_header().global_variables.timestamp;
+//         assert(anchor_ts <= valid_until, "quote expired");
+//         let quote_ttl = valid_until - anchor_ts;
+//         assert(quote_ttl <= MAX_QUOTE_TTL_SECONDS, "quote ttl too large");
+//         context.set_expiration_timestamp(valid_until);
