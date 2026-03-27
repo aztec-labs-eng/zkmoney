@@ -21,46 +21,46 @@ importers:
   packages/aztec-contracts:
     dependencies:
       '@aztec/accounts':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/aztec.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/constants':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/entrypoints':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/ethereum':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/kv-store':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/l1-artifacts':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/noir-contracts.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/noir-protocol-circuits-types':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/protocol-contracts':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe
       '@aztec/stdlib':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/wallet-sdk':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@noble/curves':
         specifier: ^1.9.7
@@ -157,25 +157,25 @@ importers:
   packages/backend:
     dependencies:
       '@aztec/accounts':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/aztec.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/ethereum':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/noir-contracts.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe
       '@aztec/stdlib':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@noble/curves':
         specifier: ^1.9.0
@@ -254,25 +254,25 @@ importers:
   packages/backend/bridge-relayer:
     dependencies:
       '@aztec/accounts':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/aztec.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/ethereum':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/noir-contracts.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../../pxe
       '@aztec/stdlib':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@noble/curves':
         specifier: ^1.9.0
@@ -376,10 +376,10 @@ importers:
   packages/backend/fees:
     dependencies:
       '@aztec/aztec.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/entrypoints':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@obsidion/sdk':
         specifier: workspace:*
@@ -425,28 +425,28 @@ importers:
   packages/front-core:
     dependencies:
       '@aztec/aztec.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/entrypoints':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/ethereum':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/kv-store':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe
       '@aztec/simulator':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)
       '@aztec/stdlib':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@noble/curves':
         specifier: ^1.7.0
@@ -592,19 +592,19 @@ importers:
         version: 2.47.0(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
     devDependencies:
       '@aztec/accounts':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/aztec.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe
       '@aztec/stdlib':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@types/node':
         specifier: ^22.19.6
@@ -622,40 +622,40 @@ importers:
   packages/paylink-web:
     dependencies:
       '@aztec/accounts':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/aztec.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/bb.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/constants':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/entrypoints':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/noir-acvm_js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/noir-noirc_abi':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/protocol-contracts':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe
       '@aztec/stdlib':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/wallet-sdk':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@obsidion/l1-bridge':
         specifier: workspace:*
@@ -767,40 +767,40 @@ importers:
   packages/pxe:
     dependencies:
       '@aztec/aztec.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/bb-prover':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
       '@aztec/constants':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/ethereum':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/foundation':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/key-store':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/kv-store':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/noir-protocol-circuits-types':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/noir-types':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/protocol-contracts':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/simulator':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)
       '@aztec/stdlib':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       koa:
         specifier: ^2.16.1
@@ -822,10 +822,10 @@ importers:
         version: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)'
     devDependencies:
       '@aztec/merkle-tree':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/noir-test-contracts.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@jest/globals':
         specifier: ^30.0.0
@@ -861,25 +861,25 @@ importers:
   packages/wallet-web:
     dependencies:
       '@aztec/aztec.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/bb.js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/foundation':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/noir-acvm_js':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/noir-noirc_abi':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../pxe
       '@aztec/stdlib':
-        specifier: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@noble/curves':
         specifier: ^1.7.0

@@ -7,7 +7,7 @@
   ],
   "scripts": {
     "bump": "pnpm update-versions && pnpm install && pnpm build-contracts",
-    "update-versions": "scripts/update_versions.sh --oldVersion v4.1.0-nightly.20260318 --newVersion 4.1.0-rc.4",
+    "update-versions": "scripts/update_versions.sh --oldVersion 4.1.0-rc.4 --newVersion v4.1.0-rc.4",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
     "dev:paylink-web": "pnpm --filter ./packages/paylink-web dev",
