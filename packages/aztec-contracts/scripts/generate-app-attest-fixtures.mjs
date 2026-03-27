@@ -22,7 +22,7 @@ const outputDir = join(root, "test", "app-attest")
 
 mkdirSync(outputDir, { recursive: true })
 
-const DOM_SEP_APP_ATTEST_APPROVAL = 421
+const DOM_SEP_APP_ATTEST_APPROVAL = 0xa5ab8191
 
 // Deterministic test private key (32 bytes for Grumpkin scalar)
 const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
@@ -40,12 +40,12 @@ const WRONG_PRIVATE_KEY_BYTES = Buffer.from([
  * Compute Poseidon2 hash of approval fields, returns 32-byte BE buffer.
  * Must match lib.nr's verify_app_attest_approval.
  */
-async function computeApprovalHash(validUntil, txIndex, userIdHash, tpkMHash) {
+async function computeApprovalHash(date, txIndex, userIdHash, tpkMHash) {
   const uidField = Fr.fromBufferReduce(Buffer.from(userIdHash))
   const tpkField = Fr.fromBufferReduce(Buffer.from(tpkMHash))
 
   const hashFr = await poseidon2HashWithSeparator(
-    [BigInt(validUntil), BigInt(txIndex), uidField, tpkField],
+    [BigInt(date), BigInt(txIndex), uidField, tpkField],
     DOM_SEP_APP_ATTEST_APPROVAL,
   )
 
@@ -55,8 +55,8 @@ async function computeApprovalHash(validUntil, txIndex, userIdHash, tpkMHash) {
 /**
  * Generate a fixture with given parameters, signing with the provided private key
  */
-async function generateFixture(schnorr, privateKey, pubKey, validUntil, txIndex, userIdHash, tpkMHash, description) {
-  const hash = await computeApprovalHash(validUntil, txIndex, userIdHash, tpkMHash)
+async function generateFixture(schnorr, privateKey, pubKey, date, txIndex, userIdHash, tpkMHash, description) {
+  const hash = await computeApprovalHash(date, txIndex, userIdHash, tpkMHash)
 
   // Sign the 32-byte hash with Schnorr
   const signature = await schnorr.constructSignature(hash, privateKey)
@@ -72,7 +72,7 @@ async function generateFixture(schnorr, privateKey, pubKey, validUntil, txIndex,
     backend_pub_key_x: pubKeyX,
     backend_pub_key_y: pubKeyY,
     signature: Array.from(sigBytes),
-    valid_until: validUntil,
+    date,
     tx_index: txIndex,
     user_id_hash: Array.from(userIdHash),
     tpk_m_hash: Array.from(tpkMHash),
@@ -100,34 +100,34 @@ async function main() {
 
   const fixtures = {}
 
-  // Use a far-future Unix timestamp for test fixtures
-  const TEST_VALID_UNTIL = 1773100800 // 2026-03-08T00:00:00Z
+  // Use a YYYYMMDD date for test fixtures
+  const TEST_DATE = 20260308
 
   // 1. Valid happy path
   fixtures["valid"] = await generateFixture(
     schnorr, backendPrivKey, backendPubKey,
-    TEST_VALID_UNTIL, 0, userIdHash, tpkMHash,
-    "Valid happy path: valid_until=1773100800, tx_index=0"
+    TEST_DATE, 0, userIdHash, tpkMHash,
+    "Valid happy path: date=20260308, tx_index=0"
   )
 
   // 2. Valid mid-index
   fixtures["valid_mid_index"] = await generateFixture(
     schnorr, backendPrivKey, backendPubKey,
-    TEST_VALID_UNTIL, 10, userIdHash, tpkMHash,
+    TEST_DATE, 10, userIdHash, tpkMHash,
     "Valid mid-index: tx_index=10"
   )
 
   // 3. Index at limit (MAX-1 = 19, should pass)
   fixtures["index_at_limit"] = await generateFixture(
     schnorr, backendPrivKey, backendPubKey,
-    TEST_VALID_UNTIL, 19, userIdHash, tpkMHash,
+    TEST_DATE, 19, userIdHash, tpkMHash,
     "Index at limit: tx_index=19 (MAX_DAILY_TX - 1, should pass)"
   )
 
   // 4. Index over limit (tx_index=20, should fail)
   fixtures["index_over_limit"] = await generateFixture(
     schnorr, backendPrivKey, backendPubKey,
-    TEST_VALID_UNTIL, 20, userIdHash, tpkMHash,
+    TEST_DATE, 20, userIdHash, tpkMHash,
     "Index over limit: tx_index=20 (should fail: exceeds daily limit)"
   )
 
@@ -135,7 +135,7 @@ async function main() {
   // Sign with the correct key but provide wrong pubkey
   const wrongKeyFixture = await generateFixture(
     schnorr, backendPrivKey, backendPubKey,
-    TEST_VALID_UNTIL, 0, userIdHash, tpkMHash,
+    TEST_DATE, 0, userIdHash, tpkMHash,
     "Wrong key: valid signature but wrong backend pubkey (should fail)"
   )
   // Replace pubkey with wrong one
@@ -144,26 +144,26 @@ async function main() {
   wrongKeyFixture.backend_pub_key_y = Array.from(wrongPubKeyBuf.subarray(32, 64))
   fixtures["wrong_key"] = wrongKeyFixture
 
-  // 6. Tampered date -- sig for valid_until=1773100800, but pass valid_until=1773100900
-  const TAMPERED_VALID_UNTIL = TEST_VALID_UNTIL + 100
+  // 6. Tampered date -- sig for date=20260308, but pass date=20260309 (should fail)
+  const TAMPERED_DATE = 20260309
   const tamperedDateFixture = await generateFixture(
     schnorr, backendPrivKey, backendPubKey,
-    TEST_VALID_UNTIL, 0, userIdHash, tpkMHash,
-    "Tampered valid_until: signed valid_until=1773100800, passed valid_until=1773100900 (should fail)"
+    TEST_DATE, 0, userIdHash, tpkMHash,
+    "Tampered date: signed date=20260308, passed date=20260309 (should fail)"
   )
-  tamperedDateFixture.valid_until = TAMPERED_VALID_UNTIL // Tamper the valid_until
-  const tamperedDateHash = await computeApprovalHash(TAMPERED_VALID_UNTIL, 0, userIdHash, tpkMHash)
+  tamperedDateFixture.date = TAMPERED_DATE // Tamper the date
+  const tamperedDateHash = await computeApprovalHash(TAMPERED_DATE, 0, userIdHash, tpkMHash)
   tamperedDateFixture.hash = Array.from(tamperedDateHash)
   fixtures["tampered_date"] = tamperedDateFixture
 
   // 7. Tampered index -- sig for index 5, but pass index 0
   const tamperedIndexFixture = await generateFixture(
     schnorr, backendPrivKey, backendPubKey,
-    TEST_VALID_UNTIL, 5, userIdHash, tpkMHash,
+    TEST_DATE, 5, userIdHash, tpkMHash,
     "Tampered index: signed tx_index=5, passed tx_index=0 (should fail)"
   )
   tamperedIndexFixture.tx_index = 0 // Tamper the index
-  const tamperedIndexHash = await computeApprovalHash(TEST_VALID_UNTIL, 0, userIdHash, tpkMHash)
+  const tamperedIndexHash = await computeApprovalHash(TEST_DATE, 0, userIdHash, tpkMHash)
   tamperedIndexFixture.hash = Array.from(tamperedIndexHash)
   fixtures["tampered_index"] = tamperedIndexFixture
 

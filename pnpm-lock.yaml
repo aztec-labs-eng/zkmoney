@@ -23,13 +23,21 @@ importers:
       '@aztec/accounts':
         specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
+        specifier: v4.1.0-rc.4
+        version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/aztec.js':
+        specifier: v4.1.0-rc.4
+        version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
         specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/constants':
         specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
+        specifier: v4.1.0-rc.4
+        version: 4.1.0-rc.4
       '@aztec/entrypoints':
+        specifier: v4.1.0-rc.4
+        version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
         specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
       '@aztec/ethereum':

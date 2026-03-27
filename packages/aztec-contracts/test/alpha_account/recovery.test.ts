@@ -88,7 +88,7 @@ describe("Alpha Account: recover_account", () => {
       const tx1 = await tokenContract.methods
         .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
         .send({ from: alphaAccount.getAddress() })
-      expect(tx1.status).toBe(TxStatus.CHECKPOINTED)
+      expect(tx1.receipt.status).toBe(TxStatus.CHECKPOINTED)
 
 
       // Pre-compute valid recovery params for reuse
@@ -350,7 +350,7 @@ describe("Alpha Account: recover_account", () => {
         )
         .send({ from: deployer.getAddress() })
 
-      expect(recoverTx.status).toBe(TxStatus.CHECKPOINTED)
+      expect(recoverTx.receipt.status).toBe(TxStatus.CHECKPOINTED)
 
       // Verify: switch to new auth provider and send a tx
       alphaAccount.setAuthProvider(newAuthProvider)
@@ -358,7 +358,7 @@ describe("Alpha Account: recover_account", () => {
       const tx = await tokenContract.methods
         .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
         .send({ from: alphaAccount.getAddress() })
-      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
+      expect(tx.receipt.status).toBe(TxStatus.CHECKPOINTED)
     },
     TIMEOUT,
   )

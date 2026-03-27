@@ -5,20 +5,19 @@ import { FunctionType } from "@aztec/stdlib/abi"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { GasSettings } from "@aztec/stdlib/gas"
+import { FieldLike } from "@aztec/aztec.js/abi"
 
 /**
- * Fee payment method for the AppAttestFPC contract.
+ * Fee payment method for the MergeFPC contract (sponsor flow).
  *
  * This FPC verifies a Schnorr approval signature from the backend before
- * paying fees. The signature covers SHA256(date || tx_index || user_id_hash).
- *
- * Unlike the standard FPC payment methods, this one passes the approval
- * fields (signature, date, tx_index, user_id_hash) directly to the entrypoint.
+ * paying fees. The signature covers poseidon2(date, tx_index, user_id_hash, tpk_m_hash)
+ * with the function selector as domain separator.
  */
 export class AppAttestFeePaymentMethod implements FeePaymentMethod {
   constructor(
     /**
-     * Address of the deployed AppAttestFPC contract.
+     * Address of the deployed MergeFPC contract.
      */
     private paymentContract: AztecAddress,
     /**
@@ -30,31 +29,39 @@ export class AppAttestFeePaymentMethod implements FeePaymentMethod {
      */
     private signature: number[],
     /**
-     * Unix timestamp (seconds) when the approval expires.
+     * YYYYMMDD integer for the UTC date.
      */
-    private validUntil: number,
+    private date: number,
     /**
      * 0-based transaction index within the daily window.
      */
     private txIndex: number,
     /**
-     * 32-byte user ID hash (SHA256 of P256 pubkey).
+     * User ID hash as a Field value.
      */
-    private userIdHash: number[],
+    private userIdHash: Fr,
+    /**
+     * Optional max fee override. If not provided, uses gas settings fee limit.
+     */
+    private maxFee?: bigint,
   ) {}
 
   async getExecutionPayload(): Promise<ExecutionPayload> {
-    const feeLimit = this.gasSettings.getFeeLimit()
+    console.log("maxfee v4:", this.maxFee)
+    const feeLimit =
+      this.maxFee !== undefined ? new Fr(this.maxFee) : this.gasSettings.getFeeLimit()
     const nonce = Fr.random()
 
+    console.log("maxfee:", feeLimit)
+
     const selector = await FunctionSelector.fromSignature(
-      "fee_entrypoint_private(u128,Field,[u8;64],u64,u16,[u8;32])",
+      "fee_entrypoint_sponsor(u128,Field,[u8;64],u64,u16,Field)",
     )
 
     return new ExecutionPayload(
       [
         FunctionCall.from({
-          name: "fee_entrypoint_private",
+          name: "fee_entrypoint_sponsor",
           to: this.paymentContract,
           selector,
           type: FunctionType.PRIVATE,
@@ -64,9 +71,9 @@ export class AppAttestFeePaymentMethod implements FeePaymentMethod {
             feeLimit,
             nonce,
             ...this.signature.map((byte) => new Fr(BigInt(byte))),
-            new Fr(BigInt(this.validUntil)),
+            new Fr(BigInt(this.date)),
             new Fr(BigInt(this.txIndex)),
-            ...this.userIdHash.map((byte) => new Fr(BigInt(byte))),
+            this.userIdHash,
           ],
           returnTypes: [],
         }),
@@ -80,7 +87,7 @@ export class AppAttestFeePaymentMethod implements FeePaymentMethod {
 
   // stub, to follow the interface
   getAsset(): Promise<AztecAddress> {
-    // AppAttestFPC returns its own address — it pays in fee juice directly
+    // MergeFPC returns its own address — it pays in fee juice directly
     return Promise.resolve(this.paymentContract)
   }
 

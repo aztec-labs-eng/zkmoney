@@ -1,4 +1,4 @@
-import type { PublicClient, Address } from "viem"
+import type { Address } from "viem"
 
 export interface Enrollment {
   active: boolean
@@ -7,6 +7,10 @@ export interface Enrollment {
   p256PubkeyX: `0x${string}`
   p256PubkeyY: `0x${string}`
   tpkMHash: `0x${string}`
+}
+
+type ContractReader = {
+  readContract(params: Record<string, unknown>): Promise<unknown>
 }
 
 const ENROLLMENT_PORTAL_ABI = [
@@ -55,7 +59,7 @@ const ENROLLMENT_PORTAL_ABI = [
 
 export class EnrollmentPortalClient {
   constructor(
-    private publicClient: PublicClient,
+    private publicClient: ContractReader,
     private portalAddress: Address,
   ) {}
 

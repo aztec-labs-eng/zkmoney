@@ -57,11 +57,12 @@ import dotenv from "dotenv"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FPCManager } from "../../src/FPCManager.js"
 import { RegisteredFPC } from "../../src/FPCDeployer.js"
-import { QuoteResponse, QuoteService } from "../../src/quoteService/quoteService.js"
-import { QuoteSigner } from "../../src/quoteService/quoteSigner.js"
+import { QuoteResponse } from "../../src/quoteService/quoteService.js"
 import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
+import { ObsidionFPCService } from "../../src/ObsidionFPC/ObsidionFPCService.js"
+import { ObsidionSigner } from "../../src/ObsidionFPC/ObsidionSigner.js"
 
 dotenv.config()
 
@@ -80,6 +81,11 @@ const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
   0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b, 0x2a, 0x84, 0x15, 0xc7,
   0xda, 0x31, 0x29, 0x1a, 0x5e, 0x96, 0xbb, 0x7a, 0x56, 0x63, 0x9e, 0x17, 0x7d, 0x30, 0x1b, 0xeb,
 ])
+
+const mockEnrollmentClient = {
+  getEnrollment: async (_userIdHash: string) => null,
+  isEnrolled: async (_userIdHash: string) => false,
+} as any
 
 describe("QuoteFPC Integration Test", () => {
   let deployerAccount: BaseAccount
@@ -191,10 +197,11 @@ describe("QuoteFPC Integration Test", () => {
     const signer = new ApprovalSigner(BACKEND_PRIVATE_KEY_BYTES)
     const pubKey = await signer.getPublicKey()
 
-    deployedFPC = await fpcManager.deployAndFundQuoteFPC(
+    deployedFPC = await fpcManager.deployAndFundObsidionFPC(
       deployerAccount.getAddress(),
       Fr.fromBufferReduce(pubKey.x),
       Fr.fromBufferReduce(pubKey.y),
+      Fr.ZERO, // cert_chain_vkey_hash (not used in backend-based sponsor flow)
       {
         network: "sandbox",
         feeJuiceAmount: FEE_JUICE_AMOUNT,
@@ -215,7 +222,7 @@ describe("QuoteFPC Integration Test", () => {
     expect(deployedFPC).toBeDefined()
     expect(deployedFPC.address).not.toBe(AztecAddress.ZERO)
     expect(deployedFPC.assetAddress).toBe(AztecAddress.ZERO)
-    expect(deployedFPC.paymentType).toBe(FPCPaymentType.QUOTE_FPC)
+    expect(deployedFPC.paymentType).toBe(FPCPaymentType.OBSIDION_FPC)
   })
 
   it("gets quote from quote service", async () => {
@@ -255,12 +262,14 @@ describe("QuoteFPC Integration Test", () => {
     // Ensure the quote input max fee can cover the simulation-based estimate.
     expect(fjFeeAmount).toBeGreaterThanOrEqual(estimatedFeeJuice)
 
-    const signer = new QuoteSigner(BACKEND_PRIVATE_KEY_BYTES)
-    const quoteService = new QuoteService(
+    const signer = new ObsidionSigner(BACKEND_PRIVATE_KEY_BYTES)
+    const quoteService = new ObsidionFPCService(
       signer,
       deployedFPC.address,
       new StaticPriceProvider(1000n, 1000n),
       1000,
+      300,
+      mockEnrollmentClient,
     )
     quote = await quoteService.getQuote(recipientAccount.getAddress(), tokenAddress, fjFeeAmount)
     console.log("quote:", quote)
@@ -298,14 +307,16 @@ describe("QuoteFPC Integration Test", () => {
       fee: { paymentMethod: paymentMethod },
     }
 
-    const transfer = await tokenContract.methods
-      .transfer_private_to_private(
-        recipientAccount.getAddress(),
-        otherAccount.getAddress(),
-        TRANSFER_AMOUNT,
-        0,
-      )
-      .send(sendOptions)
+    const interaction = await tokenContract.methods.transfer_private_to_private(
+      recipientAccount.getAddress(),
+      otherAccount.getAddress(),
+      TRANSFER_AMOUNT,
+      0,
+    )
+
+    await interaction.simulate({ from: recipientAccount.getAddress() })
+
+    const transfer = await interaction.send(sendOptions)
 
     expect(transfer).toBeDefined()
     expect(transfer.txHash).not.toBe(undefined)

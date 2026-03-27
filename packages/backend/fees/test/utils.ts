@@ -3,6 +3,8 @@ import {
   SimulateInteractionOptions,
   DeployMethod,
 } from "@aztec/aztec.js/contracts"
+import { Fr } from "@aztec/aztec.js/fields"
+import { TxHash } from "@aztec/stdlib/tx"
 
 export async function profileInteraction(
   interaction: ContractFunctionInteraction | DeployMethod,
@@ -17,6 +19,89 @@ export async function profileInteraction(
   const executionNames = (await interaction.request()).calls.map((call) => call.name)
   logProfileResult(result.executionSteps, executionNames)
 }
+
+// ── Transaction inspection ──
+
+export interface TxInspection {
+  txHash: string
+  transactionFee: bigint
+  // On-chain effects
+  nullifierCount: number
+  noteHashCount: number
+  l2ToL1MsgCount: number
+  publicDataWriteCount: number
+  // Off-chain effects
+  privateLogCount: number
+  publicLogCount: number
+  contractClassLogCount: number
+}
+
+export async function inspectTransaction(
+  txHash: TxHash,
+  node: { getTxEffect(txHash: any): Promise<any> },
+): Promise<TxInspection> {
+  const txEffect = await node.getTxEffect(txHash)
+  if (!txEffect) {
+    throw new Error(`No tx effect found for ${txHash.toString()}`)
+  }
+
+  const data = txEffect.data
+
+  const nullifierCount = data.nullifiers.filter((n: Fr) => !n.isZero()).length
+  const noteHashCount = data.noteHashes.filter((n: Fr) => !n.isZero()).length
+  const l2ToL1MsgCount = data.l2ToL1Msgs.filter((n: Fr) => !n.isZero()).length
+  const publicDataWriteCount = data.publicDataWrites.length
+  const privateLogCount = data.privateLogs.length
+  const publicLogCount = data.publicLogs.length
+  const contractClassLogCount = data.contractClassLogs.length
+  const transactionFee = data.transactionFee.toBigInt()
+
+  const inspection: TxInspection = {
+    txHash: txHash.toString(),
+    transactionFee,
+    nullifierCount,
+    noteHashCount,
+    l2ToL1MsgCount,
+    publicDataWriteCount,
+    privateLogCount,
+    publicLogCount,
+    contractClassLogCount,
+  }
+
+  logTxInspection(inspection)
+  return inspection
+}
+
+function logTxInspection(inspection: TxInspection): void {
+  const colWidths = { label: 24, value: 10 }
+  const totalWidth = colWidths.label + colWidths.value + 3
+
+  console.log("\n" + "=".repeat(totalWidth))
+  console.log("TX INSPECTION: " + inspection.txHash.slice(0, 18) + "…")
+  console.log("=".repeat(totalWidth))
+  console.log("┌" + "─".repeat(colWidths.label) + "┬" + "─".repeat(colWidths.value) + "┐")
+
+  const rows: [string, string | number][] = [
+    ["Transaction Fee", inspection.transactionFee.toString()],
+    ["Nullifiers", inspection.nullifierCount],
+    ["Note Hashes", inspection.noteHashCount],
+    ["L2→L1 Messages", inspection.l2ToL1MsgCount],
+    ["Public Data Writes", inspection.publicDataWriteCount],
+    ["Private Logs", inspection.privateLogCount],
+    ["Public Logs", inspection.publicLogCount],
+    ["Contract Class Logs", inspection.contractClassLogCount],
+  ]
+
+  for (const [label, value] of rows) {
+    const l = (" " + label).padEnd(colWidths.label)
+    const v = value.toString().padStart(colWidths.value - 1) + " "
+    console.log(`│${l}│${v}│`)
+  }
+
+  console.log("└" + "─".repeat(colWidths.label) + "┴" + "─".repeat(colWidths.value) + "┘")
+}
+
+// ── Execution profiling ──
 
 function logProfileResult(
   executionSteps: { functionName: string; gateCount?: number }[],

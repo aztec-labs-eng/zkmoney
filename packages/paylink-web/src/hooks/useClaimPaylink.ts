@@ -267,7 +267,7 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
         const emailRegistryAddress = AztecAddress.fromString(EMAIL_REGISTRY_ADDRESS)
         const relayerAccountAddress = AztecAddress.fromString(RELAYER_ACCOUNT_ADDRESS)
 
-        ;(wallet as unknown as { scopesFor: (from: AztecAddress) => AztecAddress[] }).scopesFor = (
+        ;(wallet as unknown as { scopesFrom: (from: AztecAddress) => AztecAddress[] }).scopesFrom = (
           from: AztecAddress,
         ) => (from.isZero() ? [] : [from, paylinkAddress])
         await wallet.registerSender(l2BridgeAddress)
@@ -403,7 +403,7 @@ export function useClaimPaylink(): UseClaimPaylinkReturn {
         const l2BridgeAddress = AztecAddress.fromString(L2_BRIDGE_ADDRESS)
         const relayerAccountAddress = AztecAddress.fromString(RELAYER_ACCOUNT_ADDRESS)
 
-        ;(wallet as unknown as { scopesFor: (from: AztecAddress) => AztecAddress[] }).scopesFor = (
+        ;(wallet as unknown as { scopesFrom: (from: AztecAddress) => AztecAddress[] }).scopesFrom = (
           from: AztecAddress,
         ) => (from.isZero() ? [] : [from, paylinkAddress])
 
