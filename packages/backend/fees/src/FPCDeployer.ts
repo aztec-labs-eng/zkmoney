@@ -18,8 +18,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
-import { fetchAcceptedAsset } from "../../../aztec-contracts/src/feePaymentMethod/fetchAsset.js"
 import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 
 /**
@@ -80,7 +78,7 @@ export class FPCDeployer {
 
     console.log("deployment:")
 
-    const fpcAddress = deployment.address
+    const fpcAddress = deployment.contract.address
 
     console.log(
       `FPC deployed for ${paymentType}: ${fpcAddress.toString()} (asset: ${assetAddress.toString()})`,
@@ -190,8 +188,8 @@ export class FPCDeployer {
     // Deploy the Sponsored FPC contract
     const deployment = SponsorFPCContract.deploy(this.wallet, artifact)
 
-    const sponsorFpc = await deployment.send(deployOptions || { from: deployerAddress })
-    this.sponsoredFPCAddress = sponsorFpc.address
+    const { contract } = await deployment.send(deployOptions || { from: deployerAddress })
+    this.sponsoredFPCAddress = contract.address
 
     // Get the contract instance
     const instance = await this.wallet.node.getContract(this.sponsoredFPCAddress)
@@ -265,7 +263,7 @@ export class FPCDeployer {
       certChainVkeyHash,
     ).send(deployOptions || { from: deployerAddress })
 
-    const fpcAddress = deployment.address
+    const fpcAddress = deployment.contract.address
 
     console.log(
       `QuoteFPC deployed at: ${fpcAddress.toString()} (operator: ${operatorAddress.toString()})`,
@@ -302,8 +300,31 @@ export class FPCDeployer {
    *
    * @returns SponsoredFeePaymentMethod for Aztec's existing Sponsored FPC
    */
-  async registerAndGetExistingSponsoredFPC(): Promise<SponsoredFeePaymentMethod> {
+  async registerAndGetExistingSponsoredFPC(
+    overrideAddress?: string,
+  ): Promise<SponsoredFeePaymentMethod> {
     console.log("🔗 Registering Aztec's existing Sponsored FPC...")
+
+    if (overrideAddress) {
+      // Use the provided address directly (e.g., Aztec team's announced address)
+      const address = AztecAddress.fromString(overrideAddress)
+      console.log(`   Using override FPC address: ${address.toString()}`)
+
+      // Still need to register the contract on PXE so simulation can resolve it
+      const instance = await this.wallet.node.getContract(address)
+      if (instance) {
+        await this.wallet.pxe.registerContract({
+          instance,
+          artifact: SponsoredFPCContractArtifact,
+        })
+        console.log(`   Registered override FPC on PXE`)
+      } else {
+        console.warn(`   WARNING: Could not fetch contract instance for ${address} from node`)
+      }
+
+      const paymentMethod = new SponsoredFeePaymentMethod(address)
+      return paymentMethod
+    }
 
     const existingSponsoredFPCInstance = await getSponsoredFPCInstance()
     await this.wallet.pxe.registerContract({

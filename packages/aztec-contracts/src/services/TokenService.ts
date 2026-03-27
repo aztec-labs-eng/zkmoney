@@ -8,10 +8,7 @@ import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { ContractName } from "./contractService/index.js"
 import { ObsidionTokenContract } from "../artifacts/index.js"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
-import { AttestedLedger } from "../attestedLedger/attestedLedger.js"
-import type { BalanceResult } from "../attestedLedger/types.js"
 import { AuthWitness } from "@aztec/aztec.js/authorization"
-import { Capsule } from "@aztec/stdlib/tx"
 
 export type Token = {
   address: string
@@ -24,7 +21,6 @@ export type Token = {
 export class TokenService extends ServiceContractBase {
   private tokenInfo?: Token
   private tokenContract?: ObsidionTokenContract
-  private attestedLedger!: AttestedLedger
 
   private constructor(wallet: ObsidionWallet, public account: Account, tokenName: ContractName) {
     super(tokenName, wallet)
@@ -34,7 +30,6 @@ export class TokenService extends ServiceContractBase {
     wallet: ObsidionWallet,
     account: Account,
     tokenName: ContractName = "USDC",
-    attestedLedger: AttestedLedger,
   ): Promise<TokenService> {
     const holderAccount = (await wallet.getAccounts()).some((acc) =>
       acc.item.equals(account.getAddress()),
@@ -45,7 +40,6 @@ export class TokenService extends ServiceContractBase {
     }
 
     const service = new TokenService(wallet, account, tokenName)
-    service.attestedLedger = attestedLedger
     await service.ensureContractsRegistered()
 
     // Try to resolve existing address
@@ -82,10 +76,6 @@ export class TokenService extends ServiceContractBase {
     this.account = account
   }
 
-  public setAttestedLedger(attestedLedger: AttestedLedger) {
-    this.attestedLedger = attestedLedger
-  }
-
   private requireTokenAddress(): AztecAddress {
     if (!this.contractAddress) {
       throw new Error(`Token ${this.contractName} not deployed or address not set`)
@@ -109,20 +99,16 @@ export class TokenService extends ServiceContractBase {
   public async getBalance(userAccount: Account = this.account): Promise<bigint> {
     try {
       const tokenContract = await this.requireTokenContract()
-      const rawPrivateBalance = await tokenContract.methods
+      const simulationResult = await tokenContract.methods
         .balance_of_private(userAccount.getAddress())
         .simulate({
           from: userAccount.getAddress(),
         })
-      return BigInt(rawPrivateBalance.result.toString())
+      return BigInt(simulationResult.result.toString())
     } catch (error) {
       throw new Error(`Failed to get private balance for ${this.requireTokenAddress()}: ${error}`)
     }
   }
-
-  // public async getBalances(): Promise<BalanceResult> {
-  //   return this.attestedLedger.computeBalances()
-  // }
 
   public async fetchTokenInformation(): Promise<Token> {
     if (!this.wallet || !this.account) {
@@ -159,24 +145,6 @@ export class TokenService extends ServiceContractBase {
     return this.tokenInfo
   }
 
-  /**
-   * Build a capsule for burn_private (exit to L1).
-   * Same 16-field format as transfer capsule, with recipient fields zeroed.
-   */
-  public async buildBurnCapsule(args: {
-    amount: bigint
-    noteRandomness: Fr
-  }): Promise<{ capsuleData: Fr[]; noteRandomness: Fr }> {
-    const capsuleData = await this.attestedLedger.buildTransferCapsule({
-      noteHashInner: Fr.ZERO,
-      amount: args.amount,
-      noteRandomness: args.noteRandomness,
-      senderNoteRandomness: args.noteRandomness,
-      l1BlockNumber: 0n,
-    })
-    return { capsuleData, noteRandomness: args.noteRandomness }
-  }
-
   // ============================================================
   // PUBLIC WRITE OPERATIONS
   // ============================================================
@@ -199,20 +167,7 @@ export class TokenService extends ServiceContractBase {
 
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
-    const noteRandomness = Fr.random()
-    const tokenAddress = this.requireTokenAddress()
-
-    const capsuleData = await this.attestedLedger.buildTransferCapsule({
-      noteHashInner: Fr.ZERO, // TODO: precompute via computeUintNoteHashInner
-      amount: rawAmount,
-      noteRandomness,
-      senderNoteRandomness: noteRandomness,
-      l1BlockNumber: 0n, // TODO: fetch from L1
-    })
-    const transferCapsule = new Capsule(tokenAddress, noteRandomness, capsuleData)
-
     const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
-    sendOptions.capsules = [...(sendOptions.capsules ?? []), transferCapsule]
 
     const humanReadableAmount = await this.formatAmount(rawAmount)
 
@@ -221,7 +176,6 @@ export class TokenService extends ServiceContractBase {
         userAccount.getAddress(),
         recipient,
         rawAmount,
-        noteRandomness,
         0, // nonce
       )
 
@@ -395,7 +349,6 @@ export class TokenService extends ServiceContractBase {
     amount: bigint,
     sender: AztecAddress,
     contractAddress: AztecAddress,
-    noteRandomness?: Fr,
   ): Promise<AuthWitness> {
     const tokenContract = await this.requireTokenContract()
 
@@ -403,7 +356,6 @@ export class TokenService extends ServiceContractBase {
       sender,
       contractAddress,
       amount,
-      noteRandomness ?? 0,
       0, // nonce
     )
 
@@ -423,11 +375,10 @@ export class TokenService extends ServiceContractBase {
     from: AztecAddress,
     amount: bigint,
     caller: AztecAddress,
-    noteRandomness: Fr,
   ): Promise<AuthWitness> {
     const tokenContract = await this.requireTokenContract()
 
-    const burnCall = tokenContract.methods.burn_private(from, amount, 0, noteRandomness)
+    const burnCall = tokenContract.methods.burn_private(from, amount, 0)
 
     const authwit = await this.wallet.createAuthWit(from, {
       caller,

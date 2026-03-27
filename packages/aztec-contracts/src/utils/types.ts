@@ -135,8 +135,8 @@ export type AccountTransactionResult = {
 /**
  * ZKP Escrow transaction results
  */
-export type ZKPEscrowCreateResult = BaseTransactionResult & {
-  zkpEscrowSecret: string
+export type PaylinkZKPNameCreateResult = BaseTransactionResult & {
+  paylinkSecret: string
   senderAddress: string
   partialAddress: string
   firstName: string
@@ -145,15 +145,15 @@ export type ZKPEscrowCreateResult = BaseTransactionResult & {
   nameHash: string
 }
 
-export type ZKPEscrowClaimResult = BaseTransactionResult & {
+export type PaylinkZKPNameClaimResult = BaseTransactionResult & {
   receipt: import("@aztec/aztec.js/tx").TxReceipt
 }
-export type ZKPEscrowRefundResult = BaseTransactionResult
+export type PaylinkZKPNameRefundResult = BaseTransactionResult
 
-export type ZKPEscrowCreateTransactionResult = {
-  txPromise: Promise<ZKPEscrowCreateResult>
+export type PaylinkZKPNameCreateTransactionResult = {
+  txPromise: Promise<PaylinkZKPNameCreateResult>
   txHash: Promise<string>
-  zkpEscrowSecret: string
+  paylinkSecret: string
   senderAddress: string
   partialAddress: string
   firstName: string
@@ -162,22 +162,22 @@ export type ZKPEscrowCreateTransactionResult = {
   nameHash: string
 }
 
-export type ZKPEscrowClaimTransactionResult = {
-  txPromise: Promise<ZKPEscrowClaimResult>
+export type PaylinkZKPNameClaimTransactionResult = {
+  txPromise: Promise<PaylinkZKPNameClaimResult>
   txHash: Promise<string>
 }
 
-export type ZKPEscrowRefundTransactionResult = {
-  txPromise: Promise<ZKPEscrowRefundResult>
+export type PaylinkZKPNameRefundTransactionResult = {
+  txPromise: Promise<PaylinkZKPNameRefundResult>
   txHash: Promise<string>
 }
 
 /**
- * Twitter TLS transaction results
+ * Paylink Twitter transaction results
  */
-export type TwitterTLSRefundResult = BaseTransactionResult
+export type PaylinkTwitterRefundResult = BaseTransactionResult
 
-export type TwitterTLSRefundTransactionResult = {
-  txPromise: Promise<TwitterTLSRefundResult>
+export type PaylinkTwitterRefundTransactionResult = {
+  txPromise: Promise<PaylinkTwitterRefundResult>
   txHash: Promise<string>
 }

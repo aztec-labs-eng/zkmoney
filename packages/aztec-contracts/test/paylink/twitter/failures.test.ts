@@ -18,7 +18,6 @@ import {
 } from "../../utils"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
-import { createMockAttestedLedger } from "../../utils/mockAttestedLedger.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
@@ -67,12 +66,7 @@ describe("PaylinkTwitter: failure cases", () => {
     contractService = _contractService
     node = _wallet.node
 
-    tokenService = await TokenService.create(
-      wallet,
-      senderAccount,
-      "USDC",
-      createMockAttestedLedger(),
-    )
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
     const bridge = await bridgeService.deployBridge(
@@ -107,26 +101,17 @@ describe("PaylinkTwitter: failure cases", () => {
 
     await wallet.setAccounts([senderAccount])
 
-    const mockLedger = createMockAttestedLedger()
-
     paylinkService = new PaylinkService(
       wallet,
       senderAccount,
       tokenService,
       contractService,
-      undefined,
-      mockLedger,
     )
 
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(
-      receiverWallet,
-      recipientAccount,
-      "USDC",
-      createMockAttestedLedger(),
-    )
+    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,
@@ -138,8 +123,6 @@ describe("PaylinkTwitter: failure cases", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      undefined,
-      mockLedger,
     )
 
     const dripTx = await bridgeService.dripToken("1000", {

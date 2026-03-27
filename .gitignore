@@ -1,6 +1,7 @@
 node_modules
 .DS_Store
 trash
+figma-exports
 output.json
 note.md
 dist
@@ -35,3 +36,4 @@ pxe-*
 # data
 paylink-refunds.json
 CLAUDE.md
+.mcp.json

@@ -15,7 +15,6 @@ import { shouldProfile } from "../utils/testFlags.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TokenBridgeService } from "../../src/services/TokenBridgeService.js"
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import { createMockAttestedLedger } from "../utils/mockAttestedLedger.js"
 
 const profile = shouldProfile()
 
@@ -49,7 +48,7 @@ describe("TokenService (ObsidionToken)", () => {
     userAccount = _accounts[2]
     sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
-    tokenService = await TokenService.create(wallet, userAccount, "DAI", createMockAttestedLedger())
+    tokenService = await TokenService.create(wallet, userAccount, "DAI")
     bridgeService = await TokenBridgeService.create(wallet, deployerAccount, tokenService)
   })
 
@@ -218,49 +217,12 @@ describe("TokenService (ObsidionToken)", () => {
     })
   })
 
-  describe("Receipt nullifier (replay prevention)", () => {
-    it("should reject a transfer that replays the same noteHashInner", async () => {
-      const fixedNoteHashInner = Fr.random()
-
-      // Create a token service backed by a mock that always returns the same noteHashInner
-      const replayLedger = createMockAttestedLedger()
-      replayLedger.buildTransferCapsule = async (args: { noteRandomness: Fr }) => {
-        const capsuleData = Array(16).fill(Fr.ZERO) as Fr[]
-        capsuleData[0] = fixedNoteHashInner
-        capsuleData[3] = args.noteRandomness
-        return capsuleData
-      }
-
-      const replayTokenService = await TokenService.create(
-        wallet,
-        deployerAccount,
-        "DAI",
-        replayLedger,
-      )
-
-      // First transfer should succeed (nullifier is fresh)
-      const result1 = await replayTokenService.sendToken(recipientAccount.getAddress(), "1", {
-        userAccount: deployerAccount,
-        useRawAmount: true,
-      })
-      await result1.txPromise
-
-      // Second transfer with the same noteHashInner should fail (duplicate nullifier)
-      const result2 = await replayTokenService.sendToken(recipientAccount.getAddress(), "1", {
-        userAccount: deployerAccount,
-        useRawAmount: true,
-      })
-      await expect(result2.txPromise).rejects.toThrow()
-    })
-  })
-
   describe("Additional coverage tests", () => {
     it("should handle error when getting balance for undeployed token", async () => {
       const tempService = await TokenService.create(
         wallet,
         userAccount,
         "WETH",
-        createMockAttestedLedger(),
       )
       try {
         await tempService.getBalance(deployerAccount)
@@ -275,7 +237,6 @@ describe("TokenService (ObsidionToken)", () => {
         wallet,
         userAccount,
         "DAI",
-        createMockAttestedLedger(),
       )
       const tokenInfo = await tempService.fetchTokenInformation()
       expect(tokenInfo).toBeDefined()

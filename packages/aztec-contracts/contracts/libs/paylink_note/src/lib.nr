@@ -10,7 +10,6 @@ use aztec::{
         note_getter::get_note,
     },
     utils::comparison::Comparator,
-    oracle::capsules,
 };
 use poseidon::poseidon2::Poseidon2;
 use obsidion_token::ObsidionToken;
@@ -31,17 +30,6 @@ pub struct PaylinkNote {
     pub sender_hash: Field,
     pub data: Field,
 }
-
-// =============================================
-// CAPSULE SLOTS (one per paylink method)
-// =============================================
-
-/// Capsule slot for the claim transfer receipt.
-pub global CLAIM_CAPSULE_SLOT: Field = 0x504c5f434c41494d; // "PL_CLAIM"
-/// Capsule slot for the refund transfer receipt.
-pub global REFUND_CAPSULE_SLOT: Field = 0x504c5f524546554e44; // "PL_REFUND"
-/// Capsule slot for the deposit transfer receipt.
-pub global DEPOSIT_CAPSULE_SLOT: Field = 0x504c5f4445504f534954; // "PL_DEPOSIT"
 
 // =============================================
 // PACKING / UNPACKING
@@ -110,26 +98,14 @@ pub fn unpack_data(data_field: Field) -> (u128, u64, u64) {
 // TRANSFER HELPER
 // =============================================
 
-/// Loads the note_randomness from a 1-field capsule and calls ObsidionToken::transfer_private_to_private.
-/// The caller (TS) must provide two capsules:
-///   1. (paylinkAddress, capsule_slot) -> [note_randomness]  (for this function)
-///   2. (TOKEN_ADDRESS, note_randomness) -> 16-field capsule  (for the token contract)
-pub fn transfer_with_capsule(
+/// Calls ObsidionToken::transfer_private_to_private.
+pub fn transfer(
     from: AztecAddress,
     to: AztecAddress,
     amount: u128,
-    capsule_slot: Field,
     context: &mut PrivateContext,
 ) {
-    let capsule: [Field; 1] = unsafe {
-        let opt: Option<[Field; 1]> = capsules::load(context.this_address(), capsule_slot);
-        assert(opt.is_some(), "missing paylink transfer capsule");
-        opt.unwrap()
-    };
-
-    let note_randomness = capsule[0];
-
-    ObsidionToken::at(TOKEN_ADDRESS).transfer_private_to_private(from, to, amount, note_randomness, 0).call(context);
+    ObsidionToken::at(TOKEN_ADDRESS).transfer_private_to_private(from, to, amount, 0).call(context);
 }
 
 // =============================================
@@ -153,7 +129,7 @@ pub fn execute_claim(
 
     assert(note.hash == commitment_hash, "Incorrect commitment to claim");
 
-    transfer_with_capsule(contract_address, sender, amount_val, CLAIM_CAPSULE_SLOT, context);
+    transfer(contract_address, sender, amount_val, context);
 }
 
 // =============================================
@@ -174,7 +150,7 @@ pub fn execute_refund(
 
     assert(sender_hash == note.sender_hash, "not the sender of the note");
 
-    transfer_with_capsule(contract_address, sender, amount_val, REFUND_CAPSULE_SLOT, context);
+    transfer(contract_address, sender, amount_val, context);
 
     (from_claimable_val, until_claimable_val)
 }

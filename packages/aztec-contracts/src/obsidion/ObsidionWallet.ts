@@ -225,9 +225,22 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   protected async getGasSettings(): Promise<GasSettings> {
-    return GasSettings.default({
-      maxFeesPerGas: (await this.node.getCurrentMinFees()).mul(FEE_MULTIPLIER),
-    })
+    const minFees = await this.node.getCurrentMinFees()
+    const maxFeesPerGas = minFees.mul(FEE_MULTIPLIER)
+    const settings = GasSettings.default({ maxFeesPerGas })
+    console.log(
+      "[GasSettings] minFees:",
+      JSON.stringify({ l2: String(minFees.feePerL2Gas), da: String(minFees.feePerDaGas) }),
+    )
+    console.log(
+      "[GasSettings] maxFeesPerGas (x3):",
+      JSON.stringify({
+        l2: String(maxFeesPerGas.feePerL2Gas),
+        da: String(maxFeesPerGas.feePerDaGas),
+      }),
+    )
+    console.log("[GasSettings] feeLimit:", settings.getFeeLimit().toBigInt().toString())
+    return settings
   }
 
   public async getAccountFromAddress(address: AztecAddress): Promise<Account> {

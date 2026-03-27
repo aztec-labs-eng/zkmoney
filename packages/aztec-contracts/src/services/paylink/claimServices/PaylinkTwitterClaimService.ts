@@ -6,7 +6,6 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ParsedHashingData } from "../../../twitter/att_verifier_parsing/src/types.js"
 import { ContractBase } from "@aztec/aztec.js/contracts"
 import { TxReceipt } from "@aztec/aztec.js/tx"
-import { Capsule } from "@aztec/stdlib/tx"
 import assert from "assert"
 
 export interface PaylinkTwitterClaimTransactionResult {
@@ -30,16 +29,13 @@ export class PaylinkTwitterClaimService extends ServiceBase implements ClaimServ
     contractInstance: ContractBase,
     attestation: ParsedHashingData,
     recipient: Account,
-    options?: MethodOptions<{ capsules?: Capsule[] }>,
+    options?: MethodOptions,
   ): Promise<PaylinkTwitterClaimTransactionResult> {
     this.emitInit()
 
     assert(contractInstance, "Contract instance does not have a claim method")
 
     const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
-    if (options?.capsules?.length) {
-      sendOptions.capsules = [...(sendOptions.capsules ?? []), ...options.capsules]
-    }
 
     const initFn = async () => {
       const interaction = contractInstance.methods.claim!(

@@ -9,7 +9,7 @@
  * - Metro resolvers handle:
  *   1. Node.js polyfills/mocks (fs, net, crypto, etc.)
  *   2. Workspace package resolution
- *   3. Blocking irrelevant packages (backend, wallet-web, example-app)
+ *   3. Blocking irrelevant packages (backend, wallet-web)
  *
  * Key: pnpm.overrides + wrapper packages do the heavy lifting at install time,
  * Metro just needs to resolve the actual files correctly.
@@ -18,6 +18,10 @@ const { getDefaultConfig } = require("expo/metro-config")
 const path = require("path")
 const { createCustomResolver } = require("./metroResolvers")
 const config = getDefaultConfig(__dirname)
+
+// Explicit projectRoot — pnpm workspace hoisting can cause Metro to resolve
+// the parent packages/mobile/ as root instead of wallet-mobile/
+config.projectRoot = __dirname
 
 // Compatible with both Metro <0.77 and >=0.80 and PNPM layouts
 let exclusionList
@@ -48,6 +52,8 @@ config.transformer = {
     ...config.transformer?.minifierConfig,
     warnings: false,
   },
+  // Required for Expo Router file-based routing
+  unstable_allowRequireContext: true,
 }
 
 // ============================================================================
@@ -99,6 +105,12 @@ config.resolver.extraNodeModules = {
   "util/types": require.resolve("./mocks/util-types-mock.js"),
   "node:util": require.resolve("./mocks/node-util-mock.js"),
   "child_process": require.resolve("./mocks/child_process-empty.js"),
+  "stream": require.resolve("./mocks/stream-mock.js"),
+  "@aztec/bb-prover/client": require.resolve("./mocks/bb-prover-mock.js"),
+  "@aztec/bb-prover/client/lazy": require.resolve("./mocks/bb-prover-mock.js"),
+  "worker_threads": require.resolve("./mocks/worker_threads-mock.js"),
+  "url": require.resolve("./mocks/url-mock.js"),
+  "node:child_process": require.resolve("./mocks/child_process-empty.js"),
   "async_hooks": require.resolve("./mocks/async_hooks-mocks.js"),
   "module": require.resolve("./mocks/module-mock.js"),
   // Note: svelte/store is handled in metroResolvers/index.js (must intercept early
@@ -115,7 +127,7 @@ const createBlockRegex = (relativePath) => {
 // Exclude irrelevant workspace packages from Metro graph
 config.resolver.blockList = exclusionList([
   // Entire irrelevant workspace packages
-  ...["../../backend", "../../example-app", "../../wallet-web"].map(createBlockRegex),
+  ...["../../backend", "../../wallet-web"].map(createBlockRegex),
 
   // Block node_modules and dist in front-core/aztec-contracts
   ...["../../front-core/node_modules", "../../front-core/dist"].map(createBlockRegex),
@@ -135,6 +147,7 @@ config.resolver.blockList = exclusionList([
   ...[
     "../aztec/foundation",
     "../aztec/pxe",
+    "../aztec/simulator",
     "../noir/acvm_rn_js",
     "../noir/noirc_abi_rn",
     "../aztec/bb-rn.js",
@@ -218,7 +231,8 @@ config.watchFolders = [
   path.resolve(__dirname, "../aztec/foundation"),
   path.resolve(__dirname, "../aztec/bb-rn.js"),
   path.resolve(__dirname, "../aztec/pxe"),
-  path.resolve(__dirname, "../../pxe"), // main workspace pxe (consolidated source)
+  path.resolve(__dirname, "../aztec/simulator"),
+  path.resolve(__dirname, "../../pxe/dest"), // symlink target for mobile pxe fork's dest/
   path.resolve(__dirname, "../noir/acvm_rn_js"),
   path.resolve(__dirname, "../noir/noirc_abi_rn"),
   // Mobile wrapper packages

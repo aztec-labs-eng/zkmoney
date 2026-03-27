@@ -140,7 +140,16 @@ The `src/noir-protocol-circuits-types/` directory contains code copied and adapt
    from upstream, with only import paths adjusted. Must be re-synced on each version bump to pick
    up field renames and structural changes.
 
+This directory is a required checkpoint during every Aztec version bump. Do not assume it is still
+compatible just because TypeScript builds or the obvious imports resolve. Upstream frequently ships
+field renames, shape changes, and execution wrapper updates here, and missing one of those updates
+can cause subtle runtime encoding/decoding failures in the prover flow.
+
 ### Upgrade procedure
+
+Before marking bump work complete, always diff our internalized copy against the upstream
+`@aztec/noir-protocol-circuits-types` package for the exact version being adopted. Treat this as a
+mandatory review step, not an optional cleanup task.
 
 1. Copy `types/index.ts` from the installed `@aztec/noir-protocol-circuits-types` package into
    `conversion/types.ts`. Adjust the top-level import to `@aztec/noir-noir_js`.
@@ -149,6 +158,9 @@ The `src/noir-protocol-circuits-types/` directory contains code copied and adapt
 3. Diff `execution/client.ts` against upstream `execution/client.ts` for any new fields or renamed
    properties in the `mapped` objects. Apply changes manually, preserving the async `abiEncode` /
    `abiDecode` wrappers.
+4. If upstream changed any conversion logic, generated types, or execution mapping code, update our
+   internalized files in the same bump PR and call it out explicitly in the bump notes / review
+   summary so it does not get skipped.
 
 ---
 

@@ -22,8 +22,7 @@ pub contract PaylinkEmail {
 
     use paylink_note::{
         PaylinkNote, pack_data, unpack_data, _get_note,
-        execute_claim, execute_refund, transfer_with_capsule,
-        DEPOSIT_CAPSULE_SLOT,
+        execute_claim, execute_refund, transfer,
     };
     use email_registry::EmailRegistry;
     use jwt::{
@@ -64,7 +63,7 @@ pub contract PaylinkEmail {
             MessageDelivery.OFFCHAIN,
         );
 
-        transfer_with_capsule(sender, self.address, amount, DEPOSIT_CAPSULE_SLOT, self.context);
+        transfer(sender, self.address, amount, self.context);
     }
 
     // =============================================

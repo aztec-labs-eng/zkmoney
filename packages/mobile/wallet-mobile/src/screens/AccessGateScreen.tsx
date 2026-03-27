@@ -64,7 +64,7 @@ export function AccessGateScreen({ onAuthenticated }: AccessGateScreenProps) {
       <View style={styles.container}>
         <View style={styles.content}>
           <Image source={{ uri: "wallet-logo" }} style={styles.logo} resizeMode="contain" />
-          <Text style={styles.title}>Obsidion Wallet</Text>
+          <Text style={styles.title}>zkMoney</Text>
           <Text style={styles.subtitle}>Enter access code to continue</Text>
 
           <View style={styles.inputWrapper}>

@@ -1,4 +1,4 @@
-import { ZKPEscrowClaimTransactionResult } from "../../../utils/types.js"
+import { PaylinkZKPNameClaimTransactionResult } from "../../../utils/types.js"
 import { ObsidionWallet } from "../../../obsidion/ObsidionWallet.js"
 import { MethodOptions, ServiceBase } from "../../ServiceBase.js"
 import type { ClaimService } from "../types.js"
@@ -7,7 +7,6 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { OuterCircuitInputs } from "../../../identity/OuterCircuitInputsHelper.js"
 import { ContractBase } from "@aztec/aztec.js/contracts"
 import { TxReceipt } from "@aztec/aztec.js/tx"
-import { Capsule } from "@aztec/stdlib/tx"
 import assert from "assert"
 
 export class PaylinkZKPNameClaimService extends ServiceBase implements ClaimService {
@@ -26,16 +25,13 @@ export class PaylinkZKPNameClaimService extends ServiceBase implements ClaimServ
     contractInstance: ContractBase,
     proof: OuterCircuitInputs,
     recipient: Account,
-    options?: MethodOptions<{ capsules?: Capsule[] }>,
-  ): Promise<ZKPEscrowClaimTransactionResult> {
+    options?: MethodOptions,
+  ): Promise<PaylinkZKPNameClaimTransactionResult> {
     this.emitInit()
 
     assert(contractInstance, "Contract instance does not have a claim method")
 
     const sendOptions = await this.getSendOptions(this.sender.getAddress(), options)
-    if (options?.capsules?.length) {
-      sendOptions.capsules = [...(sendOptions.capsules ?? []), ...options.capsules]
-    }
 
     const initFn = async () => {
       const interaction = contractInstance.methods.claim!(proof)

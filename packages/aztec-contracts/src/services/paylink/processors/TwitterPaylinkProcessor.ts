@@ -29,6 +29,7 @@ export class TwitterPaylinkProcessor extends BasePaylinkProcessor {
     let username = typeof input === "string" ? input : (input as TwitterCommitmentInput).username
 
     assert(typeof username === "string", "Username must be a string")
+    assert(typeof username === "string", "Username must be a string")
 
     // The string must be quoted
     // assumption is that the actual twitter username is valid

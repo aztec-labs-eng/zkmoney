@@ -1,19 +1,21 @@
-import { Platform, NativeModules } from "react-native"
+import { NativeModules } from "react-native"
 import type { ISecureKeysMSKAPI } from "./types.js"
+
+// Platform.OS triggers PlatformConstants TurboModule which isn't registered in bridgeless mode.
+// Hardcode since this is an iOS-only app.
+const Platform = { OS: "ios" as const, select: <T>(obj: { ios?: T; default?: T }) => obj.ios ?? obj.default }
 
 const LOG_PREFIX = "[SecureKeys]"
 
 const LINKING_ERROR =
-  `The package '@obsidion/react-native-keys' doesn't seem to be linked. Make sure: \n\n` +
-  Platform.select({ ios: "- You have run 'pod install'\n", default: "" }) +
-  "- You rebuilt the app after installing the package\n" +
-  "- You are not using Expo Go (this package requires a custom dev client)"
+  "The package '@obsidion/react-native-keys' doesn't seem to be linked. " +
+  "Make sure you have run 'pod install' and rebuilt the app after installing the package. " +
+  "You are not using Expo Go (this package requires a custom dev client)."
 
 // Initialize JSI module (like bb-rn pattern)
 let jsiInstalled = false
 
 console.log(`${LOG_PREFIX} 🚀 Module initialization starting...`)
-console.log(`${LOG_PREFIX} Platform: ${Platform.OS}`)
 
 try {
   console.log(`${LOG_PREFIX} Checking NativeModules.SecureKeys...`)
