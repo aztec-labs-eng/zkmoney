@@ -109,9 +109,6 @@ export class ModuleContract extends ContractBase {
     /** is_recovery_executable(recovery_index: field) */
     is_recovery_executable: ((recovery_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** offchain_receive(messages: struct) */
-    offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
-
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 

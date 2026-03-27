@@ -9,13 +9,6 @@ import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
-      export type Transfer = {
-        from: AztecAddressLike
-to: AztecAddressLike
-amount: (bigint | number)
-      }
-    
-
 /**
  * Type-safe interface for contract Token;
  */
@@ -41,7 +34,7 @@ export class TokenContract extends ContractBase {
   /**
    * Creates a tx to deploy a new instance of this contract.
    */
-  public static deploy(wallet: Wallet, artifact: ContractArtifact, name: string, symbol: string, decimals: (bigint | number), initial_supply: (bigint | number), to: AztecAddressLike) {
+  public static deploy(wallet: Wallet, artifact: ContractArtifact, name: string, symbol: string, decimals: (bigint | number), asset: AztecAddressLike, vault_offset: (bigint | number), upgrade_authority: AztecAddressLike) {
     return new DeployMethod<TokenContract>(
       PublicKeys.default(),
       wallet,
@@ -57,7 +50,7 @@ export class TokenContract extends ContractBase {
   public static deployWithPublicKeys(
     publicKeys: PublicKeys,
     wallet: Wallet,
-    artifact: ContractArtifact, name: string, symbol: string, decimals: (bigint | number), initial_supply: (bigint | number), to: AztecAddressLike,
+    artifact: ContractArtifact, name: string, symbol: string, decimals: (bigint | number), asset: AztecAddressLike, vault_offset: (bigint | number), upgrade_authority: AztecAddressLike,
   ) {
     return new DeployMethod<TokenContract>(
       publicKeys,
@@ -102,7 +95,7 @@ export class TokenContract extends ContractBase {
   }
   
 
-  public static get storage(): ContractStorageLayout<'name' | 'symbol' | 'decimals' | 'private_balances' | 'total_supply' | 'public_balances' | 'minter'> {
+  public static get storage(): ContractStorageLayout<'name' | 'symbol' | 'decimals' | 'private_balances' | 'total_supply' | 'public_balances' | 'minter' | 'upgrade_authority' | 'asset' | 'vault_offset'> {
       return {
         name: {
       slot: new Fr(1n),
@@ -124,14 +117,26 @@ public_balances: {
     },
 minter: {
       slot: new Fr(10n),
+    },
+upgrade_authority: {
+      slot: new Fr(12n),
+    },
+asset: {
+      slot: new Fr(14n),
+    },
+vault_offset: {
+      slot: new Fr(16n),
     }
-      } as ContractStorageLayout<'name' | 'symbol' | 'decimals' | 'private_balances' | 'total_supply' | 'public_balances' | 'minter'>;
+      } as ContractStorageLayout<'name' | 'symbol' | 'decimals' | 'private_balances' | 'total_supply' | 'public_balances' | 'minter' | 'upgrade_authority' | 'asset' | 'vault_offset'>;
     }
     
 
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
+    /** asset() */
+    asset: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** balance_of_private(owner: struct) */
     balance_of_private: ((owner: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
@@ -144,17 +149,74 @@ minter: {
     /** burn_public(from: struct, amount: integer, _nonce: field) */
     burn_public: ((from: AztecAddressLike, amount: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** constructor_with_initial_supply(name: string, symbol: string, decimals: integer, initial_supply: integer, to: struct) */
-    constructor_with_initial_supply: ((name: string, symbol: string, decimals: (bigint | number), initial_supply: (bigint | number), to: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** constructor_with_asset(name: string, symbol: string, decimals: integer, asset: struct, vault_offset: integer, upgrade_authority: struct) */
+    constructor_with_asset: ((name: string, symbol: string, decimals: (bigint | number), asset: AztecAddressLike, vault_offset: (bigint | number), upgrade_authority: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** constructor_with_minter(name: string, symbol: string, decimals: integer, minter: struct) */
-    constructor_with_minter: ((name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** constructor_with_asset_initial_deposit(name: string, symbol: string, decimals: integer, asset: struct, vault_offset: integer, upgrade_authority: struct, initial_deposit: integer, depositor: struct, _nonce: field) */
+    constructor_with_asset_initial_deposit: ((name: string, symbol: string, decimals: (bigint | number), asset: AztecAddressLike, vault_offset: (bigint | number), upgrade_authority: AztecAddressLike, initial_deposit: (bigint | number), depositor: AztecAddressLike, _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** constructor_with_initial_supply(name: string, symbol: string, decimals: integer, initial_supply: integer, to: struct, upgrade_authority: struct) */
+    constructor_with_initial_supply: ((name: string, symbol: string, decimals: (bigint | number), initial_supply: (bigint | number), to: AztecAddressLike, upgrade_authority: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** constructor_with_minter(name: string, symbol: string, decimals: integer, minter: struct, upgrade_authority: struct) */
+    constructor_with_minter: ((name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike, upgrade_authority: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** convert_to_assets(shares: integer) */
+    convert_to_assets: ((shares: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** convert_to_shares(assets: integer) */
+    convert_to_shares: ((assets: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** decimals() */
     decimals: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** deposit_private_to_private(from: struct, to: struct, assets: integer, shares: integer, _nonce: field) */
+    deposit_private_to_private: ((from: AztecAddressLike, to: AztecAddressLike, assets: (bigint | number), shares: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** deposit_private_to_private_exact(from: struct, to: struct, assets: integer, min_shares: integer, _nonce: field) */
+    deposit_private_to_private_exact: ((from: AztecAddressLike, to: AztecAddressLike, assets: (bigint | number), min_shares: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** deposit_private_to_public(from: struct, to: struct, assets: integer, _nonce: field) */
+    deposit_private_to_public: ((from: AztecAddressLike, to: AztecAddressLike, assets: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** deposit_public_to_private(from: struct, to: struct, assets: integer, shares: integer, _nonce: field) */
+    deposit_public_to_private: ((from: AztecAddressLike, to: AztecAddressLike, assets: (bigint | number), shares: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** deposit_public_to_private_exact(from: struct, to: struct, assets: integer, min_shares: integer, _nonce: field) */
+    deposit_public_to_private_exact: ((from: AztecAddressLike, to: AztecAddressLike, assets: (bigint | number), min_shares: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** deposit_public_to_public(from: struct, to: struct, assets: integer, _nonce: field) */
+    deposit_public_to_public: ((from: AztecAddressLike, to: AztecAddressLike, assets: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** get_vault_offset() */
+    get_vault_offset: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** initialize_transfer_commitment(to: struct, completer: struct) */
     initialize_transfer_commitment: ((to: AztecAddressLike, completer: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** issue_private_to_private_exact(from: struct, to: struct, shares: integer, max_assets: integer, _nonce: field) */
+    issue_private_to_private_exact: ((from: AztecAddressLike, to: AztecAddressLike, shares: (bigint | number), max_assets: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** issue_private_to_public_exact(from: struct, to: struct, shares: integer, max_assets: integer, _nonce: field) */
+    issue_private_to_public_exact: ((from: AztecAddressLike, to: AztecAddressLike, shares: (bigint | number), max_assets: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** issue_public_to_private(from: struct, to: struct, shares: integer, max_assets: integer, _nonce: field) */
+    issue_public_to_private: ((from: AztecAddressLike, to: AztecAddressLike, shares: (bigint | number), max_assets: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** issue_public_to_public(from: struct, to: struct, shares: integer, max_assets: integer, _nonce: field) */
+    issue_public_to_public: ((from: AztecAddressLike, to: AztecAddressLike, shares: (bigint | number), max_assets: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** max_deposit(receiver: struct) */
+    max_deposit: ((receiver: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** max_issue(receiver: struct) */
+    max_issue: ((receiver: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** max_redeem(owner: struct) */
+    max_redeem: ((owner: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** max_withdraw(owner: struct) */
+    max_withdraw: ((owner: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** mint_to_commitment(commitment: field, amount: integer) */
     mint_to_commitment: ((commitment: FieldLike, amount: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -168,8 +230,17 @@ minter: {
     /** name() */
     name: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** offchain_receive(messages: struct) */
-    offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** preview_deposit(assets: integer) */
+    preview_deposit: ((assets: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** preview_issue(shares: integer) */
+    preview_issue: ((shares: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** preview_redeem(shares: integer) */
+    preview_redeem: ((shares: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** preview_withdraw(assets: integer) */
+    preview_withdraw: ((assets: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** process_message(message_ciphertext: struct, message_context: struct) */
     process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -177,11 +248,26 @@ minter: {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
+    /** redeem_private_to_private_exact(from: struct, to: struct, shares: integer, min_assets: integer, _nonce: field) */
+    redeem_private_to_private_exact: ((from: AztecAddressLike, to: AztecAddressLike, shares: (bigint | number), min_assets: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** redeem_private_to_public(from: struct, to: struct, shares: integer, _nonce: field) */
+    redeem_private_to_public: ((from: AztecAddressLike, to: AztecAddressLike, shares: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** redeem_public_to_private_exact(from: struct, to: struct, shares: integer, min_assets: integer, _nonce: field) */
+    redeem_public_to_private_exact: ((from: AztecAddressLike, to: AztecAddressLike, shares: (bigint | number), min_assets: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** redeem_public_to_public(from: struct, to: struct, shares: integer, _nonce: field) */
+    redeem_public_to_public: ((from: AztecAddressLike, to: AztecAddressLike, shares: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
     /** symbol() */
     symbol: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** sync_state() */
     sync_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** total_assets() */
+    total_assets: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** total_supply() */
     total_supply: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -206,60 +292,25 @@ minter: {
 
     /** transfer_public_to_public(from: struct, to: struct, amount: integer, _nonce: field) */
     transfer_public_to_public: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** upgrade_contract(new_contract_class_id: field) */
+    upgrade_contract: ((new_contract_class_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** withdraw_private_to_private(from: struct, to: struct, assets: integer, shares: integer, _nonce: field) */
+    withdraw_private_to_private: ((from: AztecAddressLike, to: AztecAddressLike, assets: (bigint | number), shares: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** withdraw_private_to_private_exact(from: struct, to: struct, assets: integer, max_shares: integer, _nonce: field) */
+    withdraw_private_to_private_exact: ((from: AztecAddressLike, to: AztecAddressLike, assets: (bigint | number), max_shares: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** withdraw_private_to_public_exact(from: struct, to: struct, assets: integer, max_shares: integer, _nonce: field) */
+    withdraw_private_to_public_exact: ((from: AztecAddressLike, to: AztecAddressLike, assets: (bigint | number), max_shares: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** withdraw_public_to_private(from: struct, to: struct, assets: integer, _nonce: field) */
+    withdraw_public_to_private: ((from: AztecAddressLike, to: AztecAddressLike, assets: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+
+    /** withdraw_public_to_public(from: struct, to: struct, assets: integer, _nonce: field) */
+    withdraw_public_to_public: ((from: AztecAddressLike, to: AztecAddressLike, assets: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
-  
-    public static get events(): { Transfer: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
-    return {
-      Transfer: {
-        abiType: {
-    "kind": "struct",
-    "fields": [
-        {
-            "name": "from",
-            "type": {
-                "kind": "struct",
-                "fields": [
-                    {
-                        "name": "inner",
-                        "type": {
-                            "kind": "field"
-                        }
-                    }
-                ],
-                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-            }
-        },
-        {
-            "name": "to",
-            "type": {
-                "kind": "struct",
-                "fields": [
-                    {
-                        "name": "inner",
-                        "type": {
-                            "kind": "field"
-                        }
-                    }
-                ],
-                "path": "aztec::protocol_types::address::aztec_address::AztecAddress"
-            }
-        },
-        {
-            "name": "amount",
-            "type": {
-                "kind": "integer",
-                "sign": "unsigned",
-                "width": 128
-            }
-        }
-    ],
-    "path": "Token::Transfer"
-},
-        eventSelector: EventSelector.fromString("0x70a1894e"),
-        fieldNames: ["from","to","amount"],
-      }
-    };
-  }
   
 }
