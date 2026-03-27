@@ -48,6 +48,10 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
         } else {
             let base = content
                 .background(fallbackColor)
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                )
                 .clipShape(Capsule())
             if let sc = shadowColor, let sr = shadowRadius {
                 base.shadow(color: sc, radius: sr, x: 0, y: 0)
@@ -81,7 +85,18 @@ struct LiquidGlassCircleModifier: ViewModifier {
             }
         } else {
             let base = content
-                .background(fallbackColor)
+                .background(
+                    ZStack {
+                        fallbackColor
+                        if isProminent {
+                            Color.white.opacity(0.08)
+                        }
+                    }
+                )
+                .overlay(
+                    Circle()
+                        .strokeBorder(Color.white.opacity(isProminent ? 0.15 : 0.08), lineWidth: 1)
+                )
                 .clipShape(Circle())
             if let sc = shadowColor, let sr = shadowRadius {
                 base.shadow(color: sc, radius: sr, x: 0, y: 0)

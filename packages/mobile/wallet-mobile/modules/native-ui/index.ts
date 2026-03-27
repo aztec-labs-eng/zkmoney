@@ -91,6 +91,14 @@ export interface NativeAccountCreationViewProps extends ViewProps {
   onCreateTap?: () => void
 }
 
+// ─── NativeActivityView ─────────────────────────────────────────────────────
+
+export interface NativeActivityViewProps extends ViewProps {
+  transactions: string
+  onBack?: () => void
+  onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
+}
+
 // ─── Platform-specific view resolution ───────────────────────────────────────
 
 const Fallback = (props: ViewProps) => React.createElement(View, props)
@@ -104,6 +112,7 @@ function resolveViews() {
       newPayment: requireNativeViewManager<NativeNewPaymentViewProps>("NativeNewPayment") as React.ComponentType<NativeNewPaymentViewProps>,
       sendFundsContact: requireNativeViewManager<NativeSendFundsContactViewProps>("NativeSendFundsContact") as React.ComponentType<NativeSendFundsContactViewProps>,
       accountCreation: requireNativeViewManager<NativeAccountCreationViewProps>("NativeAccountCreation") as React.ComponentType<NativeAccountCreationViewProps>,
+      activity: requireNativeViewManager<NativeActivityViewProps>("NativeActivity") as React.ComponentType<NativeActivityViewProps>,
     }
   }
   return {
@@ -113,6 +122,7 @@ function resolveViews() {
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
     sendFundsContact: Fallback as React.ComponentType<NativeSendFundsContactViewProps>,
     accountCreation: Fallback as React.ComponentType<NativeAccountCreationViewProps>,
+    activity: Fallback as React.ComponentType<NativeActivityViewProps>,
   }
 }
 
@@ -124,3 +134,4 @@ export const NativeAddFundsSheetView = views.addFundsSheet
 export const NativeNewPaymentView = views.newPayment
 export const NativeSendFundsContactView = views.sendFundsContact
 export const NativeAccountCreationView = views.accountCreation
+export const NativeActivityView = views.activity
