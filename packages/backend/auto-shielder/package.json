@@ -19,10 +19,10 @@
     "typescript": "5.7.3"
   },
   "dependencies": {
-    "@aztec/accounts": "v4.1.0-nightly.20260318",
-    "@aztec/aztec.js": "v4.1.0-nightly.20260318",
-    "@aztec/noir-contracts.js": "v4.1.0-nightly.20260318",
-    "@aztec/stdlib": "v4.1.0-nightly.20260318",
+    "@aztec/accounts": "4.1.0-rc.4",
+    "@aztec/aztec.js": "4.1.0-rc.4",
+    "@aztec/noir-contracts.js": "4.1.0-rc.4",
+    "@aztec/stdlib": "4.1.0-rc.4",
     "@obsidion/sdk": "file:../../aztec-contracts",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
