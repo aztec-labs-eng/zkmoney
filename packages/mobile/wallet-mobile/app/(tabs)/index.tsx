@@ -14,9 +14,9 @@ import { AUTH_TYPE, QueueStatus } from "@obsidion/sdk"
 import { provingProgress } from "@aztec/pxe/proving-progress"
 import {
   NativeHomeView,
-  NativeAccountCreationView,
   NativeNewPaymentView,
   NativeSendFundsContactView,
+  NativeOnboardingView,
   type CardData,
 } from "../../modules/native-ui"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -27,43 +27,6 @@ const TAG_TO_ADDRESS: Record<string, string> = {
   "@zk.mary": "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
   "@zk.theo": "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12",
   "@zk.niall": "0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff",
-}
-
-// ─── Account Creation ────────────────────────────────────────────────────────
-
-function AccountCreationView() {
-  const { createAccount, setObsidionAccount } = useAccountContext()
-  const [isCreating, setIsCreating] = useState(false)
-  const [status, setStatus] = useState("")
-  const [error, setError] = useState("")
-
-  const handleCreate = useCallback(async () => {
-    if (isCreating) return
-    setIsCreating(true)
-    setError("")
-    setStatus("Creating account...")
-    try {
-      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, setStatus, "Mobile Account")
-      if (account) {
-        setObsidionAccount(account)
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Account creation failed")
-    } finally {
-      setIsCreating(false)
-    }
-  }, [isCreating, createAccount, setObsidionAccount])
-
-  return (
-    <NativeAccountCreationView
-      style={StyleSheet.absoluteFill}
-      isCreating={isCreating}
-      status={status}
-      progress={0}
-      error={error}
-      onCreateTap={handleCreate}
-    />
-  )
 }
 
 // ─── Home with Account ───────────────────────────────────────────────────────
@@ -150,33 +113,23 @@ function HomeWithAccount() {
   const cards: CardData[] = useMemo(
     () => [
       {
-        id: "gem-1",
-        label: "Private",
-        title: "zkMoney",
-        description: "Your privacy-first wallet",
-        step: 1,
-        totalSteps: 3,
-        hasImage: true,
-        imageName: "card-gem-1",
-      },
-      {
-        id: "gem-2",
-        label: "Secure",
-        title: "zkMoney",
-        description: "Zero-knowledge proofs",
-        step: 2,
-        totalSteps: 3,
-        hasImage: true,
-        imageName: "card-gem-2",
-      },
-      {
         id: "balance",
         label: "USDC",
         title: `$${parseFloat(totalBalanceUsd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
         description: "Available balance",
-        step: 3,
-        totalSteps: 3,
+        step: 1,
+        totalSteps: 2,
         titleSize: 48,
+      },
+      {
+        id: "claim-tag",
+        label: "zk.money",
+        title: "Claim your\nfree @tag",
+        description: "Your unique handle for payments",
+        step: 2,
+        totalSteps: 2,
+        hasImage: true,
+        imageName: "onboarding-diamond",
       },
     ],
     [totalBalanceUsd],
@@ -376,11 +329,83 @@ function HomeWithAccount() {
 
 // ─── Root ────────────────────────────────────────────────────────────────────
 
+// ─── Onboarding ─────────────────────────────────────────────────────────────
+
+const STEPS = ["splash", "page1", "page2", "page3", "login", "createAccount", "claimTag"] as const
+
+function OnboardingFlow() {
+  const { createAccount, setObsidionAccount } = useAccountContext()
+  const { setTabBarHidden } = useBottomSheet()
+  const [stepIndex, setStepIndex] = useState(0)
+  const [isCreating, setIsCreating] = useState(false)
+  const [creationStatus, setCreationStatus] = useState("")
+  const [creationError, setCreationError] = useState("")
+
+  const currentStep = STEPS[stepIndex]
+
+  useEffect(() => {
+    setTabBarHidden(true)
+    return () => setTabBarHidden(false)
+  }, [setTabBarHidden])
+
+  const handleNext = useCallback(() => {
+    if (stepIndex < STEPS.length - 1) {
+      setStepIndex((i) => i + 1)
+    }
+  }, [stepIndex])
+
+  const handleSkip = useCallback(() => {
+    const createIdx = STEPS.indexOf("createAccount")
+    setStepIndex(createIdx)
+  }, [])
+
+  const handleCreateAccount = useCallback(async () => {
+    if (isCreating) return
+    setIsCreating(true)
+    setCreationError("")
+    setCreationStatus("Creating account...")
+    try {
+      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, setCreationStatus, "Mobile Account")
+      if (account) {
+        setObsidionAccount(account)
+        const claimIdx = STEPS.indexOf("claimTag")
+        setStepIndex(claimIdx)
+      }
+    } catch (err) {
+      setCreationError(err instanceof Error ? err.message : "Account creation failed")
+    } finally {
+      setIsCreating(false)
+    }
+  }, [isCreating, createAccount, setObsidionAccount])
+
+  const handleMaybeLater = useCallback(() => {
+    // Account is already created — the useAccountContext will detect it
+    // and HomeTab will re-render showing HomeWithAccount
+  }, [])
+
+  return (
+    <NativeOnboardingView
+      style={StyleSheet.absoluteFill}
+      step={currentStep}
+      isCreating={isCreating}
+      creationStatus={creationStatus}
+      creationError={creationError}
+      onNext={handleNext}
+      onSkip={handleSkip}
+      onCreateAccount={handleCreateAccount}
+      onClaimTag={() => {}}
+      onMaybeLater={handleMaybeLater}
+    />
+  )
+}
+
+// ─── Root ────────────────────────────────────────────────────────────────────
+
 export default function HomeTab() {
   const { accountExists, obsidionAccount } = useAccountContext()
 
   if (!accountExists || !obsidionAccount) {
-    return <AccountCreationView />
+    return <OnboardingFlow />
   }
 
   return <HomeWithAccount />

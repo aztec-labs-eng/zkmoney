@@ -91,6 +91,20 @@ export interface NativeAccountCreationViewProps extends ViewProps {
   onCreateTap?: () => void
 }
 
+// ─── NativeOnboardingView ───────────────────────────────────────────────────
+
+export interface NativeOnboardingViewProps extends ViewProps {
+  step: string
+  isCreating: boolean
+  creationStatus: string
+  creationError: string
+  onNext?: () => void
+  onSkip?: () => void
+  onCreateAccount?: () => void
+  onClaimTag?: () => void
+  onMaybeLater?: () => void
+}
+
 // ─── NativeActivityView ─────────────────────────────────────────────────────
 
 export interface NativeActivityViewProps extends ViewProps {
@@ -113,6 +127,7 @@ function resolveViews() {
       sendFundsContact: requireNativeViewManager<NativeSendFundsContactViewProps>("NativeSendFundsContact") as React.ComponentType<NativeSendFundsContactViewProps>,
       accountCreation: requireNativeViewManager<NativeAccountCreationViewProps>("NativeAccountCreation") as React.ComponentType<NativeAccountCreationViewProps>,
       activity: requireNativeViewManager<NativeActivityViewProps>("NativeActivity") as React.ComponentType<NativeActivityViewProps>,
+      onboarding: requireNativeViewManager<NativeOnboardingViewProps>("NativeOnboarding") as React.ComponentType<NativeOnboardingViewProps>,
     }
   }
   return {
@@ -123,6 +138,7 @@ function resolveViews() {
     sendFundsContact: Fallback as React.ComponentType<NativeSendFundsContactViewProps>,
     accountCreation: Fallback as React.ComponentType<NativeAccountCreationViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
+    onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
   }
 }
 
@@ -135,3 +151,4 @@ export const NativeNewPaymentView = views.newPayment
 export const NativeSendFundsContactView = views.sendFundsContact
 export const NativeAccountCreationView = views.accountCreation
 export const NativeActivityView = views.activity
+export const NativeOnboardingView = views.onboarding
