@@ -1,9 +1,0 @@
-[package]
-name = "app_attest_nonce"
-type = "bin"
-authors = ["Obsidion"]
-compiler_version = ">=0.25.0"
-
-[dependencies]
-app_attest_chain_lib = { path = "../../libs/app_attest_chain" }
-poseidon = { tag = "v0.2.6", git = "https://github.com/noir-lang/poseidon" }
