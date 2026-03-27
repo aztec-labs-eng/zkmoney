@@ -7,8 +7,10 @@ public class NativeSendFundsContactModule: Module {
         View(NativeSendFundsContactExpoView.self) {
             Events(
                 "onBack",
-                "onRequestTap",
-                "onSendTap"
+                "onAmountEntered",
+                "onConfirmTap",
+                "onDone",
+                "onRetry"
             )
 
             Prop("visible") { (view, visible: Bool?) in
@@ -26,6 +28,42 @@ public class NativeSendFundsContactModule: Module {
             Prop("contactTag") { (view, tag: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.contactTag = tag ?? ""
+                }
+            }
+
+            Prop("step") { (view, step: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.step = step ?? "amount"
+                }
+            }
+
+            Prop("amount") { (view, amount: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.displayAmount = amount ?? ""
+                }
+            }
+
+            Prop("fee") { (view, fee: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.fee = fee ?? ""
+                }
+            }
+
+            Prop("errorMessage") { (view, errorMessage: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.errorMessage = errorMessage ?? ""
+                }
+            }
+
+            Prop("provingStage") { (view, stage: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.provingStage = stage ?? ""
+                }
+            }
+
+            Prop("provingElapsed") { (view, elapsed: Int?) in
+                DispatchQueue.main.async {
+                    view.viewModel.provingElapsed = elapsed ?? 0
                 }
             }
         }

@@ -5,6 +5,12 @@ class SendFundsContactViewModel: ObservableObject {
     @Published var visible: Bool = false
     @Published var contactName: String = ""
     @Published var contactTag: String = ""
+    @Published var step: String = "amount"
+    @Published var displayAmount: String = ""
+    @Published var fee: String = ""
+    @Published var errorMessage: String = ""
+    @Published var provingStage: String = ""
+    @Published var provingElapsed: Int = 0
 }
 
 public final class NativeSendFundsContactExpoView: ExpoView {
@@ -12,8 +18,10 @@ public final class NativeSendFundsContactExpoView: ExpoView {
     let viewModel = SendFundsContactViewModel()
 
     let onBack = EventDispatcher()
-    let onRequestTap = EventDispatcher()
-    let onSendTap = EventDispatcher()
+    let onAmountEntered = EventDispatcher()
+    let onConfirmTap = EventDispatcher()
+    let onDone = EventDispatcher()
+    let onRetry = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -21,8 +29,10 @@ public final class NativeSendFundsContactExpoView: ExpoView {
             let contentView = SendFundsContactContentView(
                 viewModel: viewModel,
                 onBack: { [weak self] in self?.onBack() },
-                onRequestTap: { [weak self] in self?.onRequestTap() },
-                onSendTap: { [weak self] in self?.onSendTap() }
+                onAmountEntered: { [weak self] amount in self?.onAmountEntered(["amount": amount]) },
+                onConfirmTap: { [weak self] in self?.onConfirmTap() },
+                onDone: { [weak self] in self?.onDone() },
+                onRetry: { [weak self] in self?.onRetry() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

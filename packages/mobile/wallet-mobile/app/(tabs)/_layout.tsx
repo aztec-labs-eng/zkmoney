@@ -19,6 +19,7 @@ const TABS: TabConfig[] = [
 
 function NativeTabBar({ state, navigation }: BottomTabBarProps) {
   const activeTab = state.routes[state.index]?.name ?? "index"
+  const { tabBarHidden } = useBottomSheet()
 
   const handleTabPress = useCallback(
     (event: { nativeEvent: { tab: string } }) => {
@@ -27,6 +28,8 @@ function NativeTabBar({ state, navigation }: BottomTabBarProps) {
     },
     [navigation],
   )
+
+  if (tabBarHidden) return null
 
   return (
     <View style={styles.tabBarWrapper}>

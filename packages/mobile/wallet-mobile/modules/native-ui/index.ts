@@ -50,15 +50,35 @@ export interface NativeAddFundsSheetViewProps extends ViewProps {
   onConnectWalletTap?: () => void
 }
 
+// ─── NativeNewPaymentView ────────────────────────────────────────────────────
+
+export interface NativeNewPaymentViewProps extends ViewProps {
+  visible: boolean
+  onBack?: () => void
+  onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  onNewContactTap?: () => void
+  onGoToContactsTap?: () => void
+  onPaymentMethodTap?: (event: { nativeEvent: { id: string } }) => void
+  onDepositTap?: () => void
+}
+
 // ─── NativeSendFundsContactView ─────────────────────────────────────────────
 
 export interface NativeSendFundsContactViewProps extends ViewProps {
   visible: boolean
   contactName: string
   contactTag: string
+  step: "amount" | "confirm" | "sending" | "success" | "failed"
+  amount: string
+  fee: string
+  errorMessage: string
+  provingStage: string
+  provingElapsed: number
   onBack?: () => void
-  onRequestTap?: () => void
-  onSendTap?: () => void
+  onAmountEntered?: (event: { nativeEvent: { amount: string } }) => void
+  onConfirmTap?: () => void
+  onDone?: () => void
+  onRetry?: () => void
 }
 
 // ─── NativeAccountCreationView ──────────────────────────────────────────────
@@ -81,6 +101,7 @@ function resolveViews() {
       home: requireNativeViewManager<NativeHomeViewProps>("NativeHome") as React.ComponentType<NativeHomeViewProps>,
       tabBar: requireNativeViewManager<NativeTabBarViewProps>("NativeTabBar") as React.ComponentType<NativeTabBarViewProps>,
       addFundsSheet: requireNativeViewManager<NativeAddFundsSheetViewProps>("NativeAddFundsSheet") as React.ComponentType<NativeAddFundsSheetViewProps>,
+      newPayment: requireNativeViewManager<NativeNewPaymentViewProps>("NativeNewPayment") as React.ComponentType<NativeNewPaymentViewProps>,
       sendFundsContact: requireNativeViewManager<NativeSendFundsContactViewProps>("NativeSendFundsContact") as React.ComponentType<NativeSendFundsContactViewProps>,
       accountCreation: requireNativeViewManager<NativeAccountCreationViewProps>("NativeAccountCreation") as React.ComponentType<NativeAccountCreationViewProps>,
     }
@@ -89,6 +110,7 @@ function resolveViews() {
     home: Fallback as React.ComponentType<NativeHomeViewProps>,
     tabBar: Fallback as React.ComponentType<NativeTabBarViewProps>,
     addFundsSheet: Fallback as React.ComponentType<NativeAddFundsSheetViewProps>,
+    newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
     sendFundsContact: Fallback as React.ComponentType<NativeSendFundsContactViewProps>,
     accountCreation: Fallback as React.ComponentType<NativeAccountCreationViewProps>,
   }
@@ -99,5 +121,6 @@ const views = resolveViews()
 export const NativeHomeView = views.home
 export const NativeTabBarView = views.tabBar
 export const NativeAddFundsSheetView = views.addFundsSheet
+export const NativeNewPaymentView = views.newPayment
 export const NativeSendFundsContactView = views.sendFundsContact
 export const NativeAccountCreationView = views.accountCreation

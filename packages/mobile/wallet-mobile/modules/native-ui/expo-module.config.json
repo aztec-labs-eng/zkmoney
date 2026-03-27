@@ -5,6 +5,7 @@
       "NativeHomeModule",
       "NativeTabBarModule",
       "NativeAddFundsSheetModule",
+      "NativeNewPaymentModule",
       "NativeSendFundsContactModule",
       "NativeAccountCreationModule"
     ]

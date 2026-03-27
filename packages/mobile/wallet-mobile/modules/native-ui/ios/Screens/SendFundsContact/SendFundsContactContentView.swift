@@ -1,46 +1,16 @@
 import SwiftUI
 
-// MARK: - Data Models
-
-struct PaymentRequest: Identifiable {
-    let id = UUID()
-    let amount: Int
-    let date: Date
-}
-
-/// Chat bubble shape: rounded top-left, top-right, bottom-left; sharp bottom-right.
-struct ChatBubbleShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let r: CGFloat = 12
-        var path = Path()
-        path.move(to: CGPoint(x: r, y: 0))
-        path.addLine(to: CGPoint(x: rect.width - r, y: 0))
-        path.addArc(center: CGPoint(x: rect.width - r, y: r), radius: r,
-                     startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
-        path.addLine(to: CGPoint(x: rect.width, y: rect.height))
-        path.addLine(to: CGPoint(x: r, y: rect.height))
-        path.addArc(center: CGPoint(x: r, y: rect.height - r), radius: r,
-                     startAngle: .degrees(90), endAngle: .degrees(180), clockwise: false)
-        path.addLine(to: CGPoint(x: 0, y: r))
-        path.addArc(center: CGPoint(x: r, y: r), radius: r,
-                     startAngle: .degrees(180), endAngle: .degrees(270), clockwise: false)
-        path.closeSubpath()
-        return path
-    }
-}
-
 // MARK: - Send Funds Contact Content View
 
 struct SendFundsContactContentView: View {
     @ObservedObject var viewModel: SendFundsContactViewModel
     var onBack: (() -> Void)?
-    var onRequestTap: (() -> Void)?
-    var onSendTap: (() -> Void)?
+    var onAmountEntered: ((String) -> Void)?
+    var onConfirmTap: (() -> Void)?
+    var onDone: (() -> Void)?
+    var onRetry: (() -> Void)?
 
-    @State private var showRequestInput = false
-    @State private var amountText = "0"
-    @State private var requests: [PaymentRequest] = []
-    @FocusState private var isAmountFocused: Bool
+    @State private var amountText: String = "0"
 
     private let purpleCyanGradient = LinearGradient(
         colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
@@ -48,45 +18,89 @@ struct SendFundsContactContentView: View {
         endPoint: .trailing
     )
 
-    private static let dateFormatter: DateFormatter = {
-        let f = DateFormatter()
-        f.dateFormat = "dd MMMM"
-        return f
-    }()
-
-    private var amountValue: Int { Int(amountText) ?? 0 }
+    private var amountIsValid: Bool {
+        guard let value = Double(amountText.replacingOccurrences(of: ",", with: ".")) else { return false }
+        return value > 0
+    }
 
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             VStack(spacing: 0) {
-                contactNavBar(animateOut: animateOut)
-                    .padding(.horizontal, 16)
-
-                if showRequestInput {
-                    requestInputContent
-                } else {
-                    idleOrChatContent
+                ZStack {
+                    switch viewModel.step {
+                    case "confirm", "sending":
+                        confirmView(animateOut: animateOut)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: .trailing).combined(with: .opacity),
+                                removal: .move(edge: .leading).combined(with: .opacity)
+                            ))
+                    case "success":
+                        successView
+                            .transition(.opacity)
+                    case "failed":
+                        failedView
+                            .transition(.opacity)
+                    default:
+                        amountView(animateOut: animateOut)
+                            .transition(.asymmetric(
+                                insertion: .move(edge: .leading).combined(with: .opacity),
+                                removal: .move(edge: .trailing).combined(with: .opacity)
+                            ))
+                    }
                 }
+                .animation(.spring(response: 0.35, dampingFraction: 0.88), value: viewModel.step)
+            }
+        }
+        .onChange(of: viewModel.step) { newStep in
+            if newStep == "amount" {
+                amountText = "0"
             }
         }
     }
 
-    // MARK: - Nav Bar
+    // MARK: - Amount Step (Figma design)
+
+    private func amountView(animateOut: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
+            contactNavBar(animateOut: animateOut)
+                .padding(.horizontal, 16)
+
+            Spacer()
+                .frame(height: 24)
+
+            // Gradient amount card
+            amountCard
+                .padding(.horizontal, 24)
+
+            // zk.money watermark
+            GradientText(
+                text: "zk.money",
+                font: .system(size: 12, weight: .medium)
+            )
+            .padding(.top, 8)
+
+            Spacer()
+
+            // Send funds button
+            sendFundsButton
+                .padding(.horizontal, 24)
+                .padding(.bottom, 16)
+
+            // Custom numpad
+            numpadView
+                .padding(.horizontal, 24)
+                .padding(.bottom, 24)
+        }
+    }
+
+    // MARK: - Contact Nav Bar
 
     private func contactNavBar(animateOut: @escaping () -> Void) -> some View {
         HStack {
             Button(action: {
-                if showRequestInput {
-                    isAmountFocused = false
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                        showRequestInput = false
-                        amountText = "0"
-                    }
-                } else {
-                    animateOut()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                        onBack?()
-                    }
+                animateOut()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    onBack?()
                 }
             }) {
                 BackArrowShape()
@@ -128,108 +142,78 @@ struct SendFundsContactContentView: View {
         .padding(.vertical, 13)
     }
 
-    // MARK: - Request Input Mode
+    // MARK: - Amount Card
 
-    private var requestInputContent: some View {
-        VStack(spacing: 32) {
-            amountInputCard
-            Spacer()
-            requestFundsButton
-        }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 24)
-        .transition(.opacity)
-    }
+    private var amountCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // Gradient top area
+            VStack(alignment: .leading, spacing: 8) {
+                Text("You send")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.white.opacity(0.8))
 
-    private var amountInputCard: some View {
-        VStack(spacing: 0) {
-            // Gradient header — "Request funds"
-            Text("Request funds")
-                .font(.system(size: 12, weight: .bold))
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.horizontal, 18)
-                .padding(.top, 6)
-                .padding(.bottom, 4)
+                HStack(alignment: .center) {
+                    // USDC badge
+                    HStack(spacing: 4) {
+                        Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 20, height: 20)
+                            .clipShape(Circle())
 
-            // Dark body with amount input
-            HStack(alignment: .bottom) {
-                // Left: $ amount USDC
-                HStack(alignment: .bottom, spacing: 0) {
-                    Text("$")
-                        .font(.system(size: 14, weight: .medium))
+                        Text("USD")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundColor(.white)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Color.white.opacity(0.15))
+                    .clipShape(Capsule())
+
+                    Spacer()
+
+                    // Large amount display
+                    Text(formatDisplayAmount(amountText))
+                        .font(.system(size: 48, weight: .bold))
                         .foregroundColor(.white)
-                        .padding(.bottom, 8)
-
-                    TextField("0", text: $amountText)
-                        .font(.system(size: 48, weight: .semibold))
-                        .foregroundColor(.white)
-                        .keyboardType(.numberPad)
-                        .focused($isAmountFocused)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .onChange(of: amountText) { newValue in
-                            let filtered = newValue.filter { $0.isNumber }
-                            if filtered.isEmpty {
-                                amountText = "0"
-                            } else {
-                                let num = Int(filtered) ?? 0
-                                amountText = String(num)
-                            }
-                        }
-
-                    Text("USDC")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.white)
-                        .padding(.bottom, 8)
-                        .padding(.leading, 10)
-                }
-
-                Spacer()
-
-                // Right: USDC icon + label
-                HStack(spacing: 4) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 20, height: 20)
-                        .clipShape(Circle())
-
-                    Text("USDC")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(AppTheme.secondaryText)
-                        .tracking(-0.154)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.5)
                 }
             }
-            .padding(18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(hex: "#202020"))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-        }
-        .padding(1)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(purpleCyanGradient)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-        .onAppear {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-                isAmountFocused = true
-            }
+            .padding(20)
+            .background(purpleCyanGradient)
+            .clipShape(RoundedRectangle(cornerRadius: 16))
         }
     }
 
-    private var requestFundsButton: some View {
+    private func formatDisplayAmount(_ text: String) -> String {
+        if text == "0" || text.isEmpty { return "0.00" }
+        let normalized = text.replacingOccurrences(of: ",", with: ".")
+        if let value = Double(normalized) {
+            if text.contains(".") || text.contains(",") {
+                // Show decimal as entered
+                let parts = normalized.split(separator: ".", maxSplits: 1)
+                let decimals = parts.count > 1 ? String(parts[1]) : ""
+                let intPart = parts.count > 0 ? String(parts[0]) : "0"
+                if decimals.isEmpty {
+                    return "\(intPart)."
+                }
+                return normalized
+            }
+            return String(format: "%.0f", value)
+        }
+        return text
+    }
+
+    // MARK: - Send Funds Button
+
+    private var sendFundsButton: some View {
         Button(action: {
-            guard amountValue > 0 else { return }
-            isAmountFocused = false
-            let request = PaymentRequest(amount: amountValue, date: Date())
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                requests.append(request)
-                showRequestInput = false
-                amountText = "0"
-            }
+            guard amountIsValid else { return }
+            let normalized = amountText.replacingOccurrences(of: ",", with: ".")
+            onAmountEntered?(normalized)
         }) {
-            Text("Request funds")
+            Text("Send funds")
                 .font(.system(size: 18, weight: .semibold))
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
@@ -237,199 +221,388 @@ struct SendFundsContactContentView: View {
                 .background(purpleCyanGradient)
                 .clipShape(Capsule())
         }
-        .opacity(amountValue > 0 ? 1.0 : 0.3)
-        .disabled(amountValue == 0)
+        .opacity(amountIsValid ? 1.0 : 0.3)
+        .disabled(!amountIsValid)
         .buttonStyle(ScaleButtonStyle())
     }
 
-    // MARK: - Idle / Chat History
+    // MARK: - Numpad
 
-    private var idleOrChatContent: some View {
-        VStack(spacing: 32) {
-            if requests.isEmpty {
-                Spacer()
-                emptyStateView
-                Spacer()
-            } else {
-                chatHistoryView
-            }
-            actionButtons
-        }
-        .padding(.horizontal, 24)
-        .padding(.bottom, 24)
-        .transition(.opacity)
-    }
+    private var numpadView: some View {
+        let buttons: [[NumpadKey]] = [
+            [.digit("1"), .digit("2"), .digit("3")],
+            [.digit("4"), .digit("5"), .digit("6")],
+            [.digit("7"), .digit("8"), .digit("9")],
+            [.decimal, .digit("0"), .backspace],
+        ]
 
-    private var emptyStateView: some View {
-        VStack(spacing: 24) {
-            Image("no-payments-illustration", bundle: NativeUIBundle.bundle)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
-                .frame(width: 125, height: 125)
-
-            TitleGradientText(
-                text: "No payments yet",
-                font: .system(size: 16, weight: .medium)
-            )
-        }
-    }
-
-    // MARK: - Chat History
-
-    /// Groups requests by calendar day for date headers.
-    private var groupedRequests: [(String, [PaymentRequest])] {
-        let calendar = Calendar.current
-        var groups: [(String, [PaymentRequest])] = []
-        var currentKey = ""
-        var currentGroup: [PaymentRequest] = []
-
-        for request in requests {
-            let key = Self.dateFormatter.string(from: request.date)
-            if key != currentKey {
-                if !currentGroup.isEmpty {
-                    groups.append((currentKey, currentGroup))
-                }
-                currentKey = key
-                currentGroup = [request]
-            } else {
-                currentGroup.append(request)
-            }
-        }
-        if !currentGroup.isEmpty {
-            groups.append((currentKey, currentGroup))
-        }
-        return groups
-    }
-
-    private var chatHistoryView: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            VStack(alignment: .trailing, spacing: 24) {
-                ForEach(groupedRequests, id: \.0) { dateLabel, dayRequests in
-                    // Date header — centered, full width
-                    Text(dateLabel)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(AppTheme.secondaryText)
-                        .frame(maxWidth: .infinity)
-
-                    // Bubbles for this date — right aligned
-                    ForEach(dayRequests) { request in
-                        requestBubble(request: request)
+        return VStack(spacing: 8) {
+            ForEach(0..<buttons.count, id: \.self) { row in
+                HStack(spacing: 8) {
+                    ForEach(0..<buttons[row].count, id: \.self) { col in
+                        numpadButton(key: buttons[row][col])
                     }
                 }
             }
-            .padding(.vertical, 24)
         }
     }
 
-    private func requestBubble(request: PaymentRequest) -> some View {
-        VStack(spacing: 0) {
-            // Gradient header — "You requested"
-            HStack(spacing: 4) {
-                BackArrowShape()
-                    .fill(Color.white)
-                    .frame(width: 10.5, height: 9)
-                    .frame(width: 16, height: 16)
+    private func numpadButton(key: NumpadKey) -> some View {
+        Button(action: {
+            handleNumpadTap(key)
+        }) {
+            Group {
+                switch key {
+                case .digit(let d):
+                    VStack(spacing: 2) {
+                        Text(d)
+                            .font(.system(size: 24, weight: .medium))
+                            .foregroundColor(.white)
+                        if let sub = numpadSubtitle(d) {
+                            Text(sub)
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundColor(.white.opacity(0.4))
+                                .tracking(1.5)
+                        }
+                    }
+                case .decimal:
+                    Text(",")
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundColor(.white)
+                case .backspace:
+                    Image(systemName: "delete.left")
+                        .font(.system(size: 20, weight: .medium))
+                        .foregroundColor(.white)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 52)
+            .background(Color.white.opacity(0.06))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
+        }
+        .buttonStyle(NumpadButtonStyle())
+    }
 
-                Text("You requested")
-                    .font(.system(size: 12, weight: .bold))
+    private func numpadSubtitle(_ digit: String) -> String? {
+        switch digit {
+        case "2": return "ABC"
+        case "3": return "DEF"
+        case "4": return "GHI"
+        case "5": return "JKL"
+        case "6": return "MNO"
+        case "7": return "PQRS"
+        case "8": return "TUV"
+        case "9": return "WXYZ"
+        default: return nil
+        }
+    }
+
+    private func handleNumpadTap(_ key: NumpadKey) {
+        switch key {
+        case .digit(let d):
+            if amountText == "0" {
+                amountText = d
+            } else {
+                // Limit decimal places to 2
+                let parts = amountText.split(separator: ".", maxSplits: 1)
+                if parts.count > 1 && parts[1].count >= 2 {
+                    return
+                }
+                // Limit total length
+                if amountText.count >= 10 { return }
+                amountText += d
+            }
+        case .decimal:
+            if !amountText.contains(".") {
+                amountText += "."
+            }
+        case .backspace:
+            if amountText.count > 1 {
+                amountText.removeLast()
+            } else {
+                amountText = "0"
+            }
+        }
+    }
+
+    // MARK: - Confirm Step
+
+    private func confirmView(animateOut: @escaping () -> Void) -> some View {
+        VStack(spacing: 0) {
+            // Nav bar
+            ModalNavBar(title: "Confirm Send") {
+                onBack?()
+            }
+            .padding(.horizontal, 16)
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 16) {
+                    // Recipient card
+                    confirmDetailCard(label: "To") {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(viewModel.contactName)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundColor(.white)
+                            Text(viewModel.contactTag)
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundColor(AppTheme.secondaryText)
+                        }
+                    }
+
+                    // Amount card
+                    confirmDetailCard(label: "Amount") {
+                        HStack(spacing: 8) {
+                            Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 24, height: 24)
+                                .clipShape(Circle())
+
+                            Text("\(viewModel.displayAmount) USDC")
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundColor(.white)
+                        }
+                    }
+
+                    // Fee card
+                    confirmDetailCard(label: "Network fee") {
+                        Text(viewModel.fee)
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.white)
+                    }
+
+                    // Network card
+                    confirmDetailCard(label: "Network") {
+                        Text("Aztec Testnet")
+                            .font(.system(size: 16, weight: .medium))
+                            .foregroundColor(.white)
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 32)
+            }
+
+            Spacer()
+
+            // Proving progress (above button, right-aligned)
+            if viewModel.step == "sending" && !viewModel.provingStage.isEmpty {
+                HStack {
+                    Spacer()
+                    provingProgressView
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 20)
+                .transition(.opacity)
+            }
+
+            // Confirm / Sending button
+            confirmButton
+                .padding(.horizontal, 24)
+                .padding(.bottom, 40)
+        }
+    }
+
+    // MARK: - Proving Progress
+
+    private var provingProgressView: some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .progressViewStyle(CircularProgressViewStyle(tint: Color(hex: "#6366f1")))
+                .scaleEffect(0.7)
+
+            Text(provingStageText)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundColor(.white.opacity(0.85))
+        }
+        .padding(.vertical, 10)
+        .padding(.horizontal, 14)
+        .background(Color(hex: "#1c203d"))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(Color(hex: "#2a2f4f"), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+    }
+
+    private var provingStageText: String {
+        let elapsed = viewModel.provingElapsed
+        switch viewModel.provingStage {
+        case "simulating":
+            return "Simulating transaction... \(elapsed)s"
+        case "witness-generation":
+            return "Generating witnesses... \(elapsed)s"
+        case "proving":
+            return "Generating proof... \(elapsed)s"
+        case "mining":
+            return "Submitting to network..."
+        default:
+            return ""
+        }
+    }
+
+    private func confirmDetailCard<Content: View>(label: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(label)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(AppTheme.secondaryText)
+
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background(Color.white.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var confirmButton: some View {
+        Button(action: {
+            if viewModel.step == "confirm" {
+                onConfirmTap?()
+            }
+        }) {
+            HStack(spacing: 8) {
+                if viewModel.step == "sending" {
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                        .scaleEffect(0.8)
+                }
+
+                Text(viewModel.step == "sending" ? "Sending..." : "Confirm Send")
+                    .font(.system(size: 18, weight: .semibold))
                     .foregroundColor(.white)
             }
-            .padding(.horizontal, 18)
-            .padding(.top, 6)
-            .padding(.bottom, 4)
-
-            // Dark body — amount display
-            HStack(alignment: .bottom, spacing: 24) {
-                // Left: $ amount
-                HStack(alignment: .bottom, spacing: 0) {
-                    Text("$")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.white)
-                        .padding(.bottom, 4)
-
-                    Text("\(request.amount)")
-                        .font(.system(size: 32, weight: .semibold))
-                        .foregroundColor(.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 16)
+            .background(
+                Group {
+                    if viewModel.step == "sending" {
+                        Color.white.opacity(0.1)
+                    } else {
+                        purpleCyanGradient
+                    }
                 }
-
-                // Right: USDC icon + label
-                HStack(spacing: 4) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 20, height: 20)
-                        .clipShape(Circle())
-
-                    Text("USDC")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(AppTheme.secondaryText)
-                        .tracking(-0.154)
-                }
-                .padding(.bottom, 6)
-            }
-            .padding(18)
-            .background(Color(hex: "#202020"))
-            .clipShape(ChatBubbleShape())
+            )
+            .clipShape(Capsule())
         }
-        .padding(1)
-        .background(
-            ChatBubbleShape()
-                .fill(purpleCyanGradient)
-        )
+        .disabled(viewModel.step == "sending")
+        .opacity(viewModel.step == "sending" ? 0.6 : 1.0)
+        .buttonStyle(ScaleButtonStyle())
     }
 
-    // MARK: - Action Buttons
+    // MARK: - Success Step
 
-    private var actionButtons: some View {
-        HStack(spacing: 12) {
-            // Request button — opens amount input
-            Button(action: {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                    showRequestInput = true
-                }
-            }) {
-                HStack(spacing: 4) {
-                    BackArrowShape()
-                        .fill(Color.white)
-                        .frame(width: 15, height: 13.125)
-                        .frame(width: 24, height: 24)
+    private var successView: some View {
+        VStack(spacing: 24) {
+            Spacer()
 
-                    Text("Request")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(Color(hex: "#1A1A1A"))
-                .overlay(
-                    Capsule()
-                        .strokeBorder(Color(hex: "#2A2A2A"), lineWidth: 1)
-                )
-                .clipShape(Capsule())
+            // Checkmark circle
+            ZStack {
+                Circle()
+                    .fill(purpleCyanGradient)
+                    .frame(width: 80, height: 80)
+
+                Image(systemName: "checkmark")
+                    .font(.system(size: 36, weight: .bold))
+                    .foregroundColor(.white)
             }
-            .buttonStyle(ScaleButtonStyle())
+            .scaleEffect(1.0)
+            .animation(.spring(response: 0.5, dampingFraction: 0.6), value: viewModel.step)
 
-            // Send button — gradient
-            Button(action: {
-                onSendTap?()
-            }) {
-                HStack(spacing: 4) {
-                    Text("Send")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white)
+            VStack(spacing: 8) {
+                Text("Transaction sent!")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundColor(.white)
 
-                    BackArrowShape()
-                        .fill(Color.white)
-                        .frame(width: 15, height: 13.125)
-                        .frame(width: 24, height: 24)
-                        .scaleEffect(x: -1, y: 1)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(purpleCyanGradient)
-                .clipShape(Capsule())
+                Text("\(viewModel.displayAmount) USDC to \(viewModel.contactTag)")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundColor(AppTheme.secondaryText)
             }
-            .buttonStyle(ScaleButtonStyle())
+
+            Spacer()
         }
+    }
+
+    // MARK: - Failed Step
+
+    private var failedView: some View {
+        VStack(spacing: 24) {
+            Spacer()
+
+            // Error circle
+            ZStack {
+                Circle()
+                    .fill(Color.red.opacity(0.2))
+                    .frame(width: 80, height: 80)
+
+                Image(systemName: "xmark")
+                    .font(.system(size: 36, weight: .bold))
+                    .foregroundColor(.red)
+            }
+
+            VStack(spacing: 8) {
+                Text("Transaction failed")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundColor(.white)
+
+                if !viewModel.errorMessage.isEmpty {
+                    Text(viewModel.errorMessage)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(AppTheme.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 32)
+                }
+            }
+
+            Spacer()
+
+            VStack(spacing: 12) {
+                // Try again button
+                Button(action: {
+                    onRetry?()
+                }) {
+                    Text("Try again")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(purpleCyanGradient)
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(ScaleButtonStyle())
+
+                // Close button
+                Button(action: {
+                    onDone?()
+                }) {
+                    Text("Close")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 16)
+                        .background(Color.white.opacity(0.06))
+                        .clipShape(Capsule())
+                }
+                .buttonStyle(ScaleButtonStyle())
+            }
+            .padding(.horizontal, 24)
+            .padding(.bottom, 40)
+        }
+    }
+}
+
+// MARK: - Numpad Types
+
+private enum NumpadKey {
+    case digit(String)
+    case decimal
+    case backspace
+}
+
+private struct NumpadButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.92 : 1.0)
+            .opacity(configuration.isPressed ? 0.6 : 1.0)
+            .animation(.spring(response: 0.2, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }

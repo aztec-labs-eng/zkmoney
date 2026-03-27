@@ -35,5 +35,6 @@ struct ContactRowView: View {
                 .foregroundColor(Color.white.opacity(0.5))
         }
         .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 }
