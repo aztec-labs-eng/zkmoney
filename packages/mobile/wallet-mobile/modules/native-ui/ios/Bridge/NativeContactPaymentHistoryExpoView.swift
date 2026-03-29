@@ -5,6 +5,7 @@ class ContactPaymentHistoryViewModel: ObservableObject {
     @Published var visible: Bool = false
     @Published var contactName: String = ""
     @Published var contactTag: String = ""
+    @Published var transactions: [NativeTransactionItem] = []
 }
 
 public final class NativeContactPaymentHistoryExpoView: ExpoView {

@@ -112,6 +112,7 @@ export interface NativeContactPaymentHistoryViewProps extends ViewProps {
   visible: boolean
   contactName: string
   contactTag: string
+  transactions: string
   onBack?: () => void
   onSend?: () => void
   onRequest?: () => void

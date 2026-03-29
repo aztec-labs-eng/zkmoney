@@ -24,6 +24,16 @@ public class NativeContactPaymentHistoryModule: Module {
                     view.viewModel.contactTag = tag ?? ""
                 }
             }
+
+            Prop("transactions") { (view, json: String?) in
+                guard let json = json,
+                      let data = json.data(using: .utf8),
+                      let items = try? JSONDecoder().decode([NativeTransactionItem].self, from: data) else {
+                    DispatchQueue.main.async { view.viewModel.transactions = [] }
+                    return
+                }
+                DispatchQueue.main.async { view.viewModel.transactions = items }
+            }
         }
     }
 }
