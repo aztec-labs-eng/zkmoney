@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react"
 import { AlphaAuthService } from "@obsidion/sdk"
-import { useAztecContext, useContractServiceContext } from "@obsidion/front-core"
-import { MobileAlphaAuthService } from "../backend"
+import { useAztecContext, useContractServiceContext, TestAlphaAuthService } from "@obsidion/front-core"
+import { MobileAlphaAuthService, AsyncStorageAdapter } from "../backend"
+import { IS_TEST_ACCOUNT } from "../config"
 
 export const useAuthenticator = () => {
   const { obsidionWallet } = useAztecContext()
@@ -11,7 +12,11 @@ export const useAuthenticator = () => {
 
   useEffect(() => {
     if (!obsidionWallet || !contractService || authService) return
-    setAuthService(new MobileAlphaAuthService())
+    if (IS_TEST_ACCOUNT) {
+      setAuthService(new TestAlphaAuthService(new AsyncStorageAdapter()))
+    } else {
+      setAuthService(new MobileAlphaAuthService())
+    }
   }, [obsidionWallet, contractService, authService])
 
   return {

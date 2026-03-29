@@ -19,6 +19,7 @@ import { createLogger } from "@aztec/foundation/log"
 
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "../src/backend"
 import { useAuthenticator } from "../src/hooks"
+import { IS_TEST_ACCOUNT } from "../src/config"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 const contractServiceStorage = new MobileContractServiceStorage("testnet")
@@ -107,6 +108,7 @@ export default function RootLayout() {
         contractServiceOptions={contractServiceOptions}
         useWindowDimensions={useWindowDimensions}
         useThemeSystem={useThemeSystem}
+        isTestAccount={IS_TEST_ACCOUNT}
       >
         <PXEInitializer>
           <Stack screenOptions={{ headerShown: false }}>

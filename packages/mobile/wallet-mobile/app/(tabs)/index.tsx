@@ -130,6 +130,7 @@ function HomeWithAccount() {
         totalSteps: 2,
         hasImage: true,
         imageName: "onboarding-diamond",
+        hasGradientBackground: true,
       },
     ],
     [totalBalanceUsd],

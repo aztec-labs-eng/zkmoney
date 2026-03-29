@@ -208,9 +208,16 @@ struct ActivityContentView: View {
                 .fill(AppTheme.secondaryText)
                 .frame(width: 18, height: 18)
 
-            TextField("Search", text: $searchText)
-                .font(.system(size: 14, weight: .medium))
-                .foregroundColor(.white)
+            ZStack(alignment: .leading) {
+                if searchText.isEmpty {
+                    Text("Search")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(.white.opacity(0.6))
+                }
+                TextField("", text: $searchText)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundColor(.white)
+            }
                 .focused($isSearchFocused)
                 .submitLabel(.search)
                 .autocorrectionDisabled()

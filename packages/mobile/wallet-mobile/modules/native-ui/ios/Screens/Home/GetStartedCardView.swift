@@ -10,6 +10,7 @@ struct CardData: Codable {
     let hasImage: Bool?
     let titleSize: Int?
     let imageName: String?
+    let hasGradientBackground: Bool?
 }
 
 struct GetStartedCardView: View {
@@ -27,14 +28,20 @@ struct GetStartedCardView: View {
     var body: some View {
         Button(action: onTap) {
             ZStack {
-                // Card background with notch — gradient fill at 15% opacity
-                CardBackgroundShape()
-                    .fill(cardGradient.opacity(0.15))
+                if card.hasGradientBackground ?? false {
+                    // Full gradient background for claim-tag style cards
+                    CardBackgroundShape()
+                        .fill(cardGradient)
+                } else {
+                    // Card background with notch — gradient fill at 15% opacity
+                    CardBackgroundShape()
+                        .fill(cardGradient.opacity(0.15))
 
-                // Gradient stroke at 30% opacity
-                CardBackgroundShape()
-                    .stroke(cardGradient, lineWidth: 1)
-                    .opacity(0.3)
+                    // Gradient stroke at 30% opacity
+                    CardBackgroundShape()
+                        .stroke(cardGradient, lineWidth: 1)
+                        .opacity(0.3)
+                }
 
                 // Card content
                 HStack(spacing: 0) {

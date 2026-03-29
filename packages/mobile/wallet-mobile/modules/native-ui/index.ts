@@ -14,6 +14,7 @@ export interface CardData {
   hasImage?: boolean
   titleSize?: number
   imageName?: string
+  hasGradientBackground?: boolean
 }
 
 export interface TabConfig {

@@ -1,7 +1,7 @@
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
-import { L1_CHAIN_ID, ObsidionWallet } from "@obsidion/sdk"
+import { L1_CHAIN_ID, ObsidionWallet, ObsidionAlphaTestWallet } from "@obsidion/sdk"
 import { assert } from "ts-essentials"
 import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
 import { PXE } from "@aztec/pxe/client/lazy"
@@ -35,7 +35,7 @@ type NetworkStatus = "stable" | "unstable"
 
 const AztecContext = createContext<AztecContextProps | undefined>(undefined)
 
-export const AztecProvider = ({ children }: { children: ReactNode }) => {
+export const AztecProvider = ({ children, isTestAccount }: { children: ReactNode; isTestAccount?: boolean }) => {
   const [obsidionWallet, setObsidionWallet] = useState<ObsidionWallet | undefined>()
   // const [pxe, setPXE] = useState<PXE | null>(null)
   // const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)
@@ -114,7 +114,8 @@ export const AztecProvider = ({ children }: { children: ReactNode }) => {
         // For mobile:
         // - customProver should be BBRNPrivateKernelProver from @obsidion/aztec-react-native-prover
         // - customStore should be OPSqliteKVStore from @obsidion/aztec-sqlite-store
-        const obsidionWallet = await ObsidionWallet.create(node, pxeConfig, {
+        const WalletClass = isTestAccount ? ObsidionAlphaTestWallet : ObsidionWallet
+        const obsidionWallet = await WalletClass.create(node, pxeConfig, {
           loggers: {
             pxe: createLogger("pxe"),
             store: createLogger("pxe:store"),
