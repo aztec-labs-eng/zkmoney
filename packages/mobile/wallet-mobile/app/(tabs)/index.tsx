@@ -15,6 +15,7 @@ import { provingProgress } from "@aztec/pxe/proving-progress"
 import {
   NativeHomeView,
   NativeNewPaymentView,
+  NativeContactPaymentHistoryView,
   NativeSendFundsContactView,
   NativeOnboardingView,
   type CardData,
@@ -49,10 +50,16 @@ function HomeWithAccount() {
 
   // Modal visibility
   const [newPaymentVisible, setNewPaymentVisibleRaw] = useState(false)
+  const [contactHistoryVisible, setContactHistoryVisibleRaw] = useState(false)
   const [sendContactVisible, setSendContactVisibleRaw] = useState(false)
 
   const setNewPaymentVisible = useCallback((visible: boolean) => {
     setNewPaymentVisibleRaw(visible)
+    setTabBarHidden(visible)
+  }, [setTabBarHidden])
+
+  const setContactHistoryVisible = useCallback((visible: boolean) => {
+    setContactHistoryVisibleRaw(visible)
     setTabBarHidden(visible)
   }, [setTabBarHidden])
 
@@ -155,13 +162,23 @@ function HomeWithAccount() {
       const { id, name, tag } = event.nativeEvent
       setSelectedContact({ id, name, tag })
       setNewPaymentVisible(false)
-      setSendStep("amount")
-      setEnteredAmount("")
-      setSendError("")
-      setSendContactVisible(true)
+      setContactHistoryVisible(true)
     },
     [],
   )
+
+  const handleContactHistoryBack = useCallback(() => {
+    setContactHistoryVisible(false)
+    setNewPaymentVisible(true)
+  }, [])
+
+  const handleContactHistorySend = useCallback(() => {
+    setContactHistoryVisible(false)
+    setSendStep("amount")
+    setEnteredAmount("")
+    setSendError("")
+    setSendContactVisible(true)
+  }, [])
 
   const handleAmountEntered = useCallback(
     (event: { nativeEvent: { amount: string } }) => {
@@ -176,9 +193,9 @@ function HomeWithAccount() {
     if (sendStep === "confirm") {
       setSendStep("amount")
     } else {
-      // Back from amount → return to NewPayment
+      // Back from amount → return to contact payment history
       setSendContactVisible(false)
-      setNewPaymentVisible(true)
+      setContactHistoryVisible(true)
     }
   }, [sendStep])
 
@@ -303,6 +320,18 @@ function HomeWithAccount() {
         onGoToContactsTap={() => {}}
         onPaymentMethodTap={() => {}}
         onDepositTap={() => {}}
+      />
+
+      <NativeContactPaymentHistoryView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={contactHistoryVisible ? "auto" : "none"}
+        visible={contactHistoryVisible}
+        contactName={selectedContact?.name ?? ""}
+        contactTag={selectedContact?.tag ?? ""}
+        onBack={handleContactHistoryBack}
+        onSend={handleContactHistorySend}
+        onRequest={() => {}}
+        onMoreTap={() => {}}
       />
 
       <NativeSendFundsContactView

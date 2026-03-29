@@ -106,6 +106,18 @@ export interface NativeOnboardingViewProps extends ViewProps {
   onMaybeLater?: () => void
 }
 
+// ─── NativeContactPaymentHistoryView ────────────────────────────────────────
+
+export interface NativeContactPaymentHistoryViewProps extends ViewProps {
+  visible: boolean
+  contactName: string
+  contactTag: string
+  onBack?: () => void
+  onSend?: () => void
+  onRequest?: () => void
+  onMoreTap?: () => void
+}
+
 // ─── NativeActivityView ─────────────────────────────────────────────────────
 
 export interface NativeActivityViewProps extends ViewProps {
@@ -127,6 +139,7 @@ function resolveViews() {
       newPayment: requireNativeViewManager<NativeNewPaymentViewProps>("NativeNewPayment") as React.ComponentType<NativeNewPaymentViewProps>,
       sendFundsContact: requireNativeViewManager<NativeSendFundsContactViewProps>("NativeSendFundsContact") as React.ComponentType<NativeSendFundsContactViewProps>,
       accountCreation: requireNativeViewManager<NativeAccountCreationViewProps>("NativeAccountCreation") as React.ComponentType<NativeAccountCreationViewProps>,
+      contactPaymentHistory: requireNativeViewManager<NativeContactPaymentHistoryViewProps>("NativeContactPaymentHistory") as React.ComponentType<NativeContactPaymentHistoryViewProps>,
       activity: requireNativeViewManager<NativeActivityViewProps>("NativeActivity") as React.ComponentType<NativeActivityViewProps>,
       onboarding: requireNativeViewManager<NativeOnboardingViewProps>("NativeOnboarding") as React.ComponentType<NativeOnboardingViewProps>,
     }
@@ -138,6 +151,7 @@ function resolveViews() {
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
     sendFundsContact: Fallback as React.ComponentType<NativeSendFundsContactViewProps>,
     accountCreation: Fallback as React.ComponentType<NativeAccountCreationViewProps>,
+    contactPaymentHistory: Fallback as React.ComponentType<NativeContactPaymentHistoryViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
   }
@@ -151,5 +165,6 @@ export const NativeAddFundsSheetView = views.addFundsSheet
 export const NativeNewPaymentView = views.newPayment
 export const NativeSendFundsContactView = views.sendFundsContact
 export const NativeAccountCreationView = views.accountCreation
+export const NativeContactPaymentHistoryView = views.contactPaymentHistory
 export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding

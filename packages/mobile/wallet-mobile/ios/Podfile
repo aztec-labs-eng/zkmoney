@@ -245,6 +245,10 @@ target 'walletmobile' do
       end
     end
     
+    # Fix fmt consteval errors with Xcode 26.4+ clang
+    # Patch applied manually to ios/Pods/fmt/include/fmt/base.h after pod install
+    # See troubleshooting in maestro/MAESTRO.md
+
     # Set deployment target and Swift version for all pods
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |config|

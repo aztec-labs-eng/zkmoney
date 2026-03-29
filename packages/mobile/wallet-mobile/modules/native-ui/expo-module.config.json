@@ -9,7 +9,8 @@
       "NativeSendFundsContactModule",
       "NativeAccountCreationModule",
       "NativeActivityModule",
-      "NativeOnboardingModule"
+      "NativeOnboardingModule",
+      "NativeContactPaymentHistoryModule"
     ]
   }
 }

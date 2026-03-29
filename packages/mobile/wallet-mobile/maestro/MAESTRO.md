@@ -23,6 +23,36 @@ In this project, Maestro serves as **Claude's eyes and hands** for the simulator
 code, triggers a CLI build, then uses Maestro to navigate the app and take screenshots to verify
 changes — all without a human touching Xcode or the simulator.
 
+## Tested Versions
+
+| Tool | Version | Notes |
+|---|---|---|
+| Xcode | 26.4 (17E192) | Must match simulator runtime version |
+| iOS Simulator | 26.4 (23E244) | Must match Xcode SDK version |
+| Maestro | 2.3.0 | `~/.maestro/bin` |
+| Java | 17 (OpenJDK) | Required by Maestro |
+| Expo | 54.0.33 | `npx expo run:ios` for builds |
+| React Native | 0.81.5 | New Architecture + Fabric |
+
+**Important:** Xcode SDK and simulator runtime versions must match. If Xcode auto-updates
+(e.g. 26.3 → 26.4), builds will fail with `Unable to find a destination matching the provided
+destination specifier` until the matching simulator runtime is downloaded:
+
+```bash
+xcodebuild -downloadPlatform iOS    # downloads ~8.5 GB runtime
+```
+
+After download, create a new simulator for the updated runtime:
+
+```bash
+xcrun simctl create "iPhone 17" "com.apple.CoreSimulator.SimDeviceType.iPhone-17" \
+  "com.apple.CoreSimulator.SimRuntime.iOS-26-4"
+xcrun simctl boot "iPhone 17"
+```
+
+To prevent surprise breakage, disable automatic Xcode updates in
+System Settings > Software Update > Automatic Updates.
+
 ## Prerequisites
 
 ### 1. Install Maestro + Java 17
@@ -121,13 +151,54 @@ npx expo run:ios --device "iPhone 17"
 This compiles native code + bundles JS + installs on the simulator. First clean build takes
 ~10 minutes. Incremental builds (Swift-only changes) take ~1-2 minutes.
 
+**Do NOT clean DerivedData on every build.** Be granular:
+
+| Change type | Build command | DerivedData clean? |
+|---|---|---|
+| Swift file edits | `xcodebuild` (fastest, ~30s-1min) | No |
+| New Swift files in existing module | `xcodebuild` (incremental) | No |
+| TypeScript changes | Metro hot reload (instant, no build) | No |
+| New native module in `expo-module.config.json` | `npx expo run:ios` (needs full pipeline) | No |
+| After `pod install` (new native deps) | `npx expo run:ios` | Yes — clean first |
+| After Xcode version update | `pod install` + `npx expo run:ios` | Yes — clean first |
+| Weird stale cache / linker errors | Debug first, clean as last resort | Maybe |
+
+**For Swift-only iterations, use `xcodebuild` directly** — it skips expo's pod install
+checks, JS bundling, and other overhead. Much faster for the edit → build → screenshot loop:
+
+```bash
+cd packages/mobile/wallet-mobile
+xcodebuild -workspace ios/walletmobile.xcworkspace -scheme walletmobile \
+  -sdk iphonesimulator -destination "id=$(xcrun simctl list devices booted -j | python3 -c 'import sys,json; print(json.loads(sys.stdin.read())["devices"][list(json.loads(sys.stdin.read())["devices"].keys())[0]][0]["udid"])' 2>/dev/null || echo 'booted')" \
+  build 2>&1 | tail -1
+```
+
+Or simpler, if you know the simulator UUID:
+
+```bash
+xcodebuild -workspace ios/walletmobile.xcworkspace -scheme walletmobile \
+  -sdk iphonesimulator -destination "id=SIMULATOR_UUID" build
+```
+
+Use `npx expo run:ios` only when you need the full pipeline (JS bundle, pod install,
+app install on simulator).
+
+To clean DerivedData when needed:
+```bash
+rm -rf ~/Library/Developer/Xcode/DerivedData/walletmobile-*
+```
+
 If Metro isn't running, start it first:
 
 ```bash
 pnpm start --reset-cache
 ```
 
-### Step 3: Take screenshots with Maestro
+### Step 3: Take screenshots and review
+
+**Screenshots are only useful if you actually review them critically.** Do NOT declare
+changes "verified" after a quick glance. Every screenshot must be reviewed against a
+checklist before moving on.
 
 Write a flow file (or use an inline temp file) and run it:
 
@@ -148,9 +219,56 @@ maestro test /tmp/verify-fix.yaml
 
 Claude can then read the screenshots to verify changes.
 
-### Step 4: Verify and iterate
+### Step 4: Review every element
 
-If the screenshots show the fix is correct, done. If not, go back to Step 1.
+After taking screenshots, review EACH element that was added or changed against this
+checklist. Do not skip items. If any check fails, fix it before declaring success.
+
+**Visibility**
+- Is every element that should be on screen actually visible?
+- Are buttons, text, icons, and images all rendering (not invisible, zero-sized, or hidden)?
+- Check ALL four edges — is anything cut off on left, right, top, or bottom?
+
+**Position and layout**
+- Is each element at the correct position relative to the Figma design?
+- Are centered elements actually centered? Are left-aligned elements at the left edge?
+- Does the layout respect safe areas (status bar, dynamic island, home indicator)?
+- Is spacing between elements consistent with the design spec?
+
+**Sizing**
+- Are elements the correct dimensions? Buttons not too narrow/wide?
+- Are images and icons the right size (check Figma frame dimensions)?
+- Does text fit without truncation?
+
+**Styling**
+- Are colors correct (compare hex values with Figma)?
+- Are gradients rendering in the right direction with correct stops?
+- Are borders, shadows, and opacity values matching the design?
+- Are fonts the correct weight, size, and family?
+
+**Functionality**
+- Do tappable elements respond to taps? (Use Maestro to tap and screenshot the result)
+- Does navigation work — back buttons, transitions, modal dismiss?
+- Are touch targets large enough (minimum 44x44pt)?
+
+**Compare to Figma**
+- Open the Figma design side-by-side with the screenshot
+- Check for missing elements the design has but the screenshot doesn't
+- Check for extra elements the screenshot has but the design doesn't
+
+**Common pitfalls to watch for**
+- Buttons/elements invisible because they blend into the background (test with a bright
+  color if unsure)
+- Content clipped at screen edges due to safe area or hosting view bounds
+- Using ZStack-as-root instead of VStack with `.background()` for gradient backgrounds
+  (ZStack causes clipping issues in ExpoView hosting — see SwiftUI Patterns below)
+- `simctl install` doesn't kill the running app — must `kill -9 <PID>` first or the old
+  binary keeps running
+
+### Step 5: Iterate if needed
+
+If any review check fails, fix the issue and repeat from Step 2. Only proceed when all
+checks pass.
 
 For quick simulator screenshots without Maestro (no interaction needed):
 
@@ -241,12 +359,53 @@ maestro test -e AMOUNT=10 flow.yaml
 
 Full reference: https://docs.maestro.dev/reference/commands-available
 
-## Existing Flow Files
+## Screen Recording (TODO)
+
+Screenshots are sufficient for verifying static UI, but screen recording is needed for
+debugging transitions, animations, and scroll behavior. Maestro supports recording:
+
+```bash
+maestro record maestro/navigate-all.yaml    # saves .mp4 of the full flow
+```
+
+The simulator also supports direct recording:
+
+```bash
+xcrun simctl io booted recordVideo /tmp/recording.mp4    # Ctrl+C to stop
+```
+
+TODO: integrate screen recording into the verification loop for animation-heavy changes
+(e.g. modal transitions, card carousel swipe, proving progress animations).
+
+## Flow Files
+
+The `maestro/actions/` directory contains reusable single-purpose flows. Each can be
+run independently or composed together. `navigate-all.yaml` chains them all.
+
+**Action flows** (in `maestro/actions/`):
+
+| File | Purpose | Assumes |
+|---|---|---|
+| `actions/onboarding.yaml` | Dev launcher → dev menu → intro pages → login → create account → home | Fresh install, Metro running |
+| `actions/faucet.yaml` | Add Funds → Onchain deposit → wait for success → dismiss | On home screen, account exists |
+| `actions/send-token.yaml` | New Payment → Maria → amount → confirm → send → home | On home screen, has USDC balance |
+| `actions/browse-all.yaml` | Screenshot every screen WITHOUT executing transactions | On home screen, account exists |
+
+**Composite flows:**
 
 | File | Purpose |
 |---|---|
-| `maestro/screenshot-all.yaml` | Screenshots of home, activity, new payment, send amount |
-| `maestro/check-card-swipe.yaml` | Verify card carousel swipe works |
+| `maestro/navigate-all.yaml` | Chains: onboarding → faucet → browse-all |
+| `maestro/screenshot-all.yaml` | Quick screenshots of main screens (assumes account exists) |
+
+**Key notes for action flows:**
+- `browse-all.yaml` is the go-to for UI review — it visits every screen and takes
+  screenshots without side effects (no transactions, no state changes)
+- `send-token.yaml` actually sends 10 USDC — only run when you want to test the
+  full transaction flow
+- For combined flows, create a new yaml that chains `runFlow: actions/xxx.yaml`
+- SwiftUI buttons (like "Confirm Send") often need coordinate taps instead of text
+  matching — see the send-token action for the pattern
 
 ## App Structure (for targeting elements)
 
@@ -255,13 +414,125 @@ The app uses SwiftUI native views exposed via Expo Modules. Key screens:
 - **Home** (`NativeHomeView`) — card carousel (balance + claim tag), action buttons
 - **Activity** (`NativeActivityView`) — search bar, filter pills, transaction list
 - **New Payment** (`NativeNewPaymentView`) — contact list modal
+- **Contact Payment History** (`NativeContactPaymentHistoryView`) — per-contact chat-like history, Request/Send buttons
 - **Send** (`NativeSendFundsContactView`) — amount entry, confirm, proving progress
 - **Onboarding** (`NativeOnboardingView`) — 7-step flow (shown when no account exists)
 
 Tab bar has "Home" and "Activity" tabs. SwiftUI views are in
 `modules/native-ui/ios/Screens/`.
 
+## SwiftUI Patterns (ExpoView Hosting)
+
+These patterns are specific to SwiftUI views hosted inside Expo Module ExpoViews.
+Getting them wrong causes hard-to-debug layout/clipping issues.
+
+**Use VStack root with `.background()` for gradient backgrounds — NOT ZStack-as-root.**
+
+```swift
+// CORRECT — content respects ExpoView bounds, background extends to edges
+var body: some View {
+    VStack(spacing: 0) {
+        headerView
+        Spacer()
+        contentView
+        Spacer()
+        bottomButtons
+    }
+    .background(
+        ZStack {
+            Color(hex: "#070707")
+            Circle().fill(...).blur(...).offset(...)
+        }
+        .ignoresSafeArea()
+    )
+}
+
+// WRONG — causes content clipping at edges, buttons cut off, elements hidden
+var body: some View {
+    ZStack {
+        Color(hex: "#070707").ignoresSafeArea()
+        Circle()...ignoresSafeArea()
+        VStack { ... }  // content inside ZStack gets clipped
+    }
+}
+```
+
+Why: When a UIHostingController is embedded in an ExpoView, the hosting view's bounds
+match the ExpoView's frame. A ZStack-as-root with `.ignoresSafeArea()` on children
+creates a conflict where some layers extend beyond the frame while the content VStack
+gets clipped by the hosting view's `clipsToBounds`. Using `.background()` keeps content
+within bounds while allowing only the background to extend.
+
+**After `simctl install`, force-kill the running app before relaunch.** `simctl install`
+replaces the app bundle on disk but the running process keeps the old binary in memory.
+Always kill the process before relaunching:
+
+```bash
+kill -9 $(pgrep -f xyz.obsidion.mobile) 2>/dev/null
+xcrun simctl launch booted xyz.obsidion.mobile
+```
+
+## Working with Figma Designs
+
+When implementing UI from Figma, **always fetch the full CSS/layout data for all layers** —
+not just a screenshot. Use the `get_figma_data` MCP tool with the node ID to get:
+
+- Exact colors (hex, rgba, gradients)
+- Font families, weights, sizes, line heights, letter spacing
+- Padding, margins, gaps, border radius
+- Layout mode (row/column), alignment, sizing (fixed/fill/hug)
+- Effects (shadows, blurs, opacity)
+- Gradient definitions (linear, radial, stops)
+
+Example: `get_figma_data(fileKey, nodeId)` returns all nested children with their styles
+resolved in `globalVars`. This is critical for pixel-accurate implementation — never
+eyeball values from screenshots.
+
+For image assets (icons, illustrations), use `download_figma_images` to export PNGs/SVGs
+from Figma nodes directly into `modules/native-ui/ios/Assets.xcassets/`.
+
+## Liquid Glass (iOS 26+)
+
+The app uses Apple's Liquid Glass material effects for buttons, tab bars, and search bars
+via custom SwiftUI modifiers (`LiquidGlassCircleModifier`, `LiquidGlassCapsuleModifier`).
+
+**Liquid Glass is only available on iOS 26+ (iPhone 17 simulator and above).** On older
+simulators (iOS 18.x and below), the liquid glass modifiers fall back to a subtle border +
+shadow style. The UI will look noticeably different — no translucent glass effect, no depth.
+
+For accurate visual verification of the production UI, **always use an iOS 26+ simulator**.
+If you must test on an older runtime, be aware that glass effects will render as plain
+dark backgrounds with faint borders.
+
 ## Troubleshooting
+
+### Xcode updated — "Unable to find a destination matching the provided destination specifier"
+
+**What happens:** Builds fail immediately with no eligible simulator destinations after an
+Xcode update (e.g. 26.3 → 26.4).
+
+**Why:** Xcode's SDK version must match the simulator runtime. After an Xcode update, the new
+SDK (e.g. 26.4) won't build for simulators running an older runtime (e.g. 26.2). Xcode
+auto-updates can trigger this silently between sessions.
+
+**Fix:**
+
+```bash
+# 1. Download the matching simulator runtime (~8.5 GB)
+xcodebuild -downloadPlatform iOS
+
+# 2. Create a new simulator on the new runtime
+xcrun simctl create "iPhone 17" "com.apple.CoreSimulator.SimDeviceType.iPhone-17" \
+  "com.apple.CoreSimulator.SimRuntime.iOS-26-4"
+
+# 3. Boot it
+xcrun simctl boot "iPhone 17"
+
+# 4. Verify
+xcrun simctl list devices booted
+```
+
+**Prevention:** Disable automatic Xcode updates in System Settings > Software Update.
 
 ### sccache / "unable to spawn process 'sccache clang'"
 
@@ -427,5 +698,8 @@ export PATH="$HOME/.maestro/bin:/opt/homebrew/opt/openjdk@17/bin:$PATH"
 maestro test /path/to/flow.yaml
 ```
 
-Simulator UUID for iPhone 17: `5E72C201-38C4-4FE8-9A55-5AD7B3F89EC3`
+Simulator UUID for iPhone 17 (iOS 26.4): `5F8E3C0C-8659-4D43-8409-9709104BCB8B`
 App bundle ID: `xyz.obsidion.mobile`
+
+For the full navigation reference (dev menu handling, onboarding, all screens), see
+`maestro/navigate-all.yaml`.
