@@ -41,6 +41,7 @@ import { PaylinkZKPNameClaimService } from "./paylink/claimServices/PaylinkZKPNa
 import { PaylinkTwitterClaimService } from "./paylink/claimServices/PaylinkTwitterClaimService.js"
 import { hashAndTruncate } from "../utils/helper.js"
 import { Capsule } from "@aztec/stdlib/tx"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -743,3 +744,4 @@ export class PaylinkService extends ServiceBase {
     return instance.address
   }
 }
+
