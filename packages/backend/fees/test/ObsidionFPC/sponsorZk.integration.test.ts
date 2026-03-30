@@ -29,10 +29,9 @@ import { createEthereumChain } from "@aztec/ethereum/chain"
 import { mnemonicToAccount } from "viem/accounts"
 import { createLogger } from "@aztec/foundation/log"
 import { waitForL1ToL2MessageReady } from "@aztec/aztec.js/messaging"
-import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { poseidon2Hash, poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { readFileSync } from "fs"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
@@ -54,29 +53,29 @@ const SANDBOX_URL = "http://localhost:8080"
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 const MNEMONIC = "test test test test test test test test test test test junk"
 const L1_RPC_URL = "http://localhost:8545"
-const KEY_DERIVATION_DOMAIN_SEP = 0x41505041 // "APPA"
 const SPONSOR_ZK_SELECTOR = 0x3c8872e1
 
-// Paths to fixture proof/vkey
+// Paths to fixture proof/vkey (now using app_attest_chain, not app_attest_key_derivation)
 const PROOF_DIR = join(
   __dirname,
-  "../../../../aztec-contracts/test/fixtures/circuits/app_attest_key_derivation/target/proof",
+  "../../../../aztec-contracts/src/artifacts/target/app_attest_chain/proof",
 )
 const VK_DIR = join(
   __dirname,
-  "../../../../aztec-contracts/test/fixtures/circuits/app_attest_key_derivation/target/vk",
+  "../../../../aztec-contracts/src/artifacts/target/app_attest_chain/vk",
 )
 const CERT_CHAIN_FIXTURE = join(
   __dirname,
-  "../../../../aztec-contracts/test/fixtures/cert-chain/cert-chain-valid_dev.json",
+  "../../../../aztec-contracts/test/cert-chain/cert-chain-valid_dev.json",
 )
 
-/**
- * Convert a byte array to a Field (with reduction for values >= modulus).
- */
-function bytesToField(bytes: number[]): Fr {
-  return Fr.fromBufferReduce(Buffer.from(bytes))
-}
+// Deterministic Grumpkin seed (must match generate-cert-chain-fixtures.mjs)
+const GRUMPKIN_SEED = Buffer.from([
+  0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe,
+  0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+  0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10,
+  0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0xa0, 0xb0,
+])
 
 /**
  * Load the 115-element verification key from the binary vk file.
@@ -99,19 +98,12 @@ function loadProof(): Fr[] {
 }
 
 /**
- * Derive the Grumpkin keypair from the P256 key material in the fixture.
- * Returns { privateKey: GrumpkinScalar, publicKeyX: Fr, publicKeyY: Fr }
+ * Load the Grumpkin keypair from the deterministic seed.
+ * The Grumpkin pubkey is embedded in client_data and bound to the attestation via nonce.
  */
-async function deriveGrumpkinKey(fixture: any) {
-  const skField = bytesToField(fixture.p256_private_key)
-  const pkXField = bytesToField(fixture.credential_pk_x)
-  const pkYField = bytesToField(fixture.credential_pk_y)
-  const domainSep = new Fr(BigInt(KEY_DERIVATION_DOMAIN_SEP))
-
-  const skGrumpkin = await poseidon2Hash([skField, pkXField, pkYField, domainSep])
-
+async function loadGrumpkinKey() {
+  const privateKey = GrumpkinScalar.fromBufferReduce(GRUMPKIN_SEED)
   const schnorr = new Schnorr()
-  const privateKey = GrumpkinScalar.fromBuffer(skGrumpkin.toBuffer())
   const pubKey = await schnorr.computePublicKey(privateKey)
   const buf = pubKey.toBuffer()
 
@@ -167,25 +159,24 @@ describe("ZK Sponsor Flow Integration", () => {
     expect(certChainVkey.length).toBe(115)
     expect(certChainProof.length).toBe(500)
 
-    const derived = await deriveGrumpkinKey(fixture)
+    const derived = await loadGrumpkinKey()
     grumpkinPrivKey = derived.privateKey
     grumpkinPkX = derived.publicKeyX
     grumpkinPkY = derived.publicKeyY
     schnorr = derived.schnorr
 
-    // Verify derived key matches proof public outputs
+    // Verify loaded key matches proof public outputs
     const publicInputs = JSON.parse(readFileSync(join(PROOF_DIR, "public_inputs.json"), "utf-8"))
     expect(grumpkinPkX.toString()).toBe(publicInputs.public_inputs[0])
     expect(grumpkinPkY.toString()).toBe(publicInputs.public_inputs[1])
-    console.log("Grumpkin key derived and verified against proof outputs")
+    console.log("Grumpkin key loaded and verified against proof outputs")
 
-    // Compute userIdHash = SHA256(P256 uncompressed pubkey)
-    const p256PubUncompressed = Buffer.concat([
-      Buffer.from([0x04]),
-      Buffer.from(fixture.credential_pk_x),
-      Buffer.from(fixture.credential_pk_y),
+    // Compute userIdHash from Grumpkin pubkey (since P-256 credential key is no longer in fixture)
+    const grumpkinPubUncompressed = Buffer.concat([
+      grumpkinPkX.toBuffer(),
+      grumpkinPkY.toBuffer(),
     ])
-    const userIdDigest = createHash("sha256").update(p256PubUncompressed).digest()
+    const userIdDigest = createHash("sha256").update(grumpkinPubUncompressed).digest()
     userIdHashFr = Fr.fromBufferReduce(userIdDigest)
 
     // --- Setup Aztec sandbox ---

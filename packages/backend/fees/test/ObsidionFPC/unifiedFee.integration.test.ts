@@ -275,7 +275,7 @@ describe("Unified /fee endpoint integration", () => {
     )
 
     const contract = await deployment.send(deployOptions)
-    fpcAddress = contract.address
+    fpcAddress = contract.contract.address
     console.log("ObsidionFPC deployed at:", fpcAddress.toString())
 
     const instance = await wallet.node.getContract(fpcAddress)
@@ -293,7 +293,6 @@ describe("Unified /fee endpoint integration", () => {
 
     await waitForL1ToL2MessageReady(wallet.node, Fr.fromHexString(bridgeResult.messageHash), {
       timeoutSeconds: 120,
-      forPublicConsumption: true,
     })
 
     await feeJuiceContract.methods
@@ -369,10 +368,10 @@ describe("Unified /fee endpoint integration", () => {
         from: deployerAccount.getAddress(),
         fee: { gasSettings, estimateGas: true, estimatedGasPadding: 0.1 },
       })
-      const billedGas = simResult.estimatedGas.gasLimits.add(
-        simResult.estimatedGas.teardownGasLimits,
+      const billedGas = simResult?.estimatedGas?.gasLimits.add(
+        simResult?.estimatedGas?.teardownGasLimits,
       )
-      const gasEstimate = billedGas.computeFee(gasSettings.maxFeesPerGas).toBigInt()
+      const gasEstimate = billedGas?.computeFee(gasSettings.maxFeesPerGas).toBigInt()
 
       const p256SigHex = signP256Approval(
         p256PrivKey,
@@ -387,11 +386,11 @@ describe("Unified /fee endpoint integration", () => {
         .send({
           user: deployerAccount.getAddress().toString(),
           acceptedAsset: tokenAddress.toString(),
-          fjAmount: gasEstimate.toString(),
+          fjAmount: gasEstimate?.toString(),
           userIdHash: userIdHashHex,
           tpkMHash: tpkMHashHex,
           p256Signature: p256SigHex,
-          gasEstimate: gasEstimate.toString(),
+          gasEstimate: gasEstimate?.toString(),
           date,
         })
         .expect(200)
@@ -420,8 +419,8 @@ describe("Unified /fee endpoint integration", () => {
         from: deployerAccount.getAddress(),
         fee: { paymentMethod },
       })
-      expect(tx.txHash).toBeDefined()
-      console.log("Sponsor tx sent:", tx.txHash.toString(), "fee:", tx.transactionFee)
+      expect(tx.receipt.txHash).toBeDefined()
+      console.log("Sponsor tx sent:", tx.receipt.txHash.toString(), "fee:", tx.receipt.transactionFee)
     })
   })
 
@@ -485,14 +484,14 @@ describe("Unified /fee endpoint integration", () => {
         from: deployerAccount.getAddress(),
         fee: { paymentMethod },
       })
-      expect(tx.txHash).toBeDefined()
-      console.log("Quote fallback tx sent:", tx.txHash.toString(), "fee:", tx.transactionFee)
+      expect(tx.receipt.txHash).toBeDefined()
+      console.log("Quote fallback tx sent:", tx.receipt.txHash.toString(), "fee:", tx.receipt.transactionFee)
 
       // Verify that the recipient's balance has increased by TRANSFER_AMOUNT
       const balance = await tokenContract.methods
         .balance_of_private(recipientAccount.getAddress())
         .simulate({ from: recipientAccount.getAddress() })
-      expect(balance).toBe(TRANSFER_AMOUNT)
+      expect(balance.result).toBe(TRANSFER_AMOUNT)
     })
   })
 

@@ -17,7 +17,7 @@ import {
   getSponsoredFPCInstance,
   FPCPaymentType,
   QuoteFPCFeePaymentMethod,
-} from "@obsidion/sdk"
+} from "@obsidion/sdk"  // eslint-disable-line @typescript-eslint/no-unused-vars
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
@@ -367,7 +367,7 @@ describe("Sponsor → Quote Fallback Integration", () => {
     )
 
     const contract = await deployment.send(deployOptions)
-    fpcAddress = contract.address
+    fpcAddress = contract.contract.address
     console.log("ObsidionFPC deployed at:", fpcAddress.toString())
 
     // Register with PXE
@@ -386,7 +386,6 @@ describe("Sponsor → Quote Fallback Integration", () => {
 
     await waitForL1ToL2MessageReady(wallet.node, Fr.fromHexString(bridgeResult.messageHash), {
       timeoutSeconds: 120,
-      forPublicConsumption: true,
     })
 
     await feeJuiceContract.methods
@@ -468,7 +467,7 @@ describe("Sponsor → Quote Fallback Integration", () => {
 
       await profileInteraction(interaction, sendOptions)
       const tx = await interaction.send(sendOptions)
-      console.log("tx fee:", tx.transactionFee)
+      console.log("tx fee:", tx.receipt.transactionFee)
     })
 
     it("should send a second sponsored tx (txIndex=1)", async () => {
@@ -499,7 +498,7 @@ describe("Sponsor → Quote Fallback Integration", () => {
 
       await profileInteraction(interaction, sendOptions)
       const tx = await interaction.send(sendOptions)
-      console.log("tx fee:", tx.transactionFee)
+      console.log("tx fee:", tx.receipt.transactionFee)
     })
   })
 
@@ -575,9 +574,9 @@ describe("Sponsor → Quote Fallback Integration", () => {
       await interaction.simulate({ from: deployerAccount.getAddress() })
       const tx = await interaction.send(sendOptions)
       expect(tx).toBeDefined()
-      expect(tx.txHash).toBeDefined()
-      console.log("Quote flow tx hash:", tx.txHash.toString())
-      console.log("Quote flow tx fee:", tx.transactionFee)
+      expect(tx.receipt.txHash).toBeDefined()
+      console.log("Quote flow tx hash:", tx.receipt.txHash.toString())
+      console.log("Quote flow tx fee:", tx.receipt.transactionFee)
 
       // Verify balances after transfer
       const balanceAfter = await tokenContract.methods
@@ -593,9 +592,9 @@ describe("Sponsor → Quote Fallback Integration", () => {
       // In this test topology, sender === operator (both deployer), so quote fee payment is a
       // self-transfer with zero net balance impact for deployer. Only the user transfer reduces
       // deployer balance.
-      const expectedBalance = balanceBefore - TRANSFER_AMOUNT
-      expect(balanceAfter).toBe(expectedBalance)
-      expect(recipientBalance).toBe(TRANSFER_AMOUNT)
+      const expectedBalance = balanceBefore.result - TRANSFER_AMOUNT
+      expect(balanceAfter.result).toBe(expectedBalance)
+      expect(recipientBalance.result).toBe(TRANSFER_AMOUNT)
     })
   })
 })
