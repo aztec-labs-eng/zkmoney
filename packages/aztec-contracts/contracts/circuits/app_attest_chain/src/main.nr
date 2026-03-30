@@ -1,8 +1,12 @@
 /// App Attest Certificate Chain Proof Circuit
 ///
 /// Proves the Apple App Attest certificate chain:
-///   P-384 root -> P-384 intermediate -> P-256 credential key
-/// Then derives a Grumpkin keypair from the P-256 credential private key.
+///   P-384 root -> P-384 intermediate -> credential cert
+/// and extracts a Grumpkin public key commitment from client_data.
+///
+/// The Grumpkin pubkey is embedded in client_data[0..64] before calling
+/// attestKey(). The nonce binding (SHA256(auth_data || SHA256(client_data)))
+/// cryptographically ties the Grumpkin key to the Apple attestation.
 ///
 /// This circuit is proved once per device enrollment and cached.
 /// The proof is recursively verified on-chain in the FPC contract.
@@ -22,20 +26,27 @@ use app_attest_chain_lib::{
         verify_intermediate_certificate,
         verify_credential_certificate,
     },
-    tbs_pubkey::verify_ecdsa_pubkey_in_tbs,
     ios::{
         verify_auth_data_and_client_data,
     },
-    key_derivation::derive_grumpkin_key,
 };
+
+/// Convert a 32-byte big-endian array to a Field element.
+fn bytes_to_field(bytes: [u8; 32]) -> Field {
+    let mut result: Field = 0;
+    for i in 0..32 {
+        result = result * 256 + bytes[i] as Field;
+    }
+    result
+}
 
 /// Main circuit entry point.
 ///
-/// All inputs are private. The only public outputs are the derived Grumpkin
-/// public key coordinates, which the on-chain contract uses to verify
-/// per-transaction Schnorr signatures.
+/// All inputs are private. The only public outputs are the Grumpkin
+/// public key coordinates extracted from client_data, which the
+/// on-chain contract uses to verify per-transaction Schnorr signatures.
 fn main(
-    // Apple root CA P-384 public key (well-known, but private input to hide in proof) - apple-appattest.com
+    // Apple root CA P-384 public key (well-known, but private input to hide in proof)
     apple_root_key_x: [u8; 48],
     apple_root_key_y: [u8; 48],
     // Intermediate certificate (P-384)
@@ -43,17 +54,16 @@ fn main(
     intermediate_key_y: [u8; 48],
     intermediate_tbs: [u8; INTERMEDIATE_TBS_MAX_LEN],
     intermediate_sig: [u8; 96],
-    // Credential certificate (P-256 key, signed by intermediate with P-384)
+    // Credential certificate (signed by intermediate with P-384)
     credential_tbs: [u8; CREDENTIAL_TBS_MAX_LEN],
     credential_sig: [u8; 96],
-    // P-256 public key extracted from credential cert
-    credential_pk_x: [u8; 32],
-    credential_pk_y: [u8; 32],
     // Authenticator data and client data for nonce binding
     auth_data: [u8; AUTH_DATA_MAX_LEN],
+    // client_data layout:
+    //   [0..31]  grumpkin_pk_x (32 bytes, big-endian Field)
+    //   [32..63] grumpkin_pk_y (32 bytes, big-endian Field)
+    //   [64..]   app metadata / padding
     client_data: [u8; CLIENT_DATA_MAX_LEN],
-    // The P-256 private key (SECRET - never leaves the device)
-    p256_private_key: [u8; 32],
 ) -> pub (Field, Field) {
     // Step 1: Verify intermediate certificate (root -> intermediate, P-384/SHA-384)
     let intermediate_valid = verify_intermediate_certificate(
@@ -76,6 +86,8 @@ fn main(
     assert(credential_valid, "Credential certificate verification failed");
 
     // Step 3: Verify auth_data and client_data are bound to nonce in cert
+    // nonce = SHA256(auth_data || SHA256(client_data))
+    // This cryptographically binds client_data (containing the Grumpkin pubkey) to the attestation
     let auth_data_valid = verify_auth_data_and_client_data(
         credential_tbs,
         auth_data,
@@ -83,16 +95,21 @@ fn main(
     );
     assert(auth_data_valid, "Auth data and client data verification failed");
 
-    // // Step 5: Verify P-256 public key is in the credential TBS
-    verify_ecdsa_pubkey_in_tbs(credential_pk_x, credential_pk_y, credential_tbs);
+    // Step 4: Extract Grumpkin public key from client_data
+    // client_data is ASN.1 wrapped: SEQUENCE tag (0x30) + length byte(s) + content
+    // Content layout: grumpkin_pk_x (32 bytes) || grumpkin_pk_y (32 bytes) || metadata
+    // For content <= 127 bytes, header is 2 bytes: [0x30, len]
+    // So Grumpkin key starts at offset 2
+    let header_offset: u32 = 2;
+    let mut pk_x_bytes = [0u8; 32];
+    let mut pk_y_bytes = [0u8; 32];
+    for i in 0..32 {
+        pk_x_bytes[i] = client_data[header_offset + i];
+        pk_y_bytes[i] = client_data[header_offset + 32 + i];
+    }
+    let grumpkin_pk_x = bytes_to_field(pk_x_bytes);
+    let grumpkin_pk_y = bytes_to_field(pk_y_bytes);
 
-    // // Step 6-7: Derive Grumpkin key from P-256 key pair
-    let (grumpkin_pk_x, grumpkin_pk_y, _sk_grumpkin) = derive_grumpkin_key(
-        p256_private_key,
-        credential_pk_x,
-        credential_pk_y,
-    );
-
-    // // Step 8: Return derived Grumpkin public key as public outputs
+    // Step 5: Return Grumpkin public key as public outputs
     (grumpkin_pk_x, grumpkin_pk_y)
 }

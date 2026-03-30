@@ -10,5 +10,9 @@ pub global CLIENT_DATA_MAX_LEN: u32 = 169;
 pub global APP_ATTEST_ENV_DEVELOPMENT: u8 = 0x00;
 pub global APP_ATTEST_ENV_PRODUCTION: u8 = 0x01;
 
-/// Domain separator for Poseidon2-based Grumpkin key derivation from P-256 private key.
-pub global KEY_DERIVATION_DOMAIN_SEP: u32 = 0x41505041; // "APPA" in ASCII
+/// ASN.1 SEQUENCE header size for client_data (tag + 1-byte length).
+pub global CLIENT_DATA_ASN1_HEADER_LEN: u32 = 2;
+/// Offset of grumpkin_pk_x in client_data (after ASN.1 header).
+pub global CLIENT_DATA_GRUMPKIN_PK_X_OFFSET: u32 = 2;
+/// Offset of grumpkin_pk_y in client_data (after ASN.1 header + 32 bytes).
+pub global CLIENT_DATA_GRUMPKIN_PK_Y_OFFSET: u32 = 34;
