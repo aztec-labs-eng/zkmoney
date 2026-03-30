@@ -15,30 +15,19 @@ struct ContactPaymentHistoryContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Top bar
             headerView
                 .padding(.horizontal, 16)
                 .padding(.top, 13)
                 .padding(.bottom, 8)
 
-            Spacer()
-
-            // Empty state
-            VStack(spacing: 24) {
-                Image("chat-bubbles", bundle: NativeUIBundle.bundle)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 125, height: 125)
-
-                TitleGradientText(
-                    text: "No payments yet",
-                    font: .system(size: 16, weight: .medium)
-                )
+            if viewModel.transactions.isEmpty {
+                Spacer()
+                emptyStateView
+                Spacer()
+            } else {
+                chatHistoryView
             }
 
-            Spacer()
-
-            // Bottom buttons
             bottomButtonsView
                 .padding(.horizontal, 24)
                 .padding(.bottom, 24)
@@ -91,6 +80,158 @@ struct ContactPaymentHistoryContentView: View {
         }
     }
 
+    // MARK: - Empty State
+
+    private var emptyStateView: some View {
+        VStack(spacing: 24) {
+            Image("chat-bubbles", bundle: NativeUIBundle.bundle)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 125, height: 125)
+
+            TitleGradientText(
+                text: "No payments yet",
+                font: .system(size: 16, weight: .medium)
+            )
+        }
+    }
+
+    // MARK: - Chat History
+
+    private var groupedTransactions: [(String, [NativeTransactionItem])] {
+        let calendar = Calendar.current
+        var groups: [(String, [NativeTransactionItem])] = []
+        var currentKey = ""
+        var currentGroup: [NativeTransactionItem] = []
+
+        let sorted = viewModel.transactions.sorted { $0.timestamp < $1.timestamp }
+        for tx in sorted {
+            let date = Date(timeIntervalSince1970: tx.timestamp / 1000)
+            let key = dateGroupLabel(date: date, calendar: calendar)
+            if key != currentKey {
+                if !currentGroup.isEmpty { groups.append((currentKey, currentGroup)) }
+                currentKey = key
+                currentGroup = [tx]
+            } else {
+                currentGroup.append(tx)
+            }
+        }
+        if !currentGroup.isEmpty { groups.append((currentKey, currentGroup)) }
+        return groups
+    }
+
+    private func dateGroupLabel(date: Date, calendar: Calendar) -> String {
+        if calendar.isDateInToday(date) { return "Today" }
+        if calendar.isDateInYesterday(date) { return "Yesterday" }
+        let formatter = DateFormatter()
+        formatter.dateFormat = "dd MMMM"
+        return formatter.string(from: date)
+    }
+
+    private var chatHistoryView: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            LazyVStack(spacing: 24) {
+                ForEach(groupedTransactions, id: \.0) { dateLabel, txs in
+                    VStack(spacing: 16) {
+                        Text(dateLabel)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color(hex: "#E1E1E1"))
+                            .frame(maxWidth: .infinity)
+                            .padding(.bottom, 4)
+
+                        ForEach(txs) { tx in
+                            chatBubble(tx)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 24)
+        }
+    }
+
+    // MARK: - Chat Bubble
+
+    private func chatBubble(_ tx: NativeTransactionItem) -> some View {
+        let isSent = tx.type == "sent"
+
+        return HStack {
+            if isSent { Spacer() }
+
+            VStack(spacing: 0) {
+                // Label bar: gradient bg, "You send →" / "You received ←"
+                HStack(spacing: 4) {
+                    Text(isSent ? "You send" : "You received")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+
+                    Image(systemName: isSent ? "arrow.right" : "arrow.left")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity)
+                .background(primaryGradient)
+
+                // Amount card with gradient border
+                VStack(alignment: .trailing, spacing: 8) {
+                    HStack(spacing: 12) {
+                        // USDC badge
+                        HStack(spacing: 6) {
+                            Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 22, height: 22)
+                            Text("USD")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(.white)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.white.opacity(0.08))
+                        .clipShape(Capsule())
+
+                        Spacer()
+
+                        // Amount (no $ prefix — badge shows currency)
+                        Text(formatAmount(tx))
+                            .font(.system(size: 32, weight: .semibold))
+                            .foregroundStyle(Color(hex: "#FDFDFD"))
+                    }
+
+                    // Time
+                    Text(formatTime(tx.timestamp))
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Color(hex: "#E1E1E1"))
+                        .padding(.trailing, 4)
+                }
+                .padding(18)
+                .background(Color(hex: "#141414"))
+            }
+            .frame(width: 260)
+            .clipShape(ChatBubbleShape(isSent: isSent))
+            .overlay(
+                ChatBubbleShape(isSent: isSent)
+                    .stroke(primaryGradient, lineWidth: 1.5)
+            )
+
+            if !isSent { Spacer() }
+        }
+    }
+
+    private func formatAmount(_ tx: NativeTransactionItem) -> String {
+        let fiat = tx.amount * tx.price
+        return String(format: "%.2f", fiat)
+    }
+
+    private func formatTime(_ timestamp: Double) -> String {
+        let date = Date(timeIntervalSince1970: timestamp / 1000)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm"
+        return formatter.string(from: date)
+    }
+
     // MARK: - Bottom Buttons
 
     private var bottomButtonsView: some View {
@@ -124,5 +265,24 @@ struct ContactPaymentHistoryContentView: View {
                 .clipShape(Capsule())
             }
         }
+    }
+}
+
+// Figma: sent = 12px 12px 0px 12px (bottom-right is 0)
+//         received = 12px 12px 12px 0px (bottom-left is 0)
+private struct ChatBubbleShape: Shape {
+    let isSent: Bool
+    private let radius: CGFloat = 16
+
+    func path(in rect: CGRect) -> Path {
+        let corners: UIRectCorner = isSent
+            ? [.topLeft, .topRight, .bottomLeft]
+            : [.topLeft, .topRight, .bottomRight]
+        let path = UIBezierPath(
+            roundedRect: rect,
+            byRoundingCorners: corners,
+            cornerRadii: CGSize(width: radius, height: radius)
+        )
+        return Path(path.cgPath)
     }
 }

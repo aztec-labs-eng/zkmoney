@@ -6,7 +6,7 @@ type = "contract"
 
 [dependencies]
 aztec = { git = 'https://github.com/AztecProtocol/aztec-packages/', tag = "v4.1.0-rc.4", directory = 'noir-projects/aztec-nr/aztec' }
-fpc_lib = { path = "../../libs/fpc" }
+app_attest_lib = { path = "../../libs/app_attest_lib" }
 poseidon = { tag = "v0.1.1", git = "https://github.com/noir-lang/poseidon" }
 token = { path = "../../wonderland_token" }
 

@@ -9,8 +9,10 @@ import {
   Token as TokenSDK,
   TransactionService,
   getEstTime,
+  ASSET_CONSTANTS,
+  Transaction,
 } from "@obsidion/front-core"
-import { AUTH_TYPE, QueueStatus } from "@obsidion/sdk"
+import { AUTH_TYPE, QueueStatus, ContractService } from "@obsidion/sdk"
 import { provingProgress } from "@aztec/pxe/proving-progress"
 import {
   NativeHomeView,
@@ -43,9 +45,9 @@ interface SelectedContact {
 function HomeWithAccount() {
   const { obsidionAccount } = useAccountContext()
   const { totalBalanceUsd, usdcAsset } = useBalance()
-  const { tokenService } = useAssetContext()
+  const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
-  const { refresh: refreshTransactions } = useTransactions(obsidionAccount)
+  const { transactions, refresh: refreshTransactions } = useTransactions(obsidionAccount)
   const { setSheetVisible, setTabBarHidden } = useBottomSheet()
 
   // Modal visibility
@@ -53,21 +55,29 @@ function HomeWithAccount() {
   const [contactHistoryVisible, setContactHistoryVisibleRaw] = useState(false)
   const [sendContactVisible, setSendContactVisibleRaw] = useState(false)
 
-  const setNewPaymentVisible = useCallback((visible: boolean) => {
-    setNewPaymentVisibleRaw(visible)
-    setTabBarHidden(visible)
-  }, [setTabBarHidden])
+  const setNewPaymentVisible = useCallback(
+    (visible: boolean) => {
+      setNewPaymentVisibleRaw(visible)
+      setTabBarHidden(visible)
+    },
+    [setTabBarHidden],
+  )
 
-  const setContactHistoryVisible = useCallback((visible: boolean) => {
-    setContactHistoryVisibleRaw(visible)
-    setTabBarHidden(visible)
-  }, [setTabBarHidden])
+  const setContactHistoryVisible = useCallback(
+    (visible: boolean) => {
+      setContactHistoryVisibleRaw(visible)
+      setTabBarHidden(visible)
+    },
+    [setTabBarHidden],
+  )
 
-  const setSendContactVisible = useCallback((visible: boolean) => {
-    setSendContactVisibleRaw(visible)
-    setTabBarHidden(visible)
-  }, [setTabBarHidden])
-
+  const setSendContactVisible = useCallback(
+    (visible: boolean) => {
+      setSendContactVisibleRaw(visible)
+      setTabBarHidden(visible)
+    },
+    [setTabBarHidden],
+  )
 
   // Send flow state
   const [sendStep, setSendStep] = useState<SendStep>("amount")
@@ -116,7 +126,6 @@ function HomeWithAccount() {
     }
   }, [])
 
-
   const cards: CardData[] = useMemo(
     () => [
       {
@@ -142,6 +151,35 @@ function HomeWithAccount() {
     ],
     [totalBalanceUsd],
   )
+
+  // ─── Contact Transaction History ─────────────────────────────────────────
+
+  const contactTransactionsJson = useMemo(() => {
+    if (!selectedContact) return "[]"
+    const contactAddress = TAG_TO_ADDRESS[selectedContact.tag]
+    if (!contactAddress) return "[]"
+
+    const filtered = transactions.filter((tx: Transaction) => {
+      if (!("token" in tx) || !tx.token) return false
+      const isSend = tx.action === "send"
+      const toAddr = isSend && "to" in tx ? (tx as any).to : undefined
+      const fromAddr = !isSend && "from" in tx ? (tx as any).from : undefined
+      return toAddr === contactAddress || fromAddr === contactAddress
+    })
+
+    return JSON.stringify(
+      filtered.map((tx: Transaction) => ({
+        id: (tx as any).txHash || (tx as any).queueId || String(tx.timestamp),
+        type: tx.action === "send" ? "sent" : "received",
+        label: selectedContact.name,
+        amount: (tx as any).token?.amount ?? 0,
+        symbol: (tx as any).token?.symbol ?? "USDC",
+        price: (tx as any).token?.price ?? 1,
+        timestamp: tx.timestamp,
+        status: tx.status,
+      })),
+    )
+  }, [selectedContact, transactions])
 
   // ─── Event Handlers ──────────────────────────────────────────────────────
 
@@ -180,14 +218,11 @@ function HomeWithAccount() {
     setSendContactVisible(true)
   }, [])
 
-  const handleAmountEntered = useCallback(
-    (event: { nativeEvent: { amount: string } }) => {
-      const { amount } = event.nativeEvent
-      setEnteredAmount(amount)
-      setSendStep("confirm")
-    },
-    [],
-  )
+  const handleAmountEntered = useCallback((event: { nativeEvent: { amount: string } }) => {
+    const { amount } = event.nativeEvent
+    setEnteredAmount(amount)
+    setSendStep("confirm")
+  }, [])
 
   const handleSendBack = useCallback(() => {
     if (sendStep === "confirm") {
@@ -199,7 +234,7 @@ function HomeWithAccount() {
     }
   }, [sendStep])
 
-  const handleSendDone = useCallback(() => {
+  const handleSendDone = useCallback(async () => {
     setSendContactVisible(false)
     setNewPaymentVisible(false)
     setSendStep("amount")
@@ -207,7 +242,23 @@ function HomeWithAccount() {
     setEnteredAmount("")
     setSendError("")
     refreshTransactions()
-  }, [refreshTransactions])
+
+    const usdc = ASSET_CONSTANTS.USDC
+    const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+    if (usdcAddr) {
+      loadAssets({
+        bypassLoadingCheck: true,
+        tokensToUpdateBalance: [
+          {
+            address: usdcAddr.toString(),
+            symbol: usdc.symbol,
+            decimals: usdc.decimals,
+            name: usdc.name,
+          },
+        ],
+      })
+    }
+  }, [refreshTransactions, loadAssets])
 
   const handleRetry = useCallback(() => {
     setSendStep("confirm")
@@ -297,7 +348,15 @@ function HomeWithAccount() {
       setSendError(error instanceof Error ? error.message : "Unknown error")
       setSendStep("failed")
     }
-  }, [usdcAsset, obsidionAccount, tokenService, selectedContact, enteredAmount, sendToken, handleSendDone])
+  }, [
+    usdcAsset,
+    obsidionAccount,
+    tokenService,
+    selectedContact,
+    enteredAmount,
+    sendToken,
+    handleSendDone,
+  ])
 
   // ─── Render ──────────────────────────────────────────────────────────────
 
@@ -328,6 +387,7 @@ function HomeWithAccount() {
         visible={contactHistoryVisible}
         contactName={selectedContact?.name ?? ""}
         contactTag={selectedContact?.tag ?? ""}
+        transactions={contactTransactionsJson}
         onBack={handleContactHistoryBack}
         onSend={handleContactHistorySend}
         onRequest={() => {}}
@@ -352,7 +412,6 @@ function HomeWithAccount() {
         onDone={handleSendDone}
         onRetry={handleRetry}
       />
-
     </View>
   )
 }
@@ -395,7 +454,12 @@ function OnboardingFlow() {
     setCreationError("")
     setCreationStatus("Creating account...")
     try {
-      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, setCreationStatus, "Mobile Account")
+      const account = await createAccount(
+        false,
+        AUTH_TYPE.WEB_AUTHN,
+        setCreationStatus,
+        "Mobile Account",
+      )
       if (account) {
         setObsidionAccount(account)
         const claimIdx = STEPS.indexOf("claimTag")
