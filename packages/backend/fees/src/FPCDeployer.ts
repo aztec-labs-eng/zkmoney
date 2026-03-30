@@ -18,8 +18,6 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
-import { fetchAcceptedAsset } from "../../../aztec-contracts/src/feePaymentMethod/fetchAsset.js"
 import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 
 /**
@@ -80,7 +78,7 @@ export class FPCDeployer {
 
     console.log("deployment:")
 
-    const fpcAddress = deployment.address
+    const fpcAddress = deployment.contract.address
 
     console.log(
       `FPC deployed for ${paymentType}: ${fpcAddress.toString()} (asset: ${assetAddress.toString()})`,
@@ -261,7 +259,7 @@ export class FPCDeployer {
       operatorPubkeyY,
     ).send(deployOptions || { from: deployerAddress })
 
-    const fpcAddress = deployment.address
+    const fpcAddress = deployment.contract.address
 
     console.log(
       `QuoteFPC deployed at: ${fpcAddress.toString()} (operator: ${operatorAddress.toString()})`,
@@ -298,7 +296,9 @@ export class FPCDeployer {
    *
    * @returns SponsoredFeePaymentMethod for Aztec's existing Sponsored FPC
    */
-  async registerAndGetExistingSponsoredFPC(overrideAddress?: string): Promise<SponsoredFeePaymentMethod> {
+  async registerAndGetExistingSponsoredFPC(
+    overrideAddress?: string,
+  ): Promise<SponsoredFeePaymentMethod> {
     console.log("🔗 Registering Aztec's existing Sponsored FPC...")
 
     if (overrideAddress) {

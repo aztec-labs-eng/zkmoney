@@ -1,0 +1,16 @@
+{
+  "platforms": ["ios"],
+  "ios": {
+    "modules": [
+      "NativeHomeModule",
+      "NativeTabBarModule",
+      "NativeAddFundsSheetModule",
+      "NativeNewPaymentModule",
+      "NativeSendFundsContactModule",
+      "NativeAccountCreationModule",
+      "NativeActivityModule",
+      "NativeOnboardingModule",
+      "NativeContactPaymentHistoryModule"
+    ]
+  }
+}

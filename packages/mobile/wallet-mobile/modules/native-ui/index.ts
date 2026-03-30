@@ -1,0 +1,170 @@
+import { requireNativeViewManager } from "expo-modules-core"
+import React from "react"
+import { Platform, View, type ViewProps } from "react-native"
+
+// ─── Types ───────────────────────────────────────────────────────────────────
+
+export interface CardData {
+  id: string
+  label: string
+  title: string
+  description: string
+  step: number
+  totalSteps: number
+  hasImage?: boolean
+  titleSize?: number
+  imageName?: string
+  hasGradientBackground?: boolean
+}
+
+export interface TabConfig {
+  name: string
+  label: string
+  icon: string // SF Symbol name
+}
+
+// ─── NativeHomeView ──────────────────────────────────────────────────────────
+
+export interface NativeHomeViewProps extends ViewProps {
+  cards: CardData[]
+  onSearchTap?: () => void
+  onScanTap?: () => void
+  onNotificationTap?: () => void
+  onAddFundsTap?: () => void
+  onSendFundsTap?: () => void
+  onCardTap?: (event: { nativeEvent: { id: string } }) => void
+}
+
+// ─── NativeTabBarView ────────────────────────────────────────────────────────
+
+export interface NativeTabBarViewProps extends ViewProps {
+  activeTab: string
+  tabs: TabConfig[]
+  onTabPress?: (event: { nativeEvent: { tab: string } }) => void
+}
+
+// ─── NativeAddFundsSheetView ─────────────────────────────────────────────────
+
+export interface NativeAddFundsSheetViewProps extends ViewProps {
+  visible: boolean
+  onDismiss?: () => void
+  onConnectWalletTap?: () => void
+}
+
+// ─── NativeNewPaymentView ────────────────────────────────────────────────────
+
+export interface NativeNewPaymentViewProps extends ViewProps {
+  visible: boolean
+  onBack?: () => void
+  onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  onNewContactTap?: () => void
+  onGoToContactsTap?: () => void
+  onPaymentMethodTap?: (event: { nativeEvent: { id: string } }) => void
+  onDepositTap?: () => void
+}
+
+// ─── NativeSendFundsContactView ─────────────────────────────────────────────
+
+export interface NativeSendFundsContactViewProps extends ViewProps {
+  visible: boolean
+  contactName: string
+  contactTag: string
+  step: "amount" | "confirm" | "sending" | "success" | "failed"
+  amount: string
+  fee: string
+  errorMessage: string
+  provingStage: string
+  provingElapsed: number
+  onBack?: () => void
+  onAmountEntered?: (event: { nativeEvent: { amount: string } }) => void
+  onConfirmTap?: () => void
+  onDone?: () => void
+  onRetry?: () => void
+}
+
+// ─── NativeAccountCreationView ──────────────────────────────────────────────
+
+export interface NativeAccountCreationViewProps extends ViewProps {
+  isCreating: boolean
+  status: string
+  progress: number
+  error: string
+  onCreateTap?: () => void
+}
+
+// ─── NativeOnboardingView ───────────────────────────────────────────────────
+
+export interface NativeOnboardingViewProps extends ViewProps {
+  step: string
+  isCreating: boolean
+  creationStatus: string
+  creationError: string
+  onNext?: () => void
+  onSkip?: () => void
+  onCreateAccount?: () => void
+  onClaimTag?: () => void
+  onMaybeLater?: () => void
+}
+
+// ─── NativeContactPaymentHistoryView ────────────────────────────────────────
+
+export interface NativeContactPaymentHistoryViewProps extends ViewProps {
+  visible: boolean
+  contactName: string
+  contactTag: string
+  onBack?: () => void
+  onSend?: () => void
+  onRequest?: () => void
+  onMoreTap?: () => void
+}
+
+// ─── NativeActivityView ─────────────────────────────────────────────────────
+
+export interface NativeActivityViewProps extends ViewProps {
+  transactions: string
+  onBack?: () => void
+  onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
+}
+
+// ─── Platform-specific view resolution ───────────────────────────────────────
+
+const Fallback = (props: ViewProps) => React.createElement(View, props)
+
+function resolveViews() {
+  if (Platform.OS === "ios") {
+    return {
+      home: requireNativeViewManager<NativeHomeViewProps>("NativeHome") as React.ComponentType<NativeHomeViewProps>,
+      tabBar: requireNativeViewManager<NativeTabBarViewProps>("NativeTabBar") as React.ComponentType<NativeTabBarViewProps>,
+      addFundsSheet: requireNativeViewManager<NativeAddFundsSheetViewProps>("NativeAddFundsSheet") as React.ComponentType<NativeAddFundsSheetViewProps>,
+      newPayment: requireNativeViewManager<NativeNewPaymentViewProps>("NativeNewPayment") as React.ComponentType<NativeNewPaymentViewProps>,
+      sendFundsContact: requireNativeViewManager<NativeSendFundsContactViewProps>("NativeSendFundsContact") as React.ComponentType<NativeSendFundsContactViewProps>,
+      accountCreation: requireNativeViewManager<NativeAccountCreationViewProps>("NativeAccountCreation") as React.ComponentType<NativeAccountCreationViewProps>,
+      contactPaymentHistory: requireNativeViewManager<NativeContactPaymentHistoryViewProps>("NativeContactPaymentHistory") as React.ComponentType<NativeContactPaymentHistoryViewProps>,
+      activity: requireNativeViewManager<NativeActivityViewProps>("NativeActivity") as React.ComponentType<NativeActivityViewProps>,
+      onboarding: requireNativeViewManager<NativeOnboardingViewProps>("NativeOnboarding") as React.ComponentType<NativeOnboardingViewProps>,
+    }
+  }
+  return {
+    home: Fallback as React.ComponentType<NativeHomeViewProps>,
+    tabBar: Fallback as React.ComponentType<NativeTabBarViewProps>,
+    addFundsSheet: Fallback as React.ComponentType<NativeAddFundsSheetViewProps>,
+    newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
+    sendFundsContact: Fallback as React.ComponentType<NativeSendFundsContactViewProps>,
+    accountCreation: Fallback as React.ComponentType<NativeAccountCreationViewProps>,
+    contactPaymentHistory: Fallback as React.ComponentType<NativeContactPaymentHistoryViewProps>,
+    activity: Fallback as React.ComponentType<NativeActivityViewProps>,
+    onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
+  }
+}
+
+const views = resolveViews()
+
+export const NativeHomeView = views.home
+export const NativeTabBarView = views.tabBar
+export const NativeAddFundsSheetView = views.addFundsSheet
+export const NativeNewPaymentView = views.newPayment
+export const NativeSendFundsContactView = views.sendFundsContact
+export const NativeAccountCreationView = views.accountCreation
+export const NativeContactPaymentHistoryView = views.contactPaymentHistory
+export const NativeActivityView = views.activity
+export const NativeOnboardingView = views.onboarding

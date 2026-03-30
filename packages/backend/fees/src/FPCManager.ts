@@ -9,11 +9,11 @@ import {
   NodeContractServiceStorage,
   TESTNET_TIMEOUT,
   CONTRACT_SERVICE_VERSION,
+  ContractService,
 } from "@obsidion/sdk"
 import { FPCDeployer, RegisteredFPC } from "./FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "./FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
-import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
 
 export const SANDBOX_URL = "http://localhost:8080"
 

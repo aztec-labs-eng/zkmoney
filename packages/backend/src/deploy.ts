@@ -40,12 +40,11 @@ import {
   WebauthnModuleContract,
   DevModuleContract,
   ObsidionAccountContract,
-  MpkJwtRecoveryModuleService,
-  AutoShielderService,
+  // MpkJwtRecoveryModuleService,
+  // AutoShielderService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
 } from "@obsidion/sdk"
-import { deriveKeys } from "@aztec/stdlib/keys"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "./ObsidionWalletBackend.js"
@@ -254,7 +253,9 @@ async function setupFeePaymentMethod(
   // 2. Bootstrap: Use Aztec's existing Sponsored FPC
   // NOTE: Do NOT set wallet.setOwnSponsorFPCAddress here - that's only for our FPC
   console.log("No existing FPC found, using Aztec's Sponsored FPC for bootstrap...")
-  const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(options.sponsoredFpcAddress)
+  const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+    options.sponsoredFpcAddress,
+  )
 
   return paymentMethod
 }
@@ -453,10 +454,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         include: shouldDeploy(DEFAULT_CONTRACTS.identityRegistry, options),
       },
       {
-        name: DEFAULT_CONTRACTS.sendToEmail,
-        include: shouldDeploy(DEFAULT_CONTRACTS.sendToEmail, options),
-      },
-      {
         name: DEFAULT_CONTRACTS.obsidionAccount,
         include: shouldDeploy(DEFAULT_CONTRACTS.obsidionAccount, options),
       },
@@ -475,18 +472,18 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
 
     // Upload token artifacts if deploying tokens
-    if (options.deployLocalTokens || options.tokenAddresses) {
-      try {
-        const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
-        await uploadArtifact(tokenArtifact)
-        const dripperArtifact = await contractService.getArtifactForContract(
-          DEFAULT_CONTRACTS.tokenDripper,
-        )
-        await uploadArtifact(dripperArtifact)
-      } catch (error) {
-        console.warn(`   Failed to upload token artifacts: ${error}`)
-      }
-    }
+    // if (options.deployLocalTokens || options.tokenAddresses) {
+    //   try {
+    //     const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+    //     await uploadArtifact(tokenArtifact)
+    //     const dripperArtifact = await contractService.getArtifactForContract(
+    //       DEFAULT_CONTRACTS.tokenDripper,
+    //     )
+    //     await uploadArtifact(dripperArtifact)
+    //   } catch (error) {
+    //     console.warn(`   Failed to upload token artifacts: ${error}`)
+    //   }
+    // }
 
     console.log("   All artifacts uploaded successfully")
 
@@ -707,7 +704,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     feePaymentMethod = undefined
   } else if (options.sponsoredFpcAddress) {
     // FPC deployment failed but we have a bootstrap FPC — keep using it for remaining deploys
-    console.log("   ⚠️  Our FPC not deployed, continuing with Aztec's SponsoredFPC for remaining deploys")
+    console.log(
+      "   ⚠️  Our FPC not deployed, continuing with Aztec's SponsoredFPC for remaining deploys",
+    )
     // DON'T use setOwnSponsorFPCAddress — that uses our custom artifact which is incompatible
     // Keep feePaymentMethod as the SponsoredFeePaymentMethod from bootstrap
   }
@@ -882,7 +881,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const deployOptions = await createDeployOptions(wallet, adminAddress, feePaymentMethod, {
         skipClassPublication: false,
       })
-      const { contract } = await ObsidionAccountContract.deploy(wallet, artifact).send(deployOptions)
+      const { contract } = await ObsidionAccountContract.deploy(wallet, artifact).send(
+        deployOptions,
+      )
       return { address: contract.address }
     },
     () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount),
@@ -953,7 +954,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         DEFAULT_CONTRACTS.obsidionTokenBridge,
       )
 
-      const storedBridge = await contractService.getContractAddress(DEFAULT_CONTRACTS.obsidionTokenBridge)
+      const storedBridge = await contractService.getContractAddress(
+        DEFAULT_CONTRACTS.obsidionTokenBridge,
+      )
       let bridgeAddress: AztecAddress | undefined
       if (!storedBridge || options.forceRedeploy) {
         const { EthAddress } = await import("@aztec/aztec.js/addresses")
@@ -965,7 +968,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         )
         bridgeAddress = bridge.address
         const bridgeArtifactHash = (await computeArtifactHash(bridgeArtifact)).toString()
-        saveDeploymentProgress("obsidionTokenBridge", bridge.address.toString(), bridgeArtifactHash, options)
+        saveDeploymentProgress(
+          "obsidionTokenBridge",
+          bridge.address.toString(),
+          bridgeArtifactHash,
+          options,
+        )
         console.log(`   ✅ Token Bridge deployed at: ${bridge.address.toString()}`)
       } else {
         bridgeAddress = storedBridge
@@ -978,15 +986,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
       const existingUsdc = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
       if (!existingUsdc || options.forceRedeploy) {
-        const deployed = await usdcService.deployToken(
-          "USDC",
-          "USDC",
-          6,
-          {
-            minter: bridgeAddress ?? adminAccount.getAddress(),
-            sendOptions: tokenSendOptions,
-          },
-        )
+        const deployed = await usdcService.deployToken("USDC", "USDC", 6, {
+          minter: bridgeAddress ?? adminAccount.getAddress(),
+          sendOptions: tokenSendOptions,
+        })
         saveDeploymentProgress("USDC", deployed.address.toString(), artifactHash, options)
         console.log(`   ✅ USDC deployed at: ${deployed.address.toString()}`)
 

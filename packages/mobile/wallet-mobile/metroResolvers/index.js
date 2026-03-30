@@ -103,6 +103,20 @@ const createCustomResolver = (defaultResolver) => {
       return { type: "sourceFile", filePath: mockPath }
     }
 
+    // @aztec/bb-prover/* - mobile uses native prover, mock the WASM/Node.js prover
+    if (moduleName.startsWith("@aztec/bb-prover/")) {
+      const mockPath = path.resolve(__dirname, "../mocks/bb-prover-mock.js")
+      if (DEBUG) console.log(`[resolver:bb-prover-mock] ${moduleName} -> ${mockPath}`)
+      return { type: "sourceFile", filePath: mockPath }
+    }
+
+    // stream/promises - used by @aztec/bb.js CRS code (never used on mobile)
+    if (moduleName === "stream/promises") {
+      const mockPath = path.resolve(__dirname, "../mocks/stream-mock.js")
+      if (DEBUG) console.log(`[resolver:node-builtin] ${moduleName} -> ${mockPath}`)
+      return { type: "sourceFile", filePath: mockPath }
+    }
+
     // util/types - used by @aztec/native in msgpack_channel.js
     // Must intercept here for release builds that resolve from root .pnpm store
     if (moduleName === "util/types") {
@@ -143,6 +157,33 @@ const createCustomResolver = (defaultResolver) => {
           if (fs.existsSync(candidate)) {
             if (DEBUG) console.log(`[resolver:workspace-subpath] ${moduleName} -> ${candidate}`)
             return { type: "sourceFile", filePath: candidate }
+          }
+        }
+      }
+    }
+
+    // Force @aztec/aztec.js and @aztec/stdlib subpaths to resolve from mobile workspace
+    // Without this, imports from @aztec/noir-contracts.js (root pnpm store) resolve
+    // these to the root copy, whose transitive dependencies fail in React Native.
+    const mobileNodeModulesPackages = ["@aztec/aztec.js", "@aztec/stdlib"]
+    for (const pkg of mobileNodeModulesPackages) {
+      if (moduleName === pkg || moduleName.startsWith(pkg + "/")) {
+        const fs = require("fs")
+        const pkgDir = path.resolve(__dirname, `../node_modules/${pkg}`)
+        const pkgJsonPath = path.resolve(pkgDir, "package.json")
+        if (fs.existsSync(pkgJsonPath)) {
+          const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"))
+          const subpath = moduleName === pkg ? "." : "./" + moduleName.slice(pkg.length + 1)
+          if (pkgJson.exports && pkgJson.exports[subpath]) {
+            const exportEntry = pkgJson.exports[subpath]
+            const exportPath = typeof exportEntry === "string" ? exportEntry : exportEntry.default || exportEntry.require || exportEntry.import
+            if (exportPath) {
+              const resolved = path.resolve(pkgDir, exportPath)
+              if (fs.existsSync(resolved)) {
+                if (DEBUG) console.log(`[resolver:mobile-node-modules] ${moduleName} -> ${resolved}`)
+                return { type: "sourceFile", filePath: resolved }
+              }
+            }
           }
         }
       }
