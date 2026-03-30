@@ -46,7 +46,6 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { shouldProfile } from "../../utils/testFlags.js"
-import { createMockAttestedLedger } from "../../utils/mockAttestedLedger.js"
 
 const profile = shouldProfile()
 
@@ -103,7 +102,7 @@ describe("PaylinkEmail: deposit flows", () => {
     const { jwt: _jwt } = setupJwtMocking(jwtPayload, undefined, generatedAppleFixture.jwks)
     jwt = _jwt
 
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC", createMockAttestedLedger())
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
     // Deploy bridge first (it will be the minter)
@@ -158,22 +157,19 @@ describe("PaylinkEmail: deposit flows", () => {
 
     await wallet.setAccounts([senderAccount])
 
-    const mockLedger = createMockAttestedLedger()
-
     paylinkService = new PaylinkService(
       wallet,
       senderAccount,
       tokenService,
       contractService,
       emailRegistryAddress,
-      mockLedger,
     )
 
     // Set up receiver PXE
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC", createMockAttestedLedger())
+    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,
@@ -190,7 +186,6 @@ describe("PaylinkEmail: deposit flows", () => {
       receiverTokenService,
       contractService,
       emailRegistryAddress,
-      mockLedger,
     )
 
     // Mint tokens for the sender via bridge drip (human-readable amount)
@@ -237,7 +232,7 @@ describe("PaylinkEmail: deposit flows", () => {
     expect(isClaimed).toBe(false)
 
     // Claim via L2
-    const balanceBefore = await receiverTokenService.getPrivateBalance(recipientAccount)
+    const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -252,7 +247,7 @@ describe("PaylinkEmail: deposit flows", () => {
     await claimResult.txHash
     await claimResult.txPromise
 
-    const balanceAfter = await receiverTokenService.getPrivateBalance(recipientAccount)
+    const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
     // Verify claimed after claim
@@ -283,7 +278,7 @@ describe("PaylinkEmail: deposit flows", () => {
       { profile },
     )
 
-    const balanceBefore = await receiverTokenService.getPrivateBalance(recipientAccount)
+    const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
@@ -299,7 +294,7 @@ describe("PaylinkEmail: deposit flows", () => {
     await claimResult.txHash
     await claimResult.txPromise
 
-    const balanceAfter = await receiverTokenService.getPrivateBalance(recipientAccount)
+    const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 
@@ -327,7 +322,7 @@ describe("PaylinkEmail: deposit flows", () => {
       { profile },
     )
 
-    const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
+    const balanceBefore = await tokenService.getBalance(senderAccount)
 
     // Refund during grace period (gracePeriod = true -> refund_pre_claim)
     const refundResult = await paylinkService.refundPaylink(
@@ -342,7 +337,7 @@ describe("PaylinkEmail: deposit flows", () => {
     await refundResult.txHash
     await refundResult.txPromise
 
-    const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
+    const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 
@@ -370,7 +365,7 @@ describe("PaylinkEmail: deposit flows", () => {
       { profile },
     )
 
-    const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
+    const balanceBefore = await tokenService.getBalance(senderAccount)
 
     // Refund after claim window expired (gracePeriod = false -> refund_post_claim)
     const refundResult = await paylinkService.refundPaylink(
@@ -385,7 +380,7 @@ describe("PaylinkEmail: deposit flows", () => {
     await refundResult.txHash
     await refundResult.txPromise
 
-    const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
+    const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 

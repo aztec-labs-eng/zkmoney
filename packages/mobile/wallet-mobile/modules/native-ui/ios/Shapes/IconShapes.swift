@@ -1,0 +1,570 @@
+import SwiftUI
+
+// MARK: - Nav Bar Icons
+
+/// Magnifying glass search icon (16.8x16.8 viewBox)
+struct SearchIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 16.8
+        let sy = rect.height / 16.8
+        var p = Path()
+        p.addPath(Path { b in
+            b.move(to: CGPoint(x: 7.351*sx, y: 0))
+            b.addCurve(to: CGPoint(x: 14.7*sx, y: 7.351*sy), control1: CGPoint(x: 11.41*sx, y: 0), control2: CGPoint(x: 14.7*sx, y: 3.291*sy))
+            b.addCurve(to: CGPoint(x: 13.074*sx, y: 11.961*sy), control1: CGPoint(x: 14.7*sx, y: 9.096*sy), control2: CGPoint(x: 14.091*sx, y: 10.701*sy))
+            b.addLine(to: CGPoint(x: 16.569*sx, y: 15.456*sy))
+            b.addCurve(to: CGPoint(x: 16.569*sx, y: 16.569*sy), control1: CGPoint(x: 16.877*sx, y: 15.764*sy), control2: CGPoint(x: 16.877*sx, y: 16.262*sy))
+            b.addCurve(to: CGPoint(x: 15.456*sx, y: 16.569*sy), control1: CGPoint(x: 16.262*sx, y: 16.877*sy), control2: CGPoint(x: 15.764*sx, y: 16.877*sy))
+            b.addLine(to: CGPoint(x: 11.961*sx, y: 13.074*sy))
+            b.addCurve(to: CGPoint(x: 7.351*sx, y: 14.7*sy), control1: CGPoint(x: 10.701*sx, y: 14.091*sy), control2: CGPoint(x: 9.096*sx, y: 14.7*sy))
+            b.addCurve(to: CGPoint(x: 0, y: 7.351*sy), control1: CGPoint(x: 3.291*sx, y: 14.7*sy), control2: CGPoint(x: 0, y: 11.41*sy))
+            b.addCurve(to: CGPoint(x: 7.351*sx, y: 0), control1: CGPoint(x: 0, y: 3.291*sy), control2: CGPoint(x: 3.291*sx, y: 0))
+            b.closeSubpath()
+            // Inner circle cutout
+            b.move(to: CGPoint(x: 7.351*sx, y: 1.575*sy))
+            b.addCurve(to: CGPoint(x: 1.575*sx, y: 7.351*sy), control1: CGPoint(x: 4.161*sx, y: 1.575*sy), control2: CGPoint(x: 1.575*sx, y: 4.161*sy))
+            b.addCurve(to: CGPoint(x: 7.351*sx, y: 13.125*sy), control1: CGPoint(x: 1.575*sx, y: 10.54*sy), control2: CGPoint(x: 4.161*sx, y: 13.125*sy))
+            b.addCurve(to: CGPoint(x: 11.434*sx, y: 11.434*sy), control1: CGPoint(x: 8.945*sx, y: 13.125*sy), control2: CGPoint(x: 10.388*sx, y: 12.48*sy))
+            b.addCurve(to: CGPoint(x: 13.125*sx, y: 7.351*sy), control1: CGPoint(x: 12.48*sx, y: 10.388*sy), control2: CGPoint(x: 13.125*sx, y: 8.945*sy))
+            b.addCurve(to: CGPoint(x: 7.351*sx, y: 1.575*sy), control1: CGPoint(x: 13.125*sx, y: 4.161*sy), control2: CGPoint(x: 10.54*sx, y: 1.575*sy))
+            b.closeSubpath()
+        })
+        return p
+    }
+}
+
+/// Bell notification icon (18x21 viewBox)
+struct BellIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 18
+        let sy = rect.height / 21
+        var p = Path()
+        p.addPath(Path { b in
+            b.move(to: CGPoint(x: 9*sx, y: 0))
+            b.addCurve(to: CGPoint(x: 15*sx, y: 6*sy), control1: CGPoint(x: 12.314*sx, y: 0), control2: CGPoint(x: 15*sx, y: 2.686*sy))
+            b.addLine(to: CGPoint(x: 15*sx, y: 9.568*sy))
+            b.addCurve(to: CGPoint(x: 15.659*sx, y: 11.159*sy), control1: CGPoint(x: 15*sx, y: 10.165*sy), control2: CGPoint(x: 15.237*sx, y: 10.737*sy))
+            b.addLine(to: CGPoint(x: 17.561*sx, y: 13.061*sy))
+            b.addCurve(to: CGPoint(x: 18*sx, y: 14.121*sy), control1: CGPoint(x: 17.842*sx, y: 13.342*sy), control2: CGPoint(x: 18*sx, y: 13.723*sy))
+            b.addLine(to: CGPoint(x: 18*sx, y: 15*sy))
+            b.addCurve(to: CGPoint(x: 16.5*sx, y: 16.5*sy), control1: CGPoint(x: 18*sx, y: 15.828*sy), control2: CGPoint(x: 17.328*sx, y: 16.5*sy))
+            b.addLine(to: CGPoint(x: 13.5*sx, y: 16.5*sy))
+            b.addCurve(to: CGPoint(x: 9*sx, y: 21*sy), control1: CGPoint(x: 13.5*sx, y: 18.985*sy), control2: CGPoint(x: 11.485*sx, y: 21*sy))
+            b.addCurve(to: CGPoint(x: 4.5*sx, y: 16.5*sy), control1: CGPoint(x: 6.515*sx, y: 21*sy), control2: CGPoint(x: 4.5*sx, y: 18.985*sy))
+            b.addLine(to: CGPoint(x: 1.5*sx, y: 16.5*sy))
+            b.addCurve(to: CGPoint(x: 0, y: 15*sy), control1: CGPoint(x: 0.672*sx, y: 16.5*sy), control2: CGPoint(x: 0, y: 15.828*sy))
+            b.addLine(to: CGPoint(x: 0, y: 14.121*sy))
+            b.addCurve(to: CGPoint(x: 0.439*sx, y: 13.061*sy), control1: CGPoint(x: 0, y: 13.723*sy), control2: CGPoint(x: 0.158*sx, y: 13.342*sy))
+            b.addLine(to: CGPoint(x: 2.341*sx, y: 11.159*sy))
+            b.addCurve(to: CGPoint(x: 3*sx, y: 9.568*sy), control1: CGPoint(x: 2.763*sx, y: 10.737*sy), control2: CGPoint(x: 3*sx, y: 10.165*sy))
+            b.addLine(to: CGPoint(x: 3*sx, y: 6*sy))
+            b.addCurve(to: CGPoint(x: 9*sx, y: 0), control1: CGPoint(x: 3*sx, y: 2.686*sy), control2: CGPoint(x: 5.686*sx, y: 0))
+            b.closeSubpath()
+            // Bell clapper
+            b.move(to: CGPoint(x: 6.75*sx, y: 16.5*sy))
+            b.addCurve(to: CGPoint(x: 9*sx, y: 18.75*sy), control1: CGPoint(x: 6.75*sx, y: 17.743*sy), control2: CGPoint(x: 7.757*sx, y: 18.75*sy))
+            b.addCurve(to: CGPoint(x: 11.25*sx, y: 16.5*sy), control1: CGPoint(x: 10.243*sx, y: 18.75*sy), control2: CGPoint(x: 11.25*sx, y: 17.743*sy))
+            b.addLine(to: CGPoint(x: 6.75*sx, y: 16.5*sy))
+            b.closeSubpath()
+        })
+        return p
+    }
+}
+
+/// QR scan icon (18x18 viewBox)
+struct ScanIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 18
+        let sy = rect.height / 18
+        var p = Path()
+        // Top-left bracket
+        p.move(to: CGPoint(x: 5.25*sx, y: 0))
+        p.addCurve(to: CGPoint(x: 6.75*sx, y: 1.5*sy), control1: CGPoint(x: 6.078*sx, y: 0), control2: CGPoint(x: 6.75*sx, y: 0.672*sy))
+        p.addCurve(to: CGPoint(x: 5.25*sx, y: 3*sy), control1: CGPoint(x: 6.75*sx, y: 2.328*sy), control2: CGPoint(x: 6.078*sx, y: 3*sy))
+        p.addLine(to: CGPoint(x: 3*sx, y: 3*sy))
+        p.addLine(to: CGPoint(x: 3*sx, y: 5.25*sy))
+        p.addCurve(to: CGPoint(x: 1.5*sx, y: 6.75*sy), control1: CGPoint(x: 3*sx, y: 6.078*sy), control2: CGPoint(x: 2.328*sx, y: 6.75*sy))
+        p.addCurve(to: CGPoint(x: 0, y: 5.25*sy), control1: CGPoint(x: 0.672*sx, y: 6.75*sy), control2: CGPoint(x: 0, y: 6.078*sy))
+        p.addLine(to: CGPoint(x: 0, y: 1.5*sy))
+        p.addCurve(to: CGPoint(x: 1.5*sx, y: 0), control1: CGPoint(x: 0.085*sx, y: 0.59*sy), control2: CGPoint(x: 0.724*sx, y: 0))
+        p.addLine(to: CGPoint(x: 5.25*sx, y: 0))
+        p.closeSubpath()
+        // Top-right bracket
+        p.move(to: CGPoint(x: 16.5*sx, y: 0))
+        p.addCurve(to: CGPoint(x: 18*sx, y: 1.5*sy), control1: CGPoint(x: 17.41*sx, y: 0.084*sy), control2: CGPoint(x: 18*sx, y: 0.724*sy))
+        p.addLine(to: CGPoint(x: 18*sx, y: 5.25*sy))
+        p.addCurve(to: CGPoint(x: 16.5*sx, y: 6.75*sy), control1: CGPoint(x: 18*sx, y: 6.078*sy), control2: CGPoint(x: 17.328*sx, y: 6.75*sy))
+        p.addCurve(to: CGPoint(x: 15*sx, y: 5.25*sy), control1: CGPoint(x: 15.672*sx, y: 6.75*sy), control2: CGPoint(x: 15*sx, y: 6.078*sy))
+        p.addLine(to: CGPoint(x: 15*sx, y: 3*sy))
+        p.addLine(to: CGPoint(x: 12.75*sx, y: 3*sy))
+        p.addCurve(to: CGPoint(x: 11.25*sx, y: 1.5*sy), control1: CGPoint(x: 11.922*sx, y: 3*sy), control2: CGPoint(x: 11.25*sx, y: 2.328*sy))
+        p.addCurve(to: CGPoint(x: 12.75*sx, y: 0), control1: CGPoint(x: 11.25*sx, y: 0.672*sy), control2: CGPoint(x: 11.922*sx, y: 0))
+        p.addLine(to: CGPoint(x: 16.5*sx, y: 0))
+        p.closeSubpath()
+        // Bottom-left bracket
+        p.move(to: CGPoint(x: 1.5*sx, y: 11.25*sy))
+        p.addCurve(to: CGPoint(x: 3*sx, y: 12.75*sy), control1: CGPoint(x: 2.328*sx, y: 11.25*sy), control2: CGPoint(x: 3*sx, y: 11.922*sy))
+        p.addLine(to: CGPoint(x: 3*sx, y: 15*sy))
+        p.addLine(to: CGPoint(x: 5.25*sx, y: 15*sy))
+        p.addCurve(to: CGPoint(x: 6.75*sx, y: 16.5*sy), control1: CGPoint(x: 6.078*sx, y: 15*sy), control2: CGPoint(x: 6.75*sx, y: 15.672*sy))
+        p.addCurve(to: CGPoint(x: 5.25*sx, y: 18*sy), control1: CGPoint(x: 6.75*sx, y: 17.328*sy), control2: CGPoint(x: 6.078*sx, y: 18*sy))
+        p.addLine(to: CGPoint(x: 1.5*sx, y: 18*sy))
+        p.addCurve(to: CGPoint(x: 0, y: 16.5*sy), control1: CGPoint(x: 0.672*sx, y: 18*sy), control2: CGPoint(x: 0, y: 17.328*sy))
+        p.addLine(to: CGPoint(x: 0, y: 12.75*sy))
+        p.addCurve(to: CGPoint(x: 1.5*sx, y: 11.25*sy), control1: CGPoint(x: 0, y: 11.922*sy), control2: CGPoint(x: 0.672*sx, y: 11.25*sy))
+        p.closeSubpath()
+        // Bottom-right bracket
+        p.move(to: CGPoint(x: 16.5*sx, y: 11.25*sy))
+        p.addCurve(to: CGPoint(x: 18*sx, y: 12.75*sy), control1: CGPoint(x: 17.328*sx, y: 11.25*sy), control2: CGPoint(x: 18*sx, y: 11.922*sy))
+        p.addLine(to: CGPoint(x: 18*sx, y: 16.5*sy))
+        p.addCurve(to: CGPoint(x: 16.5*sx, y: 18*sy), control1: CGPoint(x: 18*sx, y: 17.328*sy), control2: CGPoint(x: 17.328*sx, y: 18*sy))
+        p.addLine(to: CGPoint(x: 12.75*sx, y: 18*sy))
+        p.addCurve(to: CGPoint(x: 11.25*sx, y: 16.5*sy), control1: CGPoint(x: 11.922*sx, y: 18*sy), control2: CGPoint(x: 11.25*sx, y: 17.328*sy))
+        p.addCurve(to: CGPoint(x: 12.75*sx, y: 15*sy), control1: CGPoint(x: 11.25*sx, y: 15.672*sy), control2: CGPoint(x: 11.922*sx, y: 15*sy))
+        p.addLine(to: CGPoint(x: 15*sx, y: 15*sy))
+        p.addLine(to: CGPoint(x: 15*sx, y: 12.75*sy))
+        p.addCurve(to: CGPoint(x: 16.5*sx, y: 11.25*sy), control1: CGPoint(x: 15*sx, y: 11.922*sy), control2: CGPoint(x: 15.672*sx, y: 11.25*sy))
+        p.closeSubpath()
+        return p
+    }
+}
+
+// MARK: - Tab Bar Icons
+
+/// Home icon (18x18 viewBox)
+struct HomeIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 18
+        let sy = rect.height / 18
+        var p = Path()
+        p.move(to: CGPoint(x: 9*sx, y: 0))
+        p.addCurve(to: CGPoint(x: 9.813*sx, y: 0.349*sy), control1: CGPoint(x: 9.307*sx, y: 0), control2: CGPoint(x: 9.601*sx, y: 0.126*sy))
+        p.addLine(to: CGPoint(x: 17.689*sx, y: 8.599*sy))
+        p.addCurve(to: CGPoint(x: 17.909*sx, y: 9.817*sy), control1: CGPoint(x: 17.999*sx, y: 8.924*sy), control2: CGPoint(x: 18.086*sx, y: 9.404*sy))
+        p.addCurve(to: CGPoint(x: 16.875*sx, y: 10.5*sy), control1: CGPoint(x: 17.732*sx, y: 10.231*sy), control2: CGPoint(x: 17.325*sx, y: 10.5*sy))
+        p.addLine(to: CGPoint(x: 15*sx, y: 10.5*sy))
+        p.addLine(to: CGPoint(x: 15*sx, y: 16.5*sy))
+        p.addCurve(to: CGPoint(x: 13.5*sx, y: 18*sy), control1: CGPoint(x: 15*sx, y: 17.328*sy), control2: CGPoint(x: 14.328*sx, y: 18*sy))
+        p.addLine(to: CGPoint(x: 12*sx, y: 18*sy))
+        p.addCurve(to: CGPoint(x: 10.5*sx, y: 16.5*sy), control1: CGPoint(x: 11.172*sx, y: 18*sy), control2: CGPoint(x: 10.5*sx, y: 17.328*sy))
+        p.addLine(to: CGPoint(x: 10.5*sx, y: 15*sy))
+        p.addCurve(to: CGPoint(x: 9*sx, y: 13.5*sy), control1: CGPoint(x: 10.5*sx, y: 14.172*sy), control2: CGPoint(x: 9.828*sx, y: 13.5*sy))
+        p.addCurve(to: CGPoint(x: 7.5*sx, y: 15*sy), control1: CGPoint(x: 8.172*sx, y: 13.5*sy), control2: CGPoint(x: 7.5*sx, y: 14.172*sy))
+        p.addLine(to: CGPoint(x: 7.5*sx, y: 16.5*sy))
+        p.addCurve(to: CGPoint(x: 6*sx, y: 18*sy), control1: CGPoint(x: 7.5*sx, y: 17.328*sy), control2: CGPoint(x: 6.828*sx, y: 18*sy))
+        p.addLine(to: CGPoint(x: 4.5*sx, y: 18*sy))
+        p.addCurve(to: CGPoint(x: 3*sx, y: 16.5*sy), control1: CGPoint(x: 3.672*sx, y: 18*sy), control2: CGPoint(x: 3*sx, y: 17.328*sy))
+        p.addLine(to: CGPoint(x: 3*sx, y: 10.5*sy))
+        p.addLine(to: CGPoint(x: 1.125*sx, y: 10.5*sy))
+        p.addCurve(to: CGPoint(x: 0.091*sx, y: 9.817*sy), control1: CGPoint(x: 0.675*sx, y: 10.5*sy), control2: CGPoint(x: 0.268*sx, y: 10.231*sy))
+        p.addCurve(to: CGPoint(x: 0.311*sx, y: 8.599*sy), control1: CGPoint(x: -0.086*sx, y: 9.404*sy), control2: CGPoint(x: 0*sx, y: 8.924*sy))
+        p.addLine(to: CGPoint(x: 8.186*sx, y: 0.349*sy))
+        p.addCurve(to: CGPoint(x: 9*sx, y: 0), control1: CGPoint(x: 8.398*sx, y: 0.126*sy), control2: CGPoint(x: 8.693*sx, y: 0))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Paper airplane send icon (19.225x17.134 viewBox)
+struct SendIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 19.225
+        let sy = rect.height / 17.134
+        var p = Path()
+        p.move(to: CGPoint(x: 1.298*sx, y: 0.013*sy))
+        p.addCurve(to: CGPoint(x: 18.799*sx, y: 7.686*sy), control1: CGPoint(x: 7.847*sx, y: 1.031*sy), control2: CGPoint(x: 13.835*sx, y: 3.744*sy))
+        p.addCurve(to: CGPoint(x: 19.225*sx, y: 8.567*sy), control1: CGPoint(x: 19.068*sx, y: 7.9*sy), control2: CGPoint(x: 19.225*sx, y: 8.224*sy))
+        p.addCurve(to: CGPoint(x: 18.799*sx, y: 9.448*sy), control1: CGPoint(x: 19.225*sx, y: 8.91*sy), control2: CGPoint(x: 19.068*sx, y: 9.235*sy))
+        p.addCurve(to: CGPoint(x: 1.298*sx, y: 17.121*sy), control1: CGPoint(x: 13.835*sx, y: 13.391*sy), control2: CGPoint(x: 7.847*sx, y: 16.103*sy))
+        p.addCurve(to: CGPoint(x: 0.244*sx, y: 16.709*sy), control1: CGPoint(x: 0.898*sx, y: 17.183*sy), control2: CGPoint(x: 0.495*sx, y: 17.026*sy))
+        p.addCurve(to: CGPoint(x: 0.082*sx, y: 15.589*sy), control1: CGPoint(x: -0.008*sx, y: 16.392*sy), control2: CGPoint(x: -0.07*sx, y: 15.964*sy))
+        p.addLine(to: CGPoint(x: 2.081*sx, y: 10.631*sy))
+        p.addCurve(to: CGPoint(x: 3.471*sx, y: 9.691*sy), control1: CGPoint(x: 2.309*sx, y: 10.063*sy), control2: CGPoint(x: 2.86*sx, y: 9.691*sy))
+        p.addLine(to: CGPoint(x: 9.37*sx, y: 9.691*sy))
+        p.addCurve(to: CGPoint(x: 10.495*sx, y: 8.566*sy), control1: CGPoint(x: 9.991*sx, y: 9.691*sy), control2: CGPoint(x: 10.495*sx, y: 9.187*sy))
+        p.addCurve(to: CGPoint(x: 9.37*sx, y: 7.441*sy), control1: CGPoint(x: 10.494*sx, y: 7.945*sy), control2: CGPoint(x: 9.991*sx, y: 7.441*sy))
+        p.addLine(to: CGPoint(x: 3.471*sx, y: 7.441*sy))
+        p.addCurve(to: CGPoint(x: 2.08*sx, y: 6.503*sy), control1: CGPoint(x: 2.859*sx, y: 7.441*sy), control2: CGPoint(x: 2.308*sx, y: 7.07*sy))
+        p.addLine(to: CGPoint(x: 0.082*sx, y: 1.546*sy))
+        p.addCurve(to: CGPoint(x: 0.244*sx, y: 0.425*sy), control1: CGPoint(x: -0.07*sx, y: 1.17*sy), control2: CGPoint(x: -0.008*sx, y: 0.742*sy))
+        p.addCurve(to: CGPoint(x: 1.298*sx, y: 0.013*sy), control1: CGPoint(x: 0.495*sx, y: 0.109*sy), control2: CGPoint(x: 0.898*sx, y: -0.049*sy))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Clock activity icon (21x21 viewBox)
+struct ClockIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 21
+        let sy = rect.height / 21
+        var p = Path()
+        p.move(to: CGPoint(x: 10.5*sx, y: 0))
+        p.addCurve(to: CGPoint(x: 21*sx, y: 10.5*sy), control1: CGPoint(x: 16.299*sx, y: 0), control2: CGPoint(x: 21*sx, y: 4.701*sy))
+        p.addCurve(to: CGPoint(x: 10.5*sx, y: 21*sy), control1: CGPoint(x: 21*sx, y: 16.299*sy), control2: CGPoint(x: 16.299*sx, y: 21*sy))
+        p.addCurve(to: CGPoint(x: 0, y: 10.5*sy), control1: CGPoint(x: 4.701*sx, y: 21*sy), control2: CGPoint(x: 0, y: 16.299*sy))
+        p.addCurve(to: CGPoint(x: 10.5*sx, y: 0), control1: CGPoint(x: 0, y: 4.701*sy), control2: CGPoint(x: 4.701*sx, y: 0))
+        p.closeSubpath()
+        // Inner clock hands cutout
+        p.move(to: CGPoint(x: 10.5*sx, y: 3*sy))
+        p.addCurve(to: CGPoint(x: 9.375*sx, y: 4.125*sy), control1: CGPoint(x: 9.879*sx, y: 3*sy), control2: CGPoint(x: 9.375*sx, y: 3.504*sy))
+        p.addLine(to: CGPoint(x: 9.375*sx, y: 10.5*sy))
+        p.addCurve(to: CGPoint(x: 10.5*sx, y: 11.625*sy), control1: CGPoint(x: 9.375*sx, y: 11.121*sy), control2: CGPoint(x: 9.879*sx, y: 11.625*sy))
+        p.addLine(to: CGPoint(x: 15.375*sx, y: 11.625*sy))
+        p.addCurve(to: CGPoint(x: 16.5*sx, y: 10.5*sy), control1: CGPoint(x: 15.996*sx, y: 11.625*sy), control2: CGPoint(x: 16.5*sx, y: 11.121*sy))
+        p.addCurve(to: CGPoint(x: 15.375*sx, y: 9.375*sy), control1: CGPoint(x: 16.5*sx, y: 9.879*sy), control2: CGPoint(x: 15.996*sx, y: 9.375*sy))
+        p.addLine(to: CGPoint(x: 11.625*sx, y: 9.375*sy))
+        p.addLine(to: CGPoint(x: 11.625*sx, y: 4.125*sy))
+        p.addCurve(to: CGPoint(x: 10.5*sx, y: 3*sy), control1: CGPoint(x: 11.625*sx, y: 3.504*sy), control2: CGPoint(x: 11.121*sx, y: 3*sy))
+        p.closeSubpath()
+        return p
+    }
+}
+
+// MARK: - Action Button Icons
+
+/// Plus icon (20x20 viewBox)
+struct PlusIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 20
+        let sy = rect.height / 20
+        var p = Path()
+        p.move(to: CGPoint(x: 10*sx, y: 0))
+        p.addCurve(to: CGPoint(x: 11.5*sx, y: 1.5*sy), control1: CGPoint(x: 10.828*sx, y: 0), control2: CGPoint(x: 11.5*sx, y: 0.672*sy))
+        p.addLine(to: CGPoint(x: 11.5*sx, y: 8.5*sy))
+        p.addLine(to: CGPoint(x: 18.5*sx, y: 8.5*sy))
+        p.addCurve(to: CGPoint(x: 20*sx, y: 10*sy), control1: CGPoint(x: 19.328*sx, y: 8.5*sy), control2: CGPoint(x: 20*sx, y: 9.172*sy))
+        p.addCurve(to: CGPoint(x: 18.5*sx, y: 11.5*sy), control1: CGPoint(x: 20*sx, y: 10.828*sy), control2: CGPoint(x: 19.328*sx, y: 11.5*sy))
+        p.addLine(to: CGPoint(x: 11.5*sx, y: 11.5*sy))
+        p.addLine(to: CGPoint(x: 11.5*sx, y: 18.5*sy))
+        p.addCurve(to: CGPoint(x: 10*sx, y: 20*sy), control1: CGPoint(x: 11.5*sx, y: 19.328*sy), control2: CGPoint(x: 10.828*sx, y: 20*sy))
+        p.addCurve(to: CGPoint(x: 8.5*sx, y: 18.5*sy), control1: CGPoint(x: 9.172*sx, y: 20*sy), control2: CGPoint(x: 8.5*sx, y: 19.328*sy))
+        p.addLine(to: CGPoint(x: 8.5*sx, y: 11.5*sy))
+        p.addLine(to: CGPoint(x: 1.5*sx, y: 11.5*sy))
+        p.addCurve(to: CGPoint(x: 0, y: 10*sy), control1: CGPoint(x: 0.672*sx, y: 11.5*sy), control2: CGPoint(x: 0, y: 10.828*sy))
+        p.addCurve(to: CGPoint(x: 1.5*sx, y: 8.5*sy), control1: CGPoint(x: 0, y: 9.172*sy), control2: CGPoint(x: 0.672*sx, y: 8.5*sy))
+        p.addLine(to: CGPoint(x: 8.5*sx, y: 8.5*sy))
+        p.addLine(to: CGPoint(x: 8.5*sx, y: 1.5*sy))
+        p.addCurve(to: CGPoint(x: 10*sx, y: 0), control1: CGPoint(x: 8.5*sx, y: 0.672*sy), control2: CGPoint(x: 9.172*sx, y: 0))
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// Paper airplane solid action icon (26.29x25.67 viewBox)
+struct PaperAirplaneIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 26.289
+        let sy = rect.height / 25.668
+        var p = Path()
+        p.move(to: CGPoint(x: 0.287*sx, y: 0.299*sy))
+        p.addCurve(to: CGPoint(x: 1.28*sx, y: 0.04*sy), control1: CGPoint(x: 0.545*sx, y: 0.037*sy), control2: CGPoint(x: 0.927*sx, y: -0.063*sy))
+        p.addCurve(to: CGPoint(x: 25.873*sx, y: 12.022*sy), control1: CGPoint(x: 10.211*sx, y: 2.634*sy), control2: CGPoint(x: 18.506*sx, y: 6.725*sy))
+        p.addCurve(to: CGPoint(x: 26.289*sx, y: 12.834*sy), control1: CGPoint(x: 26.134*sx, y: 12.21*sy), control2: CGPoint(x: 26.289*sx, y: 12.512*sy))
+        p.addCurve(to: CGPoint(x: 25.873*sx, y: 13.646*sy), control1: CGPoint(x: 26.289*sx, y: 13.156*sy), control2: CGPoint(x: 26.135*sx, y: 13.458*sy))
+        p.addCurve(to: CGPoint(x: 1.28*sx, y: 25.629*sy), control1: CGPoint(x: 18.506*sx, y: 18.943*sy), control2: CGPoint(x: 10.211*sx, y: 23.034*sy))
+        p.addCurve(to: CGPoint(x: 0.287*sx, y: 25.37*sy), control1: CGPoint(x: 0.927*sx, y: 25.731*sy), control2: CGPoint(x: 0.545*sx, y: 25.632*sy))
+        p.addCurve(to: CGPoint(x: 0.045*sx, y: 24.374*sy), control1: CGPoint(x: 0.03*sx, y: 25.108*sy), control2: CGPoint(x: -0.063*sx, y: 24.725*sy))
+        p.addLine(to: CGPoint(x: 3.287*sx, y: 13.835*sy))
+        p.addLine(to: CGPoint(x: 14.642*sx, y: 13.835*sy))
+        p.addCurve(to: CGPoint(x: 15.642*sx, y: 12.835*sy), control1: CGPoint(x: 15.194*sx, y: 13.835*sy), control2: CGPoint(x: 15.642*sx, y: 13.387*sy))
+        p.addCurve(to: CGPoint(x: 14.642*sx, y: 11.835*sy), control1: CGPoint(x: 15.642*sx, y: 12.282*sy), control2: CGPoint(x: 15.194*sx, y: 11.835*sy))
+        p.addLine(to: CGPoint(x: 3.287*sx, y: 11.835*sy))
+        p.addLine(to: CGPoint(x: 0.044*sx, y: 1.295*sy))
+        p.addCurve(to: CGPoint(x: 0.287*sx, y: 0.299*sy), control1: CGPoint(x: -0.064*sx, y: 0.943*sy), control2: CGPoint(x: 0.03*sx, y: 0.56*sy))
+        p.closeSubpath()
+        return p
+    }
+}
+
+// MARK: - Info circle icon (mini/information-circle from Figma, 11.2x11.2 viewBox)
+
+struct InfoCircleShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 11.1992
+        let sy = rect.height / 11.1992
+        var p = Path()
+        p.move(to: CGPoint(x: 5.600 * sx, y: 0))
+        p.addCurve(to: CGPoint(x: 11.199 * sx, y: 5.600 * sy),
+                    control1: CGPoint(x: 8.692 * sx, y: 0),
+                    control2: CGPoint(x: 11.199 * sx, y: 2.507 * sy))
+        p.addCurve(to: CGPoint(x: 5.600 * sx, y: 11.199 * sy),
+                    control1: CGPoint(x: 11.199 * sx, y: 8.692 * sy),
+                    control2: CGPoint(x: 8.692 * sx, y: 11.199 * sy))
+        p.addCurve(to: CGPoint(x: 0, y: 5.600 * sy),
+                    control1: CGPoint(x: 2.507 * sx, y: 11.199 * sy),
+                    control2: CGPoint(x: 0, y: 8.692 * sy))
+        p.addCurve(to: CGPoint(x: 5.600 * sx, y: 0),
+                    control1: CGPoint(x: 0, y: 2.507 * sy),
+                    control2: CGPoint(x: 2.507 * sx, y: 0))
+        p.closeSubpath()
+        p.move(to: CGPoint(x: 4.899 * sx, y: 4.899 * sy))
+        p.addCurve(to: CGPoint(x: 4.375 * sx, y: 5.425 * sy),
+                    control1: CGPoint(x: 4.610 * sx, y: 4.900 * sy),
+                    control2: CGPoint(x: 4.375 * sx, y: 5.135 * sy))
+        p.addCurve(to: CGPoint(x: 4.899 * sx, y: 5.949 * sy),
+                    control1: CGPoint(x: 4.375 * sx, y: 5.715 * sy),
+                    control2: CGPoint(x: 4.610 * sx, y: 5.949 * sy))
+        p.addLine(to: CGPoint(x: 5.076 * sx, y: 5.949 * sy))
+        p.addCurve(to: CGPoint(x: 5.247 * sx, y: 6.163 * sy),
+                    control1: CGPoint(x: 5.188 * sx, y: 5.949 * sy),
+                    control2: CGPoint(x: 5.271 * sx, y: 6.054 * sy))
+        p.addLine(to: CGPoint(x: 4.926 * sx, y: 7.608 * sy))
+        p.addCurve(to: CGPoint(x: 6.122 * sx, y: 9.100 * sy),
+                    control1: CGPoint(x: 4.756 * sx, y: 8.373 * sy),
+                    control2: CGPoint(x: 5.339 * sx, y: 9.100 * sy))
+        p.addLine(to: CGPoint(x: 6.300 * sx, y: 9.100 * sy))
+        p.addCurve(to: CGPoint(x: 6.824 * sx, y: 8.574 * sy),
+                    control1: CGPoint(x: 6.590 * sx, y: 9.100 * sy),
+                    control2: CGPoint(x: 6.824 * sx, y: 8.864 * sy))
+        p.addCurve(to: CGPoint(x: 6.300 * sx, y: 8.050 * sy),
+                    control1: CGPoint(x: 6.824 * sx, y: 8.285 * sy),
+                    control2: CGPoint(x: 6.590 * sx, y: 8.050 * sy))
+        p.addLine(to: CGPoint(x: 6.122 * sx, y: 8.050 * sy))
+        p.addCurve(to: CGPoint(x: 5.951 * sx, y: 7.836 * sy),
+                    control1: CGPoint(x: 6.010 * sx, y: 8.050 * sy),
+                    control2: CGPoint(x: 5.927 * sx, y: 7.945 * sy))
+        p.addLine(to: CGPoint(x: 6.272 * sx, y: 6.391 * sy))
+        p.addCurve(to: CGPoint(x: 5.076 * sx, y: 4.899 * sy),
+                    control1: CGPoint(x: 6.442 * sx, y: 5.626 * sy),
+                    control2: CGPoint(x: 5.860 * sx, y: 4.899 * sy))
+        p.addLine(to: CGPoint(x: 4.899 * sx, y: 4.899 * sy))
+        p.closeSubpath()
+        p.move(to: CGPoint(x: 5.600 * sx, y: 2.100 * sy))
+        p.addCurve(to: CGPoint(x: 4.899 * sx, y: 2.800 * sy),
+                    control1: CGPoint(x: 5.213 * sx, y: 2.100 * sy),
+                    control2: CGPoint(x: 4.899 * sx, y: 2.413 * sy))
+        p.addCurve(to: CGPoint(x: 5.600 * sx, y: 3.500 * sy),
+                    control1: CGPoint(x: 4.900 * sx, y: 3.186 * sy),
+                    control2: CGPoint(x: 5.213 * sx, y: 3.500 * sy))
+        p.addCurve(to: CGPoint(x: 6.300 * sx, y: 2.800 * sy),
+                    control1: CGPoint(x: 5.986 * sx, y: 3.500 * sy),
+                    control2: CGPoint(x: 6.300 * sx, y: 3.186 * sy))
+        p.addCurve(to: CGPoint(x: 5.600 * sx, y: 2.100 * sy),
+                    control1: CGPoint(x: 6.300 * sx, y: 2.413 * sy),
+                    control2: CGPoint(x: 5.986 * sx, y: 2.100 * sy))
+        p.closeSubpath()
+        return p
+    }
+}
+
+// MARK: - Back arrow icon (micro/arrow-left from Figma, 18x15.75 viewBox)
+
+struct BackArrowShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 18.0003
+        let sy = rect.height / 15.7497
+        var p = Path()
+        p.move(to: CGPoint(x: 7.079 * sx, y: 0.329 * sy))
+        p.addCurve(to: CGPoint(x: 8.670 * sx, y: 0.329 * sy),
+                    control1: CGPoint(x: 7.519 * sx, y: -0.110 * sy),
+                    control2: CGPoint(x: 8.231 * sx, y: -0.110 * sy))
+        p.addCurve(to: CGPoint(x: 8.670 * sx, y: 1.920 * sy),
+                    control1: CGPoint(x: 9.110 * sx, y: 0.769 * sy),
+                    control2: CGPoint(x: 9.110 * sx, y: 1.481 * sy))
+        p.addLine(to: CGPoint(x: 3.841 * sx, y: 6.750 * sy))
+        p.addLine(to: CGPoint(x: 16.875 * sx, y: 6.750 * sy))
+        p.addCurve(to: CGPoint(x: 18.000 * sx, y: 7.875 * sy),
+                    control1: CGPoint(x: 17.497 * sx, y: 6.750 * sy),
+                    control2: CGPoint(x: 18.000 * sx, y: 7.254 * sy))
+        p.addCurve(to: CGPoint(x: 16.875 * sx, y: 9.000 * sy),
+                    control1: CGPoint(x: 18.000 * sx, y: 8.496 * sy),
+                    control2: CGPoint(x: 17.496 * sx, y: 9.000 * sy))
+        p.addLine(to: CGPoint(x: 3.841 * sx, y: 9.000 * sy))
+        p.addLine(to: CGPoint(x: 8.670 * sx, y: 13.829 * sy))
+        p.addCurve(to: CGPoint(x: 8.670 * sx, y: 15.420 * sy),
+                    control1: CGPoint(x: 9.110 * sx, y: 14.269 * sy),
+                    control2: CGPoint(x: 9.110 * sx, y: 14.981 * sy))
+        p.addCurve(to: CGPoint(x: 7.079 * sx, y: 15.420 * sy),
+                    control1: CGPoint(x: 8.231 * sx, y: 15.860 * sy),
+                    control2: CGPoint(x: 7.519 * sx, y: 15.860 * sy))
+        p.addLine(to: CGPoint(x: 0.329 * sx, y: 8.670 * sy))
+        p.addCurve(to: CGPoint(x: 0.329 * sx, y: 7.079 * sy),
+                    control1: CGPoint(x: -0.110 * sx, y: 8.231 * sy),
+                    control2: CGPoint(x: -0.110 * sx, y: 7.519 * sy))
+        p.addLine(to: CGPoint(x: 7.079 * sx, y: 0.329 * sy))
+        p.closeSubpath()
+        return p
+    }
+}
+
+// MARK: - Right arrow icon (mini/arrow-right from Figma, 16.8x14.4 viewBox)
+
+struct ArrowRightShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 16.8008
+        let sy = rect.height / 14.3998
+        var p = Path()
+        p.move(to: CGPoint(x: 8.651 * sx, y: 0.276 * sy))
+        p.addCurve(to: CGPoint(x: 9.924 * sx, y: 0.251 * sy),
+                    control1: CGPoint(x: 8.996 * sx, y: -0.082 * sy),
+                    control2: CGPoint(x: 9.566 * sx, y: -0.093 * sy))
+        p.addLine(to: CGPoint(x: 16.524 * sx, y: 6.551 * sy))
+        p.addCurve(to: CGPoint(x: 16.801 * sx, y: 7.200 * sy),
+                    control1: CGPoint(x: 16.701 * sx, y: 6.720 * sy),
+                    control2: CGPoint(x: 16.801 * sx, y: 6.955 * sy))
+        p.addCurve(to: CGPoint(x: 16.524 * sx, y: 7.849 * sy),
+                    control1: CGPoint(x: 16.801 * sx, y: 7.445 * sy),
+                    control2: CGPoint(x: 16.701 * sx, y: 7.679 * sy))
+        p.addLine(to: CGPoint(x: 9.924 * sx, y: 14.148 * sy))
+        p.addCurve(to: CGPoint(x: 8.651 * sx, y: 14.124 * sy),
+                    control1: CGPoint(x: 9.566 * sx, y: 14.493 * sy),
+                    control2: CGPoint(x: 8.996 * sx, y: 14.482 * sy))
+        p.addCurve(to: CGPoint(x: 8.677 * sx, y: 12.852 * sy),
+                    control1: CGPoint(x: 8.307 * sx, y: 13.766 * sy),
+                    control2: CGPoint(x: 8.319 * sx, y: 13.196 * sy))
+        p.addLine(to: CGPoint(x: 13.666 * sx, y: 8.100 * sy))
+        p.addLine(to: CGPoint(x: 0.900 * sx, y: 8.100 * sy))
+        p.addCurve(to: CGPoint(x: 0, y: 7.200 * sy),
+                    control1: CGPoint(x: 0.403 * sx, y: 8.100 * sy),
+                    control2: CGPoint(x: 0, y: 7.697 * sy))
+        p.addCurve(to: CGPoint(x: 0.900 * sx, y: 6.300 * sy),
+                    control1: CGPoint(x: 0, y: 6.703 * sy),
+                    control2: CGPoint(x: 0.403 * sx, y: 6.300 * sy))
+        p.addLine(to: CGPoint(x: 13.666 * sx, y: 6.300 * sy))
+        p.addLine(to: CGPoint(x: 8.677 * sx, y: 1.549 * sy))
+        p.addCurve(to: CGPoint(x: 8.651 * sx, y: 0.276 * sy),
+                    control1: CGPoint(x: 8.319 * sx, y: 1.204 * sy),
+                    control2: CGPoint(x: 8.307 * sx, y: 0.635 * sy))
+        p.closeSubpath()
+        return p
+    }
+}
+
+// MARK: - Link icon (micro/link from Figma, 9x9 viewBox)
+
+struct LinkIconShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 8.99943
+        let sy = rect.height / 9.00009
+        var p = Path()
+        // Bottom-left chain link
+        p.move(to: CGPoint(x: 5.185 * sx, y: 3.019 * sy))
+        p.addCurve(to: CGPoint(x: 5.980 * sx, y: 3.019 * sy),
+                    control1: CGPoint(x: 5.405 * sx, y: 2.799 * sy),
+                    control2: CGPoint(x: 5.761 * sx, y: 2.799 * sy))
+        p.addCurve(to: CGPoint(x: 5.980 * sx, y: 6.732 * sy),
+                    control1: CGPoint(x: 7.006 * sx, y: 4.044 * sy),
+                    control2: CGPoint(x: 7.006 * sx, y: 5.706 * sy))
+        p.addLine(to: CGPoint(x: 4.480 * sx, y: 8.232 * sy))
+        p.addCurve(to: CGPoint(x: 0.768 * sx, y: 8.232 * sy),
+                    control1: CGPoint(x: 3.455 * sx, y: 9.256 * sy),
+                    control2: CGPoint(x: 1.793 * sx, y: 9.256 * sy))
+        p.addCurve(to: CGPoint(x: 0.434 * sx, y: 4.930 * sy),
+                    control1: CGPoint(x: -0.129 * sx, y: 7.334 * sy),
+                    control2: CGPoint(x: -0.240 * sx, y: 5.949 * sy))
+        p.addCurve(to: CGPoint(x: 1.213 * sx, y: 4.771 * sy),
+                    control1: CGPoint(x: 0.605 * sx, y: 4.671 * sy),
+                    control2: CGPoint(x: 0.954 * sx, y: 4.599 * sy))
+        p.addCurve(to: CGPoint(x: 1.372 * sx, y: 5.550 * sy),
+                    control1: CGPoint(x: 1.472 * sx, y: 4.942 * sy),
+                    control2: CGPoint(x: 1.543 * sx, y: 5.291 * sy))
+        p.addCurve(to: CGPoint(x: 1.564 * sx, y: 7.436 * sy),
+                    control1: CGPoint(x: 0.987 * sx, y: 6.132 * sy),
+                    control2: CGPoint(x: 1.052 * sx, y: 6.924 * sy))
+        p.addCurve(to: CGPoint(x: 3.685 * sx, y: 7.436 * sy),
+                    control1: CGPoint(x: 2.150 * sx, y: 8.021 * sy),
+                    control2: CGPoint(x: 3.100 * sx, y: 8.021 * sy))
+        p.addLine(to: CGPoint(x: 5.185 * sx, y: 5.936 * sy))
+        p.addCurve(to: CGPoint(x: 5.185 * sx, y: 3.815 * sy),
+                    control1: CGPoint(x: 5.771 * sx, y: 5.350 * sy),
+                    control2: CGPoint(x: 5.771 * sx, y: 4.400 * sy))
+        p.addCurve(to: CGPoint(x: 5.185 * sx, y: 3.019 * sy),
+                    control1: CGPoint(x: 4.966 * sx, y: 3.595 * sy),
+                    control2: CGPoint(x: 4.966 * sx, y: 3.238 * sy))
+        p.closeSubpath()
+        // Top-right chain link
+        p.move(to: CGPoint(x: 4.518 * sx, y: 0.769 * sy))
+        p.addCurve(to: CGPoint(x: 8.230 * sx, y: 0.769 * sy),
+                    control1: CGPoint(x: 5.544 * sx, y: -0.256 * sy),
+                    control2: CGPoint(x: 7.205 * sx, y: -0.256 * sy))
+        p.addCurve(to: CGPoint(x: 8.566 * sx, y: 4.070 * sy),
+                    control1: CGPoint(x: 9.128 * sx, y: 1.666 * sy),
+                    control2: CGPoint(x: 9.240 * sx, y: 3.051 * sy))
+        p.addCurve(to: CGPoint(x: 7.787 * sx, y: 4.230 * sy),
+                    control1: CGPoint(x: 8.395 * sx, y: 4.330 * sy),
+                    control2: CGPoint(x: 8.046 * sx, y: 4.401 * sy))
+        p.addCurve(to: CGPoint(x: 7.628 * sx, y: 3.450 * sy),
+                    control1: CGPoint(x: 7.528 * sx, y: 4.058 * sy),
+                    control2: CGPoint(x: 7.457 * sx, y: 3.709 * sy))
+        p.addCurve(to: CGPoint(x: 7.435 * sx, y: 1.565 * sy),
+                    control1: CGPoint(x: 8.012 * sx, y: 2.868 * sy),
+                    control2: CGPoint(x: 7.948 * sx, y: 2.077 * sy))
+        p.addCurve(to: CGPoint(x: 5.314 * sx, y: 1.565 * sy),
+                    control1: CGPoint(x: 6.850 * sx, y: 0.979 * sy),
+                    control2: CGPoint(x: 5.900 * sx, y: 0.979 * sy))
+        p.addLine(to: CGPoint(x: 3.814 * sx, y: 3.065 * sy))
+        p.addCurve(to: CGPoint(x: 3.814 * sx, y: 5.186 * sy),
+                    control1: CGPoint(x: 3.229 * sx, y: 3.650 * sy),
+                    control2: CGPoint(x: 3.229 * sx, y: 4.600 * sy))
+        p.addCurve(to: CGPoint(x: 3.814 * sx, y: 5.982 * sy),
+                    control1: CGPoint(x: 4.034 * sx, y: 5.405 * sy),
+                    control2: CGPoint(x: 4.034 * sx, y: 5.762 * sy))
+        p.addCurve(to: CGPoint(x: 3.018 * sx, y: 5.982 * sy),
+                    control1: CGPoint(x: 3.595 * sx, y: 6.201 * sy),
+                    control2: CGPoint(x: 3.238 * sx, y: 6.201 * sy))
+        p.addCurve(to: CGPoint(x: 3.018 * sx, y: 2.269 * sy),
+                    control1: CGPoint(x: 1.993 * sx, y: 4.956 * sy),
+                    control2: CGPoint(x: 1.993 * sx, y: 3.294 * sy))
+        p.addLine(to: CGPoint(x: 4.518 * sx, y: 0.769 * sy))
+        p.closeSubpath()
+        return p
+    }
+}
+
+// MARK: - Top-rounded rectangle shape
+
+struct TopRoundedRectangle: Shape {
+    var radius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        let r = min(radius, min(rect.width, rect.height) / 2)
+        var path = Path()
+        path.move(to: CGPoint(x: 0, y: rect.maxY))
+        path.addLine(to: CGPoint(x: 0, y: r))
+        path.addArc(
+            center: CGPoint(x: r, y: r),
+            radius: r,
+            startAngle: .degrees(180),
+            endAngle: .degrees(270),
+            clockwise: false
+        )
+        path.addLine(to: CGPoint(x: rect.maxX - r, y: 0))
+        path.addArc(
+            center: CGPoint(x: rect.maxX - r, y: r),
+            radius: r,
+            startAngle: .degrees(270),
+            endAngle: .degrees(0),
+            clockwise: false
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.closeSubpath()
+        return path
+    }
+}
+
+// MARK: - Card background shape with bottom notch
+
+struct CardBackgroundShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let sx = rect.width / 354
+        let sy = rect.height / 172
+        var p = Path()
+        p.move(to: CGPoint(x: 0, y: 19*sy))
+        p.addCurve(to: CGPoint(x: 19*sx, y: 0), control1: CGPoint(x: 0, y: 8.507*sy), control2: CGPoint(x: 8.507*sx, y: 0))
+        p.addLine(to: CGPoint(x: 335*sx, y: 0))
+        p.addCurve(to: CGPoint(x: 354*sx, y: 19*sy), control1: CGPoint(x: 345.493*sx, y: 0), control2: CGPoint(x: 354*sx, y: 8.507*sy))
+        p.addLine(to: CGPoint(x: 354*sx, y: 153*sy))
+        p.addCurve(to: CGPoint(x: 335*sx, y: 172*sy), control1: CGPoint(x: 354*sx, y: 163.493*sy), control2: CGPoint(x: 345.493*sx, y: 172*sy))
+        p.addLine(to: CGPoint(x: 251.269*sx, y: 172*sy))
+        p.addCurve(to: CGPoint(x: 238.983*sx, y: 159.714*sy), control1: CGPoint(x: 244.484*sx, y: 172*sy), control2: CGPoint(x: 238.983*sx, y: 166.5*sy))
+        p.addCurve(to: CGPoint(x: 226.697*sx, y: 147.429*sy), control1: CGPoint(x: 238.983*sx, y: 152.929*sy), control2: CGPoint(x: 233.483*sx, y: 147.429*sy))
+        p.addLine(to: CGPoint(x: 127.303*sx, y: 147.429*sy))
+        p.addCurve(to: CGPoint(x: 115.017*sx, y: 159.714*sy), control1: CGPoint(x: 120.517*sx, y: 147.429*sy), control2: CGPoint(x: 115.017*sx, y: 152.929*sy))
+        p.addCurve(to: CGPoint(x: 102.731*sx, y: 172*sy), control1: CGPoint(x: 115.017*sx, y: 166.5*sy), control2: CGPoint(x: 109.516*sx, y: 172*sy))
+        p.addLine(to: CGPoint(x: 19*sx, y: 172*sy))
+        p.addCurve(to: CGPoint(x: 0, y: 153*sy), control1: CGPoint(x: 8.507*sx, y: 172*sy), control2: CGPoint(x: 0, y: 163.493*sy))
+        p.closeSubpath()
+        return p
+    }
+}

@@ -9,10 +9,9 @@
 
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { BlockNumber, CheckpointNumber } from "@aztec/foundation/branded-types"
 import { computeL2ToL1MembershipWitness } from "@aztec/stdlib/messaging"
+import { TxHash } from "@aztec/stdlib/tx"
 import { L1TokenPortalManager } from "@aztec/aztec.js/ethereum"
-import { RollupContract } from "@aztec/ethereum/contracts/rollup"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
@@ -57,6 +56,8 @@ export interface WithdrawParams {
   recipient: `0x${string}`
   /** L2 bridge contract address */
   l2BridgeAddress: AztecAddress
+  /** L2 claim transaction hash (needed for membership witness computation) */
+  l2TxHash: string
 }
 
 /**
@@ -149,18 +150,12 @@ export class L1Withdrawer {
     // Step 1: Wait for the block to be proven
     await this.waitForProvenBlock(params.blockNumber)
 
-    // Step 2: Get epoch number for the checkpoint containing this block
-    // Create an ExtendedViemWalletClient for @aztec/ethereum contracts
+    // Step 2: Create L1 client for portal operations
     const extendedClient = createExtendedL1Client(
       [this.config.l1RpcUrl],
       this.config.relayerPrivateKey,
       this.config.l1Chain,
     )
-
-    const rollup = new RollupContract(extendedClient, this.config.rollupAddress)
-    const checkpoint = CheckpointNumber.fromBlockNumber(BlockNumber(params.blockNumber))
-    const epoch = await rollup.getEpochNumberForCheckpoint(checkpoint)
-    this.logger.info(`  Epoch: ${epoch}`)
 
     // Step 3: Compute the L2→L1 message leaf
     const portalManager = new L1TokenPortalManager(
@@ -180,22 +175,22 @@ export class L1Withdrawer {
     )
     this.logger.info(`  Message leaf: ${leaf.toString()}`)
 
-    // Step 4: Compute membership witness
-    const witness = await computeL2ToL1MembershipWitness(this.aztecNode, epoch, leaf)
+    // Step 4: Compute membership witness using txHash
+    const txHash = TxHash.fromString(params.l2TxHash)
+    const witness = await computeL2ToL1MembershipWitness(this.aztecNode, leaf, txHash)
     if (!witness) {
       throw new Error(
-        `L2→L1 message not found in epoch ${epoch}. ` +
-          `Leaf: ${leaf.toString()}, Block: ${params.blockNumber}`,
+        `L2→L1 message not found. ` +
+          `Leaf: ${leaf.toString()}, TxHash: ${params.l2TxHash}, Block: ${params.blockNumber}`,
       )
     }
-    this.logger.info(`  Leaf index: ${witness.leafIndex}`)
+    this.logger.info(`  Leaf index: ${witness.leafIndex}, Epoch: ${witness.epochNumber}`)
 
     // Step 5: Call portal.withdraw() via L1TokenPortalManager
-    // withdrawFunds(amount, recipient, epochNumber, messageIndex, siblingPath)
     await portalManager.withdrawFunds(
       params.amount,
       EthAddress.fromString(params.recipient),
-      epoch,
+      witness.epochNumber,
       witness.leafIndex,
       witness.siblingPath,
     )

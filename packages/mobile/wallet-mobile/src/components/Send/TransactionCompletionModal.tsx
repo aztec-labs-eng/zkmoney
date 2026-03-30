@@ -17,7 +17,7 @@ import {
   getEstTime,
 } from "@obsidion/front-core"
 import { Visibility, QueueStatus } from "@obsidion/sdk"
-import { provingProgress } from "@aztec/foundation/proving-progress"
+import { provingProgress } from "@aztec/pxe/proving-progress"
 import { ProvingProgressToast } from "../ui/ProvingProgressToast"
 
 interface TransactionSummaryModalProps {

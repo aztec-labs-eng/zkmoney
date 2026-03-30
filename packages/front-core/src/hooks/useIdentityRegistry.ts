@@ -55,7 +55,7 @@ export const useIdentityRegistry = () => {
   const transactionService = TransactionService.getInstance()
 
   // Use refs to store proofs to avoid state update issues
-  const proofsRef = useRef<ProofResult>()
+  const proofsRef = useRef<ProofResult | undefined>(undefined)
 
   // Check if the user already has a zkID when component loads and validate against on-chain state
   useEffect(() => {
@@ -66,7 +66,7 @@ export const useIdentityRegistry = () => {
 
   useEffect(() => {
     const initIdentityRegistryService = async () => {
-      console.log("initIdentityRegistryService", obsidionWallet, obsidionAccount)
+      // console.log("initIdentityRegistryService", obsidionWallet, obsidionAccount)
       if (!obsidionWallet) return
 
       try {
@@ -89,7 +89,7 @@ export const useIdentityRegistry = () => {
         console.error("Failed to initialize identity registry service", error)
       }
     }
-    initIdentityRegistryService()
+    // initIdentityRegistryService()
   }, [obsidionWallet])
 
   const initZKPassport = useCallback(async () => {
@@ -103,7 +103,7 @@ export const useIdentityRegistry = () => {
       const zkPassport = new ZKPassport()
       const serviceScope = "obsidion-wallet-personhood"
       const queryBuilder = await zkPassport.request({
-        name: "Obsidion Wallet",
+        name: "zkMoney",
         logo: getWalletLogoUrl(),
         purpose: "Prove your personhood",
         scope: serviceScope,
@@ -254,7 +254,7 @@ export const useIdentityRegistry = () => {
               (!identityRegistryService ? "Identity registry service not found. " : "") +
               (!contractProofData ? "Contract proof data not found. " : "") +
               (!obsidionAccount ? "Kernel account not found. " : "") +
-              (!obsidionWallet ? "Obsidion wallet not found. " : ""),
+              (!obsidionWallet ? "zkMoney wallet not found. " : ""),
           )
           setIsAddingZkID(false)
           return false

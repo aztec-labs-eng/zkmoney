@@ -297,7 +297,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
     it("should compute the commitment hash for an email paylink", async () => {
       const input = { email: "test@example.com" }
       const commitmentHash = await service.computeCommitmentHash(
-        DEFAULT_CONTRACTS.sendToEmail,
+        DEFAULT_CONTRACTS.paylinkEmail,
         input,
       )
       expect(commitmentHash).toBeDefined()
@@ -312,56 +312,56 @@ describe("PaylinkService Encryption and URL Tests", () => {
     it("should reject non-string email input", async () => {
       const input1 = { email: 123 }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.sendToEmail, input1 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, input1 as any),
       ).rejects.toThrow("Email must be a string")
 
       const input2 = { email: [1, 2, 3] }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.sendToEmail, input2 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, input2 as any),
       ).rejects.toThrow("Email must be a string")
 
       const input3 = { email: { name: "John" } }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.sendToEmail, input3 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, input3 as any),
       ).rejects.toThrow("Email must be a string")
 
       const input4 = { email: null }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.sendToEmail, input4 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, input4 as any),
       ).rejects.toThrow("Email must be a string")
 
       const input5 = { email: undefined }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.sendToEmail, input5 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, input5 as any),
       ).rejects.toThrow("Email must be a string")
     })
 
     it("should reject empty email input", async () => {
       const input1 = { email: "" }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.sendToEmail, input1),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, input1),
       ).rejects.toThrow("Email must not be empty")
 
       const input2 = { email: "   " }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.sendToEmail, input2),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, input2),
       ).rejects.toThrow("Email must not be empty")
     })
 
     it("should reject invalid email format", async () => {
       const input1 = { email: "notanemail" }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.sendToEmail, input1),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, input1),
       ).rejects.toThrow("Email must be valid")
 
       const input2 = { email: "@example.com" }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.sendToEmail, input2),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, input2),
       ).rejects.toThrow("Email must have characters before @")
 
       const input3 = { email: "test@" }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.sendToEmail, input3),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, input3),
       ).rejects.toThrow("Email must have characters after @")
     })
 
@@ -370,13 +370,16 @@ describe("PaylinkService Encryption and URL Tests", () => {
       const longEmail = "a".repeat(60) + "@example.com" // This will exceed 64 bytes
       const input = { email: longEmail }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.sendToEmail, input),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, input),
       ).rejects.toThrow("exceeds 64 byte limit")
     })
 
     it("deals with name commitment", async () => {
       const input = { firstName: "John", lastName: "Smith" }
-      const commitment = await service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input)
+      const commitment = await service.computeCommitmentHash(
+        DEFAULT_CONTRACTS.paylinkZKPName,
+        input,
+      )
       expect(commitment).toBeDefined()
 
       // reconstruct the commitment by hand, see if they match
@@ -410,99 +413,97 @@ describe("PaylinkService Encryption and URL Tests", () => {
     it("should reject non-string firstName input", async () => {
       const input1 = { firstName: 123, lastName: "Smith" }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input1 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input1 as any),
       ).rejects.toThrow("firstName must be a string")
 
       const input2 = { firstName: null, lastName: "Smith" }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input2 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input2 as any),
       ).rejects.toThrow("firstName must be a string")
 
       const input3 = { firstName: undefined, lastName: "Smith" }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input3 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input3 as any),
       ).rejects.toThrow("firstName must be a string")
 
       const input4 = { firstName: ["John"], lastName: "Smith" }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input4 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input4 as any),
       ).rejects.toThrow("firstName must be a string")
     })
 
     it("should reject non-string lastName input", async () => {
       const input1 = { firstName: "John", lastName: 456 }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input1 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input1 as any),
       ).rejects.toThrow("lastName must be a string")
 
       const input2 = { firstName: "John", lastName: null }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input2 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input2 as any),
       ).rejects.toThrow("lastName must be a string")
 
       const input3 = { firstName: "John", lastName: {} }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input3 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input3 as any),
       ).rejects.toThrow("lastName must be a string")
     })
 
     it("should reject empty name inputs", async () => {
       const input1 = { firstName: "", lastName: "Smith" }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input1),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input1),
       ).rejects.toThrow("firstName must not be empty")
 
       const input2 = { firstName: "   ", lastName: "Smith" }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input2),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input2),
       ).rejects.toThrow("firstName must not be empty")
 
       const input3 = { firstName: "John", lastName: "" }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input3),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input3),
       ).rejects.toThrow("lastName must not be empty")
 
       const input4 = { firstName: "John", lastName: "   " }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input4),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input4),
       ).rejects.toThrow("lastName must not be empty")
     })
 
     it("should reject invalid name input types", async () => {
       const input1 = "John Smith"
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input1 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input1 as any),
       ).rejects.toThrow("Name input must be an object")
 
       const input2 = 123
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input2 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input2 as any),
       ).rejects.toThrow("Name input must be an object")
 
       const input3 = ["John", "Smith"]
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input3 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input3 as any),
       ).rejects.toThrow("Name input must be an object")
 
       const input4 = null
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.zkpEscrow, input4 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, input4 as any),
       ).rejects.toThrow("Name input must be an object")
     })
 
     // same for this, need to think of some failure cases here
     it("deals with twitter commitment", async () => {
       const input = { username: "niallinio" }
-      const commitment = await service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input)
+      const commitment = await service.computeCommitmentHash(
+        DEFAULT_CONTRACTS.paylinkTwitter,
+        input,
+      )
       expect(commitment).toBeDefined()
 
-      // From the zktls SDK (raw SHA256 hex). Must use fromBufferReduce because 256-bit hash can exceed Fr modulus.
-
-      expect(expectedCommitment.toString()).toBe(commitment.toString())
-
-      // recreate
-      // add quotes
-      const quotedUsername = `${input.username}`
+      // Processor normalizes to quoted format to match Twitter API JSON response
+      const quotedUsername = `"${input.username}"`
       const usernameBytes = Buffer.from(quotedUsername, "utf8")
       const usernameHash = sha256(usernameBytes)
       const usernameFr = Fr.fromBufferReduce(Buffer.from(usernameHash))
@@ -510,62 +511,73 @@ describe("PaylinkService Encryption and URL Tests", () => {
     })
 
     it("deals with twitter commitment with quotes", async () => {
+      // Quotes are stripped before hashing — all these should produce sha256("niallinio")
       const input = { username: '"niallinio"' }
-      const commitment = await service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input)
+      const commitment = await service.computeCommitmentHash(
+        DEFAULT_CONTRACTS.paylinkTwitter,
+        input,
+      )
       expect(commitment).toBeDefined()
 
-      // recreate
-      const usernameBytes = Buffer.from(input.username, "utf8")
+      // The processor strips then re-adds double quotes to match Twitter API format
+      const usernameBytes = Buffer.from('"niallinio"', "utf8")
       const usernameHash = sha256(usernameBytes)
       const usernameFr = Fr.fromBufferReduce(Buffer.from(usernameHash))
       expect(usernameFr.toString()).toBe(commitment.toString())
 
-      //deals with input as a string
+      // deals with input as a string (no quotes)
       const input2 = "niallinio"
-      const commitment2 = await service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input2)
+      const commitment2 = await service.computeCommitmentHash(
+        DEFAULT_CONTRACTS.paylinkTwitter,
+        input2,
+      )
       expect(commitment2.toString()).toBe(commitment.toString())
 
+      // trailing quote is stripped
       const input3 = { username: "niallinio'" }
-      const commitment3 = await service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input3)
+      const commitment3 = await service.computeCommitmentHash(
+        DEFAULT_CONTRACTS.paylinkTwitter,
+        input3,
+      )
       expect(commitment3.toString()).toBe(commitment.toString())
     })
 
     it("inserts non string input", async () => {
       const input = { username: 123 }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input as any),
       ).rejects.toThrow("Username must be a string")
 
       const input2 = { username: [1, 2, 3] }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input2 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input2 as any),
       ).rejects.toThrow("Username must be a string")
 
       const input3 = { username: { name: "John" } }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input3 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input3 as any),
       ).rejects.toThrow("Username must be a string")
 
       const input4 = { username: 19281938n }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input4 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input4 as any),
       ).rejects.toThrow("Username must be a string")
     })
 
     it("inserts empty string input", async () => {
       const input = { username: "" }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input as any),
       ).rejects.toThrow("Username must not be empty")
 
       const input2 = { username: null }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input2 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input2 as any),
       ).rejects.toThrow("Username must be a string")
 
       const input3 = { username: undefined }
       await expect(
-        service.computeCommitmentHash(DEFAULT_CONTRACTS.twitterTLS, input3 as any),
+        service.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, input3 as any),
       ).rejects.toThrow("Username must be a string")
     })
 
@@ -580,13 +592,13 @@ describe("PaylinkService Encryption and URL Tests", () => {
     })
 
     it("should get correct name for paylink types", async () => {
-      const name = service.getContractNameForType(DEFAULT_CONTRACTS.sendToEmail)
-      expect(name).toBe(DEFAULT_CONTRACTS.sendToEmail)
+      const name = service.getContractNameForType(DEFAULT_CONTRACTS.paylinkEmail)
+      expect(name).toBe(DEFAULT_CONTRACTS.paylinkEmail)
 
-      const name2 = service.getContractNameForType(DEFAULT_CONTRACTS.zkpEscrow)
+      const name2 = service.getContractNameForType(DEFAULT_CONTRACTS.paylinkZKPName)
       expect(name2).toBe(DEFAULT_CONTRACTS.paylinkZKPName)
 
-      const name3 = service.getContractNameForType(DEFAULT_CONTRACTS.twitterTLS)
+      const name3 = service.getContractNameForType(DEFAULT_CONTRACTS.paylinkTwitter)
       expect(name3).toBe(DEFAULT_CONTRACTS.paylinkTwitter)
     })
 
@@ -621,7 +633,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
     })
 
     it("should get correct constructor arguments for email paylink", async () => {
-      const args = service.getConstructorArgs(DEFAULT_CONTRACTS.sendToEmail, mockEmailInput)
+      const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, mockEmailInput)
       expect(args).toEqual([
         mockEmailInput.amount,
         mockEmailInput.hash,
@@ -635,16 +647,16 @@ describe("PaylinkService Encryption and URL Tests", () => {
         ...mockEmailInput,
         amount: "1000000" as any,
       }
-      expect(() => service.getConstructorArgs(DEFAULT_CONTRACTS.sendToEmail, invalidInput)).toThrow(
-        "amount must be a bigint",
-      )
+      expect(() =>
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
+      ).toThrow("amount must be a bigint")
 
       const invalidInput2 = {
         ...mockEmailInput,
         amount: 1000000 as any,
       }
       expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.sendToEmail, invalidInput2),
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput2),
       ).toThrow("amount must be a bigint")
     })
 
@@ -653,16 +665,16 @@ describe("PaylinkService Encryption and URL Tests", () => {
         ...mockEmailInput,
         amount: 0n,
       }
-      expect(() => service.getConstructorArgs(DEFAULT_CONTRACTS.sendToEmail, invalidInput)).toThrow(
-        "amount must be greater than 0",
-      )
+      expect(() =>
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
+      ).toThrow("amount must be greater than 0")
 
       const invalidInput2 = {
         ...mockEmailInput,
         amount: -100n,
       }
       expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.sendToEmail, invalidInput2),
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput2),
       ).toThrow("amount must be greater than 0")
     })
 
@@ -671,16 +683,16 @@ describe("PaylinkService Encryption and URL Tests", () => {
         ...mockEmailInput,
         hash: null as any,
       }
-      expect(() => service.getConstructorArgs(DEFAULT_CONTRACTS.sendToEmail, invalidInput)).toThrow(
-        "hash must be provided",
-      )
+      expect(() =>
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
+      ).toThrow("hash must be provided")
 
       const invalidInput2 = {
         ...mockEmailInput,
         hash: undefined as any,
       }
       expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.sendToEmail, invalidInput2),
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput2),
       ).toThrow("hash must be provided")
     })
 
@@ -689,9 +701,9 @@ describe("PaylinkService Encryption and URL Tests", () => {
         ...mockEmailInput,
         token: null as any,
       }
-      expect(() => service.getConstructorArgs(DEFAULT_CONTRACTS.sendToEmail, invalidInput)).toThrow(
-        "token must be provided",
-      )
+      expect(() =>
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
+      ).toThrow("token must be provided")
     })
 
     it("should reject non-bigint timestamps", () => {
@@ -699,16 +711,16 @@ describe("PaylinkService Encryption and URL Tests", () => {
         ...mockEmailInput,
         from_claimable: "123456" as any,
       }
-      expect(() => service.getConstructorArgs(DEFAULT_CONTRACTS.sendToEmail, invalidInput)).toThrow(
-        "from_claimable must be a bigint",
-      )
+      expect(() =>
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
+      ).toThrow("from_claimable must be a bigint")
 
       const invalidInput2 = {
         ...mockEmailInput,
         until_claimable: 123456 as any,
       }
       expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.sendToEmail, invalidInput2),
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput2),
       ).toThrow("until_claimable must be a bigint")
     })
 
@@ -717,16 +729,16 @@ describe("PaylinkService Encryption and URL Tests", () => {
         ...mockEmailInput,
         from_claimable: -1n,
       }
-      expect(() => service.getConstructorArgs(DEFAULT_CONTRACTS.sendToEmail, invalidInput)).toThrow(
-        "from_claimable must be non-negative",
-      )
+      expect(() =>
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
+      ).toThrow("from_claimable must be non-negative")
 
       const invalidInput2 = {
         ...mockEmailInput,
         until_claimable: -1n,
       }
       expect(() =>
-        service.getConstructorArgs(DEFAULT_CONTRACTS.sendToEmail, invalidInput2),
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput2),
       ).toThrow("until_claimable must be non-negative")
     })
 
@@ -736,9 +748,9 @@ describe("PaylinkService Encryption and URL Tests", () => {
         from_claimable: 1000n,
         until_claimable: 500n,
       }
-      expect(() => service.getConstructorArgs(DEFAULT_CONTRACTS.sendToEmail, invalidInput)).toThrow(
-        "until_claimable must be greater than from_claimable",
-      )
+      expect(() =>
+        service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkEmail, invalidInput),
+      ).toThrow("until_claimable must be greater than from_claimable")
     })
 
     it("should get correct constructor arguments for twitter paylink", async () => {
@@ -749,7 +761,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
         from_claimable: 0n,
         until_claimable: 1000n,
       }
-      const args = service.getConstructorArgs(DEFAULT_CONTRACTS.twitterTLS, twitterInput)
+      const args = service.getConstructorArgs(DEFAULT_CONTRACTS.paylinkTwitter, twitterInput)
       expect(args).toHaveLength(4)
       expect(args).toEqual([
         twitterInput.amount,

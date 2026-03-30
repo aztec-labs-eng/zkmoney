@@ -17,7 +17,8 @@
     "./client/bundle": "./dest/entrypoints/client/bundle/index.js",
     "./simulator": "./dest/contract_function_simulator/index.js",
     "./config": "./dest/config/index.js",
-    "./storage/note_store": "./dest/storage/note_store/index.js"
+    "./storage/note_store": "./dest/storage/note_store/index.js",
+    "./proving-progress": "./dest/proving-progress/index.js"
   },
   "bin": "./dest/bin/index.js",
   "scripts": {
@@ -72,18 +73,18 @@
     ]
   },
   "dependencies": {
-    "@aztec/aztec.js": "v4.1.0-nightly.20260316",
-    "@aztec/bb-prover": "v4.1.0-nightly.20260316",
-    "@aztec/constants": "v4.1.0-nightly.20260316",
-    "@aztec/ethereum": "v4.1.0-nightly.20260316",
-    "@aztec/foundation": "v4.1.0-nightly.20260316",
-    "@aztec/key-store": "v4.1.0-nightly.20260316",
-    "@aztec/kv-store": "v4.1.0-nightly.20260316",
-    "@aztec/noir-protocol-circuits-types": "v4.1.0-nightly.20260316",
-    "@aztec/noir-types": "v4.1.0-nightly.20260316",
-    "@aztec/protocol-contracts": "v4.1.0-nightly.20260316",
-    "@aztec/simulator": "v4.1.0-nightly.20260316",
-    "@aztec/stdlib": "v4.1.0-nightly.20260316",
+    "@aztec/aztec.js": "v4.1.0-rc.4",
+    "@aztec/bb-prover": "v4.1.0-rc.4",
+    "@aztec/constants": "v4.1.0-rc.4",
+    "@aztec/ethereum": "v4.1.0-rc.4",
+    "@aztec/foundation": "v4.1.0-rc.4",
+    "@aztec/key-store": "v4.1.0-rc.4",
+    "@aztec/kv-store": "v4.1.0-rc.4",
+    "@aztec/noir-protocol-circuits-types": "v4.1.0-rc.4",
+    "@aztec/noir-types": "v4.1.0-rc.4",
+    "@aztec/protocol-contracts": "v4.1.0-rc.4",
+    "@aztec/simulator": "v4.1.0-rc.4",
+    "@aztec/stdlib": "v4.1.0-rc.4",
     "koa": "^2.16.1",
     "koa-router": "^13.1.1",
     "lodash.omit": "^4.5.0",
@@ -92,8 +93,8 @@
     "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {
-    "@aztec/merkle-tree": "v4.1.0-nightly.20260316",
-    "@aztec/noir-test-contracts.js": "v4.1.0-nightly.20260316",
+    "@aztec/merkle-tree": "v4.1.0-rc.4",
+    "@aztec/noir-test-contracts.js": "v4.1.0-rc.4",
     "@jest/globals": "^30.0.0",
     "@types/jest": "^30.0.0",
     "@types/lodash.omit": "^4.5.7",

@@ -1,6 +1,6 @@
 import { ContractName } from "./types.js"
 
-export const CONTRACT_SERVICE_VERSION = "0.8.0"
+export const CONTRACT_SERVICE_VERSION = "0.9.0"
 export const networks = ["testnet", "sandbox"]
 
 export const DEFAULT_CONTRACTS = {
@@ -16,7 +16,6 @@ export const DEFAULT_CONTRACTS = {
   WETH: "WETH",
   DAI: "DAI",
   USDC: "USDC",
-  sendToEmail: "sendToEmail",
   sponsorFPC: "sponsorFPC",
   fpcContract: "fpcContract",
   fpcUSDContract: "fpcUSDContract",
@@ -40,7 +39,6 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.emailRegistry,
   DEFAULT_CONTRACTS.identityRegistry,
   DEFAULT_CONTRACTS.WETH,
-  DEFAULT_CONTRACTS.sendToEmail,
   DEFAULT_CONTRACTS.DAI,
   DEFAULT_CONTRACTS.USDC,
   DEFAULT_CONTRACTS.sponsorFPC,

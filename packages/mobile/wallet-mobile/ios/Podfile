@@ -69,39 +69,37 @@ end
 
 target 'walletmobile' do
   use_expo_modules!
-  
+
+  if ENV['EXPO_USE_COMMUNITY_AUTOLINKING'] == '1'
+    config_command = ['node', '-e', "process.argv=['', '', 'config'];require('@react-native-community/cli').run()"];
+  else
+    config_command = [
+      'node',
+      '--no-warnings',
+      '--eval',
+      'require(\'expo/bin/autolinking\')',
+      'expo-modules-autolinking',
+      'react-native-config',
+      '--json',
+      '--platform',
+      'ios'
+    ]
+  end
+
+  config = use_native_modules!(config_command)
+
   use_react_native!(
-    :path => '../node_modules/react-native',
+    :path => config[:reactNativePath],
     :hermes_enabled => true,
     :fabric_enabled => true,
     :app_path => "#{Pod::Config.instance.installation_root}/.."
   )
 
-  # Add our custom pods manually
-  pod 'NitroModules', :path => '../../aztec/bb-rn.js/node_modules/react-native-nitro-modules'
+  # Custom workspace pods — not discoverable by autolinking (pnpm workspace packages)
   pod 'bb-rn', :path => '../../aztec/bb-rn.js'
   pod 'acvm-rn', :path => '../../noir/acvm_rn_js'
   pod 'noirc-abi-rn', :path => '../../noir/noirc_abi_rn'
-  # Secure Keys module - MSK storage via JSI
   pod 'react-native-keys', :path => '../../obsidion/react-native-keys'
-  # Passkey authentication via iOS AuthenticationServices
-  pod 'react-native-passkey', :path => '../node_modules/react-native-passkey'
-  
-  # Explicitly add native modules for pnpm monorepo compatibility
-  pod 'RNCAsyncStorage', :path => '../node_modules/@react-native-async-storage/async-storage'
-  pod 'react-native-netinfo', :path => '../node_modules/@react-native-community/netinfo'
-  pod 'RNReanimated', :path => '../node_modules/react-native-reanimated'
-  pod 'react-native-get-random-values', :path => '../node_modules/react-native-get-random-values'
-  pod 'op-sqlite', :path => '../node_modules/@op-engineering/op-sqlite'
-  pod 'RNFS', :path => '../node_modules/react-native-fs'
-  pod 'react-native-quick-crypto', :path => '../node_modules/react-native-quick-crypto'
-  
-  # New modules added for expo-router and new UI
-  pod 'RNGestureHandler', :path => '../node_modules/react-native-gesture-handler'
-  pod 'RNScreens', :path => '../node_modules/react-native-screens'
-  pod 'react-native-safe-area-context', :path => '../node_modules/react-native-safe-area-context'
-  pod 'RNSVG', :path => '../node_modules/react-native-svg'
-  pod 'RNVectorIcons', :path => '../node_modules/react-native-vector-icons'
 
   post_install do |installer|
     react_native_post_install(
@@ -247,6 +245,10 @@ target 'walletmobile' do
       end
     end
     
+    # Fix fmt consteval errors with Xcode 26.4+ clang
+    # Patch applied manually to ios/Pods/fmt/include/fmt/base.h after pod install
+    # See troubleshooting in maestro/MAESTRO.md
+
     # Set deployment target and Swift version for all pods
     installer.pods_project.targets.each do |target|
       target.build_configurations.each do |config|
@@ -274,10 +276,16 @@ target 'walletmobile' do
 
         # Disable explicit modules to fix sccache issues
         config.build_settings['CLANG_ENABLE_EXPLICIT_MODULES'] = 'NO'
-        
+
         # Clear any compiler launcher settings
         config.build_settings.delete('C_COMPILER_LAUNCHER')
         config.build_settings.delete('CXX_COMPILER_LAUNCHER')
+
+        # Force Apple clang to bypass Xcode 26 auto-sccache wrapping
+        apple_clang = `xcrun -find clang`.strip
+        apple_clangxx = `xcrun -find clang++`.strip
+        config.build_settings['CC'] = apple_clang
+        config.build_settings['CXX'] = apple_clangxx
         
         # Ensure all .mm files are compiled as Objective-C++
         config.build_settings['GCC_INPUT_FILETYPE'] = 'automatic'

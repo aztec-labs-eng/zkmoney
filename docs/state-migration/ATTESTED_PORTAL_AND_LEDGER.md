@@ -2,8 +2,12 @@
 
 Last updated: 2026-03-13
 
-> **Status**: This document is the unified reference for the Obsidion Portal L1/L2 contract suite,
-> the Attested Ledger (provenance system), paylink escrow provenance, and rollup migration strategy.
+> **Status**: **SUPERSEDED** — The attested portal/ledger system described in this document has been
+> removed. See `ATTESTED_LEDGER_REMOVAL_PLAN.md` for details. The Nitro enclave co-signing approach
+> (V3) replaces it; Nitro contract integration is separate future work.
+
+> ~~This document is the unified reference for the Obsidion Portal L1/L2 contract suite,
+> the Attested Ledger (provenance system), paylink escrow provenance, and rollup migration strategy.~~
 > It supersedes `DESIGN_DOCUMENT_V3.md`, `TOKEN_MIIGRATION.md`, `ATTESTED_LEDGER.md`,
 > `PAYLINK_ATTESTED_LEDGER.md`, `PAYLINK_MIGRATION.md`, and all earlier design drafts
 > (`LOCAL_LEDGER_V2.md`, `IMPLEMENTATION_PLAN.md`, `RECEIPT_FLOW.md`, `REORG_HANDLING.md`). All

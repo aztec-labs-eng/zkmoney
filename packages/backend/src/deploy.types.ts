@@ -88,8 +88,9 @@ export interface DeployOptions {
     USDC?: string
     DAI?: string
     WETH?: string
-    tokenDripper?: string
   }
+  /** Override the computed SponsoredFPC address for bootstrapping (e.g. Aztec team's announced address) */
+  sponsoredFpcAddress?: string
   /** Deploy local test tokens (default: false) */
   deployLocalTokens?: boolean
 

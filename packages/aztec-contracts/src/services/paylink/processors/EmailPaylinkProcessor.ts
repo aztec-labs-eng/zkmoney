@@ -49,14 +49,14 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
   }
 
   /**
-   * Get the sendToEmail contract name
+   * Get the paylinkEmail contract name
    */
   getContractName(): ContractName {
-    return DEFAULT_CONTRACTS.sendToEmail
+    return DEFAULT_CONTRACTS.paylinkEmail
   }
 
   /**
-   * Get constructor arguments for sendToEmail contract
+   * Get constructor arguments for paylinkEmail contract
    * Includes registry_address for email verification
    */
   getConstructorArgs(args: PaylinkConstructorArgs): unknown[] {

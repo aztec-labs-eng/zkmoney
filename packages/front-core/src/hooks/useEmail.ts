@@ -97,7 +97,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         console.log("Error initializing email registry service", error)
       }
     }
-    initEmailService()
+    // initEmailService()
   }, [obsidionWallet, obsidionAccount, registryUrl, googleClientId])
 
   // periodical check if jwik isn't expired and update jwk if expired
@@ -801,7 +801,7 @@ export const useAutoEmailLookup = (
   const [lookupResult, setLookupResult] = useState<EmailLookupResult | null>(null)
   const [lookupError, setLookupError] = useState<string | null>(null)
   const { autoLookupEmailAddress } = useEmail(registryUrl, googleClientId)
-  const debouncedLookupRef = useRef<ReturnType<typeof debounce>>()
+  const debouncedLookupRef = useRef<ReturnType<typeof debounce> | null>(null)
 
   // Reset states when email changes
   useEffect(() => {

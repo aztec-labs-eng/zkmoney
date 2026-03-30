@@ -21,7 +21,6 @@ import {
 } from "../../utils"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
-import { createMockAttestedLedger } from "../../utils/mockAttestedLedger.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
   ContractService,
@@ -76,7 +75,7 @@ describe("PaylinkZKPName: happy path", () => {
     contractService = _contractService
     node = _wallet.node
 
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC", createMockAttestedLedger())
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
     const bridge = await bridgeService.deployBridge(
@@ -113,22 +112,18 @@ describe("PaylinkZKPName: happy path", () => {
 
     await wallet.setAccounts([senderAccount])
 
-    const mockLedger = createMockAttestedLedger()
-
     paylinkService = new PaylinkService(
       wallet,
       senderAccount,
       tokenService,
       contractService,
-      undefined,
-      mockLedger,
     )
 
     // Receiver PXE
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC", createMockAttestedLedger())
+    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,
@@ -140,8 +135,6 @@ describe("PaylinkZKPName: happy path", () => {
       recipientAccount,
       receiverTokenService,
       contractService,
-      undefined,
-      mockLedger,
     )
 
     const dripTx = await bridgeService.dripToken("1000", {
@@ -185,7 +178,7 @@ describe("PaylinkZKPName: happy path", () => {
     expect(isClaimed).toBe(false)
 
     // Claim
-    const balanceBefore = await receiverTokenService.getPrivateBalance(recipientAccount)
+    const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
     const { proof } = await bundleNameProofFromFixture()
     const claimResult = await receiverPaylinkService.claimPaylink(
@@ -197,7 +190,7 @@ describe("PaylinkZKPName: happy path", () => {
     await claimResult.txHash
     await claimResult.txPromise
 
-    const balanceAfter = await receiverTokenService.getPrivateBalance(recipientAccount)
+    const balanceAfter = await receiverTokenService.getBalance(recipientAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
 
     await sendEmptyTxs(wallet, senderAccount, 1)
@@ -233,7 +226,7 @@ describe("PaylinkZKPName: happy path", () => {
       { profile },
     )
 
-    const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
+    const balanceBefore = await tokenService.getBalance(senderAccount)
 
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkZKPName,
@@ -247,7 +240,7 @@ describe("PaylinkZKPName: happy path", () => {
     await refundResult.txHash
     await refundResult.txPromise
 
-    const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
+    const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 
@@ -273,7 +266,7 @@ describe("PaylinkZKPName: happy path", () => {
       { profile },
     )
 
-    const balanceBefore = await tokenService.getPrivateBalance(senderAccount)
+    const balanceBefore = await tokenService.getBalance(senderAccount)
 
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkZKPName,
@@ -287,7 +280,7 @@ describe("PaylinkZKPName: happy path", () => {
     await refundResult.txHash
     await refundResult.txPromise
 
-    const balanceAfter = await tokenService.getPrivateBalance(senderAccount)
+    const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
 })

@@ -47,7 +47,6 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { shouldProfile } from "../../utils/testFlags.js"
-import { createMockAttestedLedger } from "../../utils/mockAttestedLedger.js"
 
 const profile = shouldProfile()
 
@@ -125,7 +124,6 @@ describe("PaylinkEmail: failure cases", () => {
       wallet,
       senderAccount,
       "USDC",
-      createMockAttestedLedger(),
     )
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
@@ -185,15 +183,12 @@ describe("PaylinkEmail: failure cases", () => {
 
     await wallet.setAccounts([senderAccount])
 
-    const mockLedger = createMockAttestedLedger()
-
     paylinkService = new PaylinkService(
       wallet,
       senderAccount,
       tokenService,
       contractService,
       emailRegistryAddress,
-      mockLedger,
     )
 
     // Receiver PXE
@@ -204,7 +199,6 @@ describe("PaylinkEmail: failure cases", () => {
       receiverWallet,
       recipientAccount,
       "USDC",
-      createMockAttestedLedger(),
     )
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
@@ -222,7 +216,6 @@ describe("PaylinkEmail: failure cases", () => {
       receiverTokenService,
       contractService,
       emailRegistryAddress,
-      mockLedger,
     )
 
     // Mint tokens for the sender via bridge drip (human-readable amount)
