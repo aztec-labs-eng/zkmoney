@@ -36,17 +36,15 @@ import {
   EmailRegistryService,
   IdentityRegistryService,
   TokenService,
-  DripService,
+  TokenBridgeService,
   WebauthnModuleContract,
   DevModuleContract,
-  SendToEmailContract,
   ObsidionAccountContract,
-  MpkJwtRecoveryModuleService,
-  AutoShielderService,
+  // MpkJwtRecoveryModuleService,
+  // AutoShielderService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
 } from "@obsidion/sdk"
-import { deriveKeys } from "@aztec/stdlib/keys"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "./ObsidionWalletBackend.js"
@@ -79,7 +77,7 @@ const NETWORK_DEFAULTS = {
     l1ChainId: 31337,
   },
   testnet: {
-    nodeUrl: "https://v4-devnet-2.aztec-labs.com",
+    nodeUrl: "https://rpc.testnet.aztec-labs.com",
     l1RpcUrl: "https://eth-sepolia.g.alchemy.com/v2/k41VVkjEmsaCzjgz37tyI",
     l1ChainId: 11155111, // Sepolia
   },
@@ -255,7 +253,9 @@ async function setupFeePaymentMethod(
   // 2. Bootstrap: Use Aztec's existing Sponsored FPC
   // NOTE: Do NOT set wallet.setOwnSponsorFPCAddress here - that's only for our FPC
   console.log("No existing FPC found, using Aztec's Sponsored FPC for bootstrap...")
-  const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC()
+  const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+    options.sponsoredFpcAddress,
+  )
 
   return paymentMethod
 }
@@ -454,10 +454,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         include: shouldDeploy(DEFAULT_CONTRACTS.identityRegistry, options),
       },
       {
-        name: DEFAULT_CONTRACTS.sendToEmail,
-        include: shouldDeploy(DEFAULT_CONTRACTS.sendToEmail, options),
-      },
-      {
         name: DEFAULT_CONTRACTS.obsidionAccount,
         include: shouldDeploy(DEFAULT_CONTRACTS.obsidionAccount, options),
       },
@@ -476,18 +472,18 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
 
     // Upload token artifacts if deploying tokens
-    if (options.deployLocalTokens || options.tokenAddresses) {
-      try {
-        const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
-        await uploadArtifact(tokenArtifact)
-        const dripperArtifact = await contractService.getArtifactForContract(
-          DEFAULT_CONTRACTS.tokenDripper,
-        )
-        await uploadArtifact(dripperArtifact)
-      } catch (error) {
-        console.warn(`   Failed to upload token artifacts: ${error}`)
-      }
-    }
+    // if (options.deployLocalTokens || options.tokenAddresses) {
+    //   try {
+    //     const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
+    //     await uploadArtifact(tokenArtifact)
+    //     const dripperArtifact = await contractService.getArtifactForContract(
+    //       DEFAULT_CONTRACTS.tokenDripper,
+    //     )
+    //     await uploadArtifact(dripperArtifact)
+    //   } catch (error) {
+    //     console.warn(`   Failed to upload token artifacts: ${error}`)
+    //   }
+    // }
 
     console.log("   All artifacts uploaded successfully")
 
@@ -650,6 +646,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const ourFPC = await fpcManager.deploySponsoredFPCWithFunding({
           network,
           existingSponsoredPaymentMethod: feePaymentMethod,
+          bridgeTimeoutSeconds: network === "sandbox" ? 120 : 600,
         })
 
         // Set our FPC on wallet - subsequent operations will use wallet's default
@@ -705,6 +702,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // Clear feePaymentMethod - subsequent operations will use wallet.getDefaultSendOptions().
   if (wallet.getOwnSponsorFPCAddress()) {
     feePaymentMethod = undefined
+  } else if (options.sponsoredFpcAddress) {
+    // FPC deployment failed but we have a bootstrap FPC — keep using it for remaining deploys
+    console.log(
+      "   ⚠️  Our FPC not deployed, continuing with Aztec's SponsoredFPC for remaining deploys",
+    )
+    // DON'T use setOwnSponsorFPCAddress — that uses our custom artifact which is incompatible
+    // Keep feePaymentMethod as the SponsoredFeePaymentMethod from bootstrap
   }
 
   // ─────────────────────────────────────────────────────────────
@@ -762,19 +766,19 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
   }
 
-  // WebAuthn Module
-  await deployIfNeeded(
-    DEFAULT_CONTRACTS.webauthnModule,
-    async () => {
-      const artifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.webauthnModule,
-      )
-      const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-      const result = await WebauthnModuleContract.deploy(wallet, artifact).send(sendOptions)
-      return { address: result.address }
-    },
-    () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.webauthnModule),
-  )
+  // // WebAuthn Module — disabled, not compiled for rc.4
+  // await deployIfNeeded(
+  //   DEFAULT_CONTRACTS.webauthnModule,
+  //   async () => {
+  //     const artifact = await contractService.getArtifactForContract(
+  //       DEFAULT_CONTRACTS.webauthnModule,
+  //     )
+  //     const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
+  //     const result = await WebauthnModuleContract.deploy(wallet, artifact).send(sendOptions)
+  //     return { address: (result as any).receipt?.contract?.address ?? result.address }
+  //   },
+  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.webauthnModule),
+  // )
 
   // // Dev Module
   // await deployIfNeeded(
@@ -877,8 +881,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const deployOptions = await createDeployOptions(wallet, adminAddress, feePaymentMethod, {
         skipClassPublication: false,
       })
-      const result = await ObsidionAccountContract.deploy(wallet, artifact).send(deployOptions)
-      return { address: result.address }
+      const { contract } = await ObsidionAccountContract.deploy(wallet, artifact).send(
+        deployOptions,
+      )
+      return { address: contract.address }
     },
     () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount),
   )
@@ -935,60 +941,69 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // ─────────────────────────────────────────────────────────────
 
   if (options.deployLocalTokens) {
-    console.log("\n📦 Step F: Deploying tokens...")
+    console.log("\n📦 Step F: Deploying bridge + USDC token...")
 
     try {
-      // Deploy dripper
+      // Build send options with fee payment (uses bootstrap FPC if our FPC isn't deployed)
+      const tokenSendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
+
+      // Deploy token bridge (minter for USDC)
       const usdcService = await TokenService.create(wallet, adminAccount, "USDC")
-      const dripperArtifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.tokenDripper,
+      const bridgeService = await TokenBridgeService.create(wallet, adminAccount, usdcService)
+      const bridgeArtifact = await contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionTokenBridge,
       )
 
-      const storedDripper = await contractService.getContractAddress(DEFAULT_CONTRACTS.tokenDripper)
-      if (!storedDripper || options.forceRedeploy) {
-        const dripService = await DripService.create(wallet, adminAccount, usdcService)
-        const dripper = await dripService.deployDripper({ deployerAccount: adminAccount })
-        const artifactHash = (await computeArtifactHash(dripperArtifact)).toString()
-        saveDeploymentProgress("tokenDripper", dripper.address.toString(), artifactHash, options)
-        console.log(`   ✅ Token Dripper deployed at: ${dripper.address.toString()}`)
+      const storedBridge = await contractService.getContractAddress(
+        DEFAULT_CONTRACTS.obsidionTokenBridge,
+      )
+      let bridgeAddress: AztecAddress | undefined
+      if (!storedBridge || options.forceRedeploy) {
+        const { EthAddress } = await import("@aztec/aztec.js/addresses")
+        const bridge = await bridgeService.deployBridge(
+          adminAccount.getAddress(),
+          EthAddress.ZERO, // portal — not needed for testnet dripping
+          0n, // l1ChainId — not needed for testnet dripping
+          { sendOptions: tokenSendOptions },
+        )
+        bridgeAddress = bridge.address
+        const bridgeArtifactHash = (await computeArtifactHash(bridgeArtifact)).toString()
+        saveDeploymentProgress(
+          "obsidionTokenBridge",
+          bridge.address.toString(),
+          bridgeArtifactHash,
+          options,
+        )
+        console.log(`   ✅ Token Bridge deployed at: ${bridge.address.toString()}`)
+      } else {
+        bridgeAddress = storedBridge
+        console.log(`   Token Bridge already deployed at ${storedBridge}, skipping...`)
       }
 
-      // Deploy tokens
-      const tokens = [
-        { name: "USDC", symbol: "USDC", decimals: 6, contractName: DEFAULT_CONTRACTS.USDC },
-        { name: "DAI", symbol: "DAI", decimals: 9, contractName: DEFAULT_CONTRACTS.DAI },
-        { name: "WETH", symbol: "WETH", decimals: 18, contractName: DEFAULT_CONTRACTS.WETH },
-      ]
-
-      const dripperAddress = await contractService.getContractAddress(
-        DEFAULT_CONTRACTS.tokenDripper,
-      )
+      // Deploy USDC with bridge as minter
       const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
       const artifactHash = (await computeArtifactHash(tokenArtifact)).toString()
 
-      for (const token of tokens) {
-        const existing = await contractService.getContractAddress(token.contractName)
-        if (!existing || options.forceRedeploy) {
-          const tokenService = await TokenService.create(
-            wallet,
-            adminAccount,
-            token.contractName as any,
-          )
-          const deployed = await tokenService.deployToken(
-            token.name,
-            token.symbol,
-            token.decimals,
-            dripperAddress ? { minter: dripperAddress } : undefined,
-          )
-          saveDeploymentProgress(token.symbol, deployed.address.toString(), artifactHash, options)
-          console.log(`   ✅ ${token.symbol} deployed at: ${deployed.address.toString()}`)
-        } else {
-          console.log(`   ${token.symbol} already deployed at ${existing}, skipping...`)
+      const existingUsdc = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
+      if (!existingUsdc || options.forceRedeploy) {
+        const deployed = await usdcService.deployToken("USDC", "USDC", 6, {
+          minter: bridgeAddress ?? adminAccount.getAddress(),
+          sendOptions: tokenSendOptions,
+        })
+        saveDeploymentProgress("USDC", deployed.address.toString(), artifactHash, options)
+        console.log(`   ✅ USDC deployed at: ${deployed.address.toString()}`)
+
+        // Set token on bridge so drip_to_private works
+        if (bridgeAddress) {
+          await bridgeService.setToken(deployed.address, { sendOptions: tokenSendOptions })
+          console.log(`   ✅ Bridge token set to USDC`)
         }
+      } else {
+        console.log(`   USDC already deployed at ${existingUsdc}, skipping...`)
       }
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)
-      console.error(`   ❌ Failed to deploy tokens: ${errorMsg}`)
+      console.error(`   ❌ Failed to deploy bridge/tokens: ${errorMsg}`)
       errors.push({ contractName: "tokens", error: errorMsg })
     }
   } else if (options.tokenAddresses) {
@@ -1007,19 +1022,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     if (options.tokenAddresses.WETH) {
       saveDeploymentProgress("WETH", options.tokenAddresses.WETH, artifactHash, options)
     }
-    if (options.tokenAddresses.tokenDripper) {
-      const dripperArtifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.tokenDripper,
-      )
-      const dripperHash = (await computeArtifactHash(dripperArtifact)).toString()
-      saveDeploymentProgress(
-        "tokenDripper",
-        options.tokenAddresses.tokenDripper,
-        dripperHash,
-        options,
-      )
-    }
-
     console.log("   ✅ Token addresses registered")
   }
 

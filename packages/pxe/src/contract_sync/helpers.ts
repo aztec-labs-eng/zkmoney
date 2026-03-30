@@ -50,6 +50,7 @@ export async function syncState(
   jobId: string,
   scopes: AccessScopes,
 ) {
+  // Protocol contracts don't have private state to sync
   if (!isProtocolContract(contractAddress)) {
     const syncStateFunctionCall = await contractStore.getFunctionCall('sync_state', [], contractAddress);
     if (functionToInvokeAfterSync && functionToInvokeAfterSync.equals(syncStateFunctionCall.selector)) {
@@ -60,6 +61,8 @@ export async function syncState(
 
     const noteService = new NoteService(noteStore, aztecNode, anchorBlockHeader, jobId);
 
+    // Both sync_state and syncNoteNullifiers interact with the note store, but running them in parallel is safe
+    // because note store is designed to handle concurrent operations.
     await Promise.all([
       utilityExecutor(syncStateFunctionCall, scopes),
       noteService.syncNoteNullifiers(contractAddress, scopes),

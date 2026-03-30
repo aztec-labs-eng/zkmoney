@@ -1,6 +1,7 @@
 node_modules
 .DS_Store
 trash
+figma-exports
 output.json
 note.md
 dist
@@ -18,6 +19,7 @@ packages/aztec-contracts/contracts/**/*/target/
 packages/aztec-contracts/test/**/debug-*.json
 packages/aztec-contracts/src/artifacts/target/
 packages/backend/email-registry/data/*.json
+packages/backend/ens-gateway/data/
 packages/wallet-web/public/*.wasm
 
 coverage/
@@ -35,3 +37,4 @@ pxe-*
 # data
 paylink-refunds.json
 CLAUDE.md
+.mcp.json

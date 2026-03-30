@@ -2,7 +2,6 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
-import { Capsule } from "@aztec/stdlib/tx"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { DEFAULT_CONTRACTS } from "./contractService/index.js"
 import { ObsidionTokenBridgeContract } from "../artifacts/index.js"
@@ -94,25 +93,14 @@ export class TokenBridgeService extends ServiceContractBase {
     const bridgeContract = (await this.getContract()) as ObsidionTokenBridgeContract
     const rawAmount = useRawAmount ? BigInt(amount) : await this.tokenService.parseAmount(amount)
 
-    // Build burn capsule for change-note SenderEvent
-    const noteRandomness = Fr.random()
-    const { capsuleData } = await this.tokenService.buildBurnCapsule({
-      amount: rawAmount,
-      noteRandomness,
-    })
-    const tokenAddress = this.tokenService.tokenAddress
-    const burnCapsule = new Capsule(tokenAddress, noteRandomness, capsuleData)
-
     // Create authwit: bridge calls burn_private on token from user
     const authwit = await this.tokenService.constructBurnCallAuthwit(
       userAccount.getAddress(),
       rawAmount,
       bridgeContract.address,
-      noteRandomness,
     )
 
     const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
-    sendOptions.capsules = [...(sendOptions.capsules ?? []), burnCapsule]
     sendOptions.authWitnesses = [...(sendOptions.authWitnesses ?? []), authwit]
 
     this.emitInit()
@@ -124,7 +112,6 @@ export class TokenBridgeService extends ServiceContractBase {
         l1Recipient,
         rawAmount,
         0, // authwit nonce
-        noteRandomness,
       )
       return { interaction, amount: rawAmount, humanReadableAmount }
     }
@@ -161,37 +148,28 @@ export class TokenBridgeService extends ServiceContractBase {
     await this.ensureContractsRegistered()
 
     const deployerAccount = options?.deployerAccount ?? this.account
-
-    const bridgeArtifact = await this.contractService.getArtifactForContract(
-      DEFAULT_CONTRACTS.obsidionTokenBridge,
-    )
-
     const sendOptions = await this.getSendOptions(deployerAccount.getAddress(), options)
 
-    const deployMethod = ObsidionTokenBridgeContract.deploy(
-      this.wallet,
-      bridgeArtifact,
-      admin,
-      portal,
-      l1ChainId,
-    )
-
     if (options?.profile) {
+      const bridgeArtifact = await this.contractService.getArtifactForContract(
+        DEFAULT_CONTRACTS.obsidionTokenBridge,
+      )
+      const deployMethod = ObsidionTokenBridgeContract.deploy(
+        this.wallet,
+        bridgeArtifact,
+        admin,
+        portal,
+        l1ChainId,
+      )
       await this.profileInteraction(deployMethod, { from: deployerAccount.getAddress() })
     }
 
-    const bridge = await deployMethod.send({
+    const bridge = await this.deployContract([admin, portal, l1ChainId], {
       ...sendOptions,
       contractAddressSalt: Fr.random(),
       universalDeploy: true,
     })
 
-    this.contractAddress = bridge.address
-    await this.contractService.setContractAddress(
-      DEFAULT_CONTRACTS.obsidionTokenBridge,
-      bridge.address,
-    )
-
-    return bridge
+    return bridge as ObsidionTokenBridgeContract
   }
 }

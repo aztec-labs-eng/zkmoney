@@ -5,6 +5,7 @@ export { ObsidionAccountEntrypoint } from "./alpha/account/ObsidionAccountEntryp
 export * from "./alpha/auth/index.js"
 export * from "./ObsidionWallet.js"
 export * from "./ObsidionWalletTest.js"
+export * from "./ObsidionAlphaTestWallet.js"
 
 // Old modular account classes (moved to ./account/, commented out to avoid cascading changes)
 // export * from "./account/ObsidionAccount.js"

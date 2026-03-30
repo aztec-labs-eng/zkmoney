@@ -1,3 +1,4 @@
+import { BBPrivateKernelProver } from '@aztec/bb-prover/client';
 import { BBLazyPrivateKernelProver } from '@aztec/bb-prover/client/lazy';
 import { createLogger } from '@aztec/foundation/log';
 import { createStore } from '@aztec/kv-store/indexeddb';
@@ -43,8 +44,11 @@ export async function createPXE(
   const proverLogger = loggers.prover ?? createLogger('pxe:bb:wasm:bundle', { actor });
 
   let prover;
-  if (options.proverOrOptions && 'simulateInit' in options.proverOrOptions) {
+  if (options.proverOrOptions && 'createChonkProof' in options.proverOrOptions) {
+    // Already a PrivateKernelProver instance (e.g., BBRNPrivateKernelProver on mobile)
     prover = options.proverOrOptions as PrivateKernelProver;
+  } else if (options.proverOrOptions instanceof BBPrivateKernelProver) {
+    prover = options.proverOrOptions;
   } else {
     prover = new BBLazyPrivateKernelProver(simulator, { ...options.proverOrOptions, logger: proverLogger });
   }

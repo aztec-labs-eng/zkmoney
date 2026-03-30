@@ -29,7 +29,6 @@ export class PaylinkProcessorFactory {
     let processor: BasePaylinkProcessor
 
     switch (type) {
-      case DEFAULT_CONTRACTS.sendToEmail:
       case DEFAULT_CONTRACTS.paylinkEmail:
         processor = new EmailPaylinkProcessor()
         break
@@ -57,7 +56,6 @@ export class PaylinkProcessorFactory {
    */
   static getSupportedTypes(): ContractName[] {
     return [
-      DEFAULT_CONTRACTS.sendToEmail,
       DEFAULT_CONTRACTS.paylinkEmail,
       DEFAULT_CONTRACTS.paylinkTwitter,
       DEFAULT_CONTRACTS.paylinkZKPName,

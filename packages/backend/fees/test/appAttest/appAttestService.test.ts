@@ -1,10 +1,14 @@
 import { describe, it, expect, beforeEach, beforeAll } from "vitest"
 import { createHash } from "crypto"
 import { p256 } from "@noble/curves/p256"
-import { AppAttestService } from "../../src/appAttest/appAttestService.js"
+import { AppAttestFPCService } from "../../src/appAttest/appAttestService.js"
 import { ApprovalSigner } from "../../src/appAttest/approvalSigner.js"
 import { clearUserRateLimitStore } from "../../src/appAttest/rateLimiter.js"
-import type { EnrollmentPortalClient, Enrollment } from "../../src/appAttest/enrollmentPortalClient.js"
+import type {
+  EnrollmentPortalClient,
+  Enrollment,
+} from "../../src/appAttest/enrollmentPortalClient.js"
+import { Fr } from "@aztec/foundation/curves/bn254"
 
 // Test signing key (same as fixtures)
 const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
@@ -27,13 +31,18 @@ function createMockEnrollmentClient(enrollments: Map<string, Enrollment>): Enrol
   } as EnrollmentPortalClient
 }
 
+function hexToBuffer(hex: string): Buffer {
+  const normalized = hex.startsWith("0x") || hex.startsWith("0X") ? hex.slice(2) : hex
+  return Buffer.from(normalized, "hex")
+}
+
 describe("appAttestService", () => {
   describe("approveTransaction (L1 enrollment + P256 verification)", () => {
     let p256PrivKey: Uint8Array
     let p256PubKey: Uint8Array
     let userIdHashHex: string
     let tpkMHashHex: string
-    let service: AppAttestService
+    let service: AppAttestFPCService
 
     beforeAll(() => {
       // Generate test P256 keypair
@@ -63,7 +72,7 @@ describe("appAttestService", () => {
       const mockClient = createMockEnrollmentClient(enrollments)
       const signer = new ApprovalSigner(BACKEND_PRIVATE_KEY_BYTES)
 
-      service = new AppAttestService(signer, mockClient)
+      service = new AppAttestFPCService(signer, mockClient)
     })
 
     beforeEach(() => {
@@ -76,8 +85,8 @@ describe("appAttestService", () => {
      */
     function buildP256Preimage(validUntil: number, txIndex: number): Buffer {
       const preimage = Buffer.alloc(74)
-      Buffer.from(userIdHashHex, "hex").copy(preimage, 0)
-      Buffer.from(tpkMHashHex, "hex").copy(preimage, 32)
+      hexToBuffer(userIdHashHex).copy(preimage, 0)
+      hexToBuffer(tpkMHashHex).copy(preimage, 32)
       preimage.writeBigUInt64BE(BigInt(validUntil), 64)
       preimage.writeUInt16BE(txIndex, 72)
       return preimage
@@ -99,7 +108,8 @@ describe("appAttestService", () => {
         validUntil,
       )
 
-      expect(result.userIdHash).toBe(userIdHashHex)
+      const expectedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHashHex, "hex"))
+      expect(result.userIdHash.toString()).toBe(expectedUserIdHash.toString())
       expect(result.txIndex).toBe(0)
       expect(result.validUntil).toBe(validUntil)
       expect(Buffer.from(result.signature, "base64").length).toBe(64)
@@ -111,7 +121,7 @@ describe("appAttestService", () => {
           "0000000000000000000000000000000000000000000000000000000000000000",
           tpkMHashHex,
           "00".repeat(64),
-        )
+        ),
       ).rejects.toThrow("User not enrolled")
     })
 
@@ -119,11 +129,7 @@ describe("appAttestService", () => {
       const wrongSig = "00".repeat(64)
 
       await expect(
-        service.approveTransaction(
-          userIdHashHex,
-          tpkMHashHex,
-          wrongSig,
-        )
+        service.approveTransaction(userIdHashHex, tpkMHashHex, wrongSig),
       ).rejects.toThrow("Invalid P256 signature")
     })
 
@@ -148,11 +154,7 @@ describe("appAttestService", () => {
 
       // 21st should fail
       await expect(
-        service.approveTransaction(
-          userIdHashHex,
-          tpkMHashHex,
-          "00".repeat(64),
-        )
+        service.approveTransaction(userIdHashHex, tpkMHashHex, "00".repeat(64)),
       ).rejects.toThrow("Daily transaction limit exceeded")
     })
   })

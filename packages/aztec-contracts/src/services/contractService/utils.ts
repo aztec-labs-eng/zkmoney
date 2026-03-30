@@ -15,17 +15,16 @@ import EcdsaK256ModuleContractArtifactJson from '../../artifacts/target/ecdsa-k2
 import EmailRegistryContractArtifactJson from '../../artifacts/target/email_registry/email_registry-EmailRegistry.json' with { type: 'json' };
 import IdentityRegistryContractArtifactJson from '../../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json' with { type: 'json' };
 import ObsidionTokenContractArtifactJson from '../../artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json' with { type: 'json' };
-import SendToEmailContractArtifactJson from '../../artifacts/target/send_to_email/send_to_email-SendToEmail.json' with { type: 'json' };
 import SponsorFPCContractArtifactJson from '../../artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json' with { type: 'json' };
 import FPCContractArtifactJson from '../../artifacts/target/fpc_contract/fpc_contract-FPC.json' with { type: 'json' };
 import ObsidionTokenBridgeArtifactJson from '../../artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json' with { type: 'json' };
-import AppAttestFPCContractArtifactJson from '../../artifacts/target/app_attest_fpc/app_attest_fpc-AppAttestFPC.json' with { type: 'json' };
-import QuoteFPCContractArtifactJson from '../../artifacts/target/quote_fpc/quote_fpc-QuoteFPC.json' with { type: 'json' };
+import ObsidionFPCContractArtifactJson from '../../artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json' with { type: 'json' };
 import ObsidionAccountAlphaArtifactJson from '../../artifacts/target/alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json' with { type: 'json' };
 import ObsidionAccountAlphaTestArtifactJson from '../../artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json' with { type: 'json' };
 import PaylinkEmailContractArtifactJson from '../../artifacts/target/paylink_email/paylink_email-PaylinkEmail.json' with { type: 'json' };
 import PaylinkTwitterContractArtifactJson from '../../artifacts/target/paylink_twitter/paylink_twitter-PaylinkTwitter.json' with { type: 'json' };
 import PaylinkZKPNameContractArtifactJson from '../../artifacts/target/paylink_zkp_name/paylink_zkp_name-PaylinkZKPName.json' with { type: 'json' };
+
 // import {TokenContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Token.js' with { type: 'json' };
 // import {DripperContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Dripper.js' with { type: 'json' };
 
@@ -149,9 +148,6 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
       // return TokenContractArtifact as ContractArtifact
     // }
   }
-  if (contract === DEFAULT_CONTRACTS.sendToEmail) {
-    artifactJson = SendToEmailContractArtifactJson
-  }
   if (contract === DEFAULT_CONTRACTS.sponsorFPC) {
     artifactJson = SponsorFPCContractArtifactJson
   }
@@ -179,11 +175,8 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   if (contract === DEFAULT_CONTRACTS.paylinkZKPName) {
     artifactJson = PaylinkZKPNameContractArtifactJson
   }
-  if (contract === DEFAULT_CONTRACTS.appAttestFPC) {
-    artifactJson = AppAttestFPCContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.quoteFPC) {
-    artifactJson = QuoteFPCContractArtifactJson
+  if (contract === DEFAULT_CONTRACTS.obsidionFPC) {
+    artifactJson = ObsidionFPCContractArtifactJson
   }
 
   return loadContractArtifact(artifactJson as NoirCompiledContract)

@@ -203,7 +203,7 @@ export class ServiceBase extends EventEmitter {
           }
 
           // Send with NO_WAIT to get txHash immediately
-          const txHash = await init.interaction.send({
+          const { txHash } = await init.interaction.send({
             ...options.sendOptions,
             wait: NO_WAIT,
           })
@@ -417,7 +417,6 @@ export class ServiceBase extends EventEmitter {
       },
     )
   }
-
 }
 
 export abstract class ServiceContractBase extends ServiceBase {
@@ -543,12 +542,12 @@ export abstract class ServiceContractBase extends ServiceBase {
 
       // Update internal address and store in ContractService
       const deployed = await Contract.deploy(this.wallet, artifact, args).send(defaultOptions)
-      this.contractAddress = deployed.address
-      this.contract = deployed
+      this.contract = deployed.contract
+      this.contractAddress = this.contract.address
 
-      await this.contractService.setContractAddress(this.contractName, deployed.address)
+      await this.contractService.setContractAddress(this.contractName, this.contract.address)
 
-      return deployed
+      return this.contract
     } catch (error) {
       console.error(`Error deploying contract ${this.contractName}:`, error)
       throw error

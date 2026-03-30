@@ -61,6 +61,7 @@ const { values } = parseArgs({
     adminSecretKey: { type: "string" },
     adminSalt: { type: "string" },
     registryPath: { type: "string" },
+    sponsoredFpcAddress: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
   strict: false,
@@ -158,6 +159,7 @@ async function main() {
       adminSecretKey: values.adminSecretKey ? Fr.fromString(String(values.adminSecretKey)) : undefined,
       adminSalt: values.adminSalt ? Fr.fromString(String(values.adminSalt)) : undefined,
       registryPath: values.registryPath ? String(values.registryPath) : undefined,
+      sponsoredFpcAddress: values.sponsoredFpcAddress ? String(values.sponsoredFpcAddress) : undefined,
     })
 
     // Exit with error code if there were errors

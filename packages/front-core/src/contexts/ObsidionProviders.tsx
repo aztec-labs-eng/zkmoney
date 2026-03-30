@@ -31,6 +31,7 @@ export const ObsidionCoreProvider = ({
   contractServiceOptions,
   useWindowDimensions,
   useThemeSystem,
+  isTestAccount,
 }: {
   children: ReactNode
   env: string
@@ -39,6 +40,7 @@ export const ObsidionCoreProvider = ({
   contractServiceOptions: ContractServiceOptions
   useWindowDimensions: UseWindowDimensions
   useThemeSystem: UseThemeSystem
+  isTestAccount?: boolean
 }) => {
   return (
     <UIConfigProvider useWindowDimensions={useWindowDimensions} useThemeSystem={useThemeSystem}>
@@ -46,6 +48,7 @@ export const ObsidionCoreProvider = ({
         <ObsidionCoreProviderInner
           contractServiceStorage={contractServiceStorage}
           contractServiceOptions={contractServiceOptions}
+          isTestAccount={isTestAccount}
         >
           {children}
         </ObsidionCoreProviderInner>
@@ -58,15 +61,17 @@ const ObsidionCoreProviderInner = ({
   children,
   contractServiceStorage,
   contractServiceOptions,
+  isTestAccount,
 }: {
   children: ReactNode
   contractServiceStorage: IContractServiceStorage
   contractServiceOptions: ContractServiceOptions
+  isTestAccount?: boolean
 }) => {
   const { storageAdapter } = useStorageContext()
   if (!storageAdapter) return null
   return (
-    <AztecProvider>
+    <AztecProvider isTestAccount={isTestAccount}>
       <ContractServiceProvider storage={contractServiceStorage} options={contractServiceOptions}>
         {children}
       </ContractServiceProvider>

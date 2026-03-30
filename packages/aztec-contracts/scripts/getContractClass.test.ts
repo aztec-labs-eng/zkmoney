@@ -5,7 +5,7 @@ import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import { Fr } from "@aztec/foundation/curves/bn254"
 // pnpm test scripts/getContractClass.test.ts
 
-const node = createAztecNodeClient("https://v4-devnet-2.aztec-labs.com")
+const node = createAztecNodeClient("https://rpc.testnet.aztec-labs.com")
 
 describe("Script", async () => {
   it("get webauthnModule on-chain class id", async () => {

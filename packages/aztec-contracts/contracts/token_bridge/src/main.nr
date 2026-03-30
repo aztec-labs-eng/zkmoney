@@ -132,10 +132,14 @@ pub contract ObsidionTokenBridge {
         let config = self.storage.config.read();
         let token = self.storage.token.read();
 
-        let recipient_hash = compute_recipient_hash(
+        // Verify claimer knows the shared secret that produced this stealth_tag
+        let expected_tag = compute_stealth_tag(shared_secret, recipient);
+        assert(expected_tag == stealth_tag, "invalid stealth proof");
+
+        let recipient_hash = compute_stealth_recipient_hash(
             config.portal,
-            recipient,
-            derivation_index,
+            expected_tag,
+            nonce,
             config.l1_chain_id,
         );
 
@@ -156,9 +160,8 @@ pub contract ObsidionTokenBridge {
     // =========================================================================
 
     /// Burns tokens from the caller's private balance and emits an L2->L1 message.
-    /// `note_randomness` is forwarded to burn_private for change-note SenderEvent emission.
     #[external("private")]
-    fn exit_to_l1_private(l1_recipient: EthAddress, amount: u128, authwit_nonce: Field, note_randomness: Field) {
+    fn exit_to_l1_private(l1_recipient: EthAddress, amount: u128, authwit_nonce: Field) {
         let config = self.storage.config.read();
         let token = self.storage.token.read();
 
@@ -169,7 +172,6 @@ pub contract ObsidionTokenBridge {
             self.msg_sender(),
             amount,
             authwit_nonce,
-            note_randomness,
         ));
     }
 }

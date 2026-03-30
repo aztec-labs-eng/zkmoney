@@ -3,40 +3,12 @@
 
 /* eslint-disable */
 import { AztecAddress, CompleteAddress } from '@aztec/aztec.js/addresses';
-import { type AbiType, type AztecAddressLike, type ContractArtifact, EventSelector, decodeFromAbi, type EthAddressLike, type FieldLike, type FunctionSelectorLike, loadContractArtifact, loadContractArtifactForPublic, type NoirCompiledContract, type U128Like, type WrappedFieldLike } from '@aztec/aztec.js/abi';
+import { type AbiType, type AztecAddressLike, type ContractArtifact, EventSelector, decodeFromAbi, type EthAddressLike, type FieldLike, type FunctionSelectorLike, loadContractArtifact, loadContractArtifactForPublic, type NoirCompiledContract, type OptionLike, type U128Like, type WrappedFieldLike } from '@aztec/aztec.js/abi';
 import { Contract, ContractBase, ContractFunctionInteraction, type ContractMethod, type ContractStorageLayout, DeployMethod } from '@aztec/aztec.js/contracts';
 import { EthAddress } from '@aztec/aztec.js/addresses';
 import { Fr, Point } from '@aztec/aztec.js/fields';
 import { type PublicKey, PublicKeys } from '@aztec/aztec.js/keys';
 import type { Wallet } from '@aztec/aztec.js/wallet';
-      export type SenderEvent = {
-        recipient_note_hash_inner: FieldLike
-transfer_amount: FieldLike
-note_randomness: FieldLike
-sender_tpk_m_hash: FieldLike
-l1_block_number: FieldLike
-crypto_a: FieldLike
-crypto_b: FieldLike
-crypto_c: FieldLike
-crypto_d: FieldLike
-crypto_e: FieldLike
-      }
-    
-
-      export type RecipientEvent = {
-        note_hash_inner: FieldLike
-amount: FieldLike
-escrow_anchor_hash: FieldLike
-sender_tpk_m_hash: FieldLike
-l1_block_number: FieldLike
-crypto_a: FieldLike
-crypto_b: FieldLike
-crypto_c: FieldLike
-crypto_d: FieldLike
-crypto_e: FieldLike
-      }
-    
-
 /**
  * Type-safe interface for contract ObsidionToken;
  */
@@ -153,8 +125,8 @@ admin: {
     /** balance_of_private(owner: struct) */
     balance_of_private: ((owner: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** burn_private(from: struct, amount: integer, _nonce: field, note_randomness: field) */
-    burn_private: ((from: AztecAddressLike, amount: (bigint | number), _nonce: FieldLike, note_randomness: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** burn_private(from: struct, amount: integer, _nonce: field) */
+    burn_private: ((from: AztecAddressLike, amount: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** constructor_with_minter(name: string, symbol: string, decimals: integer, minter: struct, admin: struct) */
     constructor_with_minter: ((name: string, symbol: string, decimals: (bigint | number), minter: AztecAddressLike, admin: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -180,154 +152,9 @@ admin: {
     /** sync_state() */
     sync_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** transfer_private_to_private(from: struct, to: struct, amount: integer, note_randomness: field, _nonce: field) */
-    transfer_private_to_private: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), note_randomness: FieldLike, _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** transfer_private_to_private(from: struct, to: struct, amount: integer, _nonce: field) */
+    transfer_private_to_private: ((from: AztecAddressLike, to: AztecAddressLike, amount: (bigint | number), _nonce: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
   };
 
-  
-    public static get events(): { SenderEvent: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] }, RecipientEvent: {abiType: AbiType, eventSelector: EventSelector, fieldNames: string[] } } {
-    return {
-      SenderEvent: {
-        abiType: {
-    "kind": "struct",
-    "fields": [
-        {
-            "name": "recipient_note_hash_inner",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "transfer_amount",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "note_randomness",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "sender_tpk_m_hash",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "l1_block_number",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "crypto_a",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "crypto_b",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "crypto_c",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "crypto_d",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "crypto_e",
-            "type": {
-                "kind": "field"
-            }
-        }
-    ],
-    "path": "ObsidionToken::SenderEvent"
-},
-        eventSelector: EventSelector.fromString("0x461d543d"),
-        fieldNames: ["recipient_note_hash_inner","transfer_amount","note_randomness","sender_tpk_m_hash","l1_block_number","crypto_a","crypto_b","crypto_c","crypto_d","crypto_e"],
-      },
-RecipientEvent: {
-        abiType: {
-    "kind": "struct",
-    "fields": [
-        {
-            "name": "note_hash_inner",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "amount",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "escrow_anchor_hash",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "sender_tpk_m_hash",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "l1_block_number",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "crypto_a",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "crypto_b",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "crypto_c",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "crypto_d",
-            "type": {
-                "kind": "field"
-            }
-        },
-        {
-            "name": "crypto_e",
-            "type": {
-                "kind": "field"
-            }
-        }
-    ],
-    "path": "ObsidionToken::RecipientEvent"
-},
-        eventSelector: EventSelector.fromString("0xabc69b27"),
-        fieldNames: ["note_hash_inner","amount","escrow_anchor_hash","sender_tpk_m_hash","l1_block_number","crypto_a","crypto_b","crypto_c","crypto_d","crypto_e"],
-      }
-    };
-  }
   
 }

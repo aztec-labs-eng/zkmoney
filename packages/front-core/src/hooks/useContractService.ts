@@ -263,22 +263,17 @@ export const useContractService = (
       await contractService.removeContract(DEFAULT_CONTRACTS.identityRegistry)
     }
 
-    // email payment / account escrow
-    if (contractsChanged.includes(DEFAULT_CONTRACTS.sendToEmail)) {
-      await contractService.removeContract(DEFAULT_CONTRACTS.sendToEmail)
-    }
-
     // token
     if (
       contractsChanged.includes(DEFAULT_CONTRACTS.WETH) ||
-      contractsChanged.includes(DEFAULT_CONTRACTS.tokenDripper)
+      contractsChanged.includes(DEFAULT_CONTRACTS.obsidionTokenBridge)
     ) {
       await BalanceStorage.get().clear()
       await TokenStorage.get().clear()
       await contractService.removeContract(DEFAULT_CONTRACTS.WETH)
       await contractService.removeContract(DEFAULT_CONTRACTS.DAI)
       await contractService.removeContract(DEFAULT_CONTRACTS.USDC)
-      await contractService.removeContract(DEFAULT_CONTRACTS.tokenDripper)
+      await contractService.removeContract(DEFAULT_CONTRACTS.obsidionTokenBridge)
     }
 
     await contractService.setVersion(CONTRACT_SERVICE_VERSION)

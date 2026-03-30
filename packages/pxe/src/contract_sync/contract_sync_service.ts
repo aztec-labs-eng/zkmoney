@@ -104,6 +104,7 @@ export class ContractSyncService implements StagedStore {
     jobId: string,
     scopes: AccessScopes,
   ): Promise<void> {
+    this.log.debug(`Syncing contract ${contractAddress}`);
     await Promise.all([
       syncState(
         contractAddress,
@@ -118,6 +119,7 @@ export class ContractSyncService implements StagedStore {
       ),
       verifyCurrentClassId(contractAddress, this.aztecNode, this.contractStore, anchorBlockHeader),
     ]);
+    this.log.debug(`Contract ${contractAddress} synced`);
   }
 
   /** Clears sync cache. Called by BlockSynchronizer when anchor block changes. */

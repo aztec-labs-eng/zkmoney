@@ -8,14 +8,7 @@ import {
   SelectedAssetStorage,
   TokenPriceStorage,
 } from "src/backend"
-import {
-  TokenService,
-  Balance,
-  Token,
-  ContractService,
-  ContractName,
-  Visibility,
-} from "@obsidion/sdk"
+import { TokenService, TokenBridgeService, Token, ContractService, ContractName } from "@obsidion/sdk"
 import { Asset } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
@@ -23,7 +16,6 @@ import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
 export type LoadAssetsOptions = {
   onlyLocal?: boolean
   skipLocal?: boolean
-  onlyPrivateOrPublic?: Visibility
   tokensToUpdateBalance?: Token[]
   bypassLoadingCheck?: boolean
   tokenService?: TokenService
@@ -40,6 +32,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   const { obsidionAccount } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
+  const [bridgeService, setBridgeService] = useState<TokenBridgeService | null>(null)
   const [globalTokens, setGlobalTokens] = useState<Token[]>([])
 
   const [assets, setAssets] = useState<Asset[] | null>(null)
@@ -66,8 +59,16 @@ export const useAsset = (options?: UseAssetOptions) => {
           await tokenService.setAccount(obsidionAccount)
         }
       } else {
-        const newTokenService = await TokenService.create(obsidionWallet, obsidionAccount)
+        // TODO: pass real AttestedLedger once available in front-core
+        const newTokenService = await TokenService.create(obsidionWallet, obsidionAccount, "USDC")
         setTokenService(newTokenService)
+
+        const newBridgeService = await TokenBridgeService.create(
+          obsidionWallet,
+          obsidionAccount,
+          newTokenService,
+        )
+        setBridgeService(newBridgeService)
 
         let initialTokens: Token[] | undefined
         if (options?.initialTokensToLoad) {
@@ -130,26 +131,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   }, [tokenService])
 
   const loadAssets = async (options: LoadAssetsOptions = {}) => {
-    let { onlyLocal, skipLocal, onlyPrivateOrPublic, tokensToUpdateBalance, bypassLoadingCheck } =
-      options
-
-    // // temp //
-    // skipLocal = true
-    // // onlyPrivateOrPublic = Visibility.PUBLIC
-    // tokensToUpdateBalance = [
-    //   {
-    //     address: "0x0f401f075eed57e7ea5c514e0bda97675f4af4babe95927ac0d7362cd12ce49a",
-    //     decimals: 9,
-    //     name: "DAI",
-    //     symbol: "DAI",
-    //   },
-    // ]
-
-    // console.log(
-    //   "tokensToUpdateBalance: ",
-    //   tokensToUpdateBalance?.map((token) => token.symbol),
-    // )
-    // /////
+    let { onlyLocal, skipLocal, tokensToUpdateBalance, bypassLoadingCheck } = options
 
     const _tokenService = options.tokenService ?? tokenService
 
@@ -190,10 +172,6 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     // Get all tokens, not just current account tokens
     let tokensToLoad = tokensToUpdateBalance ?? (await TokenStorage.get().getTokens())
-    // console.log(
-    //   "[loadAssets] tokensToLoad before faucet expansion:",
-    //   tokensToLoad.map((t) => t.symbol),
-    // )
 
     // if testnet, push faucet assets to tokens (avoiding duplicates)
     if (await NetworkStorage.get().isProd()) {
@@ -208,13 +186,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       )
     }
 
-    // Update asset prices
-    // console.log("[loadAssets] updating asset prices...")
-    // await updateAssetPrices()
-    // console.log("[loadAssets] asset prices updated")
-
     if (tokensToLoad.length === 0) {
-      // console.log("[loadAssets] no tokens to load, returning")
       setAssets([])
       setAssetsLoading(false)
       return
@@ -229,12 +201,12 @@ export const useAsset = (options?: UseAssetOptions) => {
       onlyLocal,
     )
     if (skipLocal && !onlyLocal) {
-      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic)
+      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService)
     } else if (!skipLocal && onlyLocal) {
-      getAssets(tokensToLoad, true, accountCompAddress, _tokenService, onlyPrivateOrPublic)
+      getAssets(tokensToLoad, true, accountCompAddress, _tokenService)
     } else if (!skipLocal && !onlyLocal) {
-      getAssets(tokensToLoad, !skipLocal, accountCompAddress, _tokenService, onlyPrivateOrPublic)
-      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService, onlyPrivateOrPublic)
+      getAssets(tokensToLoad, !skipLocal, accountCompAddress, _tokenService)
+      await getAssets(tokensToLoad, false, accountCompAddress, _tokenService)
     }
     console.log("[loadAssets] getAssets completed")
 
@@ -257,43 +229,36 @@ export const useAsset = (options?: UseAssetOptions) => {
     isLocal = false,
     accountCompAddress: string,
     tokenService: TokenService | null,
-    onlyPrivateOrPublic?: Visibility,
   ) => {
-    // console.log(`[getAssets] START isLocal=${isLocal} tokens=${tokens.map(t=>t.symbol)} onlyPrivateOrPublic=${onlyPrivateOrPublic}`)
     const getAssetsStart = Date.now()
     try {
-      let balances: { [key: string]: Balance } | undefined = {}
+      let balances: { [key: string]: bigint } | undefined = {}
       if (isLocal) {
-        // console.log("[getAssets] loading from local storage...")
         tokens.forEach(async (token) => {
           const balance = await BalanceStorage.get().getBalance(accountCompAddress, token.address)
-          if (balances && balance) {
+          if (balances && balance !== undefined) {
             balances[token.address] = balance
           }
         })
-        // console.log("[getAssets] local storage load done in", Date.now() - getAssetsStart, "ms")
 
         // if no balances, likely meaning its aborted, so set assetsLoading to false
         if (!balances) {
-          // console.log("No balances from local storage found in getAssets")
           setAssetsLoading(false)
           return
         }
       } else {
         if (!tokenService) {
-          // console.log("No tokenService found in getAssets for on-chain balances")
           setAssetsLoading(false)
           return
         }
 
-        // Single-token: fetch balance for the service's token
-        const balance = await tokenService.getBalance(tokenService.account, onlyPrivateOrPublic)
+        // Single-token: fetch balance for the service's token (private only)
+        const balance = await tokenService.getBalance(tokenService.account)
         if (tokenService.tokenAddress) {
           balances = { [tokenService.tokenAddress.toString()]: balance }
         }
 
         if (balances === undefined) {
-          // console.log("No balances found from on-chain in getAssets")
           setAssetsLoading(false)
           return
         }
@@ -304,16 +269,9 @@ export const useAsset = (options?: UseAssetOptions) => {
         )
           return
 
-        // console.log("[getAssets] persisting balances to storage...")
         for (const [token, balance] of Object.entries(balances)) {
-          await BalanceStorage.get().updateBalance(
-            accountCompAddress,
-            token,
-            balance as Balance,
-            onlyPrivateOrPublic,
-          )
+          await BalanceStorage.get().updateBalance(accountCompAddress, token, balance as bigint)
         }
-        // console.log("[getAssets] balances persisted")
       }
 
       // 1. Combine current tokens with additional tokens from storage (avoiding duplicates)
@@ -327,7 +285,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       const assetsWithBalances = combinedTokens
         .map((token, index) => {
           const isBalanceFetched = index < tokens.length
-          return createAssetWithBalance(token, isBalanceFetched, balances, onlyPrivateOrPublic)
+          return createAssetWithBalance(token, isBalanceFetched, balances)
         })
         .filter((asset) => asset.balance > 0)
         .sort((a, b) => a.symbol.localeCompare(b.symbol))
@@ -362,42 +320,30 @@ export const useAsset = (options?: UseAssetOptions) => {
   const createAssetWithBalance = (
     token: Token,
     isBalanceFetched: boolean,
-    balances: { [key: string]: Balance },
-    onlyPrivateOrPublic?: Visibility,
+    balances: { [key: string]: bigint },
   ) => {
     const constAssetParams = matchTokenToAssetConstant(token)
 
     // search for token in balances
-    const tokenBalance = balances[token.address] || undefined
+    const tokenBalance = balances[token.address]
 
     // search for token in assets
     const existingAsset = assets?.find((asset) => asset.address === token.address)
 
-    // Default fallback values from existing asset or 0
-    const defaultPrivateBalance = existingAsset?.privateBalance ?? 0
-    const defaultPublicBalance = existingAsset?.publicBalance ?? 0
+    // Default fallback from existing asset or 0
+    const defaultBalance = existingAsset?.balance ?? 0
 
-    let privateBalance: number
-    let publicBalance: number
-
-    if (isBalanceFetched && onlyPrivateOrPublic === Visibility.PRIVATE) {
-      privateBalance = tokenBalance?.privateBalance ?? 0
-      publicBalance = defaultPublicBalance
-    } else if (isBalanceFetched && onlyPrivateOrPublic === Visibility.PUBLIC) {
-      privateBalance = defaultPrivateBalance
-      publicBalance = tokenBalance?.publicBalance ?? defaultPublicBalance
-    } else {
-      // For both isBalanceFetched without restrictions and !isBalanceFetched cases
-      privateBalance = tokenBalance?.privateBalance ?? defaultPrivateBalance
-      publicBalance = tokenBalance?.publicBalance ?? defaultPublicBalance
-    }
+    const decimals = token.decimals ?? constAssetParams?.decimals ?? 0
+    const rawBalance =
+      isBalanceFetched && tokenBalance !== undefined ? Number(tokenBalance) : defaultBalance
+    const balance = decimals > 0 ? rawBalance / 10 ** decimals : rawBalance
 
     return {
       ...constAssetParams,
       ...token,
-      balance: privateBalance + publicBalance,
-      publicBalance,
-      privateBalance,
+      balance,
+      publicBalance: 0,
+      privateBalance: balance,
     }
   }
 
@@ -429,74 +375,6 @@ export const useAsset = (options?: UseAssetOptions) => {
     // 4. Default to unknown if no matches found
     return ASSET_CONSTANTS.ANY
   }
-
-  // const updateAssetPrices = async () => {
-  //   try {
-  //     // If tokenService is available, fetch from server and store in local storage
-  //     if (tokenService) {
-  //       const priceData = await tokenService.getTokenPrice()
-
-  //       if (!priceData) return false
-
-  //       // Check which data format we received
-  //       let ethData = null
-
-  //       if (priceData.ethereum) {
-  //         ethData = priceData.ethereum
-  //       } else if ((priceData as any).eth) {
-  //         ethData = (priceData as any).eth
-  //       }
-
-  //       if (ethData && ethData.usd) {
-  //         // Store price data in local storage
-  //         await TokenPriceStorage.get().setTokenPrice("ethereum", {
-  //           usd: ethData.usd,
-  //           usd_24h_change: ethData.usd_24h_change || 0,
-  //         })
-
-  //         // Update ASSET_CONSTANTS with fresh data
-  //         ASSET_CONSTANTS.WETH.price = ethData.usd
-  //         ASSET_CONSTANTS.WETH.change = parseFloat((ethData.usd_24h_change || 0).toFixed(2))
-  //         ASSET_CONSTANTS.WETH.changeAmount = parseFloat(
-  //           ((ethData.usd * (ethData.usd_24h_change || 0)) / 100).toFixed(2),
-  //         )
-  //       }
-
-  //       // Keep DAI and USDC at 1.0 USD (also store in local storage for consistency)
-  //       await TokenPriceStorage.get().setTokenPrice("dai", { usd: 1.0, usd_24h_change: 0 })
-  //       await TokenPriceStorage.get().setTokenPrice("usdc", { usd: 1.0, usd_24h_change: 0 })
-
-  //       ASSET_CONSTANTS.DAI.price = 1.0
-  //       ASSET_CONSTANTS.USDC.price = 1.0
-  //     } else {
-  //       // If tokenService is null, fetch from local storage
-  //       const storedEthPrice = await TokenPriceStorage.get().getTokenPrice("ethereum")
-  //       const storedDaiPrice = await TokenPriceStorage.get().getTokenPrice("dai")
-  //       const storedUsdcPrice = await TokenPriceStorage.get().getTokenPrice("usdc")
-
-  //       if (storedEthPrice) {
-  //         ASSET_CONSTANTS.WETH.price = storedEthPrice.usd
-  //         ASSET_CONSTANTS.WETH.change = parseFloat(storedEthPrice.usd_24h_change.toFixed(2))
-  //         ASSET_CONSTANTS.WETH.changeAmount = parseFloat(
-  //           ((storedEthPrice.usd * storedEthPrice.usd_24h_change) / 100).toFixed(2),
-  //         )
-  //       }
-
-  //       if (storedDaiPrice) {
-  //         ASSET_CONSTANTS.DAI.price = storedDaiPrice.usd
-  //       }
-
-  //       if (storedUsdcPrice) {
-  //         ASSET_CONSTANTS.USDC.price = storedUsdcPrice.usd
-  //       }
-  //     }
-
-  //     return true
-  //   } catch (error) {
-  //     console.error("Error updating asset prices:", error)
-  //     return false
-  //   }
-  // }
 
   const checkIsSameAccount = async (accountAddressFromState: AztecAddress) => {
     if (!accountAddressFromState) return false
@@ -573,14 +451,10 @@ export const useAsset = (options?: UseAssetOptions) => {
     return allTokens
   }
 
-  // useCommunicator({
-  //   tokenService,
-  //   loadAssets,
-  // })
-
   return {
     // services
     tokenService,
+    bridgeService,
 
     // assets
     assets,

@@ -13,7 +13,6 @@ use aztec::{
         traits::{Packable, ToField},
     },
     state_vars::{OwnedStateVariable, PrivateSet},
-    oracle::logging::debug_log_format,
 };
 use std::ops::Add;
 
@@ -63,29 +62,6 @@ impl BalanceSetReceipt<&mut PrivateContext> {
         };
 
         MaybeNoteMessage::new(maybe_new_note, self.set.context)
-    }
-
-    /// Same as `add`, but takes caller-provided `randomness` so the inner note hash is
-    /// precomputable by the sender (needed for receipt signing before tx execution).
-    /// Note creation and delivery are handled inline because `NewNote` is crate-private
-    /// in aztec-nr and cannot be constructed externally.
-    pub fn add_with_randomness(
-        self: Self,
-        addend: u128,
-        randomness: Field,
-    ) {
-        debug_log_format("[BAL_ADD_W_RAND] addend: {}, randomness: {}", [addend as Field, randomness]);
-        debug_log_format("[BAL_ADD_W_RAND] owner: {}, storage_slot: {}", [self.set.owner.to_field(), self.set.storage_slot]);
-        if addend != 0 as u128 {
-            let addend_note = UintNote { value: addend };
-            crate::note_with_randomness::create_and_deliver_note_with_randomness(
-                self.set.context,
-                self.set.owner,
-                self.set.storage_slot,
-                addend_note,
-                randomness,
-            );
-        }
     }
 
     pub fn sub(self: Self, amount: u128) -> MaybeNoteMessage<UintNote> {

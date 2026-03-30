@@ -119,7 +119,7 @@ pnpm build:native
 When using `barretenberg-rs` with the FFI backend, the build can be pinned to a Barretenberg release by exporting:
 
 ```bash
-export BARRETENBERG_VERSION="4.0.0-devnet.2-patch.1"
+export BARRETENBERG_VERSION="4.1.0-rc.4"
 ```
 
 This allows `barretenberg-rs/build.rs` to download the correct prebuilt static library assets for the target.

@@ -66,6 +66,7 @@ export class BlockSynchronizer implements L2BlockStreamEventHandler {
       }
       case 'chain-checkpointed': {
         if (this.config.syncChainTip === 'checkpointed') {
+          // Get the last block header from the checkpoint
           const lastBlock = event.checkpoint.checkpoint.blocks.at(-1)!;
           await this.updateAnchorBlockHeader(lastBlock.header);
         }
@@ -102,14 +103,18 @@ export class BlockSynchronizer implements L2BlockStreamEventHandler {
 
         this.log.warn(`Pruning data after block ${event.block.number} due to reorg`);
 
+        // Note that the following is not necessarily the anchor block that will be used in the transaction - if
+        // the chain has already moved past the reorg, we'll also see blocks-added events that will push the anchor
+        // forward.
         const newAnchorBlockHeader = await this.node.getBlockHeader(BlockHash.fromString(event.block.hash));
 
         if (!newAnchorBlockHeader) {
           throw new Error(
-            `Block header for block number ${event.block.number} and hash ${event.block.hash} not found during chain prune.`,
+            `Block header for block number ${event.block.number} and hash ${event.block.hash} not found during chain prune. This likely indicates a bug in the node, as we receive block stream events and fetch block headers from the same node.`,
           );
         }
 
+        // Operations are wrapped in a single transaction to ensure atomicity.
         await this.store.transactionAsync(async () => {
           await this.noteStore.rollback(event.block.number, currentAnchorBlockNumber);
           await this.privateEventStore.rollback(event.block.number, currentAnchorBlockNumber);
@@ -141,10 +146,12 @@ export class BlockSynchronizer implements L2BlockStreamEventHandler {
    */
   public async sync() {
     if (this.isSyncing !== undefined) {
+      this.log.debug(`Waiting for the ongoing sync to finish`);
       await this.isSyncing;
       return;
     }
 
+    this.log.debug(`Syncing PXE with the node`);
     const isSyncing = this.doSync();
     this.isSyncing = isSyncing;
     try {
@@ -160,9 +167,10 @@ export class BlockSynchronizer implements L2BlockStreamEventHandler {
     try {
       currentHeader = await this.anchorBlockStore.getBlockHeader();
     } catch {
-      // Header is not set, will request from node below
+      this.log.debug('Header is not set, requesting from the node');
     }
     if (!currentHeader) {
+      // REFACTOR: We should know the header of the genesis block without having to request it from the node.
       await this.anchorBlockStore.setHeader((await this.node.getBlockHeader(BlockNumber.ZERO))!);
     }
     await this.blockStream.sync();

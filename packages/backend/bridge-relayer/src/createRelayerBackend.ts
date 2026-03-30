@@ -34,7 +34,6 @@ export interface RelayerBackendConfig {
   l1RpcUrl: string
   l1ChainId: bigint
   l1Chain: Chain
-  policyAddress: `0x${string}`
   portalAddress: `0x${string}`
   tokenAddress: `0x${string}`
   factoryAddress?: `0x${string}`
@@ -94,7 +93,6 @@ export async function createRelayerBackend(
     l1Config: {
       l1RpcUrl: config.l1RpcUrl,
       chainId: config.l1ChainId,
-      policyAddress: config.policyAddress,
       portalAddress: config.portalAddress,
       tokenAddress: config.tokenAddress,
       l2BridgeAddress: config.l2BridgeAddress ?? l2BridgePlaceholder,
@@ -107,7 +105,7 @@ export async function createRelayerBackend(
     factoryAddress: config.factoryAddress,
   }
 
-  const bridgeService = new BridgeService(bridgeServiceConfig, backend, adminAccount)
+  const bridgeService = new BridgeService(bridgeServiceConfig, backend, adminAccount as BaseAccount)
 
   // Register L2 contract artifacts on PXE so public function simulation works.
   // When the relayer processes a sweep, the PXE needs to resolve public_dispatch
@@ -146,7 +144,7 @@ export async function createRelayerBackend(
 
   return {
     backend,
-    adminAccount,
+    adminAccount: adminAccount as BaseAccount,
     bridgeService,
     sponsoredFeePaymentMethod,
     contractService,

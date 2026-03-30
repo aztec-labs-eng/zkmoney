@@ -1,6 +1,6 @@
 import { useState } from "react"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Visibility, TokenService, TokenTransactionResult } from "@obsidion/sdk"
+import { TokenService, TokenTransactionResult } from "@obsidion/sdk"
 import { TokenStorage } from "src/backend"
 import { Token } from "src/types"
 import { validateAddress, validateAmount } from "src/utils"
@@ -41,8 +41,6 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     token: Token,
     to: string,
     amount: string,
-    sourceView: Visibility,
-    destinationView: Visibility,
   ): Promise<TokenTransactionResult | undefined> => {
     if (!tokenService) return
 
@@ -61,12 +59,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       setSendTxHash(undefined)
       setIsLoading(true)
 
-      const sentTx = await tokenService.sendToken(
-        AztecAddress.fromString(to),
-        amount,
-        sourceView as Visibility,
-        destinationView as Visibility,
-      )
+      const sentTx = await tokenService.sendToken(AztecAddress.fromString(to), amount)
 
       // console.log("sentTx: ", sentTx)
 

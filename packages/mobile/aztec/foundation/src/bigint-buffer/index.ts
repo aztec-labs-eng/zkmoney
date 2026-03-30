@@ -1,27 +1,16 @@
-const HEX = '0123456789abcdef';
-
-function bytesToHex(buf: Buffer | Uint8Array): string {
-  let hex = '0x';
-  for (let i = 0; i < buf.length; i++) {
-    hex += HEX[buf[i] >> 4] + HEX[buf[i] & 0xf];
-  }
-  return hex;
-}
-
 /**
  * Convert a little-endian buffer into a BigInt.
  * @param buf - The little-endian buffer to convert.
  * @returns A BigInt with the little-endian representation of buf.
  */
-export function toBigIntLE(buf: Buffer): bigint {
-  if (buf.length === 0) {
+export function toBigIntLE(buf: Buffer | Uint8Array): bigint {
+  const reversed = Buffer.from(buf);
+  reversed.reverse();
+  const hex = reversed.toString('hex');
+  if (hex.length === 0) {
     return BigInt(0);
   }
-  let hex = '0x';
-  for (let i = buf.length - 1; i >= 0; i--) {
-    hex += HEX[buf[i] >> 4] + HEX[buf[i] & 0xf];
-  }
-  return BigInt(hex);
+  return BigInt(`0x${hex}`);
 }
 
 /**
@@ -29,11 +18,13 @@ export function toBigIntLE(buf: Buffer): bigint {
  * @param buf - The big-endian buffer to convert.
  * @returns A BigInt with the big-endian representation of buf.
  */
-export function toBigIntBE(buf: Buffer): bigint {
-  if (buf.length === 0) {
+export function toBigIntBE(buf: Buffer | Uint8Array): bigint {
+  const b = Buffer.isBuffer(buf) ? buf : Buffer.from(buf);
+  const hex = b.toString('hex');
+  if (hex.length === 0) {
     return BigInt(0);
   }
-  return BigInt(bytesToHex(buf));
+  return BigInt(`0x${hex}`);
 }
 
 /**

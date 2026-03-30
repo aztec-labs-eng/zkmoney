@@ -9,11 +9,11 @@ import {
   NodeContractServiceStorage,
   TESTNET_TIMEOUT,
   CONTRACT_SERVICE_VERSION,
+  ContractService,
 } from "@obsidion/sdk"
 import { FPCDeployer, RegisteredFPC } from "./FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "./FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
-import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
 
 export const SANDBOX_URL = "http://localhost:8080"
 
@@ -325,7 +325,7 @@ export class FPCManager {
    * @param options - Deployment and funding options
    * @returns Deployed FPC contract details
    */
-  async deployAndFundQuoteFPC(
+  async deployAndFundObsidionFPC(
     operatorAddress: AztecAddress,
     operatorPubkeyX: Fr,
     operatorPubkeyY: Fr,
@@ -355,7 +355,7 @@ export class FPCManager {
       deployOptions.fee = { paymentMethod: existingSponsoredPaymentMethod }
     }
 
-    const fpc = await this.fpcService.deployQuoteFPC(
+    const fpc = await this.fpcService.deployObsidionFPC(
       operatorAddress,
       operatorPubkeyX,
       operatorPubkeyY,

@@ -13,4 +13,5 @@ export {
   type RelayerBackendResult,
 } from "./createRelayerBackend.js"
 export { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "./L2Claimer.js"
+export { relayerState, type UserRecord } from "./RelayerState.js"
 export * from "./types.js"

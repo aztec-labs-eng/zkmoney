@@ -183,10 +183,10 @@ export class IdentityRegistryService extends ServiceContractBase {
       return await this.wallet.simulatePublicCall(call, "bool")
     } catch (e) {
       console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
-      const response = await identityRegistry.methods
+      const simResult = await identityRegistry.methods
         .is_valid_zkID(zkIdField)
         .simulate({ from: account.getAddress() })
-      return response !== 0n
+      return simResult.result !== 0n
     }
   }
 
@@ -226,10 +226,10 @@ export class IdentityRegistryService extends ServiceContractBase {
       return await this.wallet.simulatePublicCall(call, "bool")
     } catch (e) {
       console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
-      const response = await identityRegistry.methods
+      const simResult = await identityRegistry.methods
         .is_valid_address(address)
         .simulate({ from: account.getAddress() })
-      return response !== 0n
+      return simResult.result !== 0n
     }
   }
 }

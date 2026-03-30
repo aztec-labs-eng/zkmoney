@@ -15,18 +15,18 @@
   },
   "dependencies": {
     "@aztec/bb.js": "workspace:*",
-    "@aztec/constants": "4.0.0-devnet.2-patch.1",
+    "@aztec/constants": "4.1.0-rc.4",
     "@aztec/foundation": "workspace:*",
     "@aztec/noir-acvm_js": "workspace:*",
     "@aztec/noir-noirc_abi": "workspace:*",
-    "@aztec/noir-noir_js": "4.0.0-devnet.2-patch.1",
-    "@aztec/noir-protocol-circuits-types": "4.0.0-devnet.2-patch.1",
-    "@aztec/noir-types": "4.0.0-devnet.2-patch.1",
-    "@aztec/simulator": "4.0.0-devnet.2-patch.1",
-    "@aztec/stdlib": "4.0.0-devnet.2-patch.1",
+    "@aztec/noir-noir_js": "4.1.0-rc.4",
+    "@aztec/noir-protocol-circuits-types": "4.1.0-rc.4",
+    "@aztec/noir-types": "4.1.0-rc.4",
+    "@aztec/simulator": "4.1.0-rc.4",
+    "@aztec/stdlib": "4.1.0-rc.4",
     "msgpackr": "^1.10.2",
     "pako": "^2.1.0",
-    "zod": "3.23.8"
+    "zod": "^3.23.8"
   },
   "devDependencies": {
     "@types/node": "^22.15.17",

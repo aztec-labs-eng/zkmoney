@@ -15,7 +15,6 @@ import { shouldProfile } from "../utils/testFlags.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TokenBridgeService } from "../../src/services/TokenBridgeService.js"
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import { createMockAttestedLedger } from "../utils/mockAttestedLedger.js"
 
 const profile = shouldProfile()
 
@@ -49,7 +48,7 @@ describe("TokenService (ObsidionToken)", () => {
     userAccount = _accounts[2]
     sponsoredFeePaymentMethod = _sponsoredFeePaymentMethod
 
-    tokenService = await TokenService.create(wallet, userAccount, "DAI", createMockAttestedLedger())
+    tokenService = await TokenService.create(wallet, userAccount, "DAI")
     bridgeService = await TokenBridgeService.create(wallet, deployerAccount, tokenService)
   })
 
@@ -79,13 +78,15 @@ describe("TokenService (ObsidionToken)", () => {
   })
 
   it("should get token information", async () => {
-    const pretokenName = await tokenContract.methods.name().simulate({
+    const simResult = await tokenContract.methods.name().simulate({
       from: deployerAccount.getAddress(),
     })
+    const pretokenName = simResult.result
     const tokenName = readFieldCompressedString(pretokenName)
-    const pretokenSymbol = await tokenContract.methods.symbol().simulate({
+    const simResultSymbol = await tokenContract.methods.symbol().simulate({
       from: deployerAccount.getAddress(),
     })
+    const pretokenSymbol = simResultSymbol.result
     const tokenSymbol = readFieldCompressedString(pretokenSymbol)
 
     const tokenInfo = await tokenService.fetchTokenInformation()
@@ -104,14 +105,14 @@ describe("TokenService (ObsidionToken)", () => {
     await dripTx.txPromise
     expect(dripTx.txHash).toBeDefined()
 
-    const balance = await tokenService.getPrivateBalance(deployerAccount)
+    const balance = await tokenService.getBalance(deployerAccount)
     const rawMintAmount = parseUnits(mintAmount, tokenDecimals)
     console.log("Private balance after drip:", balance.toString())
     expect(balance).toBe(rawMintAmount)
   })
 
   it("should get private balance", async () => {
-    const privateBalance = await tokenService.getPrivateBalance(deployerAccount)
+    const privateBalance = await tokenService.getBalance(deployerAccount)
     const formattedPrivateBalance = await tokenService.formatAmount(privateBalance)
     console.log("Raw private balance:", privateBalance.toString())
     console.log("Formatted private balance:", formattedPrivateBalance)
@@ -126,8 +127,8 @@ describe("TokenService (ObsidionToken)", () => {
       amount: string,
       showProfile = false,
     ) {
-      const fromInitialBalance = await tokenService.getPrivateBalance(fromWallet)
-      const toInitialBalance = await tokenService.getPrivateBalance(to)
+      const fromInitialBalance = await tokenService.getBalance(fromWallet)
+      const toInitialBalance = await tokenService.getBalance(to)
 
       const formattedFromInitial = await tokenService.formatAmount(fromInitialBalance)
       const formattedToInitial = await tokenService.formatAmount(toInitialBalance)
@@ -137,16 +138,15 @@ describe("TokenService (ObsidionToken)", () => {
         to: formattedToInitial,
       })
 
-      const result = await tokenService.sendToken(
-        to.getAddress(),
-        amount,
-        { userAccount: fromWallet, profile: showProfile ? profile : undefined },
-      )
+      const result = await tokenService.sendToken(to.getAddress(), amount, {
+        userAccount: fromWallet,
+        profile: showProfile ? profile : undefined,
+      })
 
       await result.txPromise
 
-      const fromFinalBalance = await tokenService.getPrivateBalance(fromWallet)
-      const toFinalBalance = await tokenService.getPrivateBalance(to)
+      const fromFinalBalance = await tokenService.getBalance(fromWallet)
+      const toFinalBalance = await tokenService.getBalance(to)
 
       const formattedFromFinal = await tokenService.formatAmount(fromFinalBalance)
       const formattedToFinal = await tokenService.formatAmount(toFinalBalance)
@@ -193,7 +193,7 @@ describe("TokenService (ObsidionToken)", () => {
       const sender = deployerAccount
       const recipient = recipientAccount.getAddress()
 
-      const currentBalance = await tokenService.getPrivateBalance(sender)
+      const currentBalance = await tokenService.getBalance(sender)
       const formattedBalance = await tokenService.formatAmount(currentBalance)
 
       const excessiveAmount = (parseFloat(formattedBalance) + 1000).toString()
@@ -217,44 +217,15 @@ describe("TokenService (ObsidionToken)", () => {
     })
   })
 
-  describe("Receipt nullifier (replay prevention)", () => {
-    it("should reject a transfer that replays the same noteHashInner", async () => {
-      const fixedNoteHashInner = Fr.random()
-
-      // Create a token service backed by a mock that always returns the same noteHashInner
-      const replayLedger = createMockAttestedLedger()
-      replayLedger.buildTransferCapsule = async (args: { noteRandomness: Fr }) => {
-        const capsuleData = Array(16).fill(Fr.ZERO) as Fr[]
-        capsuleData[0] = fixedNoteHashInner
-        capsuleData[3] = args.noteRandomness
-        return capsuleData
-      }
-
-      const replayTokenService = await TokenService.create(wallet, deployerAccount, "DAI", replayLedger)
-
-      // First transfer should succeed (nullifier is fresh)
-      const result1 = await replayTokenService.sendToken(
-        recipientAccount.getAddress(),
-        "1",
-        { userAccount: deployerAccount, useRawAmount: true },
-      )
-      await result1.txPromise
-
-      // Second transfer with the same noteHashInner should fail (duplicate nullifier)
-      const result2 = await replayTokenService.sendToken(
-        recipientAccount.getAddress(),
-        "1",
-        { userAccount: deployerAccount, useRawAmount: true },
-      )
-      await expect(result2.txPromise).rejects.toThrow()
-    })
-  })
-
   describe("Additional coverage tests", () => {
     it("should handle error when getting balance for undeployed token", async () => {
-      const tempService = await TokenService.create(wallet, userAccount, "WETH", createMockAttestedLedger())
+      const tempService = await TokenService.create(
+        wallet,
+        userAccount,
+        "WETH",
+      )
       try {
-        await tempService.getPrivateBalance(deployerAccount)
+        await tempService.getBalance(deployerAccount)
         expect(true).toBe(false)
       } catch (error) {
         expect(error).toBeDefined()
@@ -262,7 +233,11 @@ describe("TokenService (ObsidionToken)", () => {
     })
 
     it("should set contract service", async () => {
-      const tempService = await TokenService.create(wallet, userAccount, "DAI", createMockAttestedLedger())
+      const tempService = await TokenService.create(
+        wallet,
+        userAccount,
+        "DAI",
+      )
       const tokenInfo = await tempService.fetchTokenInformation()
       expect(tokenInfo).toBeDefined()
       expect(tokenInfo.name).toBe("Dai Stablecoin")
@@ -287,7 +262,7 @@ describe("TokenService (ObsidionToken)", () => {
     })
 
     it("should use raw amounts when specified", async () => {
-      const initialBalance = await tokenService.getPrivateBalance(deployerAccount)
+      const initialBalance = await tokenService.getBalance(deployerAccount)
       const rawAmount = 10n
 
       const result = await tokenService.sendToken(
@@ -298,20 +273,20 @@ describe("TokenService (ObsidionToken)", () => {
 
       await result.txPromise
 
-      const finalBalance = await tokenService.getPrivateBalance(deployerAccount)
+      const finalBalance = await tokenService.getBalance(deployerAccount)
       expect(initialBalance - finalBalance).toBe(rawAmount)
     })
 
     it("should handle useRawAmount in mint via bridge drip", async () => {
       const rawAmount = 20n
-      const initialPrivateBalance = await tokenService.getPrivateBalance(deployerAccount)
+      const initialPrivateBalance = await tokenService.getBalance(deployerAccount)
 
       const dripTx = await bridgeService.dripToken(rawAmount.toString(), {
         userAccount: deployerAccount,
       })
       await dripTx.txPromise
 
-      const finalPrivateBalance = await tokenService.getPrivateBalance(deployerAccount)
+      const finalPrivateBalance = await tokenService.getBalance(deployerAccount)
       // Bridge drip uses parseAmount, so raw amount is treated as a human-readable amount
       // The actual amount minted will be rawAmount * 10^decimals
       expect(finalPrivateBalance).toBeGreaterThan(initialPrivateBalance)

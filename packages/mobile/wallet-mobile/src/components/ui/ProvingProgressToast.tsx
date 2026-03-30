@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react"
 import { View, Text, StyleSheet, Animated } from "react-native"
-import { provingProgress, ProvingStage } from "@aztec/foundation/proving-progress"
+import { provingProgress, type ProvingStage } from "@aztec/pxe/proving-progress"
 
 export const ProvingProgressToast = () => {
   const [provingStage, setProvingStage] = useState<ProvingStage | null>(null)

@@ -235,7 +235,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       undefined,
       sponsoredFeePaymentMethod,
     )
-    adminAccount = account
+    adminAccount = account as BaseAccount
     console.log(`   Admin account: ${adminAccount.getAddress().toString()}`)
 
     // -- ContractService ------------------------------------------------------
@@ -274,7 +274,6 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       l1Config: {
         l1RpcUrl: L1_RPC_URL,
         chainId: L1_CHAIN_ID,
-        policyAddress: l1Deployment.bridgePolicy,
         portalAddress,
         tokenAddress: l1TokenAddress,
         l2BridgeAddress: l2BridgePlaceholder,

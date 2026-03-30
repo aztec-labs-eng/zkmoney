@@ -7,7 +7,7 @@ export const MPK_JWT_CAPSULE_SLOT = 0x42f0dc5an // 1123986106 == keccak256("mpkJ
 export const MAX_RECOVERY_WITNESS_LEN = 3
 export const JWK_SERIALIZED_LEN = 1339
 export const TESTNET_TIMEOUT = 300000
-export const FEE_MULTIPLIER = 3
+export const FEE_MULTIPLIER = 1
 export const DEFAULT_DECIMALS = 18
 export const USDC_DECIMALS = 6
 export const FEE_JUICE_DECIMALS = 0
@@ -30,6 +30,6 @@ export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-art
 // TODO: update this to the new email registry url
 // export const EMAIL_REGISTRY_URL = "https://registry.obsidion.xyz/email"
 export const EMAIL_REGISTRY_URL = "http://localhost:5010/email"
-export const TESTNET_NODE_URL = "https://v4-devnet-2.aztec-labs.com"
+export const TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
 
 export const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL || "http://localhost:8080"

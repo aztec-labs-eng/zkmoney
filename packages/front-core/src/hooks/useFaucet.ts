@@ -5,26 +5,25 @@ import { FaucetActionEnum, TokenInTxService } from "src/types"
 import {
   ContractName,
   ContractService,
-  DripService,
+  TokenBridgeService,
   QueueStatus,
   Token,
-  Visibility,
 } from "@obsidion/sdk"
 import { faucetAssets, getLogoForSymbol, getPriceForSymbol } from "src/utils"
 
-export function useFaucet(dripService: DripService | null) {
+export function useFaucet(bridgeService: TokenBridgeService | null) {
   const getFaucet = useCallback(
     async (tokenType: string): Promise<Token | undefined> => {
       const transactionService = TransactionService.getInstance()
 
-      if (!dripService) {
-        throw new Error("Drip Service not available")
+      if (!bridgeService) {
+        throw new Error("Bridge Service not available")
       }
 
       const newQueueId = await transactionService.startTrackingTx(
         FaucetActionEnum.FAUCET,
         await getEstTime(150000),
-        dripService,
+        bridgeService,
       )
 
       try {
@@ -48,7 +47,7 @@ export function useFaucet(dripService: DripService | null) {
           decimals: asset.decimals,
         }
 
-        const result = await dripService.dripToken(asset.amount, Visibility.PRIVATE)
+        const result = await bridgeService.dripToken(asset.amount)
         const txHash = (await result.txHash).toString()
 
         await TokenStorage.get().addToken(token)
@@ -81,7 +80,7 @@ export function useFaucet(dripService: DripService | null) {
         )
       }
     },
-    [dripService],
+    [bridgeService],
   )
 
   return {
