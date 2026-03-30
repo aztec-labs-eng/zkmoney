@@ -662,6 +662,23 @@ Check Metro logs for JS errors. Common causes:
 - CRS files not in Xcode project: bn254.local and grumpkin.local must be in
   Build Phases > Copy Bundle Resources
 
+### "SpringBoard quit unexpectedly" / app crash during proving
+
+**What happens:** The app crashes during ZK proving (faucet or send transactions), and
+macOS shows "SpringBoard quit unexpectedly." The simulator returns to the iOS home screen.
+
+**Why:** ZK proving (Barretenberg via JSI) is memory-intensive. The simulator shares the
+host Mac's RAM — there's no configurable memory limit for simulators. When the Mac is
+under memory pressure (Xcode, Chrome, other apps), the OS kills simulator processes first.
+This doesn't happen every time — it depends on what else is running on the Mac.
+
+**Workarounds:**
+- Close memory-heavy apps (Chrome, Slack, Docker) before running proving flows
+- Build in Release mode for faster proving with lower peak memory:
+  `npx expo run:ios --configuration Release --device "iPhone 17"`
+- Use `actions/browse-all.yaml` for UI review (stops before Confirm Send, no proving)
+- Test on a physical device for reliable proving
+
 ### Simulator not found
 
 ```bash
