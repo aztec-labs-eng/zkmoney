@@ -422,61 +422,78 @@ function buildAuthData(credentialKey, aaguid) {
 // ============================================================================
 
 /**
- * Build client data as an ASN.1 SEQUENCE (circuit calls unsafe_get_asn1_element_length on it).
- * Content is just a challenge string. Padded to 169 bytes.
+ * Build client data with Grumpkin pubkey embedded at bytes 0..63.
+ *
+ * Layout:
+ *   [0..31]  grumpkin_pk_x (32 bytes, big-endian Field)
+ *   [32..63] grumpkin_pk_y (32 bytes, big-endian Field)
+ *   [64..67] version (u32 big-endian, = 1)
+ *   [68..]   zero padding
+ *
+ * The circuit extracts pk_x and pk_y from these fixed offsets.
+ * The nonce binding (SHA256(auth_data || SHA256(client_data))) cryptographically
+ * ties the Grumpkin pubkey to the Apple attestation.
+ *
+ * Total padded to 169 bytes. Actual meaningful data = 68 bytes.
  */
-function buildClientData() {
-  const challenge = new TextEncoder().encode("test-challenge-for-app-attest-cert-chain")
-  const clientDataActual = buildSequence([
-    ...buildOctetString(Array.from(challenge)),
-  ])
-
-  if (clientDataActual.length > 169) {
-    throw new Error(`Client data too long: ${clientDataActual.length} > 169`)
+function buildClientDataWithGrumpkinKey(grumpkinPkXBytes, grumpkinPkYBytes) {
+  if (grumpkinPkXBytes.length !== 32 || grumpkinPkYBytes.length !== 32) {
+    throw new Error("Grumpkin pubkey coords must be 32 bytes each")
   }
 
-  const clientData = new Uint8Array(169)
-  clientData.set(clientDataActual)
-  return { clientData: Array.from(clientData), clientDataLen: clientDataActual.length }
+  const CLIENT_DATA_MAX_LEN = 169
+  const clientDataActual = new Uint8Array(68) // 32 + 32 + 4 bytes
+  clientDataActual.set(grumpkinPkXBytes, 0)
+  clientDataActual.set(grumpkinPkYBytes, 32)
+  // version = 1 (big-endian u32)
+  clientDataActual[64] = 0x00
+  clientDataActual[65] = 0x00
+  clientDataActual[66] = 0x00
+  clientDataActual[67] = 0x01
+
+  // Wrap in ASN.1 SEQUENCE so circuit's unsafe_get_asn1_element_length can parse it
+  const clientDataAsn1 = buildSequence(Array.from(clientDataActual))
+
+  if (clientDataAsn1.length > CLIENT_DATA_MAX_LEN) {
+    throw new Error(`Client data too long: ${clientDataAsn1.length} > ${CLIENT_DATA_MAX_LEN}`)
+  }
+
+  const clientData = new Uint8Array(CLIENT_DATA_MAX_LEN)
+  clientData.set(clientDataAsn1)
+  return { clientData: Array.from(clientData), clientDataLen: clientDataAsn1.length }
 }
 
 // ============================================================================
-// Grumpkin key derivation (matching key_derivation.nr)
+// Grumpkin key generation (embedded in client_data)
 // ============================================================================
 
 /**
- * Derive Grumpkin keypair from P-256 private key + public key.
- *
- * 1. sk_field = bytes_to_field(p256_private_key) (big-endian)
- * 2. pk_x_field = bytes_to_field(p256_pk_x) (big-endian)
- * 3. pk_y_field = bytes_to_field(p256_pk_y) (big-endian)
- * 4. sk_grumpkin = Poseidon2::hash([sk_field, pk_x_field, pk_y_field, DOMAIN_SEP], 4)
- * 5. pk_grumpkin = sk_grumpkin * G_grumpkin
+ * Generate a deterministic Grumpkin keypair for test fixtures.
+ * In production, the keypair is generated randomly on the device.
+ * Here we use a fixed seed for reproducibility.
  */
-async function deriveGrumpkinKey(p256PrivateKey, p256PkX, p256PkY) {
-  const KEY_DERIVATION_DOMAIN_SEP = 0x41505041n // "APPA"
+async function generateGrumpkinKey() {
+  // Deterministic seed for reproducible fixtures
+  const GRUMPKIN_SEED = new Uint8Array([
+    0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe,
+    0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+    0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10,
+    0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0xa0, 0xb0,
+  ])
 
-  // Convert key material to field elements (big-endian)
-  const skField = bytesToFieldBE(p256PrivateKey)
-  const pkXField = bytesToFieldBE(p256PkX)
-  const pkYField = bytesToFieldBE(p256PkY)
-
-  // Poseidon2 hash binding sk + pk + domain separator
-  // Noir: Poseidon2::hash([sk, pk_x, pk_y, DOMAIN_SEP], 4)
-  // poseidon2Hash uses IV = (inputs.length << 64), so for 4 inputs: IV = 4 << 64
-  const skGrumpkin = poseidon2Hash([skField, pkXField, pkYField, KEY_DERIVATION_DOMAIN_SEP])
-
-  // Compute Grumpkin public key
-  const skGrumpkinBytes = fieldToBytesBE(skGrumpkin)
-  const grumpkinScalar = GrumpkinScalar.fromBuffer(Buffer.from(skGrumpkinBytes))
+  const grumpkinScalar = GrumpkinScalar.fromBufferReduce(Buffer.from(GRUMPKIN_SEED))
   const schnorr = new Schnorr()
   const pk = await schnorr.computePublicKey(grumpkinScalar)
   const pkBuf = pk.toBuffer()
 
+  const pkXBytes = pkBuf.subarray(0, 32)
+  const pkYBytes = pkBuf.subarray(32, 64)
+
   return {
-    pkX: "0x" + Buffer.from(pkBuf.subarray(0, 32)).toString("hex"),
-    pkY: "0x" + Buffer.from(pkBuf.subarray(32, 64)).toString("hex"),
-    skGrumpkin,
+    pkX: "0x" + Buffer.from(pkXBytes).toString("hex"),
+    pkY: "0x" + Buffer.from(pkYBytes).toString("hex"),
+    pkXBytes: Array.from(pkXBytes),
+    pkYBytes: Array.from(pkYBytes),
   }
 }
 
@@ -548,8 +565,14 @@ async function generateValidFixture(aaguid, environment, description) {
   const intermediateKey = getP384PublicKey(INTERMEDIATE_PRIVATE_KEY)
   const credentialKey = getP256PublicKey(P256_PRIVATE_KEY)
 
-  // Build client data
-  const { clientData, clientDataLen } = buildClientData()
+  // Generate Grumpkin keypair (embedded in client_data)
+  const grumpkin = await generateGrumpkinKey()
+
+  // Build client data with Grumpkin pubkey embedded
+  const { clientData, clientDataLen } = buildClientDataWithGrumpkinKey(
+    new Uint8Array(grumpkin.pkXBytes),
+    new Uint8Array(grumpkin.pkYBytes),
+  )
 
   // Compute client data hash (Poseidon2 packed, matching Noir)
   const clientDataHash = poseidon2HashPacked(clientData, clientDataLen)
@@ -576,9 +599,6 @@ async function generateValidFixture(aaguid, environment, description) {
   const intermediateTbs = padToLength(intermediateTbsRaw, 500)
   const credentialTbs = padToLength(credentialTbsRaw, 1000)
 
-  // Derive expected Grumpkin key (bound to both sk and pk)
-  const grumpkin = await deriveGrumpkinKey(P256_PRIVATE_KEY, credentialKey.x, credentialKey.y)
-
   console.log(`  Intermediate TBS actual length: ${intermediateTbsRaw.length}`)
   console.log(`  Credential TBS actual length: ${credentialTbsRaw.length}`)
   console.log(`  Auth data actual length: ${authDataLen}`)
@@ -593,12 +613,8 @@ async function generateValidFixture(aaguid, environment, description) {
     intermediate_sig: intermediateSig,
     credential_tbs: credentialTbs,
     credential_sig: credentialSig,
-    credential_pk_x: credentialKey.x,
-    credential_pk_y: credentialKey.y,
     auth_data: authData,
     client_data: clientData,
-    environment,
-    p256_private_key: Array.from(P256_PRIVATE_KEY),
     expected_grumpkin_pk_x: grumpkin.pkX,
     expected_grumpkin_pk_y: grumpkin.pkY,
     description,
@@ -651,14 +667,13 @@ async function main() {
   wrongEnvFixture.description = "Wrong environment: AAGUID=dev but environment=production"
   fixtures["wrong_environment"] = wrongEnvFixture
 
-  // 6. Wrong P-256 key (different private key that doesn't match credential cert)
-  console.log("\n[6] wrong_p256_key")
-  const wrongP256Fixture = JSON.parse(JSON.stringify(fixtures["valid_dev"]))
-  const wrongP256Key = new Uint8Array(32)
-  for (let i = 0; i < 32; i++) wrongP256Key[i] = (i * 13 + 7) & 0xff
-  wrongP256Fixture.p256_private_key = Array.from(wrongP256Key)
-  wrongP256Fixture.description = "Wrong P-256 key: private key doesn't match credential cert pubkey"
-  fixtures["wrong_p256_key"] = wrongP256Fixture
+  // 6. Wrong Grumpkin key in client_data (tamper pk_x after nonce computation)
+  console.log("\n[6] wrong_grumpkin_key")
+  const wrongGrumpkinFixture = JSON.parse(JSON.stringify(fixtures["valid_dev"]))
+  // Flip a byte in the Grumpkin pk_x region of client_data (offset 2..33 after ASN.1 header)
+  wrongGrumpkinFixture.client_data[4] ^= 0xff
+  wrongGrumpkinFixture.description = "Wrong Grumpkin key: client_data modified after nonce, nonce check will fail"
+  fixtures["wrong_grumpkin_key"] = wrongGrumpkinFixture
 
   // Write all fixtures
   for (const [name, fixture] of Object.entries(fixtures)) {

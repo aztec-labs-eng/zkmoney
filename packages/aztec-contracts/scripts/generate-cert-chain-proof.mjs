@@ -54,16 +54,7 @@ const SUB_CIRCUITS = {
       `environment = ${toTomlHexScalar(fixture.environment)}`,
     ],
   },
-  key_derivation: {
-    name: "app_attest_key_derivation",
-    description: "P-256 key ownership + Grumpkin derivation (Steps 5-7)",
-    fields: (fixture) => [
-      `credential_tbs = ${toTomlHexArray(fixture.credential_tbs)}`,
-      `credential_pk_x = ${toTomlHexArray(fixture.credential_pk_x)}`,
-      `credential_pk_y = ${toTomlHexArray(fixture.credential_pk_y)}`,
-      `p256_private_key = ${toTomlHexArray(fixture.p256_private_key)}`,
-    ],
-  },
+  // key_derivation sub-circuit removed — Grumpkin key is now extracted from client_data
   cert_verify: {
     name: "app_attest_cert_verify",
     description: "P-384 ECDSA signature verification (Steps 1-2)",
@@ -90,12 +81,8 @@ const SUB_CIRCUITS = {
       `intermediate_sig = ${toTomlHexArray(fixture.intermediate_sig)}`,
       `credential_tbs = ${toTomlHexArray(fixture.credential_tbs)}`,
       `credential_sig = ${toTomlHexArray(fixture.credential_sig)}`,
-      `credential_pk_x = ${toTomlHexArray(fixture.credential_pk_x)}`,
-      `credential_pk_y = ${toTomlHexArray(fixture.credential_pk_y)}`,
       `auth_data = ${toTomlHexArray(fixture.auth_data)}`,
       `client_data = ${toTomlHexArray(fixture.client_data)}`,
-      `environment = ${toTomlHexScalar(fixture.environment)}`,
-      `p256_private_key = ${toTomlHexArray(fixture.p256_private_key)}`,
     ],
   },
 }
@@ -228,7 +215,7 @@ function main() {
     process.exit(1)
   } else {
     // Run all sub-circuits (lightest first), skip full by default
-    circuitKeys = ["nonce", "key_derivation", "cert_verify"]
+    circuitKeys = ["nonce", "cert_verify"]
   }
 
   if (prove) {
