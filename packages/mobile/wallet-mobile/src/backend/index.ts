@@ -1,4 +1,5 @@
 export * from "./adapters"
+export * from "./AppAttestStorage"
 export * from "./MobileAlphaAuthService"
 export * from "./PasskeyAPIMobile"
 export * from "./PasskeyAuthenticatorServiceStorageMobile"

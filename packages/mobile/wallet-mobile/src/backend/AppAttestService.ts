@@ -18,7 +18,6 @@
  *   3. Construct ZKAppAttestFeePaymentMethod
  */
 
-import AsyncStorage from "@react-native-async-storage/async-storage"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -39,6 +38,8 @@ import AppAttestModule from "../../modules/app-attest-module"
 
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
 
+import { AppAttestStorage } from "./AppAttestStorage"
+import type { AppAttestEnrollment } from "./AppAttestStorage"
 import { SPONSOR_ZK_SELECTOR } from "./appAttestConstants"
 import {
   parseAppleKeyAttestation,
@@ -47,29 +48,9 @@ import {
   getPublicKeyCoordinates,
 } from "./appAttestUtils"
 
-// AsyncStorage keys
-const STORAGE_PREFIX = "@obsidion/app-attest"
-const KEY_ENROLLED = `${STORAGE_PREFIX}/enrolled`
-const KEY_GRUMPKIN_PRIV = `${STORAGE_PREFIX}/grumpkin-priv`
-const KEY_GRUMPKIN_PK_X = `${STORAGE_PREFIX}/grumpkin-pk-x`
-const KEY_GRUMPKIN_PK_Y = `${STORAGE_PREFIX}/grumpkin-pk-y`
-const KEY_USER_ID_HASH = `${STORAGE_PREFIX}/user-id-hash`
-const KEY_CERT_CHAIN_PROOF = `${STORAGE_PREFIX}/cert-chain-proof`
-const KEY_CERT_CHAIN_VKEY = `${STORAGE_PREFIX}/cert-chain-vkey`
-const KEY_ATTEST_KEY_ID = `${STORAGE_PREFIX}/attest-key-id`
-
-interface EnrollmentData {
-  grumpkinPrivKey: string // hex
-  grumpkinPkX: string // hex Fr
-  grumpkinPkY: string // hex Fr
-  userIdHash: string // hex Fr
-  certChainProof: string[] // hex Fr[]
-  certChainVkey: string[] // hex Fr[]
-}
-
 export class AppAttestService {
   private schnorr = new Schnorr()
-  private enrollmentData: EnrollmentData | null = null
+  private enrollmentData: AppAttestEnrollment | null = null
 
   /**
    * Check if the device supports App Attest.
@@ -86,8 +67,7 @@ export class AppAttestService {
    * Check if the device is already enrolled.
    */
   async isEnrolled(): Promise<boolean> {
-    const enrolled = await AsyncStorage.getItem(KEY_ENROLLED)
-    return enrolled === "true"
+    return AppAttestStorage.get().isEnrolled()
   }
 
   /**
@@ -154,26 +134,17 @@ export class AppAttestService {
       const grumpkinPkXFr = Fr.fromBuffer(Buffer.from(grumpkinPkX))
       const grumpkinPkYFr = Fr.fromBuffer(Buffer.from(grumpkinPkY))
 
-      console.log("Enrollment data cached")
-      const data: EnrollmentData = {
+      console.log("Caching enrollment data")
+      const data: AppAttestEnrollment = {
+        attestKeyId: keyId,
         grumpkinPrivKey: grumpkinPrivKey.toBuffer().toString("hex"),
         grumpkinPkX: grumpkinPkXFr.toString(),
         grumpkinPkY: grumpkinPkYFr.toString(),
         userIdHash: userIdHash.toString(),
-        certChainProof: [], // Populated by SponsorZkService after parsing proofResult
         certChainVkey: [vk],
       }
 
-      await AsyncStorage.multiSet([
-        [KEY_ENROLLED, "true"],
-        [KEY_ATTEST_KEY_ID, keyId],
-        [KEY_GRUMPKIN_PRIV, data.grumpkinPrivKey],
-        [KEY_GRUMPKIN_PK_X, data.grumpkinPkX],
-        [KEY_GRUMPKIN_PK_Y, data.grumpkinPkY],
-        [KEY_USER_ID_HASH, data.userIdHash],
-        [KEY_CERT_CHAIN_VKEY, JSON.stringify(data.certChainVkey)],
-      ])
-
+      await AppAttestStorage.get().saveEnrollment(data)
       this.enrollmentData = data
 
       // Return proof hex for caller to parse
@@ -187,33 +158,15 @@ export class AppAttestService {
   /**
    * Load cached enrollment data from storage.
    */
-  private async loadEnrollmentData(): Promise<EnrollmentData> {
+  private async loadEnrollmentData(): Promise<AppAttestEnrollment> {
     if (this.enrollmentData) return this.enrollmentData
 
-    const results = await AsyncStorage.multiGet([
-      KEY_GRUMPKIN_PRIV,
-      KEY_GRUMPKIN_PK_X,
-      KEY_GRUMPKIN_PK_Y,
-      KEY_USER_ID_HASH,
-      KEY_CERT_CHAIN_PROOF,
-      KEY_CERT_CHAIN_VKEY,
-    ])
-
-    const [privHex, pkXHex, pkYHex, uidHex, proofJson, vkeyJson] = results.map(([, v]) => v)
-
-    if (!privHex || !pkXHex || !pkYHex || !uidHex) {
+    const data = await AppAttestStorage.get().getEnrollment()
+    if (!data) {
       throw new Error("AppAttestService: Not enrolled. Call enroll() first.")
     }
 
-    this.enrollmentData = {
-      grumpkinPrivKey: privHex,
-      grumpkinPkX: pkXHex,
-      grumpkinPkY: pkYHex,
-      userIdHash: uidHex,
-      certChainProof: proofJson ? JSON.parse(proofJson) : [],
-      certChainVkey: vkeyJson ? JSON.parse(vkeyJson) : [],
-    }
-
+    this.enrollmentData = data
     return this.enrollmentData
   }
 

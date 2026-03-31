@@ -7,17 +7,14 @@
  * with a fresh Schnorr signature via ZKAppAttestFeePaymentMethod.
  */
 
-import AsyncStorage from "@react-native-async-storage/async-storage"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 import { AppAttestService } from "./AppAttestService"
+import { AppAttestStorage } from "./AppAttestStorage"
 import type { PackagedCircuit } from "../../modules/noir-prover"
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
-
-// Storage key for the cached cert chain proof (500 hex-encoded Fr fields)
-const KEY_CACHED_PROOF_FIELDS = "@obsidion/sponsor-zk/proof-fields"
 
 export type EnrollmentStage =
   | "generating-key"
@@ -40,10 +37,6 @@ export interface EnrollmentCallbacks {
   onError?: (error: Error) => void
   onComplete?: () => void
 }
-
-// Storage keys for tx index tracking
-const TX_INDEX_PREFIX = "@obsidion/sponsor-zk/tx-index"
-const ENROLLMENT_STATE_KEY = "@obsidion/sponsor-zk/state"
 
 export class SponsorZkService {
   private appAttest = new AppAttestService()
@@ -124,7 +117,7 @@ export class SponsorZkService {
 
     try {
       // Mark enrollment as in-progress for crash recovery
-      await AsyncStorage.setItem(ENROLLMENT_STATE_KEY, "enrolling")
+      await AppAttestStorage.get().setEnrollmentState("enrolling")
       console.log("Enrollment state set to enrolling")
 
       // The AppAttestService.enroll() handles the full flow internally.
@@ -143,13 +136,13 @@ export class SponsorZkService {
 
       emit("complete")
       this._state = "enrolled"
-      await AsyncStorage.setItem(ENROLLMENT_STATE_KEY, "enrolled")
+      await AppAttestStorage.get().setEnrollmentState("enrolled")
 
       callbacks?.onComplete?.()
     } catch (error) {
       this._state = "error"
       this._currentProgress = null
-      await AsyncStorage.setItem(ENROLLMENT_STATE_KEY, "error")
+      await AppAttestStorage.get().setEnrollmentState("error")
 
       const err = error instanceof Error ? error : new Error(String(error))
       callbacks?.onError?.(err)
@@ -196,26 +189,14 @@ export class SponsorZkService {
    * Resets to 0 on new day. Max 20 per day (enforced on-chain).
    */
   private async getAndIncrementTxIndex(date: number): Promise<number> {
-    const key = `${TX_INDEX_PREFIX}/${date}`
-
-    // Get current index for today
-    const stored = await AsyncStorage.getItem(key)
-    const txIndex = stored ? parseInt(stored, 10) : 0
+    const storage = AppAttestStorage.get()
+    const txIndex = await storage.getTxIndex(date)
 
     if (txIndex >= 20) {
       throw new Error("Daily transaction limit reached (20). Try again tomorrow.")
     }
 
-    // Increment for next call
-    await AsyncStorage.setItem(key, String(txIndex + 1))
-
-    // Clean up old date keys (keep only today)
-    const allKeys = await AsyncStorage.getAllKeys()
-    const oldKeys = allKeys.filter((k) => k.startsWith(TX_INDEX_PREFIX) && k !== key)
-    if (oldKeys.length > 0) {
-      await AsyncStorage.multiRemove(oldKeys)
-    }
-
+    await storage.setTxIndex(date, txIndex + 1)
     return txIndex
   }
 
@@ -224,13 +205,13 @@ export class SponsorZkService {
    * Call on app startup to detect incomplete enrollments.
    */
   async checkAndRecoverEnrollment(): Promise<boolean> {
-    const state = await AsyncStorage.getItem(ENROLLMENT_STATE_KEY)
+    const storage = AppAttestStorage.get()
+    const state = await storage.getEnrollmentState()
     if (state === "enrolling") {
-      // Enrollment was interrupted — clear state so user can retry
       console.warn("[SponsorZkService] Detected interrupted enrollment, clearing state")
-      await AsyncStorage.setItem(ENROLLMENT_STATE_KEY, "idle")
+      await storage.setEnrollmentState("idle")
       this._state = "idle"
-      return true // interrupted
+      return true
     }
     if (state === "enrolled") {
       this._state = "enrolled"
@@ -243,11 +224,10 @@ export class SponsorZkService {
    * Returns null if no proof is cached.
    */
   async loadCachedProof(): Promise<Fr[] | null> {
-    const stored = await AsyncStorage.getItem(KEY_CACHED_PROOF_FIELDS)
-    if (!stored) return null
+    const hexFields = await AppAttestStorage.get().getCachedProofFields()
+    if (!hexFields) return null
 
     try {
-      const hexFields: string[] = JSON.parse(stored)
       return hexFields.map((hex) => Fr.fromHexString(hex))
     } catch {
       console.warn("[SponsorZkService] Failed to parse cached proof")
@@ -261,7 +241,7 @@ export class SponsorZkService {
    */
   async cacheProofFields(proofFields: Fr[]): Promise<void> {
     const hexFields = proofFields.map((f) => f.toString())
-    await AsyncStorage.setItem(KEY_CACHED_PROOF_FIELDS, JSON.stringify(hexFields))
+    await AppAttestStorage.get().setCachedProofFields(hexFields)
   }
 
   /**
@@ -271,7 +251,7 @@ export class SponsorZkService {
     this._state = "idle"
     this._currentProgress = null
     this.enrollmentPromise = null
-    await AsyncStorage.setItem(ENROLLMENT_STATE_KEY, "idle")
+    await AppAttestStorage.get().setEnrollmentState("idle")
   }
 
   static getUtcDateInt(): number {
