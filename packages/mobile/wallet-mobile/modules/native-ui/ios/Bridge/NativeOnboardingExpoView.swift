@@ -6,6 +6,9 @@ class OnboardingViewModel: ObservableObject {
     @Published var isCreating: Bool = false
     @Published var creationStatus: String = ""
     @Published var creationError: String = ""
+    @Published var tagInput: String = ""
+    @Published var tagError: String = ""
+    @Published var isRegistering: Bool = false
 }
 
 public final class NativeOnboardingExpoView: ExpoView {
@@ -16,6 +19,7 @@ public final class NativeOnboardingExpoView: ExpoView {
     let onSkip = EventDispatcher()
     let onCreateAccount = EventDispatcher()
     let onClaimTag = EventDispatcher()
+    let onTagInputChanged = EventDispatcher()
     let onMaybeLater = EventDispatcher()
 
     public override func didMoveToWindow() {
@@ -26,7 +30,8 @@ public final class NativeOnboardingExpoView: ExpoView {
                 onNext: { [weak self] in self?.onNext() },
                 onSkip: { [weak self] in self?.onSkip() },
                 onCreateAccount: { [weak self] in self?.onCreateAccount() },
-                onClaimTag: { [weak self] in self?.onClaimTag() },
+                onClaimTag: { [weak self] in self?.onClaimTag(["tag": self?.viewModel.tagInput ?? ""]) },
+                onTagInputChanged: { [weak self] text in self?.onTagInputChanged(["text": text]) },
                 onMaybeLater: { [weak self] in self?.onMaybeLater() }
             )
             let hc = UIHostingController(rootView: contentView)

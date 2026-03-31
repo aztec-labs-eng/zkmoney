@@ -3,7 +3,7 @@ import { keccak256, encodePacked, encodeAbiParameters, recoverAddress } from "vi
 import { normalize } from "viem/ens"
 import { dnsEncodeName, extractUsername, parseDnsName } from "../../src/utils/dnsName.js"
 import { SigningService } from "../../src/services/SigningService.js"
-import { GatewayConfig } from "../../src/utils/config.js"
+import type { GatewayConfig } from "../../src/utils/config.js"
 
 describe("dnsName", () => {
   it("should parse a DNS name", () => {
@@ -267,6 +267,9 @@ describe("SigningService", () => {
     port: 0,
     responseTtl: 300,
     sweepPollInterval: 999_999_999,
+    APP_ATTEST_ENABLED: false,
+    IS_TEST_MODE: true,
+    TAG_RESOLVER_ONLY: false,
   }
 
   const signingService = new SigningService(mockGatewayConfig)

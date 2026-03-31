@@ -11,8 +11,13 @@ import {
   getEstTime,
   ASSET_CONSTANTS,
   Transaction,
+  TagService,
+  normalizeTag,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, QueueStatus, ContractService } from "@obsidion/sdk"
+import { signTagRegistration } from "../../src/utils/tagAuth"
+import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT } from "../../src/config"
+import { seedTestTags, TEST_CONTACTS } from "../../src/utils/seedTestTags"
 import { provingProgress } from "@aztec/pxe/proving-progress"
 import {
   NativeHomeView,
@@ -23,14 +28,6 @@ import {
   type CardData,
 } from "../../modules/native-ui"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
-
-// ─── Hardcoded tag → address mapping ─────────────────────────────────────────
-
-const TAG_TO_ADDRESS: Record<string, string> = {
-  "@zk.mary": "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
-  "@zk.theo": "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12",
-  "@zk.niall": "0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff",
-}
 
 // ─── Home with Account ───────────────────────────────────────────────────────
 
@@ -49,6 +46,15 @@ function HomeWithAccount() {
   const { sendToken } = useTokenAction(tokenService)
   const { transactions, refresh: refreshTransactions } = useTransactions(obsidionAccount)
   const { setSheetVisible, setTabBarHidden } = useBottomSheet()
+
+  // Seed test tags on mount
+  useEffect(() => {
+    if (IS_TEST_ACCOUNT) {
+      seedTestTags().catch((err) =>
+        console.warn("[seedTestTags]", err instanceof Error ? err.message : err),
+      )
+    }
+  }, [])
 
   // Modal visibility
   const [newPaymentVisible, setNewPaymentVisibleRaw] = useState(false)
@@ -156,7 +162,8 @@ function HomeWithAccount() {
 
   const contactTransactionsJson = useMemo(() => {
     if (!selectedContact) return "[]"
-    const contactAddress = TAG_TO_ADDRESS[selectedContact.tag]
+    const normalized = normalizeTag(selectedContact.tag)
+    const contactAddress = TEST_CONTACTS.find((c) => c.tag === normalized)?.l2Address
     if (!contactAddress) return "[]"
 
     const filtered = transactions.filter((tx: Transaction) => {
@@ -293,10 +300,18 @@ function HomeWithAccount() {
         decimals: usdcAsset.decimals,
       }
 
-      const recipientAddress = TAG_TO_ADDRESS[selectedContact.tag]
-      if (!recipientAddress) {
-        throw new Error(`Unknown contact tag: ${selectedContact.tag}`)
+      const tagService = new TagService(ENS_GATEWAY_URL)
+      const resolveResult = await tagService.resolveL2(selectedContact.tag)
+      if ("retired" in resolveResult) {
+        Alert.alert(
+          "Tag Changed",
+          `@${selectedContact.tag}.zkmoney has been changed to @${resolveResult.successor}.zkmoney. Please update your contact.`,
+        )
+        setSendStep("failed")
+        setSendError("Recipient tag is no longer active")
+        return
       }
+      const recipientAddress = resolveResult.l2Address
 
       const result = await sendToken(token, recipientAddress, enteredAmount)
 
@@ -422,13 +437,16 @@ function HomeWithAccount() {
 
 const STEPS = ["splash", "page1", "page2", "page3", "login", "createAccount", "claimTag"] as const
 
-function OnboardingFlow() {
-  const { createAccount, setObsidionAccount } = useAccountContext()
+function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
+  const { createAccount, obsidionAccount, getSecretKey } = useAccountContext()
   const { setTabBarHidden } = useBottomSheet()
   const [stepIndex, setStepIndex] = useState(0)
   const [isCreating, setIsCreating] = useState(false)
   const [creationStatus, setCreationStatus] = useState("")
   const [creationError, setCreationError] = useState("")
+  const [tagInput, setTagInput] = useState("")
+  const [tagError, setTagError] = useState("")
+  const [isRegistering, setIsRegistering] = useState(false)
 
   const currentStep = STEPS[stepIndex]
 
@@ -461,7 +479,6 @@ function OnboardingFlow() {
         "Mobile Account",
       )
       if (account) {
-        setObsidionAccount(account)
         const claimIdx = STEPS.indexOf("claimTag")
         setStepIndex(claimIdx)
       }
@@ -470,12 +487,47 @@ function OnboardingFlow() {
     } finally {
       setIsCreating(false)
     }
-  }, [isCreating, createAccount, setObsidionAccount])
+  }, [isCreating, createAccount])
 
   const handleMaybeLater = useCallback(() => {
-    // Account is already created — the useAccountContext will detect it
-    // and HomeTab will re-render showing HomeWithAccount
+    onComplete()
+  }, [onComplete])
+
+  const handleTagInputChanged = useCallback((event: { nativeEvent: { text: string } }) => {
+    setTagInput(event.nativeEvent.text)
+    setTagError("")
   }, [])
+
+  const handleClaimTag = useCallback(
+    async (event: { nativeEvent: { tag: string } }) => {
+      const tag = event.nativeEvent.tag
+      setIsRegistering(true)
+      setTagError("")
+      try {
+        const secretKey = await getSecretKey()
+        if (!secretKey) throw new Error("Secret key not available")
+
+        const l2Address = obsidionAccount?.getAddress().toString() ?? ""
+
+        const { signature, grumpkinPublicKey } = await signTagRegistration(
+          secretKey,
+          tag,
+          l2Address,
+        )
+
+        const tagService = new TagService(ENS_GATEWAY_URL)
+        await tagService.registerTag(tag, l2Address, grumpkinPublicKey, signature)
+
+        // Success — dismiss onboarding
+        handleMaybeLater()
+      } catch (err) {
+        setTagError(err instanceof Error ? err.message : "Registration failed")
+      } finally {
+        setIsRegistering(false)
+      }
+    },
+    [obsidionAccount, handleMaybeLater, getSecretKey],
+  )
 
   return (
     <NativeOnboardingView
@@ -484,10 +536,14 @@ function OnboardingFlow() {
       isCreating={isCreating}
       creationStatus={creationStatus}
       creationError={creationError}
+      tagInput={tagInput}
+      tagError={tagError}
+      isRegistering={isRegistering}
       onNext={handleNext}
       onSkip={handleSkip}
       onCreateAccount={handleCreateAccount}
-      onClaimTag={() => {}}
+      onClaimTag={handleClaimTag}
+      onTagInputChanged={handleTagInputChanged}
       onMaybeLater={handleMaybeLater}
     />
   )
@@ -497,9 +553,26 @@ function OnboardingFlow() {
 
 export default function HomeTab() {
   const { accountExists, obsidionAccount } = useAccountContext()
+  const [onboardingDone, setOnboardingDone] = useState(false)
+  const inOnboarding = useRef(false)
 
-  if (!accountExists || !obsidionAccount) {
-    return <OnboardingFlow />
+  // Still loading account state
+  if (accountExists === undefined) {
+    return null
+  }
+
+  // Latch: once we see no account, stay in onboarding until onComplete
+  if (accountExists === false && !onboardingDone) {
+    inOnboarding.current = true
+  }
+
+  if (inOnboarding.current && !onboardingDone) {
+    return <OnboardingFlow onComplete={() => setOnboardingDone(true)} />
+  }
+
+  // Account exists but account object still loading
+  if (!obsidionAccount) {
+    return null
   }
 
   return <HomeWithAccount />

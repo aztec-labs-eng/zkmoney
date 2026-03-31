@@ -44,4 +44,5 @@ export interface AddressEntry {
   email?: string
   verified?: boolean
   autoAdded?: boolean
+  tag?: string
 }

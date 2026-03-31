@@ -48,7 +48,7 @@ import {
 import { createApp } from "../../app.js"
 import type { GatewayConfig } from "../../src/utils/config.js"
 import { signRegistration } from "../../src/utils/register.js"
-import UserStore from "../../src/stores/UserStore.js"
+import { UserStore } from "../../src/stores/UserStore.js"
 import StealthAddressStore from "../../src/stores/StealthAddressStore.js"
 
 const __filename = fileURLToPath(import.meta.url)
@@ -170,7 +170,7 @@ async function main() {
   })
 
   // Clear stores from previous runs
-  UserStore.clearAll()
+  new UserStore().clearAll()
   StealthAddressStore.clearAll()
 
   // ── Phase 1: Discover ENS Name Ownership ──────────────────────────────────
@@ -348,9 +348,12 @@ async function main() {
     responseTtl: 300,
     sweepPollInterval: 999_999_999, // disabled — no relayer
     resolverAddress,
+    APP_ATTEST_ENABLED: false,
+    IS_TEST_MODE: false,
+    TAG_RESOLVER_ONLY: false,
   }
 
-  const { app, signingService, sweepPoller } = createApp(gatewayConfig)
+  const { app, userStore, signingService, sweepPoller } = createApp(gatewayConfig)
 
   const gatewayServer: Server = await new Promise((resolve) => {
     const server = app.listen(GATEWAY_PORT, () => {
@@ -437,7 +440,7 @@ async function main() {
     console.log("\n\nShutting down...")
     sweepPoller.stop()
     gatewayServer.close()
-    UserStore.clearAll()
+    userStore.clearAll()
     StealthAddressStore.clearAll()
     console.log("Done.")
     process.exit(0)
@@ -446,7 +449,7 @@ async function main() {
   process.on("SIGTERM", () => {
     sweepPoller.stop()
     gatewayServer.close()
-    UserStore.clearAll()
+    userStore.clearAll()
     StealthAddressStore.clearAll()
     process.exit(0)
   })

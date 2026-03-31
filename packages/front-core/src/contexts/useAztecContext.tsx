@@ -12,6 +12,7 @@ import { isBrowserEnvironment } from "src/utils"
 import type { PrivateKernelProver } from "@aztec/stdlib/interfaces/client"
 import type { AztecAsyncKVStore } from "@aztec/kv-store"
 import type { CircuitSimulator } from "@aztec/simulator/client"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 interface AztecContextProps {
   obsidionWallet: ObsidionWallet | undefined
@@ -35,7 +36,13 @@ type NetworkStatus = "stable" | "unstable"
 
 const AztecContext = createContext<AztecContextProps | undefined>(undefined)
 
-export const AztecProvider = ({ children, isTestAccount }: { children: ReactNode; isTestAccount?: boolean }) => {
+export const AztecProvider = ({
+  children,
+  isTestAccount,
+}: {
+  children: ReactNode
+  isTestAccount?: boolean
+}) => {
   const [obsidionWallet, setObsidionWallet] = useState<ObsidionWallet | undefined>()
   // const [pxe, setPXE] = useState<PXE | null>(null)
   // const [aztecNode, setAztecNode] = useState<AztecNode | null>(null)

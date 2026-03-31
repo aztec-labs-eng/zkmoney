@@ -10,6 +10,7 @@ public class NativeOnboardingModule: Module {
                 "onSkip",
                 "onCreateAccount",
                 "onClaimTag",
+                "onTagInputChanged",
                 "onMaybeLater"
             )
 
@@ -34,6 +35,24 @@ public class NativeOnboardingModule: Module {
             Prop("creationError") { (view, value: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.creationError = value ?? ""
+                }
+            }
+
+            Prop("tagInput") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.tagInput = value ?? ""
+                }
+            }
+
+            Prop("tagError") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.tagError = value ?? ""
+                }
+            }
+
+            Prop("isRegistering") { (view, value: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.isRegistering = value ?? false
                 }
             }
         }

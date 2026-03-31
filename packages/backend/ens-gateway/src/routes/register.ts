@@ -11,10 +11,10 @@
  */
 
 import { Router, type Request, type Response } from "express"
-import UserStore from "../stores/UserStore.js"
+import type { UserStore } from "../stores/UserStore.js"
 import {
   computeRegistrationMessageHash,
-  RegistrationInput,
+  type RegistrationInput,
   validateSpendingPublicKey,
   validateUsername,
   validateViewingKeyNodeXpriv,
@@ -23,7 +23,7 @@ import {
 
 // ── Route Handler ──────────────────────────────────────────────────────────────
 
-export function createRegisterRouter(): Router {
+export function createRegisterRouter(userStore: UserStore): Router {
   const router = Router()
 
   router.post("/", async (req: Request, res: Response) => {
@@ -50,7 +50,7 @@ export function createRegisterRouter(): Router {
       }
       const normalizedUsername = usernameResult.username
 
-      if (UserStore.hasUser(normalizedUsername)) {
+      if (userStore.hasTag(normalizedUsername)) {
         res.status(409).json({ error: `Username "${normalizedUsername}" is already taken` })
         return
       }
@@ -95,11 +95,14 @@ export function createRegisterRouter(): Router {
 
       // ── Register ──────────────────────────────────────────────────────────
 
-      UserStore.register(
+      await userStore.register(
         normalizedUsername,
-        spendingPublicKey as `0x${string}`,
-        l2Address as `0x${string}`,
-        viewingKeyNodeXpriv,
+        l2Address,
+        "", // grumpkinPublicKey — L1 stealth flow doesn't use Grumpkin
+        {
+          spendingPublicKey,
+          viewingKeyNodeXpriv,
+        },
       )
 
       res.json({

@@ -32,7 +32,6 @@ import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { createApp } from "../app.js"
 import type { GatewayConfig } from "../src/utils/config.js"
-import UserStore from "../src/stores/UserStore.js"
 import StealthAddressStore from "../src/stores/StealthAddressStore.js"
 import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
 import { signRegistration as signReg } from "../src/utils/register.js"
@@ -156,12 +155,12 @@ let factoryAddress: `0x${string}`
 let server: ReturnType<ReturnType<typeof createApp>["app"]["listen"]>
 let baseUrl: string
 let sweepPoller: ReturnType<typeof createApp>["sweepPoller"]
+let userStore: ReturnType<typeof createApp>["userStore"]
 
 // ── Setup & teardown ─────────────────────────────────────────────────────────
 
 beforeAll(async () => {
-  // Clear stores
-  UserStore.clearAll()
+  // StealthAddressStore uses static methods
   StealthAddressStore.clearAll()
 
   // Create viem clients
@@ -225,9 +224,13 @@ beforeAll(async () => {
     responseTtl: 300,
     sweepPollInterval: 999_999_999, // disabled — we trigger manually
     resolverAddress: DUMMY_RESOLVER,
+    APP_ATTEST_ENABLED: false,
+    IS_TEST_MODE: true,
+    TAG_RESOLVER_ONLY: false,
   }
 
   const result = createApp(config)
+  userStore = result.userStore
   sweepPoller = result.sweepPoller
 
   await new Promise<void>((resolve) => {
@@ -242,9 +245,9 @@ beforeAll(async () => {
 }, 30_000)
 
 afterAll(() => {
-  sweepPoller.stop()
+  sweepPoller?.stop()
   if (server) server.close()
-  UserStore.clearAll()
+  userStore.clearAll()
   StealthAddressStore.clearAll()
 })
 

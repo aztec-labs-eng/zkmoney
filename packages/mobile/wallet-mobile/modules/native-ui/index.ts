@@ -99,10 +99,14 @@ export interface NativeOnboardingViewProps extends ViewProps {
   isCreating: boolean
   creationStatus: string
   creationError: string
+  tagInput?: string
+  tagError?: string
+  isRegistering?: boolean
   onNext?: () => void
   onSkip?: () => void
   onCreateAccount?: () => void
-  onClaimTag?: () => void
+  onClaimTag?: (event: { nativeEvent: { tag: string } }) => void
+  onTagInputChanged?: (event: { nativeEvent: { text: string } }) => void
   onMaybeLater?: () => void
 }
 
