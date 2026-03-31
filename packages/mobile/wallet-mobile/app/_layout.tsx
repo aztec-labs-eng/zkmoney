@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react"
+import React, { useEffect, useRef, useState } from "react"
 import { View, Text, StyleSheet, ActivityIndicator } from "react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 import { Stack } from "expo-router"
@@ -19,6 +19,8 @@ import { createLogger } from "@aztec/foundation/log"
 
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "../src/backend"
 import { useAuthenticator } from "../src/hooks"
+import { SponsorZkProvider } from "../src/contexts/SponsorZkContext"
+import { EnrollmentProgressToast } from "../src/components/ui/EnrollmentProgressToast"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 const contractServiceStorage = new MobileContractServiceStorage("testnet")
@@ -37,10 +39,12 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
   const { currentNetwork, initializePXE } = useAztecContext()
   const [pxeReady, setPxeReady] = useState(false)
   const [pxeError, setPxeError] = useState<string | null>(null)
+  const pxeInitRef = useRef(false)
 
   useEffect(() => {
     const initPXE = async () => {
-      if (currentNetwork !== null) {
+      if (currentNetwork !== null && !pxeInitRef.current) {
+        pxeInitRef.current = true
         setPxeError(null)
         try {
           console.log("[_layout.tsx] Initializing PXE...")
@@ -56,6 +60,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           console.log("[_layout.tsx] PXE initialized")
           setPxeReady(true)
         } catch (error) {
+          pxeInitRef.current = false
           console.error("[_layout.tsx] PXE init failed:", error)
           setPxeError(error instanceof Error ? error.message : "PXE initialization failed")
         }
@@ -90,7 +95,10 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       useAuthenticator={useAuthenticator}
       assetOptions={{ initialTokensToLoad: ["USDC"] }}
     >
-      {children}
+      <SponsorZkProvider>
+        {children}
+        <EnrollmentProgressToast />
+      </SponsorZkProvider>
     </ObsidionAppProvider>
   )
 }
@@ -110,6 +118,7 @@ export default function RootLayout() {
       >
         <PXEInitializer>
           <Stack screenOptions={{ headerShown: false }}>
+            <Stack.Screen name="onboarding" />
             <Stack.Screen name="(tabs)" />
           </Stack>
           <StatusBar style="light" />

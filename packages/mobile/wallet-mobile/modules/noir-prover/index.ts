@@ -1,13 +1,166 @@
-export {
-  prepareSrs,
-  setupCircuit,
-  generateProof,
-  verifyProof,
-  execute,
-  clearCircuit,
-  clearAllCircuits,
-  extractRawPublicInputs,
-  extractProof,
-} from "./src/noir"
+/**
+ * noir-prover — Noir UltraHonk proof generation via BBRN (Barretenberg React Native).
+ *
+ * Replaces the old Swoir-backed NoirModule with the native Rust bb API:
+ *   1. ABI encode JSON inputs → initial WitnessMap (via noirc_abi_rn)
+ *   2. Execute circuit → binary witness (via acvm_rn_js executeProtocolCircuit)
+ *   3. Prove with UltraHonk → proof (via BBRN circuitProve)
+ *
+ * Uses executeProtocolCircuit which returns binary witness directly from Rust,
+ * avoiding the 360k-entry JS Map that exceeds Hermes' property limit.
+ */
 
-export type { PackagedCircuit, Parameter, ParameterType } from "./src/noir"
+import { abiEncode } from "@aztec/noir-noirc_abi"
+import { executeProtocolCircuit } from "@aztec/noir-acvm_js"
+import { BarretenbergNative, Crs } from "@aztec/bb.js"
+
+// Lazily initialized singleton
+let bbInstance: BarretenbergNative | null = null
+let srsInitialized = false
+async function getBB(): Promise<BarretenbergNative> {
+  if (!bbInstance) {
+    bbInstance = await BarretenbergNative.initSingleton()
+  }
+  if (!srsInitialized) {
+    await Crs.new(2 ** 20, undefined, bbInstance)
+    srsInitialized = true
+  }
+  return bbInstance
+}
+
+// ============================================================================
+// Types
+// ============================================================================
+
+export interface PackagedCircuit {
+  abi: {
+    parameters: Parameter[]
+  }
+  bytecode: string // base64-encoded gzipped ACIR bytecode
+  size?: number
+  [key: string]: any
+}
+
+export interface Parameter {
+  name: string
+  type: ParameterType
+  visibility: "private" | "public"
+}
+
+export interface ParameterType {
+  kind: "field" | "array" | "string" | "struct" | "integer" | "boolean"
+  length?: number
+  type?: ParameterType
+  fields?: Parameter[]
+}
+
+// ============================================================================
+// Circuit cache (replaces setupCircuit/clearCircuit lifecycle)
+// ============================================================================
+
+interface CachedCircuit {
+  manifest: PackagedCircuit
+  bytecode: Uint8Array
+}
+
+const circuitCache = new Map<string, CachedCircuit>()
+let nextId = 0
+
+function base64ToUint8Array(base64: string): Uint8Array {
+  const raw = atob(base64)
+  const bytes = new Uint8Array(raw.length)
+  for (let i = 0; i < raw.length; i++) {
+    bytes[i] = raw.charCodeAt(i)
+  }
+  return bytes
+}
+
+// ============================================================================
+// Proof queue (prevent concurrent proof generation)
+// ============================================================================
+
+let proofQueue: Promise<void> = Promise.resolve()
+
+const enqueueProof = <T>(task: () => Promise<T>): Promise<T> => {
+  const run = proofQueue.then(() => task())
+  proofQueue = run.then(
+    () => {},
+    () => {},
+  )
+  return run
+}
+
+// ============================================================================
+// Public API (matches old NoirModule interface)
+// ============================================================================
+
+/**
+ * Deserialize a circuit from the JSON manifest.
+ * Decodes the base64 bytecode and caches it for later use.
+ *
+ * @param circuit The packaged circuit manifest (with base64 bytecode)
+ * @param _lowMemoryMode Ignored (kept for API compat)
+ * @returns The circuit ID
+ */
+export async function setupCircuit(
+  circuit: PackagedCircuit,
+  _lowMemoryMode: boolean = false,
+): Promise<string> {
+  const id = `circuit_${nextId++}`
+  const bytecode = base64ToUint8Array(circuit.bytecode)
+  circuitCache.set(id, { manifest: circuit, bytecode })
+  return id
+}
+
+/**
+ * Generate an UltraHonk proof for the given inputs and circuit.
+ *
+ * @param inputs The JSON inputs to the circuit
+ * @param circuitId The ID of a previously set up circuit
+ * @param _vk Verification key (unused — BBRN derives VK during proving)
+ * @returns The proof as hex (including public inputs)
+ */
+export async function generateProof(
+  inputs: { [key: string]: any },
+  circuitId: string,
+  _vk: string,
+) {
+  const cached = circuitCache.get(circuitId)
+  if (!cached) {
+    throw new Error(`Circuit ${circuitId} not found. Call setupCircuit() first.`)
+  }
+
+  return enqueueProof(async () => {
+    // 1. ABI encode inputs → initial witness
+    const initialWitness = await abiEncode(cached.manifest.abi, inputs)
+
+    // 2. Execute circuit via protocol path (returns binary witness directly from Rust,
+    //    avoiding 360k-entry JS Map which exceeds Hermes property limit)
+    const witnessPairs = Array.from(initialWitness.entries())
+    const { witnessBinary } = await executeProtocolCircuit(cached.bytecode, witnessPairs)
+
+    // 3. Prove with BBRN (accepts binary witness — converted to WitnessStack in Rust)
+    const bb = await getBB()
+    const resultBinary = await bb.circuitProve(cached.bytecode, witnessBinary)
+
+    // Result is msgpack-encoded { proof, public_inputs, vk }
+    // Convert proof to hex string for compatibility with existing callers
+    const proofHex = Buffer.from(resultBinary).toString("hex")
+
+    return { proofWithPublicInputs: proofHex }
+  })
+}
+
+/**
+ * Remove a previously set up circuit from memory.
+ */
+export async function clearCircuit(circuitId: string) {
+  circuitCache.delete(circuitId)
+}
+
+/**
+ * Remove all previously set up circuits from memory.
+ */
+export async function clearAllCircuits() {
+  circuitCache.clear()
+}

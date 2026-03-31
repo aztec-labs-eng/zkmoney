@@ -2,11 +2,14 @@
  * AppAttestService — Manages device enrollment and per-transaction
  * ZK fee payment using Apple App Attest + Noir cert chain proofs.
  *
+ * Uses noir-prover module for UltraHonk proving (which internally uses
+ * acvm_rn_js for witness generation and bb-rn.js for proving).
+ *
  * Enrollment (once per device):
  *   1. Generate random Grumpkin keypair
  *   2. Embed Grumpkin pubkey in client_data
  *   3. Call AppAttestModule.attestKey() to bind it to Apple attestation
- *   4. Parse attestation → build circuit inputs → generate UltraHonk proof
+ *   4. Parse attestation → build circuit inputs → generate witness → prove
  *   5. Cache proof + keys
  *
  * Per-transaction:
@@ -22,18 +25,26 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { poseidon2HashPacked } from "./appAttestCrypto"
+import { sha256 } from "@noble/hashes/sha2"
+
+import {
+  setupCircuit,
+  generateProof,
+  clearCircuit,
+  PackagedCircuit,
+} from "../../modules/noir-prover"
 
 import AppAttestModule from "../../modules/app-attest-module"
-import { setupCircuit, generateProof, clearCircuit } from "../../modules/noir-prover"
-import type { PackagedCircuit } from "../../modules/noir-prover"
 
-import { ZKAppAttestFeePaymentMethod } from "@obsidion/aztec-contracts/feePaymentMethod/zk_app_attest_fee_payment_method"
+import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
 
 import { SPONSOR_ZK_SELECTOR } from "./appAttestConstants"
 import {
   parseAppleKeyAttestation,
   buildClientData,
   buildCircuitInputs,
+  getPublicKeyCoordinates,
 } from "./appAttestUtils"
 
 // AsyncStorage keys
@@ -83,88 +94,94 @@ export class AppAttestService {
    * Perform device enrollment:
    * Generate Grumpkin key → App Attest → generate cert chain proof → cache.
    *
-   * @param circuitManifest The compiled app_attest_chain circuit JSON manifest
+   * @param circuitManifest The compiled circuit manifest (with base64 bytecode + ABI)
    * @param vk Base64-encoded verification key
+   * @returns Proof hex string (including public inputs)
    */
-  async enroll(circuitManifest: PackagedCircuit, vk: string): Promise<void> {
-    // 1. Generate random Grumpkin keypair
-    const grumpkinPrivKey = GrumpkinScalar.random()
-    const grumpkinPubKey = await this.schnorr.computePublicKey(grumpkinPrivKey)
-    const pubKeyBuf = grumpkinPubKey.toBuffer()
-    const grumpkinPkX = pubKeyBuf.subarray(0, 32)
-    const grumpkinPkY = pubKeyBuf.subarray(32, 64)
+  async enroll(circuitManifest: PackagedCircuit, vk: string): Promise<string> {
+    try {
+      console.log("Enrolling")
+      // 1. Generate random Grumpkin keypair
+      const grumpkinPrivKey = GrumpkinScalar.random()
+      const grumpkinPubKey = await this.schnorr.computePublicKey(grumpkinPrivKey)
+      const pubKeyBuf = grumpkinPubKey.toBuffer()
+      const grumpkinPkX = pubKeyBuf.subarray(0, 32)
+      const grumpkinPkY = pubKeyBuf.subarray(32, 64)
 
-    // 2. Build client_data with Grumpkin pubkey
-    const clientData = buildClientData(
-      new Uint8Array(grumpkinPkX),
-      new Uint8Array(grumpkinPkY),
-    )
+      console.log("Grumpkin keypair generated")
+      // 2. Build client_data with Grumpkin pubkey
+      const clientData = buildClientData(new Uint8Array(grumpkinPkX), new Uint8Array(grumpkinPkY))
 
-    // 3. Hash client_data for App Attest
-    const clientDataHashBuffer = await crypto.subtle.digest("SHA-256", clientData)
-    const clientDataHashB64 = btoa(
-      String.fromCharCode(...new Uint8Array(clientDataHashBuffer)),
-    )
+      console.log("Client data built")
+      // 3. Hash client_data for App Attest using Poseidon2 (matching the circuit's nonce verification)
+      // The circuit computes: nonce = SHA256(auth_data || Poseidon2_packed(client_data))
+      // So we must pass Poseidon2_packed(client_data) as the clientDataHash to attestKey()
+      const clientDataLen = 2 + clientData[1] // ASN.1: tag + length byte + content
+      const clientDataHashField = await poseidon2HashPacked(clientData, clientDataLen)
+      const clientDataHash = clientDataHashField.toBuffer()
+      const clientDataHashB64 = btoa(String.fromCharCode(...new Uint8Array(clientDataHash)))
 
-    // 4. Generate App Attest key and attestation
-    const keyId = await AppAttestModule.generateKey()
-    const attestationB64 = await AppAttestModule.attestKey(keyId, clientDataHashB64)
+      console.log("Client data hash computed")
+      // 4. Generate App Attest key and attestation
+      const keyId = await AppAttestModule.generateKey()
+      const attestationB64 = await AppAttestModule.attestKey(keyId, clientDataHashB64)
 
-    // 5. Parse attestation and build circuit inputs
-    const attestation = parseAppleKeyAttestation(attestationB64)
-    const inputs = buildCircuitInputs(attestation, clientData)
+      console.log("App Attest key generated")
+      // 5. Parse attestation and build circuit inputs
+      const attestation = parseAppleKeyAttestation(attestationB64)
+      const inputs = buildCircuitInputs(attestation, clientData)
+      console.log("Circuit inputs built")
 
-    // 6. Generate UltraHonk proof
-    const circuitId = await setupCircuit(circuitManifest)
-    const { proofWithPublicInputs } = await generateProof(inputs, circuitId, vk)
-    await clearCircuit(circuitId)
+      // 6. Generate UltraHonk proof via noir-prover
+      // (handles: ABI encode → ACVM execute → prove, all with native Rust backends)
+      const circuitId = await setupCircuit(circuitManifest)
+      const { proofWithPublicInputs } = await generateProof(inputs, circuitId, vk)
+      await clearCircuit(circuitId)
 
-    // 7. Compute userIdHash = SHA256(P256 uncompressed pubkey from credential cert)
-    // The credential cert's public key identifies this device
-    const credentialDer = attestation.attStmt.x5c[0]!
-    const { getPublicKeyCoordinates } = await import("./appAttestUtils")
-    const [credPkX, credPkY] = getPublicKeyCoordinates(credentialDer)
-    const p256Uncompressed = new Uint8Array(1 + 32 + 32)
-    p256Uncompressed[0] = 0x04
-    p256Uncompressed.set(credPkX.slice(0, 32), 1)
-    p256Uncompressed.set(credPkY.slice(0, 32), 33)
-    const userIdDigest = await crypto.subtle.digest("SHA-256", p256Uncompressed)
-    const userIdHash = Fr.fromBufferReduce(Buffer.from(userIdDigest))
+      console.log("Proof generated")
+      // 11. Compute userIdHash = SHA256(P256 uncompressed pubkey from credential cert)
+      const credentialDer = attestation.attStmt.x5c[0]!
+      const [credPkX, credPkY] = getPublicKeyCoordinates(credentialDer)
+      const p256Uncompressed = new Uint8Array(1 + 32 + 32)
+      p256Uncompressed[0] = 0x04
+      p256Uncompressed.set(credPkX.slice(0, 32), 1)
+      p256Uncompressed.set(credPkY.slice(0, 32), 33)
+      const userIdDigest = sha256(p256Uncompressed)
+      const userIdHash = Fr.fromBufferReduce(Buffer.from(userIdDigest))
 
-    // 8. Parse proof into Field arrays for storage
-    // The proof is a hex string; we need to split it into 500 Fields (32 bytes each)
-    const proofHex = proofWithPublicInputs
-    const proofFields: string[] = []
-    // Skip the first 8 hex chars (4 bytes header) and public inputs
-    // For now, store the raw proof hex — the ZKAppAttestFeePaymentMethod
-    // will need the proof parsed into Fields by the caller
-    const certChainProof = proofHex
+      console.log("User ID hash computed")
+      // 12. Cache enrollment data
+      const grumpkinPkXFr = Fr.fromBuffer(Buffer.from(grumpkinPkX))
+      const grumpkinPkYFr = Fr.fromBuffer(Buffer.from(grumpkinPkY))
 
-    // 9. Cache everything
-    const grumpkinPkXFr = Fr.fromBuffer(Buffer.from(grumpkinPkX))
-    const grumpkinPkYFr = Fr.fromBuffer(Buffer.from(grumpkinPkY))
+      console.log("Enrollment data cached")
+      const data: EnrollmentData = {
+        grumpkinPrivKey: grumpkinPrivKey.toBuffer().toString("hex"),
+        grumpkinPkX: grumpkinPkXFr.toString(),
+        grumpkinPkY: grumpkinPkYFr.toString(),
+        userIdHash: userIdHash.toString(),
+        certChainProof: [], // Populated by SponsorZkService after parsing proofResult
+        certChainVkey: [vk],
+      }
 
-    const data: EnrollmentData = {
-      grumpkinPrivKey: grumpkinPrivKey.toBuffer().toString("hex"),
-      grumpkinPkX: grumpkinPkXFr.toString(),
-      grumpkinPkY: grumpkinPkYFr.toString(),
-      userIdHash: userIdHash.toString(),
-      certChainProof: [certChainProof], // raw hex proof — to be parsed later
-      certChainVkey: [vk], // base64 vkey — to be parsed later
+      await AsyncStorage.multiSet([
+        [KEY_ENROLLED, "true"],
+        [KEY_ATTEST_KEY_ID, keyId],
+        [KEY_GRUMPKIN_PRIV, data.grumpkinPrivKey],
+        [KEY_GRUMPKIN_PK_X, data.grumpkinPkX],
+        [KEY_GRUMPKIN_PK_Y, data.grumpkinPkY],
+        [KEY_USER_ID_HASH, data.userIdHash],
+        [KEY_CERT_CHAIN_VKEY, JSON.stringify(data.certChainVkey)],
+      ])
+
+      this.enrollmentData = data
+
+      // Return proof hex for caller to parse
+      return proofWithPublicInputs
+    } catch (error) {
+      console.error("Enrollment failed:", error)
+      throw error
     }
-
-    await AsyncStorage.multiSet([
-      [KEY_ENROLLED, "true"],
-      [KEY_ATTEST_KEY_ID, keyId],
-      [KEY_GRUMPKIN_PRIV, data.grumpkinPrivKey],
-      [KEY_GRUMPKIN_PK_X, data.grumpkinPkX],
-      [KEY_GRUMPKIN_PK_Y, data.grumpkinPkY],
-      [KEY_USER_ID_HASH, data.userIdHash],
-      [KEY_CERT_CHAIN_PROOF, JSON.stringify(data.certChainProof)],
-      [KEY_CERT_CHAIN_VKEY, JSON.stringify(data.certChainVkey)],
-    ])
-
-    this.enrollmentData = data
   }
 
   /**
@@ -182,11 +199,9 @@ export class AppAttestService {
       KEY_CERT_CHAIN_VKEY,
     ])
 
-    const [privHex, pkXHex, pkYHex, uidHex, proofJson, vkeyJson] = results.map(
-      ([, v]) => v,
-    )
+    const [privHex, pkXHex, pkYHex, uidHex, proofJson, vkeyJson] = results.map(([, v]) => v)
 
-    if (!privHex || !pkXHex || !pkYHex || !uidHex || !proofJson || !vkeyJson) {
+    if (!privHex || !pkXHex || !pkYHex || !uidHex) {
       throw new Error("AppAttestService: Not enrolled. Call enroll() first.")
     }
 
@@ -195,8 +210,8 @@ export class AppAttestService {
       grumpkinPkX: pkXHex,
       grumpkinPkY: pkYHex,
       userIdHash: uidHex,
-      certChainProof: JSON.parse(proofJson),
-      certChainVkey: JSON.parse(vkeyJson),
+      certChainProof: proofJson ? JSON.parse(proofJson) : [],
+      certChainVkey: vkeyJson ? JSON.parse(vkeyJson) : [],
     }
 
     return this.enrollmentData
@@ -204,14 +219,6 @@ export class AppAttestService {
 
   /**
    * Create a ZK App Attest fee payment method for a transaction.
-   *
-   * @param fpcAddress ObsidionFPC contract address
-   * @param gasSettings Gas settings for the transaction
-   * @param tpkMHash Poseidon2 hash of the sender's master tagging public key
-   * @param date UTC date as YYYYMMDD integer
-   * @param txIndex 0-based transaction index within the daily window
-   * @param certChainVkey Pre-parsed verification key (115 Fields)
-   * @param certChainProof Pre-parsed proof (500 Fields)
    */
   async createFeePaymentMethod(params: {
     fpcAddress: AztecAddress
@@ -228,13 +235,16 @@ export class AppAttestService {
     const userIdHash = Fr.fromHexString(data.userIdHash)
     const grumpkinPkX = Fr.fromHexString(data.grumpkinPkX)
     const grumpkinPkY = Fr.fromHexString(data.grumpkinPkY)
-    const grumpkinPrivKey = GrumpkinScalar.fromBuffer(
-      Buffer.from(data.grumpkinPrivKey, "hex"),
-    )
+    const grumpkinPrivKey = GrumpkinScalar.fromBuffer(Buffer.from(data.grumpkinPrivKey, "hex"))
 
-    // Sign the approval hash with the derived Grumpkin key
+    // Sign the approval hash with the Grumpkin key
     const approvalHash = await poseidon2HashWithSeparator(
-      [BigInt(params.date), BigInt(params.txIndex), userIdHash, params.tpkMHash],
+      [
+        BigInt(params.date),
+        BigInt(params.txIndex),
+        userIdHash.toBigInt(),
+        params.tpkMHash.toBigInt(),
+      ],
       SPONSOR_ZK_SELECTOR,
     )
 
@@ -259,15 +269,8 @@ export class AppAttestService {
     )
   }
 
-  /**
-   * Get the current UTC date as a YYYYMMDD integer.
-   */
   static getUtcDateInt(): number {
     const now = new Date()
-    return (
-      now.getUTCFullYear() * 10000 +
-      (now.getUTCMonth() + 1) * 100 +
-      now.getUTCDate()
-    )
+    return now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate()
   }
 }

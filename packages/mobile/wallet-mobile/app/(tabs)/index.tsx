@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { View, StyleSheet, Alert } from "react-native"
+import { View, StyleSheet, Alert, TouchableOpacity, Text } from "react-native"
 import {
   useAccountContext,
   useBalance,
@@ -20,6 +20,11 @@ import {
   type CardData,
 } from "../../modules/native-ui"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
+import { useSponsorZk } from "../../src/contexts/SponsorZkContext"
+import {
+  getAppAttestCircuitManifest,
+  getAppAttestVkBase64,
+} from "../../src/backend/appAttestCircuit"
 
 // ─── Hardcoded tag → address mapping ─────────────────────────────────────────
 
@@ -46,21 +51,39 @@ function HomeWithAccount() {
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions } = useTransactions(obsidionAccount)
   const { setSheetVisible, setTabBarHidden } = useBottomSheet()
+  const { enroll: enrollSponsorZk, isEnrolled, isEnrolling, error: sponsorZkError } = useSponsorZk()
+
+  const handleEnrollSponsorZk = useCallback(() => {
+    try {
+      console.log("[HomeTab] Starting Sponsor ZK enrollment...")
+      const circuitManifest = getAppAttestCircuitManifest()
+      const vk = getAppAttestVkBase64()
+      enrollSponsorZk(circuitManifest, vk)
+    } catch (err) {
+      console.error("[HomeTab] Sponsor ZK enrollment error:", err)
+      Alert.alert("Enrollment Error", err instanceof Error ? err.message : "Unknown error")
+    }
+  }, [enrollSponsorZk])
 
   // Modal visibility
   const [newPaymentVisible, setNewPaymentVisibleRaw] = useState(false)
   const [sendContactVisible, setSendContactVisibleRaw] = useState(false)
 
-  const setNewPaymentVisible = useCallback((visible: boolean) => {
-    setNewPaymentVisibleRaw(visible)
-    setTabBarHidden(visible)
-  }, [setTabBarHidden])
+  const setNewPaymentVisible = useCallback(
+    (visible: boolean) => {
+      setNewPaymentVisibleRaw(visible)
+      setTabBarHidden(visible)
+    },
+    [setTabBarHidden],
+  )
 
-  const setSendContactVisible = useCallback((visible: boolean) => {
-    setSendContactVisibleRaw(visible)
-    setTabBarHidden(visible)
-  }, [setTabBarHidden])
-
+  const setSendContactVisible = useCallback(
+    (visible: boolean) => {
+      setSendContactVisibleRaw(visible)
+      setTabBarHidden(visible)
+    },
+    [setTabBarHidden],
+  )
 
   // Send flow state
   const [sendStep, setSendStep] = useState<SendStep>("amount")
@@ -108,7 +131,6 @@ function HomeWithAccount() {
       if (provingTimerRef.current) clearInterval(provingTimerRef.current)
     }
   }, [])
-
 
   const cards: CardData[] = useMemo(
     () => [
@@ -162,14 +184,11 @@ function HomeWithAccount() {
     [],
   )
 
-  const handleAmountEntered = useCallback(
-    (event: { nativeEvent: { amount: string } }) => {
-      const { amount } = event.nativeEvent
-      setEnteredAmount(amount)
-      setSendStep("confirm")
-    },
-    [],
-  )
+  const handleAmountEntered = useCallback((event: { nativeEvent: { amount: string } }) => {
+    const { amount } = event.nativeEvent
+    setEnteredAmount(amount)
+    setSendStep("confirm")
+  }, [])
 
   const handleSendBack = useCallback(() => {
     if (sendStep === "confirm") {
@@ -279,7 +298,15 @@ function HomeWithAccount() {
       setSendError(error instanceof Error ? error.message : "Unknown error")
       setSendStep("failed")
     }
-  }, [usdcAsset, obsidionAccount, tokenService, selectedContact, enteredAmount, sendToken, handleSendDone])
+  }, [
+    usdcAsset,
+    obsidionAccount,
+    tokenService,
+    selectedContact,
+    enteredAmount,
+    sendToken,
+    handleSendDone,
+  ])
 
   // ─── Render ──────────────────────────────────────────────────────────────
 
@@ -291,6 +318,18 @@ function HomeWithAccount() {
         onAddFundsTap={handleAddFundsTap}
         onSendFundsTap={handleSendFundsTap}
       />
+
+      {/* {!isEnrolled && ( */}
+      <TouchableOpacity
+        style={styles.enrollButton}
+        onPress={handleEnrollSponsorZk}
+        disabled={isEnrolling}
+      >
+        <Text style={styles.enrollButtonText}>
+          {isEnrolling ? "Enrolling..." : sponsorZkError ? "Retry Sponsor ZK" : "Enroll Sponsor ZK"}
+        </Text>
+      </TouchableOpacity>
+      {/* )} */}
 
       <NativeNewPaymentView
         style={StyleSheet.absoluteFill}
@@ -322,7 +361,6 @@ function HomeWithAccount() {
         onDone={handleSendDone}
         onRetry={handleRetry}
       />
-
     </View>
   )
 }
@@ -365,7 +403,12 @@ function OnboardingFlow() {
     setCreationError("")
     setCreationStatus("Creating account...")
     try {
-      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, setCreationStatus, "Mobile Account")
+      const account = await createAccount(
+        false,
+        AUTH_TYPE.WEB_AUTHN,
+        setCreationStatus,
+        "Mobile Account",
+      )
       if (account) {
         setObsidionAccount(account)
         const claimIdx = STEPS.indexOf("claimTag")
@@ -415,5 +458,19 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#070908",
+  },
+  enrollButton: {
+    position: "absolute",
+    bottom: 90,
+    alignSelf: "center",
+    backgroundColor: "#5b5fc7",
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  enrollButtonText: {
+    color: "#fff",
+    fontSize: 14,
+    fontWeight: "600",
   },
 })

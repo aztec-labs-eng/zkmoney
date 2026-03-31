@@ -103,9 +103,16 @@ export function getSignatureBytesFromCertificate(der: Uint8Array): Uint8Array {
   return getSignatureBytes(sigBytes)
 }
 
+// P-384 curve order n (used for low-s normalization)
+const P384_N = BigInt(
+  "0xffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973",
+)
+const P384_N_HALF = P384_N >> 1n
+
 /**
  * Convert DER-encoded ECDSA signature to raw r||s format.
  * P-384 signatures: 48+48 = 96 bytes.
+ * Normalizes s to low-s form (s <= n/2) as required by the circuit's ECDSA verifier.
  */
 function getSignatureBytes(sigDer: Uint8Array): Uint8Array {
   // Skip initial 0x00 byte if present (BIT STRING padding)
@@ -142,12 +149,39 @@ function getSignatureBytes(sigDer: Uint8Array): Uint8Array {
 
   // Strip leading zeros and left-pad to target size
   const r = leftPadTo(stripLeadingZeros(rBytes), targetSize)
-  const s = leftPadTo(stripLeadingZeros(sBytes), targetSize)
+  let s = leftPadTo(stripLeadingZeros(sBytes), targetSize)
+
+  // Normalize s to low-s form: if s > n/2, replace with n - s.
+  // Real Apple certificates don't guarantee canonical (low-s) signatures,
+  // but the circuit's ECDSA verifier requires it.
+  if (targetSize === 48) {
+    s = normalizeLowS(s, P384_N, P384_N_HALF)
+  }
 
   const result = new Uint8Array(targetSize * 2)
   result.set(r, 0)
   result.set(s, targetSize)
   return result
+}
+
+/**
+ * If s > nHalf, return (n - s) as big-endian bytes. Otherwise return s unchanged.
+ */
+function normalizeLowS(sBytes: Uint8Array, n: bigint, nHalf: bigint): Uint8Array {
+  let sVal = BigInt(0)
+  for (const b of sBytes) {
+    sVal = (sVal << 8n) | BigInt(b)
+  }
+  if (sVal > nHalf) {
+    sVal = n - sVal
+  }
+  const out = new Uint8Array(sBytes.length)
+  let v = sVal
+  for (let i = out.length - 1; i >= 0; i--) {
+    out[i] = Number(v & 0xffn)
+    v >>= 8n
+  }
+  return out
 }
 
 function stripLeadingZeros(bytes: Uint8Array): Uint8Array {

@@ -22,7 +22,7 @@ import { Contract, ContractBase, ContractFunctionInteraction } from "@aztec/azte
 import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
-import { ProvenTx } from "../obsidion/ObsidionWalletTest.js"
+import { ProvenTx } from "../obsidion/ProvenTx.js"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { TxEffect, TxHash, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import { MessageContext } from "@aztec/stdlib/logs"
@@ -382,14 +382,11 @@ export class PaylinkService extends ServiceBase {
     const feePaymentMethod = options?.sendOptions?.fee?.paymentMethod
 
     if (options?.profile) {
-      await this.profileInteraction(
-        interaction.with({ authWitnesses: [authwit] }),
-        {
-          from: this.sender.getAddress(),
-          additionalScopes: [instance.address],
-          ...(feePaymentMethod ? { fee: { paymentMethod: feePaymentMethod } } : {}),
-        },
-      )
+      await this.profileInteraction(interaction.with({ authWitnesses: [authwit] }), {
+        from: this.sender.getAddress(),
+        additionalScopes: [instance.address],
+        ...(feePaymentMethod ? { fee: { paymentMethod: feePaymentMethod } } : {}),
+      })
     }
 
     const { provenTx, ciphertext } = await this.proveAndExtractCiphertext(
@@ -573,7 +570,9 @@ export class PaylinkService extends ServiceBase {
       },
     )
 
-    const txProvingResult = await this.wallet.pxe.proveTx(txRequest, [this.sender.getAddress(), contractAddress!
+    const txProvingResult = await this.wallet.pxe.proveTx(txRequest, [
+      this.sender.getAddress(),
+      contractAddress!,
     ])
     const provenTx = new ProvenTx(
       this.wallet.node,
