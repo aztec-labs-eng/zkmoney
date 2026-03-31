@@ -1,7 +1,5 @@
 import { requireNativeModule } from "expo"
 
-import { IS_TEST_ACCOUNT } from "@/config"
-
 interface AppAttestNative {
   isSupported(): boolean
   generateKey(): Promise<string>
@@ -12,28 +10,34 @@ interface AppAttestNative {
 let nativeModule: AppAttestNative | null = null
 try {
   nativeModule = requireNativeModule("AppAttest")
-} catch {
-  // Module not available (e.g., Android or web)
+  console.log("[AppAttest] Native module loaded")
+} catch (err) {
+  console.warn("[AppAttest] Native module not available:", err)
 }
 
 export const AppAttest = {
   isSupported(): boolean {
-    if (IS_TEST_ACCOUNT || !nativeModule) return false
-    return nativeModule.isSupported()
+    if (!nativeModule) {
+      console.log("[AppAttest] isSupported: false (no native module)")
+      return false
+    }
+    const supported = nativeModule.isSupported()
+    console.log("[AppAttest] isSupported:", supported)
+    return supported
   },
 
   async generateKey(): Promise<string> {
-    if (IS_TEST_ACCOUNT || !nativeModule) return "test-key-id"
+    if (!nativeModule) return "test-key-id"
     return nativeModule.generateKey()
   },
 
   async attestKey(keyId: string, clientDataHash: string): Promise<string> {
-    if (IS_TEST_ACCOUNT || !nativeModule) return ""
+    if (!nativeModule) return ""
     return nativeModule.attestKey(keyId, clientDataHash)
   },
 
   async generateAssertion(keyId: string, clientDataHash: string): Promise<string> {
-    if (IS_TEST_ACCOUNT || !nativeModule) return ""
+    if (!nativeModule) return ""
     return nativeModule.generateAssertion(keyId, clientDataHash)
   },
 }

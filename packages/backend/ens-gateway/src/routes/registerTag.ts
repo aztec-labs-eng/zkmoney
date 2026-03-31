@@ -11,6 +11,7 @@ import { Router, type Request, type Response } from "express"
 import { Point } from "@aztec/foundation/curves/grumpkin"
 
 import type { UserStore } from "../stores/UserStore.js"
+import type { AppAttestStore } from "../stores/AppAttestStore.js"
 import type { AppAttestVerifier } from "../services/AppAttestVerifier.js"
 import type { GatewayConfig } from "../utils/config.js"
 import { normalizeTag, validateTag } from "../utils/normalizeTag.js"
@@ -30,19 +31,21 @@ const HEX_PREFIX_REGEX = /^0x[0-9a-fA-F]+$/
 export function createRegisterTagRouter(
   userStore: UserStore,
   appAttestVerifier: AppAttestVerifier,
+  appAttestStore: AppAttestStore,
   config: GatewayConfig,
 ): Router {
   const router = Router()
 
   router.post("/", async (req: Request, res: Response) => {
     try {
-      const { tag, l2Address, grumpkinPublicKey, signature, attestAssertion } =
+      const { tag, l2Address, grumpkinPublicKey, signature, attestAssertion, keyId } =
         req.body as Partial<{
           tag: string
           l2Address: string
           grumpkinPublicKey: string
           signature: string
           attestAssertion: string
+          keyId: string
         }>
 
       // ── Validate required fields ──────────────────────────────────────
@@ -106,11 +109,7 @@ export function createRegisterTagRouter(
           return
         }
 
-        console.log("[registerTag] msg hex:", msg.toString("hex"))
-        console.log("[registerTag] pubKey:", pubKey.toString())
-        console.log("[registerTag] sig:", sig.toString())
         const valid = await verifyTagSignature(msg, pubKey, sig)
-        console.log("[registerTag] sig valid:", valid)
         if (!valid) {
           res.status(401).json({ error: "Invalid signature" })
           return
@@ -119,21 +118,27 @@ export function createRegisterTagRouter(
 
       // ── App Attest verification ───────────────────────────────────────
 
-      if (config.APP_ATTEST_ENABLED && !config.IS_TEST_MODE) {
-        if (!attestAssertion) {
-          res.status(400).json({ error: "App Attest assertion required" })
-          return
-        }
-
-        const attestMsg = computeRegisterMessage(normalizedTag, l2Address, grumpkinPublicKey)
-        const attestValid = await appAttestVerifier.verifyAssertion(
-          attestAssertion,
-          attestMsg.toString("hex"),
-          grumpkinPublicKey,
-        )
-        if (!attestValid) {
-          res.status(401).json({ error: "Invalid App Attest assertion" })
-          return
+      if (config.APP_ATTEST_ENABLED) {
+        // If this account has an attested key, require assertion
+        const accountAttested = appAttestStore.hasL2Address(l2Address)
+        if (accountAttested) {
+          if (!attestAssertion || !keyId) {
+            res.status(400).json({ error: "App Attest assertion required for attested accounts" })
+            return
+          }
+          const attestMsg = computeRegisterMessage(normalizedTag, l2Address, grumpkinPublicKey)
+          const attestValid = await appAttestVerifier.verifyAssertion(
+            attestAssertion,
+            attestMsg.toString("hex"),
+            keyId,
+          )
+          if (!attestValid) {
+            res.status(401).json({ error: "Invalid App Attest assertion" })
+            return
+          }
+          console.log("[registerTag] ✅ App Attest assertion verified for keyId:", keyId)
+        } else {
+          console.log("[registerTag] No attested key for l2Address, skipping App Attest")
         }
       }
 

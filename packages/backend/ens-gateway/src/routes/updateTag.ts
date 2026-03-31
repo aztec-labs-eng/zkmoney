@@ -9,6 +9,9 @@ import { Router, type Request, type Response } from "express"
 import { Point } from "@aztec/foundation/curves/grumpkin"
 
 import type { UserStore } from "../stores/UserStore.js"
+import type { AppAttestStore } from "../stores/AppAttestStore.js"
+import type { AppAttestVerifier } from "../services/AppAttestVerifier.js"
+import type { GatewayConfig } from "../utils/config.js"
 import { normalizeTag, validateTag } from "../utils/normalizeTag.js"
 import {
   computeUpdateMessage,
@@ -22,16 +25,23 @@ const L2_ADDRESS_REGEX = /^0x[0-9a-fA-F]{64}$/
 
 // ── Route Handler ───────────────────────────────────────────────────────────
 
-export function createUpdateTagRouter(userStore: UserStore): Router {
+export function createUpdateTagRouter(
+  userStore: UserStore,
+  appAttestVerifier: AppAttestVerifier,
+  appAttestStore: AppAttestStore,
+  config: GatewayConfig,
+): Router {
   const router = Router()
 
   router.put("/", async (req: Request, res: Response) => {
     try {
-      const { oldTag, newTag, l2Address, signature } = req.body as Partial<{
+      const { oldTag, newTag, l2Address, signature, attestAssertion, keyId } = req.body as Partial<{
         oldTag: string
         newTag: string
         l2Address: string
         signature: string
+        attestAssertion: string
+        keyId: string
       }>
 
       // ── Validate required fields ──────────────────────────────────────
@@ -104,6 +114,28 @@ export function createUpdateTagRouter(userStore: UserStore): Router {
       if (!valid) {
         res.status(401).json({ error: "Invalid signature" })
         return
+      }
+
+      // ── App Attest verification ───────────────────────────────────────
+
+      if (config.APP_ATTEST_ENABLED) {
+        const accountAttested = appAttestStore.hasL2Address(l2Address)
+        if (accountAttested) {
+          if (!attestAssertion || !keyId) {
+            res.status(400).json({ error: "App Attest assertion required for attested accounts" })
+            return
+          }
+          const attestValid = await appAttestVerifier.verifyAssertion(
+            attestAssertion,
+            msg.toString("hex"),
+            keyId,
+          )
+          if (!attestValid) {
+            res.status(401).json({ error: "Invalid App Attest assertion" })
+            return
+          }
+          console.log("[updateTag] ✅ App Attest assertion verified for keyId:", keyId)
+        }
       }
 
       // ── Update ────────────────────────────────────────────────────────

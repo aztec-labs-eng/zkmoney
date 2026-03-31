@@ -24,6 +24,7 @@ export class TagService {
     grumpkinPublicKey: string,
     signature: string,
     attestAssertion?: string,
+    keyId?: string,
   ): Promise<{ tag: string }> {
     const normalized = normalizeTag(tag)
     const res = await fetch(`${this.baseUrl}/register-tag`, {
@@ -35,6 +36,7 @@ export class TagService {
         grumpkinPublicKey,
         signature,
         ...(attestAssertion ? { attestAssertion } : {}),
+        ...(keyId ? { keyId } : {}),
       }),
     })
     if (!res.ok) {
@@ -71,6 +73,8 @@ export class TagService {
     newTag: string,
     l2Address: string,
     signature: string,
+    attestAssertion?: string,
+    keyId?: string,
   ): Promise<{ oldTag: string; newTag: string }> {
     const res = await fetch(`${this.baseUrl}/update-tag`, {
       method: "PUT",
@@ -80,6 +84,8 @@ export class TagService {
         newTag: normalizeTag(newTag),
         l2Address,
         signature,
+        ...(attestAssertion ? { attestAssertion } : {}),
+        ...(keyId ? { keyId } : {}),
       }),
     })
     if (!res.ok) {

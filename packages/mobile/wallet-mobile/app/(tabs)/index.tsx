@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { View, StyleSheet, Alert } from "react-native"
+import { View, StyleSheet, Alert, DevSettings } from "react-native"
 import {
   useAccountContext,
   useBalance,
@@ -15,8 +15,12 @@ import {
   normalizeTag,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, QueueStatus, ContractService } from "@obsidion/sdk"
-import { signTagRegistration, signTagUpdate } from "../../src/utils/tagAuth"
+import { signTagRegistration, signTagUpdate, computeRegisterMessage, computeUpdateMessage } from "../../src/utils/tagAuth"
+import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT } from "../../src/config"
+import { SecureKeys } from "@obsidion/react-native-keys"
+import { AppAttest } from "../../modules/app-attest"
+import AsyncStorage from "@react-native-async-storage/async-storage"
 import { seedTestTags, TEST_CONTACTS } from "../../src/utils/seedTestTags"
 import { provingProgress } from "@aztec/pxe/proving-progress"
 import {
@@ -88,8 +92,26 @@ function HomeWithAccount() {
         const secretKey = await getSecretKey()
         if (!secretKey) throw new Error("Secret key not available")
         const { signature } = await signTagUpdate(secretKey, userTag, normalized, l2Address)
+
+        // Generate App Attest assertion if available
+        let attestAssertion: string | undefined
+        let attestKeyId: string | undefined
+        if (AppAttest.isSupported()) {
+          try {
+            attestKeyId = (await AsyncStorage.getItem("app_attest_key_id")) ?? undefined
+            if (attestKeyId) {
+              const msgHash = computeUpdateMessage(userTag, normalized, l2Address)
+              const clientDataHash = Buffer.from(msgHash).toString("base64")
+              attestAssertion = await AppAttest.generateAssertion(attestKeyId, clientDataHash)
+              console.log("[AppAttest] ✅ Assertion generated for edit-tag:", normalized)
+            }
+          } catch (err) {
+            console.warn("[AppAttest] assertion generation failed:", err)
+          }
+        }
+
         const tagService = new TagService(ENS_GATEWAY_URL)
-        await tagService.updateTag(userTag, normalized, l2Address, signature)
+        await tagService.updateTag(userTag, normalized, l2Address, signature, attestAssertion, attestKeyId)
         setUserTag(normalized)
         Alert.alert("Success", `Tag updated to @${normalized}.zkmoney`)
       } catch (err) {
@@ -99,6 +121,26 @@ function HomeWithAccount() {
       }
     })
   }, [obsidionAccount, userTag, getSecretKey])
+
+  const handleResetApp = useCallback(() => {
+    Alert.alert("Reset App", "Clear all data and restart? This will delete your account.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Reset",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await AsyncStorage.clear()
+            try { await SecureKeys.deleteMasterSecret() } catch {}
+            console.log("[Reset] All data cleared, reloading...")
+            DevSettings.reload()
+          } catch (err) {
+            Alert.alert("Error", err instanceof Error ? err.message : "Reset failed")
+          }
+        },
+      },
+    ])
+  }, [])
 
   // Modal visibility
   const [newPaymentVisible, setNewPaymentVisibleRaw] = useState(false)
@@ -425,6 +467,7 @@ function HomeWithAccount() {
         style={StyleSheet.absoluteFill}
         cards={cards}
         onProfileTap={() => setProfileVisible(true)}
+        onNotificationTap={handleResetApp}
         onAddFundsTap={handleAddFundsTap}
         onSendFundsTap={handleSendFundsTap}
       />
@@ -536,6 +579,29 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
         "Mobile Account",
       )
       if (account) {
+        // App Attest: generate key and attest during account creation
+        const attestSupported = AppAttest.isSupported()
+        console.log("[AppAttest] isSupported:", attestSupported)
+        if (attestSupported) {
+          try {
+            const keyId = await AppAttest.generateKey()
+            const l2Address = account.getAddress().toString()
+            const hashBytes = sha256(Buffer.from(l2Address, "utf-8"))
+            const clientDataHash = Buffer.from(hashBytes).toString("base64")
+            const attestation = await AppAttest.attestKey(keyId, clientDataHash)
+            await fetch(`${ENS_GATEWAY_URL}/attest-key`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ keyId, attestation, l2Address }),
+            })
+            await AsyncStorage.setItem("app_attest_key_id", keyId)
+            console.log("[AppAttest] ✅ Key attested and registered, keyId:", keyId)
+          } catch (err) {
+            console.warn("[AppAttest] attestation failed:", err)
+            // Non-fatal — app works without attestation
+          }
+        }
+
         const claimIdx = STEPS.indexOf("claimTag")
         setStepIndex(claimIdx)
       }
@@ -547,6 +613,8 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
   }, [isCreating, createAccount])
 
   const handleMaybeLater = useCallback(async () => {
+    setIsRegistering(true)
+    setCreationStatus("Assigning your tag...")
     try {
       const secretKey = await getSecretKey()
       const l2Address = obsidionAccount?.getAddress().toString() ?? ""
@@ -563,12 +631,44 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
             randomTag,
             l2Address,
           )
-          await tagService.registerTag(randomTag, l2Address, grumpkinPublicKey, signature)
+
+          // Generate App Attest assertion if available
+          let attestAssertion: string | undefined
+          let attestKeyId: string | undefined
+          if (AppAttest.isSupported()) {
+            try {
+              attestKeyId =
+                (await AsyncStorage.getItem("app_attest_key_id")) ?? undefined
+              if (attestKeyId) {
+                const msgHash = computeRegisterMessage(randomTag, l2Address, grumpkinPublicKey)
+                const clientDataHash = Buffer.from(msgHash).toString("base64")
+                attestAssertion = await AppAttest.generateAssertion(
+                  attestKeyId,
+                  clientDataHash,
+                )
+                console.log("[AppAttest] ✅ Assertion generated for auto-tag:", randomTag)
+              }
+            } catch (err) {
+              console.warn("[AppAttest] assertion generation failed:", err)
+            }
+          }
+
+          await tagService.registerTag(
+            randomTag,
+            l2Address,
+            grumpkinPublicKey,
+            signature,
+            attestAssertion,
+            attestKeyId,
+          )
           break
         }
       }
     } catch (err) {
       console.warn("[handleMaybeLater] auto-tag failed:", err instanceof Error ? err.message : err)
+    } finally {
+      setIsRegistering(false)
+      setCreationStatus("")
     }
     onComplete()
   }, [onComplete, getSecretKey, obsidionAccount])
@@ -602,17 +702,45 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
           l2Address,
         )
 
-        await tagService.registerTag(tag, l2Address, grumpkinPublicKey, signature)
+        // Generate App Attest assertion if available
+        let attestAssertion: string | undefined
+        let attestKeyId: string | undefined
+        if (AppAttest.isSupported()) {
+          try {
+            attestKeyId =
+              (await AsyncStorage.getItem("app_attest_key_id")) ?? undefined
+            if (attestKeyId) {
+              const msgHash = computeRegisterMessage(tag, l2Address, grumpkinPublicKey)
+              const clientDataHash = Buffer.from(msgHash).toString("base64")
+              attestAssertion = await AppAttest.generateAssertion(
+                attestKeyId,
+                clientDataHash,
+              )
+              console.log("[AppAttest] ✅ Assertion generated for claim-tag:", tag)
+            }
+          } catch (err) {
+            console.warn("[AppAttest] assertion generation failed:", err)
+          }
+        }
+
+        await tagService.registerTag(
+          tag,
+          l2Address,
+          grumpkinPublicKey,
+          signature,
+          attestAssertion,
+          attestKeyId,
+        )
 
         // Success — dismiss onboarding
-        handleMaybeLater()
+        onComplete()
       } catch (err) {
         setTagError(err instanceof Error ? err.message : "Registration failed")
       } finally {
         setIsRegistering(false)
       }
     },
-    [obsidionAccount, handleMaybeLater, getSecretKey],
+    [obsidionAccount, onComplete, getSecretKey],
   )
 
   return (

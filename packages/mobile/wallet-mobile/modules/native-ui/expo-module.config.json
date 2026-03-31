@@ -11,7 +11,8 @@
       "NativeActivityModule",
       "NativeOnboardingModule",
       "NativeContactPaymentHistoryModule",
-      "NativeProfileModule"
+      "NativeProfileModule",
+      "AppAttestModule"
     ]
   }
 }

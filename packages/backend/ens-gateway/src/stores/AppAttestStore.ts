@@ -53,6 +53,10 @@ export class AppAttestStore {
     return keyId in this.records
   }
 
+  hasL2Address(l2Address: string): boolean {
+    return Object.values(this.records).some((r) => r.l2Address === l2Address)
+  }
+
   updateCounter(keyId: string, counter: number): void {
     const record = this.records[keyId]
     if (!record) throw new Error(`No record for keyId ${keyId}`)
