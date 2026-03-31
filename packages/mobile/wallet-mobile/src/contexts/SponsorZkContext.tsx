@@ -28,6 +28,7 @@ interface SponsorZkContextValue {
   progress: EnrollmentProgress | null
   error: string | null
   enroll: (circuitManifest: PackagedCircuit, vk: string) => void
+  reset: () => Promise<void>
 }
 
 const SponsorZkCtx = createContext<SponsorZkContextValue | null>(null)
@@ -112,6 +113,13 @@ export function SponsorZkProvider({ children }: { children: React.ReactNode }) {
     }
   }, [obsidionWallet, state, service])
 
+  const reset = useCallback(async () => {
+    await service.reset()
+    setState("idle")
+    setProgress(null)
+    setError(null)
+  }, [service])
+
   const enroll = useCallback(
     (circuitManifest: PackagedCircuit, vk: string) => {
       setError(null)
@@ -143,8 +151,9 @@ export function SponsorZkProvider({ children }: { children: React.ReactNode }) {
       progress,
       error,
       enroll,
+      reset,
     }),
-    [service, state, progress, error, enroll],
+    [service, state, progress, error, enroll, reset],
   )
 
   return <SponsorZkCtx.Provider value={value}>{children}</SponsorZkCtx.Provider>

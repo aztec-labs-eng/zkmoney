@@ -151,22 +151,38 @@ export async function generateProof(
     const bb = await getBB()
     const resultBinary = await bb.circuitProve(cached.bytecode, witnessBinary)
 
-    // 4. Decode msgpack CircuitProveResponse { proof, public_inputs, vk }
-    //    proof and public_inputs are arrays of 32-byte Uint8Arrays (field elements)
-    const response = unpack(resultBinary) as {
-      proof: Uint8Array[]
-      public_inputs: Uint8Array[]
-      vk: { bytes: Uint8Array; fields: Uint8Array[]; hash: Uint8Array }
+    // 4. Decode msgpack CircuitProveResponse
+    //    rmp_serde::to_vec serializes as positional tuple: [public_inputs, proof, vk]
+    //    where vk = [bytes, fields, hash]
+    //    Each of public_inputs/proof is an array of 32-byte Uint8Arrays (field elements)
+    const decoded = unpack(resultBinary)
+
+    // Handle both positional (tuple) and named (map) msgpack formats
+    let proofFields: Uint8Array[]
+    let publicInputFields: Uint8Array[]
+    let vkBytes: Uint8Array
+
+    if (Array.isArray(decoded)) {
+      // Positional: [public_inputs, proof, vk] where vk = [bytes, fields, hash]
+      publicInputFields = decoded[0] as Uint8Array[]
+      proofFields = decoded[1] as Uint8Array[]
+      const vk = decoded[2] as any[]
+      vkBytes = vk[0] as Uint8Array
+    } else {
+      // Named: { public_inputs, proof, vk: { bytes, fields, hash } }
+      publicInputFields = decoded.public_inputs
+      proofFields = decoded.proof
+      vkBytes = decoded.vk.bytes
     }
 
-    const proof = response.proof.map((bytes: Uint8Array) =>
+    const proof = proofFields.map((bytes: Uint8Array) =>
       Fr.fromBuffer(Buffer.from(bytes)),
     )
-    const publicInputs = response.public_inputs.map((bytes: Uint8Array) =>
+    const publicInputs = publicInputFields.map((bytes: Uint8Array) =>
       Fr.fromBuffer(Buffer.from(bytes)),
     )
 
-    return { proof, publicInputs, vkBytes: response.vk.bytes }
+    return { proof, publicInputs, vkBytes }
   })
 }
 

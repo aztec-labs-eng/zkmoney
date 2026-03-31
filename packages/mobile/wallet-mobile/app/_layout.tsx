@@ -17,12 +17,13 @@ import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 
-import { AsyncStorageAdapter, MobileContractServiceStorage } from "../src/backend"
+import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/backend"
 import { useAuthenticator } from "../src/hooks"
 import { SponsorZkProvider } from "../src/contexts/SponsorZkContext"
 import { EnrollmentProgressToast } from "../src/components/ui/EnrollmentProgressToast"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
+AppAttestStorage.get(asyncStorageAdapter)
 const contractServiceStorage = new MobileContractServiceStorage("testnet")
 
 const useWindowDimensions = () => ({ width: 375, height: 812 })
