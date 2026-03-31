@@ -15,13 +15,13 @@ extern "C" {
 
 /**
  * OPTIMIZED Prove Aztec Client IVC circuit ( Native witness processing)
- * 
+ *
  * This version eliminates ~4 seconds of JavaScript overhead by performing all
  * witness processing natively:
  * - Native gzip decompression (10-30x faster than JS)
  * - Native hex parsing and witness serialization (50x faster than JS)
  * - Single data transfer via JSI (vs multiple bridge crossings)
- * 
+ *
  * @param raw_steps_ptr Pointer to MessagePack-encoded array of RawExecutionStep
  *                      Each step contains: functionName, bytecodeGzipped, witnessMapArray, vk
  * @param raw_steps_len Length of raw steps buffer
@@ -30,21 +30,21 @@ extern "C" {
  * @param vk_out Output pointer for verification key buffer (caller must free with bb_free_buffer)
  * @param vk_len_out Output pointer for verification key length
  * @return true on success, false on error
- * 
+ *
  * Expected performance improvement: ~4 seconds per transaction
- * 
+ *
  * Example:
  *   uint8_t* proof_ptr = NULL;
  *   size_t proof_len = 0;
  *   uint8_t* vk_ptr = NULL;
  *   size_t vk_len = 0;
- *   
+ *
  *   bool success = bb_acir_prove_aztec_client(
  *       raw_steps_data, raw_steps_len,
  *       &proof_ptr, &proof_len,
  *       &vk_ptr, &vk_len
  *   );
- *   
+ *
  *   if (success) {
  *       // Use proof_ptr and vk_ptr
  *       bb_free_buffer(proof_ptr, proof_len);
@@ -85,7 +85,7 @@ bool bb_acir_gates_aztec_client(
  * @param out_ptr Output pointer (allocated by function, caller must free with bb_free_buffer)
  * @param out_len Output length (4-byte length prefix + Fr elements)
  * @return true on success, false on error
- * 
+ *
  * Output format: [count: 4 bytes big-endian] [Fr: 32 bytes] [Fr: 32 bytes] ...
  */
 bool bb_acir_vk_as_fields_mega_honk(
@@ -102,7 +102,7 @@ bool bb_acir_vk_as_fields_mega_honk(
 /**
  * Initialize BN254 SRS from bundled .local file
  * Loads from app bundle, deserializes bincode format, and initializes SRS.
- * 
+ *
  * @param path Path to bn254.local file in app bundle
  * @param num_points Number of SRS points to use
  * @return true on success, false on error
@@ -115,7 +115,7 @@ bool bb_srs_init_srs(
 /**
  * Initialize Grumpkin SRS from bundled .local file
  * Loads from app bundle, deserializes bincode format, and initializes SRS.
- * 
+ *
  * @param path Path to grumpkin.local file in app bundle
  * @param num_points Number of SRS points to use
  * @return true on success, false on error
@@ -131,7 +131,7 @@ bool bb_srs_init_grumpkin_srs(
 
 /**
  * Free buffers allocated by bb_acir_prove_aztec_client
- * 
+ *
  * @param ptr Pointer to buffer to free
  * @param len Length of buffer
  */
@@ -140,7 +140,7 @@ void bb_free_buffer(uint8_t* ptr, size_t len);
 /**
  * Get last error message from a failed operation.
  * The returned string must be freed with bb_free_buffer.
- * 
+ *
  * @param out Output pointer for error string (caller must free with bb_free_buffer)
  * @param len_out Output pointer for error string length
  * @return true if an error message is available, false if no error
@@ -669,7 +669,7 @@ bool bb_ecc_secp256k1_reduce512_buffer_mod_circuit_modulus(
  * @param out_ptr Output pointer (allocated by function, caller must free with bb_free_buffer)
  * @param out_len Output length (4-byte length prefix + Fr elements)
  * @return true on success, false on error
- * 
+ *
  * Output format: [count: 4 bytes big-endian] [Fr: 32 bytes] [Fr: 32 bytes] ...
  */
 bool bb_acir_vk_as_fields_mega_honk(
@@ -837,6 +837,52 @@ bool bb_ecc_bn254_g2_eq(
     size_t point_a_len,
     const uint8_t* point_b_ptr,
     size_t point_b_len
+);
+
+// ============================================================================
+// UltraHonk Circuit Proving (standalone Noir circuits)
+// ============================================================================
+
+/**
+ * Prove a standalone ACIR circuit with UltraHonk backend.
+ *
+ * @param bytecode_ptr Circuit bytecode (gzipped or raw)
+ * @param bytecode_len Length of bytecode
+ * @param witness_ptr Binary witness data
+ * @param witness_len Length of witness
+ * @param result_out Output pointer for msgpack-serialized CircuitProveResponse
+ *                   Contains: proof (Vec<Vec<u8>>), public_inputs (Vec<Vec<u8>>), vk
+ *                   Caller must free with bb_free_buffer.
+ * @param result_len_out Output pointer for result length
+ * @return true on success, false on error
+ */
+bool bb_circuit_prove(
+    const uint8_t* bytecode_ptr,
+    size_t bytecode_len,
+    const uint8_t* witness_ptr,
+    size_t witness_len,
+    uint8_t** result_out,
+    size_t* result_len_out
+);
+
+/**
+ * Verify a standalone ACIR circuit proof with UltraHonk backend.
+ *
+ * @param vk_ptr Verification key buffer
+ * @param vk_len Length of vk
+ * @param public_inputs_ptr Concatenated public input fields (32 bytes each)
+ * @param public_inputs_len Total length of public inputs buffer
+ * @param proof_ptr Concatenated proof fields (32 bytes each)
+ * @param proof_len Total length of proof buffer
+ * @return true if proof is valid
+ */
+bool bb_circuit_verify(
+    const uint8_t* vk_ptr,
+    size_t vk_len,
+    const uint8_t* public_inputs_ptr,
+    size_t public_inputs_len,
+    const uint8_t* proof_ptr,
+    size_t proof_len
 );
 
 #ifdef __cplusplus

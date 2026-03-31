@@ -297,9 +297,10 @@ export class BarretenbergApiNative {
    */
   async acirProveAztecClient(rawStepsMsgpack: Uint8Array): Promise<[Uint8Array, Uint8Array]> {
     const { buffer, byteOffset, byteLength } = rawStepsMsgpack;
-    const ab = (byteOffset === 0 && byteLength === buffer.byteLength)
-      ? toAB(buffer)
-      : buffer.slice(byteOffset, byteOffset + byteLength) as ArrayBuffer;
+    const ab =
+      byteOffset === 0 && byteLength === buffer.byteLength
+        ? toAB(buffer)
+        : (buffer.slice(byteOffset, byteOffset + byteLength) as ArrayBuffer);
     const [proofAB, vkAB] = await bbrn.chonkProve(ab);
     return [new Uint8Array(proofAB), new Uint8Array(vkAB)];
   }
@@ -492,5 +493,39 @@ export class BarretenbergApiNative {
    */
   async eccBn254G2Eq(pointA: Uint8Array, pointB: Uint8Array): Promise<boolean> {
     return bbrn.eccBn254G2Eq(toAB(pointA.buffer), toAB(pointB.buffer));
+  }
+
+  // MARK: UltraHonk Circuit Proving
+
+  /**
+   * Prove a standalone ACIR circuit with UltraHonk backend.
+   *
+   * @param bytecode Circuit bytecode (gzipped or raw)
+   * @param witness Binary witness data
+   * @returns MessagePack-serialized response containing proof fields, public inputs, and vk
+   */
+  async circuitProve(bytecode: Uint8Array, witness: Uint8Array): Promise<Uint8Array> {
+    const { buffer: bBuf, byteOffset: bOff, byteLength: bLen } = bytecode;
+    const bytecodeAB =
+      bOff === 0 && bLen === bBuf.byteLength ? toAB(bBuf) : (bBuf.slice(bOff, bOff + bLen) as ArrayBuffer);
+
+    const { buffer: wBuf, byteOffset: wOff, byteLength: wLen } = witness;
+    const witnessAB =
+      wOff === 0 && wLen === wBuf.byteLength ? toAB(wBuf) : (wBuf.slice(wOff, wOff + wLen) as ArrayBuffer);
+
+    const resultAB = await bbrn.circuitProve(bytecodeAB, witnessAB);
+    return new Uint8Array(resultAB);
+  }
+
+  /**
+   * Verify a standalone ACIR circuit proof with UltraHonk backend.
+   *
+   * @param vk Verification key buffer
+   * @param publicInputs Concatenated public input fields (32 bytes each)
+   * @param proof Concatenated proof fields (32 bytes each)
+   * @returns true if proof is valid
+   */
+  async circuitVerify(vk: Uint8Array, publicInputs: Uint8Array, proof: Uint8Array): Promise<boolean> {
+    return bbrn.circuitVerify(toAB(vk.buffer), toAB(publicInputs.buffer), toAB(proof.buffer));
   }
 }

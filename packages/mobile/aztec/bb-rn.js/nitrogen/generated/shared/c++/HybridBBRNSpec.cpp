@@ -60,6 +60,8 @@ namespace margelo::nitro::bbrn {
       prototype.registerHybridMethod("eccBn254G2Add", &HybridBBRNSpec::eccBn254G2Add);
       prototype.registerHybridMethod("eccBn254G2Neg", &HybridBBRNSpec::eccBn254G2Neg);
       prototype.registerHybridMethod("eccBn254G2Eq", &HybridBBRNSpec::eccBn254G2Eq);
+      prototype.registerHybridMethod("circuitProve", &HybridBBRNSpec::circuitProve);
+      prototype.registerHybridMethod("circuitVerify", &HybridBBRNSpec::circuitVerify);
     });
   }
 

@@ -1149,4 +1149,53 @@ HybridBBRN::eccBn254G2Eq(const std::shared_ptr<ArrayBuffer>& pointA,
   );
 }
 
+// ============================================================================
+// Standalone Circuit Prove/Verify (UltraHonk)
+// ============================================================================
+
+std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>>
+HybridBBRN::circuitProve(const std::shared_ptr<ArrayBuffer>& bytecode,
+                         const std::shared_ptr<ArrayBuffer>& witness) {
+  std::vector<uint8_t> bCopy(bytecode->data(), bytecode->data() + bytecode->size());
+  std::vector<uint8_t> wCopy(witness->data(), witness->data() + witness->size());
+
+  return Promise<std::shared_ptr<ArrayBuffer>>::async(
+    [bCopy = std::move(bCopy), wCopy = std::move(wCopy)]() -> std::shared_ptr<ArrayBuffer> {
+      uint8_t* result = nullptr;
+      size_t resultLen = 0;
+
+      bool success = bb_circuit_prove(
+        bCopy.data(), bCopy.size(),
+        wCopy.data(), wCopy.size(),
+        &result, &resultLen
+      );
+
+      if (!success) {
+        throw std::runtime_error(getLastError("bb_circuit_prove failed"));
+      }
+
+      return makeBufferFromRust(result, resultLen);
+    }
+  );
+}
+
+std::shared_ptr<Promise<bool>>
+HybridBBRN::circuitVerify(const std::shared_ptr<ArrayBuffer>& vk,
+                          const std::shared_ptr<ArrayBuffer>& publicInputs,
+                          const std::shared_ptr<ArrayBuffer>& proof) {
+  std::vector<uint8_t> vkCopy(vk->data(), vk->data() + vk->size());
+  std::vector<uint8_t> piCopy(publicInputs->data(), publicInputs->data() + publicInputs->size());
+  std::vector<uint8_t> prCopy(proof->data(), proof->data() + proof->size());
+
+  return Promise<bool>::async(
+    [vkCopy = std::move(vkCopy), piCopy = std::move(piCopy), prCopy = std::move(prCopy)]() {
+      return bb_circuit_verify(
+        vkCopy.data(), vkCopy.size(),
+        piCopy.data(), piCopy.size(),
+        prCopy.data(), prCopy.size()
+      );
+    }
+  );
+}
+
 } // namespace margelo::nitro::bbrn
