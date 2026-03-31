@@ -163,7 +163,10 @@ export class ObsidionWalletBackend extends ObsidionWallet {
         from: AztecAddress.ZERO,
         universalDeploy: true,
         contractAddressSalt: new Fr(accountSalt),
-        fee: { paymentMethod: feePaymentMethod },
+        fee: {
+          paymentMethod: feePaymentMethod,
+          gasSettings: await this.getGasSettings(),
+        },
       }
       console.log("sending...")
       const tx = await deployMethod.send(sendOptions)

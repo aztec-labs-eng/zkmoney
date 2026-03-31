@@ -313,7 +313,10 @@ export class FeeJuiceBridgeHandler {
 
     // If fee payment method is provided, use it (for testnet with existing Sponsored FPC)
     if (feePaymentMethod) {
-      sendOptions.fee = { paymentMethod: feePaymentMethod }
+      const gasSettings = GasSettings.default({
+        maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
+      })
+      sendOptions.fee = { paymentMethod: feePaymentMethod, gasSettings }
     }
 
     const { receipt } = await this.feeJuiceContract!.methods.claim(

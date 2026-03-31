@@ -1,5 +1,5 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { ContractArtifact } from "@aztec/stdlib/abi"
+import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import {
   FPCContract,
@@ -13,12 +13,16 @@ import {
   ObsidionWallet,
   ContractService,
   fetchAcceptedAsset,
+  ObsidionFeeJuicePaymentMethod,
 } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+// import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import SponsorFPCContractArtifact  from "../../../aztec-contracts/src/artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
+import { SponsoredFeePaymentMethod, type FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { GasSettings } from "@aztec/stdlib/gas"
 import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
 
 /**
  * Registered FPC contract details
@@ -47,7 +51,7 @@ export interface RegisteredFPC {
 export class FPCDeployer {
   private sponsoredFPCAddress: AztecAddress | null = null
 
-  constructor(private wallet: ObsidionWalletBackend, private contractService: ContractService) {}
+  constructor(private wallet: ObsidionWalletBackend, private contractService?: ContractService) {}
 
   /**
    * Deploy a new FPC contract
@@ -302,7 +306,7 @@ export class FPCDeployer {
    */
   async registerAndGetExistingSponsoredFPC(
     overrideAddress?: string,
-  ): Promise<SponsoredFeePaymentMethod> {
+  ): Promise<FeePaymentMethod> {
     console.log("🔗 Registering Aztec's existing Sponsored FPC...")
 
     if (overrideAddress) {
@@ -310,30 +314,37 @@ export class FPCDeployer {
       const address = AztecAddress.fromString(overrideAddress)
       console.log(`   Using override FPC address: ${address.toString()}`)
 
+      const artifact = loadContractArtifact(
+        SponsorFPCContractArtifact as unknown as NoirCompiledContract,
+      )
+
       // Still need to register the contract on PXE so simulation can resolve it
       const instance = await this.wallet.node.getContract(address)
       if (instance) {
         await this.wallet.pxe.registerContract({
           instance,
-          artifact: SponsoredFPCContractArtifact,
+          artifact,
         })
+        await this.wallet.pxe.registerContractClass(artifact)
         console.log(`   Registered override FPC on PXE`)
       } else {
         console.warn(`   WARNING: Could not fetch contract instance for ${address} from node`)
       }
 
-      const paymentMethod = new SponsoredFeePaymentMethod(address)
-      return paymentMethod
+      const gasSettings = GasSettings.default({
+        maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
+      })
+      return new ObsidionFeeJuicePaymentMethod(address, gasSettings)
     }
 
-    const existingSponsoredFPCInstance = await getSponsoredFPCInstance()
-    await this.wallet.pxe.registerContract({
-      instance: existingSponsoredFPCInstance,
-      artifact: SponsoredFPCContractArtifact,
-    })
+    // const existingSponsoredFPCInstance = await getSponsoredFPCInstance()
+    // await this.wallet.pxe.registerContract({
+    //   instance: existingSponsoredFPCInstance,
+    //   artifact,
+    // })
 
     const paymentMethod = await getSponsoredFeePaymentMethod(this.wallet.pxe)
-    console.log(`   Existing FPC registered: ${existingSponsoredFPCInstance.address.toString()}`)
+    console.log(`   Existing FPC registered: ${paymentMethod.getFeePayer().toString()}`)
 
     return paymentMethod
   }

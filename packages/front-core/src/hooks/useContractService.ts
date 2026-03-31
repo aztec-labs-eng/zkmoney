@@ -303,6 +303,18 @@ export const useContractService = (
     })
 
     contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
+
+    // Register ObsidionFPC (hardcoded testnet address — will move to registry later)
+    try {
+      const obsidionFPCAddress = AztecAddress.fromString(
+        "0x1c159e671f74b6b6ddeddf8450791d100f33a67b032d3fd81da0d247db13bc7c",
+      )
+      await contractService.setContractAddress(DEFAULT_CONTRACTS.obsidionFPC, obsidionFPCAddress)
+      await contractService.registerContractWithName(DEFAULT_CONTRACTS.obsidionFPC)
+      console.log("ObsidionFPC registered at:", obsidionFPCAddress.toString())
+    } catch (e) {
+      console.warn("Failed to register ObsidionFPC:", e)
+    }
   }
 
   return {
