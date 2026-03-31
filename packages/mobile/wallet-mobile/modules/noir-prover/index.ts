@@ -10,9 +10,11 @@
  * avoiding the 360k-entry JS Map that exceeds Hermes' property limit.
  */
 
+import { Fr } from "@aztec/aztec.js/fields"
 import { abiEncode } from "@aztec/noir-noirc_abi"
 import { executeProtocolCircuit } from "@aztec/noir-acvm_js"
 import { BarretenbergNative, Crs } from "@aztec/bb.js"
+import { unpack } from "msgpackr"
 
 // Lazily initialized singleton
 let bbInstance: BarretenbergNative | null = null
@@ -52,6 +54,12 @@ export interface ParameterType {
   length?: number
   type?: ParameterType
   fields?: Parameter[]
+}
+
+export interface ProofResult {
+  proof: Fr[]
+  publicInputs: Fr[]
+  vkBytes: Uint8Array
 }
 
 // ============================================================================
@@ -118,13 +126,13 @@ export async function setupCircuit(
  * @param inputs The JSON inputs to the circuit
  * @param circuitId The ID of a previously set up circuit
  * @param _vk Verification key (unused — BBRN derives VK during proving)
- * @returns The proof as hex (including public inputs)
+ * @returns Structured proof result with proof fields, public inputs, and VK bytes
  */
 export async function generateProof(
   inputs: { [key: string]: any },
   circuitId: string,
   _vk: string,
-) {
+): Promise<ProofResult> {
   const cached = circuitCache.get(circuitId)
   if (!cached) {
     throw new Error(`Circuit ${circuitId} not found. Call setupCircuit() first.`)
@@ -143,11 +151,22 @@ export async function generateProof(
     const bb = await getBB()
     const resultBinary = await bb.circuitProve(cached.bytecode, witnessBinary)
 
-    // Result is msgpack-encoded { proof, public_inputs, vk }
-    // Convert proof to hex string for compatibility with existing callers
-    const proofHex = Buffer.from(resultBinary).toString("hex")
+    // 4. Decode msgpack CircuitProveResponse { proof, public_inputs, vk }
+    //    proof and public_inputs are arrays of 32-byte Uint8Arrays (field elements)
+    const response = unpack(resultBinary) as {
+      proof: Uint8Array[]
+      public_inputs: Uint8Array[]
+      vk: { bytes: Uint8Array; fields: Uint8Array[]; hash: Uint8Array }
+    }
 
-    return { proofWithPublicInputs: proofHex }
+    const proof = response.proof.map((bytes: Uint8Array) =>
+      Fr.fromBuffer(Buffer.from(bytes)),
+    )
+    const publicInputs = response.public_inputs.map((bytes: Uint8Array) =>
+      Fr.fromBuffer(Buffer.from(bytes)),
+    )
+
+    return { proof, publicInputs, vkBytes: response.vk.bytes }
   })
 }
 

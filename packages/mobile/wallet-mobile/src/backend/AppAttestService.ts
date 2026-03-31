@@ -32,6 +32,7 @@ import {
   generateProof,
   clearCircuit,
   PackagedCircuit,
+  ProofResult,
 } from "../../modules/noir-prover"
 
 import AppAttestModule from "../../modules/app-attest-module"
@@ -76,9 +77,9 @@ export class AppAttestService {
    *
    * @param circuitManifest The compiled circuit manifest (with base64 bytecode + ABI)
    * @param vk Base64-encoded verification key
-   * @returns Proof hex string (including public inputs)
+   * @returns Structured proof result with proof fields, public inputs, and VK bytes
    */
-  async enroll(circuitManifest: PackagedCircuit, vk: string): Promise<string> {
+  async enroll(circuitManifest: PackagedCircuit, vk: string): Promise<ProofResult> {
     try {
       console.log("Enrolling")
       // 1. Generate random Grumpkin keypair
@@ -115,10 +116,10 @@ export class AppAttestService {
       // 6. Generate UltraHonk proof via noir-prover
       // (handles: ABI encode → ACVM execute → prove, all with native Rust backends)
       const circuitId = await setupCircuit(circuitManifest)
-      const { proofWithPublicInputs } = await generateProof(inputs, circuitId, vk)
+      const proofResult = await generateProof(inputs, circuitId, vk)
       await clearCircuit(circuitId)
 
-      console.log("Proof generated")
+      console.log(`Proof generated: ${proofResult.proof.length} proof fields, ${proofResult.publicInputs.length} public inputs`)
       // 11. Compute userIdHash = SHA256(P256 uncompressed pubkey from credential cert)
       const credentialDer = attestation.attStmt.x5c[0]!
       const [credPkX, credPkY] = getPublicKeyCoordinates(credentialDer)
@@ -147,8 +148,7 @@ export class AppAttestService {
       await AppAttestStorage.get().saveEnrollment(data)
       this.enrollmentData = data
 
-      // Return proof hex for caller to parse
-      return proofWithPublicInputs
+      return proofResult
     } catch (error) {
       console.error("Enrollment failed:", error)
       throw error

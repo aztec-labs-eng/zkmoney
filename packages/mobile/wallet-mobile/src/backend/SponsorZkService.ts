@@ -125,14 +125,11 @@ export class SponsorZkService {
       emit("generating-key")
 
       // Run the full enrollment (key gen → attest → parse → prove → cache)
-      const proof = await this.appAttest.enroll(circuitManifest, vk)
-      console.log("Enrollment completed")
-      console.log("Proof:", proof)
-      // TODO: After enrollment, parse the raw proof hex from AppAttestService
-      // into 500 Fr fields and cache via this.cacheProofFields().
-      // The raw proof from NoirModule is a hex string; it needs to be split
-      // into 32-byte chunks matching the on-chain recursive verifier's format.
-      // This parsing should match the format produced by `bb prove --output_format json`.
+      const proofResult = await this.appAttest.enroll(circuitManifest, vk)
+      console.log(`Enrollment completed: ${proofResult.proof.length} proof fields, ${proofResult.publicInputs.length} public inputs`)
+
+      // Cache proof fields for per-transaction use
+      await this.cacheProofFields(proofResult.proof)
 
       emit("complete")
       this._state = "enrolled"
