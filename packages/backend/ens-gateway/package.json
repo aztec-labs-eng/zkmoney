@@ -27,6 +27,7 @@
     "@noble/hashes": "^1.4.0",
     "@obsidion/l1-bridge": "workspace:*",
     "@scure/bip32": "^1.7.0",
+    "cbor-x": "^1.6.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",

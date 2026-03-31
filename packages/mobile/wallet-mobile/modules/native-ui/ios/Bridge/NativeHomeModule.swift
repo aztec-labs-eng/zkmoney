@@ -5,7 +5,7 @@ public class NativeHomeModule: Module {
         Name("NativeHome")
 
         View(NativeHomeExpoView.self) {
-            Events("onSearchTap", "onScanTap", "onNotificationTap", "onAddFundsTap", "onSendFundsTap", "onCardTap")
+            Events("onSearchTap", "onScanTap", "onNotificationTap", "onProfileTap", "onAddFundsTap", "onSendFundsTap", "onCardTap")
 
             Prop("cards") { (view, cards: [[String: Any]]?) in
                 guard let cards = cards else { return }

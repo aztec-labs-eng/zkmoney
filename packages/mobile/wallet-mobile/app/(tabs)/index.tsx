@@ -15,7 +15,7 @@ import {
   normalizeTag,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, QueueStatus, ContractService } from "@obsidion/sdk"
-import { signTagRegistration } from "../../src/utils/tagAuth"
+import { signTagRegistration, signTagUpdate } from "../../src/utils/tagAuth"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT } from "../../src/config"
 import { seedTestTags, TEST_CONTACTS } from "../../src/utils/seedTestTags"
 import { provingProgress } from "@aztec/pxe/proving-progress"
@@ -25,9 +25,11 @@ import {
   NativeContactPaymentHistoryView,
   NativeSendFundsContactView,
   NativeOnboardingView,
+  NativeProfileView,
   type CardData,
 } from "../../modules/native-ui"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
+import { generate } from "random-words"
 
 // ─── Home with Account ───────────────────────────────────────────────────────
 
@@ -40,7 +42,7 @@ interface SelectedContact {
 }
 
 function HomeWithAccount() {
-  const { obsidionAccount } = useAccountContext()
+  const { obsidionAccount, getSecretKey } = useAccountContext()
   const { totalBalanceUsd, usdcAsset } = useBalance()
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
@@ -55,6 +57,48 @@ function HomeWithAccount() {
       )
     }
   }, [])
+
+  // Profile state
+  const [profileVisible, setProfileVisible] = useState(false)
+  const [userTag, setUserTag] = useState("")
+  const [isEditingTag, setIsEditingTag] = useState(false)
+  const [editTagError, setEditTagError] = useState("")
+
+  // Fetch user's tag on mount
+  useEffect(() => {
+    if (!obsidionAccount) return
+    const l2Address = obsidionAccount.getAddress().toString()
+    fetch(`${ENS_GATEWAY_URL}/resolve-owner/${encodeURIComponent(l2Address)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.tag) setUserTag(data.tag)
+      })
+      .catch(() => {})
+  }, [obsidionAccount])
+
+  const handleEditTag = useCallback(() => {
+    if (!obsidionAccount || !userTag) return
+    const l2Address = obsidionAccount.getAddress().toString()
+    Alert.prompt("Edit Tag", `Current: @${userTag}.zkmoney\nEnter new tag:`, async (newTag) => {
+      if (!newTag || newTag.trim() === "") return
+      const normalized = newTag.trim().toLowerCase()
+      setIsEditingTag(true)
+      setEditTagError("")
+      try {
+        const secretKey = await getSecretKey()
+        if (!secretKey) throw new Error("Secret key not available")
+        const { signature } = await signTagUpdate(secretKey, userTag, normalized, l2Address)
+        const tagService = new TagService(ENS_GATEWAY_URL)
+        await tagService.updateTag(userTag, normalized, l2Address, signature)
+        setUserTag(normalized)
+        Alert.alert("Success", `Tag updated to @${normalized}.zkmoney`)
+      } catch (err) {
+        setEditTagError(err instanceof Error ? err.message : "Update failed")
+      } finally {
+        setIsEditingTag(false)
+      }
+    })
+  }, [obsidionAccount, userTag, getSecretKey])
 
   // Modal visibility
   const [newPaymentVisible, setNewPaymentVisibleRaw] = useState(false)
@@ -380,8 +424,21 @@ function HomeWithAccount() {
       <NativeHomeView
         style={StyleSheet.absoluteFill}
         cards={cards}
+        onProfileTap={() => setProfileVisible(true)}
         onAddFundsTap={handleAddFundsTap}
         onSendFundsTap={handleSendFundsTap}
+      />
+
+      <NativeProfileView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={profileVisible ? "auto" : "none"}
+        visible={profileVisible}
+        tag={userTag}
+        l2Address={obsidionAccount?.getAddress().toString() ?? ""}
+        isEditing={isEditingTag}
+        editError={editTagError}
+        onBack={() => setProfileVisible(false)}
+        onEditTag={handleEditTag}
       />
 
       <NativeNewPaymentView
@@ -489,9 +546,32 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
     }
   }, [isCreating, createAccount])
 
-  const handleMaybeLater = useCallback(() => {
+  const handleMaybeLater = useCallback(async () => {
+    try {
+      const secretKey = await getSecretKey()
+      const l2Address = obsidionAccount?.getAddress().toString() ?? ""
+      if (secretKey && l2Address) {
+        const tagService = new TagService(ENS_GATEWAY_URL)
+        const maxRetries = 5
+        for (let i = 0; i < maxRetries; i++) {
+          const words = generate({ exactly: 2, minLength: 3, maxLength: 6 }) as string[]
+          const randomTag = words.join("-")
+          const lookup = await tagService.lookupTag(randomTag)
+          if (lookup.exists) continue
+          const { signature, grumpkinPublicKey } = await signTagRegistration(
+            secretKey,
+            randomTag,
+            l2Address,
+          )
+          await tagService.registerTag(randomTag, l2Address, grumpkinPublicKey, signature)
+          break
+        }
+      }
+    } catch (err) {
+      console.warn("[handleMaybeLater] auto-tag failed:", err instanceof Error ? err.message : err)
+    }
     onComplete()
-  }, [onComplete])
+  }, [onComplete, getSecretKey, obsidionAccount])
 
   const handleTagInputChanged = useCallback((event: { nativeEvent: { text: string } }) => {
     setTagInput(event.nativeEvent.text)
@@ -504,6 +584,13 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
       setIsRegistering(true)
       setTagError("")
       try {
+        const tagService = new TagService(ENS_GATEWAY_URL)
+        const lookup = await tagService.lookupTag(tag)
+        if (lookup.exists) {
+          setTagError("Tag already taken, try another")
+          return
+        }
+
         const secretKey = await getSecretKey()
         if (!secretKey) throw new Error("Secret key not available")
 
@@ -515,7 +602,6 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
           l2Address,
         )
 
-        const tagService = new TagService(ENS_GATEWAY_URL)
         await tagService.registerTag(tag, l2Address, grumpkinPublicKey, signature)
 
         // Success — dismiss onboarding

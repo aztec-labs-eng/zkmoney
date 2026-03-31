@@ -68,6 +68,20 @@ appId: xyz.obsidion.mobile
           point: "50%,85%"
       - waitForAnimationToEnd
 
+# ─── Claim Tag (appears after account creation) ────────────────────────────
+- extendedWaitUntil:
+    visible: "Claim your free"
+    timeout: 30000
+
+- takeScreenshot: /tmp/maestro-actions/onboarding-claim-tag
+
+- runFlow:
+    when:
+      visible: "Maybe later"
+    commands:
+      - tapOn: "Maybe later"
+      - waitForAnimationToEnd
+
 # ─── Home Screen ────────────────────────────────────────────────────────────
 - extendedWaitUntil:
     visible: "Discover"

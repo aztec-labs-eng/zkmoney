@@ -46,12 +46,23 @@ export function computeUpdateMessage(oldTag: string, newTag: string, l2Address: 
 
 const schnorr = new Schnorr()
 
+/**
+ * Prepend 4-byte big-endian length prefix to match the mobile fork's Schnorr
+ * implementation, which wraps messages as [numToInt32BE(msg.length) | msg]
+ * before signing/verifying.
+ */
+function withLengthPrefix(msg: Uint8Array): Buffer {
+  const prefix = Buffer.alloc(4)
+  prefix.writeUInt32BE(msg.length, 0)
+  return Buffer.concat([prefix, msg])
+}
+
 export async function verifyTagSignature(
   msg: Buffer,
   pubKey: Point,
   sig: SchnorrSignature,
 ): Promise<boolean> {
-  return schnorr.verifySignature(msg, pubKey, sig)
+  return schnorr.verifySignature(withLengthPrefix(msg), pubKey, sig)
 }
 
 // ── Warmup ──────────────────────────────────────────────────────────────────────

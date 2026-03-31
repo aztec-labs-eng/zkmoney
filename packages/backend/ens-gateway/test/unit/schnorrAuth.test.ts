@@ -13,6 +13,13 @@ import {
 const ADDR_66 = "0x" + "ab".repeat(32) // 66-char hex address
 const GRUMPKIN_66 = "0x" + "cd".repeat(32) // 66-char hex grumpkin key
 
+/** Replicate mobile fork's length-prefix wrapping for constructSignature */
+function withLengthPrefix(msg: Uint8Array): Buffer {
+  const prefix = Buffer.alloc(4)
+  prefix.writeUInt32BE(msg.length, 0)
+  return Buffer.concat([prefix, msg])
+}
+
 // ── Tests ────────────────────────────────────────────────────────────────────────
 
 describe("computeRegisterMessage", () => {
@@ -52,14 +59,15 @@ describe("deriveTagSigningKey", () => {
 })
 
 describe("sign + verify roundtrip", () => {
-  it("signs and verifies a register message", async () => {
+  it("signs and verifies a register message (with mobile length prefix)", async () => {
     const schnorr = new Schnorr()
     const secretKey = Fr.ZERO
     const signingKey = deriveTagSigningKey(secretKey)
     const pubKey = await schnorr.computePublicKey(signingKey)
 
     const msg = computeRegisterMessage("alice", ADDR_66, pubKey.toString())
-    const sig = await schnorr.constructSignature(msg, signingKey)
+    // Sign with length prefix (matching mobile fork behavior)
+    const sig = await schnorr.constructSignature(withLengthPrefix(msg), signingKey)
 
     const valid = await verifyTagSignature(msg, pubKey, sig)
     expect(valid).toBe(true)
@@ -68,13 +76,11 @@ describe("sign + verify roundtrip", () => {
   it("rejects wrong public key", async () => {
     const schnorr = new Schnorr()
 
-    // Sign with key derived from Fr.ZERO
     const signingKey1 = deriveTagSigningKey(Fr.ZERO)
     const pubKey1 = await schnorr.computePublicKey(signingKey1)
     const msg = computeRegisterMessage("alice", ADDR_66, pubKey1.toString())
-    const sig = await schnorr.constructSignature(msg, signingKey1)
+    const sig = await schnorr.constructSignature(withLengthPrefix(msg), signingKey1)
 
-    // Verify against key derived from Fr(1) — should fail
     const signingKey2 = deriveTagSigningKey(new Fr(1n))
     const pubKey2 = await schnorr.computePublicKey(signingKey2)
 
@@ -88,9 +94,8 @@ describe("sign + verify roundtrip", () => {
     const pubKey = await schnorr.computePublicKey(signingKey)
 
     const msg = computeRegisterMessage("alice", ADDR_66, pubKey.toString())
-    const sig = await schnorr.constructSignature(msg, signingKey)
+    const sig = await schnorr.constructSignature(withLengthPrefix(msg), signingKey)
 
-    // Verify with a different message
     const tamperedMsg = computeRegisterMessage("bob", ADDR_66, pubKey.toString())
     const valid = await verifyTagSignature(tamperedMsg, pubKey, sig)
     expect(valid).toBe(false)

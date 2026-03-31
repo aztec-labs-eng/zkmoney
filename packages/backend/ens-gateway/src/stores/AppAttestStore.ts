@@ -11,6 +11,7 @@ import { join } from "node:path"
 interface AttestRecord {
   publicKey: string
   l2Address: string
+  counter: number
   createdAt: number
 }
 
@@ -40,7 +41,7 @@ export class AppAttestStore {
   }
 
   register(keyId: string, publicKey: string, l2Address: string): void {
-    this.records[keyId] = { publicKey, l2Address, createdAt: Date.now() }
+    this.records[keyId] = { publicKey, l2Address, counter: 0, createdAt: Date.now() }
     this.saveToDisk()
   }
 
@@ -50,5 +51,12 @@ export class AppAttestStore {
 
   hasKeyId(keyId: string): boolean {
     return keyId in this.records
+  }
+
+  updateCounter(keyId: string, counter: number): void {
+    const record = this.records[keyId]
+    if (!record) throw new Error(`No record for keyId ${keyId}`)
+    record.counter = counter
+    this.saveToDisk()
   }
 }

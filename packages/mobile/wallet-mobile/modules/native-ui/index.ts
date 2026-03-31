@@ -30,6 +30,7 @@ export interface NativeHomeViewProps extends ViewProps {
   onSearchTap?: () => void
   onScanTap?: () => void
   onNotificationTap?: () => void
+  onProfileTap?: () => void
   onAddFundsTap?: () => void
   onSendFundsTap?: () => void
   onCardTap?: (event: { nativeEvent: { id: string } }) => void
@@ -123,6 +124,18 @@ export interface NativeContactPaymentHistoryViewProps extends ViewProps {
   onMoreTap?: () => void
 }
 
+// ─── NativeProfileView ──────────────────────────────────────────────────────
+
+export interface NativeProfileViewProps extends ViewProps {
+  visible: boolean
+  tag: string
+  l2Address: string
+  isEditing?: boolean
+  editError?: string
+  onBack?: () => void
+  onEditTag?: () => void
+}
+
 // ─── NativeActivityView ─────────────────────────────────────────────────────
 
 export interface NativeActivityViewProps extends ViewProps {
@@ -165,6 +178,9 @@ function resolveViews() {
       onboarding: requireNativeViewManager<NativeOnboardingViewProps>(
         "NativeOnboarding",
       ) as React.ComponentType<NativeOnboardingViewProps>,
+      profile: requireNativeViewManager<NativeProfileViewProps>(
+        "NativeProfile",
+      ) as React.ComponentType<NativeProfileViewProps>,
     }
   }
   return {
@@ -177,6 +193,7 @@ function resolveViews() {
     contactPaymentHistory: Fallback as React.ComponentType<NativeContactPaymentHistoryViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
+    profile: Fallback as React.ComponentType<NativeProfileViewProps>,
   }
 }
 
@@ -191,3 +208,4 @@ export const NativeAccountCreationView = views.accountCreation
 export const NativeContactPaymentHistoryView = views.contactPaymentHistory
 export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding
+export const NativeProfileView = views.profile

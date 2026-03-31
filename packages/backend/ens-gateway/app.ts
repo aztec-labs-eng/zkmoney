@@ -28,6 +28,7 @@ import { createResolveRouter } from "./src/routes/resolve.js"
 import { createRegisterRouter } from "./src/routes/register.js"
 import { UserStore } from "./src/stores/UserStore.js"
 import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
+import { AppAttestStore } from "./src/stores/AppAttestStore.js"
 import { createRegisterTagRouter } from "./src/routes/registerTag.js"
 import { createLookupTagRouter } from "./src/routes/lookupTag.js"
 import { createResolveL2Router } from "./src/routes/resolveL2.js"
@@ -65,13 +66,19 @@ export function createApp(config: GatewayConfig): {
   // Initialize user store + app attest
   const userStore = new UserStore()
   userStore.loadFromDisk()
-  const appAttestVerifier = new AppAttestVerifier(config.IS_TEST_MODE)
+  const appAttestStore = new AppAttestStore()
+  const appAttestVerifier = new AppAttestVerifier(config.IS_TEST_MODE, appAttestStore)
 
   // L2 tag routes (always mounted)
   app.use("/register-tag", createRegisterTagRouter(userStore, appAttestVerifier, config))
   app.use("/lookup", createLookupTagRouter(userStore))
   app.use("/resolve-l2", createResolveL2Router(userStore))
   app.use("/update-tag", createUpdateTagRouter(userStore))
+  app.get("/resolve-owner/:address", (req, res) => {
+    const record = userStore.getByOwner(req.params.address)
+    if (!record) { res.json({ tag: null }); return }
+    res.json({ tag: record.tag })
+  })
 
   // L1 stealth / CCIP infrastructure (skipped in TAG_RESOLVER_ONLY mode)
   let stealthService: StealthAddressService | null = null

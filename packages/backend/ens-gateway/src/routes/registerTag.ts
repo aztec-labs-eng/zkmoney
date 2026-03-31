@@ -106,7 +106,11 @@ export function createRegisterTagRouter(
           return
         }
 
+        console.log("[registerTag] msg hex:", msg.toString("hex"))
+        console.log("[registerTag] pubKey:", pubKey.toString())
+        console.log("[registerTag] sig:", sig.toString())
         const valid = await verifyTagSignature(msg, pubKey, sig)
+        console.log("[registerTag] sig valid:", valid)
         if (!valid) {
           res.status(401).json({ error: "Invalid signature" })
           return

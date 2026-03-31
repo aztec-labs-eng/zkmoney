@@ -10,7 +10,8 @@
       "NativeAccountCreationModule",
       "NativeActivityModule",
       "NativeOnboardingModule",
-      "NativeContactPaymentHistoryModule"
+      "NativeContactPaymentHistoryModule",
+      "NativeProfileModule"
     ]
   }
 }
