@@ -14,6 +14,7 @@ export interface CardData {
   hasImage?: boolean
   titleSize?: number
   imageName?: string
+  hasGradientBackground?: boolean
 }
 
 export interface TabConfig {
@@ -29,6 +30,7 @@ export interface NativeHomeViewProps extends ViewProps {
   onSearchTap?: () => void
   onScanTap?: () => void
   onNotificationTap?: () => void
+  onProfileTap?: () => void
   onAddFundsTap?: () => void
   onSendFundsTap?: () => void
   onCardTap?: (event: { nativeEvent: { id: string } }) => void
@@ -98,11 +100,40 @@ export interface NativeOnboardingViewProps extends ViewProps {
   isCreating: boolean
   creationStatus: string
   creationError: string
+  tagInput?: string
+  tagError?: string
+  isRegistering?: boolean
   onNext?: () => void
   onSkip?: () => void
   onCreateAccount?: () => void
-  onClaimTag?: () => void
+  onClaimTag?: (event: { nativeEvent: { tag: string } }) => void
+  onTagInputChanged?: (event: { nativeEvent: { text: string } }) => void
   onMaybeLater?: () => void
+}
+
+// ─── NativeContactPaymentHistoryView ────────────────────────────────────────
+
+export interface NativeContactPaymentHistoryViewProps extends ViewProps {
+  visible: boolean
+  contactName: string
+  contactTag: string
+  transactions: string
+  onBack?: () => void
+  onSend?: () => void
+  onRequest?: () => void
+  onMoreTap?: () => void
+}
+
+// ─── NativeProfileView ──────────────────────────────────────────────────────
+
+export interface NativeProfileViewProps extends ViewProps {
+  visible: boolean
+  tag: string
+  l2Address: string
+  isEditing?: boolean
+  editError?: string
+  onBack?: () => void
+  onEditTag?: () => void
 }
 
 // ─── NativeActivityView ─────────────────────────────────────────────────────
@@ -120,14 +151,36 @@ const Fallback = (props: ViewProps) => React.createElement(View, props)
 function resolveViews() {
   if (Platform.OS === "ios") {
     return {
-      home: requireNativeViewManager<NativeHomeViewProps>("NativeHome") as React.ComponentType<NativeHomeViewProps>,
-      tabBar: requireNativeViewManager<NativeTabBarViewProps>("NativeTabBar") as React.ComponentType<NativeTabBarViewProps>,
-      addFundsSheet: requireNativeViewManager<NativeAddFundsSheetViewProps>("NativeAddFundsSheet") as React.ComponentType<NativeAddFundsSheetViewProps>,
-      newPayment: requireNativeViewManager<NativeNewPaymentViewProps>("NativeNewPayment") as React.ComponentType<NativeNewPaymentViewProps>,
-      sendFundsContact: requireNativeViewManager<NativeSendFundsContactViewProps>("NativeSendFundsContact") as React.ComponentType<NativeSendFundsContactViewProps>,
-      accountCreation: requireNativeViewManager<NativeAccountCreationViewProps>("NativeAccountCreation") as React.ComponentType<NativeAccountCreationViewProps>,
-      activity: requireNativeViewManager<NativeActivityViewProps>("NativeActivity") as React.ComponentType<NativeActivityViewProps>,
-      onboarding: requireNativeViewManager<NativeOnboardingViewProps>("NativeOnboarding") as React.ComponentType<NativeOnboardingViewProps>,
+      home: requireNativeViewManager<NativeHomeViewProps>(
+        "NativeHome",
+      ) as React.ComponentType<NativeHomeViewProps>,
+      tabBar: requireNativeViewManager<NativeTabBarViewProps>(
+        "NativeTabBar",
+      ) as React.ComponentType<NativeTabBarViewProps>,
+      addFundsSheet: requireNativeViewManager<NativeAddFundsSheetViewProps>(
+        "NativeAddFundsSheet",
+      ) as React.ComponentType<NativeAddFundsSheetViewProps>,
+      newPayment: requireNativeViewManager<NativeNewPaymentViewProps>(
+        "NativeNewPayment",
+      ) as React.ComponentType<NativeNewPaymentViewProps>,
+      sendFundsContact: requireNativeViewManager<NativeSendFundsContactViewProps>(
+        "NativeSendFundsContact",
+      ) as React.ComponentType<NativeSendFundsContactViewProps>,
+      accountCreation: requireNativeViewManager<NativeAccountCreationViewProps>(
+        "NativeAccountCreation",
+      ) as React.ComponentType<NativeAccountCreationViewProps>,
+      contactPaymentHistory: requireNativeViewManager<NativeContactPaymentHistoryViewProps>(
+        "NativeContactPaymentHistory",
+      ) as React.ComponentType<NativeContactPaymentHistoryViewProps>,
+      activity: requireNativeViewManager<NativeActivityViewProps>(
+        "NativeActivity",
+      ) as React.ComponentType<NativeActivityViewProps>,
+      onboarding: requireNativeViewManager<NativeOnboardingViewProps>(
+        "NativeOnboarding",
+      ) as React.ComponentType<NativeOnboardingViewProps>,
+      profile: requireNativeViewManager<NativeProfileViewProps>(
+        "NativeProfile",
+      ) as React.ComponentType<NativeProfileViewProps>,
     }
   }
   return {
@@ -137,8 +190,10 @@ function resolveViews() {
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
     sendFundsContact: Fallback as React.ComponentType<NativeSendFundsContactViewProps>,
     accountCreation: Fallback as React.ComponentType<NativeAccountCreationViewProps>,
+    contactPaymentHistory: Fallback as React.ComponentType<NativeContactPaymentHistoryViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
+    profile: Fallback as React.ComponentType<NativeProfileViewProps>,
   }
 }
 
@@ -150,5 +205,7 @@ export const NativeAddFundsSheetView = views.addFundsSheet
 export const NativeNewPaymentView = views.newPayment
 export const NativeSendFundsContactView = views.sendFundsContact
 export const NativeAccountCreationView = views.accountCreation
+export const NativeContactPaymentHistoryView = views.contactPaymentHistory
 export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding
+export const NativeProfileView = views.profile

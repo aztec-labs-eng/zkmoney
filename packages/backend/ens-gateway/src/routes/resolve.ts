@@ -16,7 +16,7 @@ import { Router, type Request, type Response } from "express"
 import { createPublicClient, http, decodeAbiParameters, encodeAbiParameters } from "viem"
 
 import { extractUsername } from "../utils/dnsName.js"
-import UserStore from "../stores/UserStore.js"
+import type { UserStore } from "../stores/UserStore.js"
 import type { StealthAddressService } from "../services/StealthAddressService.js"
 import type { SigningService } from "../services/SigningService.js"
 import type { GatewayConfig } from "../utils/config.js"
@@ -25,6 +25,7 @@ export function createResolveRouter(
   stealthService: StealthAddressService,
   signingService: SigningService,
   config: GatewayConfig,
+  userStore: UserStore,
 ): Router {
   const router = Router()
   const l1Client = createPublicClient({ transport: http(config.l1RpcUrl) })
@@ -56,14 +57,19 @@ export function createResolveRouter(
       const username = extractUsername(dnsName as `0x${string}`)
 
       // Look up user
-      const user = UserStore.getUser(username)
-      if (!user) {
+      const user = userStore.getByTag(username)
+      if (!user || !user.spendingPublicKey || !user.viewingKeyNodeXpriv) {
         res.status(404).json({ error: `User "${username}" not found` })
         return
       }
 
       // Generate fresh stealth address (deterministic via viewing key node)
-      const stealth = stealthService.generate(user.spendingPublicKey, user.l2Address, username, user.viewingKeyNodeXpriv)
+      const stealth = stealthService.generate(
+        user.spendingPublicKey as `0x${string}`,
+        user.l2Address as `0x${string}`,
+        username,
+        user.viewingKeyNodeXpriv,
+      )
 
       // Compute expiry using the L1 chain's block timestamp so it stays in sync
       // with on-chain block.timestamp (which can diverge from wall-clock time on local devnets)

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { View, StyleSheet, Alert, TouchableOpacity, Text } from "react-native"
+import { View, StyleSheet, Alert, TouchableOpacity, Text, DevSettings } from "react-native"
 import {
   useAccountContext,
   useBalance,
@@ -9,14 +9,27 @@ import {
   Token as TokenSDK,
   TransactionService,
   getEstTime,
+  ASSET_CONSTANTS,
+  Transaction,
+  TagService,
+  normalizeTag,
 } from "@obsidion/front-core"
-import { AUTH_TYPE, QueueStatus } from "@obsidion/sdk"
+import { AUTH_TYPE, QueueStatus, ContractService } from "@obsidion/sdk"
+import { signTagRegistration, signTagUpdate, computeRegisterMessage, computeUpdateMessage } from "../../src/utils/tagAuth"
+import { sha256 } from "@aztec/foundation/crypto/sha256"
+import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT } from "../../src/config"
+import { SecureKeys } from "@obsidion/react-native-keys"
+import { AppAttest } from "../../modules/app-attest"
+import AsyncStorage from "@react-native-async-storage/async-storage"
+import { seedTestTags, TEST_CONTACTS } from "../../src/utils/seedTestTags"
 import { provingProgress } from "@aztec/pxe/proving-progress"
 import {
   NativeHomeView,
   NativeNewPaymentView,
+  NativeContactPaymentHistoryView,
   NativeSendFundsContactView,
   NativeOnboardingView,
+  NativeProfileView,
   type CardData,
 } from "../../modules/native-ui"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -25,14 +38,7 @@ import {
   getAppAttestCircuitManifest,
   getAppAttestVkBase64,
 } from "../../src/backend/appAttestCircuit"
-
-// ─── Hardcoded tag → address mapping ─────────────────────────────────────────
-
-const TAG_TO_ADDRESS: Record<string, string> = {
-  "@zk.mary": "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
-  "@zk.theo": "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12",
-  "@zk.niall": "0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff",
-}
+import { generate } from "random-words"
 
 // ─── Home with Account ───────────────────────────────────────────────────────
 
@@ -45,11 +51,11 @@ interface SelectedContact {
 }
 
 function HomeWithAccount() {
-  const { obsidionAccount } = useAccountContext()
+  const { obsidionAccount, getSecretKey } = useAccountContext()
   const { totalBalanceUsd, usdcAsset } = useBalance()
-  const { tokenService } = useAssetContext()
+  const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
-  const { refresh: refreshTransactions } = useTransactions(obsidionAccount)
+  const { transactions, refresh: refreshTransactions } = useTransactions(obsidionAccount)
   const { setSheetVisible, setTabBarHidden } = useBottomSheet()
   const { enroll: enrollSponsorZk, isEnrolled, isEnrolling, error: sponsorZkError } = useEnrollment()
 
@@ -65,16 +71,117 @@ function HomeWithAccount() {
     }
   }, [enrollSponsorZk])
 
+  // Seed test tags on mount
+  useEffect(() => {
+    if (IS_TEST_ACCOUNT) {
+      seedTestTags().catch((err) =>
+        console.warn("[seedTestTags]", err instanceof Error ? err.message : err),
+      )
+    }
+  }, [])
+
+  // Profile state
+  const [profileVisible, setProfileVisible] = useState(false)
+  const [userTag, setUserTag] = useState("")
+  const [isEditingTag, setIsEditingTag] = useState(false)
+  const [editTagError, setEditTagError] = useState("")
+
+  // Fetch user's tag on mount
+  useEffect(() => {
+    if (!obsidionAccount) return
+    const l2Address = obsidionAccount.getAddress().toString()
+    fetch(`${ENS_GATEWAY_URL}/resolve-owner/${encodeURIComponent(l2Address)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.tag) setUserTag(data.tag)
+      })
+      .catch(() => {})
+  }, [obsidionAccount])
+
+  const handleEditTag = useCallback(() => {
+    if (!obsidionAccount || !userTag) return
+    const l2Address = obsidionAccount.getAddress().toString()
+    Alert.prompt("Edit Tag", `Current: @${userTag}.zkmoney\nEnter new tag:`, async (newTag) => {
+      if (!newTag || newTag.trim() === "") return
+      const normalized = newTag.trim().toLowerCase()
+      setIsEditingTag(true)
+      setEditTagError("")
+      try {
+        const secretKey = await getSecretKey()
+        if (!secretKey) throw new Error("Secret key not available")
+        const { signature } = await signTagUpdate(secretKey, userTag, normalized, l2Address)
+
+        // Generate App Attest assertion if available
+        let attestAssertion: string | undefined
+        let attestKeyId: string | undefined
+        if (AppAttest.isSupported()) {
+          try {
+            attestKeyId = (await AsyncStorage.getItem("app_attest_key_id")) ?? undefined
+            if (attestKeyId) {
+              const msgHash = computeUpdateMessage(userTag, normalized, l2Address)
+              const clientDataHash = Buffer.from(msgHash).toString("base64")
+              attestAssertion = await AppAttest.generateAssertion(attestKeyId, clientDataHash)
+              console.log("[AppAttest] ✅ Assertion generated for edit-tag:", normalized)
+            }
+          } catch (err) {
+            console.warn("[AppAttest] assertion generation failed:", err)
+          }
+        }
+
+        const tagService = new TagService(ENS_GATEWAY_URL)
+        await tagService.updateTag(userTag, normalized, l2Address, signature, attestAssertion, attestKeyId)
+        setUserTag(normalized)
+        Alert.alert("Success", `Tag updated to @${normalized}.zkmoney`)
+      } catch (err) {
+        setEditTagError(err instanceof Error ? err.message : "Update failed")
+      } finally {
+        setIsEditingTag(false)
+      }
+    })
+  }, [obsidionAccount, userTag, getSecretKey])
+
+  const handleResetApp = useCallback(() => {
+    Alert.alert("Reset App", "Clear all data and restart? This will delete your account.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Reset",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await AsyncStorage.clear()
+            try { await SecureKeys.deleteMasterSecret() } catch {}
+            console.log("[Reset] All data cleared, reloading...")
+            DevSettings.reload()
+          } catch (err) {
+            Alert.alert("Error", err instanceof Error ? err.message : "Reset failed")
+          }
+        },
+      },
+    ])
+  }, [])
+
   // Modal visibility
   const [newPaymentVisible, setNewPaymentVisibleRaw] = useState(false)
+  const [contactHistoryVisible, setContactHistoryVisibleRaw] = useState(false)
   const [sendContactVisible, setSendContactVisibleRaw] = useState(false)
 
   const setNewPaymentVisible = useCallback(
+
     (visible: boolean) => {
-      setNewPaymentVisibleRaw(visible)
+        setNewPaymentVisibleRaw(visible)
+        setTabBarHidden(visible)
+      },
+    [setTabBarHidden],
+  )
+
+  const setContactHistoryVisible = useCallback(
+    (visible: boolean) => {
+      setContactHistoryVisibleRaw(visible)
       setTabBarHidden(visible)
     },
+
     [setTabBarHidden],
+  ,
   )
 
   const setSendContactVisible = useCallback(
@@ -152,10 +259,41 @@ function HomeWithAccount() {
         totalSteps: 2,
         hasImage: true,
         imageName: "onboarding-diamond",
+        hasGradientBackground: true,
       },
     ],
     [totalBalanceUsd],
   )
+
+  // ─── Contact Transaction History ─────────────────────────────────────────
+
+  const contactTransactionsJson = useMemo(() => {
+    if (!selectedContact) return "[]"
+    const normalized = normalizeTag(selectedContact.tag)
+    const contactAddress = TEST_CONTACTS.find((c) => c.tag === normalized)?.l2Address
+    if (!contactAddress) return "[]"
+
+    const filtered = transactions.filter((tx: Transaction) => {
+      if (!("token" in tx) || !tx.token) return false
+      const isSend = tx.action === "send"
+      const toAddr = isSend && "to" in tx ? (tx as any).to : undefined
+      const fromAddr = !isSend && "from" in tx ? (tx as any).from : undefined
+      return toAddr === contactAddress || fromAddr === contactAddress
+    })
+
+    return JSON.stringify(
+      filtered.map((tx: Transaction) => ({
+        id: (tx as any).txHash || (tx as any).queueId || String(tx.timestamp),
+        type: tx.action === "send" ? "sent" : "received",
+        label: selectedContact.name,
+        amount: (tx as any).token?.amount ?? 0,
+        symbol: (tx as any).token?.symbol ?? "USDC",
+        price: (tx as any).token?.price ?? 1,
+        timestamp: tx.timestamp,
+        status: tx.status,
+      })),
+    )
+  }, [selectedContact, transactions])
 
   // ─── Event Handlers ──────────────────────────────────────────────────────
 
@@ -176,13 +314,23 @@ function HomeWithAccount() {
       const { id, name, tag } = event.nativeEvent
       setSelectedContact({ id, name, tag })
       setNewPaymentVisible(false)
-      setSendStep("amount")
-      setEnteredAmount("")
-      setSendError("")
-      setSendContactVisible(true)
+      setContactHistoryVisible(true)
     },
     [],
   )
+
+  const handleContactHistoryBack = useCallback(() => {
+    setContactHistoryVisible(false)
+    setNewPaymentVisible(true)
+  }, [])
+
+  const handleContactHistorySend = useCallback(() => {
+    setContactHistoryVisible(false)
+    setSendStep("amount")
+    setEnteredAmount("")
+    setSendError("")
+    setSendContactVisible(true)
+  }, [])
 
   const handleAmountEntered = useCallback((event: { nativeEvent: { amount: string } }) => {
     const { amount } = event.nativeEvent
@@ -194,13 +342,13 @@ function HomeWithAccount() {
     if (sendStep === "confirm") {
       setSendStep("amount")
     } else {
-      // Back from amount → return to NewPayment
+      // Back from amount → return to contact payment history
       setSendContactVisible(false)
-      setNewPaymentVisible(true)
+      setContactHistoryVisible(true)
     }
   }, [sendStep])
 
-  const handleSendDone = useCallback(() => {
+  const handleSendDone = useCallback(async () => {
     setSendContactVisible(false)
     setNewPaymentVisible(false)
     setSendStep("amount")
@@ -208,7 +356,23 @@ function HomeWithAccount() {
     setEnteredAmount("")
     setSendError("")
     refreshTransactions()
-  }, [refreshTransactions])
+
+    const usdc = ASSET_CONSTANTS.USDC
+    const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+    if (usdcAddr) {
+      loadAssets({
+        bypassLoadingCheck: true,
+        tokensToUpdateBalance: [
+          {
+            address: usdcAddr.toString(),
+            symbol: usdc.symbol,
+            decimals: usdc.decimals,
+            name: usdc.name,
+          },
+        ],
+      })
+    }
+  }, [refreshTransactions, loadAssets])
 
   const handleRetry = useCallback(() => {
     setSendStep("confirm")
@@ -243,10 +407,18 @@ function HomeWithAccount() {
         decimals: usdcAsset.decimals,
       }
 
-      const recipientAddress = TAG_TO_ADDRESS[selectedContact.tag]
-      if (!recipientAddress) {
-        throw new Error(`Unknown contact tag: ${selectedContact.tag}`)
+      const tagService = new TagService(ENS_GATEWAY_URL)
+      const resolveResult = await tagService.resolveL2(selectedContact.tag)
+      if ("retired" in resolveResult) {
+        Alert.alert(
+          "Tag Changed",
+          `@${selectedContact.tag}.zkmoney has been changed to @${resolveResult.successor}.zkmoney. Please update your contact.`,
+        )
+        setSendStep("failed")
+        setSendError("Recipient tag is no longer active")
+        return
       }
+      const recipientAddress = resolveResult.l2Address
 
       const result = await sendToken(token, recipientAddress, enteredAmount)
 
@@ -315,6 +487,8 @@ function HomeWithAccount() {
       <NativeHomeView
         style={StyleSheet.absoluteFill}
         cards={cards}
+        onProfileTap={() => setProfileVisible(true)}
+        onNotificationTap={handleResetApp}
         onAddFundsTap={handleAddFundsTap}
         onSendFundsTap={handleSendFundsTap}
       />
@@ -331,6 +505,18 @@ function HomeWithAccount() {
       </TouchableOpacity>
       {/* )} */}
 
+      <NativeProfileView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={profileVisible ? "auto" : "none"}
+        visible={profileVisible}
+        tag={userTag}
+        l2Address={obsidionAccount?.getAddress().toString() ?? ""}
+        isEditing={isEditingTag}
+        editError={editTagError}
+        onBack={() => setProfileVisible(false)}
+        onEditTag={handleEditTag}
+      />
+
       <NativeNewPaymentView
         style={StyleSheet.absoluteFill}
         pointerEvents={newPaymentVisible ? "auto" : "none"}
@@ -341,6 +527,19 @@ function HomeWithAccount() {
         onGoToContactsTap={() => {}}
         onPaymentMethodTap={() => {}}
         onDepositTap={() => {}}
+      />
+
+      <NativeContactPaymentHistoryView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={contactHistoryVisible ? "auto" : "none"}
+        visible={contactHistoryVisible}
+        contactName={selectedContact?.name ?? ""}
+        contactTag={selectedContact?.tag ?? ""}
+        transactions={contactTransactionsJson}
+        onBack={handleContactHistoryBack}
+        onSend={handleContactHistorySend}
+        onRequest={() => {}}
+        onMoreTap={() => {}}
       />
 
       <NativeSendFundsContactView
@@ -371,13 +570,16 @@ function HomeWithAccount() {
 
 const STEPS = ["splash", "page1", "page2", "page3", "login", "createAccount", "claimTag"] as const
 
-function OnboardingFlow() {
-  const { createAccount, setObsidionAccount } = useAccountContext()
+function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
+  const { createAccount, obsidionAccount, getSecretKey } = useAccountContext()
   const { setTabBarHidden } = useBottomSheet()
   const [stepIndex, setStepIndex] = useState(0)
   const [isCreating, setIsCreating] = useState(false)
   const [creationStatus, setCreationStatus] = useState("")
   const [creationError, setCreationError] = useState("")
+  const [tagInput, setTagInput] = useState("")
+  const [tagError, setTagError] = useState("")
+  const [isRegistering, setIsRegistering] = useState(false)
 
   const currentStep = STEPS[stepIndex]
 
@@ -410,7 +612,29 @@ function OnboardingFlow() {
         "Mobile Account",
       )
       if (account) {
-        setObsidionAccount(account)
+        // App Attest: generate key and attest during account creation
+        const attestSupported = AppAttest.isSupported()
+        console.log("[AppAttest] isSupported:", attestSupported)
+        if (attestSupported) {
+          try {
+            const keyId = await AppAttest.generateKey()
+            const l2Address = account.getAddress().toString()
+            const hashBytes = sha256(Buffer.from(l2Address, "utf-8"))
+            const clientDataHash = Buffer.from(hashBytes).toString("base64")
+            const attestation = await AppAttest.attestKey(keyId, clientDataHash)
+            await fetch(`${ENS_GATEWAY_URL}/attest-key`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ keyId, attestation, l2Address }),
+            })
+            await AsyncStorage.setItem("app_attest_key_id", keyId)
+            console.log("[AppAttest] ✅ Key attested and registered, keyId:", keyId)
+          } catch (err) {
+            console.warn("[AppAttest] attestation failed:", err)
+            // Non-fatal — app works without attestation
+          }
+        }
+
         const claimIdx = STEPS.indexOf("claimTag")
         setStepIndex(claimIdx)
       }
@@ -419,12 +643,138 @@ function OnboardingFlow() {
     } finally {
       setIsCreating(false)
     }
-  }, [isCreating, createAccount, setObsidionAccount])
+  }, [isCreating, createAccount])
 
-  const handleMaybeLater = useCallback(() => {
-    // Account is already created — the useAccountContext will detect it
-    // and HomeTab will re-render showing HomeWithAccount
+  const handleMaybeLater = useCallback(async () => {
+    setIsRegistering(true)
+    setCreationStatus("Assigning your tag...")
+    try {
+      const secretKey = await getSecretKey()
+      const l2Address = obsidionAccount?.getAddress().toString() ?? ""
+      if (secretKey && l2Address) {
+        const tagService = new TagService(ENS_GATEWAY_URL)
+        const maxRetries = 5
+        for (let i = 0; i < maxRetries; i++) {
+          const words = generate({ exactly: 2, minLength: 3, maxLength: 6 }) as string[]
+          const randomTag = words.join("-")
+          const lookup = await tagService.lookupTag(randomTag)
+          if (lookup.exists) continue
+          const { signature, grumpkinPublicKey } = await signTagRegistration(
+            secretKey,
+            randomTag,
+            l2Address,
+          )
+
+          // Generate App Attest assertion if available
+          let attestAssertion: string | undefined
+          let attestKeyId: string | undefined
+          if (AppAttest.isSupported()) {
+            try {
+              attestKeyId =
+                (await AsyncStorage.getItem("app_attest_key_id")) ?? undefined
+              if (attestKeyId) {
+                const msgHash = computeRegisterMessage(randomTag, l2Address, grumpkinPublicKey)
+                const clientDataHash = Buffer.from(msgHash).toString("base64")
+                attestAssertion = await AppAttest.generateAssertion(
+                  attestKeyId,
+                  clientDataHash,
+                )
+                console.log("[AppAttest] ✅ Assertion generated for auto-tag:", randomTag)
+              }
+            } catch (err) {
+              console.warn("[AppAttest] assertion generation failed:", err)
+            }
+          }
+
+          await tagService.registerTag(
+            randomTag,
+            l2Address,
+            grumpkinPublicKey,
+            signature,
+            attestAssertion,
+            attestKeyId,
+          )
+          break
+        }
+      }
+    } catch (err) {
+      console.warn("[handleMaybeLater] auto-tag failed:", err instanceof Error ? err.message : err)
+    } finally {
+      setIsRegistering(false)
+      setCreationStatus("")
+    }
+    onComplete()
+  }, [onComplete, getSecretKey, obsidionAccount])
+
+  const handleTagInputChanged = useCallback((event: { nativeEvent: { text: string } }) => {
+    setTagInput(event.nativeEvent.text)
+    setTagError("")
   }, [])
+
+  const handleClaimTag = useCallback(
+    async (event: { nativeEvent: { tag: string } }) => {
+      const tag = event.nativeEvent.tag
+      setIsRegistering(true)
+      setTagError("")
+      try {
+        const tagService = new TagService(ENS_GATEWAY_URL)
+        const lookup = await tagService.lookupTag(tag)
+        if (lookup.exists) {
+          setTagError("Tag already taken, try another")
+          return
+        }
+
+        const secretKey = await getSecretKey()
+        if (!secretKey) throw new Error("Secret key not available")
+
+        const l2Address = obsidionAccount?.getAddress().toString() ?? ""
+
+        const { signature, grumpkinPublicKey } = await signTagRegistration(
+          secretKey,
+          tag,
+          l2Address,
+        )
+
+        // Generate App Attest assertion if available
+        let attestAssertion: string | undefined
+        let attestKeyId: string | undefined
+        if (AppAttest.isSupported()) {
+          try {
+            attestKeyId =
+              (await AsyncStorage.getItem("app_attest_key_id")) ?? undefined
+            if (attestKeyId) {
+              const msgHash = computeRegisterMessage(tag, l2Address, grumpkinPublicKey)
+              const clientDataHash = Buffer.from(msgHash).toString("base64")
+              attestAssertion = await AppAttest.generateAssertion(
+                attestKeyId,
+                clientDataHash,
+              )
+              console.log("[AppAttest] ✅ Assertion generated for claim-tag:", tag)
+            }
+          } catch (err) {
+            console.warn("[AppAttest] assertion generation failed:", err)
+          }
+        }
+
+        await tagService.registerTag(
+          tag,
+          l2Address,
+          grumpkinPublicKey,
+          signature,
+          attestAssertion,
+          attestKeyId,
+        )
+
+        // Success — dismiss onboarding
+        onComplete()
+      } catch (err) {
+        setTagError(err instanceof Error ? err.message : "Registration failed")
+      } finally {
+        setIsRegistering(false)
+      }
+    },
+    [obsidionAccount, onComplete, getSecretKey],
+  )
 
   return (
     <NativeOnboardingView
@@ -433,10 +783,14 @@ function OnboardingFlow() {
       isCreating={isCreating}
       creationStatus={creationStatus}
       creationError={creationError}
+      tagInput={tagInput}
+      tagError={tagError}
+      isRegistering={isRegistering}
       onNext={handleNext}
       onSkip={handleSkip}
       onCreateAccount={handleCreateAccount}
-      onClaimTag={() => {}}
+      onClaimTag={handleClaimTag}
+      onTagInputChanged={handleTagInputChanged}
       onMaybeLater={handleMaybeLater}
     />
   )
@@ -446,9 +800,26 @@ function OnboardingFlow() {
 
 export default function HomeTab() {
   const { accountExists, obsidionAccount } = useAccountContext()
+  const [onboardingDone, setOnboardingDone] = useState(false)
+  const inOnboarding = useRef(false)
 
-  if (!accountExists || !obsidionAccount) {
-    return <OnboardingFlow />
+  // Still loading account state
+  if (accountExists === undefined) {
+    return null
+  }
+
+  // Latch: once we see no account, stay in onboarding until onComplete
+  if (accountExists === false && !onboardingDone) {
+    inOnboarding.current = true
+  }
+
+  if (inOnboarding.current && !onboardingDone) {
+    return <OnboardingFlow onComplete={() => setOnboardingDone(true)} />
+  }
+
+  // Account exists but account object still loading
+  if (!obsidionAccount) {
+    return null
   }
 
   return <HomeWithAccount />

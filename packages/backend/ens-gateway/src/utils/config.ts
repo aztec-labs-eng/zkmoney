@@ -27,9 +27,39 @@ export interface GatewayConfig {
   sweepPollInterval: number
   /** On-chain resolver address (used in signature domain) */
   resolverAddress: `0x${string}`
+  /** Whether Apple App Attest verification is enabled */
+  APP_ATTEST_ENABLED: boolean
+  /** Whether the server is running in test mode (skips attest checks) */
+  IS_TEST_MODE: boolean
+  /** When true, only mount L2 tag routes — skip all L1 stealth/CCIP infrastructure */
+  TAG_RESOLVER_ONLY: boolean
 }
 
+const DUMMY_HEX = "0x0000000000000000000000000000000000000000" as `0x${string}`
+const DUMMY_KEY = "0x0000000000000000000000000000000000000000000000000000000000000001" as `0x${string}`
+
 export function loadConfig(): GatewayConfig {
+  const tagResolverOnly = process.env.TAG_RESOLVER_ONLY === "true"
+
+  if (tagResolverOnly) {
+    return {
+      signerPrivateKey: DUMMY_KEY,
+      l1RpcUrl: "",
+      l1ChainId: 0n,
+      factoryAddress: DUMMY_HEX,
+      portalAddress: DUMMY_HEX,
+      tokenAddress: DUMMY_HEX,
+      relayerUrl: "",
+      port: parseInt(process.env.PORT ?? "5030", 10),
+      responseTtl: 0,
+      sweepPollInterval: 999_999_999,
+      resolverAddress: DUMMY_HEX,
+      APP_ATTEST_ENABLED: process.env.APP_ATTEST_ENABLED === "true",
+      IS_TEST_MODE: process.env.IS_TEST_MODE === "true",
+      TAG_RESOLVER_ONLY: true,
+    }
+  }
+
   const signerPrivateKey = process.env.GATEWAY_SIGNER_PRIVATE_KEY as `0x${string}`
   if (!signerPrivateKey) throw new Error("GATEWAY_SIGNER_PRIVATE_KEY is required")
 
@@ -57,5 +87,8 @@ export function loadConfig(): GatewayConfig {
     responseTtl: parseInt(process.env.RESPONSE_TTL ?? "300", 10),
     sweepPollInterval: parseInt(process.env.SWEEP_POLL_INTERVAL ?? "15000", 10),
     resolverAddress,
+    APP_ATTEST_ENABLED: process.env.APP_ATTEST_ENABLED === "true",
+    IS_TEST_MODE: process.env.IS_TEST_MODE === "true",
+    TAG_RESOLVER_ONLY: false,
   }
 }

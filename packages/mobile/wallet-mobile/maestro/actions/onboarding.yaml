@@ -1,0 +1,90 @@
+# onboarding.yaml — Fresh install onboarding flow
+#
+# Handles: dev launcher → dev menu → intro pages → login → create account → home
+# Assumes: fresh install (no account), Metro running on :8081
+#
+# Usage:
+#   maestro test maestro/actions/onboarding.yaml
+
+appId: xyz.obsidion.mobile
+---
+
+# ─── Expo Dev Launcher (fresh install only) ─────────────────────────────────
+- runFlow:
+    when:
+      visible: "http://localhost:8081"
+    commands:
+      - tapOn: "http://localhost:8081"
+      - extendedWaitUntil:
+          visible: "Continue"
+          timeout: 120000
+
+# ─── Dev Menu (two panels) ──────────────────────────────────────────────────
+- runFlow:
+    when:
+      visible: "Continue"
+    commands:
+      - tapOn: "Continue"
+      - waitForAnimationToEnd
+
+- runFlow:
+    when:
+      visible: "Connected to"
+    commands:
+      - tapOn:
+          point: "88%,46%"
+      - waitForAnimationToEnd
+
+# ─── Intro Pages (3x Next, coordinate-based) ────────────────────────────────
+- runFlow:
+    when:
+      visible: "The first private"
+    commands:
+      - tapOn:
+          point: "70%,93%"
+      - waitForAnimationToEnd
+      - tapOn:
+          point: "70%,93%"
+      - waitForAnimationToEnd
+      - tapOn:
+          point: "70%,93%"
+      - waitForAnimationToEnd
+
+# ─── Login Page — Skip ──────────────────────────────────────────────────────
+- runFlow:
+    when:
+      visible: "Skip"
+    commands:
+      - tapOn:
+          point: "50%,75%"
+      - waitForAnimationToEnd
+
+# ─── Create Account ─────────────────────────────────────────────────────────
+- runFlow:
+    when:
+      visible: "Create Account"
+    commands:
+      - tapOn:
+          point: "50%,85%"
+      - waitForAnimationToEnd
+
+# ─── Claim Tag (appears after account creation) ────────────────────────────
+- extendedWaitUntil:
+    visible: "Claim your free"
+    timeout: 30000
+
+- takeScreenshot: /tmp/maestro-actions/onboarding-claim-tag
+
+- runFlow:
+    when:
+      visible: "Maybe later"
+    commands:
+      - tapOn: "Maybe later"
+      - waitForAnimationToEnd
+
+# ─── Home Screen ────────────────────────────────────────────────────────────
+- extendedWaitUntil:
+    visible: "Discover"
+    timeout: 30000
+
+- takeScreenshot: /tmp/maestro-actions/onboarding-done

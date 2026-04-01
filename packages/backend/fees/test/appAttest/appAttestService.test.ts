@@ -101,12 +101,7 @@ describe("appAttestService", () => {
       const sig = p256.sign(hash, p256PrivKey)
       const sigHex = Buffer.from(sig.toCompactRawBytes()).toString("hex")
 
-      const result = await service.approveTransaction(
-        userIdHashHex,
-        tpkMHashHex,
-        sigHex,
-        date,
-      )
+      const result = await service.approveTransaction(userIdHashHex, tpkMHashHex, sigHex, date)
 
       const expectedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHashHex, "hex"))
       expect(result.userIdHash.toString()).toBe(expectedUserIdHash.toString())
@@ -143,12 +138,7 @@ describe("appAttestService", () => {
         const sig = p256.sign(hash, p256PrivKey)
         const sigHex = Buffer.from(sig.toCompactRawBytes()).toString("hex")
 
-        const result = await service.approveTransaction(
-          userIdHashHex,
-          tpkMHashHex,
-          sigHex,
-          date,
-        )
+        const result = await service.approveTransaction(userIdHashHex, tpkMHashHex, sigHex, date)
         expect(result.txIndex).toBe(i)
       }
 

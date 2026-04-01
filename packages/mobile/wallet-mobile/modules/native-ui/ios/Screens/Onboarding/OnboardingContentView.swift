@@ -8,6 +8,7 @@ struct OnboardingContentView: View {
     var onSkip: (() -> Void)?
     var onCreateAccount: (() -> Void)?
     var onClaimTag: (() -> Void)?
+    var onTagInputChanged: ((String) -> Void)?
     var onMaybeLater: (() -> Void)?
 
     private let purpleCyanGradient = LinearGradient(
@@ -359,44 +360,92 @@ struct OnboardingContentView: View {
             Image("onboarding-diamond", bundle: NativeUIBundle.bundle)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .frame(height: 280)
+                .frame(height: 240)
                 .clipped()
                 .padding(.horizontal, 24)
 
             Spacer()
                 .frame(height: 24)
 
-            VStack(spacing: 8) {
-                Text("Claim your free\nzk.money @tag")
-                    .font(.system(size: 32, weight: .semibold))
-                    .tracking(32 * 0.0094)
-                    .foregroundStyle(titleGradient)
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(4)
+            Text("Claim your free\nzk.money @tag")
+                .font(.system(size: 32, weight: .semibold))
+                .tracking(32 * 0.0094)
+                .foregroundStyle(titleGradient)
+                .multilineTextAlignment(.center)
+                .lineSpacing(4)
+                .padding(.horizontal, 24)
 
-                Text("Use your @tag to pay or get paid. No wallet address, no exposure. Just full privacy.")
-                    .font(.system(size: 14))
-                    .foregroundColor(Color(hex: "#C2BFBF"))
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(2)
-                    .padding(.horizontal, 16)
+            Spacer()
+                .frame(height: 24)
+
+            // Tag input field
+            HStack(spacing: 0) {
+                Text("@")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundColor(Color(hex: "#B3B3B3"))
+
+                TextField("choose your tag", text: Binding(
+                    get: { viewModel.tagInput },
+                    set: { newValue in
+                        let lowered = newValue.lowercased()
+                        onTagInputChanged?(lowered)
+                    }
+                ))
+                .font(.system(size: 18, weight: .medium))
+                .foregroundColor(.white)
+                .autocapitalization(.none)
+                .disableAutocorrection(true)
+                .textInputAutocapitalization(.never)
+
+                Text(".zkmoney")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundColor(Color(hex: "#B3B3B3"))
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 14)
+            .background(Color(hex: "#1A1A1A"))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(
+                        !viewModel.tagError.isEmpty ? Color.red : Color(hex: "#2A2A2A"),
+                        lineWidth: 1
+                    )
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 12))
             .padding(.horizontal, 24)
+
+            // Error text
+            if !viewModel.tagError.isEmpty {
+                Text(viewModel.tagError)
+                    .font(.system(size: 13))
+                    .foregroundColor(.red)
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 28)
+                    .padding(.top, 8)
+            }
 
             Spacer()
 
             VStack(spacing: 24) {
-                Button(action: {}) {
-                    Text("Claim tag")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                        .background(purpleCyanGradient)
-                        .clipShape(Capsule())
+                Button(action: { onClaimTag?() }) {
+                    HStack(spacing: 8) {
+                        if viewModel.isRegistering {
+                            ProgressView()
+                                .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                        }
+                        Text(viewModel.isRegistering ? "Claiming..." : "Claim tag")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(.white)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .background(purpleCyanGradient)
+                    .clipShape(Capsule())
                 }
-                .disabled(true)
-                .opacity(0.4)
+                .buttonStyle(ScaleButtonStyle())
+                .disabled(viewModel.tagInput.count < 3 || viewModel.isRegistering)
+                .opacity(viewModel.tagInput.count < 3 || viewModel.isRegistering ? 0.4 : 1.0)
 
                 Button(action: { onMaybeLater?() }) {
                     Text("Maybe later")
@@ -404,6 +453,7 @@ struct OnboardingContentView: View {
                         .foregroundColor(Color(hex: "#B3B3B3"))
                 }
                 .buttonStyle(ScaleButtonStyle())
+                .disabled(viewModel.isRegistering)
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 40)

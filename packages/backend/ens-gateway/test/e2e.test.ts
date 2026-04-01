@@ -12,7 +12,6 @@ import { privateKeyToAccount } from "viem/accounts"
 
 import { createApp } from "../app.js"
 import type { GatewayConfig } from "../src/utils/config.js"
-import UserStore from "../src/stores/UserStore.js"
 import StealthAddressStore from "../src/stores/StealthAddressStore.js"
 import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
 import { signRegistration } from "../src/utils/register.js"
@@ -54,6 +53,9 @@ function mockConfig(): GatewayConfig {
     responseTtl: 300,
     sweepPollInterval: 999_999_999, // effectively disabled
     resolverAddress: DUMMY_RESOLVER,
+    APP_ATTEST_ENABLED: false,
+    IS_TEST_MODE: true,
+    TAG_RESOLVER_ONLY: false,
   }
 }
 
@@ -122,14 +124,14 @@ function buildCcipCallData(username: string): `0x${string}` {
 // ── Test setup ───────────────────────────────────────────────────────────────
 
 const config = mockConfig()
-const { app, sweepPoller } = createApp(config)
+const { app, userStore, sweepPoller } = createApp(config)
 
 let server: ReturnType<typeof app.listen>
 let baseUrl: string
 
 // Start server on random port
 beforeEach(async () => {
-  UserStore.clearAll()
+  userStore.clearAll()
   StealthAddressStore.clearAll()
 
   if (!server) {
@@ -146,11 +148,11 @@ beforeEach(async () => {
 })
 
 afterAll(() => {
-  sweepPoller.stop()
+  sweepPoller?.stop()
   if (server) {
     server.close()
   }
-  UserStore.clearAll()
+  userStore.clearAll()
   StealthAddressStore.clearAll()
 })
 
@@ -173,7 +175,7 @@ describe("User registration", () => {
 
     const body = (await res.json()) as { username: string }
     expect(body.username).toBe("alice")
-    expect(UserStore.hasUser("alice")).toBe(true)
+    expect(userStore.hasTag("alice")).toBe(true)
   })
 
   it("rejects missing fields", async () => {
@@ -250,7 +252,7 @@ describe("User registration", () => {
 describe("CCIP-Read resolution", () => {
   it("returns 404 for unknown username", async () => {
     const callData = buildCcipCallData("nobody")
-    const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    const res = await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     expect(res.status).toBe(404)
   })
 
@@ -258,7 +260,7 @@ describe("CCIP-Read resolution", () => {
     await registerUser(baseUrl, "alice")
 
     const callData = buildCcipCallData("alice")
-    const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    const res = await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     expect(res.status).toBe(200)
 
     const body = (await res.json()) as { data: `0x${string}` }
@@ -270,7 +272,7 @@ describe("CCIP-Read resolution", () => {
     await registerUser(baseUrl, "alice")
 
     const callData = buildCcipCallData("alice")
-    const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    const res = await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     const body = (await res.json()) as { data: `0x${string}` }
 
     const [depositAddress, expires, signature] = decodeAbiParameters(
@@ -291,10 +293,10 @@ describe("CCIP-Read resolution", () => {
     await registerUser(baseUrl, "alice")
 
     const callData = buildCcipCallData("alice")
-    const res1 = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    const res1 = await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     const body1 = (await res1.json()) as { data: `0x${string}` }
 
-    const res2 = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    const res2 = await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     const body2 = (await res2.json()) as { data: `0x${string}` }
 
     const [addr1] = decodeAbiParameters(
@@ -315,7 +317,7 @@ describe("Signature verification", () => {
     await registerUser(baseUrl, "alice")
 
     const callData = buildCcipCallData("alice")
-    const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    const res = await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     const body = (await res.json()) as { data: `0x${string}` }
 
     const [depositAddress, expires, signature] = decodeAbiParameters(
@@ -354,7 +356,7 @@ describe("Signature verification", () => {
     await registerUser(baseUrl, "alice")
 
     const callData = buildCcipCallData("alice")
-    const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    const res = await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     const body = (await res.json()) as { data: `0x${string}` }
 
     const [depositAddress, expires, signature] = decodeAbiParameters(
@@ -389,7 +391,7 @@ describe("Stealth address properties", () => {
     await registerUser(baseUrl, "alice")
 
     const callData = buildCcipCallData("alice")
-    const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    const res = await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     const body = (await res.json()) as { data: `0x${string}` }
 
     const [depositAddress] = decodeAbiParameters(
@@ -405,8 +407,8 @@ describe("Stealth address properties", () => {
 
     const callData = buildCcipCallData("alice")
 
-    await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
-    await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
+    await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
 
     const pending = StealthAddressStore.getPendingAddresses()
     expect(pending.length).toBe(2)
@@ -420,7 +422,7 @@ describe("Stealth address properties", () => {
     await registerUser(baseUrl, "alice")
 
     const callData = buildCcipCallData("alice")
-    await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
 
     const pending = StealthAddressStore.getPendingAddresses()
     expect(pending.length).toBe(1)
@@ -432,8 +434,8 @@ describe("Stealth address properties", () => {
     await registerUser(baseUrl, "alice")
 
     const callData = buildCcipCallData("alice")
-    await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
-    await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
+    await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
 
     const pending = StealthAddressStore.getPendingAddresses()
     const nonces = pending.map((r) => r.nonce)
@@ -443,19 +445,19 @@ describe("Stealth address properties", () => {
 })
 
 describe("Store cleanup", () => {
-  it("UserStore.clearAll() resets state", async () => {
+  it("userStore.clearAll() resets state", async () => {
     await registerUser(baseUrl, "alice")
-    expect(UserStore.hasUser("alice")).toBe(true)
+    expect(userStore.hasTag("alice")).toBe(true)
 
-    UserStore.clearAll()
-    expect(UserStore.hasUser("alice")).toBe(false)
-    expect(UserStore.getCount()).toBe(0)
+    userStore.clearAll()
+    expect(userStore.hasTag("alice")).toBe(false)
+    expect(userStore.getCount()).toBe(0)
   })
 
   it("StealthAddressStore.clearAll() resets state", async () => {
     await registerUser(baseUrl, "alice")
     const callData = buildCcipCallData("alice")
-    await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
 
     expect(StealthAddressStore.getCount()).toBe(1)
 

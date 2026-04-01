@@ -31,8 +31,7 @@ export class Ecdsa {
    */
   public async constructSignature(msg: Uint8Array, privateKey: Buffer) {
     const api = await BarretenbergNative.initSingleton();
-    const messageArray = concatenateUint8Arrays([numToInt32BE(msg.length), msg]);
-    const signature = await api.ecdsaConstructSignature(messageArray, privateKey);
+    const signature = await api.ecdsaConstructSignature(msg, privateKey);
     return new EcdsaSignature(
       Buffer.from(signature.slice(0, 32)),
       Buffer.from(signature.slice(32, 64)),

@@ -32,12 +32,7 @@ describe("ObsidionSigner", () => {
 
       const reducedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHash))
       const reducedTpkMHash = Fr.fromBufferReduce(Buffer.from(tpkMHash))
-      const sig = await signer.signSponsorApproval(
-        20260308,
-        0,
-        reducedUserIdHash,
-        reducedTpkMHash,
-      )
+      const sig = await signer.signSponsorApproval(20260308, 0, reducedUserIdHash, reducedTpkMHash)
       expect(sig.length).toBe(64)
     })
 
@@ -75,18 +70,8 @@ describe("ObsidionSigner", () => {
       const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
       const reducedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHash))
       const reducedTpkMHash = Fr.fromBufferReduce(Buffer.from(tpkMHash))
-      const sig1 = await signer.signSponsorApproval(
-        20260308,
-        0,
-        reducedUserIdHash,
-        reducedTpkMHash,
-      )
-      const sig2 = await signer.signSponsorApproval(
-        20260309,
-        0,
-        reducedUserIdHash,
-        reducedTpkMHash,
-      )
+      const sig1 = await signer.signSponsorApproval(20260308, 0, reducedUserIdHash, reducedTpkMHash)
+      const sig2 = await signer.signSponsorApproval(20260309, 0, reducedUserIdHash, reducedTpkMHash)
       expect(sig1.equals(sig2)).toBe(false)
     })
 
@@ -95,18 +80,8 @@ describe("ObsidionSigner", () => {
       const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
       const reducedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHash))
       const reducedTpkMHash = Fr.fromBufferReduce(Buffer.from(tpkMHash))
-      const sig1 = await signer.signSponsorApproval(
-        20260308,
-        0,
-        reducedUserIdHash,
-        reducedTpkMHash,
-      )
-      const sig2 = await signer.signSponsorApproval(
-        20260308,
-        1,
-        reducedUserIdHash,
-        reducedTpkMHash,
-      )
+      const sig1 = await signer.signSponsorApproval(20260308, 0, reducedUserIdHash, reducedTpkMHash)
+      const sig2 = await signer.signSponsorApproval(20260308, 1, reducedUserIdHash, reducedTpkMHash)
       expect(sig1.equals(sig2)).toBe(false)
     })
   })

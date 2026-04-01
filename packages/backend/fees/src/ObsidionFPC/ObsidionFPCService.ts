@@ -116,12 +116,7 @@ export class ObsidionFPCService {
     // Sign the approval
     const userIdHash = Fr.fromBufferReduce(hexToBuffer(normalizedUserIdHashHex))
     const tpkMHash = Fr.fromBufferReduce(hexToBuffer(normalizedTpkMHashHex))
-    const signature = await this.signer.signSponsorApproval(
-      date,
-      txIndex,
-      userIdHash,
-      tpkMHash,
-    )
+    const signature = await this.signer.signSponsorApproval(date, txIndex, userIdHash, tpkMHash)
 
     logger.log(
       `Approved sponsor tx for user ${userIdHashHex}: date=${date}, txIndex=${txIndex}, gasEstimate=${gasEstimate}, gasBufferPercent=${this.gasBufferPercent}, maxFee=${maxFee}`,
@@ -161,6 +156,7 @@ export class ObsidionFPCService {
     // Compute token payment: ceil(fjAmount * rateNum * (10000 + feeBips) / (rateDen * 10000 * decimalScaling))
     const numerator = fjAmount * rateNum * BigInt(10000 + this.feeBips)
     const denominator = rateDen * 10000n * decimalScaling
+
     const aaPaymentAmount = (numerator + denominator - 1n) / denominator
 
     const validUntil = BigInt(Math.floor(Date.now() / 1000)) + BigInt(this.validitySeconds)
@@ -195,12 +191,12 @@ export class ObsidionFPCService {
 
     if (hasSponsorCredentials) {
       try {
-        const userIdHash = (request.userIdHash!.startsWith("0x")
-          ? request.userIdHash!
-          : `0x${request.userIdHash!}`) as `0x${string}`
-        const tpkMHash = (request.tpkMHash!.startsWith("0x")
-          ? request.tpkMHash!
-          : `0x${request.tpkMHash!}`) as `0x${string}`
+        const userIdHash = (
+          request.userIdHash!.startsWith("0x") ? request.userIdHash! : `0x${request.userIdHash!}`
+        ) as `0x${string}`
+        const tpkMHash = (
+          request.tpkMHash!.startsWith("0x") ? request.tpkMHash! : `0x${request.tpkMHash!}`
+        ) as `0x${string}`
 
         const result = await this.approveSponsor(
           userIdHash,

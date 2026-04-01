@@ -4,17 +4,21 @@ struct NavBarView: View {
     let onSearchTap: () -> Void
     let onScanTap: () -> Void
     let onNotificationTap: () -> Void
+    var onProfileTap: (() -> Void)?
 
     var body: some View {
         HStack(spacing: 8) {
             // Avatar — 40x40
-            Image(systemName: "person.fill")
-                .font(.system(size: 18, weight: .medium))
-                .foregroundColor(.white)
-                .frame(width: 40, height: 40)
-                .modifier(LiquidGlassCircleModifier(
-                    fallbackColor: Color.white.opacity(0.1)
-                ))
+            Button(action: { onProfileTap?() }) {
+                Image(systemName: "person.fill")
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundColor(.white)
+                    .frame(width: 40, height: 40)
+                    .modifier(LiquidGlassCircleModifier(
+                        fallbackColor: Color.white.opacity(0.1)
+                    ))
+            }
+            .buttonStyle(ScaleButtonStyle())
 
             // Search bar — tap fires callback
             HStack(spacing: 8) {

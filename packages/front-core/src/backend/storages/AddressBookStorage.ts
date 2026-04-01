@@ -111,6 +111,11 @@ export class AddressBookStorage {
     return await this.getCurrentNetworkEntries()
   }
 
+  public async findByTag(tag: string): Promise<AddressEntry | undefined> {
+    const entries = await this.getCurrentNetworkEntries()
+    return entries.find((entry) => entry.tag === tag)
+  }
+
   public async addEntry(entry: AddressEntry): Promise<void> {
     const networkEntries = await this.getCurrentNetworkEntries()
     await this.validateDuplicateEntry(entry)
@@ -240,6 +245,11 @@ export class AddressBookStorage {
       throw new Error("Duplicate entry - email")
     }
 
+    // Validate tag if provided
+    if (entry.tag && networkEntries.some((e) => e.tag === entry.tag)) {
+      throw new Error("Duplicate entry - tag")
+    }
+
     // Validate name
     await this.validateDuplicateName(entry.name)
   }
@@ -278,6 +288,11 @@ export class AddressBookStorage {
     // Validate email if provided, excluding the specified entry
     if (entry.email && networkEntries.some((e) => e.email === entry.email && e !== excludeEntry)) {
       throw new Error("Duplicate entry - email")
+    }
+
+    // Validate tag if provided, excluding the specified entry
+    if (entry.tag && networkEntries.some((e) => e.tag === entry.tag && e !== excludeEntry)) {
+      throw new Error("Duplicate entry - tag")
     }
 
     // Validate name, excluding the specified entry

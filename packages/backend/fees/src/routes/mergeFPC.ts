@@ -30,8 +30,12 @@ export function createMergeFPCRouter(service: MergeFPCService): Router {
         })
       }
 
-      const userIdHash = (request.userIdHash.startsWith("0x") ? request.userIdHash : `0x${request.userIdHash}`) as `0x${string}`
-      const tpkMHash = (request.tpkMHash.startsWith("0x") ? request.tpkMHash : `0x${request.tpkMHash}`) as `0x${string}`
+      const userIdHash = (
+        request.userIdHash.startsWith("0x") ? request.userIdHash : `0x${request.userIdHash}`
+      ) as `0x${string}`
+      const tpkMHash = (
+        request.tpkMHash.startsWith("0x") ? request.tpkMHash : `0x${request.tpkMHash}`
+      ) as `0x${string}`
 
       const result = await service.approveSponsor(
         userIdHash,
@@ -113,8 +117,8 @@ export function createMergeFPCRouter(service: MergeFPCService): Router {
         error.message === "User not enrolled"
           ? 404
           : error.message === "Invalid P256 signature"
-            ? 401
-            : 500
+          ? 401
+          : 500
 
       return res.status(statusCode).json({
         error: error.message,

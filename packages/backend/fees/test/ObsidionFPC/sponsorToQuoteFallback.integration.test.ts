@@ -17,7 +17,7 @@ import {
   getSponsoredFPCInstance,
   FPCPaymentType,
   QuoteFPCFeePaymentMethod,
-} from "@obsidion/sdk"  // eslint-disable-line @typescript-eslint/no-unused-vars
+} from "@obsidion/sdk" // eslint-disable-line @typescript-eslint/no-unused-vars
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
@@ -72,9 +72,8 @@ const TRANSFER_AMOUNT = 10000n
 
 // Deterministic test private key (same as fixture generator)
 const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
-  0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b, 0x2a, 0x84, 0x15,
-  0xc7, 0xda, 0x31, 0x29, 0x1a, 0x5e, 0x96, 0xbb, 0x7a, 0x56, 0x63, 0x9e, 0x17, 0x7d, 0x30,
-  0x1b, 0xeb,
+  0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b, 0x2a, 0x84, 0x15, 0xc7,
+  0xda, 0x31, 0x29, 0x1a, 0x5e, 0x96, 0xbb, 0x7a, 0x56, 0x63, 0x9e, 0x17, 0x7d, 0x30, 0x1b, 0xeb,
 ])
 
 const ANVIL_ACCOUNT = mnemonicToAccount(MNEMONIC, { addressIndex: 0 })
@@ -179,7 +178,11 @@ async function simulateAndApprove(opts: {
   expect(BigInt(approval.maxFee)).toBe(expectedMaxFee)
 
   // 5. Build fee payment method from approval
-  const paymentMethod = MergeFPCService.sponsorToPaymentMethod(approval, opts.fpcAddress, gasSettings)
+  const paymentMethod = MergeFPCService.sponsorToPaymentMethod(
+    approval,
+    opts.fpcAddress,
+    gasSettings,
+  )
 
   // simulate again with the payment method
   const simResult2 = await opts.interaction.simulate({
@@ -389,7 +392,12 @@ describe("Sponsor → Quote Fallback Integration", () => {
     })
 
     await feeJuiceContract.methods
-      .claim(fpcAddress, bridgeResult.claimAmount, bridgeResult.claimSecret, bridgeResult.messageLeafIndex)
+      .claim(
+        fpcAddress,
+        bridgeResult.claimAmount,
+        bridgeResult.claimSecret,
+        bridgeResult.messageLeafIndex,
+      )
       .send({ from: deployerAccount.getAddress() })
 
     const fpcBalance = await feeJuiceContract.methods
@@ -435,7 +443,13 @@ describe("Sponsor → Quote Fallback Integration", () => {
         .mint_to_private(deployerAccount.getAddress(), share)
         .send(deployOptions)
     }
-    console.log("Minted", INITIAL_TOKEN_BALANCE.toString(), "tokens to deployer in", Number(notes), "notes")
+    console.log(
+      "Minted",
+      INITIAL_TOKEN_BALANCE.toString(),
+      "tokens to deployer in",
+      Number(notes),
+      "notes",
+    )
   })
 
   describe("Sponsor flow", () => {
@@ -443,10 +457,7 @@ describe("Sponsor → Quote Fallback Integration", () => {
       const date = getUtcDateInt()
       const txIndex = 0
 
-      const interaction = tokenContract.methods.mint_to_private(
-        deployerAccount.getAddress(),
-        1n,
-      )
+      const interaction = tokenContract.methods.mint_to_private(deployerAccount.getAddress(), 1n)
 
       const { sendOptions, approval } = await simulateAndApprove({
         interaction,
@@ -474,10 +485,7 @@ describe("Sponsor → Quote Fallback Integration", () => {
       const date = getUtcDateInt()
       const txIndex = 1
 
-      const interaction = tokenContract.methods.mint_to_private(
-        deployerAccount.getAddress(),
-        1n,
-      )
+      const interaction = tokenContract.methods.mint_to_private(deployerAccount.getAddress(), 1n)
 
       const { sendOptions, approval } = await simulateAndApprove({
         interaction,

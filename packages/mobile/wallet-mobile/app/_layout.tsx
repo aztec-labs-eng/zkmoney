@@ -22,6 +22,7 @@ import { useAuthenticator } from "../src/hooks"
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
 import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
 import { EnrollmentProgressToast } from "../src/components/ui/EnrollmentProgressToast"
+import { IS_TEST_ACCOUNT } from "../src/config"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter)
@@ -119,6 +120,7 @@ export default function RootLayout() {
         contractServiceOptions={contractServiceOptions}
         useWindowDimensions={useWindowDimensions}
         useThemeSystem={useThemeSystem}
+        isTestAccount={IS_TEST_ACCOUNT}
       >
         <PXEInitializer>
           <Stack screenOptions={{ headerShown: false }}>

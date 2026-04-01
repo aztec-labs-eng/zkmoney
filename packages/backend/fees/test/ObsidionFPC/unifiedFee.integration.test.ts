@@ -373,13 +373,7 @@ describe("Unified /fee endpoint integration", () => {
       )
       const gasEstimate = billedGas?.computeFee(gasSettings.maxFeesPerGas).toBigInt()
 
-      const p256SigHex = signP256Approval(
-        p256PrivKey,
-        userIdHashHex,
-        tpkMHashHex,
-        date,
-        txIndex,
-      )
+      const p256SigHex = signP256Approval(p256PrivKey, userIdHashHex, tpkMHashHex, date, txIndex)
 
       const res = await request(app)
         .post("/fees/api/fpc/fee")
@@ -420,7 +414,12 @@ describe("Unified /fee endpoint integration", () => {
         fee: { paymentMethod },
       })
       expect(tx.receipt.txHash).toBeDefined()
-      console.log("Sponsor tx sent:", tx.receipt.txHash.toString(), "fee:", tx.receipt.transactionFee)
+      console.log(
+        "Sponsor tx sent:",
+        tx.receipt.txHash.toString(),
+        "fee:",
+        tx.receipt.transactionFee,
+      )
     })
   })
 
@@ -485,7 +484,12 @@ describe("Unified /fee endpoint integration", () => {
         fee: { paymentMethod },
       })
       expect(tx.receipt.txHash).toBeDefined()
-      console.log("Quote fallback tx sent:", tx.receipt.txHash.toString(), "fee:", tx.receipt.transactionFee)
+      console.log(
+        "Quote fallback tx sent:",
+        tx.receipt.txHash.toString(),
+        "fee:",
+        tx.receipt.transactionFee,
+      )
 
       // Verify that the recipient's balance has increased by TRANSFER_AMOUNT
       const balance = await tokenContract.methods

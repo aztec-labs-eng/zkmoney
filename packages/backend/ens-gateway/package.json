@@ -7,7 +7,10 @@
     "dev": "tsc --watch",
     "start": "tsx app.ts",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "local:fork-ens": "tsx scripts/local-ens-setup/setup-fork-ens.ts",
+    "local:ens": "tsx scripts/local-ens-setup/setup-local-ens.ts",
+    "local:test-resolve": "tsx scripts/local-ens-setup/test-resolve.ts"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
@@ -18,14 +21,17 @@
     "typescript": "5.7.3"
   },
   "dependencies": {
+    "@aztec/foundation": "4.1.0-rc.4",
+    "@ensdomains/ens-contracts": "^1.7.0",
     "@noble/curves": "^1.9.0",
     "@noble/hashes": "^1.4.0",
     "@obsidion/l1-bridge": "workspace:*",
+    "@scure/bip32": "^1.7.0",
+    "cbor-x": "^1.6.0",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "tsx": "^4.19.3",
-    "viem": "^2.21.0",
-    "@scure/bip32": "^1.7.0"
+    "viem": "^2.21.0"
   }
 }

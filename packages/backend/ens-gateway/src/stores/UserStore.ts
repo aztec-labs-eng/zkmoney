@@ -1,118 +1,208 @@
 /**
- * UserStore — JSON-backed storage for username → stealth key mapping.
+ * UserStore — JSON-backed storage for user registrations.
  *
- * Follows the PaylinkStore pattern (static class, lazy-loaded from disk).
+ * Unified store for both L2 tag resolution and L1 stealth deposits.
+ * Instance-based for testability. All mutations are serialized through a
+ * MutationQueue to prevent race conditions.
  */
 
-// TODO: Replace with DB
+import * as fs from "node:fs"
+import * as path from "node:path"
+import { MutationQueue } from "./MutationQueue.js"
 
-import * as fs from "fs"
-import * as path from "path"
+// ── Data model ────────────────────────────────────────────────────────────────
 
 export interface UserRecord {
-  /** Compressed secp256k1 spending public key (33 bytes, starts with 02 or 03) */
-  spendingPublicKey: `0x${string}`
-  /** Aztec L2 recipient address */
-  l2Address: `0x${string}`
-  /** HD extended private key (xpriv) for deterministic ephemeral key derivation */
-  viewingKeyNodeXpriv: string
-  /** Registration timestamp */
+  l2Address: string
+  grumpkinPublicKey: string
+  status: "active" | "retired"
+  successor?: string
+
+  /** Compressed secp256k1 spending public key — L1 stealth (optional) */
+  spendingPublicKey?: string
+  /** HD extended private key for ephemeral key derivation — L1 stealth (optional) */
+  viewingKeyNodeXpriv?: string
+
   registeredAt: number
 }
 
-class UserStore {
-  private static users: Map<string, UserRecord> = new Map()
-  private static dataDir = path.join(process.cwd(), "data")
-  private static dataFile = path.join(this.dataDir, "users.json")
-  private static initialized = false
+export interface OwnerRecord {
+  tag: string
+  previousTag?: string
+  grumpkinPublicKey: string
+  editCount: number
+  registeredAt: number
+}
 
-  private static saveToDisk() {
+interface Snapshot {
+  users: Record<string, UserRecord>
+  owners: Record<string, OwnerRecord>
+}
+
+// ── Store ─────────────────────────────────────────────────────────────────────
+
+export class UserStore {
+  /** tag → UserRecord */
+  private users: Map<string, UserRecord> = new Map()
+  /** l2Address → OwnerRecord */
+  private owners: Map<string, OwnerRecord> = new Map()
+
+  private readonly dataDir: string
+  private readonly snapshotPath: string
+  private readonly queue = new MutationQueue()
+
+  constructor(dataDir = "./data") {
+    this.dataDir = dataDir
+    this.snapshotPath = path.join(dataDir, "users-snapshot.json")
+  }
+
+  // ── Persistence ───────────────────────────────────────────────────────────
+
+  loadFromDisk(): void {
+    if (!fs.existsSync(this.snapshotPath)) {
+      return
+    }
+
+    try {
+      const raw: Snapshot = JSON.parse(
+        fs.readFileSync(this.snapshotPath, "utf8"),
+      )
+
+      for (const [tag, record] of Object.entries(raw.users)) {
+        this.users.set(tag, record)
+      }
+      for (const [l2Address, record] of Object.entries(raw.owners)) {
+        this.owners.set(l2Address, record)
+      }
+    } catch (error) {
+      console.error("Error loading user snapshot from disk:", error)
+    }
+  }
+
+  private saveToDisk(): void {
     if (!fs.existsSync(this.dataDir)) {
       fs.mkdirSync(this.dataDir, { recursive: true })
     }
 
-    const data: Record<string, UserRecord> = {}
-    for (const [username, record] of this.users.entries()) {
-      data[username] = record
+    const snapshot: Snapshot = {
+      users: Object.fromEntries(this.users),
+      owners: Object.fromEntries(this.owners),
     }
 
-    fs.writeFileSync(this.dataFile, JSON.stringify(data, null, 2))
-    console.log("User data saved to disk")
+    const tmpPath = path.join(this.dataDir, "users-snapshot.tmp")
+    fs.writeFileSync(tmpPath, JSON.stringify(snapshot, null, 2))
+    fs.renameSync(tmpPath, this.snapshotPath)
   }
 
-  private static loadFromDisk() {
-    try {
-      if (!fs.existsSync(this.dataDir)) {
-        fs.mkdirSync(this.dataDir, { recursive: true })
-        this.initialized = true
-        return
-      }
+  // ── Reads (no queue needed) ───────────────────────────────────────────────
 
-      if (fs.existsSync(this.dataFile)) {
-        const fileData = JSON.parse(fs.readFileSync(this.dataFile, "utf8"))
-        for (const [username, record] of Object.entries(fileData)) {
-          this.users.set(username, record as UserRecord)
-        }
-        console.log(`Loaded ${this.users.size} users from disk`)
-      }
-
-      this.initialized = true
-    } catch (error) {
-      console.error("Error loading user data from disk:", error)
-      this.initialized = true
-    }
+  getByTag(tag: string): UserRecord | undefined {
+    return this.users.get(tag)
   }
 
-  private static ensureInitialized() {
-    if (!this.initialized) {
-      this.loadFromDisk()
-    }
+  getByOwner(l2Address: string): OwnerRecord | undefined {
+    return this.owners.get(l2Address)
   }
 
-  static register(
-    username: string,
-    spendingPublicKey: `0x${string}`,
-    l2Address: `0x${string}`,
-    viewingKeyNodeXpriv: string,
-  ): void {
-    this.ensureInitialized()
-
-    if (this.users.has(username)) {
-      throw new Error(`Username "${username}" is already taken`)
-    }
-
-    this.users.set(username, {
-      spendingPublicKey,
-      l2Address,
-      viewingKeyNodeXpriv,
-      registeredAt: Date.now(),
-    })
-
-    this.saveToDisk()
-    console.log(`Registered user: ${username}`)
+  hasTag(tag: string): boolean {
+    return this.users.has(tag)
   }
 
-  static getUser(username: string): UserRecord | null {
-    this.ensureInitialized()
-    return this.users.get(username) ?? null
+  hasOwner(l2Address: string): boolean {
+    return this.owners.has(l2Address)
   }
 
-  static hasUser(username: string): boolean {
-    this.ensureInitialized()
-    return this.users.has(username)
-  }
-
-  static getCount(): number {
-    this.ensureInitialized()
+  getCount(): number {
     return this.users.size
   }
 
-  static clearAll(): void {
+  clearAll(): void {
     this.users.clear()
-    this.initialized = false
-    if (fs.existsSync(this.dataFile)) {
-      fs.unlinkSync(this.dataFile)
+    this.owners.clear()
+    if (fs.existsSync(this.snapshotPath)) {
+      fs.unlinkSync(this.snapshotPath)
     }
+  }
+
+  // ── Mutations (serialized via queue) ──────────────────────────────────────
+
+  register(
+    tag: string,
+    l2Address: string,
+    grumpkinPublicKey: string,
+    opts?: {
+      spendingPublicKey?: string
+      viewingKeyNodeXpriv?: string
+    },
+  ): Promise<void> {
+    return this.queue.enqueue(async () => {
+      if (this.owners.has(l2Address)) {
+        throw new Error("account already has a tag")
+      }
+
+      if (this.users.has(tag)) {
+        throw new Error("tag already taken")
+      }
+
+      this.users.set(tag, {
+        l2Address,
+        grumpkinPublicKey,
+        status: "active",
+        spendingPublicKey: opts?.spendingPublicKey,
+        viewingKeyNodeXpriv: opts?.viewingKeyNodeXpriv,
+        registeredAt: Date.now(),
+      })
+
+      this.owners.set(l2Address, {
+        tag,
+        grumpkinPublicKey,
+        editCount: 0,
+        registeredAt: Date.now(),
+      })
+
+      this.saveToDisk()
+    })
+  }
+
+  updateTag(
+    oldTag: string,
+    newTag: string,
+    l2Address: string,
+  ): Promise<void> {
+    return this.queue.enqueue(async () => {
+      const owner = this.owners.get(l2Address)
+      if (!owner || owner.tag !== oldTag) {
+        throw new Error("tag does not belong to this account")
+      }
+
+      if (owner.editCount >= 1) {
+        throw new Error("edit limit reached")
+      }
+
+      if (this.users.has(newTag)) {
+        throw new Error("tag already taken")
+      }
+
+      // Retire old tag
+      const oldRecord = this.users.get(oldTag)!
+      oldRecord.status = "retired"
+      oldRecord.successor = newTag
+
+      // Create new tag
+      this.users.set(newTag, {
+        l2Address,
+        grumpkinPublicKey: owner.grumpkinPublicKey,
+        status: "active",
+        registeredAt: Date.now(),
+      })
+
+      // Update owner
+      owner.tag = newTag
+      owner.previousTag = oldTag
+      owner.editCount += 1
+
+      this.saveToDisk()
+    })
   }
 }
 

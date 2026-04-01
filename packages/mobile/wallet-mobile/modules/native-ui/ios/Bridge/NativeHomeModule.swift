@@ -5,7 +5,7 @@ public class NativeHomeModule: Module {
         Name("NativeHome")
 
         View(NativeHomeExpoView.self) {
-            Events("onSearchTap", "onScanTap", "onNotificationTap", "onAddFundsTap", "onSendFundsTap", "onCardTap")
+            Events("onSearchTap", "onScanTap", "onNotificationTap", "onProfileTap", "onAddFundsTap", "onSendFundsTap", "onCardTap")
 
             Prop("cards") { (view, cards: [[String: Any]]?) in
                 guard let cards = cards else { return }
@@ -21,7 +21,8 @@ public class NativeHomeModule: Module {
                     let hasImage = dict["hasImage"] as? Bool
                     let titleSize = dict["titleSize"] as? Int
                     let imageName = dict["imageName"] as? String
-                    return CardData(id: id, label: label, title: title, description: description, step: step, totalSteps: totalSteps, hasImage: hasImage, titleSize: titleSize, imageName: imageName)
+                    let hasGradientBackground = dict["hasGradientBackground"] as? Bool
+                    return CardData(id: id, label: label, title: title, description: description, step: step, totalSteps: totalSteps, hasImage: hasImage, titleSize: titleSize, imageName: imageName, hasGradientBackground: hasGradientBackground)
                 }
                 DispatchQueue.main.async {
                     view.viewModel.cards = decoded

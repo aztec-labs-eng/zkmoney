@@ -219,6 +219,10 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     setObsidionAccount(undefined)
   }
 
+  const getSecretKey = async (): Promise<Fr | undefined> => {
+    return authService?.getSecretKey()
+  }
+
   return {
     showUnlockModal,
     accountExists,
@@ -227,5 +231,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     createAccount,
     removeAccount,
     switchAccount,
+    getSecretKey,
   }
 }

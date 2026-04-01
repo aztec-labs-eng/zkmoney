@@ -772,6 +772,13 @@
         "sandbox": ""
       },
       "artifactHash": "0x1f4d3fccdbdbbd415c712d2e1262911c3bcd19c189ada035972db152c0219574"
+    },
+    "obsidionFPC": {
+      "address": {
+        "testnet": "0x15669929d9d0b814cab186bd29da90f1fe05ccd96dc7391712f87d1454f95d22",
+        "mainnet": ""
+      },
+      "artifactHash": "0x136baa75c4796d2197128d0c37d28b70ceb43458d701fdb7715e8525313adc00"
     }
   }
 }
