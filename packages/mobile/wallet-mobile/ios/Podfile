@@ -246,8 +246,16 @@ target 'walletmobile' do
     end
     
     # Fix fmt consteval errors with Xcode 26.4+ clang
-    # Patch applied manually to ios/Pods/fmt/include/fmt/base.h after pod install
-    # See troubleshooting in maestro/MAESTRO.md
+    fmt_base = File.join(installer.sandbox.root, 'fmt', 'include', 'fmt', 'base.h')
+    if File.exist?(fmt_base)
+      content = File.read(fmt_base)
+      original = '#if !defined(__cpp_lib_is_constant_evaluated)'
+      patched  = '#if 1  // Patched by Podfile: force FMT_USE_CONSTEVAL=0 (Xcode 26.4 compat)'
+      if content.include?(original)
+        File.write(fmt_base, content.sub(original, patched))
+        puts "✅ Patched fmt FMT_USE_CONSTEVAL=0"
+      end
+    end
 
     # Set deployment target and Swift version for all pods
     installer.pods_project.targets.each do |target|

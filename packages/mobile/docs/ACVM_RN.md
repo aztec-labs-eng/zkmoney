@@ -183,3 +183,84 @@ Requires:
   ```
 - Optional: `sccache` for faster rebuilds
 
+---
+
+## Version Bump / Migration Guide
+
+When upgrading to a new Aztec SDK version, follow these steps.
+
+### 1. Resolve the exact Noir commit
+
+See [BBJS.md § Resolve the exact Noir commit](./BBJS.md#1-resolve-the-exact-noir-commit) for
+the full process. **Always use the exact submodule commit hash, never a Noir git tag** — the tag
+and the submodule can point to different commits with incompatible serialization formats.
+
+### 2. Update `Cargo.toml`
+
+**File:** `native/rust/Cargo.toml`
+
+Update all noir git dependencies to the **commit hash** from step 1:
+
+```toml
+[package]
+version = "<TARGET_VERSION>"
+
+[dependencies]
+acvm = { git = "...", rev = "<NOIR_COMMIT_HASH>", ... }
+acir = { git = "...", rev = "<NOIR_COMMIT_HASH>", ... }
+blackbox_solver = { git = "...", rev = "<NOIR_COMMIT_HASH>", ... }
+bn254_blackbox_solver = { git = "...", rev = "<NOIR_COMMIT_HASH>", ... }
+brillig = { git = "...", rev = "<NOIR_COMMIT_HASH>", ... }
+brillig_vm = { git = "...", rev = "<NOIR_COMMIT_HASH>", ... }
+acir_field = { git = "...", rev = "<NOIR_COMMIT_HASH>", ... }
+```
+
+### 3. Pin transitive dependencies if needed
+
+Check noir's `Cargo.lock` at the target commit and pin only what breaks. See
+[BBJS.md § Pin transitive dependencies](./BBJS.md#3-pin-transitive-dependencies-if-needed).
+Typically only `keccak` needs pinning.
+
+### 4. Regenerate `Cargo.lock`
+
+```bash
+cd native/rust
+rm Cargo.lock
+cargo generate-lockfile
+cargo check
+```
+
+### 5. Check for Rust API changes
+
+Common breaking changes between Noir versions:
+
+- `Bn254BlackBoxSolver` — constructor signature (unit struct vs tuple struct with `bool`)
+- `ACVM::new()` — parameter order/types
+- `ACVMStatus` — variant changes
+- `ForeignCallResult` — field renames or type changes
+- `BlackBoxFunctionSolver` trait — method signature changes
+
+Run `cargo check` and fix compilation errors in `src/lib.rs`.
+
+### 6. Rebuild
+
+```bash
+pnpm build:native   # builds ios_sim + ios + creates XCFramework
+```
+
+### 7. Verify
+
+- `cargo check` passes
+- XCFramework created successfully
+- Protocol circuit execution works (no foreign calls)
+- User circuit execution works (with oracle/foreign call loop)
+
+### Version Map (current)
+
+| Component      | Version                                    | Notes                          |
+| -------------- | ------------------------------------------ | ------------------------------ |
+| Aztec SDK      | v4.1.0-rc.4                                | Tag in aztec-packages          |
+| Noir commit    | `2db78f8894936db05c53430f364360ac9cc5c61f`  | Submodule at rc.4, NOT the tag |
+| Noir label     | 1.0.0-beta.18                              | Informational only             |
+| acvmrn crate   | 4.1.0-rc.4                                 | Follows SDK version            |
+

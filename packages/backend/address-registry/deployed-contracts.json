@@ -775,7 +775,7 @@
     },
     "obsidionFPC": {
       "address": {
-        "testnet": "0x15669929d9d0b814cab186bd29da90f1fe05ccd96dc7391712f87d1454f95d22",
+        "testnet": "0x1c159e671f74b6b6ddeddf8450791d100f33a67b032d3fd81da0d247db13bc7c",
         "mainnet": ""
       },
       "artifactHash": "0x136baa75c4796d2197128d0c37d28b70ceb43458d701fdb7715e8525313adc00"
