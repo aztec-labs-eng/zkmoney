@@ -23,7 +23,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { poseidon2Hash, poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { poseidon2HashPacked } from "./appAttestCrypto"
 import { sha256 } from "@noble/hashes/sha2"
 
@@ -48,6 +48,7 @@ import {
   buildCircuitInputs,
   getPublicKeyCoordinates,
 } from "./appAttestUtils"
+import { Fieldable } from "@aztec/foundation/serialize"
 
 export class AppAttestService {
   private schnorr = new Schnorr()
@@ -119,7 +120,10 @@ export class AppAttestService {
       const proofResult = await generateProof(inputs, circuitId, vk)
       await clearCircuit(circuitId)
 
-      console.log(`Proof generated: ${proofResult.proof.length} proof fields, ${proofResult.publicInputs.length} public inputs`)
+      // // Verify public outputs match the Grumpkin key we embedded
+      const grumpkinPkXFr = Fr.fromBuffer(Buffer.from(grumpkinPkX))
+      const grumpkinPkYFr = Fr.fromBuffer(Buffer.from(grumpkinPkY))
+
       // 11. Compute userIdHash = SHA256(P256 uncompressed pubkey from credential cert)
       const credentialDer = attestation.attStmt.x5c[0]!
       const [credPkX, credPkY] = getPublicKeyCoordinates(credentialDer)
@@ -131,9 +135,25 @@ export class AppAttestService {
       const userIdHash = Fr.fromBufferReduce(Buffer.from(userIdDigest))
 
       console.log("User ID hash computed")
-      // 12. Cache enrollment data
-      const grumpkinPkXFr = Fr.fromBuffer(Buffer.from(grumpkinPkX))
-      const grumpkinPkYFr = Fr.fromBuffer(Buffer.from(grumpkinPkY))
+
+      // Compute VKey hash (Poseidon2 of 115 vkey fields — must match FPC constructor arg)
+      const { getAppAttestVkey } = await import("./appAttestCircuit")
+      const vkeyFields = getAppAttestVkey() as unknown as Fieldable[]
+      const vkeyHashFr = await poseidon2Hash(vkeyFields)
+
+      // // Dump enrollment data for fixture extraction
+      // console.log("=== ENROLLMENT_FIXTURE_START ===")
+      // console.log(
+      //   JSON.stringify({
+      //     grumpkinPrivKey: grumpkinPrivKey.toBuffer().toString("hex"),
+      //     grumpkinPkX: grumpkinPkXFr.toString(),
+      //     grumpkinPkY: grumpkinPkYFr.toString(),
+      //     userIdHash: userIdHash.toString(),
+      //     vkeyHash: vkeyHashFr.toString(),
+      //     vkey: vkeyFields.map((f) => f.toString()),
+      //   }),
+      // )
+      // console.log("=== ENROLLMENT_FIXTURE_END ===")
 
       console.log("Caching enrollment data")
       const data: AppAttestEnrollment = {
@@ -143,6 +163,7 @@ export class AppAttestService {
         grumpkinPkY: grumpkinPkYFr.toString(),
         userIdHash: userIdHash.toString(),
         certChainVkey: [vk],
+        vkeyHash: vkeyHashFr.toString(),
       }
 
       await AppAttestStorage.get().saveEnrollment(data)

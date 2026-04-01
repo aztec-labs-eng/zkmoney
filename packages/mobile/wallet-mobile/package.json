@@ -67,6 +67,7 @@
     "expo-status-bar": "~3.0.9",
     "expo-updates": "~29.0.16",
     "expo-web-browser": "~15.0.10",
+    "msgpackr": "^1.11.8",
     "os-browserify": "^0.3.0",
     "pako": "^2.1.0",
     "path": "^0.12.7",

@@ -3652,8 +3652,8 @@ SPEC CHECKSUMS:
   EXManifests: 83ef0844fcf06d6099b12a7bdbd7d36fc0e1dd16
   Expo: 8f20e31bd2c5a25e60261e248287cfecbcadc1c6
   expo-dev-client: 12ef7d5b14d93e309922acea78dcd851db583a87
-  expo-dev-launcher: b33e356b7a9bf3664d34cfb92c2a6c00edca2443
-  expo-dev-menu: 2ca69fe1530acf65adb39ba7cf49562719ea68c8
+  expo-dev-launcher: 6614a8bd02e8cccc13fdf157dbe73da2d2842c08
+  expo-dev-menu: 9460c3bd880977cb9907c00336650552b6e651fd
   expo-dev-menu-interface: 600df12ea01efecdd822daaf13cc0ac091775533
   ExpoAsset: d999f3bbd998a750f3b74cb913229848901b926b
   ExpoClipboard: 50fa3332136758be7ca2ea912bae585f74bb93c3
@@ -3761,6 +3761,6 @@ SPEC CHECKSUMS:
   SocketRocket: d4aabe649be1e368d1318fdf28a022d714d65748
   Yoga: 728df40394d49f3f471688747cf558158b3a3bd1
 
-PODFILE CHECKSUM: c05266f7c8203eb8e661de53367ec803534d1049
+PODFILE CHECKSUM: 7f2407eb4c436d599f2d1c3016cd8a53b84917c2
 
 COCOAPODS: 1.16.2

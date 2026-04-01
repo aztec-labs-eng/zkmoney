@@ -20,6 +20,9 @@ import { getAppAttestVkey } from "../backend/appAttestCircuit"
 import type { PackagedCircuit } from "../../modules/noir-prover"
 import { Fieldable } from "@aztec/foundation/serialize"
 
+// // @ts-ignore — Metro JSON import for bypass testing
+// import fixtureBypassData from "../backend/fixtureBypass.json"
+
 interface SponsorZkContextValue {
   service: SponsorZkService
   state: SponsorZkState
@@ -67,9 +70,6 @@ export function SponsorZkProvider({ children }: { children: React.ReactNode }) {
               return null
             }
 
-            // Get master tagging public key from PXE
-            const pubKeys = await obsidionWallet.pxe.getRegisteredAccounts()
-
             // The on-chain contract computes tpkMHash = Poseidon2([tpkM.x, tpkM.y], 2)
             // We need to get tpkM from the complete address public keys
             // For now, use the complete address to derive keys
@@ -80,7 +80,6 @@ export function SponsorZkProvider({ children }: { children: React.ReactNode }) {
               tpkM.y as unknown as Fieldable,
             ])
 
-            // Load cached cert chain proof/vkey as Fr[]
             const certChainVkey = getAppAttestVkey()
             // TODO: Load cached certChainProof (500 Fields) from AsyncStorage
             // For now, this is a placeholder — the proof needs to be parsed from
@@ -91,9 +90,15 @@ export function SponsorZkProvider({ children }: { children: React.ReactNode }) {
               return null
             }
 
+            // Compute maxFee with buffer (FPC needs a reasonable fee limit)
+            const baseFeeLimit = gasSettings.getFeeLimit().toBigInt()
+            const maxFee = baseFeeLimit > 0n ? baseFeeLimit * 200n : undefined
+            console.log(`[SponsorZk] gasSettings feeLimit=${baseFeeLimit}, maxFee=${maxFee}`)
+
             return await service.createFeePaymentMethod({
               fpcAddress,
               gasSettings,
+              maxFee,
               tpkMHash: tpkMHash as unknown as Fr,
               certChainVkey,
               certChainProof: cachedProofData,

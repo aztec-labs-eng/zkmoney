@@ -14,7 +14,13 @@ import {
   NO_WAIT,
 } from "@aztec/aztec.js/contracts"
 import { Account } from "@aztec/aztec.js/account"
-import { ExecutionPayload, TxExecutionRequest, TxReceipt, TxHash, TxProfileResult } from "@aztec/stdlib/tx"
+import {
+  ExecutionPayload,
+  TxExecutionRequest,
+  TxReceipt,
+  TxHash,
+  TxProfileResult,
+} from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
 import { FieldsOf } from "@aztec/foundation/types"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
@@ -219,6 +225,19 @@ export class ServiceBase extends EventEmitter {
             throw new Error("sendOptions must be provided to sendAndWait")
           }
 
+          // TODO: add simulation and gas estimation
+
+          // //simulate first to check if the transaction is valid
+          // try {
+          //   const sim = await init.interaction.simulate({
+          //     ...options.sendOptions,
+          //   })
+          //   console.log("sim: ", sim)
+          // } catch (error: any) {
+          //   console.log("[ServiceBase] SimulationError:", error?.message ?? error)
+          //   throw error
+          // }
+
           // Send with NO_WAIT to get txHash immediately
           const { txHash } = await init.interaction.send({
             ...options.sendOptions,
@@ -357,7 +376,10 @@ export class ServiceBase extends EventEmitter {
    * @param txRequest - The transaction execution request to profile
    * @param label - Optional label for the profile output
    */
-  protected async profileTxRequest(txRequest: TxExecutionRequest, label?: string): Promise<{ method: string; gateCount: number }[]> {
+  protected async profileTxRequest(
+    txRequest: TxExecutionRequest,
+    label?: string,
+  ): Promise<{ method: string; gateCount: number }[]> {
     const result = await this.wallet.pxe.profileTx(txRequest, {
       profileMode: "gates",
       skipProofGeneration: true,
@@ -411,7 +433,10 @@ export class ServiceBase extends EventEmitter {
 
           // Profile if requested
           if (options?.profile) {
-            this._lastProfileSteps = await this.profileTxRequest(init.txRequest, options.profileLabel)
+            this._lastProfileSteps = await this.profileTxRequest(
+              init.txRequest,
+              options.profileLabel,
+            )
           }
 
           // Prove the transaction

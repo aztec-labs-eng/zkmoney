@@ -2,26 +2,73 @@ import React, { useCallback, useEffect, useState } from "react"
 import { View, Text, StyleSheet, Alert, TouchableOpacity, ScrollView } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
+import { useAztecContext } from "@obsidion/front-core"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { computeFeePayerBalanceStorageSlot } from "@aztec/protocol-contracts/fee-juice"
+
 import { useSponsorZk } from "../../src/contexts/SponsorZkContext"
 import { AppAttestStorage } from "../../src/backend/AppAttestStorage"
+import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import {
   getAppAttestCircuitManifest,
   getAppAttestVkBase64,
+  getAppAttestVkey,
 } from "../../src/backend/appAttestCircuit"
+import { Fieldable } from "@aztec/foundation/serialize"
+
+const OBSIDION_FPC_ADDRESS = "0x1c159e671f74b6b6ddeddf8450791d100f33a67b032d3fd81da0d247db13bc7c"
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets()
   const { state, isEnrolling, enroll, reset } = useSponsorZk()
+  const { obsidionWallet } = useAztecContext()
   const [proofFieldCount, setProofFieldCount] = useState<number | null>(null)
+  const [fpcBalance, setFpcBalance] = useState<string | null>(null)
+  const [balanceLoading, setBalanceLoading] = useState(false)
+  const [vkeyHash, setVkeyHash] = useState<string | null>(null)
 
   const refreshStatus = useCallback(async () => {
-    const fields = await AppAttestStorage.get().getCachedProofFields()
+    const storage = AppAttestStorage.get()
+    const fields = await storage.getCachedProofFields()
     setProofFieldCount(fields ? fields.length : null)
+    const enrollment = await storage.getEnrollment()
+    if (enrollment?.vkeyHash) {
+      setVkeyHash(enrollment.vkeyHash)
+    } else {
+      // Fallback: compute from bundled vkey (for enrollments before vkeyHash was stored)
+      const hash = await poseidon2Hash(getAppAttestVkey() as unknown as Fieldable[])
+      const hashStr = (hash as any).toString()
+      setVkeyHash(hashStr)
+      console.log(`[Settings] VKey hash (computed): ${hashStr}`)
+    }
   }, [])
+
+  const fetchFpcBalance = useCallback(async () => {
+    if (!obsidionWallet) return
+    setBalanceLoading(true)
+    try {
+      const fpcAddress = AztecAddress.fromString(OBSIDION_FPC_ADDRESS)
+      const protocolAddresses = await obsidionWallet.node.getProtocolContractAddresses()
+      const storageSlot = await computeFeePayerBalanceStorageSlot(fpcAddress)
+      const balance = await obsidionWallet.node.getPublicStorageAt(
+        "latest",
+        protocolAddresses.feeJuice,
+        storageSlot,
+      )
+      console.log("[Settings] FPC balance:", balance.toBigInt().toString())
+      setFpcBalance(balance.toBigInt().toString())
+    } catch (e) {
+      console.warn("[Settings] Failed to fetch FPC balance:", e)
+      setFpcBalance("error")
+    } finally {
+      setBalanceLoading(false)
+    }
+  }, [obsidionWallet])
 
   useEffect(() => {
     refreshStatus()
-  }, [state, refreshStatus])
+    fetchFpcBalance()
+  }, [state, refreshStatus, fetchFpcBalance])
 
   const handleClear = useCallback(() => {
     Alert.alert(
@@ -72,6 +119,40 @@ export default function SettingsScreen() {
           />
           <View style={styles.divider} />
           <StatusRow label="State" value={state} color="#9ca3af" />
+          <View style={styles.divider} />
+          <StatusRow
+            label="VKey Hash"
+            value={vkeyHash ? `${vkeyHash.slice(0, 10)}...${vkeyHash.slice(-6)}` : "Computing..."}
+            color="#9ca3af"
+          />
+        </View>
+
+        <Text style={styles.sectionTitle}>ObsidionFPC Contract</Text>
+
+        <View style={styles.card}>
+          <StatusRow
+            label="Address"
+            value={`${OBSIDION_FPC_ADDRESS.slice(0, 8)}...${OBSIDION_FPC_ADDRESS.slice(-6)}`}
+            color="#9ca3af"
+          />
+          <View style={styles.divider} />
+          <View style={styles.statusRow}>
+            <Text style={styles.statusLabel}>Fee Juice Balance</Text>
+            <TouchableOpacity onPress={fetchFpcBalance} disabled={balanceLoading}>
+              <Text
+                style={[
+                  styles.statusValue,
+                  { color: fpcBalance && fpcBalance !== "error" ? "#34d399" : "#9ca3af" },
+                ]}
+              >
+                {balanceLoading
+                  ? "Loading..."
+                  : fpcBalance === "error"
+                    ? "Error"
+                    : (fpcBalance ?? "—")}
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         <View style={styles.buttonGroup}>

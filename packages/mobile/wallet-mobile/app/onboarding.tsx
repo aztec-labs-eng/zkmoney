@@ -4,12 +4,15 @@ import { useRouter } from "expo-router"
 import { useAccountContext } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { NativeOnboardingView } from "../modules/native-ui"
+import { useSponsorZk } from "../src/contexts/SponsorZkContext"
+import { getAppAttestCircuitManifest, getAppAttestVkBase64 } from "@/backend/appAttestCircuit"
 
 const STEPS = ["splash", "page1", "page2", "page3", "login", "createAccount", "claimTag"] as const
 
 export default function OnboardingScreen() {
   const router = useRouter()
   const { createAccount, setObsidionAccount } = useAccountContext()
+  const { enroll: enrollSponsorZk } = useSponsorZk()
   const [stepIndex, setStepIndex] = useState(0)
   const [isCreating, setIsCreating] = useState(false)
   const [creationStatus, setCreationStatus] = useState("")
@@ -35,9 +38,28 @@ export default function OnboardingScreen() {
     setCreationError("")
     setCreationStatus("Creating account...")
     try {
-      const account = await createAccount(false, AUTH_TYPE.WEB_AUTHN, setCreationStatus, "Mobile Account")
+      const account = await createAccount(
+        false,
+        AUTH_TYPE.WEB_AUTHN,
+        setCreationStatus,
+        "Mobile Account",
+      )
       if (account) {
         setObsidionAccount(account)
+
+        // Fire-and-forget: start App Attest enrollment + cert chain proof in background.
+        // The proof generates on a native background thread. User can use the wallet
+        // immediately — transactions will use sponsor ZK once enrollment completes.
+        try {
+          console.log("Starting App Attest enrollment")
+          const circuitManifest = getAppAttestCircuitManifest()
+          const vk = getAppAttestVkBase64()
+          enrollSponsorZk(circuitManifest, vk)
+          console.log("App Attest enrollment started")
+        } catch (err) {
+          console.warn("[onboarding] error:", err)
+        }
+
         // Advance to claim tag
         const claimIdx = STEPS.indexOf("claimTag")
         setStepIndex(claimIdx)

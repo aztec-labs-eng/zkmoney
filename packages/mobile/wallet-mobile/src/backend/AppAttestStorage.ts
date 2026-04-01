@@ -24,6 +24,7 @@ export interface AppAttestEnrollment {
   grumpkinPkY: string // hex Fr
   userIdHash: string // hex Fr
   certChainVkey: string[] // hex Fr[]
+  vkeyHash: string // hex Fr — Poseidon2 hash of vkey fields, must match FPC constructor arg
 }
 
 export class AppAttestStorage {
@@ -97,7 +98,8 @@ export class AppAttestStorage {
   }
 
   async setCachedProofFields(hexFields: string[]): Promise<void> {
-    await this.storage.setItem(KEY_PROOF_CACHE, JSON.stringify(hexFields))
+    const json = JSON.stringify(hexFields)
+    await this.storage.setItem(KEY_PROOF_CACHE, json)
   }
 
   // ============================================================================

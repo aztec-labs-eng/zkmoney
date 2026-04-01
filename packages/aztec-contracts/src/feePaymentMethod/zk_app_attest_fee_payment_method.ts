@@ -44,8 +44,14 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
   ) {}
 
   async getExecutionPayload(): Promise<ExecutionPayload> {
-    const feeLimit =
-      this.maxFee !== undefined ? new Fr(this.maxFee) : this.gasSettings.getFeeLimit()
+    let feeLimit: Fr
+    if (this.maxFee !== undefined) {
+      // Convert bigint to hex string for reliable Fr construction (Hermes bigint compat)
+      const hexStr = "0x" + this.maxFee.toString(16)
+      feeLimit = Fr.fromHexString(hexStr)
+    } else {
+      feeLimit = this.gasSettings.getFeeLimit()
+    }
     const nonce = Fr.random()
 
     const selector = await FunctionSelector.fromSignature(
