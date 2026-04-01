@@ -5,7 +5,7 @@
 
 import React, { useState, useEffect } from "react"
 import { View, Text, StyleSheet, Animated } from "react-native"
-import { useSponsorZk } from "../../contexts/SponsorZkContext"
+import { useEnrollment } from "../../contexts/EnrollmentContext"
 import type { EnrollmentStage } from "../../backend/SponsorZkService"
 
 const STAGE_LABELS: Record<EnrollmentStage, string> = {
@@ -19,7 +19,7 @@ const STAGE_LABELS: Record<EnrollmentStage, string> = {
 }
 
 export const EnrollmentProgressToast = () => {
-  const { isEnrolling, progress } = useSponsorZk()
+  const { isEnrolling, progress } = useEnrollment()
   const [isVisible, setIsVisible] = useState(false)
   const [fadeAnim] = useState(new Animated.Value(0))
   const [spinAnim] = useState(new Animated.Value(0))

@@ -151,9 +151,16 @@ export class ObsidionFPCService {
   ): Promise<QuoteResponse> {
     const { rateNum, rateDen } = await this.priceProvider.getRate()
 
-    // Compute token payment: ceil(fjAmount * rateNum * (10000 + feeBips) / (rateDen * 10000))
+    // Fee juice has 18 decimals, accepted asset (USDC) has 6 decimals.
+    // Scale down by 10^(18-6) = 10^12 to convert fee juice units to token units.
+    // TODO: fetch token decimals dynamically instead of hardcoding
+    const ACCEPTED_ASSET_DECIMALS = 6n
+    const FEE_JUICE_DECIMALS = 18n
+    const decimalScaling = 10n ** (FEE_JUICE_DECIMALS - ACCEPTED_ASSET_DECIMALS)
+
+    // Compute token payment: ceil(fjAmount * rateNum * (10000 + feeBips) / (rateDen * 10000 * decimalScaling))
     const numerator = fjAmount * rateNum * BigInt(10000 + this.feeBips)
-    const denominator = rateDen * 10000n
+    const denominator = rateDen * 10000n * decimalScaling
     const aaPaymentAmount = (numerator + denominator - 1n) / denominator
 
     const validUntil = BigInt(Math.floor(Date.now() / 1000)) + BigInt(this.validitySeconds)

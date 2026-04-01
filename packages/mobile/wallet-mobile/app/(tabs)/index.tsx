@@ -20,7 +20,7 @@ import {
   type CardData,
 } from "../../modules/native-ui"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
-import { useSponsorZk } from "../../src/contexts/SponsorZkContext"
+import { useEnrollment } from "../../src/contexts/EnrollmentContext"
 import {
   getAppAttestCircuitManifest,
   getAppAttestVkBase64,
@@ -51,7 +51,7 @@ function HomeWithAccount() {
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions } = useTransactions(obsidionAccount)
   const { setSheetVisible, setTabBarHidden } = useBottomSheet()
-  const { enroll: enrollSponsorZk, isEnrolled, isEnrolling, error: sponsorZkError } = useSponsorZk()
+  const { enroll: enrollSponsorZk, isEnrolled, isEnrolling, error: sponsorZkError } = useEnrollment()
 
   const handleEnrollSponsorZk = useCallback(() => {
     try {

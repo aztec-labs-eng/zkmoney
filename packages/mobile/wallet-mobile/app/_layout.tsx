@@ -19,7 +19,8 @@ import { createLogger } from "@aztec/foundation/log"
 
 import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/backend"
 import { useAuthenticator } from "../src/hooks"
-import { SponsorZkProvider } from "../src/contexts/SponsorZkContext"
+import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
+import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
 import { EnrollmentProgressToast } from "../src/components/ui/EnrollmentProgressToast"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
@@ -96,10 +97,12 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       useAuthenticator={useAuthenticator}
       assetOptions={{ initialTokensToLoad: ["USDC"] }}
     >
-      <SponsorZkProvider>
-        {children}
-        <EnrollmentProgressToast />
-      </SponsorZkProvider>
+      <EnrollmentProvider>
+        <FeeServiceProvider>
+          {children}
+          <EnrollmentProgressToast />
+        </FeeServiceProvider>
+      </EnrollmentProvider>
     </ObsidionAppProvider>
   )
 }

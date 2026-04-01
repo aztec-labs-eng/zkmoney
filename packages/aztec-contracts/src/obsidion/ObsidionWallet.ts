@@ -33,6 +33,7 @@ import {
   PublicFeePaymentMethod,
 } from "../feePaymentMethod/index.js"
 import { Visibility } from "../utils/enums.js"
+import { ClientFeeService } from "../services/ClientFeeService.js"
 
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
@@ -56,9 +57,20 @@ export interface FeePaymentOptions {
  */
 export class ObsidionWallet extends BaseWallet {
   protected accounts: Map<string, Account> = new Map()
+  private feeService: ClientFeeService | null = null
 
   constructor(public pxe: PXE, public node: AztecNode) {
     super(pxe, node)
+  }
+
+  /**
+   * Set the fee service that decides which fee payment method to use.
+   * When set, getDefaultSendOptions delegates to the FeeService
+   * (SponsorZk default, Quote fallback) before falling through to
+   * the default SPONSOR_FPC path.
+   */
+  setFeeService(service: ClientFeeService | null): void {
+    this.feeService = service
   }
 
   static async create(
@@ -198,15 +210,45 @@ export class ObsidionWallet extends BaseWallet {
     const gas = options?.gasSettings || (await this.getGasSettings())
 
     const paymentType = options?.fpcPaymentType ?? FPCPaymentType.SPONSOR_FPC
+    console.log(
+      `[Wallet] getDefaultSendOptions: paymentType=${paymentType}, hasFeeService=${!!this
+        .feeService}`,
+    )
+
+    // Commented out for now as we wait for app attest working
+    // 1. Try FeeService (SponsorZk → Quote fallback)
+    if (this.feeService && paymentType === FPCPaymentType.SPONSOR_FPC) {
+      const fpcAddress = await contractService.getContractAddress(
+        getFPCContractName(FPCPaymentType.OBSIDION_FPC),
+      )
+      if (fpcAddress) {
+        try {
+          const paymentMethod = await this.feeService.getFeePaymentMethod(
+            from,
+            fpcAddress,
+            this,
+            gas,
+          )
+          return { from, fee: { paymentMethod } }
+        } catch (err) {
+          console.warn("[Wallet] FeeService failed, falling back to default:", err)
+        }
+      }
+    }
+
+    // 2. Default path: SPONSOR_FPC or token FPC (USDC/EURC)
     const contractName = getFPCContractName(paymentType)
     const fpcAddress = await contractService.getContractAddress(contractName)
+    console.log(
+      `[Wallet] FPC address for ${contractName}: ${fpcAddress?.toString().slice(0, 10)}...`,
+    )
 
     if (!fpcAddress) {
       throw new Error(`FPC address not found for payment type: ${paymentType}`)
     }
 
     let paymentMethod: FeePaymentMethod
-
+    console.log(`[Wallet] Using default path: paymentType=${paymentType}`)
     if (paymentType === FPCPaymentType.SPONSOR_FPC) {
       paymentMethod = new ObsidionFeeJuicePaymentMethod(fpcAddress, gas)
     } else {
@@ -224,22 +266,11 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
+  // TODO: use this with the simulation results
   protected async getGasSettings(): Promise<GasSettings> {
     const minFees = await this.node.getCurrentMinFees()
     const maxFeesPerGas = minFees.mul(FEE_MULTIPLIER)
     const settings = GasSettings.default({ maxFeesPerGas })
-    console.log(
-      "[GasSettings] minFees:",
-      JSON.stringify({ l2: String(minFees.feePerL2Gas), da: String(minFees.feePerDaGas) }),
-    )
-    console.log(
-      "[GasSettings] maxFeesPerGas (x3):",
-      JSON.stringify({
-        l2: String(maxFeesPerGas.feePerL2Gas),
-        da: String(maxFeesPerGas.feePerDaGas),
-      }),
-    )
-    console.log("[GasSettings] feeLimit:", settings.getFeeLimit().toBigInt().toString())
     return settings
   }
 

@@ -6,7 +6,11 @@ import bridgeRouter from "./src/routes/bridge.js"
 import { createAppAttestRouter } from "./src/routes/appAttest.js"
 import { createQuoteRouter } from "./src/routes/quote.js"
 import { createMergeFPCRouter } from "./src/routes/mergeFPC.js"
-import { AppAttestService, ApprovalSigner, EnrollmentPortalClient } from "./src/appAttest/index.js"
+import {
+  AppAttestFPCService,
+  ApprovalSigner,
+  EnrollmentPortalClient,
+} from "./src/appAttest/index.js"
 import {
   QuoteSigner,
   QuoteService,
@@ -51,7 +55,7 @@ if (process.env.APP_ATTEST_SIGNING_KEY) {
   const signingKeyBytes = Buffer.from(process.env.APP_ATTEST_SIGNING_KEY, "hex")
   const signer = new ApprovalSigner(signingKeyBytes)
 
-  const appAttestService = new AppAttestService(signer, {} as EnrollmentPortalClient)
+  const appAttestService = new AppAttestFPCService(signer, {} as EnrollmentPortalClient)
   app.use("/fees/api/app-attest", createAppAttestRouter(appAttestService))
   logger.log("App Attest routes enabled")
 }

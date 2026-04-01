@@ -4,7 +4,7 @@ import { useRouter } from "expo-router"
 import { useAccountContext } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { NativeOnboardingView } from "../modules/native-ui"
-import { useSponsorZk } from "../src/contexts/SponsorZkContext"
+import { useEnrollment } from "../src/contexts/EnrollmentContext"
 import { getAppAttestCircuitManifest, getAppAttestVkBase64 } from "@/backend/appAttestCircuit"
 
 const STEPS = ["splash", "page1", "page2", "page3", "login", "createAccount", "claimTag"] as const
@@ -12,7 +12,7 @@ const STEPS = ["splash", "page1", "page2", "page3", "login", "createAccount", "c
 export default function OnboardingScreen() {
   const router = useRouter()
   const { createAccount, setObsidionAccount } = useAccountContext()
-  const { enroll: enrollSponsorZk } = useSponsorZk()
+  const { enroll: enrollSponsorZk } = useEnrollment()
   const [stepIndex, setStepIndex] = useState(0)
   const [isCreating, setIsCreating] = useState(false)
   const [creationStatus, setCreationStatus] = useState("")

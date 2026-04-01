@@ -2,11 +2,12 @@ import React, { useCallback, useEffect, useState } from "react"
 import { View, Text, StyleSheet, Alert, TouchableOpacity, ScrollView } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
-import { useAztecContext } from "@obsidion/front-core"
+import { useAztecContext, useBalance, useAssetContext } from "@obsidion/front-core"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { computeFeePayerBalanceStorageSlot } from "@aztec/protocol-contracts/fee-juice"
+import { ContractService } from "@obsidion/sdk"
 
-import { useSponsorZk } from "../../src/contexts/SponsorZkContext"
+import { useEnrollment } from "../../src/contexts/EnrollmentContext"
 import { AppAttestStorage } from "../../src/backend/AppAttestStorage"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import {
@@ -20,12 +21,20 @@ const OBSIDION_FPC_ADDRESS = "0x1c159e671f74b6b6ddeddf8450791d100f33a67b032d3fd8
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets()
-  const { state, isEnrolling, enroll, reset } = useSponsorZk()
+  const { state, isEnrolling, enroll, reset } = useEnrollment()
   const { obsidionWallet } = useAztecContext()
+  const { usdcAsset } = useBalance()
   const [proofFieldCount, setProofFieldCount] = useState<number | null>(null)
   const [fpcBalance, setFpcBalance] = useState<string | null>(null)
   const [balanceLoading, setBalanceLoading] = useState(false)
   const [vkeyHash, setVkeyHash] = useState<string | null>(null)
+  const [tokenDebug, setTokenDebug] = useState<{
+    address: string
+    symbol: string
+    decimals: number
+    balance: string
+    fpcAddress: string
+  } | null>(null)
 
   const refreshStatus = useCallback(async () => {
     const storage = AppAttestStorage.get()
@@ -65,10 +74,28 @@ export default function SettingsScreen() {
     }
   }, [obsidionWallet])
 
+  const fetchTokenDebug = useCallback(async () => {
+    try {
+      const contractService = ContractService.getInstance()
+      const usdcAddress = await contractService.getContractAddress("USDC")
+      const fpcAddr = await contractService.getContractAddress("obsidionFPC")
+      setTokenDebug({
+        address: usdcAddress?.toString() ?? "not found",
+        symbol: usdcAsset?.symbol ?? "—",
+        decimals: usdcAsset?.decimals ?? 0,
+        balance: usdcAsset?.balance?.toString() ?? "—",
+        fpcAddress: fpcAddr?.toString() ?? "not found",
+      })
+    } catch (e) {
+      console.warn("[Settings] Token debug fetch failed:", e)
+    }
+  }, [usdcAsset])
+
   useEffect(() => {
     refreshStatus()
     fetchFpcBalance()
-  }, [state, refreshStatus, fetchFpcBalance])
+    fetchTokenDebug()
+  }, [state, refreshStatus, fetchFpcBalance, fetchTokenDebug])
 
   const handleClear = useCallback(() => {
     Alert.alert(
@@ -153,6 +180,40 @@ export default function SettingsScreen() {
               </Text>
             </TouchableOpacity>
           </View>
+        </View>
+
+        <Text style={styles.sectionTitle}>Token Debug (Quote FPC)</Text>
+
+        <View style={styles.card}>
+          <StatusRow
+            label="USDC Address"
+            value={tokenDebug ? `${tokenDebug.address.slice(0, 8)}...${tokenDebug.address.slice(-6)}` : "Loading..."}
+            color="#9ca3af"
+          />
+          <View style={styles.divider} />
+          <StatusRow
+            label="Symbol"
+            value={tokenDebug?.symbol ?? "—"}
+            color="#9ca3af"
+          />
+          <View style={styles.divider} />
+          <StatusRow
+            label="Decimals"
+            value={tokenDebug?.decimals?.toString() ?? "—"}
+            color="#9ca3af"
+          />
+          <View style={styles.divider} />
+          <StatusRow
+            label="Balance"
+            value={tokenDebug?.balance ?? "—"}
+            color={tokenDebug?.balance && tokenDebug.balance !== "—" && tokenDebug.balance !== "0" ? "#34d399" : "#9ca3af"}
+          />
+          <View style={styles.divider} />
+          <StatusRow
+            label="FPC Address"
+            value={tokenDebug ? `${tokenDebug.fpcAddress.slice(0, 8)}...${tokenDebug.fpcAddress.slice(-6)}` : "Loading..."}
+            color="#9ca3af"
+          />
         </View>
 
         <View style={styles.buttonGroup}>
