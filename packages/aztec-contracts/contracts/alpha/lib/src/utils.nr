@@ -12,10 +12,7 @@ use aztec::{
         constants::{DOM_SEP__TX_NULLIFIER, DOM_SEP__SIGNATURE_PAYLOAD},
         hash::poseidon2_hash_with_separator,
         address::AztecAddress,
-        traits::{Hash, ToField},
-    },
-    oracle::get_contract_instance::{
-        get_contract_instance
+        traits::Hash,
     },
 };
 
@@ -23,8 +20,6 @@ use aztec::oracle::capsules;
 use crate::payloads::AppPayload;
 
 global CAPSULE_SLOT: Field = 1234;
-
-pub global DOM_SEP__PRIVATE_INITIALIZATION_NULLIFIER: u32 = 3990889078;
 
 global APP_PAYLOAD_HASH_INDEX: u32 = 0;
 global COMBINED_PAYLOADS_AND_INTENTS_HASH_INPUT_LEN: u32 = 5;
@@ -60,20 +55,6 @@ pub fn push_tx_nullifier_if_cancellable(context: &mut PrivateContext, cancellabl
         );
         context.push_nullifier(tx_nullifier);
     }
-}
-
-pub fn mark_as_initialized_private(context: &mut PrivateContext) {
-    let address = (*context).this_address();
-    let instance = get_contract_instance(address);
-    let init_nullifier = compute_private_initialization_nullifier(address, instance.initialization_hash);
-    context.push_nullifier(init_nullifier);
-}
-
-pub fn compute_private_initialization_nullifier(address: AztecAddress, init_hash: Field) -> Field {
-    poseidon2_hash_with_separator(
-        [address.to_field(), init_hash],
-        DOM_SEP__PRIVATE_INITIALIZATION_NULLIFIER,
-    )
 }
 
 pub fn compute_combined_payloads_and_intents_hash(
