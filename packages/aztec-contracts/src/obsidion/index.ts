@@ -4,8 +4,10 @@ export { ObsidionAccountContractManager } from "./alpha/account/ObsidionAccountC
 export { ObsidionAccountEntrypoint } from "./alpha/account/ObsidionAccountEntrypoint.js"
 export * from "./alpha/auth/index.js"
 export * from "./ObsidionWallet.js"
-export * from "./ObsidionWalletTest.js"
 export * from "./ObsidionAlphaTestWallet.js"
+// ObsidionWalletTest is NOT barrel-exported: it imports @aztec/pxe/server (Node.js-only)
+// which pulls lmdb/native binaries into the mobile bundle. Import it directly where needed:
+//   import { ObsidionWalletTest } from "@obsidion/sdk/obsidion/ObsidionWalletTest.js"
 
 // Old modular account classes (moved to ./account/, commented out to avoid cascading changes)
 // export * from "./account/ObsidionAccount.js"

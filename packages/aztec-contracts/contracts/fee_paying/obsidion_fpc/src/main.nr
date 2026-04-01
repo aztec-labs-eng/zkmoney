@@ -15,7 +15,7 @@ pub contract ObsidionFPC {
     use poseidon::poseidon2::Poseidon2;
     use std::embedded_curve_ops::EmbeddedCurvePoint;
     use std::verify_proof_with_type;
-    use token::Token;
+    use token::ObsidionToken;
     use fpc_lib::{verify_app_attest_approval, SchnorrPubkey, MAX_QUOTE_TTL_SECONDS, assert_valid_quote, safe_cast_to_u128};
 
     // Function selectors used as Poseidon2 domain separators.
@@ -263,7 +263,7 @@ pub contract ObsidionFPC {
             QUOTE_SELECTOR,
         );
 
-        Token::at(accepted_asset)
+        ObsidionToken::at(accepted_asset)
             .transfer_private_to_private(sender, config.operator, aa_payment_amount, authwit_nonce)
             .call(self.context);
 
