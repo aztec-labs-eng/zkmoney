@@ -45,6 +45,13 @@ beforeAll(async () => {
 }, TIMEOUT)
 
 /**
+ * Helper: extract tx status from rc.4 send result ({ receipt: { status } }).
+ */
+function getTxStatus(result: any): string | undefined {
+  return result?.receipt?.status ?? result?.status
+}
+
+/**
  * Helper: create an alpha account with K256 auth provider.
  * ObsidionWalletTest overrides getAccountArtifact()/getAccountContractName()
  * to automatically use the test artifact (ObsidionAccountAlphaTest).
@@ -63,6 +70,24 @@ async function createAlphaTestAccount(): Promise<{
   return { account, authProvider, secretKey }
 }
 
+/**
+ * Helper: deploy token and fund an account. Uses deployer as both admin and minter,
+ * mints to the target account.
+ */
+async function deployAndFundToken(
+  targetAddress: AztecAddress,
+  amount: bigint = BigInt(10e18),
+): Promise<TokenContract> {
+  const tokenResult = await deployTestToken(
+    obsidionWallet,
+    deployer.getAddress(),
+    deployer.getAddress(),
+    targetAddress,
+    amount,
+  )
+  return tokenResult.contract as TokenContract
+}
+
 // ============================================================================
 // 0. Initialization guard tests
 // ============================================================================
@@ -71,14 +96,7 @@ describe("Alpha Account: initialization guards", () => {
     "should fail entrypoint before account is initialized",
     async () => {
       const { account } = await createAlphaTestAccount()
-
-      const tokenResult = await deployTestToken(
-        obsidionWallet,
-        deployer.getAddress(),
-        account.getAddress(),
-        BigInt(10e18),
-      )
-      const tokenContract = tokenResult.contract as TokenContract
+      const tokenContract = await deployAndFundToken(account.getAddress())
 
       // Force the account to think it's already initialized so it uses entrypoint (not entrypoint_setup)
       ;(account as any).isInitializedCache = true
@@ -99,14 +117,7 @@ describe("Alpha Account: initialization guards", () => {
     "should fail entrypoint_setup after account is already initialized",
     async () => {
       const { account } = await createAlphaTestAccount()
-
-      const tokenResult = await deployTestToken(
-        obsidionWallet,
-        deployer.getAddress(),
-        account.getAddress(),
-        BigInt(10e18),
-      )
-      const tokenContract = tokenResult.contract as TokenContract
+      const tokenContract = await deployAndFundToken(account.getAddress())
 
       // First tx initializes the account via entrypoint_setup
       await tokenContract.methods
@@ -142,14 +153,7 @@ describe("Alpha Account: entrypoint_setup", () => {
     async () => {
       const { account } = await createAlphaTestAccount()
       alphaAccount = account
-
-      const tokenResult = await deployTestToken(
-        obsidionWallet,
-        deployer.getAddress(),
-        alphaAccount.getAddress(),
-        BigInt(10e18),
-      )
-      tokenContract = tokenResult.contract as TokenContract
+      tokenContract = await deployAndFundToken(alphaAccount.getAddress())
     },
     TIMEOUT,
   )
@@ -167,10 +171,7 @@ describe("Alpha Account: entrypoint_setup", () => {
       if (shouldProfile()) await profile(method, { from: alphaAccount.getAddress() })
 
       const tx = await method.send({ from: alphaAccount.getAddress() })
-      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
-
-      // Mark as initialized for subsequent tests
-
+      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED)
     },
     TIMEOUT,
   )
@@ -188,21 +189,12 @@ describe("Alpha Account: entrypoint", () => {
     async () => {
       const { account } = await createAlphaTestAccount()
       alphaAccount = account
-
-      const tokenResult = await deployTestToken(
-        obsidionWallet,
-        deployer.getAddress(),
-        alphaAccount.getAddress(),
-        BigInt(10e18),
-      )
-      tokenContract = tokenResult.contract as TokenContract
+      tokenContract = await deployAndFundToken(alphaAccount.getAddress())
 
       // First tx to initialize
       await tokenContract.methods
         .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
         .send({ from: alphaAccount.getAddress() })
-
-
     },
     TIMEOUT,
   )
@@ -220,7 +212,7 @@ describe("Alpha Account: entrypoint", () => {
       if (shouldProfile()) await profile(method, { from: alphaAccount.getAddress() })
 
       const tx = await method.send({ from: alphaAccount.getAddress() })
-      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
+      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED)
     },
     TIMEOUT,
   )
@@ -242,13 +234,7 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
       alphaAccount = result.account
       authProvider = result.authProvider
 
-      const tokenResult = await deployTestToken(
-        obsidionWallet,
-        deployer.getAddress(),
-        alphaAccount.getAddress(),
-        BigInt(10e18),
-      )
-      tokenContract = tokenResult.contract as TokenContract
+      tokenContract = await deployAndFundToken(alphaAccount.getAddress())
       depositContract = await deployDepositContract(obsidionWallet, deployer.getAddress())
     },
     TIMEOUT,
@@ -290,9 +276,7 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
       if (shouldProfile()) await profile(depositCall, options)
 
       const tx = await depositCall.send(options)
-      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
-
-
+      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED)
     },
     TIMEOUT,
   )
@@ -314,20 +298,12 @@ describe("Alpha Account: entrypoint_with_intent", () => {
       alphaAccount = result.account
       authProvider = result.authProvider
 
-      const tokenResult = await deployTestToken(
-        obsidionWallet,
-        deployer.getAddress(),
-        alphaAccount.getAddress(),
-        BigInt(10e18),
-      )
-      tokenContract = tokenResult.contract as TokenContract
+      tokenContract = await deployAndFundToken(alphaAccount.getAddress())
 
       // First tx to initialize
       await tokenContract.methods
         .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
         .send({ from: alphaAccount.getAddress() })
-
-
 
       depositContract = await deployDepositContract(obsidionWallet, deployer.getAddress())
     },
@@ -370,7 +346,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
       if (shouldProfile()) await profile(depositCall, options)
 
       const tx = await depositCall.send(options)
-      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
+      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED)
     },
     TIMEOUT,
   )
