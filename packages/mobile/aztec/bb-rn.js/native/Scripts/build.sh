@@ -58,6 +58,19 @@ esac
 # # Around line 58, after BB_BUILD_TARGET
 # export BB_DISABLE_WORLD_STATE=1  
 
+# Resolve BARRETENBERG_VERSION: env override > Nargo.toml tag > error
+if [ -z "$BARRETENBERG_VERSION" ]; then
+  NARGO_TOML="$(cd "$(dirname "$0")/../../../../.." && pwd)/aztec-contracts/contracts/account/Nargo.toml"
+  if [ -f "$NARGO_TOML" ]; then
+    BARRETENBERG_VERSION=$(grep 'tag = ' "$NARGO_TOML" | head -1 | sed 's/.*tag = "v\{0,1\}\([^"]*\)".*/\1/')
+  fi
+  if [ -z "$BARRETENBERG_VERSION" ]; then
+    echo "❌ Error: BARRETENBERG_VERSION not set and could not be read from Nargo.toml"
+    exit 1
+  fi
+fi
+echo "📌 Barretenberg version: $BARRETENBERG_VERSION"
+
 echo ""
 echo "----------------------------------------------------------------------------------------"
 echo "🚀 Building BBRN (Barretenberg React Native) for $TARGET_NAME with CACHING PRIORITY..."
@@ -161,13 +174,13 @@ start_time=$(date +%s)
 
 # Set deployment target and build
 if [ "$BUILD_MODE" = "release" ]; then
-    eval "BB_BUILD_TARGET=barretenberg BARRETENBERG_VERSION=4.0.0-devnet.2-patch.1 $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.89.0 cargo build \
+    eval "BB_BUILD_TARGET=barretenberg BARRETENBERG_VERSION=$BARRETENBERG_VERSION $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.89.0 cargo build \
         --manifest-path Rust/Cargo.toml \
         --target $RUST_TARGET \
         --release \
         --jobs $CONSERVATIVE_JOBS"
 else
-    eval "BB_BUILD_TARGET=barretenberg BARRETENBERG_VERSION=4.0.0-devnet.2-patch.1 $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.89.0 cargo build \
+    eval "BB_BUILD_TARGET=barretenberg BARRETENBERG_VERSION=$BARRETENBERG_VERSION $DEPLOYMENT_TARGET_VAR=$DEPLOYMENT_TARGET_VALUE rustup run 1.89.0 cargo build \
         --manifest-path Rust/Cargo.toml \
         --target $RUST_TARGET \
         --jobs $CONSERVATIVE_JOBS"
