@@ -26,7 +26,7 @@ import { deployBridgeContracts, initializePortal, mintTestTokens } from "@obsidi
 import { createRelayerBackend } from "../src/createRelayerBackend.js"
 import { createApp } from "../app.js"
 import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
-import type { ObsidionWalletTest } from "../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { EmailRegistryService } from "@obsidion/sdk"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"

@@ -8,13 +8,13 @@ import { computeFeePayerBalanceStorageSlot } from "@aztec/protocol-contracts/fee
 import { ContractService } from "@obsidion/sdk"
 
 import { useEnrollment } from "../../src/contexts/EnrollmentContext"
-import { AppAttestStorage } from "../../src/backend/AppAttestStorage"
+import { AppAttestStorage } from "../../src/backend/appAttest/AppAttestStorage"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import {
   getAppAttestCircuitManifest,
   getAppAttestVkBase64,
   getAppAttestVkey,
-} from "../../src/backend/appAttestCircuit"
+} from "../../src/backend/appAttest/appAttestCircuit"
 import { Fieldable } from "@aztec/foundation/serialize"
 
 const OBSIDION_FPC_ADDRESS = "0x1c159e671f74b6b6ddeddf8450791d100f33a67b032d3fd81da0d247db13bc7c"

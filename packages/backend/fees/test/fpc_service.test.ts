@@ -33,7 +33,7 @@ import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { FPCDeployer } from "../src/FPCDeployer.js"
 import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
-import { ObsidionWalletTest } from "../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
 import { sendEmptyTxs } from "../../../aztec-contracts/src/utils/helper.js"
 

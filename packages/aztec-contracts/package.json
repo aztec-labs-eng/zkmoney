@@ -9,6 +9,10 @@
     ".": {
       "import": "./dist/index.js",
       "require": "./dist/index.js"
+    },
+    "./test": {
+      "import": "./dist/test.js",
+      "require": "./dist/test.js"
     }
   },
   "scripts": {

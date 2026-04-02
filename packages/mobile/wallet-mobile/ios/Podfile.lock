@@ -29,8 +29,6 @@ PODS:
     - ReactCommon/turbomodule/core
     - SocketRocket
     - Yoga
-  - AppAttestModule (1.0.0):
-    - ExpoModulesCore
   - bb-rn (0.1.0):
     - NitroModules
     - React
@@ -3281,7 +3279,6 @@ PODS:
 
 DEPENDENCIES:
   - acvm-rn (from `../../noir/acvm_rn_js`)
-  - AppAttestModule (from `../modules/app-attest-module/ios`)
   - bb-rn (from `../../aztec/bb-rn.js`)
   - "boost (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/third-party-podspecs/boost.podspec`)"
   - "DoubleConversion (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/third-party-podspecs/DoubleConversion.podspec`)"
@@ -3408,8 +3405,6 @@ SPEC REPOS:
 EXTERNAL SOURCES:
   acvm-rn:
     :path: "../../noir/acvm_rn_js"
-  AppAttestModule:
-    :path: "../modules/app-attest-module/ios"
   bb-rn:
     :path: "../../aztec/bb-rn.js"
   boost:
@@ -3642,7 +3637,6 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   acvm-rn: 5162fea12adbb0a4ca6ca89382e3074263e49a54
-  AppAttestModule: 9061f26ae8e23a81d02f5abd45441830226c357d
   bb-rn: ce22571c179ae5056d25f2803cca739a5fc5cccd
   boost: 7e761d76ca2ce687f7cc98e698152abd03a18f90
   DoubleConversion: cb417026b2400c8f53ae97020b2be961b59470cb

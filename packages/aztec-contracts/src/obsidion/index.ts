@@ -4,7 +4,6 @@ export { ObsidionAccountContractManager } from "./alpha/account/ObsidionAccountC
 export { ObsidionAccountEntrypoint } from "./alpha/account/ObsidionAccountEntrypoint.js"
 export * from "./alpha/auth/index.js"
 export * from "./ObsidionWallet.js"
-// export * from "./ObsidionWalletTest.js"
 export * from "./ObsidionAlphaTestWallet.js"
 
 // Old modular account classes (moved to ./account/, commented out to avoid cascading changes)

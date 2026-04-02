@@ -7,7 +7,7 @@ import { SecureKeys } from "@obsidion/react-native-keys"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { NativeOnboardingView } from "../modules/native-ui"
 import { useEnrollment } from "../src/contexts/EnrollmentContext"
-import { getAppAttestCircuitManifest, getAppAttestVkBase64 } from "@/backend/appAttestCircuit"
+import { getAppAttestCircuitManifest, getAppAttestVkBase64 } from "@/backend/appAttest/appAttestCircuit"
 import { signTagRegistration } from "../src/utils/tagAuth"
 import { ENS_GATEWAY_URL } from "../src/config"
 

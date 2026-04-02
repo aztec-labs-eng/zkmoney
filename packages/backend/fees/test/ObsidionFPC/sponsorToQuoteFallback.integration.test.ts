@@ -45,7 +45,7 @@ import { deriveKeys } from "@aztec/stdlib/keys"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import dotenv from "dotenv"
 
-import { ObsidionWalletTest } from "../../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { ObsidionFPCContract } from "../../../../aztec-contracts/src/artifacts/ObsidionFPC.js"
 import { sendEmptyTxs } from "../../../../aztec-contracts/src/utils/helper.js"
 import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"

@@ -8,7 +8,7 @@
  * Enrollment (once per device):
  *   1. Generate random Grumpkin keypair
  *   2. Embed Grumpkin pubkey in client_data
- *   3. Call AppAttestModule.attestKey() to bind it to Apple attestation
+ *   3. Call AppAttest.attestKey() to bind it to Apple attestation
  *   4. Parse attestation → build circuit inputs → generate witness → prove
  *   5. Cache proof + keys
  *
@@ -33,9 +33,9 @@ import {
   clearCircuit,
   PackagedCircuit,
   ProofResult,
-} from "../../modules/noir-prover"
+} from "../../../modules/noir-prover"
 
-import AppAttestModule from "../../modules/app-attest-module"
+import { AppAttest } from "../../../modules/app-attest"
 
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
 
@@ -57,12 +57,8 @@ export class AppAttestService {
   /**
    * Check if the device supports App Attest.
    */
-  async isSupported(): Promise<boolean> {
-    try {
-      return await AppAttestModule.isSupported()
-    } catch {
-      return false
-    }
+  isSupported(): boolean {
+    return AppAttest.isSupported()
   }
 
   /**
@@ -105,8 +101,8 @@ export class AppAttestService {
 
       console.log("Client data hash computed")
       // 4. Generate App Attest key and attestation
-      const keyId = await AppAttestModule.generateKey()
-      const attestationB64 = await AppAttestModule.attestKey(keyId, clientDataHashB64)
+      const keyId = await AppAttest.generateKey()
+      const attestationB64 = await AppAttest.attestKey(keyId, clientDataHashB64)
 
       console.log("App Attest key generated")
       // 5. Parse attestation and build circuit inputs

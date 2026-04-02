@@ -50,7 +50,7 @@ import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import dotenv from "dotenv"
 
 import { inspectTransaction } from "../utils.js"
-import { ObsidionWalletTest } from "../../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { ObsidionFPCContract } from "../../../../aztec-contracts/src/artifacts/ObsidionFPC.js"
 import { ZKAppAttestFeePaymentMethod } from "../../../../aztec-contracts/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
 import { sendEmptyTxs } from "../../../../aztec-contracts/src/utils/helper.js"
