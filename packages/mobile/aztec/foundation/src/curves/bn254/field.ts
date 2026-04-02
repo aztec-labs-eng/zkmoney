@@ -48,7 +48,10 @@ abstract class BaseField {
     return BaseField.SIZE_IN_BYTES;
   }
 
-  protected constructor(value: number | bigint | boolean | BaseField | Buffer) {
+  protected constructor(value: number | bigint | boolean | BaseField | Buffer | Uint8Array) {
+    if (value instanceof Uint8Array && !Buffer.isBuffer(value)) {
+      value = Buffer.from(value);
+    }
     if (Buffer.isBuffer(value)) {
       if (value.length > BaseField.SIZE_IN_BYTES) {
         throw new Error(`Value length ${value.length} exceeds ${BaseField.SIZE_IN_BYTES}`);
