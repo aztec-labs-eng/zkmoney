@@ -39,7 +39,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { deriveKeys } from "@aztec/stdlib/keys"
 import { createHash } from "crypto"
 
-import { ObsidionWalletTest } from "../../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { ObsidionFPCContract } from "../../../../aztec-contracts/src/artifacts/ObsidionFPC.js"
 import { ZKAppAttestFeePaymentMethod } from "../../../../aztec-contracts/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
 import { sendEmptyTxs } from "../../../../aztec-contracts/src/utils/helper.js"

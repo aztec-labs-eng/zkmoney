@@ -39,7 +39,7 @@ import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { p256 } from "@noble/curves/p256"
 
-import { ObsidionWalletTest } from "../../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { ObsidionFPCContract } from "../../../../aztec-contracts/src/artifacts/ObsidionFPC.js"
 import { sendEmptyTxs } from "../../../../aztec-contracts/src/utils/helper.js"
 import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"

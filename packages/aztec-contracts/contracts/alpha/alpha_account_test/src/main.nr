@@ -140,8 +140,11 @@ pub contract ObsidionAccountAlphaTest {
         let after_setup = set_as_fee_payer(context, fee_method);
 
         if after_setup {
-            app_payload.execute_setup_call(context);
+            // Store intent hash note BEFORE the FPC setup call.
+            // The FPC's token transfer triggers verify_private_authwit,
+            // which needs the intent hash note to already exist.
             execute_after_setup(storage, with_authwit, intent_hashes);
+            app_payload.execute_setup_call(context);
             app_payload.execute_calls_app_phase(context);
         } else {
             app_payload.execute_calls(context);

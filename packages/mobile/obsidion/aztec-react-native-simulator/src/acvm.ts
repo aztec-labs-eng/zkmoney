@@ -141,7 +141,14 @@ export class ACVMRNSimulator implements CircuitSimulator {
 
     // TIME: Begin execution (JSI call)
     const t_begin_start = performance.now()
-    let res = await beginExecuteUserCircuit(acirBytes, witnessPairs)
+    let res: Awaited<ReturnType<typeof beginExecuteUserCircuit>>
+    try {
+      res = await beginExecuteUserCircuit(acirBytes, witnessPairs)
+    } catch (err: any) {
+      const msg = err?.message ?? (typeof err === "string" ? err : JSON.stringify(err))
+      console.error(`[ACVMRNSimulator] beginExecuteUserCircuit failed for ${funcName}: ${msg}`)
+      throw new Error(`Circuit execution failed in ${funcName}: ${msg}`)
+    }
     const t_begin_end = performance.now()
     // console.log(`[Perf][Native][${funcName}] beginExecuteUserCircuit: ${(t_begin_end - t_begin_start).toFixed(1)}ms`);
 
@@ -158,16 +165,25 @@ export class ACVMRNSimulator implements CircuitSimulator {
       const responses: ForeignCallOutput[] = []
       for (const request of res.requests) {
         const t_oracle_call_start = performance.now()
+        console.log(`[ACVMRNSimulator] [${funcName}] oracle round ${oracleCallCount}: ${request.name}`)
         const oracleFunc = callback[request.name]
         if (!oracleFunc) {
           throw new Error(`Oracle function ${request.name} not found`)
         }
-        const result = await oracleFunc(...(request.args as any))
+        try {
+          const result = await oracleFunc(...(request.args as any))
+          responses.push(...result)
+        } catch (err: any) {
+          const msg = err?.message ?? (typeof err === "string" ? err : JSON.stringify(err))
+          console.error(
+            `[ACVMRNSimulator] Oracle ${request.name} failed in ${funcName} (round ${oracleCallCount}): ${msg}`,
+          )
+          throw new Error(`Oracle ${request.name} failed in ${funcName}: ${msg}`)
+        }
         const t_oracle_call_end = performance.now()
         // console.log(
         //   `[Perf][Native][${funcName}] Oracle ${request.name}: ${(t_oracle_call_end - t_oracle_call_start).toFixed(1)}ms`,
         // );
-        responses.push(...result)
       }
       const t_resp_prep_end = performance.now()
       // console.log(
@@ -176,7 +192,15 @@ export class ACVMRNSimulator implements CircuitSimulator {
 
       // TIME: Resume execution (JSI call)
       const t_resume_start = performance.now()
-      res = await resumeExecuteUserCircuit(res.token, responses as any)
+      try {
+        res = await resumeExecuteUserCircuit(res.token, responses as any)
+      } catch (err: any) {
+        const msg = err?.message ?? (typeof err === "string" ? err : JSON.stringify(err))
+        console.error(
+          `[ACVMRNSimulator] resumeExecuteUserCircuit failed for ${funcName} (round ${oracleCallCount}): ${msg}`,
+        )
+        throw new Error(`Circuit resume failed in ${funcName} (round ${oracleCallCount}): ${msg}`)
+      }
       const t_resume_end = performance.now()
       // console.log(
       //   `[Perf][Native][${funcName}] resumeExecuteUserCircuit (round ${oracleCallCount}): ${(t_resume_end - t_resume_start).toFixed(1)}ms`,

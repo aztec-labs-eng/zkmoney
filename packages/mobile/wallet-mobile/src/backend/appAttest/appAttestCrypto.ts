@@ -5,7 +5,7 @@
  * Uses @aztec/foundation's poseidon2Hash which calls bb-rn.js native Poseidon2.
  */
 
-import { Fr } from "@aztec/foundation/fields"
+import { Fr } from "@aztec/foundation/curves/bn254"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 
 /**
@@ -28,7 +28,7 @@ export async function poseidon2HashPacked(data: Uint8Array, dataLen: number): Pr
     for (let j = 0; j < 31; j++) {
       const byteIdx = i * 31 + j
       if (byteIdx < dataLen) {
-        fieldVal += BigInt(data[byteIdx]) * (256n ** BigInt(j))
+        fieldVal += BigInt(data[byteIdx]) * 256n ** BigInt(j)
       }
     }
     fields.push(new Fr(fieldVal))

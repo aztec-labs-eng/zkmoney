@@ -1,5 +1,5 @@
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec/foundation/curves/bn254"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"

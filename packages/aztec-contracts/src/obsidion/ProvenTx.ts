@@ -31,6 +31,7 @@ export class ProvenTx extends Tx {
     )
   }
 
+  send(options?: Omit<ProvenTxSendOpts, "wait">): Promise<TxReceipt>
   send<W extends ProvenTxSendOpts["wait"]>(
     options: ProvenTxSendOpts & { wait: W },
   ): Promise<ProvenTxSendReturn<W>>

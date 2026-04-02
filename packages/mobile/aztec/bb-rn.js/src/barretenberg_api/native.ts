@@ -235,11 +235,16 @@ export class BarretenbergApiNative {
     sigS: Uint8Array,
     sigE: Uint8Array,
   ): Promise<boolean> {
+    // Must copy subarrays — .buffer returns the full backing ArrayBuffer,
+    // not the slice. Without copying, both sigS.buffer and sigE.buffer
+    // point to the same 64-byte buffer, and the C++ side reads [s,s] instead of [s,e].
+    const sCopy = new Uint8Array(sigS).buffer;
+    const eCopy = new Uint8Array(sigE).buffer;
     return await bbrn.schnorrVerifySignature(
       toAB(msg.buffer),
       toAB(publicKey.buffer),
-      toAB(sigS.buffer),
-      toAB(sigE.buffer),
+      toAB(sCopy),
+      toAB(eCopy),
     );
   }
 

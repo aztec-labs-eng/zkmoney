@@ -50,7 +50,7 @@ import {
 
 import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import { BridgeService, type BridgeServiceConfig } from "../src/BridgeService.js"
-import type { ObsidionWalletTest } from "../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { AccountManager } from "@aztec/aztec.js/wallet"
 
 // -- Constants ---------------------------------------------------------------

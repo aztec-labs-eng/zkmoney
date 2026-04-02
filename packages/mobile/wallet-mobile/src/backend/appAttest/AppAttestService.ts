@@ -8,7 +8,7 @@
  * Enrollment (once per device):
  *   1. Generate random Grumpkin keypair
  *   2. Embed Grumpkin pubkey in client_data
- *   3. Call AppAttestModule.attestKey() to bind it to Apple attestation
+ *   3. Call AppAttest.attestKey() to bind it to Apple attestation
  *   4. Parse attestation → build circuit inputs → generate witness → prove
  *   5. Cache proof + keys
  *
@@ -18,7 +18,7 @@
  *   3. Construct ZKAppAttestFeePaymentMethod
  */
 
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec/foundation/curves/bn254"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
@@ -33,9 +33,9 @@ import {
   clearCircuit,
   PackagedCircuit,
   ProofResult,
-} from "../../modules/noir-prover"
+} from "../../../modules/noir-prover"
 
-import AppAttestModule from "../../modules/app-attest-module"
+import { AppAttest } from "../../../modules/app-attest"
 
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
 
@@ -57,12 +57,8 @@ export class AppAttestService {
   /**
    * Check if the device supports App Attest.
    */
-  async isSupported(): Promise<boolean> {
-    try {
-      return await AppAttestModule.isSupported()
-    } catch {
-      return false
-    }
+  isSupported(): boolean {
+    return AppAttest.isSupported()
   }
 
   /**
@@ -82,7 +78,6 @@ export class AppAttestService {
    */
   async enroll(circuitManifest: PackagedCircuit, vk: string): Promise<ProofResult> {
     try {
-      console.log("Enrolling")
       // 1. Generate random Grumpkin keypair
       const grumpkinPrivKey = GrumpkinScalar.random()
       const grumpkinPubKey = await this.schnorr.computePublicKey(grumpkinPrivKey)
@@ -90,11 +85,9 @@ export class AppAttestService {
       const grumpkinPkX = pubKeyBuf.subarray(0, 32)
       const grumpkinPkY = pubKeyBuf.subarray(32, 64)
 
-      console.log("Grumpkin keypair generated")
       // 2. Build client_data with Grumpkin pubkey
       const clientData = buildClientData(new Uint8Array(grumpkinPkX), new Uint8Array(grumpkinPkY))
 
-      console.log("Client data built")
       // 3. Hash client_data for App Attest using Poseidon2 (matching the circuit's nonce verification)
       // The circuit computes: nonce = SHA256(auth_data || Poseidon2_packed(client_data))
       // So we must pass Poseidon2_packed(client_data) as the clientDataHash to attestKey()
@@ -103,24 +96,19 @@ export class AppAttestService {
       const clientDataHash = clientDataHashField.toBuffer()
       const clientDataHashB64 = btoa(String.fromCharCode(...new Uint8Array(clientDataHash)))
 
-      console.log("Client data hash computed")
       // 4. Generate App Attest key and attestation
-      const keyId = await AppAttestModule.generateKey()
-      const attestationB64 = await AppAttestModule.attestKey(keyId, clientDataHashB64)
+      const keyId = await AppAttest.generateKey()
+      const attestationB64 = await AppAttest.attestKey(keyId, clientDataHashB64)
 
-      console.log("App Attest key generated")
       // 5. Parse attestation and build circuit inputs
       const attestation = parseAppleKeyAttestation(attestationB64)
       const inputs = buildCircuitInputs(attestation, clientData)
-      console.log("Circuit inputs built")
-
       // 6. Generate UltraHonk proof via noir-prover
       // (handles: ABI encode → ACVM execute → prove, all with native Rust backends)
       const circuitId = await setupCircuit(circuitManifest)
       const proofResult = await generateProof(inputs, circuitId, vk)
       await clearCircuit(circuitId)
 
-      // // Verify public outputs match the Grumpkin key we embedded
       const grumpkinPkXFr = Fr.fromBuffer(Buffer.from(grumpkinPkX))
       const grumpkinPkYFr = Fr.fromBuffer(Buffer.from(grumpkinPkY))
 
@@ -134,28 +122,11 @@ export class AppAttestService {
       const userIdDigest = sha256(p256Uncompressed)
       const userIdHash = Fr.fromBufferReduce(Buffer.from(userIdDigest))
 
-      console.log("User ID hash computed")
-
       // Compute VKey hash (Poseidon2 of 115 vkey fields — must match FPC constructor arg)
       const { getAppAttestVkey } = await import("./appAttestCircuit")
       const vkeyFields = getAppAttestVkey() as unknown as Fieldable[]
       const vkeyHashFr = await poseidon2Hash(vkeyFields)
 
-      // // Dump enrollment data for fixture extraction
-      // console.log("=== ENROLLMENT_FIXTURE_START ===")
-      // console.log(
-      //   JSON.stringify({
-      //     grumpkinPrivKey: grumpkinPrivKey.toBuffer().toString("hex"),
-      //     grumpkinPkX: grumpkinPkXFr.toString(),
-      //     grumpkinPkY: grumpkinPkYFr.toString(),
-      //     userIdHash: userIdHash.toString(),
-      //     vkeyHash: vkeyHashFr.toString(),
-      //     vkey: vkeyFields.map((f) => f.toString()),
-      //   }),
-      // )
-      // console.log("=== ENROLLMENT_FIXTURE_END ===")
-
-      console.log("Caching enrollment data")
       const data: AppAttestEnrollment = {
         attestKeyId: keyId,
         grumpkinPrivKey: grumpkinPrivKey.toBuffer().toString("hex"),

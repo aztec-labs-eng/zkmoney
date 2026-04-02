@@ -3,7 +3,7 @@
  * Extracted from the SponsorZkContext closure to be used with FeeService.
  */
 
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec/foundation/curves/bn254"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -12,7 +12,7 @@ import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import { Fieldable } from "@aztec/foundation/serialize"
 import type { SponsorZkProvider } from "@obsidion/sdk"
 import { SponsorZkService } from "./SponsorZkService"
-import { getAppAttestVkey } from "./appAttestCircuit"
+import { getAppAttestVkey } from "./appAttest/appAttestCircuit"
 
 export class SponsorZkFeeProvider implements SponsorZkProvider {
   constructor(
@@ -35,6 +35,8 @@ export class SponsorZkFeeProvider implements SponsorZkProvider {
       }
 
       const tpkM = accountInfo.publicKeys.masterTaggingPublicKey
+
+      // Compute tpkMHash using foundation's poseidon2Hash
       const tpkMHash = await poseidon2Hash([
         tpkM.x as unknown as Fieldable,
         tpkM.y as unknown as Fieldable,
@@ -47,11 +49,9 @@ export class SponsorZkFeeProvider implements SponsorZkProvider {
         console.warn("[SponsorZkFeeProvider] No cached proof found, falling back")
         return null
       }
-
       // Compute maxFee with buffer (FPC needs a reasonable fee limit)
       const baseFeeLimit = gasSettings.getFeeLimit().toBigInt()
       const maxFee = baseFeeLimit > 0n ? baseFeeLimit * 200n : undefined
-      console.log(`[SponsorZkFeeProvider] gasSettings feeLimit=${baseFeeLimit}, maxFee=${maxFee}`)
 
       return await this.service.createFeePaymentMethod({
         fpcAddress,

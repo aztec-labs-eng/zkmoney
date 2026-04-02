@@ -49,7 +49,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 
-import { ObsidionWalletTest } from "../../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"
 import { ApprovalSigner } from "../../src/appAttest/approvalSigner.js"
 

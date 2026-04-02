@@ -39,7 +39,6 @@ export class QuoteFeeProvider implements QuoteProvider {
         `&accepted_asset=${this.acceptedAsset.toString()}` +
         `&fj_amount=${fjAmount}`
 
-      console.log(`[QuoteFeeProvider] Fetching quote from ${url}`)
       const response = await fetch(url)
 
       if (!response.ok) {
@@ -50,12 +49,6 @@ export class QuoteFeeProvider implements QuoteProvider {
       const data: QuoteApiResponse = await response.json()
 
       const sigBytes = Array.from(Buffer.from(data.signature, "hex"))
-
-      console.log(`[QuoteFeeProvider] Quote received:`)
-      console.log(`  fjAmount: ${data.fjAmount}`)
-      console.log(`  aaPaymentAmount: ${data.aaPaymentAmount} (token units to pay)`)
-      console.log(`  validUntil: ${data.validUntil}`)
-      console.log(`  acceptedAsset: ${data.acceptedAsset}`)
 
       return new QuoteFPCFeePaymentMethod(
         fpcAddress,
