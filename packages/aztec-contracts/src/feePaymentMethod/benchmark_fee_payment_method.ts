@@ -1,5 +1,5 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec/foundation/curves/bn254"
 import { FunctionCall, FunctionSelector } from "@aztec/stdlib/abi"
 import { FunctionType } from "@aztec/stdlib/abi"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -24,9 +24,7 @@ export class BenchmarkFeePaymentMethod implements FeePaymentMethod {
     const feeLimit =
       this.maxFee !== undefined ? new Fr(this.maxFee) : this.gasSettings.getFeeLimit()
 
-    const selector = await FunctionSelector.fromSignature(
-      "fee_entrypoint_benchmark(u128)",
-    )
+    const selector = await FunctionSelector.fromSignature("fee_entrypoint_benchmark(u128)")
 
     return new ExecutionPayload(
       [

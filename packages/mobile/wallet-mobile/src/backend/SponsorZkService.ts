@@ -7,7 +7,7 @@
  * with a fresh Schnorr signature via ZKAppAttestFeePaymentMethod.
  */
 
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec/foundation/curves/bn254"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 

@@ -10,7 +10,7 @@
  * avoiding the 360k-entry JS Map that exceeds Hermes' property limit.
  */
 
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec/foundation/curves/bn254"
 import { abiEncode } from "@aztec/noir-noirc_abi"
 import { executeProtocolCircuit } from "@aztec/noir-acvm_js"
 import { BarretenbergNative, Crs } from "@aztec/bb.js"
@@ -175,9 +175,7 @@ export async function generateProof(
       vkBytes = decoded.vk.bytes
     }
 
-    const proof = proofFields.map((bytes: Uint8Array) =>
-      Fr.fromBuffer(Buffer.from(bytes)),
-    )
+    const proof = proofFields.map((bytes: Uint8Array) => Fr.fromBuffer(Buffer.from(bytes)))
     const publicInputs = publicInputFields.map((bytes: Uint8Array) =>
       Fr.fromBuffer(Buffer.from(bytes)),
     )

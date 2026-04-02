@@ -1,8 +1,6 @@
 import { GrumpkinScalar } from '../../curves/grumpkin/index.js';
 import { Point } from '../../curves/grumpkin/index.js';
-import { numToInt32BE } from '../../serialize/index.js';
 
-import { concatenateUint8Arrays } from '../serialize.js';
 import { SchnorrSignature } from './signature.js';
 import { BarretenbergNative } from '@aztec/bb.js';
 
@@ -31,8 +29,7 @@ export class Schnorr {
    */
   public async constructSignature(msg: Uint8Array, privateKey: GrumpkinScalar) {
     const api = await BarretenbergNative.initSingleton();
-    const messageArray = concatenateUint8Arrays([numToInt32BE(msg.length), msg]);
-    const signature = await api.schnorrConstructSignature(messageArray, privateKey.toBuffer());
+    const signature = await api.schnorrConstructSignature(msg, privateKey.toBuffer());
     return new SchnorrSignature(Buffer.from(signature));
   }
 
@@ -45,7 +42,6 @@ export class Schnorr {
    */
   public async verifySignature(msg: Uint8Array, pubKey: Point, sig: SchnorrSignature) {
     const api = await BarretenbergNative.initSingleton();
-    const messageArray = concatenateUint8Arrays([numToInt32BE(msg.length), msg]);
-    return await api.schnorrVerifySignature(messageArray, pubKey.toBuffer(), sig.s, sig.e);
+    return await api.schnorrVerifySignature(msg, pubKey.toBuffer(), sig.s, sig.e);
   }
 }

@@ -5,13 +5,13 @@
 
 import React, { useEffect } from "react"
 import { useAztecContext } from "@obsidion/front-core"
-import { FeeService, ContractService } from "@obsidion/sdk"
+import { ClientFeeService, ContractService } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SponsorZkFeeProvider } from "../backend/SponsorZkFeeProvider"
 import { QuoteFeeProvider } from "../backend/QuoteFeeProvider"
 import { useEnrollment } from "./EnrollmentContext"
 
-const QUOTE_BACKEND_URL = "https://18d8-80-87-23-82.ngrok-free.app"
+const QUOTE_BACKEND_URL = "https://54ac-80-87-23-82.ngrok-free.app"
 // The admin/operator address that receives token payments in the quote flow.
 // This is config.operator in the ObsidionFPC contract (derived from ADMIN_SECRET_KEY).
 const OPERATOR_ADDRESS = AztecAddress.fromString(
@@ -26,12 +26,10 @@ export function FeeServiceProvider({ children }: { children: React.ReactNode }) 
     if (!obsidionWallet) return
 
     const setup = async () => {
-      const feeService = new FeeService()
+      const feeService = new ClientFeeService()
 
       if (state === "enrolled") {
-        feeService.setSponsorZkProvider(
-          new SponsorZkFeeProvider(obsidionWallet.pxe, service),
-        )
+        feeService.setSponsorZkProvider(new SponsorZkFeeProvider(obsidionWallet.pxe, service))
       }
 
       // Wire QuoteFeeProvider as fallback
@@ -46,7 +44,10 @@ export function FeeServiceProvider({ children }: { children: React.ReactNode }) 
         // NOT the FPC contract address itself.
         try {
           await obsidionWallet.pxe.registerSender(OPERATOR_ADDRESS)
-          console.log("[FeeServiceContext] Registered operator as sender:", OPERATOR_ADDRESS.toString().slice(0, 10))
+          console.log(
+            "[FeeServiceContext] Registered operator as sender:",
+            OPERATOR_ADDRESS.toString().slice(0, 10),
+          )
         } catch (err) {
           console.warn("[FeeServiceContext] Failed to register operator as sender:", err)
         }
