@@ -44,10 +44,6 @@ export function FeeServiceProvider({ children }: { children: React.ReactNode }) 
         // NOT the FPC contract address itself.
         try {
           await obsidionWallet.pxe.registerSender(OPERATOR_ADDRESS)
-          console.log(
-            "[FeeServiceContext] Registered operator as sender:",
-            OPERATOR_ADDRESS.toString().slice(0, 10),
-          )
         } catch (err) {
           console.warn("[FeeServiceContext] Failed to register operator as sender:", err)
         }

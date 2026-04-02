@@ -34,7 +34,6 @@ export class TagAttestService {
     })
 
     await AppAttestStorage.get().saveTagKeyId(keyId)
-    console.log("[TagAttest] Key attested and registered, keyId:", keyId)
   }
 
   /**
@@ -54,7 +53,6 @@ export class TagAttestService {
 
     const hashB64 = clientDataHash.toString("base64")
     const assertion = await AppAttest.generateAssertion(keyId, hashB64)
-    console.log("[TagAttest] Assertion generated")
 
     return { attestAssertion: assertion, attestKeyId: keyId }
   }

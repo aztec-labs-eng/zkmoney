@@ -12,13 +12,9 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 import { AppAttestService } from "./appAttest/AppAttestService"
-import { SPONSOR_ZK_SELECTOR } from "./appAttest/appAttestConstants"
 import { AppAttestStorage } from "./appAttest/AppAttestStorage"
 import type { PackagedCircuit } from "../../modules/noir-prover"
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
-import { Schnorr } from "@aztec/foundation/crypto/schnorr"
-import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 
 export type EnrollmentStage =
   | "generating-key"
@@ -122,7 +118,6 @@ export class SponsorZkService {
     try {
       // Mark enrollment as in-progress for crash recovery
       await AppAttestStorage.get().setEnrollmentState("enrolling")
-      console.log("Enrollment state set to enrolling")
 
       // The AppAttestService.enroll() handles the full flow internally.
       // We wrap it with progress tracking by splitting into observable steps.
@@ -130,19 +125,6 @@ export class SponsorZkService {
 
       // Run the full enrollment (key gen → attest → parse → prove → cache)
       const proofResult = await this.appAttest.enroll(circuitManifest, vk)
-      console.log(
-        `Enrollment completed: ${proofResult.proof.length} proof fields, ${proofResult.publicInputs.length} public inputs`,
-      )
-
-      // // Dump proof for fixture extraction
-      // console.log("=== PROOF_FIXTURE_START ===")
-      // console.log(
-      //   JSON.stringify({
-      //     proof: proofResult.proof.map((f) => f.toString()),
-      //     publicInputs: proofResult.publicInputs.map((f) => f.toString()),
-      //   }),
-      // )
-      // console.log("=== PROOF_FIXTURE_END ===")
 
       // Cache proof fields for per-transaction use
       await this.cacheProofFields(proofResult.proof)
@@ -196,63 +178,6 @@ export class SponsorZkService {
       txIndex,
     })
   }
-
-  // /**
-  //  * BYPASS: Create fee payment method using fixture data directly.
-  //  * TODO: Remove once cache round-trip is verified working.
-  //  */
-  // async createFeePaymentMethodWithFixture(params: {
-  //   fpcAddress: AztecAddress
-  //   gasSettings: GasSettings
-  //   tpkMHash: Fr
-  //   certChainVkey: Fr[]
-  //   certChainProof: Fr[]
-  //   grumpkinPkX: Fr
-  //   grumpkinPkY: Fr
-  //   userIdHash: Fr
-  //   grumpkinPrivKey: string
-  //   maxFee?: bigint
-  // }): Promise<ZKAppAttestFeePaymentMethod> {
-  //   const date = SponsorZkService.getUtcDateInt()
-  //   const txIndex = await this.getAndIncrementTxIndex(date)
-  //   console.log(`[SponsorZk] BYPASS createFeePaymentMethod: date=${date}, txIndex=${txIndex}`)
-
-  //   const grumpkinPrivKey = GrumpkinScalar.fromBuffer(Buffer.from(params.grumpkinPrivKey, "hex"))
-  //   const schnorr = new Schnorr()
-
-  //   console.log(`[SponsorZk] BYPASS approvalHash inputs: date=${date}, txIndex=${txIndex}`)
-  //   console.log(`[SponsorZk] BYPASS userIdHash=${params.userIdHash.toString()}`)
-  //   console.log(`[SponsorZk] BYPASS tpkMHash=${params.tpkMHash.toString()}`)
-  //   console.log(
-  //     `[SponsorZk] BYPASS separator=${SPONSOR_ZK_SELECTOR} (0x${SPONSOR_ZK_SELECTOR.toString(16)})`,
-  //   )
-
-  //   const approvalHash = await poseidon2HashWithSeparator(
-  //     [BigInt(date), BigInt(txIndex), params.userIdHash.toBigInt(), params.tpkMHash.toBigInt()],
-  //     SPONSOR_ZK_SELECTOR,
-  //   )
-  //   console.log(`[SponsorZk] BYPASS approvalHash=${approvalHash.toString()}`)
-
-  //   const signature = await schnorr.constructSignature(approvalHash.toBuffer(), grumpkinPrivKey)
-  //   const sigBytes = Array.from(signature.toBuffer())
-  //   console.log(`[SponsorZk] BYPASS signature first4=[${sigBytes.slice(0, 4)}]`)
-  //   console.log(`[SponsorZk] BYPASS grumpkinPkX=${params.grumpkinPkX.toString()}`)
-  //   console.log(`[SponsorZk] BYPASS grumpkinPkY=${params.grumpkinPkY.toString()}`)
-
-  //   return new ZKAppAttestFeePaymentMethod(
-  //     params.fpcAddress,
-  //     params.gasSettings,
-  //     params.certChainVkey,
-  //     params.certChainProof,
-  //     params.grumpkinPkX,
-  //     params.grumpkinPkY,
-  //     sigBytes,
-  //     date,
-  //     txIndex,
-  //     params.userIdHash,
-  //     params.maxFee,
-  //   )
-  // }
 
   /**
    * Get the next transaction index for today and increment.

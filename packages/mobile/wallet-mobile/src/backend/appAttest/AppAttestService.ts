@@ -78,7 +78,6 @@ export class AppAttestService {
    */
   async enroll(circuitManifest: PackagedCircuit, vk: string): Promise<ProofResult> {
     try {
-      console.log("Enrolling")
       // 1. Generate random Grumpkin keypair
       const grumpkinPrivKey = GrumpkinScalar.random()
       const grumpkinPubKey = await this.schnorr.computePublicKey(grumpkinPrivKey)
@@ -86,11 +85,9 @@ export class AppAttestService {
       const grumpkinPkX = pubKeyBuf.subarray(0, 32)
       const grumpkinPkY = pubKeyBuf.subarray(32, 64)
 
-      console.log("Grumpkin keypair generated")
       // 2. Build client_data with Grumpkin pubkey
       const clientData = buildClientData(new Uint8Array(grumpkinPkX), new Uint8Array(grumpkinPkY))
 
-      console.log("Client data built")
       // 3. Hash client_data for App Attest using Poseidon2 (matching the circuit's nonce verification)
       // The circuit computes: nonce = SHA256(auth_data || Poseidon2_packed(client_data))
       // So we must pass Poseidon2_packed(client_data) as the clientDataHash to attestKey()
@@ -99,24 +96,19 @@ export class AppAttestService {
       const clientDataHash = clientDataHashField.toBuffer()
       const clientDataHashB64 = btoa(String.fromCharCode(...new Uint8Array(clientDataHash)))
 
-      console.log("Client data hash computed")
       // 4. Generate App Attest key and attestation
       const keyId = await AppAttest.generateKey()
       const attestationB64 = await AppAttest.attestKey(keyId, clientDataHashB64)
 
-      console.log("App Attest key generated")
       // 5. Parse attestation and build circuit inputs
       const attestation = parseAppleKeyAttestation(attestationB64)
       const inputs = buildCircuitInputs(attestation, clientData)
-      console.log("Circuit inputs built")
-
       // 6. Generate UltraHonk proof via noir-prover
       // (handles: ABI encode → ACVM execute → prove, all with native Rust backends)
       const circuitId = await setupCircuit(circuitManifest)
       const proofResult = await generateProof(inputs, circuitId, vk)
       await clearCircuit(circuitId)
 
-      // // Verify public outputs match the Grumpkin key we embedded
       const grumpkinPkXFr = Fr.fromBuffer(Buffer.from(grumpkinPkX))
       const grumpkinPkYFr = Fr.fromBuffer(Buffer.from(grumpkinPkY))
 
@@ -130,28 +122,11 @@ export class AppAttestService {
       const userIdDigest = sha256(p256Uncompressed)
       const userIdHash = Fr.fromBufferReduce(Buffer.from(userIdDigest))
 
-      console.log("User ID hash computed")
-
       // Compute VKey hash (Poseidon2 of 115 vkey fields — must match FPC constructor arg)
       const { getAppAttestVkey } = await import("./appAttestCircuit")
       const vkeyFields = getAppAttestVkey() as unknown as Fieldable[]
       const vkeyHashFr = await poseidon2Hash(vkeyFields)
 
-      // // Dump enrollment data for fixture extraction
-      // console.log("=== ENROLLMENT_FIXTURE_START ===")
-      // console.log(
-      //   JSON.stringify({
-      //     grumpkinPrivKey: grumpkinPrivKey.toBuffer().toString("hex"),
-      //     grumpkinPkX: grumpkinPkXFr.toString(),
-      //     grumpkinPkY: grumpkinPkYFr.toString(),
-      //     userIdHash: userIdHash.toString(),
-      //     vkeyHash: vkeyHashFr.toString(),
-      //     vkey: vkeyFields.map((f) => f.toString()),
-      //   }),
-      // )
-      // console.log("=== ENROLLMENT_FIXTURE_END ===")
-
-      console.log("Caching enrollment data")
       const data: AppAttestEnrollment = {
         attestKeyId: keyId,
         grumpkinPrivKey: grumpkinPrivKey.toBuffer().toString("hex"),
@@ -223,56 +198,6 @@ export class AppAttestService {
       grumpkinPrivKey,
     )
     const sigBytes = Array.from(signature.toBuffer())
-
-    // Debug: dump all inputs for comparison with Node.js test fixture
-    // Verify signature on TS side before sending to contract
-    const grumpkinPubKey = await this.schnorr.computePublicKey(grumpkinPrivKey)
-    const sigVerified = await this.schnorr.verifySignature(
-      approvalHash.toBuffer(),
-      grumpkinPubKey,
-      signature,
-    )
-    console.log(`[SponsorZk] TS-side sig verify: ${sigVerified}`)
-
-    // Also verify the pubkey matches what we'll pass to the contract
-    const pubKeyBuf = grumpkinPubKey.toBuffer()
-    const computedPkX = Fr.fromBuffer(Buffer.from(pubKeyBuf.subarray(0, 32)))
-    const computedPkY = Fr.fromBuffer(Buffer.from(pubKeyBuf.subarray(32, 64)))
-    console.log(`[SponsorZk] Pubkey from privkey matches stored: x=${computedPkX.equals(grumpkinPkX)}, y=${computedPkY.equals(grumpkinPkY)}`)
-
-    // Basic round-trip test: sign + verify with a trivial message
-    const testMsg = Buffer.alloc(32, 0)
-    testMsg[0] = 0x42
-    const testKey = GrumpkinScalar.random()
-    const testPub = await this.schnorr.computePublicKey(testKey)
-    const testSig = await this.schnorr.constructSignature(testMsg, testKey)
-    const testVerify = await this.schnorr.verifySignature(testMsg, testPub, testSig)
-    console.log(`[SponsorZk] Schnorr round-trip test: ${testVerify}`)
-    if (!testVerify) {
-      console.error(`[SponsorZk] bb-rn.js Schnorr is BROKEN — basic sign+verify fails!`)
-    }
-
-    console.log(`[SponsorZk] === FEE PAYMENT METHOD INPUTS ===`)
-    console.log(`[SponsorZk] fpcAddress: ${params.fpcAddress.toString()}`)
-    console.log(`[SponsorZk] date: ${params.date}, txIndex: ${params.txIndex}`)
-    console.log(`[SponsorZk] userIdHash: ${userIdHash.toString()}`)
-    console.log(`[SponsorZk] tpkMHash: ${params.tpkMHash.toString()}`)
-    console.log(`[SponsorZk] approvalHash: ${approvalHash.toString()}`)
-    console.log(`[SponsorZk] grumpkinPkX: ${grumpkinPkX.toString()}`)
-    console.log(`[SponsorZk] grumpkinPkY: ${grumpkinPkY.toString()}`)
-    // On-curve check: y^2 == x^3 - 17 (Grumpkin)
-    const pkXBig = grumpkinPkX.toBigInt()
-    const pkYBig = grumpkinPkY.toBigInt()
-    const p = 21888242871839275222246405745257275088548364400416034343698204186575808495617n
-    const lhs = (pkYBig * pkYBig) % p
-    const rhs = (pkXBig * pkXBig % p * pkXBig % p - 17n + p) % p
-    console.log(`[SponsorZk] on-curve check: ${lhs === rhs ? "PASS" : "FAIL"} (lhs=${lhs}, rhs=${rhs})`)
-    console.log(`[SponsorZk] sig first8: [${sigBytes.slice(0, 8).join(",")}]`)
-    console.log(`[SponsorZk] sig length: ${sigBytes.length}`)
-    console.log(`[SponsorZk] vkey fields: ${params.certChainVkey.length}, first: ${params.certChainVkey[0]?.toString()}, last: ${params.certChainVkey[params.certChainVkey.length - 1]?.toString()}`)
-    console.log(`[SponsorZk] proof fields: ${params.certChainProof.length}, first: ${params.certChainProof[0]?.toString()}, last: ${params.certChainProof[params.certChainProof.length - 1]?.toString()}`)
-    console.log(`[SponsorZk] maxFee: ${params.maxFee}`)
-    console.log(`[SponsorZk] === END INPUTS ===`)
 
     return new ZKAppAttestFeePaymentMethod(
       params.fpcAddress,

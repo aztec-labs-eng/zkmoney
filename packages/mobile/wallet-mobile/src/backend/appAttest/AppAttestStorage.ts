@@ -63,7 +63,6 @@ export class AppAttestStorage {
 
   async saveEnrollment(data: AppAttestEnrollment): Promise<void> {
     await this.storage.setItem(KEY_ENROLLMENT, JSON.stringify(data))
-    console.log("Enrollment data cached")
   }
 
   async isEnrolled(): Promise<boolean> {

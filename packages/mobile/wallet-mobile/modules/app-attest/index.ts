@@ -10,20 +10,14 @@ interface AppAttestNative {
 let nativeModule: AppAttestNative | null = null
 try {
   nativeModule = requireNativeModule("AppAttest")
-  console.log("[AppAttest] Native module loaded")
 } catch (err) {
   console.warn("[AppAttest] Native module not available:", err)
 }
 
 export const AppAttest = {
   isSupported(): boolean {
-    if (!nativeModule) {
-      console.log("[AppAttest] isSupported: false (no native module)")
-      return false
-    }
-    const supported = nativeModule.isSupported()
-    console.log("[AppAttest] isSupported:", supported)
-    return supported
+    if (!nativeModule) return false
+    return nativeModule.isSupported()
   },
 
   async generateKey(): Promise<string> {
