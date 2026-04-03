@@ -36,11 +36,11 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { EmailRegistryService } from "../../../src/services/EmailRegistryService"
+import { EmailRegistryServer } from "../../../../backend/email-registry/src/services/EmailRegistryServer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
-import { computeNonce } from "../../../src/email"
+import { computeNonce, PublicKeyRegistry } from "../../../src/email"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
@@ -156,20 +156,23 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     // Set token on bridge
     await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
 
-    // Deploy email registry
+    // Deploy email registry via server
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
-    const emailRegistryService = new EmailRegistryService(
+    const emailRegistryServer = new EmailRegistryServer(
       wallet,
       deployerAccount,
-      BACKEND_URL,
-      [GOOGLE_CLIENT_ID, APPLE_AUD],
       networkID.toString(),
     )
-    const emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
+    const emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(GOOGLE_CLIENT_ID)
     emailRegistryAddress = emailRegistryContract.address
     emailRegistryArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.emailRegistry)
     emailRegistryInstance = (await node.getContract(emailRegistryAddress)!) as ContractInstanceWithAddress
-    await emailRegistryService.addAudToContract()
+    await emailRegistryServer.addAudToContract(APPLE_AUD)
+    const pkr = new PublicKeyRegistry()
+    const publicKeys = await pkr.getPublicKeys()
+    for (const key of publicKeys) {
+      await emailRegistryServer.addJWK(key.jwk_id)
+    }
 
     // Patch PaylinkEmail with actual token + registry addresses and recompile
     restorePatch = await patchAndCompilePaylinkEmail({

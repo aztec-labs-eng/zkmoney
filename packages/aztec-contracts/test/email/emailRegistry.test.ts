@@ -14,8 +14,10 @@ import {
 } from "../utils"
 import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
+import { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer"
 import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
-import { ObsidionAccount, ObsidionWalletTest } from "../../src/obsidion"
+import { ObsidionAccount } from "../../src/obsidion"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { computeNonce, JwtInput, prepareJwtFromProvider } from "../../src/email/utils"
 import { EmailRegistryContract } from "../../src/artifacts/EmailRegistry"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry"
@@ -79,6 +81,7 @@ describe("EmailRegistryContract", () => {
   let mockApple: any
   let publicKeyRegistry: PublicKeyRegistry
   let emailRegistryService: EmailRegistryService
+  let emailRegistryServer: EmailRegistryServer
   let emailRegistryAddress: AztecAddress
   let processedJwt: any
   let processedJwt2: any
@@ -165,21 +168,32 @@ describe("EmailRegistryContract", () => {
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
-    // Initialize EmailRegistryService for contract deployment and Google key management
-    emailRegistryService = new EmailRegistryService(
-      wallet,
-      deployerAccount,
-      BACKEND_URL,
-      [GOOGLE_CLIENT_ID, mockApple.aud],
-      networkID.toString(),
-    )
+    // Initialize EmailRegistryServer for admin operations (deploy, JWK, AUD management)
+    emailRegistryServer = new EmailRegistryServer(wallet, deployerAccount, networkID.toString())
 
-    emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
+    emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(
+      GOOGLE_CLIENT_ID,
+    )
     emailRegistryAddress = emailRegistryContract.address
     console.log("deployed email registry", emailRegistryAddress)
-    // Update Google public keys using the service
 
-    await emailRegistryService.addAudToContract()
+    // Add Apple AUD via server
+    await emailRegistryServer.addAudToContract(mockApple.aud)
+
+    // Add Google public keys via server
+    const pkr = new PublicKeyRegistry()
+    const publicKeys = await pkr.getPublicKeys()
+    for (const key of publicKeys) {
+      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
+    }
+
+    // Initialize EmailRegistryService for client operations
+    emailRegistryService = new EmailRegistryService(
+      wallet,
+      BACKEND_URL,
+      networkID.toString(),
+      emailRegistryAddress,
+    )
 
     // Setup for JWT processing
     publicKeyRegistry = new PublicKeyRegistry()
@@ -227,7 +241,7 @@ describe("EmailRegistryContract", () => {
     restoreFetch()
   })
 
-  it.only("processes Apple JWT", async () => {
+  it("processes Apple JWT", async () => {
     processedAppleJwt = await prepareJwtFromProvider(
       // mockApple.fixture.authorizationCode,
       mockApple.fixture.identityToken,
@@ -237,11 +251,11 @@ describe("EmailRegistryContract", () => {
     )
   })
 
-  it.only("adds the Apple JWT to the contract", async () => {
+  it("adds the Apple JWT to the contract", async () => {
     // Check if the jwk_id is in the contract (should have been added during deployment)
     const jwkId = processedAppleJwt.jwk_id
 
-    const isJwkIdInContract = await emailRegistryService.getIsValidJwk(Fr.fromString(jwkId!))
+    const isJwkIdInContract = await emailRegistryServer.simulatePublicIsValidJwk(BigInt(jwkId!))
     expect(isJwkIdInContract).toBe(true)
 
     // Ensure appleAccount is registered with the wallet
@@ -427,7 +441,7 @@ describe("EmailRegistryContract", () => {
     )
     expect(result.success).toBe(false)
     if (!result.success) {
-      expect(result.error.message).toContain("app_logic_reverted")
+      expect(result.error.message).toContain("Email already exists")
     }
   })
 
@@ -487,56 +501,50 @@ describe("EmailRegistryContract", () => {
     // Calculate final hash using pre-computed hashes from beforeAll
     const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash1])
 
-    const address = await emailRegistryContract.methods
+    const { result: address } = await emailRegistryContract.methods
       .get_associated_address(finalEmailHash)
       .simulate({ from: userAccount.getAddress() })
     console.log("address", address.toString())
     expect(address.toString()).toBe(userAccount.getAddress().toString())
   })
 
-  // it.skip("new account can remove the email with proof", async () => {
-  //   //check the email in the registry to advance the block
+  it("removes email with proof", async () => {
+    // After "it works 2", email1 is registered for userAccount.
+    // Use the same JWT (processedJwt) to remove it via removeEmailWithProof.
+    const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash1])
 
-  //   // Check the email is registered - using consistent hash calculation
-  //   const emailFields = bytesToFields(processedJwt.email_bytes)
-  //   const preEmailHash = poseidon2Hash(emailFields)
+    // Verify email is registered
+    const { result: addressBefore } = await emailRegistryContract.methods
+      .get_associated_address(finalEmailHash)
+      .simulate({ from: userAccount.getAddress() })
+    expect(addressBefore.toString()).toBe(userAccount.getAddress().toString())
 
-  //   // Calculate final hash using the same subHashBigInt
-  //   const finalEmailHash = poseidon2Hash([BigInt(calculatedSubHash1), preEmailHash])
+    // Remove with proof using the same JWT
+    const remove = await emailRegistryService.removeEmailWithProof(
+      processedJwt,
+      userAccount,
+      { profile },
+    )
+    await remove.txPromise
 
-  //   //check first if the email is registered
-  //   const address = await emailRegistryContract!
-  //
-  //     .methods.get_associated_address(finalEmailHash)
-  //     .simulate({ from: new_account.getAddress() })
-  //   console.log("address", address.toString())
-  //   expect(address.toString()).toBe(deployedAddress.toString())
-
-  //   const remove = await emailRegistryService.removeEmailWithProof(new_account, processedJwt)
-  //   await remove.txPromise
-
-  //   //check the email is removed
-  //   await expect(
-  //     emailRegistryContract!
-  //       .methods.get_associated_address(finalEmailHash)
-  //       .simulate({ from: new_account.getAddress() }),
-  //   ).rejects.toThrow()
-  //   console.log("email removed successfully")
-
-  //   console.log("Email removed successfully")
-  // })
+    // Verify email is removed (should throw "address does not exist")
+    await expect(
+      emailRegistryContract.methods
+        .get_associated_address(finalEmailHash)
+        .simulate({ from: userAccount.getAddress() }),
+    ).rejects.toThrow()
+    console.log("Email removed with proof successfully")
+  })
 
   // Add tests to verify Google public key management
   it("has valid public keys", async () => {
     // Get the current Google public keys
-    const hashFields = await emailRegistryService.fetchPublicKeys()
+    const pkr = new PublicKeyRegistry()
+    const publicKeys = await pkr.getPublicKeys()
 
     // Verify each key is valid in the contract
-    for (const hash of hashFields) {
-      // const isValid = await emailRegistryContract!
-      //   .methods.is_valid_jwk(hash)
-      //   .simulate()
-      const isValid = await emailRegistryService.getIsValidJwk(hash)
+    for (const key of publicKeys) {
+      const isValid = await emailRegistryServer.simulatePublicIsValidJwk(BigInt(key.jwk_id!))
       expect(isValid).toBe(true)
     }
   })

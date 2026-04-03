@@ -15,14 +15,13 @@ import {
 import {
   ContractService,
   EcdsaK256AlphaAuthProvider,
-  EcdsaK256ModuleContract,
   EmailRegistryContract,
   EmailTransactionResult,
-  ObsidionAccount,
-  ObsidionWalletTest,
 } from "../../src"
+import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
-import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer"
+import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { computeNonce, JwtInput, prepareJwtFromProvider, PublicKeyRegistry } from "../../src/email"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -47,7 +46,7 @@ type SafeRegistrationResult =
  */
 const expectEmailRegistrationToFail = async (
   emailRegistryService: EmailRegistryService,
-  account: ObsidionAccount | AccountWithSecretKey,
+  account: Account,
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,
@@ -72,6 +71,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
   let jwt3: string
   let publicKeyRegistry: PublicKeyRegistry
   let emailRegistryService: EmailRegistryService
+  let emailRegistryServer: EmailRegistryServer
   let emailRegistryAddress: AztecAddress
   let processedJwt: JwtInput
   let processedJwt3: JwtInput
@@ -81,7 +81,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
   let subHash3: bigint
   let subHashBigInt: bigint
   let contractService: ContractService
-  let obsidionAccount: ObsidionAccount
+  let obsidionAccount: Account
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let email1: string
   let email2: string
@@ -141,22 +141,33 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
-    // Initialize EmailRegistryService - no options needed, uses getDefaultSendOptions internally
-    emailRegistryService = new EmailRegistryService(
-      wallet,
-      deployerAccount as unknown as BaseAccount,
-      BACKEND_URL,
-      [GOOGLE_CLIENT_ID, APPLE_AUD],
-      networkID.toString(),
-    )
+    // Initialize EmailRegistryServer for admin operations
+    emailRegistryServer = new EmailRegistryServer(wallet, deployerAccount, networkID.toString())
 
-    // Deploy and initialize email registry - no options needed
-    emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
+    // Deploy and initialize email registry
+    emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(
+      GOOGLE_CLIENT_ID,
+    )
     emailRegistryAddress = emailRegistryContract.address
     console.log("Deployed email registry at:", emailRegistryAddress.toString())
 
-    // Add audience to contract - no options needed
-    await emailRegistryService.addAudToContract()
+    // Add Apple AUD
+    await emailRegistryServer.addAudToContract(APPLE_AUD)
+
+    // Add Google public keys
+    const pkr = new PublicKeyRegistry()
+    const publicKeys = await pkr.getPublicKeys()
+    for (const key of publicKeys) {
+      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
+    }
+
+    // Initialize EmailRegistryService for client operations
+    emailRegistryService = new EmailRegistryService(
+      wallet,
+      BACKEND_URL,
+      networkID.toString(),
+      emailRegistryAddress,
+    )
 
     // Process JWT tokens
     publicKeyRegistry = new PublicKeyRegistry()
@@ -191,20 +202,10 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
   })
 
   it("should validate JWT ID with obsidion account", async () => {
-    const jwkId = Fr.fromString(jwkId1)
-    const isValid = await emailRegistryService.getIsValidJwk(jwkId)
+    const isValid = await emailRegistryServer.simulatePublicIsValidJwk(BigInt(jwkId1))
 
-    if (!isValid) {
-      console.log("JWT ID not valid, updating contract...")
-      await emailRegistryService.updateContractJWK_ID(false)
-
-      const isNowValid = await emailRegistryService.getIsValidJwk(jwkId)
-      console.log(`Rechecked JWK ID ${jwkId1} - Valid: ${isNowValid}`)
-      expect(isNowValid).toBe(true)
-    } else {
-      console.log(`JWT ID ${jwkId1} is already valid`)
-      expect(isValid).toBe(true)
-    }
+    console.log(`JWT ID ${jwkId1} - Valid: ${isValid}`)
+    expect(isValid).toBe(true)
   })
 
   it("should register email with obsidion account", async () => {

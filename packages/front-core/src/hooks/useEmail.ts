@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { CredentialResponse } from "@react-oauth/google"
 import {
-  LastJwkIdUpdateStorage,
   EmailStorage,
   NetworkStorage,
   TransactionService,
@@ -15,7 +14,6 @@ import {
   EmailRegistryService,
   ContractService,
   DEFAULT_CONTRACTS,
-  JWK_UPDATE_INTERVAL,
   PublicKeyRegistry,
   prepareJwtFromProvider,
   QueueStatus,
@@ -72,53 +70,21 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         const emailRegistryAddress = await ContractService.getInstance().getContractAddress(
           DEFAULT_CONTRACTS.emailRegistry,
         )
-        let emailRegistryService
-        if (!emailRegistryAddress) {
-          emailRegistryService = new EmailRegistryService(
-            obsidionWallet,
-            undefined, // No deployer in frontend - deployment happens in backend
-            registryUrl,
-            [googleClientId], //TODO: add apple
-            networkId,
-          )
-        } else {
-          emailRegistryService = new EmailRegistryService(
-            obsidionWallet,
-            undefined, // No deployer in frontend - deployment happens in backend
-            registryUrl,
-            [googleClientId], //TODO: add apple
-            networkId,
-            emailRegistryAddress,
-          )
-        }
 
-        setEmailRegistryService(emailRegistryService)
+        const service = new EmailRegistryService(
+          obsidionWallet,
+          registryUrl,
+          networkId,
+          emailRegistryAddress || undefined,
+        )
+
+        setEmailRegistryService(service)
       } catch (error) {
         console.log("Error initializing email registry service", error)
       }
     }
-    // initEmailService()
+    initEmailService()
   }, [obsidionWallet, obsidionAccount, registryUrl, googleClientId])
-
-  // periodical check if jwik isn't expired and update jwk if expired
-  useEffect(() => {
-    const checkJwikExpiration = async () => {
-      if (!emailRegistryService) return
-
-      await (async () => {
-        const lastUpdate = await LastJwkIdUpdateStorage.get().getLastJwkIdUpdateCheck()
-        if (!lastUpdate) return
-
-        const now = Date.now()
-
-        if (lastUpdate && now - lastUpdate > JWK_UPDATE_INTERVAL) {
-          await emailRegistryService.checkAndUpdateJWK_ID()
-          await LastJwkIdUpdateStorage.get().setLastJwkIdUpdateCheck(now)
-        }
-      })()
-    }
-    checkJwikExpiration()
-  }, [emailRegistryService])
 
   useEffect(() => {
     const getNonce = async () => {

@@ -1,7 +1,3 @@
-type JwkId = {
-  id: `0x${string}`
-  lastUpdated: number
-}
 export class EmailRegistryStoreClient {
   private backendUrl: string
   private networkId: string
@@ -14,8 +10,12 @@ export class EmailRegistryStoreClient {
   async sendSubHashToBackend(emailHash: string | bigint, subHash: string | bigint) {
     try {
       // Convert to hex strings if they are BigInts
-      const emailHashHex = typeof emailHash === "bigint" ? "0x" + emailHash.toString(16) : emailHash
-      const subHashHex = typeof subHash === "bigint" ? "0x" + subHash.toString(16) : subHash
+      const emailHashHex =
+        typeof emailHash === "bigint"
+          ? "0x" + emailHash.toString(16).padStart(64, "0")
+          : emailHash
+      const subHashHex =
+        typeof subHash === "bigint" ? "0x" + subHash.toString(16).padStart(64, "0") : subHash
 
       const response = await fetch(`${this.backendUrl}/email-registry/store-mapping`, {
         method: "POST",
@@ -40,10 +40,10 @@ export class EmailRegistryStoreClient {
 
   async getSubHashFromBackend(emailHash: bigint | string): Promise<string> {
     try {
-      // Convert emailHash to 0x-prefixed hex string
+      // Convert emailHash to 0x-prefixed hex string, padded to 64 chars
       const emailHashHex =
         typeof emailHash === "bigint"
-          ? "0x" + emailHash.toString(16)
+          ? "0x" + emailHash.toString(16).padStart(64, "0")
           : emailHash.toString().toLowerCase().startsWith("0x")
           ? emailHash.toString().toLowerCase()
           : "0x" + emailHash.toString().toLowerCase()
@@ -74,10 +74,10 @@ export class EmailRegistryStoreClient {
 
   async checkEmailHashExists(emailHash: bigint | string): Promise<boolean> {
     try {
-      // Convert emailHash to 0x-prefixed hex string
+      // Convert emailHash to 0x-prefixed hex string, padded to 64 chars
       const emailHashHex =
         typeof emailHash === "bigint"
-          ? "0x" + emailHash.toString(16)
+          ? "0x" + emailHash.toString(16).padStart(64, "0")
           : emailHash.toString().toLowerCase().startsWith("0x")
           ? emailHash.toString().toLowerCase()
           : "0x" + emailHash.toString().toLowerCase()
@@ -103,48 +103,6 @@ export class EmailRegistryStoreClient {
     } catch (error) {
       console.error("Failed to check emailHash existence:", error)
       throw error
-    }
-  }
-
-  async getJwksFromBackend(): Promise<JwkId[]> {
-    const response = await fetch(`${this.backendUrl}/google/get-jwk/${this.networkId}`, {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-      },
-    })
-
-    if (!response.ok) {
-      throw new Error("Failed to retrieve jwkId")
-    }
-
-    const data = await response.json()
-    return data.jwkIds
-  }
-
-  async addJwtToBackend(jwkId: string) {
-    const response = await fetch(`${this.backendUrl}/google/add-jwk`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ jwkId, networkId: this.networkId }),
-    })
-    if (!response.ok) {
-      throw new Error("Failed to add jwkId")
-    }
-  }
-
-  async removeJwtFromBackend(jwkId: string) {
-    const response = await fetch(`${this.backendUrl}/google/remove-jwk`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ jwkId, networkId: this.networkId }),
-    })
-    if (!response.ok) {
-      throw new Error("Failed to remove jwkId")
     }
   }
 }
