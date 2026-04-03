@@ -132,8 +132,11 @@ export interface NativeProfileViewProps extends ViewProps {
   l2Address: string
   isEditing?: boolean
   editError?: string
+  isRecovering?: boolean
+  recoveryStatus?: string
   onBack?: () => void
   onEditTag?: () => void
+  onRecoverSigningKey?: () => void
 }
 
 // ─── NativeActivityView ─────────────────────────────────────────────────────

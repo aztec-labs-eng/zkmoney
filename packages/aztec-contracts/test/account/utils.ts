@@ -99,9 +99,10 @@ export async function deployDepositContract(
   )
   const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
 
-  const depositContract = await DepositContract.deploy(obsidionWallet, artifact).send({ from })
+  const result = await DepositContract.deploy(obsidionWallet, artifact).send({ from })
+  const depositContract = (result as any).contract ?? result
 
-  return depositContract
+  return depositContract as DepositContract
 }
 
 /**

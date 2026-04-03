@@ -7,12 +7,18 @@ import {
   AUTH_TYPE,
   AlphaAuthService,
   AlphaAuthProvider,
+  buildRecoveryTxRequest,
+  ContractService,
+  DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
 import { useAztecContext } from "src/contexts"
 import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
 import { CompleteAddress } from "@aztec/stdlib/contract"
 import { Fr } from "@aztec/aztec.js/fields"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
+import { waitForTx } from "@aztec/aztec.js/node"
 
 export type UseAuthenticator = () => {
   showUnlockModal: boolean
@@ -223,6 +229,113 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     return authService?.getSecretKey()
   }
 
+  /**
+   * Recover the signing key by generating a new passkey and submitting
+   * a self-service recovery transaction to the account contract.
+   *
+   * Assumes the master secret key is available (stored in Keychain).
+   * The recovery entrypoint proves MSK knowledge and enables the new key on-chain.
+   */
+  const recoverSigningKey = async (
+    updateStatus?: (status: string) => void,
+  ): Promise<boolean> => {
+    assert(obsidionWallet, "wallet not found")
+    assert(authService, "authService not found")
+    assert(obsidionAccount, "account not found")
+
+    try {
+      // 1. Load master secret key
+      updateStatus?.("Loading master secret key...")
+      const secretKey = await authService.getSecretKey()
+      if (!secretKey) throw new Error("Master secret key not available")
+
+      // 2. Create a new passkey (generates fresh WebAuthn credential)
+      updateStatus?.("Creating new passkey...")
+      const currentAccount = await AccountStorage.get().getCurrentAccount()
+      const accountName = currentAccount?.name ?? "Recovered Account"
+      const { authProvider, credentialId, pubkey } = await authService.createPasskey(
+        secretKey.toString(),
+        accountName,
+        updateStatus,
+      )
+
+      // 3. Get the new public key for the recovery tx
+      const [newPubKeyX, newPubKeyY] = await authProvider.getPubkeys()
+
+      // 4. Build the self-service recovery TxExecutionRequest
+      updateStatus?.("Building recovery transaction...")
+      const nodeInfo = await obsidionWallet.node.getNodeInfo()
+      const minFees = await obsidionWallet.node.getCurrentMinFees()
+      const gasSettings = GasSettings.default({ maxFeesPerGas: minFees })
+
+      // Build fee call to our custom SponsorFPC (fee_entrypoint_private)
+      const fpcAddress = await ContractService.getInstance().getContractAddress(
+        DEFAULT_CONTRACTS.sponsorFPC,
+      )
+      if (!fpcAddress) throw new Error("SponsorFPC address not found")
+      const feeLimit = gasSettings.getFeeLimit()
+      const feeSetupCall = FunctionCall.from({
+        name: "fee_entrypoint_private",
+        to: fpcAddress,
+        selector: await FunctionSelector.fromSignature("fee_entrypoint_private(u128,Field)"),
+        type: FunctionType.PRIVATE,
+        hideMsgSender: false,
+        isStatic: false,
+        args: [feeLimit, Fr.random()],
+        returnTypes: [],
+      })
+
+      // Check if account is initialized — use setup variant if not
+      const isInitialized = await obsidionAccount.getIsInitialized()
+
+      const txRequest = await buildRecoveryTxRequest(
+        obsidionAccount.getAddress(),
+        secretKey,
+        newPubKeyX,
+        newPubKeyY,
+        gasSettings,
+        nodeInfo.l1ChainId,
+        nodeInfo.rollupVersion,
+        0, // EXTERNAL — SponsorFPC pays
+        feeSetupCall,
+        !isInitialized, // use recover_account_setup if not initialized
+      )
+
+      // 5. Submit directly to PXE (no signing key needed)
+      updateStatus?.("Proving recovery transaction...")
+      const provenTx = await obsidionWallet.pxe.proveTx(txRequest, [txRequest.origin])
+      const tx = await provenTx.toTx()
+      const txHash = tx.getTxHash()
+
+      updateStatus?.("Submitting recovery transaction...")
+      await obsidionWallet.node.sendTx(tx)
+      await waitForTx(obsidionWallet.node, txHash)
+
+      // 6. Switch to the new auth provider
+      updateStatus?.("Updating account...")
+      obsidionAccount.setAuthProvider(authProvider)
+
+      // 7. Update stored credentials
+      if (currentAccount) {
+        currentAccount.signKeyConfig.webauthnData = { credentialId, pubkey }
+        const currentIndex = await AccountStorage.get().getCurrentIndex()
+        if (currentIndex !== undefined) {
+          await AccountStorage.get().updateAccount(
+            obsidionAccount.getCompleteAddress().toString(),
+            currentAccount,
+          )
+        }
+      }
+
+      updateStatus?.("Recovery complete!")
+      return true
+    } catch (error) {
+      console.error("recoverSigningKey failed:", error)
+      updateStatus?.(`Recovery failed: ${error instanceof Error ? error.message : "Unknown error"}`)
+      return false
+    }
+  }
+
   return {
     showUnlockModal,
     accountExists,
@@ -232,5 +345,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     removeAccount,
     switchAccount,
     getSecretKey,
+    recoverSigningKey,
   }
 }

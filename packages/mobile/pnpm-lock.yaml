@@ -22,10 +22,10 @@ importers:
     dependencies:
       react-native-fs:
         specifier: ^2.20.0
-        version: 2.20.0(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@18.3.1))
+        version: 2.20.0(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0))
       react-native-nitro-modules:
         specifier: ^0.33.1
-        version: 0.33.1(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@18.3.1))(react@18.3.1)
+        version: 0.33.1(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0))(react@19.1.0)
       text-encoding:
         specifier: ^0.7.0
         version: 0.7.0
@@ -65,16 +65,16 @@ importers:
         version: 30.2.0(@types/node@22.19.6)(ts-node@10.9.2(@swc/core@1.15.8)(@types/node@22.19.6)(typescript@5.7.3))
       nitrogen:
         specifier: ^0.33.1
-        version: 0.33.1(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@18.3.1))(react@18.3.1)
+        version: 0.33.1(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0))(react@19.1.0)
       prettier:
         specifier: ^3.5.3
         version: 3.8.0
       react:
-        specifier: 18.3.1
-        version: 18.3.1
+        specifier: 19.1.0
+        version: 19.1.0
       react-native:
         specifier: 0.76.9
-        version: 0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@18.3.1)
+        version: 0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0)
       ts-jest:
         specifier: ^29.4.0
         version: 29.4.6(@babel/core@7.28.6)(@jest/transform@30.2.0)(@jest/types@30.2.0)(babel-jest@30.2.0(@babel/core@7.28.6))(jest-util@30.2.0)(jest@30.2.0(@types/node@22.19.6)(ts-node@10.9.2(@swc/core@1.15.8)(@types/node@22.19.6)(typescript@5.7.3)))(typescript@5.7.3)
@@ -267,11 +267,11 @@ importers:
         specifier: ^22.15.17
         version: 22.19.6
       react:
-        specifier: 18.3.1
-        version: 18.3.1
+        specifier: 19.1.0
+        version: 19.1.0
       react-native:
         specifier: 0.76.9
-        version: 0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@18.3.1)
+        version: 0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0)
       typescript:
         specifier: ^5.3.3
         version: 5.7.3
@@ -289,11 +289,11 @@ importers:
         specifier: ^22.15.17
         version: 22.19.6
       react:
-        specifier: 18.3.1
-        version: 18.3.1
+        specifier: 19.1.0
+        version: 19.1.0
       react-native:
         specifier: 0.76.9
-        version: 0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@18.3.1)
+        version: 0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0)
       typescript:
         specifier: ^5.3.3
         version: 5.7.3
@@ -11980,6 +11980,15 @@ snapshots:
     optionalDependencies:
       '@types/react': 18.3.27
 
+  '@react-native/virtualized-lists@0.76.9(@types/react@18.3.27)(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0))(react@19.1.0)':
+    dependencies:
+      invariant: 2.2.4
+      nullthrows: 1.1.1
+      react: 19.1.0
+      react-native: 0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0)
+    optionalDependencies:
+      '@types/react': 18.3.27
+
   '@react-native/virtualized-lists@0.81.5(@types/react@19.1.17)(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)':
     dependencies:
       invariant: 2.2.4
@@ -16735,10 +16744,10 @@ snapshots:
 
   nested-error-stacks@2.0.1: {}
 
-  nitrogen@0.33.1(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@18.3.1))(react@18.3.1):
+  nitrogen@0.33.1(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0))(react@19.1.0):
     dependencies:
       chalk: 5.6.2
-      react-native-nitro-modules: 0.33.1(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@18.3.1))(react@18.3.1)
+      react-native-nitro-modules: 0.33.1(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0))(react@19.1.0)
       ts-morph: 27.0.2
       yargs: 18.0.0
       zod: 3.23.8
@@ -17285,10 +17294,10 @@ snapshots:
       '@babel/runtime': 7.28.6
       dotenv: 16.6.1
 
-  react-native-fs@2.20.0(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@18.3.1)):
+  react-native-fs@2.20.0(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0)):
     dependencies:
       base-64: 0.1.0
-      react-native: 0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@18.3.1)
+      react-native: 0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0)
       utf8: 3.0.0
 
   react-native-fs@2.20.0(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0)):
@@ -17315,10 +17324,10 @@ snapshots:
       react: 19.1.0
       react-native: 0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0)
 
-  react-native-nitro-modules@0.33.1(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@18.3.1))(react@18.3.1):
+  react-native-nitro-modules@0.33.1(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0))(react@19.1.0):
     dependencies:
-      react: 18.3.1
-      react-native: 0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@18.3.1)
+      react: 19.1.0
+      react-native: 0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0)
 
   react-native-nitro-modules@0.33.1(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0):
     dependencies:
@@ -17436,6 +17445,58 @@ snapshots:
       pretty-format: 29.7.0
       promise: 8.3.0
       react: 18.3.1
+      react-devtools-core: 5.3.2
+      react-refresh: 0.14.2
+      regenerator-runtime: 0.13.11
+      scheduler: 0.24.0-canary-efb381bbf-20230505
+      semver: 7.7.3
+      stacktrace-parser: 0.1.11
+      whatwg-fetch: 3.6.20
+      ws: 6.2.3
+      yargs: 17.7.2
+    optionalDependencies:
+      '@types/react': 18.3.27
+    transitivePeerDependencies:
+      - '@babel/core'
+      - '@babel/preset-env'
+      - '@react-native-community/cli'
+      - bufferutil
+      - encoding
+      - supports-color
+      - utf-8-validate
+
+  react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0):
+    dependencies:
+      '@jest/create-cache-key-function': 29.7.0
+      '@react-native/assets-registry': 0.76.9
+      '@react-native/codegen': 0.76.9(@babel/preset-env@7.28.6(@babel/core@7.28.6))
+      '@react-native/community-cli-plugin': 0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))
+      '@react-native/gradle-plugin': 0.76.9
+      '@react-native/js-polyfills': 0.76.9
+      '@react-native/normalize-colors': 0.76.9
+      '@react-native/virtualized-lists': 0.76.9(@types/react@18.3.27)(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0))(react@19.1.0)
+      abort-controller: 3.0.0
+      anser: 1.4.10
+      ansi-regex: 5.0.1
+      babel-jest: 29.7.0(@babel/core@7.28.6)
+      babel-plugin-syntax-hermes-parser: 0.23.1
+      base64-js: 1.5.1
+      chalk: 4.1.2
+      commander: 12.1.0
+      event-target-shim: 5.0.1
+      flow-enums-runtime: 0.0.6
+      glob: 7.2.3
+      invariant: 2.2.4
+      jest-environment-node: 29.7.0
+      jsc-android: 250231.0.0
+      memoize-one: 5.2.1
+      metro-runtime: 0.81.5
+      metro-source-map: 0.81.5
+      mkdirp: 0.5.6
+      nullthrows: 1.1.1
+      pretty-format: 29.7.0
+      promise: 8.3.0
+      react: 19.1.0
       react-devtools-core: 5.3.2
       react-refresh: 0.14.2
       regenerator-runtime: 0.13.11

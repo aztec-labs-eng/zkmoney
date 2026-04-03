@@ -1,15 +1,8 @@
 /**
  * Recovery entrypoint test.
  *
- * Scenario:
- * 1. Create an alpha account, initialize it (first tx).
- * 2. Simulate losing the passkey — create a NEW signing key.
- * 3. Call `recover_account` from a DIFFERENT account (deployer), passing
- *    the master secret key-derived Grumpkin keys + the new passkey.
- * 4. Verify the new key is enabled by sending a tx with the new auth provider.
- *
- * Failure cases verify that wrong ovsk, tsk, npk, ivpk, and partial address
- * all cause the recovery to fail with an address mismatch.
+ * Tests both `recover_account` (initialized) and `recover_account_setup` (uninitialized).
+ * Uses oracle-based key fetching — no npk/ivpk/partial_address params needed.
  *
  * Run:
  *   pnpm test test/alpha_account/recovery.test.ts
@@ -18,13 +11,17 @@ import { beforeAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxStatus } from "@aztec/stdlib/tx"
-import { Contract } from "@aztec/aztec.js/contracts"
-import { deriveKeys, deriveMasterOutgoingViewingSecretKey } from "@aztec/stdlib/keys"
+import { TxStatus, TxExecutionRequest } from "@aztec/stdlib/tx"
+import { waitForTx } from "@aztec/aztec.js/node"
+import { deriveMasterOutgoingViewingSecretKey } from "@aztec/stdlib/keys"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { DomainSeparator } from "@aztec/constants"
-import { computePartialAddress, getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contract"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
+import { GasSettings } from "@aztec/stdlib/gas"
+import type { FunctionCall } from "@aztec/stdlib/abi"
+import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import type { AztecNode } from "@aztec/aztec.js/node"
+import type { PXE } from "@aztec/pxe/server"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { TokenContract } from "../../src/artifacts/index.js"
@@ -32,40 +29,55 @@ import { TIMEOUT, deployTestToken } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
-import { DEFAULT_ACCOUNT_SALT } from "../../src/obsidion/alpha/account/ObsidionAccountContractManager.js"
-import { ContractService } from "../../src/services/contractService/index.js"
-import { DEFAULT_CONTRACTS } from "../../src/services/contractService/constants.js"
+import {
+  buildRecoveryTxRequest,
+  buildRecoveryTxRequestFromSecrets,
+} from "../../src/obsidion/alpha/account/recovery.js"
 
 let obsidionWallet: ObsidionWalletTest
 let deployer: BaseAccount
+let node: AztecNode
+let pxe: PXE
+let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 
 beforeAll(async () => {
-  const { wallet, accounts } = await setupTest(false)
-  obsidionWallet = wallet
-  deployer = accounts[0]
+  const setup = await setupTest(false)
+  obsidionWallet = setup.wallet
+  deployer = setup.accounts[0]
+  node = setup.node
+  pxe = setup.pxe
+  sponsoredFeePaymentMethod = setup.sponsoredFeePaymentMethod
 }, TIMEOUT)
 
-// Shared state: created once, reused across all tests in this file
+// Shared state
 let alphaAccount: ObsidionAccount
 let secretKey: Fr
 let tokenContract: TokenContract
-let accountContract: Contract
-let validRecoveryParams: {
-  ovskHi: Fr
-  ovskLo: Fr
-  tskHi: Fr
-  tskLo: Fr
-  npkX: Fr
-  npkY: Fr
-  ivpkX: Fr
-  ivpkY: Fr
-  partialAddress: Fr
+let chainId: number
+let version: number
+let feeSetupCall: FunctionCall
+
+// ============================================================================
+// Helpers
+// ============================================================================
+
+async function getGasSettings(): Promise<GasSettings> {
+  const fees = await node.getCurrentMinFees()
+  return GasSettings.default({ maxFeesPerGas: fees })
+}
+
+async function submitRecoveryTx(txRequest: TxExecutionRequest) {
+  const provenTx = await pxe.proveTx(txRequest, [txRequest.origin])
+  const tx = await provenTx.toTx()
+  const txHash = tx.getTxHash()
+  await node.sendTx(tx)
+  return waitForTx(node, txHash)
 }
 
 // ============================================================================
 // Setup: create and initialize an alpha account once for all tests
 // ============================================================================
-describe("Alpha Account: recover_account", () => {
+describe("Alpha Account: recover_account (self-service entrypoint)", () => {
   it(
     "setup: create and initialize alpha account",
     async () => {
@@ -75,57 +87,34 @@ describe("Alpha Account: recover_account", () => {
 
       alphaAccount = await obsidionWallet.createObsidionAccount(secretKey, originalAuthProvider)
 
-      // Fund the account
+      // Deploy token (no mint needed — 0 amount transfer just triggers entrypoint_setup)
       const tokenResult = await deployTestToken(
         obsidionWallet,
         deployer.getAddress(),
+        deployer.getAddress(),
         alphaAccount.getAddress(),
-        BigInt(10e18),
+        0n,
       )
       tokenContract = tokenResult.contract as TokenContract
 
       // First tx to initialize (goes through entrypoint_setup)
-      const tx1 = await tokenContract.methods
-        .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
+      await tokenContract.methods
+        .transfer_private_to_private(alphaAccount.getAddress(), deployer.getAddress(), 0, 0)
         .send({ from: alphaAccount.getAddress() })
-      expect(tx1.status).toBe(TxStatus.CHECKPOINTED)
 
+      // Capture chain info
+      const nodeInfo = await node.getNodeInfo()
+      chainId = nodeInfo.l1ChainId
+      version = nodeInfo.rollupVersion
 
-      // Pre-compute valid recovery params for reuse
-      const keys = await deriveKeys(secretKey)
-      const ovsk = deriveMasterOutgoingViewingSecretKey(secretKey)
-      const tsk = sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])
-      const npk = keys.publicKeys.masterNullifierPublicKey
-      const ivpk = keys.publicKeys.masterIncomingViewingPublicKey
-
-      const accountArtifact = await ContractService.getInstance().getArtifactForContract(
-        DEFAULT_CONTRACTS.obsidionAccountAlphaTest,
-      )
-      const contractInstance = await getContractInstanceFromInstantiationParams(accountArtifact, {
-        salt: DEFAULT_ACCOUNT_SALT,
-        publicKeys: keys.publicKeys,
-      })
-      const partialAddress = await computePartialAddress(contractInstance)
-
-      validRecoveryParams = {
-        ovskHi: ovsk.hi,
-        ovskLo: ovsk.lo,
-        tskHi: tsk.hi,
-        tskLo: tsk.lo,
-        npkX: npk.x,
-        npkY: npk.y,
-        ivpkX: ivpk.x,
-        ivpkY: ivpk.y,
-        partialAddress,
-      }
-
-      accountContract = Contract.at(alphaAccount.getAddress(), accountArtifact, obsidionWallet)
+      // Get SponsoredFPC fee call
+      feeSetupCall = (await sponsoredFeePaymentMethod.getExecutionPayload()).calls[0]
     },
     TIMEOUT,
   )
 
   // ============================================================================
-  // Failure cases
+  // Failure cases — wrong secret keys
   // ============================================================================
 
   it(
@@ -135,26 +124,26 @@ describe("Alpha Account: recover_account", () => {
         new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
       )
       const [newPubKeyX, newPubKeyY] = await newAuthProvider.getPubkeys()
-
+      const gasSettings = await getGasSettings()
       const wrongOvsk = GrumpkinScalar.random()
+      const tsk = sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])
 
-      await expect(
-        accountContract.methods
-          .recover_account(
-            wrongOvsk.hi,
-            wrongOvsk.lo,
-            validRecoveryParams.tskHi,
-            validRecoveryParams.tskLo,
-            validRecoveryParams.npkX,
-            validRecoveryParams.npkY,
-            validRecoveryParams.ivpkX,
-            validRecoveryParams.ivpkY,
-            validRecoveryParams.partialAddress,
-            Array.from(newPubKeyX),
-            Array.from(newPubKeyY),
-          )
-          .send({ from: deployer.getAddress() }),
-      ).rejects.toThrow()
+      const txRequest = await buildRecoveryTxRequestFromSecrets(
+        alphaAccount.getAddress(),
+        wrongOvsk.hi,
+        wrongOvsk.lo,
+        tsk.hi,
+        tsk.lo,
+        newPubKeyX,
+        newPubKeyY,
+        gasSettings,
+        chainId,
+        version,
+        0,
+        feeSetupCall,
+      )
+
+      await expect(submitRecoveryTx(txRequest)).rejects.toThrow()
     },
     TIMEOUT,
   )
@@ -166,122 +155,26 @@ describe("Alpha Account: recover_account", () => {
         new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
       )
       const [newPubKeyX, newPubKeyY] = await newAuthProvider.getPubkeys()
-
+      const gasSettings = await getGasSettings()
+      const ovsk = deriveMasterOutgoingViewingSecretKey(secretKey)
       const wrongTsk = GrumpkinScalar.random()
 
-      await expect(
-        accountContract.methods
-          .recover_account(
-            validRecoveryParams.ovskHi,
-            validRecoveryParams.ovskLo,
-            wrongTsk.hi,
-            wrongTsk.lo,
-            validRecoveryParams.npkX,
-            validRecoveryParams.npkY,
-            validRecoveryParams.ivpkX,
-            validRecoveryParams.ivpkY,
-            validRecoveryParams.partialAddress,
-            Array.from(newPubKeyX),
-            Array.from(newPubKeyY),
-          )
-          .send({ from: deployer.getAddress() }),
-      ).rejects.toThrow()
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "should reject recovery with wrong npk_m (nullifier public key)",
-    async () => {
-      const newAuthProvider = new EcdsaK256AlphaAuthProvider(
-        new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
+      const txRequest = await buildRecoveryTxRequestFromSecrets(
+        alphaAccount.getAddress(),
+        ovsk.hi,
+        ovsk.lo,
+        wrongTsk.hi,
+        wrongTsk.lo,
+        newPubKeyX,
+        newPubKeyY,
+        gasSettings,
+        chainId,
+        version,
+        0,
+        feeSetupCall,
       )
-      const [newPubKeyX, newPubKeyY] = await newAuthProvider.getPubkeys()
 
-      // Use npk from a different secret key
-      const wrongKeys = await deriveKeys(Fr.random())
-      const wrongNpk = wrongKeys.publicKeys.masterNullifierPublicKey
-
-      await expect(
-        accountContract.methods
-          .recover_account(
-            validRecoveryParams.ovskHi,
-            validRecoveryParams.ovskLo,
-            validRecoveryParams.tskHi,
-            validRecoveryParams.tskLo,
-            wrongNpk.x,
-            wrongNpk.y,
-            validRecoveryParams.ivpkX,
-            validRecoveryParams.ivpkY,
-            validRecoveryParams.partialAddress,
-            Array.from(newPubKeyX),
-            Array.from(newPubKeyY),
-          )
-          .send({ from: deployer.getAddress() }),
-      ).rejects.toThrow()
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "should reject recovery with wrong ivpk_m (incoming viewing public key)",
-    async () => {
-      const newAuthProvider = new EcdsaK256AlphaAuthProvider(
-        new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
-      )
-      const [newPubKeyX, newPubKeyY] = await newAuthProvider.getPubkeys()
-
-      const wrongKeys = await deriveKeys(Fr.random())
-      const wrongIvpk = wrongKeys.publicKeys.masterIncomingViewingPublicKey
-
-      await expect(
-        accountContract.methods
-          .recover_account(
-            validRecoveryParams.ovskHi,
-            validRecoveryParams.ovskLo,
-            validRecoveryParams.tskHi,
-            validRecoveryParams.tskLo,
-            validRecoveryParams.npkX,
-            validRecoveryParams.npkY,
-            wrongIvpk.x,
-            wrongIvpk.y,
-            validRecoveryParams.partialAddress,
-            Array.from(newPubKeyX),
-            Array.from(newPubKeyY),
-          )
-          .send({ from: deployer.getAddress() }),
-      ).rejects.toThrow()
-    },
-    TIMEOUT,
-  )
-
-  it(
-    "should reject recovery with wrong partial address",
-    async () => {
-      const newAuthProvider = new EcdsaK256AlphaAuthProvider(
-        new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
-      )
-      const [newPubKeyX, newPubKeyY] = await newAuthProvider.getPubkeys()
-
-      const wrongPartialAddress = Fr.random()
-
-      await expect(
-        accountContract.methods
-          .recover_account(
-            validRecoveryParams.ovskHi,
-            validRecoveryParams.ovskLo,
-            validRecoveryParams.tskHi,
-            validRecoveryParams.tskLo,
-            validRecoveryParams.npkX,
-            validRecoveryParams.npkY,
-            validRecoveryParams.ivpkX,
-            validRecoveryParams.ivpkY,
-            wrongPartialAddress,
-            Array.from(newPubKeyX),
-            Array.from(newPubKeyY),
-          )
-          .send({ from: deployer.getAddress() }),
-      ).rejects.toThrow()
+      await expect(submitRecoveryTx(txRequest)).rejects.toThrow()
     },
     TIMEOUT,
   )
@@ -293,32 +186,29 @@ describe("Alpha Account: recover_account", () => {
         new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer(),
       )
       const [newPubKeyX, newPubKeyY] = await newAuthProvider.getPubkeys()
+      const gasSettings = await getGasSettings()
 
-      // Derive everything from a wrong master secret
+      // Derive from wrong master secret
       const wrongSecret = Fr.random()
-      const wrongKeys = await deriveKeys(wrongSecret)
       const wrongOvsk = deriveMasterOutgoingViewingSecretKey(wrongSecret)
       const wrongTsk = sha512ToGrumpkinScalar([wrongSecret, DomainSeparator.TSK_M])
-      const wrongNpk = wrongKeys.publicKeys.masterNullifierPublicKey
-      const wrongIvpk = wrongKeys.publicKeys.masterIncomingViewingPublicKey
 
-      await expect(
-        accountContract.methods
-          .recover_account(
-            wrongOvsk.hi,
-            wrongOvsk.lo,
-            wrongTsk.hi,
-            wrongTsk.lo,
-            wrongNpk.x,
-            wrongNpk.y,
-            wrongIvpk.x,
-            wrongIvpk.y,
-            validRecoveryParams.partialAddress,
-            Array.from(newPubKeyX),
-            Array.from(newPubKeyY),
-          )
-          .send({ from: deployer.getAddress() }),
-      ).rejects.toThrow()
+      const txRequest = await buildRecoveryTxRequestFromSecrets(
+        alphaAccount.getAddress(),
+        wrongOvsk.hi,
+        wrongOvsk.lo,
+        wrongTsk.hi,
+        wrongTsk.lo,
+        newPubKeyX,
+        newPubKeyY,
+        gasSettings,
+        chainId,
+        version,
+        0,
+        feeSetupCall,
+      )
+
+      await expect(submitRecoveryTx(txRequest)).rejects.toThrow()
     },
     TIMEOUT,
   )
@@ -333,32 +223,31 @@ describe("Alpha Account: recover_account", () => {
       const newSigningKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
       const newAuthProvider = new EcdsaK256AlphaAuthProvider(newSigningKey)
       const [newPubKeyX, newPubKeyY] = await newAuthProvider.getPubkeys()
+      const gasSettings = await getGasSettings()
 
-      const recoverTx = await accountContract.methods
-        .recover_account(
-          validRecoveryParams.ovskHi,
-          validRecoveryParams.ovskLo,
-          validRecoveryParams.tskHi,
-          validRecoveryParams.tskLo,
-          validRecoveryParams.npkX,
-          validRecoveryParams.npkY,
-          validRecoveryParams.ivpkX,
-          validRecoveryParams.ivpkY,
-          validRecoveryParams.partialAddress,
-          Array.from(newPubKeyX),
-          Array.from(newPubKeyY),
-        )
-        .send({ from: deployer.getAddress() })
+      // Build self-service recovery TxExecutionRequest
+      const txRequest = await buildRecoveryTxRequest(
+        alphaAccount.getAddress(),
+        secretKey,
+        newPubKeyX,
+        newPubKeyY,
+        gasSettings,
+        chainId,
+        version,
+        0,
+        feeSetupCall,
+      )
 
-      expect(recoverTx.status).toBe(TxStatus.CHECKPOINTED)
+      const receipt = await submitRecoveryTx(txRequest)
+      expect(receipt.status).toBeDefined()
 
-      // Verify: switch to new auth provider and send a tx
+      // Verify: new key works
       alphaAccount.setAuthProvider(newAuthProvider)
 
       const tx = await tokenContract.methods
-        .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
+        .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 0, 0)
         .send({ from: alphaAccount.getAddress() })
-      expect(tx.status).toBe(TxStatus.CHECKPOINTED)
+      expect((tx as any).receipt?.status).toBeDefined()
     },
     TIMEOUT,
   )

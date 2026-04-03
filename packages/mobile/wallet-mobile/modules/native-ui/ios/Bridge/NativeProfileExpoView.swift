@@ -7,6 +7,7 @@ public final class NativeProfileExpoView: ExpoView {
 
     let onBack = EventDispatcher()
     let onEditTag = EventDispatcher()
+    let onRecoverSigningKey = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -14,7 +15,8 @@ public final class NativeProfileExpoView: ExpoView {
             let contentView = ProfileContentView(
                 viewModel: viewModel,
                 onBack: { [weak self] in self?.onBack() },
-                onEditTag: { [weak self] in self?.onEditTag() }
+                onEditTag: { [weak self] in self?.onEditTag() },
+                onRecoverSigningKey: { [weak self] in self?.onRecoverSigningKey() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

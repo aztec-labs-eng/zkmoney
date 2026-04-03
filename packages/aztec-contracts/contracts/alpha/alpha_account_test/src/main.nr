@@ -30,6 +30,8 @@ pub contract ObsidionAccountAlphaTest {
         EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul,
     };
 
+    use aztec::oracle::keys::get_public_keys_and_partial_address;
+
     use sha256::sha256_var;
 
     use alpha_lib::utils::{
@@ -241,59 +243,94 @@ pub contract ObsidionAccountAlphaTest {
     }
 
     ////////////////////////////////////////////////////////////////
-    //////////////////////// Recovery method ////////////////////////
+    //////////////////////// Recovery methods ///////////////////////
     ////////////////////////////////////////////////////////////////
 
-    /// Recover account access by proving knowledge of the master secret key.
+    /// Shared recovery logic: prove master secret key knowledge and enable a new key.
     ///
-    /// We ask for the outgoing viewing and tagging SECRET keys (less sensitive),
-    /// derive their public keys in-circuit, and accept nullifier + incoming
-    /// viewing PUBLIC keys as hints. All four public keys are then verified
-    /// against self.address via AztecAddress::compute.
-    ///
-    /// This proves master-secret-key knowledge (ovsk/tsk are derived from it
-    /// via SHA-512) without ever exposing nsk_m or ivsk_m to the circuit.
-    #[external("private")]
-    fn recover_account(
-        // Secret keys (less sensitive - outgoing viewing & tagging)
+    /// Fetches npk_m, ivpk_m, and partial_address from the PXE oracle, then
+    /// derives ovpk_m and tpk_m in-circuit from the provided secret scalars.
+    /// All four public keys are verified against self.address via AztecAddress::compute.
+    #[contract_library_method]
+    fn _recover(
+        storage: Storage<&mut PrivateContext>,
+        address: AztecAddress,
         ovsk_m_hi: Field,
         ovsk_m_lo: Field,
         tsk_m_hi: Field,
         tsk_m_lo: Field,
-        // Public keys (sensitive - nullifier & incoming viewing, hint only)
-        npk_m_x: Field,
-        npk_m_y: Field,
-        ivpk_m_x: Field,
-        ivpk_m_y: Field,
-        // Deployment parameter
-        partial_address: Field,
-        // New passkey to enable
         new_pub_key_x: [u8; 32],
         new_pub_key_y: [u8; 32],
     ) {
-        // Account must already be initialized
-        assert_is_initialized_private(self.context);
+        // Fetch npk_m, ivpk_m, ovpk_m, tpk_m, and partial_address from oracle
+        let (oracle_keys, partial_address) = unsafe {
+            get_public_keys_and_partial_address(address)
+        };
 
-        // Derive ovpk_m and tpk_m from their secret keys
+        // Derive ovpk_m and tpk_m from their secret keys (in-circuit proof)
         let ovsk_m = EmbeddedCurveScalar { hi: ovsk_m_hi, lo: ovsk_m_lo };
         let tsk_m = EmbeddedCurveScalar { hi: tsk_m_hi, lo: tsk_m_lo };
         let ovpk_m_point = fixed_base_scalar_mul(ovsk_m);
         let tpk_m_point = fixed_base_scalar_mul(tsk_m);
 
-        // Reconstruct full PublicKeys (npk_m and ivpk_m from hints, ovpk_m and tpk_m derived)
+        // Use npk_m + ivpk_m from oracle, replace ovpk_m + tpk_m with derived values
         let public_keys = PublicKeys {
-            npk_m: NpkM { inner: EmbeddedCurvePoint { x: npk_m_x, y: npk_m_y, is_infinite: false } },
-            ivpk_m: IvpkM { inner: EmbeddedCurvePoint { x: ivpk_m_x, y: ivpk_m_y, is_infinite: false } },
+            npk_m: oracle_keys.npk_m,
+            ivpk_m: oracle_keys.ivpk_m,
             ovpk_m: OvpkM { inner: ovpk_m_point },
             tpk_m: TpkM { inner: tpk_m_point },
         };
 
         // Verify that these keys derive this account's address
-        let computed_address = AztecAddress::compute(public_keys, PartialAddress::from_field(partial_address));
-        assert(computed_address == self.address, "recovery: address mismatch");
+        let computed_address = AztecAddress::compute(public_keys, partial_address);
+        assert(computed_address == address, "recovery: address mismatch");
 
         // Enable the new passkey
-        _enable_key(self.storage, new_pub_key_x, new_pub_key_y);
+        _enable_key(storage, new_pub_key_x, new_pub_key_y);
+    }
+
+    /// Recover account access (account must already be initialized).
+    #[external("private")]
+    #[allow_phase_change]
+    fn recover_account(
+        fee_method: u8,
+        fee_call: FunctionCall,
+        ovsk_m_hi: Field,
+        ovsk_m_lo: Field,
+        tsk_m_hi: Field,
+        tsk_m_lo: Field,
+        new_pub_key_x: [u8; 32],
+        new_pub_key_y: [u8; 32],
+    ) {
+        assert_is_initialized_private(self.context);
+        set_sender(self.address);
+        let after_setup = set_as_fee_payer(self.context, fee_method);
+        if after_setup {
+            AppPayload::execute_call(self.context, fee_call);
+        }
+        _recover(self.storage, self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo, new_pub_key_x, new_pub_key_y);
+    }
+
+    /// Recover account access + initialize (for accounts that were never initialized).
+    #[external("private")]
+    #[allow_phase_change]
+    fn recover_account_setup(
+        fee_method: u8,
+        fee_call: FunctionCall,
+        ovsk_m_hi: Field,
+        ovsk_m_lo: Field,
+        tsk_m_hi: Field,
+        tsk_m_lo: Field,
+        new_pub_key_x: [u8; 32],
+        new_pub_key_y: [u8; 32],
+    ) {
+        mark_as_initialized_private(self.context);
+        set_sender(self.address);
+        let after_setup = set_as_fee_payer(self.context, fee_method);
+        if after_setup {
+            AppPayload::execute_call(self.context, fee_call);
+        }
+        _recover(self.storage, self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo, new_pub_key_x, new_pub_key_y);
     }
 
     ////////////////////////////////////////////////////////////////

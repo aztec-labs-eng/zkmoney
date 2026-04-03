@@ -8,7 +8,7 @@ import {
 } from "./ObsidionAccountEntrypoint.js"
 import { Fq, Fr } from "@aztec/aztec.js/fields"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
-import { CompleteAddress, NodeInfo } from "@aztec/stdlib/contract"
+import { CompleteAddress, NodeInfo, type ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import { TxExecutionRequest } from "@aztec/stdlib/tx"
 import { AlphaAuthProvider } from "../auth/AlphaAuthProvider.js"
 import { ObsidionAccountContractManager } from "./ObsidionAccountContractManager.js"
@@ -139,6 +139,10 @@ export class ObsidionAccount implements Account {
 
   public getAuthProvider(): AlphaAuthProvider {
     return this.currentAuthProvider
+  }
+
+  public async getContractInstance(): Promise<ContractInstanceWithAddress> {
+    return this.manager.getContractInstance()
   }
 
   public setAuthProvider(authProvider: AlphaAuthProvider): void {
