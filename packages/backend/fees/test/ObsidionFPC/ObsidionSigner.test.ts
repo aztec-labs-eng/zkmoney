@@ -32,12 +32,7 @@ describe("ObsidionSigner", () => {
 
       const reducedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHash))
       const reducedTpkMHash = Fr.fromBufferReduce(Buffer.from(tpkMHash))
-      const sig = await signer.signSponsorApproval(
-        1773100800,
-        0,
-        reducedUserIdHash,
-        reducedTpkMHash,
-      )
+      const sig = await signer.signSponsorApproval(20260308, 0, reducedUserIdHash, reducedTpkMHash)
       expect(sig.length).toBe(64)
     })
 
@@ -46,17 +41,17 @@ describe("ObsidionSigner", () => {
       const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
       const reducedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHash))
       const reducedTpkMHash = Fr.fromBufferReduce(Buffer.from(tpkMHash))
-      const validUntil = 1773100800
+      const date = 20260308
       const txIndex = 0
 
       const sig = await signer.signSponsorApproval(
-        validUntil,
+        date,
         txIndex,
         reducedUserIdHash,
         reducedTpkMHash,
       )
       const hash = await ObsidionSigner.computeSponsorHash(
-        validUntil,
+        date,
         txIndex,
         reducedUserIdHash,
         reducedTpkMHash,
@@ -70,23 +65,13 @@ describe("ObsidionSigner", () => {
       expect(verified).toBe(true)
     })
 
-    it("should produce different signatures for different validUntil values", async () => {
+    it("should produce different signatures for different date values", async () => {
       const userIdHash = createHash("sha256").update("test-device-001").digest()
       const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
       const reducedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHash))
       const reducedTpkMHash = Fr.fromBufferReduce(Buffer.from(tpkMHash))
-      const sig1 = await signer.signSponsorApproval(
-        1773100800,
-        0,
-        reducedUserIdHash,
-        reducedTpkMHash,
-      )
-      const sig2 = await signer.signSponsorApproval(
-        1773100900,
-        0,
-        reducedUserIdHash,
-        reducedTpkMHash,
-      )
+      const sig1 = await signer.signSponsorApproval(20260308, 0, reducedUserIdHash, reducedTpkMHash)
+      const sig2 = await signer.signSponsorApproval(20260309, 0, reducedUserIdHash, reducedTpkMHash)
       expect(sig1.equals(sig2)).toBe(false)
     })
 
@@ -95,18 +80,8 @@ describe("ObsidionSigner", () => {
       const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
       const reducedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHash))
       const reducedTpkMHash = Fr.fromBufferReduce(Buffer.from(tpkMHash))
-      const sig1 = await signer.signSponsorApproval(
-        1773100800,
-        0,
-        reducedUserIdHash,
-        reducedTpkMHash,
-      )
-      const sig2 = await signer.signSponsorApproval(
-        1773100800,
-        1,
-        reducedUserIdHash,
-        reducedTpkMHash,
-      )
+      const sig1 = await signer.signSponsorApproval(20260308, 0, reducedUserIdHash, reducedTpkMHash)
+      const sig2 = await signer.signSponsorApproval(20260308, 1, reducedUserIdHash, reducedTpkMHash)
       expect(sig1.equals(sig2)).toBe(false)
     })
   })
@@ -118,7 +93,7 @@ describe("ObsidionSigner", () => {
         acceptedAsset: AztecAddress.fromBigInt(2n),
         fjFeeAmount: 1000n,
         aaPaymentAmount: 1200n,
-        validUntil: 1773100800n,
+        validUntil: 20260308n,
         userAddress: AztecAddress.fromBigInt(3n),
       })
       expect(sig.length).toBe(64)
@@ -130,7 +105,7 @@ describe("ObsidionSigner", () => {
         acceptedAsset: AztecAddress.fromBigInt(200n),
         fjFeeAmount: 5000n,
         aaPaymentAmount: 6000n,
-        validUntil: 1773100800n,
+        validUntil: 20260308n,
         userAddress: AztecAddress.fromBigInt(300n),
       }
 
@@ -155,7 +130,7 @@ describe("ObsidionSigner", () => {
         acceptedAsset: AztecAddress.fromBigInt(2n),
         fjFeeAmount: 1000n,
         aaPaymentAmount: 1200n,
-        validUntil: 1773100800n,
+        validUntil: 20260308n,
         userAddress: AztecAddress.fromBigInt(3n),
       }
 
@@ -170,7 +145,7 @@ describe("ObsidionSigner", () => {
         acceptedAsset: AztecAddress.fromBigInt(2n),
         fjFeeAmount: 1000n,
         aaPaymentAmount: 1200n,
-        validUntil: 1773100800n,
+        validUntil: 20260308n,
         userAddress: AztecAddress.fromBigInt(3n),
       }
 
@@ -188,7 +163,7 @@ describe("ObsidionSigner", () => {
         acceptedAsset: AztecAddress.fromBigInt(2n),
         fjFeeAmount: 1000n,
         aaPaymentAmount: 1200n,
-        validUntil: 1773100800n,
+        validUntil: 20260308n,
         userAddress: AztecAddress.fromBigInt(3n),
       }
 
@@ -207,14 +182,14 @@ describe("ObsidionSigner", () => {
     it("sponsor and quote hashes should differ even with overlapping field values", async () => {
       // Use fields that partially overlap to verify domain separation works
       const sponsorHash = await ObsidionSigner.computeSponsorHash(
-        1773100800,
+        20260308,
         0,
         Fr.fromBufferReduce(Buffer.from("100", "hex")),
         Fr.fromBufferReduce(Buffer.from("200", "hex")),
       )
 
       const quoteHash = await ObsidionSigner.computeQuoteHash({
-        fpcAddress: AztecAddress.fromBigInt(1773100800n),
+        fpcAddress: AztecAddress.fromBigInt(20260308n),
         acceptedAsset: AztecAddress.fromBigInt(0n),
         fjFeeAmount: 100n,
         aaPaymentAmount: 200n,

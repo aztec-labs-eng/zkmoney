@@ -180,7 +180,7 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
           CONTRACT_CLASS_NAME="${JSON_BASENAME##*-}"
           CONTRACT_CLASS_NAME="${CONTRACT_CLASS_NAME%.json}"
           GENERATED_TS="$ARTIFACTS_DIR/${CONTRACT_CLASS_NAME}.ts"
-          
+
           if [[ -f "$GENERATED_TS" ]]; then
             echo "Transforming artifact: ${CONTRACT_CLASS_NAME}.ts"
             if node "$TRANSFORM_SCRIPT" "$GENERATED_TS"; then

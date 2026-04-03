@@ -453,4 +453,28 @@ export interface BBRN extends HybridObject<{ ios: 'c++' }> {
    * @returns true if equal
    */
   eccBn254G2Eq(pointA: ArrayBuffer, pointB: ArrayBuffer): Promise<boolean>;
+
+  // ============================================================================
+  // UltraHonk Circuit Proving (standalone Noir circuits)
+  // ============================================================================
+
+  /**
+   * Prove a standalone ACIR circuit with UltraHonk backend.
+   *
+   * @param bytecode Circuit bytecode (gzipped or raw)
+   * @param witness Binary witness data
+   * @returns MessagePack-serialized CircuitProveResponse containing:
+   *          proof (Vec<Vec<u8>>), public_inputs (Vec<Vec<u8>>), vk
+   */
+  circuitProve(bytecode: ArrayBuffer, witness: ArrayBuffer): Promise<ArrayBuffer>;
+
+  /**
+   * Verify a standalone ACIR circuit proof with UltraHonk backend.
+   *
+   * @param vk Verification key buffer
+   * @param publicInputs Concatenated public input fields (32 bytes each)
+   * @param proof Concatenated proof fields (32 bytes each)
+   * @returns true if proof is valid
+   */
+  circuitVerify(vk: ArrayBuffer, publicInputs: ArrayBuffer, proof: ArrayBuffer): Promise<boolean>;
 }

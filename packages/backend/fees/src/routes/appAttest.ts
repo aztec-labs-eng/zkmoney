@@ -27,7 +27,7 @@ export function createAppAttestRouter(service: AppAttestService): Router {
         request.userIdHash,
         request.tpkMHash,
         request.p256Signature,
-        request.validUntil,
+        request.date,
       )
 
       return res.json(result)

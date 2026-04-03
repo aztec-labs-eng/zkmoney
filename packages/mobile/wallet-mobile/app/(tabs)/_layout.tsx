@@ -15,6 +15,7 @@ import { Alert } from "react-native"
 const TABS: TabConfig[] = [
   { name: "index", label: "Home", icon: "house.fill" },
   { name: "activity", label: "Activity", icon: "clock.fill" },
+  { name: "settings", label: "Settings", icon: "gearshape.fill" },
 ]
 
 function NativeTabBar({ state, navigation }: BottomTabBarProps) {
@@ -73,6 +74,7 @@ export default function TabLayout() {
       <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <NativeTabBar {...props} />}>
         <Tabs.Screen name="index" />
         <Tabs.Screen name="activity" />
+        <Tabs.Screen name="settings" />
       </Tabs>
       <AddFundsSheetNative />
     </BottomSheetProvider>

@@ -36,5 +36,7 @@ pxe-*
 
 # data
 paylink-refunds.json
+*benchmark*.json
+CLAUDE.md
 .mcp.json
 .claude

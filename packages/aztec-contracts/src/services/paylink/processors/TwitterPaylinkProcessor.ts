@@ -29,9 +29,11 @@ export class TwitterPaylinkProcessor extends BasePaylinkProcessor {
     let username = typeof input === "string" ? input : (input as TwitterCommitmentInput).username
 
     assert(typeof username === "string", "Username must be a string")
+    assert(typeof username === "string", "Username must be a string")
 
-    // Normalize: strip any leading/trailing quotes, then re-add double quotes
-    // to match the Twitter API JSON response format (quoted string values)
+    // The string must be quoted
+    // assumption is that the actual twitter username is valid
+    // Remove all leading/trailing quotes (both single and double)
     username = username.replace(/^["']|["']$/g, "")
     assert(username.length > 0, "Username must not be empty")
     username = `"${username}"`

@@ -57,7 +57,7 @@ import { createApp as createGatewayApp } from "../../ens-gateway/app.js"
 import type { GatewayConfig } from "../../ens-gateway/src/utils/config.js"
 import UserStore from "../../ens-gateway/src/stores/UserStore.js"
 import StealthAddressStore from "../../ens-gateway/src/stores/StealthAddressStore.js"
-import type { ObsidionWalletTest } from "../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { buildCcipCallData, dnsEncodeName } from "../../ens-gateway/src/utils/dnsName.js"
 import { signRegistration } from "../../ens-gateway/src/utils/register.js"
 

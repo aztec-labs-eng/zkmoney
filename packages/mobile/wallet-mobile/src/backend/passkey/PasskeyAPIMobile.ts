@@ -1,4 +1,4 @@
-import { IWebAuthnAPI } from "@obsidion/sdk"
+// import { IWebAuthnAPI } from "@obsidion/sdk"
 import { type SignReturnType } from "webauthn-p256"
 import { p256, secp256r1 } from "@noble/curves/p256"
 import { Passkey } from "react-native-passkey"
@@ -12,6 +12,27 @@ import type {
 // RP ID for iOS passkey domain
 const PASSKEY_RP_ID = "obsidion.xyz"
 const PASSKEY_RP_NAME = "Obsidion Wallet"
+
+// from @obsidion/sdk/services/modules/auth/interfaces.ts
+// TODO: move back to obsidion/sdk
+// temporarily here as modules are currently disabled.
+export interface IWebAuthnAPI {
+  createNewWebauthnCredential(
+    secretKey: string,
+    address: string,
+  ): Promise<{ userId: string; credentialId: string; pubkey: Buffer }>
+  recoverWebauthnCredential(
+    credentialId?: string,
+  ): Promise<{ publicKey: string; id: string; userHandle: string }>
+  guessPublicKeys(
+    credentialId?: string,
+  ): Promise<{ signature: SignReturnType; publicKeys: string[]; userHandle: string }>
+  /**
+   * Sign a challenge using passkey. Used by MobileWebAuthnAuthenticator.
+   * Optional - only needed for mobile passkey implementations.
+   */
+  sign?(challenge: string, credentialId?: string): Promise<SignReturnType & { userHandle: string }>
+}
 
 /**
  * PasskeyAPIMobile - Implements IWebAuthnAPI using react-native-passkey

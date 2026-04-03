@@ -329,6 +329,7 @@ export class FPCManager {
     operatorAddress: AztecAddress,
     operatorPubkeyX: Fr,
     operatorPubkeyY: Fr,
+    certChainVkeyHash: Fr,
     options: {
       network: "sandbox" | "testnet" | "mainnet"
       existingSponsoredPaymentMethod?: FeePaymentMethod
@@ -359,6 +360,7 @@ export class FPCManager {
       operatorAddress,
       operatorPubkeyX,
       operatorPubkeyY,
+      certChainVkeyHash,
       adminAddress,
       deployOptions,
     )

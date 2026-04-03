@@ -49,7 +49,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 
-import { ObsidionWalletTest } from "../../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"
 import { ApprovalSigner } from "../../src/appAttest/approvalSigner.js"
 
@@ -201,6 +201,7 @@ describe("QuoteFPC Integration Test", () => {
       deployerAccount.getAddress(),
       Fr.fromBufferReduce(pubKey.x),
       Fr.fromBufferReduce(pubKey.y),
+      Fr.ZERO, // cert_chain_vkey_hash (not used in backend-based sponsor flow)
       {
         network: "sandbox",
         feeJuiceAmount: FEE_JUICE_AMOUNT,

@@ -20,7 +20,7 @@ import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/Sponsored
 import { FPCDeployer } from "../src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../src/FeeJuiceBridgeHandler.js"
 import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
-import { ObsidionWalletTest } from "../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
 
 import dotenv from "dotenv"

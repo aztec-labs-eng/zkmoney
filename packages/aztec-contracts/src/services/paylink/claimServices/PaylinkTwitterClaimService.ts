@@ -58,7 +58,11 @@ export class PaylinkTwitterClaimService extends ServiceBase implements ClaimServ
     })
 
     return this.sendAndWait(initFn, buildResult, {
-      sendOptions: { ...sendOptions, from: recipient.getAddress() },
+      sendOptions: {
+        ...sendOptions,
+        from: recipient.getAddress(),
+        additionalScopes: [contractInstance.address],
+      },
       profile: options?.profile,
     })
   }

@@ -81,37 +81,32 @@ describe("appAttestService", () => {
 
     /**
      * Build P256 preimage matching what appAttestService.ts constructs.
-     * 74 bytes: userIdHash(32) || tpkMHash(32) || validUntil(8 BE) || txIndex(2 BE)
+     * 70 bytes: userIdHash(32) || tpkMHash(32) || date(4 BE) || txIndex(2 BE)
      */
-    function buildP256Preimage(validUntil: number, txIndex: number): Buffer {
-      const preimage = Buffer.alloc(74)
+    function buildP256Preimage(date: number, txIndex: number): Buffer {
+      const preimage = Buffer.alloc(70)
       hexToBuffer(userIdHashHex).copy(preimage, 0)
       hexToBuffer(tpkMHashHex).copy(preimage, 32)
-      preimage.writeBigUInt64BE(BigInt(validUntil), 64)
-      preimage.writeUInt16BE(txIndex, 72)
+      preimage.writeUInt32BE(date, 64)
+      preimage.writeUInt16BE(txIndex, 68)
       return preimage
     }
 
     it("should approve with valid P256 signature", async () => {
-      const validUntil = Math.floor(Date.now() / 1000) + 300
+      const date = 20260308
       const txIndex = 0
 
-      const preimage = buildP256Preimage(validUntil, txIndex)
+      const preimage = buildP256Preimage(date, txIndex)
       const hash = createHash("sha256").update(preimage).digest()
       const sig = p256.sign(hash, p256PrivKey)
       const sigHex = Buffer.from(sig.toCompactRawBytes()).toString("hex")
 
-      const result = await service.approveTransaction(
-        userIdHashHex,
-        tpkMHashHex,
-        sigHex,
-        validUntil,
-      )
+      const result = await service.approveTransaction(userIdHashHex, tpkMHashHex, sigHex, date)
 
       const expectedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHashHex, "hex"))
       expect(result.userIdHash.toString()).toBe(expectedUserIdHash.toString())
       expect(result.txIndex).toBe(0)
-      expect(result.validUntil).toBe(validUntil)
+      expect(result.date).toBe(date)
       expect(Buffer.from(result.signature, "base64").length).toBe(64)
     })
 
@@ -134,21 +129,16 @@ describe("appAttestService", () => {
     })
 
     it("should enforce rate limit with L1 enrollment", async () => {
-      const validUntil = Math.floor(Date.now() / 1000) + 300
+      const date = 20260308
 
       // Exhaust rate limit
       for (let i = 0; i < 20; i++) {
-        const preimage = buildP256Preimage(validUntil, i)
+        const preimage = buildP256Preimage(date, i)
         const hash = createHash("sha256").update(preimage).digest()
         const sig = p256.sign(hash, p256PrivKey)
         const sigHex = Buffer.from(sig.toCompactRawBytes()).toString("hex")
 
-        const result = await service.approveTransaction(
-          userIdHashHex,
-          tpkMHashHex,
-          sigHex,
-          validUntil,
-        )
+        const result = await service.approveTransaction(userIdHashHex, tpkMHashHex, sigHex, date)
         expect(result.txIndex).toBe(i)
       }
 

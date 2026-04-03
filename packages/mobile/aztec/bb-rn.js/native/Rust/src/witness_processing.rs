@@ -15,14 +15,14 @@ use serde::{Deserialize, Serialize};
 
 use acir::native_types::{Witness, WitnessMap, WitnessStack};
 use acir::AcirField;
-use acvm::FieldElement;
+use acir::FieldElement;
 
 const FORMAT_MSGPACK_COMPACT: u8 = 3;
 
 /// Serialize a WitnessStack as MsgpackCompact (format byte 3 + msgpack tuple-structs),
 /// matching what `WitnessStack::serialize()` produces *before* gzip compression.
 /// This avoids the Compression::best() → immediate decompress roundtrip.
-fn serialize_witness_stack_uncompressed(
+pub fn serialize_witness_stack(
     stack: &WitnessStack<FieldElement>,
 ) -> Result<Vec<u8>, String> {
     let mut msgpack_buf = Vec::new();
@@ -90,6 +90,24 @@ pub struct ProcessedExecutionStep {
 }
 
 // ============================================================================
+// Utility Functions
+// ============================================================================
+
+/// Decompress data if it starts with the gzip magic bytes (0x1f, 0x8b),
+/// otherwise return a copy as-is.
+pub fn decompress_if_gzipped(data: &[u8]) -> Result<Vec<u8>, String> {
+    if data.len() >= 2 && data[0] == 0x1f && data[1] == 0x8b {
+        let mut decoder = GzDecoder::new(data);
+        let mut buf = Vec::new();
+        decoder.read_to_end(&mut buf)
+            .map_err(|e| format!("gzip decompress: {}", e))?;
+        Ok(buf)
+    } else {
+        Ok(data.to_vec())
+    }
+}
+
+// ============================================================================
 // Processing Functions
 // ============================================================================
 
@@ -137,7 +155,7 @@ pub fn process_raw_step(raw: RawExecutionStep) -> Result<ProcessedExecutionStep,
     //    This replicates what WitnessStack::serialize() does internally, but skips
     //    the Compression::best() gzip that we'd immediately decompress anyway.
     let witness_stack: WitnessStack<FieldElement> = witness_map.into();
-    let witness = serialize_witness_stack_uncompressed(&witness_stack)
+    let witness = serialize_witness_stack(&witness_stack)
         .map_err(|e| format!("Failed to serialize WitnessStack for {}: {}", raw.function_name, e))?;
 
     Ok(ProcessedExecutionStep {
@@ -175,7 +193,7 @@ mod tests {
         let witness_stack: WitnessStack<FieldElement> = witness_map.into();
 
         // Our fast path (msgpack compact, no gzip)
-        let direct = serialize_witness_stack_uncompressed(&witness_stack).unwrap();
+        let direct = serialize_witness_stack(&witness_stack).unwrap();
 
         // Via WitnessStack::serialize() then gunzip (canonical path)
         let gzipped = witness_stack.serialize().unwrap();

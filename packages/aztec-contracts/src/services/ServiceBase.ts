@@ -14,7 +14,13 @@ import {
   NO_WAIT,
 } from "@aztec/aztec.js/contracts"
 import { Account } from "@aztec/aztec.js/account"
-import { ExecutionPayload, TxExecutionRequest, TxReceipt, TxHash } from "@aztec/stdlib/tx"
+import {
+  ExecutionPayload,
+  TxExecutionRequest,
+  TxReceipt,
+  TxHash,
+  TxProfileResult,
+} from "@aztec/stdlib/tx"
 import { waitForTx } from "@aztec/aztec.js/node"
 import { FieldsOf } from "@aztec/foundation/types"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
@@ -62,10 +68,17 @@ export interface SendAndWaitTxRequestOptions {
 }
 export class ServiceBase extends EventEmitter {
   protected wallet: ObsidionWallet
+  protected _lastProfileSteps: { method: string; gateCount: number }[] | undefined = undefined
+  /** Delegate whose profile steps are used as fallback when this service has none. */
+  protected _profileDelegate: ServiceBase | undefined = undefined
 
   constructor(wallet: ObsidionWallet) {
     super()
     this.wallet = wallet
+  }
+
+  public get lastProfileSteps(): { method: string; gateCount: number }[] | undefined {
+    return this._lastProfileSteps ?? this._profileDelegate?.lastProfileSteps
   }
   public emitInit() {
     this.emit("status", QueueStatus.INITIALIZING, TransactionProgress.INITIALIZING)
@@ -156,8 +169,8 @@ export class ServiceBase extends EventEmitter {
   protected async profileInteraction(
     interaction: ContractFunctionInteraction | DeployMethod,
     options: SimulateInteractionOptions,
-  ): Promise<void> {
-    const result = await interaction.profile({
+  ): Promise<{ method: string; gateCount: number }[]> {
+    const result: TxProfileResult = await interaction.profile({
       ...options,
       profileMode: "gates",
       skipProofGeneration: true,
@@ -165,6 +178,13 @@ export class ServiceBase extends EventEmitter {
 
     const executionNames = (await interaction.request()).calls.map((call) => call.name)
     this.logProfileResult(result.executionSteps, executionNames)
+
+    const steps = result.executionSteps.map((step) => ({
+      method: step.functionName,
+      gateCount: step.gateCount ?? 0,
+    }))
+    this._lastProfileSteps = steps
+    return steps
   }
 
   /**
@@ -194,13 +214,29 @@ export class ServiceBase extends EventEmitter {
             const interactionToProfile = capsules?.length
               ? init.interaction.with({ capsules })
               : init.interaction
-            await this.profileInteraction(interactionToProfile, { from: options.sendOptions.from })
+            this._lastProfileSteps = await this.profileInteraction(interactionToProfile, {
+              from: options.sendOptions.from,
+              additionalScopes: options.sendOptions.additionalScopes,
+            })
           }
 
           // Send the transaction (sendOptions must be provided by the service method)
           if (!options?.sendOptions) {
             throw new Error("sendOptions must be provided to sendAndWait")
           }
+
+          // TODO: add simulation and gas estimation
+
+          // //simulate first to check if the transaction is valid
+          // try {
+          //   const sim = await init.interaction.simulate({
+          //     ...options.sendOptions,
+          //   })
+          //   console.log("sim: ", sim)
+          // } catch (error: any) {
+          //   console.log("[ServiceBase] SimulationError:", error?.message ?? error)
+          //   throw error
+          // }
 
           // Send with NO_WAIT to get txHash immediately
           const { txHash } = await init.interaction.send({
@@ -273,7 +309,7 @@ export class ServiceBase extends EventEmitter {
 
           // Profile if requested
           if (options?.profile && options?.payloadForProfile && options?.profileFrom) {
-            await this.profilePayload(
+            this._lastProfileSteps = await this.profilePayload(
               options.payloadForProfile,
               options.profileFrom,
               options.profileLabel,
@@ -314,7 +350,7 @@ export class ServiceBase extends EventEmitter {
     payload: ExecutionPayload,
     from: AztecAddress,
     label?: string,
-  ): Promise<void> {
+  ): Promise<{ method: string; gateCount: number }[]> {
     const result = await this.wallet.profileTx(payload, {
       from,
       profileMode: "gates",
@@ -323,6 +359,13 @@ export class ServiceBase extends EventEmitter {
 
     const displayLabel = label ?? payload.calls.map((call) => call.name).join(", ")
     this.logProfileResult(result.executionSteps, displayLabel)
+
+    const steps = result.executionSteps.map((step) => ({
+      method: step.functionName,
+      gateCount: step.gateCount ?? 0,
+    }))
+    this._lastProfileSteps = steps
+    return steps
   }
 
   /**
@@ -333,7 +376,10 @@ export class ServiceBase extends EventEmitter {
    * @param txRequest - The transaction execution request to profile
    * @param label - Optional label for the profile output
    */
-  protected async profileTxRequest(txRequest: TxExecutionRequest, label?: string): Promise<void> {
+  protected async profileTxRequest(
+    txRequest: TxExecutionRequest,
+    label?: string,
+  ): Promise<{ method: string; gateCount: number }[]> {
     const result = await this.wallet.pxe.profileTx(txRequest, {
       profileMode: "gates",
       skipProofGeneration: true,
@@ -342,6 +388,13 @@ export class ServiceBase extends EventEmitter {
 
     const displayLabel = label ?? txRequest.functionSelector.toString()
     this.logProfileResult(result.executionSteps, displayLabel)
+
+    const steps = result.executionSteps.map((step) => ({
+      method: step.functionName,
+      gateCount: step.gateCount ?? 0,
+    }))
+    this._lastProfileSteps = steps
+    return steps
   }
 
   /**
@@ -380,7 +433,10 @@ export class ServiceBase extends EventEmitter {
 
           // Profile if requested
           if (options?.profile) {
-            await this.profileTxRequest(init.txRequest, options.profileLabel)
+            this._lastProfileSteps = await this.profileTxRequest(
+              init.txRequest,
+              options.profileLabel,
+            )
           }
 
           // Prove the transaction

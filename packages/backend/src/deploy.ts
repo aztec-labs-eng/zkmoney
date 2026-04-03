@@ -49,6 +49,7 @@ import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "./ObsidionWalletBackend.js"
 import { FPCManager } from "../fees/src/FPCManager.js"
+import { ObsidionSigner } from "../fees/src/ObsidionFPC/ObsidionSigner.js"
 import {
   DeployOptions,
   DeployableContract,
@@ -458,6 +459,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         include: shouldDeploy(DEFAULT_CONTRACTS.obsidionAccount, options),
       },
       { name: DEFAULT_CONTRACTS.sponsorFPC, include: shouldDeploy("sponsorFPC", options) },
+      { name: DEFAULT_CONTRACTS.obsidionFPC, include: shouldDeploy(DEFAULT_CONTRACTS.obsidionFPC, options) },
     ]
 
     for (const { name, include } of artifactsToUpload) {
@@ -543,6 +545,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const adminArtifactHash = (await computeArtifactHash(SchnorrAccountContractArtifact)).toString()
   saveDeploymentProgress("adminAccount", adminAddress.toString(), adminArtifactHash, options)
 
+  // Shared L1/FPC infrastructure (used by Step D and D2)
+  let l1Client = options.l1Clients
+  let bridgeHandler: FeeJuiceBridgeHandler | undefined
+  let fpcManager: FPCManager | undefined
+
   // ─────────────────────────────────────────────────────────────
   // D. Sponsored FPC Deployment (Both sandbox and testnet)
   // ─────────────────────────────────────────────────────────────
@@ -609,7 +616,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         }
 
         // Create or use existing L1 client
-        let l1Client = options.l1Clients
         if (!l1Client) {
           // For sandbox, always use test mnemonic (pre-funded Anvil accounts)
           // For testnet/mainnet, prefer L1_PRIVATE_KEY
@@ -634,8 +640,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           }
         }
 
-        const bridgeHandler = new FeeJuiceBridgeHandler(wallet, l1Client, l1RpcUrl, l1ChainId)
-        const fpcManager = new FPCManager(
+        bridgeHandler = new FeeJuiceBridgeHandler(wallet, l1Client, l1RpcUrl, l1ChainId)
+        fpcManager = new FPCManager(
           wallet,
           fpcDeployer,
           bridgeHandler,
@@ -698,7 +704,152 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
   }
 
-  // After Step D, our FPC should be set on wallet (either from registry or newly deployed).
+  // ─────────────────────────────────────────────────────────────
+  // D2. ObsidionFPC Deployment
+  // ─────────────────────────────────────────────────────────────
+
+  const shouldDeployObsidionFPC = shouldDeploy(DEFAULT_CONTRACTS.obsidionFPC, options)
+
+  if (shouldDeployObsidionFPC) {
+    const operatorKeyHex = options.operatorPrivateKey ?? process.env.OBSIDION_FPC_OPERATOR_KEY
+
+    if (!operatorKeyHex) {
+      console.log(
+        "\n📦 Step D2: Skipping ObsidionFPC — no operator key provided " +
+          "(set --operatorPrivateKey or OBSIDION_FPC_OPERATOR_KEY env var)",
+      )
+    } else {
+      const existingObsidionFPC = await contractService.getContractAddress(
+        DEFAULT_CONTRACTS.obsidionFPC,
+      )
+
+      let obsidionFpcExistsOnChain = false
+      if (existingObsidionFPC) {
+        try {
+          const instance = await node.getContract(existingObsidionFPC)
+          obsidionFpcExistsOnChain = instance !== undefined
+        } catch {
+          obsidionFpcExistsOnChain = false
+        }
+      }
+
+      if (existingObsidionFPC && obsidionFpcExistsOnChain && !options.forceRedeploy) {
+        console.log(
+          `\n📦 Step D2: ObsidionFPC already exists at ${existingObsidionFPC}, skipping...`,
+        )
+        results.push({
+          contractName: DEFAULT_CONTRACTS.obsidionFPC,
+          address: existingObsidionFPC.toString(),
+          artifactHash: "",
+          skipped: true,
+          reason: "Already deployed",
+        })
+      } else {
+        if (existingObsidionFPC && !obsidionFpcExistsOnChain) {
+          console.log(
+            `\n📦 Step D2: ObsidionFPC in registry (${existingObsidionFPC}) not found on-chain`,
+          )
+          console.log(`   📝 Sandbox was likely restarted. Deploying fresh ObsidionFPC...`)
+        } else {
+          console.log("\n📦 Step D2: Deploying ObsidionFPC...")
+        }
+
+        try {
+          const operatorKeyBytes = Buffer.from(operatorKeyHex.replace(/^0x/, ""), "hex")
+          if (operatorKeyBytes.length !== 32) {
+            throw new Error(
+              `Operator private key must be 32 bytes, got ${operatorKeyBytes.length}`,
+            )
+          }
+          const operatorSigner = new ObsidionSigner(operatorKeyBytes)
+          const { x: operatorPubkeyX, y: operatorPubkeyY } =
+            await operatorSigner.getPublicKeyFr()
+
+          const certChainVkeyHash = options.certChainVkeyHash ?? Fr.ZERO
+
+          // Ensure L1 infrastructure is available (create if Step D was skipped)
+          if (!l1Client) {
+            const l1PrivateKey = process.env.L1_PRIVATE_KEY
+            if (network !== "sandbox" && !options.l1Mnemonic && !l1PrivateKey) {
+              throw new Error(
+                "L1 configuration (l1Mnemonic or L1_PRIVATE_KEY env) required for ObsidionFPC funding",
+              )
+            }
+            const useL1PrivateKey = network !== "sandbox" && l1PrivateKey
+            if (useL1PrivateKey) {
+              const key = l1PrivateKey!.startsWith("0x")
+                ? l1PrivateKey!
+                : `0x${l1PrivateKey!}`
+              l1Client = FeeJuiceBridgeHandler.createL1ClientFromPrivateKey(
+                key as `0x${string}`,
+                l1RpcUrl,
+                l1ChainId,
+              )
+            } else {
+              l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
+                options.l1Mnemonic ||
+                  "test test test test test test test test test test test junk",
+                options.l1HdIndex || 0,
+                l1RpcUrl,
+                l1ChainId,
+              )
+            }
+          }
+          if (!bridgeHandler) {
+            bridgeHandler = new FeeJuiceBridgeHandler(wallet, l1Client, l1RpcUrl, l1ChainId)
+          }
+          if (!fpcManager) {
+            fpcManager = new FPCManager(
+              wallet,
+              fpcDeployer,
+              bridgeHandler,
+              adminAccount,
+              contractService,
+            )
+          }
+
+          const obsidionFPC = await fpcManager.deployAndFundObsidionFPC(
+            adminAddress,
+            operatorPubkeyX,
+            operatorPubkeyY,
+            certChainVkeyHash,
+            {
+              network,
+              existingSponsoredPaymentMethod: feePaymentMethod,
+              bridgeTimeoutSeconds: network === "sandbox" ? 120 : 600,
+            },
+          )
+
+          const obsidionFPCArtifact = await contractService.getArtifactForContract(
+            DEFAULT_CONTRACTS.obsidionFPC,
+          )
+          const artifactHash = (await computeArtifactHash(obsidionFPCArtifact)).toString()
+
+          saveDeploymentProgress(
+            DEFAULT_CONTRACTS.obsidionFPC,
+            obsidionFPC.address.toString(),
+            artifactHash,
+            options,
+          )
+
+          results.push({
+            contractName: DEFAULT_CONTRACTS.obsidionFPC,
+            address: obsidionFPC.address.toString(),
+            artifactHash,
+            skipped: false,
+          })
+
+          console.log(`   ✅ ObsidionFPC deployed at: ${obsidionFPC.address.toString()}`)
+        } catch (error) {
+          const errorMsg = error instanceof Error ? error.message : String(error)
+          console.error(`   ❌ Failed to deploy ObsidionFPC: ${errorMsg}`)
+          errors.push({ contractName: DEFAULT_CONTRACTS.obsidionFPC, error: errorMsg })
+        }
+      }
+    }
+  }
+
+  // After Step D/D2, our FPC should be set on wallet (either from registry or newly deployed).
   // Clear feePaymentMethod - subsequent operations will use wallet.getDefaultSendOptions().
   if (wallet.getOwnSponsorFPCAddress()) {
     feePaymentMethod = undefined

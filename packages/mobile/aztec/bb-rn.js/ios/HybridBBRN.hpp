@@ -250,6 +250,19 @@ public:
   std::shared_ptr<Promise<bool>>
   eccBn254G2Eq(const std::shared_ptr<ArrayBuffer>& pointA,
                const std::shared_ptr<ArrayBuffer>& pointB) override;
+
+  // ============================================================================
+  // Standalone Circuit Prove/Verify (UltraHonk)
+  // ============================================================================
+
+  std::shared_ptr<Promise<std::shared_ptr<ArrayBuffer>>>
+  circuitProve(const std::shared_ptr<ArrayBuffer>& bytecode,
+               const std::shared_ptr<ArrayBuffer>& witness) override;
+
+  std::shared_ptr<Promise<bool>>
+  circuitVerify(const std::shared_ptr<ArrayBuffer>& vk,
+                const std::shared_ptr<ArrayBuffer>& publicInputs,
+                const std::shared_ptr<ArrayBuffer>& proof) override;
 };
 
 } // namespace margelo::nitro::bbrn

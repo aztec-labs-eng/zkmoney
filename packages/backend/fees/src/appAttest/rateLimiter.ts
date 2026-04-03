@@ -1,21 +1,23 @@
-const MAX_DAILY_TX = 20
-const RATE_LIMIT_WINDOW = 24 * 60 * 60 * 1000 // 24 hours in ms
+import { getUtcDateInt } from "../ObsidionFPC/ObsidionFPCService.js"
 
-export const userRateLimitStore = new Map<string, { count: number; resetTime: number }>()
+const MAX_DAILY_TX = 20
+
+export const userRateLimitStore = new Map<string, { count: number; dateKey: string }>()
 
 /**
  * Check if a user is within their daily rate limit.
+ * Keys on UTC date so reset aligns with UTC midnight.
  * Returns the current tx_index (0-based) if allowed, or null if over the limit.
  */
 export function checkUserRateLimit(userIdHashHex: string): number | null {
-  const now = Date.now()
-  const userData = userRateLimitStore.get(userIdHashHex)
+  const dateKey = `${userIdHashHex}:${getUtcDateInt()}`
+  const userData = userRateLimitStore.get(dateKey)
 
-  if (!userData || now > userData.resetTime) {
-    // Reset or initialize
-    userRateLimitStore.set(userIdHashHex, {
+  if (!userData) {
+    // First tx of the day
+    userRateLimitStore.set(dateKey, {
       count: 1,
-      resetTime: now + RATE_LIMIT_WINDOW,
+      dateKey,
     })
     return 0 // first tx, index 0
   }
@@ -36,12 +38,12 @@ export function clearUserRateLimitStore(): void {
   userRateLimitStore.clear()
 }
 
-// Periodic cleanup of expired entries
+// Periodic cleanup of expired entries (remove entries from previous days)
 setInterval(() => {
-  const now = Date.now()
-  for (const [id, data] of userRateLimitStore.entries()) {
-    if (now > data.resetTime) {
-      userRateLimitStore.delete(id)
+  const todaySuffix = `:${getUtcDateInt()}`
+  for (const key of userRateLimitStore.keys()) {
+    if (!key.endsWith(todaySuffix)) {
+      userRateLimitStore.delete(key)
     }
   }
-}, RATE_LIMIT_WINDOW)
+}, 60 * 60 * 1000) // cleanup every hour

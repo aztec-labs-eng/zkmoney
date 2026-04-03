@@ -62,13 +62,13 @@ export class ObsidionSigner {
    * Must match lib.nr's verify_app_attest_approval with SPONSOR_SELECTOR.
    */
   static async computeSponsorHash(
-    validUntil: number,
+    date: number,
     txIndex: number,
     userIdHash: FieldLike,
     tpkMHash: FieldLike,
   ): Promise<Buffer> {
     const hashFr = await poseidon2HashWithSeparator(
-      [BigInt(validUntil), BigInt(txIndex), userIdHash, tpkMHash],
+      [BigInt(date), BigInt(txIndex), userIdHash, tpkMHash],
       SPONSOR_SELECTOR,
     )
 
@@ -81,12 +81,12 @@ export class ObsidionSigner {
    * @returns 64-byte Schnorr signature
    */
   async signSponsorApproval(
-    validUntil: number,
+    date: number,
     txIndex: number,
     userIdHash: FieldLike,
     tpkMHash: FieldLike,
   ): Promise<Buffer> {
-    const hash = await ObsidionSigner.computeSponsorHash(validUntil, txIndex, userIdHash, tpkMHash)
+    const hash = await ObsidionSigner.computeSponsorHash(date, txIndex, userIdHash, tpkMHash)
     const signature = await this.schnorr.constructSignature(hash, this.privateKey)
     return Buffer.from(signature.toBuffer())
   }

@@ -239,8 +239,8 @@ export async function deployTestToken(
 
   let contract: TokenContract
   try {
-    const result = await deployment.send(sendOptions)
-    contract = (result as any).contract ?? (result as TokenContract)
+    const deployResult = await deployment.send(sendOptions)
+    contract = deployResult.contract as TokenContract
   } catch (err) {
     console.error("DEPLOY SEND FAILED\n", err instanceof Error ? err.stack : err)
     throw err

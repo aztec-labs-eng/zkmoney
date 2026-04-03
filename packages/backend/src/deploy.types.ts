@@ -106,6 +106,15 @@ export interface DeployOptions {
   artifactMode?: ArtifactMode
 
   // ─────────────────────────────────────────────────────────────
+  // ObsidionFPC configuration
+  // ─────────────────────────────────────────────────────────────
+  /** Operator private key (32-byte hex string) for ObsidionFPC Grumpkin Schnorr keypair.
+   *  Also reads from OBSIDION_FPC_OPERATOR_KEY env var if not provided. */
+  operatorPrivateKey?: string
+  /** Certificate chain verification key hash for ObsidionFPC (default: Fr.ZERO for backend sponsor flow) */
+  certChainVkeyHash?: Fr
+
+  // ─────────────────────────────────────────────────────────────
   // Environment-specific
   // ─────────────────────────────────────────────────────────────
   /** Google OAuth client ID for email registry */

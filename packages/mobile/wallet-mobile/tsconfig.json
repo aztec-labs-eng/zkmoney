@@ -20,7 +20,8 @@
       "@/assets/*": ["./assets/*"],
       "@/components/*": ["./src/components/*"],
       "@/utils/*": ["./src/utils/*"],
-      "@/constants/*": ["./src/constants/*"]
+      "@/constants/*": ["./src/constants/*"],
+      "@aztec/foundation/*": ["../aztec/foundation/dest/*"]
     }
   },
   "exclude": ["node_modules"],

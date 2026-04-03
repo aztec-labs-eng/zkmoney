@@ -17,7 +17,7 @@ import {
   getSponsoredFPCInstance,
   FPCPaymentType,
   QuoteFPCFeePaymentMethod,
-} from "@obsidion/sdk"
+} from "@obsidion/sdk" // eslint-disable-line @typescript-eslint/no-unused-vars
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
@@ -45,7 +45,7 @@ import { deriveKeys } from "@aztec/stdlib/keys"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import dotenv from "dotenv"
 
-import { ObsidionWalletTest } from "../../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { ObsidionFPCContract } from "../../../../aztec-contracts/src/artifacts/ObsidionFPC.js"
 import { sendEmptyTxs } from "../../../../aztec-contracts/src/utils/helper.js"
 import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"
@@ -53,6 +53,7 @@ import { EnrollmentPortalClient } from "../../src/appAttest/enrollmentPortalClie
 import { MergeFPCService, MergeSigner } from "../../src/ObsidionFPC/index.js"
 import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
 import { normalizeHex } from "../../src/appAttest/hex.js"
+import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { userRateLimitStore, clearUserRateLimitStore } from "../../src/appAttest/rateLimiter.js"
 import type { SponsorResponse } from "../../src/ObsidionFPC/types.js"
 import { profileInteraction } from "../utils.js"
@@ -71,9 +72,8 @@ const TRANSFER_AMOUNT = 10000n
 
 // Deterministic test private key (same as fixture generator)
 const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
-  0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b, 0x2a, 0x84, 0x15,
-  0xc7, 0xda, 0x31, 0x29, 0x1a, 0x5e, 0x96, 0xbb, 0x7a, 0x56, 0x63, 0x9e, 0x17, 0x7d, 0x30,
-  0x1b, 0xeb,
+  0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b, 0x2a, 0x84, 0x15, 0xc7,
+  0xda, 0x31, 0x29, 0x1a, 0x5e, 0x96, 0xbb, 0x7a, 0x56, 0x63, 0x9e, 0x17, 0x7d, 0x30, 0x1b, 0xeb,
 ])
 
 const ANVIL_ACCOUNT = mnemonicToAccount(MNEMONIC, { addressIndex: 0 })
@@ -101,20 +101,20 @@ async function getObsidionFPCArtifact() {
 }
 
 /**
- * Helper: build P256 signature over (userIdHash || tpkMHash || validUntil || txIndex)
+ * Helper: build P256 signature over (userIdHash || tpkMHash || date || txIndex)
  */
 function signP256Approval(
   p256PrivKey: Uint8Array,
   userIdHashHex: string,
   tpkMHashHex: string,
-  validUntil: number,
+  date: number,
   txIndex: number,
 ): string {
-  const preimage = Buffer.alloc(74)
+  const preimage = Buffer.alloc(70)
   hexToBuffer(userIdHashHex).copy(preimage, 0)
   hexToBuffer(tpkMHashHex).copy(preimage, 32)
-  preimage.writeBigUInt64BE(BigInt(validUntil), 64)
-  preimage.writeUInt16BE(txIndex, 72)
+  preimage.writeUInt32BE(date, 64)
+  preimage.writeUInt16BE(txIndex, 68)
 
   const hash = createHash("sha256").update(preimage).digest()
   const p256Sig = p256.sign(hash, p256PrivKey)
@@ -135,7 +135,7 @@ async function simulateAndApprove(opts: {
   p256PrivKey: Uint8Array
   userIdHashHex: `0x${string}`
   tpkMHashHex: `0x${string}`
-  validUntil: number
+  date: number
   txIndex: number
 }): Promise<{ sendOptions: SendInteractionOptions; approval: SponsorResponse }> {
   // 1. Simulate with sponsored fee to estimate gas
@@ -162,7 +162,7 @@ async function simulateAndApprove(opts: {
     opts.p256PrivKey,
     opts.userIdHashHex,
     opts.tpkMHashHex,
-    opts.validUntil,
+    opts.date,
     opts.txIndex,
   )
 
@@ -172,13 +172,17 @@ async function simulateAndApprove(opts: {
     opts.tpkMHashHex,
     p256SigHex,
     gasEstimate,
-    opts.validUntil,
+    opts.date,
   )
   const expectedMaxFee = gasEstimate + (gasEstimate * BigInt(SPONSOR_GAS_BUFFER_PERCENT)) / 100n
   expect(BigInt(approval.maxFee)).toBe(expectedMaxFee)
 
   // 5. Build fee payment method from approval
-  const paymentMethod = MergeFPCService.sponsorToPaymentMethod(approval, opts.fpcAddress, gasSettings)
+  const paymentMethod = MergeFPCService.sponsorToPaymentMethod(
+    approval,
+    opts.fpcAddress,
+    gasSettings,
+  )
 
   // simulate again with the payment method
   const simResult2 = await opts.interaction.simulate({
@@ -362,10 +366,11 @@ describe("Sponsor → Quote Fallback Integration", () => {
       deployerAccount.getAddress(),
       pubKeyX,
       pubKeyY,
+      Fr.ZERO, // cert_chain_vkey_hash (not used in backend-based sponsor flow)
     )
 
     const contract = await deployment.send(deployOptions)
-    fpcAddress = contract.address
+    fpcAddress = contract.contract.address
     console.log("ObsidionFPC deployed at:", fpcAddress.toString())
 
     // Register with PXE
@@ -384,11 +389,15 @@ describe("Sponsor → Quote Fallback Integration", () => {
 
     await waitForL1ToL2MessageReady(wallet.node, Fr.fromHexString(bridgeResult.messageHash), {
       timeoutSeconds: 120,
-      forPublicConsumption: true,
     })
 
     await feeJuiceContract.methods
-      .claim(fpcAddress, bridgeResult.claimAmount, bridgeResult.claimSecret, bridgeResult.messageLeafIndex)
+      .claim(
+        fpcAddress,
+        bridgeResult.claimAmount,
+        bridgeResult.claimSecret,
+        bridgeResult.messageLeafIndex,
+      )
       .send({ from: deployerAccount.getAddress() })
 
     const fpcBalance = await feeJuiceContract.methods
@@ -434,18 +443,21 @@ describe("Sponsor → Quote Fallback Integration", () => {
         .mint_to_private(deployerAccount.getAddress(), share)
         .send(deployOptions)
     }
-    console.log("Minted", INITIAL_TOKEN_BALANCE.toString(), "tokens to deployer in", Number(notes), "notes")
+    console.log(
+      "Minted",
+      INITIAL_TOKEN_BALANCE.toString(),
+      "tokens to deployer in",
+      Number(notes),
+      "notes",
+    )
   })
 
   describe("Sponsor flow", () => {
     it("should send a sponsored tx (txIndex=0)", async () => {
-      const validUntil = Math.floor(Date.now() / 1000) + 300
+      const date = getUtcDateInt()
       const txIndex = 0
 
-      const interaction = tokenContract.methods.mint_to_private(
-        deployerAccount.getAddress(),
-        1n,
-      )
+      const interaction = tokenContract.methods.mint_to_private(deployerAccount.getAddress(), 1n)
 
       const { sendOptions, approval } = await simulateAndApprove({
         interaction,
@@ -457,7 +469,7 @@ describe("Sponsor → Quote Fallback Integration", () => {
         p256PrivKey,
         userIdHashHex,
         tpkMHashHex,
-        validUntil,
+        date,
         txIndex,
       })
 
@@ -466,17 +478,14 @@ describe("Sponsor → Quote Fallback Integration", () => {
 
       await profileInteraction(interaction, sendOptions)
       const tx = await interaction.send(sendOptions)
-      console.log("tx fee:", tx.transactionFee)
+      console.log("tx fee:", tx.receipt.transactionFee)
     })
 
     it("should send a second sponsored tx (txIndex=1)", async () => {
-      const validUntil = Math.floor(Date.now() / 1000) + 300
+      const date = getUtcDateInt()
       const txIndex = 1
 
-      const interaction = tokenContract.methods.mint_to_private(
-        deployerAccount.getAddress(),
-        1n,
-      )
+      const interaction = tokenContract.methods.mint_to_private(deployerAccount.getAddress(), 1n)
 
       const { sendOptions, approval } = await simulateAndApprove({
         interaction,
@@ -488,7 +497,7 @@ describe("Sponsor → Quote Fallback Integration", () => {
         p256PrivKey,
         userIdHashHex,
         tpkMHashHex,
-        validUntil,
+        date,
         txIndex,
       })
 
@@ -497,7 +506,7 @@ describe("Sponsor → Quote Fallback Integration", () => {
 
       await profileInteraction(interaction, sendOptions)
       const tx = await interaction.send(sendOptions)
-      console.log("tx fee:", tx.transactionFee)
+      console.log("tx fee:", tx.receipt.transactionFee)
     })
   })
 
@@ -505,15 +514,16 @@ describe("Sponsor → Quote Fallback Integration", () => {
     it("should reject sponsor after hitting limit", async () => {
       // Directly set rate limit store count to 20 (MAX_DAILY_TX) to simulate exhaustion
       const normalizedId = normalizeHex(userIdHashHex)
-      userRateLimitStore.set(normalizedId, { count: 20, resetTime: Date.now() + 86400000 })
+      const dateKey = `${normalizedId}:${getUtcDateInt()}`
+      userRateLimitStore.set(dateKey, { count: 20, dateKey })
 
-      const validUntil = Math.floor(Date.now() / 1000) + 300
+      const date = getUtcDateInt()
       const gasEstimate = 1000000n
 
-      const p256SigHex = signP256Approval(p256PrivKey, userIdHashHex, tpkMHashHex, validUntil, 20)
+      const p256SigHex = signP256Approval(p256PrivKey, userIdHashHex, tpkMHashHex, date, 20)
 
       await expect(
-        fpcService.approveSponsor(userIdHashHex, tpkMHashHex, p256SigHex, gasEstimate, validUntil),
+        fpcService.approveSponsor(userIdHashHex, tpkMHashHex, p256SigHex, gasEstimate, date),
       ).rejects.toThrow("Daily transaction limit exceeded")
     })
 
@@ -572,9 +582,9 @@ describe("Sponsor → Quote Fallback Integration", () => {
       await interaction.simulate({ from: deployerAccount.getAddress() })
       const tx = await interaction.send(sendOptions)
       expect(tx).toBeDefined()
-      expect(tx.txHash).toBeDefined()
-      console.log("Quote flow tx hash:", tx.txHash.toString())
-      console.log("Quote flow tx fee:", tx.transactionFee)
+      expect(tx.receipt.txHash).toBeDefined()
+      console.log("Quote flow tx hash:", tx.receipt.txHash.toString())
+      console.log("Quote flow tx fee:", tx.receipt.transactionFee)
 
       // Verify balances after transfer
       const balanceAfter = await tokenContract.methods
@@ -590,9 +600,9 @@ describe("Sponsor → Quote Fallback Integration", () => {
       // In this test topology, sender === operator (both deployer), so quote fee payment is a
       // self-transfer with zero net balance impact for deployer. Only the user transfer reduces
       // deployer balance.
-      const expectedBalance = balanceBefore - TRANSFER_AMOUNT
-      expect(balanceAfter).toBe(expectedBalance)
-      expect(recipientBalance).toBe(TRANSFER_AMOUNT)
+      const expectedBalance = balanceBefore.result - TRANSFER_AMOUNT
+      expect(balanceAfter.result).toBe(expectedBalance)
+      expect(recipientBalance.result).toBe(TRANSFER_AMOUNT)
     })
   })
 })

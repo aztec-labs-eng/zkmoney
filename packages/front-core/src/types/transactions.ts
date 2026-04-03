@@ -76,11 +76,13 @@ export type EmailPaymentTransaction = BaseTransaction & {
 // Email registry transaction
 export type EmailRegistryTransaction = BaseTransaction & {
   emailRegistryAction: EmailRegistryAction
+  action: EmailRegistryAction
 }
 
 // Identity registry transaction
 export type IdentityRegistryTransaction = BaseTransaction & {
   identityRegistryAction: IdentityRegistryAction
+  action: IdentityRegistryAction
 }
 export type AccountCreationTransaction = BaseTransaction & {
   action: AccountCreationAction

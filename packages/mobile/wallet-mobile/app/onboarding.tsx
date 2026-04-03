@@ -6,6 +6,8 @@ import { AUTH_TYPE } from "@obsidion/sdk"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { NativeOnboardingView } from "../modules/native-ui"
+import { useEnrollment } from "../src/contexts/EnrollmentContext"
+import { getAppAttestCircuitManifest, getAppAttestVkBase64 } from "@/backend/appAttest/appAttestCircuit"
 import { signTagRegistration } from "../src/utils/tagAuth"
 import { ENS_GATEWAY_URL } from "../src/config"
 
@@ -14,6 +16,7 @@ const STEPS = ["splash", "page1", "page2", "page3", "login", "createAccount", "c
 export default function OnboardingScreen() {
   const router = useRouter()
   const { createAccount, setObsidionAccount, obsidionAccount } = useAccountContext()
+  const { enroll: enrollSponsorZk } = useEnrollment()
   const [stepIndex, setStepIndex] = useState(0)
   const [isCreating, setIsCreating] = useState(false)
   const [creationStatus, setCreationStatus] = useState("")
@@ -50,6 +53,20 @@ export default function OnboardingScreen() {
       )
       if (account) {
         setObsidionAccount(account)
+
+        // Fire-and-forget: start App Attest enrollment + cert chain proof in background.
+        // The proof generates on a native background thread. User can use the wallet
+        // immediately — transactions will use sponsor ZK once enrollment completes.
+        try {
+          console.log("Starting App Attest enrollment")
+          const circuitManifest = getAppAttestCircuitManifest()
+          const vk = getAppAttestVkBase64()
+          enrollSponsorZk(circuitManifest, vk)
+          console.log("App Attest enrollment started")
+        } catch (err) {
+          console.warn("[onboarding] error:", err)
+        }
+
         // Advance to claim tag
         const claimIdx = STEPS.indexOf("claimTag")
         setStepIndex(claimIdx)

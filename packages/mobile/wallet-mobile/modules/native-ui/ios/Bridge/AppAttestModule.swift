@@ -37,13 +37,26 @@ public class AppAttestModule: Module {
         promise.reject("INVALID_HASH", "clientDataHash must be base64-encoded")
         return
       }
+
+      var didResolve = false
+      func safeResolve(_ block: () -> Void) {
+        if didResolve { return }
+        didResolve = true
+        block()
+      }
+
+      let deadline = DispatchTime.now() + .seconds(30)
+      DispatchQueue.global().asyncAfter(deadline: deadline) {
+        safeResolve { promise.reject("ATTEST_TIMEOUT", "attestKey timed out after 30s") }
+      }
+
       DCAppAttestService.shared.attestKey(keyId, clientDataHash: hashData) { attestation, error in
         if let error = error {
-          promise.reject("ATTEST_FAILED", error.localizedDescription)
+          safeResolve { promise.reject("ATTEST_FAILED", error.localizedDescription) }
         } else if let attestation = attestation {
-          promise.resolve(attestation.base64EncodedString())
+          safeResolve { promise.resolve(attestation.base64EncodedString()) }
         } else {
-          promise.reject("ATTEST_FAILED", "No attestation returned")
+          safeResolve { promise.reject("ATTEST_FAILED", "No attestation returned") }
         }
       }
     }

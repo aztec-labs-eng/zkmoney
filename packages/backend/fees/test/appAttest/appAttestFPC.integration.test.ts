@@ -39,12 +39,13 @@ import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { p256 } from "@noble/curves/p256"
 
-import { ObsidionWalletTest } from "../../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { ObsidionFPCContract } from "../../../../aztec-contracts/src/artifacts/ObsidionFPC.js"
 import { sendEmptyTxs } from "../../../../aztec-contracts/src/utils/helper.js"
 import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"
 import { EnrollmentPortalClient } from "../../src/appAttest/enrollmentPortalClient.js"
 import { MergeFPCService, MergeSigner } from "../../src/ObsidionFPC/index.js"
+import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
 import type { SponsorResponse } from "../../src/ObsidionFPC/types.js"
 
@@ -94,21 +95,20 @@ async function getObsidionFPCArtifact() {
 }
 
 /**
- * Helper: build P256 signature over (userIdHash || tpkMHash || validUntil || txIndex)
+ * Helper: build P256 signature over (userIdHash || tpkMHash || date || txIndex)
  */
-// TODO: do we also sign over the gas estimate?
 function signP256Approval(
   p256PrivKey: Uint8Array,
   userIdHashHex: string,
   tpkMHashHex: string,
-  validUntil: number,
+  date: number,
   txIndex: number,
 ): string {
-  const preimage = Buffer.alloc(74)
+  const preimage = Buffer.alloc(70)
   hexToBuffer(userIdHashHex).copy(preimage, 0)
   hexToBuffer(tpkMHashHex).copy(preimage, 32)
-  preimage.writeBigUInt64BE(BigInt(validUntil), 64)
-  preimage.writeUInt16BE(txIndex, 72)
+  preimage.writeUInt32BE(date, 64)
+  preimage.writeUInt16BE(txIndex, 68)
 
   const hash = createHash("sha256").update(preimage).digest()
   const p256Sig = p256.sign(hash, p256PrivKey)
@@ -129,7 +129,7 @@ async function simulateAndApprove(opts: {
   p256PrivKey: Uint8Array
   userIdHashHex: `0x${string}`
   tpkMHashHex: `0x${string}`
-  validUntil: number
+  date: number
   txIndex: number
 }): Promise<{ sendOptions: SendInteractionOptions; approval: SponsorResponse }> {
   // 1. Simulate with sponsored fee to estimate gas
@@ -146,17 +146,25 @@ async function simulateAndApprove(opts: {
     },
   })
 
+  console.log(
+    "simResult:",
+    JSON.stringify(simResult, (_, v) => (typeof v === "bigint" ? v.toString() : v)),
+  )
+
   // 2. Compute gas estimate from simulation
   const billedGas = simResult.estimatedGas.gasLimits.add(simResult.estimatedGas.teardownGasLimits)
   const gasEstimate = billedGas.computeFee(gasSettings.maxFeesPerGas).toBigInt()
-  console.log("Gas estimate:", gasEstimate)
+  console.log(
+    "Gas estimate:",
+    JSON.stringify(gasEstimate, (_, v) => (typeof v === "bigint" ? v.toString() : v)),
+  )
 
   // 3. Sign P256 approval
   const p256SigHex = signP256Approval(
     opts.p256PrivKey,
     opts.userIdHashHex,
     opts.tpkMHashHex,
-    opts.validUntil,
+    opts.date,
     opts.txIndex,
   )
 
@@ -166,7 +174,7 @@ async function simulateAndApprove(opts: {
     opts.tpkMHashHex,
     p256SigHex,
     gasEstimate,
-    opts.validUntil,
+    opts.date,
   )
   const expectedMaxFee = gasEstimate + (gasEstimate * BigInt(SPONSOR_GAS_BUFFER_PERCENT)) / 100n
   expect(BigInt(approval.maxFee)).toBe(expectedMaxFee)
@@ -186,13 +194,19 @@ async function simulateAndApprove(opts: {
       estimateGas: true,
     },
   })
-  console.log("simResult:", simResult)
+  console.log(
+    "simResult2:",
+    JSON.stringify(simResult2, (_, v) => (typeof v === "bigint" ? v.toString() : v)),
+  )
   // gas estimate from the payment method
   let gasEstimate2 = simResult2.estimatedGas.gasLimits.add(
     simResult2.estimatedGas.teardownGasLimits,
   )
   gasEstimate2 = gasEstimate2.computeFee(gasSettings.maxFeesPerGas).toBigInt()
-  console.log("gasEstimate2:", gasEstimate2)
+  console.log(
+    "gasEstimate2:",
+    JSON.stringify(gasEstimate2, (_, v) => (typeof v === "bigint" ? v.toString() : v)),
+  )
 
   return {
     sendOptions: {
@@ -362,10 +376,11 @@ describe("AppAttestFPC Integration Test", () => {
       deployerAccount.getAddress(),
       pubKeyX,
       pubKeyY,
+      Fr.ZERO, // cert_chain_vkey_hash (not used in backend-based sponsor flow)
     )
 
-    const contract = await deployment.send(deployOptions)
-    fpcAddress = contract.address
+    const deployResult = await deployment.send(deployOptions)
+    fpcAddress = deployResult.contract.address
 
     console.log("ObsidionFPC deployed at:", fpcAddress.toString())
 
@@ -400,7 +415,6 @@ describe("AppAttestFPC Integration Test", () => {
 
       await waitForL1ToL2MessageReady(wallet.node, Fr.fromHexString(result.messageHash), {
         timeoutSeconds: 120,
-        forPublicConsumption: true,
       })
 
       const claim = await feeJuiceContract.methods
@@ -413,8 +427,11 @@ describe("AppAttestFPC Integration Test", () => {
         .balance_of_public(fpcAddress)
         .simulate({ from: deployerAccount.getAddress() })
 
-      console.log("ObsidionFPC fee juice balance:", balance.toString())
-      expect(balance).toBe(FEE_JUICE_AMOUNT)
+      console.log(
+        "ObsidionFPC fee juice balance:",
+        JSON.stringify(balance, (_, v) => (typeof v === "bigint" ? v.toString() : v)),
+      )
+      expect(balance.result).toBe(FEE_JUICE_AMOUNT)
     })
   })
 
@@ -440,7 +457,7 @@ describe("AppAttestFPC Integration Test", () => {
     })
 
     it("should mint tokens using sponsor fee payment", async () => {
-      const validUntil = Math.floor(Date.now() / 1000) + 300
+      const date = getUtcDateInt()
       const txIndex = 0 // first call to rate limiter
 
       const interaction = tokenContract.methods.mint_to_private(
@@ -458,7 +475,7 @@ describe("AppAttestFPC Integration Test", () => {
         p256PrivKey,
         userIdHashHex,
         tpkMHashHex,
-        validUntil,
+        date,
         txIndex,
       })
 
@@ -467,16 +484,20 @@ describe("AppAttestFPC Integration Test", () => {
 
       await profileInteraction(interaction, sendOptions)
       const tx = await interaction.send(sendOptions)
-      console.log("tx fee:", tx.transactionFee)
+      console.log("tx fee:", tx.receipt.transactionFee)
+      console.log(
+        "tx:",
+        JSON.stringify(tx, (_, v) => (typeof v === "bigint" ? v.toString() : v)),
+      )
 
       const balance = await tokenContract.methods
         .balance_of_private(deployerAccount.getAddress())
         .simulate({ from: deployerAccount.getAddress() })
-      expect(balance).toBe(1000000000000000000n)
+      expect(balance.result).toBe(1000000000000000000n)
     })
 
     it.skip("should transfer tokens using sponsor fee payment (txIndex=1)", async () => {
-      const validUntil = Math.floor(Date.now() / 1000) + 300
+      const date = getUtcDateInt()
       const txIndex = 1
 
       const TRANSFER_AMOUNT = 1000000n
@@ -498,7 +519,7 @@ describe("AppAttestFPC Integration Test", () => {
         p256PrivKey,
         userIdHashHex,
         tpkMHashHex,
-        validUntil,
+        date,
         txIndex,
       })
 

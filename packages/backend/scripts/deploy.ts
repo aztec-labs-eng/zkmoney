@@ -62,6 +62,8 @@ const { values } = parseArgs({
     adminSalt: { type: "string" },
     registryPath: { type: "string" },
     sponsoredFpcAddress: { type: "string" },
+    operatorPrivateKey: { type: "string" },
+    certChainVkeyHash: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
   strict: false,
@@ -88,11 +90,13 @@ Options:
   --l1RpcUrl <url>            L1 RPC URL for fee bridging
   --l1ChainId <id>            L1 chain ID (default: 31337 for sandbox)
   --adminSecretKey <key>      Admin account secret key (hex)
+  --operatorPrivateKey <hex>  Operator Grumpkin private key for ObsidionFPC (32-byte hex)
+  --certChainVkeyHash <hex>  Cert chain vkey hash for ObsidionFPC (default: 0x0)
   --registryPath <path>       Path to deployed-contracts.json
   -h, --help                  Show this help message
 
 Available Contracts:
-  sponsorFPC, webauthnModule, devModule, emailRegistry, identityRegistry,
+  sponsorFPC, obsidionFPC, webauthnModule, devModule, emailRegistry, identityRegistry,
   sendToEmail, obsidionAccount, USDC, DAI, WETH, tokenDripper
 
 Environment Variables:
@@ -160,6 +164,8 @@ async function main() {
       adminSalt: values.adminSalt ? Fr.fromString(String(values.adminSalt)) : undefined,
       registryPath: values.registryPath ? String(values.registryPath) : undefined,
       sponsoredFpcAddress: values.sponsoredFpcAddress ? String(values.sponsoredFpcAddress) : undefined,
+      operatorPrivateKey: values.operatorPrivateKey ? String(values.operatorPrivateKey) : undefined,
+      certChainVkeyHash: values.certChainVkeyHash ? Fr.fromString(String(values.certChainVkeyHash)) : undefined,
     })
 
     // Exit with error code if there were errors

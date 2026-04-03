@@ -28,7 +28,7 @@ fn test_valid_approval() {
     verify_app_attest_approval(pub_key, input.signature, input.valid_until, input.tx_index, bytes_to_field(input.user_id_hash), bytes_to_field(input.tpk_m_hash), 0xa5ab8191);
 }
 
-#[test]
+    #[test]
 fn test_valid_mid_index() {
     let input = setup_app_attest_valid_mid_index();
     let pub_key = make_pub_key(input.backend_pub_key_x, input.backend_pub_key_y);
