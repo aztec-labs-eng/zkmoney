@@ -9,8 +9,6 @@ export * from "./IdentityStorage"
 export * from "./NetworkStorage"
 export * from "./TokenStorage"
 export * from "./UserPreferencesStorage"
-// Old module-based auth storage -- commented out for alpha (only used by wallet-web)
-// export * from "./DevModeAuthenticatorServiceStorage"
 export * from "./SelectedAssetStorage"
 export * from "./TxServiceStorage"
 export * from "./UIConfigStorage"
