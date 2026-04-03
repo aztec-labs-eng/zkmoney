@@ -5,10 +5,9 @@
 
 import React, { useEffect } from "react"
 import { useAztecContext } from "@obsidion/front-core"
-import { ClientFeeService, ContractService } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { SponsorZkFeeProvider } from "../backend/SponsorZkFeeProvider"
-import { QuoteFeeProvider } from "../backend/QuoteFeeProvider"
+import { ClientFeeService, ContractService } from "@obsidion/sdk"
+import { SponsorZkFeeProvider, QuoteFeeProvider } from "../backend"
 import { useEnrollment } from "./EnrollmentContext"
 
 const QUOTE_BACKEND_URL = "https://54ac-80-87-23-82.ngrok-free.app"

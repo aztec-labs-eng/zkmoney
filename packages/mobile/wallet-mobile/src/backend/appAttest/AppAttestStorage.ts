@@ -8,6 +8,7 @@
  */
 
 import type { IStorageAdapter } from "@obsidion/front-core"
+import type { SponsorZkState } from "../fees/SponsorZkService"
 
 // One key per concern — each stores a single JSON object
 const KEY_ENROLLMENT = "@obsidion/app-attest/enrollment"
@@ -16,8 +17,6 @@ const KEY_PROOF_CACHE = "@obsidion/sponsor-zk/proof-fields"
 const KEY_TX_INDEXES = "@obsidion/sponsor-zk/tx-indexes"
 const KEY_TAG_KEY_ID = "@obsidion/app-attest/tag-key-id"
 const LEGACY_TAG_KEY = "app_attest_key_id"
-
-export type SponsorZkState = "idle" | "enrolling" | "enrolled" | "error"
 
 export interface AppAttestEnrollment {
   attestKeyId: string

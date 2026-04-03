@@ -4,11 +4,7 @@
  */
 
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react"
-import {
-  SponsorZkService,
-  type SponsorZkState,
-  type EnrollmentProgress,
-} from "../backend/SponsorZkService"
+import { SponsorZkService, type SponsorZkState, type EnrollmentProgress } from "../backend"
 import type { PackagedCircuit } from "../../modules/noir-prover"
 
 export interface EnrollmentContextValue {

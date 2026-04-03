@@ -12,7 +12,7 @@ import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import { Fieldable } from "@aztec/foundation/serialize"
 import type { SponsorZkProvider } from "@obsidion/sdk"
 import { SponsorZkService } from "./SponsorZkService"
-import { getAppAttestVkey } from "./appAttest/appAttestCircuit"
+import { getAppAttestVkey } from "../appAttest"
 
 export class SponsorZkFeeProvider implements SponsorZkProvider {
   constructor(

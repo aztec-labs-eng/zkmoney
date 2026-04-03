@@ -11,9 +11,8 @@ import { Fr } from "@aztec/foundation/curves/bn254"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
-import { AppAttestService } from "./appAttest/AppAttestService"
-import { AppAttestStorage } from "./appAttest/AppAttestStorage"
-import type { PackagedCircuit } from "../../modules/noir-prover"
+import { AppAttestService, AppAttestStorage } from "../appAttest"
+import type { PackagedCircuit } from "../../../modules/noir-prover"
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
 
 export type EnrollmentStage =
