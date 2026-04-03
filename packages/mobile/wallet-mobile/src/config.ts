@@ -1,4 +1,8 @@
+import * as Device from "expo-device"
+
 export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"
+
+export const IS_SIMULATOR = !Device.isDevice
 
 export const ENS_GATEWAY_URL = process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "http://localhost:5030"
 

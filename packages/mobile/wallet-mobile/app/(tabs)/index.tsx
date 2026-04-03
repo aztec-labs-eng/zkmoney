@@ -21,7 +21,7 @@ import {
   computeRegisterMessage,
   computeUpdateMessage,
 } from "../../src/utils/tagAuth"
-import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT } from "../../src/config"
+import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, IS_SIMULATOR } from "../../src/config"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { TagAttestService } from "../../src/backend/TagAttestService"
@@ -521,17 +521,21 @@ function HomeWithAccount() {
         onSendFundsTap={handleSendFundsTap}
       />
 
-      {/* {!isEnrolled && ( */}
-      <TouchableOpacity
-        style={styles.enrollButton}
-        onPress={handleEnrollSponsorZk}
-        disabled={isEnrolling}
-      >
-        <Text style={styles.enrollButtonText}>
-          {isEnrolling ? "Enrolling..." : sponsorZkError ? "Retry Sponsor ZK" : "Enroll Sponsor ZK"}
-        </Text>
-      </TouchableOpacity>
-      {/* )} */}
+      {!IS_SIMULATOR && (
+        <TouchableOpacity
+          style={styles.enrollButton}
+          onPress={handleEnrollSponsorZk}
+          disabled={isEnrolling}
+        >
+          <Text style={styles.enrollButtonText}>
+            {isEnrolling
+              ? "Enrolling..."
+              : sponsorZkError
+                ? "Retry Sponsor ZK"
+                : "Enroll Sponsor ZK"}
+          </Text>
+        </TouchableOpacity>
+      )}
 
       <NativeProfileView
         style={StyleSheet.absoluteFill}

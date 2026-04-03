@@ -165,7 +165,7 @@ export class ACVMRNSimulator implements CircuitSimulator {
       const responses: ForeignCallOutput[] = []
       for (const request of res.requests) {
         const t_oracle_call_start = performance.now()
-        console.log(`[ACVMRNSimulator] [${funcName}] oracle round ${oracleCallCount}: ${request.name}`)
+        // console.log(`[ACVMRNSimulator] [${funcName}] oracle round ${oracleCallCount}: ${request.name}`)
         const oracleFunc = callback[request.name]
         if (!oracleFunc) {
           throw new Error(`Oracle function ${request.name} not found`)
