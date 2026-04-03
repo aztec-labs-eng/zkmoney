@@ -7,7 +7,7 @@ packages:
   - packages/backend/bridge-relayer
   - packages/backend/ens-gateway
   - packages/backend/claim-test-server
-  - packages/wallet-web
+  # - packages/wallet-web  # archived
   - packages/paylink-web
   - packages/l1-bridge
   # Mobile packages are managed by nested monorepo at packages/mobile/

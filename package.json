@@ -13,11 +13,9 @@
     "dev:paylink-web": "pnpm --filter ./packages/paylink-web dev",
     "build:paylink-web": "pnpm --filter ./packages/paylink-web build",
     "preview:paylink-web": "pnpm --filter ./packages/paylink-web preview",
-    "preview:wallet-web": "pnpm --filter ./packages/wallet-web preview",
-    "build:wallet-web": "pnpm --filter ./packages/wallet-web build",
     "preview:backend": "pnpm --filter ./packages/backend preview",
     "build:backend": "pnpm --filter ./packages/backend build",
-    "build": "pnpm build:wallet-web && pnpm build:backend"
+    "build": "pnpm build:backend"
   },
   "engines": {
     "node": ">=20.10.0"
