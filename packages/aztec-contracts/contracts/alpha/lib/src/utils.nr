@@ -2,19 +2,24 @@ use aztec::{
     authwit::{
         auth::compute_authwit_message_hash,
         account::AccountFeePaymentMethodOptions,
+        entrypoint::FunctionCall,
     },
     context::PrivateContext,
     oracle::{
         logging::{debug_log, debug_log_format},
         notes::set_sender_for_tags,
+        keys::get_public_keys_and_partial_address,
     },
     protocol::{
         constants::{DOM_SEP__TX_NULLIFIER, DOM_SEP__SIGNATURE_PAYLOAD},
         hash::poseidon2_hash_with_separator,
         address::AztecAddress,
+        public_keys::{OvpkM, PublicKeys, TpkM},
         traits::Hash,
     },
 };
+
+use std::embedded_curve_ops::{EmbeddedCurveScalar, fixed_base_scalar_mul};
 
 use aztec::oracle::capsules;
 use crate::payloads::AppPayload;
@@ -95,4 +100,46 @@ pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_
     assert(intent_hash_exists, "requested intent_hash not found in capsule");
 
     compute_intents_hash(capsuled_intent_hashes)
+}
+
+/// Handle fee payment and sender tagging for recovery entrypoints.
+pub fn handle_recovery_fee(
+    context: &mut PrivateContext,
+    address: AztecAddress,
+    fee_method: u8,
+    fee_call: FunctionCall,
+) {
+    set_sender(address);
+    let after_setup = set_as_fee_payer(context, fee_method);
+    if after_setup {
+        AppPayload::execute_call(context, fee_call);
+    }
+}
+
+/// Verify master secret key ownership by deriving ovpk_m and tpk_m in-circuit,
+/// fetching npk_m, ivpk_m, and partial_address from the PXE oracle, then
+/// asserting all four public keys produce the given account address.
+pub fn verify_master_key_ownership(
+    address: AztecAddress,
+    ovsk_m_hi: Field,
+    ovsk_m_lo: Field,
+    tsk_m_hi: Field,
+    tsk_m_lo: Field,
+) {
+    let (oracle_keys, partial_address) = unsafe {
+        get_public_keys_and_partial_address(address)
+    };
+
+    let ovpk_m_point = fixed_base_scalar_mul(EmbeddedCurveScalar { hi: ovsk_m_hi, lo: ovsk_m_lo });
+    let tpk_m_point = fixed_base_scalar_mul(EmbeddedCurveScalar { hi: tsk_m_hi, lo: tsk_m_lo });
+
+    let public_keys = PublicKeys {
+        npk_m: oracle_keys.npk_m,
+        ivpk_m: oracle_keys.ivpk_m,
+        ovpk_m: OvpkM { inner: ovpk_m_point },
+        tpk_m: TpkM { inner: tpk_m_point },
+    };
+
+    let computed_address = AztecAddress::compute(public_keys, partial_address);
+    assert(computed_address == address, "recovery: address mismatch");
 }

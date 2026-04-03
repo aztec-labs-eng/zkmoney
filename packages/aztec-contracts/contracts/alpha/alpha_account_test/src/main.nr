@@ -13,9 +13,8 @@ pub contract ObsidionAccountAlphaTest {
         messages::message_delivery::MessageDelivery,
         oracle::logging::{debug_log, debug_log_format},
         protocol::{
-            address::{AztecAddress, partial_address::PartialAddress},
+            address::AztecAddress,
             hash::poseidon2_hash_with_separator,
-            public_keys::{IvpkM, NpkM, OvpkM, PublicKeys, TpkM},
             traits::Hash,
         },
         state_vars::{Map, SinglePrivateImmutable},
@@ -26,11 +25,6 @@ pub contract ObsidionAccountAlphaTest {
         assert_is_initialized_private,
     };
 
-    use std::embedded_curve_ops::{
-        EmbeddedCurvePoint, EmbeddedCurveScalar, fixed_base_scalar_mul,
-    };
-
-    use aztec::oracle::keys::get_public_keys_and_partial_address;
 
     use sha256::sha256_var;
 
@@ -41,6 +35,8 @@ pub contract ObsidionAccountAlphaTest {
         set_as_fee_payer,
         set_sender,
         push_tx_nullifier_if_cancellable,
+        handle_recovery_fee,
+        verify_master_key_ownership,
         INTENT_HASHES_LEN,
     };
 
@@ -246,49 +242,6 @@ pub contract ObsidionAccountAlphaTest {
     //////////////////////// Recovery methods ///////////////////////
     ////////////////////////////////////////////////////////////////
 
-    /// Shared recovery logic: prove master secret key knowledge and enable a new key.
-    ///
-    /// Fetches npk_m, ivpk_m, and partial_address from the PXE oracle, then
-    /// derives ovpk_m and tpk_m in-circuit from the provided secret scalars.
-    /// All four public keys are verified against self.address via AztecAddress::compute.
-    #[contract_library_method]
-    fn _recover(
-        storage: Storage<&mut PrivateContext>,
-        address: AztecAddress,
-        ovsk_m_hi: Field,
-        ovsk_m_lo: Field,
-        tsk_m_hi: Field,
-        tsk_m_lo: Field,
-        new_pub_key_x: [u8; 32],
-        new_pub_key_y: [u8; 32],
-    ) {
-        // Fetch npk_m, ivpk_m, ovpk_m, tpk_m, and partial_address from oracle
-        let (oracle_keys, partial_address) = unsafe {
-            get_public_keys_and_partial_address(address)
-        };
-
-        // Derive ovpk_m and tpk_m from their secret keys (in-circuit proof)
-        let ovsk_m = EmbeddedCurveScalar { hi: ovsk_m_hi, lo: ovsk_m_lo };
-        let tsk_m = EmbeddedCurveScalar { hi: tsk_m_hi, lo: tsk_m_lo };
-        let ovpk_m_point = fixed_base_scalar_mul(ovsk_m);
-        let tpk_m_point = fixed_base_scalar_mul(tsk_m);
-
-        // Use npk_m + ivpk_m from oracle, replace ovpk_m + tpk_m with derived values
-        let public_keys = PublicKeys {
-            npk_m: oracle_keys.npk_m,
-            ivpk_m: oracle_keys.ivpk_m,
-            ovpk_m: OvpkM { inner: ovpk_m_point },
-            tpk_m: TpkM { inner: tpk_m_point },
-        };
-
-        // Verify that these keys derive this account's address
-        let computed_address = AztecAddress::compute(public_keys, partial_address);
-        assert(computed_address == address, "recovery: address mismatch");
-
-        // Enable the new passkey
-        _enable_key(storage, new_pub_key_x, new_pub_key_y);
-    }
-
     /// Recover account access (account must already be initialized).
     #[external("private")]
     #[allow_phase_change]
@@ -303,12 +256,9 @@ pub contract ObsidionAccountAlphaTest {
         new_pub_key_y: [u8; 32],
     ) {
         assert_is_initialized_private(self.context);
-        set_sender(self.address);
-        let after_setup = set_as_fee_payer(self.context, fee_method);
-        if after_setup {
-            AppPayload::execute_call(self.context, fee_call);
-        }
-        _recover(self.storage, self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo, new_pub_key_x, new_pub_key_y);
+        handle_recovery_fee(self.context, self.address, fee_method, fee_call);
+        verify_master_key_ownership(self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo);
+        _enable_key(self.storage, new_pub_key_x, new_pub_key_y);
     }
 
     /// Recover account access + initialize (for accounts that were never initialized).
@@ -325,12 +275,9 @@ pub contract ObsidionAccountAlphaTest {
         new_pub_key_y: [u8; 32],
     ) {
         mark_as_initialized_private(self.context);
-        set_sender(self.address);
-        let after_setup = set_as_fee_payer(self.context, fee_method);
-        if after_setup {
-            AppPayload::execute_call(self.context, fee_call);
-        }
-        _recover(self.storage, self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo, new_pub_key_x, new_pub_key_y);
+        handle_recovery_fee(self.context, self.address, fee_method, fee_call);
+        verify_master_key_ownership(self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo);
+        _enable_key(self.storage, new_pub_key_x, new_pub_key_y);
     }
 
     ////////////////////////////////////////////////////////////////
