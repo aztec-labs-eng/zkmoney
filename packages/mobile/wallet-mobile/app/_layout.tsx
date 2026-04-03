@@ -19,17 +19,22 @@ import { createLogger } from "@aztec/foundation/log"
 
 import { AsyncStorageAdapter, MobileContractServiceStorage } from "../src/backend"
 import { useAuthenticator } from "../src/hooks"
-import { IS_TEST_ACCOUNT } from "../src/config"
+import {
+  IS_TEST_ACCOUNT,
+  NETWORK,
+  USE_HARDCODED_ARTIFACT,
+  USE_LOCAL_ARTIFACT_FOR_TOKEN,
+} from "../src/config"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
-const contractServiceStorage = new MobileContractServiceStorage("testnet")
+const contractServiceStorage = new MobileContractServiceStorage(NETWORK)
 
 const useWindowDimensions = () => ({ width: 375, height: 812 })
 const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
 
 const contractServiceOptions = {
-  useHardcodedArtifact: true,
-  useLocalArtifactForToken: true,
+  useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
+  useLocalArtifactForToken: USE_LOCAL_ARTIFACT_FOR_TOKEN,
   addressRegistryURL: ADDRESS_REGISTRY_URL,
 }
 
