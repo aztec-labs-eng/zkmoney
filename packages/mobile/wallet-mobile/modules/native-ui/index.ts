@@ -50,6 +50,7 @@ export interface NativeAddFundsSheetViewProps extends ViewProps {
   visible: boolean
   onDismiss?: () => void
   onConnectWalletTap?: () => void
+  onFaucetTap?: () => void
 }
 
 // ─── NativeNewPaymentView ────────────────────────────────────────────────────
@@ -144,6 +145,59 @@ export interface NativeActivityViewProps extends ViewProps {
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
 }
 
+// ─── NativeConnectWalletView ────────────────────────────────────────────────
+
+export interface WalletItemData {
+  id: string
+  name: string
+  imageUrl?: string
+  isConnected?: boolean
+  isRecent?: boolean
+}
+
+export interface NativeConnectWalletViewProps extends ViewProps {
+  visible: boolean
+  wallets: WalletItemData[]
+  connectionStatus: string
+  connectedWalletId?: string
+  onWalletTap?: (event: { nativeEvent: { id: string } }) => void
+  onOtherWalletsTap?: () => void
+  onTransferManuallyTap?: () => void
+  onBack?: () => void
+}
+
+// ─── NativeWalletDetailView ─────────────────────────────────────────────────
+
+export interface NativeWalletDetailViewProps extends ViewProps {
+  visible: boolean
+  walletName: string
+  walletAddress: string
+  walletImageUrl?: string
+  balance: string
+  balanceLoading?: boolean
+  currency: string
+  txStatus: string
+  onAddFundsTap?: (event: { nativeEvent: { amount: string } }) => void
+  onAmountChipTap?: (event: { nativeEvent: { amount: string } }) => void
+  onBack?: () => void
+}
+
+// ─── NativeDepositConfirmationView ──────────────────────────────────────────
+
+export interface NativeDepositConfirmationViewProps extends ViewProps {
+  visible: boolean
+  walletName: string
+  walletAddress: string
+  walletImageUrl?: string
+  amount: string
+  currency: string
+  txStatus: string
+  txError?: string
+  onDepositAgainTap?: () => void
+  onDoneTap?: () => void
+  onBack?: () => void
+}
+
 // ─── Platform-specific view resolution ───────────────────────────────────────
 
 const Fallback = (props: ViewProps) => React.createElement(View, props)
@@ -181,6 +235,15 @@ function resolveViews() {
       profile: requireNativeViewManager<NativeProfileViewProps>(
         "NativeProfile",
       ) as React.ComponentType<NativeProfileViewProps>,
+      connectWallet: requireNativeViewManager<NativeConnectWalletViewProps>(
+        "NativeConnectWallet",
+      ) as React.ComponentType<NativeConnectWalletViewProps>,
+      walletDetail: requireNativeViewManager<NativeWalletDetailViewProps>(
+        "NativeWalletDetail",
+      ) as React.ComponentType<NativeWalletDetailViewProps>,
+      depositConfirmation: requireNativeViewManager<NativeDepositConfirmationViewProps>(
+        "NativeDepositConfirmation",
+      ) as React.ComponentType<NativeDepositConfirmationViewProps>,
     }
   }
   return {
@@ -194,6 +257,9 @@ function resolveViews() {
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
     profile: Fallback as React.ComponentType<NativeProfileViewProps>,
+    connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
+    walletDetail: Fallback as React.ComponentType<NativeWalletDetailViewProps>,
+    depositConfirmation: Fallback as React.ComponentType<NativeDepositConfirmationViewProps>,
   }
 }
 
@@ -209,3 +275,6 @@ export const NativeContactPaymentHistoryView = views.contactPaymentHistory
 export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding
 export const NativeProfileView = views.profile
+export const NativeConnectWalletView = views.connectWallet
+export const NativeWalletDetailView = views.walletDetail
+export const NativeDepositConfirmationView = views.depositConfirmation
