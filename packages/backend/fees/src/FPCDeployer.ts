@@ -23,6 +23,7 @@ import { SponsoredFeePaymentMethod, type FeePaymentMethod } from "@aztec/aztec.j
 import { GasSettings } from "@aztec/stdlib/gas"
 import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
+import assert from "assert"
 
 /**
  * Registered FPC contract details
@@ -69,6 +70,7 @@ export class FPCDeployer {
     deployOptions?: SendInteractionOptions,
   ): Promise<RegisteredFPC> {
     // Get the FPC artifact from contract service
+    assert(this.contractService, "Contract service is required")
     const artifact = await this.contractService.getArtifactForContract("fpcContract")
     console.log("artifact:")
 
@@ -127,6 +129,7 @@ export class FPCDeployer {
     sender: AztecAddress,
   ): Promise<RegisteredFPC | undefined> {
     // Get FPC address from ContractService
+    assert(this.contractService, "Contract service is required")
     const fpcContractName = getFPCContractName(paymentType)
     const fpcAddress = await this.contractService.getContractAddress(fpcContractName)
     if (!fpcAddress) {
@@ -186,6 +189,7 @@ export class FPCDeployer {
     deployerAddress: AztecAddress,
     deployOptions?: SendInteractionOptions,
   ): Promise<RegisteredFPC> {
+    assert(this.contractService, "Contract service is required")
     // Use hardcoded artifact from Aztec's noir-contracts.js (standard contract)
     const artifact = await this.contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
 
@@ -254,6 +258,8 @@ export class FPCDeployer {
     deployerAddress: AztecAddress,
     deployOptions?: SendInteractionOptions,
   ): Promise<RegisteredFPC> {
+    assert(this.contractService, "Contract service is required")
+
     const artifact = await this.contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.obsidionFPC,
     )
@@ -337,14 +343,37 @@ export class FPCDeployer {
       return new ObsidionFeeJuicePaymentMethod(address, gasSettings)
     }
 
-    // const existingSponsoredFPCInstance = await getSponsoredFPCInstance()
-    // await this.wallet.pxe.registerContract({
-    //   instance: existingSponsoredFPCInstance,
-    //   artifact,
-    // })
+    // Compute the deterministic SponsoredFPC address and register it on PXE
+    const existingSponsoredFPCInstance = await getSponsoredFPCInstance()
+    const fpcAddress = existingSponsoredFPCInstance.address
+    console.log(`   Computed SponsoredFPC address: ${fpcAddress.toString()}`)
 
-    const paymentMethod = await getSponsoredFeePaymentMethod(this.wallet.pxe)
-    console.log(`   Existing FPC registered: ${paymentMethod.getFeePayer().toString()}`)
+    const artifact = loadContractArtifact(
+      SponsorFPCContractArtifact as unknown as NoirCompiledContract,
+    )
+
+    // Verify the contract exists on the node before registering
+    const instance = await this.wallet.node.getContract(fpcAddress)
+    if (instance) {
+      await this.wallet.pxe.registerContract({
+        instance,
+        artifact,
+      })
+      await this.wallet.pxe.registerContractClass(artifact)
+      console.log(`   Registered SponsoredFPC on PXE`)
+    } else {
+      // Fall back to registering with the computed instance
+      // (the node might not have it yet but PXE needs it for fee simulation)
+      await this.wallet.pxe.registerContract({
+        instance: existingSponsoredFPCInstance,
+        artifact,
+      })
+      await this.wallet.pxe.registerContractClass(artifact)
+      console.log(`   Registered SponsoredFPC on PXE (from computed instance)`)
+    }
+
+    const paymentMethod = new SponsoredFeePaymentMethod(fpcAddress)
+    console.log(`   SponsoredFPC ready: ${paymentMethod.getFeePayer().toString()}`)
 
     return paymentMethod
   }

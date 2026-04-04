@@ -20,6 +20,11 @@ import {
   verifyTagSignature,
   SchnorrSignature,
 } from "../utils/schnorrAuth.js"
+import {
+  computeRegistrationMessageHash,
+  verifyRegistrationSignature,
+  validateSpendingPublicKey,
+} from "../utils/register.js"
 
 // ── Validation helpers ──────────────────────────────────────────────────────
 
@@ -38,7 +43,7 @@ export function createRegisterTagRouter(
 
   router.post("/", async (req: Request, res: Response) => {
     try {
-      const { tag, l2Address, grumpkinPublicKey, signature, attestAssertion, keyId } =
+      const { tag, l2Address, grumpkinPublicKey, signature, attestAssertion, keyId, spendingPublicKey, viewingKeyNodeXpriv, stealthSignature } =
         req.body as Partial<{
           tag: string
           l2Address: string
@@ -46,6 +51,9 @@ export function createRegisterTagRouter(
           signature: string
           attestAssertion: string
           keyId: string
+          spendingPublicKey: string
+          viewingKeyNodeXpriv: string
+          stealthSignature: string
         }>
 
       // ── Validate required fields ──────────────────────────────────────
@@ -142,10 +150,46 @@ export function createRegisterTagRouter(
         }
       }
 
+      // ── Verify stealth keys if provided ────────────────────────────────
+
+      if (spendingPublicKey && viewingKeyNodeXpriv) {
+        if (!stealthSignature) {
+          res.status(400).json({ error: "stealthSignature required when providing stealth keys" })
+          return
+        }
+
+        // Validate spending public key format
+        const pubKeyResult = validateSpendingPublicKey(spendingPublicKey)
+        if (!pubKeyResult.valid) {
+          res.status(400).json({ error: pubKeyResult.error })
+          return
+        }
+
+        // Verify secp256k1 signature proves ownership of spending key
+        if (!config.IS_TEST_MODE) {
+          const messageHash = computeRegistrationMessageHash(
+            normalizedTag,
+            spendingPublicKey,
+            l2Address,
+            viewingKeyNodeXpriv,
+          )
+          const sigResult = verifyRegistrationSignature(stealthSignature, messageHash, spendingPublicKey)
+          if (!sigResult.valid) {
+            res.status(401).json({ error: `Invalid stealth signature: ${sigResult.error}` })
+            return
+          }
+        }
+
+        console.log(`[registerTag] ✅ Stealth keys verified for ${normalizedTag}`)
+      }
+
       // ── Register ──────────────────────────────────────────────────────
 
       try {
-        await userStore.register(normalizedTag, l2Address, grumpkinPublicKey)
+        await userStore.register(normalizedTag, l2Address, grumpkinPublicKey, {
+          spendingPublicKey: spendingPublicKey || undefined,
+          viewingKeyNodeXpriv: viewingKeyNodeXpriv || undefined,
+        })
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
         if (message === "account already has a tag" || message === "tag already taken") {

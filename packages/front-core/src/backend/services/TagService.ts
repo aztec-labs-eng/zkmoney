@@ -25,6 +25,7 @@ export class TagService {
     signature: string,
     attestAssertion?: string,
     keyId?: string,
+    stealthKeys?: { spendingPublicKey: string; viewingKeyNodeXpriv: string; stealthSignature: string },
   ): Promise<{ tag: string }> {
     const normalized = normalizeTag(tag)
     const res = await fetch(`${this.baseUrl}/register-tag`, {
@@ -37,6 +38,7 @@ export class TagService {
         signature,
         ...(attestAssertion ? { attestAssertion } : {}),
         ...(keyId ? { keyId } : {}),
+        ...(stealthKeys ? stealthKeys : {}),
       }),
     })
     if (!res.ok) {

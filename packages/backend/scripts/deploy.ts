@@ -18,6 +18,7 @@
  *   --deployTokens        Deploy local test tokens
  *   --nodeUrl             Aztec node URL (default: http://localhost:8080)
  *   --l1RpcUrl            L1 RPC URL for fee bridging
+ *   --portalAddress       L1 ObsidionTokenPortal address for bridge (default: EthAddress.ZERO)
  *   --help                Show this help message
  *
  * Environment Variables:
@@ -64,6 +65,7 @@ const { values } = parseArgs({
     sponsoredFpcAddress: { type: "string" },
     operatorPrivateKey: { type: "string" },
     certChainVkeyHash: { type: "string" },
+    portalAddress: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
   strict: false,
@@ -92,6 +94,7 @@ Options:
   --adminSecretKey <key>      Admin account secret key (hex)
   --operatorPrivateKey <hex>  Operator Grumpkin private key for ObsidionFPC (32-byte hex)
   --certChainVkeyHash <hex>  Cert chain vkey hash for ObsidionFPC (default: 0x0)
+  --portalAddress <hex>       L1 ObsidionTokenPortal address for bridge (default: EthAddress.ZERO)
   --registryPath <path>       Path to deployed-contracts.json
   -h, --help                  Show this help message
 
@@ -166,6 +169,7 @@ async function main() {
       sponsoredFpcAddress: values.sponsoredFpcAddress ? String(values.sponsoredFpcAddress) : undefined,
       operatorPrivateKey: values.operatorPrivateKey ? String(values.operatorPrivateKey) : undefined,
       certChainVkeyHash: values.certChainVkeyHash ? Fr.fromString(String(values.certChainVkeyHash)) : undefined,
+      portalAddress: values.portalAddress ? String(values.portalAddress) : undefined,
     })
 
     // Exit with error code if there were errors

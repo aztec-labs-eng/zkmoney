@@ -92,7 +92,7 @@ export class SweepPoller {
     try {
       StealthAddressStore.updateStatus(record.depositAddress, "sweeping")
 
-      const response = await fetch(`${this.config.relayerUrl}/sweep-stealth`, {
+      const response = await fetch(`${this.config.relayerUrl}/sweep`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
