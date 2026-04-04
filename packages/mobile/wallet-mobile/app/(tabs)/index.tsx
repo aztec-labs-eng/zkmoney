@@ -34,15 +34,23 @@ import {
   NativeSendFundsContactView,
   NativeOnboardingView,
   NativeProfileView,
+  NativeConnectWalletView,
+  NativeWalletDetailView,
+  NativeDepositConfirmationView,
   type CardData,
+  type WalletItemData,
 } from "../../modules/native-ui"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
+import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
+import { WALLETS } from "../../src/wallet/wallets"
 import { useEnrollment } from "../../src/contexts/EnrollmentContext"
 import {
   getAppAttestCircuitManifest,
   getAppAttestVkBase64,
 } from "../../src/backend/appAttest/appAttestCircuit"
 import { generate } from "random-words"
+import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
+import { computeRegistrationMessageHash, signWithSecp256k1 } from "../../src/backend/ENSRegistrationService"
 
 // ─── Home with Account ───────────────────────────────────────────────────────
 
@@ -60,13 +68,14 @@ function HomeWithAccount() {
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { transactions, refresh: refreshTransactions } = useTransactions(obsidionAccount)
-  const { setSheetVisible, setTabBarHidden } = useBottomSheet()
+  const { setSheetVisible, setTabBarHidden, setDepositFlowStartHandler } = useBottomSheet()
   const {
     enroll: enrollSponsorZk,
     isEnrolled,
     isEnrolling,
     error: sponsorZkError,
   } = useEnrollment()
+  const walletConnect = useWalletConnect()
 
   const handleEnrollSponsorZk = useCallback(() => {
     try {
@@ -171,6 +180,146 @@ function HomeWithAccount() {
   const [newPaymentVisible, setNewPaymentVisibleRaw] = useState(false)
   const [contactHistoryVisible, setContactHistoryVisibleRaw] = useState(false)
   const [sendContactVisible, setSendContactVisibleRaw] = useState(false)
+
+  // Deposit flow state
+  const [depositFlowVisible, setDepositFlowVisibleRaw] = useState(false)
+  const [depositStep, setDepositStep] = useState<"connect" | "detail" | "confirmation">("connect")
+  const [depositAmount, setDepositAmount] = useState("")
+  const [depositTxHash, setDepositTxHash] = useState<string | null>(null)
+
+  const setDepositFlowVisible = useCallback(
+    (visible: boolean) => {
+      setDepositFlowVisibleRaw(visible)
+      setTabBarHidden(visible)
+    },
+    [setTabBarHidden],
+  )
+
+  // Register the deposit flow start handler for the BottomSheet context
+  useEffect(() => {
+    setDepositFlowStartHandler(() => {
+      setDepositStep("connect")
+      setDepositAmount("")
+      setDepositTxHash(null)
+      walletConnect.resetTransaction()
+      setDepositFlowVisible(true)
+    })
+  }, [setDepositFlowStartHandler, setDepositFlowVisible, walletConnect])
+
+  // Auto-navigate to wallet detail when connection status changes to "connected"
+  // Only triggers on the transition — not when already connected and navigating back
+  const prevConnectionStatus = useRef(walletConnect.connectionStatus)
+  useEffect(() => {
+    const wasConnected = prevConnectionStatus.current === "connected"
+    prevConnectionStatus.current = walletConnect.connectionStatus
+
+    if (
+      depositFlowVisible &&
+      depositStep === "connect" &&
+      !wasConnected &&
+      walletConnect.connectionStatus === "connected" &&
+      walletConnect.connectedAddress
+    ) {
+      walletConnect.generateDepositAddress(userTag).then(() => {
+        setDepositStep("detail")
+      }).catch((err) => {
+        console.error("[Deposit] Failed to get deposit address:", err)
+        Alert.alert("Error", "Failed to get deposit address. Make sure the ENS gateway is running.")
+      })
+    }
+  }, [depositFlowVisible, depositStep, walletConnect.connectionStatus, walletConnect.connectedAddress, userTag])
+
+  // Watch transaction when in confirmation step
+  useEffect(() => {
+    if (depositStep === "confirmation" && depositTxHash) {
+      const cleanup = walletConnect.watchTransaction(depositTxHash as `0x${string}`)
+      return cleanup
+    }
+  }, [depositStep, depositTxHash, walletConnect])
+
+  // Prepare wallet list data for the connect screen
+  const walletsForUI: WalletItemData[] = useMemo(
+    () =>
+      WALLETS.map((w) => ({
+        id: w.id,
+        name: w.name,
+        imageUrl: w.image_url,
+        isConnected: walletConnect.connectedWalletId === w.id,
+        isRecent: false,
+      })),
+    [walletConnect.connectedWalletId],
+  )
+
+  const handleWalletTap = useCallback(
+    async (event: { nativeEvent: { id: string } }) => {
+      const wallet = WALLETS.find((w) => w.id === event.nativeEvent.id)
+      if (!wallet) return
+
+      if (walletConnect.connectionStatus === "connected" && walletConnect.connectedWalletId === wallet.id) {
+        // Same wallet already connected — go straight to detail
+        walletConnect.generateDepositAddress(userTag).then(() => setDepositStep("detail")).catch((err) => {
+          console.error("[Deposit] Failed to get deposit address:", err)
+          Alert.alert("Error", "Failed to get deposit address")
+        })
+      } else {
+        // Different wallet or not connected — disconnect first if needed, then connect
+        if (walletConnect.connectionStatus === "connected") {
+          await walletConnect.disconnect()
+        }
+        walletConnect.connect(wallet)
+      }
+    },
+    [walletConnect],
+  )
+
+  const handleOtherWalletsTap = useCallback(() => {
+    walletConnect.connect()
+  }, [walletConnect])
+
+  const handleDepositAddFunds = useCallback(
+    async (event: { nativeEvent: { amount: string } }) => {
+      try {
+        const hash = await walletConnect.sendDeposit(event.nativeEvent.amount)
+        setDepositAmount(event.nativeEvent.amount)
+        setDepositTxHash(hash)
+        setDepositStep("confirmation")
+      } catch (err: any) {
+        const message = err?.shortMessage ?? err?.message ?? "Transaction failed"
+        Alert.alert("Transaction Error", message)
+      }
+    },
+    [walletConnect],
+  )
+
+  const handleDepositDone = useCallback(() => {
+    setDepositFlowVisible(false)
+    setDepositStep("connect")
+    setDepositAmount("")
+    setDepositTxHash(null)
+    walletConnect.resetTransaction()
+  }, [setDepositFlowVisible, walletConnect])
+
+  const handleDepositAgain = useCallback(() => {
+    walletConnect.resetTransaction()
+    setDepositTxHash(null)
+    setDepositAmount("")
+    setDepositStep("detail")
+  }, [walletConnect])
+
+  const handleDepositBack = useCallback(() => {
+    if (depositStep === "confirmation") {
+      setDepositStep("detail")
+    } else {
+      // From detail or connect — close the entire deposit flow
+      setDepositFlowVisible(false)
+      setDepositStep("connect")
+    }
+  }, [depositStep, setDepositFlowVisible])
+
+  const truncateAddress = (addr: string): string => {
+    if (addr.length <= 10) return addr
+    return `${addr.slice(0, 4)}...${addr.slice(-4)}`
+  }
 
   const setNewPaymentVisible = useCallback(
     (visible: boolean) => {
@@ -531,7 +680,14 @@ function HomeWithAccount() {
         onNewContactTap={() => {}}
         onGoToContactsTap={() => {}}
         onPaymentMethodTap={() => {}}
-        onDepositTap={() => {}}
+        onDepositTap={() => {
+          setDepositStep("connect")
+          setDepositAmount("")
+          setDepositTxHash(null)
+          walletConnect.resetTransaction()
+          setNewPaymentVisible(false)
+          setDepositFlowVisible(true)
+        }}
       />
 
       <NativeContactPaymentHistoryView
@@ -564,6 +720,55 @@ function HomeWithAccount() {
         onConfirmTap={handleConfirmSend}
         onDone={handleSendDone}
         onRetry={handleRetry}
+      />
+
+      <NativeConnectWalletView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={depositFlowVisible && depositStep === "connect" ? "auto" : "none"}
+        visible={depositFlowVisible && depositStep === "connect"}
+        wallets={walletsForUI}
+        connectionStatus={walletConnect.connectionStatus}
+        connectedWalletId={walletConnect.connectedWalletId ?? undefined}
+        onWalletTap={handleWalletTap}
+        onOtherWalletsTap={handleOtherWalletsTap}
+        onTransferManuallyTap={() => {}}
+        onBack={() => setDepositFlowVisible(false)}
+      />
+
+      <NativeWalletDetailView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={depositFlowVisible && depositStep === "detail" ? "auto" : "none"}
+        visible={depositFlowVisible && depositStep === "detail"}
+        walletName={walletConnect.connectedWalletName ?? "Wallet"}
+        walletAddress={truncateAddress(walletConnect.connectedAddress ?? "")}
+        walletImageUrl={
+          WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url
+        }
+        balance={walletConnect.balance !== null ? `$${parseFloat(walletConnect.balance).toFixed(4)}` : "—"}
+        balanceLoading={walletConnect.balanceStatus === "loading"}
+        currency="USDC"
+        txStatus={walletConnect.txStatus}
+        onAddFundsTap={handleDepositAddFunds}
+        onAmountChipTap={() => {}}
+        onBack={handleDepositBack}
+      />
+
+      <NativeDepositConfirmationView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={depositFlowVisible && depositStep === "confirmation" ? "auto" : "none"}
+        visible={depositFlowVisible && depositStep === "confirmation"}
+        walletName={walletConnect.connectedWalletName ?? "Wallet"}
+        walletAddress={truncateAddress(walletConnect.connectedAddress ?? "")}
+        walletImageUrl={
+          WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url
+        }
+        amount={depositAmount}
+        currency="USDC"
+        txStatus={walletConnect.txStatus}
+        txError={walletConnect.txError ?? undefined}
+        onDepositAgainTap={handleDepositAgain}
+        onDoneTap={handleDepositDone}
+        onBack={handleDepositBack}
       />
     </View>
   )
@@ -662,6 +867,23 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
             .generateTagAssertion(Buffer.from(msgHash))
             .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
 
+          // Derive stealth keys + signature for L1 deposits
+          let stealthKeys: { spendingPublicKey: string; viewingKeyNodeXpriv: string; stealthSignature: string } | undefined
+          try {
+            const stealth = deriveStealthKeys(secretKey.toBigInt())
+            const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
+            const xpriv = viewingKeyNode.privateExtendedKey
+            const msgHash = computeRegistrationMessageHash(randomTag, stealth.spendingPublicKey, l2Address, xpriv)
+            const stealthSig = signWithSecp256k1(stealth.spendingPrivateKey, msgHash, stealth.spendingPublicKey)
+            stealthKeys = {
+              spendingPublicKey: stealth.spendingPublicKey,
+              viewingKeyNodeXpriv: xpriv,
+              stealthSignature: stealthSig,
+            }
+          } catch (err) {
+            console.warn("[ENS] Stealth key derivation failed (non-fatal):", err)
+          }
+
           await tagService.registerTag(
             randomTag,
             l2Address,
@@ -669,7 +891,9 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
             signature,
             attestAssertion,
             attestKeyId,
+            stealthKeys,
           )
+
           break
         }
       }
@@ -717,6 +941,24 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
           .generateTagAssertion(Buffer.from(msgHash))
           .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
 
+        // Derive stealth keys + signature for L1 deposits
+        let stealthKeys: { spendingPublicKey: string; viewingKeyNodeXpriv: string; stealthSignature: string } | undefined
+        try {
+          const stealth = deriveStealthKeys(secretKey.toBigInt())
+          const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
+          const xpriv = viewingKeyNode.privateExtendedKey
+          const msgHash = computeRegistrationMessageHash(tag, stealth.spendingPublicKey, l2Address, xpriv)
+          const stealthSig = signWithSecp256k1(stealth.spendingPrivateKey, msgHash, stealth.spendingPublicKey)
+          stealthKeys = {
+            spendingPublicKey: stealth.spendingPublicKey,
+            viewingKeyNodeXpriv: xpriv,
+            stealthSignature: stealthSig,
+          }
+          console.log("[ENS] Derived stealth keys for:", tag)
+        } catch (err) {
+          console.warn("[ENS] Stealth key derivation failed (non-fatal):", err)
+        }
+
         await tagService.registerTag(
           tag,
           l2Address,
@@ -724,6 +966,7 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
           signature,
           attestAssertion,
           attestKeyId,
+          stealthKeys,
         )
 
         // Success — dismiss onboarding
