@@ -105,6 +105,18 @@ export class L2Claimer {
       Number(this.config.l1ChainId),
     )
     const recipient = new L2Actor(this.config.bridgeAddress, nodeInfo.rollupVersion)
+
+    this.logger.info(`Message hash inputs:`)
+    this.logger.info(`  portalAddress: ${this.config.portalAddress}`)
+    this.logger.info(`  l1ChainId: ${this.config.l1ChainId}`)
+    this.logger.info(`  bridgeAddress: ${this.config.bridgeAddress.toString()}`)
+    this.logger.info(`  rollupVersion: ${nodeInfo.rollupVersion}`)
+    this.logger.info(`  contentHash: ${contentHash}`)
+    this.logger.info(`  recipientHash: ${params.recipientHash}`)
+    this.logger.info(`  amount: ${params.amount}`)
+    this.logger.info(`  CONSTANT_SECRET_HASH: ${CONSTANT_SECRET_HASH}`)
+    this.logger.info(`  messageLeafIndex: ${params.messageLeafIndex}`)
+
     const message = new L1ToL2Message(
       sender,
       recipient,
@@ -141,9 +153,27 @@ export class L2Claimer {
       )
     }
 
-    await waitForL1ToL2MessageReady(this.wallet.node, messageHash, {
-      timeoutSeconds: this.config.timeoutSeconds!,
-    })
+    // await waitForL1ToL2MessageReady(this.wallet.node, messageHash, {
+    //   timeoutSeconds: this.config.timeoutSeconds!,
+    // })
+
+    const deadline = Date.now() + this.config.timeoutSeconds! * 1000
+    let attempt = 0
+    while (Date.now() < deadline) {
+      attempt++
+      const ready = await isL1ToL2MessageReady(this.wallet.node, messageHash)
+      if (ready) {
+        this.logger.info(`L1→L2 message consumable after ${attempt} attempts`)
+        return
+      }
+      this.logger.info(
+        `Waiting for L1→L2 message... (attempt ${attempt}, ${Math.round(
+          (deadline - Date.now()) / 1000,
+        )}s remaining)`,
+      )
+      await new Promise((r) => setTimeout(r, 10000))
+    }
+    throw new Error(`Timed out waiting for L1→L2 message ${messageHash.toString()}`)
   }
 
   /**
@@ -156,25 +186,51 @@ export class L2Claimer {
 
     await this.waitForMessageConsumable(params)
 
+    this.logger.info(`Message ready — preparing claim_private tx...`)
     const bridge = await this.getBridgeContract()
+    this.logger.info(`  Bridge contract: ${bridge.address.toString()}`)
+    this.logger.info(`  Admin account: ${this.adminAccount.getAddress().toString()}`)
 
     const sendOptions = {
       from: this.adminAccount.getAddress(),
       fee: feePaymentMethod ? { paymentMethod: feePaymentMethod } : undefined,
     }
 
-    const { receipt } = await bridge.methods
-      .claim_private(
-        params.recipient,
-        params.amount,
-        new Fr(BigInt(params.sharedSecret)),
-        new Fr(BigInt(params.stealthTag)),
-        params.nonce,
-        new Fr(params.messageLeafIndex),
-      )
-      .send(sendOptions)
+    // Convert secp256k1-derived values to BN254 field elements using fromBufferReduce
+    // (these 256-bit values may exceed the BN254 field modulus)
+    const sharedSecretBigInt = BigInt(params.sharedSecret)
+    const stealthTagBigInt = BigInt(params.stealthTag)
+    const sharedSecretFr = Fr.fromBufferReduce(
+      Buffer.from(sharedSecretBigInt.toString(16).padStart(64, "0"), "hex"),
+    )
+    const stealthTagFr = Fr.fromBufferReduce(
+      Buffer.from(stealthTagBigInt.toString(16).padStart(64, "0"), "hex"),
+    )
 
-    this.logger.info(`Claim successful: ${receipt.txHash.toString()}`)
-    return receipt
+    this.logger.info(
+      `  Sending claim_private(recipient=${params.recipient}, amount=${params.amount}, nonce=${params.nonce}, leafIndex=${params.messageLeafIndex})...`,
+    )
+    this.logger.info(`  sharedSecret: ${params.sharedSecret} -> Fr: ${sharedSecretFr.toString()}`)
+    this.logger.info(`  stealthTag: ${params.stealthTag} -> Fr: ${stealthTagFr.toString()}`)
+
+    try {
+      const { receipt } = await bridge.methods
+        .claim_private(
+          params.recipient,
+          params.amount,
+          sharedSecretFr,
+          stealthTagFr,
+          params.nonce,
+          new Fr(params.messageLeafIndex),
+        )
+        .send(sendOptions)
+
+      this.logger.info(`Claim tx sent, waiting for receipt...`)
+      this.logger.info(`Claim successful: ${receipt.txHash.toString()}`)
+      return receipt
+    } catch (err) {
+      this.logger.error(`Claim failed: ${err instanceof Error ? err.message : String(err)}`)
+      throw err
+    }
   }
 }

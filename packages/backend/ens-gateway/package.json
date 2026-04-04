@@ -9,6 +9,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "local:fork-ens": "tsx scripts/local-ens-setup/setup-fork-ens.ts",
+    "deploy:sepolia": "tsx scripts/deploy-sepolia.ts",
     "local:ens": "tsx scripts/local-ens-setup/setup-local-ens.ts",
     "local:test-resolve": "tsx scripts/local-ens-setup/test-resolve.ts"
   },

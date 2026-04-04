@@ -88,7 +88,12 @@ export function createApp(config: GatewayConfig): {
 
       if (config.IS_TEST_MODE) {
         appAttestStore.register(keyId, "04" + "00".repeat(64), l2Address)
-        console.log("[attest-key] ✅ Test key registered for l2Address:", l2Address, "keyId:", keyId)
+        console.log(
+          "[attest-key] ✅ Test key registered for l2Address:",
+          l2Address,
+          "keyId:",
+          keyId,
+        )
         res.status(201).json({ keyId })
         return
       }
@@ -109,13 +114,22 @@ export function createApp(config: GatewayConfig): {
   })
 
   // L2 tag routes (always mounted)
-  app.use("/register-tag", createRegisterTagRouter(userStore, appAttestVerifier, appAttestStore, config))
+  app.use(
+    "/register-tag",
+    createRegisterTagRouter(userStore, appAttestVerifier, appAttestStore, config),
+  )
   app.use("/lookup", createLookupTagRouter(userStore))
   app.use("/resolve-l2", createResolveL2Router(userStore))
-  app.use("/update-tag", createUpdateTagRouter(userStore, appAttestVerifier, appAttestStore, config))
+  app.use(
+    "/update-tag",
+    createUpdateTagRouter(userStore, appAttestVerifier, appAttestStore, config),
+  )
   app.get("/resolve-owner/:address", (req, res) => {
     const record = userStore.getByOwner(req.params.address)
-    if (!record) { res.json({ tag: null }); return }
+    if (!record) {
+      res.json({ tag: null })
+      return
+    }
     res.json({ tag: record.tag })
   })
 
@@ -134,6 +148,42 @@ export function createApp(config: GatewayConfig): {
 
     // User registration (L1 stealth)
     app.use("/register", createRegisterRouter(userStore))
+
+    // Simple deposit address endpoint (mobile-friendly alternative to CCIP-Read)
+    app.get("/deposit-address/:tag", async (req: Request, res: Response) => {
+      try {
+        const tag = typeof req.params.tag === "string" ? req.params.tag : req.params.tag[0]
+        console.log(`[deposit-address] Looking up tag: "${tag}"`)
+        const user = userStore.getByTag(tag)
+        console.log(
+          `[deposit-address] User found:`,
+          user
+            ? {
+                l2Address: user.l2Address,
+                hasSpendingKey: !!user.spendingPublicKey,
+                hasViewingKey: !!user.viewingKeyNodeXpriv,
+              }
+            : "NOT FOUND",
+        )
+        if (!user?.spendingPublicKey || !user?.viewingKeyNodeXpriv) {
+          console.log(
+            `[deposit-address] User "${tag}" missing stealth keys — not registered via POST /register`,
+          )
+          res.status(404).json({ error: "User not registered for L1 deposits" })
+          return
+        }
+        const stealth = stealthService!.generate(
+          user.spendingPublicKey as `0x${string}`,
+          user.l2Address as `0x${string}`,
+          tag,
+          user.viewingKeyNodeXpriv,
+        )
+        res.json({ depositAddress: stealth.depositAddress })
+      } catch (err) {
+        console.error("[GET /deposit-address/:tag] error:", err)
+        res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
+      }
+    })
 
     sweepPoller.start()
   }
