@@ -13,6 +13,11 @@
     "./test": {
       "import": "./dist/test.js",
       "require": "./dist/test.js"
+    },
+    "./backend": {
+      "types": "./dist/obsidion/ObsidionWalletBackend.d.ts",
+      "import": "./dist/obsidion/ObsidionWalletBackend.js",
+      "require": "./dist/obsidion/ObsidionWalletBackend.js"
     }
   },
   "scripts": {

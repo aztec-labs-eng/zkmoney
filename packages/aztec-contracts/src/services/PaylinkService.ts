@@ -53,7 +53,7 @@ const DOMAIN = "https://claim.zk.money"
  * These must be updated whenever the paylink contracts are recompiled.
  */
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkEmail: "0x082c9a114b3f9ffd344186681b2cd3d0fae382d1863fa50bdbed8836d2b9cac4",
+  paylinkEmail: "0x0ff258c3d38ea8cb7023703bd58facdbf0265505e720856bb59b20c021727612",
   paylinkTwitter: "0x0319abf2ad5bb60d4aa1699b5835b1684c8bfd1658c92486eb0cc73ca05b22c6",
   paylinkZKPName: "0x215b101231c306505eeadb07304f4622e49a35060a9fbeec71648c8a2a751931",
 }
@@ -99,13 +99,14 @@ export class PaylinkService extends ServiceBase {
     tokenService: TokenService,
     contractService: ContractService,
     registryAddress?: AztecAddress,
+    paylinkStorageUrl?: string,
   ) {
     super(wallet)
     this.sender = sender
     this.tokenService = tokenService
     this.contractService = contractService
     this.registryAddress = registryAddress
-    this.storageClient = new PaylinkStorageClient()
+    this.storageClient = new PaylinkStorageClient(paylinkStorageUrl)
   }
 
   /**
@@ -379,7 +380,12 @@ export class PaylinkService extends ServiceBase {
       ? contract.methods.deposit!(...constructorArgs)
       : contract.methods.constructor(...constructorArgs)
 
-    const feePaymentMethod = options?.sendOptions?.fee?.paymentMethod
+    // Resolve fee payment method: use explicit option, or fall back to wallet's default
+    let feePaymentMethod = options?.sendOptions?.fee?.paymentMethod
+    if (!feePaymentMethod) {
+      const defaultOpts = await this.wallet.getDefaultSendOptions(this.sender.getAddress())
+      feePaymentMethod = defaultOpts?.fee?.paymentMethod
+    }
 
     if (options?.profile) {
       await this.profileInteraction(interaction.with({ authWitnesses: [authwit] }), {

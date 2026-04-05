@@ -19,7 +19,7 @@ import {
 } from "@aztec/aztec.js/messaging"
 import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge"
 import { ObsidionTokenBridgeContract } from "@obsidion/sdk"
-import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
+import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { sendEmptyTxs } from "@obsidion/sdk"

@@ -21,7 +21,7 @@ import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import SponsorFPCContractArtifact  from "../../../aztec-contracts/src/artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
 import { SponsoredFeePaymentMethod, type FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
-import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
+import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 
 /**

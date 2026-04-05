@@ -33,8 +33,11 @@ dotenv.config()
 const getTokenArtifact = async () => {
   // if (process.env.USE_LOCAL_ARTIFACT === "true") {
   //   console.log("loading artifact from local token")
+  // const artifactJson = await import(
+  //   "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
+  // )
   const artifactJson = await import(
-    "../../src/artifacts/target/wonderland_token/token_contract-Token.json"
+    "../../src/artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json"
   )
 
   const artifact = loadContractArtifact(artifactJson as unknown as NoirCompiledContract)

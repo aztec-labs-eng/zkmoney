@@ -15,7 +15,7 @@ pub contract ObsidionAccountAlphaTest {
         protocol::{
             address::AztecAddress,
             hash::poseidon2_hash_with_separator,
-            traits::Hash,
+            traits::{Hash, ToField},
         },
         state_vars::{Map, SinglePrivateImmutable},
     };
@@ -75,10 +75,17 @@ pub contract ObsidionAccountAlphaTest {
         intent_hashes: [Field; INTENT_HASHES_LEN],
         cancellable: bool,
     ) {
+        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] fee_method={0}", [fee_method as Field]);
+        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] intent_hashes[0]={0}", [intent_hashes[0]]);
+        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] intent_hashes[1]={0}", [intent_hashes[1]]);
+        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] intent_hashes[2]={0}", [intent_hashes[2]]);
+        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] intent_hashes[3]={0}", [intent_hashes[3]]);
         assert_is_initialized_private(self.context);
         set_sender(self.address);
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
+        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] outer_hash={0}", [outer_hash]);
         assert(validate_normal(self.storage, outer_hash), "entrypoint_with_intent validation failed");
+        debug_log_format("[ALPHA_ENTRY_WITH_INTENT] validation passed, calling execute_calls", []);
         execute_calls(self.storage, self.context, app_payload, cancellable, fee_method, true, intent_hashes);
     }
 
@@ -136,17 +143,24 @@ pub contract ObsidionAccountAlphaTest {
     ) {
         push_tx_nullifier_if_cancellable(context, cancellable, app_payload.tx_nonce);
         let after_setup = set_as_fee_payer(context, fee_method);
+        debug_log_format("[ALPHA_EXEC_CALLS] after_setup={0} with_authwit={1}", [after_setup as Field, with_authwit as Field]);
 
         if after_setup {
-            // Store intent hash note BEFORE the FPC setup call.
-            // The FPC's token transfer triggers verify_private_authwit,
-            // which needs the intent hash note to already exist.
-            execute_after_setup(storage, with_authwit, intent_hashes);
+            debug_log_format("[ALPHA_EXEC_CALLS] path: after_setup=true -> setup_call, then after_setup, then app_phase", []);
             app_payload.execute_setup_call(context);
-            app_payload.execute_calls_app_phase(context);
-        } else {
-            app_payload.execute_calls(context);
+            debug_log_format("[ALPHA_EXEC_CALLS] setup_call done, now execute_after_setup", []);
             execute_after_setup(storage, with_authwit, intent_hashes);
+            debug_log_format("[ALPHA_EXEC_CALLS] after_setup done, now execute_calls_app_phase", []);
+            app_payload.execute_calls_app_phase(context);
+            debug_log_format("[ALPHA_EXEC_CALLS] app_phase done", []);
+        } else {
+            debug_log_format("[ALPHA_EXEC_CALLS] path: after_setup=false -> store note first, then execute_calls", []);
+            // Store intent hash note BEFORE execute_calls so that verify_private_authwit
+            // can find it during nested calls (e.g. PaylinkEmail.deposit -> Token.transfer -> authwit check)
+            execute_after_setup(storage, with_authwit, intent_hashes);
+            debug_log_format("[ALPHA_EXEC_CALLS] after_setup done, now execute_calls", []);
+            app_payload.execute_calls(context);
+            debug_log_format("[ALPHA_EXEC_CALLS] execute_calls done", []);
         }
     }
 
@@ -156,12 +170,15 @@ pub contract ObsidionAccountAlphaTest {
         with_authwit: bool,
         intent_hashes: [Field; INTENT_HASHES_LEN],
     ) {
+        debug_log_format("[ALPHA_AFTER_SETUP] with_authwit={0}", [with_authwit as Field]);
         if with_authwit {
             let intents_hash = compute_intents_hash(intent_hashes);
+            debug_log_format("[ALPHA_AFTER_SETUP] storing intents_hash={0}", [intents_hash]);
             let bool_note = BoolNote { boolean: true };
             storage.intents_hashes.at(intents_hash).initialize(bool_note).deliver(
                 MessageDelivery.ONCHAIN_UNCONSTRAINED,
             );
+            debug_log_format("[ALPHA_AFTER_SETUP] note stored successfully", []);
         }
     }
 
@@ -225,9 +242,14 @@ pub contract ObsidionAccountAlphaTest {
     #[external("private")]
     #[view]
     fn verify_private_authwit(inner_hash: Field) -> Field {
+        debug_log_format("[ALPHA_VERIFY_AUTHWIT] inner_hash={0}", [inner_hash]);
+        debug_log_format("[ALPHA_VERIFY_AUTHWIT] msg_sender={0}", [self.context.maybe_msg_sender().unwrap().to_field()]);
         assert_is_initialized_private(self.context);
         let intents_hash = compute_intents_hash_from_inner_hash(self.context, inner_hash);
+        debug_log_format("[ALPHA_VERIFY_AUTHWIT] computed intents_hash={0}", [intents_hash]);
+        debug_log_format("[ALPHA_VERIFY_AUTHWIT] about to get_note at intents_hash slot", []);
         self.storage.intents_hashes.at(intents_hash).get_note();
+        debug_log_format("[ALPHA_VERIFY_AUTHWIT] note found, returning IS_VALID", []);
         IS_VALID_SELECTOR
     }
 

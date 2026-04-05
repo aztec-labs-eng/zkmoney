@@ -18,7 +18,7 @@ import {
 import { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "./L2Claimer.js"
 import { L1Withdrawer, type L1WithdrawerConfig } from "./L1Withdrawer.js"
 import { ServiceContractBase, ObsidionTokenBridgeContract } from "@obsidion/sdk"
-import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
+import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { TxReceipt } from "@aztec/stdlib/tx"

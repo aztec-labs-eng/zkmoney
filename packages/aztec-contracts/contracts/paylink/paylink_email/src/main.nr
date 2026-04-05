@@ -8,6 +8,7 @@ pub contract PaylinkEmail {
             storage::storage,
         },
         messages::message_delivery::MessageDelivery,
+        oracle::logging::debug_log_format,
         protocol::{
             address::AztecAddress,
             traits::{FromField, ToField},
@@ -18,7 +19,7 @@ pub contract PaylinkEmail {
 
     // Only EMAIL_REGISTRY_ADDRESS is flavor-specific.
     // All other constants live in paylink_note lib.
-    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x27cfaba0e89af195e5379dabffa7d89b6600d445cea793b4dc88252ba443e37c);
+    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x2d1c525a98933a1033f348a7c057079f254c00beb5ce4790811ab79970e1fea3);
 
     use paylink_note::{
         PaylinkNote, pack_data, unpack_data, _get_note,
@@ -50,6 +51,9 @@ pub contract PaylinkEmail {
         until_claimable: u64,
     ) {
         let sender = self.msg_sender();
+        debug_log_format("[PAYLINK_DEPOSIT] sender={0}", [sender.to_field()]);
+        debug_log_format("[PAYLINK_DEPOSIT] amount={0} emailhash={1}", [amount as Field, emailhash]);
+        debug_log_format("[PAYLINK_DEPOSIT] contract_address={0}", [self.address.to_field()]);
         let sender_hash = Poseidon2::hash([sender.to_field()], 1);
         let data = pack_data(amount, from_claimable, until_claimable);
 
@@ -63,7 +67,9 @@ pub contract PaylinkEmail {
             MessageDelivery.OFFCHAIN,
         );
 
+        debug_log_format("[PAYLINK_DEPOSIT] note initialized, now calling transfer", []);
         transfer(sender, self.address, amount, self.context);
+        debug_log_format("[PAYLINK_DEPOSIT] transfer complete", []);
     }
 
     // =============================================

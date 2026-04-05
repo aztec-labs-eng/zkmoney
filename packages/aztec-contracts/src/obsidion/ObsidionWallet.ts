@@ -56,8 +56,8 @@ export interface FeePaymentOptions {
  * No authenticator/recovery service registries -- auth is handled by AlphaAuthProvider.
  */
 export class ObsidionWallet extends BaseWallet {
-  protected accounts: Map<string, Account> = new Map()
-  private feeService: ClientFeeService | null = null
+  public accounts: Map<string, Account> = new Map()
+  public feeService: ClientFeeService | null = null
 
   constructor(public pxe: PXE, public node: AztecNode) {
     super(pxe, node)

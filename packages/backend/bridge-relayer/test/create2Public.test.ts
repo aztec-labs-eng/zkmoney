@@ -48,7 +48,7 @@ import {
   TokenContract,
 } from "@obsidion/sdk"
 
-import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
+import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { BridgeService, type BridgeServiceConfig } from "../src/BridgeService.js"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { AccountManager } from "@aztec/aztec.js/wallet"

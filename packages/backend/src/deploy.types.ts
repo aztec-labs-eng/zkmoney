@@ -19,11 +19,6 @@ export type DeployableContract =
 export type NetworkType = "sandbox" | "testnet" | "mainnet"
 
 /**
- * Artifact handling modes
- */
-export type ArtifactMode = "skip" | "upload" | "uploadOnly"
-
-/**
  * Options for the unified deployment script
  */
 export interface DeployOptions {
@@ -93,17 +88,8 @@ export interface DeployOptions {
   sponsoredFpcAddress?: string
   /** Deploy local test tokens (default: false) */
   deployLocalTokens?: boolean
-
-  // ─────────────────────────────────────────────────────────────
-  // Artifact handling
-  // ─────────────────────────────────────────────────────────────
-  /**
-   * Artifact handling mode:
-   * - "skip": Don't upload artifacts (default)
-   * - "upload": Upload artifacts, then deploy contracts
-   * - "uploadOnly": Upload artifacts only, skip deployment
-   */
-  artifactMode?: ArtifactMode
+  /** Deploy specific tokens (e.g., ["USDC", "DAI"]) — overrides deployLocalTokens */
+  deployTokens?: string[]
 
   // ─────────────────────────────────────────────────────────────
   // ObsidionFPC configuration

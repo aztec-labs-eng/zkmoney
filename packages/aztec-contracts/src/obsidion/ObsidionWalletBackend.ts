@@ -4,12 +4,10 @@ import { Account, BaseAccount, type AccountWithSecretKey, type Salt } from "@azt
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import type { AztecNode } from "@aztec/aztec.js/node"
-import {
-  ObsidionWallet,
-  type ObsidionAuthenticatorInterface,
-  TESTNET_TIMEOUT,
-  ObsidionFeeJuicePaymentMethod,
-} from "@obsidion/sdk"
+import { ObsidionWallet } from "./ObsidionWallet.js"
+import type { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import { TESTNET_TIMEOUT } from "../utils/constants.js"
+import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/obsidion_feepayment_method.js"
 import {
   createPXE,
   getPXEConfig,
@@ -169,8 +167,8 @@ export class ObsidionWalletBackend extends ObsidionWallet {
         },
       }
       console.log("sending...")
-      const tx = await deployMethod.send(sendOptions)
-      console.log(`Admin account deployed: ${tx.address}`)
+      const { contract } = await deployMethod.send(sendOptions)
+      console.log(`Admin account deployed: ${contract.address}`)
     } else {
       console.log("Admin account already initialized on-chain, skipping deployment")
     }

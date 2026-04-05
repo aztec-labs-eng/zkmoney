@@ -13,6 +13,10 @@ export * from "./ObsidionAlphaTestWallet.js"
 // which pulls lmdb/native binaries into the mobile bundle. Import it directly where needed:
 //   import { ObsidionWalletTest } from "@obsidion/sdk/obsidion/ObsidionWalletTest.js"
 
+// ObsidionWalletBackend is NOT barrel-exported for the same reason (imports @aztec/pxe/server).
+// Backend services should import directly:
+//   import { ObsidionWalletBackend } from "@obsidion/sdk/obsidion/ObsidionWalletBackend.js"
+
 // Old modular account classes (moved to ./account/, commented out to avoid cascading changes)
 // export * from "./account/ObsidionAccount.js"
 // export * from "./account/ObsidionAccountContractManager.js"

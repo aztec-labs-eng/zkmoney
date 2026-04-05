@@ -16,7 +16,7 @@ import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.j
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { sendEmptyTxs } from "../../../aztec-contracts/src/utils/helper.js"
-import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
+import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { ObsidionWallet } from "../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
 
 /**

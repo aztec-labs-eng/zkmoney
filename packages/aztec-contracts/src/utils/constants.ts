@@ -25,11 +25,15 @@ export const L1_RPC_URL = {
 }
 
 export const WALLET_URL = "https://app.obsidion.xyz"
-export const ADDRESS_REGISTRY_URL = "https://registry.obsidion.xyz/addresses"
+export const ADDRESS_REGISTRY_URL =
+  process.env.ADDRESS_REGISTRY_URL || "https://registry.obsidion.xyz/addresses"
 export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
-// TODO: update this to the new email registry url
-// export const EMAIL_REGISTRY_URL = "https://registry.obsidion.xyz/email"
-export const EMAIL_REGISTRY_URL = "http://localhost:5010/email"
+export const EMAIL_REGISTRY_URL =
+  process.env.EMAIL_REGISTRY_URL || "https://registry.obsidion.xyz/email"
+export const PAYLINK_STORAGE_URL =
+  process.env.PAYLINK_STORAGE_URL || "https://registry.obsidion.xyz/paylink"
+export const GOOGLE_CLIENT_ID =
+  process.env.GOOGLE_CLIENT_ID || "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
 export const TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
 
 export const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL || "http://localhost:8080"

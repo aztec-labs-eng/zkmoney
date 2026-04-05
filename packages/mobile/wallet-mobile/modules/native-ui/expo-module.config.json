@@ -12,6 +12,7 @@
       "NativeOnboardingModule",
       "NativeContactPaymentHistoryModule",
       "NativeProfileModule",
+      "NativeSendFundsLinkModule",
       "AppAttestModule"
     ]
   }

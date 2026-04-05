@@ -17,7 +17,7 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import type { Chain } from "viem"
 import { sendEmptyTxs } from "@obsidion/sdk"
-import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
+import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 
 /**

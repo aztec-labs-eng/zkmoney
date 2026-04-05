@@ -47,10 +47,13 @@ import { readFileSync } from "fs"
 import { resolve } from "path"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { inspectTransaction } from "../../utils/txInspector.js"
-import { writeBenchmarkReport, BenchmarkEntry, profileStepsFor } from "../../utils/benchmarkReporter.js"
+import {
+  writeBenchmarkReport,
+  BenchmarkEntry,
+  profileStepsFor,
+} from "../../utils/benchmarkReporter.js"
 
 const profile = shouldProfile()
-
 
 describe("PaylinkEmail: deposit flows", () => {
   const benchmarkResults: BenchmarkEntry[] = []
@@ -134,17 +137,24 @@ describe("PaylinkEmail: deposit flows", () => {
       wallet,
       deployerAccount,
       networkID.toString(),
+      contractService,
     )
-    const emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(GOOGLE_CLIENT_ID)
+    const emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(
+      GOOGLE_CLIENT_ID,
+    )
     emailRegistryAddress = emailRegistryContract.address
-    emailRegistryArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.emailRegistry)
-    emailRegistryInstance = (await node.getContract(emailRegistryAddress)!) as ContractInstanceWithAddress
+    emailRegistryArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.emailRegistry,
+    )
+    emailRegistryInstance = (await node.getContract(
+      emailRegistryAddress,
+    )!) as ContractInstanceWithAddress
     await emailRegistryServer.addAudToContract(APPLE_AUD)
     // Add Google public keys
     const pkr = new PublicKeyRegistry()
     const publicKeys = await pkr.getPublicKeys()
     for (const key of publicKeys) {
-      await emailRegistryServer.addJWK(key.jwk_id)
+      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
     }
 
     // Patch PaylinkEmail with actual token + registry addresses and recompile
@@ -216,10 +226,9 @@ describe("PaylinkEmail: deposit flows", () => {
   // =============================================
 
   it("deposit -> claim (Google JWT)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { email: recipientEmail },
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: recipientEmail,
+    })
 
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
@@ -268,7 +277,10 @@ describe("PaylinkEmail: deposit flows", () => {
     benchmarkResults.push({
       flowName: "paylink-email",
       functionName: "claim (google)",
-      txInspection: await inspectTransaction(new TxHash(Fr.fromString((await claimResult.txPromise).txHash)), node),
+      txInspection: await inspectTransaction(
+        new TxHash(Fr.fromString((await claimResult.txPromise).txHash)),
+        node,
+      ),
       ...profileStepsFor(receiverPaylinkService, profile),
     })
 
@@ -285,10 +297,9 @@ describe("PaylinkEmail: deposit flows", () => {
   })
 
   it("deposit -> claim (Apple JWT)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { email: "test@apple.com" },
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: "test@apple.com",
+    })
 
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
@@ -329,7 +340,10 @@ describe("PaylinkEmail: deposit flows", () => {
     benchmarkResults.push({
       flowName: "paylink-email",
       functionName: "claim (apple)",
-      txInspection: await inspectTransaction(new TxHash(Fr.fromString((await claimResult.txPromise).txHash)), node),
+      txInspection: await inspectTransaction(
+        new TxHash(Fr.fromString((await claimResult.txPromise).txHash)),
+        node,
+      ),
       ...profileStepsFor(receiverPaylinkService, profile),
     })
 
@@ -342,10 +356,9 @@ describe("PaylinkEmail: deposit flows", () => {
   // =============================================
 
   it("deposit -> refund pre-claim (grace period)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { email: recipientEmail },
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: recipientEmail,
+    })
 
     // Set claim window far in the future so we're in the grace period
     const paylinkParams = await paylinkService.createPaylinkContract(
@@ -386,7 +399,10 @@ describe("PaylinkEmail: deposit flows", () => {
     benchmarkResults.push({
       flowName: "paylink-email",
       functionName: "refund_pre_claim",
-      txInspection: await inspectTransaction(new TxHash(Fr.fromString((await refundResult.txPromise).txHash)), node),
+      txInspection: await inspectTransaction(
+        new TxHash(Fr.fromString((await refundResult.txPromise).txHash)),
+        node,
+      ),
       ...profileStepsFor(paylinkService, profile),
     })
 
@@ -399,10 +415,9 @@ describe("PaylinkEmail: deposit flows", () => {
   // =============================================
 
   it("deposit -> refund post-claim (claim window expired)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmail,
-      { email: recipientEmail },
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: recipientEmail,
+    })
 
     // Set claim window in the past so it's already expired
     const paylinkParams = await paylinkService.createPaylinkContract(
@@ -443,12 +458,14 @@ describe("PaylinkEmail: deposit flows", () => {
     benchmarkResults.push({
       flowName: "paylink-email",
       functionName: "refund_post_claim",
-      txInspection: await inspectTransaction(new TxHash(Fr.fromString((await refundResult.txPromise).txHash)), node),
+      txInspection: await inspectTransaction(
+        new TxHash(Fr.fromString((await refundResult.txPromise).txHash)),
+        node,
+      ),
       ...profileStepsFor(paylinkService, profile),
     })
 
     const balanceAfter = await tokenService.getBalance(senderAccount)
     expect(balanceAfter).toBeGreaterThan(balanceBefore)
   })
-
 })

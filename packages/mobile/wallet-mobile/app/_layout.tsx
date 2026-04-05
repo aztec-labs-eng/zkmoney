@@ -3,7 +3,6 @@ import { View, Text, StyleSheet, ActivityIndicator } from "react-native"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 import { Stack } from "expo-router"
 import { StatusBar } from "expo-status-bar"
-import { ADDRESS_REGISTRY_URL, EMAIL_REGISTRY_URL } from "@obsidion/sdk"
 
 import {
   ObsidionCoreProvider,
@@ -24,6 +23,9 @@ import {
   NETWORK,
   USE_HARDCODED_ARTIFACT,
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
+  GOOGLE_CLIENT_ID,
+  EMAIL_REGISTRY_URL,
+  ADDRESS_REGISTRY_URL,
 } from "../src/config"
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
@@ -99,7 +101,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
   return (
     <ObsidionAppProvider
       registryUrl={EMAIL_REGISTRY_URL}
-      googleClientId={""}
+      googleClientId={GOOGLE_CLIENT_ID}
       useAuthenticator={useAuthenticator}
       assetOptions={{ initialTokensToLoad: ["USDC"] }}
     >
@@ -119,7 +121,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ObsidionCoreProvider
-        env={"production"}
+        env={NETWORK === "sandbox" ? "development" : "production"}
         storageAdapter={asyncStorageAdapter}
         contractServiceStorage={contractServiceStorage}
         contractServiceOptions={contractServiceOptions}

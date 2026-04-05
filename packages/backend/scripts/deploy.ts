@@ -1,12 +1,11 @@
-#!/usr/bin/env tsx
 /**
- * CLI Entry Point for Unified Deployment Script
+ * CLI wrapper for the unified deployment script.
  *
  * Usage:
  *   pnpm run:deploy -n sandbox --version 0.6.0
- *   pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry,identityRegistry
- *   pnpm run:deploy -n sandbox --excludes USDC,DAI,WETH
- *   pnpm run:deploy -n testnet --artifactMode uploadOnly
+ *   pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry
+ *   pnpm run:deploy -n sandbox --version 0.6.0 --tokens USDC
+ *   pnpm run:deploy -n sandbox --version 0.6.0 --excludes USDC,DAI,WETH
  *
  * Options:
  *   -n, --network         Target network: sandbox, testnet, mainnet (default: sandbox)
@@ -14,47 +13,47 @@
  *   --includes            Comma-separated list of contracts to deploy (default: all)
  *   --excludes            Comma-separated list of contracts to skip
  *   --force               Force redeploy even if contract exists
- *   --artifactMode        Artifact handling: skip, upload, uploadOnly (default: skip)
- *   --deployTokens        Deploy local test tokens
+ *   --deployTokens        Deploy all local test tokens (bridge + USDC)
+ *   --tokens              Comma-separated tokens to deploy (e.g., USDC,DAI)
  *   --nodeUrl             Aztec node URL (default: http://localhost:8080)
  *   --l1RpcUrl            L1 RPC URL for fee bridging
- *   --help                Show this help message
- *
- * Environment Variables:
- *   ADMIN_SECRET_KEY      Secret key for admin account (will generate new if not set)
- *   GOOGLE_CLIENT_ID      Google OAuth client ID for email registry
- *   BACKEND_URL           Backend URL for email registry
- *   L1_MNEMONIC           L1 wallet mnemonic for fee bridging
+ *   --l1ChainId           L1 chain ID (default: 31337 for sandbox)
+ *   --adminSecretKey      Admin account secret key (hex)
+ *   --operatorPrivateKey  Operator key for ObsidionFPC
+ *   --certChainVkeyHash   Cert chain vkey hash for ObsidionFPC
+ *   --registryPath        Path to deployed-contracts.json
+ *   --sponsoredFpcAddress Override sponsored FPC address
+ *   -h, --help            Show help
  *
  * Examples:
  *   # Full sandbox deployment
- *   pnpm deploy --network sandbox --version 0.6.0
+ *   pnpm run:deploy -n sandbox --version 0.6.0
  *
- *   # Partial testnet deployment
- *   pnpm deploy --network testnet --version 0.6.0 --includes emailRegistry
+ *   # Deploy only email registry on testnet
+ *   pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry
  *
- *   # Upload artifacts only (no deployment)
- *   pnpm deploy --network testnet --version 0.6.0 --artifactMode uploadOnly
+ *   # Deploy only USDC token
+ *   pnpm run:deploy -n sandbox --version 0.6.0 --tokens USDC
  *
  *   # Force redeploy specific contracts
- *   pnpm deploy --network sandbox --version 0.6.0 --includes sponsorFPC --force
+ *   pnpm run:deploy -n sandbox --version 0.6.0 --includes sponsorFPC --force
  */
 
 import { parseArgs } from "node:util"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deployContracts } from "../src/deploy.js"
-import type { DeployableContract, ArtifactMode } from "../src/deploy.types.js"
+import type { DeployableContract } from "../src/deploy.types.js"
 
 // Parse command line arguments
 const { values } = parseArgs({
   options: {
     network: { type: "string", short: "n", default: "sandbox" },
-    version: { type: "string" },  // No short flag to avoid pnpm -v conflict
+    version: { type: "string" },
     includes: { type: "string", multiple: true },
     excludes: { type: "string", multiple: true },
     force: { type: "boolean", default: false },
-    artifactMode: { type: "string", default: "skip" },
     deployTokens: { type: "boolean", default: false },
+    tokens: { type: "string", multiple: true },
     nodeUrl: { type: "string" },
     l1RpcUrl: { type: "string" },
     l1ChainId: { type: "string" },
@@ -84,26 +83,25 @@ Options:
   --includes <contracts>      Comma-separated contracts to deploy (default: all)
   --excludes <contracts>      Comma-separated contracts to skip
   --force                     Force redeploy even if contract exists
-  --artifactMode <mode>       skip | upload | uploadOnly (default: skip)
-  --deployTokens              Deploy local test tokens
+  --deployTokens              Deploy all local test tokens (bridge + USDC)
+  --tokens <tokens>           Deploy specific tokens (e.g., USDC,DAI)
   --nodeUrl <url>             Aztec node URL (default: http://localhost:8080)
   --l1RpcUrl <url>            L1 RPC URL for fee bridging
   --l1ChainId <id>            L1 chain ID (default: 31337 for sandbox)
   --adminSecretKey <key>      Admin account secret key (hex)
   --operatorPrivateKey <hex>  Operator Grumpkin private key for ObsidionFPC (32-byte hex)
-  --certChainVkeyHash <hex>  Cert chain vkey hash for ObsidionFPC (default: 0x0)
+  --certChainVkeyHash <hex>   Cert chain vkey hash for ObsidionFPC (default: 0x0)
   --registryPath <path>       Path to deployed-contracts.json
   -h, --help                  Show this help message
 
 Available Contracts:
   sponsorFPC, obsidionFPC, webauthnModule, devModule, emailRegistry, identityRegistry,
-  sendToEmail, obsidionAccount, USDC, DAI, WETH, tokenDripper
+  obsidionAccount, USDC, DAI, WETH
 
 Environment Variables:
   ADMIN_SECRET_KEY      Secret key for admin account
   GOOGLE_CLIENT_ID      Google OAuth client ID
   BACKEND_URL           Backend URL for email registry
-  L1_MNEMONIC           L1 wallet mnemonic
 
 Examples:
   # Full sandbox deployment
@@ -112,11 +110,11 @@ Examples:
   # Deploy only email registry on testnet
   pnpm run:deploy -n testnet --version 0.6.0 --includes emailRegistry
 
+  # Deploy only USDC
+  pnpm run:deploy -n sandbox --version 0.6.0 --tokens USDC
+
   # Deploy all except tokens
   pnpm run:deploy -n sandbox --version 0.6.0 --excludes USDC,DAI,WETH
-
-  # Upload artifacts only
-  pnpm run:deploy -n testnet --version 0.6.0 --artifactMode uploadOnly
 `)
   process.exit(0)
 }
@@ -135,16 +133,14 @@ if (!["sandbox", "testnet", "mainnet"].includes(network)) {
   process.exit(1)
 }
 
-// Validate artifactMode
-const artifactMode = values.artifactMode as ArtifactMode
-if (!["skip", "upload", "uploadOnly"].includes(artifactMode)) {
-  console.error(`Error: Invalid artifactMode "${artifactMode}". Must be skip, upload, or uploadOnly`)
-  process.exit(1)
-}
-
-// Parse comma-separated values for includes/excludes
-const includes = values.includes?.flatMap((v) => String(v).split(",")) as DeployableContract[] | undefined
-const excludes = values.excludes?.flatMap((v) => String(v).split(",")) as DeployableContract[] | undefined
+// Parse comma-separated values
+const includes = values.includes?.flatMap((v) => String(v).split(",")) as
+  | DeployableContract[]
+  | undefined
+const excludes = values.excludes?.flatMap((v) => String(v).split(",")) as
+  | DeployableContract[]
+  | undefined
+const deployTokens = values.tokens?.flatMap((v) => String(v).split(","))
 
 // Run deployment
 async function main() {
@@ -156,26 +152,30 @@ async function main() {
       includes,
       excludes,
       forceRedeploy: Boolean(values.force),
-      artifactMode,
       deployLocalTokens: Boolean(values.deployTokens),
+      deployTokens,
       l1RpcUrl: values.l1RpcUrl ? String(values.l1RpcUrl) : undefined,
       l1ChainId: values.l1ChainId ? parseInt(String(values.l1ChainId), 10) : undefined,
-      adminSecretKey: values.adminSecretKey ? Fr.fromString(String(values.adminSecretKey)) : undefined,
+      adminSecretKey: values.adminSecretKey
+        ? Fr.fromString(String(values.adminSecretKey))
+        : undefined,
       adminSalt: values.adminSalt ? Fr.fromString(String(values.adminSalt)) : undefined,
       registryPath: values.registryPath ? String(values.registryPath) : undefined,
-      sponsoredFpcAddress: values.sponsoredFpcAddress ? String(values.sponsoredFpcAddress) : undefined,
-      operatorPrivateKey: values.operatorPrivateKey ? String(values.operatorPrivateKey) : undefined,
-      certChainVkeyHash: values.certChainVkeyHash ? Fr.fromString(String(values.certChainVkeyHash)) : undefined,
+      sponsoredFpcAddress: values.sponsoredFpcAddress
+        ? String(values.sponsoredFpcAddress)
+        : undefined,
+      operatorPrivateKey: values.operatorPrivateKey
+        ? String(values.operatorPrivateKey)
+        : undefined,
+      certChainVkeyHash: values.certChainVkeyHash
+        ? Fr.fromString(String(values.certChainVkeyHash))
+        : undefined,
     })
 
     // Exit with error code if there were errors
     if (summary.errors.length > 0) {
-      console.error(`\n⚠️  Deployment completed with ${summary.errors.length} error(s)`)
       process.exit(1)
     }
-
-    console.log("\n✅ Deployment completed successfully!")
-    process.exit(0)
   } catch (error) {
     console.error("\n❌ Deployment failed:", error)
     process.exit(1)

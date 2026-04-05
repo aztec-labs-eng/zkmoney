@@ -65,9 +65,10 @@ export function createApp(config: GatewayConfig): {
   app.use(express.json())
 
   // Initialize user store + app attest
-  const userStore = new UserStore()
+  const network = process.env.NETWORK || "sandbox"
+  const userStore = new UserStore(`./data/${network}`)
   userStore.loadFromDisk()
-  const appAttestStore = new AppAttestStore()
+  const appAttestStore = new AppAttestStore(`./data/${network}/appattest`)
   const appAttestVerifier = new AppAttestVerifier(config.IS_TEST_MODE, appAttestStore)
 
   // ── App Attest key attestation ──────────────────────────────────────────────

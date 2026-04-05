@@ -33,7 +33,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { TESTNET_NODE_URL, AZTEC_NODE_URL, L1_RPC_URL, L1_CHAIN_ID } from "@obsidion/sdk"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
-import { ObsidionWalletBackend } from "../src/ObsidionWalletBackend.js"
+import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import dotenv from "dotenv"
 dotenv.config()
 

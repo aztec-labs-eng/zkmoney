@@ -60,10 +60,12 @@ pub contract ObsidionToken {
         amount: u128,
         _nonce: Field,
     ) {
-        debug_log_format("[TRANSFER] amount arg: {}", [amount as Field]);
-        debug_log_format("[TRANSFER] to: {}", [to.to_field()]);
+        debug_log_format("[TRANSFER] from={0} to={1}", [from.to_field(), to.to_field()]);
+        debug_log_format("[TRANSFER] amount={0} nonce={1}", [amount as Field, _nonce]);
+        debug_log_format("[TRANSFER] msg_sender={0}", [self.msg_sender().to_field()]);
 
         _validate_from_private::<4>(self.context, from);
+        debug_log_format("[TRANSFER] validation passed", []);
         assert(!from.eq(to), "no self-send");
 
         self.storage.private_balances.at(from).sub(amount).deliver(
@@ -136,8 +138,14 @@ pub contract ObsidionToken {
     /// Validates that the caller possesses authwit from the `from` address or the caller is the `from` address.
     #[contract_library_method]
     fn _validate_from_private<let N: u32>(context: &mut PrivateContext, from: AztecAddress) {
-        if (!from.eq(context.maybe_msg_sender().unwrap())) {
+        let sender = context.maybe_msg_sender().unwrap();
+        debug_log_format("[TOKEN_VALIDATE] from={0} sender={1}", [from.to_field(), sender.to_field()]);
+        if (!from.eq(sender)) {
+            debug_log_format("[TOKEN_VALIDATE] from != sender, calling assert_current_call_valid_authwit", []);
             assert_current_call_valid_authwit::<N>(context, from);
+            debug_log_format("[TOKEN_VALIDATE] authwit validation passed", []);
+        } else {
+            debug_log_format("[TOKEN_VALIDATE] from == sender, no authwit needed", []);
         }
     }
 

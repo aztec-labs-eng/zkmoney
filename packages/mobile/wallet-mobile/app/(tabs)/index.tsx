@@ -36,6 +36,7 @@ import {
   NativeProfileView,
   type CardData,
 } from "../../modules/native-ui"
+import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useEnrollment } from "../../src/contexts/EnrollmentContext"
 import {
@@ -43,6 +44,50 @@ import {
   getAppAttestVkBase64,
 } from "../../src/backend/appAttest/appAttestCircuit"
 import { generate } from "random-words"
+
+// ─── Shared Reset Logic ─────────────────────────────────────────────────────
+
+function resetApp() {
+  Alert.alert("Reset App", "Clear all data and restart? This will delete your account.", [
+    { text: "Cancel", style: "cancel" },
+    {
+      text: "Reset",
+      style: "destructive",
+      onPress: async () => {
+        try {
+          await AsyncStorage.clear()
+          try {
+            await SecureKeys.deleteMasterSecret()
+          } catch {}
+          // Wipe PXE SQLite databases by deleting files directly
+          // (opening a second connection while PXE is alive causes SIGABRT)
+          try {
+            const RNFS = require("react-native-fs")
+            const dbDir = RNFS.LibraryDirectoryPath
+            for (const prefix of ["sandbox", "testnet", "mainnet"]) {
+              const dbName = `${prefix}_pxe_data`
+              for (const suffix of ["", "-wal", "-shm"]) {
+                const path = `${dbDir}/${dbName}${suffix}`
+                try {
+                  if (await RNFS.exists(path)) {
+                    await RNFS.unlink(path)
+                  }
+                } catch {}
+              }
+              console.log(`[Reset] Deleted PXE store files: ${dbName}`)
+            }
+          } catch (e) {
+            console.warn("[Reset] Failed to wipe PXE stores:", e)
+          }
+          console.log("[Reset] All data cleared, reloading...")
+          DevSettings.reload()
+        } catch (err) {
+          Alert.alert("Error", err instanceof Error ? err.message : "Reset failed")
+        }
+      },
+    },
+  ])
+}
 
 // ─── Home with Account ───────────────────────────────────────────────────────
 
@@ -168,32 +213,13 @@ function HomeWithAccount() {
     })
   }, [obsidionAccount, userTag, getSecretKey])
 
-  const handleResetApp = useCallback(() => {
-    Alert.alert("Reset App", "Clear all data and restart? This will delete your account.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Reset",
-        style: "destructive",
-        onPress: async () => {
-          try {
-            await AsyncStorage.clear()
-            try {
-              await SecureKeys.deleteMasterSecret()
-            } catch {}
-            console.log("[Reset] All data cleared, reloading...")
-            DevSettings.reload()
-          } catch (err) {
-            Alert.alert("Error", err instanceof Error ? err.message : "Reset failed")
-          }
-        },
-      },
-    ])
-  }, [])
+  const handleResetApp = useCallback(() => resetApp(), [])
 
   // Modal visibility
   const [newPaymentVisible, setNewPaymentVisibleRaw] = useState(false)
   const [contactHistoryVisible, setContactHistoryVisibleRaw] = useState(false)
   const [sendContactVisible, setSendContactVisibleRaw] = useState(false)
+  const [sendLinkVisible, setSendLinkVisibleRaw] = useState(false)
 
   const setNewPaymentVisible = useCallback(
     (visible: boolean) => {
@@ -215,6 +241,14 @@ function HomeWithAccount() {
   const setSendContactVisible = useCallback(
     (visible: boolean) => {
       setSendContactVisibleRaw(visible)
+      setTabBarHidden(visible)
+    },
+    [setTabBarHidden],
+  )
+
+  const setSendLinkVisible = useCallback(
+    (visible: boolean) => {
+      setSendLinkVisibleRaw(visible)
       setTabBarHidden(visible)
     },
     [setTabBarHidden],
@@ -560,7 +594,11 @@ function HomeWithAccount() {
         onContactTap={handleContactTap}
         onNewContactTap={() => {}}
         onGoToContactsTap={() => {}}
-        onPaymentMethodTap={() => {}}
+        onPaymentMethodTap={(event) => {
+          if (event.nativeEvent.id === "payment-link") {
+            setSendLinkVisible(true)
+          }
+        }}
         onDepositTap={() => {}}
       />
 
@@ -594,6 +632,12 @@ function HomeWithAccount() {
         onConfirmTap={handleConfirmSend}
         onDone={handleSendDone}
         onRetry={handleRetry}
+      />
+
+      <SendFundsLinkNative
+        visible={sendLinkVisible}
+        onBack={() => setSendLinkVisible(false)}
+        onDone={() => setSendLinkVisible(false)}
       />
     </View>
   )
@@ -768,22 +812,30 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
   )
 
   return (
-    <NativeOnboardingView
-      style={StyleSheet.absoluteFill}
-      step={currentStep}
-      isCreating={isCreating}
-      creationStatus={creationStatus}
-      creationError={creationError}
-      tagInput={tagInput}
-      tagError={tagError}
-      isRegistering={isRegistering}
-      onNext={handleNext}
-      onSkip={handleSkip}
-      onCreateAccount={handleCreateAccount}
-      onClaimTag={handleClaimTag}
-      onTagInputChanged={handleTagInputChanged}
-      onMaybeLater={handleMaybeLater}
-    />
+    <View style={{ flex: 1 }}>
+      <NativeOnboardingView
+        style={StyleSheet.absoluteFill}
+        step={currentStep}
+        isCreating={isCreating}
+        creationStatus={creationStatus}
+        creationError={creationError}
+        tagInput={tagInput}
+        tagError={tagError}
+        isRegistering={isRegistering}
+        onNext={handleNext}
+        onSkip={handleSkip}
+        onCreateAccount={handleCreateAccount}
+        onClaimTag={handleClaimTag}
+        onTagInputChanged={handleTagInputChanged}
+        onMaybeLater={handleMaybeLater}
+      />
+      <TouchableOpacity
+        style={{ position: "absolute", top: 60, right: 20, padding: 8, zIndex: 999 }}
+        onPress={resetApp}
+      >
+        <Text style={{ color: "rgba(255,255,255,0.4)", fontSize: 12 }}>Reset</Text>
+      </TouchableOpacity>
+    </View>
   )
 }
 

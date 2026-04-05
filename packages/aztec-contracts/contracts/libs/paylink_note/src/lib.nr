@@ -9,6 +9,7 @@ use aztec::{
         lifecycle::destroy_note,
         note_getter::get_note,
     },
+    oracle::logging::debug_log_format,
     utils::comparison::Comparator,
 };
 use poseidon::poseidon2::Poseidon2;
@@ -17,7 +18,7 @@ use public_checks::utils::privately_check_timestamp;
 
 // Hardcoded addresses -- patched at compile time by test/utils/patchPaylinkEmail.ts
 // Shared across all paylink flavors (email, twitter, zkpassport, etc.)
-pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(0x2f03c11533189bded7d6755ecfea7d0f6f1d89eca6ad808de4d3cfc83905f0bc);
+pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(0x20158163e95ebed48836d407b34bb99ba06456ac9f91278c9328acae1fed8dcb);
 
 /// Note for a Paylink
 /// - hash: the committed data (email hash, zkpassport hash, twitter handle, etc.)
@@ -105,7 +106,11 @@ pub fn transfer(
     amount: u128,
     context: &mut PrivateContext,
 ) {
+    debug_log_format("[PAYLINK_TRANSFER] from={0} to={1}", [from.to_field(), to.to_field()]);
+    debug_log_format("[PAYLINK_TRANSFER] amount={0} token={1}", [amount as Field, TOKEN_ADDRESS.to_field()]);
+    debug_log_format("[PAYLINK_TRANSFER] nonce=0 (hardcoded)", []);
     ObsidionToken::at(TOKEN_ADDRESS).transfer_private_to_private(from, to, amount, 0).call(context);
+    debug_log_format("[PAYLINK_TRANSFER] transfer call complete", []);
 }
 
 // =============================================

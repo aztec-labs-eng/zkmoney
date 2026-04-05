@@ -50,7 +50,7 @@ import {
   TokenContract,
 } from "@obsidion/sdk"
 
-import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
+import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { BridgeService, type BridgeServiceConfig } from "../src/BridgeService.js"
 import { createApp } from "../app.js"
 import { createApp as createGatewayApp } from "../../ens-gateway/app.js"

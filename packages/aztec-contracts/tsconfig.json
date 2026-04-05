@@ -18,6 +18,6 @@
       "@aztec/pxe/storage/note_store": ["../pxe/dest/storage/note_store/index.d.ts"]
     }
   },
-  "include": ["src/index.ts", "src/test.ts"],
+  "include": ["src/index.ts", "src/test.ts", "src/obsidion/ObsidionWalletBackend.ts"],
   "exclude": ["node_modules", "dist", "src/**/*.test.ts"]
 }

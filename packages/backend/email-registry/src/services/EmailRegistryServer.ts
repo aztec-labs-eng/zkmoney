@@ -1,21 +1,23 @@
 // Server-side admin operations for the Email Registry contract.
 // Only the backend should instantiate this — handles deployment, JWK/AUD management.
 
-import { Account } from "@aztec/aztec.js/account"
+import type { Account } from "@aztec/aztec.js/account"
+import type { Wallet } from "@aztec/aztec.js/wallet"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { Contract } from "@aztec/aztec.js/contracts"
-import { ObsidionWallet } from "../../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
-import { ObsidionWalletTest } from "../../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
-import { ContractService } from "../../../../aztec-contracts/src/services/contractService/ContractService.js"
-import { DEFAULT_CONTRACTS } from "../../../../aztec-contracts/src/services/contractService/constants.js"
-import { EmailRegistryContract } from "../../../../aztec-contracts/src/artifacts/EmailRegistry.js"
-import { processAud } from "../../../../aztec-contracts/src/email/utils.js"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  EmailRegistryContract,
+  processAud,
+} from "@obsidion/sdk"
+// import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 
 let contractRegistrationInProgress = false
 
 export class EmailRegistryServer {
-  private wallet: ObsidionWallet | ObsidionWalletTest
+  private wallet: Wallet
   private admin: Account
   private contractRegistrationPromise: Promise<void> | null = null
   private contractService: ContractService
@@ -24,7 +26,7 @@ export class EmailRegistryServer {
   public networkId: string
 
   constructor(
-    wallet: ObsidionWallet | ObsidionWalletTest,
+    wallet: Wallet,
     admin: Account,
     networkId: string,
     contractService?: ContractService,
@@ -38,7 +40,7 @@ export class EmailRegistryServer {
         contractRegistrationInProgress = true
         this.contractRegistrationPromise = this.contractService
           .registerContractWithName(DEFAULT_CONTRACTS.emailRegistry)
-          .catch((error) => {
+          .catch((error: any) => {
             console.error("Error registering email registry contract:", error)
           })
       }
@@ -81,14 +83,16 @@ export class EmailRegistryServer {
     return result
   }
 
+  private async getSendOptions(options?: SendInteractionOptions): Promise<SendInteractionOptions> {
+    return options ?? (await (this.wallet as any).getDefaultSendOptions(this.admin.getAddress()))
+  }
+
   public async addJWK(jwkId: bigint, options?: SendInteractionOptions) {
     try {
       const emailRegistry = await this.getEmailRegistry()
+      const sendOptions = await this.getSendOptions(options)
 
-      await emailRegistry
-        .withWallet(this.wallet)
-        .methods.add_jwk(jwkId)
-        .send({ from: this.admin.getAddress(), ...options })
+      await emailRegistry.withWallet(this.wallet).methods.add_jwk(jwkId).send(sendOptions)
 
       console.log("JWK added to contract", jwkId.toString())
     } catch (error) {
@@ -99,11 +103,9 @@ export class EmailRegistryServer {
   public async removeJWK(jwkId: bigint, options?: SendInteractionOptions): Promise<void> {
     try {
       const emailRegistry = await this.getEmailRegistry()
+      const sendOptions = await this.getSendOptions(options)
 
-      await emailRegistry
-        .withWallet(this.wallet)
-        .methods.remove_jwk(jwkId)
-        .send({ from: this.admin.getAddress(), ...options })
+      await emailRegistry.withWallet(this.wallet).methods.remove_jwk(jwkId).send(sendOptions)
 
       console.log(`Removed JWK ID: ${jwkId.toString()}`)
     } catch (error) {
@@ -118,28 +120,28 @@ export class EmailRegistryServer {
 
     try {
       const { result: isAudInContract } = await emailRegistry.methods
-        .is_aud_allowed(audHash)
+        .is_aud_allowed(BigInt(audHash))
         .simulate({ from: this.admin.getAddress() })
       if (isAudInContract) {
         console.log("Aud already in contract")
         return
       }
 
-      await emailRegistry.methods
-        .add_aud(audHash)
-        .send({ from: this.admin.getAddress(), ...options })
+      const sendOptions = await this.getSendOptions(options)
+      await emailRegistry.methods.add_aud(BigInt(audHash)).send(sendOptions)
       console.log("Aud added to contract")
     } catch (error) {
       console.error("Error adding aud to contract:", error)
     }
   }
 
-  public async removeAudFromContract(aud: string) {
+  public async removeAudFromContract(aud: string, options?: SendInteractionOptions) {
     const emailRegistry = await this.getEmailRegistry()
     const audHash = processAud(aud)
 
     try {
-      await emailRegistry.methods.remove_aud(audHash).send({ from: this.admin.getAddress() })
+      const sendOptions = await this.getSendOptions(options)
+      await emailRegistry.methods.remove_aud(BigInt(audHash)).send(sendOptions)
       console.log("Aud removed from contract")
     } catch (error) {
       console.error("Error removing aud from contract:", error)
@@ -153,9 +155,12 @@ export class EmailRegistryServer {
       DEFAULT_CONTRACTS.emailRegistry,
     )
 
-    const sendOptions = options ?? await this.wallet.getDefaultSendOptions(this.admin.getAddress())
+    const sendOptions =
+      options ?? (await (this.wallet as any).getDefaultSendOptions(this.admin.getAddress()))
 
-    const deployed = await Contract.deploy(this.wallet, artifact, [this.admin.getAddress()]).send(sendOptions)
+    const deployed = await Contract.deploy(this.wallet, artifact, [this.admin.getAddress()]).send(
+      sendOptions,
+    )
     const contract = deployed.contract as EmailRegistryContract
 
     this.emailRegistryAddress = contract.address

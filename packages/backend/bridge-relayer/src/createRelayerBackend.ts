@@ -15,7 +15,7 @@ import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { Chain } from "viem"
 
-import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
+import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { BridgeService, type BridgeServiceConfig } from "./BridgeService.js"
 import {
   ContractService,

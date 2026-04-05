@@ -139,6 +139,33 @@ export interface NativeProfileViewProps extends ViewProps {
   onRecoverSigningKey?: () => void
 }
 
+// ─── NativeSendFundsLinkView ────────────────────────────────────────────────
+
+export interface NativeSendFundsLinkViewProps extends ViewProps {
+  visible: boolean
+  step: "amount" | "sending" | "share"
+  amount: string
+  provingStage: string
+  provingElapsed: number
+  paylinkUrl: string
+  createdTimestamp: string
+  errorMessage: string
+  onBack?: () => void
+  onSendTap?: (event: {
+    nativeEvent: {
+      amount: string
+      expirationDays: number
+      protectionEnabled: boolean
+      validationType: string
+      validationValue: string
+    }
+  }) => void
+  onCopyLink?: () => void
+  onShareLink?: () => void
+  onCancelPaylink?: () => void
+  onDone?: () => void
+}
+
 // ─── NativeActivityView ─────────────────────────────────────────────────────
 
 export interface NativeActivityViewProps extends ViewProps {
@@ -184,6 +211,9 @@ function resolveViews() {
       profile: requireNativeViewManager<NativeProfileViewProps>(
         "NativeProfile",
       ) as React.ComponentType<NativeProfileViewProps>,
+      sendFundsLink: requireNativeViewManager<NativeSendFundsLinkViewProps>(
+        "NativeSendFundsLink",
+      ) as React.ComponentType<NativeSendFundsLinkViewProps>,
     }
   }
   return {
@@ -197,6 +227,7 @@ function resolveViews() {
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
     profile: Fallback as React.ComponentType<NativeProfileViewProps>,
+    sendFundsLink: Fallback as React.ComponentType<NativeSendFundsLinkViewProps>,
   }
 }
 
@@ -212,3 +243,4 @@ export const NativeContactPaymentHistoryView = views.contactPaymentHistory
 export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding
 export const NativeProfileView = views.profile
+export const NativeSendFundsLinkView = views.sendFundsLink
