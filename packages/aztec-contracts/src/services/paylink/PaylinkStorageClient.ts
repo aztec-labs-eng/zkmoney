@@ -28,7 +28,8 @@ export class PaylinkStorageClient {
     })
 
     if (!response.ok) {
-      throw new Error(`Failed to store paylink: ${response.statusText}`)
+      const body = await response.text().catch(() => "")
+      throw new Error(`Failed to store paylink: ${response.status} ${response.statusText} ${body}`)
     }
   }
 

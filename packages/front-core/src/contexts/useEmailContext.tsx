@@ -2,7 +2,7 @@ import { createContext, ReactNode, useContext } from "react"
 import { useEmail } from "../hooks/useEmail"
 import { assert } from "ts-essentials"
 
-type EmailContextProps = ReturnType<typeof useEmail>
+type EmailContextProps = ReturnType<typeof useEmail> & { paylinkStorageUrl?: string }
 
 const EmailContext = createContext<EmailContextProps | undefined>(undefined)
 
@@ -10,13 +10,16 @@ export const EmailProvider = ({
   children,
   registryUrl,
   googleClientId,
+  paylinkStorageUrl,
 }: {
   children: ReactNode
   registryUrl: string
   googleClientId: string
+  paylinkStorageUrl?: string
 }) => {
   const email = useEmail(registryUrl, googleClientId)
-  return <EmailContext.Provider value={email}>{children}</EmailContext.Provider>
+  const value = { ...email, paylinkStorageUrl }
+  return <EmailContext.Provider value={value}>{children}</EmailContext.Provider>
 }
 
 export const useEmailContext = (): EmailContextProps => {

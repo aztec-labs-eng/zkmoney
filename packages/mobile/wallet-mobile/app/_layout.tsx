@@ -25,6 +25,7 @@ import {
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
   GOOGLE_CLIENT_ID,
   EMAIL_REGISTRY_URL,
+  PAYLINK_STORAGE_URL,
   ADDRESS_REGISTRY_URL,
 } from "../src/config"
 
@@ -102,6 +103,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     <ObsidionAppProvider
       registryUrl={EMAIL_REGISTRY_URL}
       googleClientId={GOOGLE_CLIENT_ID}
+      paylinkStorageUrl={PAYLINK_STORAGE_URL}
       useAuthenticator={useAuthenticator}
       assetOptions={{ initialTokensToLoad: ["USDC"] }}
     >

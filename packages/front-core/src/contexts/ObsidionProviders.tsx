@@ -92,12 +92,14 @@ export const ObsidionAppProvider = ({
   children,
   registryUrl,
   googleClientId,
+  paylinkStorageUrl,
   useAuthenticator,
   assetOptions,
 }: {
   children: ReactNode
   registryUrl: string
   googleClientId: string
+  paylinkStorageUrl?: string
   useAuthenticator: UseAuthenticator
   assetOptions?: UseAssetOptions
 }) => {
@@ -108,7 +110,7 @@ export const ObsidionAppProvider = ({
     <AccountProvider useAuthenticator={useAuthenticator}>
       <AssetProvider assetOptions={assetOptions}>
         <UserPreferencesProvider>
-          <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId}>
+          <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId} paylinkStorageUrl={paylinkStorageUrl}>
             <IdentityProvider>{children}</IdentityProvider>
             {/* {children} */}
           </EmailProvider>

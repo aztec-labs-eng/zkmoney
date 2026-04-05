@@ -6,7 +6,6 @@ import {
   ContractService,
   PaylinkParams,
   DEFAULT_CONTRACTS,
-  PAYLINK_STORAGE_URL,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
 import {
@@ -48,7 +47,7 @@ export const usePaylinkEmail = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
-  const { autoAddEmailRecipient, registryUrl, emailRegistryAddress } = useEmailContext()
+  const { autoAddEmailRecipient, registryUrl, emailRegistryAddress, paylinkStorageUrl } = useEmailContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
@@ -66,7 +65,7 @@ export const usePaylinkEmail = () => {
           tokenService,
           ContractService.getInstance(),
           emailRegistryAddress,
-          PAYLINK_STORAGE_URL,
+          paylinkStorageUrl,
         )
 
         await new Promise((resolve) => setTimeout(resolve, 100))
