@@ -26,7 +26,6 @@ import { StealthAddressService } from "./src/services/StealthAddressService.js"
 import { SigningService } from "./src/services/SigningService.js"
 import { SweepPoller } from "./src/services/SweepPoller.js"
 import { createResolveRouter } from "./src/routes/resolve.js"
-import { createRegisterRouter } from "./src/routes/register.js"
 import { PgUserStore } from "./src/stores/PgUserStore.js"
 import type { IUserStore } from "./src/stores/IUserStore.js"
 import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
@@ -158,9 +157,6 @@ export function createApp(config: GatewayConfig): {
 
     // CCIP-Read resolution endpoint
     app.use("/ccip", createResolveRouter(stealthService, signingService, config, userStore))
-
-    // User registration (L1 stealth)
-    app.use("/register", createRegisterRouter(userStore))
 
     // Simple deposit address endpoint (mobile-friendly alternative to CCIP-Read)
     const rollupId = config.l1ChainId.toString()

@@ -38,8 +38,6 @@ import { createApp } from "../app.js"
 import type { GatewayConfig } from "../src/utils/config.js"
 import StealthAddressStore from "../src/stores/StealthAddressStore.js"
 import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
-import { signRegistration as signReg } from "../src/utils/register.js"
-import { bigIntToBytes32 } from "../../../l1-bridge/src/stealth.js"
 import { setupTestDb, truncateAll, teardownTestDb } from "./unit/pgTestHelper.js"
 
 // ── Anvil default account ────────────────────────────────────────────────────
@@ -53,7 +51,6 @@ const ANVIL_RPC = "http://127.0.0.1:8545"
 // CREATE2 salt collisions (same viewing key node + same nonce → same salt).
 interface UserKeyMaterial {
   spendingPublicKey: `0x${string}`
-  spendingKeyBytes: Uint8Array
   viewingKeyXpriv: string
 }
 
@@ -63,7 +60,6 @@ function deriveUserKeys(index: number): UserKeyMaterial {
   const node = extractViewingKeyNode(keys.viewingPrivateKey)
   return {
     spendingPublicKey: keys.spendingPublicKey,
-    spendingKeyBytes: bigIntToBytes32(keys.spendingPrivateKey),
     viewingKeyXpriv: node.privateExtendedKey,
   }
 }
@@ -116,24 +112,18 @@ const Factory = loadArtifact("out/StealthDepositFactory.sol/StealthDepositFactor
 async function registerUser(baseUrl: string, username: string): Promise<Response> {
   const keys = userKeys[username]
   if (!keys) throw new Error(`No pre-derived keys for user "${username}"`)
-  const signature = signReg(
-    username,
-    keys.spendingPublicKey,
-    DUMMY_L2_ADDRESS,
-    keys.viewingKeyXpriv,
-    keys.spendingKeyBytes,
-  )
-  return fetch(`${baseUrl}/register`, {
+  return fetch(`${baseUrl}/register-tag`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      username,
-      spendingPublicKey: keys.spendingPublicKey,
+      tag: username,
       l2Address: DUMMY_L2_ADDRESS,
-      viewingKeyNodeXpriv: keys.viewingKeyXpriv,
-      signature,
       taggingPublicKey: dummyTpk(username),
       rollupId: ROLLUP_ID,
+      signature: "0x" + "00".repeat(64), // IS_TEST_MODE skips Schnorr
+      spendingPublicKey: keys.spendingPublicKey,
+      viewingKeyNodeXpriv: keys.viewingKeyXpriv,
+      stealthSignature: "0x" + "00".repeat(65), // IS_TEST_MODE skips validation
     }),
   })
 }
@@ -277,7 +267,7 @@ describe("CREATE2 address matches on-chain", () => {
   it("gateway deposit address matches factory.computeAddress()", async () => {
     // Register user
     const regRes = await registerUser(baseUrl, "alice")
-    expect(regRes.status).toBe(200)
+    expect(regRes.status).toBe(201)
 
     // Resolve to get stealth deposit address
     const callData = buildCcipCallData("alice")

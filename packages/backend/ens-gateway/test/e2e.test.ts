@@ -13,7 +13,6 @@ process.env.DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/ens_gateway_test"
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest"
-import { secp256k1 } from "@noble/curves/secp256k1"
 import { encodeAbiParameters, decodeAbiParameters, keccak256, encodePacked, isAddress } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 
@@ -21,8 +20,6 @@ import { createApp } from "../app.js"
 import type { GatewayConfig } from "../src/utils/config.js"
 import StealthAddressStore from "../src/stores/StealthAddressStore.js"
 import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
-import { signRegistration } from "../src/utils/register.js"
-import { bigIntToBytes32 } from "../../../l1-bridge/src/stealth.js"
 import { setupTestDb, truncateAll, teardownTestDb } from "./unit/pgTestHelper.js"
 
 // ── Constants ────────────────────────────────────────────────────────────────
@@ -37,7 +34,6 @@ const USER_STEALTH_KEYS = deriveStealthKeys(USER_SECRET)
 const USER_VIEWING_KEY_NODE = extractViewingKeyNode(USER_STEALTH_KEYS.viewingPrivateKey)
 const USER_VIEWING_KEY_XPRIV = USER_VIEWING_KEY_NODE.privateExtendedKey
 const USER_PUBLIC_KEY = USER_STEALTH_KEYS.spendingPublicKey
-const USER_SPENDING_KEY_BYTES = bigIntToBytes32(USER_STEALTH_KEYS.spendingPrivateKey)
 
 const DUMMY_L2_ADDRESS =
   "0x00000000000000000000000000000000000000000000000000000000deadbeef" as `0x${string}`
@@ -72,31 +68,29 @@ function mockConfig(): GatewayConfig {
   }
 }
 
+/** Counter for generating unique TPKs per registration. */
+let tpkCounter = 0
+
 async function registerUser(
   baseUrl: string,
   username: string,
-  privateKey: Uint8Array = USER_SPENDING_KEY_BYTES,
   publicKey: string = USER_PUBLIC_KEY,
   l2Address: string = DUMMY_L2_ADDRESS,
 ): Promise<Response> {
-  const signature = signRegistration(
-    username,
-    publicKey,
-    l2Address,
-    USER_VIEWING_KEY_XPRIV,
-    privateKey,
-  )
-  return fetch(`${baseUrl}/register`, {
+  // Each registration needs a unique tagging public key
+  const tpk = "0x" + (++tpkCounter).toString(16).padStart(64, "0")
+  return fetch(`${baseUrl}/register-tag`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      username,
-      spendingPublicKey: publicKey,
+      tag: username,
       l2Address,
-      viewingKeyNodeXpriv: USER_VIEWING_KEY_XPRIV,
-      signature,
-      taggingPublicKey: DUMMY_TPK,
+      taggingPublicKey: tpk,
       rollupId: ROLLUP_ID,
+      signature: "0x" + "00".repeat(64), // IS_TEST_MODE skips Schnorr
+      spendingPublicKey: publicKey,
+      viewingKeyNodeXpriv: USER_VIEWING_KEY_XPRIV,
+      stealthSignature: "0x" + "00".repeat(65), // IS_TEST_MODE skips validation
     }),
   })
 }
@@ -183,83 +177,27 @@ describe("Health check", () => {
   })
 })
 
-describe("User registration (POST /register)", () => {
-  it("registers a user with valid signature", async () => {
+describe("User registration (POST /register-tag)", () => {
+  it("registers a user with stealth keys", async () => {
     const res = await registerUser(baseUrl, "alice")
-    expect(res.status).toBe(200)
+    expect(res.status).toBe(201)
 
-    const body = (await res.json()) as { username: string }
-    expect(body.username).toBe("alice")
+    const body = (await res.json()) as { tag: string }
+    expect(body.tag).toBe("alice")
   })
 
   it("rejects missing fields", async () => {
-    const res = await fetch(`${baseUrl}/register`, {
+    const res = await fetch(`${baseUrl}/register-tag`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username: "alice" }),
+      body: JSON.stringify({ tag: "alice" }),
     })
     expect(res.status).toBe(400)
   })
 
-  it("rejects invalid public key (wrong length)", async () => {
-    const badPubKey = "0x02abcdef"
-    const signature = signRegistration(
-      "charlie",
-      badPubKey,
-      DUMMY_L2_ADDRESS,
-      USER_VIEWING_KEY_XPRIV,
-      USER_SPENDING_KEY_BYTES,
-    )
-    const res = await fetch(`${baseUrl}/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        username: "charlie",
-        spendingPublicKey: badPubKey,
-        l2Address: DUMMY_L2_ADDRESS,
-        viewingKeyNodeXpriv: USER_VIEWING_KEY_XPRIV,
-        signature,
-        taggingPublicKey: DUMMY_TPK,
-        rollupId: ROLLUP_ID,
-      }),
-    })
-    expect(res.status).toBe(400)
-  })
-
-  it("rejects invalid public key (wrong prefix)", async () => {
-    const badPubKey = `0x04${"aa".repeat(32)}` as `0x${string}`
-    const signature = signRegistration(
-      "charlie",
-      badPubKey,
-      DUMMY_L2_ADDRESS,
-      USER_VIEWING_KEY_XPRIV,
-      USER_SPENDING_KEY_BYTES,
-    )
-    const res = await fetch(`${baseUrl}/register`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        username: "charlie",
-        spendingPublicKey: badPubKey,
-        l2Address: DUMMY_L2_ADDRESS,
-        viewingKeyNodeXpriv: USER_VIEWING_KEY_XPRIV,
-        signature,
-        taggingPublicKey: DUMMY_TPK,
-        rollupId: ROLLUP_ID,
-      }),
-    })
-    expect(res.status).toBe(400)
-  })
-
-  it("rejects bad signature (signed with wrong key)", async () => {
-    const wrongKey = secp256k1.utils.randomPrivateKey()
-    const res = await registerUser(baseUrl, "dave", wrongKey, USER_PUBLIC_KEY)
-    expect(res.status).toBe(401)
-  })
-
-  it("rejects duplicate username", async () => {
+  it("rejects duplicate tag", async () => {
     const res1 = await registerUser(baseUrl, "eve123")
-    expect(res1.status).toBe(200)
+    expect(res1.status).toBe(201)
 
     const res2 = await registerUser(baseUrl, "eve123")
     expect(res2.status).toBe(409)
