@@ -4,15 +4,12 @@
  */
 
 import React, { createContext, useContext, useEffect, useMemo, useState, useCallback } from "react"
-import {
-  SponsorZkService,
-  type SponsorZkState,
-  type EnrollmentProgress,
-} from "../backend/SponsorZkService"
+import { SponsorZkService, type SponsorZkState, type EnrollmentProgress } from "../backend"
 import type { PackagedCircuit } from "../../modules/noir-prover"
+import { IS_SIMULATOR } from "../config"
 
 export interface EnrollmentContextValue {
-  service: SponsorZkService
+  service: SponsorZkService | null
   state: SponsorZkState
   isEnrolled: boolean
   isEnrolling: boolean
@@ -25,13 +22,14 @@ export interface EnrollmentContextValue {
 const EnrollmentCtx = createContext<EnrollmentContextValue | null>(null)
 
 export function EnrollmentProvider({ children }: { children: React.ReactNode }) {
-  const service = useMemo(() => new SponsorZkService(), [])
-  const [state, setState] = useState<SponsorZkState>("idle")
+  const service = useMemo(() => (IS_SIMULATOR ? null : new SponsorZkService()), [])
+  const [state, setState] = useState<SponsorZkState>(IS_SIMULATOR ? "idle" : "idle")
   const [progress, setProgress] = useState<EnrollmentProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
 
-  // Check for interrupted enrollment on mount
+  // Check for interrupted enrollment on mount (skip on simulator)
   useEffect(() => {
+    if (!service) return
     service.checkAndRecoverEnrollment().then((wasInterrupted: boolean) => {
       if (wasInterrupted) {
         console.warn("[EnrollmentContext] Previous enrollment was interrupted")
@@ -41,7 +39,7 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
   }, [service])
 
   const reset = useCallback(async () => {
-    await service.reset()
+    await service?.reset()
     setState("idle")
     setProgress(null)
     setError(null)
@@ -49,6 +47,7 @@ export function EnrollmentProvider({ children }: { children: React.ReactNode }) 
 
   const enroll = useCallback(
     (circuitManifest: PackagedCircuit, vk: string) => {
+      if (!service) return
       setError(null)
       service.enrollInBackground(circuitManifest, vk, {
         onProgress: (p) => {

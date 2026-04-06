@@ -1,15 +1,17 @@
 /**
- * FeeServiceContext — Wires the FeeService (SponsorZk → Quote fallback)
- * into ObsidionWallet. Reacts to enrollment state changes.
+ * FeeServiceContext — Wires the FeeService into ObsidionWallet.
+ *
+ * On real device:  SponsorZk (app attest) → Quote (USDC) fallback
+ * On simulator:    Simple SponsorFPC (fee_entrypoint_private) — no attestation needed
  */
 
 import React, { useEffect } from "react"
 import { useAztecContext } from "@obsidion/front-core"
-import { ClientFeeService, ContractService } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { SponsorZkFeeProvider } from "../backend/SponsorZkFeeProvider"
-import { QuoteFeeProvider } from "../backend/QuoteFeeProvider"
+import { ClientFeeService, ContractService, DEFAULT_CONTRACTS } from "@obsidion/sdk"
+import { SponsorZkFeeProvider, QuoteFeeProvider, SimulatorFeeProvider } from "../backend"
 import { useEnrollment } from "./EnrollmentContext"
+import { IS_SIMULATOR } from "../config"
 
 const QUOTE_BACKEND_URL = "https://54ac-80-87-23-82.ngrok-free.app"
 // The admin/operator address that receives token payments in the quote flow.
@@ -28,29 +30,36 @@ export function FeeServiceProvider({ children }: { children: React.ReactNode }) 
     const setup = async () => {
       const feeService = new ClientFeeService()
 
-      if (state === "enrolled") {
-        feeService.setSponsorZkProvider(new SponsorZkFeeProvider(obsidionWallet.pxe, service))
-      }
-
-      // Wire QuoteFeeProvider as fallback
-      const contractService = ContractService.getInstance()
-      const acceptedAsset = await contractService.getContractAddress("USDC")
-      const fpcAddress = await contractService.getContractAddress("obsidionFPC")
-
-      if (acceptedAsset && fpcAddress) {
-        // Register the operator as a sender so PXE can handle
-        // the private token transfer note delivery in the quote flow.
-        // The operator is config.operator in the contract (admin who deployed the FPC),
-        // NOT the FPC contract address itself.
-        try {
-          await obsidionWallet.pxe.registerSender(OPERATOR_ADDRESS)
-        } catch (err) {
-          console.warn("[FeeServiceContext] Failed to register operator as sender:", err)
+      if (IS_SIMULATOR) {
+        // Simulator: use simple SponsorFPC (fee_entrypoint_private) — no app attest
+        const fpcAddress = await ContractService.getInstance().getContractAddress(
+          DEFAULT_CONTRACTS.sponsorFPC,
+        )
+        if (fpcAddress) {
+          feeService.setSponsorZkProvider(new SimulatorFeeProvider(fpcAddress))
+          console.log("[FeeService] Simulator mode — using SponsorFPC at", fpcAddress.toString())
+        }
+      } else {
+        // Real device: SponsorZk (app attest) + Quote fallback
+        if (state === "enrolled" && service) {
+          feeService.setSponsorZkProvider(new SponsorZkFeeProvider(obsidionWallet.pxe, service))
         }
 
-        feeService.setQuoteProvider(
-          new QuoteFeeProvider(QUOTE_BACKEND_URL, acceptedAsset, OPERATOR_ADDRESS),
-        )
+        const contractService = ContractService.getInstance()
+        const acceptedAsset = await contractService.getContractAddress("USDC")
+        const fpcAddress = await contractService.getContractAddress("obsidionFPC")
+
+        if (acceptedAsset && fpcAddress) {
+          try {
+            await obsidionWallet.pxe.registerSender(OPERATOR_ADDRESS)
+          } catch (err) {
+            console.warn("[FeeServiceContext] Failed to register operator as sender:", err)
+          }
+
+          feeService.setQuoteProvider(
+            new QuoteFeeProvider(QUOTE_BACKEND_URL, acceptedAsset, OPERATOR_ADDRESS),
+          )
+        }
       }
 
       obsidionWallet.setFeeService(feeService)

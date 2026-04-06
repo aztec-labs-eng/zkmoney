@@ -6,7 +6,7 @@
 import React, { useState, useEffect } from "react"
 import { View, Text, StyleSheet, Animated } from "react-native"
 import { useEnrollment } from "../../contexts/EnrollmentContext"
-import type { EnrollmentStage } from "../../backend/SponsorZkService"
+import type { EnrollmentStage } from "../../backend"
 
 const STAGE_LABELS: Record<EnrollmentStage, string> = {
   "generating-key": "Generating device key...",

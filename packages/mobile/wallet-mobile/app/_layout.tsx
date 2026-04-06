@@ -19,16 +19,21 @@ import { createLogger } from "@aztec/foundation/log"
 
 import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/backend"
 import { useAuthenticator } from "../src/hooks"
+import {
+  IS_TEST_ACCOUNT,
+  NETWORK,
+  USE_HARDCODED_ARTIFACT,
+  USE_LOCAL_ARTIFACT_FOR_TOKEN,
+} from "../src/config"
+
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
 import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
 import { EnrollmentProgressToast } from "../src/components/ui/EnrollmentProgressToast"
-import { IS_TEST_ACCOUNT } from "../src/config"
 import { AppKitProvider, AppKitModal, appKit } from "../src/wallet/appkit"
 import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
-AppAttestStorage.get(asyncStorageAdapter)
-const contractServiceStorage = new MobileContractServiceStorage("testnet")
+const contractServiceStorage = new MobileContractServiceStorage(NETWORK)
 
 // Override L2 contract addresses with latest Sepolia deployment
 // ;(async () => {
@@ -48,8 +53,8 @@ const useWindowDimensions = () => ({ width: 375, height: 812 })
 const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
 
 const contractServiceOptions = {
-  useHardcodedArtifact: true,
-  useLocalArtifactForToken: true,
+  useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
+  useLocalArtifactForToken: USE_LOCAL_ARTIFACT_FOR_TOKEN,
   addressRegistryURL: ADDRESS_REGISTRY_URL,
 }
 

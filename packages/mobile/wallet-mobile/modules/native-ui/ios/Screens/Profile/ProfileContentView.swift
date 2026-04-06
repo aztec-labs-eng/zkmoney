@@ -6,12 +6,15 @@ class ProfileViewModel: ObservableObject {
     @Published var l2Address: String = ""
     @Published var isEditing: Bool = false
     @Published var editError: String = ""
+    @Published var isRecovering: Bool = false
+    @Published var recoveryStatus: String = ""
 }
 
 struct ProfileContentView: View {
     @ObservedObject var viewModel: ProfileViewModel
     var onBack: (() -> Void)?
     var onEditTag: (() -> Void)?
+    var onRecoverSigningKey: (() -> Void)?
 
     private let purpleCyanGradient = LinearGradient(
         colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
@@ -50,7 +53,7 @@ struct ProfileContentView: View {
             .padding(.horizontal, 16)
             .padding(.top, 8)
 
-            Spacer().frame(height: 48)
+            Spacer().frame(height: 32)
 
             // Avatar
             Image(systemName: "person.fill")
@@ -90,7 +93,7 @@ struct ProfileContentView: View {
                     .foregroundColor(Color(hex: "#888888"))
             }
 
-            Spacer().frame(height: 40)
+            Spacer().frame(height: 32)
 
             // Edit tag button
             Button(action: { onEditTag?() }) {
@@ -119,6 +122,44 @@ struct ProfileContentView: View {
                     .font(.system(size: 13))
                     .foregroundColor(.red)
                     .padding(.top, 12)
+                    .padding(.horizontal, 24)
+            }
+
+            Spacer().frame(height: 16)
+
+            // Recover signing key button
+            Button(action: { onRecoverSigningKey?() }) {
+                HStack(spacing: 8) {
+                    if viewModel.isRecovering {
+                        ProgressView()
+                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                    }
+                    Text(viewModel.isRecovering ? "Recovering..." : "Recover Signing Key")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 14)
+                .background(Color.white.opacity(0.08))
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.white.opacity(0.15), lineWidth: 1)
+                )
+            }
+            .buttonStyle(ScaleButtonStyle())
+            .disabled(viewModel.isRecovering)
+            .opacity(viewModel.isRecovering ? 0.4 : 1.0)
+            .padding(.horizontal, 24)
+
+            // Recovery status
+            if !viewModel.recoveryStatus.isEmpty {
+                let isFailed = viewModel.recoveryStatus.lowercased().contains("failed")
+                let isComplete = viewModel.recoveryStatus.lowercased().contains("complete")
+                Text(viewModel.recoveryStatus)
+                    .font(.system(size: 13))
+                    .foregroundColor(isFailed ? .red : isComplete ? .green : Color(hex: "#888888"))
+                    .padding(.top, 8)
                     .padding(.horizontal, 24)
             }
 

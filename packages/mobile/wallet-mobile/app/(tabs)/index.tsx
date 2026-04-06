@@ -21,7 +21,7 @@ import {
   computeRegisterMessage,
   computeUpdateMessage,
 } from "../../src/utils/tagAuth"
-import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT } from "../../src/config"
+import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, IS_SIMULATOR } from "../../src/config"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { TagAttestService } from "../../src/backend/TagAttestService"
@@ -63,7 +63,7 @@ interface SelectedContact {
 }
 
 function HomeWithAccount() {
-  const { obsidionAccount, getSecretKey } = useAccountContext()
+  const { obsidionAccount, getSecretKey, recoverSigningKey } = useAccountContext()
   const { totalBalanceUsd, usdcAsset } = useBalance()
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
@@ -103,6 +103,29 @@ function HomeWithAccount() {
   const [userTag, setUserTag] = useState("")
   const [isEditingTag, setIsEditingTag] = useState(false)
   const [editTagError, setEditTagError] = useState("")
+
+  // Recovery state
+  const [isRecoveringKey, setIsRecoveringKey] = useState(false)
+  const [recoveryStatus, setRecoveryStatus] = useState("")
+  const recoveringRef = useRef(false)
+
+  const handleRecoverSigningKey = useCallback(async () => {
+    if (recoveringRef.current) return
+    recoveringRef.current = true
+    setIsRecoveringKey(true)
+    setRecoveryStatus("")
+    try {
+      const success = await recoverSigningKey((status) => setRecoveryStatus(status))
+      if (success) {
+        Alert.alert("Success", "Signing key recovered successfully")
+      }
+    } catch (err) {
+      Alert.alert("Recovery Failed", err instanceof Error ? err.message : "Unknown error")
+    } finally {
+      recoveringRef.current = false
+      setIsRecoveringKey(false)
+    }
+  }, [recoverSigningKey])
 
   // Fetch user's tag on mount
   useEffect(() => {
@@ -647,17 +670,21 @@ function HomeWithAccount() {
         onSendFundsTap={handleSendFundsTap}
       />
 
-      {/* {!isEnrolled && ( */}
-      <TouchableOpacity
-        style={styles.enrollButton}
-        onPress={handleEnrollSponsorZk}
-        disabled={isEnrolling}
-      >
-        <Text style={styles.enrollButtonText}>
-          {isEnrolling ? "Enrolling..." : sponsorZkError ? "Retry Sponsor ZK" : "Enroll Sponsor ZK"}
-        </Text>
-      </TouchableOpacity>
-      {/* )} */}
+      {!IS_SIMULATOR && (
+        <TouchableOpacity
+          style={styles.enrollButton}
+          onPress={handleEnrollSponsorZk}
+          disabled={isEnrolling}
+        >
+          <Text style={styles.enrollButtonText}>
+            {isEnrolling
+              ? "Enrolling..."
+              : sponsorZkError
+                ? "Retry Sponsor ZK"
+                : "Enroll Sponsor ZK"}
+          </Text>
+        </TouchableOpacity>
+      )}
 
       <NativeProfileView
         style={StyleSheet.absoluteFill}
@@ -667,8 +694,11 @@ function HomeWithAccount() {
         l2Address={obsidionAccount?.getAddress().toString() ?? ""}
         isEditing={isEditingTag}
         editError={editTagError}
+        isRecovering={isRecoveringKey}
+        recoveryStatus={recoveryStatus}
         onBack={() => setProfileVisible(false)}
         onEditTag={handleEditTag}
+        onRecoverSigningKey={handleRecoverSigningKey}
       />
 
       <NativeNewPaymentView

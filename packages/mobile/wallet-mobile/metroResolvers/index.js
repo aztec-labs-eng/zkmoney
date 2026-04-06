@@ -32,7 +32,7 @@
  *
  * WHAT METRO RESOLVERS STILL NEED TO DO:
  * =======================================
- * 1. Block irrelevant packages (backend, wallet-web) - via blockList
+ * 1. Block irrelevant packages (backend, l1-bridge) - via blockList
  * 2. Handle special cases (ethers/utils) - via aliases
  * 3. Workspace package resolution (front-core, aztec-contracts symlinks)
  *
@@ -176,11 +176,15 @@ const createCustomResolver = (defaultResolver) => {
           const subpath = moduleName === pkg ? "." : "./" + moduleName.slice(pkg.length + 1)
           if (pkgJson.exports && pkgJson.exports[subpath]) {
             const exportEntry = pkgJson.exports[subpath]
-            const exportPath = typeof exportEntry === "string" ? exportEntry : exportEntry.default || exportEntry.require || exportEntry.import
+            const exportPath =
+              typeof exportEntry === "string"
+                ? exportEntry
+                : exportEntry.default || exportEntry.require || exportEntry.import
             if (exportPath) {
               const resolved = path.resolve(pkgDir, exportPath)
               if (fs.existsSync(resolved)) {
-                if (DEBUG) console.log(`[resolver:mobile-node-modules] ${moduleName} -> ${resolved}`)
+                if (DEBUG)
+                  console.log(`[resolver:mobile-node-modules] ${moduleName} -> ${resolved}`)
                 return { type: "sourceFile", filePath: resolved }
               }
             }

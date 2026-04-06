@@ -24,7 +24,7 @@ impl Hash for AppPayload {
 }
 
 impl AppPayload {
-    fn execute_call(context: &mut PrivateContext, call: FunctionCall) {
+    pub fn execute_call(context: &mut PrivateContext, call: FunctionCall) {
         if !call.target_address.is_zero() {
             if call.is_public {
                 context.call_public_function_with_calldata_hash(

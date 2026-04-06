@@ -283,6 +283,8 @@ PODS:
     - ExpoModulesCore
   - ExpoClipboard (8.0.8):
     - ExpoModulesCore
+  - ExpoDevice (55.0.12):
+    - ExpoModulesCore
   - ExpoFileSystem (19.0.21):
     - ExpoModulesCore
   - ExpoFont (14.0.11):
@@ -3323,6 +3325,7 @@ DEPENDENCIES:
   - "expo-dev-menu-interface (from `../../node_modules/.pnpm/expo-dev-menu-interface@2.0.0_expo@54.0.33/node_modules/expo-dev-menu-interface/ios`)"
   - "ExpoAsset (from `../../node_modules/.pnpm/expo-asset@12.0.12_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-communit_ll5alutxjf3v4jxo35riv7fsqe/node_modules/expo-asset/ios`)"
   - "ExpoClipboard (from `../../node_modules/.pnpm/expo-clipboard@8.0.8_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-commun_4vgfqzwlbkte3c2qrz4khaquee/node_modules/expo-clipboard/ios`)"
+  - "ExpoDevice (from `../../node_modules/.pnpm/expo-device@55.0.12_expo@54.0.33/node_modules/expo-device/ios`)"
   - "ExpoFileSystem (from `../../node_modules/.pnpm/expo-file-system@19.0.21_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-co_tr3i4z7ooxbbtje5nmynmkazfe/node_modules/expo-file-system/ios`)"
   - "ExpoFont (from `../../node_modules/.pnpm/expo-font@14.0.11_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-community_m4x7ecm54i7ok4fag3rmjxynku/node_modules/expo-font/ios`)"
   - "ExpoHead (from `../../node_modules/.pnpm/expo-router@6.0.23_ocrcrxzxsaghdeezxr3qf7bacu/node_modules/expo-router/ios`)"
@@ -3465,6 +3468,8 @@ EXTERNAL SOURCES:
     :path: "../../node_modules/.pnpm/expo-asset@12.0.12_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-communit_ll5alutxjf3v4jxo35riv7fsqe/node_modules/expo-asset/ios"
   ExpoClipboard:
     :path: "../../node_modules/.pnpm/expo-clipboard@8.0.8_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-commun_4vgfqzwlbkte3c2qrz4khaquee/node_modules/expo-clipboard/ios"
+  ExpoDevice:
+    :path: "../../node_modules/.pnpm/expo-device@55.0.12_expo@54.0.33/node_modules/expo-device/ios"
   ExpoFileSystem:
     :path: "../../node_modules/.pnpm/expo-file-system@19.0.21_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-co_tr3i4z7ooxbbtje5nmynmkazfe/node_modules/expo-file-system/ios"
   ExpoFont:
@@ -3685,6 +3690,7 @@ SPEC CHECKSUMS:
   expo-dev-menu-interface: 600df12ea01efecdd822daaf13cc0ac091775533
   ExpoAsset: d999f3bbd998a750f3b74cb913229848901b926b
   ExpoClipboard: 50fa3332136758be7ca2ea912bae585f74bb93c3
+  ExpoDevice: 69f6179e7edf17dcba9fc7c118af2d1f2b19c341
   ExpoFileSystem: aefcd337b94b874f88752ebefc52813b84992fad
   ExpoFont: c625dbd97ed57e9089b172b2a7bb99003d074664
   ExpoHead: 3f6ed6cbda48f13bcaddae98f8e5dc525dcfb34f
