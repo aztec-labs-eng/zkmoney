@@ -187,5 +187,5 @@ export function hashAndTruncate(encryptedData: Buffer): string {
   const hash = sha256(encryptedData)
   // Truncate to 112 bits (14 bytes)
   const truncated = hash.subarray(0, 14)
-  return Buffer.from(truncated).toString("hex")
+  return truncated.toString("hex")
 }

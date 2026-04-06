@@ -1088,6 +1088,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           bridgeArtifactHash,
           options,
         )
+        results.push({
+          contractName: "obsidionTokenBridge" as DeployableContract,
+          address: bridge.address.toString(),
+          artifactHash: bridgeArtifactHash,
+          skipped: false,
+        })
         console.log(`   ✅ Token Bridge deployed at: ${bridge.address.toString()}`)
       } else {
         bridgeAddress = storedBridge
@@ -1106,6 +1112,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           sendOptions: tokenSendOptions,
         })
         saveDeploymentProgress("USDC", deployed.address.toString(), artifactHash, options)
+        results.push({
+          contractName: "USDC" as DeployableContract,
+          address: deployed.address.toString(),
+          artifactHash,
+          skipped: false,
+        })
         console.log(`   ✅ USDC deployed at: ${deployed.address.toString()}`)
 
         // Set token on bridge so drip_to_private works
@@ -1270,6 +1282,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           console.log(`   Updated email-registry EXPECTED_ESCROW_CLASS_ID → ${classId}`)
         }
 
+        results.push({
+          contractName: "paylinkEmail" as DeployableContract,
+          address: classId,
+          artifactHash: "",
+          skipped: false,
+        })
         console.log("   ✅ Paylink Email deployment complete")
       }
     } catch (error) {

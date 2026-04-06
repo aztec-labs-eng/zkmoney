@@ -90,6 +90,17 @@ if (typeof global.Buffer === "undefined") {
   global.Buffer = require("buffer").Buffer
 }
 
+// Patch Uint8Array.prototype.toString to support encoding args (hex, base64, etc.)
+// Hermes ignores encoding args on Uint8Array — only Buffer supports them.
+// This lets code like `sha256(data).toString("hex")` work without Buffer.from() wraps.
+const _originalUint8ArrayToString = Uint8Array.prototype.toString
+Uint8Array.prototype.toString = function (encoding?: string, start?: number, end?: number): string {
+  if (encoding !== undefined) {
+    return global.Buffer.from(this).toString(encoding, start, end)
+  }
+  return _originalUint8ArrayToString.call(this)
+}
+
 // Add WeakRef polyfill for React Native (required by Aztec SDK)
 if (typeof global.WeakRef === "undefined") {
   console.log("Adding WeakRef polyfill for React Native")

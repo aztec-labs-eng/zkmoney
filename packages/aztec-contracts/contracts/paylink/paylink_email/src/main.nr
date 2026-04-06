@@ -19,7 +19,7 @@ pub contract PaylinkEmail {
 
     // Only EMAIL_REGISTRY_ADDRESS is flavor-specific.
     // All other constants live in paylink_note lib.
-    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x2d1c525a98933a1033f348a7c057079f254c00beb5ce4790811ab79970e1fea3);
+    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x274f3d8e02cf77efde7e65b1f5600c47364dd2ffb3f2e388f91189e45df9e4d3);
 
     use paylink_note::{
         PaylinkNote, pack_data, unpack_data, _get_note,
