@@ -259,6 +259,7 @@ describe("SigningService", () => {
     signerPrivateKey: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
     l1RpcUrl: "http://localhost:8545",
     l1ChainId: 31337n,
+    rollupId: "420",
     factoryAddress: "0x1111111111111111111111111111111111111111",
     portalAddress: "0x2222222222222222222222222222222222222222",
     tokenAddress: "0x3333333333333333333333333333333333333333",
