@@ -12,18 +12,11 @@ Before starting, ensure you have the following installed:
 **Required:**
 
 - **macOS** (Apple Silicon or Intel) _Intel Mac not tested_
-- **Xcode 15+** (with iOS 15.1+ SDK)
-- **Node.js 18+** and **pnpm 8+**
+- **Xcode 26+** (with iOS 15.1+ SDK)
+- **Node.js >= 20.10.0** and **pnpm 9.14.4**
 - **Rust 1.89.0** (for native modules and CRS download)
 - **CocoaPods** (for iOS dependencies)
 - **Apple Developer Account** (for physical device deployment)
-
-**Optional (but recommended):**
-
-- **sccache** (speeds up native builds by 5-10x after first compile)
-  ```bash
-  brew install sccache
-  ```
 
 **Installation Commands:**
 
@@ -40,10 +33,13 @@ sudo gem install cocoapods
 
 # Verify installations
 rustc --version  # Should be 1.89.0 or higher
-xcodebuild -version  # Should be 15.0 or higher. ideally 16.2
-node --version  # Should be 18+
-pnpm --version  # Should be 8+
+xcodebuild -version  # Should be 26.0 or higher
+node --version  # Should be 20.10.0+
+pnpm --version  # Should be 9.14.4
 ```
+
+**Xcode 26+ note:** After `pod install`, patch `Pods/fmt/include/fmt/base.h` and set
+`FMT_USE_CONSTEVAL=0` to fix a compilation error with the `fmt` pod.
 
 ---
 
@@ -244,24 +240,22 @@ The CRS files must be manually added to Xcode so they're bundled with the app:
 3. Search for "iOS Deployment Target"
 4. Verify it's set to **iOS 15.1** (should already be configured)
 
-#### 7.6 Switch to Release Mode for Optimal Performance
+#### 7.6 Choose Build Configuration (Debug vs Release)
 
-⚠️　Warning: Stick to Debug if you are changing ts/tsx code often, cuz Refresh is not supported in
-Release mode.
+**Debug mode** (default): Supports Metro hot reload — use this when iterating on TS/TSX code.
+Requires running `pnpm start --reset-cache` (Step 9) for the JS bundle.
 
-1. In Xcode's top toolbar, click on the scheme selector (next to the device selector) where it says
-   **"walletmobile"**
-2. Select **"Edit Scheme..."**
-3. In the left sidebar, select **"Run"**
-4. In the **"Info"** tab, find **"Build Configuration"**
-5. Change from **"Debug"** to **"Release"**
-6. Click **"Close"**
+**Release mode**: JS bundle is pre-compiled into the app binary. No Metro needed, but no hot reload.
+Proving is significantly faster (~3-5x) due to compiler optimizations.
 
-**Why Release mode?**
+To switch:
 
-- Debug builds include debug symbols and logging overhead
-- Release builds are optimized and faster for proving
-- Use Release for testing on device, Debug only when debugging issues
+1. In Xcode's top toolbar, click the scheme selector → **"Edit Scheme..."**
+2. Select **"Run"** → **"Info"** tab → **"Build Configuration"**
+3. Change to **"Debug"** or **"Release"**
+
+**Recommendation:** Use Debug during development, Release for testing proving performance or
+demoing.
 
 ---
 
