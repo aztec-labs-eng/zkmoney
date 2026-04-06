@@ -11,3 +11,4 @@ packages:
   - obsidion/aztec-sqlite-store
   - obsidion/react-native-keys
   - wallet-mobile
+  - bb-rn-tester
