@@ -14,6 +14,10 @@
  * - Portal receives correct recipientHash and amount
  */
 
+// Point createPool() at the test database
+process.env.DATABASE_URL =
+  process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/ens_gateway_test"
+
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import {
   createPublicClient,
@@ -36,6 +40,7 @@ import StealthAddressStore from "../src/stores/StealthAddressStore.js"
 import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
 import { signRegistration as signReg } from "../src/utils/register.js"
 import { bigIntToBytes32 } from "../../../l1-bridge/src/stealth.js"
+import { setupTestDb, truncateAll, teardownTestDb } from "./unit/pgTestHelper.js"
 
 // ── Anvil default account ────────────────────────────────────────────────────
 
@@ -76,6 +81,20 @@ const userKeys: Record<string, UserKeyMaterial> = {
 const DUMMY_L2_ADDRESS =
   "0x00000000000000000000000000000000000000000000000000000000deadbeef" as `0x${string}`
 const DUMMY_RESOLVER = "0x1111111111111111111111111111111111111111" as `0x${string}`
+const ROLLUP_ID = "31337"
+
+/** Generate a unique dummy tagging public key per username. */
+const tpkMap: Record<string, string> = {
+  alice: "0x" + "a1".repeat(32),
+  bob: "0x" + "b1".repeat(32),
+  carol: "0x" + "c1".repeat(32),
+  dave: "0x" + "d1".repeat(32),
+  eve: "0x" + "e1".repeat(32),
+  frank: "0x" + "f1".repeat(32),
+}
+function dummyTpk(username: string): string {
+  return tpkMap[username] ?? "0x" + "00".repeat(32)
+}
 
 // ── Load forge artifacts ─────────────────────────────────────────────────────
 
@@ -113,6 +132,8 @@ async function registerUser(baseUrl: string, username: string): Promise<Response
       l2Address: DUMMY_L2_ADDRESS,
       viewingKeyNodeXpriv: keys.viewingKeyXpriv,
       signature,
+      taggingPublicKey: dummyTpk(username),
+      rollupId: ROLLUP_ID,
     }),
   })
 }
@@ -155,12 +176,11 @@ let factoryAddress: `0x${string}`
 let server: ReturnType<ReturnType<typeof createApp>["app"]["listen"]>
 let baseUrl: string
 let sweepPoller: ReturnType<typeof createApp>["sweepPoller"]
-let userStore: ReturnType<typeof createApp>["userStore"]
 
 // ── Setup & teardown ─────────────────────────────────────────────────────────
 
 beforeAll(async () => {
-  // StealthAddressStore uses static methods
+  await setupTestDb()
   StealthAddressStore.clearAll()
 
   // Create viem clients
@@ -216,6 +236,7 @@ beforeAll(async () => {
     signerPrivateKey: ANVIL_PRIVATE_KEY,
     l1RpcUrl: ANVIL_RPC,
     l1ChainId: 31337n,
+    rollupId: ROLLUP_ID,
     factoryAddress,
     portalAddress,
     tokenAddress,
@@ -230,7 +251,6 @@ beforeAll(async () => {
   }
 
   const result = createApp(config)
-  userStore = result.userStore
   sweepPoller = result.sweepPoller
 
   await new Promise<void>((resolve) => {
@@ -244,11 +264,11 @@ beforeAll(async () => {
   })
 }, 30_000)
 
-afterAll(() => {
+afterAll(async () => {
   sweepPoller?.stop()
   if (server) server.close()
-  userStore.clearAll()
   StealthAddressStore.clearAll()
+  await teardownTestDb()
 })
 
 // ── Tests ────────────────────────────────────────────────────────────────────
@@ -261,7 +281,7 @@ describe("CREATE2 address matches on-chain", () => {
 
     // Resolve to get stealth deposit address
     const callData = buildCcipCallData("alice")
-    const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    const res = await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     expect(res.status).toBe(200)
     const body = (await res.json()) as { data: `0x${string}` }
 
@@ -294,7 +314,7 @@ describe("Full stealth deposit + sweep on Anvil", () => {
 
     // Resolve to get deposit address
     const callData = buildCcipCallData("bob")
-    const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    const res = await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     const body = (await res.json()) as { data: `0x${string}` }
 
     const [depositAddress] = decodeAbiParameters(
@@ -381,14 +401,14 @@ describe("Full stealth deposit + sweep on Anvil", () => {
     const callData = buildCcipCallData("carol")
 
     // Two resolutions
-    const res1 = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    const res1 = await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     const body1 = (await res1.json()) as { data: `0x${string}` }
     const [addr1] = decodeAbiParameters(
       [{ type: "address" }, { type: "uint64" }, { type: "bytes" }],
       body1.data,
     )
 
-    const res2 = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    const res2 = await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     const body2 = (await res2.json()) as { data: `0x${string}` }
     const [addr2] = decodeAbiParameters(
       [{ type: "address" }, { type: "uint64" }, { type: "bytes" }],
@@ -458,7 +478,7 @@ describe("Full stealth deposit + sweep on Anvil", () => {
     await registerUser(baseUrl, "dave")
     const callData = buildCcipCallData("dave")
 
-    const res = await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    const res = await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     const body = (await res.json()) as { data: `0x${string}` }
 
     const pending = StealthAddressStore.getPendingAddresses().filter((r) => r.username === "dave")
@@ -496,7 +516,7 @@ describe("Full stealth deposit + sweep on Anvil", () => {
     await registerUser(baseUrl, "eve")
     const callData = buildCcipCallData("eve")
 
-    await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
 
     const pending = StealthAddressStore.getPendingAddresses().filter((r) => r.username === "eve")
     const record = pending[pending.length - 1]
@@ -537,7 +557,7 @@ describe("SweepPoller balance detection (on-chain)", () => {
     await registerUser(baseUrl, "frank")
     const callData = buildCcipCallData("frank")
 
-    await fetch(`${baseUrl}/${DUMMY_RESOLVER}/${callData}`)
+    await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
 
     const pending = StealthAddressStore.getPendingAddresses().filter((r) => r.username === "frank")
     const record = pending[pending.length - 1]
