@@ -14,6 +14,23 @@ import { HDKey } from "@scure/bip32"
 
 import StealthAddressStore from "../stores/StealthAddressStore.js"
 import type { GatewayConfig } from "../utils/config.js"
+import {
+  computeRegistrationMessageHash,
+  verifyRegistrationSignature,
+  validateSpendingPublicKey,
+} from "../utils/register.js"
+
+export type StealthKeysValidationResult =
+  | { ok: true }
+  | { ok: false; status: 400 | 401; error: string }
+
+export interface ValidateStealthKeysInput {
+  normalizedTag: string
+  l2Address: string
+  spendingPublicKey: string
+  viewingKeyNodeXpriv: string
+  stealthSignature: string | undefined
+}
 
 export interface GeneratedStealthAddress {
   depositAddress: `0x${string}`
@@ -32,6 +49,54 @@ export class StealthAddressService {
   constructor(config: GatewayConfig) {
     this.config = config
     this.bytecode = loadStealthDepositBytecode()
+  }
+
+  /**
+   * Validates stealth registration when both spending public key and viewing key node are provided.
+   */
+  static validateStealthKeys(
+    input: ValidateStealthKeysInput,
+    isTestMode: boolean,
+  ): StealthKeysValidationResult {
+    const { normalizedTag, l2Address, spendingPublicKey, viewingKeyNodeXpriv, stealthSignature } =
+      input
+
+    if (!stealthSignature) {
+      return {
+        ok: false,
+        status: 400,
+        error: "stealthSignature required when providing stealth keys",
+      }
+    }
+
+    const pubKeyResult = validateSpendingPublicKey(spendingPublicKey)
+    if (!pubKeyResult.valid) {
+      return { ok: false, status: 400, error: pubKeyResult.error }
+    }
+
+    if (!isTestMode) {
+      const messageHash = computeRegistrationMessageHash(
+        normalizedTag,
+        spendingPublicKey,
+        l2Address,
+        viewingKeyNodeXpriv,
+      )
+      const sigResult = verifyRegistrationSignature(
+        stealthSignature,
+        messageHash,
+        spendingPublicKey,
+      )
+      if (!sigResult.valid) {
+        return {
+          ok: false,
+          status: 401,
+          error: `Invalid stealth signature: ${sigResult.error}`,
+        }
+      }
+    }
+
+    console.log(`[StealthAddressService] ✅ Stealth keys verified for ${normalizedTag}`)
+    return { ok: true }
   }
 
   /**

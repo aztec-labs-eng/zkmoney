@@ -19,7 +19,7 @@
 import { createHash, X509Certificate } from "node:crypto"
 import { decode } from "cbor-x"
 import { p256 } from "@noble/curves/p256"
-import type { AppAttestStore } from "../stores/AppAttestStore.js"
+import type { PgAppAttestStore } from "../stores/PgAppAttestStore.js"
 
 // ── Apple App Attest Root CA ──────────────────────────────────────────────────
 // https://www.apple.com/certificateauthority/Apple_App_Attestation_Root_CA.pem
@@ -50,9 +50,9 @@ const APPLE_CRED_CERT_EXTENSION_OID = "1.2.840.113635.100.8.2"
 
 export class AppAttestVerifier {
   private testMode: boolean
-  private store: AppAttestStore | null
+  private store: PgAppAttestStore | null
 
-  constructor(testMode: boolean = false, store: AppAttestStore | null = null) {
+  constructor(testMode: boolean = false, store: PgAppAttestStore | null = null) {
     this.testMode = testMode
     this.store = store
   }
@@ -175,7 +175,7 @@ export class AppAttestVerifier {
     }
 
     // 1. Look up stored record for this keyId
-    const record = this.store.getByKeyId(keyId)
+    const record = await this.store.getByKeyId(keyId)
     if (!record) {
       console.error(`[AppAttestVerifier] Unknown keyId: ${keyId}`)
       return false
@@ -228,7 +228,7 @@ export class AppAttestVerifier {
       }
 
       // 7. Update stored counter
-      this.store.updateCounter(keyId, counter)
+      await this.store.updateCounter(keyId, counter)
 
       return true
     } catch (err) {

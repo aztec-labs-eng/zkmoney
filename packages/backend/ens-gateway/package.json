@@ -16,6 +16,7 @@
   "devDependencies": {
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.0",
+    "@types/pg": "^8.11.11",
     "vitest": "^1.6.1"
   },
   "peerDependencies": {
@@ -30,6 +31,7 @@
     "@scure/bip32": "^1.7.0",
     "cbor-x": "^1.6.0",
     "cors": "^2.8.5",
+    "pg": "^8.13.1",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "tsx": "^4.19.3",

@@ -4,6 +4,8 @@
  * Reads environment variables with sensible defaults for local development.
  */
 
+// TODO: Include the correct rollupid as fallback
+
 export interface GatewayConfig {
   /** Private key for signing CCIP-Read responses */
   signerPrivateKey: `0x${string}`
@@ -11,6 +13,8 @@ export interface GatewayConfig {
   l1RpcUrl: string
   /** L1 chain ID */
   l1ChainId: bigint
+  /** Rollup ID */
+  rollupId: string
   /** StealthDepositFactory address */
   factoryAddress: `0x${string}`
   /** ObsidionTokenPortal address */
@@ -36,7 +40,8 @@ export interface GatewayConfig {
 }
 
 const DUMMY_HEX = "0x0000000000000000000000000000000000000000" as `0x${string}`
-const DUMMY_KEY = "0x0000000000000000000000000000000000000000000000000000000000000001" as `0x${string}`
+const DUMMY_KEY =
+  "0x0000000000000000000000000000000000000000000000000000000000000001" as `0x${string}`
 
 export function loadConfig(): GatewayConfig {
   const tagResolverOnly = process.env.TAG_RESOLVER_ONLY === "true"
@@ -46,6 +51,7 @@ export function loadConfig(): GatewayConfig {
       signerPrivateKey: DUMMY_KEY,
       l1RpcUrl: "",
       l1ChainId: 0n,
+      rollupId: "",
       factoryAddress: DUMMY_HEX,
       portalAddress: DUMMY_HEX,
       tokenAddress: DUMMY_HEX,
@@ -79,6 +85,7 @@ export function loadConfig(): GatewayConfig {
     signerPrivateKey,
     l1RpcUrl: process.env.L1_RPC_URL ?? "http://localhost:8545",
     l1ChainId: BigInt(process.env.L1_CHAIN_ID ?? "31337"),
+    rollupId: process.env.ROLLUP_ID ?? "",
     factoryAddress,
     portalAddress,
     tokenAddress,

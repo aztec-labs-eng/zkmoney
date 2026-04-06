@@ -11,7 +11,7 @@
  */
 
 import { Router, type Request, type Response } from "express"
-import type { UserStore } from "../stores/UserStore.js"
+import type { IUserStore } from "../stores/IUserStore.js"
 import {
   computeRegistrationMessageHash,
   type RegistrationInput,
@@ -23,20 +23,20 @@ import {
 
 // ── Route Handler ──────────────────────────────────────────────────────────────
 
-export function createRegisterRouter(userStore: UserStore): Router {
+export function createRegisterRouter(userStore: IUserStore): Router {
   const router = Router()
 
   router.post("/", async (req: Request, res: Response) => {
     try {
-      const { username, spendingPublicKey, l2Address, viewingKeyNodeXpriv, signature } =
-        req.body as Partial<RegistrationInput>
+      const { username, spendingPublicKey, l2Address, viewingKeyNodeXpriv, signature, taggingPublicKey, rollupId } =
+        req.body as Partial<RegistrationInput & { taggingPublicKey: string; rollupId: string }>
 
       // ── Validate required fields ──────────────────────────────────────────
 
-      if (!username || !spendingPublicKey || !l2Address || !viewingKeyNodeXpriv || !signature) {
+      if (!username || !spendingPublicKey || !l2Address || !viewingKeyNodeXpriv || !signature || !taggingPublicKey || !rollupId) {
         res.status(400).json({
           error:
-            "Missing required fields: username, spendingPublicKey, l2Address, viewingKeyNodeXpriv, signature",
+            "Missing required fields: username, spendingPublicKey, l2Address, viewingKeyNodeXpriv, signature, taggingPublicKey, rollupId",
         })
         return
       }
@@ -50,7 +50,7 @@ export function createRegisterRouter(userStore: UserStore): Router {
       }
       const normalizedUsername = usernameResult.username
 
-      if (userStore.hasTag(normalizedUsername)) {
+      if (await userStore.hasTag(normalizedUsername)) {
         res.status(409).json({ error: `Username "${normalizedUsername}" is already taken` })
         return
       }
@@ -97,8 +97,9 @@ export function createRegisterRouter(userStore: UserStore): Router {
 
       await userStore.register(
         normalizedUsername,
+        taggingPublicKey,
         l2Address,
-        "", // grumpkinPublicKey — L1 stealth flow doesn't use Grumpkin
+        rollupId,
         {
           spendingPublicKey,
           viewingKeyNodeXpriv,
@@ -109,6 +110,7 @@ export function createRegisterRouter(userStore: UserStore): Router {
         username: normalizedUsername,
         spendingPublicKey,
         l2Address,
+        rollupId,
         viewingKeyNodeXpriv,
         message: `User "${normalizedUsername}" registered successfully`,
       })

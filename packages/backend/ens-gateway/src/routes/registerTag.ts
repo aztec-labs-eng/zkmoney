@@ -1,17 +1,17 @@
 /**
  * Tag Registration Endpoint
  *
- * POST /register-tag — registers a tag (username) mapped to an L2 address.
+ * POST /register-tag — registers a tag (username) mapped to a user identity.
  *
- * Auth: Schnorr signature over (tag, l2Address, grumpkinPublicKey).
+ * Auth: Schnorr signature over (tag, l2Address, taggingPublicKey).
  * Optional: App Attest assertion when enabled and not in test mode.
  */
 
 import { Router, type Request, type Response } from "express"
 import { Point } from "@aztec/foundation/curves/grumpkin"
 
-import type { UserStore } from "../stores/UserStore.js"
-import type { AppAttestStore } from "../stores/AppAttestStore.js"
+import type { IUserStore } from "../stores/IUserStore.js"
+import type { PgAppAttestStore } from "../stores/PgAppAttestStore.js"
 import type { AppAttestVerifier } from "../services/AppAttestVerifier.js"
 import type { GatewayConfig } from "../utils/config.js"
 import { normalizeTag, validateTag } from "../utils/normalizeTag.js"
@@ -20,11 +20,7 @@ import {
   verifyTagSignature,
   SchnorrSignature,
 } from "../utils/schnorrAuth.js"
-import {
-  computeRegistrationMessageHash,
-  verifyRegistrationSignature,
-  validateSpendingPublicKey,
-} from "../utils/register.js"
+import { StealthAddressService } from "../services/StealthAddressService.js"
 
 // ── Validation helpers ──────────────────────────────────────────────────────
 
@@ -34,33 +30,37 @@ const HEX_PREFIX_REGEX = /^0x[0-9a-fA-F]+$/
 // ── Route Handler ───────────────────────────────────────────────────────────
 
 export function createRegisterTagRouter(
-  userStore: UserStore,
+  userStore: IUserStore,
   appAttestVerifier: AppAttestVerifier,
-  appAttestStore: AppAttestStore,
+  appAttestStore: PgAppAttestStore,
   config: GatewayConfig,
 ): Router {
   const router = Router()
 
   router.post("/", async (req: Request, res: Response) => {
     try {
-      const { tag, l2Address, grumpkinPublicKey, signature, attestAssertion, keyId, spendingPublicKey, viewingKeyNodeXpriv, stealthSignature } =
-        req.body as Partial<{
-          tag: string
-          l2Address: string
-          grumpkinPublicKey: string
-          signature: string
-          attestAssertion: string
-          keyId: string
-          spendingPublicKey: string
-          viewingKeyNodeXpriv: string
-          stealthSignature: string
-        }>
+      const {
+        tag, l2Address, taggingPublicKey, rollupId, signature,
+        attestAssertion, keyId,
+        spendingPublicKey, viewingKeyNodeXpriv, stealthSignature,
+      } = req.body as Partial<{
+        tag: string
+        l2Address: string
+        taggingPublicKey: string
+        rollupId: string
+        signature: string
+        attestAssertion: string
+        keyId: string
+        spendingPublicKey: string
+        viewingKeyNodeXpriv: string
+        stealthSignature: string
+      }>
 
       // ── Validate required fields ──────────────────────────────────────
 
-      if (!tag || !l2Address || !grumpkinPublicKey || !signature) {
+      if (!tag || !l2Address || !taggingPublicKey || !rollupId || !signature) {
         res.status(400).json({
-          error: "Missing required fields: tag, l2Address, grumpkinPublicKey, signature",
+          error: "Missing required fields: tag, l2Address, taggingPublicKey, rollupId, signature",
         })
         return
       }
@@ -83,11 +83,11 @@ export function createRegisterTagRouter(
         return
       }
 
-      // ── Validate grumpkinPublicKey format ─────────────────────────────
+      // ── Validate taggingPublicKey format ──────────────────────────────
 
-      if (!HEX_PREFIX_REGEX.test(grumpkinPublicKey)) {
+      if (!HEX_PREFIX_REGEX.test(taggingPublicKey)) {
         res.status(400).json({
-          error: "Invalid grumpkinPublicKey: must be 0x-prefixed hex string",
+          error: "Invalid taggingPublicKey: must be 0x-prefixed hex string",
         })
         return
       }
@@ -95,7 +95,7 @@ export function createRegisterTagRouter(
       // ── Reconstruct auth message and verify signature ─────────────────
 
       if (!config.IS_TEST_MODE) {
-        const msg = computeRegisterMessage(normalizedTag, l2Address, grumpkinPublicKey)
+        const msg = computeRegisterMessage(normalizedTag, l2Address, taggingPublicKey)
 
         let sig: SchnorrSignature
         try {
@@ -109,10 +109,10 @@ export function createRegisterTagRouter(
 
         let pubKey: Point
         try {
-          pubKey = Point.fromString(grumpkinPublicKey)
+          pubKey = Point.fromString(taggingPublicKey)
         } catch (err) {
           res.status(400).json({
-            error: `Invalid grumpkinPublicKey: ${err instanceof Error ? err.message : String(err)}`,
+            error: `Invalid taggingPublicKey: ${err instanceof Error ? err.message : String(err)}`,
           })
           return
         }
@@ -127,14 +127,17 @@ export function createRegisterTagRouter(
       // ── App Attest verification ───────────────────────────────────────
 
       if (config.APP_ATTEST_ENABLED) {
-        // If this account has an attested key, require assertion
-        const accountAttested = appAttestStore.hasL2Address(l2Address)
+        // Check if this user already exists and has attested device keys
+        const existingOwner = await userStore.getByOwner(l2Address)
+        const accountAttested = existingOwner
+          ? await appAttestStore.hasUser(existingOwner.userId)
+          : false
         if (accountAttested) {
           if (!attestAssertion || !keyId) {
             res.status(400).json({ error: "App Attest assertion required for attested accounts" })
             return
           }
-          const attestMsg = computeRegisterMessage(normalizedTag, l2Address, grumpkinPublicKey)
+          const attestMsg = computeRegisterMessage(normalizedTag, l2Address, taggingPublicKey)
           const attestValid = await appAttestVerifier.verifyAssertion(
             attestAssertion,
             attestMsg.toString("hex"),
@@ -144,49 +147,33 @@ export function createRegisterTagRouter(
             res.status(401).json({ error: "Invalid App Attest assertion" })
             return
           }
-          console.log("[registerTag] ✅ App Attest assertion verified for keyId:", keyId)
-        } else {
-          console.log("[registerTag] No attested key for l2Address, skipping App Attest")
+          console.log("[registerTag] App Attest assertion verified for keyId:", keyId)
         }
       }
 
       // ── Verify stealth keys if provided ────────────────────────────────
 
       if (spendingPublicKey && viewingKeyNodeXpriv) {
-        if (!stealthSignature) {
-          res.status(400).json({ error: "stealthSignature required when providing stealth keys" })
-          return
-        }
-
-        // Validate spending public key format
-        const pubKeyResult = validateSpendingPublicKey(spendingPublicKey)
-        if (!pubKeyResult.valid) {
-          res.status(400).json({ error: pubKeyResult.error })
-          return
-        }
-
-        // Verify secp256k1 signature proves ownership of spending key
-        if (!config.IS_TEST_MODE) {
-          const messageHash = computeRegistrationMessageHash(
+        const stealthResult = StealthAddressService.validateStealthKeys(
+          {
             normalizedTag,
-            spendingPublicKey,
             l2Address,
+            spendingPublicKey,
             viewingKeyNodeXpriv,
-          )
-          const sigResult = verifyRegistrationSignature(stealthSignature, messageHash, spendingPublicKey)
-          if (!sigResult.valid) {
-            res.status(401).json({ error: `Invalid stealth signature: ${sigResult.error}` })
-            return
-          }
+            stealthSignature,
+          },
+          config.IS_TEST_MODE,
+        )
+        if (!stealthResult.ok) {
+          res.status(stealthResult.status).json({ error: stealthResult.error })
+          return
         }
-
-        console.log(`[registerTag] ✅ Stealth keys verified for ${normalizedTag}`)
       }
 
       // ── Register ──────────────────────────────────────────────────────
 
       try {
-        await userStore.register(normalizedTag, l2Address, grumpkinPublicKey, {
+        await userStore.register(normalizedTag, taggingPublicKey, l2Address, rollupId, {
           spendingPublicKey: spendingPublicKey || undefined,
           viewingKeyNodeXpriv: viewingKeyNodeXpriv || undefined,
         })
@@ -199,7 +186,7 @@ export function createRegisterTagRouter(
         throw err
       }
 
-      res.status(201).json({ tag: normalizedTag, l2Address })
+      res.status(201).json({ tag: normalizedTag, l2Address, rollupId })
     } catch (err) {
       console.error("[POST /register-tag] error:", err)
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
