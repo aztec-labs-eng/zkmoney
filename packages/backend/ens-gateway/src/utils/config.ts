@@ -37,6 +37,10 @@ export interface GatewayConfig {
   IS_TEST_MODE: boolean
   /** When true, only mount L2 tag routes — skip all L1 stealth/CCIP infrastructure */
   TAG_RESOLVER_ONLY: boolean
+  /** Override the Apple App Attest Root CA PEM (for testing with mock CA) */
+  APP_ATTEST_ROOT_CA_PEM?: string
+  /** Override the App ID used for rpIdHash verification (for testing) */
+  APP_ATTEST_APP_ID?: string
 }
 
 const DUMMY_HEX = "0x0000000000000000000000000000000000000000" as `0x${string}`

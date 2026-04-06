@@ -71,7 +71,10 @@ export function createApp(config: GatewayConfig): {
   const pool = createPool()
   const userStore: IUserStore = new PgUserStore(pool)
   const appAttestStore = new PgAppAttestStore(pool)
-  const appAttestVerifier = new AppAttestVerifier(config.IS_TEST_MODE, appAttestStore)
+  const appAttestVerifier = new AppAttestVerifier(config.IS_TEST_MODE, appAttestStore, {
+    rootCaPem: config.APP_ATTEST_ROOT_CA_PEM,
+    appId: config.APP_ATTEST_APP_ID,
+  })
 
   // ── App Attest key attestation ──────────────────────────────────────────────
   app.post("/attest-key", async (req: Request, res: Response) => {

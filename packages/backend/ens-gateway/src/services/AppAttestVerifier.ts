@@ -48,13 +48,26 @@ const RP_ID_HASH = createHash("sha256").update(APP_ID).digest()
 
 const APPLE_CRED_CERT_EXTENSION_OID = "1.2.840.113635.100.8.2"
 
+export interface AppAttestVerifierOpts {
+  rootCaPem?: string
+  appId?: string
+}
+
 export class AppAttestVerifier {
   private testMode: boolean
   private store: PgAppAttestStore | null
+  private rootCaPem: string
+  private rpIdHash: Buffer
 
-  constructor(testMode: boolean = false, store: PgAppAttestStore | null = null) {
+  constructor(
+    testMode: boolean = false,
+    store: PgAppAttestStore | null = null,
+    opts?: AppAttestVerifierOpts,
+  ) {
     this.testMode = testMode
     this.store = store
+    this.rootCaPem = opts?.rootCaPem ?? APPLE_APP_ATTEST_ROOT_CA_PEM
+    this.rpIdHash = createHash("sha256").update(opts?.appId ?? APP_ID).digest()
   }
 
   /**
@@ -89,7 +102,7 @@ export class AppAttestVerifier {
       // 2. Verify the certificate chain: leaf → intermediate → Apple Root CA
       const leafCert = new X509Certificate(Buffer.from(x5c[0]))
       const intermediateCert = new X509Certificate(Buffer.from(x5c[1]))
-      const rootCert = new X509Certificate(APPLE_APP_ATTEST_ROOT_CA_PEM)
+      const rootCert = new X509Certificate(this.rootCaPem)
 
       // Verify intermediate is signed by root
       if (!intermediateCert.verify(rootCert.publicKey)) {
@@ -111,7 +124,7 @@ export class AppAttestVerifier {
       }
 
       const rpIdHashFromAuth = authDataBuf.subarray(0, 32)
-      if (!rpIdHashFromAuth.equals(RP_ID_HASH)) {
+      if (!rpIdHashFromAuth.equals(this.rpIdHash)) {
         console.error("[AppAttestVerifier] rpIdHash mismatch")
         return null
       }
