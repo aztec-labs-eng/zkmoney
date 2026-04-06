@@ -124,6 +124,51 @@ export BARRETENBERG_VERSION="4.1.0-rc.4"
 
 This allows `barretenberg-rs/build.rs` to download the correct prebuilt static library assets for the target.
 
+## Testing (bb-rn-tester)
+
+A standalone React Native test app at `packages/mobile/bb-rn-tester/` verifies that all bb-rn.js
+methods produce identical outputs to the upstream WASM `@aztec/bb.js`.
+
+**How it works:**
+
+1. `scripts/generate-fixtures.ts` runs all methods via upstream bb.js (WASM in Node.js) with
+   deterministic inputs and writes JSON fixtures
+2. The React Native app loads these fixtures, runs the same operations via bb-rn.js (JSI/Rust),
+   and compares outputs byte-for-byte
+
+**Coverage:** pedersen, poseidon2, blake2s, AES, grumpkin, secp256k1, ECDSA k1/r1, schnorr,
+BN254 field ops, BN254 G1 mul/isOnCurve, plus self-consistency tests for bb-rn-only methods.
+
+**Running:**
+
+```bash
+cd bb-rn-tester/scripts && npm install && npm run generate  # generate WASM fixtures
+cd .. && npx expo run:ios --device                          # build & run on device/sim
+# Tap "Run Tests" in the app
+```
+
+> **IMPORTANT:** bb-rn-tester must be run as part of every version bump. After upgrading
+> `barretenberg-rs` or rebuilding native modules, re-generate fixtures and re-run the test
+> app to catch serialization regressions, API changes, or native implementation bugs.
+
+### Known upstream issue: `barretenberg-rs` BN254 G2 serialization
+
+`Bn254G2Point` in `barretenberg-rs` is missing `serde_bytes` on its `[Vec<u8>; 2]` fields,
+causing msgpack to serialize bytes as integer arrays instead of bin32 blobs. This crashes the
+C++ bbapi on deserialization. The fix is to add a `serde_array2_bytes` module (same pattern as
+the existing `serde_array4_bytes`). This bug exists in all published versions through 5.0.0.
+G2 mul is disabled in `native.ts` until this is fixed upstream.
+
+### Disabled BN254 operations
+
+The following methods throw immediately in `native.ts` because bbapi v4 does not expose them:
+
+- `eccBn254G1Add`, `eccBn254G1Neg`, `eccBn254G1Eq`
+- `eccBn254G2Add`, `eccBn254G2Neg`, `eccBn254G2Eq`
+- `eccBn254G2Mul` (implemented in bbapi but blocked by upstream serde bug)
+
+None of these are used in the production mobile stack.
+
 ## Platform support
 
 - iOS device (arm64): supported
