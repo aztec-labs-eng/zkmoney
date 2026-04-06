@@ -1,0 +1,122 @@
+require File.join(File.dirname(`node --print "require.resolve('expo/package.json')"`), "scripts/autolinking")
+require File.join(File.dirname(`node --print "require.resolve('react-native/package.json')"`), "scripts/react_native_pods")
+
+require 'json'
+podfile_properties = JSON.parse(File.read(File.join(__dir__, 'Podfile.properties.json'))) rescue {}
+
+def ccache_enabled?(podfile_properties)
+  # Environment variable takes precedence
+  return ENV['USE_CCACHE'] == '1' if ENV['USE_CCACHE']
+  
+  # Fall back to Podfile properties
+  podfile_properties['apple.ccacheEnabled'] == 'true'
+end
+
+ENV['RCT_NEW_ARCH_ENABLED'] ||= '0' if podfile_properties['newArchEnabled'] == 'false'
+ENV['EX_DEV_CLIENT_NETWORK_INSPECTOR'] ||= podfile_properties['EX_DEV_CLIENT_NETWORK_INSPECTOR']
+ENV['RCT_USE_RN_DEP'] ||= '1' if podfile_properties['ios.buildReactNativeFromSource'] != 'true' && podfile_properties['newArchEnabled'] != 'false'
+ENV['RCT_USE_PREBUILT_RNCORE'] ||= '1' if podfile_properties['ios.buildReactNativeFromSource'] != 'true' && podfile_properties['newArchEnabled'] != 'false'
+platform :ios, podfile_properties['ios.deploymentTarget'] || '15.1'
+
+prepare_react_native_project!
+
+target 'bbrntester' do
+  use_expo_modules!
+
+  if ENV['EXPO_USE_COMMUNITY_AUTOLINKING'] == '1'
+    config_command = ['node', '-e', "process.argv=['', '', 'config'];require('@react-native-community/cli').run()"];
+  else
+    config_command = [
+      'node',
+      '--no-warnings',
+      '--eval',
+      'require(\'expo/bin/autolinking\')',
+      'expo-modules-autolinking',
+      'react-native-config',
+      '--json',
+      '--platform',
+      'ios'
+    ]
+  end
+
+  config = use_native_modules!(config_command)
+
+  use_frameworks! :linkage => podfile_properties['ios.useFrameworks'].to_sym if podfile_properties['ios.useFrameworks']
+  use_frameworks! :linkage => ENV['USE_FRAMEWORKS'].to_sym if ENV['USE_FRAMEWORKS']
+
+  use_react_native!(
+    :path => config[:reactNativePath],
+    :hermes_enabled => podfile_properties['expo.jsEngine'] == nil || podfile_properties['expo.jsEngine'] == 'hermes',
+    # An absolute path to your application root.
+    :app_path => "#{Pod::Config.instance.installation_root}/..",
+    :privacy_file_aggregation_enabled => podfile_properties['apple.privacyManifestAggregationEnabled'] != 'false',
+  )
+
+  post_install do |installer|
+    react_native_post_install(
+      installer,
+      config[:reactNativePath],
+      :mac_catalyst_enabled => false,
+      :ccache_enabled => ccache_enabled?(podfile_properties),
+    )
+
+    # Force-load BBRN static XCFramework (same as wallet-mobile Podfile)
+    installer.aggregate_targets.each do |aggregate_target|
+      next unless aggregate_target.label == 'Pods-bbrntester'
+
+      bbrn_root = File.join(__dir__, '..', '..', 'aztec', 'bb-rn.js', 'native', 'Frameworks', 'BBRN.xcframework')
+
+      ensure_setting = lambda do |text, key, value|
+        if text =~ /^#{Regexp.escape(key)} = /
+          text.gsub(/^#{Regexp.escape(key)} = .*$/) do |line|
+            line.include?(value) ? line : "#{line} #{value}"
+          end
+        else
+          text << "\n#{key} = $(inherited) #{value}\n"
+        end
+      end
+
+      aggregate_target.xcconfigs.each do |config_name, _config_file|
+        config_path = aggregate_target.xcconfig_path(config_name)
+        next unless config_path && File.exist?(config_path)
+
+        contents = File.read(config_path)
+
+        # Simulator: force_load the simulator slice
+        sim_lib = File.join(bbrn_root, 'ios-simulator-arm64', 'libBBRNLib.a')
+        if File.exist?(sim_lib)
+          contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-force_load \"#{sim_lib}\"")
+          sim_headers = File.join(bbrn_root, 'ios-simulator-arm64', 'Headers')
+          if File.directory?(sim_headers)
+            contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
+              line.include?(sim_headers) ? line : "#{line} \"#{sim_headers}\""
+            end
+          end
+        end
+
+        # Device: force_load the device slice
+        dev_lib = File.join(bbrn_root, 'ios-arm64', 'libBBRNLib.a')
+        if File.exist?(dev_lib)
+          contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-force_load \"#{dev_lib}\"")
+          dev_headers = File.join(bbrn_root, 'ios-arm64', 'Headers')
+          if File.directory?(dev_headers)
+            contents = contents.gsub(/^HEADER_SEARCH_PATHS = .*$/) do |line|
+              line.include?(dev_headers) ? line : "#{line} \"#{dev_headers}\""
+            end
+          end
+        end
+
+        # Handle duplicate compiler-rt symbols from Rust
+        contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphonesimulator*]', "-Wl,-commons,use_dylibs")
+        contents = ensure_setting.call(contents, 'OTHER_LDFLAGS[sdk=iphoneos*]', "-Wl,-commons,use_dylibs")
+
+        File.write(config_path, contents)
+
+        # Remove auto-generated -l"BBRNLib" (we use force_load with absolute paths)
+        contents = File.read(config_path)
+        contents = contents.gsub(/-l"BBRNLib"\s*/, '')
+        File.write(config_path, contents)
+      end
+    end
+  end
+end

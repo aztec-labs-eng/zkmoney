@@ -205,6 +205,11 @@ packages/mobile/
 │   ├── src/
 │   └── ios/
 │
+├── bb-rn-tester/                         # bb-rn.js parity test app
+│   ├── scripts/                          # Node.js fixture generator (upstream WASM)
+│   ├── fixtures/                         # Generated JSON test vectors
+│   └── src/                              # RN app that runs tests via JSI
+│
 ├── docs/                                 # Documentation
 │   ├── QUICK_START.md
 │   ├── METRO_AND_POLYFILLS.md
@@ -274,6 +279,25 @@ See [METRO_AND_POLYFILLS.md](./docs/METRO_AND_POLYFILLS.md) for detailed documen
 | [STORE.md](./docs/STORE.md)                             | SQLite store implementation                |
 | [ACVM_RN.md](./docs/ACVM_RN.md)                         | ACVM JSI native module                     |
 | [NOIRC_ABI_RN.md](./docs/NOIRC_ABI_RN.md)               | Noir ABI JSI native module                 |
+
+---
+
+## Testing
+
+### bb-rn-tester (WASM vs JSI parity)
+
+A standalone React Native app that verifies all `bb-rn.js` native methods produce identical outputs
+to the upstream WASM `@aztec/bb.js`. Covers 40+ test vectors across pedersen, poseidon2, blake2s,
+AES, grumpkin, secp256k1, ECDSA, schnorr, and BN254 operations.
+
+```bash
+cd bb-rn-tester/scripts && npm install && npm run generate
+cd .. && npx expo run:ios --device
+# Tap "Run Tests"
+```
+
+> **This test suite must be run after every version bump.** It catches serialization mismatches,
+> API changes, and native implementation bugs between the WASM and JSI implementations.
 
 ---
 

@@ -22,7 +22,7 @@ export const BACKEND_URL =
 
 // Contract class IDs (for validation)
 export const EXPECTED_ESCROW_CLASS_ID =
-  "0x2e5b87d5bc6af8db9662bed0d0210d280e4a4166b486a200870e80eaf388a34a"
+  "0x19ed3710066b976a1d7ca2d555451fd320d836821387104d9d233b458722f5e8"
 export const EXPECTED_TOKEN_CLASS_ID =
   "0x0c718fe64a1ca57913f24656794e2fd3f9c0c70c513cb7dc861f64c52ced2b67"
 

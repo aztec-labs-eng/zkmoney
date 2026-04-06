@@ -31,7 +31,6 @@ diverge (or be stubbed) to avoid Node-only dependencies and RN bundler issues.
 | `log/libp2p_logger`  | Uses `pino.child()`                                 | Rewritten to use mobile SimpleLogger                          | No pino on mobile                                             |
 | `testing/*`          | Jest utilities with `pretty-format`, `util.inspect` | Stubbed out                                                   | Prevents bundler errors from Node dependencies                |
 | `proving-progress/*` | Does not exist upstream                             | **DEPRECATED here** — canonical copy moved to `packages/pxe/src/proving-progress/`. Foundation copy remains but should NOT be imported by UI. | UI should import from `@aztec/pxe/proving-progress` instead |
-| `bigint-buffer/*`    | Assumes `Buffer` from `buf.toString('hex')`         | Wraps input with `Buffer.from(buf)` before hex conversion     | Hermes/RN `subarray` returns `Uint8Array`, not `Buffer`       |
 
 ---
 
@@ -98,13 +97,6 @@ public async poseidon2Hash(input: Fieldable[]): Promise<Fr> {
 - `gcloud-logger-config.ts` - Stubbed (empty)
 - `libp2p_logger.ts` - Rewritten without pino `.child()`
 
-### bigint-buffer/
-
-- `index.ts` - `toBigIntBE()` and `toBigIntLE()` wrap input with `Buffer.from(buf)` before
-  calling `toString('hex')`. On Hermes, `Buffer.subarray()` can return a raw `Uint8Array` whose
-  `toString('hex')` produces `[object Uint8Array]` instead of hex, causing `BigInt()` to throw
-  `can't convert string to bigint`. This fix ensures PXE block stream sync works on mobile.
-
 ### testing/
 
 - `snapshot_serializer.ts` - Stubbed out
@@ -157,8 +149,6 @@ Added upstream deps:
 6. `proving-progress/index.ts` — **no longer needed in foundation**. The canonical singleton
    is in `packages/pxe/src/proving-progress/`. The foundation copy can be kept for backward
    compat but UI must import from `@aztec/pxe/proving-progress`.
-   - Copy back `bigint-buffer/index.ts` — `toBigIntBE`/`toBigIntLE` need `Buffer.from(buf)` wrap
-     to handle Hermes `Uint8Array` from `subarray()`
 7. Update `package.json`: add any new upstream subpath exports (e.g. `./iterator`),
    keep `./proving-progress`, skip `./crypto/sync` and `./log/server`
 8. Run `pnpm build` and fix compilation errors

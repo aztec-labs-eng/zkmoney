@@ -1,0 +1,14 @@
+{
+  "expo": {
+    "name": "bb-rn-tester",
+    "slug": "bb-rn-tester",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "bb-rn-tester",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "xyz.obsidion.bbrntester"
+    }
+  }
+}

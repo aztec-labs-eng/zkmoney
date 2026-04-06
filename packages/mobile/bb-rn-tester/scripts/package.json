@@ -1,0 +1,13 @@
+{
+  "name": "bb-rn-tester-fixtures",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "npx tsx generate-fixtures.ts"
+  },
+  "dependencies": {
+    "@aztec/bb.js": "4.1.0-rc.4",
+    "tsx": "^4.7.0"
+  }
+}
