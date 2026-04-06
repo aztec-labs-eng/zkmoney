@@ -100,10 +100,6 @@ export class ACVMRNSimulator implements CircuitSimulator {
 
     __protocolExecCount += 1
     __protocolExecTotalMs += durationMs || 0
-    // eslint-disable-next-line no-console
-    console.log(
-      `[Perf][WitnessGen] executeProtocolCircuit #${__protocolExecCount}: ${__protocolExecTotalMs}ms`,
-    )
 
     return {
       status: 0,
@@ -241,7 +237,6 @@ export class ACVMRNSimulator implements CircuitSimulator {
     // console.log(`[Perf][Native][${funcName}] Result deserialization: ${(t_deser_end - t_deser_start).toFixed(1)}ms`);
 
     const t_total = performance.now() - t0
-    console.log(`[Perf][Simulate][${funcName}] executeUserCircuit: ${t_total.toFixed(1)}ms`)
 
     return {
       partialWitness: partialWitnessMap,

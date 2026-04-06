@@ -314,8 +314,6 @@ export class ContractService {
    * and need to be immediately available to other services
    */
   public async setContractAddress(name: ContractName, address: AztecAddress): Promise<void> {
-    console.log(`Registering local contract "${name}" at address ${address.toString()}`)
-
     // Store in the contract address map
     await this.storage.setContractAddress(name, address)
   }
@@ -492,7 +490,6 @@ export class ContractService {
 
     // 2. Hardcoded artifacts (requires contract name)
     if (this.options.useHardcodedArtifact && resolvedName) {
-      console.log("using hardcoded artifact for contract", resolvedName)
       const artifact = await getHardcodedArtifact(resolvedName, this.options)
       if (artifact) return artifact
     }
@@ -641,7 +638,6 @@ export class ContractService {
    * Register a contract with PXE
    */
   public async registerContractWithName(contract: ContractName): Promise<void> {
-    console.log("registerContractWithName: ", contract)
     try {
       // Get contract address
       const contractAddress = await this.getContractAddress(contract)
@@ -669,11 +665,6 @@ export class ContractService {
           contractInstanceFromPXE.currentContractClassId,
         )
         if (artifact) {
-          console.log(
-            `Contract ${
-              contractName ?? contractAddress.toString().slice(0, 6) + "..."
-            } is already registered`,
-          )
           return
         }
       }

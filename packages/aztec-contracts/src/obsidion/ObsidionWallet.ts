@@ -210,10 +210,6 @@ export class ObsidionWallet extends BaseWallet {
     const gas = options?.gasSettings || (await this.getGasSettings())
 
     const paymentType = options?.fpcPaymentType ?? FPCPaymentType.SPONSOR_FPC
-    console.log(
-      `[Wallet] getDefaultSendOptions: paymentType=${paymentType}, hasFeeService=${!!this
-        .feeService}`,
-    )
 
     // Commented out for now as we wait for app attest working
     // 1. Try FeeService (SponsorZk → Quote fallback)

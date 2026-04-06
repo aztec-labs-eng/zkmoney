@@ -298,7 +298,6 @@ export class TransactionStore {
     tokenAddress?: string,
     paylink?: string,
   ) {
-    console.log(`${LOG_PREFIX} Creating email payment transaction:`, queueId)
     const queueItem = TransactionQueueManager.getInstance()
       .getQueue()
       .find((item) => item.id === queueId)
@@ -403,7 +402,6 @@ export class TransactionStore {
       }
 
       await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
-      console.log(`${LOG_PREFIX} ContractCall transaction ${txHash} updated to ${status}`)
 
       // Dispatch account update event to trigger UI refresh
       globalEventEmitter.emitAccountUpdated()

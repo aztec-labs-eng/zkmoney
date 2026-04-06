@@ -175,14 +175,9 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     // if testnet, push faucet assets to tokens (avoiding duplicates)
     if (await NetworkStorage.get().isProd()) {
-      console.log("[loadAssets] isProd=true, calling addFaucetAssetsOnTestnet...")
       tokensToLoad = await addFaucetAssetsOnTestnet(
         tokensToLoad,
         tokensToUpdateBalance !== undefined && tokensToUpdateBalance.length > 0,
-      )
-      console.log(
-        "[loadAssets] tokensToLoad after faucet expansion:",
-        tokensToLoad.map((t) => t.symbol),
       )
     }
 
@@ -192,14 +187,6 @@ export const useAsset = (options?: UseAssetOptions) => {
       return
     }
 
-    console.log(
-      "[loadAssets] fetching balances for:",
-      tokensToLoad.map((t) => t.symbol),
-      "skipLocal:",
-      skipLocal,
-      "onlyLocal:",
-      onlyLocal,
-    )
     if (skipLocal && !onlyLocal) {
       await getAssets(tokensToLoad, false, accountCompAddress, _tokenService)
     } else if (!skipLocal && onlyLocal) {
@@ -208,7 +195,6 @@ export const useAsset = (options?: UseAssetOptions) => {
       getAssets(tokensToLoad, !skipLocal, accountCompAddress, _tokenService)
       await getAssets(tokensToLoad, false, accountCompAddress, _tokenService)
     }
-    console.log("[loadAssets] getAssets completed")
 
     // if there is another call overriding current call, return w/o setting assetsLoading to false
     if (currentBypassLoadingCheckCounter < bypassLoadingCheckCounter) return

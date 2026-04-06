@@ -69,7 +69,6 @@ export class ClientFeeService {
           gasSettings,
         )
         if (method) {
-          console.log("[FeeService] Using SponsorZk payment method")
           return method
         }
         console.log("[FeeService] SponsorZk returned null, trying quote fallback")

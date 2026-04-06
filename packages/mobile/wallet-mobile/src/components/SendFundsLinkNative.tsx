@@ -30,11 +30,8 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
   const { createEmailPaylink, refundPayment, sendPaylinkEmail, paylinkService } = paylinkHook
   const { assets } = useAssetContext()
 
-  // Debug: log service initialization state
-  useEffect(() => {
-    console.log("[SendFundsLink] paylinkService:", paylinkService ? "initialized" : "null")
-    console.log("[SendFundsLink] assets:", assets?.length ?? 0, "tokens")
-  }, [paylinkService, assets])
+  // Re-render on service/asset changes
+  useEffect(() => {}, [paylinkService, assets])
 
   // Reset state when hidden
   useEffect(() => {
@@ -104,8 +101,6 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     }) => {
       const { amount, expirationDays, protectionEnabled, validationType, validationValue } =
         event.nativeEvent
-      console.log("[SendFundsLink] onSendTap:", { amount, expirationDays, protectionEnabled, validationType, validationValue })
-      console.log("[SendFundsLink] assets at tap time:", assets?.length ?? 0, assets?.map((a) => a.symbol))
       setLinkAmount(amount)
       setLinkStep("sending")
       setErrorMessage("")
@@ -133,9 +128,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           return
         }
 
-        console.log("[SendFundsLink] calling createEmailPaylink:", { amount, expirationDays, validationValue, usdcAddress: usdcAsset.address })
         const result = await createEmailPaylink(amount, expirationDays, validationValue, usdcAsset)
-        console.log("[SendFundsLink] createEmailPaylink result:", { success: result.success, hasLink: !!result.paymentLink, error: result.error })
 
         if (result.success && result.paymentLink) {
           setPaylinkUrl(result.paymentLink)
