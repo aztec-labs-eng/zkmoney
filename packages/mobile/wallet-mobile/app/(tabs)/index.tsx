@@ -50,7 +50,7 @@ import {
 } from "../../src/backend/appAttest/appAttestCircuit"
 import { generate } from "random-words"
 import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
-import { computeRegistrationMessageHash, signWithSecp256k1 } from "../../src/backend/ENSRegistrationService"
+import { computeRegistrationMessageHash, signWithSecp256k1 } from "@/utils/stealthAuth"
 
 // ─── Home with Account ───────────────────────────────────────────────────────
 
