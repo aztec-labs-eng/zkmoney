@@ -17,7 +17,7 @@ const QUOTE_BACKEND_URL = "https://54ac-80-87-23-82.ngrok-free.app"
 // The admin/operator address that receives token payments in the quote flow.
 // This is config.operator in the ObsidionFPC contract (derived from ADMIN_SECRET_KEY).
 const OPERATOR_ADDRESS = AztecAddress.fromString(
-  "0x24091538b6c3e57982dbb39fab0728dffee9338583889a5de55f07e8b61dc846",
+  "0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff",
 )
 
 export function FeeServiceProvider({ children }: { children: React.ReactNode }) {

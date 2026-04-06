@@ -145,8 +145,8 @@ pub contract ObsidionAccountAlpha {
             app_payload.execute_setup_call(context);
             app_payload.execute_calls_app_phase(context);
         } else {
-            app_payload.execute_calls(context);
             execute_after_setup(storage, with_authwit, intent_hashes);
+            app_payload.execute_calls(context);
         }
     }
 

@@ -208,6 +208,13 @@ struct NewPaymentContentView: View {
             )
 
             paymentMethodCard(
+                id: "claim-paylink",
+                systemIcon: "arrow.down.circle",
+                title: "Claim payment link",
+                description: "Paste a link to claim funds"
+            )
+
+            paymentMethodCard(
                 id: "pay-to-email",
                 systemIcon: "envelope",
                 title: "Pay to email",

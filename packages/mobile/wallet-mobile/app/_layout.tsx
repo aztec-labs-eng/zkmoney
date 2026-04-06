@@ -34,6 +34,7 @@ import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
 import { EnrollmentProgressToast } from "../src/components/ui/EnrollmentProgressToast"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
+AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK)
 
 const useWindowDimensions = () => ({ width: 375, height: 812 })

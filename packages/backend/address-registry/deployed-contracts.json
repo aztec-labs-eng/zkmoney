@@ -802,7 +802,7 @@
       "address": {
         "testnet": "0x1c159e671f74b6b6ddeddf8450791d100f33a67b032d3fd81da0d247db13bc7c",
         "mainnet": "",
-        "sandbox": "0x20145293e430bcec5bbf3bf2d9032d395acb00135d853c63a6984734742fe3f0"
+        "sandbox": "0x2158e61e77e686c3a1990ab81dec39588b794b3d1ac06c61286dc8839f15c853"
       },
       "artifactHash": "0x136baa75c4796d2197128d0c37d28b70ceb43458d701fdb7715e8525313adc00"
     },
@@ -810,7 +810,7 @@
       "address": {
         "testnet": "0x25b59b1ffc6a3152b79359093e368fc781a771ca4273e82082aa048af8e9145e",
         "mainnet": "",
-        "sandbox": "0x27e62896ff1cb7803dfe97c97acc9cba3455f6bdb2f0ddbbc8e57b89ad604a96"
+        "sandbox": "0x2fe130c4727bbe68bc3ad0a1bf22ce0b0ebb6e2ad2f30f32ccd304fc7eb9f3c3"
       },
       "artifactHash": "0x07f1a8ff797d8ff9dd21fa51bfd21ca33702284e44c3c371edc96be3d541bc2f"
     }

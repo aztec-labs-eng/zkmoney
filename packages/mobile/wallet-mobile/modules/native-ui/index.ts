@@ -166,6 +166,24 @@ export interface NativeSendFundsLinkViewProps extends ViewProps {
   onDone?: () => void
 }
 
+// ─── NativeClaimPaylinkView ──────────────────────────────────────────────────
+
+export interface NativeClaimPaylinkViewProps extends ViewProps {
+  visible: boolean
+  step: "input" | "claiming" | "success" | "error"
+  parsedAmount: string
+  parsedType: string
+  provingStage: string
+  provingElapsed: number
+  errorMessage: string
+  onBack?: () => void
+  onUrlPasted?: (event: { nativeEvent: { url: string } }) => void
+  onClaimWithApple?: () => void
+  onClaimWithGoogle?: () => void
+  onDone?: () => void
+  onRetry?: () => void
+}
+
 // ─── NativeActivityView ─────────────────────────────────────────────────────
 
 export interface NativeActivityViewProps extends ViewProps {
@@ -214,6 +232,9 @@ function resolveViews() {
       sendFundsLink: requireNativeViewManager<NativeSendFundsLinkViewProps>(
         "NativeSendFundsLink",
       ) as React.ComponentType<NativeSendFundsLinkViewProps>,
+      claimPaylink: requireNativeViewManager<NativeClaimPaylinkViewProps>(
+        "NativeClaimPaylink",
+      ) as React.ComponentType<NativeClaimPaylinkViewProps>,
     }
   }
   return {
@@ -228,6 +249,7 @@ function resolveViews() {
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
     profile: Fallback as React.ComponentType<NativeProfileViewProps>,
     sendFundsLink: Fallback as React.ComponentType<NativeSendFundsLinkViewProps>,
+    claimPaylink: Fallback as React.ComponentType<NativeClaimPaylinkViewProps>,
   }
 }
 
@@ -244,3 +266,4 @@ export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding
 export const NativeProfileView = views.profile
 export const NativeSendFundsLinkView = views.sendFundsLink
+export const NativeClaimPaylinkView = views.claimPaylink

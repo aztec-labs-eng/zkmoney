@@ -13,6 +13,7 @@
       "NativeContactPaymentHistoryModule",
       "NativeProfileModule",
       "NativeSendFundsLinkModule",
+      "NativeClaimPaylinkModule",
       "AppAttestModule"
     ]
   }

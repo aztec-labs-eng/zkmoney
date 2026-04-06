@@ -37,6 +37,7 @@ import {
   type CardData,
 } from "../../modules/native-ui"
 import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
+import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useEnrollment } from "../../src/contexts/EnrollmentContext"
 import {
@@ -220,6 +221,7 @@ function HomeWithAccount() {
   const [contactHistoryVisible, setContactHistoryVisibleRaw] = useState(false)
   const [sendContactVisible, setSendContactVisibleRaw] = useState(false)
   const [sendLinkVisible, setSendLinkVisibleRaw] = useState(false)
+  const [claimPaylinkVisible, setClaimPaylinkVisibleRaw] = useState(false)
 
   const setNewPaymentVisible = useCallback(
     (visible: boolean) => {
@@ -249,6 +251,14 @@ function HomeWithAccount() {
   const setSendLinkVisible = useCallback(
     (visible: boolean) => {
       setSendLinkVisibleRaw(visible)
+      setTabBarHidden(visible)
+    },
+    [setTabBarHidden],
+  )
+
+  const setClaimPaylinkVisible = useCallback(
+    (visible: boolean) => {
+      setClaimPaylinkVisibleRaw(visible)
       setTabBarHidden(visible)
     },
     [setTabBarHidden],
@@ -597,6 +607,8 @@ function HomeWithAccount() {
         onPaymentMethodTap={(event) => {
           if (event.nativeEvent.id === "payment-link") {
             setSendLinkVisible(true)
+          } else if (event.nativeEvent.id === "claim-paylink") {
+            setClaimPaylinkVisible(true)
           }
         }}
         onDepositTap={() => {}}
@@ -638,6 +650,12 @@ function HomeWithAccount() {
         visible={sendLinkVisible}
         onBack={() => setSendLinkVisible(false)}
         onDone={() => setSendLinkVisible(false)}
+      />
+
+      <ClaimPaylinkNative
+        visible={claimPaylinkVisible}
+        onBack={() => setClaimPaylinkVisible(false)}
+        onDone={() => setClaimPaylinkVisible(false)}
       />
     </View>
   )

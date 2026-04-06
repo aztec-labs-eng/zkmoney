@@ -146,10 +146,13 @@ pub contract ObsidionAccountAlphaTest {
         debug_log_format("[ALPHA_EXEC_CALLS] after_setup={0} with_authwit={1}", [after_setup as Field, with_authwit as Field]);
 
         if after_setup {
+
+            execute_after_setup(storage, with_authwit, intent_hashes);
+
             debug_log_format("[ALPHA_EXEC_CALLS] path: after_setup=true -> setup_call, then after_setup, then app_phase", []);
             app_payload.execute_setup_call(context);
             debug_log_format("[ALPHA_EXEC_CALLS] setup_call done, now execute_after_setup", []);
-            execute_after_setup(storage, with_authwit, intent_hashes);
+        
             debug_log_format("[ALPHA_EXEC_CALLS] after_setup done, now execute_calls_app_phase", []);
             app_payload.execute_calls_app_phase(context);
             debug_log_format("[ALPHA_EXEC_CALLS] app_phase done", []);

@@ -18,6 +18,7 @@ export const USE_LOCAL_ARTIFACT_FOR_TOKEN =
 
 // Bridge EXPO_PUBLIC_ env vars to non-prefixed names for SDK consumption
 export const GOOGLE_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_CLIENT_ID ?? ""
+export const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? ""
 export const EMAIL_REGISTRY_URL = process.env.EXPO_PUBLIC_EMAIL_REGISTRY_URL ?? ""
 export const PAYLINK_STORAGE_URL = process.env.EXPO_PUBLIC_PAYLINK_STORAGE_URL ?? ""
 export const ADDRESS_REGISTRY_URL = process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? ""
