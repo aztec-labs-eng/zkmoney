@@ -37,7 +37,25 @@ import {
   TX_POLL_INTERVAL_MS,
 } from "../wallet/config"
 import { DepositAddressService } from "../backend/DepositAddressService"
+import {
+  asyncStorageAdapter,
+  DepositStore,
+  DepositTrackingService,
+  type DepositPhase,
+  type DepositRecord,
+} from "../backend"
 import { ENS_GATEWAY_URL } from "../config"
+import { WALLETS } from "../wallet/wallets"
+
+// Lazily-instantiated singletons. We initialize them at import time so the
+// store/tracker exist before WalletConnectProvider mounts — that way the
+// activity tab can read existing deposits even if the user hasn't opened
+// the deposit flow yet this session.
+const depositStore = DepositStore.get(asyncStorageAdapter)
+const depositTracker = DepositTrackingService.get(depositStore, ENS_GATEWAY_URL)
+// Resume polling for any non-terminal deposits left over from a previous
+// app session (e.g. user killed the app while a sweep was in flight).
+void depositTracker.resumeAll()
 
 // ---------------------------------------------------------------------------
 // State
@@ -58,6 +76,14 @@ interface WalletConnectState {
   txHash: Hash | null
   txStatus: "idle" | "awaiting_signature" | "pending" | "confirmed" | "failed"
   txError: string | null
+  /**
+   * Stealth bridge progress beyond the L1 tx confirmation. Stays null until
+   * we hand off to DepositTrackingService, then advances detecting → sweeping
+   * → claiming → done/failed.
+   */
+  bridgePhase: DepositPhase | null
+  /** Decimal amount the user is currently depositing — needed to record the deposit after L1 confirms. */
+  pendingDepositAmount: string | null
 }
 
 const initialState: WalletConnectState = {
@@ -71,6 +97,8 @@ const initialState: WalletConnectState = {
   txHash: null,
   txStatus: "idle",
   txError: null,
+  bridgePhase: null,
+  pendingDepositAmount: null,
 }
 
 // ---------------------------------------------------------------------------
@@ -85,10 +113,11 @@ type Action =
   | { type: "SET_BALANCE"; balance: string }
   | { type: "SET_BALANCE_ERROR" }
   | { type: "SET_DEPOSIT_ADDRESS"; deposit: DepositAddress }
-  | { type: "SET_TX_AWAITING_SIGNATURE" }
+  | { type: "SET_TX_AWAITING_SIGNATURE"; amount: string }
   | { type: "SET_TX_PENDING"; hash: Hash }
   | { type: "SET_TX_CONFIRMED" }
   | { type: "SET_TX_FAILED"; error: string }
+  | { type: "SET_BRIDGE_PHASE"; phase: DepositPhase }
   | { type: "RESET_TX" }
 
 function reducer(state: WalletConnectState, action: Action): WalletConnectState {
@@ -118,15 +147,30 @@ function reducer(state: WalletConnectState, action: Action): WalletConnectState 
     case "SET_DEPOSIT_ADDRESS":
       return { ...state, depositAddress: action.deposit }
     case "SET_TX_AWAITING_SIGNATURE":
-      return { ...state, txStatus: "awaiting_signature", txError: null }
+      return {
+        ...state,
+        txStatus: "awaiting_signature",
+        txError: null,
+        pendingDepositAmount: action.amount,
+        bridgePhase: null,
+      }
     case "SET_TX_PENDING":
       return { ...state, txStatus: "pending", txHash: action.hash }
     case "SET_TX_CONFIRMED":
-      return { ...state, txStatus: "confirmed" }
+      return { ...state, txStatus: "confirmed", bridgePhase: "detecting" }
     case "SET_TX_FAILED":
       return { ...state, txStatus: "failed", txError: action.error }
+    case "SET_BRIDGE_PHASE":
+      return { ...state, bridgePhase: action.phase }
     case "RESET_TX":
-      return { ...state, txHash: null, txStatus: "idle", txError: null }
+      return {
+        ...state,
+        txHash: null,
+        txStatus: "idle",
+        txError: null,
+        bridgePhase: null,
+        pendingDepositAmount: null,
+      }
     default:
       return state
   }
@@ -335,7 +379,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
       if (!walletProvider) throw new Error("Wallet not connected")
       if (!state.depositAddress) throw new Error("No deposit address generated")
 
-      dispatch({ type: "SET_TX_AWAITING_SIGNATURE" })
+      dispatch({ type: "SET_TX_AWAITING_SIGNATURE", amount })
 
       try {
         // Ensure the wallet is on the target chain before sending
@@ -415,6 +459,40 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         const hash = await txPromise
 
         dispatch({ type: "SET_TX_PENDING", hash })
+
+        // Persist an l1_pending record immediately so the deposit shows up in
+        // the Activity tab even if the user closes the WalletHistory screen
+        // before the receipt confirms. The bridge tracker will upgrade the
+        // phase as the deposit progresses.
+        if (state.depositAddress) {
+          console.log("[WalletConnect] Persisting l1_pending deposit record:", {
+            depositAddress: state.depositAddress.address,
+            l1TxHash: hash,
+            amount,
+          })
+          try {
+            const walletImageUrl = state.connectedWalletId
+              ? WALLETS.find((w) => w.id === state.connectedWalletId)?.image_url
+              : undefined
+            await depositStore.upsert(
+              state.depositAddress.address,
+              { phase: "l1_pending" },
+              {
+                l1TxHash: hash,
+                l1ChainId: TARGET_CHAIN.id,
+                amount,
+                tokenSymbol: "USDC",
+                startTime: Date.now(),
+                walletName: state.connectedWalletName ?? undefined,
+                walletAddress: state.connectedAddress ?? undefined,
+                walletImageUrl,
+              },
+            )
+          } catch (err) {
+            console.warn("[WalletConnect] Failed to persist l1_pending record:", err)
+          }
+        }
+
         return hash
       } catch (err: any) {
         const message = err?.message ?? "Transaction failed"
@@ -433,6 +511,8 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
     (hash: Hash) => {
       let cancelled = false
 
+      console.log("[WalletConnect] watchTransaction starting for", hash)
+
       ;(async () => {
         try {
           const receipt = await publicClient.waitForTransactionReceipt({
@@ -441,16 +521,49 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
             pollingInterval: TX_POLL_INTERVAL_MS,
           })
 
-          if (!cancelled) {
-            if (receipt.status === "success") {
-              dispatch({ type: "SET_TX_CONFIRMED" })
-            } else {
-              dispatch({ type: "SET_TX_FAILED", error: "Transaction reverted" })
-            }
+          if (cancelled) return
+
+          if (receipt.status !== "success") {
+            console.warn("[WalletConnect] L1 tx reverted:", hash)
+            dispatch({ type: "SET_TX_FAILED", error: "Transaction reverted" })
             fetchBalance()
+            return
           }
+
+          console.log("[WalletConnect] L1 tx confirmed:", hash)
+          dispatch({ type: "SET_TX_CONFIRMED" })
+          fetchBalance()
+
+          // Look up the deposit record by L1 hash. This is more robust than
+          // capturing state.depositAddress/pendingDepositAmount at watch start
+          // — those get cleared on RESET_TX or if the user starts a new
+          // deposit flow before the receipt confirms.
+          await depositStore.load()
+          const record = depositStore
+            .list()
+            .find((r) => r.l1TxHash.toLowerCase() === hash.toLowerCase())
+
+          if (!record) {
+            console.warn(
+              "[WalletConnect] No DepositRecord found for L1 hash, cannot start tracker:",
+              hash,
+            )
+            return
+          }
+
+          console.log(
+            "[WalletConnect] Handing off to depositTracker:",
+            record.depositAddress,
+          )
+          void depositTracker.track(record.depositAddress, {
+            l1TxHash: record.l1TxHash,
+            l1ChainId: record.l1ChainId,
+            amount: record.amount,
+            tokenSymbol: record.tokenSymbol,
+          })
         } catch (err: any) {
           if (!cancelled) {
+            console.warn("[WalletConnect] Receipt polling failed:", err)
             dispatch({ type: "SET_TX_FAILED", error: err?.message ?? "Polling failed" })
             fetchBalance()
           }
@@ -463,6 +576,57 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
     },
     [publicClient, fetchBalance],
   )
+
+  // Mirror DepositStore phase changes for the active deposit into reducer state
+  // so the SwiftUI confirmation view can render bridge progress reactively.
+  useEffect(() => {
+    const activeAddress = state.depositAddress?.address?.toLowerCase()
+    if (!activeAddress) return
+
+    const handleUpdated = (record: DepositRecord) => {
+      if (record.depositAddress.toLowerCase() !== activeAddress) return
+      dispatch({ type: "SET_BRIDGE_PHASE", phase: record.phase })
+    }
+
+    const unsubscribe = depositStore.onUpdated(handleUpdated)
+    return unsubscribe
+  }, [state.depositAddress])
+
+  // Auto-watch the L1 receipt whenever there's a pending tx hash. This runs at
+  // the context level (not bound to any screen) so the watcher survives the
+  // user closing the WalletHistory dialog mid-deposit.
+  useEffect(() => {
+    if (state.txStatus !== "pending" || !state.txHash) return
+    console.log("[WalletConnect] Starting receipt watcher for", state.txHash)
+    const cleanup = watchTransaction(state.txHash)
+    return cleanup
+  }, [state.txStatus, state.txHash, watchTransaction])
+
+  // On context mount, find any persisted l1_pending deposits and start
+  // watching their L1 receipts. This handles the case where the user closed
+  // the dialog (or killed the app) before the L1 confirmation arrived. Once
+  // the receipt confirms, watchTransaction calls depositTracker.track() which
+  // bumps the phase to "detecting" and starts gateway polling.
+  useEffect(() => {
+    let cleanups: Array<() => void> = []
+    let cancelled = false
+    void (async () => {
+      await depositStore.load()
+      if (cancelled) return
+      const l1Pending = depositStore.list().filter((r) => r.phase === "l1_pending")
+      if (l1Pending.length === 0) return
+      console.log(
+        `[WalletConnect] Resuming L1 receipt watch for ${l1Pending.length} l1_pending deposit(s)`,
+      )
+      for (const record of l1Pending) {
+        cleanups.push(watchTransaction(record.l1TxHash))
+      }
+    })()
+    return () => {
+      cancelled = true
+      for (const cleanup of cleanups) cleanup()
+    }
+  }, [watchTransaction])
 
   const resetTransaction = useCallback(() => {
     dispatch({ type: "RESET_TX" })
