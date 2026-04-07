@@ -37,20 +37,26 @@ import {
   NativeProfileView,
   NativeConnectWalletView,
   NativeWalletDetailView,
-  NativeDepositConfirmationView,
+  NativeWalletHistoryView,
   type CardData,
   type WalletItemData,
+  type WalletHistoryTransaction,
 } from "../../modules/native-ui"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { WALLETS } from "../../src/wallet/wallets"
+import {
+  asyncStorageAdapter,
+  DepositStore,
+  type DepositRecord,
+} from "../../src/backend"
 import { useEnrollment } from "../../src/contexts/EnrollmentContext"
 import {
   getAppAttestCircuitManifest,
   getAppAttestVkBase64,
 } from "../../src/backend/appAttest/appAttestCircuit"
 import { generate } from "random-words"
-import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
+import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge/stealth"
 import { computeRegistrationMessageHash, signWithSecp256k1 } from "@/utils/stealthAuth"
 import assert from "assert"
 
@@ -71,7 +77,12 @@ function HomeWithAccount() {
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { transactions, refresh: refreshTransactions } = useTransactions(obsidionAccount)
-  const { setSheetVisible, setTabBarHidden, setDepositFlowStartHandler } = useBottomSheet()
+  const {
+    setSheetVisible,
+    setTabBarHidden,
+    setDepositFlowStartHandler,
+    setWalletHistoryOpenHandler,
+  } = useBottomSheet()
   const {
     enroll: enrollSponsorZk,
     isEnrolled,
@@ -209,9 +220,33 @@ function HomeWithAccount() {
 
   // Deposit flow state
   const [depositFlowVisible, setDepositFlowVisibleRaw] = useState(false)
-  const [depositStep, setDepositStep] = useState<"connect" | "detail" | "confirmation">("connect")
+  const [depositStep, setDepositStep] = useState<"connect" | "detail" | "history">("connect")
   const [depositAmount, setDepositAmount] = useState("")
   const [depositTxHash, setDepositTxHash] = useState<string | null>(null)
+  const [depositTimestamp, setDepositTimestamp] = useState<number | null>(null)
+  /** When non-null, WalletHistory renders a historical deposit from DepositStore
+   *  rather than the active deposit state. */
+  const [viewingDepositAddress, setViewingDepositAddress] = useState<string | null>(null)
+  /** Snapshot of all DepositStore records, kept in sync via subscription so
+   *  the WalletHistory screen re-renders as the bridge phase advances. */
+  const [storeRecords, setStoreRecords] = useState<DepositRecord[]>(() =>
+    DepositStore.get(asyncStorageAdapter).list(),
+  )
+
+  useEffect(() => {
+    const store = DepositStore.get(asyncStorageAdapter)
+    let cancelled = false
+    void store.load().then(() => {
+      if (!cancelled) setStoreRecords(store.list())
+    })
+    const unsubscribe = store.onListChanged((records) => {
+      if (!cancelled) setStoreRecords(records)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
 
   const setDepositFlowVisible = useCallback(
     (visible: boolean) => {
@@ -227,10 +262,22 @@ function HomeWithAccount() {
       setDepositStep("connect")
       setDepositAmount("")
       setDepositTxHash(null)
+      setDepositTimestamp(null)
+      setViewingDepositAddress(null)
       walletConnect.resetTransaction()
       setDepositFlowVisible(true)
     })
   }, [setDepositFlowStartHandler, setDepositFlowVisible, walletConnect])
+
+  // Register the WalletHistory open handler so other tabs (Activity) can ask
+  // us to re-open the lifecycle screen for a specific historical deposit.
+  useEffect(() => {
+    setWalletHistoryOpenHandler((depositAddress) => {
+      setViewingDepositAddress(depositAddress)
+      setDepositStep("history")
+      setDepositFlowVisible(true)
+    })
+  }, [setWalletHistoryOpenHandler, setDepositFlowVisible])
 
   // Auto-navigate to wallet detail when connection status changes to "connected"
   // Only triggers on the transition — not when already connected and navigating back
@@ -267,13 +314,8 @@ function HomeWithAccount() {
     userTag,
   ])
 
-  // Watch transaction when in confirmation step
-  useEffect(() => {
-    if (depositStep === "confirmation" && depositTxHash) {
-      const cleanup = walletConnect.watchTransaction(depositTxHash as `0x${string}`)
-      return cleanup
-    }
-  }, [depositStep, depositTxHash, walletConnect])
+  // The L1 receipt watcher now lives at the WalletConnectContext level so it
+  // survives the user closing the WalletHistory dialog mid-deposit.
 
   // Prepare wallet list data for the connect screen
   const walletsForUI: WalletItemData[] = useMemo(
@@ -322,11 +364,17 @@ function HomeWithAccount() {
 
   const handleDepositAddFunds = useCallback(
     async (event: { nativeEvent: { amount: string } }) => {
+      // Capture the amount synchronously — the synthetic event is recycled
+      // after the handler returns, so reading event.nativeEvent.amount after
+      // the await would throw "this synthetic event has been nullified".
+      const amount = event.nativeEvent.amount
       try {
-        const hash = await walletConnect.sendDeposit(event.nativeEvent.amount)
-        setDepositAmount(event.nativeEvent.amount)
+        const hash = await walletConnect.sendDeposit(amount)
+        setDepositAmount(amount)
         setDepositTxHash(hash)
-        setDepositStep("confirmation")
+        setDepositTimestamp(Date.now())
+        setViewingDepositAddress(null) // active mode
+        setDepositStep("history")
       } catch (err: any) {
         const message = err?.shortMessage ?? err?.message ?? "Transaction failed"
         Alert.alert("Transaction Error", message)
@@ -335,35 +383,118 @@ function HomeWithAccount() {
     [walletConnect],
   )
 
-  const handleDepositDone = useCallback(() => {
-    setDepositFlowVisible(false)
-    setDepositStep("connect")
-    setDepositAmount("")
-    setDepositTxHash(null)
-    walletConnect.resetTransaction()
-  }, [setDepositFlowVisible, walletConnect])
-
   const handleDepositAgain = useCallback(() => {
     walletConnect.resetTransaction()
     setDepositTxHash(null)
     setDepositAmount("")
+    setDepositTimestamp(null)
+    setViewingDepositAddress(null)
     setDepositStep("detail")
   }, [walletConnect])
 
   const handleDepositBack = useCallback(() => {
-    if (depositStep === "confirmation") {
-      setDepositStep("detail")
-    } else {
-      // From detail or connect — close the entire deposit flow
-      setDepositFlowVisible(false)
-      setDepositStep("connect")
-    }
-  }, [depositStep, setDepositFlowVisible])
+    setDepositFlowVisible(false)
+    setDepositStep("connect")
+    setViewingDepositAddress(null)
+  }, [setDepositFlowVisible])
 
   const truncateAddress = (addr: string): string => {
     if (addr.length <= 10) return addr
     return `${addr.slice(0, 4)}...${addr.slice(-4)}`
   }
+
+  // Build the wallet history transaction list. v1 only contains the in-flight
+  // deposit; persisted history is a follow-up.
+  const walletHistoryTransactions: WalletHistoryTransaction[] = useMemo(() => {
+    if (!depositAmount || depositTimestamp === null) return []
+    const date = new Date(depositTimestamp)
+    const dateLabel = date.toLocaleDateString(undefined, { day: "2-digit", month: "long" })
+    const timeLabel = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })
+    return [
+      {
+        id: depositTxHash ?? `pending-${depositTimestamp}`,
+        type: "deposit" as const,
+        amount: `$${depositAmount}`,
+        timeLabel,
+        dateLabel,
+        status: walletConnect.txStatus,
+        errorMessage: walletConnect.txError ?? undefined,
+        bridgePhase: walletConnect.bridgePhase ?? "",
+      },
+    ]
+  }, [
+    depositAmount,
+    depositTimestamp,
+    depositTxHash,
+    walletConnect.txStatus,
+    walletConnect.txError,
+    walletConnect.bridgePhase,
+  ])
+
+  /**
+   * Props for `<NativeWalletHistoryView>`. Two modes:
+   *  - Historical: when `viewingDepositAddress` is set, render data from
+   *    DepositStore so we can re-open the lifecycle for any past deposit.
+   *  - Active: fall back to current connection state + the in-flight deposit.
+   */
+  const walletHistoryProps = useMemo(() => {
+    if (viewingDepositAddress) {
+      const record = storeRecords.find(
+        (r) => r.depositAddress.toLowerCase() === viewingDepositAddress.toLowerCase(),
+      )
+      if (record) {
+        const date = new Date(record.startTime)
+        const dateLabel = date.toLocaleDateString(undefined, {
+          day: "2-digit",
+          month: "long",
+        })
+        const timeLabel = date.toLocaleTimeString(undefined, {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        })
+        const status =
+          record.phase === "failed"
+            ? "failed"
+            : record.phase === "done"
+              ? "confirmed"
+              : "pending"
+        const bridgePhase = record.phase === "l1_pending" ? "" : record.phase
+        const tx: WalletHistoryTransaction = {
+          id: record.depositAddress,
+          type: "deposit",
+          amount: `$${record.amount}`,
+          timeLabel,
+          dateLabel,
+          status,
+          errorMessage: record.error,
+          bridgePhase,
+        }
+        return {
+          walletName: record.walletName ?? "Wallet",
+          walletAddress: record.walletAddress
+            ? truncateAddress(record.walletAddress)
+            : "",
+          walletImageUrl: record.walletImageUrl,
+          transactions: [tx],
+        }
+      }
+    }
+    // Active mode
+    return {
+      walletName: walletConnect.connectedWalletName ?? "Wallet",
+      walletAddress: truncateAddress(walletConnect.connectedAddress ?? ""),
+      walletImageUrl: WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
+      transactions: walletHistoryTransactions,
+    }
+  }, [
+    viewingDepositAddress,
+    storeRecords,
+    walletConnect.connectedWalletName,
+    walletConnect.connectedAddress,
+    walletConnect.connectedWalletId,
+    walletHistoryTransactions,
+  ])
 
   const setNewPaymentVisible = useCallback(
     (visible: boolean) => {
@@ -656,7 +787,11 @@ function HomeWithAccount() {
         setSendStep("failed")
       }
     } catch (error) {
-      console.error("Send transaction error:", JSON.stringify(error, null, 2))
+      console.error(
+        "Send transaction error:",
+        error instanceof Error ? error.message : error,
+        error instanceof Error ? error.stack : undefined,
+      )
       provingProgress.emitReset()
       if (queueId) {
         transactionService.completeTransaction(
@@ -804,19 +939,16 @@ function HomeWithAccount() {
         onBack={handleDepositBack}
       />
 
-      <NativeDepositConfirmationView
+      <NativeWalletHistoryView
         style={StyleSheet.absoluteFill}
-        pointerEvents={depositFlowVisible && depositStep === "confirmation" ? "auto" : "none"}
-        visible={depositFlowVisible && depositStep === "confirmation"}
-        walletName={walletConnect.connectedWalletName ?? "Wallet"}
-        walletAddress={truncateAddress(walletConnect.connectedAddress ?? "")}
-        walletImageUrl={WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url}
-        amount={depositAmount}
-        currency="USDC"
-        txStatus={walletConnect.txStatus}
-        txError={walletConnect.txError ?? undefined}
+        pointerEvents={depositFlowVisible && depositStep === "history" ? "auto" : "none"}
+        visible={depositFlowVisible && depositStep === "history"}
+        walletName={walletHistoryProps.walletName}
+        walletAddress={walletHistoryProps.walletAddress}
+        walletImageUrl={walletHistoryProps.walletImageUrl}
+        transactions={walletHistoryProps.transactions}
         onDepositAgainTap={handleDepositAgain}
-        onDoneTap={handleDepositDone}
+        onWithdrawTap={() => {}}
         onBack={handleDepositBack}
       />
     </View>

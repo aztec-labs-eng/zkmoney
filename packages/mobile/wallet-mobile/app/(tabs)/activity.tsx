@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from "react"
+import React, { useCallback, useEffect, useMemo, useState } from "react"
 import { StyleSheet } from "react-native"
 import { useNavigation } from "expo-router"
 import {
@@ -10,6 +10,12 @@ import {
 } from "@obsidion/front-core"
 import { NativeActivityView } from "../../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
+import {
+  asyncStorageAdapter,
+  DepositStore,
+  type DepositRecord,
+} from "../../src/backend"
+import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 
 interface NativeTransaction {
   id: string
@@ -63,26 +69,96 @@ function transformTransactions(transactions: Transaction[]): NativeTransaction[]
     })
 }
 
+/**
+ * Map a DepositRecord onto the activity-tab transaction shape. Bridge phases
+ * collapse to the three statuses the SwiftUI badge understands:
+ *   - "pending": detecting | sweeping | claiming
+ *   - "failed":  failed
+ *   - (success): done
+ *
+ * The amount is parsed to a Number — DepositRecord stores it as a decimal
+ * string ("12.5") so this is safe for display purposes.
+ */
+function transformDeposits(deposits: DepositRecord[]): NativeTransaction[] {
+  return deposits.map((d) => {
+    const status =
+      d.phase === "failed" ? "failed" : d.phase === "done" ? "confirmed" : "pending"
+    const amountNumber = Number(d.amount)
+    return {
+      id: d.depositAddress,
+      type: "deposit",
+      label: "Stealth deposit",
+      amount: Number.isFinite(amountNumber) ? amountNumber : 0,
+      symbol: d.tokenSymbol,
+      price: 1, // No price feed for deposits — fiat row will read $X.XX of nominal
+      timestamp: d.startTime,
+      status,
+    }
+  })
+}
+
+// DepositStore singleton — same instance is used by WalletConnectContext.
+// We instantiate it here too in case the user opens the activity tab before
+// the deposit flow has been entered this session.
+const depositStore = DepositStore.get(asyncStorageAdapter)
+
 export default function ActivityTab() {
   const { obsidionAccount } = useAccountContext()
   const { transactions } = useTransactions(obsidionAccount)
   const navigation = useNavigation()
+  const { onWalletHistoryOpen } = useBottomSheet()
+
+  const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
+
+  // Subscribe to deposit store changes so the list updates as the bridge
+  // tracker advances each deposit through its phases.
+  useEffect(() => {
+    let cancelled = false
+    void depositStore.load().then(() => {
+      if (!cancelled) setDeposits(depositStore.list())
+    })
+    const unsubscribe = depositStore.onListChanged((records) => {
+      if (!cancelled) setDeposits(records)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
 
   const nativeTransactions = useMemo(
-    () => JSON.stringify(transformTransactions(transactions)),
-    [transactions],
+    () =>
+      JSON.stringify([...transformTransactions(transactions), ...transformDeposits(deposits)]),
+    [transactions, deposits],
   )
 
   const handleBack = useCallback(() => {
     navigation.navigate("index" as never)
   }, [navigation])
 
+  const handleTransactionTap = useCallback(
+    (event: { nativeEvent: { id: string } }) => {
+      const id = event.nativeEvent.id
+      // Only deposit rows have an address-shaped id matching a DepositRecord;
+      // L2 transactions are tx hashes / queue ids and are not tappable yet.
+      const isDeposit = deposits.some(
+        (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
+      )
+      if (!isDeposit) return
+      navigation.navigate("index" as never)
+      // Defer the modal open until after the tab-switch animation so the
+      // WalletHistory overlay appears on top of the home tab content.
+      requestAnimationFrame(() => onWalletHistoryOpen(id))
+    },
+    [deposits, navigation, onWalletHistoryOpen],
+  )
+
   return (
     <NativeActivityView
       style={StyleSheet.absoluteFill}
       transactions={nativeTransactions}
       onBack={handleBack}
-      onTransactionTap={() => {}}
+      onTransactionTap={handleTransactionTap}
     />
   )
 }

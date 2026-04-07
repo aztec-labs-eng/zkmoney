@@ -1,13 +1,13 @@
 import ExpoModulesCore
 
-public class NativeDepositConfirmationModule: Module {
+public class NativeWalletHistoryModule: Module {
     public func definition() -> ModuleDefinition {
-        Name("NativeDepositConfirmation")
+        Name("NativeWalletHistory")
 
-        View(NativeDepositConfirmationExpoView.self) {
+        View(NativeWalletHistoryExpoView.self) {
             Events(
                 "onDepositAgainTap",
-                "onDoneTap",
+                "onWithdrawTap",
                 "onBack"
             )
 
@@ -35,27 +35,10 @@ public class NativeDepositConfirmationModule: Module {
                 }
             }
 
-            Prop("amount") { (view, amount: String?) in
+            Prop("transactions") { (view, transactions: [[String: Any]]?) in
+                let parsed = (transactions ?? []).compactMap(walletHistoryTxFromDict)
                 DispatchQueue.main.async {
-                    view.viewModel.amount = amount ?? "0"
-                }
-            }
-
-            Prop("currency") { (view, currency: String?) in
-                DispatchQueue.main.async {
-                    view.viewModel.currency = currency ?? "ETH"
-                }
-            }
-
-            Prop("txStatus") { (view, status: String?) in
-                DispatchQueue.main.async {
-                    view.viewModel.txStatus = status ?? "pending"
-                }
-            }
-
-            Prop("txError") { (view, error: String?) in
-                DispatchQueue.main.async {
-                    view.viewModel.txError = error
+                    view.viewModel.transactions = parsed
                 }
             }
         }

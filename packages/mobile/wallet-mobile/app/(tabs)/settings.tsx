@@ -24,6 +24,8 @@ export default function SettingsScreen() {
   const { state, isEnrolling, enroll, reset } = useEnrollment()
   const { obsidionWallet } = useAztecContext()
   const { usdcAsset } = useBalance()
+  const { loadAssets } = useAssetContext()
+  const [refreshingBalance, setRefreshingBalance] = useState(false)
   const [proofFieldCount, setProofFieldCount] = useState<number | null>(null)
   const [fpcBalance, setFpcBalance] = useState<string | null>(null)
   const [balanceLoading, setBalanceLoading] = useState(false)
@@ -56,7 +58,10 @@ export default function SettingsScreen() {
     if (!obsidionWallet) return
     setBalanceLoading(true)
     try {
-      const fpcAddress = AztecAddress.fromString(OBSIDION_FPC_ADDRESS)
+      // const fpcAddress = AztecAddress.fromString(OBSIDION_FPC_ADDRESS)
+      const fpcAddress = AztecAddress.fromString(
+        "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
+      )
       const protocolAddresses = await obsidionWallet.node.getProtocolContractAddresses()
       const storageSlot = await computeFeePayerBalanceStorageSlot(fpcAddress)
       const balance = await obsidionWallet.node.getPublicStorageAt(
@@ -90,6 +95,37 @@ export default function SettingsScreen() {
       console.warn("[Settings] Token debug fetch failed:", e)
     }
   }, [usdcAsset])
+
+  const handleRefreshBalance = useCallback(async () => {
+    if (refreshingBalance) return
+    setRefreshingBalance(true)
+    try {
+      const contractService = ContractService.getInstance()
+      const usdcAddress = await contractService.getContractAddress("USDC")
+      if (!usdcAddress) {
+        console.warn("[Settings] USDC address not found")
+        return
+      }
+      console.log("[Settings] Refreshing balance for USDC at:", usdcAddress.toString())
+      await loadAssets({
+        bypassLoadingCheck: true,
+        skipLocal: true,
+        tokensToUpdateBalance: [
+          {
+            address: usdcAddress.toString(),
+            symbol: "USDC",
+            decimals: 6,
+            name: "USDC",
+          },
+        ],
+      })
+      console.log("[Settings] Balance refresh complete")
+    } catch (e) {
+      console.warn("[Settings] Balance refresh failed:", e)
+    } finally {
+      setRefreshingBalance(false)
+    }
+  }, [loadAssets, refreshingBalance])
 
   useEffect(() => {
     refreshStatus()
@@ -159,7 +195,8 @@ export default function SettingsScreen() {
         <View style={styles.card}>
           <StatusRow
             label="Address"
-            value={`${OBSIDION_FPC_ADDRESS.slice(0, 8)}...${OBSIDION_FPC_ADDRESS.slice(-6)}`}
+            // value={`${OBSIDION_FPC_ADDRESS.slice(0, 8)}...${OBSIDION_FPC_ADDRESS.slice(-6)}`}
+            value={"0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138"}
             color="#9ca3af"
           />
           <View style={styles.divider} />
@@ -187,15 +224,15 @@ export default function SettingsScreen() {
         <View style={styles.card}>
           <StatusRow
             label="USDC Address"
-            value={tokenDebug ? `${tokenDebug.address.slice(0, 8)}...${tokenDebug.address.slice(-6)}` : "Loading..."}
+            value={
+              tokenDebug
+                ? `${tokenDebug.address.slice(0, 8)}...${tokenDebug.address.slice(-6)}`
+                : "Loading..."
+            }
             color="#9ca3af"
           />
           <View style={styles.divider} />
-          <StatusRow
-            label="Symbol"
-            value={tokenDebug?.symbol ?? "—"}
-            color="#9ca3af"
-          />
+          <StatusRow label="Symbol" value={tokenDebug?.symbol ?? "—"} color="#9ca3af" />
           <View style={styles.divider} />
           <StatusRow
             label="Decimals"
@@ -206,14 +243,34 @@ export default function SettingsScreen() {
           <StatusRow
             label="Balance"
             value={tokenDebug?.balance ?? "—"}
-            color={tokenDebug?.balance && tokenDebug.balance !== "—" && tokenDebug.balance !== "0" ? "#34d399" : "#9ca3af"}
+            color={
+              tokenDebug?.balance && tokenDebug.balance !== "—" && tokenDebug.balance !== "0"
+                ? "#34d399"
+                : "#9ca3af"
+            }
           />
           <View style={styles.divider} />
           <StatusRow
             label="FPC Address"
-            value={tokenDebug ? `${tokenDebug.fpcAddress.slice(0, 8)}...${tokenDebug.fpcAddress.slice(-6)}` : "Loading..."}
+            value={
+              tokenDebug
+                ? `${tokenDebug.fpcAddress.slice(0, 8)}...${tokenDebug.fpcAddress.slice(-6)}`
+                : "Loading..."
+            }
             color="#9ca3af"
           />
+          <View style={styles.divider} />
+          <TouchableOpacity
+            style={[styles.button, styles.primaryButton, refreshingBalance && styles.disabledButton]}
+            onPress={handleRefreshBalance}
+            disabled={refreshingBalance}
+          >
+            <Text
+              style={[styles.primaryButtonText, refreshingBalance && styles.disabledText]}
+            >
+              {refreshingBalance ? "Refreshing..." : "Refresh Balance"}
+            </Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.buttonGroup}>

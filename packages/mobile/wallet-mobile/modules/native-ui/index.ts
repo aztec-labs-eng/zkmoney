@@ -185,19 +185,31 @@ export interface NativeWalletDetailViewProps extends ViewProps {
   onBack?: () => void
 }
 
-// ─── NativeDepositConfirmationView ──────────────────────────────────────────
+// ─── NativeWalletHistoryView ────────────────────────────────────────────────
 
-export interface NativeDepositConfirmationViewProps extends ViewProps {
+export interface WalletHistoryTransaction {
+  id: string
+  type: "deposit" | "withdrawal"
+  amount: string       // formatted, e.g. "$25.23" or "-$37.25"
+  timeLabel: string    // e.g. "16:42"
+  dateLabel: string    // section header, e.g. "03 February"
+  status: string       // "awaiting_signature" | "pending" | "confirmed" | "failed" | "idle"
+  errorMessage?: string
+  /**
+   * Stealth bridge phase. Empty for non-active or non-deposit transactions.
+   * One of: "" | "detecting" | "sweeping" | "claiming" | "done" | "failed"
+   */
+  bridgePhase?: string
+}
+
+export interface NativeWalletHistoryViewProps extends ViewProps {
   visible: boolean
   walletName: string
   walletAddress: string
   walletImageUrl?: string
-  amount: string
-  currency: string
-  txStatus: string
-  txError?: string
+  transactions: WalletHistoryTransaction[]
   onDepositAgainTap?: () => void
-  onDoneTap?: () => void
+  onWithdrawTap?: () => void
   onBack?: () => void
 }
 
@@ -244,9 +256,9 @@ function resolveViews() {
       walletDetail: requireNativeViewManager<NativeWalletDetailViewProps>(
         "NativeWalletDetail",
       ) as React.ComponentType<NativeWalletDetailViewProps>,
-      depositConfirmation: requireNativeViewManager<NativeDepositConfirmationViewProps>(
-        "NativeDepositConfirmation",
-      ) as React.ComponentType<NativeDepositConfirmationViewProps>,
+      walletHistory: requireNativeViewManager<NativeWalletHistoryViewProps>(
+        "NativeWalletHistory",
+      ) as React.ComponentType<NativeWalletHistoryViewProps>,
     }
   }
   return {
@@ -262,7 +274,7 @@ function resolveViews() {
     profile: Fallback as React.ComponentType<NativeProfileViewProps>,
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
     walletDetail: Fallback as React.ComponentType<NativeWalletDetailViewProps>,
-    depositConfirmation: Fallback as React.ComponentType<NativeDepositConfirmationViewProps>,
+    walletHistory: Fallback as React.ComponentType<NativeWalletHistoryViewProps>,
   }
 }
 
@@ -280,4 +292,4 @@ export const NativeOnboardingView = views.onboarding
 export const NativeProfileView = views.profile
 export const NativeConnectWalletView = views.connectWallet
 export const NativeWalletDetailView = views.walletDetail
-export const NativeDepositConfirmationView = views.depositConfirmation
+export const NativeWalletHistoryView = views.walletHistory

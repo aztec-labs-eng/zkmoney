@@ -14,7 +14,7 @@
       "NativeProfileModule",
       "NativeConnectWalletModule",
       "NativeWalletDetailModule",
-      "NativeDepositConfirmationModule",
+      "NativeWalletHistoryModule",
       "AppAttestModule"
     ]
   }

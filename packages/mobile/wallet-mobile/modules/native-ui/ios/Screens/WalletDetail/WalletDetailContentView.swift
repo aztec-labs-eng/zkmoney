@@ -8,12 +8,6 @@ struct WalletDetailContentView: View {
 
     @State private var amountText: String = "0"
 
-    private let purpleCyanGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
-
     private var amountIsValid: Bool {
         guard let value = Double(amountText.replacingOccurrences(of: ",", with: ".")) else { return false }
         return value > 0
@@ -27,8 +21,18 @@ struct WalletDetailContentView: View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             VStack(spacing: 0) {
                 // Nav header with wallet info
-                walletNavBar(animateOut: animateOut)
-                    .padding(.horizontal, 16)
+                WalletNavBar(
+                    walletName: viewModel.walletName,
+                    walletAddress: viewModel.walletAddress,
+                    walletImageUrl: viewModel.walletImageUrl,
+                    onBack: {
+                        animateOut()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            onBack?()
+                        }
+                    }
+                )
+                .padding(.horizontal, 16)
 
                 // Content area
                 VStack(spacing: 0) {
@@ -70,74 +74,6 @@ struct WalletDetailContentView: View {
                 }
             }
         }
-    }
-
-    // MARK: - Wallet Nav Bar
-
-    private func walletNavBar(animateOut: @escaping () -> Void) -> some View {
-        HStack {
-            Button(action: {
-                animateOut()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    onBack?()
-                }
-            }) {
-                BackArrowShape()
-                    .fill(Color.white)
-                    .frame(width: 13, height: 11.25)
-            }
-            .frame(width: 40, height: 40)
-            .modifier(LiquidGlassCircleModifier(
-                fallbackColor: Color.white.opacity(0.03),
-                shadowColor: .black.opacity(0.1),
-                shadowRadius: 5.5
-            ))
-
-            Spacer()
-
-            VStack(spacing: 2) {
-                Text(viewModel.walletName)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.white)
-                    .tracking(0.3)
-
-                HStack(spacing: 4) {
-                    Text(viewModel.walletAddress)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(Color(hex: "#E1E1E1"))
-
-                    Image(systemName: "link")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundColor(Color(hex: "#E1E1E1").opacity(0.6))
-                }
-            }
-
-            Spacer()
-
-            // Wallet icon
-            if let url = viewModel.walletImageUrl, let imageURL = URL(string: url) {
-                AsyncImage(url: imageURL) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .aspectRatio(contentMode: .fill)
-                    default:
-                        Image(systemName: "wallet.pass")
-                            .font(.system(size: 20))
-                            .foregroundColor(.white.opacity(0.3))
-                    }
-                }
-                .frame(width: 40, height: 40)
-                .clipShape(Circle())
-            } else {
-                Image(systemName: "wallet.pass")
-                    .font(.system(size: 20))
-                    .foregroundColor(.white.opacity(0.3))
-                    .frame(width: 40, height: 40)
-            }
-        }
-        .padding(.vertical, 13)
     }
 
     // MARK: - Balance Row
@@ -225,7 +161,7 @@ struct WalletDetailContentView: View {
         }
         .padding(24)
         .frame(height: 135)
-        .background(purpleCyanGradient)
+        .background(AppTheme.purpleCyanGradient)
         .clipShape(RoundedRectangle(cornerRadius: 16))
     }
 
@@ -250,7 +186,7 @@ struct WalletDetailContentView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
-            .background(purpleCyanGradient)
+            .background(AppTheme.purpleCyanGradient)
             .clipShape(Capsule())
         }
         .opacity(amountIsValid && !isAwaiting ? 1.0 : 0.3)
