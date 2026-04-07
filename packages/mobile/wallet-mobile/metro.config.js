@@ -127,7 +127,7 @@ const createBlockRegex = (relativePath) => {
 // Exclude irrelevant workspace packages from Metro graph
 config.resolver.blockList = exclusionList([
   // Entire irrelevant workspace packages
-  ...["../../backend", "../../l1-bridge"].map(createBlockRegex),
+  ...["../../backend"].map(createBlockRegex),
 
   // Block node_modules and dist in front-core/aztec-contracts
   ...["../../front-core/node_modules", "../../front-core/dist"].map(createBlockRegex),

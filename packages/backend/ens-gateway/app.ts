@@ -159,7 +159,7 @@ export function createApp(config: GatewayConfig): {
     app.use("/ccip", createResolveRouter(stealthService, signingService, config, userStore))
 
     // Simple deposit address endpoint (mobile-friendly alternative to CCIP-Read)
-    const rollupId = config.l1ChainId.toString()
+    const rollupId = config.rollupId
     app.get("/deposit-address/:tag", async (req: Request, res: Response) => {
       try {
         const tag = typeof req.params.tag === "string" ? req.params.tag : req.params.tag[0]

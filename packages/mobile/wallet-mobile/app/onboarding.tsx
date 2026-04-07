@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from "react"
 import { StyleSheet } from "react-native"
 import { useRouter } from "expo-router"
-import { useAccountContext, TagService } from "@obsidion/front-core"
+import { useAccountContext, useAztecContext, TagService } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import { Fr } from "@aztec/foundation/curves/bn254"
@@ -16,6 +16,7 @@ const STEPS = ["splash", "page1", "page2", "page3", "login", "createAccount", "c
 export default function OnboardingScreen() {
   const router = useRouter()
   const { createAccount, setObsidionAccount, obsidionAccount } = useAccountContext()
+  const { rollupAddress } = useAztecContext()
   const { enroll: enrollSponsorZk } = useEnrollment()
   const [stepIndex, setStepIndex] = useState(0)
   const [isCreating, setIsCreating] = useState(false)
@@ -105,7 +106,7 @@ export default function OnboardingScreen() {
         )
 
         const tagService = new TagService(ENS_GATEWAY_URL)
-        await tagService.registerTag(tag, l2Address, grumpkinPublicKey, signature)
+        await tagService.registerTag(tag, l2Address, grumpkinPublicKey, rollupAddress ?? "", signature)
 
         // Success — dismiss onboarding
         handleMaybeLater()

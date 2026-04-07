@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { View, StyleSheet, Alert, TouchableOpacity, Text, DevSettings } from "react-native"
 import {
   useAccountContext,
+  useAztecContext,
   useBalance,
   useTransactions,
   useAssetContext,
@@ -51,6 +52,7 @@ import {
 import { generate } from "random-words"
 import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
 import { computeRegistrationMessageHash, signWithSecp256k1 } from "@/utils/stealthAuth"
+import assert from "assert"
 
 // ─── Home with Account ───────────────────────────────────────────────────────
 
@@ -64,6 +66,7 @@ interface SelectedContact {
 
 function HomeWithAccount() {
   const { obsidionAccount, getSecretKey, recoverSigningKey } = useAccountContext()
+  const { rollupAddress } = useAztecContext()
   const { totalBalanceUsd, usdcAsset } = useBalance()
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
@@ -92,7 +95,7 @@ function HomeWithAccount() {
   // Seed test tags on mount
   useEffect(() => {
     if (IS_TEST_ACCOUNT) {
-      seedTestTags().catch((err) =>
+      seedTestTags(rollupAddress).catch((err) =>
         console.warn("[seedTestTags]", err instanceof Error ? err.message : err),
       )
     }
@@ -156,7 +159,7 @@ function HomeWithAccount() {
         const msgHash = computeUpdateMessage(userTag, normalized, l2Address)
         const { attestAssertion, attestKeyId } = await tagAttestService
           .generateTagAssertion(Buffer.from(msgHash))
-          .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
+          .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
 
         const tagService = new TagService(ENS_GATEWAY_URL)
         await tagService.updateTag(
@@ -243,14 +246,26 @@ function HomeWithAccount() {
       walletConnect.connectionStatus === "connected" &&
       walletConnect.connectedAddress
     ) {
-      walletConnect.generateDepositAddress(userTag).then(() => {
-        setDepositStep("detail")
-      }).catch((err) => {
-        console.error("[Deposit] Failed to get deposit address:", err)
-        Alert.alert("Error", "Failed to get deposit address. Make sure the ENS gateway is running.")
-      })
+      walletConnect
+        .generateDepositAddress(userTag)
+        .then(() => {
+          setDepositStep("detail")
+        })
+        .catch((err) => {
+          console.error("[Deposit] Failed to get deposit address:", err)
+          Alert.alert(
+            "Error",
+            "Failed to get deposit address. Make sure the ENS gateway is running.",
+          )
+        })
     }
-  }, [depositFlowVisible, depositStep, walletConnect.connectionStatus, walletConnect.connectedAddress, userTag])
+  }, [
+    depositFlowVisible,
+    depositStep,
+    walletConnect.connectionStatus,
+    walletConnect.connectedAddress,
+    userTag,
+  ])
 
   // Watch transaction when in confirmation step
   useEffect(() => {
@@ -278,12 +293,18 @@ function HomeWithAccount() {
       const wallet = WALLETS.find((w) => w.id === event.nativeEvent.id)
       if (!wallet) return
 
-      if (walletConnect.connectionStatus === "connected" && walletConnect.connectedWalletId === wallet.id) {
+      if (
+        walletConnect.connectionStatus === "connected" &&
+        walletConnect.connectedWalletId === wallet.id
+      ) {
         // Same wallet already connected — go straight to detail
-        walletConnect.generateDepositAddress(userTag).then(() => setDepositStep("detail")).catch((err) => {
-          console.error("[Deposit] Failed to get deposit address:", err)
-          Alert.alert("Error", "Failed to get deposit address")
-        })
+        walletConnect
+          .generateDepositAddress(userTag)
+          .then(() => setDepositStep("detail"))
+          .catch((err) => {
+            console.error("[Deposit] Failed to get deposit address:", err)
+            Alert.alert("Error", "Failed to get deposit address")
+          })
       } else {
         // Different wallet or not connected — disconnect first if needed, then connect
         if (walletConnect.connectionStatus === "connected") {
@@ -585,7 +606,7 @@ function HomeWithAccount() {
       }
 
       const tagService = new TagService(ENS_GATEWAY_URL)
-      const resolveResult = await tagService.resolveL2(selectedContact.tag)
+      const resolveResult = await tagService.resolveL2(selectedContact.tag, rollupAddress ?? "")
       if ("retired" in resolveResult) {
         Alert.alert(
           "Tag Changed",
@@ -771,10 +792,10 @@ function HomeWithAccount() {
         visible={depositFlowVisible && depositStep === "detail"}
         walletName={walletConnect.connectedWalletName ?? "Wallet"}
         walletAddress={truncateAddress(walletConnect.connectedAddress ?? "")}
-        walletImageUrl={
-          WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url
+        walletImageUrl={WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url}
+        balance={
+          walletConnect.balance !== null ? `$${parseFloat(walletConnect.balance).toFixed(4)}` : "—"
         }
-        balance={walletConnect.balance !== null ? `$${parseFloat(walletConnect.balance).toFixed(4)}` : "—"}
         balanceLoading={walletConnect.balanceStatus === "loading"}
         currency="USDC"
         txStatus={walletConnect.txStatus}
@@ -789,9 +810,7 @@ function HomeWithAccount() {
         visible={depositFlowVisible && depositStep === "confirmation"}
         walletName={walletConnect.connectedWalletName ?? "Wallet"}
         walletAddress={truncateAddress(walletConnect.connectedAddress ?? "")}
-        walletImageUrl={
-          WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url
-        }
+        walletImageUrl={WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url}
         amount={depositAmount}
         currency="USDC"
         txStatus={walletConnect.txStatus}
@@ -812,6 +831,7 @@ const STEPS = ["splash", "page1", "page2", "page3", "login", "createAccount", "c
 
 function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
   const { createAccount, obsidionAccount, getSecretKey } = useAccountContext()
+  const { rollupAddress } = useAztecContext()
   const { setTabBarHidden } = useBottomSheet()
   const [stepIndex, setStepIndex] = useState(0)
   const [isCreating, setIsCreating] = useState(false)
@@ -885,39 +905,46 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
           const randomTag = words.join("-")
           const lookup = await tagService.lookupTag(randomTag)
           if (lookup.exists) continue
-          const { signature, grumpkinPublicKey } = await signTagRegistration(
+          const { signature, taggingPubKey } = await signTagRegistration(
             secretKey,
             randomTag,
             l2Address,
           )
 
           const tagAttestService = new TagAttestService()
-          const msgHash = computeRegisterMessage(randomTag, l2Address, grumpkinPublicKey)
+          const msgHash = computeRegisterMessage(randomTag, l2Address, taggingPubKey)
           const { attestAssertion, attestKeyId } = await tagAttestService
             .generateTagAssertion(Buffer.from(msgHash))
-            .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
+            .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
 
           // Derive stealth keys + signature for L1 deposits
-          let stealthKeys: { spendingPublicKey: string; viewingKeyNodeXpriv: string; stealthSignature: string } | undefined
-          try {
-            const stealth = deriveStealthKeys(secretKey.toBigInt())
-            const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
-            const xpriv = viewingKeyNode.privateExtendedKey
-            const msgHash = computeRegistrationMessageHash(randomTag, stealth.spendingPublicKey, l2Address, xpriv)
-            const stealthSig = signWithSecp256k1(stealth.spendingPrivateKey, msgHash, stealth.spendingPublicKey)
-            stealthKeys = {
-              spendingPublicKey: stealth.spendingPublicKey,
-              viewingKeyNodeXpriv: xpriv,
-              stealthSignature: stealthSig,
-            }
-          } catch (err) {
-            console.warn("[ENS] Stealth key derivation failed (non-fatal):", err)
+          const stealth = deriveStealthKeys(secretKey.toBigInt())
+          const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
+          const xpriv = viewingKeyNode.privateExtendedKey
+          const msgHashStealth = computeRegistrationMessageHash(
+            randomTag,
+            stealth.spendingPublicKey,
+            l2Address,
+            xpriv,
+          )
+          const stealthSig = signWithSecp256k1(
+            stealth.spendingPrivateKey,
+            msgHashStealth,
+            stealth.spendingPublicKey,
+          )
+          const stealthKeys = {
+            spendingPublicKey: stealth.spendingPublicKey,
+            viewingKeyNodeXpriv: xpriv,
+            stealthSignature: stealthSig,
           }
+          assert(stealthKeys, "Stealth keys not derived")
+          assert(attestAssertion, "Tagging public key not derived")
 
           await tagService.registerTag(
             randomTag,
             l2Address,
-            grumpkinPublicKey,
+            taggingPubKey,
+            rollupAddress ?? "",
             signature,
             attestAssertion,
             attestKeyId,
@@ -959,40 +986,41 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
 
         const l2Address = obsidionAccount?.getAddress().toString() ?? ""
 
-        const { signature, grumpkinPublicKey } = await signTagRegistration(
-          secretKey,
-          tag,
-          l2Address,
-        )
+        const { signature, taggingPubKey } = await signTagRegistration(secretKey, tag, l2Address)
 
         const tagAttestService = new TagAttestService()
-        const msgHash = computeRegisterMessage(tag, l2Address, grumpkinPublicKey)
+        const msgHash = computeRegisterMessage(tag, l2Address, taggingPubKey)
         const { attestAssertion, attestKeyId } = await tagAttestService
           .generateTagAssertion(Buffer.from(msgHash))
-          .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
+          .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
 
         // Derive stealth keys + signature for L1 deposits
-        let stealthKeys: { spendingPublicKey: string; viewingKeyNodeXpriv: string; stealthSignature: string } | undefined
-        try {
-          const stealth = deriveStealthKeys(secretKey.toBigInt())
-          const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
-          const xpriv = viewingKeyNode.privateExtendedKey
-          const msgHash = computeRegistrationMessageHash(tag, stealth.spendingPublicKey, l2Address, xpriv)
-          const stealthSig = signWithSecp256k1(stealth.spendingPrivateKey, msgHash, stealth.spendingPublicKey)
-          stealthKeys = {
-            spendingPublicKey: stealth.spendingPublicKey,
-            viewingKeyNodeXpriv: xpriv,
-            stealthSignature: stealthSig,
-          }
-          console.log("[ENS] Derived stealth keys for:", tag)
-        } catch (err) {
-          console.warn("[ENS] Stealth key derivation failed (non-fatal):", err)
+        const stealth = deriveStealthKeys(secretKey.toBigInt())
+        const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
+        const xpriv = viewingKeyNode.privateExtendedKey
+        const msgHashStealth = computeRegistrationMessageHash(
+          tag,
+          stealth.spendingPublicKey,
+          l2Address,
+          xpriv,
+        )
+        const stealthSig = signWithSecp256k1(
+          stealth.spendingPrivateKey,
+          msgHashStealth,
+          stealth.spendingPublicKey,
+        )
+        const stealthKeys = {
+          spendingPublicKey: stealth.spendingPublicKey,
+          viewingKeyNodeXpriv: xpriv,
+          stealthSignature: stealthSig,
         }
+        assert(stealthKeys, "Stealth keys not derived")
 
         await tagService.registerTag(
           tag,
           l2Address,
-          grumpkinPublicKey,
+          taggingPubKey,
+          rollupAddress ?? "",
           signature,
           attestAssertion,
           attestKeyId,
