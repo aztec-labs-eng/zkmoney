@@ -28,10 +28,11 @@ export default function OnboardingScreen() {
   const currentStep = STEPS[stepIndex]
 
   const handleNext = useCallback(() => {
-    if (stepIndex < STEPS.length - 1) {
-      setStepIndex((i) => i + 1)
-    }
-  }, [stepIndex])
+    setStepIndex((i) => {
+      if (i < STEPS.length - 1) return i + 1
+      return i
+    })
+  }, [])
 
   const handleSkip = useCallback(() => {
     // Jump to createAccount step

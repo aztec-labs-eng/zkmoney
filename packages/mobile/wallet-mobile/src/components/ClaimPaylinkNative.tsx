@@ -8,7 +8,7 @@ import { usePaylinkEmail, usePaylink, useAccountContext, useAssetContext } from 
 import { PaylinkService } from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
-import { GOOGLE_CLIENT_ID, GOOGLE_IOS_CLIENT_ID } from "@/config"
+import { GOOGLE_IOS_CLIENT_ID } from "@/config"
 
 type ClaimStep = "input" | "claiming" | "success" | "error"
 
@@ -252,8 +252,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       return
     }
 
-    const clientId = GOOGLE_IOS_CLIENT_ID || GOOGLE_CLIENT_ID
-    if (!clientId) {
+    if (!GOOGLE_IOS_CLIENT_ID) {
       setErrorMessage("Google Client ID not configured")
       setStep("error")
       return
@@ -264,8 +263,8 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     try {
       const result = await authorize({
         issuer: "https://accounts.google.com",
-        clientId,
-        redirectUrl: `com.googleusercontent.apps.${clientId.split(".")[0]}:/oauthredirect`,
+        clientId: GOOGLE_IOS_CLIENT_ID,
+        redirectUrl: `com.googleusercontent.apps.${GOOGLE_IOS_CLIENT_ID.split(".")[0]}:/oauthredirect`,
         scopes: ["openid", "email"],
         useNonce: false,
         additionalParameters: {

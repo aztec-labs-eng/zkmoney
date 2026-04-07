@@ -23,8 +23,8 @@ struct NewPaymentContentView: View {
     @FocusState private var isSearchFocused: Bool
 
     private let contacts: [ContactOption] = [
-        ContactOption(id: "maria", name: "Maria Teixeira", tag: "@maria.zkmoney"),
-        ContactOption(id: "theo", name: "Theo", tag: "@theo.zkmoney"),
+        ContactOption(id: "maria", name: "Maria Teixeira", tag: "@maria.zk.money"),
+        ContactOption(id: "theo", name: "Theo", tag: "@theo.zk.money"),
     ]
 
     var body: some View {

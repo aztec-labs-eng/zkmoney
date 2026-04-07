@@ -33,28 +33,34 @@ export interface NetworkConfig {
   isInitialized?: boolean
 }
 
+export interface NetworkStorageConfig {
+  env: "production" | "development"
+  nodeUrl?: string
+  l1RpcUrl?: string
+}
+
 export class NetworkStorage {
   private static instance: NetworkStorage | null = null
   private defaultNetworks: NetworkConfig[]
   private storage: IStorageAdapter
 
-  private constructor(storage: IStorageAdapter, env: string) {
+  private constructor(storage: IStorageAdapter, config: NetworkStorageConfig) {
     this.storage = storage
-    this.defaultNetworks = this.getDefaultNetworks(env)
+    this.defaultNetworks = this.getDefaultNetworks(config)
   }
 
-  static get(storage?: IStorageAdapter, env?: string): NetworkStorage {
+  static get(storage?: IStorageAdapter, config?: NetworkStorageConfig): NetworkStorage {
     if (!NetworkStorage.instance) {
-      if (!storage || !env) {
-        throw new Error("First call to getInstance requires env parameter")
+      if (!storage || !config) {
+        throw new Error("First call to getInstance requires config parameter")
       }
 
-      NetworkStorage.instance = new NetworkStorage(storage, env)
+      NetworkStorage.instance = new NetworkStorage(storage, config)
     }
     return NetworkStorage.instance
   }
 
-  private getDefaultNetworks(env: string): NetworkConfig[] {
+  private getDefaultNetworks(config: NetworkStorageConfig): NetworkConfig[] {
     return [
       {
         name: DEFAULT_TESTNET_NAME,
@@ -66,7 +72,7 @@ export class NetworkStorage {
         nodeUrl: DEFAULT_TESTNET_NODE_URL,
         l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
         fetchContracts: true,
-        current: env === "production",
+        current: config.env === "production",
         isInitialized: false,
       },
       {
@@ -76,10 +82,10 @@ export class NetworkStorage {
         id: "",
         type: NETWORK.SANDBOX,
         pxeUrl: "",
-        nodeUrl: "http://10.13.132.164:8080",
-        l1RpcUrl: "http://10.13.132.164:8545",
+        nodeUrl: config.nodeUrl ?? "http://localhost:8080",
+        l1RpcUrl: config.l1RpcUrl ?? "http://localhost:8545",
         fetchContracts: false,
-        current: env === "development",
+        current: config.env === "development",
         isInitialized: false,
       },
     ]

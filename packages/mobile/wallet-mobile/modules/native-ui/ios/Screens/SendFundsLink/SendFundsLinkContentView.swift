@@ -98,6 +98,16 @@ struct SendFundsLinkContentView: View {
 
             Spacer()
 
+            // Error message
+            if !viewModel.errorMessage.isEmpty {
+                Text(viewModel.errorMessage)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(Color(hex: "#FF6B6B"))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 8)
+            }
+
             sendButton
                 .padding(.horizontal, 24)
                 .padding(.bottom, 16)
@@ -106,6 +116,16 @@ struct SendFundsLinkContentView: View {
                 NumpadView(amountText: $amountText)
                     .padding(.horizontal, 24)
                     .padding(.bottom, 24)
+            }
+        }
+        .onChange(of: viewModel.errorMessage) { newValue in
+            // Auto-clear error after 4 seconds
+            if !newValue.isEmpty {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                    if viewModel.errorMessage == newValue {
+                        viewModel.errorMessage = ""
+                    }
+                }
             }
         }
     }

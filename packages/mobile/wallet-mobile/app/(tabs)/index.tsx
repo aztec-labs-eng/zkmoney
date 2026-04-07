@@ -179,7 +179,7 @@ function HomeWithAccount() {
   const handleEditTag = useCallback(() => {
     if (!obsidionAccount || !userTag) return
     const l2Address = obsidionAccount.getAddress().toString()
-    Alert.prompt("Edit Tag", `Current: @${userTag}.zkmoney\nEnter new tag:`, async (newTag) => {
+    Alert.prompt("Edit Tag", `Current: @${userTag}.zk.money\nEnter new tag:`, async (newTag) => {
       if (!newTag || newTag.trim() === "") return
       const normalized = newTag.trim().toLowerCase()
       setIsEditingTag(true)
@@ -205,7 +205,7 @@ function HomeWithAccount() {
           attestKeyId,
         )
         setUserTag(normalized)
-        Alert.alert("Success", `Tag updated to @${normalized}.zkmoney`)
+        Alert.alert("Success", `Tag updated to @${normalized}.zk.money`)
       } catch (err) {
         setEditTagError(err instanceof Error ? err.message : "Update failed")
       } finally {
@@ -484,7 +484,7 @@ function HomeWithAccount() {
       if ("retired" in resolveResult) {
         Alert.alert(
           "Tag Changed",
-          `@${selectedContact.tag}.zkmoney has been changed to @${resolveResult.successor}.zkmoney. Please update your contact.`,
+          `@${selectedContact.tag}.zk.money has been changed to @${resolveResult.successor}.zk.money. Please update your contact.`,
         )
         setSendStep("failed")
         setSendError("Recipient tag is no longer active")

@@ -7,7 +7,7 @@ import {
   PaylinkParams,
   DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
-import type { PaylinkInitParams, ClaimInput } from "@obsidion/sdk"
+import type { PaylinkInitParams, ClaimInput, ContractName } from "@obsidion/sdk"
 import {
   AccountStorage,
   TransactionService,
@@ -66,7 +66,7 @@ export const usePaylink = () => {
           obsidionAccount,
           tokenService,
           ContractService.getInstance(),
-          emailContext?.emailRegistryAddress,
+          emailContext?.emailRegistryAddress ?? undefined,
           emailContext?.paylinkStorageUrl,
         )
 
@@ -170,7 +170,7 @@ export const usePaylink = () => {
 
         const hash = await paylinkService.computeCommitmentHash(
           DEFAULT_CONTRACTS.paylinkDirect,
-          {},
+          "",
         )
 
         const nowSeconds = BigInt(Math.floor(Date.now() / 1000))
@@ -330,7 +330,7 @@ export const usePaylink = () => {
         )
         setCurrentQueueId(refundQueueId)
 
-        const paylinkType = paylinkParams.paylinkType as string
+        const paylinkType = paylinkParams.paylinkType as ContractName
         const result = await paylinkService.refundPaylink(
           paylinkType,
           paylinkParams.secret,

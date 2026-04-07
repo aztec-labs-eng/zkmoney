@@ -17,7 +17,7 @@ export async function promptEditTag(
   return new Promise((resolve) => {
     Alert.prompt(
       "Edit Your Tag",
-      `Current tag: @${currentTag}.zkmoney\nEnter new tag:`,
+      `Current tag: @${currentTag}.zk.money\nEnter new tag:`,
       async (newTag) => {
         if (!newTag || newTag.trim() === "") {
           resolve()
@@ -37,7 +37,7 @@ export async function promptEditTag(
           const tagService = new TagService(ENS_GATEWAY_URL)
           await tagService.updateTag(currentTag, normalized, l2Address, signature)
 
-          Alert.alert("Success", `Tag updated to @${normalized}.zkmoney`)
+          Alert.alert("Success", `Tag updated to @${normalized}.zk.money`)
         } catch (err) {
           const msg = err instanceof Error ? err.message : "Update failed"
           Alert.alert("Error", msg)

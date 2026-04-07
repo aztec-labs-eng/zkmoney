@@ -9,15 +9,13 @@ const EmailContext = createContext<EmailContextProps | undefined>(undefined)
 export const EmailProvider = ({
   children,
   registryUrl,
-  googleClientId,
   paylinkStorageUrl,
 }: {
   children: ReactNode
   registryUrl: string
-  googleClientId: string
   paylinkStorageUrl?: string
 }) => {
-  const email = useEmail(registryUrl, googleClientId)
+  const email = useEmail(registryUrl)
   const value = { ...email, paylinkStorageUrl }
   return <EmailContext.Provider value={value}>{children}</EmailContext.Provider>
 }

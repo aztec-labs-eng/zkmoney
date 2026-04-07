@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react"
+import { debounce } from "lodash-es"
 import { CredentialResponse } from "@react-oauth/google"
 import {
   EmailStorage,
@@ -8,7 +9,6 @@ import {
   AddressBookStorage,
 } from "src/backend"
 import { useAccountContext, useUserPreferencesContext, useAztecContext } from "src/contexts"
-import { debounce } from "lodash-es"
 import {
   JwtInput,
   EmailRegistryService,
@@ -44,7 +44,7 @@ export enum EmailAction {
 
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export const useEmail = (registryUrl: string, googleClientId: string) => {
+export const useEmail = (registryUrl: string) => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const [emailRegistryService, setEmailRegistryService] = useState<EmailRegistryService | null>(
@@ -84,7 +84,7 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
       }
     }
     initEmailService()
-  }, [obsidionWallet, obsidionAccount, registryUrl, googleClientId])
+  }, [obsidionWallet, obsidionAccount, registryUrl])
 
   useEffect(() => {
     const getNonce = async () => {
@@ -759,14 +759,13 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
 // Custom hook for auto email lookup with debouncing
 export const useAutoEmailLookup = (
   registryUrl: string,
-  googleClientId: string,
   email: string,
   debounceMs: number = 750,
 ) => {
   const [isLooking, setIsLooking] = useState(false)
   const [lookupResult, setLookupResult] = useState<EmailLookupResult | null>(null)
   const [lookupError, setLookupError] = useState<string | null>(null)
-  const { autoLookupEmailAddress } = useEmail(registryUrl, googleClientId)
+  const { autoLookupEmailAddress } = useEmail(registryUrl)
   const debouncedLookupRef = useRef<ReturnType<typeof debounce> | null>(null)
 
   // Reset states when email changes

@@ -12,7 +12,7 @@ import {
   IdentityProvider,
   useContractServiceContext,
 } from "./"
-import { IStorageAdapter } from "src/backend"
+import { IStorageAdapter, NetworkStorageConfig } from "src/backend"
 import { IContractServiceStorage, ContractServiceOptions } from "@obsidion/sdk"
 import { UseAuthenticator, UseAssetOptions } from "src/hooks"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
@@ -25,7 +25,7 @@ import { StorageProvider, useStorageContext } from "./useStorageContext"
  */
 export const ObsidionCoreProvider = ({
   children,
-  env,
+  networkConfig,
   storageAdapter,
   contractServiceStorage,
   contractServiceOptions,
@@ -34,7 +34,7 @@ export const ObsidionCoreProvider = ({
   isTestAccount,
 }: {
   children: ReactNode
-  env: string
+  networkConfig: NetworkStorageConfig
   storageAdapter: IStorageAdapter
   contractServiceStorage: IContractServiceStorage
   contractServiceOptions: ContractServiceOptions
@@ -44,7 +44,7 @@ export const ObsidionCoreProvider = ({
 }) => {
   return (
     <UIConfigProvider useWindowDimensions={useWindowDimensions} useThemeSystem={useThemeSystem}>
-      <StorageProvider env={env} storageAdapter={storageAdapter}>
+      <StorageProvider networkConfig={networkConfig} storageAdapter={storageAdapter}>
         <ObsidionCoreProviderInner
           contractServiceStorage={contractServiceStorage}
           contractServiceOptions={contractServiceOptions}
@@ -91,14 +91,12 @@ const ObsidionCoreProviderInner = ({
 export const ObsidionAppProvider = ({
   children,
   registryUrl,
-  googleClientId,
   paylinkStorageUrl,
   useAuthenticator,
   assetOptions,
 }: {
   children: ReactNode
   registryUrl: string
-  googleClientId: string
   paylinkStorageUrl?: string
   useAuthenticator: UseAuthenticator
   assetOptions?: UseAssetOptions
@@ -110,7 +108,7 @@ export const ObsidionAppProvider = ({
     <AccountProvider useAuthenticator={useAuthenticator}>
       <AssetProvider assetOptions={assetOptions}>
         <UserPreferencesProvider>
-          <EmailProvider registryUrl={registryUrl} googleClientId={googleClientId} paylinkStorageUrl={paylinkStorageUrl}>
+          <EmailProvider registryUrl={registryUrl} paylinkStorageUrl={paylinkStorageUrl}>
             <IdentityProvider>{children}</IdentityProvider>
             {/* {children} */}
           </EmailProvider>

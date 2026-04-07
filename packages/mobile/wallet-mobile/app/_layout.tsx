@@ -23,10 +23,11 @@ import {
   NETWORK,
   USE_HARDCODED_ARTIFACT,
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
-  GOOGLE_CLIENT_ID,
   EMAIL_REGISTRY_URL,
   PAYLINK_STORAGE_URL,
   ADDRESS_REGISTRY_URL,
+  NODE_URL,
+  L1_RPC_URL,
 } from "../src/config"
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
@@ -103,7 +104,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
   return (
     <ObsidionAppProvider
       registryUrl={EMAIL_REGISTRY_URL}
-      googleClientId={GOOGLE_CLIENT_ID}
       paylinkStorageUrl={PAYLINK_STORAGE_URL}
       useAuthenticator={useAuthenticator}
       assetOptions={{ initialTokensToLoad: ["USDC"] }}
@@ -124,7 +124,11 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <ObsidionCoreProvider
-        env={NETWORK === "sandbox" ? "development" : "production"}
+        networkConfig={{
+          env: NETWORK === "sandbox" ? "development" : "production",
+          nodeUrl: NODE_URL || undefined,
+          l1RpcUrl: L1_RPC_URL || undefined,
+        }}
         storageAdapter={asyncStorageAdapter}
         contractServiceStorage={contractServiceStorage}
         contractServiceOptions={contractServiceOptions}
