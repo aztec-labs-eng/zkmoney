@@ -234,6 +234,8 @@ beforeAll(async () => {
     port: 0,
     responseTtl: 300,
     sweepPollInterval: 999_999_999, // disabled — we trigger manually
+    sweepStaleAfterMs: 999_999_999,
+    sweepReconcileInterval: 999_999_999,
     resolverAddress: DUMMY_RESOLVER,
     APP_ATTEST_ENABLED: false,
     IS_TEST_MODE: true,
