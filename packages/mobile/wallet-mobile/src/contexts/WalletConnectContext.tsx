@@ -41,8 +41,6 @@ import {
   asyncStorageAdapter,
   DepositStore,
   DepositTrackingService,
-  type DepositPhase,
-  type DepositRecord,
 } from "../backend"
 import { ENS_GATEWAY_URL } from "../config"
 import { WALLETS } from "../wallet/wallets"
@@ -76,12 +74,6 @@ interface WalletConnectState {
   txHash: Hash | null
   txStatus: "idle" | "awaiting_signature" | "pending" | "confirmed" | "failed"
   txError: string | null
-  /**
-   * Stealth bridge progress beyond the L1 tx confirmation. Stays null until
-   * we hand off to DepositTrackingService, then advances detecting → sweeping
-   * → claiming → done/failed.
-   */
-  bridgePhase: DepositPhase | null
   /** Decimal amount the user is currently depositing — needed to record the deposit after L1 confirms. */
   pendingDepositAmount: string | null
 }
@@ -97,7 +89,6 @@ const initialState: WalletConnectState = {
   txHash: null,
   txStatus: "idle",
   txError: null,
-  bridgePhase: null,
   pendingDepositAmount: null,
 }
 
@@ -117,7 +108,6 @@ type Action =
   | { type: "SET_TX_PENDING"; hash: Hash }
   | { type: "SET_TX_CONFIRMED" }
   | { type: "SET_TX_FAILED"; error: string }
-  | { type: "SET_BRIDGE_PHASE"; phase: DepositPhase }
   | { type: "RESET_TX" }
 
 function reducer(state: WalletConnectState, action: Action): WalletConnectState {
@@ -152,23 +142,19 @@ function reducer(state: WalletConnectState, action: Action): WalletConnectState 
         txStatus: "awaiting_signature",
         txError: null,
         pendingDepositAmount: action.amount,
-        bridgePhase: null,
       }
     case "SET_TX_PENDING":
       return { ...state, txStatus: "pending", txHash: action.hash }
     case "SET_TX_CONFIRMED":
-      return { ...state, txStatus: "confirmed", bridgePhase: "detecting" }
+      return { ...state, txStatus: "confirmed" }
     case "SET_TX_FAILED":
       return { ...state, txStatus: "failed", txError: action.error }
-    case "SET_BRIDGE_PHASE":
-      return { ...state, bridgePhase: action.phase }
     case "RESET_TX":
       return {
         ...state,
         txHash: null,
         txStatus: "idle",
         txError: null,
-        bridgePhase: null,
         pendingDepositAmount: null,
       }
     default:
@@ -484,7 +470,10 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
                 tokenSymbol: "USDC",
                 startTime: Date.now(),
                 walletName: state.connectedWalletName ?? undefined,
-                walletAddress: state.connectedAddress ?? undefined,
+                // Default to "unknown" rather than undefined so the deposit
+                // groups deterministically (DepositRecord.walletAddress is a
+                // required string and groupDeposits keys on it).
+                walletAddress: state.connectedAddress ?? "unknown",
                 walletImageUrl,
               },
             )
@@ -576,21 +565,6 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
     },
     [publicClient, fetchBalance],
   )
-
-  // Mirror DepositStore phase changes for the active deposit into reducer state
-  // so the SwiftUI confirmation view can render bridge progress reactively.
-  useEffect(() => {
-    const activeAddress = state.depositAddress?.address?.toLowerCase()
-    if (!activeAddress) return
-
-    const handleUpdated = (record: DepositRecord) => {
-      if (record.depositAddress.toLowerCase() !== activeAddress) return
-      dispatch({ type: "SET_BRIDGE_PHASE", phase: record.phase })
-    }
-
-    const unsubscribe = depositStore.onUpdated(handleUpdated)
-    return unsubscribe
-  }, [state.depositAddress])
 
   // Auto-watch the L1 receipt whenever there's a pending tx hash. This runs at
   // the context level (not bound to any screen) so the watcher survives the

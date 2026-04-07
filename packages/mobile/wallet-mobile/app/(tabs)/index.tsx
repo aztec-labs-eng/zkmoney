@@ -49,6 +49,8 @@ import {
   asyncStorageAdapter,
   DepositStore,
   type DepositRecord,
+  groupDeposits,
+  findGroupForDeposit,
 } from "../../src/backend"
 import { useEnrollment } from "../../src/contexts/EnrollmentContext"
 import {
@@ -59,6 +61,34 @@ import { generate } from "random-words"
 import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge/stealth"
 import { computeRegistrationMessageHash, signWithSecp256k1 } from "@/utils/stealthAuth"
 import assert from "assert"
+
+// Map a single DepositRecord to the SwiftUI WalletHistoryTransaction shape.
+// Extracted from walletHistoryProps so the grouped path can call it in a loop.
+function depositRecordToTransaction(record: DepositRecord): WalletHistoryTransaction {
+  const date = new Date(record.startTime)
+  return {
+    id: record.depositAddress,
+    type: "deposit",
+    amount: `$${record.amount}`,
+    timeLabel: date.toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }),
+    dateLabel: date.toLocaleDateString(undefined, {
+      day: "2-digit",
+      month: "long",
+    }),
+    status:
+      record.phase === "failed"
+        ? "failed"
+        : record.phase === "done"
+          ? "confirmed"
+          : "pending",
+    errorMessage: record.error,
+    bridgePhase: record.phase === "l1_pending" ? "" : record.phase,
+  }
+}
 
 // ─── Home with Account ───────────────────────────────────────────────────────
 
@@ -403,97 +433,100 @@ function HomeWithAccount() {
     return `${addr.slice(0, 4)}...${addr.slice(-4)}`
   }
 
-  // Build the wallet history transaction list. v1 only contains the in-flight
-  // deposit; persisted history is a follow-up.
-  const walletHistoryTransactions: WalletHistoryTransaction[] = useMemo(() => {
-    if (!depositAmount || depositTimestamp === null) return []
-    const date = new Date(depositTimestamp)
-    const dateLabel = date.toLocaleDateString(undefined, { day: "2-digit", month: "long" })
-    const timeLabel = date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false })
-    return [
-      {
-        id: depositTxHash ?? `pending-${depositTimestamp}`,
-        type: "deposit" as const,
-        amount: `$${depositAmount}`,
-        timeLabel,
-        dateLabel,
-        status: walletConnect.txStatus,
-        errorMessage: walletConnect.txError ?? undefined,
-        bridgePhase: walletConnect.bridgePhase ?? "",
-      },
-    ]
-  }, [
-    depositAmount,
-    depositTimestamp,
-    depositTxHash,
-    walletConnect.txStatus,
-    walletConnect.txError,
-    walletConnect.bridgePhase,
-  ])
-
   /**
-   * Props for `<NativeWalletHistoryView>`. Two modes:
-   *  - Historical: when `viewingDepositAddress` is set, render data from
-   *    DepositStore so we can re-open the lifecycle for any past deposit.
-   *  - Active: fall back to current connection state + the in-flight deposit.
+   * Props for `<NativeWalletHistoryView>`. Single source of truth: always
+   * read from `storeRecords` (kept fresh by `depositStore.onListChanged`)
+   * when a record exists. The lookup key is either the user-selected
+   * historical deposit (Activity tab tap) or the active deposit address.
+   *
+   * Falls back to a synthetic transaction built from `walletConnect.txStatus`
+   * for the brief pre-store window (idle / awaiting_signature / pending
+   * before `DepositTrackingService.track()` writes the first record).
    */
   const walletHistoryProps = useMemo(() => {
-    if (viewingDepositAddress) {
-      const record = storeRecords.find(
-        (r) => r.depositAddress.toLowerCase() === viewingDepositAddress.toLowerCase(),
-      )
-      if (record) {
-        const date = new Date(record.startTime)
-        const dateLabel = date.toLocaleDateString(undefined, {
-          day: "2-digit",
-          month: "long",
-        })
-        const timeLabel = date.toLocaleTimeString(undefined, {
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: false,
-        })
-        const status =
-          record.phase === "failed"
-            ? "failed"
-            : record.phase === "done"
-              ? "confirmed"
-              : "pending"
-        const bridgePhase = record.phase === "l1_pending" ? "" : record.phase
-        const tx: WalletHistoryTransaction = {
-          id: record.depositAddress,
-          type: "deposit",
-          amount: `$${record.amount}`,
-          timeLabel,
-          dateLabel,
-          status,
-          errorMessage: record.error,
-          bridgePhase,
-        }
-        return {
-          walletName: record.walletName ?? "Wallet",
-          walletAddress: record.walletAddress
+    const lookupKey =
+      viewingDepositAddress?.toLowerCase() ??
+      walletConnect.depositAddress?.address?.toLowerCase() ??
+      null
+
+    const record = lookupKey
+      ? storeRecords.find((r) => r.depositAddress.toLowerCase() === lookupKey)
+      : null
+
+    if (record) {
+      // Group all stored deposits by (walletName, walletAddress) and find the
+      // group containing the looked-up record. This lets WalletHistory show
+      // every deposit from the same source wallet in one screen.
+      const groups = groupDeposits(storeRecords)
+      const group = findGroupForDeposit(groups, record.depositAddress)
+      // Render oldest-first so the most recent deposit sits at the bottom
+      // of the chat-style WalletHistory list. The grouper returns
+      // newest-first; we don't mutate that order, we just project a
+      // reversed view here.
+      const members = group ? [...group.deposits].reverse() : [record]
+
+      return {
+        walletName: group?.walletName ?? record.walletName ?? walletConnect.connectedWalletName ?? "Wallet",
+        walletAddress: group?.walletAddress
+          ? truncateAddress(group.walletAddress)
+          : record.walletAddress
             ? truncateAddress(record.walletAddress)
-            : "",
-          walletImageUrl: record.walletImageUrl,
-          transactions: [tx],
-        }
+            : truncateAddress(walletConnect.connectedAddress ?? ""),
+        walletImageUrl:
+          group?.walletImageUrl ??
+          record.walletImageUrl ??
+          WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
+        transactions: members.map(depositRecordToTransaction),
       }
     }
-    // Active mode
+
+    // Pre-store window: no DepositRecord yet but the user is mid-flow.
+    // Build a synthetic tx from the active wallet-connect state so the UI
+    // can show "Sending" / awaiting signature before the tracker takes over.
+    const transactions: WalletHistoryTransaction[] =
+      depositAmount && depositTimestamp !== null
+        ? (() => {
+            const date = new Date(depositTimestamp)
+            return [
+              {
+                id: depositTxHash ?? `pending-${depositTimestamp}`,
+                type: "deposit" as const,
+                amount: `$${depositAmount}`,
+                timeLabel: date.toLocaleTimeString(undefined, {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hour12: false,
+                }),
+                dateLabel: date.toLocaleDateString(undefined, {
+                  day: "2-digit",
+                  month: "long",
+                }),
+                status: walletConnect.txStatus,
+                errorMessage: walletConnect.txError ?? undefined,
+                bridgePhase: "",
+              },
+            ]
+          })()
+        : []
+
     return {
       walletName: walletConnect.connectedWalletName ?? "Wallet",
       walletAddress: truncateAddress(walletConnect.connectedAddress ?? ""),
       walletImageUrl: WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
-      transactions: walletHistoryTransactions,
+      transactions,
     }
   }, [
     viewingDepositAddress,
     storeRecords,
+    walletConnect.depositAddress,
     walletConnect.connectedWalletName,
     walletConnect.connectedAddress,
     walletConnect.connectedWalletId,
-    walletHistoryTransactions,
+    walletConnect.txStatus,
+    walletConnect.txError,
+    depositAmount,
+    depositTimestamp,
+    depositTxHash,
   ])
 
   const setNewPaymentVisible = useCallback(
