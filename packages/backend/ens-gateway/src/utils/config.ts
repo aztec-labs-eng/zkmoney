@@ -29,6 +29,14 @@ export interface GatewayConfig {
   responseTtl: number
   /** Milliseconds between sweep poll ticks */
   sweepPollInterval: number
+  /**
+   * Hard-stale timeout for sweeping records. After this many ms in the
+   * sweeping state, the reconcile loop resets the record back to pending
+   * regardless of whether the relayer is reachable. Default 10 minutes.
+   */
+  sweepStaleAfterMs: number
+  /** Milliseconds between reconcile loop ticks. Default 30 seconds. */
+  sweepReconcileInterval: number
   /** On-chain resolver address (used in signature domain) */
   resolverAddress: `0x${string}`
   /** Whether Apple App Attest verification is enabled */
@@ -63,6 +71,8 @@ export function loadConfig(): GatewayConfig {
       port: parseInt(process.env.PORT ?? "5030", 10),
       responseTtl: 0,
       sweepPollInterval: 999_999_999,
+      sweepStaleAfterMs: 999_999_999,
+      sweepReconcileInterval: 999_999_999,
       resolverAddress: DUMMY_HEX,
       APP_ATTEST_ENABLED: process.env.APP_ATTEST_ENABLED === "true",
       IS_TEST_MODE: process.env.IS_TEST_MODE === "true",
@@ -97,6 +107,8 @@ export function loadConfig(): GatewayConfig {
     port: parseInt(process.env.PORT ?? "5030", 10),
     responseTtl: parseInt(process.env.RESPONSE_TTL ?? "300", 10),
     sweepPollInterval: parseInt(process.env.SWEEP_POLL_INTERVAL ?? "15000", 10),
+    sweepStaleAfterMs: parseInt(process.env.SWEEP_STALE_AFTER_MS ?? "600000", 10),
+    sweepReconcileInterval: parseInt(process.env.SWEEP_RECONCILE_INTERVAL ?? "30000", 10),
     resolverAddress,
     APP_ATTEST_ENABLED: process.env.APP_ATTEST_ENABLED === "true",
     IS_TEST_MODE: process.env.IS_TEST_MODE === "true",

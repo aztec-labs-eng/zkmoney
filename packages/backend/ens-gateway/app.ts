@@ -26,6 +26,8 @@ import { StealthAddressService } from "./src/services/StealthAddressService.js"
 import { SigningService } from "./src/services/SigningService.js"
 import { SweepPoller } from "./src/services/SweepPoller.js"
 import { createResolveRouter } from "./src/routes/resolve.js"
+import { createDepositStatusRouter } from "./src/routes/depositStatus.js"
+import { createDepositAddressRouter } from "./src/routes/depositAddress.js"
 import { PgUserStore } from "./src/stores/PgUserStore.js"
 import type { IUserStore } from "./src/stores/IUserStore.js"
 import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
@@ -33,6 +35,7 @@ import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
 import { createRegisterTagRouter } from "./src/routes/registerTag.js"
 import { createLookupTagRouter } from "./src/routes/lookupTag.js"
 import { createResolveL2Router } from "./src/routes/resolveL2.js"
+import { createResolveOwnerRouter } from "./src/routes/resolveOwner.js"
 import { createUpdateTagRouter } from "./src/routes/updateTag.js"
 import { createPool } from "./src/db/pool.js"
 
@@ -136,14 +139,7 @@ export function createApp(config: GatewayConfig): {
     "/update-tag",
     createUpdateTagRouter(userStore, appAttestVerifier, appAttestStore, config),
   )
-  app.get("/resolve-owner/:address", async (req, res) => {
-    const record = await userStore.getByOwner(req.params.address)
-    if (!record) {
-      res.json({ tag: null })
-      return
-    }
-    res.json({ tag: record.tag })
-  })
+  app.use("/resolve-owner", createResolveOwnerRouter(userStore))
 
   // L1 stealth / CCIP infrastructure (skipped in TAG_RESOLVER_ONLY mode)
   let stealthService: StealthAddressService | null = null
@@ -158,42 +154,13 @@ export function createApp(config: GatewayConfig): {
     // CCIP-Read resolution endpoint
     app.use("/ccip", createResolveRouter(stealthService, signingService, config, userStore))
 
-    // Simple deposit address endpoint (mobile-friendly alternative to CCIP-Read)
-    const rollupId = config.rollupId
-    app.get("/deposit-address/:tag", async (req: Request, res: Response) => {
-      try {
-        const tag = typeof req.params.tag === "string" ? req.params.tag : req.params.tag[0]
-        console.log(`[deposit-address] Looking up tag: "${tag}"`)
-        const resolution = await userStore.resolveTag(tag, rollupId)
-        console.log(
-          `[deposit-address] User found:`,
-          resolution
-            ? {
-                l2Address: resolution.l2Address,
-                hasSpendingKey: !!resolution.spendingPublicKey,
-                hasViewingKey: !!resolution.viewingKeyNodeXpriv,
-              }
-            : "NOT FOUND",
-        )
-        if (!resolution?.spendingPublicKey || !resolution?.viewingKeyNodeXpriv) {
-          console.log(
-            `[deposit-address] User "${tag}" missing stealth keys — not registered via POST /register`,
-          )
-          res.status(404).json({ error: "User not registered for L1 deposits" })
-          return
-        }
-        const stealth = stealthService!.generate(
-          resolution.spendingPublicKey as `0x${string}`,
-          resolution.l2Address as `0x${string}`,
-          tag,
-          resolution.viewingKeyNodeXpriv,
-        )
-        res.json({ depositAddress: stealth.depositAddress })
-      } catch (err) {
-        console.error("[GET /deposit-address/:tag] error:", err)
-        res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
-      }
-    })
+    // Mobile-friendly stealth deposit address generator (alternative to CCIP-Read)
+    app.use(
+      "/deposit-address",
+      createDepositAddressRouter(userStore, stealthService, config.rollupId),
+    )
+
+    app.use("/deposit-status", createDepositStatusRouter(config))
 
     sweepPoller.start()
   }
