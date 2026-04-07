@@ -518,6 +518,9 @@ importers:
       "@aztec/bb.js":
         specifier: workspace:*
         version: link:../aztec/bb-rn.js
+      "@aztec/constants":
+        specifier: 4.1.0-rc.4
+        version: 4.1.0-rc.4
       "@aztec/foundation":
         specifier: workspace:*
         version: link:../aztec/foundation
@@ -14621,18 +14624,18 @@ packages:
       }
     engines: { node: ">=8" }
 
-  ufo@1.6.3:
-    resolution:
-      {
-        integrity: sha512-yDJTmhydvl5lJzBmy/hyOAA0d+aqCBuwl818haVdYCRrWV84o7YyeVm4QlVHStqNrrJSTb6jKuFAVqAFsr+K3Q==,
-      }
-
   ua-parser-js@0.7.41:
     resolution:
       {
         integrity: sha512-O3oYyCMPYgNNHuO7Jjk3uacJWZF8loBgwrfd/5LE/HyZ3lUIOdniQ7DNXJcIgZbwioZxk0fLfI4EVnetdiX5jg==,
       }
     hasBin: true
+
+  ufo@1.6.3:
+    resolution:
+      {
+        integrity: sha512-yDJTmhydvl5lJzBmy/hyOAA0d+aqCBuwl818haVdYCRrWV84o7YyeVm4QlVHStqNrrJSTb6jKuFAVqAFsr+K3Q==,
+      }
 
   uglify-js@3.19.3:
     resolution:
@@ -26532,9 +26535,9 @@ snapshots:
 
   typical@5.2.0: {}
 
-  ufo@1.6.3: {}
-
   ua-parser-js@0.7.41: {}
+
+  ufo@1.6.3: {}
 
   uglify-js@3.19.3:
     optional: true

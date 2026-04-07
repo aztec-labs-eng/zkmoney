@@ -6,6 +6,10 @@
  * to users before any on-chain transaction.
  */
 
+import { readFileSync } from "node:fs"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+
 import { getAddress, encodeAbiParameters, keccak256, concat } from "viem"
 
 /**
@@ -94,11 +98,8 @@ export function computeDepositAddress(
  * @returns The creation bytecode as a hex string
  */
 export function loadStealthDepositBytecode(): `0x${string}` {
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { readFileSync } = require("fs")
-  const { join, dirname } = require("path")
-  const { fileURLToPath } = require("url")
-
+  // Native ESM only — l1-bridge consumers (ens-gateway, bridge-relayer)
+  // run via tsx in ESM mode where CommonJS `require` is not available.
   const __filename = fileURLToPath(import.meta.url)
   const __dirname = dirname(__filename)
 
