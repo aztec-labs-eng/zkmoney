@@ -189,6 +189,23 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         throw new Error("No identity token received from Apple")
       }
 
+      // Debug: decode and log the JWT payload
+      try {
+        const parts = credential.identityToken.split(".")
+        const payload = JSON.parse(atob(parts[1]))
+        console.log("[ClaimPaylink] Apple JWT payload:", JSON.stringify(payload, null, 2))
+        console.log("[ClaimPaylink] Apple JWT iss:", payload.iss)
+        console.log("[ClaimPaylink] Apple JWT aud:", payload.aud)
+        console.log("[ClaimPaylink] Apple JWT email:", payload.email)
+        console.log("[ClaimPaylink] Apple JWT nonce:", payload.nonce)
+        console.log("[ClaimPaylink] Apple JWT nonce_supported:", payload.nonce_supported)
+        console.log("[ClaimPaylink] Expected nonce:", nonceData.nonce)
+        console.log("[ClaimPaylink] Nonce match:", payload.nonce === nonceData.nonce)
+        console.log("[ClaimPaylink] authorizationCode:", credential.authorizationCode?.substring(0, 20) + "...")
+      } catch (e) {
+        console.log("[ClaimPaylink] Failed to decode JWT for debug:", e)
+      }
+
       await executeClaim(credential.identityToken, "apple", credential.authorizationCode ?? undefined)
     } catch (error: unknown) {
       if ((error as { code?: string }).code === "ERR_REQUEST_CANCELED") {

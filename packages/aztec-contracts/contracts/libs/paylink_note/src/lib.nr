@@ -18,7 +18,7 @@ use public_checks::utils::privately_check_timestamp;
 
 // Hardcoded addresses -- patched at compile time by test/utils/patchPaylinkEmail.ts
 // Shared across all paylink flavors (email, twitter, zkpassport, etc.)
-pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(0x29529ff0977ab029b30f0839507ff6f8002d54bea8b12f4a3e0876c070ec748c);
+pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(0x2a34fee5a07edb81ad225e27e0ace278c1622601463aa85f17742a2b6a0fcfa3);
 
 /// Note for a Paylink
 /// - hash: the committed data (email hash, zkpassport hash, twitter handle, etc.)

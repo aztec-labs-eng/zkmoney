@@ -20,7 +20,6 @@
  *   --l1ChainId           L1 chain ID (default: 31337 for sandbox)
  *   --adminSecretKey      Admin account secret key (hex)
  *   --operatorPrivateKey  Operator key for ObsidionFPC
- *   --certChainVkeyHash   Cert chain vkey hash for ObsidionFPC
  *   --registryPath        Path to deployed-contracts.json
  *   --sponsoredFpcAddress Override sponsored FPC address
  *   -h, --help            Show help
@@ -62,7 +61,6 @@ const { values } = parseArgs({
     registryPath: { type: "string" },
     sponsoredFpcAddress: { type: "string" },
     operatorPrivateKey: { type: "string" },
-    certChainVkeyHash: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
   strict: false,
@@ -90,7 +88,6 @@ Options:
   --l1ChainId <id>            L1 chain ID (default: 31337 for sandbox)
   --adminSecretKey <key>      Admin account secret key (hex)
   --operatorPrivateKey <hex>  Operator Grumpkin private key for ObsidionFPC (32-byte hex)
-  --certChainVkeyHash <hex>   Cert chain vkey hash for ObsidionFPC (default: 0x0)
   --registryPath <path>       Path to deployed-contracts.json
   -h, --help                  Show this help message
 
@@ -166,9 +163,6 @@ async function main() {
         : undefined,
       operatorPrivateKey: values.operatorPrivateKey
         ? String(values.operatorPrivateKey)
-        : undefined,
-      certChainVkeyHash: values.certChainVkeyHash
-        ? Fr.fromString(String(values.certChainVkeyHash))
         : undefined,
     })
 

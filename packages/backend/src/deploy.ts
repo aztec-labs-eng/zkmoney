@@ -44,6 +44,7 @@ import {
   // AutoShielderService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
+  getAppAttestCertChainVkeyHash,
 } from "@obsidion/sdk"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
@@ -699,7 +700,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           const operatorSigner = new ObsidionSigner(operatorKeyBytes)
           const { x: operatorPubkeyX, y: operatorPubkeyY } = await operatorSigner.getPublicKeyFr()
 
-          const certChainVkeyHash = options.certChainVkeyHash ?? Fr.ZERO
+          const certChainVkeyHash = await getAppAttestCertChainVkeyHash()
 
           // Ensure L1 infrastructure is available (create if Step D was skipped)
           if (!l1Client) {
@@ -919,8 +920,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const contract = await emailRegistryServer.deployEmailRegistryAndInitialize(googleClientId)
       emailRegistryAddress = contract.address
 
-      // Add Google public keys to the contract
-      console.log("   Adding Google public keys to email registry...")
+      // Add Apple AUD (bundle ID) for iOS Sign in with Apple
+      const appleAud = process.env.APPLE_AUD || "xyz.obsidion.mobile"
+      console.log("   Adding Apple AUD to email registry:", appleAud)
+      await emailRegistryServer.addAudToContract(appleAud)
+
+      // Add Google + Apple public keys to the contract
+      console.log("   Adding Google + Apple public keys to email registry...")
       const pkr = new PublicKeyRegistry()
       const publicKeys = await pkr.getPublicKeys()
       for (const key of publicKeys) {

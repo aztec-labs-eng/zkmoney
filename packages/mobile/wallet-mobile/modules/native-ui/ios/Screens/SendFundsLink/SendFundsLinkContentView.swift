@@ -15,9 +15,9 @@ struct SendFundsLinkContentView: View {
     @State private var amountText: String = "0"
     @State private var selectedExpiration: Int = 7
     @State private var showExpirationPicker: Bool = false
-    @State private var protectionEnabled: Bool = true // TODO: revert to false
-    @State private var selectedValidationType: String = "email" // TODO: revert to "x"
-    @State private var validationInputText: String = "porco@zkpassport.id" // TODO: remove hardcode
+    @State private var protectionEnabled: Bool = false
+    @State private var selectedValidationType: String = "email"
+    @State private var validationInputText: String = ""
     @State private var linkCopied: Bool = false
     @State private var showQRCode: Bool = false
     @FocusState private var validationFieldFocused: Bool
