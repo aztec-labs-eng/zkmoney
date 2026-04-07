@@ -49,6 +49,10 @@ export interface RelayerBackendConfig {
   adminAccountAddress?: string
   /** Override SponsoredFPC address (use custom FPC instead of Aztec Labs default) */
   sponsoredFpcAddress?: string
+  /** Block window size for historical event recovery (default 10, raise for paid RPC tiers) */
+  logScanChunkBlocks?: number
+  /** Total blocks to look back when recovering historical events (default 100k) */
+  logScanLookbackBlocks?: number
 }
 
 export interface RelayerBackendResult {
@@ -160,6 +164,8 @@ export async function createRelayerBackend(
     l2TimeoutSeconds: config.l2TimeoutSeconds ?? 300,
     isSandbox: config.isSandbox ?? true,
     factoryAddress: config.factoryAddress,
+    logScanChunkBlocks: config.logScanChunkBlocks,
+    logScanLookbackBlocks: config.logScanLookbackBlocks,
   }
 
   const bridgeService = new BridgeService(bridgeServiceConfig, backend, adminAccount as BaseAccount)

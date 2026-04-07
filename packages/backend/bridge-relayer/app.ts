@@ -52,6 +52,12 @@ const FACTORY_ADDRESS = process.env.FACTORY_ADDRESS as `0x${string}` | undefined
 const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY as string | undefined
 const ADMIN_ACCOUNT_ADDRESS = process.env.ADMIN_ACCOUNT_ADDRESS as string | undefined
 const SPONSORED_FPC_ADDRESS = process.env.SPONSORED_FPC_ADDRESS as string | undefined
+const LOG_SCAN_CHUNK_BLOCKS = process.env.LOG_SCAN_CHUNK_BLOCKS
+  ? parseInt(process.env.LOG_SCAN_CHUNK_BLOCKS, 10)
+  : undefined
+const LOG_SCAN_LOOKBACK_BLOCKS = process.env.LOG_SCAN_LOOKBACK_BLOCKS
+  ? parseInt(process.env.LOG_SCAN_LOOKBACK_BLOCKS, 10)
+  : undefined
 
 // ── App factory ───────────────────────────────────────────────────────────────
 
@@ -63,7 +69,12 @@ const SPONSORED_FPC_ADDRESS = process.env.SPONSORED_FPC_ADDRESS as string | unde
  */
 export function createApp(
   injectedBridgeService: BridgeService,
-  sweepQueue = new JobQueue(10),
+  // Sweep concurrency is intentionally 1: every sweep tx is signed by the
+  // same relayer EOA, so running them in parallel races on the on-chain
+  // nonce — the loser gets stuck in the mempool and waitForTransactionReceipt
+  // hangs forever. Serializing the queue trades throughput for correctness,
+  // which is the right tradeoff for a single-instance deployment.
+  sweepQueue = new JobQueue(1),
   withdrawQueue = new JobQueue(50),
   feePaymentMethod?: any,
 ): Express {
@@ -88,6 +99,7 @@ export function createApp(
     return {
       jobId: job.id,
       status: job.status,
+      ...(job.phase !== undefined ? { phase: job.phase } : {}),
       ...(job.result !== undefined ? { result: job.result } : {}),
       ...(job.error !== undefined ? { error: job.error } : {}),
     }
@@ -176,11 +188,24 @@ export function createApp(
           nonce: BigInt(nonce ?? "0"),
         },
         feePaymentMethod,
+        (phase) => {
+          const current = sweepQueue.getJob(jobId)
+          if (current) {
+            current.phase = phase
+            current.updatedAt = Date.now()
+          }
+        },
       )
 
       return {
         sweepTxHash: result.sweep.txHash,
-        claimTxHash: result.claimReceipt.txHash.toString(),
+        // claimReceipt is undefined when the L1→L2 message was already
+        // nullified by a prior run. The job is still success — the gateway
+        // marks the record swept based on status === "done".
+        claimTxHash: result.claimReceipt
+          ? result.claimReceipt.txHash.toString()
+          : "(already-nullified)",
+        claimAlreadyNullified: result.claimAlreadyNullified ?? false,
         amount: result.amount.toString(),
         depositAddress: result.sweep.depositAddress,
       }
@@ -287,6 +312,8 @@ async function main() {
     adminSecretKey: ADMIN_SECRET_KEY,
     adminAccountAddress: ADMIN_ACCOUNT_ADDRESS,
     sponsoredFpcAddress: SPONSORED_FPC_ADDRESS,
+    logScanChunkBlocks: LOG_SCAN_CHUNK_BLOCKS,
+    logScanLookbackBlocks: LOG_SCAN_LOOKBACK_BLOCKS,
   })
 
   console.log(`BridgeService initialized`)

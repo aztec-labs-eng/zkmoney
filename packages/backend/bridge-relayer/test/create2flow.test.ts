@@ -399,6 +399,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       signerPrivateKey: GATEWAY_SIGNER_PRIVATE_KEY,
       l1RpcUrl: L1_RPC_URL,
       l1ChainId: L1_CHAIN_ID,
+      rollupId: "",
       factoryAddress,
       portalAddress,
       tokenAddress: l1TokenAddress,
@@ -406,7 +407,12 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       port: gatewayPort,
       responseTtl: 300,
       sweepPollInterval: 999_999_999, // disabled — we trigger manually
+      sweepStaleAfterMs: 999_999_999, // disabled in tests
+      sweepReconcileInterval: 999_999_999, // disabled in tests
       resolverAddress,
+      APP_ATTEST_ENABLED: false,
+      IS_TEST_MODE: true,
+      TAG_RESOLVER_ONLY: false,
     }
 
     const gatewayResult = createGatewayApp(gatewayConfig)

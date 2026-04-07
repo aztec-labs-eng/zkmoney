@@ -8,8 +8,19 @@ import type { StealthSweepResult } from "@obsidion/l1-bridge"
 export interface BridgeResult {
   /** L1 sweep result */
   sweep: StealthSweepResult
-  /** L2 claim transaction receipt */
-  claimReceipt: TxReceipt
+  /**
+   * L2 claim transaction receipt. Undefined when the L2 claim was skipped
+   * because the L1→L2 message was already nullified by a prior successful
+   * claim — see `claimAlreadyNullified` below.
+   */
+  claimReceipt?: TxReceipt
+  /**
+   * True when the recovery path detected that the L2 claim was already
+   * processed in a previous attempt (the L1→L2 message has been nullified).
+   * The deposit is fully complete on both chains; no claim tx was sent in
+   * this run. Callers should treat this as a successful job, not a failure.
+   */
+  claimAlreadyNullified?: boolean
   /** L2 recipient address */
   recipient: AztecAddress
   /** Amount bridged */

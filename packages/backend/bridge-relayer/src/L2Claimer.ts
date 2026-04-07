@@ -8,6 +8,7 @@
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxReceipt } from "@aztec/stdlib/tx"
+import { GasSettings } from "@aztec/stdlib/gas"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 
 import {
@@ -191,9 +192,14 @@ export class L2Claimer {
     this.logger.info(`  Bridge contract: ${bridge.address.toString()}`)
     this.logger.info(`  Admin account: ${this.adminAccount.getAddress().toString()}`)
 
+    // Fetch current min fees from the node so we don't get rejected with
+    // "Insufficient fee per gas" when the node bumps its minimum base fee.
+    const minFees = await this.wallet.node.getCurrentMinFees()
+    const gasSettings = GasSettings.default({ maxFeesPerGas: minFees })
+
     const sendOptions = {
       from: this.adminAccount.getAddress(),
-      fee: feePaymentMethod ? { paymentMethod: feePaymentMethod } : undefined,
+      fee: feePaymentMethod ? { paymentMethod: feePaymentMethod, gasSettings } : { gasSettings },
     }
 
     // Convert secp256k1-derived values to BN254 field elements using fromBufferReduce
