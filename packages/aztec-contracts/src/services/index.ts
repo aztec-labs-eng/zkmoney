@@ -1,6 +1,7 @@
 export * from "./ServiceBase.js"
 export * from "./contractService/index.js"
 export * from "./EmailRegistryService.js"
+export * from "./paylink/index.js"
 export * from "./paylink/claimServices/index.js"
 export * from "./TokenService.js"
 export * from "./TokenBridgeService.js"

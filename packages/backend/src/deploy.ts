@@ -1307,6 +1307,113 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   }
 
   // ─────────────────────────────────────────────────────────────
+  // Paylink Direct (no-validation paylink)
+  // ─────────────────────────────────────────────────────────────
+
+  console.log("\n📋 Step: Paylink Direct")
+  try {
+    const { readFileSync, writeFileSync } = await import("fs")
+    const { resolve } = await import("path")
+    const { execSync } = await import("child_process")
+    const { loadContractArtifact } = await import("@aztec/stdlib/abi")
+    const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
+    const { publishContractClass } = await import("@aztec/aztec.js/deployment")
+
+    const { fileURLToPath } = await import("url")
+    const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
+
+    let patched = false
+
+    // TOKEN_ADDRESS may already be patched by paylinkEmail above.
+    // Patch it here too in case paylinkDirect is deployed standalone.
+    if (usdcAddress) {
+      const libSrc = resolve(
+        repoRoot,
+        "packages/aztec-contracts/contracts/libs/paylink_note/src/lib.nr",
+      )
+      let source = readFileSync(libSrc, "utf-8")
+      const addrStr = usdcAddress.toString()
+      const pattern =
+        /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/
+      const replacement = `pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(${addrStr});`
+      if (pattern.test(source)) {
+        const currentMatch = source.match(pattern)?.[0] ?? ""
+        if (!currentMatch.includes(addrStr)) {
+          source = source.replace(pattern, replacement)
+          writeFileSync(libSrc, source)
+          console.log(`   Patched TOKEN_ADDRESS → ${addrStr}`)
+          patched = true
+        }
+      }
+    }
+
+    // Always compile paylinkDirect (it may not have been compiled yet)
+    console.log("   Compiling paylink_direct...")
+    execSync(`bash ${repoRoot}/scripts/build_contracts.sh -c paylink_direct`, {
+      cwd: repoRoot,
+      stdio: "inherit",
+    })
+
+    const artifactJsonPath = resolve(
+      repoRoot,
+      "packages/aztec-contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
+    )
+    const artifact = loadContractArtifact(JSON.parse(readFileSync(artifactJsonPath, "utf-8")))
+    const contractClass = await getContractClassFromArtifact(artifact)
+    const classId = contractClass.id.toString()
+    console.log(`   New class ID: ${classId}`)
+
+    // Register the contract class on-chain
+    console.log("   Registering paylinkDirect class on-chain...")
+    try {
+      const publishInteraction = await publishContractClass(wallet, artifact)
+      const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
+      await publishInteraction.send(sendOptions)
+      console.log(`   ✅ paylinkDirect class registered on-chain`)
+    } catch (err: any) {
+      if (
+        err?.message?.includes("already registered") ||
+        err?.message?.includes("already exists") ||
+        err?.message?.includes("Existing nullifier")
+      ) {
+        console.log(`   Class already registered on-chain, skipping`)
+      } else {
+        console.warn(`   ⚠️  Class registration failed: ${err?.message ?? err}`)
+      }
+    }
+
+    // Update EXPECTED_PAYLINK_CLASS_IDS in PaylinkService
+    const paylinkServicePath = resolve(
+      repoRoot,
+      "packages/aztec-contracts/src/services/PaylinkService.ts",
+    )
+    let paylinkSource = readFileSync(paylinkServicePath, "utf-8")
+    const classIdPattern = /paylinkDirect: "[0-9a-fA-Fx]*"/
+    if (classIdPattern.test(paylinkSource)) {
+      paylinkSource = paylinkSource.replace(classIdPattern, `paylinkDirect: "${classId}"`)
+      writeFileSync(paylinkServicePath, paylinkSource)
+      console.log(
+        `   Updated PaylinkService.EXPECTED_PAYLINK_CLASS_IDS.paylinkDirect → ${classId}`,
+      )
+    }
+
+    results.push({
+      contractName: "paylinkDirect" as DeployableContract,
+      address: classId,
+      artifactHash: "",
+      skipped: false,
+    })
+    console.log("   ✅ Paylink Direct deployment complete")
+  } catch (error) {
+    console.warn(
+      `   ⚠️  Paylink Direct deployment failed: ${error instanceof Error ? error.message : error}`,
+    )
+    console.warn(
+      "   You may need to manually run: bash scripts/build_contracts.sh -c paylink_direct",
+    )
+  }
+
+  // ─────────────────────────────────────────────────────────────
   // Summary
   // ─────────────────────────────────────────────────────────────
 

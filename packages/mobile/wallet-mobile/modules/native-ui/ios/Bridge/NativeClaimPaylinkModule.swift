@@ -8,6 +8,7 @@ public class NativeClaimPaylinkModule: Module {
             Events(
                 "onBack",
                 "onUrlPasted",
+                "onClaimDirect",
                 "onClaimWithApple",
                 "onClaimWithGoogle",
                 "onDone",

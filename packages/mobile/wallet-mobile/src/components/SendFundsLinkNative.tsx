@@ -3,7 +3,7 @@ import { StyleSheet, Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { NativeSendFundsLinkView } from "../../modules/native-ui"
 import { provingProgress } from "@aztec/pxe/proving-progress"
-import { usePaylinkEmail, useAssetContext } from "@obsidion/front-core"
+import { usePaylinkEmail, usePaylink, useAssetContext } from "@obsidion/front-core"
 import type { PaylinkParams } from "@obsidion/sdk"
 
 type SendLinkStep = "amount" | "sending" | "share"
@@ -28,6 +28,8 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
 
   const paylinkHook = usePaylinkEmail()
   const { createEmailPaylink, refundPayment, sendPaylinkEmail, paylinkService } = paylinkHook
+  const directHook = usePaylink()
+  const { createDirectPaylink, refundPaylink: refundDirectPaylink } = directHook
   const { assets } = useAssetContext()
 
   // Re-render on service/asset changes
@@ -106,20 +108,6 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
       setErrorMessage("")
 
       try {
-        if (!protectionEnabled) {
-          console.log("[SendFundsLink] ERROR: Unprotected paylinks not supported")
-          setErrorMessage("Unprotected paylinks not yet supported")
-          setLinkStep("amount")
-          return
-        }
-
-        if (validationType !== "email") {
-          console.log("[SendFundsLink] ERROR: unsupported validationType:", validationType)
-          setErrorMessage(`${validationType} protection not yet supported`)
-          setLinkStep("amount")
-          return
-        }
-
         const usdcAsset = assets?.find((a) => a.symbol === "USDC")
         if (!usdcAsset) {
           console.log("[SendFundsLink] ERROR: USDC not found in assets")
@@ -128,23 +116,43 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
           return
         }
 
-        const result = await createEmailPaylink(amount, expirationDays, validationValue, usdcAsset)
+        if (!protectionEnabled) {
+          // Direct paylink — no identity verification
+          const result = await createDirectPaylink(amount, expirationDays, usdcAsset)
 
-        if (result.success && result.paymentLink) {
-          setPaylinkUrl(result.paymentLink)
-          setCreatedTimestamp(formatTimestamp(new Date()))
-          paylinkParamsRef.current = result.paylinkParams ?? null
-          setLinkStep("share")
+          if (result.success && result.paymentLink) {
+            setPaylinkUrl(result.paymentLink)
+            setCreatedTimestamp(formatTimestamp(new Date()))
+            paylinkParamsRef.current = result.paylinkParams ?? null
+            setLinkStep("share")
+          } else {
+            console.log("[SendFundsLink] ERROR: createDirectPaylink failed:", result.error)
+            setErrorMessage(result.error || "Failed to create paylink")
+            setLinkStep("amount")
+          }
+        } else if (validationType === "email") {
+          const result = await createEmailPaylink(amount, expirationDays, validationValue, usdcAsset)
 
-          // Send notification email
-          if (result.txHash) {
-            sendPaylinkEmail(validationValue, result.paymentLink, result.txHash, "").catch(
-              console.error,
-            )
+          if (result.success && result.paymentLink) {
+            setPaylinkUrl(result.paymentLink)
+            setCreatedTimestamp(formatTimestamp(new Date()))
+            paylinkParamsRef.current = result.paylinkParams ?? null
+            setLinkStep("share")
+
+            // Send notification email
+            if (result.txHash) {
+              sendPaylinkEmail(validationValue, result.paymentLink, result.txHash, "").catch(
+                console.error,
+              )
+            }
+          } else {
+            console.log("[SendFundsLink] ERROR: createEmailPaylink failed:", result.error)
+            setErrorMessage(result.error || "Failed to create paylink")
+            setLinkStep("amount")
           }
         } else {
-          console.log("[SendFundsLink] ERROR: createEmailPaylink failed:", result.error)
-          setErrorMessage(result.error || "Failed to create paylink")
+          console.log("[SendFundsLink] ERROR: unsupported validationType:", validationType)
+          setErrorMessage(`${validationType} protection not yet supported`)
           setLinkStep("amount")
         }
       } catch (error) {
@@ -153,7 +161,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
         setLinkStep("amount")
       }
     },
-    [createEmailPaylink, sendPaylinkEmail, assets],
+    [createEmailPaylink, createDirectPaylink, sendPaylinkEmail, assets],
   )
 
   const handleCopyLink = useCallback(async () => {
@@ -176,13 +184,17 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
 
     try {
       // Refund with gracePeriod = true (we just created it, claim window hasn't opened)
-      await refundPayment(paylinkParamsRef.current, true)
+      if (paylinkParamsRef.current.paylinkType === "paylinkDirect") {
+        await refundDirectPaylink(paylinkParamsRef.current, true)
+      } else {
+        await refundPayment(paylinkParamsRef.current, true)
+      }
     } catch (error) {
       console.error("Failed to cancel paylink:", error)
     }
 
     onDone()
-  }, [refundPayment, onDone])
+  }, [refundPayment, refundDirectPaylink, onDone])
 
   const handleBack = useCallback(() => {
     if (linkStep === "sending") return // Can't go back while proving

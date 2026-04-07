@@ -1,5 +1,6 @@
 import { ContractName, DEFAULT_CONTRACTS } from "../../index.js"
 import { BasePaylinkProcessor } from "./processors/BasePaylinkProcessor.js"
+import { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
 import { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
 import { NamePaylinkProcessor } from "./processors/NamePaylinkProcessor.js"
 import { TwitterPaylinkProcessor } from "./processors/TwitterPaylinkProcessor.js"
@@ -41,6 +42,10 @@ export class PaylinkProcessorFactory {
         processor = new TwitterPaylinkProcessor()
         break
 
+      case DEFAULT_CONTRACTS.paylinkDirect:
+        processor = new DirectPaylinkProcessor()
+        break
+
       default:
         throw new Error(`Unsupported paylink type: ${type}`)
     }
@@ -59,6 +64,7 @@ export class PaylinkProcessorFactory {
       DEFAULT_CONTRACTS.paylinkEmail,
       DEFAULT_CONTRACTS.paylinkTwitter,
       DEFAULT_CONTRACTS.paylinkZKPName,
+      DEFAULT_CONTRACTS.paylinkDirect,
     ]
   }
 

@@ -21,6 +21,7 @@ import ObsidionTokenBridgeArtifactJson from '../../artifacts/target/token_bridge
 import ObsidionFPCContractArtifactJson from '../../artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json' with { type: 'json' };
 import ObsidionAccountAlphaArtifactJson from '../../artifacts/target/alpha_account/obsidion_alpha_account-ObsidionAccountAlpha.json' with { type: 'json' };
 import ObsidionAccountAlphaTestArtifactJson from '../../artifacts/target/alpha_account_test/obsidion_alpha_account_test-ObsidionAccountAlphaTest.json' with { type: 'json' };
+import PaylinkDirectContractArtifactJson from '../../artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json' with { type: 'json' };
 import PaylinkEmailContractArtifactJson from '../../artifacts/target/paylink_email/paylink_email-PaylinkEmail.json' with { type: 'json' };
 import PaylinkTwitterContractArtifactJson from '../../artifacts/target/paylink_twitter/paylink_twitter-PaylinkTwitter.json' with { type: 'json' };
 import PaylinkZKPNameContractArtifactJson from '../../artifacts/target/paylink_zkp_name/paylink_zkp_name-PaylinkZKPName.json' with { type: 'json' };
@@ -165,6 +166,9 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   }
   if (contract === DEFAULT_CONTRACTS.obsidionAccountAlphaTest) {
     artifactJson = ObsidionAccountAlphaTestArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.paylinkDirect) {
+    artifactJson = PaylinkDirectContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.paylinkEmail) {
     artifactJson = PaylinkEmailContractArtifactJson

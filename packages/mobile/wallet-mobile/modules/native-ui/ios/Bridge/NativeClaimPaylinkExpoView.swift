@@ -17,6 +17,7 @@ public final class NativeClaimPaylinkExpoView: ExpoView {
 
     let onBack = EventDispatcher()
     let onUrlPasted = EventDispatcher()
+    let onClaimDirect = EventDispatcher()
     let onClaimWithApple = EventDispatcher()
     let onClaimWithGoogle = EventDispatcher()
     let onDone = EventDispatcher()
@@ -31,6 +32,7 @@ public final class NativeClaimPaylinkExpoView: ExpoView {
                 onUrlPasted: { [weak self] url in
                     self?.onUrlPasted(["url": url])
                 },
+                onClaimDirect: { [weak self] in self?.onClaimDirect() },
                 onClaimWithApple: { [weak self] in self?.onClaimWithApple() },
                 onClaimWithGoogle: { [weak self] in self?.onClaimWithGoogle() },
                 onDone: { [weak self] in self?.onDone() },

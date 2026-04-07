@@ -178,6 +178,7 @@ export interface NativeClaimPaylinkViewProps extends ViewProps {
   errorMessage: string
   onBack?: () => void
   onUrlPasted?: (event: { nativeEvent: { url: string } }) => void
+  onClaimDirect?: () => void
   onClaimWithApple?: () => void
   onClaimWithGoogle?: () => void
   onDone?: () => void

@@ -39,6 +39,7 @@ interface PatchAddresses {
 
 /** Maps contract directory names to EXPECTED_PAYLINK_CLASS_IDS keys */
 const DIR_TO_CONTRACT_NAME: Record<string, ContractName> = {
+  paylink_direct: "paylinkDirect" as ContractName,
   paylink_twitter: "paylinkTwitter" as ContractName,
   paylink_zkp_name: "paylinkZKPName" as ContractName,
 }

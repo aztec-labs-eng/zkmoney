@@ -36,6 +36,7 @@ import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
 import { CommitmentInput, ClaimInput, type ClaimService } from "./paylink/types.js"
 import { PaylinkStorageClient } from "./paylink/PaylinkStorageClient.js"
+import { PaylinkDirectClaimService } from "./paylink/claimServices/PaylinkDirectClaimService.js"
 import { PaylinkEmailClaimService } from "./paylink/claimServices/PaylinkEmailClaimService.js"
 import { PaylinkZKPNameClaimService } from "./paylink/claimServices/PaylinkZKPNameClaimService.js"
 import { PaylinkTwitterClaimService } from "./paylink/claimServices/PaylinkTwitterClaimService.js"
@@ -56,6 +57,7 @@ export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> =
   paylinkEmail: "0x0783afc0d642d28d8d84b75827e50a5e5a665ada4344f30a00c96b48b317193b",
   paylinkTwitter: "0x0319abf2ad5bb60d4aa1699b5835b1684c8bfd1658c92486eb0cc73ca05b22c6",
   paylinkZKPName: "0x215b101231c306505eeadb07304f4622e49a35060a9fbeec71648c8a2a751931",
+  paylinkDirect: "0x1216e4b011c99da28ae1ba2379c210e31b179ba2667e75a10b476d18ef98faac",
 }
 
 export type PaylinkInitParams = {
@@ -212,6 +214,10 @@ export class PaylinkService extends ServiceBase {
         service = new PaylinkTwitterClaimService(this.wallet, this.sender)
         break
 
+      case DEFAULT_CONTRACTS.paylinkDirect:
+        service = new PaylinkDirectClaimService(this.wallet, this.sender)
+        break
+
       default:
         throw new Error(`Unsupported paylink type: ${paylinkType}`)
     }
@@ -275,7 +281,8 @@ export class PaylinkService extends ServiceBase {
     const isUnifiedContract =
       paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
       paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkZKPName
+      paylinkType === DEFAULT_CONTRACTS.paylinkZKPName ||
+      paylinkType === DEFAULT_CONTRACTS.paylinkDirect
     const contractName = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
     const artifact = await this.contractService.getArtifactForContract(contractName)
 
@@ -350,7 +357,8 @@ export class PaylinkService extends ServiceBase {
     const isUnifiedContract =
       paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
       paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkZKPName
+      paylinkType === DEFAULT_CONTRACTS.paylinkZKPName ||
+      paylinkType === DEFAULT_CONTRACTS.paylinkDirect
     const escrowtype = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
     const initializerName = isUnifiedContract ? "deposit" : undefined
 

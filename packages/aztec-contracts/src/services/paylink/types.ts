@@ -139,6 +139,11 @@ export interface NameClaimInput extends BaseClaimInput {
 export type TwitterClaimInput = AttestationFile
 
 /**
+ * Direct paylink claim input — no proof needed.
+ */
+export interface DirectClaimInput extends BaseClaimInput {}
+
+/**
  * Union type for all claim inputs
  */
-export type ClaimInput = EmailClaimInput | NameClaimInput | TwitterClaimInput
+export type ClaimInput = EmailClaimInput | NameClaimInput | TwitterClaimInput | DirectClaimInput

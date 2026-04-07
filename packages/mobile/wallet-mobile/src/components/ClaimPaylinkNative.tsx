@@ -4,7 +4,7 @@ import * as AppleAuthentication from "expo-apple-authentication"
 import { authorize } from "react-native-app-auth"
 import { NativeClaimPaylinkView } from "../../modules/native-ui"
 import { provingProgress } from "@aztec/pxe/proving-progress"
-import { usePaylinkEmail, useAccountContext, useAssetContext } from "@obsidion/front-core"
+import { usePaylinkEmail, usePaylink, useAccountContext, useAssetContext } from "@obsidion/front-core"
 import { PaylinkService } from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -22,6 +22,7 @@ const PAYLINK_TYPE_LABELS: Record<string, string> = {
   paylinkEmail: "Email",
   paylinkTwitter: "Twitter",
   paylinkZKPName: "Name",
+  paylinkDirect: "Direct",
 }
 
 export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNativeProps) {
@@ -40,6 +41,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   const { obsidionAccount } = useAccountContext()
   const { assets } = useAssetContext()
   const { claimPayment } = usePaylinkEmail()
+  const { claimDirectPaylink } = usePaylink()
 
   // Reset state when hidden
   useEffect(() => {
@@ -167,6 +169,28 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     [claimPayment],
   )
 
+  // Direct claim — no authentication needed
+  const handleClaimDirect = useCallback(async () => {
+    if (!parsedParamsRef.current) return
+
+    setStep("claiming")
+
+    try {
+      const result = await claimDirectPaylink(parsedParamsRef.current)
+
+      if (result.success) {
+        setStep("success")
+      } else {
+        setErrorMessage(result.error ?? "Claim failed")
+        setStep("error")
+      }
+    } catch (error) {
+      console.error("[ClaimPaylink] Direct claim failed:", error)
+      setErrorMessage(error instanceof Error ? error.message : "Unknown error")
+      setStep("error")
+    }
+  }, [claimDirectPaylink])
+
   // Apple Sign-In + Claim
   const handleClaimWithApple = useCallback(async () => {
     if (!parsedParamsRef.current) return
@@ -291,6 +315,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       errorMessage={errorMessage}
       onBack={handleBack}
       onUrlPasted={handleUrlPasted}
+      onClaimDirect={handleClaimDirect}
       onClaimWithApple={handleClaimWithApple}
       onClaimWithGoogle={handleClaimWithGoogle}
       onDone={onDone}

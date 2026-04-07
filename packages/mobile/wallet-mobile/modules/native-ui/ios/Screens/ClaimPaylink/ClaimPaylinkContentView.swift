@@ -6,6 +6,7 @@ struct ClaimPaylinkContentView: View {
     @ObservedObject var viewModel: ClaimPaylinkViewModel
     var onBack: (() -> Void)?
     var onUrlPasted: ((String) -> Void)?
+    var onClaimDirect: (() -> Void)?
     var onClaimWithApple: (() -> Void)?
     var onClaimWithGoogle: (() -> Void)?
     var onDone: (() -> Void)?
@@ -119,13 +120,13 @@ struct ClaimPaylinkContentView: View {
 
             // Claim buttons (shown when URL is parsed)
             if !viewModel.parsedAmount.isEmpty {
-                VStack(spacing: 12) {
-                    // Apple Sign-In (primary)
-                    Button(action: { onClaimWithApple?() }) {
+                if viewModel.parsedType == "Direct" {
+                    // Direct paylink — single claim button, no authentication
+                    Button(action: { onClaimDirect?() }) {
                         HStack(spacing: 8) {
-                            Image(systemName: "apple.logo")
+                            Image(systemName: "arrow.down.circle.fill")
                                 .font(.system(size: 16, weight: .medium))
-                            Text("Claim with Apple")
+                            Text("Claim")
                                 .font(.system(size: 16, weight: .semibold))
                         }
                         .foregroundColor(.white)
@@ -141,22 +142,46 @@ struct ClaimPaylinkContentView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
                     .buttonStyle(ScaleButtonStyle())
-
-                    // Google Sign-In (secondary)
-                    Button(action: { onClaimWithGoogle?() }) {
-                        HStack(spacing: 8) {
-                            Image(systemName: "globe")
-                                .font(.system(size: 14, weight: .medium))
-                            Text("Claim with Google")
-                                .font(.system(size: 14, weight: .medium))
+                } else {
+                    VStack(spacing: 12) {
+                        // Apple Sign-In (primary)
+                        Button(action: { onClaimWithApple?() }) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "apple.logo")
+                                    .font(.system(size: 16, weight: .medium))
+                                Text("Claim with Apple")
+                                    .font(.system(size: 16, weight: .semibold))
+                            }
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 52)
+                            .background(
+                                LinearGradient(
+                                    colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                )
+                            )
+                            .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
-                        .foregroundColor(AppTheme.secondaryText)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                        .background(Color.white.opacity(0.05))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                        .buttonStyle(ScaleButtonStyle())
+
+                        // Google Sign-In (secondary)
+                        Button(action: { onClaimWithGoogle?() }) {
+                            HStack(spacing: 8) {
+                                Image(systemName: "globe")
+                                    .font(.system(size: 14, weight: .medium))
+                                Text("Claim with Google")
+                                    .font(.system(size: 14, weight: .medium))
+                            }
+                            .foregroundColor(AppTheme.secondaryText)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 44)
+                            .background(Color.white.opacity(0.05))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(ScaleButtonStyle())
                     }
-                    .buttonStyle(ScaleButtonStyle())
                 }
             }
         }
@@ -225,7 +250,7 @@ struct ClaimPaylinkContentView: View {
                         .font(.system(size: 13))
                         .foregroundColor(AppTheme.secondaryText)
                 } else {
-                    Text("Signing in...")
+                    Text(viewModel.parsedType == "Direct" ? "Claiming..." : "Signing in...")
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundColor(.white)
                 }
