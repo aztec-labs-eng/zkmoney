@@ -2,10 +2,9 @@ import React, { useCallback, useEffect, useState } from "react"
 import { View, Text, StyleSheet, Alert, TouchableOpacity, ScrollView } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
-import { useAztecContext, useBalance, useAssetContext } from "@obsidion/front-core"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { useAztecContext, useBalance } from "@obsidion/front-core"
 import { computeFeePayerBalanceStorageSlot } from "@aztec/protocol-contracts/fee-juice"
-import { ContractService } from "@obsidion/sdk"
+import { ContractService, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 
 import { useEnrollment } from "../../src/contexts/EnrollmentContext"
 import { AppAttestStorage } from "../../src/backend/appAttest/AppAttestStorage"
@@ -17,8 +16,6 @@ import {
 } from "../../src/backend/appAttest/appAttestCircuit"
 import { Fieldable } from "@aztec/foundation/serialize"
 
-const OBSIDION_FPC_ADDRESS = "0x1c159e671f74b6b6ddeddf8450791d100f33a67b032d3fd81da0d247db13bc7c"
-
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets()
   const { state, isEnrolling, enroll, reset } = useEnrollment()
@@ -26,6 +23,7 @@ export default function SettingsScreen() {
   const { usdcAsset } = useBalance()
   const [proofFieldCount, setProofFieldCount] = useState<number | null>(null)
   const [fpcBalance, setFpcBalance] = useState<string | null>(null)
+  const [fpcAddress, setFpcAddress] = useState<string | null>(null)
   const [balanceLoading, setBalanceLoading] = useState(false)
   const [vkeyHash, setVkeyHash] = useState<string | null>(null)
   const [tokenDebug, setTokenDebug] = useState<{
@@ -56,7 +54,12 @@ export default function SettingsScreen() {
     if (!obsidionWallet) return
     setBalanceLoading(true)
     try {
-      const fpcAddress = AztecAddress.fromString(OBSIDION_FPC_ADDRESS)
+      const fpcAddress = await ContractService.getInstance().getContractAddress(
+        DEFAULT_CONTRACTS.obsidionFPC,
+      )
+      if (!fpcAddress) throw new Error("FPC address not found")
+
+      setFpcAddress(fpcAddress.toString())
       const protocolAddresses = await obsidionWallet.node.getProtocolContractAddresses()
       const storageSlot = await computeFeePayerBalanceStorageSlot(fpcAddress)
       const balance = await obsidionWallet.node.getPublicStorageAt(
@@ -159,7 +162,7 @@ export default function SettingsScreen() {
         <View style={styles.card}>
           <StatusRow
             label="Address"
-            value={`${OBSIDION_FPC_ADDRESS.slice(0, 8)}...${OBSIDION_FPC_ADDRESS.slice(-6)}`}
+            value={`${fpcAddress?.slice(0, 8)}...${fpcAddress?.slice(-6)}`}
             color="#9ca3af"
           />
           <View style={styles.divider} />
@@ -187,15 +190,15 @@ export default function SettingsScreen() {
         <View style={styles.card}>
           <StatusRow
             label="USDC Address"
-            value={tokenDebug ? `${tokenDebug.address.slice(0, 8)}...${tokenDebug.address.slice(-6)}` : "Loading..."}
+            value={
+              tokenDebug
+                ? `${tokenDebug.address.slice(0, 8)}...${tokenDebug.address.slice(-6)}`
+                : "Loading..."
+            }
             color="#9ca3af"
           />
           <View style={styles.divider} />
-          <StatusRow
-            label="Symbol"
-            value={tokenDebug?.symbol ?? "—"}
-            color="#9ca3af"
-          />
+          <StatusRow label="Symbol" value={tokenDebug?.symbol ?? "—"} color="#9ca3af" />
           <View style={styles.divider} />
           <StatusRow
             label="Decimals"
@@ -206,12 +209,20 @@ export default function SettingsScreen() {
           <StatusRow
             label="Balance"
             value={tokenDebug?.balance ?? "—"}
-            color={tokenDebug?.balance && tokenDebug.balance !== "—" && tokenDebug.balance !== "0" ? "#34d399" : "#9ca3af"}
+            color={
+              tokenDebug?.balance && tokenDebug.balance !== "—" && tokenDebug.balance !== "0"
+                ? "#34d399"
+                : "#9ca3af"
+            }
           />
           <View style={styles.divider} />
           <StatusRow
             label="FPC Address"
-            value={tokenDebug ? `${tokenDebug.fpcAddress.slice(0, 8)}...${tokenDebug.fpcAddress.slice(-6)}` : "Loading..."}
+            value={
+              tokenDebug
+                ? `${tokenDebug.fpcAddress.slice(0, 8)}...${tokenDebug.fpcAddress.slice(-6)}`
+                : "Loading..."
+            }
             color="#9ca3af"
           />
         </View>

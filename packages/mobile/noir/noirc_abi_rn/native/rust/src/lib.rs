@@ -5,10 +5,11 @@ use std::os::raw::c_uchar;
 use std::cell::RefCell;
 
 use acir::native_types::{Witness, WitnessMap, WitnessStack};
+use acir::circuit::ErrorSelector;
 use acir::AcirField;
 use acvm::FieldElement;
-use noirc_abi::{Abi, input_parser::{InputValue, json::JsonTypes}};
-use serde::Serialize;
+use noirc_abi::{Abi, AbiErrorType, decode_value, display_abi_error, input_parser::{InputValue, json::JsonTypes}};
+use serde::{Serialize, Deserialize};
 use iter_extended::try_btree_map;
 
 // ============================================================================
@@ -444,6 +445,148 @@ pub extern "C" fn noirc_abi_decode_jsi(
     true
 }
 
+// ============================================================================
+// Synchronous Error Decoding (for abiDecodeError JSI)
+// ============================================================================
+
+/// Input structure for error decoding (deserialized from JSON)
+#[derive(Deserialize)]
+struct DecodeErrorInput {
+    error_types: BTreeMap<ErrorSelector, AbiErrorType>,
+    selector: String,
+    data: Vec<String>,
+}
+
+/// Result that can be either a string or a JSON object
+#[derive(Serialize)]
+#[serde(untagged)]
+enum DecodeErrorResult {
+    String(String),
+    Object(serde_json::Value),
+}
+
+/// JSI: Decode an assertion error payload (SYNCHRONOUS - runs on JS thread)
+/// Input: JSON string with { error_types, selector, data }
+/// Output: JSON string (either a plain string or a JSON object)
+///
+/// This is synchronous because:
+/// 1. Error payloads are tiny (a few field elements)
+/// 2. The decode is pure CPU (no I/O, no proving)
+/// 3. Callers (resolveAssertionMessage, enrichNoirError) are sync in upstream
+#[no_mangle]
+pub extern "C" fn noirc_abi_decode_error_jsi(
+    input_json: *const c_uchar,
+    input_len: usize,
+    result_out: *mut *mut c_uchar,
+    result_len_out: *mut usize,
+) -> bool {
+    clear_last_error();
+
+    if input_json.is_null() || result_out.is_null() || result_len_out.is_null() {
+        set_last_error("decode_error: null pointer argument");
+        return false;
+    }
+
+    let json_slice = unsafe { std::slice::from_raw_parts(input_json, input_len) };
+
+    let input: DecodeErrorInput = match serde_json::from_slice(json_slice) {
+        Ok(i) => i,
+        Err(e) => {
+            set_last_error(&format!("decode_error: JSON parse failed: {:?}", e));
+            return false;
+        }
+    };
+
+    // Parse selector as u64 → ErrorSelector
+    let selector_u64: u64 = match input.selector.parse() {
+        Ok(v) => v,
+        Err(e) => {
+            set_last_error(&format!("decode_error: invalid selector '{}': {:?}", input.selector, e));
+            return false;
+        }
+    };
+    let selector = ErrorSelector::new(selector_u64);
+
+    // Parse data strings as FieldElements (hex format: "0x..." or bare hex)
+    let mut data: Vec<FieldElement> = Vec::with_capacity(input.data.len());
+    for (i, hex_str) in input.data.iter().enumerate() {
+        match FieldElement::from_hex(hex_str) {
+            Some(fe) => data.push(fe),
+            None => {
+                set_last_error(&format!("decode_error: invalid field element at index {}: '{}'", i, hex_str));
+                return false;
+            }
+        }
+    }
+
+    // Look up the error type by selector
+    let error_type = match input.error_types.get(&selector) {
+        Some(et) => et.clone(),
+        None => {
+            set_last_error(&format!("decode_error: missing error type for selector {}", selector_u64));
+            return false;
+        }
+    };
+
+    // Decode based on error type (mirrors upstream WASM logic)
+    let result = match error_type {
+        AbiErrorType::String { string } => {
+            DecodeErrorResult::String(string)
+        }
+        error_type @ AbiErrorType::FmtString { .. } => {
+            let display = display_abi_error(&data, error_type);
+            DecodeErrorResult::String(display.to_string())
+        }
+        AbiErrorType::Custom(typ) => {
+            match decode_value(&mut data.into_iter(), &typ) {
+                Ok(input_value) => {
+                    match JsonTypes::try_from_input_value(&input_value, &typ) {
+                        Ok(json_types) => {
+                            match serde_json::to_value(&json_types) {
+                                Ok(v) => DecodeErrorResult::Object(v),
+                                Err(e) => {
+                                    set_last_error(&format!("decode_error: json serialization failed: {:?}", e));
+                                    return false;
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            set_last_error(&format!("decode_error: JsonTypes conversion failed: {:?}", e));
+                            return false;
+                        }
+                    }
+                }
+                Err(e) => {
+                    set_last_error(&format!("decode_error: decode_value failed: {:?}", e));
+                    return false;
+                }
+            }
+        }
+    };
+
+    // Serialize result to JSON
+    let result_json = match serde_json::to_vec(&result) {
+        Ok(bytes) => bytes,
+        Err(e) => {
+            set_last_error(&format!("decode_error: result serialization failed: {:?}", e));
+            return false;
+        }
+    };
+
+    let mut result_vec = result_json;
+    result_vec.shrink_to_fit();
+    let result_len = result_vec.len();
+    let result_ptr = result_vec.as_mut_ptr();
+    std::mem::forget(result_vec);
+
+    unsafe {
+        *result_out = result_ptr;
+        *result_len_out = result_len;
+    }
+
+    true
+}
+
 /// JSI: Free memory allocated by Rust
 #[no_mangle]
 pub extern "C" fn noirc_abi_free_buffer(ptr: *mut c_uchar, len: usize) {
@@ -451,5 +594,146 @@ pub extern "C" fn noirc_abi_free_buffer(ptr: *mut c_uchar, len: usize) {
         unsafe {
             let _ = Vec::from_raw_parts(ptr, len, len);
         }
+    }
+}
+
+// ============================================================================
+// Tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Helper: call the FFI function with a JSON string, return the parsed result
+    fn decode_error(json_input: &str) -> Result<serde_json::Value, String> {
+        let mut result_out: *mut c_uchar = std::ptr::null_mut();
+        let mut result_len: usize = 0;
+
+        let success = noirc_abi_decode_error_jsi(
+            json_input.as_ptr(),
+            json_input.len(),
+            &mut result_out,
+            &mut result_len,
+        );
+
+        if !success {
+            return Err(LAST_ERROR.with(|e| e.borrow().clone()));
+        }
+
+        let result_bytes = std::ptr::slice_from_raw_parts(result_out, result_len);
+        let value: serde_json::Value = serde_json::from_slice(
+            // SAFETY: result_out was just allocated by our FFI function
+            unsafe { &*result_bytes },
+        ).map_err(|e| format!("JSON parse failed: {:?}", e))?;
+
+        // Free the buffer
+        noirc_abi_free_buffer(result_out, result_len);
+
+        Ok(value)
+    }
+
+    #[test]
+    fn test_string_error() {
+        // AbiErrorType::String { string: "Not enough balance" }
+        // ErrorSelector serializes as string of u64
+        let input = r#"{
+            "error_types": {
+                "100": { "error_kind": "string", "string": "Not enough balance" }
+            },
+            "selector": "100",
+            "data": []
+        }"#;
+
+        let result = decode_error(input).expect("decode should succeed");
+        assert_eq!(result, serde_json::Value::String("Not enough balance".into()));
+    }
+
+    #[test]
+    fn test_fmtstring_error() {
+        // AbiErrorType::FmtString with a simple format string and one integer item
+        // Format: "Balance is {}" with one field element item
+        // The FmtString stores: the string as field elements, then length of items, then items
+        //
+        // For a simple case: error message "hello" with no interpolated items
+        let input = r#"{
+            "error_types": {
+                "200": {
+                    "error_kind": "fmtstring",
+                    "length": 5,
+                    "item_types": []
+                }
+            },
+            "selector": "200",
+            "data": [
+                "0x0000000000000000000000000000000000000000000000000000000000000068",
+                "0x0000000000000000000000000000000000000000000000000000000000000065",
+                "0x000000000000000000000000000000000000000000000000000000000000006c",
+                "0x000000000000000000000000000000000000000000000000000000000000006c",
+                "0x000000000000000000000000000000000000000000000000000000000000006f",
+                "0x0000000000000000000000000000000000000000000000000000000000000000"
+            ]
+        }"#;
+        // "hello" = [0x68, 0x65, 0x6c, 0x6c, 0x6f] as field elements, then 0 for item count
+
+        let result = decode_error(input).expect("decode should succeed");
+        assert_eq!(result, serde_json::Value::String("hello".into()));
+    }
+
+    #[test]
+    fn test_custom_error_field() {
+        // AbiErrorType::Custom(AbiType::Field)
+        // With #[serde(tag = "error_kind")] + #[serde(tag = "kind")],
+        // both tags flatten into one object
+        let input = r#"{
+            "error_types": {
+                "300": {
+                    "error_kind": "custom",
+                    "kind": "field"
+                }
+            },
+            "selector": "300",
+            "data": [
+                "0x000000000000000000000000000000000000000000000000000000000000002a"
+            ]
+        }"#;
+        // Field element 0x2a = 42
+
+        let result = decode_error(input).expect("decode should succeed");
+        // Custom errors return a JSON value (the decoded field as hex string)
+        assert!(result.is_string(), "Custom field should return a hex string, got: {:?}", result);
+    }
+
+    #[test]
+    fn test_missing_selector() {
+        let input = r#"{
+            "error_types": {
+                "100": { "error_kind": "string", "string": "hello" }
+            },
+            "selector": "999",
+            "data": []
+        }"#;
+
+        let result = decode_error(input);
+        assert!(result.is_err(), "Should fail for missing selector");
+        assert!(result.unwrap_err().contains("missing error type"));
+    }
+
+    #[test]
+    fn test_invalid_field_element() {
+        let input = r#"{
+            "error_types": {
+                "100": {
+                    "error_kind": "custom",
+                    "kind": "field"
+                }
+            },
+            "selector": "100",
+            "data": ["not_a_hex_value"]
+        }"#;
+
+        let result = decode_error(input);
+        assert!(result.is_err(), "Should fail for invalid field element");
+        assert!(result.unwrap_err().contains("invalid field element"));
     }
 }

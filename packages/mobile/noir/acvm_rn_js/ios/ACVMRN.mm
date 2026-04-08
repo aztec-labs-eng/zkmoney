@@ -215,34 +215,47 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
                         uint8_t* result_out = nullptr;
                         size_t result_out_len = 0;
-                        
+
                         bool success = acvm_begin_user_jsi(
                             acirCopy.data(), acirCopy.size(),
                             witnessCopy.data(), witnessCopy.size(),
                             &result_out, &result_out_len
                         );
-                        
+
                         if (!success) {
-                            NSLog(@"[ACVMRN::beginExecuteUserCircuit] ❌ Rust call failed");
-                            callInvoker->invokeAsync([reject, runtimePtr]() {
-                                jsi::Runtime& rt = *runtimePtr;
-                                reject->asObject(rt).asFunction(rt).call(
-                                    rt, jsi::String::createFromAscii(rt, "acvm_begin_user_jsi failed")
-                                );
-                            });
+                            // Check if Rust provided structured error data
+                            if (result_out != nullptr && result_out_len > 0) {
+                                std::string errorJson(reinterpret_cast<const char*>(result_out), result_out_len);
+                                acvm_free_buffer(result_out, result_out_len);
+                                callInvoker->invokeAsync([reject, runtimePtr, errorJson = std::move(errorJson)]() {
+                                    jsi::Runtime& rt = *runtimePtr;
+                                    // Create a JS Error with the JSON error detail as message
+                                    // The TS layer will parse this JSON to extract rawAssertionPayload
+                                    auto errorObj = jsi::Object(rt);
+                                    errorObj.setProperty(rt, "__circuitErrorJson", jsi::String::createFromUtf8(rt, errorJson));
+                                    reject->asObject(rt).asFunction(rt).call(rt, errorObj);
+                                });
+                            } else {
+                                callInvoker->invokeAsync([reject, runtimePtr]() {
+                                    jsi::Runtime& rt = *runtimePtr;
+                                    reject->asObject(rt).asFunction(rt).call(
+                                        rt, jsi::String::createFromAscii(rt, "acvm_begin_user_jsi failed")
+                                    );
+                                });
+                            }
                             return;
                         }
-                        
+
                         std::vector<uint8_t> resultCopy(result_out, result_out + result_out_len);
                         acvm_free_buffer(result_out, result_out_len);
-                        
+
                         callInvoker->invokeAsync([resolve, runtimePtr, resultCopy = std::move(resultCopy)]() {
                             jsi::Runtime& rt = *runtimePtr;
-                            
+
                             auto resultBuffer = std::make_shared<SimpleMutableBuffer>(resultCopy.size());
                             memcpy(resultBuffer->data(), resultCopy.data(), resultCopy.size());
                             jsi::Object resultAB = jsi::ArrayBuffer(rt, resultBuffer);
-                            
+
                             resolve->asObject(rt).asFunction(rt).call(rt, resultAB);
                         });
                     });
@@ -313,33 +326,44 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
                     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_HIGH, 0), ^{
                         uint8_t* result_out = nullptr;
                         size_t result_out_len = 0;
-                        
+
                         bool success = acvm_resume_user_jsi(
                             tokenCopy.c_str(),
                             responsesCopy.data(), responsesCopy.size(),
                             &result_out, &result_out_len
                         );
-                        
+
                         if (!success) {
-                            callInvoker->invokeAsync([reject, runtimePtr]() {
-                                jsi::Runtime& rt = *runtimePtr;
-                                reject->asObject(rt).asFunction(rt).call(
-                                    rt, jsi::String::createFromAscii(rt, "acvm_resume_user_jsi failed")
-                                );
-                            });
+                            if (result_out != nullptr && result_out_len > 0) {
+                                std::string errorJson(reinterpret_cast<const char*>(result_out), result_out_len);
+                                acvm_free_buffer(result_out, result_out_len);
+                                callInvoker->invokeAsync([reject, runtimePtr, errorJson = std::move(errorJson)]() {
+                                    jsi::Runtime& rt = *runtimePtr;
+                                    auto errorObj = jsi::Object(rt);
+                                    errorObj.setProperty(rt, "__circuitErrorJson", jsi::String::createFromUtf8(rt, errorJson));
+                                    reject->asObject(rt).asFunction(rt).call(rt, errorObj);
+                                });
+                            } else {
+                                callInvoker->invokeAsync([reject, runtimePtr]() {
+                                    jsi::Runtime& rt = *runtimePtr;
+                                    reject->asObject(rt).asFunction(rt).call(
+                                        rt, jsi::String::createFromAscii(rt, "acvm_resume_user_jsi failed")
+                                    );
+                                });
+                            }
                             return;
                         }
-                        
+
                         std::vector<uint8_t> resultCopy(result_out, result_out + result_out_len);
                         acvm_free_buffer(result_out, result_out_len);
-                        
+
                         callInvoker->invokeAsync([resolve, runtimePtr, resultCopy = std::move(resultCopy)]() {
                             jsi::Runtime& rt = *runtimePtr;
-                            
+
                             auto resultBuffer = std::make_shared<SimpleMutableBuffer>(resultCopy.size());
                             memcpy(resultBuffer->data(), resultCopy.data(), resultCopy.size());
                             jsi::Object resultAB = jsi::ArrayBuffer(rt, resultBuffer);
-                            
+
                             resolve->asObject(rt).asFunction(rt).call(rt, resultAB);
                         });
                     });

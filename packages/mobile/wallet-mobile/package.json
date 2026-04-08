@@ -35,6 +35,7 @@
     "@aztec/noir-noirc_abi": "workspace:*",
     "@aztec/pxe": "workspace:*",
     "@aztec/stdlib": "4.1.0-rc.4",
+    "@aztec/protocol-contracts": "4.1.0-rc.4",
     "@aztec/wallet-sdk": "4.1.0-rc.4",
     "@babel/runtime": "^7.28.4",
     "@expo/metro-runtime": "~6.1.2",

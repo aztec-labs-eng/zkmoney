@@ -3,6 +3,7 @@ import type { NoirCompiledCircuitWithName } from "@aztec/stdlib/noir"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import {
   type ForeignCallHandler,
+  type ExecutionError,
   beginExecuteUserCircuit,
   executeProtocolCircuit,
   resumeExecuteUserCircuit,
@@ -66,7 +67,12 @@ export class ACVMRNSimulator implements CircuitSimulator {
     const exec_ms = performance.now() - t_exec
 
     if ((res as any).error) {
-      throw new Error((res as any).error?.message || "ACVM native error")
+      const errObj = (res as any).error
+      const err = new Error(errObj?.message || "ACVM native error") as ExecutionError
+      if (errObj?.rawAssertionPayload) {
+        err.rawAssertionPayload = errObj.rawAssertionPayload
+      }
+      throw err
     }
 
     // Step 4: Decode binary witness to Map<number, Fr> (OPTIMIZED!)
@@ -142,8 +148,12 @@ export class ACVMRNSimulator implements CircuitSimulator {
       res = await beginExecuteUserCircuit(acirBytes, witnessPairs)
     } catch (err: any) {
       const msg = err?.message ?? (typeof err === "string" ? err : JSON.stringify(err))
-      console.error(`[ACVMRNSimulator] beginExecuteUserCircuit failed for ${funcName}: ${msg}`)
-      throw new Error(`Circuit execution failed in ${funcName}: ${msg}`)
+      console.debug(`[ACVMRNSimulator] beginExecuteUserCircuit failed for ${funcName}: ${msg}`)
+      const wrappedErr = new Error(`Circuit execution failed in ${funcName}: ${msg}`) as ExecutionError
+      if (err?.rawAssertionPayload) {
+        wrappedErr.rawAssertionPayload = err.rawAssertionPayload
+      }
+      throw wrappedErr
     }
     const t_begin_end = performance.now()
     // console.log(`[Perf][Native][${funcName}] beginExecuteUserCircuit: ${(t_begin_end - t_begin_start).toFixed(1)}ms`);
@@ -171,7 +181,7 @@ export class ACVMRNSimulator implements CircuitSimulator {
           responses.push(...result)
         } catch (err: any) {
           const msg = err?.message ?? (typeof err === "string" ? err : JSON.stringify(err))
-          console.error(
+          console.debug(
             `[ACVMRNSimulator] Oracle ${request.name} failed in ${funcName} (round ${oracleCallCount}): ${msg}`,
           )
           throw new Error(`Oracle ${request.name} failed in ${funcName}: ${msg}`)
@@ -192,10 +202,14 @@ export class ACVMRNSimulator implements CircuitSimulator {
         res = await resumeExecuteUserCircuit(res.token, responses as any)
       } catch (err: any) {
         const msg = err?.message ?? (typeof err === "string" ? err : JSON.stringify(err))
-        console.error(
+        console.debug(
           `[ACVMRNSimulator] resumeExecuteUserCircuit failed for ${funcName} (round ${oracleCallCount}): ${msg}`,
         )
-        throw new Error(`Circuit resume failed in ${funcName} (round ${oracleCallCount}): ${msg}`)
+        const wrappedErr = new Error(`Circuit resume failed in ${funcName} (round ${oracleCallCount}): ${msg}`) as ExecutionError
+        if (err?.rawAssertionPayload) {
+          wrappedErr.rawAssertionPayload = err.rawAssertionPayload
+        }
+        throw wrappedErr
       }
       const t_resume_end = performance.now()
       // console.log(

@@ -530,7 +530,7 @@ function HomeWithAccount() {
         setSendStep("failed")
       }
     } catch (error) {
-      console.error("Send transaction error:", JSON.stringify(error, null, 2))
+      console.error("Send transaction error:", error instanceof Error ? error.message : error, error instanceof Error ? error.stack : "", (error as any)?.rawAssertionPayload ? JSON.stringify((error as any).rawAssertionPayload) : "")
       provingProgress.emitReset()
       if (queueId) {
         transactionService.completeTransaction(

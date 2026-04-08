@@ -128,6 +128,47 @@ if (hasJSI) {
 }
 
 // ============================================================================
+// Error Construction
+// ============================================================================
+
+/**
+ * Parse a rejection value from the JSI bridge and construct an ExecutionError
+ * with rawAssertionPayload if available.
+ */
+function createExecutionError(rejection: unknown): ExecutionError {
+  // Check for structured error from ObjC++ bridge (has __circuitErrorJson property)
+  if (
+    typeof rejection === "object" &&
+    rejection !== null &&
+    "__circuitErrorJson" in rejection &&
+    typeof (rejection as any).__circuitErrorJson === "string"
+  ) {
+    try {
+      const detail = JSON.parse((rejection as any).__circuitErrorJson) as {
+        message: string
+        rawAssertionPayload?: RawAssertionPayload
+      }
+      const err = new Error(detail.message) as ExecutionError
+      if (detail.rawAssertionPayload) {
+        err.rawAssertionPayload = detail.rawAssertionPayload
+      }
+      return err
+    } catch {
+      // JSON parse failed — fall through
+    }
+  }
+
+  // Fallback: generic error
+  const msg =
+    rejection instanceof Error
+      ? rejection.message
+      : typeof rejection === "string"
+        ? rejection
+        : "Circuit execution failed"
+  return new Error(msg) as ExecutionError
+}
+
+// ============================================================================
 // Main Execution Functions
 // ============================================================================
 
@@ -143,7 +184,12 @@ export async function beginExecuteUserCircuit(
   const { buffer, byteOffset, byteLength } = acirBytes
   const acirAB = buffer.slice(byteOffset, byteOffset + byteLength) as ArrayBuffer
 
-  const resultAB = await jsi.beginExecuteUserCircuit(acirAB, witness)
+  let resultAB: ArrayBuffer
+  try {
+    resultAB = await jsi.beginExecuteUserCircuit(acirAB, witness)
+  } catch (rejection) {
+    throw createExecutionError(rejection)
+  }
 
   if (!resultAB) {
     throw new Error("JSI returned undefined result")
@@ -175,8 +221,12 @@ export async function resumeExecuteUserCircuit(
     throw new Error("JSI not available - cannot execute circuit")
   }
 
-  // JSI fast-path
-  const resultAB = await jsi.resumeExecuteUserCircuit(token, responses)
+  let resultAB: ArrayBuffer
+  try {
+    resultAB = await jsi.resumeExecuteUserCircuit(token, responses)
+  } catch (rejection) {
+    throw createExecutionError(rejection)
+  }
 
   // Decode MessagePack result
   const result = unpack(new Uint8Array(resultAB)) as BeginOrResumeResultRust

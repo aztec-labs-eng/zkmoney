@@ -551,6 +551,9 @@ importers:
       '@aztec/noir-noirc_abi':
         specifier: workspace:*
         version: link:../noir/noirc_abi_rn
+      '@aztec/protocol-contracts':
+        specifier: 4.1.0-rc.4
+        version: 4.1.0-rc.4(typescript@5.7.3)
       '@aztec/pxe':
         specifier: workspace:*
         version: link:../aztec/pxe
