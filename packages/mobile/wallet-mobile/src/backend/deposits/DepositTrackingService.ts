@@ -16,9 +16,10 @@
  *   app kill won't lose deposit visibility.
  */
 
-import type { Address, Hash } from "viem"
+import { formatUnits, type Address, type Hash } from "viem"
 
 import { ENS_GATEWAY_URL } from "../../config"
+import { TOKEN_DECIMALS } from "../../wallet/config"
 import { DepositStore, type DepositPhase, type DepositRecord } from "./DepositStore"
 
 const DEFAULT_POLL_INTERVAL_MS = 4000
@@ -31,6 +32,12 @@ interface GatewayDepositStatus {
   claimTxHash?: string
   amount?: string
   error?: string
+  /** L1 funding tx hash, captured by the gateway's SweepPoller from the on-chain Transfer event. */
+  fundingTxHash?: Hash
+  /** L1 sender of the funding transfer (gateway-reported). */
+  fundingFromAddress?: Address
+  /** Funded amount in raw token units (gateway-reported). */
+  fundingAmount?: string
 }
 
 export interface TrackOptions {
@@ -69,8 +76,12 @@ export class DepositTrackingService {
 
   /**
    * Begin tracking a deposit. If we don't already have a record, one is
-   * created with phase = "detecting". Idempotent: calling track() twice for
-   * the same address is a no-op past the first call.
+   * created with phase = "detecting". If a record already exists (e.g. the
+   * EIP-681 path wrote it at "awaiting_funds"), the existing phase is
+   * preserved — only missing fields get backfilled.
+   *
+   * Idempotent on the polling side: calling track() twice for the same
+   * address is a no-op past the first call.
    */
   async track(depositAddress: Address, opts: TrackOptions): Promise<void> {
     const key = depositAddress.toLowerCase()
@@ -78,17 +89,23 @@ export class DepositTrackingService {
       return
     }
 
-    await this.store.upsert(
-      depositAddress,
-      { phase: "detecting" },
-      {
-        l1TxHash: opts.l1TxHash,
-        l1ChainId: opts.l1ChainId,
-        amount: opts.amount,
-        tokenSymbol: opts.tokenSymbol,
-        startTime: Date.now(),
-      },
-    )
+    // Don't clobber an existing record's phase. The EIP-681 path writes
+    // `awaiting_funds` before calling track(), and we want that phase to
+    // stay until the gateway reports `fundingTxHash`.
+    const existing = this.store.get(depositAddress)
+    if (!existing) {
+      await this.store.upsert(
+        depositAddress,
+        { phase: "detecting" },
+        {
+          l1TxHash: opts.l1TxHash,
+          l1ChainId: opts.l1ChainId,
+          amount: opts.amount,
+          tokenSymbol: opts.tokenSymbol,
+          startTime: Date.now(),
+        },
+      )
+    }
 
     const interval = opts.pollIntervalMs ?? DEFAULT_POLL_INTERVAL_MS
     const handle = setInterval(() => {
@@ -108,6 +125,11 @@ export class DepositTrackingService {
    * watcher (handled by WalletConnectContext) to bump the phase to "detecting"
    * before the gateway has anything useful to report. Polling them here would
    * just generate 404s forever.
+   *
+   * `awaiting_funds` records ARE polled — they need the gateway-reported
+   * fundingTxHash to advance to "detecting". Without polling, an EIP-681
+   * deposit that was kicked off in a previous app session would never
+   * surface in the UI even after the user signs in their wallet.
    */
   async resumeAll(pollIntervalMs: number = DEFAULT_POLL_INTERVAL_MS): Promise<void> {
     await this.store.load()
@@ -183,13 +205,67 @@ export class DepositTrackingService {
       return
     }
 
+    // Look up the current local phase to decide whether to promote the
+    // record out of `awaiting_funds`. We only advance once the gateway has
+    // captured `fundingTxHash` (which proves on-chain confirmation), since
+    // the gateway returns `phase: "detecting"` ambiguously for both
+    // "waiting for the L1 receipt" and "waiting for the SweepPoller".
+    const existing = this.store.get(depositAddress)
+    const isAwaitingFunds = existing?.phase === "awaiting_funds"
+    const fundsObserved = !!status.fundingTxHash
+
+    let nextPhase: DepositPhase
+    if (isAwaitingFunds && !fundsObserved) {
+      // No on-chain funds yet — keep the record hidden in awaiting_funds.
+      nextPhase = "awaiting_funds"
+    } else {
+      // Either funds have been observed, or the record was already past
+      // awaiting_funds (WC path or earlier promotion). Trust the gateway.
+      nextPhase = status.phase as DepositPhase
+    }
+
     const patch: Partial<DepositRecord> & Pick<DepositRecord, "phase"> = {
-      phase: status.phase as DepositPhase,
+      phase: nextPhase,
     }
     if (status.jobId) patch.jobId = status.jobId
     if (status.sweepTxHash) patch.sweepTxHash = status.sweepTxHash
     if (status.claimTxHash) patch.claimTxHash = status.claimTxHash
     if (status.error) patch.error = status.error
+    // Funding details from the gateway's on-chain Transfer scan. Authoritative
+    // for the EIP-681 / manual / third-party paths where we never knew the
+    // funding tx locally. For the WC path these will match what we already
+    // have, so the overwrite is idempotent.
+    if (status.fundingTxHash) {
+      patch.fundingTxHash = status.fundingTxHash
+      // Mirror to l1TxHash so existing UI code that reads l1TxHash gets the
+      // real value (the EIP-681 path wrote a placeholder zero hash).
+      patch.l1TxHash = status.fundingTxHash
+    }
+    if (status.fundingFromAddress) {
+      patch.fundingFromAddress = status.fundingFromAddress
+      // Authoritative on-chain sender — overwrite the local walletAddress so
+      // the UI shows the real funder, not whatever we cached at deeplink time.
+      patch.walletAddress = status.fundingFromAddress
+    }
+    if (status.fundingAmount) {
+      patch.fundingAmount = status.fundingAmount
+      // Overwrite the user-facing amount with the actual on-chain transfer
+      // amount (formatted to whole token units). For the EIP-681 path the
+      // user's typed amount is just a hint — Coinbase Wallet lets them
+      // change it before signing.
+      try {
+        patch.amount = formatUnits(BigInt(status.fundingAmount), TOKEN_DECIMALS)
+      } catch (err) {
+        console.warn(
+          `[DepositTracking] formatUnits failed for fundingAmount=${status.fundingAmount}:`,
+          err,
+        )
+      }
+    } else if (status.amount) {
+      // Fall back to the relayer-reported amount (post-sweep) if the gateway
+      // hasn't captured the funding amount yet.
+      patch.amount = status.amount
+    }
 
     try {
       const updated = await this.store.upsert(depositAddress, patch)

@@ -16,6 +16,7 @@ import type { IStorageAdapter } from "@obsidion/front-core"
 import type { Address, Hash } from "viem"
 
 export type DepositPhase =
+  | "awaiting_funds" // EIP-681 deeplink fired, gateway hasn't seen funds yet. Hidden from UI.
   | "l1_pending" // L1 tx in mempool / awaiting confirmations
   | "detecting" // L1 confirmed, SweepPoller hasn't picked it up yet
   | "sweeping" // Relayer is deploying StealthDeposit + portal call
@@ -56,6 +57,19 @@ export interface DepositRecord {
 
   /** Logo URL of the linked wallet. */
   walletImageUrl?: string
+
+  /**
+   * L1 funding tx hash, sourced from the gateway's on-chain Transfer scan.
+   * Authoritative for the EIP-681 path (where we never see the user's signed
+   * tx). Mirrors the WC-path `l1TxHash` for the WC path. Both fields can
+   * differ if the user paid via a different wallet than the WC session, in
+   * which case `fundingTxHash` is the truth.
+   */
+  fundingTxHash?: Hash
+  /** L1 sender of the funding transfer (gateway-reported). */
+  fundingFromAddress?: Address
+  /** Funded amount in raw token units (gateway-reported). */
+  fundingAmount?: string
 }
 
 const KEY_DEPOSITS = "@obsidion/deposits/records"

@@ -6,6 +6,7 @@ import React, {
   useMemo,
   useReducer,
 } from "react"
+import { Linking } from "react-native"
 import { useSnapshot } from "valtio"
 import {
   createPublicClient,
@@ -22,12 +23,7 @@ import {
 import type { WcWallet } from "@reown/appkit-common-react-native"
 import { CoreHelperUtil, StorageUtil, WcController } from "@reown/appkit-core-react-native"
 
-import {
-  appKit,
-  ConnectionsController,
-  useAppKit,
-  useProvider,
-} from "../wallet/appkit"
+import { appKit, ConnectionsController, useAppKit, useProvider } from "../wallet/appkit"
 import {
   MOCK_ERC20_ADDRESS,
   SEPOLIA_RPC_URL,
@@ -37,13 +33,10 @@ import {
   TX_POLL_INTERVAL_MS,
 } from "../wallet/config"
 import { DepositAddressService } from "../backend/DepositAddressService"
-import {
-  asyncStorageAdapter,
-  DepositStore,
-  DepositTrackingService,
-} from "../backend"
+import { asyncStorageAdapter, DepositStore, DepositTrackingService } from "../backend"
 import { ENS_GATEWAY_URL } from "../config"
 import { WALLETS } from "../wallet/wallets"
+import { buildErc20TransferUri } from "../wallet/eip681"
 
 // Lazily-instantiated singletons. We initialize them at import time so the
 // store/tracker exist before WalletConnectProvider mounts — that way the
@@ -172,6 +165,28 @@ interface WalletConnectContextValue extends WalletConnectState {
   refreshBalance: () => Promise<void>
   generateDepositAddress: (tag: string) => Promise<DepositAddress>
   sendDeposit: (amount: string) => Promise<Hash>
+  /**
+   * Hand the deposit off to a wallet via an EIP-681 deeplink. Used for
+   * wallets that don't speak WalletConnect v2 (notably Coinbase Wallet,
+   * which uses MWP and requires a Universal Link callback we don't have).
+   * No tx hash comes back — the deposit is tracked address-side via the
+   * gateway's SweepPoller as soon as funds land at the stealth address.
+   */
+  sendDepositViaEip681: (amount: string) => Promise<void>
+  /**
+   * Start tracking a manually-funded stealth address. Writes an
+   * `awaiting_funds` DepositRecord and kicks the gateway poller. The record
+   * stays hidden from the WalletHistory / Activity UIs until the gateway
+   * sees the on-chain Transfer and reports `fundingTxHash`, at which point
+   * the tracker promotes it to `detecting` and the row appears.
+   *
+   * Used by the manual-transfer flow (user shares the QR / address with an
+   * external wallet, no WC session, no EIP-681 deeplink). Caller passes the
+   * stealth address explicitly to avoid the React-closure race where the
+   * reducer state hasn't propagated yet (this is called immediately after
+   * `generateDepositAddress` in the same async function). Idempotent.
+   */
+  trackManualDeposit: (stealthAddress: Address) => Promise<void>
   watchTransaction: (hash: Hash) => () => void
   resetTransaction: () => void
 }
@@ -215,8 +230,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   // Extract address + wallet name directly from the connection
   // (bypasses broken findEOAForNetwork chain-ID prefix matching)
   const { appKitAddress, appKitWalletName } = useMemo(() => {
-    if (!appKitConnected || !activeNamespace)
-      return { appKitAddress: null, appKitWalletName: null }
+    if (!appKitConnected || !activeNamespace) return { appKitAddress: null, appKitWalletName: null }
     const connection = connections.get(activeNamespace)
     const firstAccount = connection?.accounts?.[0]
     if (!firstAccount) return { appKitAddress: null, appKitWalletName: null }
@@ -230,7 +244,11 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   }, [appKitConnected, activeNamespace, connections])
 
   useEffect(() => {
-    console.log("[WalletConnect] snapshot state:", { appKitConnected, appKitAddress, appKitWalletName })
+    console.log("[WalletConnect] snapshot state:", {
+      appKitConnected,
+      appKitAddress,
+      appKitWalletName,
+    })
   }, [appKitConnected, appKitAddress, appKitWalletName])
 
   // Auto-sync AppKit connection state into our reducer
@@ -246,7 +264,13 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
     } else if (!appKitConnected && state.connectionStatus === "connected") {
       dispatch({ type: "SET_DISCONNECTED" })
     }
-  }, [appKitConnected, appKitAddress, appKitWalletName, state.connectionStatus, state.connectedAddress])
+  }, [
+    appKitConnected,
+    appKitAddress,
+    appKitWalletName,
+    state.connectionStatus,
+    state.connectedAddress,
+  ])
 
   // ---------------------------------------------------------------------------
   // Balance fetching
@@ -410,10 +434,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
                 ],
               })
             } catch (addErr) {
-              console.warn(
-                "[WalletConnect] wallet_addEthereumChain failed (non-fatal):",
-                addErr,
-              )
+              console.warn("[WalletConnect] wallet_addEthereumChain failed (non-fatal):", addErr)
             }
           } else {
             // Method not supported / not approved / user rejected — log and
@@ -514,6 +535,155 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   )
 
   // ---------------------------------------------------------------------------
+  // EIP-681 deeplink path (Coinbase Wallet etc.)
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Hand the deposit off to a wallet via an EIP-681 `ethereum:` URL. iOS
+   * routes the URL to whichever wallet has registered the scheme — Coinbase
+   * Wallet, MetaMask, Rainbow, Trust, etc. — and the wallet opens pre-filled
+   * with the ERC-20 transfer to our stealth address.
+   *
+   * There is NO callback to the dapp. The user signs in the wallet, the
+   * wallet broadcasts via its own RPC, and the user manually returns to our
+   * app. We learn that funds arrived purely by polling the gateway's
+   * `/deposit-status/:addr` endpoint, which is driven by the gateway's
+   * SweepPoller monitoring the stealth address balance on-chain.
+   *
+   * Because there's no L1 tx hash to wait on, we skip the `l1_pending`
+   * phase entirely and write the DepositRecord directly at `detecting`.
+   * `DepositTrackingService.resumeAll()` then picks it up across restarts.
+   */
+  const sendDepositViaEip681 = useCallback(
+    async (amount: string): Promise<void> => {
+      if (!state.depositAddress) throw new Error("No deposit address generated")
+
+      const stealthAddress = state.depositAddress.address
+
+      // Build the EIP-681 URI targeting our stealth address.
+      const uri = buildErc20TransferUri({
+        token: MOCK_ERC20_ADDRESS,
+        chainId: TARGET_CHAIN.id,
+        to: stealthAddress,
+        amount,
+        decimals: TOKEN_DECIMALS,
+      })
+      console.log("[WalletConnect] EIP-681 URI:", uri)
+
+      // We never get a tx hash from the EIP-681 path, so synthesise an
+      // obvious placeholder. The tracker stores it but never queries the
+      // gateway by hash.
+      const placeholderHash =
+        "0x0000000000000000000000000000000000000000000000000000000000000000" as Hash
+      const walletImageUrl = WALLETS.find((w) => w.id === state.connectedWalletId)?.image_url
+
+      // Persist the deposit record at phase "awaiting_funds" — a hidden
+      // state that's filtered out of the WalletHistory and Activity UIs.
+      // The DepositTrackingService will poll the gateway and promote the
+      // record to "detecting" once the gateway captures the funding
+      // Transfer event (proving the user signed in Coinbase). If the user
+      // rejects in Coinbase, no funds arrive, the gateway never reports
+      // fundingTxHash, and the record stays invisible — no zombie row.
+      //
+      // amount and walletAddress are intentionally empty here. They get
+      // overwritten by the gateway-reported fundingAmount / fundingFromAddress
+      // on the first successful poll, since the user can change the amount
+      // inside Coinbase (the EIP-681 uint256 hint isn't binding) and we
+      // don't know the actual L1 sender address until on-chain detection.
+      await depositStore.upsert(
+        stealthAddress,
+        { phase: "awaiting_funds" },
+        {
+          l1TxHash: placeholderHash,
+          l1ChainId: TARGET_CHAIN.id,
+          amount: "",
+          tokenSymbol: "USDC",
+          startTime: Date.now(),
+          walletName: state.connectedWalletName ?? "Coinbase",
+          walletAddress: "",
+          walletImageUrl,
+        },
+      )
+
+      // Kick the tracker so the next foreground tick (and every subsequent
+      // poll) hits /deposit-status and surfaces phase changes in the UI.
+      void depositTracker.track(stealthAddress, {
+        l1TxHash: placeholderHash,
+        l1ChainId: TARGET_CHAIN.id,
+        amount,
+        tokenSymbol: "USDC",
+      })
+
+      // Optimistic UI flag — we're handing off to the wallet now.
+      dispatch({ type: "SET_TX_AWAITING_SIGNATURE", amount })
+
+      // Hand off to the wallet via the system URL handler. iOS will route
+      // this to whichever wallet claims `ethereum:`.
+      const canOpen = await Linking.canOpenURL(uri)
+      if (!canOpen) {
+        dispatch({
+          type: "SET_TX_FAILED",
+          error: "No wallet installed that can open ethereum: URLs",
+        })
+        throw new Error("No EIP-681 handler installed")
+      }
+      await Linking.openURL(uri)
+
+      // We don't await the user's signature — there's no callback. The
+      // deposit tracker will reflect the eventual result via DepositStore
+      // subscriptions once the gateway sees funds arrive.
+    },
+    [
+      state.depositAddress,
+      state.connectedWalletId,
+      state.connectedWalletName,
+      state.connectedAddress,
+    ],
+  )
+
+  /**
+   * Manual-transfer path: user generated a stealth address via the manual
+   * flow and is going to fund it from any external wallet (CEX withdrawal,
+   * hardware wallet, friend, browser extension). Same on-chain detection
+   * pipeline as EIP-681 — write an `awaiting_funds` record (hidden from UI),
+   * kick the tracker, let the gateway's SweepPoller observe the funding
+   * Transfer event and promote the record to `detecting`.
+   */
+  const trackManualDeposit = useCallback(
+    async (stealthAddress: Address): Promise<void> => {
+      const placeholderHash =
+        "0x0000000000000000000000000000000000000000000000000000000000000000" as Hash
+
+      await depositStore.upsert(
+        stealthAddress,
+        { phase: "awaiting_funds" },
+        {
+          l1TxHash: placeholderHash,
+          l1ChainId: TARGET_CHAIN.id,
+          amount: "",
+          tokenSymbol: "USDC",
+          startTime: Date.now(),
+          // No wallet identity — manual transfers can come from anywhere.
+          // Gateway will fill in walletAddress from fundingFromAddress on
+          // the first poll that observes the Transfer.
+          walletName: "External Wallet",
+          walletAddress: "",
+        },
+      )
+
+      void depositTracker.track(stealthAddress, {
+        l1TxHash: placeholderHash,
+        l1ChainId: TARGET_CHAIN.id,
+        amount: "",
+        tokenSymbol: "USDC",
+      })
+
+      console.log("[WalletConnect] trackManualDeposit started for", stealthAddress)
+    },
+    [],
+  )
+
+  // ---------------------------------------------------------------------------
   // Transaction watching
   // ---------------------------------------------------------------------------
 
@@ -522,7 +692,6 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
       let cancelled = false
 
       console.log("[WalletConnect] watchTransaction starting for", hash)
-
       ;(async () => {
         try {
           const receipt = await publicClient.waitForTransactionReceipt({
@@ -561,10 +730,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
             return
           }
 
-          console.log(
-            "[WalletConnect] Handing off to depositTracker:",
-            record.depositAddress,
-          )
+          console.log("[WalletConnect] Handing off to depositTracker:", record.depositAddress)
           void depositTracker.track(record.depositAddress, {
             l1TxHash: record.l1TxHash,
             l1ChainId: record.l1ChainId,
@@ -639,6 +805,8 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
       refreshBalance: fetchBalance,
       generateDepositAddress,
       sendDeposit,
+      sendDepositViaEip681,
+      trackManualDeposit,
       watchTransaction,
       resetTransaction,
     }),
@@ -649,6 +817,8 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
       fetchBalance,
       generateDepositAddress,
       sendDeposit,
+      sendDepositViaEip681,
+      trackManualDeposit,
       watchTransaction,
       resetTransaction,
     ],
