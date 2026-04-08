@@ -21,8 +21,7 @@
       "@/components/*": ["./src/components/*"],
       "@/utils/*": ["./src/utils/*"],
       "@/constants/*": ["./src/constants/*"],
-      "@aztec/foundation/*": ["../aztec/foundation/dest/*"],
-      "@aztec/foundation/curves/bn254/*": ["../aztec/foundation/dest/curves/bn254/*"]
+      "@aztec/foundation/*": ["../aztec/foundation/dest/*"]
     }
   },
   "exclude": ["node_modules"],

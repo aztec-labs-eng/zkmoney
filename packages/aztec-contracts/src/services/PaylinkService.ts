@@ -54,7 +54,7 @@ const DOMAIN = "https://claim.zk.money"
  * These must be updated whenever the paylink contracts are recompiled.
  */
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkEmail: "0x0783afc0d642d28d8d84b75827e50a5e5a665ada4344f30a00c96b48b317193b",
+  paylinkEmail: "0x1b6541edd45816054c1cbc5133da4f81bc52a21adac00e7a70e72bc1f17f033f",
   paylinkTwitter: "0x0319abf2ad5bb60d4aa1699b5835b1684c8bfd1658c92486eb0cc73ca05b22c6",
   paylinkZKPName: "0x215b101231c306505eeadb07304f4622e49a35060a9fbeec71648c8a2a751931",
   paylinkDirect: "0x1216e4b011c99da28ae1ba2379c210e31b179ba2667e75a10b476d18ef98faac",
