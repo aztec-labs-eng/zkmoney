@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from "react"
-import { View, Text, StyleSheet, ActivityIndicator } from "react-native"
+import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, Alert, DevSettings } from "react-native"
+import AsyncStorage from "@react-native-async-storage/async-storage"
+import { SecureKeys } from "@obsidion/react-native-keys"
 import { SafeAreaProvider } from "react-native-safe-area-context"
 import { Stack } from "expo-router"
 import { StatusBar } from "expo-status-bar"
@@ -82,12 +84,45 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     initPXE()
   }, [currentNetwork])
 
+  const handleResetFromInit = () => {
+    Alert.alert("Reset App", "Clear all data and restart? This will delete your account.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Reset",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await AsyncStorage.clear()
+            try { await SecureKeys.deleteMasterSecret() } catch {}
+            const RNFS = require("react-native-fs")
+            const dbDir = RNFS.LibraryDirectoryPath
+            for (const prefix of ["sandbox", "testnet", "mainnet"]) {
+              const dbName = `${prefix}_pxe_data`
+              for (const suffix of ["", "-wal", "-shm"]) {
+                try {
+                  const path = `${dbDir}/${dbName}${suffix}`
+                  if (await RNFS.exists(path)) await RNFS.unlink(path)
+                } catch {}
+              }
+            }
+            DevSettings.reload()
+          } catch (err) {
+            Alert.alert("Error", err instanceof Error ? err.message : "Reset failed")
+          }
+        },
+      },
+    ])
+  }
+
   if (!storageAdapter || !pxeReady) {
     if (pxeError) {
       return (
         <View style={styles.loadingContainer}>
           <Text style={styles.errorText}>Failed to initialize wallet</Text>
           <Text style={styles.errorDetail}>{pxeError}</Text>
+          <TouchableOpacity style={styles.resetButton} onPress={handleResetFromInit}>
+            <Text style={styles.resetButtonText}>Reset App</Text>
+          </TouchableOpacity>
         </View>
       )
     }
@@ -97,6 +132,9 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         <Text style={styles.loadingText}>
           {!storageAdapter ? "Loading..." : "Initializing wallet..."}
         </Text>
+        <TouchableOpacity style={styles.resetButton} onPress={handleResetFromInit}>
+          <Text style={styles.resetButtonText}>Reset App</Text>
+        </TouchableOpacity>
       </View>
     )
   }
@@ -170,5 +208,18 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: "center",
     paddingHorizontal: 32,
+  },
+  resetButton: {
+    marginTop: 24,
+    paddingVertical: 12,
+    paddingHorizontal: 32,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: "#ff4444",
+  },
+  resetButtonText: {
+    color: "#ff4444",
+    fontSize: 14,
+    fontWeight: "600",
   },
 })
