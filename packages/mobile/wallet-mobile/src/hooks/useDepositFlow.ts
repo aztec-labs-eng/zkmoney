@@ -1,0 +1,604 @@
+/**
+ * useDepositFlow — owns the entire deposit flow previously inlined in
+ * `app/(tabs)/index.tsx`. Manages:
+ *
+ *   - Visibility / step state for the four Native*View deposit screens
+ *   - DepositStore subscription so the WalletHistory screen stays in sync
+ *   - Cross-tab handler registration via BottomSheetContext (the Activity
+ *     tab calls `onDepositFlowStart` / `onWalletHistoryOpen` to re-open
+ *     the flow for a specific historical deposit)
+ *   - Auto-navigation from "connect" → "detail" on WalletConnect handshake
+ *   - The 12 callbacks driving the deposit screens (wallet tap, transfer
+ *     manually, copy/share address, add funds, deposit again, back, etc.)
+ *   - The 3 memos: `walletsForUI`, `manualTransferQrPayload`, and the
+ *     large `walletHistoryProps` (historical + active + synthetic paths)
+ *
+ * Consumes `useWalletConnect()` for the underlying deposit/send actions and
+ * `useBottomSheet()` for cross-tab wiring. Does NOT talk to the WalletConnect
+ * session directly — that's still the context's job.
+ *
+ * Returns props grouped by target Native*View so the JSX call-site can
+ * spread them with `{...depositFlow.walletDetailProps}`.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { Alert, Share } from "react-native"
+import * as Clipboard from "expo-clipboard"
+import type { Address } from "viem"
+
+import { useBottomSheet } from "../contexts/BottomSheetContext"
+import { useWalletConnect } from "../contexts/WalletConnectContext"
+import { WALLETS, type ListedWallet } from "../wallet/wallets"
+import { MOCK_ERC20_ADDRESS, TARGET_CHAIN } from "../wallet/config"
+import { buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
+import {
+  asyncStorageAdapter,
+  DepositStore,
+  type DepositRecord,
+  groupDeposits,
+  findGroupForDeposit,
+} from "../backend"
+import type { WalletItemData, WalletHistoryTransaction } from "../../modules/native-ui"
+
+import {
+  COINBASE_WALLET_ID,
+  depositRecordToTransaction,
+  truncateAddress,
+} from "../utils/deposit/depositFlowHelpers"
+
+export type DepositStep = "connect" | "detail" | "history" | "manual"
+
+interface UseDepositFlowArgs {
+  /** The user's ENS tag (e.g. "alice"), used to derive the stealth deposit
+   *  address via the ENS gateway. Owned by `HomeWithAccount` because it
+   *  comes from a per-mount `fetch` of the resolver endpoint. */
+  userTag: string
+}
+
+export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
+  const walletConnect = useWalletConnect()
+  const { setTabBarHidden, setDepositFlowStartHandler, setWalletHistoryOpenHandler } =
+    useBottomSheet()
+
+  // ────────────────────────────────────────────────────────────────────────
+  // State
+  // ────────────────────────────────────────────────────────────────────────
+
+  const [depositFlowVisible, setDepositFlowVisibleRaw] = useState(false)
+  const [depositStep, setDepositStep] = useState<DepositStep>("connect")
+  const [manualIsGenerating, setManualIsGenerating] = useState(false)
+  const [depositAmount, setDepositAmount] = useState("")
+  const [depositTxHash, setDepositTxHash] = useState<string | null>(null)
+  const [depositTimestamp, setDepositTimestamp] = useState<number | null>(null)
+  /** When non-null, WalletHistory renders a historical deposit from DepositStore
+   *  rather than the active deposit state. */
+  const [viewingDepositAddress, setViewingDepositAddress] = useState<string | null>(null)
+  /** When the user picks a wallet that doesn't speak WalletConnect (Coinbase),
+   *  we record the picked wallet here instead of going through `walletConnect.connect`.
+   *  Drives the deposit-detail screen identity (name, image) and routes the
+   *  Add-Funds button through the EIP-681 deeplink path instead of `sendDeposit`. */
+  const [selectedExternalWallet, setSelectedExternalWallet] = useState<ListedWallet | null>(null)
+  /** Snapshot of all DepositStore records, kept in sync via subscription so
+   *  the WalletHistory screen re-renders as the bridge phase advances. */
+  const [storeRecords, setStoreRecords] = useState<DepositRecord[]>(() =>
+    DepositStore.get(asyncStorageAdapter).list(),
+  )
+
+  // ────────────────────────────────────────────────────────────────────────
+  // Effects
+  // ────────────────────────────────────────────────────────────────────────
+
+  useEffect(() => {
+    const store = DepositStore.get(asyncStorageAdapter)
+    let cancelled = false
+    void store.load().then(() => {
+      if (!cancelled) setStoreRecords(store.list())
+    })
+    const unsubscribe = store.onListChanged((records) => {
+      if (!cancelled) setStoreRecords(records)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  const setDepositFlowVisible = useCallback(
+    (visible: boolean) => {
+      setDepositFlowVisibleRaw(visible)
+      setTabBarHidden(visible)
+    },
+    [setTabBarHidden],
+  )
+
+  /**
+   * Fresh-start the deposit flow: reset all transient state, clear any
+   * stale WalletConnect session, and open the flow at the wallet picker.
+   *
+   * Used both by the Activity tab's "Deposit" entry (via
+   * `setDepositFlowStartHandler`) and by the `NativeNewPaymentView`
+   * "Deposit" button in index.tsx.
+   *
+   * The disconnect() call is important: without it, ConnectionsController.state
+   * from a previous app run makes the auto-sync effect in WalletConnectContext
+   * flip the reducer to "connected" on mount, which trips the transition
+   * effect below and skips straight to the deposit amount screen — the user
+   * never sees the wallet list. disconnect() is idempotent, so this is safe
+   * even when there's no active session.
+   */
+  const openDepositFlow = useCallback(async () => {
+    try {
+      await walletConnect.disconnect()
+    } catch (err) {
+      console.warn("[DepositFlow] disconnect before open failed:", err)
+    }
+
+    setDepositStep("connect")
+    setDepositAmount("")
+    setDepositTxHash(null)
+    setDepositTimestamp(null)
+    setViewingDepositAddress(null)
+    setSelectedExternalWallet(null)
+    walletConnect.resetTransaction()
+    setDepositFlowVisible(true)
+  }, [walletConnect, setDepositFlowVisible])
+
+  // Register the deposit flow start handler for the BottomSheet context
+  // so the Activity tab can re-open the flow.
+  useEffect(() => {
+    setDepositFlowStartHandler(openDepositFlow)
+  }, [setDepositFlowStartHandler, openDepositFlow])
+
+  // Register the WalletHistory open handler so other tabs (Activity) can ask
+  // us to re-open the lifecycle screen for a specific historical deposit.
+  useEffect(() => {
+    setWalletHistoryOpenHandler((depositAddress) => {
+      setViewingDepositAddress(depositAddress)
+      setDepositStep("history")
+      setDepositFlowVisible(true)
+    })
+  }, [setWalletHistoryOpenHandler, setDepositFlowVisible])
+
+  // ────────────────────────────────────────────────────────────────────────
+  // Callbacks
+  // ────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Enter the deposit detail step with a freshly-generated stealth address.
+   *
+   * Every transition into `depositStep: "detail"` goes through here. Two
+   * reasons this must always regenerate:
+   *   1. Each deposit must use a new CREATE2 address to preserve the stealth
+   *      property — two deposits landing on the same address would be
+   *      trivially linkable on-chain.
+   *   2. `state.depositAddress` is reducer state and doesn't persist across
+   *      cold starts, while the WalletConnect session does. Without this
+   *      call, the user can reach "detail" with a null deposit address and
+   *      `sendDeposit` throws "No deposit address generated".
+   */
+  const enterDepositDetail = useCallback(async () => {
+    try {
+      await walletConnect.generateDepositAddress(userTag)
+      setDepositStep("detail")
+    } catch (err) {
+      console.error("[Deposit] Failed to generate deposit address:", err)
+      Alert.alert("Error", "Failed to get deposit address. Make sure the ENS gateway is running.")
+    }
+  }, [walletConnect, userTag])
+
+  /** Enter the manual-transfer step with a freshly-generated stealth address.
+   *  Same backing call as enterDepositDetail, but no wallet connection is
+   *  required — the user sends USDC from any external wallet themselves.
+   *
+   *  After generating the address, register an `awaiting_funds` deposit
+   *  record so the gateway poller will detect the funding Transfer event
+   *  and surface it in WalletHistory once funds arrive. The record is
+   *  hidden from the UI until then.
+   */
+  const handleTransferManually = useCallback(async () => {
+    setManualIsGenerating(true)
+    try {
+      // generateDepositAddress returns the freshly-created DepositAddress
+      // synchronously — we use the returned value directly to avoid the
+      // React closure race where reading state.depositAddress in the next
+      // line would still see the OLD reducer state (the SET_DEPOSIT_ADDRESS
+      // dispatch hasn't propagated through a render yet).
+      const deposit = await walletConnect.generateDepositAddress(userTag)
+      // Start tracking immediately so the gateway poll loop is running by
+      // the time the user shares the address. If the user never sends
+      // anything, the record stays at awaiting_funds (invisible) forever.
+      try {
+        await walletConnect.trackManualDeposit(deposit.address)
+      } catch (trackErr) {
+        // Non-fatal — generation succeeded, just log and proceed.
+        console.warn("[Manual] trackManualDeposit failed:", trackErr)
+      }
+      setDepositStep("manual")
+    } catch (err) {
+      console.error("[Manual] Failed to generate deposit address:", err)
+      Alert.alert("Error", "Failed to get deposit address. Make sure the ENS gateway is running.")
+    } finally {
+      setManualIsGenerating(false)
+    }
+  }, [walletConnect, userTag])
+
+  const handleRefreshDepositAddress = useCallback(async () => {
+    setManualIsGenerating(true)
+    try {
+      const deposit = await walletConnect.generateDepositAddress(userTag)
+      // Same as handleTransferManually — start tracking the new address so
+      // the gateway poll loop sees any future Transfer. The previously-
+      // generated address is left in awaiting_funds (still invisible, still
+      // polled) in case the user already shared it with someone.
+      try {
+        await walletConnect.trackManualDeposit(deposit.address)
+      } catch (trackErr) {
+        console.warn("[Manual] trackManualDeposit failed:", trackErr)
+      }
+    } catch (err) {
+      console.error("[Manual] Failed to refresh deposit address:", err)
+      Alert.alert("Error", "Failed to refresh deposit address.")
+    } finally {
+      setManualIsGenerating(false)
+    }
+  }, [walletConnect, userTag])
+
+  const handleCopyDepositAddress = useCallback(async () => {
+    const address = walletConnect.depositAddress?.address
+    if (!address) return
+    try {
+      await Clipboard.setStringAsync(address)
+    } catch (err) {
+      console.warn("[Manual] Clipboard copy failed:", err)
+    }
+  }, [walletConnect.depositAddress])
+
+  /**
+   * EIP-681 URI the QR encodes AND the Share button shares. Wallets like
+   * MetaMask, Rainbow, and Trust parse this format and pre-fill the
+   * transfer screen with the network, token, and recipient. The amount is
+   * intentionally omitted so the user enters it on their sending wallet.
+   *
+   * Falls back to the plain address when there's no deposit address yet,
+   * so the Share button and QR still degrade gracefully.
+   */
+  const manualTransferQrPayload = useMemo(() => {
+    const address = walletConnect.depositAddress?.address
+    if (!address) return ""
+    return buildErc20TransferUriWithoutAmount({
+      token: MOCK_ERC20_ADDRESS,
+      chainId: TARGET_CHAIN.id,
+      to: address as Address,
+    })
+  }, [walletConnect.depositAddress])
+
+  const handleShareDepositAddress = useCallback(async () => {
+    if (!manualTransferQrPayload) return
+    try {
+      await Share.share({ message: manualTransferQrPayload })
+    } catch (err) {
+      console.warn("[Manual] Share failed:", err)
+    }
+  }, [manualTransferQrPayload])
+
+  const handleManualBack = useCallback(() => {
+    setDepositStep("connect")
+  }, [])
+
+  // Auto-navigate to wallet detail when connection status changes to "connected".
+  // Only triggers on the transition — not when already connected and navigating back.
+  const prevConnectionStatus = useRef(walletConnect.connectionStatus)
+  useEffect(() => {
+    const wasConnected = prevConnectionStatus.current === "connected"
+    prevConnectionStatus.current = walletConnect.connectionStatus
+
+    if (
+      depositFlowVisible &&
+      depositStep === "connect" &&
+      !wasConnected &&
+      walletConnect.connectionStatus === "connected" &&
+      walletConnect.connectedAddress
+    ) {
+      void enterDepositDetail()
+    }
+  }, [
+    depositFlowVisible,
+    depositStep,
+    walletConnect.connectionStatus,
+    walletConnect.connectedAddress,
+    enterDepositDetail,
+  ])
+
+  // Prepare wallet list data for the connect screen. Gate `isConnected` on
+  // `connectionStatus === "connected"` — not just the id match — so the
+  // badge only appears AFTER the AppKit sync effect confirms the wallet is
+  // actually connected. `connectedWalletId` is set synchronously on tap
+  // (during "connecting") so downstream code can look up the wallet's image
+  // for deposit records, but the connect screen should only show the
+  // "Connected" pill for a real, established connection.
+  const walletsForUI: WalletItemData[] = useMemo(
+    () =>
+      WALLETS.map((w) => ({
+        id: w.id,
+        name: w.name,
+        imageUrl: w.image_url,
+        isConnected:
+          walletConnect.connectionStatus === "connected" &&
+          walletConnect.connectedWalletId === w.id,
+        isRecent: false,
+      })),
+    [walletConnect.connectionStatus, walletConnect.connectedWalletId],
+  )
+
+  const handleWalletTap = useCallback(
+    async (event: { nativeEvent: { id: string } }) => {
+      const wallet = WALLETS.find((w) => w.id === event.nativeEvent.id)
+      if (!wallet) return
+
+      // Coinbase Wallet doesn't speak WalletConnect v2 — its MWP requires a
+      // Universal Link callback we don't have set up. Skip the WC handshake
+      // entirely and route through the EIP-681 deeplink path: just record
+      // the picked wallet and jump straight to the deposit detail screen.
+      // The deposit-flow `enterDepositDetail` already calls
+      // `generateDepositAddress`, so the stealth address is registered with
+      // the gateway by the time the user types an amount.
+      if (wallet.id === COINBASE_WALLET_ID) {
+        if (walletConnect.connectionStatus === "connected") {
+          await walletConnect.disconnect()
+        }
+        setSelectedExternalWallet(wallet)
+        void enterDepositDetail()
+        return
+      }
+
+      if (
+        walletConnect.connectionStatus === "connected" &&
+        walletConnect.connectedWalletId === wallet.id
+      ) {
+        // Same wallet already connected — go straight to detail
+        void enterDepositDetail()
+      } else {
+        // Different wallet or not connected — disconnect first if needed, then connect
+        if (walletConnect.connectionStatus === "connected") {
+          await walletConnect.disconnect()
+        }
+        setSelectedExternalWallet(null)
+        walletConnect.connect(wallet)
+      }
+    },
+    [walletConnect, enterDepositDetail],
+  )
+
+  const handleOtherWalletsTap = useCallback(() => {
+    walletConnect.connect()
+  }, [walletConnect])
+
+  const handleDepositAddFunds = useCallback(
+    async (event: { nativeEvent: { amount: string } }) => {
+      // Capture the amount synchronously — the synthetic event is recycled
+      // after the handler returns, so reading event.nativeEvent.amount after
+      // the await would throw "this synthetic event has been nullified".
+      const amount = event.nativeEvent.amount
+      try {
+        if (selectedExternalWallet) {
+          // EIP-681 deeplink path (Coinbase, etc.). No tx hash comes back —
+          // the deposit tracker polls /deposit-status by stealth address.
+          await walletConnect.sendDepositViaEip681(amount)
+          setDepositAmount(amount)
+          setDepositTxHash(null)
+          setDepositTimestamp(Date.now())
+          setViewingDepositAddress(null)
+          setDepositStep("history")
+          return
+        }
+
+        // WalletConnect path (Rainbow, MetaMask): existing flow.
+        const hash = await walletConnect.sendDeposit(amount)
+        setDepositAmount(amount)
+        setDepositTxHash(hash)
+        setDepositTimestamp(Date.now())
+        setViewingDepositAddress(null) // active mode
+        setDepositStep("history")
+      } catch (err: any) {
+        const message = err?.shortMessage ?? err?.message ?? "Transaction failed"
+        Alert.alert("Transaction Error", message)
+      }
+    },
+    [walletConnect, selectedExternalWallet],
+  )
+
+  const handleDepositAgain = useCallback(async () => {
+    walletConnect.resetTransaction()
+    setDepositTxHash(null)
+    setDepositAmount("")
+    setDepositTimestamp(null)
+    setViewingDepositAddress(null)
+    // Note: keep selectedExternalWallet — the user is staying in the same
+    // wallet flow, just doing another deposit. enterDepositDetail will
+    // generate a fresh stealth address.
+    await enterDepositDetail()
+  }, [walletConnect, enterDepositDetail])
+
+  const handleDepositBack = useCallback(() => {
+    setDepositFlowVisible(false)
+    setDepositStep("connect")
+    setViewingDepositAddress(null)
+    setSelectedExternalWallet(null)
+  }, [setDepositFlowVisible])
+
+  // ────────────────────────────────────────────────────────────────────────
+  // walletHistoryProps — the big one
+  // ────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Props for `<NativeWalletHistoryView>`. Single source of truth: always
+   * read from `storeRecords` (kept fresh by `depositStore.onListChanged`)
+   * when a record exists. The lookup key is either the user-selected
+   * historical deposit (Activity tab tap) or the active deposit address.
+   *
+   * Falls back to a synthetic transaction built from `walletConnect.txStatus`
+   * for the brief pre-store window (idle / awaiting_signature / pending
+   * before `DepositTrackingService.track()` writes the first record).
+   */
+  const walletHistoryProps = useMemo(() => {
+    const lookupKey =
+      viewingDepositAddress?.toLowerCase() ??
+      walletConnect.depositAddress?.address?.toLowerCase() ??
+      null
+
+    // Hide `awaiting_funds` records from the WalletHistory screen — those are
+    // EIP-681 deposits whose funds have not yet been observed on-chain. They
+    // become visible (phase: detecting) once the gateway captures the funding
+    // Transfer event. Until then, we fall through to the synthetic in-flight
+    // bubble (which shows "Sending…" / "Awaiting signature…" via txStatus).
+    const record = lookupKey
+      ? storeRecords.find(
+          (r) => r.depositAddress.toLowerCase() === lookupKey && r.phase !== "awaiting_funds",
+        )
+      : null
+
+    if (record) {
+      // Group all stored deposits by (walletName, walletAddress) and find the
+      // group containing the looked-up record. This lets WalletHistory show
+      // every deposit from the same source wallet in one screen.
+      // Exclude awaiting_funds records from the grouping so unfunded EIP-681
+      // attempts don't show up as siblings of confirmed deposits.
+      const visibleRecords = storeRecords.filter((r) => r.phase !== "awaiting_funds")
+      const groups = groupDeposits(visibleRecords)
+      const group = findGroupForDeposit(groups, record.depositAddress)
+      // Render oldest-first so the most recent deposit sits at the bottom
+      // of the chat-style WalletHistory list. The grouper returns
+      // newest-first; we don't mutate that order, we just project a
+      // reversed view here.
+      const members = group ? [...group.deposits].reverse() : [record]
+
+      return {
+        walletName:
+          group?.walletName ?? record.walletName ?? walletConnect.connectedWalletName ?? "Wallet",
+        walletAddress: group?.walletAddress
+          ? truncateAddress(group.walletAddress)
+          : record.walletAddress
+            ? truncateAddress(record.walletAddress)
+            : truncateAddress(walletConnect.connectedAddress ?? ""),
+        walletImageUrl:
+          group?.walletImageUrl ??
+          record.walletImageUrl ??
+          WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
+        transactions: members.map(depositRecordToTransaction),
+      }
+    }
+
+    // Pre-store window: no DepositRecord yet but the user is mid-flow.
+    // Build a synthetic tx from the active wallet-connect state so the UI
+    // can show "Sending" / awaiting signature before the tracker takes over.
+    const transactions: WalletHistoryTransaction[] =
+      depositAmount && depositTimestamp !== null
+        ? (() => {
+            const date = new Date(depositTimestamp)
+            return [
+              {
+                id: depositTxHash ?? `pending-${depositTimestamp}`,
+                type: "deposit" as const,
+                amount: `$${depositAmount}`,
+                timeLabel: date.toLocaleTimeString(undefined, {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hour12: false,
+                }),
+                dateLabel: date.toLocaleDateString(undefined, {
+                  day: "2-digit",
+                  month: "long",
+                }),
+                status: walletConnect.txStatus,
+                errorMessage: walletConnect.txError ?? undefined,
+                bridgePhase: "",
+              },
+            ]
+          })()
+        : []
+
+    return {
+      walletName: walletConnect.connectedWalletName ?? "Wallet",
+      walletAddress: truncateAddress(walletConnect.connectedAddress ?? ""),
+      walletImageUrl: WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
+      transactions,
+    }
+  }, [
+    viewingDepositAddress,
+    storeRecords,
+    walletConnect.depositAddress,
+    walletConnect.connectedWalletName,
+    walletConnect.connectedAddress,
+    walletConnect.connectedWalletId,
+    walletConnect.txStatus,
+    walletConnect.txError,
+    depositAmount,
+    depositTimestamp,
+    depositTxHash,
+  ])
+
+  // ────────────────────────────────────────────────────────────────────────
+  // Grouped props for the four Native*View components
+  // ────────────────────────────────────────────────────────────────────────
+
+  const connectWalletProps = {
+    wallets: walletsForUI,
+    connectionStatus: walletConnect.connectionStatus,
+    connectedWalletId: walletConnect.connectedWalletId ?? undefined,
+    onWalletTap: handleWalletTap,
+    onOtherWalletsTap: handleOtherWalletsTap,
+    onTransferManuallyTap: handleTransferManually,
+    onBack: () => setDepositFlowVisible(false),
+  }
+
+  const walletDetailProps = {
+    walletName: selectedExternalWallet?.name ?? walletConnect.connectedWalletName ?? "Wallet",
+    walletAddress: selectedExternalWallet
+      ? "" // EIP-681 path: we don't know the user's address until they sign
+      : truncateAddress(walletConnect.connectedAddress ?? ""),
+    walletImageUrl:
+      selectedExternalWallet?.image_url ??
+      WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
+    balance:
+      walletConnect.balance !== null ? `$${parseFloat(walletConnect.balance).toFixed(4)}` : "—",
+    balanceLoading: walletConnect.balanceStatus === "loading",
+    currency: "USDC",
+    txStatus: walletConnect.txStatus,
+    onAddFundsTap: handleDepositAddFunds,
+    onAmountChipTap: () => {},
+    onBack: handleDepositBack,
+  }
+
+  const walletHistoryViewProps = {
+    walletName: walletHistoryProps.walletName,
+    walletAddress: walletHistoryProps.walletAddress,
+    walletImageUrl: walletHistoryProps.walletImageUrl,
+    transactions: walletHistoryProps.transactions,
+    onDepositAgainTap: handleDepositAgain,
+    onWithdrawTap: () => {},
+    onBack: handleDepositBack,
+  }
+
+  const manualTransferProps = {
+    depositAddress: walletConnect.depositAddress?.address ?? "",
+    tokenSymbol: "USDC",
+    networkName: "Ethereum (ERC20)",
+    qrPayload: manualTransferQrPayload,
+    isGenerating: manualIsGenerating,
+    onCopyTap: handleCopyDepositAddress,
+    onShareTap: handleShareDepositAddress,
+    onRefreshTap: handleRefreshDepositAddress,
+    onBack: handleManualBack,
+  }
+
+  return {
+    depositFlowVisible,
+    depositStep,
+    /** Open the deposit flow from scratch (resets all state, disconnects WC). */
+    openDepositFlow,
+    connectWalletProps,
+    walletDetailProps,
+    walletHistoryViewProps,
+    manualTransferProps,
+  }
+}
