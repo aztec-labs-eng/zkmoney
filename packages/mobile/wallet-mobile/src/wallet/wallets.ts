@@ -22,7 +22,11 @@ export const WALLETS: ListedWallet[] = [
     subtitle: "Not private | Up to 40 minutes",
   },
   {
-    id: "fd20dc426fb37566d803205b19bbc1d4096b248ac04548e18b508b02b8fe7b3a",
+    // Canonical Reown Coinbase ID — must match
+    // ConstantsUtil.COINBASE_CUSTOM_WALLET.id so AppKit's
+    // getConnectorTypeByWallet routes through the CoinbaseConnector instead
+    // of falling back to WalletConnect (which Coinbase doesn't speak).
+    id: "fd20dc426fb37566d803205b19bbc1d4096b248ac04548e3cfb6b3a38bd033aa",
     name: "Coinbase",
     mobile_link: "cbwallet://",
     image_url:

@@ -50,6 +50,7 @@ import {
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { WALLETS } from "../../src/wallet/wallets"
+import { MOCK_ERC20_ADDRESS, TARGET_CHAIN } from "../../src/wallet/config"
 import {
   asyncStorageAdapter,
   DepositStore,
@@ -386,7 +387,20 @@ function HomeWithAccount() {
 
   // Register the deposit flow start handler for the BottomSheet context
   useEffect(() => {
-    setDepositFlowStartHandler(() => {
+    setDepositFlowStartHandler(async () => {
+      // Clear any cached WalletConnect session before showing the picker.
+      // Without this, ConnectionsController.state from a previous app run
+      // makes the auto-sync effect in WalletConnectContext flip the reducer
+      // to "connected" on mount, which trips the transition effect below
+      // and skips straight to the deposit amount screen — the user never
+      // sees the wallet list. disconnect() is idempotent, so this is safe
+      // even when there's no active session.
+      try {
+        await walletConnect.disconnect()
+      } catch (err) {
+        console.warn("[DepositFlow] disconnect before open failed:", err)
+      }
+
       setDepositStep("connect")
       setDepositAmount("")
       setDepositTxHash(null)
@@ -474,15 +488,29 @@ function HomeWithAccount() {
     }
   }, [walletConnect.depositAddress])
 
-  const handleShareDepositAddress = useCallback(async () => {
+  /**
+   * EIP-681 URI the QR encodes AND the Share button shares. Wallets like
+   * MetaMask, Rainbow, and Trust parse this format and pre-fill the
+   * transfer screen with the network, token, and recipient. The amount is
+   * intentionally omitted so the user enters it on their sending wallet.
+   *
+   * Falls back to the plain address when there's no deposit address yet,
+   * so the Share button and QR still degrade gracefully.
+   */
+  const manualTransferQrPayload = useMemo(() => {
     const address = walletConnect.depositAddress?.address
-    if (!address) return
+    if (!address) return ""
+    return `ethereum:${MOCK_ERC20_ADDRESS}@${TARGET_CHAIN.id}/transfer?address=${address}`
+  }, [walletConnect.depositAddress])
+
+  const handleShareDepositAddress = useCallback(async () => {
+    if (!manualTransferQrPayload) return
     try {
-      await Share.share({ message: address })
+      await Share.share({ message: manualTransferQrPayload })
     } catch (err) {
       console.warn("[Manual] Share failed:", err)
     }
-  }, [walletConnect.depositAddress])
+  }, [manualTransferQrPayload])
 
   const handleManualBack = useCallback(() => {
     setDepositStep("connect")
@@ -1162,6 +1190,7 @@ function HomeWithAccount() {
         depositAddress={walletConnect.depositAddress?.address ?? ""}
         tokenSymbol="USDC"
         networkName="Ethereum (ERC20)"
+        qrPayload={manualTransferQrPayload}
         isGenerating={manualIsGenerating}
         onCopyTap={handleCopyDepositAddress}
         onShareTap={handleShareDepositAddress}

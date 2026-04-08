@@ -368,7 +368,15 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
       dispatch({ type: "SET_TX_AWAITING_SIGNATURE", amount })
 
       try {
-        // Ensure the wallet is on the target chain before sending
+        // Best-effort: nudge the wallet's UI onto the target chain. We don't
+        // depend on this succeeding — viem's `sendTransaction` below passes
+        // `chain: TARGET_CHAIN`, so the chainId is included in every request
+        // and the wallet routes to Sepolia regardless of which chain it's
+        // currently displaying. Some wallets (notably Rainbow over WC v2)
+        // reject `wallet_switchEthereumChain` even when the chain is in the
+        // approved session — swallowing the error here lets the deposit
+        // proceed. If the wallet really can't sign on Sepolia, the eventual
+        // `sendTransaction` call will surface a clear error.
         const chainIdHex = `0x${TARGET_CHAIN.id.toString(16)}`
         try {
           const switchPromise = walletProvider.request({
@@ -386,22 +394,35 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         } catch (switchErr: any) {
           // 4902 = chain not added — try adding it first
           if (switchErr?.code === 4902) {
-            await walletProvider.request({
-              method: "wallet_addEthereumChain",
-              params: [
-                {
-                  chainId: chainIdHex,
-                  chainName: TARGET_CHAIN.name,
-                  rpcUrls: [SEPOLIA_RPC_URL],
-                  nativeCurrency: TARGET_CHAIN.nativeCurrency,
-                  blockExplorerUrls: TARGET_CHAIN.blockExplorers
-                    ? [TARGET_CHAIN.blockExplorers.default.url]
-                    : [],
-                },
-              ],
-            })
+            try {
+              await walletProvider.request({
+                method: "wallet_addEthereumChain",
+                params: [
+                  {
+                    chainId: chainIdHex,
+                    chainName: TARGET_CHAIN.name,
+                    rpcUrls: [SEPOLIA_RPC_URL],
+                    nativeCurrency: TARGET_CHAIN.nativeCurrency,
+                    blockExplorerUrls: TARGET_CHAIN.blockExplorers
+                      ? [TARGET_CHAIN.blockExplorers.default.url]
+                      : [],
+                  },
+                ],
+              })
+            } catch (addErr) {
+              console.warn(
+                "[WalletConnect] wallet_addEthereumChain failed (non-fatal):",
+                addErr,
+              )
+            }
           } else {
-            throw switchErr
+            // Method not supported / not approved / user rejected — log and
+            // proceed. The transaction itself will use viem's per-request
+            // chainId.
+            console.warn(
+              "[WalletConnect] wallet_switchEthereumChain failed (non-fatal):",
+              switchErr,
+            )
           }
         }
 
