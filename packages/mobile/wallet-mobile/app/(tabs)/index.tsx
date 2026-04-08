@@ -455,17 +455,25 @@ function HomeWithAccount() {
   // The L1 receipt watcher now lives at the WalletConnectContext level so it
   // survives the user closing the WalletHistory dialog mid-deposit.
 
-  // Prepare wallet list data for the connect screen
+  // Prepare wallet list data for the connect screen. Gate `isConnected` on
+  // `connectionStatus === "connected"` — not just the id match — so the
+  // badge only appears AFTER the AppKit sync effect confirms the wallet is
+  // actually connected. `connectedWalletId` is set synchronously on tap
+  // (during "connecting") so downstream code can look up the wallet's image
+  // for deposit records, but the connect screen should only show the
+  // "Connected" pill for a real, established connection.
   const walletsForUI: WalletItemData[] = useMemo(
     () =>
       WALLETS.map((w) => ({
         id: w.id,
         name: w.name,
         imageUrl: w.image_url,
-        isConnected: walletConnect.connectedWalletId === w.id,
+        isConnected:
+          walletConnect.connectionStatus === "connected" &&
+          walletConnect.connectedWalletId === w.id,
         isRecent: false,
       })),
-    [walletConnect.connectedWalletId],
+    [walletConnect.connectionStatus, walletConnect.connectedWalletId],
   )
 
   const handleWalletTap = useCallback(
