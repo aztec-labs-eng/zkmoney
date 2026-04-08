@@ -54,7 +54,75 @@ export class BlockSynchronizer implements L2BlockStreamEventHandler {
 
   /** Handle events emitted by the block stream. */
   public async handleBlockStreamEvent(event: L2BlockStreamEvent): Promise<void> {
-    await this.l2TipsStore.handleBlockStreamEvent(event);
+    this.log.info(`[BLOCK_SYNC] Received event: ${event.type}`, {
+      eventType: event.type,
+      ...(event.type === 'blocks-added' && {
+        blockCount: event.blocks.length,
+        blockNumbers: event.blocks.map(b => b.number),
+        firstBlock: event.blocks[0]?.number,
+        lastBlock: event.blocks.at(-1)?.number,
+      }),
+      ...(event.type !== 'blocks-added' && {
+        blockNumber: (event as any).block?.number,
+        blockHash: (event as any).block?.hash,
+        blockHashLength: (event as any).block?.hash?.length,
+        blockHashFalsy: !(event as any).block?.hash,
+      }),
+    });
+
+    // Log local tips BEFORE handling the event
+    try {
+      const tipsBefore = await this.l2TipsStore.getL2Tips();
+      this.log.info(`[BLOCK_SYNC] Local tips BEFORE handling ${event.type}:`, {
+        proposed: { number: tipsBefore.proposed.number, hash: tipsBefore.proposed.hash?.substring(0, 18) },
+        proven: { number: tipsBefore.proven.block.number, hash: tipsBefore.proven.block.hash?.substring(0, 18) },
+        finalized: { number: tipsBefore.finalized.block.number, hash: tipsBefore.finalized.block.hash?.substring(0, 18) },
+        checkpointed: { number: tipsBefore.checkpointed.block.number, hash: tipsBefore.checkpointed.block.hash?.substring(0, 18) },
+      });
+    } catch (err: any) {
+      this.log.error(`[BLOCK_SYNC] ERROR reading local tips BEFORE ${event.type}: ${err.message}`);
+    }
+
+    // Handle the event in the tips store
+    try {
+      await this.l2TipsStore.handleBlockStreamEvent(event);
+    } catch (err: any) {
+      this.log.error(`[BLOCK_SYNC] ERROR in l2TipsStore.handleBlockStreamEvent for ${event.type}: ${err.message}`);
+      throw err;
+    }
+
+    // Log local tips AFTER handling the event
+    try {
+      const tipsAfter = await this.l2TipsStore.getL2Tips();
+      this.log.info(`[BLOCK_SYNC] Local tips AFTER handling ${event.type}:`, {
+        proposed: { number: tipsAfter.proposed.number, hash: tipsAfter.proposed.hash?.substring(0, 18) },
+        proven: { number: tipsAfter.proven.block.number, hash: tipsAfter.proven.block.hash?.substring(0, 18) },
+        finalized: { number: tipsAfter.finalized.block.number, hash: tipsAfter.finalized.block.hash?.substring(0, 18) },
+        checkpointed: { number: tipsAfter.checkpointed.block.number, hash: tipsAfter.checkpointed.block.hash?.substring(0, 18) },
+      });
+    } catch (err: any) {
+      this.log.error(`[BLOCK_SYNC] ERROR reading local tips AFTER ${event.type}: ${err.message}`);
+      // This is the key error we're investigating — log everything we know
+      this.log.error(`[BLOCK_SYNC] HASH MISSING after ${event.type}. Event details:`, {
+        eventType: event.type,
+        eventBlock: (event as any).block,
+        eventBlockNumber: (event as any).block?.number,
+        eventBlockHash: (event as any).block?.hash,
+        eventBlockHashType: typeof (event as any).block?.hash,
+        eventBlockHashFalsy: !(event as any).block?.hash,
+      });
+
+      // Try reading individual tips to identify which one fails
+      for (const tag of ['proposed', 'proven', 'finalized', 'checkpointed'] as const) {
+        try {
+          const tipNumber = await (this.l2TipsStore as any).getTip?.(tag);
+          const tipHash = tipNumber ? await (this.l2TipsStore as any).getStoredBlockHash?.(tipNumber) : 'N/A (no tip)';
+          this.log.error(`[BLOCK_SYNC] Tip "${tag}": number=${tipNumber}, hash=${tipHash ? String(tipHash).substring(0, 18) : 'MISSING'}`);
+        } catch {
+          this.log.error(`[BLOCK_SYNC] Tip "${tag}": cannot read (methods not accessible)`);
+        }
+      }
+    }
 
     switch (event.type) {
       case 'blocks-added': {
@@ -173,6 +241,19 @@ export class BlockSynchronizer implements L2BlockStreamEventHandler {
       // REFACTOR: We should know the header of the genesis block without having to request it from the node.
       await this.anchorBlockStore.setHeader((await this.node.getBlockHeader(BlockNumber.ZERO))!);
     }
+
+    // Log source tips before sync
+    try {
+      const sourceTips = await this.node.getL2Tips();
+      this.log.info(`[BLOCK_SYNC] Source tips before sync:`, {
+        proposed: { number: sourceTips.proposed.number, hash: sourceTips.proposed.hash?.substring(0, 18) },
+        proven: { number: sourceTips.proven.block.number, hash: sourceTips.proven.block.hash?.substring(0, 18) },
+        finalized: { number: sourceTips.finalized.block.number, hash: sourceTips.finalized.block.hash?.substring(0, 18) },
+      });
+    } catch (err: any) {
+      this.log.error(`[BLOCK_SYNC] Failed to get source tips: ${err.message}`);
+    }
+
     await this.blockStream.sync();
   }
 }
