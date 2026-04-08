@@ -68,6 +68,18 @@ export function createDepositStatusRouter(config: GatewayConfig): Router {
         return
       }
 
+      // Funding metadata is captured by SweepPoller's getLogs scan when
+      // it first sees balance > 0. Surface it in every response so the
+      // mobile client can patch its local DepositRecord regardless of
+      // which lifecycle branch the deposit is currently in.
+      const fundingFields = {
+        ...(record.fundingTxHash ? { fundingTxHash: record.fundingTxHash } : {}),
+        ...(record.fundingFromAddress
+          ? { fundingFromAddress: record.fundingFromAddress }
+          : {}),
+        ...(record.fundingAmount ? { fundingAmount: record.fundingAmount } : {}),
+      }
+
       // Terminal failed state from the gateway side (retries exhausted).
       if (record.status === "failed") {
         res.json({
@@ -75,6 +87,7 @@ export function createDepositStatusRouter(config: GatewayConfig): Router {
           phase: "failed",
           error: "Bridge retries exhausted",
           ...(record.sweepJobId ? { jobId: record.sweepJobId } : {}),
+          ...fundingFields,
         })
         return
       }
@@ -86,6 +99,7 @@ export function createDepositStatusRouter(config: GatewayConfig): Router {
         res.json({
           depositAddress: record.depositAddress,
           phase: "detecting",
+          ...fundingFields,
         })
         return
       }
@@ -102,6 +116,7 @@ export function createDepositStatusRouter(config: GatewayConfig): Router {
             depositAddress: record.depositAddress,
             jobId: record.sweepJobId,
             phase: "detecting",
+            ...fundingFields,
           })
           return
         }
@@ -112,6 +127,7 @@ export function createDepositStatusRouter(config: GatewayConfig): Router {
             jobId: record.sweepJobId,
             phase: "stalled",
             error: `Relayer returned ${r.status}`,
+            ...fundingFields,
           })
           return
         }
@@ -123,6 +139,7 @@ export function createDepositStatusRouter(config: GatewayConfig): Router {
           jobId: record.sweepJobId,
           phase: "stalled",
           error: `Failed to reach relayer: ${err instanceof Error ? err.message : String(err)}`,
+          ...fundingFields,
         })
         return
       }
@@ -153,6 +170,7 @@ export function createDepositStatusRouter(config: GatewayConfig): Router {
         ...(job.result?.claimTxHash ? { claimTxHash: job.result.claimTxHash } : {}),
         ...(job.result?.amount ? { amount: job.result.amount } : {}),
         ...(job.error ? { error: job.error } : {}),
+        ...fundingFields,
       })
     } catch (err) {
       console.error("[GET /deposit-status/:depositAddress] error:", err)

@@ -6,7 +6,13 @@
  * and call the bridge-relayer's /sweep-stealth when funded.
  */
 
-import { createPublicClient, http, erc20Abi, type PublicClient } from "viem"
+import {
+  createPublicClient,
+  http,
+  erc20Abi,
+  parseAbiItem,
+  type PublicClient,
+} from "viem"
 import { foundry } from "viem/chains"
 
 import StealthAddressStore from "../stores/StealthAddressStore.js"
@@ -74,6 +80,10 @@ export class SweepPoller {
             console.log(
               `[SweepPoller] Balance detected at ${record.depositAddress}: ${balance} (user: ${record.username})`,
             )
+            // Capture (txHash, from, value) of the funding Transfer before
+            // we sweep — once the funds are gone we can't tell who sent
+            // them, and the mobile UI wants to display the sender.
+            await this.captureFundingDetails(record.depositAddress)
             await this.triggerSweep(record)
           }
         } catch (err) {
@@ -231,6 +241,97 @@ export class SweepPoller {
       args: [depositAddress],
     })
     return balance
+  }
+
+  /**
+   * Scan the USDC token contract for the most recent Transfer event landing
+   * at the given stealth address, and persist (txHash, from, value) on the
+   * StealthAddressRecord. Idempotent — `setFundingDetails` ignores subsequent
+   * calls once the fields are populated. Non-fatal — failures are logged
+   * and the sweep proceeds without funding metadata.
+   *
+   * Called from tick() when balance > 0 is first detected, BEFORE the sweep
+   * fires. Once the StealthDeposit contract sweeps the balance, the funds
+   * are gone and we can't recover the sender's address from a state read.
+   */
+  private async captureFundingDetails(depositAddress: `0x${string}`): Promise<void> {
+    const existing = StealthAddressStore.getAddress(depositAddress)
+    if (existing?.fundingTxHash) return // already captured on a prior tick
+
+    // Walk backward from the latest block in 10-block chunks. Alchemy's free
+    // tier caps eth_getLogs at a 10-block range per request, and a single
+    // 10-block window covers the common case (sweepPollInterval is 15s and
+    // Sepolia blocks are ~12s, so the funding tx is almost always within
+    // 1-2 blocks of `latest`). The wider walk handles the cold-start case
+    // where the gateway just resumed after being offline and the funds may
+    // have arrived several minutes ago.
+    const CHUNK_SIZE = 10n
+    const MAX_CHUNKS = 15 // ~150 blocks ≈ 30 minutes on Sepolia
+
+    try {
+      const latestBlock = await this.publicClient.getBlockNumber()
+      const transferEvent = parseAbiItem(
+        "event Transfer(address indexed from, address indexed to, uint256 value)",
+      )
+
+      let toBlock = latestBlock
+      for (let chunk = 0; chunk < MAX_CHUNKS; chunk++) {
+        const fromBlock = toBlock > CHUNK_SIZE ? toBlock - CHUNK_SIZE + 1n : 0n
+
+        const logs = await this.publicClient.getLogs({
+          address: this.config.tokenAddress,
+          event: transferEvent,
+          args: { to: depositAddress },
+          fromBlock,
+          toBlock,
+        })
+
+        if (logs.length > 0) {
+          // Pick the most recent log: highest blockNumber, then highest logIndex.
+          const latest = logs.reduce((a, b) => {
+            if (b.blockNumber !== a.blockNumber) {
+              return b.blockNumber > a.blockNumber ? b : a
+            }
+            return b.logIndex > a.logIndex ? b : a
+          })
+
+          const from = latest.args.from
+          const value = latest.args.value
+          if (!from || value === undefined) {
+            console.warn(
+              `[SweepPoller] Funding Transfer for ${depositAddress} missing args; skipping`,
+            )
+            return
+          }
+
+          StealthAddressStore.setFundingDetails(depositAddress, {
+            fundingTxHash: latest.transactionHash,
+            fundingFromAddress: from,
+            fundingAmount: value.toString(),
+          })
+
+          console.log(
+            `[SweepPoller] Captured funding for ${depositAddress}: tx=${latest.transactionHash} from=${from} value=${value}`,
+          )
+          return
+        }
+
+        if (fromBlock === 0n) break
+        // Step the window backward by one chunk for the next iteration.
+        toBlock = fromBlock - 1n
+      }
+
+      console.warn(
+        `[SweepPoller] No funding Transfer found for ${depositAddress} in last ~${
+          CHUNK_SIZE * BigInt(MAX_CHUNKS)
+        } blocks`,
+      )
+    } catch (err) {
+      console.warn(
+        `[SweepPoller] Failed to capture funding details for ${depositAddress}:`,
+        err,
+      )
+    }
   }
 
   private async triggerSweep(

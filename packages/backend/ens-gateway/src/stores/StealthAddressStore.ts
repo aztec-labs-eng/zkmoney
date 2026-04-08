@@ -50,6 +50,17 @@ export interface StealthAddressRecord {
    * MAX_RETRIES; once exceeded the record transitions to "failed".
    */
   retries?: number
+  /**
+   * L1 tx hash that funded this stealth address (USDC Transfer to
+   * depositAddress). Captured by SweepPoller.captureFundingDetails on the
+   * tick that first observes balance > 0. Used by the mobile client as the
+   * authoritative source for "who sent the funds and when".
+   */
+  fundingTxHash?: `0x${string}`
+  /** L1 sender address from the funding Transfer event. */
+  fundingFromAddress?: `0x${string}`
+  /** Funded amount in raw token units (decimal string, matching the Transfer.value). */
+  fundingAmount?: string
 }
 
 const MAX_RETRIES = 5
@@ -167,6 +178,30 @@ class StealthAddressStore {
   static getSweepingAddresses(): StealthAddressRecord[] {
     this.ensureInitialized()
     return Array.from(this.addresses.values()).filter((r) => r.status === "sweeping")
+  }
+
+  /**
+   * Record the on-chain funding details for a stealth address. Idempotent —
+   * the first call wins, so subsequent transfers to the same address don't
+   * overwrite the original funding metadata. Called from SweepPoller after
+   * scanning USDC Transfer logs.
+   */
+  static setFundingDetails(
+    depositAddress: string,
+    details: {
+      fundingTxHash: `0x${string}`
+      fundingFromAddress: `0x${string}`
+      fundingAmount: string
+    },
+  ): void {
+    this.ensureInitialized()
+    const record = this.addresses.get(depositAddress.toLowerCase())
+    if (!record) return
+    if (record.fundingTxHash) return // first detection wins
+    record.fundingTxHash = details.fundingTxHash
+    record.fundingFromAddress = details.fundingFromAddress
+    record.fundingAmount = details.fundingAmount
+    this.saveToDisk()
   }
 
   static updateStatus(
