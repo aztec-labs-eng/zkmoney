@@ -41,6 +41,9 @@ import {
   type CardData,
   type WalletItemData,
   type WalletHistoryTransaction,
+  type BridgeProgress,
+  type ProgressStep,
+  type ProgressStepKey,
 } from "../../modules/native-ui"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
@@ -61,6 +64,95 @@ import { generate } from "random-words"
 import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge/stealth"
 import { computeRegistrationMessageHash, signWithSecp256k1 } from "@/utils/stealthAuth"
 import assert from "assert"
+
+// Fixed step pipeline for the L1→L2 stealth bridge. Order matters — the
+// SwiftUI dot row renders these left-to-right.
+const PROGRESS_STEP_KEYS: readonly ProgressStepKey[] = [
+  "l1",
+  "detect",
+  "sweep",
+  "claim",
+  "done",
+] as const
+
+const PROGRESS_STEP_LABELS: Record<ProgressStepKey, string> = {
+  l1: "L1 confirmed",
+  detect: "Detected",
+  sweep: "Swept",
+  claim: "Claimed",
+  done: "Done",
+}
+
+const CURRENT_LABELS: Record<DepositRecord["phase"], string> = {
+  l1_pending: "Sending to L1",
+  detecting: "Waiting for relayer",
+  sweeping: "Sweeping",
+  claiming: "Claiming",
+  stalled: "Reconnecting…",
+  done: "",
+  failed: "Bridge failed",
+}
+
+/**
+ * Maps a deposit phase onto the index of the *currently active* step in
+ * PROGRESS_STEP_KEYS. Steps before this index are "done"; steps after are
+ * "pending"; the step at this index is "current" (or "failed"/"stalled").
+ *
+ *   l1_pending → 0  (L1 in flight)
+ *   detecting  → 1  (relayer hasn't picked it up)
+ *   sweeping   → 2  (relayer running)
+ *   claiming   → 3  (L2 claim in flight)
+ *   done       → 5  (all done — beyond the array)
+ *   failed     → use the next-expected step (best-effort heuristic)
+ */
+function phaseToCurrentIndex(phase: DepositRecord["phase"]): number {
+  switch (phase) {
+    case "l1_pending":
+      return 0
+    case "detecting":
+      return 1
+    case "sweeping":
+      return 2
+    case "claiming":
+      return 3
+    case "done":
+      return 5
+    case "failed":
+    case "stalled":
+      // Without per-step failure tracking we can't pinpoint where it broke.
+      // Default to "detect" as a reasonable midpoint — when we add per-step
+      // timestamps we'll replace this with the actual failed step.
+      return 1
+    default:
+      return 0
+  }
+}
+
+function recordToProgress(record: DepositRecord): BridgeProgress | undefined {
+  if (record.phase === "done") return undefined
+
+  const currentIdx = phaseToCurrentIndex(record.phase)
+  const isFailed = record.phase === "failed"
+  const isStalled = record.phase === "stalled"
+
+  const steps: ProgressStep[] = PROGRESS_STEP_KEYS.map((key, idx) => {
+    let state: ProgressStep["state"]
+    if (idx < currentIdx) {
+      state = "done"
+    } else if (idx === currentIdx) {
+      state = isFailed ? "failed" : isStalled ? "stalled" : "current"
+    } else {
+      state = "pending"
+    }
+    return { key, label: PROGRESS_STEP_LABELS[key], state }
+  })
+
+  return {
+    steps,
+    currentLabel: CURRENT_LABELS[record.phase] ?? "",
+    isExpandable: true,
+  }
+}
 
 // Map a single DepositRecord to the SwiftUI WalletHistoryTransaction shape.
 // Extracted from walletHistoryProps so the grouped path can call it in a loop.
@@ -87,6 +179,7 @@ function depositRecordToTransaction(record: DepositRecord): WalletHistoryTransac
           : "pending",
     errorMessage: record.error,
     bridgePhase: record.phase === "l1_pending" ? "" : record.phase,
+    progress: recordToProgress(record),
   }
 }
 
@@ -309,6 +402,32 @@ function HomeWithAccount() {
     })
   }, [setWalletHistoryOpenHandler, setDepositFlowVisible])
 
+  /**
+   * Enter the deposit detail step with a freshly-generated stealth address.
+   *
+   * Every transition into `depositStep: "detail"` goes through here. Two
+   * reasons this must always regenerate:
+   *   1. Each deposit must use a new CREATE2 address to preserve the stealth
+   *      property — two deposits landing on the same address would be
+   *      trivially linkable on-chain.
+   *   2. `state.depositAddress` is reducer state and doesn't persist across
+   *      cold starts, while the WalletConnect session does. Without this
+   *      call, the user can reach "detail" with a null deposit address and
+   *      `sendDeposit` throws "No deposit address generated".
+   */
+  const enterDepositDetail = useCallback(async () => {
+    try {
+      await walletConnect.generateDepositAddress(userTag)
+      setDepositStep("detail")
+    } catch (err) {
+      console.error("[Deposit] Failed to generate deposit address:", err)
+      Alert.alert(
+        "Error",
+        "Failed to get deposit address. Make sure the ENS gateway is running.",
+      )
+    }
+  }, [walletConnect, userTag])
+
   // Auto-navigate to wallet detail when connection status changes to "connected"
   // Only triggers on the transition — not when already connected and navigating back
   const prevConnectionStatus = useRef(walletConnect.connectionStatus)
@@ -323,25 +442,14 @@ function HomeWithAccount() {
       walletConnect.connectionStatus === "connected" &&
       walletConnect.connectedAddress
     ) {
-      walletConnect
-        .generateDepositAddress(userTag)
-        .then(() => {
-          setDepositStep("detail")
-        })
-        .catch((err) => {
-          console.error("[Deposit] Failed to get deposit address:", err)
-          Alert.alert(
-            "Error",
-            "Failed to get deposit address. Make sure the ENS gateway is running.",
-          )
-        })
+      void enterDepositDetail()
     }
   }, [
     depositFlowVisible,
     depositStep,
     walletConnect.connectionStatus,
     walletConnect.connectedAddress,
-    userTag,
+    enterDepositDetail,
   ])
 
   // The L1 receipt watcher now lives at the WalletConnectContext level so it
@@ -370,13 +478,7 @@ function HomeWithAccount() {
         walletConnect.connectedWalletId === wallet.id
       ) {
         // Same wallet already connected — go straight to detail
-        walletConnect
-          .generateDepositAddress(userTag)
-          .then(() => setDepositStep("detail"))
-          .catch((err) => {
-            console.error("[Deposit] Failed to get deposit address:", err)
-            Alert.alert("Error", "Failed to get deposit address")
-          })
+        void enterDepositDetail()
       } else {
         // Different wallet or not connected — disconnect first if needed, then connect
         if (walletConnect.connectionStatus === "connected") {
@@ -385,7 +487,7 @@ function HomeWithAccount() {
         walletConnect.connect(wallet)
       }
     },
-    [walletConnect],
+    [walletConnect, enterDepositDetail],
   )
 
   const handleOtherWalletsTap = useCallback(() => {
@@ -413,14 +515,14 @@ function HomeWithAccount() {
     [walletConnect],
   )
 
-  const handleDepositAgain = useCallback(() => {
+  const handleDepositAgain = useCallback(async () => {
     walletConnect.resetTransaction()
     setDepositTxHash(null)
     setDepositAmount("")
     setDepositTimestamp(null)
     setViewingDepositAddress(null)
-    setDepositStep("detail")
-  }, [walletConnect])
+    await enterDepositDetail()
+  }, [walletConnect, enterDepositDetail])
 
   const handleDepositBack = useCallback(() => {
     setDepositFlowVisible(false)

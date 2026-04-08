@@ -187,6 +187,25 @@ export interface NativeWalletDetailViewProps extends ViewProps {
 
 // ─── NativeWalletHistoryView ────────────────────────────────────────────────
 
+export type ProgressStepKey = "l1" | "detect" | "sweep" | "claim" | "done"
+export type ProgressStepState = "done" | "current" | "pending" | "failed" | "stalled"
+
+export interface ProgressStep {
+  key: ProgressStepKey
+  /** Short label shown in the expanded timeline rows. */
+  label: string
+  state: ProgressStepState
+}
+
+export interface BridgeProgress {
+  /** Always 5 entries in fixed order: l1, detect, sweep, claim, done. */
+  steps: ProgressStep[]
+  /** Current short status, shown under the dot row when collapsed. */
+  currentLabel: string
+  /** False for terminal phases (done) — bubble should hide all progress UI. */
+  isExpandable: boolean
+}
+
 export interface WalletHistoryTransaction {
   id: string
   type: "deposit" | "withdrawal"
@@ -200,6 +219,11 @@ export interface WalletHistoryTransaction {
    * One of: "" | "detecting" | "sweeping" | "claiming" | "done" | "failed"
    */
   bridgePhase?: string
+  /**
+   * Per-step progress payload. Present for non-terminal deposits with phase
+   * info. Absent for `done` deposits and non-deposit transactions.
+   */
+  progress?: BridgeProgress
 }
 
 export interface NativeWalletHistoryViewProps extends ViewProps {

@@ -1,5 +1,27 @@
 import SwiftUI
 
+/// One step in the L1→L2 stealth bridge progress timeline.
+struct ProgressStep: Equatable {
+    /// Stable key — "l1" | "detect" | "sweep" | "claim" | "done".
+    let key: String
+    /// Short label for the expanded timeline row, e.g. "L1 confirmed".
+    let label: String
+    /// "done" | "current" | "pending" | "failed" | "stalled".
+    let state: String
+}
+
+/// Per-bubble bridge progress payload. Absent for terminal (`done`) deposits
+/// and non-deposit transactions — bubbles render their normal terminal look
+/// when this is nil.
+struct BridgeProgress: Equatable {
+    /// Always 5 entries in fixed order (l1, detect, sweep, claim, done).
+    let steps: [ProgressStep]
+    /// Short status shown under the dot row when collapsed, e.g. "Sweeping".
+    let currentLabel: String
+    /// False for terminal phases — bubble should hide all progress UI.
+    let isExpandable: Bool
+}
+
 /// Single transaction row passed in from React Native via the view model.
 struct WalletHistoryTx: Identifiable, Equatable {
     let id: String
@@ -10,6 +32,7 @@ struct WalletHistoryTx: Identifiable, Equatable {
     let status: String
     let errorMessage: String?
     let bridgePhase: String  // "" for non-active or non-deposit transactions
+    let progress: BridgeProgress?
 }
 
 /// Wallet history screen — chat-bubble style transaction list with the
@@ -69,15 +92,11 @@ struct WalletHistoryContentView: View {
                             status: tx.status,
                             errorMessage: tx.errorMessage,
                             walletImageUrl: viewModel.walletImageUrl,
-                            bridgePhase: tx.bridgePhase
+                            bridgePhase: tx.bridgePhase,
+                            progress: tx.progress,
+                            initiallyExpanded: tx.id == initiallyExpandedTxId
                         )
                     }
-                }
-
-                // Bridge timeline for the active deposit (if any)
-                if let active = activeBridgeTransaction {
-                    bridgeTimeline(for: active)
-                        .padding(.top, 8)
                 }
             }
             .padding(.vertical, 8)
@@ -98,82 +117,14 @@ struct WalletHistoryContentView: View {
         return seen.map { ($0, groups[$0] ?? []) }
     }
 
-    private var activeBridgeTransaction: WalletHistoryTx? {
-        viewModel.transactions.first(where: { !$0.bridgePhase.isEmpty })
-    }
-
-    // MARK: - Bridge Timeline
-
-    private func bridgeTimeline(for tx: WalletHistoryTx) -> some View {
-        let stepIndex: Int = {
-            switch tx.bridgePhase {
-            case "detecting": return 1
-            case "sweeping":  return 2
-            case "claiming":  return 3
-            case "done":      return 4
-            case "failed":    return 1
-            // Stalled means the relayer is unreachable. We can't tell how
-            // far the bridge progressed before stalling, but we know L1
-            // confirmed (we wouldn't be polling otherwise) so light up the
-            // first dot in the warning color and freeze the rest.
-            case "stalled":   return 1
-            default:          return 0
-            }
-        }()
-        let failed = tx.bridgePhase == "failed"
-        let stalled = tx.bridgePhase == "stalled"
-
-        return VStack(spacing: 8) {
-            HStack(spacing: 4) {
-                timelineDot(filled: stepIndex >= 1, failed: failed, stalled: stalled)
-                timelineBar(filled: stepIndex >= 2)
-                timelineDot(filled: stepIndex >= 2, failed: failed, stalled: stalled)
-                timelineBar(filled: stepIndex >= 3)
-                timelineDot(filled: stepIndex >= 3, failed: failed, stalled: stalled)
-                timelineBar(filled: stepIndex >= 4)
-                timelineDot(filled: stepIndex >= 4, failed: failed, stalled: stalled)
-            }
-            HStack {
-                timelineLabel("L1", active: stepIndex >= 1)
-                Spacer()
-                timelineLabel("Detected", active: stepIndex >= 1)
-                Spacer()
-                timelineLabel("Swept", active: stepIndex >= 2)
-                Spacer()
-                timelineLabel("Claimed", active: stepIndex >= 4)
-            }
-        }
-        .padding(12)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func timelineDot(filled: Bool, failed: Bool, stalled: Bool = false) -> some View {
-        let color: Color
-        if failed {
-            color = Color(hex: "#EF4444")
-        } else if stalled && filled {
-            color = Color(hex: "#F59E0B")
-        } else if filled {
-            color = Color(hex: "#22C55E")
-        } else {
-            color = Color.white.opacity(0.15)
-        }
-        return Circle()
-            .fill(color)
-            .frame(width: 8, height: 8)
-    }
-
-    private func timelineBar(filled: Bool) -> some View {
-        Rectangle()
-            .fill(filled ? Color(hex: "#22C55E") : Color.white.opacity(0.15))
-            .frame(height: 2)
-    }
-
-    private func timelineLabel(_ text: String, active: Bool) -> some View {
-        Text(text)
-            .font(.system(size: 9, weight: .medium))
-            .foregroundColor(active ? Color.white.opacity(0.8) : AppTheme.secondaryText)
+    /// The most recent in-flight deposit (if any) — its bubble auto-expands
+    /// on first render so the user immediately sees the bridge timeline
+    /// without having to tap. Once it terminates the bubble collapses
+    /// because `progress` becomes nil.
+    private var initiallyExpandedTxId: String? {
+        viewModel.transactions
+            .last(where: { $0.progress?.isExpandable == true })?
+            .id
     }
 
     // MARK: - Bottom Actions

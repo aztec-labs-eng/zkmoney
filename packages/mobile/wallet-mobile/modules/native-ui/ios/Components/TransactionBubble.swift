@@ -22,6 +22,16 @@ struct TransactionBubble: View {
     let errorMessage: String?
     let walletImageUrl: String?
     var bridgePhase: String = ""    // "" | "detecting" | "sweeping" | "claiming" | "done" | "failed"
+    /// Optional bridge progress payload. When non-nil and isExpandable=true,
+    /// the bubble renders a tappable dot row + collapsible per-step timeline.
+    var progress: BridgeProgress? = nil
+    /// When true the bubble starts in the expanded state on first render —
+    /// used by WalletHistoryContentView for the most recent in-flight deposit
+    /// so the user immediately sees the timeline without tapping.
+    var initiallyExpanded: Bool = false
+
+    @State private var didInitializeExpansion: Bool = false
+    @State private var isExpanded: Bool = false
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 4) {
@@ -35,6 +45,14 @@ struct TransactionBubble: View {
                 walletAvatar
             }
         }
+        .onAppear {
+            // Initialize expansion exactly once per bubble lifetime so phase
+            // updates don't reset the user's manual collapse choice.
+            if !didInitializeExpansion {
+                didInitializeExpansion = true
+                isExpanded = initiallyExpanded
+            }
+        }
     }
 
     // MARK: - Bubble
@@ -43,11 +61,154 @@ struct TransactionBubble: View {
         VStack(alignment: direction == .deposit ? .leading : .trailing, spacing: 8) {
             typeChip
             amountSection
+            if let progress = progress, progress.isExpandable {
+                progressSection(progress)
+            }
         }
         .padding(12)
         .frame(minWidth: 150, idealWidth: 200, maxWidth: 240, alignment: direction == .deposit ? .leading : .trailing)
         .background(bubbleBackground)
         .clipShape(BubbleShape(direction: direction))
+    }
+
+    // MARK: - Progress Section
+
+    private func progressSection(_ progress: BridgeProgress) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            // Always-visible dot row + current label. The whole strip is the
+            // tap target so users don't have to hit a tiny chevron.
+            Button(action: {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
+                    isExpanded.toggle()
+                }
+            }) {
+                VStack(alignment: .leading, spacing: 6) {
+                    dotRow(progress.steps)
+                    HStack(spacing: 6) {
+                        Text(progress.currentLabel)
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundColor(AppTheme.secondaryText)
+                            .lineLimit(1)
+                        Spacer(minLength: 0)
+                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundColor(AppTheme.secondaryText)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+
+            if isExpanded {
+                expandedTimeline(progress.steps)
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    private func dotRow(_ steps: [ProgressStep]) -> some View {
+        HStack(spacing: 4) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { idx, step in
+                progressDot(step.state)
+                if idx < steps.count - 1 {
+                    progressBar(filled: steps[idx].state == "done")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func progressDot(_ state: String) -> some View {
+        switch state {
+        case "done":
+            Circle()
+                .fill(Color(hex: "#22C55E"))
+                .frame(width: 8, height: 8)
+        case "current":
+            ZStack {
+                Circle()
+                    .stroke(Color.white.opacity(0.25), lineWidth: 1)
+                    .frame(width: 12, height: 12)
+                ProgressView()
+                    .tint(.white)
+                    .scaleEffect(0.45)
+            }
+        case "failed":
+            Circle()
+                .fill(Color(hex: "#EF4444"))
+                .frame(width: 8, height: 8)
+        case "stalled":
+            Circle()
+                .fill(Color(hex: "#F59E0B"))
+                .frame(width: 8, height: 8)
+        default:  // pending
+            Circle()
+                .fill(Color.white.opacity(0.15))
+                .frame(width: 8, height: 8)
+        }
+    }
+
+    private func progressBar(filled: Bool) -> some View {
+        Rectangle()
+            .fill(filled ? Color(hex: "#22C55E") : Color.white.opacity(0.15))
+            .frame(height: 2)
+    }
+
+    private func expandedTimeline(_ steps: [ProgressStep]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { _, step in
+                HStack(spacing: 8) {
+                    stepIcon(step.state)
+                    Text(step.label)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(stepLabelColor(step.state))
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .padding(.top, 4)
+    }
+
+    @ViewBuilder
+    private func stepIcon(_ state: String) -> some View {
+        switch state {
+        case "done":
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 12))
+                .foregroundColor(Color(hex: "#22C55E"))
+        case "current":
+            ProgressView()
+                .tint(.white)
+                .scaleEffect(0.55)
+                .frame(width: 12, height: 12)
+        case "failed":
+            Image(systemName: "xmark.circle.fill")
+                .font(.system(size: 12))
+                .foregroundColor(Color(hex: "#EF4444"))
+        case "stalled":
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 12))
+                .foregroundColor(Color(hex: "#F59E0B"))
+        default:  // pending
+            Image(systemName: "circle")
+                .font(.system(size: 12))
+                .foregroundColor(Color.white.opacity(0.25))
+        }
+    }
+
+    private func stepLabelColor(_ state: String) -> Color {
+        switch state {
+        case "done":
+            return Color.white.opacity(0.85)
+        case "current":
+            return Color.white
+        case "failed":
+            return Color(hex: "#EF4444")
+        case "stalled":
+            return Color(hex: "#F59E0B")
+        default:
+            return AppTheme.secondaryText
+        }
     }
 
     // MARK: - Type Chip

@@ -13,13 +13,16 @@
  *                   sweep shortly
  *   - "sweeping"  — relayer is deploying the StealthDeposit contract
  *   - "claiming"  — L1 done, waiting for L1→L2 message + L2 claim
- *   - "stalled"   — relayer is unreachable / returned an error other than 404;
- *                   the bridge is temporarily paused. Non-terminal — the
+ *   - "stalled"   — relayer is unreachable, returned a non-2xx, OR the
+ *                   relayer job itself failed transiently and the gateway's
+ *                   reconcile loop is about to retry it. Non-terminal — the
  *                   reconcile loop will either recover or eventually exhaust
  *                   retries and mark the record failed.
  *   - "done"      — sweep + claim complete
- *   - "failed"    — relayer job failed, OR the gateway exhausted its retry
- *                   budget. Terminal.
+ *   - "failed"    — the gateway exhausted its retry budget (MAX_RETRIES).
+ *                   Terminal. A transient relayer-job failure on its own is
+ *                   NOT terminal — it is reported as "stalled" so the client
+ *                   keeps polling through the gateway's own retry loop.
  *
  * This endpoint never returns a 5xx for an in-progress deposit. The mobile
  * client treats 5xx as a transport error and stops updating the UI, so we
@@ -124,11 +127,23 @@ export function createDepositStatusRouter(config: GatewayConfig): Router {
         return
       }
 
-      let phase: "sweeping" | "claiming" | "done" | "failed"
-      if (job.status === "done") phase = "done"
-      else if (job.status === "failed") phase = "failed"
-      else if (job.phase === "claiming") phase = "claiming"
-      else phase = "sweeping"
+      let phase: "sweeping" | "claiming" | "done" | "stalled"
+      if (job.status === "done") {
+        phase = "done"
+      } else if (job.status === "failed") {
+        // Transient relayer failure. The gateway's reconcile loop will
+        // reset this record and trigger a fresh sweep (up to MAX_RETRIES).
+        // Only the gateway-side retry-exhaustion path — handled at the
+        // top of this handler via `record.status === "failed"` — produces
+        // a truly terminal "failed". Report "stalled" here so the mobile
+        // client keeps polling and sees the eventual recovery instead of
+        // locking its UI on a transient error.
+        phase = "stalled"
+      } else if (job.phase === "claiming") {
+        phase = "claiming"
+      } else {
+        phase = "sweeping"
+      }
 
       res.json({
         depositAddress: record.depositAddress,

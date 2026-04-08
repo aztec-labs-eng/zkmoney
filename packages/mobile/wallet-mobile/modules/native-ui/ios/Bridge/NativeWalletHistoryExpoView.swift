@@ -64,6 +64,7 @@ func walletHistoryTxFromDict(_ dict: [String: Any]) -> WalletHistoryTx? {
     let direction: TransactionDirection = typeRaw == "withdrawal" ? .withdrawal : .deposit
     let errorMessage = dict["errorMessage"] as? String
     let bridgePhase = (dict["bridgePhase"] as? String) ?? ""
+    let progress = bridgeProgressFromDict(dict["progress"] as? [String: Any])
 
     return WalletHistoryTx(
         id: id,
@@ -73,6 +74,32 @@ func walletHistoryTxFromDict(_ dict: [String: Any]) -> WalletHistoryTx? {
         dateLabel: dateLabel,
         status: status,
         errorMessage: errorMessage,
-        bridgePhase: bridgePhase
+        bridgePhase: bridgePhase,
+        progress: progress
     )
+}
+
+/// Parse the optional `progress` payload (steps + currentLabel + isExpandable).
+private func bridgeProgressFromDict(_ dict: [String: Any]?) -> BridgeProgress? {
+    guard
+        let dict = dict,
+        let stepsRaw = dict["steps"] as? [[String: Any]],
+        let currentLabel = dict["currentLabel"] as? String,
+        let isExpandable = dict["isExpandable"] as? Bool
+    else {
+        return nil
+    }
+
+    let steps: [ProgressStep] = stepsRaw.compactMap { stepDict in
+        guard
+            let key = stepDict["key"] as? String,
+            let label = stepDict["label"] as? String,
+            let state = stepDict["state"] as? String
+        else {
+            return nil
+        }
+        return ProgressStep(key: key, label: label, state: state)
+    }
+
+    return BridgeProgress(steps: steps, currentLabel: currentLabel, isExpandable: isExpandable)
 }
