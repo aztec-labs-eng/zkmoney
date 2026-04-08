@@ -34,19 +34,10 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
       slot,
     ]);
     const v = rows?.[0]?.value;
-    if (!v) {
-      if (this.isTipsRelated()) {
-        console.log(`[KV_TIPS] getAsync(${this.container}, key=${String(key)}) → undefined (no row)`);
-      }
-      return undefined;
-    }
+    if (!v) return undefined;
     const bytes = v instanceof ArrayBuffer ? new Uint8Array(v) : (v as unknown as Uint8Array);
     const unpacked = SHARED_ENCODER.unpack(bytes);
-    const result = ensureBuffers(unpacked);
-    if (this.isTipsRelated()) {
-      console.log(`[KV_TIPS] getAsync(${this.container}, key=${String(key)}) → ${JSON.stringify(result)?.substring(0, 80)}`);
-    }
-    return result;
+    return ensureBuffers(unpacked);
   }
 
   async hasAsync(key: K): Promise<boolean> {
@@ -72,9 +63,6 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
     const packed = SHARED_ENCODER.pack(val);
     const buffer = Buffer.from(packed);
     const hashValue = packed.length < 4096 ? hash(val) : 'large';
-    if (this.isTipsRelated()) {
-      console.log(`[KV_TIPS] set(${this.container}, key=${String(key)}, val=${JSON.stringify(val)?.substring(0, 80)})`);
-    }
     await this.db.execute('INSERT OR REPLACE INTO data(container,key,keyCount,slot,value,hash) VALUES(?,?,?,?,?,?)', [
       this.container,
       norm,
@@ -115,9 +103,6 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
   }
 
   async delete(key: K): Promise<void> {
-    if (this.isTipsRelated()) {
-      console.log(`[KV_TIPS] delete(${this.container}, key=${String(key)})`);
-    }
     const prefix = `map:${this.name}:slot:${this.normalizeKey(key)}:`;
     await this.db.execute('DELETE FROM data WHERE container=? AND slot GLOB ?', [this.container, `${prefix}*`]);
   }
@@ -202,7 +187,4 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
     return `map:${this.name}:slot:${this.normalizeKey(key)}:${index}`;
   }
 
-  protected isTipsRelated(): boolean {
-    return this.name.includes('l2_tips') || this.name.includes('l2_block_hashes');
-  }
 }
