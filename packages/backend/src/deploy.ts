@@ -917,23 +917,17 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         contractService,
       )
 
-      const contract = await emailRegistryServer.deployEmailRegistryAndInitialize(googleClientId)
+      const contract = await emailRegistryServer.deployEmailRegistry()
       emailRegistryAddress = contract.address
 
-      // Add Apple AUD (bundle ID) for iOS Sign in with Apple
+      // Batch add all AUDs + JWKs in a single tx
       const appleAud = process.env.APPLE_AUD || "xyz.obsidion.mobile"
-      console.log("   Adding Apple AUD to email registry:", appleAud)
-      await emailRegistryServer.addAudToContract(appleAud)
-
-      // Add Google + Apple public keys to the contract
-      console.log("   Adding Google + Apple public keys to email registry...")
+      console.log("   Adding AUDs and JWKs to email registry...")
       const pkr = new PublicKeyRegistry()
       const publicKeys = await pkr.getPublicKeys()
-      for (const key of publicKeys) {
-        if (key.jwk_id != null) {
-          await emailRegistryServer.addJWK(BigInt(key.jwk_id))
-        }
-      }
+      const jwkIds = publicKeys.filter((k) => k.jwk_id != null).map((k) => BigInt(k.jwk_id!))
+
+      await emailRegistryServer.batchAddAudsAndJWKs([googleClientId, appleAud], jwkIds)
 
       return { address: contract.address }
     },

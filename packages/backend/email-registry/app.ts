@@ -10,7 +10,7 @@ import { fetchPrices } from "./src/services/priceService.js"
 import { AZTEC_NODE_URL, NETWORK, GOOGLE_CLIENT_ID } from "./src/utils/constants.js"
 import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
-import type { NetworkType } from "../../aztec-contracts/src/services/contractService/types.js"
+import type { NetworkType } from "@obsidion/sdk"
 dotenv.config()
 dotenv.config({ path: "../.env" }) // Load parent backend .env too
 

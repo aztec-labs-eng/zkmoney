@@ -1,37 +1,38 @@
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
-import type { AccountWithSecretKey } from "@aztec/aztec.js/account"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { ContractService } from "../../../../aztec-contracts/src/services/contractService/ContractService.js"
-import { NodeContractServiceStorage } from "../../../../aztec-contracts/dist/services/contractService/storage.js"
-import { CONTRACT_SERVICE_VERSION } from "../../../../aztec-contracts/src/services/contractService/constants.js"
-import "../../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
-import { ObsidionWalletTest } from "../../../../aztec-contracts/src/obsidion/ObsidionWalletTest.js"
+import { Fr, Fq } from "@aztec/aztec.js/fields"
+import type { Account } from "@aztec/aztec.js/account"
+import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import {
+  ContractService,
+  NodeContractServiceStorage,
+  CONTRACT_SERVICE_VERSION,
+} from "@obsidion/sdk"
 
 interface Placeholder {
-  wallet: ObsidionWalletTest
-  adminAccount: AccountWithSecretKey
+  wallet: ObsidionWalletBackend
+  adminAccount: Account
   contractService: ContractService
 }
+
 export async function placeholder(): Promise<Placeholder> {
   const nodeUrl = process.env.AZTEC_NODE_URL || "http://localhost:8080"
+  const secretKey = process.env.ADMIN_SECRET_KEY
+  if (!secretKey) {
+    throw new Error("ADMIN_SECRET_KEY environment variable is required")
+  }
+
   const node = createAztecNodeClient(nodeUrl)
-  const wallet = await ObsidionWalletTest.create(node)
+  const wallet = await ObsidionWalletBackend.create(node)
 
-  const accountsData = await getInitialTestAccountsData()
-  const accounts = await Promise.all(
-    accountsData.map(async (accountData) => {
-      const account = await (
-        await wallet.createSchnorrAccount(accountData.secret, accountData.salt)
-      ).getAccount()
-      await wallet.setAccounts([account])
-      return account
-    }),
+  const { account: adminAccount } = await wallet.createAdminAccount(
+    Fr.fromHexString(secretKey),
+    Fr.ONE,
+    Fq.random(),
   )
-  const adminAccount = accounts[0]
+  console.log(`Admin account: ${adminAccount.getAddress().toString()}`)
 
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "testnet")
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
 
-  // clear the contract service instance if exits
   ContractService.resetInstance()
 
   const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {

@@ -75,12 +75,9 @@ export class FPCManager {
     adminSalt?: Fr
     adminSigningKey?: Fq
   }): Promise<FPCManager> {
-    const SECRET_KEY =
-      options?.adminSecretKey?.toString() || process.env.OBSIDION_DEPLOYER_SECRET_KEY
+    const SECRET_KEY = options?.adminSecretKey?.toString() || process.env.ADMIN_SECRET_KEY
     if (!SECRET_KEY) {
-      throw new Error(
-        "adminSecretKey or OBSIDION_DEPLOYER_SECRET_KEY environment variable is required",
-      )
+      throw new Error("adminSecretKey or ADMIN_SECRET_KEY environment variable is required")
     }
 
     logger.info("Initializing FPCManager with Schnorr admin account...")

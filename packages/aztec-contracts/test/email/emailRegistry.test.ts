@@ -11,24 +11,22 @@ import {
   setupJwtMocking,
   generateMultipleJwts,
   shouldProfile,
+  deployAndSetupEmailRegistry,
+  simulateIsValidJwk,
 } from "../utils"
 import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
-import { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer"
-import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
-import { ObsidionAccount } from "../../src/obsidion"
+import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { computeNonce, JwtInput, prepareJwtFromProvider } from "../../src/email/utils"
 import { EmailRegistryContract } from "../../src/artifacts/EmailRegistry"
 import { PublicKeyRegistry } from "../../src/email/PublicKeyRegistry"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService } from "../../src"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { generateAppleSignInFixture } from "../utils/appleJwtGenerator"
 
-// const profile = shouldProfile()
-const profile = true
+const profile = shouldProfile()
 
 // Set up handlers for unhandled rejections
 process.on("unhandledRejection", (reason, promise) => {
@@ -47,7 +45,7 @@ type SafeRegistrationResult =
  */
 const expectEmailRegistrationToFail = async (
   emailRegistryService: EmailRegistryService,
-  account: ObsidionAccount | BaseAccount | AccountWithSecretKey,
+  account: Account,
   input: JwtInput,
   preEmailHash: bigint,
   subHash: bigint,
@@ -81,8 +79,6 @@ describe("EmailRegistryContract", () => {
   let mockApple: any
   let publicKeyRegistry: PublicKeyRegistry
   let emailRegistryService: EmailRegistryService
-  let emailRegistryServer: EmailRegistryServer
-  let emailRegistryAddress: AztecAddress
   let processedJwt: any
   let processedJwt2: any
   let processedJwt3: any
@@ -168,31 +164,21 @@ describe("EmailRegistryContract", () => {
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
-    // Initialize EmailRegistryServer for admin operations (deploy, JWK, AUD management)
-    emailRegistryServer = new EmailRegistryServer(wallet, deployerAccount, networkID.toString())
-
-    emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(
-      GOOGLE_CLIENT_ID,
+    // Deploy email registry and batch add AUDs + JWKs
+    emailRegistryContract = await deployAndSetupEmailRegistry(
+      wallet,
+      deployerAccount,
+      [GOOGLE_CLIENT_ID, mockApple.aud],
+      contractService,
     )
-    emailRegistryAddress = emailRegistryContract.address
-    console.log("deployed email registry", emailRegistryAddress)
+    console.log("deployed email registry", emailRegistryContract.address)
 
-    // Add Apple AUD via server
-    await emailRegistryServer.addAudToContract(mockApple.aud)
-
-    // Add Google public keys via server
-    const pkr = new PublicKeyRegistry()
-    const publicKeys = await pkr.getPublicKeys()
-    for (const key of publicKeys) {
-      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
-    }
-
-    // Initialize EmailRegistryService for client operations
+    // Initialize EmailRegistryService for client operations (requires running email-registry server)
     emailRegistryService = new EmailRegistryService(
       wallet,
       BACKEND_URL,
       networkID.toString(),
-      emailRegistryAddress,
+      emailRegistryContract.address,
     )
 
     // Setup for JWT processing
@@ -255,7 +241,11 @@ describe("EmailRegistryContract", () => {
     // Check if the jwk_id is in the contract (should have been added during deployment)
     const jwkId = processedAppleJwt.jwk_id
 
-    const isJwkIdInContract = await emailRegistryServer.simulatePublicIsValidJwk(BigInt(jwkId!))
+    const isJwkIdInContract = await simulateIsValidJwk(
+      emailRegistryContract,
+      BigInt(jwkId!),
+      deployerAccount,
+    )
     expect(isJwkIdInContract).toBe(true)
 
     // Ensure appleAccount is registered with the wallet
@@ -520,11 +510,9 @@ describe("EmailRegistryContract", () => {
     expect(addressBefore.toString()).toBe(userAccount.getAddress().toString())
 
     // Remove with proof using the same JWT
-    const remove = await emailRegistryService.removeEmailWithProof(
-      processedJwt,
-      userAccount,
-      { profile },
-    )
+    const remove = await emailRegistryService.removeEmailWithProof(processedJwt, userAccount, {
+      profile,
+    })
     await remove.txPromise
 
     // Verify email is removed (should throw "address does not exist")
@@ -544,7 +532,11 @@ describe("EmailRegistryContract", () => {
 
     // Verify each key is valid in the contract
     for (const key of publicKeys) {
-      const isValid = await emailRegistryServer.simulatePublicIsValidJwk(BigInt(key.jwk_id!))
+      const isValid = await simulateIsValidJwk(
+        emailRegistryContract,
+        BigInt(key.jwk_id!),
+        deployerAccount,
+      )
       expect(isValid).toBe(true)
     }
   })

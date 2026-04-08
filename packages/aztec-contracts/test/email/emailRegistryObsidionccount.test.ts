@@ -11,6 +11,8 @@ import {
   generateMultipleJwts,
   shouldProfile,
   APPLE_AUD,
+  deployAndSetupEmailRegistry,
+  simulateIsValidJwk,
 } from "../utils"
 import {
   ContractService,
@@ -20,11 +22,9 @@ import {
 } from "../../src"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
-import { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer"
 import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { computeNonce, JwtInput, prepareJwtFromProvider, PublicKeyRegistry } from "../../src/email"
 import { AztecNode } from "@aztec/aztec.js/node"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Fr } from "@aztec/aztec.js/fields"
 
@@ -71,8 +71,6 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
   let jwt3: string
   let publicKeyRegistry: PublicKeyRegistry
   let emailRegistryService: EmailRegistryService
-  let emailRegistryServer: EmailRegistryServer
-  let emailRegistryAddress: AztecAddress
   let processedJwt: JwtInput
   let processedJwt3: JwtInput
   let preEmailHash1: bigint
@@ -141,32 +139,21 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 
-    // Initialize EmailRegistryServer for admin operations
-    emailRegistryServer = new EmailRegistryServer(wallet, deployerAccount, networkID.toString())
-
-    // Deploy and initialize email registry
-    emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(
-      GOOGLE_CLIENT_ID,
+    // Deploy email registry and batch add AUDs + JWKs
+    emailRegistryContract = await deployAndSetupEmailRegistry(
+      wallet,
+      deployerAccount,
+      [GOOGLE_CLIENT_ID, APPLE_AUD],
+      contractService,
     )
-    emailRegistryAddress = emailRegistryContract.address
-    console.log("Deployed email registry at:", emailRegistryAddress.toString())
+    console.log("Deployed email registry at:", emailRegistryContract.address.toString())
 
-    // Add Apple AUD
-    await emailRegistryServer.addAudToContract(APPLE_AUD)
-
-    // Add Google public keys
-    const pkr = new PublicKeyRegistry()
-    const publicKeys = await pkr.getPublicKeys()
-    for (const key of publicKeys) {
-      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
-    }
-
-    // Initialize EmailRegistryService for client operations
+    // Initialize EmailRegistryService for client operations (requires running email-registry server)
     emailRegistryService = new EmailRegistryService(
       wallet,
       BACKEND_URL,
       networkID.toString(),
-      emailRegistryAddress,
+      emailRegistryContract.address,
     )
 
     // Process JWT tokens
@@ -202,7 +189,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
   })
 
   it("should validate JWT ID with obsidion account", async () => {
-    const isValid = await emailRegistryServer.simulatePublicIsValidJwk(BigInt(jwkId1))
+    const isValid = await simulateIsValidJwk(emailRegistryContract, BigInt(jwkId1), deployerAccount)
 
     console.log(`JWT ID ${jwkId1} - Valid: ${isValid}`)
     expect(isValid).toBe(true)

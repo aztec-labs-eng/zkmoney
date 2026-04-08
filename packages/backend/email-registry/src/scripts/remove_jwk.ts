@@ -1,6 +1,5 @@
 // Remove a specific JWK ID from the Email Registry contract
 
-import { ObsidionWallet } from "../../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
 import { EmailRegistryServer } from "../services/EmailRegistryServer.js"
 import { placeholder } from "./placeholder.js"
 
@@ -18,7 +17,7 @@ async function main(): Promise<void> {
   const { wallet, adminAccount } = await placeholder()
 
   const emailRegistry = new EmailRegistryServer(
-    wallet as unknown as ObsidionWallet,
+    wallet,
     adminAccount,
     networkId,
   )

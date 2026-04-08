@@ -478,7 +478,7 @@ export class ServiceBase extends EventEmitter {
 export abstract class ServiceContractBase extends ServiceBase {
   private static registrationPromises: Map<ContractName, Promise<void>> = new Map()
 
-  protected contractService: ContractService = ContractService.getInstance()
+  protected contractService: ContractService
   private deploymentInProgress: Promise<ContractBase | undefined> | null = null
   protected contractAddress: AztecAddress | undefined
   protected contractName: ContractName
@@ -490,8 +490,10 @@ export abstract class ServiceContractBase extends ServiceBase {
     wallet: ObsidionWallet,
     contractAddress?: AztecAddress,
     deployer?: Account,
+    contractService?: ContractService,
   ) {
     super(wallet)
+    this.contractService = contractService ?? ContractService.getInstance()
     this.contractName = contractName
     this.contractAddress = contractAddress
     this.deployer = deployer

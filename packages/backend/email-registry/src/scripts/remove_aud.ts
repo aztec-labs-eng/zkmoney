@@ -3,8 +3,6 @@
 import dotenv from "dotenv"
 dotenv.config()
 
-import type { ObsidionWallet } from "../../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
-import type { ContractService } from "../../../../aztec-contracts/src/services/contractService/ContractService.js"
 import { EmailRegistryServer } from "../services/EmailRegistryServer.js"
 import { placeholder } from "./placeholder.js"
 
@@ -22,7 +20,7 @@ async function main(): Promise<void> {
   const { wallet, adminAccount } = await placeholder()
 
   const emailRegistry = new EmailRegistryServer(
-    wallet as unknown as ObsidionWallet,
+    wallet,
     adminAccount,
     networkId,
   )
