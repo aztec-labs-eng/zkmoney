@@ -237,6 +237,26 @@ export interface NativeWalletHistoryViewProps extends ViewProps {
   onBack?: () => void
 }
 
+// ─── NativeManualTransferView ───────────────────────────────────────────────
+
+export interface NativeManualTransferViewProps extends ViewProps {
+  visible: boolean
+  /** CREATE2 stealth deposit address — regenerates on refresh tap. */
+  depositAddress: string
+  /** Display ticker for the supported token, e.g. "USDC". */
+  tokenSymbol: string
+  /** Display name for the supported chain, e.g. "Ethereum (ERC20)". */
+  networkName: string
+  /** Optional remote URL for the token logo. Falls back to a rendered "$" icon. */
+  tokenLogoUrl?: string
+  /** True while a regenerate call is in flight — the refresh icon shows a spinner. */
+  isGenerating: boolean
+  onCopyTap?: () => void
+  onShareTap?: () => void
+  onRefreshTap?: () => void
+  onBack?: () => void
+}
+
 // ─── Platform-specific view resolution ───────────────────────────────────────
 
 const Fallback = (props: ViewProps) => React.createElement(View, props)
@@ -283,6 +303,9 @@ function resolveViews() {
       walletHistory: requireNativeViewManager<NativeWalletHistoryViewProps>(
         "NativeWalletHistory",
       ) as React.ComponentType<NativeWalletHistoryViewProps>,
+      manualTransfer: requireNativeViewManager<NativeManualTransferViewProps>(
+        "NativeManualTransfer",
+      ) as React.ComponentType<NativeManualTransferViewProps>,
     }
   }
   return {
@@ -299,6 +322,7 @@ function resolveViews() {
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
     walletDetail: Fallback as React.ComponentType<NativeWalletDetailViewProps>,
     walletHistory: Fallback as React.ComponentType<NativeWalletHistoryViewProps>,
+    manualTransfer: Fallback as React.ComponentType<NativeManualTransferViewProps>,
   }
 }
 
@@ -317,3 +341,4 @@ export const NativeProfileView = views.profile
 export const NativeConnectWalletView = views.connectWallet
 export const NativeWalletDetailView = views.walletDetail
 export const NativeWalletHistoryView = views.walletHistory
+export const NativeManualTransferView = views.manualTransfer

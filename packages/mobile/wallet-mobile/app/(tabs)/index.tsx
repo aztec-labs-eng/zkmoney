@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { View, StyleSheet, Alert, TouchableOpacity, Text, DevSettings } from "react-native"
+import { View, StyleSheet, Alert, TouchableOpacity, Text, DevSettings, Share } from "react-native"
+import * as Clipboard from "expo-clipboard"
 import {
   useAccountContext,
   useAztecContext,
@@ -38,6 +39,7 @@ import {
   NativeConnectWalletView,
   NativeWalletDetailView,
   NativeWalletHistoryView,
+  NativeManualTransferView,
   type CardData,
   type WalletItemData,
   type WalletHistoryTransaction,
@@ -343,7 +345,10 @@ function HomeWithAccount() {
 
   // Deposit flow state
   const [depositFlowVisible, setDepositFlowVisibleRaw] = useState(false)
-  const [depositStep, setDepositStep] = useState<"connect" | "detail" | "history">("connect")
+  const [depositStep, setDepositStep] = useState<"connect" | "detail" | "history" | "manual">(
+    "connect",
+  )
+  const [manualIsGenerating, setManualIsGenerating] = useState(false)
   const [depositAmount, setDepositAmount] = useState("")
   const [depositTxHash, setDepositTxHash] = useState<string | null>(null)
   const [depositTimestamp, setDepositTimestamp] = useState<number | null>(null)
@@ -427,6 +432,61 @@ function HomeWithAccount() {
       )
     }
   }, [walletConnect, userTag])
+
+  /** Enter the manual-transfer step with a freshly-generated stealth address.
+   *  Same backing call as enterDepositDetail, but no wallet connection is
+   *  required — the user sends USDC from any external wallet themselves. */
+  const handleTransferManually = useCallback(async () => {
+    setManualIsGenerating(true)
+    try {
+      await walletConnect.generateDepositAddress(userTag)
+      setDepositStep("manual")
+    } catch (err) {
+      console.error("[Manual] Failed to generate deposit address:", err)
+      Alert.alert(
+        "Error",
+        "Failed to get deposit address. Make sure the ENS gateway is running.",
+      )
+    } finally {
+      setManualIsGenerating(false)
+    }
+  }, [walletConnect, userTag])
+
+  const handleRefreshDepositAddress = useCallback(async () => {
+    setManualIsGenerating(true)
+    try {
+      await walletConnect.generateDepositAddress(userTag)
+    } catch (err) {
+      console.error("[Manual] Failed to refresh deposit address:", err)
+      Alert.alert("Error", "Failed to refresh deposit address.")
+    } finally {
+      setManualIsGenerating(false)
+    }
+  }, [walletConnect, userTag])
+
+  const handleCopyDepositAddress = useCallback(async () => {
+    const address = walletConnect.depositAddress?.address
+    if (!address) return
+    try {
+      await Clipboard.setStringAsync(address)
+    } catch (err) {
+      console.warn("[Manual] Clipboard copy failed:", err)
+    }
+  }, [walletConnect.depositAddress])
+
+  const handleShareDepositAddress = useCallback(async () => {
+    const address = walletConnect.depositAddress?.address
+    if (!address) return
+    try {
+      await Share.share({ message: address })
+    } catch (err) {
+      console.warn("[Manual] Share failed:", err)
+    }
+  }, [walletConnect.depositAddress])
+
+  const handleManualBack = useCallback(() => {
+    setDepositStep("connect")
+  }, [])
 
   // Auto-navigate to wallet detail when connection status changes to "connected"
   // Only triggers on the transition — not when already connected and navigating back
@@ -1060,7 +1120,7 @@ function HomeWithAccount() {
         connectedWalletId={walletConnect.connectedWalletId ?? undefined}
         onWalletTap={handleWalletTap}
         onOtherWalletsTap={handleOtherWalletsTap}
-        onTransferManuallyTap={() => {}}
+        onTransferManuallyTap={handleTransferManually}
         onBack={() => setDepositFlowVisible(false)}
       />
 
@@ -1093,6 +1153,20 @@ function HomeWithAccount() {
         onDepositAgainTap={handleDepositAgain}
         onWithdrawTap={() => {}}
         onBack={handleDepositBack}
+      />
+
+      <NativeManualTransferView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={depositFlowVisible && depositStep === "manual" ? "auto" : "none"}
+        visible={depositFlowVisible && depositStep === "manual"}
+        depositAddress={walletConnect.depositAddress?.address ?? ""}
+        tokenSymbol="USDC"
+        networkName="Ethereum (ERC20)"
+        isGenerating={manualIsGenerating}
+        onCopyTap={handleCopyDepositAddress}
+        onShareTap={handleShareDepositAddress}
+        onRefreshTap={handleRefreshDepositAddress}
+        onBack={handleManualBack}
       />
     </View>
   )
