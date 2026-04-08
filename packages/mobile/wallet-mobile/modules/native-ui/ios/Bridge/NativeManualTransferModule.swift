@@ -47,6 +47,12 @@ public class NativeManualTransferModule: Module {
                     view.viewModel.isGenerating = generating ?? false
                 }
             }
+
+            Prop("qrPayload") { (view, payload: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.qrPayload = payload ?? ""
+                }
+            }
         }
     }
 }

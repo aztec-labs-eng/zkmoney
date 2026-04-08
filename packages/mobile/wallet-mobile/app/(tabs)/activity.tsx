@@ -126,10 +126,21 @@ export default function ActivityTab() {
     }
   }, [])
 
+  // Hide `awaiting_funds` records — those are EIP-681 deposits whose funds
+  // have not been observed on-chain yet (e.g. user is still in Coinbase, or
+  // rejected). They're invisible until the gateway confirms via fundingTxHash.
+  const visibleDeposits = useMemo(
+    () => deposits.filter((d) => d.phase !== "awaiting_funds"),
+    [deposits],
+  )
+
   const nativeTransactions = useMemo(
     () =>
-      JSON.stringify([...transformTransactions(transactions), ...transformDeposits(deposits)]),
-    [transactions, deposits],
+      JSON.stringify([
+        ...transformTransactions(transactions),
+        ...transformDeposits(visibleDeposits),
+      ]),
+    [transactions, visibleDeposits],
   )
 
   const handleBack = useCallback(() => {

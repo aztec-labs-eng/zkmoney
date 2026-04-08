@@ -542,6 +542,9 @@ importers:
       "@babel/runtime":
         specifier: ^7.28.4
         version: 7.28.6
+      "@coinbase/wallet-mobile-sdk":
+        specifier: ^1.1.2
+        version: 1.1.2(expo@54.0.33)(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
       "@expo/metro-runtime":
         specifier: ~6.1.2
         version: 6.1.2(expo@54.0.33)(react-dom@19.2.4(react@19.1.0))(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
@@ -593,6 +596,9 @@ importers:
       "@react-navigation/bottom-tabs":
         specifier: ^7.4.0
         version: 7.15.7(@react-navigation/native@7.2.0(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native-safe-area-context@5.6.2(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native-screens@4.16.0(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      "@reown/appkit-coinbase-react-native":
+        specifier: ^2.0.2
+        version: 2.0.2(@coinbase/wallet-mobile-sdk@1.1.2(expo@54.0.33)(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
       "@reown/appkit-ethers-react-native":
         specifier: ^2.0.2
         version: 2.0.2(lu6g5abukmrcsb33u3kp4cb53a)
@@ -689,6 +695,9 @@ importers:
       react-native-get-random-values:
         specifier: ^1.11.0
         version: 1.11.0(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))
+      react-native-mmkv:
+        specifier: ^4.3.1
+        version: 4.3.1(react-native-nitro-modules@0.33.1(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
       react-native-nitro-modules:
         specifier: ^0.33.1
         version: 0.33.1(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
@@ -2443,6 +2452,16 @@ packages:
         integrity: sha512-I3Z+6SWUoaljh3TBzCnCxjlUyN8tA+NAk5L6m9IxvCf1BENQTePzPMis97CoN/iMW1St3WN+AWCCRp+TTBRiDg==,
       }
 
+  "@coinbase/wallet-mobile-sdk@1.1.2":
+    resolution:
+      {
+        integrity: sha512-Jme+D2XCswPuNoq3i++tltItJRy/x3qOUzD0JRfjKUFGK1v9mdN/+TPm9o2Ityd2LKw9zvrvjbYtxTesH+RfAg==,
+      }
+    peerDependencies:
+      expo: "*"
+      react: "*"
+      react-native: "*"
+
   "@craftzdog/react-native-buffer@6.1.1":
     resolution:
       {
@@ -3477,6 +3496,12 @@ packages:
       }
     cpu: [x64]
     os: [win32]
+
+  "@metamask/safe-event-emitter@2.0.0":
+    resolution:
+      {
+        integrity: sha512-/kSXhY692qiV1MXu6EeOZvg5nECLclxNXcKCxJ3cXQgYuRymRHpdx/t7JXfsK+JLjwA1e1c1/SBrlQYpusC29Q==,
+      }
 
   "@microsoft/tsdoc-config@0.17.1":
     resolution:
@@ -4652,6 +4677,16 @@ packages:
       {
         integrity: sha512-1tJHg4KKRJuQ1/EvJxatrMef3NZXEPzwUIUZ3n1yJ2t7Q97siwRtbynRpQG9/69ebbtiZ8W3ScOZF/OmhvM4Rg==,
       }
+
+  "@reown/appkit-coinbase-react-native@2.0.2":
+    resolution:
+      {
+        integrity: sha512-2bQLfVL6G1TN7oG0U2qqdGQThW/21K5FtmR4vsGljM8+drlSVxysHLm5Hl/Asp+72hzodDqyWlOQbpAGm9qY9Q==,
+      }
+    peerDependencies:
+      "@coinbase/wallet-mobile-sdk": ">=1.1.2"
+      react: ">=18"
+      react-native: ">=0.72"
 
   "@reown/appkit-common-react-native@2.0.2":
     resolution:
@@ -7232,6 +7267,12 @@ packages:
         integrity: sha512-QXUSXI3QVc/gJME0dBpXrag1kbzOqCjCX8/b54ntNyW6sjtoqxqRk3LTmXzaJoh71zMsDCjM+47jS7XiwN/+fQ==,
       }
 
+  bn.js@5.2.1:
+    resolution:
+      {
+        integrity: sha512-eXRvHzWyYPBuB4NBy0cmYQjGitUrtqwbvlzP3G6VFnNRbsZQIxQ10PbKKHt8gZ/HW/D/747aDl+QkDqg3KQLMQ==,
+      }
+
   bn.js@5.2.2:
     resolution:
       {
@@ -8709,6 +8750,12 @@ packages:
         integrity: sha512-aIL5Fx7mawVa300al2BnEE4iNvo1qETxLrPI/o05L7z6go7fCw1J6EQmbK4FmJ2AS7kgVF/KEZWufBfdClMcPg==,
       }
     engines: { node: ">= 0.6" }
+
+  eth-rpc-errors@4.0.3:
+    resolution:
+      {
+        integrity: sha512-Z3ymjopaoft7JDoxZcEb3pwdGh7yiYMhOwm2doUt6ASXlMavpNlK6Cre0+IMl2VSGyEU9rkiperQhp5iRxn5Pg==,
+      }
 
   event-target-shim@5.0.1:
     resolution:
@@ -13004,6 +13051,25 @@ packages:
     peerDependencies:
       react: "*"
       react-native: "*"
+
+  react-native-mmkv@2.12.2:
+    resolution:
+      {
+        integrity: sha512-6058Aq0p57chPrUutLGe9fYoiDVDNMU2PKV+lLFUJ3GhoHvUrLdsS1PDSCLr00yqzL4WJQ7TTzH+V8cpyrNcfg==,
+      }
+    peerDependencies:
+      react: "*"
+      react-native: ">=0.71.0"
+
+  react-native-mmkv@4.3.1:
+    resolution:
+      {
+        integrity: sha512-APyGGaaHtayVgT18dBM8QGGZKr9pGfSTiBwbbPNzhGGfJQSU7awLGRGq879OqYl31HmVks9hOBLCs+qfgacRZg==,
+      }
+    peerDependencies:
+      react: "*"
+      react-native: "*"
+      react-native-nitro-modules: "*"
 
   react-native-nitro-modules@0.33.1:
     resolution:
@@ -17322,6 +17388,18 @@ snapshots:
     dependencies:
       "@chainsafe/is-ip": 2.1.0
 
+  "@coinbase/wallet-mobile-sdk@1.1.2(expo@54.0.33)(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)":
+    dependencies:
+      "@metamask/safe-event-emitter": 2.0.0
+      bn.js: 5.2.1
+      buffer: 6.0.3
+      eth-rpc-errors: 4.0.3
+      events: 3.3.0
+      expo: 54.0.33(@babel/core@7.28.6)(@expo/metro-runtime@6.1.2)(expo-router@6.0.23)(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      react: 19.1.0
+      react-native: 0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0)
+      react-native-mmkv: 2.12.2(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+
   "@craftzdog/react-native-buffer@6.1.1(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)":
     dependencies:
       ieee754: 1.2.1
@@ -18200,6 +18278,8 @@ snapshots:
 
   "@lmdb/lmdb-win32-x64@3.4.4":
     optional: true
+
+  "@metamask/safe-event-emitter@2.0.0": {}
 
   "@microsoft/tsdoc-config@0.17.1":
     dependencies:
@@ -19154,9 +19234,7 @@ snapshots:
       metro-runtime: 0.83.5
     transitivePeerDependencies:
       - "@babel/core"
-      - bufferutil
       - supports-color
-      - utf-8-validate
     optional: true
 
   "@react-native/normalize-colors@0.76.9": {}
@@ -19261,6 +19339,13 @@ snapshots:
   "@react-navigation/routers@7.5.3":
     dependencies:
       nanoid: 3.3.11
+
+  "@reown/appkit-coinbase-react-native@2.0.2(@coinbase/wallet-mobile-sdk@1.1.2(expo@54.0.33)(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)":
+    dependencies:
+      "@coinbase/wallet-mobile-sdk": 1.1.2(expo@54.0.33)(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      "@reown/appkit-common-react-native": 2.0.2(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
+      react: 19.1.0
+      react-native: 0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0)
 
   "@reown/appkit-common-react-native@2.0.2(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)":
     dependencies:
@@ -21282,6 +21367,8 @@ snapshots:
 
   blakejs@1.2.1: {}
 
+  bn.js@5.2.1: {}
+
   bn.js@5.2.2: {}
 
   body-parser@2.2.2:
@@ -22199,6 +22286,10 @@ snapshots:
   esutils@2.0.3: {}
 
   etag@1.8.1: {}
+
+  eth-rpc-errors@4.0.3:
+    dependencies:
+      fast-safe-stringify: 2.1.1
 
   event-target-shim@5.0.1: {}
 
@@ -25337,6 +25428,17 @@ snapshots:
     dependencies:
       react: 19.1.0
       react-native: 0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0)
+
+  react-native-mmkv@2.12.2(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0):
+    dependencies:
+      react: 19.1.0
+      react-native: 0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0)
+
+  react-native-mmkv@4.3.1(react-native-nitro-modules@0.33.1(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0))(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0):
+    dependencies:
+      react: 19.1.0
+      react-native: 0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0)
+      react-native-nitro-modules: 0.33.1(react-native@0.81.5(@babel/core@7.28.6)(@react-native-community/cli@20.1.3(typescript@5.7.3))(@react-native/metro-config@0.84.1(@babel/core@7.28.6))(@types/react@19.1.17)(react@19.1.0))(react@19.1.0)
 
   react-native-nitro-modules@0.33.1(react-native@0.76.9(@babel/core@7.28.6)(@babel/preset-env@7.28.6(@babel/core@7.28.6))(@react-native-community/cli@20.1.3(typescript@5.7.3))(@types/react@18.3.27)(react@19.1.0))(react@19.1.0):
     dependencies:

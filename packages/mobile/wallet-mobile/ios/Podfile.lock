@@ -33,6 +33,12 @@ PODS:
     - NitroModules
     - React
   - boost (1.84.0)
+  - CoinbaseWalletSDK/Client (1.1.2)
+  - CoinbaseWalletSDK/CrossPlatform (1.1.2):
+    - CoinbaseWalletSDK/Client
+  - CoinbaseWalletSDKExpo (1.1.2):
+    - CoinbaseWalletSDK/CrossPlatform (= 1.1.2)
+    - ExpoModulesCore
   - DoubleConversion (1.1.6)
   - EASClient (1.0.8):
     - ExpoModulesCore
@@ -375,8 +381,40 @@ PODS:
   - hermes-engine (0.81.5):
     - hermes-engine/Pre-built (= 0.81.5)
   - hermes-engine/Pre-built (0.81.5)
+  - MMKVCore (2.4.0)
   - NativeUI (1.0.0):
     - ExpoModulesCore
+  - NitroMmkv (4.3.1):
+    - boost
+    - DoubleConversion
+    - fast_float
+    - fmt
+    - glog
+    - hermes-engine
+    - MMKVCore (= 2.4.0)
+    - NitroModules
+    - RCT-Folly
+    - RCT-Folly/Fabric
+    - RCTRequired
+    - RCTTypeSafety
+    - React-callinvoker
+    - React-Core
+    - React-debug
+    - React-Fabric
+    - React-featureflags
+    - React-graphics
+    - React-ImageManager
+    - React-jsi
+    - React-NativeModulesApple
+    - React-RCTFabric
+    - React-renderercss
+    - React-rendererdebug
+    - React-utils
+    - ReactCodegen
+    - ReactCommon/turbomodule/bridging
+    - ReactCommon/turbomodule/core
+    - SocketRocket
+    - Yoga
   - NitroModules (0.33.1):
     - boost
     - DoubleConversion
@@ -3313,6 +3351,7 @@ DEPENDENCIES:
   - acvm-rn (from `../../noir/acvm_rn_js`)
   - bb-rn (from `../../aztec/bb-rn.js`)
   - "boost (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/third-party-podspecs/boost.podspec`)"
+  - "CoinbaseWalletSDKExpo (from `../../node_modules/.pnpm/@coinbase+wallet-mobile-sdk@1.1.2_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-_rz3wdhy3giwlpxrdp32s2lhjbu/node_modules/@coinbase/wallet-mobile-sdk/ios`)"
   - "DoubleConversion (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/third-party-podspecs/DoubleConversion.podspec`)"
   - "EASClient (from `../../node_modules/.pnpm/expo-eas-client@1.0.8/node_modules/expo-eas-client/ios`)"
   - "EXConstants (from `../../node_modules/.pnpm/expo-constants@18.0.13_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-comm_qdjasfxesvcncervjxp75nq7by/node_modules/expo-constants/ios`)"
@@ -3344,6 +3383,7 @@ DEPENDENCIES:
   - "glog (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/third-party-podspecs/glog.podspec`)"
   - "hermes-engine (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)"
   - NativeUI (from `../modules/native-ui/ios`)
+  - "NitroMmkv (from `../../node_modules/.pnpm/react-native-mmkv@4.3.1_react-native-nitro-modules@0.33.1_react-native@0.81.5_@babel+core@7.2_nf5fomopdius6od7yx3ayig6ra/node_modules/react-native-mmkv`)"
   - "NitroModules (from `../../node_modules/.pnpm/react-native-nitro-modules@0.33.1_react-native@0.81.5_@babel+core@7.28.6_@react-native-commun_2o45i3u76rweegmrwabqygypti/node_modules/react-native-nitro-modules`)"
   - noirc-abi-rn (from `../../noir/noirc_abi_rn`)
   - "op-sqlite (from `../../node_modules/.pnpm/@op-engineering+op-sqlite@10.1.0_react-native@0.81.5_@babel+core@7.28.6_@react-native-communi_hsmf4rfrydcxke26xvs4n6h2ee/node_modules/@op-engineering/op-sqlite`)"
@@ -3432,6 +3472,8 @@ DEPENDENCIES:
 
 SPEC REPOS:
   trunk:
+    - CoinbaseWalletSDK
+    - MMKVCore
     - OpenSSL-Universal
     - ReachabilitySwift
     - SocketRocket
@@ -3444,6 +3486,8 @@ EXTERNAL SOURCES:
     :path: "../../aztec/bb-rn.js"
   boost:
     :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/third-party-podspecs/boost.podspec"
+  CoinbaseWalletSDKExpo:
+    :path: "../../node_modules/.pnpm/@coinbase+wallet-mobile-sdk@1.1.2_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-_rz3wdhy3giwlpxrdp32s2lhjbu/node_modules/@coinbase/wallet-mobile-sdk/ios"
   DoubleConversion:
     :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/third-party-podspecs/DoubleConversion.podspec"
   EASClient:
@@ -3507,6 +3551,8 @@ EXTERNAL SOURCES:
     :tag: hermes-2025-07-07-RNv0.81.0-e0fc67142ec0763c6b6153ca2bf96df815539782
   NativeUI:
     :path: "../modules/native-ui/ios"
+  NitroMmkv:
+    :path: "../../node_modules/.pnpm/react-native-mmkv@4.3.1_react-native-nitro-modules@0.33.1_react-native@0.81.5_@babel+core@7.2_nf5fomopdius6od7yx3ayig6ra/node_modules/react-native-mmkv"
   NitroModules:
     :path: "../../node_modules/.pnpm/react-native-nitro-modules@0.33.1_react-native@0.81.5_@babel+core@7.28.6_@react-native-commun_2o45i3u76rweegmrwabqygypti/node_modules/react-native-nitro-modules"
   noirc-abi-rn:
@@ -3678,6 +3724,8 @@ SPEC CHECKSUMS:
   acvm-rn: 5616ebb1745fb93019f5390cb54c66347aa98e6d
   bb-rn: d54cbf757ea5d0313e5281011ea6fcf2319a8e7f
   boost: 1dca942403ed9342f98334bf4c3621f011aa7946
+  CoinbaseWalletSDK: f8cef9d72e86d6ac4782e4d0054baf9302cf05bb
+  CoinbaseWalletSDKExpo: 76fa1c9d873d987fe3548eab314e3552ba078e00
   DoubleConversion: f16ae600a246532c4020132d54af21d0ddb2a385
   EASClient: ed58524bf0bb6375fbf106e1877ab9ac4ce24623
   EXConstants: 3feb66fd1d94202fc1f0946d74e029d8b224b60e
@@ -3685,12 +3733,12 @@ SPEC CHECKSUMS:
   EXManifests: 83ef0844fcf06d6099b12a7bdbd7d36fc0e1dd16
   Expo: 8f20e31bd2c5a25e60261e248287cfecbcadc1c6
   expo-dev-client: 12ef7d5b14d93e309922acea78dcd851db583a87
-  expo-dev-launcher: b33e356b7a9bf3664d34cfb92c2a6c00edca2443
-  expo-dev-menu: 2ca69fe1530acf65adb39ba7cf49562719ea68c8
+  expo-dev-launcher: 6614a8bd02e8cccc13fdf157dbe73da2d2842c08
+  expo-dev-menu: 9460c3bd880977cb9907c00336650552b6e651fd
   expo-dev-menu-interface: 600df12ea01efecdd822daaf13cc0ac091775533
   ExpoAsset: d999f3bbd998a750f3b74cb913229848901b926b
   ExpoClipboard: 50fa3332136758be7ca2ea912bae585f74bb93c3
-  ExpoDevice: 69f6179e7edf17dcba9fc7c118af2d1f2b19c341
+  ExpoDevice: a1ed43675d4df54af979930775883881421e38b5
   ExpoFileSystem: aefcd337b94b874f88752ebefc52813b84992fad
   ExpoFont: c625dbd97ed57e9089b172b2a7bb99003d074664
   ExpoHead: 3f6ed6cbda48f13bcaddae98f8e5dc525dcfb34f
@@ -3708,7 +3756,9 @@ SPEC CHECKSUMS:
   fmt: 01b82d4ca6470831d1cc0852a1af644be019e8f6
   glog: 08b301085f15bcbb6ff8632a8ebaf239aae04e6a
   hermes-engine: 9f4dfe93326146a1c99eb535b1cb0b857a3cd172
+  MMKVCore: 3d16ce9f7d411e135020915fde98a056859a1efa
   NativeUI: c1deb597118e5a902a6b3003c1e1f09a053ba9da
+  NitroMmkv: ef2074caf812c4e421ff5cfd61ddec2d9d520fea
   NitroModules: 8c8c45c9f7feb88140c726dbc229367490142881
   noirc-abi-rn: d7734f04a48107a4764c4e1685e23f508ab6f5aa
   op-sqlite: d3c0ac6cc418497eb2d2fffb6d3179043ec3d419

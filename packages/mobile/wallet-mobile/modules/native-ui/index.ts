@@ -251,6 +251,13 @@ export interface NativeManualTransferViewProps extends ViewProps {
   tokenLogoUrl?: string
   /** True while a regenerate call is in flight — the refresh icon shows a spinner. */
   isGenerating: boolean
+  /**
+   * String the QR should encode. Typically an EIP-681 URI of the form
+   * `ethereum:<TOKEN_CONTRACT>@<CHAIN_ID>/transfer?address=<RECIPIENT>` so
+   * scanning wallets pre-fill the network/token/recipient. The same string
+   * is shared from the Share button so the QR and Share flow stay in sync.
+   */
+  qrPayload: string
   onCopyTap?: () => void
   onShareTap?: () => void
   onRefreshTap?: () => void

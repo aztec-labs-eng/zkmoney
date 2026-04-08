@@ -332,24 +332,24 @@ struct ManualTransferContentView: View {
 
     private var qrCard: some View {
         VStack(spacing: 4) {
-            // White QR panel. The QR bitmap is rendered black from
-            // CIQRCodeGenerator, then masked with a purple→cyan gradient so
-            // the cells take on the same color as the gradient border.
+            // White QR panel. `qrImage` returns an image with a true alpha
+            // channel (opaque cells, transparent background), so SwiftUI's
+            // `.mask` modifier colors the cells with the purple→cyan gradient.
+            //
+            // The QR payload is built in React as an EIP-681 URI so the
+            // QR and the Share button stay in sync — both point at the same
+            // string. The Swift side is just a renderer here.
             ZStack {
                 Color.white
 
-                if !viewModel.depositAddress.isEmpty,
-                   let qr = Self.qrImage(for: viewModel.depositAddress) {
-                    // Invert the QR so the cells are the *mask* (white where
-                    // the gradient should show through, clear elsewhere), then
-                    // mask the gradient with the inverted image.
+                if !viewModel.qrPayload.isEmpty,
+                   let qr = Self.qrImage(for: viewModel.qrPayload) {
                     AppTheme.purpleCyanGradient
                         .mask(
                             Image(uiImage: qr)
                                 .interpolation(.none)
                                 .resizable()
                                 .scaledToFit()
-                                .colorInvert()
                         )
                         .padding(24)
                 }
@@ -375,17 +375,40 @@ struct ManualTransferContentView: View {
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    /// Native Core Image QR code generation — no npm deps, renders crisp at
-    /// any size because we scale via an affine transform on the raw bitmap
-    /// and set `.interpolation(.none)` on the Image view.
+    /// Native Core Image QR code generation.
+    ///
+    /// `CIQRCodeGenerator` outputs a black-on-white bitmap. To use it as a
+    /// SwiftUI `.mask` source we need opaque cells on a transparent
+    /// background, which means a three-filter pipeline:
+    ///   1. `CIQRCodeGenerator`  → black cells on white
+    ///   2. `CIColorInvert`      → white cells on black (luminance flipped)
+    ///   3. `CIMaskToAlpha`      → luminance → alpha: white becomes opaque,
+    ///                             black becomes transparent
+    ///
+    /// The result: opaque QR cells on a transparent background. A
+    /// `LinearGradient` view rendered behind this image (via SwiftUI's
+    /// `.mask` modifier) shows through exactly where the cells are.
     static func qrImage(for string: String) -> UIImage? {
         let context = CIContext()
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(string.utf8)
-        filter.correctionLevel = "M"
-        guard
-            let output = filter.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)),
-            let cgImage = context.createCGImage(output, from: output.extent)
+
+        let generator = CIFilter.qrCodeGenerator()
+        generator.message = Data(string.utf8)
+        generator.correctionLevel = "M"
+        guard let rawOutput = generator.outputImage else { return nil }
+
+        let invert = CIFilter.colorInvert()
+        invert.inputImage = rawOutput
+        guard let inverted = invert.outputImage else { return nil }
+
+        let maskToAlpha = CIFilter.maskToAlpha()
+        maskToAlpha.inputImage = inverted
+        guard let alphaOnly = maskToAlpha.outputImage else { return nil }
+
+        // Scale 10× before rasterization so the cells are crisp on
+        // high-density displays. `.interpolation(.none)` on the Image view
+        // keeps edges sharp at whatever final render size SwiftUI picks.
+        let scaled = alphaOnly.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
+        guard let cgImage = context.createCGImage(scaled, from: scaled.extent)
         else { return nil }
         return UIImage(cgImage: cgImage)
     }
