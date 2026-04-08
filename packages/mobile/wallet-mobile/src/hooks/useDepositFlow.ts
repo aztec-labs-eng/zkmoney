@@ -37,6 +37,7 @@ import {
   type DepositRecord,
   groupDeposits,
   findGroupForDeposit,
+  registerAwaitingFundsDeposit,
 } from "../backend"
 import type { WalletItemData, WalletHistoryTransaction } from "../../modules/native-ui"
 
@@ -45,6 +46,7 @@ import {
   depositRecordToTransaction,
   truncateAddress,
 } from "../utils/deposit/depositFlowHelpers"
+import { useDepositViaEip681 } from "./useDepositViaEip681"
 
 export type DepositStep = "connect" | "detail" | "history" | "manual"
 
@@ -57,6 +59,7 @@ interface UseDepositFlowArgs {
 
 export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
   const walletConnect = useWalletConnect()
+  const sendDepositViaEip681 = useDepositViaEip681()
   const { setTabBarHidden, setDepositFlowStartHandler, setWalletHistoryOpenHandler } =
     useBottomSheet()
 
@@ -208,10 +211,10 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
       // the time the user shares the address. If the user never sends
       // anything, the record stays at awaiting_funds (invisible) forever.
       try {
-        await walletConnect.trackManualDeposit(deposit.address)
+        await registerAwaitingFundsDeposit(deposit.address)
       } catch (trackErr) {
         // Non-fatal — generation succeeded, just log and proceed.
-        console.warn("[Manual] trackManualDeposit failed:", trackErr)
+        console.warn("[Manual] registerAwaitingFundsDeposit failed:", trackErr)
       }
       setDepositStep("manual")
     } catch (err) {
@@ -231,9 +234,9 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
       // generated address is left in awaiting_funds (still invisible, still
       // polled) in case the user already shared it with someone.
       try {
-        await walletConnect.trackManualDeposit(deposit.address)
+        await registerAwaitingFundsDeposit(deposit.address)
       } catch (trackErr) {
-        console.warn("[Manual] trackManualDeposit failed:", trackErr)
+        console.warn("[Manual] registerAwaitingFundsDeposit failed:", trackErr)
       }
     } catch (err) {
       console.error("[Manual] Failed to refresh deposit address:", err)
@@ -383,7 +386,7 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
         if (selectedExternalWallet) {
           // EIP-681 deeplink path (Coinbase, etc.). No tx hash comes back —
           // the deposit tracker polls /deposit-status by stealth address.
-          await walletConnect.sendDepositViaEip681(amount)
+          await sendDepositViaEip681(amount)
           setDepositAmount(amount)
           setDepositTxHash(null)
           setDepositTimestamp(Date.now())
@@ -404,7 +407,7 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
         Alert.alert("Transaction Error", message)
       }
     },
-    [walletConnect, selectedExternalWallet],
+    [walletConnect, selectedExternalWallet, sendDepositViaEip681],
   )
 
   const handleDepositAgain = useCallback(async () => {
