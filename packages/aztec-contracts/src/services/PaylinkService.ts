@@ -46,6 +46,18 @@ import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 
 const DOMAIN = "https://claim.zk.money"
 
+/** Convert standard base64 to base64url (RN Buffer polyfill doesn't support "base64url" encoding) */
+function toBase64Url(b64: string): string {
+  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+}
+
+/** Convert base64url back to standard base64 (also accepts standard base64 as-is) */
+function fromBase64Url(b64url: string): string {
+  let s = b64url.replace(/-/g, "+").replace(/_/g, "/")
+  while (s.length % 4) s += "="
+  return s
+}
+
 /**
  * Expected contract class IDs for each paylink flavor.
  * Computed from the hardcoded artifacts — any mismatch means an unsupported
@@ -54,10 +66,10 @@ const DOMAIN = "https://claim.zk.money"
  * These must be updated whenever the paylink contracts are recompiled.
  */
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkEmail: "0x1b6541edd45816054c1cbc5133da4f81bc52a21adac00e7a70e72bc1f17f033f",
+  paylinkEmail: "0x16e401b699cd54691645999b733bcfb57df2d0b20730e8c6f585038125128233",
   paylinkTwitter: "0x0319abf2ad5bb60d4aa1699b5835b1684c8bfd1658c92486eb0cc73ca05b22c6",
   paylinkZKPName: "0x215b101231c306505eeadb07304f4622e49a35060a9fbeec71648c8a2a751931",
-  paylinkDirect: "0x1216e4b011c99da28ae1ba2379c210e31b179ba2667e75a10b476d18ef98faac",
+  paylinkDirect: "0x202600026fdd131ae230138ecd0162acdedd3d7b398a710766b8daf4db8d0900",
 }
 
 export type PaylinkInitParams = {
@@ -631,9 +643,10 @@ export class PaylinkService extends ServiceBase {
     // Send encrypted data to backend service
     await this.storageClient.storePaylink(hash, encryptedData.toString("base64"))
 
-    // Encode hash and AES key for URL
-    const hashEncoded = Buffer.from(hash, "hex").toString("base64")
-    const keyEncoded = aesKey.toString("base64")
+    // Encode hash and AES key for URL using base64url (no +, /, or padding =)
+    // Manual conversion because RN Buffer polyfill doesn't support "base64url" encoding
+    const hashEncoded = toBase64Url(Buffer.from(hash, "hex").toString("base64"))
+    const keyEncoded = toBase64Url(aesKey.toString("base64"))
 
     // Return URL: claim.zk.money/{hash}#{aesKey}
     return `${DOMAIN}/${hashEncoded}#${keyEncoded}`
@@ -670,10 +683,10 @@ export class PaylinkService extends ServiceBase {
       throw new Error("Invalid paylink URL format")
     }
 
-    // Decode hash and AES key
-    const hashBuffer = Buffer.from(hashEncoded, "base64")
+    // Decode hash and AES key (support both base64url and standard base64 for backwards compat)
+    const hashBuffer = Buffer.from(fromBase64Url(hashEncoded), "base64")
     const hash = hashBuffer.toString("hex")
-    const aesKey = Buffer.from(keyEncoded, "base64")
+    const aesKey = Buffer.from(fromBase64Url(keyEncoded), "base64")
 
     console.log("[parsePaylinkUrl] hash (hex):", hash)
     console.log("[parsePaylinkUrl] aesKey length:", aesKey.length, "bytes")

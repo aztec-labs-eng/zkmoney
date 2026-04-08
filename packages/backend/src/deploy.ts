@@ -1158,6 +1158,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   const usdcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
   const shouldBuildPaylink = emailRegistryAddress || usdcAddress
+  // Track whether TOKEN_ADDRESS was patched — shared between paylinkEmail and paylinkDirect
+  let tokenAddressPatched = false
 
   if (shouldBuildPaylink) {
     console.log("\n📦 Step G: Paylink Email deployment...")
@@ -1209,6 +1211,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           writeFileSync(libSrc, source)
           console.log(`   Patched TOKEN_ADDRESS → ${addrStr}`)
           patched = true
+          tokenAddressPatched = true
         }
       }
 
@@ -1305,7 +1308,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // Only depends on TOKEN_ADDRESS (usdcAddress), not emailRegistry
   // ─────────────────────────────────────────────────────────────
 
-  if (usdcAddress) {
+  if (tokenAddressPatched) {
   console.log("\n📋 Step: Paylink Direct")
   try {
     const { readFileSync, writeFileSync } = await import("fs")
@@ -1318,33 +1321,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     const { fileURLToPath } = await import("url")
     const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
-    let patched = false
-
-    // Patch TOKEN_ADDRESS if it changed
-    const libSrc = resolve(
-      repoRoot,
-      "packages/aztec-contracts/contracts/libs/paylink_note/src/lib.nr",
-    )
-    let source = readFileSync(libSrc, "utf-8")
-    const addrStr = usdcAddress.toString()
-    const pattern =
-      /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/
-    const replacement = `pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(${addrStr});`
-    if (pattern.test(source)) {
-      const currentMatch = source.match(pattern)?.[0] ?? ""
-      if (!currentMatch.includes(addrStr)) {
-        source = source.replace(pattern, replacement)
-        writeFileSync(libSrc, source)
-        console.log(`   Patched TOKEN_ADDRESS → ${addrStr}`)
-        patched = true
-      } else {
-        console.log("   TOKEN_ADDRESS unchanged, skipping paylinkDirect recompilation")
-      }
-    }
-
-    if (!patched) {
-      console.log("   ✅ Paylink Direct already up to date, skipping")
-    } else {
+    {
     console.log("   Compiling paylink_direct...")
     execSync(`bash ${repoRoot}/scripts/build_contracts.sh -c paylink_direct`, {
       cwd: repoRoot,
@@ -1401,7 +1378,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       skipped: false,
     })
     console.log("   ✅ Paylink Direct deployment complete")
-    } // end if (patched)
+    }
   } catch (error) {
     console.warn(
       `   ⚠️  Paylink Direct deployment failed: ${error instanceof Error ? error.message : error}`,
@@ -1410,7 +1387,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       "   You may need to manually run: bash scripts/build_contracts.sh -c paylink_direct",
     )
   }
-  } // end if (usdcAddress)
+  } // end if (tokenAddressPatched)
 
   // ─────────────────────────────────────────────────────────────
   // Summary
