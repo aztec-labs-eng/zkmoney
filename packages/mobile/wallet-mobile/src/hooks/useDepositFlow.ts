@@ -372,7 +372,10 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
     [walletConnect, enterDepositDetail],
   )
 
-  const handleOtherWalletsTap = useCallback(() => {
+  const handleOtherWalletsTap = useCallback(async () => {
+    if (walletConnect.connectionStatus === "connected") {
+      await walletConnect.disconnect()
+    }
     walletConnect.connect()
   }, [walletConnect])
 
@@ -579,7 +582,7 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
     txStatus: walletConnect.txStatus,
     onAddFundsTap: handleDepositAddFunds,
     onAmountChipTap: () => {},
-    onBack: handleDepositBack,
+    onBack: () => setDepositStep("connect"),
   }
 
   const walletHistoryViewProps = {
