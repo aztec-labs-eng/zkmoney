@@ -18,6 +18,7 @@ import {
   findGroupForDeposit,
 } from "../../src/backend"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
+import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WALLETS } from "../../src/wallet/wallets"
 import {
   depositRecordToTransaction,
@@ -114,6 +115,7 @@ export default function ActivityTab() {
   const { transactions } = useTransactions(obsidionAccount)
   const navigation = useNavigation()
   const walletConnect = useWalletConnect()
+  const { setTabBarHidden } = useBottomSheet()
 
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
 
@@ -204,13 +206,15 @@ export default function ActivityTab() {
       )
       if (!isDeposit) return
       setViewingDepositAddress(id)
+      setTabBarHidden(true)
     },
-    [deposits],
+    [deposits, setTabBarHidden],
   )
 
   const handleWalletHistoryBack = useCallback(() => {
     setViewingDepositAddress(null)
-  }, [])
+    setTabBarHidden(false)
+  }, [setTabBarHidden])
 
   const showWalletHistory = viewingDepositAddress !== null && walletHistoryProps !== null
 
