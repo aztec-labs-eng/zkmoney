@@ -449,14 +449,21 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
       walletConnect.depositAddress?.address?.toLowerCase() ??
       null
 
-    // Hide `awaiting_funds` records from the WalletHistory screen — those are
-    // EIP-681 deposits whose funds have not yet been observed on-chain. They
-    // become visible (phase: detecting) once the gateway captures the funding
-    // Transfer event. Until then, we fall through to the synthetic in-flight
-    // bubble (which shows "Sending…" / "Awaiting signature…" via txStatus).
+    // Hide `awaiting_funds` and `expired` records from the WalletHistory screen.
+    // `awaiting_funds` is for EIP-681 deposits whose funds have not yet been
+    // observed on-chain — they become visible (phase: detecting) once the
+    // gateway captures the funding Transfer event. `expired` is for intents
+    // the user abandoned past the DepositTrackingService TTL — they stay in
+    // the store for potential revival on next app start but are hidden until
+    // reviveExpired() promotes them back into a live phase.
+    // Until then, both fall through to the synthetic in-flight bubble (which
+    // shows "Sending…" / "Awaiting signature…" via txStatus).
     const record = lookupKey
       ? storeRecords.find(
-          (r) => r.depositAddress.toLowerCase() === lookupKey && r.phase !== "awaiting_funds",
+          (r) =>
+            r.depositAddress.toLowerCase() === lookupKey &&
+            r.phase !== "awaiting_funds" &&
+            r.phase !== "expired",
         )
       : null
 
@@ -464,9 +471,12 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
       // Group all stored deposits by (walletName, walletAddress) and find the
       // group containing the looked-up record. This lets WalletHistory show
       // every deposit from the same source wallet in one screen.
-      // Exclude awaiting_funds records from the grouping so unfunded EIP-681
-      // attempts don't show up as siblings of confirmed deposits.
-      const visibleRecords = storeRecords.filter((r) => r.phase !== "awaiting_funds")
+      // Exclude awaiting_funds and expired records from the grouping so
+      // unfunded / abandoned EIP-681 attempts don't show up as siblings of
+      // confirmed deposits.
+      const visibleRecords = storeRecords.filter(
+        (r) => r.phase !== "awaiting_funds" && r.phase !== "expired",
+      )
       const groups = groupDeposits(visibleRecords)
       const group = findGroupForDeposit(groups, record.depositAddress)
       // Render oldest-first so the most recent deposit sits at the bottom

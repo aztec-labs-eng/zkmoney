@@ -22,6 +22,7 @@ export type DepositPhase =
   | "sweeping" // Relayer is deploying StealthDeposit + portal call
   | "claiming" // L1 done, waiting for L1→L2 message + L2 claim_private
   | "stalled" // Bridge is temporarily unreachable; reconcile loop will recover. Non-terminal.
+  | "expired" // Polling stopped due to TTL (user never funded). Hidden from UI. Revivable via DepositTrackingService.reviveExpired() on app start.
   | "done" // Sweep + claim complete
   | "failed"
 
@@ -193,7 +194,10 @@ export class DepositStore {
       }
     }
 
-    if ((next.phase === "done" || next.phase === "failed") && !next.endTime) {
+    if (
+      (next.phase === "done" || next.phase === "failed" || next.phase === "expired") &&
+      !next.endTime
+    ) {
       next.endTime = Date.now()
     }
 

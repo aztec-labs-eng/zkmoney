@@ -24,6 +24,16 @@ import { DepositStore, type DepositPhase, type DepositRecord } from "./DepositSt
 
 const DEFAULT_POLL_INTERVAL_MS = 4000
 
+/**
+ * Hard TTL for a deposit intent. If no funds have been observed on-chain
+ * within this window the record is marked `expired` and polling stops. The
+ * gate is "funds observed", not "phase", so a slow sweep that already saw
+ * funds will never expire — only user-abandoned intents do.
+ *
+ * Revival (funds that land late) is handled by reviveExpired() on app start.
+ */
+const DEPOSIT_TTL_MS = 30 * 60 * 1000
+
 interface GatewayDepositStatus {
   depositAddress: Address
   phase: "detecting" | "sweeping" | "claiming" | "stalled" | "done" | "failed"
@@ -130,14 +140,38 @@ export class DepositTrackingService {
    * fundingTxHash to advance to "detecting". Without polling, an EIP-681
    * deposit that was kicked off in a previous app session would never
    * surface in the UI even after the user signs in their wallet.
+   *
+   * `expired` records are skipped here — reviveExpired() handles them with
+   * a one-shot check instead of starting a recurring poll. Any record that
+   * is already past the TTL is marked `expired` immediately rather than
+   * queuing a poll that would expire on its first tick anyway.
    */
   async resumeAll(pollIntervalMs: number = DEFAULT_POLL_INTERVAL_MS): Promise<void> {
     await this.store.load()
     const records = this.store.list()
     let resumed = 0
+    let expiredOnResume = 0
     for (const record of records) {
       if (isTerminalPhase(record.phase)) continue
+      if (record.phase === "expired") continue
       if (record.phase === "l1_pending") continue
+
+      // Prune records that would expire on their first tick anyway — e.g.
+      // app was killed mid-flow and reopened an hour later.
+      if (this.isExpired(record)) {
+        console.log(`[DepositTracking] ${record.depositAddress} expired while app was closed`)
+        try {
+          await this.store.upsert(record.depositAddress, { phase: "expired" })
+          expiredOnResume++
+        } catch (err) {
+          console.warn(
+            `[DepositTracking] failed to mark expired on resume: ${record.depositAddress}`,
+            err,
+          )
+        }
+        continue
+      }
+
       const key = record.depositAddress.toLowerCase()
       if (this.polls.has(key)) continue
 
@@ -151,6 +185,115 @@ export class DepositTrackingService {
     if (resumed > 0) {
       console.log(`[DepositTracking] resumed polling for ${resumed} record(s)`)
     }
+    if (expiredOnResume > 0) {
+      console.log(`[DepositTracking] pruned ${expiredOnResume} expired record(s) on resume`)
+    }
+  }
+
+  /**
+   * One-shot revival check for expired records. For each record in the
+   * `expired` phase, hit /deposit-status once. If the gateway reports a
+   * fundingTxHash, the deposit actually landed after we stopped polling —
+   * restore to the gateway-reported phase and resume the normal poll loop.
+   * If the gateway still shows empty, the record stays expired.
+   *
+   * Call this once at app startup, AFTER resumeAll(), so records that just
+   * transitioned into `expired` during resume are included in the check.
+   *
+   * Rationale: TTL is "the user never showed up in 30 min". But the backend
+   * SweepPoller runs independently and can still process funds that land at
+   * minute 45. This check gives the UI a chance to catch up on cold start
+   * without burning polls on all the dead intents.
+   */
+  async reviveExpired(): Promise<void> {
+    await this.store.load()
+    const expired = this.store.list().filter((r) => r.phase === "expired")
+    if (expired.length === 0) return
+
+    console.log(`[DepositTracking] running revival check for ${expired.length} expired record(s)`)
+    let revived = 0
+
+    for (const record of expired) {
+      try {
+        const url = `${this.gatewayUrl}/deposit-status/${record.depositAddress}`
+        const res = await fetch(url)
+        if (!res.ok) continue
+
+        const status = (await res.json()) as GatewayDepositStatus
+        if (!status.fundingTxHash) continue // still no funds → stays expired
+
+        console.log(
+          `[DepositTracking] reviving ${record.depositAddress}: funds detected (${status.fundingTxHash})`,
+        )
+        // Restore the record with BOTH the gateway-reported phase AND the
+        // funding details. Writing fundingTxHash is critical: it's the gate
+        // isExpired() uses to decide "this record has seen funds, never
+        // expire it again". Without it, track()'s very first tick would
+        // immediately re-expire the record (its startTime is >TTL old) and
+        // the UI would never see it.
+        //
+        // l1TxHash is also mirrored because the EIP-681 / manual paths wrote
+        // a placeholder zero hash — the real hash is whatever the gateway
+        // observed on-chain.
+        const revivalPatch: Partial<DepositRecord> & Pick<DepositRecord, "phase"> = {
+          phase: status.phase as DepositPhase,
+          fundingTxHash: status.fundingTxHash,
+          l1TxHash: status.fundingTxHash,
+        }
+        if (status.fundingFromAddress) {
+          revivalPatch.fundingFromAddress = status.fundingFromAddress
+          revivalPatch.walletAddress = status.fundingFromAddress
+        }
+        if (status.fundingAmount) {
+          revivalPatch.fundingAmount = status.fundingAmount
+          try {
+            revivalPatch.amount = formatUnits(BigInt(status.fundingAmount), TOKEN_DECIMALS)
+          } catch (err) {
+            console.warn(
+              `[DepositTracking] revival formatUnits failed for fundingAmount=${status.fundingAmount}:`,
+              err,
+            )
+          }
+        }
+        if (status.jobId) revivalPatch.jobId = status.jobId
+        if (status.sweepTxHash) revivalPatch.sweepTxHash = status.sweepTxHash
+        if (status.claimTxHash) revivalPatch.claimTxHash = status.claimTxHash
+        await this.store.upsert(record.depositAddress, revivalPatch)
+        // Re-enter normal tracking. track() is idempotent — it won't clobber
+        // the record we just upserted, it just kicks off the interval.
+        await this.track(record.depositAddress, {
+          l1TxHash: status.fundingTxHash,
+          l1ChainId: record.l1ChainId,
+          amount: revivalPatch.amount ?? record.amount,
+          tokenSymbol: record.tokenSymbol,
+        })
+        revived++
+      } catch (err) {
+        console.warn(`[DepositTracking] revival check failed for ${record.depositAddress}:`, err)
+      }
+    }
+
+    if (revived > 0) {
+      console.log(`[DepositTracking] revived ${revived} deposit(s)`)
+    }
+  }
+
+  /**
+   * A record is expired when all of these hold:
+   *   - phase is non-terminal and not already `expired`
+   *   - no on-chain funding tx has been observed yet (fundingTxHash unset)
+   *   - age exceeds DEPOSIT_TTL_MS
+   *
+   * The fundingTxHash gate is the important one: once the gateway's
+   * SweepPoller has seen funds land, the record must never expire regardless
+   * of how long the sweep/claim takes — that's a backend concern, not a
+   * client abandonment case.
+   */
+  private isExpired(record: DepositRecord): boolean {
+    if (isTerminalPhase(record.phase)) return false
+    if (record.phase === "expired") return false
+    if (record.fundingTxHash) return false
+    return Date.now() - record.startTime > DEPOSIT_TTL_MS
   }
 
   /** Stop polling for a specific deposit. The store record is left in place. */
@@ -176,6 +319,22 @@ export class DepositTrackingService {
   // ============================================================================
 
   private async tick(depositAddress: Address): Promise<void> {
+    // TTL gate: if the record has been sitting in a non-funded state for
+    // longer than DEPOSIT_TTL_MS, stop polling and mark it expired. This
+    // catches both fresh-expiry (the common path) and any record that
+    // slipped past the resumeAll() prune.
+    const pre = this.store.get(depositAddress)
+    if (pre && this.isExpired(pre)) {
+      console.log(`[DepositTracking] ${depositAddress} exceeded TTL, marking expired`)
+      try {
+        await this.store.upsert(depositAddress, { phase: "expired" })
+      } catch (err) {
+        console.warn(`[DepositTracking] failed to mark expired in tick: ${depositAddress}`, err)
+      }
+      this.stop(depositAddress)
+      return
+    }
+
     let status: GatewayDepositStatus
     try {
       const url = `${this.gatewayUrl}/deposit-status/${depositAddress}`
@@ -198,10 +357,7 @@ export class DepositTrackingService {
     } catch (err) {
       // Network error reaching the gateway entirely. Same handling as above.
       console.warn(`[DepositTracking] poll failed for ${depositAddress}:`, err)
-      await this.markStalled(
-        depositAddress,
-        err instanceof Error ? err.message : String(err),
-      )
+      await this.markStalled(depositAddress, err instanceof Error ? err.message : String(err))
       return
     }
 
@@ -279,7 +435,9 @@ export class DepositTrackingService {
     }
 
     if (isTerminalPhase(status.phase)) {
-      console.log(`[DepositTracking] reached terminal phase ${status.phase}, stopping poll for ${depositAddress}`)
+      console.log(
+        `[DepositTracking] reached terminal phase ${status.phase}, stopping poll for ${depositAddress}`,
+      )
       this.stop(depositAddress)
     }
   }

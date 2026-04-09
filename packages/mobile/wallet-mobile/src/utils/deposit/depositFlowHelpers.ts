@@ -35,9 +35,10 @@ export const PROGRESS_STEP_LABELS: Record<ProgressStepKey, string> = {
 
 export const CURRENT_LABELS: Record<DepositRecord["phase"], string> = {
   // Hidden from the UI — the WalletHistory and Activity feeds filter
-  // awaiting_funds records out — but this map must be exhaustive over
-  // DepositPhase, so include a placeholder.
+  // awaiting_funds and expired records out — but this map must be
+  // exhaustive over DepositPhase, so include placeholders.
   awaiting_funds: "",
+  expired: "",
   l1_pending: "Sending to L1",
   detecting: "Waiting for relayer",
   sweeping: "Sweeping",

@@ -126,11 +126,14 @@ export default function ActivityTab() {
     }
   }, [])
 
-  // Hide `awaiting_funds` records — those are EIP-681 deposits whose funds
-  // have not been observed on-chain yet (e.g. user is still in Coinbase, or
-  // rejected). They're invisible until the gateway confirms via fundingTxHash.
+  // Hide `awaiting_funds` and `expired` records. `awaiting_funds` is for
+  // EIP-681 deposits whose funds have not been observed on-chain yet (user
+  // is still in Coinbase, or rejected). `expired` is for intents the user
+  // abandoned past the DepositTrackingService TTL — they stay in the store
+  // for revival on next app start but must not clutter the activity feed.
+  // Both become visible once the gateway confirms via fundingTxHash.
   const visibleDeposits = useMemo(
-    () => deposits.filter((d) => d.phase !== "awaiting_funds"),
+    () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
     [deposits],
   )
 
