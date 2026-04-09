@@ -1,0 +1,12 @@
+{
+  "network": "sepolia",
+  "chainId": 11155111,
+  "deployer": "0x54791d9e8905A99CdE1d2d8A13E991Eb1A424815",
+  "timestamp": "2026-04-04T08:49:02.123Z",
+  "contracts": {
+    "mockERC20": "0x441cba663f55f0fc1280a58ae92d6120d2a99ed8",
+    "bridgePolicy": "0x0fc767017810cd13f2ffbf4acd7685e0e013c7a0",
+    "tokenPortal": "0x0b6da55060b5905626617612293a4550e6df26e6",
+    "stealthDepositFactory": "0x635f237e666eb910b9aad22abd04e919f5e624f5"
+  }
+}

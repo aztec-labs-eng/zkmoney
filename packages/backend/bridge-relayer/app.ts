@@ -28,7 +28,7 @@ import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 import { randomUUID } from "crypto"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
-import { foundry } from "viem/chains"
+import { foundry, sepolia } from "viem/chains"
 import { JobQueue, type Job } from "./src/JobQueue.js"
 import { relayerState } from "./src/RelayerState.js"
 import { BridgeService } from "./src/BridgeService.js"
@@ -48,6 +48,16 @@ const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
 const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 const L1_CHAIN_ID = BigInt(process.env.L1_CHAIN_ID ?? "31337")
 const IS_SANDBOX = (process.env.IS_SANDBOX ?? "true") === "true"
+const FACTORY_ADDRESS = process.env.FACTORY_ADDRESS as `0x${string}` | undefined
+const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY as string | undefined
+const ADMIN_ACCOUNT_ADDRESS = process.env.ADMIN_ACCOUNT_ADDRESS as string | undefined
+const SPONSORED_FPC_ADDRESS = process.env.SPONSORED_FPC_ADDRESS as string | undefined
+const LOG_SCAN_CHUNK_BLOCKS = process.env.LOG_SCAN_CHUNK_BLOCKS
+  ? parseInt(process.env.LOG_SCAN_CHUNK_BLOCKS, 10)
+  : undefined
+const LOG_SCAN_LOOKBACK_BLOCKS = process.env.LOG_SCAN_LOOKBACK_BLOCKS
+  ? parseInt(process.env.LOG_SCAN_LOOKBACK_BLOCKS, 10)
+  : undefined
 
 // ── App factory ───────────────────────────────────────────────────────────────
 
@@ -59,8 +69,14 @@ const IS_SANDBOX = (process.env.IS_SANDBOX ?? "true") === "true"
  */
 export function createApp(
   injectedBridgeService: BridgeService,
-  sweepQueue = new JobQueue(10),
+  // Sweep concurrency is intentionally 1: every sweep tx is signed by the
+  // same relayer EOA, so running them in parallel races on the on-chain
+  // nonce — the loser gets stuck in the mempool and waitForTransactionReceipt
+  // hangs forever. Serializing the queue trades throughput for correctness,
+  // which is the right tradeoff for a single-instance deployment.
+  sweepQueue = new JobQueue(1),
   withdrawQueue = new JobQueue(50),
+  feePaymentMethod?: any,
 ): Express {
   const app: Express = express()
 
@@ -83,6 +99,7 @@ export function createApp(
     return {
       jobId: job.id,
       status: job.status,
+      ...(job.phase !== undefined ? { phase: job.phase } : {}),
       ...(job.result !== undefined ? { result: job.result } : {}),
       ...(job.error !== undefined ? { error: job.error } : {}),
     }
@@ -170,11 +187,28 @@ export function createApp(
           stealthTag: stealthTag as string,
           nonce: BigInt(nonce ?? "0"),
         },
+        feePaymentMethod,
+        (phase, partialResult) => {
+          const current = sweepQueue.getJob(jobId)
+          if (current) {
+            current.phase = phase
+            current.updatedAt = Date.now()
+            if (partialResult) {
+              current.result = { ...current.result, ...partialResult }
+            }
+          }
+        },
       )
 
       return {
         sweepTxHash: result.sweep.txHash,
-        claimTxHash: result.claimReceipt.txHash.toString(),
+        // claimReceipt is undefined when the L1→L2 message was already
+        // nullified by a prior run. The job is still success — the gateway
+        // marks the record swept based on status === "done".
+        claimTxHash: result.claimReceipt
+          ? result.claimReceipt.txHash.toString()
+          : "(already-nullified)",
+        claimAlreadyNullified: result.claimAlreadyNullified ?? false,
         amount: result.amount.toString(),
         depositAddress: result.sweep.depositAddress,
       }
@@ -265,18 +299,24 @@ async function main() {
   if (!PORTAL_ADDRESS) throw new Error("PORTAL_ADDRESS env var is required")
   if (!L1_TOKEN_ADDRESS) throw new Error("L1_TOKEN_ADDRESS env var is required")
 
-  const { bridgeService } = await createRelayerBackend({
+  const { bridgeService, sponsoredFeePaymentMethod } = await createRelayerBackend({
     aztecNodeUrl: AZTEC_NODE_URL,
     relayerPrivateKey: RELAYER_PRIVATE_KEY,
     l1RpcUrl: L1_RPC_URL,
     l1ChainId: L1_CHAIN_ID,
-    l1Chain: foundry,
+    l1Chain: L1_CHAIN_ID === 11155111n ? sepolia : foundry,
     portalAddress: PORTAL_ADDRESS,
     tokenAddress: L1_TOKEN_ADDRESS,
     l2BridgeAddress: L2_BRIDGE_ADDRESS,
     l2TokenAddress: L2_TOKEN_ADDRESS,
     l2TimeoutSeconds: 2400,
     isSandbox: IS_SANDBOX,
+    factoryAddress: FACTORY_ADDRESS,
+    adminSecretKey: ADMIN_SECRET_KEY,
+    adminAccountAddress: ADMIN_ACCOUNT_ADDRESS,
+    sponsoredFpcAddress: SPONSORED_FPC_ADDRESS,
+    logScanChunkBlocks: LOG_SCAN_CHUNK_BLOCKS,
+    logScanLookbackBlocks: LOG_SCAN_LOOKBACK_BLOCKS,
   })
 
   console.log(`BridgeService initialized`)
@@ -284,7 +324,7 @@ async function main() {
   console.log(`  Token: ${L1_TOKEN_ADDRESS}`)
   console.log(`  Sandbox: ${IS_SANDBOX}`)
 
-  const app = createApp(bridgeService)
+  const app = createApp(bridgeService, undefined, undefined, sponsoredFeePaymentMethod)
 
   app.listen(PORT, () => {
     console.log(`\nServer listening on http://localhost:${PORT}`)

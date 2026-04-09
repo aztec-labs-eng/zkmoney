@@ -38,7 +38,6 @@ import {
 import { createApp } from "../../app.js"
 import type { GatewayConfig } from "../../src/utils/config.js"
 import { signRegistration } from "../../src/utils/register.js"
-import { UserStore } from "../../src/stores/UserStore.js"
 import StealthAddressStore from "../../src/stores/StealthAddressStore.js"
 
 const __filename = fileURLToPath(import.meta.url)
@@ -153,8 +152,7 @@ async function main() {
     transport: http(L1_RPC_URL),
   })
 
-  // Clear stores from previous runs
-  new UserStore().clearAll()
+  // Clear stealth store from previous runs
   StealthAddressStore.clearAll()
 
   // ── Phase 1: Deploy ENS Registry ────────────────────────────────────────────
@@ -231,7 +229,7 @@ async function main() {
     TAG_RESOLVER_ONLY: false,
   }
 
-  const { app, userStore, signingService, sweepPoller } = createApp(gatewayConfig)
+  const { app, signingService, shutdown } = createApp(gatewayConfig)
 
   const gatewayServer: Server = await new Promise((resolve) => {
     const server = app.listen(GATEWAY_PORT, () => {
@@ -268,6 +266,8 @@ async function main() {
       l2Address: ALICE_L2_ADDRESS,
       viewingKeyNodeXpriv: aliceViewingKeyNodeXpriv,
       signature: registrationSignature,
+      taggingPublicKey: "0x" + "00".repeat(32), // dummy — local testing only
+      rollupId: L1_CHAIN_ID.toString(),
     }),
   })
 
@@ -311,21 +311,17 @@ async function main() {
   console.log("")
 
   // Keep the process alive
-  process.on("SIGINT", () => {
+  process.on("SIGINT", async () => {
     console.log("\n\nShutting down...")
-    sweepPoller.stop()
+    await shutdown()
     gatewayServer.close()
-    userStore.clearAll()
-    StealthAddressStore.clearAll()
     console.log("Done.")
     process.exit(0)
   })
 
-  process.on("SIGTERM", () => {
-    sweepPoller.stop()
+  process.on("SIGTERM", async () => {
+    await shutdown()
     gatewayServer.close()
-    userStore.clearAll()
-    StealthAddressStore.clearAll()
     process.exit(0)
   })
 }

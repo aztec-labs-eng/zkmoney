@@ -6,7 +6,7 @@
  * Flow:
  * 1. Decode ABI-encoded callData from URL (contains DNS-encoded name + inner call)
  * 2. Parse username from DNS name
- * 3. Look up user's stealth spending public key + L2 address
+ * 3. Look up user's stealth spending public key + L2 address on the configured rollup
  * 4. Generate fresh stealth deposit address
  * 5. Sign response
  * 6. Return ABI-encoded (address, uint64 expires, bytes sig)
@@ -16,7 +16,7 @@ import { Router, type Request, type Response } from "express"
 import { createPublicClient, http, decodeAbiParameters, encodeAbiParameters } from "viem"
 
 import { extractUsername } from "../utils/dnsName.js"
-import type { UserStore } from "../stores/UserStore.js"
+import type { IUserStore } from "../stores/IUserStore.js"
 import type { StealthAddressService } from "../services/StealthAddressService.js"
 import type { SigningService } from "../services/SigningService.js"
 import type { GatewayConfig } from "../utils/config.js"
@@ -25,10 +25,11 @@ export function createResolveRouter(
   stealthService: StealthAddressService,
   signingService: SigningService,
   config: GatewayConfig,
-  userStore: UserStore,
+  userStore: IUserStore,
 ): Router {
   const router = Router()
   const l1Client = createPublicClient({ transport: http(config.l1RpcUrl) })
+  const rollupId = config.rollupId
 
   /**
    * GET /:sender/:data
@@ -56,19 +57,25 @@ export function createResolveRouter(
       // Extract username from DNS-encoded name
       const username = extractUsername(dnsName as `0x${string}`)
 
-      // Look up user
-      const user = userStore.getByTag(username)
-      if (!user || !user.spendingPublicKey || !user.viewingKeyNodeXpriv) {
+      // Look up user on this rollup
+      const resolution = await userStore.resolveTag(username, rollupId)
+      if (
+        !resolution ||
+        !resolution.spendingPublicKey ||
+        !resolution.viewingKeyNodeXpriv ||
+        !resolution.refundBasePublicKey
+      ) {
         res.status(404).json({ error: `User "${username}" not found` })
         return
       }
 
       // Generate fresh stealth address (deterministic via viewing key node)
       const stealth = stealthService.generate(
-        user.spendingPublicKey as `0x${string}`,
-        user.l2Address as `0x${string}`,
+        resolution.spendingPublicKey as `0x${string}`,
+        resolution.l2Address as `0x${string}`,
         username,
-        user.viewingKeyNodeXpriv,
+        resolution.viewingKeyNodeXpriv,
+        resolution.refundBasePublicKey as `0x${string}`,
       )
 
       // Compute expiry using the L1 chain's block timestamp so it stays in sync

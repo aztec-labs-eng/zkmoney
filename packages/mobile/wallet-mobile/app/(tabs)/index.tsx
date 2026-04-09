@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { View, StyleSheet, Alert, TouchableOpacity, Text, DevSettings } from "react-native"
 import {
   useAccountContext,
+  useAztecContext,
   useBalance,
   useTransactions,
   useAssetContext,
@@ -34,15 +35,23 @@ import {
   NativeSendFundsContactView,
   NativeOnboardingView,
   NativeProfileView,
+  NativeConnectWalletView,
+  NativeWalletDetailView,
+  NativeWalletHistoryView,
+  NativeManualTransferView,
   type CardData,
 } from "../../modules/native-ui"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
+import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { useEnrollment } from "../../src/contexts/EnrollmentContext"
 import {
   getAppAttestCircuitManifest,
   getAppAttestVkBase64,
 } from "../../src/backend/appAttest/appAttestCircuit"
 import { generate } from "random-words"
+import { deriveStealthKeys, deriveRefundBaseKeys, extractViewingKeyNode } from "@obsidion/l1-bridge/stealth"
+import { computeRegistrationMessageHash, signWithSecp256k1 } from "@/utils/stealthAuth"
+import assert from "assert"
 
 // ─── Home with Account ───────────────────────────────────────────────────────
 
@@ -56,6 +65,7 @@ interface SelectedContact {
 
 function HomeWithAccount() {
   const { obsidionAccount, getSecretKey, recoverSigningKey } = useAccountContext()
+  const { rollupAddress } = useAztecContext()
   const { totalBalanceUsd, usdcAsset } = useBalance()
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
@@ -83,7 +93,7 @@ function HomeWithAccount() {
   // Seed test tags on mount
   useEffect(() => {
     if (IS_TEST_ACCOUNT) {
-      seedTestTags().catch((err) =>
+      seedTestTags(rollupAddress).catch((err) =>
         console.warn("[seedTestTags]", err instanceof Error ? err.message : err),
       )
     }
@@ -147,7 +157,7 @@ function HomeWithAccount() {
         const msgHash = computeUpdateMessage(userTag, normalized, l2Address)
         const { attestAssertion, attestKeyId } = await tagAttestService
           .generateTagAssertion(Buffer.from(msgHash))
-          .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
+          .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
 
         const tagService = new TagService(ENS_GATEWAY_URL)
         await tagService.updateTag(
@@ -194,6 +204,12 @@ function HomeWithAccount() {
   const [newPaymentVisible, setNewPaymentVisibleRaw] = useState(false)
   const [contactHistoryVisible, setContactHistoryVisibleRaw] = useState(false)
   const [sendContactVisible, setSendContactVisibleRaw] = useState(false)
+
+  // Deposit flow — all state, handlers, effects, and Native*View props live
+  // in the hook so this file stays focused on the home/send/profile flows.
+  // The hook registers its own BottomSheet handlers for cross-tab entry
+  // from the Activity tab.
+  const depositFlow = useDepositFlow({ userTag })
 
   const setNewPaymentVisible = useCallback(
     (visible: boolean) => {
@@ -436,7 +452,7 @@ function HomeWithAccount() {
       }
 
       const tagService = new TagService(ENS_GATEWAY_URL)
-      const resolveResult = await tagService.resolveL2(selectedContact.tag)
+      const resolveResult = await tagService.resolveL2(selectedContact.tag, rollupAddress ?? "")
       if ("retired" in resolveResult) {
         Alert.alert(
           "Tag Changed",
@@ -486,7 +502,11 @@ function HomeWithAccount() {
         setSendStep("failed")
       }
     } catch (error) {
-      console.error("Send transaction error:", JSON.stringify(error, null, 2))
+      console.error(
+        "Send transaction error:",
+        error instanceof Error ? error.message : error,
+        error instanceof Error ? error.stack : undefined,
+      )
       provingProgress.emitReset()
       if (queueId) {
         transactionService.completeTransaction(
@@ -561,7 +581,10 @@ function HomeWithAccount() {
         onNewContactTap={() => {}}
         onGoToContactsTap={() => {}}
         onPaymentMethodTap={() => {}}
-        onDepositTap={() => {}}
+        onDepositTap={() => {
+          setNewPaymentVisible(false)
+          void depositFlow.openDepositFlow()
+        }}
       />
 
       <NativeContactPaymentHistoryView
@@ -595,6 +618,42 @@ function HomeWithAccount() {
         onDone={handleSendDone}
         onRetry={handleRetry}
       />
+
+      <NativeConnectWalletView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={
+          depositFlow.depositFlowVisible && depositFlow.depositStep === "connect" ? "auto" : "none"
+        }
+        visible={depositFlow.depositFlowVisible}
+        {...depositFlow.connectWalletProps}
+      />
+
+      <NativeWalletDetailView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={
+          depositFlow.depositFlowVisible && depositFlow.depositStep === "detail" ? "auto" : "none"
+        }
+        visible={depositFlow.depositFlowVisible && depositFlow.depositStep === "detail"}
+        {...depositFlow.walletDetailProps}
+      />
+
+      <NativeWalletHistoryView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={
+          depositFlow.depositFlowVisible && depositFlow.depositStep === "history" ? "auto" : "none"
+        }
+        visible={depositFlow.depositFlowVisible && depositFlow.depositStep === "history"}
+        {...depositFlow.walletHistoryViewProps}
+      />
+
+      <NativeManualTransferView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={
+          depositFlow.depositFlowVisible && depositFlow.depositStep === "manual" ? "auto" : "none"
+        }
+        visible={depositFlow.depositFlowVisible && depositFlow.depositStep === "manual"}
+        {...depositFlow.manualTransferProps}
+      />
     </View>
   )
 }
@@ -607,6 +666,7 @@ const STEPS = ["splash", "page1", "page2", "page3", "login", "createAccount", "c
 
 function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
   const { createAccount, obsidionAccount, getSecretKey } = useAccountContext()
+  const { rollupAddress } = useAztecContext()
   const { setTabBarHidden } = useBottomSheet()
   const [stepIndex, setStepIndex] = useState(0)
   const [isCreating, setIsCreating] = useState(false)
@@ -680,26 +740,55 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
           const randomTag = words.join("-")
           const lookup = await tagService.lookupTag(randomTag)
           if (lookup.exists) continue
-          const { signature, grumpkinPublicKey } = await signTagRegistration(
+          const { signature, taggingPubKey } = await signTagRegistration(
             secretKey,
             randomTag,
             l2Address,
           )
 
           const tagAttestService = new TagAttestService()
-          const msgHash = computeRegisterMessage(randomTag, l2Address, grumpkinPublicKey)
+          const msgHash = computeRegisterMessage(randomTag, l2Address, taggingPubKey)
           const { attestAssertion, attestKeyId } = await tagAttestService
             .generateTagAssertion(Buffer.from(msgHash))
-            .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
+            .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
+
+          // Derive stealth keys + refund base key + signature for L1 deposits
+          const stealth = deriveStealthKeys(secretKey.toBigInt())
+          const refundBase = deriveRefundBaseKeys(secretKey.toBigInt())
+          const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
+          const xpriv = viewingKeyNode.privateExtendedKey
+          const msgHashStealth = computeRegistrationMessageHash(
+            randomTag,
+            stealth.spendingPublicKey,
+            l2Address,
+            xpriv,
+            refundBase.refundBasePublicKey,
+          )
+          const stealthSig = signWithSecp256k1(
+            stealth.spendingPrivateKey,
+            msgHashStealth,
+            stealth.spendingPublicKey,
+          )
+          const stealthKeys = {
+            spendingPublicKey: stealth.spendingPublicKey,
+            viewingKeyNodeXpriv: xpriv,
+            refundBasePublicKey: refundBase.refundBasePublicKey,
+            stealthSignature: stealthSig,
+          }
+          assert(stealthKeys, "Stealth keys not derived")
+          assert(attestAssertion, "Tagging public key not derived")
 
           await tagService.registerTag(
             randomTag,
             l2Address,
-            grumpkinPublicKey,
+            taggingPubKey,
+            rollupAddress ?? "",
             signature,
             attestAssertion,
             attestKeyId,
+            stealthKeys,
           )
+
           break
         }
       }
@@ -735,25 +824,48 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
 
         const l2Address = obsidionAccount?.getAddress().toString() ?? ""
 
-        const { signature, grumpkinPublicKey } = await signTagRegistration(
-          secretKey,
-          tag,
-          l2Address,
-        )
+        const { signature, taggingPubKey } = await signTagRegistration(secretKey, tag, l2Address)
 
         const tagAttestService = new TagAttestService()
-        const msgHash = computeRegisterMessage(tag, l2Address, grumpkinPublicKey)
+        const msgHash = computeRegisterMessage(tag, l2Address, taggingPubKey)
         const { attestAssertion, attestKeyId } = await tagAttestService
           .generateTagAssertion(Buffer.from(msgHash))
-          .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
+          .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
+
+        // Derive stealth keys + refund base key + signature for L1 deposits
+        const stealth = deriveStealthKeys(secretKey.toBigInt())
+        const refundBase = deriveRefundBaseKeys(secretKey.toBigInt())
+        const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
+        const xpriv = viewingKeyNode.privateExtendedKey
+        const msgHashStealth = computeRegistrationMessageHash(
+          tag,
+          stealth.spendingPublicKey,
+          l2Address,
+          xpriv,
+          refundBase.refundBasePublicKey,
+        )
+        const stealthSig = signWithSecp256k1(
+          stealth.spendingPrivateKey,
+          msgHashStealth,
+          stealth.spendingPublicKey,
+        )
+        const stealthKeys = {
+          spendingPublicKey: stealth.spendingPublicKey,
+          viewingKeyNodeXpriv: xpriv,
+          refundBasePublicKey: refundBase.refundBasePublicKey,
+          stealthSignature: stealthSig,
+        }
+        assert(stealthKeys, "Stealth keys not derived")
 
         await tagService.registerTag(
           tag,
           l2Address,
-          grumpkinPublicKey,
+          taggingPubKey,
+          rollupAddress ?? "",
           signature,
           attestAssertion,
           attestKeyId,
+          stealthKeys,
         )
 
         // Success — dismiss onboarding

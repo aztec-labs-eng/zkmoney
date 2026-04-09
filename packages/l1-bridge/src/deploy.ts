@@ -16,6 +16,9 @@ import { fileURLToPath } from "url";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
 
+/** MockERC20 decimals — mirrors USDC (6 decimals) */
+export const MOCK_TOKEN_DECIMALS = 6;
+
 /**
  * Load compiled contract artifact from Foundry output
  */
@@ -188,7 +191,7 @@ export async function initializePortal(
  * Load MockERC20 artifact from test contract output
  */
 function loadMockERC20Artifact(): { abi: any; bytecode: `0x${string}` } {
-  const artifactPath = join(__dirname, "..", "out", "BridgePolicy.t.sol", "MockERC20.json");
+  const artifactPath = join(__dirname, "..", "out", "StealthDeposit.t.sol", "MockERC20.json");
   const artifact = JSON.parse(readFileSync(artifactPath, "utf-8"));
   return {
     abi: artifact.abi,

@@ -48,8 +48,8 @@ import {
 import { createApp } from "../../app.js"
 import type { GatewayConfig } from "../../src/utils/config.js"
 import { signRegistration } from "../../src/utils/register.js"
-import { UserStore } from "../../src/stores/UserStore.js"
 import StealthAddressStore from "../../src/stores/StealthAddressStore.js"
+import assert from "assert"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -152,7 +152,11 @@ async function main() {
   // Check forge artifacts exist
   const repoRoot = findRepoRoot(__dirname)
   const artifactsDir = join(repoRoot, "packages", "l1-bridge", "out")
-  const resolverArtifactPath = join(artifactsDir, "ObsidionStealthResolver.sol", "ObsidionStealthResolver.json")
+  const resolverArtifactPath = join(
+    artifactsDir,
+    "ObsidionStealthResolver.sol",
+    "ObsidionStealthResolver.json",
+  )
   if (!existsSync(resolverArtifactPath)) {
     console.error(`\n  ERROR: ObsidionStealthResolver artifact not found at:`)
     console.error(`  ${resolverArtifactPath}`)
@@ -169,8 +173,7 @@ async function main() {
     transport: http(L1_RPC_URL),
   })
 
-  // Clear stores from previous runs
-  new UserStore().clearAll()
+  // Clear stealth store from previous runs
   StealthAddressStore.clearAll()
 
   // ── Phase 1: Discover ENS Name Ownership ──────────────────────────────────
@@ -183,12 +186,12 @@ async function main() {
   let nameOwner: Address
 
   // Check who owns zk.money
-  const zkMoneyOwner = await publicClient.readContract({
+  const zkMoneyOwner = (await publicClient.readContract({
     address: CANONICAL_ENS_ADDRESS,
     abi: ENSRegistryAbi,
     functionName: "owner",
     args: [zkMoneyNode],
-  }) as Address
+  })) as Address
 
   if (zkMoneyOwner !== ZERO_ADDRESS) {
     // zk.money has an owner — impersonate them directly
@@ -196,17 +199,17 @@ async function main() {
     console.log(`  zk.money owner: ${nameOwner}`)
   } else {
     // zk.money not registered — check .money TLD
-    const moneyOwner = await publicClient.readContract({
+    const moneyOwner = (await publicClient.readContract({
       address: CANONICAL_ENS_ADDRESS,
       abi: ENSRegistryAbi,
       functionName: "owner",
       args: [moneyNode],
-    }) as Address
+    })) as Address
 
     if (moneyOwner === ZERO_ADDRESS) {
       throw new Error(
         "Neither zk.money nor .money have an owner on the fork. " +
-        "The fork may not have the ENS registry at the expected state.",
+          "The fork may not have the ENS registry at the expected state.",
       )
     }
 
@@ -340,6 +343,7 @@ async function main() {
     signerPrivateKey: GATEWAY_SIGNER_PRIVATE_KEY,
     l1RpcUrl: L1_RPC_URL,
     l1ChainId: L1_CHAIN_ID,
+    rollupId: "420", // TODO: this isnt right
     factoryAddress,
     portalAddress,
     tokenAddress,
@@ -353,7 +357,9 @@ async function main() {
     TAG_RESOLVER_ONLY: false,
   }
 
-  const { app, userStore, signingService, sweepPoller } = createApp(gatewayConfig)
+  const { app, signingService, shutdown } = createApp(gatewayConfig)
+
+  assert(signingService, "Signing service is required")
 
   const gatewayServer: Server = await new Promise((resolve) => {
     const server = app.listen(GATEWAY_PORT, () => {
@@ -390,6 +396,8 @@ async function main() {
       l2Address: ALICE_L2_ADDRESS,
       viewingKeyNodeXpriv: aliceViewingKeyNodeXpriv,
       signature: registrationSignature,
+      taggingPublicKey: "0x" + "00".repeat(32), // dummy — local testing only
+      rollupId: gatewayConfig.rollupId,
     }),
   })
 
@@ -436,21 +444,17 @@ async function main() {
   console.log("")
 
   // Keep the process alive
-  process.on("SIGINT", () => {
+  process.on("SIGINT", async () => {
     console.log("\n\nShutting down...")
-    sweepPoller.stop()
+    await shutdown()
     gatewayServer.close()
-    userStore.clearAll()
-    StealthAddressStore.clearAll()
     console.log("Done.")
     process.exit(0)
   })
 
-  process.on("SIGTERM", () => {
-    sweepPoller.stop()
+  process.on("SIGTERM", async () => {
+    await shutdown()
     gatewayServer.close()
-    userStore.clearAll()
-    StealthAddressStore.clearAll()
     process.exit(0)
   })
 }

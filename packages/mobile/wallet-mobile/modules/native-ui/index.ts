@@ -50,6 +50,7 @@ export interface NativeAddFundsSheetViewProps extends ViewProps {
   visible: boolean
   onDismiss?: () => void
   onConnectWalletTap?: () => void
+  onFaucetTap?: () => void
 }
 
 // ─── NativeNewPaymentView ────────────────────────────────────────────────────
@@ -147,6 +148,124 @@ export interface NativeActivityViewProps extends ViewProps {
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
 }
 
+// ─── NativeConnectWalletView ────────────────────────────────────────────────
+
+export interface WalletItemData {
+  id: string
+  name: string
+  imageUrl?: string
+  isConnected?: boolean
+  isRecent?: boolean
+}
+
+export interface NativeConnectWalletViewProps extends ViewProps {
+  visible: boolean
+  wallets: WalletItemData[]
+  connectionStatus: string
+  connectedWalletId?: string
+  onWalletTap?: (event: { nativeEvent: { id: string } }) => void
+  onOtherWalletsTap?: () => void
+  onTransferManuallyTap?: () => void
+  onBack?: () => void
+}
+
+// ─── NativeWalletDetailView ─────────────────────────────────────────────────
+
+export interface NativeWalletDetailViewProps extends ViewProps {
+  visible: boolean
+  walletName: string
+  walletAddress: string
+  walletImageUrl?: string
+  balance: string
+  balanceLoading?: boolean
+  currency: string
+  txStatus: string
+  onAddFundsTap?: (event: { nativeEvent: { amount: string } }) => void
+  onAmountChipTap?: (event: { nativeEvent: { amount: string } }) => void
+  onBack?: () => void
+}
+
+// ─── NativeWalletHistoryView ────────────────────────────────────────────────
+
+export type ProgressStepKey = "l1" | "detect" | "sweep" | "claim" | "done"
+export type ProgressStepState = "done" | "current" | "pending" | "failed" | "stalled"
+
+export interface ProgressStep {
+  key: ProgressStepKey
+  /** Short label shown in the expanded timeline rows. */
+  label: string
+  state: ProgressStepState
+  /** When present, tapping the step row opens this URL in Safari (block explorer). */
+  explorerUrl?: string
+}
+
+export interface BridgeProgress {
+  /** Always 5 entries in fixed order: l1, detect, sweep, claim, done. */
+  steps: ProgressStep[]
+  /** Current short status, shown under the dot row when collapsed. */
+  currentLabel: string
+  /** False for terminal phases (done) — bubble should hide all progress UI. */
+  isExpandable: boolean
+}
+
+export interface WalletHistoryTransaction {
+  id: string
+  type: "deposit" | "withdrawal"
+  amount: string       // formatted, e.g. "$25.23" or "-$37.25"
+  timeLabel: string    // e.g. "16:42"
+  dateLabel: string    // section header, e.g. "03 February"
+  status: string       // "awaiting_signature" | "pending" | "confirmed" | "failed" | "idle"
+  errorMessage?: string
+  /**
+   * Stealth bridge phase. Empty for non-active or non-deposit transactions.
+   * One of: "" | "detecting" | "sweeping" | "claiming" | "done" | "failed"
+   */
+  bridgePhase?: string
+  /**
+   * Per-step progress payload. Present for non-terminal deposits with phase
+   * info. Absent for `done` deposits and non-deposit transactions.
+   */
+  progress?: BridgeProgress
+}
+
+export interface NativeWalletHistoryViewProps extends ViewProps {
+  visible: boolean
+  walletName: string
+  walletAddress: string
+  walletImageUrl?: string
+  transactions: WalletHistoryTransaction[]
+  onDepositAgainTap?: () => void
+  onWithdrawTap?: () => void
+  onBack?: () => void
+}
+
+// ─── NativeManualTransferView ───────────────────────────────────────────────
+
+export interface NativeManualTransferViewProps extends ViewProps {
+  visible: boolean
+  /** CREATE2 stealth deposit address — regenerates on refresh tap. */
+  depositAddress: string
+  /** Display ticker for the supported token, e.g. "USDC". */
+  tokenSymbol: string
+  /** Display name for the supported chain, e.g. "Ethereum (ERC20)". */
+  networkName: string
+  /** Optional remote URL for the token logo. Falls back to a rendered "$" icon. */
+  tokenLogoUrl?: string
+  /** True while a regenerate call is in flight — the refresh icon shows a spinner. */
+  isGenerating: boolean
+  /**
+   * String the QR should encode. Typically an EIP-681 URI of the form
+   * `ethereum:<TOKEN_CONTRACT>@<CHAIN_ID>/transfer?address=<RECIPIENT>` so
+   * scanning wallets pre-fill the network/token/recipient. The same string
+   * is shared from the Share button so the QR and Share flow stay in sync.
+   */
+  qrPayload: string
+  onCopyTap?: () => void
+  onShareTap?: () => void
+  onRefreshTap?: () => void
+  onBack?: () => void
+}
+
 // ─── Platform-specific view resolution ───────────────────────────────────────
 
 const Fallback = (props: ViewProps) => React.createElement(View, props)
@@ -184,6 +303,18 @@ function resolveViews() {
       profile: requireNativeViewManager<NativeProfileViewProps>(
         "NativeProfile",
       ) as React.ComponentType<NativeProfileViewProps>,
+      connectWallet: requireNativeViewManager<NativeConnectWalletViewProps>(
+        "NativeConnectWallet",
+      ) as React.ComponentType<NativeConnectWalletViewProps>,
+      walletDetail: requireNativeViewManager<NativeWalletDetailViewProps>(
+        "NativeWalletDetail",
+      ) as React.ComponentType<NativeWalletDetailViewProps>,
+      walletHistory: requireNativeViewManager<NativeWalletHistoryViewProps>(
+        "NativeWalletHistory",
+      ) as React.ComponentType<NativeWalletHistoryViewProps>,
+      manualTransfer: requireNativeViewManager<NativeManualTransferViewProps>(
+        "NativeManualTransfer",
+      ) as React.ComponentType<NativeManualTransferViewProps>,
     }
   }
   return {
@@ -197,6 +328,10 @@ function resolveViews() {
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
     profile: Fallback as React.ComponentType<NativeProfileViewProps>,
+    connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
+    walletDetail: Fallback as React.ComponentType<NativeWalletDetailViewProps>,
+    walletHistory: Fallback as React.ComponentType<NativeWalletHistoryViewProps>,
+    manualTransfer: Fallback as React.ComponentType<NativeManualTransferViewProps>,
   }
 }
 
@@ -212,3 +347,7 @@ export const NativeContactPaymentHistoryView = views.contactPaymentHistory
 export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding
 export const NativeProfileView = views.profile
+export const NativeConnectWalletView = views.connectWallet
+export const NativeWalletDetailView = views.walletDetail
+export const NativeWalletHistoryView = views.walletHistory
+export const NativeManualTransferView = views.manualTransfer

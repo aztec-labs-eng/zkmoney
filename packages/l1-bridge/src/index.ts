@@ -30,15 +30,18 @@ export { SweepManager, type SweepManagerConfig, type StealthSweepResult } from "
 // Stealth key derivation and ECDH
 export {
   deriveStealthKeys,
+  deriveRefundBaseKeys,
   generateStealthDeposit,
   identifyDeposit,
   recoverSharedSecret,
   extractViewingKeyNode,
   generateDeterministicEphemeralKey,
   generateDeterministicRefundAddress,
+  deriveRefundPrivateKey,
   scanStealthDeposits,
   STEALTH_PURPOSE,
   type StealthKeys,
+  type RefundBaseKeys,
   type StealthDepositParams,
   type ScannedStealthDeposit,
 } from "./stealth.js"
@@ -61,5 +64,6 @@ export {
   initializePortal,
   mintTestTokens,
   loadArtifact,
+  MOCK_TOKEN_DECIMALS,
   type DeploymentResult,
 } from "./deploy.js"

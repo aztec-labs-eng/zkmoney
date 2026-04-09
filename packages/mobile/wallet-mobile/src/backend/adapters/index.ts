@@ -1,2 +1,2 @@
 export { MobileContractServiceStorage } from "./MobileContractServiceStorage"
-export { AsyncStorageAdapter } from "./AsyncStorageAdapter"
+export { AsyncStorageAdapter, asyncStorageAdapter } from "./AsyncStorageAdapter"

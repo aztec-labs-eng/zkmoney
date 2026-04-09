@@ -10,7 +10,7 @@
 import * as fs from "fs"
 import * as path from "path"
 
-export type StealthAddressStatus = "pending" | "sweeping" | "swept"
+export type StealthAddressStatus = "pending" | "sweeping" | "swept" | "failed"
 
 export interface StealthAddressRecord {
   /** The CREATE2 deposit address */
@@ -39,7 +39,31 @@ export interface StealthAddressRecord {
   createdAt: number
   /** Sweep job ID (when status is sweeping) */
   sweepJobId?: string
+  /**
+   * ms epoch when status last changed. Used by the reconcile loop to detect
+   * sweeps stuck for longer than the stale timeout.
+   */
+  statusUpdatedAt?: number
+  /**
+   * Number of times the reconcile loop has reset this address back to pending
+   * because the relayer dropped or failed the sweep job. Capped by
+   * MAX_RETRIES; once exceeded the record transitions to "failed".
+   */
+  retries?: number
+  /**
+   * L1 tx hash that funded this stealth address (USDC Transfer to
+   * depositAddress). Captured by SweepPoller.captureFundingDetails on the
+   * tick that first observes balance > 0. Used by the mobile client as the
+   * authoritative source for "who sent the funds and when".
+   */
+  fundingTxHash?: `0x${string}`
+  /** L1 sender address from the funding Transfer event. */
+  fundingFromAddress?: `0x${string}`
+  /** Funded amount in raw token units (decimal string, matching the Transfer.value). */
+  fundingAmount?: string
 }
+
+const MAX_RETRIES = 5
 
 class StealthAddressStore {
   private static addresses: Map<string, StealthAddressRecord> = new Map()
@@ -81,7 +105,13 @@ class StealthAddressStore {
       if (fs.existsSync(this.dataFile)) {
         const fileData = JSON.parse(fs.readFileSync(this.dataFile, "utf8"))
         for (const [addr, record] of Object.entries(fileData)) {
-          this.addresses.set(addr, record as StealthAddressRecord)
+          const r = record as StealthAddressRecord
+          // Lazy migration: pre-existing records have no statusUpdatedAt or
+          // retries field. Backfill from createdAt so the reconcile loop
+          // doesn't immediately think they're brand new.
+          if (r.statusUpdatedAt === undefined) r.statusUpdatedAt = r.createdAt
+          if (r.retries === undefined) r.retries = 0
+          this.addresses.set(addr, r)
         }
         console.log(`Loaded ${this.addresses.size} stealth addresses from disk`)
       }
@@ -127,6 +157,8 @@ class StealthAddressStore {
 
   static addAddress(record: StealthAddressRecord): void {
     this.ensureInitialized()
+    if (record.statusUpdatedAt === undefined) record.statusUpdatedAt = record.createdAt
+    if (record.retries === undefined) record.retries = 0
     this.addresses.set(record.depositAddress.toLowerCase(), record)
     this.saveToDisk()
     console.log(`Stored stealth address: ${record.depositAddress} for ${record.username}`)
@@ -142,6 +174,36 @@ class StealthAddressStore {
     return Array.from(this.addresses.values()).filter((r) => r.status === "pending")
   }
 
+  /** Records currently in the sweeping state — used by the reconcile loop. */
+  static getSweepingAddresses(): StealthAddressRecord[] {
+    this.ensureInitialized()
+    return Array.from(this.addresses.values()).filter((r) => r.status === "sweeping")
+  }
+
+  /**
+   * Record the on-chain funding details for a stealth address. Idempotent —
+   * the first call wins, so subsequent transfers to the same address don't
+   * overwrite the original funding metadata. Called from SweepPoller after
+   * scanning USDC Transfer logs.
+   */
+  static setFundingDetails(
+    depositAddress: string,
+    details: {
+      fundingTxHash: `0x${string}`
+      fundingFromAddress: `0x${string}`
+      fundingAmount: string
+    },
+  ): void {
+    this.ensureInitialized()
+    const record = this.addresses.get(depositAddress.toLowerCase())
+    if (!record) return
+    if (record.fundingTxHash) return // first detection wins
+    record.fundingTxHash = details.fundingTxHash
+    record.fundingFromAddress = details.fundingFromAddress
+    record.fundingAmount = details.fundingAmount
+    this.saveToDisk()
+  }
+
   static updateStatus(
     depositAddress: string,
     status: StealthAddressStatus,
@@ -152,8 +214,49 @@ class StealthAddressStore {
     if (record) {
       record.status = status
       if (sweepJobId) record.sweepJobId = sweepJobId
+      record.statusUpdatedAt = Date.now()
       this.saveToDisk()
     }
+  }
+
+  /**
+   * Reset a stuck sweeping record back to pending so SweepPoller re-triggers
+   * the sweep on its next tick. Clears the orphaned sweepJobId. After
+   * `MAX_RETRIES` attempts the record transitions to terminal "failed"
+   * instead, with the sweepJobId left in place for diagnostics.
+   *
+   * Returns:
+   *   - "retried":   record reset to pending; will be re-swept
+   *   - "exhausted": retry budget hit; record marked failed
+   *   - "not-found": no record at this address
+   */
+  static resetForRetry(
+    depositAddress: string,
+  ): "retried" | "exhausted" | "not-found" {
+    this.ensureInitialized()
+    const record = this.addresses.get(depositAddress.toLowerCase())
+    if (!record) return "not-found"
+
+    const nextRetries = (record.retries ?? 0) + 1
+    if (nextRetries > MAX_RETRIES) {
+      record.status = "failed"
+      record.statusUpdatedAt = Date.now()
+      this.saveToDisk()
+      console.warn(
+        `[StealthAddressStore] ${record.depositAddress} exhausted ${MAX_RETRIES} retries — marking failed`,
+      )
+      return "exhausted"
+    }
+
+    record.status = "pending"
+    record.sweepJobId = undefined
+    record.statusUpdatedAt = Date.now()
+    record.retries = nextRetries
+    this.saveToDisk()
+    console.warn(
+      `[StealthAddressStore] ${record.depositAddress} reset to pending (retry ${nextRetries}/${MAX_RETRIES})`,
+    )
+    return "retried"
   }
 
   static getCount(): number {

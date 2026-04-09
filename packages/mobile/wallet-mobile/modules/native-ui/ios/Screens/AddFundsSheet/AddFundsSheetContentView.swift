@@ -6,6 +6,7 @@ struct AddFundsSheetWrapperView: View {
     @ObservedObject var viewModel: AddFundsSheetViewModel
     var onDismiss: (() -> Void)?
     var onConnectWalletTap: (() -> Void)?
+    var onFaucetTap: (() -> Void)?
 
     @State private var scrimOpacity: Double = 0
     @State private var sheetOffset: CGFloat = UIScreen.main.bounds.height
@@ -26,6 +27,10 @@ struct AddFundsSheetWrapperView: View {
                 AddFundsSheetContentView(
                     onConnectWalletTap: {
                         onConnectWalletTap?()
+                        animateDismiss()
+                    },
+                    onFaucetTap: {
+                        onFaucetTap?()
                         animateDismiss()
                     }
                 )
@@ -97,6 +102,7 @@ struct AddFundsSheetWrapperView: View {
 
 struct AddFundsSheetContentView: View {
     var onConnectWalletTap: (() -> Void)?
+    var onFaucetTap: (() -> Void)?
 
     private var safeAreaBottom: CGFloat {
         guard let windowScene = UIApplication.shared.connectedScenes.first as? UIWindowScene,
@@ -141,6 +147,13 @@ struct AddFundsSheetContentView: View {
 
                     bankDepositRow
                         .opacity(0.4)
+
+                    Button(action: {
+                        onFaucetTap?()
+                    }) {
+                        faucetRow
+                    }
+                    .buttonStyle(ScaleButtonStyle())
                 }
             }
             .padding(.horizontal, 24)
@@ -217,6 +230,42 @@ struct AddFundsSheetContentView: View {
                 .padding(.vertical, 2)
                 .background(AppTheme.purpleCyanGradient)
                 .clipShape(Capsule())
+        }
+        .padding(.vertical, 16)
+        .padding(.horizontal, 12)
+        .background(Color.white.opacity(0.05))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    // MARK: - Dev Faucet Row
+
+    private var faucetRow: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Image(systemName: "drop.fill")
+                    .font(.system(size: 20, weight: .medium))
+                    .foregroundStyle(AppTheme.iconGradient)
+            }
+            .frame(width: 44, height: 44)
+            .modifier(LiquidGlassCircleModifier(
+                fallbackColor: AppTheme.sendFundsButtonBackground
+            ))
+
+            VStack(alignment: .leading, spacing: 4) {
+                TitleGradientText(
+                    text: "Dev faucet",
+                    font: .system(size: 16, weight: .medium)
+                )
+                Text("Get test USDC tokens")
+                    .font(.system(size: 12))
+                    .foregroundColor(AppTheme.secondaryText)
+            }
+
+            Spacer()
+
+            Image(systemName: "chevron.right")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundColor(Color.white.opacity(0.5))
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 12)

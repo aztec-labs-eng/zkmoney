@@ -88,7 +88,7 @@ describe("L1 Bridge", () => {
   describe("Content Hash", () => {
     it("should compute consistent claim content hash", () => {
       const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
-      const amount = 1000000000000000000n // 1e18
+      const amount = 1000000n // 1e6
 
       const hash1 = computeClaimContentHash(recipientHash, amount)
       const hash2 = computeClaimContentHash(recipientHash, amount)

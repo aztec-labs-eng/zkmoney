@@ -17,9 +17,15 @@
 
 import { describe, it, expect } from "vitest"
 import { HDKey } from "@scure/bip32"
+import { secp256k1 } from "@noble/curves/secp256k1"
+import { bytesToHex } from "@noble/hashes/utils"
+import { keccak_256 } from "@noble/hashes/sha3"
 import {
   deriveStealthKeys,
+  deriveRefundBaseKeys,
   generateStealthDeposit,
+  generateDeterministicRefundAddress,
+  deriveRefundPrivateKey,
   identifyDeposit,
   recoverSharedSecret,
   computeStealthTag,
@@ -499,5 +505,98 @@ describe("Stealth Deposit Recovery (scanStealthDeposits)", () => {
     )
 
     expect(scanned).toHaveLength(0)
+  })
+})
+
+describe("Refund Base Keys (Scalar Indexing)", () => {
+  it("derives deterministic keys from the same secret", () => {
+    const keys1 = deriveRefundBaseKeys(TEST_SECRET_KEY)
+    const keys2 = deriveRefundBaseKeys(TEST_SECRET_KEY)
+
+    expect(keys1.refundBasePrivateKey).toBe(keys2.refundBasePrivateKey)
+    expect(keys1.refundBasePublicKey).toBe(keys2.refundBasePublicKey)
+  })
+
+  it("derives different keys from different secrets", () => {
+    const keys1 = deriveRefundBaseKeys(TEST_SECRET_KEY)
+    const keys2 = deriveRefundBaseKeys(TEST_SECRET_KEY + 1n)
+
+    expect(keys1.refundBasePrivateKey).not.toBe(keys2.refundBasePrivateKey)
+    expect(keys1.refundBasePublicKey).not.toBe(keys2.refundBasePublicKey)
+  })
+
+  it("refund base key is different from spending and viewing keys", () => {
+    const stealthKeys = deriveStealthKeys(TEST_SECRET_KEY)
+    const refundKeys = deriveRefundBaseKeys(TEST_SECRET_KEY)
+
+    expect(refundKeys.refundBasePrivateKey).not.toBe(stealthKeys.spendingPrivateKey)
+    expect(refundKeys.refundBasePrivateKey).not.toBe(stealthKeys.viewingPrivateKey)
+  })
+
+  it("public key is compressed (33 bytes)", () => {
+    const keys = deriveRefundBaseKeys(TEST_SECRET_KEY)
+    expect(keys.refundBasePublicKey).toMatch(/^0x[0-9a-f]{66}$/)
+  })
+
+  it("accepts hex string input", () => {
+    const hexKey = `0x${TEST_SECRET_KEY.toString(16).padStart(64, "0")}` as `0x${string}`
+    const keysFromBigint = deriveRefundBaseKeys(TEST_SECRET_KEY)
+    const keysFromHex = deriveRefundBaseKeys(hexKey)
+    expect(keysFromBigint.refundBasePrivateKey).toBe(keysFromHex.refundBasePrivateKey)
+  })
+})
+
+describe("Scalar-Indexed Refund Addresses", () => {
+  it("same base pubkey + nonce produces the same address", () => {
+    const keys = deriveRefundBaseKeys(TEST_SECRET_KEY)
+    const addr1 = generateDeterministicRefundAddress(keys.refundBasePublicKey, 0n)
+    const addr2 = generateDeterministicRefundAddress(keys.refundBasePublicKey, 0n)
+
+    expect(addr1).toBe(addr2)
+  })
+
+  it("different nonces produce different addresses", () => {
+    const keys = deriveRefundBaseKeys(TEST_SECRET_KEY)
+    const addr0 = generateDeterministicRefundAddress(keys.refundBasePublicKey, 0n)
+    const addr1 = generateDeterministicRefundAddress(keys.refundBasePublicKey, 1n)
+    const addr2 = generateDeterministicRefundAddress(keys.refundBasePublicKey, 2n)
+
+    expect(addr0).not.toBe(addr1)
+    expect(addr1).not.toBe(addr2)
+    expect(addr0).not.toBe(addr2)
+  })
+
+  it("address is a valid Ethereum address (20 bytes)", () => {
+    const keys = deriveRefundBaseKeys(TEST_SECRET_KEY)
+    const addr = generateDeterministicRefundAddress(keys.refundBasePublicKey, 0n)
+
+    expect(addr).toMatch(/^0x[0-9a-f]{40}$/)
+  })
+
+  it("deriveRefundPrivateKey produces a key that matches the public address", () => {
+    const keys = deriveRefundBaseKeys(TEST_SECRET_KEY)
+
+    for (const nonce of [0n, 1n, 5n, 100n]) {
+      const expectedAddress = generateDeterministicRefundAddress(keys.refundBasePublicKey, nonce)
+      const privKey = deriveRefundPrivateKey(keys.refundBasePrivateKey, nonce)
+
+      // Derive address from private key
+      const pubKey = secp256k1.getPublicKey(privKey, false)
+      const pubKeyWithoutPrefix = pubKey.slice(1)
+      const hash = keccak_256(pubKeyWithoutPrefix)
+      const derivedAddress = `0x${bytesToHex(hash.slice(12))}`
+
+      expect(derivedAddress).toBe(expectedAddress)
+    }
+  })
+
+  it("different base keys produce different addresses for the same nonce", () => {
+    const keys1 = deriveRefundBaseKeys(TEST_SECRET_KEY)
+    const keys2 = deriveRefundBaseKeys(TEST_SECRET_KEY + 1n)
+
+    const addr1 = generateDeterministicRefundAddress(keys1.refundBasePublicKey, 0n)
+    const addr2 = generateDeterministicRefundAddress(keys2.refundBasePublicKey, 0n)
+
+    expect(addr1).not.toBe(addr2)
   })
 })
