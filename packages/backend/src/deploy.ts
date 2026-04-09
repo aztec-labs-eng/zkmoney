@@ -1074,10 +1074,16 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       let bridgeAddress: AztecAddress | undefined
       if (!storedBridge || options.forceRedeploy) {
         const { EthAddress } = await import("@aztec/aztec.js/addresses")
+        const portalEthAddress = options.portalAddress
+          ? EthAddress.fromString(options.portalAddress)
+          : EthAddress.ZERO
+        const bridgeL1ChainId = options.portalAddress
+          ? BigInt(l1ChainId)
+          : 0n
         const bridge = await bridgeService.deployBridge(
           adminAccount.getAddress(),
-          EthAddress.ZERO, // portal — not needed for testnet dripping
-          0n, // l1ChainId — not needed for testnet dripping
+          portalEthAddress,
+          bridgeL1ChainId,
           { sendOptions: tokenSendOptions },
         )
         bridgeAddress = bridge.address

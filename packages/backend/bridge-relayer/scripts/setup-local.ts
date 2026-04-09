@@ -43,7 +43,7 @@ const PORT = 3457
 
 // User wallet address to mint test tokens to
 const USER_ADDRESS = process.env.USER_ADDRESS as `0x${string}`
-const MINT_AMOUNT = 1000n * 10n ** 18n // 1000 tokens for testing
+const MINT_AMOUNT = 1000n * 10n ** 6n // 1000 tokens for testing (6 decimals, USDC-like)
 
 const TWITTER_CONSUMER_KEY = process.env.TWITTER_CONSUMER_KEY ?? ""
 const TWITTER_CONSUMER_SECRET = process.env.TWITTER_CONSUMER_SECRET ?? ""
@@ -201,7 +201,7 @@ async function main() {
     undefined,
     "BridgeTestToken",
     "BTT",
-    18n,
+    6n,
     { from: adminAccount.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } },
   )
   const l2TokenAddress = tokenDeploy.contract.address
@@ -278,7 +278,7 @@ async function main() {
     USER_ADDRESS,
     MINT_AMOUNT,
   )
-  console.log(`  Minted ${MINT_AMOUNT / 10n ** 18n} tokens to ${USER_ADDRESS}`)
+  console.log(`  Minted ${MINT_AMOUNT / 10n ** 6n} tokens to ${USER_ADDRESS}`)
 
   // ── STEP 7: Write .env ──────────────────────────────────────────────────
 

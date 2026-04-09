@@ -25,6 +25,7 @@ import {
   getSponsoredFeePaymentMethod,
   DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
+import { FPCDeployer } from "../../fees/src/FPCDeployer.js"
 
 // TODO: Make a version of this without test accounts
 
@@ -43,6 +44,15 @@ export interface RelayerBackendConfig {
   isSandbox?: boolean
   dataDirectory?: string
   accountIndex?: number
+  /** Use an existing admin account instead of deploying a new one from test accounts */
+  adminSecretKey?: string
+  adminAccountAddress?: string
+  /** Override SponsoredFPC address (use custom FPC instead of Aztec Labs default) */
+  sponsoredFpcAddress?: string
+  /** Block window size for historical event recovery (default 10, raise for paid RPC tiers) */
+  logScanChunkBlocks?: number
+  /** Total blocks to look back when recovering historical events (default 100k) */
+  logScanLookbackBlocks?: number
 }
 
 export interface RelayerBackendResult {
@@ -58,34 +68,85 @@ export async function createRelayerBackend(
 ): Promise<RelayerBackendResult> {
   const aztecNode = createAztecNodeClient(config.aztecNodeUrl)
 
+  const proverEnabled = !config.isSandbox
   const backend = await ObsidionWalletBackend.create(aztecNode, {
     dataDirectory: config.dataDirectory ?? `pxe-relayer-${Date.now()}`,
+    proverEnabled,
   })
+  console.log(`  PXE created (prover: ${proverEnabled ? "enabled" : "disabled"})`)
 
   // Register sponsored FPC
-  const sponsoredFPCInstance = await getSponsoredFPCInstance()
-  await backend.pxe.registerContract({
-    instance: sponsoredFPCInstance,
-    artifact: SponsoredFPCContractArtifact,
-  })
+  let sponsoredFeePaymentMethod: any
 
-  // Create admin account from test accounts
-  const accountsData = await getInitialTestAccountsData()
-  const deployerData = accountsData[config.accountIndex ?? 2]
-  const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(backend.pxe)
-  const { account: adminAccount } = await backend.createAdminAccount(
-    deployerData.secret,
-    deployerData.salt,
-    undefined,
-    sponsoredFeePaymentMethod,
-  )
+  if (config.sponsoredFpcAddress) {
+    // Use custom SponsorFPC (deployed on testnet)
+    const fpcDeployer = new FPCDeployer(backend)
+    sponsoredFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+      config.sponsoredFpcAddress,
+    )
+    console.log(`  Using custom SponsorFPC: ${config.sponsoredFpcAddress.slice(0, 10)}...`)
+  } else {
+    // Use Aztec Labs default SponsoredFPC (sandbox)
+    const sponsoredFPCInstance = await getSponsoredFPCInstance()
+    await backend.pxe.registerContract({
+      instance: sponsoredFPCInstance,
+      artifact: SponsoredFPCContractArtifact,
+    })
+    sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(backend.pxe)
+  }
+
+  let adminAccount: BaseAccount
+
+  if (config.adminSecretKey && config.adminAccountAddress) {
+    // Use existing deployed account — register it on the local PXE without deploying
+    const { Fr } = await import("@aztec/aztec.js/fields")
+    const secretKey = Fr.fromString(config.adminSecretKey)
+    const account = await backend.getAdminAccount(secretKey, Fr.ONE)
+    adminAccount = account as unknown as BaseAccount
+    console.log(
+      `  Using existing admin account: ${adminAccount.getAddress().toString().slice(0, 10)}...`,
+    )
+  } else {
+    // Deploy new admin account from test accounts (sandbox only)
+    const accountsData = await getInitialTestAccountsData()
+    const deployerData = accountsData[config.accountIndex ?? 2]
+    const { account } = await backend.createAdminAccount(
+      deployerData.secret,
+      deployerData.salt,
+      undefined,
+      sponsoredFeePaymentMethod,
+    )
+    adminAccount = account as BaseAccount
+    console.log(`  Deployed new admin account`)
+  }
+
+  const networkType = config.isSandbox ? "sandbox" : "testnet"
 
   // Initialize ContractService singleton
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
-  const contractService = ContractService.getInstance(storage, aztecNode, backend.pxe, "sandbox", {
-    useHardcodedArtifact: true,
-    useLocalArtifactForToken: true,
-  })
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, networkType)
+  const contractService = ContractService.getInstance(
+    storage,
+    aztecNode,
+    backend.pxe,
+    networkType,
+    {
+      useHardcodedArtifact: true,
+      useLocalArtifactForToken: true,
+    },
+  )
+
+  // Override contract addresses from config (registry may have stale addresses)
+  if (config.l2BridgeAddress) {
+    await storage.setContractAddress(
+      "obsidionTokenBridge",
+      AztecAddress.fromString(config.l2BridgeAddress),
+    )
+    console.log(`  Overriding bridge address: ${config.l2BridgeAddress.slice(0, 10)}...`)
+  }
+  if (config.l2TokenAddress) {
+    await storage.setContractAddress("USDC", AztecAddress.fromString(config.l2TokenAddress))
+    console.log(`  Overriding token address: ${config.l2TokenAddress.slice(0, 10)}...`)
+  }
 
   const l2BridgePlaceholder = ("0x" + "00".repeat(32)) as `0x${string}`
 
@@ -103,6 +164,8 @@ export async function createRelayerBackend(
     l2TimeoutSeconds: config.l2TimeoutSeconds ?? 300,
     isSandbox: config.isSandbox ?? true,
     factoryAddress: config.factoryAddress,
+    logScanChunkBlocks: config.logScanChunkBlocks,
+    logScanLookbackBlocks: config.logScanLookbackBlocks,
   }
 
   const bridgeService = new BridgeService(bridgeServiceConfig, backend, adminAccount as BaseAccount)
@@ -137,6 +200,10 @@ export async function createRelayerBackend(
         await backend.pxe.registerContract({ instance: tokenInstance, artifact: tokenArtifact })
         console.log(`  Registered token artifact on PXE: ${config.l2TokenAddress.slice(0, 10)}...`)
       }
+
+      // Initialize L2 claimer with the token address so processDeposit can claim on L2
+      await bridgeService.initializeL2ClaimerWithToken(tokenAddr)
+      console.log(`  L2Claimer initialized with token: ${config.l2TokenAddress.slice(0, 10)}...`)
     } catch (err) {
       console.warn(`  Could not register token artifact: ${err}`)
     }

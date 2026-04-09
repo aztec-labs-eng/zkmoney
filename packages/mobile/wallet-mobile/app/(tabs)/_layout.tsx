@@ -40,12 +40,17 @@ function NativeTabBar({ state, navigation }: BottomTabBarProps) {
 }
 
 function AddFundsSheetNative() {
-  const { sheetVisible, setSheetVisible } = useBottomSheet()
+  const { sheetVisible, setSheetVisible, onDepositFlowStart } = useBottomSheet()
   const { requestFaucet, isFauceting } = useFaucetFlow()
 
   const handleDismiss = useCallback(() => {
     setSheetVisible(false)
   }, [setSheetVisible])
+
+  const handleConnectWalletTap = useCallback(() => {
+    setSheetVisible(false)
+    onDepositFlowStart()
+  }, [setSheetVisible, onDepositFlowStart])
 
   const handleFaucetTap = useCallback(async () => {
     const success = await requestFaucet()
@@ -62,7 +67,8 @@ function AddFundsSheetNative() {
       style={[StyleSheet.absoluteFill, { zIndex: sheetVisible ? 998 : -1 }]}
       visible={sheetVisible}
       onDismiss={handleDismiss}
-      onConnectWalletTap={handleFaucetTap}
+      onConnectWalletTap={handleConnectWalletTap}
+      onFaucetTap={handleFaucetTap}
       pointerEvents={sheetVisible ? "auto" : "none"}
     />
   )

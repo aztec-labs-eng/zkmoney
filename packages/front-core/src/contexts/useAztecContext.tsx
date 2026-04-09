@@ -24,6 +24,7 @@ interface AztecContextProps {
   setCurrentNetwork: (network: NetworkConfig) => void
   networks: NetworkConfig[]
   setNetworks: (networks: NetworkConfig[]) => void
+  rollupAddress: string
   // setPXE: (pxe: PXE | null) => void
   initializePXE: (
     prover?: PrivateKernelProver,
@@ -51,6 +52,7 @@ export const AztecProvider = ({
 
   const [networks, setNetworks] = useState<NetworkConfig[]>([])
   const [currentNetwork, setCurrentNetwork] = useState<NetworkConfig | null>(null)
+  const [rollupAddress, setRollupAddress] = useState<string>("")
 
   // Load networks from storage on initial load
   useEffect(() => {
@@ -134,6 +136,9 @@ export const AztecProvider = ({
         })
         newPxe = obsidionWallet.pxe
         setObsidionWallet(obsidionWallet)
+
+        const nodeInfo = await obsidionWallet.node.getNodeInfo()
+        setRollupAddress(nodeInfo.l1ContractAddresses.rollupAddress.toString())
       }
 
       // Create a promise that rejects after 10 seconds
@@ -188,6 +193,7 @@ export const AztecProvider = ({
         setCurrentNetwork,
         networks,
         setNetworks,
+        rollupAddress,
         // setPXE,
         initializePXE,
       }}

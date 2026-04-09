@@ -14,6 +14,10 @@
       "NativeProfileModule",
       "NativeSendFundsLinkModule",
       "NativeClaimPaylinkModule",
+      "NativeConnectWalletModule",
+      "NativeWalletDetailModule",
+      "NativeWalletHistoryModule",
+      "NativeManualTransferModule",
       "AppAttestModule"
     ]
   }

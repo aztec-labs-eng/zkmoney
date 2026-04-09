@@ -21,6 +21,8 @@ export default function SettingsScreen() {
   const { state, isEnrolling, enroll, reset } = useEnrollment()
   const { obsidionWallet } = useAztecContext()
   const { usdcAsset } = useBalance()
+  const { loadAssets } = useAssetContext()
+  const [refreshingBalance, setRefreshingBalance] = useState(false)
   const [proofFieldCount, setProofFieldCount] = useState<number | null>(null)
   const [fpcBalance, setFpcBalance] = useState<string | null>(null)
   const [fpcAddress, setFpcAddress] = useState<string | null>(null)
@@ -93,6 +95,37 @@ export default function SettingsScreen() {
       console.warn("[Settings] Token debug fetch failed:", e)
     }
   }, [usdcAsset])
+
+  const handleRefreshBalance = useCallback(async () => {
+    if (refreshingBalance) return
+    setRefreshingBalance(true)
+    try {
+      const contractService = ContractService.getInstance()
+      const usdcAddress = await contractService.getContractAddress("USDC")
+      if (!usdcAddress) {
+        console.warn("[Settings] USDC address not found")
+        return
+      }
+      console.log("[Settings] Refreshing balance for USDC at:", usdcAddress.toString())
+      await loadAssets({
+        bypassLoadingCheck: true,
+        skipLocal: true,
+        tokensToUpdateBalance: [
+          {
+            address: usdcAddress.toString(),
+            symbol: "USDC",
+            decimals: 6,
+            name: "USDC",
+          },
+        ],
+      })
+      console.log("[Settings] Balance refresh complete")
+    } catch (e) {
+      console.warn("[Settings] Balance refresh failed:", e)
+    } finally {
+      setRefreshingBalance(false)
+    }
+  }, [loadAssets, refreshingBalance])
 
   useEffect(() => {
     refreshStatus()
@@ -225,6 +258,20 @@ export default function SettingsScreen() {
             }
             color="#9ca3af"
           />
+          <View style={styles.divider} />
+          <TouchableOpacity
+            style={[
+              styles.button,
+              styles.primaryButton,
+              refreshingBalance && styles.disabledButton,
+            ]}
+            onPress={handleRefreshBalance}
+            disabled={refreshingBalance}
+          >
+            <Text style={[styles.primaryButtonText, refreshingBalance && styles.disabledText]}>
+              {refreshingBalance ? "Refreshing..." : "Refresh Balance"}
+            </Text>
+          </TouchableOpacity>
         </View>
 
         <View style={styles.buttonGroup}>

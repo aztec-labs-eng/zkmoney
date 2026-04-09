@@ -1,27 +1,31 @@
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
+import { Grumpkin } from "@aztec/foundation/crypto/grumpkin"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
-import { type GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { Fr } from "@aztec/foundation/curves/bn254"
-
-// ── Constants ───────────────────────────────────────────────────────────────────
-
-/**
- * Dedicated domain separator for tag auth — distinct from any Aztec DomainSeparator enum value.
- * ASCII for "OBSITAGA" (Obsidion Tag Auth).
- * Must match the server's TAG_AUTH_SK in ens-gateway/src/utils/schnorrAuth.ts.
- */
-export const TAG_AUTH_SK = 0x4f425349_54414741n
+import { type GrumpkinScalar, Point } from "@aztec/foundation/curves/grumpkin"
+import { Fq, Fr } from "@aztec/foundation/curves/bn254"
+import { deriveKeys } from "@aztec/aztec.js/keys"
+import { DomainSeparator } from "@aztec/constants"
 
 // ── Key derivation ──────────────────────────────────────────────────────────────
 
+type KeyPair = {
+  pubKey: Point
+  secretKey: Fq
+}
+
 /**
  * Derives a Grumpkin signing key for tag auth from the account's secret key.
- * Uses sha512ToGrumpkinScalar with [secretKey, TAG_AUTH_SK] as the preimage,
+ * Uses sha512ToGrumpkinScalar with [secretKey, DomainSeparator.TSK_M] as the preimage,
  * matching the server's derivation exactly.
  */
-export function deriveTagSigningKey(secretKey: Fr): GrumpkinScalar {
-  return sha512ToGrumpkinScalar([secretKey, new Fr(TAG_AUTH_SK)])
+export async function deriveTagSigningKey(secretKey: Fr): Promise<KeyPair> {
+  const tagSecret = sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])
+  const tagPublic = await Grumpkin.mul(Grumpkin.generator, tagSecret)
+  return {
+    pubKey: tagPublic,
+    secretKey: tagSecret,
+  }
 }
 
 // ── Message construction ────────────────────────────────────────────────────────
@@ -36,9 +40,9 @@ export function deriveTagSigningKey(secretKey: Fr): GrumpkinScalar {
 export function computeRegisterMessage(
   tag: string,
   l2Address: string,
-  grumpkinPubKey: string,
+  taggingPubKey: string,
 ): Buffer {
-  const preimage = `OBSIDION_TAG_AUTH_V1:REGISTER:${tag}:${l2Address.toLowerCase()}:${grumpkinPubKey.toLowerCase()}`
+  const preimage = `OBSIDION_TAG_AUTH_V1:REGISTER:${tag}:${l2Address.toLowerCase()}:${taggingPubKey.toLowerCase()}`
   return sha256(Buffer.from(preimage, "utf-8"))
 }
 
@@ -46,11 +50,7 @@ export function computeRegisterMessage(
  * Builds the sha256 digest for an UPDATE operation.
  * Format must match the server: "OBSIDION_TAG_AUTH_V1:UPDATE:<oldTag>:<newTag>:<l2Address>"
  */
-export function computeUpdateMessage(
-  oldTag: string,
-  newTag: string,
-  l2Address: string,
-): Buffer {
+export function computeUpdateMessage(oldTag: string, newTag: string, l2Address: string): Buffer {
   const preimage = `OBSIDION_TAG_AUTH_V1:UPDATE:${oldTag}:${newTag}:${l2Address.toLowerCase()}`
   return sha256(Buffer.from(preimage, "utf-8"))
 }
@@ -66,16 +66,15 @@ export async function signTagRegistration(
   secretKey: Fr,
   tag: string,
   l2Address: string,
-): Promise<{ signature: string; grumpkinPublicKey: string }> {
-  const signingKey = deriveTagSigningKey(secretKey)
+): Promise<{ signature: string; taggingPubKey: string }> {
+  const { secretKey: signingKey, pubKey } = await deriveTagSigningKey(secretKey)
   const schnorr = new Schnorr()
-  const pubKey = await schnorr.computePublicKey(signingKey)
   const pubKeyHex = "0x" + pubKey.toBuffer().toString("hex")
   const msg = computeRegisterMessage(tag, l2Address, pubKeyHex)
   const sig = await schnorr.constructSignature(msg, signingKey)
   return {
     signature: "0x" + sig.toBuffer().toString("hex"),
-    grumpkinPublicKey: pubKeyHex,
+    taggingPubKey: pubKeyHex,
   }
 }
 
@@ -90,10 +89,10 @@ export async function signTagUpdate(
   newTag: string,
   l2Address: string,
 ): Promise<{ signature: string }> {
-  const signingKey = deriveTagSigningKey(secretKey)
+  const taggingKeyPair = await deriveTagSigningKey(secretKey)
   const schnorr = new Schnorr()
   const msg = computeUpdateMessage(oldTag, newTag, l2Address)
-  const sig = await schnorr.constructSignature(msg, signingKey)
+  const sig = await schnorr.constructSignature(msg, taggingKeyPair.secretKey)
   return {
     signature: "0x" + sig.toBuffer().toString("hex"),
   }

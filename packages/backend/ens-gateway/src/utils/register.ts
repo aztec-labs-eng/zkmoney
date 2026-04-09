@@ -86,16 +86,17 @@ export function validateViewingKeyNodeXpriv(xpriv: string): ValidationResult {
 /**
  * Compute the registration message hash.
  *
- * message = sha256("OBSIDION_ENS_REGISTER:" || username || spendingPublicKey || l2Address || viewingKeyNodeXpriv)
+ * message = sha256("OBSIDION_ENS_REGISTER:" || username || spendingPublicKey || l2Address || viewingKeyNodeXpriv || refundBasePublicKey)
  */
 export function computeRegistrationMessageHash(
   username: string,
   spendingPublicKey: string,
   l2Address: string,
   viewingKeyNodeXpriv: string,
+  refundBasePublicKey?: string,
 ): Uint8Array {
   const preimage = new TextEncoder().encode(
-    `${REGISTRATION_DOMAIN}${username}${spendingPublicKey}${l2Address}${viewingKeyNodeXpriv}`,
+    `${REGISTRATION_DOMAIN}${username}${spendingPublicKey}${l2Address}${viewingKeyNodeXpriv}${refundBasePublicKey ?? ""}`,
   )
   return sha256(preimage)
 }
@@ -209,12 +210,14 @@ export function signRegistration(
   l2Address: string,
   viewingKeyNodeXpriv: string,
   privateKey: Uint8Array,
+  refundBasePublicKey?: string,
 ): `0x${string}` {
   const messageHash = computeRegistrationMessageHash(
     username,
     spendingPublicKey,
     l2Address,
     viewingKeyNodeXpriv,
+    refundBasePublicKey,
   )
   return buildRegistrationSignature(secp256k1, messageHash, privateKey, `0x${spendingPublicKey}`)
 }

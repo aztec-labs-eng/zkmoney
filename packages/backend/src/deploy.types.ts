@@ -73,6 +73,13 @@ export interface DeployOptions {
   forceRedeploy?: boolean
 
   // ─────────────────────────────────────────────────────────────
+  // L1 Bridge configuration
+  // ─────────────────────────────────────────────────────────────
+  /** L1 ObsidionTokenPortal address for the L2 bridge constructor.
+   *  If not set, deploys bridge with EthAddress.ZERO (drip-only mode). */
+  portalAddress?: string
+
+  // ─────────────────────────────────────────────────────────────
   // Token configuration
   // ─────────────────────────────────────────────────────────────
   /**

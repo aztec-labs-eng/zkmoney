@@ -20,9 +20,16 @@
  *   --l1ChainId           L1 chain ID (default: 31337 for sandbox)
  *   --adminSecretKey      Admin account secret key (hex)
  *   --operatorPrivateKey  Operator key for ObsidionFPC
+ *   --portalAddress       L1 ObsidionTokenPortal address for bridge (default: EthAddress.ZERO)
  *   --registryPath        Path to deployed-contracts.json
  *   --sponsoredFpcAddress Override sponsored FPC address
  *   -h, --help            Show help
+ *
+ * Environment Variables:
+ *   ADMIN_SECRET_KEY      Secret key for admin account (will generate new if not set)
+ *   GOOGLE_CLIENT_ID      Google OAuth client ID for email registry
+ *   BACKEND_URL           Backend URL for email registry
+ *   L1_MNEMONIC           L1 wallet mnemonic for fee bridging
  *
  * Examples:
  *   # Full sandbox deployment
@@ -61,6 +68,7 @@ const { values } = parseArgs({
     registryPath: { type: "string" },
     sponsoredFpcAddress: { type: "string" },
     operatorPrivateKey: { type: "string" },
+    portalAddress: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
   strict: false,
@@ -88,6 +96,7 @@ Options:
   --l1ChainId <id>            L1 chain ID (default: 31337 for sandbox)
   --adminSecretKey <key>      Admin account secret key (hex)
   --operatorPrivateKey <hex>  Operator Grumpkin private key for ObsidionFPC (32-byte hex)
+  --portalAddress <hex>       L1 ObsidionTokenPortal address for bridge (default: EthAddress.ZERO)
   --registryPath <path>       Path to deployed-contracts.json
   -h, --help                  Show this help message
 
@@ -164,6 +173,7 @@ async function main() {
       operatorPrivateKey: values.operatorPrivateKey
         ? String(values.operatorPrivateKey)
         : undefined,
+      portalAddress: values.portalAddress ? String(values.portalAddress) : undefined,
     })
 
     // Exit with error code if there were errors

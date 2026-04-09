@@ -24,18 +24,25 @@ import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { secp256k1 } from "@noble/curves/secp256k1"
 
 /**
- * Purpose indices for BIP-32 derivation paths.
- * Same nonce, different purpose — always paired.
+ * Purpose index for BIP-32 derivation of ephemeral deposit keys.
  */
 export const STEALTH_PURPOSE = {
   /** Ephemeral deposit keys */
   DEPOSIT: 0,
-  /** Refund address keys */
-  REFUND: 1,
 } as const
 
 // secp256k1 curve order
 const CURVE_ORDER = 0xfffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141n
+
+/**
+ * Refund base keypair for scalar-indexed refund addresses
+ */
+export interface RefundBaseKeys {
+  /** Base private key (secp256k1 scalar) — user-side only, never shared */
+  refundBasePrivateKey: bigint
+  /** Base public key (compressed, 33 bytes hex) — shared with gateway at registration */
+  refundBasePublicKey: `0x${string}`
+}
 
 /**
  * Stealth keypair derived from an Aztec secret key
@@ -130,6 +137,39 @@ export function deriveStealthKeys(secretKey: bigint | `0x${string}`): StealthKey
 }
 
 /**
+ * Derive a refund base keypair from an Aztec secret key.
+ *
+ * The base public key is shared with the gateway at registration. The gateway
+ * can compute refund addresses (base_pubkey * index) but cannot derive the
+ * private keys needed to spend from them — only the user (who holds the
+ * base private key) can do that.
+ *
+ * @param secretKey The Aztec secret key (as hex string or bigint)
+ * @returns Refund base keypair
+ */
+export function deriveRefundBaseKeys(secretKey: bigint | `0x${string}`): RefundBaseKeys {
+  const secretBytes =
+    typeof secretKey === "bigint"
+      ? bigIntToBytes32(secretKey)
+      : hexToBytes((secretKey as string).slice(2).padStart(64, "0"))
+
+  const preimage = new Uint8Array([
+    ...new TextEncoder().encode("OBSIDION_STEALTH_REFUND_BASE:"),
+    ...secretBytes,
+  ])
+  const hash = sha256(Buffer.from(preimage))
+  const refundBasePrivateKey = bytesToBigInt(hash) % CURVE_ORDER
+  if (refundBasePrivateKey === 0n) {
+    throw new Error("Invalid refund base key derivation (zero)")
+  }
+
+  const refundBasePublicKey =
+    `0x${bytesToHex(secp256k1.getPublicKey(refundBasePrivateKey, true))}` as `0x${string}`
+
+  return { refundBasePrivateKey, refundBasePublicKey }
+}
+
+/**
  * Extract a shareable HD viewing key node from a viewing private key.
  *
  * The returned HDKey can be serialized via `.privateExtendedKey` (xpriv string)
@@ -189,52 +229,52 @@ export function generateDeterministicEphemeralKey(
 }
 
 /**
- * Generate a deterministic refund address from an HD viewing key node.
+ * Generate a deterministic refund address using scalar indexing.
  *
- * Uses the same derivation path as ephemeral deposit keys but with
- * STEALTH_PURPOSE.REFUND (1') instead of STEALTH_PURPOSE.DEPOSIT (0').
- * This ensures each deposit has a paired refund address controlled by
- * the ENS name owner (holder of the viewing key), not the protocol.
+ * Computes refund_address = address_of(refundBasePublicKey * (nonce + 2)).
+ * The offset of 2 avoids the identity point (0) and trivial base point (1).
  *
- * @param viewingKeyNode HD node from extractViewingKeyNode
- * @param nonce Sequential deposit nonce (same as the deposit nonce)
- * @param chainId L1 chain ID
- * @returns Ethereum address derived from the refund key
+ * The gateway can compute these addresses (it knows the public key and nonce)
+ * but cannot derive the private keys — only the user (who holds the
+ * refundBasePrivateKey) can compute refund_privkey = base_privkey * (nonce + 2).
+ *
+ * @param refundBasePublicKey Compressed secp256k1 public key (from deriveRefundBaseKeys)
+ * @param nonce Sequential deposit nonce
+ * @returns Ethereum address for the refund key at this nonce
  */
 export function generateDeterministicRefundAddress(
-  viewingKeyNode: HDKey,
+  refundBasePublicKey: `0x${string}`,
   nonce: bigint,
-  chainId: bigint,
 ): `0x${string}` {
-  // ENSIP-11 coin type encoding: (0x80000000 | chainId) >>> 0
-  const coinType = (0x80000000 | Number(chainId)) >>> 0
-
-  // Split coinType into two 16-bit parts for BIP-32 path compliance (max 2^31-1)
-  const coinTypePart1 = (coinType >>> 16) & 0xffff
-  const coinTypePart2 = coinType & 0xffff
-
-  // Split nonce into parentNonce/childNonce (handles nonces > 2^28)
-  const CHILD_NONCE_BITS = 28n
-  const CHILD_NONCE_MASK = (1n << CHILD_NONCE_BITS) - 1n
-  const parentNonce = Number(nonce >> CHILD_NONCE_BITS)
-  const childNonce = Number(nonce & CHILD_NONCE_MASK)
-
-  const derived = viewingKeyNode.derive(
-    `m/${coinTypePart1}'/${coinTypePart2}'/${STEALTH_PURPOSE.REFUND}'/${parentNonce}'/${childNonce}'`,
-  )
-
-  if (!derived.privateKey) {
-    throw new Error("Failed to derive refund key")
-  }
+  const index = nonce + 2n
+  const basePoint = secp256k1.ProjectivePoint.fromHex((refundBasePublicKey as string).slice(2))
+  const stealthPoint = basePoint.multiply(index)
 
   // Derive Ethereum address: uncompressed pubkey → keccak256 → last 20 bytes
-  const publicKey = secp256k1.getPublicKey(derived.privateKey, false)
+  const uncompressed = stealthPoint.toRawBytes(false)
   // Skip the 0x04 prefix byte (uncompressed marker)
-  const pubKeyWithoutPrefix = publicKey.slice(1)
+  const pubKeyWithoutPrefix = uncompressed.slice(1)
   const hash = keccak_256(pubKeyWithoutPrefix)
-  // Last 20 bytes of the hash
   const addressBytes = hash.slice(12)
   return `0x${bytesToHex(addressBytes)}` as `0x${string}`
+}
+
+/**
+ * Derive the private key for a refund address at a given nonce.
+ *
+ * refund_privkey = base_privkey * (nonce + 2) mod n
+ *
+ * Only the user (who holds refundBasePrivateKey) can call this.
+ * The resulting key can sign transactions from the refund address
+ * to call recover() on a StealthDeposit contract.
+ *
+ * @param refundBasePrivateKey The base private key (from deriveRefundBaseKeys)
+ * @param nonce The deposit nonce
+ * @returns The private key for the refund address at this nonce
+ */
+export function deriveRefundPrivateKey(refundBasePrivateKey: bigint, nonce: bigint): bigint {
+  const index = nonce + 2n
+  return (refundBasePrivateKey * index) % CURVE_ORDER
 }
 
 /**

@@ -26,23 +26,28 @@ import { StealthAddressService } from "./src/services/StealthAddressService.js"
 import { SigningService } from "./src/services/SigningService.js"
 import { SweepPoller } from "./src/services/SweepPoller.js"
 import { createResolveRouter } from "./src/routes/resolve.js"
-import { createRegisterRouter } from "./src/routes/register.js"
-import { UserStore } from "./src/stores/UserStore.js"
+import { createDepositStatusRouter } from "./src/routes/depositStatus.js"
+import { createDepositAddressRouter } from "./src/routes/depositAddress.js"
+import { PgUserStore } from "./src/stores/PgUserStore.js"
+import type { IUserStore } from "./src/stores/IUserStore.js"
 import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
-import { AppAttestStore } from "./src/stores/AppAttestStore.js"
+import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
 import { createRegisterTagRouter } from "./src/routes/registerTag.js"
 import { createLookupTagRouter } from "./src/routes/lookupTag.js"
 import { createResolveL2Router } from "./src/routes/resolveL2.js"
+import { createResolveOwnerRouter } from "./src/routes/resolveOwner.js"
 import { createUpdateTagRouter } from "./src/routes/updateTag.js"
+import { createPool } from "./src/db/pool.js"
 
 dotenv.config()
 
 export function createApp(config: GatewayConfig): {
   app: Express
-  userStore: UserStore
+  userStore: IUserStore
   stealthService: StealthAddressService | null
   signingService: SigningService | null
   sweepPoller: SweepPoller | null
+  shutdown: () => Promise<void>
 } {
   const app: Express = express()
 
@@ -65,11 +70,13 @@ export function createApp(config: GatewayConfig): {
   app.use(express.json())
 
   // Initialize user store + app attest
-  const network = process.env.NETWORK || "sandbox"
-  const userStore = new UserStore(`./data/${network}`)
-  userStore.loadFromDisk()
-  const appAttestStore = new AppAttestStore(`./data/${network}/appattest`)
-  const appAttestVerifier = new AppAttestVerifier(config.IS_TEST_MODE, appAttestStore)
+  const pool = createPool()
+  const userStore: IUserStore = new PgUserStore(pool)
+  const appAttestStore = new PgAppAttestStore(pool)
+  const appAttestVerifier = new AppAttestVerifier(config.IS_TEST_MODE, appAttestStore, {
+    rootCaPem: config.APP_ATTEST_ROOT_CA_PEM,
+    appId: config.APP_ATTEST_APP_ID,
+  })
 
   // ── App Attest key attestation ──────────────────────────────────────────────
   app.post("/attest-key", async (req: Request, res: Response) => {
@@ -85,11 +92,23 @@ export function createApp(config: GatewayConfig): {
         return
       }
 
+      // Look up user by L2 address — user must be registered before attesting a device key
+      const owner = await userStore.getByOwner(l2Address)
+      if (!owner) {
+        res.status(404).json({ error: "User not found for this l2Address — register first" })
+        return
+      }
+
       const clientDataHash = createHash("sha256").update(l2Address, "utf-8").digest("hex")
 
       if (config.IS_TEST_MODE) {
-        appAttestStore.register(keyId, "04" + "00".repeat(64), l2Address)
-        console.log("[attest-key] ✅ Test key registered for l2Address:", l2Address, "keyId:", keyId)
+        await appAttestStore.register(keyId, "04" + "00".repeat(64), owner.userId)
+        console.log(
+          "[attest-key] Test key registered for l2Address:",
+          l2Address,
+          "keyId:",
+          keyId,
+        )
         res.status(201).json({ keyId })
         return
       }
@@ -100,8 +119,8 @@ export function createApp(config: GatewayConfig): {
         return
       }
 
-      appAttestStore.register(keyId, result.publicKey, l2Address)
-      console.log("[attest-key] ✅ Key registered for l2Address:", l2Address, "keyId:", keyId)
+      await appAttestStore.register(keyId, result.publicKey, owner.userId)
+      console.log("[attest-key] Key registered for l2Address:", l2Address, "keyId:", keyId)
       res.status(201).json({ keyId })
     } catch (err) {
       console.error("[POST /attest-key] error:", err)
@@ -110,15 +129,17 @@ export function createApp(config: GatewayConfig): {
   })
 
   // L2 tag routes (always mounted)
-  app.use("/register-tag", createRegisterTagRouter(userStore, appAttestVerifier, appAttestStore, config))
+  app.use(
+    "/register-tag",
+    createRegisterTagRouter(userStore, appAttestVerifier, appAttestStore, config),
+  )
   app.use("/lookup", createLookupTagRouter(userStore))
   app.use("/resolve-l2", createResolveL2Router(userStore))
-  app.use("/update-tag", createUpdateTagRouter(userStore, appAttestVerifier, appAttestStore, config))
-  app.get("/resolve-owner/:address", (req, res) => {
-    const record = userStore.getByOwner(req.params.address)
-    if (!record) { res.json({ tag: null }); return }
-    res.json({ tag: record.tag })
-  })
+  app.use(
+    "/update-tag",
+    createUpdateTagRouter(userStore, appAttestVerifier, appAttestStore, config),
+  )
+  app.use("/resolve-owner", createResolveOwnerRouter(userStore))
 
   // L1 stealth / CCIP infrastructure (skipped in TAG_RESOLVER_ONLY mode)
   let stealthService: StealthAddressService | null = null
@@ -133,8 +154,13 @@ export function createApp(config: GatewayConfig): {
     // CCIP-Read resolution endpoint
     app.use("/ccip", createResolveRouter(stealthService, signingService, config, userStore))
 
-    // User registration (L1 stealth)
-    app.use("/register", createRegisterRouter(userStore))
+    // Mobile-friendly stealth deposit address generator (alternative to CCIP-Read)
+    app.use(
+      "/deposit-address",
+      createDepositAddressRouter(userStore, stealthService, config.rollupId),
+    )
+
+    app.use("/deposit-status", createDepositStatusRouter(config))
 
     sweepPoller.start()
   }
@@ -148,7 +174,12 @@ export function createApp(config: GatewayConfig): {
     })
   })
 
-  return { app, userStore, stealthService, signingService, sweepPoller }
+  const shutdown = async () => {
+    sweepPoller?.stop()
+    await pool.end()
+  }
+
+  return { app, userStore, stealthService, signingService, sweepPoller, shutdown }
 }
 
 async function main() {
@@ -157,7 +188,7 @@ async function main() {
   console.log("=".repeat(60))
 
   const config = loadConfig()
-  const { app, signingService, sweepPoller } = createApp(config)
+  const { app, signingService, shutdown } = createApp(config)
 
   app.listen(config.port, () => {
     console.log(`\nServer listening on http://localhost:${config.port}`)
@@ -189,12 +220,12 @@ async function main() {
   })
 
   // Graceful shutdown
-  process.on("SIGINT", () => {
-    sweepPoller?.stop()
+  process.on("SIGINT", async () => {
+    await shutdown()
     process.exit(0)
   })
-  process.on("SIGTERM", () => {
-    sweepPoller?.stop()
+  process.on("SIGTERM", async () => {
+    await shutdown()
     process.exit(0)
   })
 }

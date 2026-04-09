@@ -599,3 +599,5 @@ struct SendFundsContactContentView: View {
 }
 
 // NumpadKey and NumpadButtonStyle are defined in Components/NumpadView.swift
+// MARK: - Numpad Types
+// NumpadKey and NumpadButtonStyle are defined in Components/NumpadTypes.swift
