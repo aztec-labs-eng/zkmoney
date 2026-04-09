@@ -1,4 +1,6 @@
 packages:
+  # Shared repo package (root workspace); linked here so wallet-mobile can use workspace:*
+  - ../l1-bridge
   - aztec/foundation
   - aztec/bb-rn.js
   - aztec/pxe

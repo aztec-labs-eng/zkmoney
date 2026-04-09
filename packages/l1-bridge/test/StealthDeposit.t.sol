@@ -10,7 +10,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 contract MockERC20 is IERC20 {
     string public name = "Mock Token";
     string public symbol = "MOCK";
-    uint8 public decimals = 18;
+    uint8 public decimals = 6;
     uint256 public totalSupply;
     mapping(address => uint256) public balanceOf;
     mapping(address => mapping(address => uint256)) public allowance;
@@ -88,7 +88,7 @@ contract StealthDepositTest is Test {
         );
 
         // Fund the predicted address with tokens
-        token.mint(predicted, 1000e18);
+        token.mint(predicted, 1000e6);
 
         // Deploy
         address actual = factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
@@ -106,7 +106,7 @@ contract StealthDepositTest is Test {
             salt, recipientHash, refundAddr, address(token), address(portal)
         );
 
-        uint256 amount = 500e18;
+        uint256 amount = 500e6;
         token.mint(predicted, amount);
 
         factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
@@ -141,17 +141,17 @@ contract StealthDepositTest is Test {
         address deployed = factory.deploy(salt, recipientHash, refundAddr, address(token), address(portal));
 
         // Send some tokens to the deployed contract (simulating wrong token)
-        token.mint(deployed, 100e18);
+        token.mint(deployed, 100e6);
 
         // Non-refund address should fail
         vm.prank(address(0xBAD));
         vm.expectRevert("only refundAddress");
-        StealthDeposit(deployed).recover(address(token), 100e18);
+        StealthDeposit(deployed).recover(address(token), 100e6);
 
         // Refund address should succeed
         vm.prank(refundAddr);
-        StealthDeposit(deployed).recover(address(token), 100e18);
-        assertEq(token.balanceOf(refundAddr), 100e18, "refund address should have recovered tokens");
+        StealthDeposit(deployed).recover(address(token), 100e6);
+        assertEq(token.balanceOf(refundAddr), 100e6, "refund address should have recovered tokens");
     }
 
     // ── Duplicate salt reverts ────────────────────────────────────────────────

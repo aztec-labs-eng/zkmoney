@@ -2,14 +2,14 @@
  * Tag Update Endpoint
  *
  * PUT /update-tag — renames a tag. The old tag is retired with a successor pointer.
- * Auth: Schnorr signature over (oldTag, newTag, l2Address) using the owner's key.
+ * Auth: Schnorr signature over (oldTag, newTag, l2Address) using the owner's tagging key.
  */
 
 import { Router, type Request, type Response } from "express"
 import { Point } from "@aztec/foundation/curves/grumpkin"
 
-import type { UserStore } from "../stores/UserStore.js"
-import type { AppAttestStore } from "../stores/AppAttestStore.js"
+import type { IUserStore } from "../stores/IUserStore.js"
+import type { PgAppAttestStore } from "../stores/PgAppAttestStore.js"
 import type { AppAttestVerifier } from "../services/AppAttestVerifier.js"
 import type { GatewayConfig } from "../utils/config.js"
 import { normalizeTag, validateTag } from "../utils/normalizeTag.js"
@@ -26,9 +26,9 @@ const L2_ADDRESS_REGEX = /^0x[0-9a-fA-F]{64}$/
 // ── Route Handler ───────────────────────────────────────────────────────────
 
 export function createUpdateTagRouter(
-  userStore: UserStore,
+  userStore: IUserStore,
   appAttestVerifier: AppAttestVerifier,
-  appAttestStore: AppAttestStore,
+  appAttestStore: PgAppAttestStore,
   config: GatewayConfig,
 ): Router {
   const router = Router()
@@ -78,9 +78,9 @@ export function createUpdateTagRouter(
         return
       }
 
-      // ── Look up owner ─────────────────────────────────────────────────
+      // ── Look up owner by L2 address ───────────────────────────────────
 
-      const owner = userStore.getByOwner(l2Address)
+      const owner = await userStore.getByOwner(l2Address)
       if (!owner) {
         res.status(404).json({ error: "No tag found for this account" })
         return
@@ -102,10 +102,10 @@ export function createUpdateTagRouter(
 
       let pubKey: Point
       try {
-        pubKey = Point.fromString(owner.grumpkinPublicKey)
+        pubKey = Point.fromString(owner.taggingPublicKey)
       } catch (err) {
         res.status(400).json({
-          error: `Invalid grumpkinPublicKey: ${err instanceof Error ? err.message : String(err)}`,
+          error: `Invalid taggingPublicKey: ${err instanceof Error ? err.message : String(err)}`,
         })
         return
       }
@@ -119,7 +119,7 @@ export function createUpdateTagRouter(
       // ── App Attest verification ───────────────────────────────────────
 
       if (config.APP_ATTEST_ENABLED) {
-        const accountAttested = appAttestStore.hasL2Address(l2Address)
+        const accountAttested = await appAttestStore.hasUser(owner.userId)
         if (accountAttested) {
           if (!attestAssertion || !keyId) {
             res.status(400).json({ error: "App Attest assertion required for attested accounts" })
@@ -134,14 +134,14 @@ export function createUpdateTagRouter(
             res.status(401).json({ error: "Invalid App Attest assertion" })
             return
           }
-          console.log("[updateTag] ✅ App Attest assertion verified for keyId:", keyId)
+          console.log("[updateTag] App Attest assertion verified for keyId:", keyId)
         }
       }
 
       // ── Update ────────────────────────────────────────────────────────
 
       try {
-        await userStore.updateTag(normalizedOldTag, normalizedNewTag, l2Address)
+        await userStore.updateTag(normalizedOldTag, normalizedNewTag, owner.taggingPublicKey)
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)
         if (

@@ -127,7 +127,7 @@ const createBlockRegex = (relativePath) => {
 // Exclude irrelevant workspace packages from Metro graph
 config.resolver.blockList = exclusionList([
   // Entire irrelevant workspace packages
-  ...["../../backend", "../../l1-bridge"].map(createBlockRegex),
+  ...["../../backend"].map(createBlockRegex),
 
   // Block node_modules and dist in front-core/aztec-contracts
   ...["../../front-core/node_modules", "../../front-core/dist"].map(createBlockRegex),
@@ -243,6 +243,7 @@ config.watchFolders = [
   // Main workspace packages (linked via link: protocol from wrappers)
   path.resolve(__dirname, "../../front-core"),
   path.resolve(__dirname, "../../aztec-contracts"),
+  path.resolve(__dirname, "../../l1-bridge"),
   // Parent node_modules for transitive dependencies
   path.resolve(__dirname, "../node_modules"),
   // pnpm store - Metro needs to watch this for SHA-1 computation of symlinked packages

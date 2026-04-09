@@ -1,0 +1,75 @@
+/**
+ * Deposit Address Endpoint
+ *
+ * GET /deposit-address/:tag — generates a fresh stealth deposit address for a
+ * registered user. Mobile-friendly alternative to the CCIP-Read flow: the
+ * mobile client polls this endpoint to get a CREATE2 address it can fund from
+ * a linked wallet, without needing to talk to the on-chain ENS resolver.
+ *
+ * Requires the user to have registered stealth keys (spendingPublicKey +
+ * viewingKeyNodeXpriv). Returns 404 if the tag isn't registered or if the
+ * user has no stealth keys on file.
+ */
+
+import { Router, type Request, type Response } from "express"
+
+import type { IUserStore } from "../stores/IUserStore.js"
+import type { StealthAddressService } from "../services/StealthAddressService.js"
+
+export function createDepositAddressRouter(
+  userStore: IUserStore,
+  stealthService: StealthAddressService,
+  rollupId: string,
+): Router {
+  const router = Router()
+
+  router.get("/:tag", async (req: Request, res: Response) => {
+    try {
+      const tag =
+        typeof req.params.tag === "string" ? req.params.tag : req.params.tag?.[0]
+      if (!tag) {
+        res.status(400).json({ error: "Missing tag" })
+        return
+      }
+
+      console.log(`[deposit-address] Looking up tag: "${tag}"`)
+      const resolution = await userStore.resolveTag(tag, rollupId)
+      console.log(
+        `[deposit-address] User found:`,
+        resolution
+          ? {
+              l2Address: resolution.l2Address,
+              hasSpendingKey: !!resolution.spendingPublicKey,
+              hasViewingKey: !!resolution.viewingKeyNodeXpriv,
+            }
+          : "NOT FOUND",
+      )
+
+      if (
+        !resolution?.spendingPublicKey ||
+        !resolution?.viewingKeyNodeXpriv ||
+        !resolution?.refundBasePublicKey
+      ) {
+        console.log(
+          `[deposit-address] User "${tag}" missing stealth keys — not registered for L1 deposits`,
+        )
+        res.status(404).json({ error: "User not registered for L1 deposits" })
+        return
+      }
+
+      const stealth = stealthService.generate(
+        resolution.spendingPublicKey as `0x${string}`,
+        resolution.l2Address as `0x${string}`,
+        tag,
+        resolution.viewingKeyNodeXpriv,
+        resolution.refundBasePublicKey as `0x${string}`,
+      )
+      res.json({ depositAddress: stealth.depositAddress })
+    } catch (err) {
+      console.error("[GET /deposit-address/:tag] error:", err)
+      res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
+    }
+  })
+
+  return router
+}

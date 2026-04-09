@@ -1,13 +1,16 @@
 import React, { useCallback, useState } from "react"
 import { StyleSheet } from "react-native"
 import { useRouter } from "expo-router"
-import { useAccountContext, TagService } from "@obsidion/front-core"
+import { useAccountContext, useAztecContext, TagService } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { NativeOnboardingView } from "../modules/native-ui"
 import { useEnrollment } from "../src/contexts/EnrollmentContext"
-import { getAppAttestCircuitManifest, getAppAttestVkBase64 } from "@/backend/appAttest/appAttestCircuit"
+import {
+  getAppAttestCircuitManifest,
+  getAppAttestVkBase64,
+} from "@/backend/appAttest/appAttestCircuit"
 import { signTagRegistration } from "../src/utils/tagAuth"
 import { ENS_GATEWAY_URL } from "../src/config"
 
@@ -16,6 +19,7 @@ const STEPS = ["splash", "page1", "page2", "page3", "login", "createAccount", "c
 export default function OnboardingScreen() {
   const router = useRouter()
   const { createAccount, setObsidionAccount, obsidionAccount } = useAccountContext()
+  const { rollupAddress } = useAztecContext()
   const { enroll: enrollSponsorZk } = useEnrollment()
   const [stepIndex, setStepIndex] = useState(0)
   const [isCreating, setIsCreating] = useState(false)
@@ -98,14 +102,10 @@ export default function OnboardingScreen() {
 
         const l2Address = obsidionAccount?.getAddress().toString() ?? ""
 
-        const { signature, grumpkinPublicKey } = await signTagRegistration(
-          secretKey,
-          tag,
-          l2Address,
-        )
+        const { signature, taggingPubKey } = await signTagRegistration(secretKey, tag, l2Address)
 
         const tagService = new TagService(ENS_GATEWAY_URL)
-        await tagService.registerTag(tag, l2Address, grumpkinPublicKey, signature)
+        await tagService.registerTag(tag, l2Address, taggingPubKey, rollupAddress ?? "", signature)
 
         // Success — dismiss onboarding
         handleMaybeLater()

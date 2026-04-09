@@ -8,6 +8,7 @@ export interface TagLookupResult {
 
 export interface TagResolveResult {
   l2Address: string
+  rollupId: string
 }
 
 export interface TagRetiredResult {
@@ -21,10 +22,17 @@ export class TagService {
   async registerTag(
     tag: string,
     l2Address: string,
-    grumpkinPublicKey: string,
+    taggingPublicKey: string,
+    rollupId: string,
     signature: string,
     attestAssertion?: string,
     keyId?: string,
+    stealthKeys?: {
+      spendingPublicKey: string
+      viewingKeyNodeXpriv: string
+      refundBasePublicKey: string
+      stealthSignature: string
+    },
   ): Promise<{ tag: string }> {
     const normalized = normalizeTag(tag)
     const res = await fetch(`${this.baseUrl}/register-tag`, {
@@ -33,10 +41,12 @@ export class TagService {
       body: JSON.stringify({
         tag: normalized,
         l2Address,
-        grumpkinPublicKey,
+        taggingPublicKey,
+        rollupId,
         signature,
         ...(attestAssertion ? { attestAssertion } : {}),
         ...(keyId ? { keyId } : {}),
+        ...(stealthKeys ? stealthKeys : {}),
       }),
     })
     if (!res.ok) {
@@ -55,9 +65,13 @@ export class TagService {
     return res.json()
   }
 
-  async resolveL2(tag: string): Promise<TagResolveResult | TagRetiredResult> {
+  async resolveL2(tag: string, rollupId: string): Promise<TagResolveResult | TagRetiredResult> {
     const normalized = normalizeTag(tag)
-    const res = await fetch(`${this.baseUrl}/resolve-l2/${encodeURIComponent(normalized)}`)
+    const res = await fetch(
+      `${this.baseUrl}/resolve-l2/${encodeURIComponent(normalized)}?rollup=${encodeURIComponent(
+        rollupId,
+      )}`,
+    )
     if (res.status === 410) {
       const body = await res.json()
       return { retired: true as const, successor: body.successor }

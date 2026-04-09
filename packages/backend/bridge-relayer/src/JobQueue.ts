@@ -8,10 +8,18 @@
 
 export type JobStatus = "pending" | "running" | "done" | "failed"
 
+/**
+ * Sub-phase for sweep jobs while status === "running".
+ * - "sweeping": L1 CREATE2 deploy + portal deposit in flight
+ * - "claiming": L1 done, waiting for L1→L2 message + L2 claim_private
+ */
+export type JobPhase = "sweeping" | "claiming"
+
 export interface Job {
   id: string
   type: "sweep" | "withdraw"
   status: JobStatus
+  phase?: JobPhase
   params: Record<string, unknown>
   result?: unknown
   error?: string
@@ -67,6 +75,10 @@ export class JobQueue {
     } catch (err) {
       job.status = "failed"
       job.error = err instanceof Error ? err.message : String(err)
+      // Don't let failures stay silent — operators have no other visibility
+      // into a stalled or thrown job. The full stack is intentionally
+      // included rather than just the message.
+      console.error(`[JobQueue] Job ${id} (${job.type}) failed:`, err)
     } finally {
       job.updatedAt = Date.now()
       this.activeWorkers--

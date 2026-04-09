@@ -5,7 +5,7 @@
  * with a dedicated domain separator for tag auth.
  */
 
-import { sha256 } from "@noble/hashes/sha256"
+import { sha256 } from "@noble/hashes/sha2"
 import { Schnorr, SchnorrSignature } from "@aztec/foundation/crypto/schnorr"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { Fr } from "@aztec/foundation/curves/bn254"
@@ -31,9 +31,9 @@ export function deriveTagSigningKey(secretKey: Fr): GrumpkinScalar {
 export function computeRegisterMessage(
   tag: string,
   l2Address: string,
-  grumpkinPubKey: string,
+  taggingPublicKey: string,
 ): Buffer {
-  const preimage = `OBSIDION_TAG_AUTH_V1:REGISTER:${tag}:${l2Address.toLowerCase()}:${grumpkinPubKey.toLowerCase()}`
+  const preimage = `OBSIDION_TAG_AUTH_V1:REGISTER:${tag}:${l2Address.toLowerCase()}:${taggingPublicKey.toLowerCase()}`
   return Buffer.from(sha256(Buffer.from(preimage, "utf-8")))
 }
 

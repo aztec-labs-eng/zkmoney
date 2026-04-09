@@ -7,18 +7,18 @@
 
 import { Router, type Request, type Response } from "express"
 
-import type { UserStore } from "../stores/UserStore.js"
+import type { IUserStore } from "../stores/IUserStore.js"
 import { normalizeTag } from "../utils/normalizeTag.js"
 
 // ── Route Handler ───────────────────────────────────────────────────────────
 
-export function createLookupTagRouter(userStore: UserStore): Router {
+export function createLookupTagRouter(userStore: IUserStore): Router {
   const router = Router()
 
-  router.get("/:tag", (req: Request, res: Response) => {
+  router.get("/:tag", async (req: Request, res: Response) => {
     try {
       const normalized = normalizeTag(req.params.tag as string)
-      const record = userStore.getByTag(normalized)
+      const record = await userStore.getTagStatus(normalized)
 
       if (!record) {
         res.json({ exists: false, status: "not_found" })

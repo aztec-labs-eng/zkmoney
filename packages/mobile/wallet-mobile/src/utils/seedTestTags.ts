@@ -31,14 +31,14 @@ const TEST_CONTACTS: TestContact[] = [
  * Silently ignores 409 (already registered) errors.
  * Only runs when IS_TEST_ACCOUNT is true.
  */
-export async function seedTestTags(): Promise<TestContact[]> {
+export async function seedTestTags(rollupId: string): Promise<TestContact[]> {
   if (!IS_TEST_ACCOUNT) return []
 
   const tagService = new TagService(ENS_GATEWAY_URL)
 
   for (const contact of TEST_CONTACTS) {
     try {
-      const { signature, grumpkinPublicKey } = await signTagRegistration(
+      const { signature, taggingPubKey } = await signTagRegistration(
         contact.secretKey,
         contact.tag,
         contact.l2Address,
@@ -46,7 +46,8 @@ export async function seedTestTags(): Promise<TestContact[]> {
       await tagService.registerTag(
         contact.tag,
         contact.l2Address,
-        grumpkinPublicKey,
+        taggingPubKey,
+        rollupId,
         signature,
       )
     } catch (err) {
