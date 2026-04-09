@@ -60,8 +60,12 @@ interface UseDepositFlowArgs {
 export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
   const walletConnect = useWalletConnect()
   const sendDepositViaEip681 = useDepositViaEip681()
-  const { setTabBarHidden, setDepositFlowStartHandler, setWalletHistoryOpenHandler } =
-    useBottomSheet()
+  const {
+    setTabBarHidden,
+    setDepositFlowStartHandler,
+    setWalletHistoryOpenHandler,
+    setDepositFlowStartWithWalletHandler,
+  } = useBottomSheet()
 
   // ────────────────────────────────────────────────────────────────────────
   // State
@@ -161,6 +165,23 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
       setDepositFlowVisible(true)
     })
   }, [setWalletHistoryOpenHandler, setDepositFlowVisible])
+
+  // Register the deposit-with-wallet handler so the Activity tab can open
+  // the deposit flow pre-connected to a specific WC wallet (skip picker).
+  useEffect(() => {
+    setDepositFlowStartWithWalletHandler(async (wallet) => {
+      try {
+        await walletConnect.disconnect()
+      } catch {}
+      setSelectedExternalWallet(null)
+      walletConnect.resetTransaction()
+      setDepositStep("connect")
+      walletConnect.connect(wallet)
+      setDepositFlowVisible(true)
+      // The auto-navigate effect will pick up the connection transition
+      // and call enterDepositDetail() once the WC handshake completes.
+    })
+  }, [setDepositFlowStartWithWalletHandler, walletConnect, setDepositFlowVisible])
 
   // ────────────────────────────────────────────────────────────────────────
   // Callbacks

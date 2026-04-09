@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
-import { View, StyleSheet } from "react-native"
+import { View, StyleSheet, Alert, Share } from "react-native"
 import { useNavigation } from "expo-router"
+import * as Clipboard from "expo-clipboard"
+import type { Address } from "viem"
 import {
   useAccountContext,
   useTransactions,
@@ -8,7 +10,11 @@ import {
   TokenTransaction,
   FaucetTransaction,
 } from "@obsidion/front-core"
-import { NativeActivityView, NativeWalletHistoryView } from "../../modules/native-ui"
+import {
+  NativeActivityView,
+  NativeWalletHistoryView,
+  NativeManualTransferView,
+} from "../../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
 import {
   asyncStorageAdapter,
@@ -16,11 +22,16 @@ import {
   type DepositRecord,
   groupDeposits,
   findGroupForDeposit,
+  registerAwaitingFundsDeposit,
 } from "../../src/backend"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WALLETS } from "../../src/wallet/wallets"
+import { MOCK_ERC20_ADDRESS, TARGET_CHAIN } from "../../src/wallet/config"
+import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
+import { ENS_GATEWAY_URL } from "../../src/config"
 import {
+  COINBASE_WALLET_ID,
   depositRecordToTransaction,
   truncateAddress,
 } from "../../src/utils/deposit/depositFlowHelpers"
@@ -115,7 +126,7 @@ export default function ActivityTab() {
   const { transactions } = useTransactions(obsidionAccount)
   const navigation = useNavigation()
   const walletConnect = useWalletConnect()
-  const { setTabBarHidden } = useBottomSheet()
+  const { setTabBarHidden, onDepositFlowStartWithWallet } = useBottomSheet()
 
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
 
@@ -135,12 +146,20 @@ export default function ActivityTab() {
     }
   }, [])
 
-  // Hide `awaiting_funds` and `expired` records. `awaiting_funds` is for
-  // EIP-681 deposits whose funds have not been observed on-chain yet (user
-  // is still in Coinbase, or rejected). `expired` is for intents the user
-  // abandoned past the DepositTrackingService TTL — they stay in the store
-  // for revival on next app start but must not clutter the activity feed.
-  // Both become visible once the gateway confirms via fundingTxHash.
+  // Fetch user tag for stealth address generation (manual/Coinbase flows).
+  const [userTag, setUserTag] = useState("")
+  useEffect(() => {
+    if (!obsidionAccount) return
+    const l2Address = obsidionAccount.getAddress().toString()
+    fetch(`${ENS_GATEWAY_URL}/resolve-owner/${encodeURIComponent(l2Address)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.tag) setUserTag(data.tag)
+      })
+      .catch(() => {})
+  }, [obsidionAccount])
+
+  // Hide `awaiting_funds` and `expired` records.
   const visibleDeposits = useMemo(
     () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
     [deposits],
@@ -156,9 +175,6 @@ export default function ActivityTab() {
   )
 
   // ── WalletHistory overlay ─────────────────────────────────────────────
-  // When the user taps a deposit row, we show the WalletHistory overlay
-  // directly on this tab. No tab switching — Back just closes the overlay
-  // and the user is still on Activity.
 
   const [viewingDepositAddress, setViewingDepositAddress] = useState<string | null>(null)
 
@@ -189,10 +205,28 @@ export default function ActivityTab() {
       walletImageUrl:
         group?.walletImageUrl ??
         record.walletImageUrl ??
+        walletConnect.connectedWalletIcon ??
         WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
       transactions: members.map(depositRecordToTransaction),
     }
-  }, [viewingDepositAddress, deposits, walletConnect.connectedWalletName, walletConnect.connectedAddress, walletConnect.connectedWalletId])
+  }, [viewingDepositAddress, deposits, walletConnect.connectedWalletName, walletConnect.connectedAddress, walletConnect.connectedWalletId, walletConnect.connectedWalletIcon])
+
+  // ── Manual transfer overlay ───────────────────────────────────────────
+
+  const [showManualTransfer, setShowManualTransfer] = useState(false)
+  const [manualIsGenerating, setManualIsGenerating] = useState(false)
+
+  const manualTransferQrPayload = useMemo(() => {
+    const address = walletConnect.depositAddress?.address
+    if (!address) return ""
+    return buildErc20TransferUriWithoutAmount({
+      token: MOCK_ERC20_ADDRESS,
+      chainId: TARGET_CHAIN.id,
+      to: address as Address,
+    })
+  }, [walletConnect.depositAddress])
+
+  // ── Callbacks ─────────────────────────────────────────────────────────
 
   const handleBack = useCallback(() => {
     navigation.navigate("index" as never)
@@ -216,6 +250,93 @@ export default function ActivityTab() {
     setTabBarHidden(false)
   }, [setTabBarHidden])
 
+  /**
+   * Smart "Deposit" button routing from WalletHistory. Determines the
+   * wallet type from the deposit group metadata and routes accordingly:
+   *   - Coinbase → manual transfer page (QR + stealth address)
+   *   - External/manual → manual transfer page
+   *   - WC wallet → Home tab deposit flow, pre-connected to that wallet
+   */
+  const handleDepositFromHistory = useCallback(async () => {
+    const walletName = walletHistoryProps?.walletName ?? ""
+    const isCoinbase = walletName.toLowerCase().includes("coinbase")
+    const isManual = walletName === "External Wallet"
+
+    if (isCoinbase || isManual) {
+      // Show manual transfer page with a fresh stealth address
+      setManualIsGenerating(true)
+      try {
+        const deposit = await walletConnect.generateDepositAddress(userTag)
+        try {
+          await registerAwaitingFundsDeposit(deposit.address)
+        } catch (err) {
+          console.warn("[Activity] registerAwaitingFundsDeposit failed:", err)
+        }
+        setShowManualTransfer(true)
+      } catch (err) {
+        console.error("[Activity] Failed to generate deposit address:", err)
+        Alert.alert("Error", "Failed to get deposit address.")
+      } finally {
+        setManualIsGenerating(false)
+      }
+      return
+    }
+
+    // WC wallet — look up by name and route to Home tab deposit flow.
+    // Defer the handler call until after the tab switch animation so the
+    // Home tab's useDepositFlow has re-rendered and the handler ref is live.
+    const walletNameLower = walletName.toLowerCase()
+    const wallet = WALLETS.find(
+      (w: any) => walletNameLower.includes(w.name?.toLowerCase()) || w.name?.toLowerCase().includes(walletNameLower),
+    )
+    setViewingDepositAddress(null)
+    setTabBarHidden(false)
+    navigation.navigate("index" as never)
+    if (wallet) {
+      requestAnimationFrame(() => onDepositFlowStartWithWallet(wallet as any))
+    }
+  }, [walletHistoryProps, walletConnect, userTag, navigation, setTabBarHidden, onDepositFlowStartWithWallet])
+
+  const handleManualBack = useCallback(() => {
+    setShowManualTransfer(false)
+  }, [])
+
+  const handleCopyDepositAddress = useCallback(async () => {
+    const address = walletConnect.depositAddress?.address
+    if (!address) return
+    try {
+      await Clipboard.setStringAsync(address)
+    } catch (err) {
+      console.warn("[Activity] Clipboard copy failed:", err)
+    }
+  }, [walletConnect.depositAddress])
+
+  const handleShareDepositAddress = useCallback(async () => {
+    if (!manualTransferQrPayload) return
+    try {
+      await Share.share({ message: manualTransferQrPayload })
+    } catch (err) {
+      console.warn("[Activity] Share failed:", err)
+    }
+  }, [manualTransferQrPayload])
+
+  const handleRefreshDepositAddress = useCallback(async () => {
+    setManualIsGenerating(true)
+    try {
+      const deposit = await walletConnect.generateDepositAddress(userTag)
+      try {
+        await registerAwaitingFundsDeposit(deposit.address)
+      } catch (err) {
+        console.warn("[Activity] registerAwaitingFundsDeposit failed:", err)
+      }
+    } catch (err) {
+      console.error("[Activity] Failed to refresh deposit address:", err)
+      Alert.alert("Error", "Failed to refresh deposit address.")
+    } finally {
+      setManualIsGenerating(false)
+    }
+  }, [walletConnect, userTag])
+
   const showWalletHistory = viewingDepositAddress !== null && walletHistoryProps !== null
 
   return (
@@ -235,9 +356,24 @@ export default function ActivityTab() {
         walletAddress={walletHistoryProps?.walletAddress ?? ""}
         walletImageUrl={walletHistoryProps?.walletImageUrl}
         transactions={walletHistoryProps?.transactions ?? []}
-        onDepositAgainTap={handleWalletHistoryBack}
+        onDepositAgainTap={handleDepositFromHistory}
         onWithdrawTap={() => {}}
         onBack={handleWalletHistoryBack}
+      />
+
+      <NativeManualTransferView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={showManualTransfer ? "auto" : "none"}
+        visible={showManualTransfer}
+        depositAddress={walletConnect.depositAddress?.address ?? ""}
+        tokenSymbol="USDC"
+        networkName="Ethereum (ERC20)"
+        qrPayload={manualTransferQrPayload}
+        isGenerating={manualIsGenerating}
+        onCopyTap={handleCopyDepositAddress}
+        onShareTap={handleShareDepositAddress}
+        onRefreshTap={handleRefreshDepositAddress}
+        onBack={handleManualBack}
       />
     </View>
   )
