@@ -76,6 +76,7 @@ interface WalletConnectState {
   connectedAddress: Address | null
   connectedWalletId: string | null
   connectedWalletName: string | null
+  connectedWalletIcon: string | null
   balance: string | null
   balanceStatus: "idle" | "loading" | "error"
   depositAddress: DepositAddress | null
@@ -91,6 +92,7 @@ const initialState: WalletConnectState = {
   connectedAddress: null,
   connectedWalletId: null,
   connectedWalletName: null,
+  connectedWalletIcon: null,
   balance: null,
   balanceStatus: "idle",
   depositAddress: null,
@@ -106,7 +108,7 @@ const initialState: WalletConnectState = {
 
 type Action =
   | { type: "SET_CONNECTING"; walletId?: string; walletName?: string }
-  | { type: "SET_CONNECTED"; address: Address; walletName?: string }
+  | { type: "SET_CONNECTED"; address: Address; walletName?: string; walletIcon?: string }
   | { type: "SET_DISCONNECTED" }
   | { type: "SET_BALANCE_LOADING" }
   | { type: "SET_BALANCE"; balance: string }
@@ -133,6 +135,7 @@ function reducer(state: WalletConnectState, action: Action): WalletConnectState 
         connectionStatus: "connected",
         connectedAddress: action.address,
         connectedWalletName: action.walletName ?? state.connectedWalletName,
+        connectedWalletIcon: action.walletIcon ?? state.connectedWalletIcon,
       }
     case "SET_DISCONNECTED":
       return { ...initialState }
@@ -235,8 +238,8 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
 
   // Extract address + wallet name directly from the connection
   // (bypasses broken findEOAForNetwork chain-ID prefix matching)
-  const { appKitAddress, appKitWalletName } = useMemo(() => {
-    if (!appKitConnected || !activeNamespace) return { appKitAddress: null, appKitWalletName: null }
+  const { appKitAddress, appKitWalletName, appKitWalletIcon } = useMemo(() => {
+    if (!appKitConnected || !activeNamespace) return { appKitAddress: null, appKitWalletName: null, appKitWalletIcon: null }
     const connection = connections.get(activeNamespace)
     const firstAccount = connection?.accounts?.[0]
     if (!firstAccount) return { appKitAddress: null, appKitWalletName: null }
@@ -246,6 +249,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
     return {
       appKitAddress: (raw ?? null) as Address | null,
       appKitWalletName: (connection?.wallet?.name as string) ?? null,
+      appKitWalletIcon: (connection?.wallet?.icon as string) ?? null,
     }
   }, [appKitConnected, activeNamespace, connections])
 
@@ -265,6 +269,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
           type: "SET_CONNECTED",
           address: appKitAddress,
           walletName: appKitWalletName ?? undefined,
+          walletIcon: appKitWalletIcon ?? undefined,
         })
       }
     } else if (!appKitConnected && state.connectionStatus === "connected") {
@@ -274,6 +279,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
     appKitConnected,
     appKitAddress,
     appKitWalletName,
+    appKitWalletIcon,
     state.connectionStatus,
     state.connectedAddress,
   ])

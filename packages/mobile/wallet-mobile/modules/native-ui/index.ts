@@ -195,6 +195,8 @@ export interface ProgressStep {
   /** Short label shown in the expanded timeline rows. */
   label: string
   state: ProgressStepState
+  /** When present, tapping the step row opens this URL in Safari (block explorer). */
+  explorerUrl?: string
 }
 
 export interface BridgeProgress {

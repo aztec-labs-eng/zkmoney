@@ -389,12 +389,11 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
         if (selectedExternalWallet) {
           // EIP-681 deeplink path (Coinbase, etc.). No tx hash comes back —
           // the deposit tracker polls /deposit-status by stealth address.
+          // Stay on the detail screen — we don't know if the user signed
+          // until the gateway sees the on-chain Transfer. The deposit is
+          // tracked at `awaiting_funds` in the background and will appear
+          // in the Activity tab once funds are confirmed.
           await sendDepositViaEip681(amount)
-          setDepositAmount(amount)
-          setDepositTxHash(null)
-          setDepositTimestamp(Date.now())
-          setViewingDepositAddress(null)
-          setDepositStep("history")
           return
         }
 
@@ -499,6 +498,7 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
         walletImageUrl:
           group?.walletImageUrl ??
           record.walletImageUrl ??
+          walletConnect.connectedWalletIcon ??
           WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
         transactions: members.map(depositRecordToTransaction),
       }
@@ -536,7 +536,9 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
     return {
       walletName: walletConnect.connectedWalletName ?? "Wallet",
       walletAddress: truncateAddress(walletConnect.connectedAddress ?? ""),
-      walletImageUrl: WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
+      walletImageUrl:
+        walletConnect.connectedWalletIcon ??
+        WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
       transactions,
     }
   }, [
@@ -546,6 +548,7 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
     walletConnect.connectedWalletName,
     walletConnect.connectedAddress,
     walletConnect.connectedWalletId,
+    walletConnect.connectedWalletIcon,
     walletConnect.txStatus,
     walletConnect.txError,
     depositAmount,
@@ -574,6 +577,7 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
       : truncateAddress(walletConnect.connectedAddress ?? ""),
     walletImageUrl:
       selectedExternalWallet?.image_url ??
+      walletConnect.connectedWalletIcon ??
       WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
     balance:
       walletConnect.balance !== null ? `$${parseFloat(walletConnect.balance).toFixed(4)}` : "—",
