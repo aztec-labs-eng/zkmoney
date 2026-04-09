@@ -98,7 +98,8 @@ private func bridgeProgressFromDict(_ dict: [String: Any]?) -> BridgeProgress? {
         else {
             return nil
         }
-        return ProgressStep(key: key, label: label, state: state)
+        let explorerUrl = stepDict["explorerUrl"] as? String
+        return ProgressStep(key: key, label: label, state: state, explorerUrl: explorerUrl)
     }
 
     return BridgeProgress(steps: steps, currentLabel: currentLabel, isExpandable: isExpandable)

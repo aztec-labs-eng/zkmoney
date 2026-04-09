@@ -312,7 +312,7 @@ export class BridgeService extends ServiceContractBase {
     recipient: AztecAddress,
     claimParams: Omit<ClaimParams, "amount" | "messageLeafIndex" | "recipientHash">,
     feePaymentMethod?: FeePaymentMethod,
-    onPhase?: (phase: "sweeping" | "claiming") => void,
+    onPhase?: (phase: "sweeping" | "claiming", partialResult?: { sweepTxHash?: string }) => void,
   ): Promise<BridgeResult> {
     this.serviceLogger.info(`Processing stealth deposit for ${recipient.toString()}`)
 
@@ -353,7 +353,7 @@ export class BridgeService extends ServiceContractBase {
     }
 
     // Step 2: Claim on L2
-    onPhase?.("claiming")
+    onPhase?.("claiming", { sweepTxHash: sweep.txHash })
     const fullClaimParams: ClaimParams = {
       ...claimParams,
       amount: sweep.amount,

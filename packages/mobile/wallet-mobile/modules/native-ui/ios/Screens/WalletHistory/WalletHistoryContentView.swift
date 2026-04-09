@@ -8,6 +8,8 @@ struct ProgressStep: Equatable {
     let label: String
     /// "done" | "current" | "pending" | "failed" | "stalled".
     let state: String
+    /// When non-nil, tapping the step row opens this URL in Safari (block explorer).
+    let explorerUrl: String?
 }
 
 /// Per-bubble bridge progress payload. Absent for terminal (`done`) deposits

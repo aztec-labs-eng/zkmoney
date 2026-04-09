@@ -624,7 +624,7 @@ function HomeWithAccount() {
         pointerEvents={
           depositFlow.depositFlowVisible && depositFlow.depositStep === "connect" ? "auto" : "none"
         }
-        visible={depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"}
+        visible={depositFlow.depositFlowVisible}
         {...depositFlow.connectWalletProps}
       />
 

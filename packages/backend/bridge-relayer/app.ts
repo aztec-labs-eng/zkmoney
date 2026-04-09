@@ -188,11 +188,14 @@ export function createApp(
           nonce: BigInt(nonce ?? "0"),
         },
         feePaymentMethod,
-        (phase) => {
+        (phase, partialResult) => {
           const current = sweepQueue.getJob(jobId)
           if (current) {
             current.phase = phase
             current.updatedAt = Date.now()
+            if (partialResult) {
+              current.result = { ...current.result, ...partialResult }
+            }
           }
         },
       )

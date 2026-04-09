@@ -73,19 +73,28 @@ struct TransactionBubble: View {
 
     // MARK: - Progress Section
 
+    /// Whether every step in the progress is complete (all "done").
+    private func allStepsDone(_ steps: [ProgressStep]) -> Bool {
+        steps.allSatisfy { $0.state == "done" }
+    }
+
     private func progressSection(_ progress: BridgeProgress) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // Always-visible dot row + current label. The whole strip is the
-            // tap target so users don't have to hit a tiny chevron.
+        let completed = allStepsDone(progress.steps)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            // Tap target: for in-progress deposits show the dot row + current
+            // label; for completed deposits show a compact "Transactions" row.
             Button(action: {
                 withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) {
                     isExpanded.toggle()
                 }
             }) {
-                VStack(alignment: .leading, spacing: 6) {
-                    dotRow(progress.steps)
+                if completed {
                     HStack(spacing: 6) {
-                        Text(progress.currentLabel)
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.system(size: 10))
+                            .foregroundColor(AppTheme.secondaryText)
+                        Text("Transactions")
                             .font(.system(size: 11, weight: .medium))
                             .foregroundColor(AppTheme.secondaryText)
                             .lineLimit(1)
@@ -93,6 +102,20 @@ struct TransactionBubble: View {
                         Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
                             .font(.system(size: 9, weight: .semibold))
                             .foregroundColor(AppTheme.secondaryText)
+                    }
+                } else {
+                    VStack(alignment: .leading, spacing: 6) {
+                        dotRow(progress.steps)
+                        HStack(spacing: 6) {
+                            Text(progress.currentLabel)
+                                .font(.system(size: 11, weight: .medium))
+                                .foregroundColor(AppTheme.secondaryText)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 9, weight: .semibold))
+                                .foregroundColor(AppTheme.secondaryText)
+                        }
                     }
                 }
             }
@@ -163,6 +186,18 @@ struct TransactionBubble: View {
                         .font(.system(size: 11, weight: .medium))
                         .foregroundColor(stepLabelColor(step.state))
                     Spacer(minLength: 0)
+                    if step.explorerUrl != nil {
+                        Image(systemName: "arrow.up.right.square")
+                            .font(.system(size: 10))
+                            .foregroundColor(AppTheme.secondaryText)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if let urlString = step.explorerUrl,
+                       let url = URL(string: urlString) {
+                        UIApplication.shared.open(url)
+                    }
                 }
             }
         }

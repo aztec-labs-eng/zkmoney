@@ -93,28 +93,45 @@ export function phaseToCurrentIndex(phase: DepositRecord["phase"]): number {
   }
 }
 
-export function recordToProgress(record: DepositRecord): BridgeProgress | undefined {
-  if (record.phase === "done") return undefined
+const L1_EXPLORER = "https://sepolia.etherscan.io/tx/"
+const L2_EXPLORER = "https://testnet.aztecscan.xyz/tx-effects/"
 
+function explorerUrlForStep(key: ProgressStepKey, record: DepositRecord): string | undefined {
+  switch (key) {
+    case "l1":
+      return record.fundingTxHash ? `${L1_EXPLORER}${record.fundingTxHash}` : undefined
+    case "sweep":
+      return record.sweepTxHash ? `${L1_EXPLORER}${record.sweepTxHash}` : undefined
+    case "claim": {
+      if (!record.claimTxHash || record.claimTxHash === "(already-nullified)") return undefined
+      return `${L2_EXPLORER}${record.claimTxHash}`
+    }
+    default:
+      return undefined
+  }
+}
+
+export function recordToProgress(record: DepositRecord): BridgeProgress | undefined {
   const currentIdx = phaseToCurrentIndex(record.phase)
   const isFailed = record.phase === "failed"
   const isStalled = record.phase === "stalled"
+  const isDone = record.phase === "done"
 
   const steps: ProgressStep[] = PROGRESS_STEP_KEYS.map((key, idx) => {
     let state: ProgressStep["state"]
-    if (idx < currentIdx) {
+    if (isDone || idx < currentIdx) {
       state = "done"
     } else if (idx === currentIdx) {
       state = isFailed ? "failed" : isStalled ? "stalled" : "current"
     } else {
       state = "pending"
     }
-    return { key, label: PROGRESS_STEP_LABELS[key], state }
+    return { key, label: PROGRESS_STEP_LABELS[key], state, explorerUrl: explorerUrlForStep(key, record) }
   })
 
   return {
     steps,
-    currentLabel: CURRENT_LABELS[record.phase] ?? "",
+    currentLabel: isDone ? "" : (CURRENT_LABELS[record.phase] ?? ""),
     isExpandable: true,
   }
 }
