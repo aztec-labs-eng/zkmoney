@@ -26,8 +26,9 @@ export function computeRegistrationMessageHash(
   spendingPublicKey: string,
   l2Address: string,
   viewingKeyNodeXpriv: string,
+  refundBasePublicKey?: string,
 ): Uint8Array {
-  const preimage = `${REGISTRATION_DOMAIN}${username}${spendingPublicKey}${l2Address}${viewingKeyNodeXpriv}`
+  const preimage = `${REGISTRATION_DOMAIN}${username}${spendingPublicKey}${l2Address}${viewingKeyNodeXpriv}${refundBasePublicKey ?? ""}`
   return sha256(Buffer.from(preimage, "utf-8"))
 }
 

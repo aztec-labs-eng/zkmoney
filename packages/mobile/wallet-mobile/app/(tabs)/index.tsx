@@ -49,7 +49,7 @@ import {
   getAppAttestVkBase64,
 } from "../../src/backend/appAttest/appAttestCircuit"
 import { generate } from "random-words"
-import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge/stealth"
+import { deriveStealthKeys, deriveRefundBaseKeys, extractViewingKeyNode } from "@obsidion/l1-bridge/stealth"
 import { computeRegistrationMessageHash, signWithSecp256k1 } from "@/utils/stealthAuth"
 import assert from "assert"
 
@@ -752,8 +752,9 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
             .generateTagAssertion(Buffer.from(msgHash))
             .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
 
-          // Derive stealth keys + signature for L1 deposits
+          // Derive stealth keys + refund base key + signature for L1 deposits
           const stealth = deriveStealthKeys(secretKey.toBigInt())
+          const refundBase = deriveRefundBaseKeys(secretKey.toBigInt())
           const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
           const xpriv = viewingKeyNode.privateExtendedKey
           const msgHashStealth = computeRegistrationMessageHash(
@@ -761,6 +762,7 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
             stealth.spendingPublicKey,
             l2Address,
             xpriv,
+            refundBase.refundBasePublicKey,
           )
           const stealthSig = signWithSecp256k1(
             stealth.spendingPrivateKey,
@@ -770,6 +772,7 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
           const stealthKeys = {
             spendingPublicKey: stealth.spendingPublicKey,
             viewingKeyNodeXpriv: xpriv,
+            refundBasePublicKey: refundBase.refundBasePublicKey,
             stealthSignature: stealthSig,
           }
           assert(stealthKeys, "Stealth keys not derived")
@@ -829,8 +832,9 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
           .generateTagAssertion(Buffer.from(msgHash))
           .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
 
-        // Derive stealth keys + signature for L1 deposits
+        // Derive stealth keys + refund base key + signature for L1 deposits
         const stealth = deriveStealthKeys(secretKey.toBigInt())
+        const refundBase = deriveRefundBaseKeys(secretKey.toBigInt())
         const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
         const xpriv = viewingKeyNode.privateExtendedKey
         const msgHashStealth = computeRegistrationMessageHash(
@@ -838,6 +842,7 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
           stealth.spendingPublicKey,
           l2Address,
           xpriv,
+          refundBase.refundBasePublicKey,
         )
         const stealthSig = signWithSecp256k1(
           stealth.spendingPrivateKey,
@@ -847,6 +852,7 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
         const stealthKeys = {
           spendingPublicKey: stealth.spendingPublicKey,
           viewingKeyNodeXpriv: xpriv,
+          refundBasePublicKey: refundBase.refundBasePublicKey,
           stealthSignature: stealthSig,
         }
         assert(stealthKeys, "Stealth keys not derived")
