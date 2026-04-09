@@ -7,7 +7,10 @@ import { SecureKeys } from "@obsidion/react-native-keys"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { NativeOnboardingView } from "../modules/native-ui"
 import { useEnrollment } from "../src/contexts/EnrollmentContext"
-import { getAppAttestCircuitManifest, getAppAttestVkBase64 } from "@/backend/appAttest/appAttestCircuit"
+import {
+  getAppAttestCircuitManifest,
+  getAppAttestVkBase64,
+} from "@/backend/appAttest/appAttestCircuit"
 import { signTagRegistration } from "../src/utils/tagAuth"
 import { ENS_GATEWAY_URL } from "../src/config"
 
@@ -99,14 +102,10 @@ export default function OnboardingScreen() {
 
         const l2Address = obsidionAccount?.getAddress().toString() ?? ""
 
-        const { signature, grumpkinPublicKey } = await signTagRegistration(
-          secretKey,
-          tag,
-          l2Address,
-        )
+        const { signature, taggingPubKey } = await signTagRegistration(secretKey, tag, l2Address)
 
         const tagService = new TagService(ENS_GATEWAY_URL)
-        await tagService.registerTag(tag, l2Address, grumpkinPublicKey, rollupAddress ?? "", signature)
+        await tagService.registerTag(tag, l2Address, taggingPubKey, rollupAddress ?? "", signature)
 
         // Success — dismiss onboarding
         handleMaybeLater()

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
-import { StyleSheet } from "react-native"
+import { View, StyleSheet } from "react-native"
 import { useNavigation } from "expo-router"
 import {
   useAccountContext,
@@ -8,14 +8,21 @@ import {
   TokenTransaction,
   FaucetTransaction,
 } from "@obsidion/front-core"
-import { NativeActivityView } from "../../modules/native-ui"
+import { NativeActivityView, NativeWalletHistoryView } from "../../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
 import {
   asyncStorageAdapter,
   DepositStore,
   type DepositRecord,
+  groupDeposits,
+  findGroupForDeposit,
 } from "../../src/backend"
-import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
+import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
+import { WALLETS } from "../../src/wallet/wallets"
+import {
+  depositRecordToTransaction,
+  truncateAddress,
+} from "../../src/utils/deposit/depositFlowHelpers"
 
 interface NativeTransaction {
   id: string
@@ -106,7 +113,7 @@ export default function ActivityTab() {
   const { obsidionAccount } = useAccountContext()
   const { transactions } = useTransactions(obsidionAccount)
   const navigation = useNavigation()
-  const { onWalletHistoryOpen } = useBottomSheet()
+  const walletConnect = useWalletConnect()
 
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
 
@@ -146,6 +153,45 @@ export default function ActivityTab() {
     [transactions, visibleDeposits],
   )
 
+  // ── WalletHistory overlay ─────────────────────────────────────────────
+  // When the user taps a deposit row, we show the WalletHistory overlay
+  // directly on this tab. No tab switching — Back just closes the overlay
+  // and the user is still on Activity.
+
+  const [viewingDepositAddress, setViewingDepositAddress] = useState<string | null>(null)
+
+  const walletHistoryProps = useMemo(() => {
+    if (!viewingDepositAddress) return null
+
+    const lookupKey = viewingDepositAddress.toLowerCase()
+    const record = deposits.find(
+      (r) =>
+        r.depositAddress.toLowerCase() === lookupKey &&
+        r.phase !== "awaiting_funds",
+    )
+    if (!record) return null
+
+    const visibleRecords = deposits.filter((r) => r.phase !== "awaiting_funds")
+    const groups = groupDeposits(visibleRecords)
+    const group = findGroupForDeposit(groups, record.depositAddress)
+    const members = group ? [...group.deposits].reverse() : [record]
+
+    return {
+      walletName:
+        group?.walletName ?? record.walletName ?? walletConnect.connectedWalletName ?? "Wallet",
+      walletAddress: group?.walletAddress
+        ? truncateAddress(group.walletAddress)
+        : record.walletAddress
+          ? truncateAddress(record.walletAddress)
+          : truncateAddress(walletConnect.connectedAddress ?? ""),
+      walletImageUrl:
+        group?.walletImageUrl ??
+        record.walletImageUrl ??
+        WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
+      transactions: members.map(depositRecordToTransaction),
+    }
+  }, [viewingDepositAddress, deposits, walletConnect.connectedWalletName, walletConnect.connectedAddress, walletConnect.connectedWalletId])
+
   const handleBack = useCallback(() => {
     navigation.navigate("index" as never)
   }, [navigation])
@@ -153,26 +199,42 @@ export default function ActivityTab() {
   const handleTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
-      // Only deposit rows have an address-shaped id matching a DepositRecord;
-      // L2 transactions are tx hashes / queue ids and are not tappable yet.
       const isDeposit = deposits.some(
         (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
       )
       if (!isDeposit) return
-      navigation.navigate("index" as never)
-      // Defer the modal open until after the tab-switch animation so the
-      // WalletHistory overlay appears on top of the home tab content.
-      requestAnimationFrame(() => onWalletHistoryOpen(id))
+      setViewingDepositAddress(id)
     },
-    [deposits, navigation, onWalletHistoryOpen],
+    [deposits],
   )
 
+  const handleWalletHistoryBack = useCallback(() => {
+    setViewingDepositAddress(null)
+  }, [])
+
+  const showWalletHistory = viewingDepositAddress !== null && walletHistoryProps !== null
+
   return (
-    <NativeActivityView
-      style={StyleSheet.absoluteFill}
-      transactions={nativeTransactions}
-      onBack={handleBack}
-      onTransactionTap={handleTransactionTap}
-    />
+    <View style={{ flex: 1 }}>
+      <NativeActivityView
+        style={StyleSheet.absoluteFill}
+        transactions={nativeTransactions}
+        onBack={handleBack}
+        onTransactionTap={handleTransactionTap}
+      />
+
+      <NativeWalletHistoryView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={showWalletHistory ? "auto" : "none"}
+        visible={showWalletHistory}
+        walletName={walletHistoryProps?.walletName ?? ""}
+        walletAddress={walletHistoryProps?.walletAddress ?? ""}
+        walletImageUrl={walletHistoryProps?.walletImageUrl}
+        transactions={walletHistoryProps?.transactions ?? []}
+        onDepositAgainTap={handleWalletHistoryBack}
+        onWithdrawTap={() => {}}
+        onBack={handleWalletHistoryBack}
+      />
+    </View>
   )
 }
