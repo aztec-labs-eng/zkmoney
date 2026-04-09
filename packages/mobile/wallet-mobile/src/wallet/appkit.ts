@@ -1,6 +1,7 @@
 import "@walletconnect/react-native-compat"
 
 import AsyncStorage from "@react-native-async-storage/async-storage"
+// @ts-ignore — internal subpath, no published types
 import { CoinbaseConnector } from "@reown/appkit-coinbase-react-native"
 import { EthersAdapter } from "@reown/appkit-ethers-react-native"
 import { createAppKit, type Storage } from "@reown/appkit-react-native"
@@ -8,11 +9,6 @@ import { mainnet } from "viem/chains"
 
 import { coinbaseWalletSdkStorage } from "./coinbaseWalletSdkStorage"
 import { APP_METADATA, TARGET_CHAIN, WALLETCONNECT_PROJECT_ID } from "./config"
-
-console.log(
-  "[AppKit] Project ID:",
-  WALLETCONNECT_PROJECT_ID ? `${WALLETCONNECT_PROJECT_ID.slice(0, 8)}...` : "EMPTY!",
-)
 
 // ─── Reown AppKit 2.0.2 namespace patch ──────────────────────────────────────
 // AppKit 2.0.2 only sends `optionalNamespaces` to the wallet via
@@ -41,14 +37,11 @@ console.log(
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore — internal subpath, no published types
 import { WalletConnectConnector } from "@reown/appkit-react-native/lib/module/connectors/WalletConnectConnector"
+// @ts-ignore — internal subpath, no published types
 import { WcController } from "@reown/appkit-core-react-native"
 
 const REQUIRED_CHAINS = [`eip155:${mainnet.id}`, `eip155:${TARGET_CHAIN.id}`]
-const REQUIRED_METHODS = [
-  "eth_sendTransaction",
-  "personal_sign",
-  "eth_signTypedData_v4",
-]
+const REQUIRED_METHODS = ["eth_sendTransaction", "personal_sign", "eth_signTypedData_v4"]
 const REQUIRED_EVENTS = ["accountsChanged", "chainChanged"]
 
 const originalConnect = (WalletConnectConnector as any).prototype.connect
