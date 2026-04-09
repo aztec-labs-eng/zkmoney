@@ -14,6 +14,7 @@ export interface TagResolution {
   taggingPublicKey: string
   spendingPublicKey?: string
   viewingKeyNodeXpriv?: string
+  refundBasePublicKey?: string
 }
 
 /** Returned when looking up a tag's status (without rollup context). */
@@ -67,6 +68,7 @@ export interface IUserStore {
     opts?: {
       spendingPublicKey?: string
       viewingKeyNodeXpriv?: string
+      refundBasePublicKey?: string
     },
   ): Promise<void>
 

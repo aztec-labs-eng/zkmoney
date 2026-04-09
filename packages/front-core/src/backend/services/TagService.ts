@@ -30,6 +30,7 @@ export class TagService {
     stealthKeys?: {
       spendingPublicKey: string
       viewingKeyNodeXpriv: string
+      refundBasePublicKey: string
       stealthSignature: string
     },
   ): Promise<{ tag: string }> {

@@ -29,6 +29,7 @@ export interface ValidateStealthKeysInput {
   l2Address: string
   spendingPublicKey: string
   viewingKeyNodeXpriv: string
+  refundBasePublicKey: string | undefined
   stealthSignature: string | undefined
 }
 
@@ -58,8 +59,14 @@ export class StealthAddressService {
     input: ValidateStealthKeysInput,
     isTestMode: boolean,
   ): StealthKeysValidationResult {
-    const { normalizedTag, l2Address, spendingPublicKey, viewingKeyNodeXpriv, stealthSignature } =
-      input
+    const {
+      normalizedTag,
+      l2Address,
+      spendingPublicKey,
+      viewingKeyNodeXpriv,
+      refundBasePublicKey,
+      stealthSignature,
+    } = input
 
     if (!stealthSignature) {
       return {
@@ -80,6 +87,7 @@ export class StealthAddressService {
         spendingPublicKey,
         l2Address,
         viewingKeyNodeXpriv,
+        refundBasePublicKey,
       )
       const sigResult = verifyRegistrationSignature(
         stealthSignature,
@@ -115,6 +123,7 @@ export class StealthAddressService {
     l2Address: `0x${string}`,
     username: string,
     viewingKeyNodeXpriv: string,
+    refundBasePublicKey: `0x${string}`,
   ): GeneratedStealthAddress {
     const nonce = StealthAddressStore.nextNonce(username)
 
@@ -131,12 +140,9 @@ export class StealthAddressService {
       viewingKeyNode,
     )
 
-    // Derive per-user refund address from the same viewing key node
-    const refundAddress = generateDeterministicRefundAddress(
-      viewingKeyNode,
-      nonce,
-      this.config.l1ChainId,
-    )
+    // Derive per-deposit refund address via scalar indexing (base_pubkey * (nonce + 2))
+    // Only the user (who holds the base private key) can spend from these addresses
+    const refundAddress = generateDeterministicRefundAddress(refundBasePublicKey, nonce)
 
     // Compute CREATE2 salt and address
     const salt = computeSalt(stealthParams.recipientHash, refundAddress, this.config.tokenAddress)

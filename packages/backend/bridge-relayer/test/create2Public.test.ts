@@ -33,6 +33,7 @@ import {
   initializePortal,
   mintTestTokens,
   deriveStealthKeys,
+  deriveRefundBaseKeys,
   extractViewingKeyNode,
   generateStealthDeposit,
   generateDeterministicRefundAddress,
@@ -295,6 +296,7 @@ describe("E2E: CREATE2 stealth public claim flow", () => {
     console.log("=".repeat(60))
 
     aliceStealthKeys = deriveStealthKeys(aliceSecret.toBigInt())
+    const aliceRefundBase = deriveRefundBaseKeys(aliceSecret.toBigInt())
     const viewingKeyNode = extractViewingKeyNode(aliceStealthKeys.viewingPrivateKey)
 
     // Derive Alice's L2 Aztec address
@@ -341,7 +343,7 @@ describe("E2E: CREATE2 stealth public claim flow", () => {
     sharedSecret = stealthDeposit.sharedSecret.toString() as `0x${string}`
     stealthTag = stealthDeposit.stealthTag
 
-    refundAddress = generateDeterministicRefundAddress(viewingKeyNode, NONCE, L1_CHAIN_ID)
+    refundAddress = generateDeterministicRefundAddress(aliceRefundBase.refundBasePublicKey, NONCE)
 
     salt = computeSalt(recipientHash, refundAddress, l1TokenAddress)
 

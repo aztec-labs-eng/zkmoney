@@ -60,7 +60,8 @@ export class PgUserStore implements IUserStore {
          lb.rollup_id,
          u.tagging_public_key,
          u.spending_public_key,
-         u.viewing_key_node_xpriv
+         u.viewing_key_node_xpriv,
+         u.refund_base_public_key
        FROM name_bindings nb
        JOIN users u ON u.id = nb.user_id
        JOIN l2_bindings lb ON lb.user_id = u.id AND lb.rollup_id = $2 AND lb.is_active = true
@@ -77,6 +78,7 @@ export class PgUserStore implements IUserStore {
       taggingPublicKey: row.tagging_public_key,
       spendingPublicKey: row.spending_public_key ?? undefined,
       viewingKeyNodeXpriv: row.viewing_key_node_xpriv ?? undefined,
+      refundBasePublicKey: row.refund_base_public_key ?? undefined,
     }
   }
 
@@ -159,6 +161,7 @@ export class PgUserStore implements IUserStore {
     opts?: {
       spendingPublicKey?: string
       viewingKeyNodeXpriv?: string
+      refundBasePublicKey?: string
     },
   ): Promise<void> {
     const client = await this.pool.connect()
@@ -185,13 +188,14 @@ export class PgUserStore implements IUserStore {
 
       // Insert user
       const insertUser = await client.query(
-        `INSERT INTO users (tagging_public_key, spending_public_key, viewing_key_node_xpriv)
-         VALUES ($1, $2, $3)
+        `INSERT INTO users (tagging_public_key, spending_public_key, viewing_key_node_xpriv, refund_base_public_key)
+         VALUES ($1, $2, $3, $4)
          RETURNING id`,
         [
           taggingPublicKey,
           opts?.spendingPublicKey ?? null,
           opts?.viewingKeyNodeXpriv ?? null,
+          opts?.refundBasePublicKey ?? null,
         ],
       )
       const userId = insertUser.rows[0].id

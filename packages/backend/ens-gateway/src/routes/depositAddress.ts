@@ -45,7 +45,11 @@ export function createDepositAddressRouter(
           : "NOT FOUND",
       )
 
-      if (!resolution?.spendingPublicKey || !resolution?.viewingKeyNodeXpriv) {
+      if (
+        !resolution?.spendingPublicKey ||
+        !resolution?.viewingKeyNodeXpriv ||
+        !resolution?.refundBasePublicKey
+      ) {
         console.log(
           `[deposit-address] User "${tag}" missing stealth keys — not registered for L1 deposits`,
         )
@@ -58,6 +62,7 @@ export function createDepositAddressRouter(
         resolution.l2Address as `0x${string}`,
         tag,
         resolution.viewingKeyNodeXpriv,
+        resolution.refundBasePublicKey as `0x${string}`,
       )
       res.json({ depositAddress: stealth.depositAddress })
     } catch (err) {

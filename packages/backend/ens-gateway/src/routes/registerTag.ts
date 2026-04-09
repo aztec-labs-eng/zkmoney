@@ -42,7 +42,7 @@ export function createRegisterTagRouter(
       const {
         tag, l2Address, taggingPublicKey, rollupId, signature,
         attestAssertion, keyId,
-        spendingPublicKey, viewingKeyNodeXpriv, stealthSignature,
+        spendingPublicKey, viewingKeyNodeXpriv, refundBasePublicKey, stealthSignature,
       } = req.body as Partial<{
         tag: string
         l2Address: string
@@ -53,6 +53,7 @@ export function createRegisterTagRouter(
         keyId: string
         spendingPublicKey: string
         viewingKeyNodeXpriv: string
+        refundBasePublicKey: string
         stealthSignature: string
       }>
 
@@ -160,6 +161,7 @@ export function createRegisterTagRouter(
             l2Address,
             spendingPublicKey,
             viewingKeyNodeXpriv,
+            refundBasePublicKey,
             stealthSignature,
           },
           config.IS_TEST_MODE,
@@ -176,6 +178,7 @@ export function createRegisterTagRouter(
         await userStore.register(normalizedTag, taggingPublicKey, l2Address, rollupId, {
           spendingPublicKey: spendingPublicKey || undefined,
           viewingKeyNodeXpriv: viewingKeyNodeXpriv || undefined,
+          refundBasePublicKey: refundBasePublicKey || undefined,
         })
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err)

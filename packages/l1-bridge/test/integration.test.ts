@@ -36,6 +36,12 @@ import {
   computeSalt,
   computeDepositAddress,
   loadStealthDepositBytecode,
+  deriveRefundBaseKeys,
+  generateDeterministicRefundAddress,
+  deriveRefundPrivateKey,
+  generateStealthDeposit,
+  deriveStealthKeys,
+  extractViewingKeyNode,
   StealthDepositFactoryAbi,
   StealthDepositAbi,
 } from "../src/index.js"
@@ -50,7 +56,7 @@ const FUNDER_PRIVATE_KEY =
   "0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d" as const
 
 // Test configuration
-const L1_RPC_URL = "http://localhost:8545"
+const L1_RPC_URL = "http://127.0.0.1:8545"
 const L1_CHAIN_ID = 31337n
 
 // Deposit amount (100 tokens with 18 decimals)
@@ -493,5 +499,284 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
 
     // Second deploy with same params should revert
     await expect(deployViaFactory(recipientHash)).rejects.toThrow()
+  })
+
+  // ── E2E: Stealth refund recovery using scalar-indexed keys ──────────────
+
+  it("should recover stuck ERC20 tokens using stealth-derived refund key", async () => {
+    if (!infraAvailable) return
+
+    // 1. User derives stealth keys + refund base keys from their secret
+    const userSecret = 0xdeadbeefcafebabedeadbeefcafebabedeadbeefcafebabedeadbeefcafebaben
+    const stealthKeys = deriveStealthKeys(userSecret)
+    const refundBaseKeys = deriveRefundBaseKeys(userSecret)
+    const viewingKeyNode = extractViewingKeyNode(stealthKeys.viewingPrivateKey)
+
+    const nonce = 30n
+
+    // 2. Generate stealth deposit (as the gateway would)
+    const stealthDeposit = generateStealthDeposit(
+      stealthKeys.spendingPublicKey,
+      MOCK_RECIPIENT,
+      nonce,
+      portalAddress,
+      L1_CHAIN_ID,
+      viewingKeyNode,
+    )
+
+    // 3. Gateway computes refund address from base public key (cannot derive private key)
+    const stealthRefundAddress = generateDeterministicRefundAddress(
+      refundBaseKeys.refundBasePublicKey,
+      nonce,
+    )
+
+    // 4. Compute CREATE2 deposit address using stealth refund address
+    const salt = computeSalt(stealthDeposit.recipientHash, stealthRefundAddress, tokenAddress)
+    const depositAddr = computeDepositAddress(
+      factoryAddress,
+      salt,
+      stealthDeposit.recipientHash,
+      stealthRefundAddress,
+      tokenAddress,
+      portalAddress,
+      stealthDepositBytecode,
+    )
+
+    // 5. Deploy the stealth deposit contract (no tokens — empty deploy)
+    const deployHash = await relayerWallet.writeContract({
+      address: factoryAddress,
+      abi: StealthDepositFactoryAbi,
+      functionName: "deploy",
+      args: [salt, stealthDeposit.recipientHash, stealthRefundAddress, tokenAddress, portalAddress],
+      account: relayerWallet.account!,
+      chain: foundry,
+    })
+    await publicClient.waitForTransactionReceipt({ hash: deployHash })
+
+    // Verify the on-chain refundAddress matches
+    const onChainRefund = await publicClient.readContract({
+      address: depositAddr,
+      abi: StealthDepositAbi,
+      functionName: "refundAddress",
+    })
+    expect((onChainRefund as string).toLowerCase()).toBe(stealthRefundAddress.toLowerCase())
+
+    // 6. Simulate stuck tokens: send wrong tokens to the deployed contract
+    const stuckAmount = 25n * 10n ** 18n
+    await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, stuckAmount)
+
+    // 7. User derives the refund private key (only they can do this)
+    const refundPrivKey = deriveRefundPrivateKey(refundBaseKeys.refundBasePrivateKey, nonce)
+    const refundPrivKeyHex = `0x${refundPrivKey.toString(16).padStart(64, "0")}` as `0x${string}`
+
+    // 8. Create a wallet from the refund private key and call recover()
+    const refundAccount = privateKeyToAccount(refundPrivKeyHex)
+    expect(refundAccount.address.toLowerCase()).toBe(stealthRefundAddress.toLowerCase())
+
+    // Fund the refund address with ETH for gas
+    const fundGasHash = await relayerWallet.sendTransaction({
+      account: relayerWallet.account!,
+      chain: foundry,
+      to: refundAccount.address,
+      value: parseEther("0.1"),
+    })
+    await publicClient.waitForTransactionReceipt({ hash: fundGasHash })
+
+    // 9. Call recover() from the stealth refund address
+    const refundWallet = createWalletClient({
+      account: refundAccount,
+      chain: foundry,
+      transport: http(L1_RPC_URL),
+    })
+
+    const recoverHash = await refundWallet.writeContract({
+      address: depositAddr,
+      abi: StealthDepositAbi,
+      functionName: "recover",
+      args: [tokenAddress, stuckAmount],
+      account: refundAccount,
+      chain: foundry,
+    })
+    await publicClient.waitForTransactionReceipt({ hash: recoverHash })
+
+    // 10. Verify: contract is empty, refund address has the tokens
+    const contractBalance = await publicClient.readContract({
+      address: tokenAddress,
+      abi: erc20BalanceOfAbi,
+      functionName: "balanceOf",
+      args: [depositAddr],
+    })
+    expect(contractBalance).toBe(0n)
+
+    const refundBalance = await publicClient.readContract({
+      address: tokenAddress,
+      abi: erc20BalanceOfAbi,
+      functionName: "balanceOf",
+      args: [refundAccount.address],
+    })
+    expect(refundBalance).toBe(stuckAmount)
+  })
+
+  it("should recover stuck ETH using stealth-derived refund key", async () => {
+    if (!infraAvailable) return
+
+    const userSecret = 0xdeadbeefcafebabedeadbeefcafebabedeadbeefcafebabedeadbeefcafebaben
+    const stealthKeys = deriveStealthKeys(userSecret)
+    const refundBaseKeys = deriveRefundBaseKeys(userSecret)
+    const viewingKeyNode = extractViewingKeyNode(stealthKeys.viewingPrivateKey)
+
+    const nonce = 31n
+
+    const stealthDeposit = generateStealthDeposit(
+      stealthKeys.spendingPublicKey,
+      MOCK_RECIPIENT,
+      nonce,
+      portalAddress,
+      L1_CHAIN_ID,
+      viewingKeyNode,
+    )
+
+    const stealthRefundAddress = generateDeterministicRefundAddress(
+      refundBaseKeys.refundBasePublicKey,
+      nonce,
+    )
+
+    const salt = computeSalt(stealthDeposit.recipientHash, stealthRefundAddress, tokenAddress)
+    const depositAddr = computeDepositAddress(
+      factoryAddress,
+      salt,
+      stealthDeposit.recipientHash,
+      stealthRefundAddress,
+      tokenAddress,
+      portalAddress,
+      stealthDepositBytecode,
+    )
+
+    // Deploy
+    const deployHash = await relayerWallet.writeContract({
+      address: factoryAddress,
+      abi: StealthDepositFactoryAbi,
+      functionName: "deploy",
+      args: [salt, stealthDeposit.recipientHash, stealthRefundAddress, tokenAddress, portalAddress],
+      account: relayerWallet.account!,
+      chain: foundry,
+    })
+    await publicClient.waitForTransactionReceipt({ hash: deployHash })
+
+    // Force-send ETH via selfdestruct initcode
+    const sendETHAmount = parseEther("0.5")
+    const initcode = ("0x73" + depositAddr.slice(2).toLowerCase() + "ff") as `0x${string}`
+    const forceHash = await relayerWallet.sendTransaction({
+      account: relayerWallet.account!,
+      chain: foundry,
+      data: initcode,
+      value: sendETHAmount,
+    })
+    await publicClient.waitForTransactionReceipt({ hash: forceHash })
+
+    // Derive refund private key and create wallet
+    const refundPrivKey = deriveRefundPrivateKey(refundBaseKeys.refundBasePrivateKey, nonce)
+    const refundPrivKeyHex = `0x${refundPrivKey.toString(16).padStart(64, "0")}` as `0x${string}`
+    const refundAccount = privateKeyToAccount(refundPrivKeyHex)
+
+    // Fund refund address with ETH for gas
+    const fundGasHash = await relayerWallet.sendTransaction({
+      account: relayerWallet.account!,
+      chain: foundry,
+      to: refundAccount.address,
+      value: parseEther("0.1"),
+    })
+    await publicClient.waitForTransactionReceipt({ hash: fundGasHash })
+
+    const refundWallet = createWalletClient({
+      account: refundAccount,
+      chain: foundry,
+      transport: http(L1_RPC_URL),
+    })
+
+    // Record balance before
+    const ethBefore = await publicClient.getBalance({ address: refundAccount.address })
+
+    // Recover ETH
+    const recoverHash = await refundWallet.writeContract({
+      address: depositAddr,
+      abi: StealthDepositAbi,
+      functionName: "recoverETH",
+      args: [],
+      account: refundAccount,
+      chain: foundry,
+    })
+    const recoverReceipt = await publicClient.waitForTransactionReceipt({ hash: recoverHash })
+
+    // Contract should be empty
+    const ethAfter = await publicClient.getBalance({ address: depositAddr })
+    expect(ethAfter).toBe(0n)
+
+    // Refund address should have received ETH (minus gas)
+    const gasCost = recoverReceipt.gasUsed * recoverReceipt.effectiveGasPrice
+    const refundEthAfter = await publicClient.getBalance({ address: refundAccount.address })
+    expect(refundEthAfter).toBe(ethBefore + sendETHAmount - gasCost)
+  })
+
+  it("should reject recover() from relayer (non-refund address) on stealth deposit", async () => {
+    if (!infraAvailable) return
+
+    const userSecret = 0xdeadbeefcafebabedeadbeefcafebabedeadbeefcafebabedeadbeefcafebaben
+    const refundBaseKeys = deriveRefundBaseKeys(userSecret)
+    const stealthKeys = deriveStealthKeys(userSecret)
+    const viewingKeyNode = extractViewingKeyNode(stealthKeys.viewingPrivateKey)
+
+    const nonce = 32n
+
+    const stealthDeposit = generateStealthDeposit(
+      stealthKeys.spendingPublicKey,
+      MOCK_RECIPIENT,
+      nonce,
+      portalAddress,
+      L1_CHAIN_ID,
+      viewingKeyNode,
+    )
+
+    const stealthRefundAddress = generateDeterministicRefundAddress(
+      refundBaseKeys.refundBasePublicKey,
+      nonce,
+    )
+
+    const salt = computeSalt(stealthDeposit.recipientHash, stealthRefundAddress, tokenAddress)
+    const depositAddr = computeDepositAddress(
+      factoryAddress,
+      salt,
+      stealthDeposit.recipientHash,
+      stealthRefundAddress,
+      tokenAddress,
+      portalAddress,
+      stealthDepositBytecode,
+    )
+
+    // Deploy
+    const deployHash = await relayerWallet.writeContract({
+      address: factoryAddress,
+      abi: StealthDepositFactoryAbi,
+      functionName: "deploy",
+      args: [salt, stealthDeposit.recipientHash, stealthRefundAddress, tokenAddress, portalAddress],
+      account: relayerWallet.account!,
+      chain: foundry,
+    })
+    await publicClient.waitForTransactionReceipt({ hash: deployHash })
+
+    // Send stuck tokens
+    await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, 10n * 10n ** 18n)
+
+    // Relayer (not the refund address) tries to recover — should revert
+    await expect(
+      relayerWallet.writeContract({
+        address: depositAddr,
+        abi: StealthDepositAbi,
+        functionName: "recover",
+        args: [tokenAddress, 10n * 10n ** 18n],
+        account: relayerWallet.account!,
+        chain: foundry,
+      }),
+    ).rejects.toThrow()
   })
 })

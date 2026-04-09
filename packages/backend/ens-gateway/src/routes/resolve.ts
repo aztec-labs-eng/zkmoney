@@ -59,7 +59,12 @@ export function createResolveRouter(
 
       // Look up user on this rollup
       const resolution = await userStore.resolveTag(username, rollupId)
-      if (!resolution || !resolution.spendingPublicKey || !resolution.viewingKeyNodeXpriv) {
+      if (
+        !resolution ||
+        !resolution.spendingPublicKey ||
+        !resolution.viewingKeyNodeXpriv ||
+        !resolution.refundBasePublicKey
+      ) {
         res.status(404).json({ error: `User "${username}" not found` })
         return
       }
@@ -70,6 +75,7 @@ export function createResolveRouter(
         resolution.l2Address as `0x${string}`,
         username,
         resolution.viewingKeyNodeXpriv,
+        resolution.refundBasePublicKey as `0x${string}`,
       )
 
       // Compute expiry using the L1 chain's block timestamp so it stays in sync
