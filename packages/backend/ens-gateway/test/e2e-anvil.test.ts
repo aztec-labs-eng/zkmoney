@@ -320,7 +320,7 @@ describe("Full stealth deposit + sweep on Anvil", () => {
       pending.find((r) => r.depositAddress === getAddress(depositAddress as string)) ??
       pending[pending.length - 1]
 
-    const depositAmount = 1000n * 10n ** 18n
+    const depositAmount = 1000n * 10n ** 6n
 
     // Mint tokens directly to the CREATE2 address (simulating user transfer)
     const mintHash = await walletClient.writeContract({
@@ -413,7 +413,7 @@ describe("Full stealth deposit + sweep on Anvil", () => {
     const pending = StealthAddressStore.getPendingAddresses().filter((r) => r.username === "carol")
     expect(pending.length).toBe(2)
 
-    const amount = 500n * 10n ** 18n
+    const amount = 500n * 10n ** 6n
 
     // Fund and sweep both
     for (const record of pending) {
@@ -568,7 +568,7 @@ describe("SweepPoller balance detection (on-chain)", () => {
       address: tokenAddress,
       abi: MockERC20.abi,
       functionName: "mint",
-      args: [record.depositAddress, 100n * 10n ** 18n],
+      args: [record.depositAddress, 100n * 10n ** 6n],
       chain: foundry,
       account: ANVIL_ACCOUNT,
     })
@@ -581,6 +581,6 @@ describe("SweepPoller balance detection (on-chain)", () => {
       functionName: "balanceOf",
       args: [record.depositAddress],
     })
-    expect(balanceAfter).toBe(100n * 10n ** 18n)
+    expect(balanceAfter).toBe(100n * 10n ** 6n)
   })
 })

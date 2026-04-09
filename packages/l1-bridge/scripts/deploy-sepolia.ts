@@ -17,7 +17,7 @@
  */
 
 import dotenv from "dotenv"
-import { createPublicClient, createWalletClient, http, formatEther, type Address } from "viem"
+import { createPublicClient, createWalletClient, http, formatEther, formatUnits, type Address } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { sepolia } from "viem/chains"
 import { writeFileSync, existsSync } from "fs"
@@ -26,7 +26,7 @@ import { fileURLToPath } from "url"
 
 dotenv.config()
 
-import { deployBridgeContracts, mintTestTokens } from "../src/deploy.js"
+import { deployBridgeContracts, mintTestTokens, MOCK_TOKEN_DECIMALS } from "../src/deploy.js"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -108,7 +108,7 @@ async function main() {
     "BridgePolicy.sol/BridgePolicy.json",
     "ObsidionTokenPortal.sol/ObsidionTokenPortal.json",
     "StealthDepositFactory.sol/StealthDepositFactory.json",
-    "BridgePolicy.t.sol/MockERC20.json",
+    "StealthDeposit.t.sol/MockERC20.json",
   ]
 
   for (const artifact of requiredArtifacts) {
@@ -145,7 +145,7 @@ async function main() {
   if (process.env.MINT_TOKENS === "true") {
     header("Phase 5: Mint Test Tokens")
 
-    const mintAmount = BigInt(process.env.MINT_AMOUNT ?? "1000000000000000000000") // default 1000e18
+    const mintAmount = BigInt(process.env.MINT_AMOUNT ?? "1000000000") // default 1000e6
     await mintTestTokens(
       walletClient as unknown as Parameters<typeof mintTestTokens>[0],
       publicClient as unknown as Parameters<typeof mintTestTokens>[1],
@@ -153,7 +153,7 @@ async function main() {
       account.address,
       mintAmount,
     )
-    console.log(`  Minted ${formatEther(mintAmount)} tokens to ${account.address}`)
+    console.log(`  Minted ${formatUnits(mintAmount, MOCK_TOKEN_DECIMALS)} tokens to ${account.address}`)
   }
 
   // ── Phase 6: Write output ─────────────────────────────────────────────────

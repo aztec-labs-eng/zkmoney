@@ -64,5 +64,6 @@ export {
   initializePortal,
   mintTestTokens,
   loadArtifact,
+  MOCK_TOKEN_DECIMALS,
   type DeploymentResult,
 } from "./deploy.js"

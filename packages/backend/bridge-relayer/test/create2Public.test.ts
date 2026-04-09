@@ -65,7 +65,7 @@ const L1_RPC_URL = "http://localhost:8545"
 const AZTEC_NODE_URL = "http://localhost:8080"
 const L1_CHAIN_ID = 31337n
 
-const DEPOSIT_AMOUNT = 100n * 10n ** 18n
+const DEPOSIT_AMOUNT = 100n * 10n ** 6n
 const NONCE = 0n
 
 // -- Helpers -----------------------------------------------------------------
@@ -261,7 +261,7 @@ describe("E2E: CREATE2 stealth public claim flow", () => {
       undefined,
       "BridgeTestToken",
       "BTT",
-      18n,
+      6n,
       {
         from: adminAccount.getAddress(),
         fee: { paymentMethod: sponsoredFeePaymentMethod },
@@ -396,7 +396,7 @@ describe("E2E: CREATE2 stealth public claim flow", () => {
       args: [depositAddress, DEPOSIT_AMOUNT],
     })
     await publicClient.waitForTransactionReceipt({ hash: transferHash })
-    console.log(`   Transferred ${DEPOSIT_AMOUNT / 10n ** 18n} tokens to deposit address`)
+    console.log(`   Transferred ${DEPOSIT_AMOUNT / 10n ** 6n} tokens to deposit address`)
 
     // Step b: Register bridge contracts on PXE
     await bridgeService.registerBridgeContracts()

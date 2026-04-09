@@ -59,8 +59,8 @@ const FUNDER_PRIVATE_KEY =
 const L1_RPC_URL = "http://127.0.0.1:8545"
 const L1_CHAIN_ID = 31337n
 
-// Deposit amount (100 tokens with 18 decimals)
-const DEPOSIT_AMOUNT = 100n * 10n ** 18n
+// Deposit amount (100 tokens with 6 decimals)
+const DEPOSIT_AMOUNT = 100n * 10n ** 6n
 
 // Mock recipient (Aztec-style bytes32)
 const MOCK_RECIPIENT = ("0x" + "ab".repeat(32)) as `0x${string}`
@@ -334,7 +334,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     await deployViaFactory(recipientHash)
 
     // Simulate stuck tokens: mint tokens directly to the deployed contract
-    const stuckAmount = 50n * 10n ** 18n
+    const stuckAmount = 50n * 10n ** 6n
     await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, stuckAmount)
 
     // Verify tokens are stuck
@@ -392,7 +392,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
 
     // Deploy and send some tokens
     await deployViaFactory(recipientHash)
-    await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, 10n * 10n ** 18n)
+    await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, 10n * 10n ** 6n)
 
     // Try to recover from a different account (relayer, not refundAddress)
     await expect(
@@ -400,7 +400,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
         address: depositAddr,
         abi: StealthDepositAbi,
         functionName: "recover",
-        args: [tokenAddress, 10n * 10n ** 18n],
+        args: [tokenAddress, 10n * 10n ** 6n],
         account: relayerWallet.account!,
         chain: foundry,
       }),
@@ -562,7 +562,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     expect((onChainRefund as string).toLowerCase()).toBe(stealthRefundAddress.toLowerCase())
 
     // 6. Simulate stuck tokens: send wrong tokens to the deployed contract
-    const stuckAmount = 25n * 10n ** 18n
+    const stuckAmount = 25n * 10n ** 6n
     await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, stuckAmount)
 
     // 7. User derives the refund private key (only they can do this)
@@ -765,7 +765,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     await publicClient.waitForTransactionReceipt({ hash: deployHash })
 
     // Send stuck tokens
-    await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, 10n * 10n ** 18n)
+    await mintTestTokens(funderWallet, publicClient, tokenAddress, depositAddr, 10n * 10n ** 6n)
 
     // Relayer (not the refund address) tries to recover — should revert
     await expect(
@@ -773,7 +773,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
         address: depositAddr,
         abi: StealthDepositAbi,
         functionName: "recover",
-        args: [tokenAddress, 10n * 10n ** 18n],
+        args: [tokenAddress, 10n * 10n ** 6n],
         account: relayerWallet.account!,
         chain: foundry,
       }),
