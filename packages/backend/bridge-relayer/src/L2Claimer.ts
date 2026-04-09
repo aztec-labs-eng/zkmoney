@@ -8,7 +8,7 @@
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxReceipt } from "@aztec/stdlib/tx"
-import { GasSettings } from "@aztec/stdlib/gas"
+import { GasSettings, GasFees } from "@aztec/stdlib/gas"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 
 import {
@@ -25,6 +25,28 @@ import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { sendEmptyTxs } from "@obsidion/sdk"
 import type { BaseAccount } from "@aztec/aztec.js/account"
+
+/** Maximum number of send attempts with fee escalation before giving up. */
+const MAX_CLAIM_ATTEMPTS = 3
+
+/** Per-attempt timeout for the claim_private send (5 minutes). */
+const PER_ATTEMPT_TIMEOUT_MS = 5 * 60 * 1000
+
+/** Minimum fee per gas — ensures we never submit with fee=0. */
+const MIN_FEE_FLOOR = 1n
+
+/**
+ * Wrap a promise with a hard timeout that rejects with a labeled error.
+ */
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
+  })
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer)
+  }) as Promise<T>
+}
 
 /**
  * Configuration for L2Claimer
@@ -178,7 +200,11 @@ export class L2Claimer {
   }
 
   /**
-   * Claim bridged tokens to private balance via stealth claim
+   * Claim bridged tokens to private balance via stealth claim.
+   *
+   * Retries up to MAX_CLAIM_ATTEMPTS times with exponential fee escalation
+   * on nullifier conflicts (mempool already has a competing tx) or timeouts
+   * (tx submitted but not included within PER_ATTEMPT_TIMEOUT_MS).
    */
   async claimPrivate(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
     this.logger.info(`Claiming ${params.amount} tokens to private balance`)
@@ -191,16 +217,6 @@ export class L2Claimer {
     const bridge = await this.getBridgeContract()
     this.logger.info(`  Bridge contract: ${bridge.address.toString()}`)
     this.logger.info(`  Admin account: ${this.adminAccount.getAddress().toString()}`)
-
-    // Fetch current min fees from the node so we don't get rejected with
-    // "Insufficient fee per gas" when the node bumps its minimum base fee.
-    const minFees = await this.wallet.node.getCurrentMinFees()
-    const gasSettings = GasSettings.default({ maxFeesPerGas: minFees })
-
-    const sendOptions = {
-      from: this.adminAccount.getAddress(),
-      fee: feePaymentMethod ? { paymentMethod: feePaymentMethod, gasSettings } : { gasSettings },
-    }
 
     // Convert secp256k1-derived values to BN254 field elements using fromBufferReduce
     // (these 256-bit values may exceed the BN254 field modulus)
@@ -219,24 +235,67 @@ export class L2Claimer {
     this.logger.info(`  sharedSecret: ${params.sharedSecret} -> Fr: ${sharedSecretFr.toString()}`)
     this.logger.info(`  stealthTag: ${params.stealthTag} -> Fr: ${stealthTagFr.toString()}`)
 
-    try {
-      const { receipt } = await bridge.methods
-        .claim_private(
-          params.recipient,
-          params.amount,
-          sharedSecretFr,
-          stealthTagFr,
-          params.nonce,
-          new Fr(params.messageLeafIndex),
-        )
-        .send(sendOptions)
+    for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
+      // Fetch fresh fees each attempt — they may have changed
+      const minFees = await this.wallet.node.getCurrentMinFees()
 
-      this.logger.info(`Claim tx sent, waiting for receipt...`)
-      this.logger.info(`Claim successful: ${receipt.txHash.toString()}`)
-      return receipt
-    } catch (err) {
-      this.logger.error(`Claim failed: ${err instanceof Error ? err.message : String(err)}`)
-      throw err
+      // Apply fee floor (never submit with fee=0) + exponential escalation per retry
+      const multiplier = 2 ** attempt
+      const bumpedFees = new GasFees(
+        BigInt(Math.max(Number(minFees.feePerDaGas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier),
+        BigInt(Math.max(Number(minFees.feePerL2Gas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier),
+      )
+      const gasSettings = GasSettings.default({ maxFeesPerGas: bumpedFees })
+
+      const sendOptions = {
+        from: this.adminAccount.getAddress(),
+        fee: feePaymentMethod
+          ? { paymentMethod: feePaymentMethod, gasSettings }
+          : { gasSettings },
+      }
+
+      this.logger.info(
+        `Claim attempt ${attempt + 1}/${MAX_CLAIM_ATTEMPTS} ` +
+          `(fee: DA=${bumpedFees.feePerDaGas}, L2=${bumpedFees.feePerL2Gas})`,
+      )
+
+      try {
+        const { receipt } = await withTimeout(
+          bridge.methods
+            .claim_private(
+              params.recipient,
+              params.amount,
+              sharedSecretFr,
+              stealthTagFr,
+              params.nonce,
+              new Fr(params.messageLeafIndex),
+            )
+            .send(sendOptions),
+          PER_ATTEMPT_TIMEOUT_MS,
+          `claim_private attempt ${attempt + 1}`,
+        )
+
+        this.logger.info(`Claim successful: ${receipt.txHash.toString()}`)
+        return receipt
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err)
+        const isNullifierConflict = msg.includes("Nullifier conflict")
+        const isTimeout = msg.includes("timed out")
+
+        if ((isNullifierConflict || isTimeout) && attempt < MAX_CLAIM_ATTEMPTS - 1) {
+          this.logger.warn(
+            `Claim attempt ${attempt + 1} failed: ${isNullifierConflict ? "nullifier conflict" : "timeout"}. ` +
+              `Retrying with ${2 ** (attempt + 1)}x fee...`,
+          )
+          continue
+        }
+
+        this.logger.error(`Claim failed after ${attempt + 1} attempts: ${msg}`)
+        throw err
+      }
     }
+
+    // Unreachable, but satisfies TypeScript
+    throw new Error("Claim failed: exhausted all attempts")
   }
 }

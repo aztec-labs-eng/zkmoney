@@ -27,11 +27,11 @@ import type { BridgeResult } from "./types.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 
 /**
- * Hard-cap for the L2 claim_private step. Without this a slow/unreachable
- * L2 node can stall the entire job indefinitely. Combined with the gateway's
- * reconcile loop, a timeout here lets the job fail fast and be retried.
+ * Hard-cap for the L2 claim_private step. L2Claimer internally retries up to
+ * 3 times with 5-min per-attempt timeouts and fee escalation. This outer
+ * timeout is a safety net for the entire claim flow (including message wait).
  */
-const CLAIM_TIMEOUT_MS = 10 * 60 * 1000
+const CLAIM_TIMEOUT_MS = 18 * 60 * 1000
 
 /**
  * Wrap a promise with a hard timeout that rejects with a labeled error.
