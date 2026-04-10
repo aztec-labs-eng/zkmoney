@@ -49,7 +49,11 @@ import {
   getAppAttestVkBase64,
 } from "../../src/backend/appAttest/appAttestCircuit"
 import { generate } from "random-words"
-import { deriveStealthKeys, deriveRefundBaseKeys, extractViewingKeyNode } from "@obsidion/l1-bridge/stealth"
+import {
+  deriveStealthKeys,
+  deriveRefundBaseKeys,
+  extractViewingKeyNode,
+} from "@obsidion/l1-bridge/stealth"
 import { computeRegistrationMessageHash, signWithSecp256k1 } from "@/utils/stealthAuth"
 import assert from "assert"
 
@@ -157,7 +161,7 @@ function HomeWithAccount() {
         const msgHash = computeUpdateMessage(userTag, normalized, l2Address)
         const { attestAssertion, attestKeyId } = await tagAttestService
           .generateTagAssertion(Buffer.from(msgHash))
-          .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
+          .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
 
         const tagService = new TagService(ENS_GATEWAY_URL)
         await tagService.updateTag(
@@ -288,7 +292,10 @@ function HomeWithAccount() {
       {
         id: "balance",
         label: "USDC",
-        title: `$${parseFloat(totalBalanceUsd).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`,
+        title: `$${parseFloat(totalBalanceUsd).toLocaleString("en-US", {
+          minimumFractionDigits: 2,
+          maximumFractionDigits: 2,
+        })}`,
         description: "Available balance",
         step: 1,
         totalSteps: 2,
@@ -551,8 +558,8 @@ function HomeWithAccount() {
             {isEnrolling
               ? "Enrolling..."
               : sponsorZkError
-                ? "Retry Sponsor ZK"
-                : "Enroll Sponsor ZK"}
+              ? "Retry Sponsor ZK"
+              : "Enroll Sponsor ZK"}
           </Text>
         </TouchableOpacity>
       )}
@@ -709,8 +716,15 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
       if (account) {
         // App Attest: generate key and attest during account creation
         try {
+          const taggingPubKey = account
+            .getCompleteAddress()
+            .publicKeys.masterTaggingPublicKey.toString()
           const tagAttestService = new TagAttestService()
-          await tagAttestService.attestForAccount(account.getAddress().toString(), ENS_GATEWAY_URL)
+          await tagAttestService.attestForAccount(
+            account.getAddress().toString(),
+            taggingPubKey,
+            ENS_GATEWAY_URL,
+          )
         } catch (err) {
           console.warn("[TagAttest] attestation failed:", err)
           // Non-fatal — app works without attestation
@@ -750,7 +764,7 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
           const msgHash = computeRegisterMessage(randomTag, l2Address, taggingPubKey)
           const { attestAssertion, attestKeyId } = await tagAttestService
             .generateTagAssertion(Buffer.from(msgHash))
-            .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
+            .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
 
           // Derive stealth keys + refund base key + signature for L1 deposits
           const stealth = deriveStealthKeys(secretKey.toBigInt())
@@ -830,7 +844,7 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
         const msgHash = computeRegisterMessage(tag, l2Address, taggingPubKey)
         const { attestAssertion, attestKeyId } = await tagAttestService
           .generateTagAssertion(Buffer.from(msgHash))
-          .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
+          .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
 
         // Derive stealth keys + refund base key + signature for L1 deposits
         const stealth = deriveStealthKeys(secretKey.toBigInt())
