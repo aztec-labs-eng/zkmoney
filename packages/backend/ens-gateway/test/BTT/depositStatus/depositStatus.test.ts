@@ -293,7 +293,7 @@ describe("createDepositStatusRouter GET /:depositAddress", () => {
 
     describe("when relayer fetch throws network error", () => {
       it("should respond 200 with phase stalled and error message", async () => {
-        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
           const url =
             typeof input === "string"
               ? input
@@ -303,7 +303,7 @@ describe("createDepositStatusRouter GET /:depositAddress", () => {
           if (url.startsWith(TEST_RELAYER_URL)) {
             throw new Error("ECONNREFUSED")
           }
-          throw new Error("Unexpected fetch to: " + url)
+          return originalFetch(input, init)
         })
         const res = await get(VALID_ADDRESS)
         expect(res.status).toBe(200)
