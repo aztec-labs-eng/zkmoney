@@ -29,6 +29,21 @@ export async function registerContracts(
 
   // the bridge contract is the contract that will be used to bridge the tokens
   // the token contract is the contract that will be used to bridge the tokens
-  // the bridge contract is the contract that will be used to bridge the tokens
-  // the token contract is the contract that will be used to bridge the tokens
+}
+
+/**
+ * Wrap a promise with a hard timeout that rejects with a labeled error.
+ * Mirrors the helper in SweepManager — duplicated to avoid a cross-package
+ * import for one tiny utility.
+ */
+export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`${label} timed out after ${ms}ms`))
+    }, ms)
+  })
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer)
+  }) as Promise<T>
 }

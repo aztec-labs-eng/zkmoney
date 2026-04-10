@@ -22,6 +22,8 @@ import {
 } from "./hash.js"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { secp256k1 } from "@noble/curves/secp256k1"
+import { bytesToBigInt } from "viem"
+import { bigIntToBytes32 } from "./utils.js"
 
 /**
  * Purpose index for BIP-32 derivation of ephemeral deposit keys.
@@ -436,35 +438,4 @@ export const computeStealthRecipientHash = _computeStealthRecipientHash
 function generateEphemeralKey(): bigint {
   const privKey = secp256k1.utils.randomPrivateKey()
   return bytesToBigInt(privKey)
-}
-
-/**
- * Convert a bigint to a 32-byte big-endian Uint8Array
- */
-export function bigIntToBytes32(value: bigint): Uint8Array {
-  return bigIntToBytes(value, 32)
-}
-
-/**
- * Convert a bigint to a byte array (big-endian)
- */
-function bigIntToBytes(value: bigint, length: number): Uint8Array {
-  const bytes = new Uint8Array(length)
-  let remaining = value
-  for (let i = length - 1; i >= 0; i--) {
-    bytes[i] = Number(remaining & 0xffn)
-    remaining >>= 8n
-  }
-  return bytes
-}
-
-/**
- * Convert a byte array to a bigint (big-endian)
- */
-function bytesToBigInt(bytes: Uint8Array): bigint {
-  let result = 0n
-  for (const byte of bytes) {
-    result = (result << 8n) | BigInt(byte)
-  }
-  return result
 }

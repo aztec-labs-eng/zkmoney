@@ -14,9 +14,8 @@
  *   the bridge-relayer's /sweep-stealth when funded.
  */
 
-import { createHash } from "node:crypto"
 import express from "express"
-import type { Express, Request, Response } from "express"
+import type { Express } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
 import { pathToFileURL } from "url"
@@ -37,6 +36,7 @@ import { createLookupTagRouter } from "./src/routes/lookupTag.js"
 import { createResolveL2Router } from "./src/routes/resolveL2.js"
 import { createResolveOwnerRouter } from "./src/routes/resolveOwner.js"
 import { createUpdateTagRouter } from "./src/routes/updateTag.js"
+import { createAttestKeyRouter } from "./src/routes/attestKey.js"
 import { createPool } from "./src/db/pool.js"
 
 dotenv.config()
@@ -78,55 +78,10 @@ export function createApp(config: GatewayConfig): {
     appId: config.APP_ATTEST_APP_ID,
   })
 
-  // ── App Attest key attestation ──────────────────────────────────────────────
-  app.post("/attest-key", async (req: Request, res: Response) => {
-    try {
-      const { keyId, attestation, l2Address } = req.body as Partial<{
-        keyId: string
-        attestation: string
-        l2Address: string
-      }>
-
-      if (!keyId || !attestation || !l2Address) {
-        res.status(400).json({ error: "Missing required fields: keyId, attestation, l2Address" })
-        return
-      }
-
-      // Look up user by L2 address — user must be registered before attesting a device key
-      const owner = await userStore.getByOwner(l2Address)
-      if (!owner) {
-        res.status(404).json({ error: "User not found for this l2Address — register first" })
-        return
-      }
-
-      const clientDataHash = createHash("sha256").update(l2Address, "utf-8").digest("hex")
-
-      if (config.IS_TEST_MODE) {
-        await appAttestStore.register(keyId, "04" + "00".repeat(64), owner.userId)
-        console.log(
-          "[attest-key] Test key registered for l2Address:",
-          l2Address,
-          "keyId:",
-          keyId,
-        )
-        res.status(201).json({ keyId })
-        return
-      }
-
-      const result = await appAttestVerifier.verifyAttestation(attestation, clientDataHash, keyId)
-      if (!result) {
-        res.status(401).json({ error: "Attestation verification failed" })
-        return
-      }
-
-      await appAttestStore.register(keyId, result.publicKey, owner.userId)
-      console.log("[attest-key] Key registered for l2Address:", l2Address, "keyId:", keyId)
-      res.status(201).json({ keyId })
-    } catch (err) {
-      console.error("[POST /attest-key] error:", err)
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
-    }
-  })
+  app.use(
+    "/attest-key",
+    createAttestKeyRouter(userStore, appAttestVerifier, appAttestStore, config),
+  )
 
   // L2 tag routes (always mounted)
   app.use(

@@ -43,6 +43,7 @@ import {
   deriveStealthKeys,
   extractViewingKeyNode,
 } from "../../../../l1-bridge/src/index.js"
+import { bigIntToBytes32 } from "../../../../l1-bridge/src/utils.js"
 
 // ENS gateway imports
 import { createApp } from "../../app.js"
@@ -66,26 +67,6 @@ function findRepoRoot(startDir: string): string {
     }
     currentDir = parentDir
   }
-}
-
-/**
- * Convert a bigint to a 32-byte big-endian Uint8Array
- */
-function bigIntToBytes32(value: bigint): Uint8Array {
-  return bigIntToBytes(value, 32)
-}
-
-/**
- * Convert a bigint to a byte array (big-endian)
- */
-function bigIntToBytes(value: bigint, length: number): Uint8Array {
-  const bytes = new Uint8Array(length)
-  let remaining = value
-  for (let i = length - 1; i >= 0; i--) {
-    bytes[i] = Number(remaining & 0xffn)
-    remaining >>= 8n
-  }
-  return bytes
 }
 
 // ── Anvil well-known accounts ────────────────────────────────────────────────

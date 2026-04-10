@@ -26,7 +26,7 @@ import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { deriveKeys } from "@aztec/aztec.js/keys"
 import { computeAddress } from "@aztec/stdlib/keys"
-import { bigIntToBytes32 } from "../../../l1-bridge/src/stealth.js"
+import { bigIntToBytes } from "../../../l1-bridge/src/utils.js"
 
 import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
 
@@ -55,8 +55,6 @@ import { BridgeService, type BridgeServiceConfig } from "../src/BridgeService.js
 import { createApp } from "../app.js"
 import { createApp as createGatewayApp } from "../../ens-gateway/app.js"
 import type { GatewayConfig } from "../../ens-gateway/src/utils/config.js"
-import UserStore from "../../ens-gateway/src/stores/UserStore.js"
-import StealthAddressStore from "../../ens-gateway/src/stores/StealthAddressStore.js"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { buildCcipCallData, dnsEncodeName } from "../../ens-gateway/src/utils/dnsName.js"
 import { signRegistration } from "../../ens-gateway/src/utils/register.js"

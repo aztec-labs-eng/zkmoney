@@ -2,11 +2,12 @@ import { bytesToHex } from "@noble/hashes/utils"
 import { HDKey } from "@scure/bip32"
 import { mnemonicToSeedSync, entropyToMnemonic } from "@scure/bip39"
 import { wordlist } from "@scure/bip39/wordlists/english"
-import { privateKeyToAccount } from "viem/accounts"
+import { Address, privateKeyToAccount } from "viem/accounts"
 import type { Fr } from "@aztec/aztec.js/fields"
 
 import { L1_DERIVATION_PATH_PREFIX } from "./constants.js"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
+import { Hex } from "viem"
 
 /**
  * Derive a BIP-39 mnemonic from an Aztec secret key
@@ -35,7 +36,7 @@ export function deriveMnemonicFromSecretKey(secretKey: Fr): string {
  * @param index The derivation index (0, 1, 2, ...)
  * @returns The private key as a hex string (with 0x prefix)
  */
-export function deriveL1PrivateKey(mnemonic: string, index: number): `0x${string}` {
+export function deriveL1PrivateKey(mnemonic: string, index: number): Hex {
   const seed = mnemonicToSeedSync(mnemonic)
   const hdKey = HDKey.fromMasterSeed(seed)
   const derivedKey = hdKey.derive(`${L1_DERIVATION_PATH_PREFIX}${index}`)
@@ -44,7 +45,7 @@ export function deriveL1PrivateKey(mnemonic: string, index: number): `0x${string
     throw new Error("Failed to derive private key")
   }
 
-  return `0x${bytesToHex(derivedKey.privateKey)}` as `0x${string}`
+  return `0x${bytesToHex(derivedKey.privateKey)}`
 }
 
 /**
@@ -52,37 +53,10 @@ export function deriveL1PrivateKey(mnemonic: string, index: number): `0x${string
  *
  * @param mnemonic The BIP-39 mnemonic
  * @param index The derivation index (0, 1, 2, ...)
- * @returns The address as a hex string (with 0x prefix)
+ * @returns The address as an Ethereum address
  */
-export function deriveL1Address(mnemonic: string, index: number): `0x${string}` {
+export function deriveL1Address(mnemonic: string, index: number): Address {
   const privateKey = deriveL1PrivateKey(mnemonic, index)
   const account = privateKeyToAccount(privateKey)
   return account.address
-}
-
-/**
- * Derive multiple L1 accounts from a secret key
- *
- * @param secretKey The Aztec secret key
- * @param count Number of accounts to derive
- * @returns Array of { privateKey, address, index }
- */
-export function deriveL1Accounts(
-  secretKey: Fr,
-  count: number,
-): Array<{ privateKey: `0x${string}`; address: `0x${string}`; index: number }> {
-  const mnemonic = deriveMnemonicFromSecretKey(secretKey)
-  const accounts: Array<{ privateKey: `0x${string}`; address: `0x${string}`; index: number }> = []
-
-  for (let i = 0; i < count; i++) {
-    const privateKey = deriveL1PrivateKey(mnemonic, i)
-    const account = privateKeyToAccount(privateKey)
-    accounts.push({
-      privateKey,
-      address: account.address,
-      index: i,
-    })
-  }
-
-  return accounts
 }

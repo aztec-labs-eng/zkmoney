@@ -8,56 +8,29 @@
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import {
-  BridgeManager,
-  SweepManager,
-  type BridgeManagerConfig,
-  type StealthSweepResult,
-  type SweepManagerConfig,
-} from "@obsidion/l1-bridge"
-import { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "./L2Claimer.js"
-import { L1Withdrawer, type L1WithdrawerConfig } from "./L1Withdrawer.js"
-import { ServiceContractBase, ObsidionTokenBridgeContract } from "@obsidion/sdk"
+import { SweepManager, type SweepManagerConfig, BALANCE_OF_ABI } from "@obsidion/l1-bridge"
+import { L2Claimer, type ClaimParams } from "./L2Claimer.js"
+import { L1Withdrawer } from "./L1Withdrawer.js"
+import { ServiceContractBase, ObsidionTokenBridgeContract, type NetworkType } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { TxReceipt } from "@aztec/stdlib/tx"
-import type { Chain } from "viem"
+import { createPublicClient, http, type PublicClient } from "viem"
+import type { Address, Chain, Hex } from "viem"
 import type { BridgeResult } from "./types.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-
-/**
- * Hard-cap for the L2 claim_private step. L2Claimer internally retries up to
- * 3 times with 5-min per-attempt timeouts and fee escalation. This outer
- * timeout is a safety net for the entire claim flow (including message wait).
- */
-const CLAIM_TIMEOUT_MS = 18 * 60 * 1000
-
-/**
- * Wrap a promise with a hard timeout that rejects with a labeled error.
- * Mirrors the helper in SweepManager — duplicated to avoid a cross-package
- * import for one tiny utility.
- */
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => {
-      reject(new Error(`${label} timed out after ${ms}ms`))
-    }, ms)
-  })
-  return Promise.race([promise, timeout]).finally(() => {
-    if (timer) clearTimeout(timer)
-  }) as Promise<T>
-}
+import { CLAIM_TIMEOUT_MS } from "./constants.js"
+import { withTimeout } from "./utils.js"
 
 /**
  * Configuration for BridgeService
  */
 export interface BridgeServiceConfig {
-  /** L1 BridgeManager configuration */
-  l1Config: BridgeManagerConfig
+  /** L1 bridge configuration */
+  l1Config: SweepManagerConfig
   /** Relayer private key (for sponsoring L1 txs) */
-  relayerPrivateKey: `0x${string}`
+  relayerPrivateKey: Hex
   /** L1 chain definition */
   l1Chain: Chain
   /** L1 chain ID (for bridge deployment) */
@@ -65,9 +38,9 @@ export interface BridgeServiceConfig {
   /** Timeout for L2 operations (in seconds) */
   l2TimeoutSeconds?: number
   /** Whether running in sandbox mode */
-  isSandbox?: boolean
+  network: NetworkType
   /** StealthDepositFactory address (required for sweep operations) */
-  factoryAddress?: `0x${string}`
+  factoryAddress?: Address
   /** Block window size for historical log scans (default 10, override for paid RPC tiers) */
   logScanChunkBlocks?: number
   /** Total blocks to look back when recovering historical events (default 100k) */
@@ -80,11 +53,11 @@ export interface BridgeServiceConfig {
 export interface DeployL2BridgeParams {
   adminAddress?: AztecAddress
   tokenAddress: AztecAddress
-  portalAddress: `0x${string}`
+  portalAddress: Address
 }
 
 export class BridgeService extends ServiceContractBase {
-  private bridgeManager: BridgeManager
+  private publicClient: PublicClient
   private sweepManager?: SweepManager
   private l2Claimer?: L2Claimer
   private l1Withdrawer?: L1Withdrawer
@@ -103,9 +76,9 @@ export class BridgeService extends ServiceContractBase {
     this.serviceConfig = config
     this.adminAccount = adminAccount
     this.serviceLogger = createLogger("BridgeService")
-
-    // L1 read operations (balance checks)
-    this.bridgeManager = new BridgeManager(config.l1Config)
+    this.publicClient = createPublicClient({
+      transport: http(config.l1Config.l1RpcUrl),
+    })
 
     // CREATE2 stealth sweep flow
     if (config.factoryAddress) {
@@ -115,6 +88,7 @@ export class BridgeService extends ServiceContractBase {
         factoryAddress: config.factoryAddress,
         portalAddress: config.l1Config.portalAddress,
         tokenAddress: config.l1Config.tokenAddress,
+        l2BridgeAddress: config.l1Config.l2BridgeAddress,
         logScanChunkBlocks: config.logScanChunkBlocks,
         logScanLookbackBlocks: config.logScanLookbackBlocks,
       }
@@ -184,19 +158,15 @@ export class BridgeService extends ServiceContractBase {
     const bridgeAddress = await this.getContractAddress()
     const bridgeArtifact = await this.contractService.getArtifactForContract(this.contractName)
 
-    this.l2Claimer = new L2Claimer(
-      this.wallet as ObsidionWalletBackend,
-      this.adminAccount,
-      {
-        bridgeAddress,
-        bridgeArtifact,
-        tokenAddress: this.tokenAddress,
-        portalAddress: this.serviceConfig.l1Config.portalAddress,
-        l1ChainId: this.serviceConfig.l1ChainId,
-        timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
-        isSandbox: this.serviceConfig.isSandbox ?? true,
-      },
-    )
+    this.l2Claimer = new L2Claimer(this.wallet as ObsidionWalletBackend, this.adminAccount, {
+      bridgeAddress,
+      bridgeArtifact,
+      tokenAddress: this.tokenAddress,
+      portalAddress: this.serviceConfig.l1Config.portalAddress,
+      l1ChainId: this.serviceConfig.l1ChainId,
+      timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
+      network: this.serviceConfig.network,
+    })
   }
 
   private async initializeL1Withdrawer(): Promise<void> {
@@ -215,7 +185,7 @@ export class BridgeService extends ServiceContractBase {
         relayerPrivateKey: this.serviceConfig.relayerPrivateKey,
         l1Chain: this.serviceConfig.l1Chain,
         timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
-        isSandbox: this.serviceConfig.isSandbox ?? true,
+        network: this.serviceConfig.network,
       },
     )
   }
@@ -241,10 +211,6 @@ export class BridgeService extends ServiceContractBase {
     return (await this.getContract()) as ObsidionTokenBridgeContract
   }
 
-  getBridgeManager(): BridgeManager {
-    return this.bridgeManager
-  }
-
   getSweepManager(): SweepManager {
     if (!this.sweepManager) {
       throw new Error("SweepManager not configured. Set factoryAddress in config.")
@@ -263,18 +229,21 @@ export class BridgeService extends ServiceContractBase {
   // L1 Operations
   // ===========================================================================
 
-  async getDepositBalance(eoaAddress: `0x${string}`): Promise<bigint> {
-    return this.bridgeManager.getDepositBalance(eoaAddress)
+  async getDepositBalance(eoaAddress: Address): Promise<bigint> {
+    const balance = await this.publicClient.readContract({
+      address: this.serviceConfig.l1Config.tokenAddress,
+      abi: BALANCE_OF_ABI,
+      functionName: "balanceOf",
+      args: [eoaAddress],
+    })
+    return balance as bigint
   }
 
   // ===========================================================================
   // L2 Operations
   // ===========================================================================
 
-  async claimOnL2(
-    params: ClaimParams,
-    feePaymentMethod?: FeePaymentMethod,
-  ): Promise<TxReceipt> {
+  async claimOnL2(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
     return this.getL2Claimer().claimPrivate(params, feePaymentMethod)
   }
 
@@ -388,9 +357,7 @@ export class BridgeService extends ServiceContractBase {
     }
 
     if (claimAlreadyNullified) {
-      this.serviceLogger.info(
-        `Deposit processed: sweep=${sweep.txHash}, claim=(already-nullified)`,
-      )
+      this.serviceLogger.info(`Deposit processed: sweep=${sweep.txHash}, claim=(already-nullified)`)
     } else if (claimReceipt) {
       this.serviceLogger.info(
         `Deposit processed: sweep=${sweep.txHash}, claim=${claimReceipt.txHash}`,

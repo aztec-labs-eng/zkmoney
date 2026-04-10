@@ -4,11 +4,13 @@
  * Reads environment variables with sensible defaults for local development.
  */
 
+import type { Address, Hex } from "viem"
+
 // TODO: Include the correct rollupid as fallback
 
 export interface GatewayConfig {
   /** Private key for signing CCIP-Read responses */
-  signerPrivateKey: `0x${string}`
+  signerPrivateKey: Hex
   /** L1 RPC URL */
   l1RpcUrl: string
   /** L1 chain ID */
@@ -16,11 +18,11 @@ export interface GatewayConfig {
   /** Rollup ID */
   rollupId: string
   /** StealthDepositFactory address */
-  factoryAddress: `0x${string}`
+  factoryAddress: Address
   /** ObsidionTokenPortal address */
-  portalAddress: `0x${string}`
+  portalAddress: Address
   /** ERC20 token address */
-  tokenAddress: `0x${string}`
+  tokenAddress: Address
   /** Bridge relayer URL for /sweep-stealth */
   relayerUrl: string
   /** Server port */
@@ -38,7 +40,7 @@ export interface GatewayConfig {
   /** Milliseconds between reconcile loop ticks. Default 30 seconds. */
   sweepReconcileInterval: number
   /** On-chain resolver address (used in signature domain) */
-  resolverAddress: `0x${string}`
+  resolverAddress: Address
   /** Whether Apple App Attest verification is enabled */
   APP_ATTEST_ENABLED: boolean
   /** Whether the server is running in test mode (skips attest checks) */
@@ -51,9 +53,8 @@ export interface GatewayConfig {
   APP_ATTEST_APP_ID?: string
 }
 
-const DUMMY_HEX = "0x0000000000000000000000000000000000000000" as `0x${string}`
-const DUMMY_KEY =
-  "0x0000000000000000000000000000000000000000000000000000000000000001" as `0x${string}`
+const DUMMY_HEX = "0x0000000000000000000000000000000000000000" as Hex
+const DUMMY_KEY = "0x0000000000000000000000000000000000000000000000000000000000000001" as Hex
 
 export function loadConfig(): GatewayConfig {
   const tagResolverOnly = process.env.TAG_RESOLVER_ONLY === "true"
@@ -80,19 +81,19 @@ export function loadConfig(): GatewayConfig {
     }
   }
 
-  const signerPrivateKey = process.env.GATEWAY_SIGNER_PRIVATE_KEY as `0x${string}`
+  const signerPrivateKey = process.env.GATEWAY_SIGNER_PRIVATE_KEY as Hex
   if (!signerPrivateKey) throw new Error("GATEWAY_SIGNER_PRIVATE_KEY is required")
 
-  const factoryAddress = process.env.FACTORY_ADDRESS as `0x${string}`
+  const factoryAddress = process.env.FACTORY_ADDRESS as Address
   if (!factoryAddress) throw new Error("FACTORY_ADDRESS is required")
 
-  const portalAddress = process.env.PORTAL_ADDRESS as `0x${string}`
+  const portalAddress = process.env.PORTAL_ADDRESS as Address
   if (!portalAddress) throw new Error("PORTAL_ADDRESS is required")
 
-  const tokenAddress = process.env.TOKEN_ADDRESS as `0x${string}`
+  const tokenAddress = process.env.TOKEN_ADDRESS as Address
   if (!tokenAddress) throw new Error("TOKEN_ADDRESS is required")
 
-  const resolverAddress = process.env.RESOLVER_ADDRESS as `0x${string}`
+  const resolverAddress = process.env.RESOLVER_ADDRESS as Address
   if (!resolverAddress) throw new Error("RESOLVER_ADDRESS is required")
 
   return {

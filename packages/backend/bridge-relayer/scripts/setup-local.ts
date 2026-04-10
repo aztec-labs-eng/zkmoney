@@ -95,7 +95,7 @@ async function main() {
 
   console.log("\nChecking infrastructure...")
   const [anvilOk, aztecOk] = await Promise.all([checkAnvil(), checkAztec()])
-
+∑
   if (!anvilOk) {
     console.error("Anvil is not running at " + L1_RPC_URL)
     console.error("Start with: aztec start --local-network")
@@ -154,7 +154,6 @@ async function main() {
     l1RpcUrl: L1_RPC_URL,
     l1ChainId: L1_CHAIN_ID,
     l1Chain: foundry,
-    policyAddress,
     portalAddress,
     tokenAddress: l1TokenAddress,
     dataDirectory: "pxe-relayer-local",
@@ -280,57 +279,57 @@ async function main() {
   )
   console.log(`  Minted ${MINT_AMOUNT / 10n ** 6n} tokens to ${USER_ADDRESS}`)
 
-  // ── STEP 7: Write .env ──────────────────────────────────────────────────
+  // // ── STEP 7: Write .env ──────────────────────────────────────────────────
 
-  console.log("\n" + "=".repeat(60))
-  console.log("STEP 7: Write .env")
-  console.log("=".repeat(60))
+  // console.log("\n" + "=".repeat(60))
+  // console.log("STEP 7: Write .env")
+  // console.log("=".repeat(60))
 
-  const envContent = [
-    `RELAYER_PRIVATE_KEY=${RELAYER_PRIVATE_KEY}`,
-    `PORTAL_ADDRESS=${portalAddress}`,
-    `L1_TOKEN_ADDRESS=${l1TokenAddress}`,
-    `POLICY_ADDRESS=${policyAddress}`,
-    `L2_BRIDGE_ADDRESS=${l2BridgeAddress.toString()}`,
-    `L2_TOKEN_ADDRESS=${l2TokenAddress.toString()}`,
-    `L1_RPC_URL=${L1_RPC_URL}`,
-    `AZTEC_NODE_URL=${AZTEC_NODE_URL}`,
-    `L1_CHAIN_ID=${L1_CHAIN_ID}`,
-    `EMAIL_REGISTRY_ADDRESS=${emailRegistryAddress.toString()}`,
-    `RELAYER_ACCOUNT_ADDRESS=${adminAccount.getAddress().toString()}`,
-    `IS_SANDBOX=true`,
-    `TWITTER_CONSUMER_KEY=${TWITTER_CONSUMER_KEY}`,
-    `TWITTER_CONSUMER_SECRET=${TWITTER_CONSUMER_SECRET}`,
-    `PRIMUS_APP_ID=${PRIMUS_APP_ID}`,
-    `PRIMUS_APP_SECRET=${PRIMUS_APP_SECRET}`,
-  ].join("\n")
+  // const envContent = [
+  //   `RELAYER_PRIVATE_KEY=${RELAYER_PRIVATE_KEY}`,
+  //   `PORTAL_ADDRESS=${portalAddress}`,
+  //   `L1_TOKEN_ADDRESS=${l1TokenAddress}`,
+  //   `POLICY_ADDRESS=${policyAddress}`,
+  //   `L2_BRIDGE_ADDRESS=${l2BridgeAddress.toString()}`,
+  //   `L2_TOKEN_ADDRESS=${l2TokenAddress.toString()}`,
+  //   `L1_RPC_URL=${L1_RPC_URL}`,
+  //   `AZTEC_NODE_URL=${AZTEC_NODE_URL}`,
+  //   `L1_CHAIN_ID=${L1_CHAIN_ID}`,
+  //   `EMAIL_REGISTRY_ADDRESS=${emailRegistryAddress.toString()}`,
+  //   `RELAYER_ACCOUNT_ADDRESS=${adminAccount.getAddress().toString()}`,
+  //   `IS_SANDBOX=true`,
+  //   `TWITTER_CONSUMER_KEY=${TWITTER_CONSUMER_KEY}`,
+  //   `TWITTER_CONSUMER_SECRET=${TWITTER_CONSUMER_SECRET}`,
+  //   `PRIMUS_APP_ID=${PRIMUS_APP_ID}`,
+  //   `PRIMUS_APP_SECRET=${PRIMUS_APP_SECRET}`,
+  // ].join("\n")
 
-  const envPath = join(__dirname, "..", ".env")
-  writeFileSync(envPath, envContent + "\n")
-  console.log(`  Written to ${envPath}`)
-  console.log(envContent)
+  // const envPath = join(__dirname, "..", ".env")
+  // writeFileSync(envPath, envContent + "\n")
+  // console.log(`  Written to ${envPath}`)
+  // console.log(envContent)
 
-  // Also write webapp .env
-  const webappEnvContent = [
-    `VITE_RELAYER_URL=http://localhost:${PORT}`,
-    `VITE_POLICY_ADDRESS=${policyAddress}`,
-    `VITE_PORTAL_ADDRESS=${portalAddress}`,
-    `VITE_L1_TOKEN_ADDRESS=${l1TokenAddress}`,
-    `VITE_L1_CHAIN_ID=${L1_CHAIN_ID}`,
-    `VITE_L2_BRIDGE_ADDRESS=${l2BridgeAddress.toString()}`,
-    `VITE_RELAYER_ACCOUNT_ADDRESS=${adminAccount.getAddress().toString()}`,
-    `VITE_L2_TOKEN_ADDRESS=${l2TokenAddress.toString()}`,
-    `VITE_EMAIL_REGISTRY_ADDRESS=${emailRegistryAddress.toString()}`,
-    `VITE_GOOGLE_CLIENT_ID=608497417676-1jr8bn7tg7bjochd9glr9cmg1pj7ufq2.apps.googleusercontent.com`,
-    `VITE_TWITTER_CONSUMER_KEY=${TWITTER_CONSUMER_KEY}`,
-    `VITE_TWITTER_CONSUMER_SECRET=${TWITTER_CONSUMER_SECRET}`,
-    `VITE_PRIMUS_APP_ID=${PRIMUS_APP_ID}`,
-    `VITE_PRIMUS_APP_SECRET=${PRIMUS_APP_SECRET}`,
-  ].join("\n")
+  // // Also write webapp .env
+  // const webappEnvContent = [
+  //   `VITE_RELAYER_URL=http://localhost:${PORT}`,
+  //   `VITE_POLICY_ADDRESS=${policyAddress}`,
+  //   `VITE_PORTAL_ADDRESS=${portalAddress}`,
+  //   `VITE_L1_TOKEN_ADDRESS=${l1TokenAddress}`,
+  //   `VITE_L1_CHAIN_ID=${L1_CHAIN_ID}`,
+  //   `VITE_L2_BRIDGE_ADDRESS=${l2BridgeAddress.toString()}`,
+  //   `VITE_RELAYER_ACCOUNT_ADDRESS=${adminAccount.getAddress().toString()}`,
+  //   `VITE_L2_TOKEN_ADDRESS=${l2TokenAddress.toString()}`,
+  //   `VITE_EMAIL_REGISTRY_ADDRESS=${emailRegistryAddress.toString()}`,
+  //   `VITE_GOOGLE_CLIENT_ID=608497417676-1jr8bn7tg7bjochd9glr9cmg1pj7ufq2.apps.googleusercontent.com`,
+  //   `VITE_TWITTER_CONSUMER_KEY=${TWITTER_CONSUMER_KEY}`,
+  //   `VITE_TWITTER_CONSUMER_SECRET=${TWITTER_CONSUMER_SECRET}`,
+  //   `VITE_PRIMUS_APP_ID=${PRIMUS_APP_ID}`,
+  //   `VITE_PRIMUS_APP_SECRET=${PRIMUS_APP_SECRET}`,
+  // ].join("\n")
 
-  const webappEnvPath = join(__dirname, "..", "..", "..", "paylink-web", ".env")
-  writeFileSync(webappEnvPath, webappEnvContent + "\n")
-  console.log(`\n  Webapp .env written to ${webappEnvPath}`)
+  // const webappEnvPath = join(__dirname, "..", "..", "..", "paylink-web", ".env")
+  // writeFileSync(webappEnvPath, webappEnvContent + "\n")
+  // console.log(`\n  Webapp .env written to ${webappEnvPath}`)
 
   // ── STEP 8: Start relayer HTTP server ───────────────────────────────────
 

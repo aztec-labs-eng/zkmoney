@@ -19,34 +19,14 @@ import {
   L2Actor,
 } from "@aztec/aztec.js/messaging"
 import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge"
-import { ObsidionTokenBridgeContract } from "@obsidion/sdk"
+import { ObsidionTokenBridgeContract, type NetworkType } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { sendEmptyTxs } from "@obsidion/sdk"
 import type { BaseAccount } from "@aztec/aztec.js/account"
-
-/** Maximum number of send attempts with fee escalation before giving up. */
-const MAX_CLAIM_ATTEMPTS = 3
-
-/** Per-attempt timeout for the claim_private send (5 minutes). */
-const PER_ATTEMPT_TIMEOUT_MS = 5 * 60 * 1000
-
-/** Minimum fee per gas — ensures we never submit with fee=0. */
-const MIN_FEE_FLOOR = 1n
-
-/**
- * Wrap a promise with a hard timeout that rejects with a labeled error.
- */
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
-  })
-  return Promise.race([promise, timeout]).finally(() => {
-    if (timer) clearTimeout(timer)
-  }) as Promise<T>
-}
+import { withTimeout } from "./utils.js"
+import { MAX_CLAIM_ATTEMPTS, PER_ATTEMPT_TIMEOUT_MS, MIN_FEE_FLOOR } from "./constants.js"
 
 /**
  * Configuration for L2Claimer
@@ -64,8 +44,8 @@ export interface L2ClaimerConfig {
   l1ChainId: bigint
   /** Timeout for waiting operations (in seconds) */
   timeoutSeconds?: number
-  /** Whether running in sandbox mode (enables block advancement) */
-  isSandbox?: boolean
+  /** Network type */
+  network: NetworkType
 }
 
 /**
@@ -104,7 +84,7 @@ export class L2Claimer {
     this.config = {
       ...config,
       timeoutSeconds: config.timeoutSeconds ?? 300,
-      isSandbox: config.isSandbox ?? true,
+      network: config.network,
     }
     this.logger = createLogger("L2Claimer")
   }
@@ -159,7 +139,7 @@ export class L2Claimer {
     const messageHash = await this.computeMessageHash(params)
     console.log(`Waiting for L1→L2 message hash: ${messageHash.toString()}`)
 
-    if (this.config.isSandbox) {
+    if (this.config.network === "sandbox") {
       const deadline = Date.now() + this.config.timeoutSeconds! * 1000
       while (Date.now() < deadline) {
         this.logger.info("Sandbox mode: sending empty txs to advance blocks")
@@ -249,9 +229,7 @@ export class L2Claimer {
 
       const sendOptions = {
         from: this.adminAccount.getAddress(),
-        fee: feePaymentMethod
-          ? { paymentMethod: feePaymentMethod, gasSettings }
-          : { gasSettings },
+        fee: feePaymentMethod ? { paymentMethod: feePaymentMethod, gasSettings } : { gasSettings },
       }
 
       this.logger.info(
@@ -284,8 +262,9 @@ export class L2Claimer {
 
         if ((isNullifierConflict || isTimeout) && attempt < MAX_CLAIM_ATTEMPTS - 1) {
           this.logger.warn(
-            `Claim attempt ${attempt + 1} failed: ${isNullifierConflict ? "nullifier conflict" : "timeout"}. ` +
-              `Retrying with ${2 ** (attempt + 1)}x fee...`,
+            `Claim attempt ${attempt + 1} failed: ${
+              isNullifierConflict ? "nullifier conflict" : "timeout"
+            }. ` + `Retrying with ${2 ** (attempt + 1)}x fee...`,
           )
           continue
         }

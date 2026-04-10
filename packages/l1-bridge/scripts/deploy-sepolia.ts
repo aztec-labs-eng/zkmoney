@@ -17,7 +17,15 @@
  */
 
 import dotenv from "dotenv"
-import { createPublicClient, createWalletClient, http, formatEther, formatUnits, type Address } from "viem"
+import {
+  createPublicClient,
+  createWalletClient,
+  http,
+  formatEther,
+  formatUnits,
+  type Address,
+  Hex,
+} from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { sepolia } from "viem/chains"
 import { writeFileSync, existsSync } from "fs"
@@ -47,7 +55,7 @@ async function main() {
   header("Phase 0: Config Validation")
 
   const rpcUrl = process.env.SEPOLIA_RPC_URL
-  const deployerKey = process.env.DEPLOYER_PRIVATE_KEY as `0x${string}` | undefined
+  const deployerKey = process.env.DEPLOYER_PRIVATE_KEY as Hex | undefined
 
   if (!rpcUrl) {
     console.error("  ERROR: SEPOLIA_RPC_URL not set in .env")
@@ -153,7 +161,9 @@ async function main() {
       account.address,
       mintAmount,
     )
-    console.log(`  Minted ${formatUnits(mintAmount, MOCK_TOKEN_DECIMALS)} tokens to ${account.address}`)
+    console.log(
+      `  Minted ${formatUnits(mintAmount, MOCK_TOKEN_DECIMALS)} tokens to ${account.address}`,
+    )
   }
 
   // ── Phase 6: Write output ─────────────────────────────────────────────────
