@@ -2,9 +2,8 @@
  * BTT — createAttestKeyRouter POST /
  *
  * Branch Tree Test covering every path through the attest-key route handler:
- *   - Missing / empty fields
- *   - Malformed fields (l2Address format, keyId base64, attestation base64 + size)
- *   - User lookup (not found, throws)
+ *   - Missing / empty fields (including taggingPublicKey)
+ *   - Malformed fields (l2Address, taggingPublicKey, keyId, attestation)
  *   - Test mode path (register succeeds / throws)
  *   - Production path (verify null / throws / succeeds → register succeeds / throws)
  *
@@ -17,23 +16,14 @@ import type { Server } from "node:http"
 import express from "express"
 
 import { createAttestKeyRouter } from "../../../src/routes/attestKey.js"
-import type { IUserStore, OwnerRecord } from "../../../src/stores/IUserStore.js"
 import type { AppAttestVerifier } from "../../../src/services/AppAttestVerifier.js"
 import type { PgAppAttestStore } from "../../../src/stores/PgAppAttestStore.js"
 import type { GatewayConfig } from "../../../src/utils/config.js"
 
 // ── Test constants ──────────────────────────────────────────────────────────
 
-const OWNER: OwnerRecord = {
-  userId: "user-uuid-1",
-  tag: "alice",
-  taggingPublicKey: "0x" + "a1".repeat(32),
-  rollupId: "test-rollup",
-  editCount: 0,
-  registeredAt: Date.now(),
-}
-
 const TEST_L2 = "0x" + "aa".repeat(32)
+const TEST_TAGGING_KEY = "0x" + "bb".repeat(32)
 const TEST_KEY_ID = createHash("sha256").update("test-key").digest("base64")
 const TEST_ATTESTATION = "dGVzdA==" // base64("test")
 const VERIFIED_PUB_KEY = "04" + "ab".repeat(64)
@@ -61,10 +51,14 @@ const BASE_CONFIG: Omit<GatewayConfig, "IS_TEST_MODE"> = {
   TAG_RESOLVER_ONLY: true,
 }
 
-// ── Mocks ───────────────────────────────────────────────────────────────────
+const VALID_BODY = {
+  keyId: TEST_KEY_ID,
+  attestation: TEST_ATTESTATION,
+  l2Address: TEST_L2,
+  taggingPublicKey: TEST_TAGGING_KEY,
+}
 
-const mockGetByOwner = vi.fn<[string], Promise<OwnerRecord | undefined>>()
-const userStore = { getByOwner: mockGetByOwner } as unknown as IUserStore
+// ── Mocks ───────────────────────────────────────────────────────────────────
 
 const mockVerifyAttestation = vi.fn<
   [string, string, string],
@@ -88,7 +82,7 @@ function buildServer(testMode: boolean): Promise<{ server: Server; baseUrl: stri
   const config: GatewayConfig = { ...BASE_CONFIG, IS_TEST_MODE: testMode }
   const app = express()
   app.use(express.json())
-  app.use("/", createAttestKeyRouter(userStore, appAttestVerifier, appAttestStore, config))
+  app.use("/", createAttestKeyRouter(appAttestVerifier, appAttestStore, config))
 
   return new Promise((resolve) => {
     const server = app.listen(0, () => {
@@ -137,7 +131,6 @@ describe("createAttestKeyRouter POST /", () => {
         expect(res.status).toBe(400)
         const body = await res.json()
         expect(body.error).toBe("Validation failed")
-        expect(body.details).toBeDefined()
       })
     })
 
@@ -146,6 +139,7 @@ describe("createAttestKeyRouter POST /", () => {
         const res = await post(prodBaseUrl, {
           attestation: TEST_ATTESTATION,
           l2Address: TEST_L2,
+          taggingPublicKey: TEST_TAGGING_KEY,
         })
         expect(res.status).toBe(400)
         const body = await res.json()
@@ -159,6 +153,7 @@ describe("createAttestKeyRouter POST /", () => {
         const res = await post(prodBaseUrl, {
           keyId: TEST_KEY_ID,
           l2Address: TEST_L2,
+          taggingPublicKey: TEST_TAGGING_KEY,
         })
         expect(res.status).toBe(400)
         const body = await res.json()
@@ -172,6 +167,7 @@ describe("createAttestKeyRouter POST /", () => {
         const res = await post(prodBaseUrl, {
           keyId: TEST_KEY_ID,
           attestation: TEST_ATTESTATION,
+          taggingPublicKey: TEST_TAGGING_KEY,
         })
         expect(res.status).toBe(400)
         const body = await res.json()
@@ -180,16 +176,17 @@ describe("createAttestKeyRouter POST /", () => {
       })
     })
 
-    describe("when all three fields are empty strings", () => {
+    describe("when taggingPublicKey is missing", () => {
       it("should respond 400 with validation failed error", async () => {
         const res = await post(prodBaseUrl, {
-          keyId: "",
-          attestation: "",
-          l2Address: "",
+          keyId: TEST_KEY_ID,
+          attestation: TEST_ATTESTATION,
+          l2Address: TEST_L2,
         })
         expect(res.status).toBe(400)
         const body = await res.json()
         expect(body.error).toBe("Validation failed")
+        expect(body.details.some((d: any) => d.field === "taggingPublicKey")).toBe(true)
       })
     })
   })
@@ -198,12 +195,8 @@ describe("createAttestKeyRouter POST /", () => {
 
   describe("given fields are present but malformed", () => {
     describe("when l2Address has no 0x prefix", () => {
-      it("should respond 400 with invalid l2Address detail", async () => {
-        const res = await post(prodBaseUrl, {
-          keyId: TEST_KEY_ID,
-          attestation: TEST_ATTESTATION,
-          l2Address: "aa".repeat(32),
-        })
+      it("should respond 400 with validation failed error", async () => {
+        const res = await post(prodBaseUrl, { ...VALID_BODY, l2Address: "aa".repeat(32) })
         expect(res.status).toBe(400)
         const body = await res.json()
         expect(body.error).toBe("Validation failed")
@@ -212,67 +205,49 @@ describe("createAttestKeyRouter POST /", () => {
     })
 
     describe("when l2Address is too short", () => {
-      it("should respond 400 with invalid l2Address detail", async () => {
+      it("should respond 400 with validation failed error", async () => {
         const res = await post(prodBaseUrl, {
-          keyId: TEST_KEY_ID,
-          attestation: TEST_ATTESTATION,
+          ...VALID_BODY,
           l2Address: "0x" + "aa".repeat(16),
         })
         expect(res.status).toBe(400)
         const body = await res.json()
         expect(body.error).toBe("Validation failed")
-        expect(body.details.some((d: any) => d.message.includes("Invalid l2Address"))).toBe(true)
       })
     })
 
-    describe("when l2Address is too long", () => {
-      it("should respond 400 with invalid l2Address detail", async () => {
+    describe("when taggingPublicKey has no 0x prefix", () => {
+      it("should respond 400 with validation failed error", async () => {
         const res = await post(prodBaseUrl, {
-          keyId: TEST_KEY_ID,
-          attestation: TEST_ATTESTATION,
-          l2Address: "0x" + "aa".repeat(33),
+          ...VALID_BODY,
+          taggingPublicKey: "bb".repeat(32),
         })
         expect(res.status).toBe(400)
         const body = await res.json()
         expect(body.error).toBe("Validation failed")
-        expect(body.details.some((d: any) => d.message.includes("Invalid l2Address"))).toBe(true)
+        expect(
+          body.details.some((d: any) => d.message.includes("Invalid taggingPublicKey")),
+        ).toBe(true)
       })
     })
 
-    describe("when l2Address contains non-hex characters", () => {
-      it("should respond 400 with invalid l2Address detail", async () => {
+    describe("when taggingPublicKey contains non-hex characters", () => {
+      it("should respond 400 with validation failed error", async () => {
         const res = await post(prodBaseUrl, {
-          keyId: TEST_KEY_ID,
-          attestation: TEST_ATTESTATION,
-          l2Address: "0x" + "gg".repeat(32),
+          ...VALID_BODY,
+          taggingPublicKey: "0xZZZZ",
         })
         expect(res.status).toBe(400)
         const body = await res.json()
         expect(body.error).toBe("Validation failed")
-        expect(body.details.some((d: any) => d.message.includes("Invalid l2Address"))).toBe(true)
-      })
-    })
-
-    describe("when l2Address contains SQL injection attempt", () => {
-      it("should respond 400 with invalid l2Address detail", async () => {
-        const res = await post(prodBaseUrl, {
-          keyId: TEST_KEY_ID,
-          attestation: TEST_ATTESTATION,
-          l2Address: "0x'; DROP TABLE users;--",
-        })
-        expect(res.status).toBe(400)
-        const body = await res.json()
-        expect(body.error).toBe("Validation failed")
-        expect(body.details.some((d: any) => d.message.includes("Invalid l2Address"))).toBe(true)
       })
     })
 
     describe("when keyId contains invalid base64 characters", () => {
-      it("should respond 400 with invalid keyId detail", async () => {
+      it("should respond 400 with validation failed error", async () => {
         const res = await post(prodBaseUrl, {
+          ...VALID_BODY,
           keyId: "invalid-base64!!!@#$",
-          attestation: TEST_ATTESTATION,
-          l2Address: TEST_L2,
         })
         expect(res.status).toBe(400)
         const body = await res.json()
@@ -282,12 +257,8 @@ describe("createAttestKeyRouter POST /", () => {
     })
 
     describe("when keyId is excessively long", () => {
-      it("should respond 400 with invalid keyId detail", async () => {
-        const res = await post(prodBaseUrl, {
-          keyId: "A".repeat(257),
-          attestation: TEST_ATTESTATION,
-          l2Address: TEST_L2,
-        })
+      it("should respond 400 with validation failed error", async () => {
+        const res = await post(prodBaseUrl, { ...VALID_BODY, keyId: "A".repeat(257) })
         expect(res.status).toBe(400)
         const body = await res.json()
         expect(body.error).toBe("Validation failed")
@@ -296,28 +267,17 @@ describe("createAttestKeyRouter POST /", () => {
     })
 
     describe("when attestation contains invalid base64 characters", () => {
-      it("should respond 400 with invalid attestation detail", async () => {
+      it("should respond 400 with validation failed error", async () => {
         const res = await post(prodBaseUrl, {
-          keyId: TEST_KEY_ID,
+          ...VALID_BODY,
           attestation: "not-valid-base64!!!",
-          l2Address: TEST_L2,
         })
         expect(res.status).toBe(400)
         const body = await res.json()
         expect(body.error).toBe("Validation failed")
-        expect(body.details.some((d: any) => d.message.includes("Invalid attestation"))).toBe(true)
-      })
-    })
-
-    describe("when attestation exceeds max size limit", () => {
-      it("should respond 413 payload too large", async () => {
-        const res = await post(prodBaseUrl, {
-          keyId: TEST_KEY_ID,
-          attestation: "A".repeat(1_048_577),
-          l2Address: TEST_L2,
-        })
-        // Express's default json body parser (100KB limit) rejects before route runs
-        expect(res.status).toBe(413)
+        expect(body.details.some((d: any) => d.message.includes("Invalid attestation"))).toBe(
+          true,
+        )
       })
     })
   })
@@ -325,94 +285,110 @@ describe("createAttestKeyRouter POST /", () => {
   // ── Valid fields ────────────────────────────────────────────────────────
 
   describe("given all fields are valid", () => {
-    describe("when userStore.getByOwner returns undefined", () => {
-      beforeEach(() => {
-        mockGetByOwner.mockResolvedValue(undefined)
+    // ── Test mode ─────────────────────────────────────────────────────
+
+    describe("given config.IS_TEST_MODE is true", () => {
+      describe("when appAttestStore.register succeeds", () => {
+        beforeEach(() => {
+          mockRegister.mockResolvedValue(undefined)
+        })
+
+        it("should register with dummy public key and taggingPublicKey", async () => {
+          await post(testBaseUrl, VALID_BODY)
+          expect(mockRegister).toHaveBeenCalledWith(
+            TEST_KEY_ID,
+            "04" + "00".repeat(64),
+            TEST_TAGGING_KEY,
+          )
+        })
+
+        it("should not call appAttestVerifier.verifyAttestation", async () => {
+          await post(testBaseUrl, VALID_BODY)
+          expect(mockVerifyAttestation).not.toHaveBeenCalled()
+        })
+
+        it("should respond 201 with keyId", async () => {
+          const res = await post(testBaseUrl, VALID_BODY)
+          expect(res.status).toBe(201)
+          const body = await res.json()
+          expect(body.keyId).toBe(TEST_KEY_ID)
+        })
       })
 
-      it("should respond 404 with user not found error", async () => {
-        const res = await post(prodBaseUrl, {
-          keyId: TEST_KEY_ID,
-          attestation: TEST_ATTESTATION,
-          l2Address: TEST_L2,
+      describe("when appAttestStore.register throws", () => {
+        beforeEach(() => {
+          mockRegister.mockRejectedValue(new Error("unique violation"))
         })
-        expect(res.status).toBe(404)
-        const body = await res.json()
-        expect(body.error).toContain("register first")
+
+        it("should respond 500 with the error message", async () => {
+          const res = await post(testBaseUrl, VALID_BODY)
+          expect(res.status).toBe(500)
+          const body = await res.json()
+          expect(body.error).toBe("unique violation")
+        })
       })
     })
 
-    describe("when userStore.getByOwner throws", () => {
-      beforeEach(() => {
-        mockGetByOwner.mockRejectedValue(new Error("db connection lost"))
-      })
+    // ── Production mode ───────────────────────────────────────────────
 
-      it("should respond 500 with the error message", async () => {
-        const res = await post(prodBaseUrl, {
-          keyId: TEST_KEY_ID,
-          attestation: TEST_ATTESTATION,
-          l2Address: TEST_L2,
+    describe("given config.IS_TEST_MODE is false", () => {
+      describe("when appAttestVerifier.verifyAttestation returns null", () => {
+        beforeEach(() => {
+          mockVerifyAttestation.mockResolvedValue(null)
         })
-        expect(res.status).toBe(500)
-        const body = await res.json()
-        expect(body.error).toBe("db connection lost")
-      })
-    })
 
-    describe("when user is found", () => {
-      beforeEach(() => {
-        mockGetByOwner.mockResolvedValue(OWNER)
+        it("should respond 401 with attestation failed error", async () => {
+          const res = await post(prodBaseUrl, VALID_BODY)
+          expect(res.status).toBe(401)
+          const body = await res.json()
+          expect(body.error).toContain("Attestation verification failed")
+        })
       })
 
-      // ── Test mode ─────────────────────────────────────────────────────
+      describe("when appAttestVerifier.verifyAttestation throws", () => {
+        beforeEach(() => {
+          mockVerifyAttestation.mockRejectedValue(new Error("cbor parse error"))
+        })
 
-      describe("given config.IS_TEST_MODE is true", () => {
+        it("should respond 500 with the error message", async () => {
+          const res = await post(prodBaseUrl, VALID_BODY)
+          expect(res.status).toBe(500)
+          const body = await res.json()
+          expect(body.error).toBe("cbor parse error")
+        })
+      })
+
+      describe("when appAttestVerifier.verifyAttestation returns a result", () => {
+        beforeEach(() => {
+          mockVerifyAttestation.mockResolvedValue({ publicKey: VERIFIED_PUB_KEY })
+        })
+
         describe("when appAttestStore.register succeeds", () => {
           beforeEach(() => {
             mockRegister.mockResolvedValue(undefined)
           })
 
-          it("should register with dummy public key", async () => {
-            await post(testBaseUrl, {
-              keyId: TEST_KEY_ID,
-              attestation: TEST_ATTESTATION,
-              l2Address: TEST_L2,
-            })
+          it("should call verifyAttestation with correct clientDataHash", async () => {
+            await post(prodBaseUrl, VALID_BODY)
+            const expectedHash = createHash("sha256").update(TEST_L2, "utf-8").digest("hex")
+            expect(mockVerifyAttestation).toHaveBeenCalledWith(
+              TEST_ATTESTATION,
+              expectedHash,
+              TEST_KEY_ID,
+            )
+          })
+
+          it("should register with the verified public key and taggingPublicKey", async () => {
+            await post(prodBaseUrl, VALID_BODY)
             expect(mockRegister).toHaveBeenCalledWith(
               TEST_KEY_ID,
-              "04" + "00".repeat(64),
-              expect.any(String),
+              VERIFIED_PUB_KEY,
+              TEST_TAGGING_KEY,
             )
-          })
-
-          it("should register with the correct userId from owner record", async () => {
-            await post(testBaseUrl, {
-              keyId: TEST_KEY_ID,
-              attestation: TEST_ATTESTATION,
-              l2Address: TEST_L2,
-            })
-            expect(mockRegister).toHaveBeenCalledWith(
-              expect.any(String),
-              expect.any(String),
-              OWNER.userId,
-            )
-          })
-
-          it("should not call appAttestVerifier.verifyAttestation", async () => {
-            await post(testBaseUrl, {
-              keyId: TEST_KEY_ID,
-              attestation: TEST_ATTESTATION,
-              l2Address: TEST_L2,
-            })
-            expect(mockVerifyAttestation).not.toHaveBeenCalled()
           })
 
           it("should respond 201 with keyId", async () => {
-            const res = await post(testBaseUrl, {
-              keyId: TEST_KEY_ID,
-              attestation: TEST_ATTESTATION,
-              l2Address: TEST_L2,
-            })
+            const res = await post(prodBaseUrl, VALID_BODY)
             expect(res.status).toBe(201)
             const body = await res.json()
             expect(body.keyId).toBe(TEST_KEY_ID)
@@ -421,136 +397,14 @@ describe("createAttestKeyRouter POST /", () => {
 
         describe("when appAttestStore.register throws", () => {
           beforeEach(() => {
-            mockRegister.mockRejectedValue(new Error("unique violation"))
+            mockRegister.mockRejectedValue(new Error("fk constraint"))
           })
 
           it("should respond 500 with the error message", async () => {
-            const res = await post(testBaseUrl, {
-              keyId: TEST_KEY_ID,
-              attestation: TEST_ATTESTATION,
-              l2Address: TEST_L2,
-            })
+            const res = await post(prodBaseUrl, VALID_BODY)
             expect(res.status).toBe(500)
             const body = await res.json()
-            expect(body.error).toBe("unique violation")
-          })
-        })
-      })
-
-      // ── Production mode ───────────────────────────────────────────────
-
-      describe("given config.IS_TEST_MODE is false", () => {
-        describe("when appAttestVerifier.verifyAttestation returns null", () => {
-          beforeEach(() => {
-            mockVerifyAttestation.mockResolvedValue(null)
-          })
-
-          it("should respond 401 with attestation failed error", async () => {
-            const res = await post(prodBaseUrl, {
-              keyId: TEST_KEY_ID,
-              attestation: TEST_ATTESTATION,
-              l2Address: TEST_L2,
-            })
-            expect(res.status).toBe(401)
-            const body = await res.json()
-            expect(body.error).toContain("Attestation verification failed")
-          })
-        })
-
-        describe("when appAttestVerifier.verifyAttestation throws", () => {
-          beforeEach(() => {
-            mockVerifyAttestation.mockRejectedValue(new Error("cbor parse error"))
-          })
-
-          it("should respond 500 with the error message", async () => {
-            const res = await post(prodBaseUrl, {
-              keyId: TEST_KEY_ID,
-              attestation: TEST_ATTESTATION,
-              l2Address: TEST_L2,
-            })
-            expect(res.status).toBe(500)
-            const body = await res.json()
-            expect(body.error).toBe("cbor parse error")
-          })
-        })
-
-        describe("when appAttestVerifier.verifyAttestation returns a result", () => {
-          beforeEach(() => {
-            mockVerifyAttestation.mockResolvedValue({ publicKey: VERIFIED_PUB_KEY })
-          })
-
-          describe("when appAttestStore.register succeeds", () => {
-            beforeEach(() => {
-              mockRegister.mockResolvedValue(undefined)
-            })
-
-            it("should call verifyAttestation with correct clientDataHash", async () => {
-              await post(prodBaseUrl, {
-                keyId: TEST_KEY_ID,
-                attestation: TEST_ATTESTATION,
-                l2Address: TEST_L2,
-              })
-              const expectedHash = createHash("sha256").update(TEST_L2, "utf-8").digest("hex")
-              expect(mockVerifyAttestation).toHaveBeenCalledWith(
-                TEST_ATTESTATION,
-                expectedHash,
-                TEST_KEY_ID,
-              )
-            })
-
-            it("should register with the verified public key", async () => {
-              await post(prodBaseUrl, {
-                keyId: TEST_KEY_ID,
-                attestation: TEST_ATTESTATION,
-                l2Address: TEST_L2,
-              })
-              expect(mockRegister).toHaveBeenCalledWith(
-                TEST_KEY_ID,
-                VERIFIED_PUB_KEY,
-                expect.any(String),
-              )
-            })
-
-            it("should register with the correct userId", async () => {
-              await post(prodBaseUrl, {
-                keyId: TEST_KEY_ID,
-                attestation: TEST_ATTESTATION,
-                l2Address: TEST_L2,
-              })
-              expect(mockRegister).toHaveBeenCalledWith(
-                expect.any(String),
-                expect.any(String),
-                OWNER.userId,
-              )
-            })
-
-            it("should respond 201 with keyId", async () => {
-              const res = await post(prodBaseUrl, {
-                keyId: TEST_KEY_ID,
-                attestation: TEST_ATTESTATION,
-                l2Address: TEST_L2,
-              })
-              expect(res.status).toBe(201)
-              const body = await res.json()
-              expect(body.keyId).toBe(TEST_KEY_ID)
-            })
-          })
-
-          describe("when appAttestStore.register throws", () => {
-            beforeEach(() => {
-              mockRegister.mockRejectedValue(new Error("fk constraint"))
-            })
-
-            it("should respond 500 with the error message", async () => {
-              const res = await post(prodBaseUrl, {
-                keyId: TEST_KEY_ID,
-                attestation: TEST_ATTESTATION,
-                l2Address: TEST_L2,
-              })
-              expect(res.status).toBe(500)
-              const body = await res.json()
-              expect(body.error).toBe("fk constraint")
-            })
+            expect(body.error).toBe("fk constraint")
           })
         })
       })

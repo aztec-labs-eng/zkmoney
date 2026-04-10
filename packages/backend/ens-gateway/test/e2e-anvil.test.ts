@@ -16,7 +16,7 @@
 
 // Point createPool() at the test database
 process.env.DATABASE_URL =
-  process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/ens_gateway_test"
+  process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5433/ens_gateway_test"
 
 import { describe, it, expect, beforeAll, afterAll } from "vitest"
 import {

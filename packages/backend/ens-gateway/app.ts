@@ -80,7 +80,7 @@ export function createApp(config: GatewayConfig): {
 
   app.use(
     "/attest-key",
-    createAttestKeyRouter(userStore, appAttestVerifier, appAttestStore, config),
+    createAttestKeyRouter(appAttestVerifier, appAttestStore, config),
   )
 
   // L2 tag routes (always mounted)

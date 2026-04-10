@@ -17,7 +17,7 @@ export function getPool(): pg.Pool {
   if (!pool) {
     pool = new Pool({
       connectionString:
-        process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/ens_gateway_test",
+        process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5433/ens_gateway_test",
     })
   }
   return pool
@@ -34,13 +34,13 @@ export async function setupTestDb(): Promise<pg.Pool> {
     DROP TABLE IF EXISTS users CASCADE;
   `)
 
-  // Run migration
-  const migrationPath = path.join(
-    import.meta.dirname,
-    "../../src/db/migrations/001_create_users_and_name_bindings.sql",
-  )
-  const migrationSql = fs.readFileSync(migrationPath, "utf-8")
-  await p.query(migrationSql)
+  // Run migrations in order
+  const migrationsDir = path.join(import.meta.dirname, "../../src/db/migrations")
+  const migrationFiles = fs.readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()
+  for (const file of migrationFiles) {
+    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf-8")
+    await p.query(sql)
+  }
 
   return p
 }

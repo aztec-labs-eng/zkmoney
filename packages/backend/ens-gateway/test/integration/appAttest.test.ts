@@ -12,7 +12,7 @@
 
 // Point createPool() at the test database
 process.env.DATABASE_URL =
-  process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/ens_gateway_test"
+  process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5433/ens_gateway_test"
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest"
 import { createHash } from "node:crypto"
@@ -158,7 +158,7 @@ describe("App Attest integration", () => {
     const res = await fetch(`${baseUrl}/attest-key`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ keyId, attestation, l2Address: ALICE_ADDR }),
+      body: JSON.stringify({ keyId, attestation, l2Address: ALICE_ADDR, taggingPublicKey: ALICE_TPK }),
     })
 
     expect(res.status).toBe(201)
@@ -174,7 +174,7 @@ describe("App Attest integration", () => {
     await fetch(`${baseUrl}/attest-key`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ keyId, attestation, l2Address: ALICE_ADDR }),
+      body: JSON.stringify({ keyId, attestation, l2Address: ALICE_ADDR, taggingPublicKey: ALICE_TPK }),
     })
 
     // Try to update tag WITHOUT assertion — should be rejected
@@ -202,7 +202,7 @@ describe("App Attest integration", () => {
     await fetch(`${baseUrl}/attest-key`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ keyId, attestation, l2Address: ALICE_ADDR }),
+      body: JSON.stringify({ keyId, attestation, l2Address: ALICE_ADDR, taggingPublicKey: ALICE_TPK }),
     })
 
     // Build assertion — clientDataHash is the update message hash as hex
@@ -240,7 +240,7 @@ describe("App Attest integration", () => {
     await fetch(`${baseUrl}/attest-key`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ keyId, attestation, l2Address: ALICE_ADDR }),
+      body: JSON.stringify({ keyId, attestation, l2Address: ALICE_ADDR, taggingPublicKey: ALICE_TPK }),
     })
 
     // Update with counter=1 — succeeds and stores counter=1
