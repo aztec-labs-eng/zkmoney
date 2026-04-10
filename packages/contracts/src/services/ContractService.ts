@@ -67,6 +67,14 @@ export class ContractService {
    *   fetchFunction: fetch,
    * })
    */
+  /**
+   * Get or create the singleton instance.
+   *
+   * For lightweight use (e.g. fetching L1 addresses from the registry),
+   * only `network` is required — `storage`, `node`, and `pxe` can be
+   * omitted. Methods that interact with L2 contracts will throw at call
+   * time if these deps are missing.
+   */
   public static getInstance(
     storage?: IContractServiceStorage,
     node?: AztecNode,
@@ -76,33 +84,31 @@ export class ContractService {
     addressRegistryURL: string = ADDRESS_REGISTRY_URL,
     artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
   ): ContractService {
-    if (!ContractService.instance) {
-      if (!storage) {
-        throw new Error("First call to getInstance requires storage parameter")
-      }
-      if (!node) {
-        throw new Error("First call to getInstance requires node parameter")
-      }
-      if (!pxe) {
-        throw new Error("First call to getInstance requires pxe parameter")
-      }
-
-      // Use local registry for sandbox, remote for other networks
-      const resolvedAddressRegistryURL =
-        addressRegistryURL ||
-        (network === "sandbox" ? "http://localhost:8081/addresses" : ADDRESS_REGISTRY_URL)
-
-      ContractService.instance = new ContractService(
-        storage,
-        node,
-        pxe,
-        network,
-        resolvedAddressRegistryURL,
-        artifactRegistryURL,
-        options,
-      )
-      console.log("ContractService instance created")
+    if (ContractService.instance) {
+      return ContractService.instance
     }
+
+    // First call creates the singleton — callers that only need L1 addresses
+    // can omit storage/node/pxe. Full L2 callers must provide all three.
+    if (!storage && !network) {
+      throw new Error("First call to getInstance requires at least storage or network parameter")
+    }
+
+    // Use local registry for sandbox, remote for other networks
+    const resolvedAddressRegistryURL =
+      addressRegistryURL ||
+      (network === "sandbox" ? "http://localhost:8081/addresses" : ADDRESS_REGISTRY_URL)
+
+    ContractService.instance = new ContractService(
+      storage,
+      node,
+      pxe,
+      network,
+      resolvedAddressRegistryURL,
+      artifactRegistryURL,
+      options,
+    )
+    console.log("ContractService instance created")
     return ContractService.instance
   }
 
@@ -114,19 +120,21 @@ export class ContractService {
   }
 
   private constructor(
-    storage: IContractServiceStorage,
-    node: AztecNode,
-    pxe: PXE,
+    storage: IContractServiceStorage | undefined,
+    node: AztecNode | undefined,
+    pxe: PXE | undefined,
     network: NetworkType = "testnet",
     addressRegistryURL: string,
     artifactRegistryURL: string,
     options?: ContractServiceOptions,
   ) {
-    this.storage = storage
-    this.node = node
-    this.pxe = pxe
+    this.storage = storage!
+    this.node = node!
+    this.pxe = pxe!
     this.network = network
-    this.storage.switchNetwork(network)
+    if (storage) {
+      this.storage.switchNetwork(network)
+    }
     this.addressRegistryURL = addressRegistryURL
     this.artifactRegistryURL = artifactRegistryURL
     this.options = options || {
@@ -164,7 +172,9 @@ export class ContractService {
     this.node = node
     this.pxe = pxe
     this.network = network
-    this.storage.switchNetwork(network)
+    if (this.storage) {
+      this.storage.switchNetwork(network)
+    }
   }
 
   public setAddressRegistryURL(url: string): void {
@@ -229,6 +239,7 @@ export class ContractService {
   }
 
   private fetchAddressPromise: Promise<void> | null = null
+  private registryData: Record<string, any> | null = null
 
   /**
    * Fetch registry data from the Obsidion registry or use hardcoded addresses
@@ -256,7 +267,7 @@ export class ContractService {
         }
 
         const data = await response.json()
-        // console.log("data: ", data)
+        this.registryData = data
         const contractsData = data[await this.storage.getLocalVersion()]
         // console.log("contractsData: ", contractsData)
         if (!contractsData) {
@@ -306,6 +317,32 @@ export class ContractService {
     })()
 
     return await this.fetchAddressPromise
+  }
+
+  /**
+   * Get L1 contract addresses (token, portal, factory, resolver) for the current network.
+   * Reads from the `l1Addresses` section of the registry JSON.
+   * Calls fetchAddressesForRegistry() first if the registry hasn't been fetched yet.
+   */
+  public async getL1Addresses(): Promise<{
+    token: string
+    portal: string
+    factory: string
+    resolver: string
+  }> {
+    if (!this.registryData) {
+      await this.fetchAddressesForRegistry()
+    }
+    const l1 = this.registryData?.l1Addresses?.[this.network]
+    if (!l1) {
+      throw new Error(`No L1 addresses found for network "${this.network}" in registry`)
+    }
+    return {
+      token: l1.token,
+      portal: l1.portal,
+      factory: l1.factory,
+      resolver: l1.resolver,
+    }
   }
 
   /**

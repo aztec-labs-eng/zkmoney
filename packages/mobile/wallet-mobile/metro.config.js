@@ -75,8 +75,10 @@ config.resolver.alias = {
   "@obsidion/sdk": path.resolve(__dirname, "../obsidion/sdk-mobile/src/index.ts"),
 
   // Point -impl packages directly to SOURCE files (not dist) to avoid built dependencies
+  "@obsidion/contracts": path.resolve(__dirname, "../../contracts/src/index.ts"),
   "@obsidion/front-core-impl": path.resolve(__dirname, "../../front-core/src/index.ts"),
   "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
+  "@obsidion/l1-bridge-impl": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
 }
 
 // Add ES module support
@@ -133,15 +135,15 @@ config.resolver.blockList = exclusionList([
   ...["../../front-core/node_modules", "../../front-core/dist"].map(createBlockRegex),
 
   // For sdk, block specific problematic packages
-  ...["../../sdk/node_modules/@aztec", "../../sdk/dist"].map(
-    createBlockRegex,
-  ),
+  ...["../../sdk/node_modules/@aztec", "../../sdk/dist"].map(createBlockRegex),
+
+  // Block node_modules and dist in contracts
+  ...["../../contracts/node_modules", "../../contracts/dist"].map(createBlockRegex),
 
   // Block wrapper packages' node_modules
-  ...[
-    "../obsidion/front-core-mobile/node_modules",
-    "../obsidion/sdk-mobile/node_modules",
-  ].map(createBlockRegex),
+  ...["../obsidion/front-core-mobile/node_modules", "../obsidion/sdk-mobile/node_modules"].map(
+    createBlockRegex,
+  ),
 
   // Block node_modules in mobile workspace packages (Metro should only use 'dest' folders)
   ...[
@@ -236,12 +238,14 @@ config.watchFolders = [
   // Mobile wrapper packages
   path.resolve(__dirname, "../obsidion/front-core-mobile"),
   path.resolve(__dirname, "../obsidion/sdk-mobile"),
+  path.resolve(__dirname, "../obsidion/l1-bridge-mobile"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-simulator"),
   path.resolve(__dirname, "../obsidion/aztec-sqlite-store"),
   path.resolve(__dirname, "../obsidion/react-native-keys"),
   // Main workspace packages (linked via link: protocol from wrappers)
   path.resolve(__dirname, "../../front-core"),
+  path.resolve(__dirname, "../../contracts"),
   path.resolve(__dirname, "../../sdk"),
   path.resolve(__dirname, "../../l1-bridge"),
   // Parent node_modules for transitive dependencies

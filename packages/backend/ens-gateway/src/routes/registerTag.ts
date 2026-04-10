@@ -59,6 +59,7 @@ export function createRegisterTagRouter(
 
       // ── Validate required fields ──────────────────────────────────────
 
+      console.log(`[register-tag] Request: tag="${tag}" l2Address="${l2Address}" rollupId="${rollupId}" hasSpendingKey=${!!spendingPublicKey} hasViewingKey=${!!viewingKeyNodeXpriv}`)
       if (!tag || !l2Address || !taggingPublicKey || !rollupId || !signature) {
         res.status(400).json({
           error: "Missing required fields: tag, l2Address, taggingPublicKey, rollupId, signature",

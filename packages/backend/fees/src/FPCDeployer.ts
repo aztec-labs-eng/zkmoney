@@ -18,7 +18,7 @@ import {
 import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 // import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import SponsorFPCContractArtifact  from "../../../sdk/src/artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
+import SponsorFPCContractArtifact  from "../../../contracts/src/artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
 import { SponsoredFeePaymentMethod, type FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"

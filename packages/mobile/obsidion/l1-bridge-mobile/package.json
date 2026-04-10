@@ -1,0 +1,18 @@
+{
+  "name": "@obsidion/l1-bridge-mobile",
+  "version": "0.1.0",
+  "main": "src/index.ts",
+  "type": "module",
+  "private": true,
+  "license": "(MIT-0 OR Apache-2.0)",
+  "description": "Mobile wrapper for @obsidion/l1-bridge that uses mobile-specific Aztec dependencies",
+  "exports": {
+    ".": "./src/index.ts",
+    "./stealth": "./src/stealth.ts"
+  },
+  "dependencies": {
+    "@aztec/foundation": "workspace:*",
+    "@obsidion/l1-bridge-impl": "link:../../../l1-bridge",
+    "typescript": "^5.3.3"
+  }
+}

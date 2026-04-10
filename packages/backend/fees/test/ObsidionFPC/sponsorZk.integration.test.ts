@@ -40,7 +40,7 @@ import { deriveKeys } from "@aztec/stdlib/keys"
 import { createHash } from "crypto"
 
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { ObsidionFPCContract } from "../../../../sdk/src/artifacts/ObsidionFPC.js"
+import { ObsidionFPCContract } from "../../../../contracts/src/artifacts/ObsidionFPC.js"
 import { ZKAppAttestFeePaymentMethod } from "../../../../sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
 import { sendEmptyTxs } from "../../../../sdk/src/utils/helper.js"
 import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
@@ -58,11 +58,11 @@ const SPONSOR_ZK_SELECTOR = 0x3c8872e1
 // Paths to fixture proof/vkey (now using app_attest_chain, not app_attest_key_derivation)
 const PROOF_DIR = join(
   __dirname,
-  "../../../../sdk/src/artifacts/target/app_attest_chain/proof",
+  "../../../../contracts/src/artifacts/target/app_attest_chain/proof",
 )
 const VK_DIR = join(
   __dirname,
-  "../../../../sdk/src/artifacts/target/app_attest_chain/vk",
+  "../../../../contracts/src/artifacts/target/app_attest_chain/vk",
 )
 const CERT_CHAIN_FIXTURE = join(
   __dirname,
@@ -125,7 +125,7 @@ async function computeVkeyHash(vkey: Fr[]): Promise<Fr> {
 // Load ObsidionFPC artifact
 async function getObsidionFPCArtifact() {
   const artifactJson = await import(
-    "../../../../sdk/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
+    "../../../../contracts/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
     { with: { type: "json" } }
   )
   return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)

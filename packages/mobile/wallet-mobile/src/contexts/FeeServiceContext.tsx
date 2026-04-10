@@ -52,8 +52,32 @@ export function FeeServiceProvider({ children }: { children: React.ReactNode }) 
         if (acceptedAsset && fpcAddress) {
           try {
             await obsidionWallet.pxe.registerSender(OPERATOR_ADDRESS)
+            // Register the deploy admin as sender
+            const adminAddr = await contractService.getContractAddress("adminAccount")
+            if (adminAddr) {
+              await obsidionWallet.pxe.registerSender(adminAddr)
+              console.log("[FeeServiceContext] Registered deploy admin as sender:", adminAddr.toString().slice(0, 10) + "...")
+            }
+            // Register the bridge-relayer's admin as sender so incoming
+            // claim_private notes (L1→L2 deposits) are discoverable by the mobile PXE.
+            // The relayer saves its admin to the registry under `relayerAdmin[network]`.
+            try {
+              const registryUrl = process.env.ADDRESS_REGISTRY_URL || "http://localhost:8082"
+              const res = await fetch(registryUrl)
+              if (res.ok) {
+                const registry = await res.json()
+                const network = process.env.EXPO_PUBLIC_NETWORK || "sandbox"
+                const relayerAdmin = registry?.relayerAdmin?.[network]
+                if (relayerAdmin) {
+                  await obsidionWallet.pxe.registerSender(AztecAddress.fromString(relayerAdmin))
+                  console.log("[FeeServiceContext] Registered relayer admin as sender:", relayerAdmin.slice(0, 10) + "...")
+                }
+              }
+            } catch (relayerErr) {
+              console.warn("[FeeServiceContext] Could not register relayer admin:", relayerErr)
+            }
           } catch (err) {
-            console.warn("[FeeServiceContext] Failed to register operator as sender:", err)
+            console.warn("[FeeServiceContext] Failed to register sender:", err)
           }
 
           feeService.setQuoteProvider(

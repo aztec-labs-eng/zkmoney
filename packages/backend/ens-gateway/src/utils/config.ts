@@ -2,9 +2,10 @@
  * ENS Gateway Configuration
  *
  * Reads environment variables with sensible defaults for local development.
+ * L1 addresses can come from env vars OR from the address registry via ContractService.
  */
 
-// TODO: Include the correct rollupid as fallback
+import { ContractService, NodeContractServiceStorage, CONTRACT_SERVICE_VERSION } from "@obsidion/contracts"
 
 export interface GatewayConfig {
   /** Private key for signing CCIP-Read responses */
@@ -55,7 +56,7 @@ const DUMMY_HEX = "0x0000000000000000000000000000000000000000" as `0x${string}`
 const DUMMY_KEY =
   "0x0000000000000000000000000000000000000000000000000000000000000001" as `0x${string}`
 
-export function loadConfig(): GatewayConfig {
+export async function loadConfig(): Promise<GatewayConfig> {
   const tagResolverOnly = process.env.TAG_RESOLVER_ONLY === "true"
 
   if (tagResolverOnly) {
@@ -83,33 +84,59 @@ export function loadConfig(): GatewayConfig {
   const signerPrivateKey = process.env.GATEWAY_SIGNER_PRIVATE_KEY as `0x${string}`
   if (!signerPrivateKey) throw new Error("GATEWAY_SIGNER_PRIVATE_KEY is required")
 
-  const factoryAddress = process.env.FACTORY_ADDRESS as `0x${string}`
-  if (!factoryAddress) throw new Error("FACTORY_ADDRESS is required")
+  // L1 addresses: always from ContractService (address registry is the source of truth)
+  const network = (process.env.NETWORK ?? "sandbox") as "sandbox" | "testnet" | "mainnet"
+  const registryUrl = process.env.ADDRESS_REGISTRY_URL
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, network)
+  const cs = ContractService.getInstance(
+    storage,
+    undefined,
+    undefined,
+    network,
+    undefined,
+    registryUrl,
+  )
+  const l1 = await cs.getL1Addresses()
+  // Reset singleton so full initialization by another consumer isn't blocked
+  ContractService.resetInstance()
 
-  const portalAddress = process.env.PORTAL_ADDRESS as `0x${string}`
-  if (!portalAddress) throw new Error("PORTAL_ADDRESS is required")
+  console.log(`  L1 addresses loaded from ContractService (${network})`)
 
-  const tokenAddress = process.env.TOKEN_ADDRESS as `0x${string}`
-  if (!tokenAddress) throw new Error("TOKEN_ADDRESS is required")
-
-  const resolverAddress = process.env.RESOLVER_ADDRESS as `0x${string}`
-  if (!resolverAddress) throw new Error("RESOLVER_ADDRESS is required")
+  // Fetch rollupId from Aztec node if not set via env
+  let rollupId = process.env.ROLLUP_ID ?? ""
+  if (!rollupId) {
+    const aztecNodeUrl = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
+    try {
+      const nodeRes = await fetch(aztecNodeUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", method: "node_getNodeInfo", params: [], id: 1 }),
+      })
+      const nodeData = await nodeRes.json()
+      rollupId = nodeData?.result?.l1ContractAddresses?.rollupAddress ?? ""
+      if (rollupId) {
+        console.log(`  Rollup ID fetched from Aztec node: ${rollupId}`)
+      }
+    } catch (err) {
+      console.warn(`  Could not fetch rollup ID from Aztec node:`, err)
+    }
+  }
 
   return {
     signerPrivateKey,
     l1RpcUrl: process.env.L1_RPC_URL ?? "http://localhost:8545",
     l1ChainId: BigInt(process.env.L1_CHAIN_ID ?? "31337"),
-    rollupId: process.env.ROLLUP_ID ?? "",
-    factoryAddress,
-    portalAddress,
-    tokenAddress,
+    rollupId,
+    factoryAddress: l1.factory as `0x${string}`,
+    portalAddress: l1.portal as `0x${string}`,
+    tokenAddress: l1.token as `0x${string}`,
     relayerUrl: process.env.RELAYER_URL ?? "http://localhost:3457",
     port: parseInt(process.env.PORT ?? "5030", 10),
     responseTtl: parseInt(process.env.RESPONSE_TTL ?? "300", 10),
     sweepPollInterval: parseInt(process.env.SWEEP_POLL_INTERVAL ?? "15000", 10),
     sweepStaleAfterMs: parseInt(process.env.SWEEP_STALE_AFTER_MS ?? "600000", 10),
     sweepReconcileInterval: parseInt(process.env.SWEEP_RECONCILE_INTERVAL ?? "30000", 10),
-    resolverAddress,
+    resolverAddress: (l1.resolver as `0x${string}`) || DUMMY_HEX,
     APP_ATTEST_ENABLED: process.env.APP_ATTEST_ENABLED === "true",
     IS_TEST_MODE: process.env.IS_TEST_MODE === "true",
     TAG_RESOLVER_ONLY: false,

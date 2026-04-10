@@ -6,9 +6,10 @@ packages:
   - packages/backend
   - packages/backend/fees
   - packages/backend/bridge-relayer
+  - packages/backend/email-registry
   - packages/backend/ens-gateway
-  - packages/backend/claim-test-server
-  # - packages/wallet-web  # archived
+  - packages/backend/paylinkStorage
+  # - packages/backend/claim-test-server  # removed, dir doesn't exist
   - packages/paylink-web
   - packages/l1-bridge
   # Mobile packages are managed by nested monorepo at packages/mobile/

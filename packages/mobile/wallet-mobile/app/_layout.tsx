@@ -42,19 +42,6 @@ const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK)
 
-// Override L2 contract addresses with latest Sepolia deployment
-// ;(async () => {
-//   const { AztecAddress } = await import("@aztec/stdlib/aztec-address")
-//   await contractServiceStorage.setContractAddress(
-//     "USDC",
-//     AztecAddress.fromString("0x0d200f79b80dd638bdfeaf13ddafb1a80851d4adbf1b74b3a323016e4f8b72bb"),
-//   )
-//   await contractServiceStorage.setContractAddress(
-//     "obsidionTokenBridge",
-//     AztecAddress.fromString("0x0bbca173fe9c4e828bda39deeccc6e1c08b962865b44e817e13c94472c7ade02"),
-//   )
-//   console.log("[_layout] L2 bridge addresses hardcoded")
-// })()
 
 const useWindowDimensions = () => ({ width: 375, height: 812 })
 const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
@@ -164,12 +151,18 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     >
       <EnrollmentProvider>
         <FeeServiceProvider>
-          <AppKitProvider instance={appKit}>
+          {NETWORK !== "sandbox" && appKit ? (
+            <AppKitProvider instance={appKit}>
+              <WalletConnectProvider>
+                {children}
+                <AppKitModal />
+              </WalletConnectProvider>
+            </AppKitProvider>
+          ) : (
             <WalletConnectProvider>
               {children}
-              <AppKitModal />
             </WalletConnectProvider>
-          </AppKitProvider>
+          )}
           <EnrollmentProgressToast />
         </FeeServiceProvider>
       </EnrollmentProvider>

@@ -32,17 +32,18 @@ export function createDepositAddressRouter(
         return
       }
 
-      console.log(`[deposit-address] Looking up tag: "${tag}"`)
+      console.log(`[deposit-address] Looking up tag: "${tag}" with rollupId: "${rollupId}"`)
       const resolution = await userStore.resolveTag(tag, rollupId)
       console.log(
-        `[deposit-address] User found:`,
+        `[deposit-address] resolveTag result:`,
         resolution
           ? {
               l2Address: resolution.l2Address,
               hasSpendingKey: !!resolution.spendingPublicKey,
               hasViewingKey: !!resolution.viewingKeyNodeXpriv,
+              hasRefundKey: !!resolution.refundBasePublicKey,
             }
-          : "NOT FOUND",
+          : "NOT FOUND (null)",
       )
 
       if (

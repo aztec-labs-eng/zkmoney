@@ -8,7 +8,13 @@ import {
   SelectedAssetStorage,
   TokenPriceStorage,
 } from "src/backend"
-import { TokenService, TokenBridgeService, Token, ContractService, ContractName } from "@obsidion/sdk"
+import {
+  TokenService,
+  TokenBridgeService,
+  Token,
+  ContractService,
+  ContractName,
+} from "@obsidion/sdk"
 import { Asset } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
@@ -312,7 +318,7 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     // search for token in balances
     const tokenBalance = balances[token.address]
-
+    console.log("tokenBalance: ", tokenBalance)
     // search for token in assets
     const existingAsset = assets?.find((asset) => asset.address === token.address)
 
@@ -323,6 +329,8 @@ export const useAsset = (options?: UseAssetOptions) => {
     const rawBalance =
       isBalanceFetched && tokenBalance !== undefined ? Number(tokenBalance) : defaultBalance
     const balance = decimals > 0 ? rawBalance / 10 ** decimals : rawBalance
+
+    console.log("balance: ", balance)
 
     return {
       ...constAssetParams,

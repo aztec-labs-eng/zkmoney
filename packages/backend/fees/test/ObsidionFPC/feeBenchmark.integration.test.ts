@@ -51,7 +51,7 @@ import dotenv from "dotenv"
 
 import { inspectTransaction } from "../utils.js"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { ObsidionFPCContract } from "../../../../sdk/src/artifacts/ObsidionFPC.js"
+import { ObsidionFPCContract } from "../../../../contracts/src/artifacts/ObsidionFPC.js"
 import { ZKAppAttestFeePaymentMethod } from "../../../../sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
 import { sendEmptyTxs } from "../../../../sdk/src/utils/helper.js"
 import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
@@ -111,7 +111,7 @@ function loadArtifact(path: string): { abi: any[]; bytecode: `0x${string}` } {
 
 async function getObsidionFPCArtifact() {
   const artifactJson = await import(
-    "../../../../sdk/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
+    "../../../../contracts/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
     { with: { type: "json" } }
   )
   return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)

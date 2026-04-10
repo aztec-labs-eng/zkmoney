@@ -187,7 +187,7 @@ async function main() {
   console.log("ENS CCIP-Read Gateway")
   console.log("=".repeat(60))
 
-  const config = loadConfig()
+  const config = await loadConfig()
   const { app, signingService, shutdown } = createApp(config)
 
   app.listen(config.port, () => {

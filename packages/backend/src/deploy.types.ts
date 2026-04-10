@@ -116,6 +116,13 @@ export interface DeployOptions {
   timeout?: number
 
   // ─────────────────────────────────────────────────────────────
+  // Sandbox L1 deployment
+  // ─────────────────────────────────────────────────────────────
+  /** L1 address to receive minted test USDC + ETH for gas on sandbox.
+   *  Can be an Anvil test account or an external wallet (e.g., Rabby). */
+  depositorAddress?: string
+
+  // ─────────────────────────────────────────────────────────────
   // Registry configuration
   // ─────────────────────────────────────────────────────────────
   /** Path to deployed-contracts.json registry file */

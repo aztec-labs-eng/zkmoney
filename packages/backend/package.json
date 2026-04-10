@@ -25,6 +25,7 @@
     "@aztec/noir-contracts.js": "v4.1.0-rc.4",
     "@aztec/pxe": "v4.1.0-rc.4",
     "@aztec/stdlib": "v4.1.0-rc.4",
+    "@obsidion/l1-bridge": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@types/node": "^18.7.23",
     "cors": "^2.8.5",

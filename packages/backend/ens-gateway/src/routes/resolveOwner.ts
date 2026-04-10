@@ -17,7 +17,10 @@ export function createResolveOwnerRouter(userStore: IUserStore): Router {
 
   router.get("/:address", async (req: Request, res: Response) => {
     try {
-      const record = await userStore.getByOwner(req.params.address as string)
+      const address = req.params.address as string
+      console.log(`[resolve-owner] Looking up address: ${address}`)
+      const record = await userStore.getByOwner(address)
+      console.log(`[resolve-owner] Result:`, record ? { tag: record.tag, userId: record.userId } : "NOT FOUND")
       if (!record) {
         res.json({ tag: null })
         return

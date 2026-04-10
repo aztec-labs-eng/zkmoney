@@ -834,7 +834,9 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
             stealthSignature: stealthSig,
           }
           assert(stealthKeys, "Stealth keys not derived")
-          assert(attestAssertion, "Tagging public key not derived")
+          if (!IS_SIMULATOR) {
+            assert(attestAssertion, "Tagging public key not derived")
+          }
 
           await tagService.registerTag(
             randomTag,

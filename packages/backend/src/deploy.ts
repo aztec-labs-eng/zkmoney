@@ -213,6 +213,32 @@ function saveDeploymentProgress(
 }
 
 /**
+ * Save L1 contract addresses (token, portal, factory, resolver) to the registry.
+ * These are stored in a top-level `l1Addresses` section, keyed by network.
+ */
+function saveL1Addresses(
+  network: string,
+  addresses: { token: string; portal: string; factory: string; resolver?: string },
+  registryPath: string = DEFAULT_REGISTRY_PATH,
+): void {
+  let registry: Record<string, unknown> = {}
+  try {
+    if (existsSync(registryPath)) {
+      registry = JSON.parse(readFileSync(registryPath, "utf8"))
+    }
+  } catch {
+    console.warn(`Could not read existing registry, creating new one`)
+  }
+
+  const l1Addresses = (registry.l1Addresses as Record<string, unknown>) || {}
+  l1Addresses[network] = addresses
+  registry.l1Addresses = l1Addresses
+
+  writeFileSync(registryPath, JSON.stringify(registry, null, 2))
+  console.log(`   📝 Saved L1 addresses for ${network} to registry`)
+}
+
+/**
  * Setup fee payment method for deployments
  *
  * Priority:
@@ -1041,6 +1067,87 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // )
 
   // ─────────────────────────────────────────────────────────────
+  // F0. Deploy L1 bridge infrastructure (sandbox only)
+  // ─────────────────────────────────────────────────────────────
+
+  let l1PortalAddress = options.portalAddress
+  let l1TokenAddress: string | undefined
+  let l1FactoryAddress: string | undefined
+
+  if (network === "sandbox" && !options.portalAddress) {
+    console.log("\n📦 Step F0: Deploying L1 bridge infrastructure (sandbox)...")
+
+    try {
+      const { createPublicClient, createWalletClient, http } = await import("viem")
+      const { privateKeyToAccount } = await import("viem/accounts")
+      const { foundry } = await import("viem/chains")
+      const { deployBridgeContracts, initializePortal, mintTestTokens } = await import(
+        "@obsidion/l1-bridge"
+      )
+
+      const ANVIL_RELAYER_KEY =
+        "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
+      const relayerAccount = privateKeyToAccount(ANVIL_RELAYER_KEY)
+      const l1Public = createPublicClient({ chain: foundry, transport: http(l1RpcUrl) })
+      const l1Wallet = createWalletClient({
+        account: relayerAccount,
+        chain: foundry,
+        transport: http(l1RpcUrl),
+      })
+
+      const nodeInfo = await node.getNodeInfo()
+      const registryAddress = nodeInfo.l1ContractAddresses.registryAddress.toString() as `0x${string}`
+
+      const l1Deployment = await deployBridgeContracts(
+        l1Wallet as any,
+        l1Public as any,
+        registryAddress,
+      )
+
+      l1PortalAddress = l1Deployment.tokenPortal
+      l1TokenAddress = l1Deployment.testToken
+      l1FactoryAddress = l1Deployment.stealthDepositFactory
+
+      console.log(`   ✅ TokenPortal: ${l1PortalAddress}`)
+      console.log(`   ✅ MockERC20:   ${l1TokenAddress}`)
+      console.log(`   ✅ Factory:     ${l1FactoryAddress}`)
+
+      // Save L1 addresses to registry
+      saveL1Addresses(
+        network,
+        {
+          token: l1TokenAddress!,
+          portal: l1PortalAddress,
+          factory: l1FactoryAddress!,
+        },
+        options.registryPath,
+      )
+
+      // Mint test tokens to depositor if specified
+      if (options.depositorAddress && options.depositorAddress.startsWith("0x")) {
+        const depositor = options.depositorAddress as `0x${string}`
+        const mintAmount = 10000n * 10n ** 6n // 10,000 USDC (6 decimals)
+        const ethAmount = 10n * 10n ** 18n // 10 ETH for gas
+
+        const ethTxHash = await l1Wallet.sendTransaction({
+          to: depositor,
+          value: ethAmount,
+          chain: foundry,
+        })
+        await l1Public.waitForTransactionReceipt({ hash: ethTxHash })
+        console.log(`   ✅ Sent 10 ETH to depositor ${depositor}`)
+
+        await mintTestTokens(l1Wallet as any, l1Public as any, l1TokenAddress!, depositor, mintAmount)
+        console.log(`   ✅ Minted 10,000 USDC to depositor ${depositor}`)
+      }
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error)
+      console.error(`   ❌ L1 deployment failed: ${errorMsg}`)
+      errors.push({ contractName: "l1-bridge" as any, error: errorMsg })
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────
   // F. Token Deployments
   // ─────────────────────────────────────────────────────────────
 
@@ -1074,10 +1181,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       let bridgeAddress: AztecAddress | undefined
       if (!storedBridge || options.forceRedeploy) {
         const { EthAddress } = await import("@aztec/aztec.js/addresses")
-        const portalEthAddress = options.portalAddress
-          ? EthAddress.fromString(options.portalAddress)
+        const portalEthAddress = l1PortalAddress
+          ? EthAddress.fromString(l1PortalAddress)
           : EthAddress.ZERO
-        const bridgeL1ChainId = options.portalAddress
+        const bridgeL1ChainId = l1PortalAddress
           ? BigInt(l1ChainId)
           : 0n
         const bridge = await bridgeService.deployBridge(
@@ -1134,6 +1241,45 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       } else {
         console.log(`   USDC already deployed at ${existingUsdc}, skipping...`)
       }
+
+      // Initialize L1 portal → L2 bridge link (sandbox only, after both sides deployed)
+      if (network === "sandbox" && l1PortalAddress && bridgeAddress && l1TokenAddress) {
+        try {
+          const { createPublicClient, createWalletClient, http } = await import("viem")
+          const { privateKeyToAccount } = await import("viem/accounts")
+          const { foundry } = await import("viem/chains")
+          const { initializePortal } = await import("@obsidion/l1-bridge")
+
+          const ANVIL_RELAYER_KEY =
+            "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
+          const relayerAccount = privateKeyToAccount(ANVIL_RELAYER_KEY)
+          const l1Public = createPublicClient({ chain: foundry, transport: http(l1RpcUrl) })
+          const l1Wallet = createWalletClient({
+            account: relayerAccount,
+            chain: foundry,
+            transport: http(l1RpcUrl),
+          })
+
+          const nodeInfo = await node.getNodeInfo()
+          const registryAddress =
+            nodeInfo.l1ContractAddresses.registryAddress.toString() as `0x${string}`
+
+          await initializePortal(
+            l1Wallet as any,
+            l1Public as any,
+            l1PortalAddress as `0x${string}`,
+            registryAddress,
+            l1TokenAddress as `0x${string}`,
+            bridgeAddress.toString() as `0x${string}`,
+          )
+          console.log(`   ✅ L1 portal initialized (linked to L2 bridge)`)
+        } catch (initErr) {
+          console.error(
+            `   ⚠️ Portal initialization failed:`,
+            initErr instanceof Error ? initErr.message : initErr,
+          )
+        }
+      }
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)
       console.error(`   ❌ Failed to deploy bridge/tokens: ${errorMsg}`)
@@ -1186,7 +1332,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       if (emailRegistryAddress) {
         const contractSrc = resolve(
           repoRoot,
-          "packages/sdk/contracts/paylink/paylink_email/src/main.nr",
+          "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
         )
         let source = readFileSync(contractSrc, "utf-8")
         const addrStr = emailRegistryAddress.toString()
@@ -1205,7 +1351,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       if (usdcAddress) {
         const libSrc = resolve(
           repoRoot,
-          "packages/sdk/contracts/libs/paylink_note/src/lib.nr",
+          "packages/contracts/contracts/libs/paylink_note/src/lib.nr",
         )
         let source = readFileSync(libSrc, "utf-8")
         const addrStr = usdcAddress.toString()
@@ -1234,7 +1380,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         // Get the new class ID
         const artifactJsonPath = resolve(
           repoRoot,
-          "packages/sdk/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
+          "packages/contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
         )
         const artifact = loadContractArtifact(JSON.parse(readFileSync(artifactJsonPath, "utf-8")))
         const contractClass = await getContractClassFromArtifact(artifact)
@@ -1336,7 +1482,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
     const artifactJsonPath = resolve(
       repoRoot,
-      "packages/sdk/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
+      "packages/contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
     )
     const artifact = loadContractArtifact(JSON.parse(readFileSync(artifactJsonPath, "utf-8")))
     const contractClass = await getContractClassFromArtifact(artifact)

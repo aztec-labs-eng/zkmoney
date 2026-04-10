@@ -69,6 +69,7 @@ const { values } = parseArgs({
     sponsoredFpcAddress: { type: "string" },
     operatorPrivateKey: { type: "string" },
     portalAddress: { type: "string" },
+    depositorAddress: { type: "string" },
     help: { type: "boolean", short: "h", default: false },
   },
   strict: false,
@@ -174,6 +175,7 @@ async function main() {
         ? String(values.operatorPrivateKey)
         : undefined,
       portalAddress: values.portalAddress ? String(values.portalAddress) : undefined,
+      depositorAddress: values.depositorAddress ? String(values.depositorAddress) : undefined,
     })
 
     // Exit with error code if there were errors

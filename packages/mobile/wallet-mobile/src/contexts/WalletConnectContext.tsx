@@ -25,13 +25,20 @@ import {
 // live usage is entirely within guarded invocations.
 // @ts-ignore
 import type { WcWallet } from "@reown/appkit-common-react-native"
-// @ts-ignore
-import { CoreHelperUtil, StorageUtil, WcController } from "@reown/appkit-core-react-native"
-
-import { appKit, ConnectionsController, useAppKit, useProvider } from "../wallet/appkit"
+// All @reown imports go through appkit.ts which guarantees
+// @walletconnect/react-native-compat polyfills load first.
+import {
+  appKit,
+  ConnectionsController,
+  CoreHelperUtil,
+  StorageUtil,
+  WcController,
+  useAppKit,
+  useProvider,
+} from "../wallet/appkit"
 import {
   MOCK_ERC20_ADDRESS,
-  SEPOLIA_RPC_URL,
+  L1_RPC_URL,
   TARGET_CHAIN,
   TOKEN_DECIMALS,
   TX_CONFIRMATIONS,
@@ -39,7 +46,7 @@ import {
 } from "../wallet/config"
 import { DepositAddressService } from "../backend/DepositAddressService"
 import { asyncStorageAdapter, DepositStore, DepositTrackingService } from "../backend"
-import { ENS_GATEWAY_URL } from "../config"
+import { ENS_GATEWAY_URL, NETWORK } from "../config"
 import { WALLETS } from "../wallet/wallets"
 
 // Lazily-instantiated singletons. We initialize them at import time so the
@@ -211,7 +218,7 @@ function usePublicClient() {
     () =>
       createPublicClient({
         chain: TARGET_CHAIN,
-        transport: http(SEPOLIA_RPC_URL, { batch: true }),
+        transport: http(L1_RPC_URL, { batch: true }),
       }),
     [],
   )
@@ -225,11 +232,13 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   const [state, dispatch] = useReducer(reducer, initialState)
   const publicClient = usePublicClient()
 
-  const { open: openModal } = useAppKit()
-  const { provider: walletProvider } = useProvider()
+  // useAppKit/useProvider require AppKitProvider ancestor — skip on sandbox
+  const { open: openModal } = NETWORK !== "sandbox" ? useAppKit() : { open: () => {} }
+  const { provider: walletProvider } = NETWORK !== "sandbox" ? useProvider() : { provider: null }
 
   // Read AppKit connection state reactively via valtio snapshot
   // (matches reference app pattern — bypasses broken useAccount hook)
+  // On sandbox, ConnectionsController.state is a valtio proxy stub.
   const {
     isConnected: appKitConnected,
     activeNamespace,
@@ -437,7 +446,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
                   {
                     chainId: chainIdHex,
                     chainName: TARGET_CHAIN.name,
-                    rpcUrls: [SEPOLIA_RPC_URL],
+                    rpcUrls: [L1_RPC_URL],
                     nativeCurrency: TARGET_CHAIN.nativeCurrency,
                     blockExplorerUrls: TARGET_CHAIN.blockExplorers
                       ? [TARGET_CHAIN.blockExplorers.default.url]

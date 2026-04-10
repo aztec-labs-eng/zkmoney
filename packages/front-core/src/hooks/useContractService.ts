@@ -314,6 +314,17 @@ export const useContractService = (
     } catch (e) {
       console.warn("Failed to register ObsidionFPC:", e)
     }
+
+    // Register ObsidionTokenBridge so the PXE can process incoming claim_private notes
+    try {
+      const bridgeAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.obsidionTokenBridge)
+      if (bridgeAddress) {
+        await contractService.registerContractWithName(DEFAULT_CONTRACTS.obsidionTokenBridge)
+        console.log("ObsidionTokenBridge registered at:", bridgeAddress.toString())
+      }
+    } catch (e) {
+      console.warn("Failed to register ObsidionTokenBridge:", e)
+    }
   }
 
   return {
