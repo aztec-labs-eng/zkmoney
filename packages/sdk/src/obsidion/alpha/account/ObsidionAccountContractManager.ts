@@ -1,0 +1,146 @@
+import {
+  CompleteAddress,
+  ContractInstanceWithAddress,
+  getContractClassFromArtifact,
+  getContractInstanceFromInstantiationParams,
+} from "@aztec/stdlib/contract"
+import {
+  computeAddressSecret,
+  deriveKeys,
+  deriveMasterIncomingViewingSecretKey,
+} from "@aztec/stdlib/keys"
+import { Fr } from "@aztec/aztec.js/fields"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { ContractService, ContractName } from "@obsidion/contracts"
+
+export const DEFAULT_ACCOUNT_SALT = new Fr(1n)
+
+export interface AlphaContractManagerOptions {
+  artifact: ContractArtifact
+  contractName: ContractName
+}
+
+/**
+ * Contract manager for ObsidionAccountAlpha.
+ * Accepts an injected ContractArtifact and contractName, enabling the same
+ * class to serve both production (WebAuthn) and test (K256) variants.
+ * Uses ContractService for PXE registration.
+ */
+export class ObsidionAccountContractManager {
+  private contractService: ContractService = ContractService.getInstance()
+  private contractRegistration: Promise<void> | null = null
+  private instance: ContractInstanceWithAddress | null = null
+  private completeAddress: CompleteAddress | null = null
+  private readonly secretKey: Fr
+  private readonly artifact: ContractArtifact
+  private readonly contractName: ContractName
+
+  public static async create(
+    secretKey: Fr,
+    options: AlphaContractManagerOptions,
+    register: boolean = false,
+  ) {
+    const manager = new ObsidionAccountContractManager(secretKey, options)
+    await manager.getContractInstance()
+
+    if (register) {
+      manager.contractRegistration = manager
+        .registerAccount()
+        .catch((error) => {
+          console.error("Error during account registration:", error)
+        })
+    }
+
+    return manager
+  }
+
+  public static async createFromCompleteAddress(
+    secretKey: Fr,
+    completeAddress: CompleteAddress,
+    options: AlphaContractManagerOptions,
+    register: boolean = false,
+  ) {
+    const manager = new ObsidionAccountContractManager(secretKey, options)
+    manager.completeAddress = completeAddress
+
+    const contractClass = await getContractClassFromArtifact(manager.artifact)
+
+    manager.instance = {
+      version: 1,
+      salt: DEFAULT_ACCOUNT_SALT,
+      deployer: AztecAddress.ZERO,
+      currentContractClassId: contractClass.id,
+      originalContractClassId: contractClass.id,
+      initializationHash: Fr.ZERO,
+      publicKeys: completeAddress.publicKeys,
+      address: completeAddress.address,
+    }
+
+    if (register) {
+      manager.contractRegistration = manager
+        .registerAccount()
+        .catch((error) => {
+          console.error("Error during account registration:", error)
+        })
+    }
+
+    return manager
+  }
+
+  private constructor(secretKey: Fr, options: AlphaContractManagerOptions) {
+    this.secretKey = secretKey
+    this.artifact = options.artifact
+    this.contractName = options.contractName
+  }
+
+  get address(): AztecAddress {
+    if (!this.instance) {
+      throw new Error("Instance not yet computed. Call getContractInstance() first.")
+    }
+    return this.instance.address
+  }
+
+  getContractArtifact(): ContractArtifact {
+    return this.artifact
+  }
+
+  async getContractInstance(): Promise<ContractInstanceWithAddress> {
+    if (this.instance) return this.instance
+
+    this.instance = await getContractInstanceFromInstantiationParams(
+      this.artifact,
+      {
+        salt: DEFAULT_ACCOUNT_SALT,
+        publicKeys: (await deriveKeys(this.secretKey)).publicKeys,
+      },
+    )
+    return this.instance
+  }
+
+  async getCompleteAddress(): Promise<CompleteAddress> {
+    if (this.completeAddress) return this.completeAddress
+
+    const instance = await this.getContractInstance()
+    this.completeAddress = await CompleteAddress.fromSecretKeyAndInstance(this.secretKey, instance)
+    return this.completeAddress
+  }
+
+  public async ensureContractRegistered(): Promise<void> {
+    if (this.contractRegistration) {
+      await this.contractRegistration
+    }
+  }
+
+  public async getEncryptionSecret() {
+    return computeAddressSecret(
+      await (await this.getCompleteAddress()).getPreaddress(),
+      deriveMasterIncomingViewingSecretKey(this.secretKey),
+    )
+  }
+
+  private async registerAccount(): Promise<void> {
+    const instance = await this.getContractInstance()
+    await this.contractService.registerUserAccount(instance, this.secretKey, this.contractName)
+  }
+}

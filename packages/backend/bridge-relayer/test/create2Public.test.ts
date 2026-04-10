@@ -26,7 +26,7 @@ import { deriveKeys } from "@aztec/aztec.js/keys"
 import { computeAddress, deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
 
-import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
+import { deployTestToken } from "../../../sdk/test/utils/helper.js"
 
 import {
   deployBridgeContracts,

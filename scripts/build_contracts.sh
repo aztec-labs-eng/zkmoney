@@ -29,7 +29,7 @@ echo "Using version: $VERSION"
 #   pnpm build-contracts -exclude identity token escrow  # Exclude multiple contracts
 #
 # It will:
-#   1) Find each directory containing Nargo.toml under aztec-contracts/contracts.
+#   1) Find each directory containing Nargo.toml under sdk/contracts.
 #   2) Compile the contract with aztec compile
 #   3) Remove codegenCache.json if it exists
 #   4) Run aztec codegen to generate artifacts in .../src/artifacts
@@ -84,7 +84,7 @@ fi
 
 # Clean up all codegenCache.json files first
 echo "Cleaning up all codegenCache.json files..."
-find packages/aztec-contracts -name "codegenCache.json" -type f -delete
+find packages/contracts -name "codegenCache.json" -type f -delete
 
 # Define directories to skip codegen
 SKIP_DIRS=("authenticators/interface")  # Replace with your specific paths
@@ -102,7 +102,7 @@ should_skip() {
 
 # Construct the paths
 REPO_ROOT=$(git rev-parse --show-toplevel)
-ARTIFACTS_DIR="$REPO_ROOT/packages/aztec-contracts/src/artifacts"
+ARTIFACTS_DIR="$REPO_ROOT/packages/contracts/src/artifacts"
 COMPILED_TARGET_DIR="$ARTIFACTS_DIR/target"
 TRANSFORM_SCRIPT="$REPO_ROOT/scripts/transform-artifact.js"
 
@@ -117,7 +117,7 @@ mkdir -p "$COMPILED_TARGET_DIR"
 echo "Compiled contract outputs will be copied to: $COMPILED_TARGET_DIR"
 
 # 1) Find each folder that has Nargo.toml
-for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
+for NARGO_FILE in $(find packages/contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
 
   # Skip if we're targeting a specific contract and this isn't it
@@ -149,7 +149,7 @@ for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo
   # Get contract name from directory path for organizing outputs
   CONTRACT_NAME=$(basename "$CONTRACT_DIR")
 
-  # Calculate the depth from packages/aztec-contracts/contracts to this folder
+  # Calculate the depth from packages/contracts/contracts to this folder
   DEPTH=$(echo "$CONTRACT_DIR" | awk -F'/' '{print NF-5}')
 
   # Compile the Noir contract with VERSION environment variable

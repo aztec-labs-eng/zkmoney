@@ -1,8 +1,8 @@
 /**
  * Browser-compatible JWT utilities for the claim flow.
  *
- * Self-contained copy of the functions from aztec-contracts/src/email/utils.ts
- * and aztec-contracts/src/email/PublicKeyRegistry.ts, without Node.js-only deps.
+ * Self-contained copy of the functions from sdk/src/email/utils.ts
+ * and sdk/src/email/PublicKeyRegistry.ts, without Node.js-only deps.
  */
 
 import { poseidon2Hash } from "@zkpassport/poseidon2"

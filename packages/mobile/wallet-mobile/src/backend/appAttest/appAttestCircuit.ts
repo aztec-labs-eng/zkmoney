@@ -8,7 +8,7 @@ import type { PackagedCircuit } from "../../../modules/noir-prover"
 
 // Metro bundles this JSON at build time (~10MB)
 // @ts-ignore — Metro JSON import
-import circuitManifest from "../../../../../aztec-contracts/src/artifacts/target/app_attest_chain/app_attest_chain.json"
+import circuitManifest from "../../../../../sdk/src/artifacts/target/app_attest_chain/app_attest_chain.json"
 
 /**
  * Get the compiled app_attest_chain circuit manifest.

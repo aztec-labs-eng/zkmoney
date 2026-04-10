@@ -46,9 +46,9 @@ import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import dotenv from "dotenv"
 
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { ObsidionFPCContract } from "../../../../aztec-contracts/src/artifacts/ObsidionFPC.js"
-import { sendEmptyTxs } from "../../../../aztec-contracts/src/utils/helper.js"
-import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"
+import { ObsidionFPCContract } from "../../../../sdk/src/artifacts/ObsidionFPC.js"
+import { sendEmptyTxs } from "../../../../sdk/src/utils/helper.js"
+import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
 import { EnrollmentPortalClient } from "../../src/appAttest/enrollmentPortalClient.js"
 import { MergeFPCService, MergeSigner } from "../../src/ObsidionFPC/index.js"
 import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
@@ -94,7 +94,7 @@ function loadArtifact(path: string): { abi: any[]; bytecode: `0x${string}` } {
 // Load ObsidionFPC artifact
 async function getObsidionFPCArtifact() {
   const artifactJson = await import(
-    "../../../../aztec-contracts/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
+    "../../../../sdk/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
     { with: { type: "json" } }
   )
   return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)

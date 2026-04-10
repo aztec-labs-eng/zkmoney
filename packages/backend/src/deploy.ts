@@ -1186,7 +1186,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       if (emailRegistryAddress) {
         const contractSrc = resolve(
           repoRoot,
-          "packages/aztec-contracts/contracts/paylink/paylink_email/src/main.nr",
+          "packages/sdk/contracts/paylink/paylink_email/src/main.nr",
         )
         let source = readFileSync(contractSrc, "utf-8")
         const addrStr = emailRegistryAddress.toString()
@@ -1205,7 +1205,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       if (usdcAddress) {
         const libSrc = resolve(
           repoRoot,
-          "packages/aztec-contracts/contracts/libs/paylink_note/src/lib.nr",
+          "packages/sdk/contracts/libs/paylink_note/src/lib.nr",
         )
         let source = readFileSync(libSrc, "utf-8")
         const addrStr = usdcAddress.toString()
@@ -1234,7 +1234,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         // Get the new class ID
         const artifactJsonPath = resolve(
           repoRoot,
-          "packages/aztec-contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
+          "packages/sdk/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
         )
         const artifact = loadContractArtifact(JSON.parse(readFileSync(artifactJsonPath, "utf-8")))
         const contractClass = await getContractClassFromArtifact(artifact)
@@ -1263,7 +1263,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         // 5. Update EXPECTED_PAYLINK_CLASS_IDS in PaylinkService
         const paylinkServicePath = resolve(
           repoRoot,
-          "packages/aztec-contracts/src/services/PaylinkService.ts",
+          "packages/sdk/src/services/PaylinkService.ts",
         )
         let paylinkSource = readFileSync(paylinkServicePath, "utf-8")
         const classIdPattern = /paylinkEmail: "0x[0-9a-fA-F]+"/
@@ -1336,7 +1336,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
     const artifactJsonPath = resolve(
       repoRoot,
-      "packages/aztec-contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
+      "packages/sdk/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
     )
     const artifact = loadContractArtifact(JSON.parse(readFileSync(artifactJsonPath, "utf-8")))
     const contractClass = await getContractClassFromArtifact(artifact)
@@ -1365,7 +1365,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     // Update EXPECTED_PAYLINK_CLASS_IDS in PaylinkService
     const paylinkServicePath = resolve(
       repoRoot,
-      "packages/aztec-contracts/src/services/PaylinkService.ts",
+      "packages/sdk/src/services/PaylinkService.ts",
     )
     let paylinkSource = readFileSync(paylinkServicePath, "utf-8")
     const classIdPattern = /paylinkDirect: "[0-9a-fA-Fx]*"/

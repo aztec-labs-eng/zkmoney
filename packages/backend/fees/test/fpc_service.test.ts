@@ -32,10 +32,10 @@ import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { FPCDeployer } from "../src/FPCDeployer.js"
-import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
+import { ContractService } from "../../../sdk/src/services/contractService/ContractService.js"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
-import { sendEmptyTxs } from "../../../aztec-contracts/src/utils/helper.js"
+import { deployTestToken } from "../../../sdk/test/utils/helper.js"
+import { sendEmptyTxs } from "../../../sdk/src/utils/helper.js"
 
 const SANDBOX_URL = "http://localhost:8080"
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18 - sandbox has limited fee juice

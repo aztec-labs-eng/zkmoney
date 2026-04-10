@@ -23,7 +23,7 @@
     "@aztec/aztec.js": "v4.1.0-rc.4",
     "@aztec/noir-contracts.js": "v4.1.0-rc.4",
     "@aztec/stdlib": "v4.1.0-rc.4",
-    "@obsidion/sdk": "file:../../aztec-contracts",
+    "@obsidion/sdk": "file:../../sdk",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^4.21.2"

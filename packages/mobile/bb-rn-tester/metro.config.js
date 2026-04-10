@@ -61,7 +61,7 @@ const createBlockRegex = (relativePath) => {
 config.resolver.blockList = exclusionList([
   ...["../../backend", "../../l1-bridge"].map(createBlockRegex),
   ...["../../front-core/node_modules", "../../front-core/dist"].map(createBlockRegex),
-  ...["../../aztec-contracts/node_modules", "../../aztec-contracts/dist"].map(createBlockRegex),
+  ...["../../sdk/node_modules", "../../sdk/dist"].map(createBlockRegex),
   ...[
     "../aztec/foundation",
     "../aztec/pxe",

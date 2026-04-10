@@ -59,7 +59,7 @@ echo "=================================================="
 echo "Updating Nargo.toml files..."
 
 # Find all Nargo.toml in the repo.
-for toml_file in $(find packages/aztec-contracts -type f -name 'Nargo.toml' -not -path '*/node_modules/*' -not -path '*/.git/*'); do
+for toml_file in $(find packages/sdk -type f -name 'Nargo.toml' -not -path '*/node_modules/*' -not -path '*/.git/*'); do
   echo " -> Updating $toml_file"
 
   # Replace '0.67.0' with '0.68.0'

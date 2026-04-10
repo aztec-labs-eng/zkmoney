@@ -12,7 +12,7 @@ set -e
 #   ./scripts/codegen.sh -no-transform        # Skip artifact transformation (keep aztec codegen output as-is)
 #
 # It will:
-#   1) Find each directory containing Nargo.toml under aztec-contracts/contracts.
+#   1) Find each directory containing Nargo.toml under sdk/contracts.
 #   2) Find the JSON file in the compiled artifacts target directory
 #   3) Run aztec codegen directly on that JSON file to generate artifacts in .../src/artifacts
 #   4) Transform the generated TypeScript to make artifacts injectable (unless -no-transform is set)
@@ -66,7 +66,7 @@ fi
 if [[ "$DEBUG" -eq 1 ]]; then
   echo "Cleaning up all codegenCache.json files..."
 fi
-find packages/aztec-contracts -name "codegenCache.json" -type f -delete
+find packages/contracts -name "codegenCache.json" -type f -delete
 
 # Define directories to skip codegen
 SKIP_DIRS=("authenticators/interface")  # Replace with your specific paths
@@ -107,7 +107,7 @@ get_relative_path() {
 
 # Construct the paths
 REPO_ROOT=$(git rev-parse --show-toplevel)
-AZTEC_CONTRACTS_DIR="$REPO_ROOT/packages/aztec-contracts"
+AZTEC_CONTRACTS_DIR="$REPO_ROOT/packages/contracts"
 ARTIFACTS_DIR="$AZTEC_CONTRACTS_DIR/src/artifacts"
 TRANSFORM_SCRIPT="$REPO_ROOT/scripts/transform-artifact.js"
 
@@ -150,7 +150,7 @@ FAILED_CONTRACTS=0
 SPINNER=('-' '\' '|' '/')
 
 # 1) Find each folder that has Nargo.toml
-for NARGO_FILE in $(find packages/aztec-contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
+for NARGO_FILE in $(find packages/contracts/contracts -type f -name "Nargo.toml" -not -path '*/node_modules/*' -not -path '*/libs/*' -not -path '*/lib/*' -not -path '*/.git/*'); do
   CONTRACT_DIR=$(dirname "$NARGO_FILE")
   
   if [[ "$DEBUG" -eq 1 ]]; then

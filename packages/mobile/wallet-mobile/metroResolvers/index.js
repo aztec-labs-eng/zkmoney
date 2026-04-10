@@ -34,7 +34,7 @@
  * =======================================
  * 1. Block irrelevant packages (backend, l1-bridge) - via blockList
  * 2. Handle special cases (ethers/utils) - via aliases
- * 3. Workspace package resolution (front-core, aztec-contracts symlinks)
+ * 3. Workspace package resolution (front-core, sdk symlinks)
  *
  * Note: Node.js polyfills/mocks are handled in metro.config.js extraNodeModules
  *
@@ -52,8 +52,8 @@ const DEBUG = process.env.METRO_RESOLVER_DEBUG === "1"
  * Priority order:
  * 1. @obsidion packages - redirect to mobile wrapper packages
  * 2. Mobile workspace @aztec packages with subpaths (dynamic resolution)
- * 3. TypeScript ESM imports (.js -> .ts) - for aztec-contracts/front-core
- * 4. TypeScript path aliases (src/* in front-core and aztec-contracts)
+ * 3. TypeScript ESM imports (.js -> .ts) - for sdk/front-core
+ * 4. TypeScript path aliases (src/* in front-core and sdk)
  * 5. Default Metro resolver with universal fallback
  *
  * Note: Node.js polyfills (fs, net, crypto, etc.) are handled by metro.config.js
@@ -62,7 +62,7 @@ const DEBUG = process.env.METRO_RESOLVER_DEBUG === "1"
  * Dynamic workspace resolution replaces ~200 lines of hardcoded subpath maps.
  * Universal fallback handles ALL resolution failures with sophisticated package.json
  * exports parsing (exact match, wildcards, conditionals) + .pnpm store searching
- * for transitive dependencies from front-core/aztec-contracts.
+ * for transitive dependencies from front-core/sdk.
  */
 const createCustomResolver = (defaultResolver) => {
   return (context, moduleName, platform) => {
@@ -82,9 +82,9 @@ const createCustomResolver = (defaultResolver) => {
     // Handle @obsidion packages - redirect to source files via wrapper packages
     const obsidionPackages = {
       "@obsidion/front-core": "../../obsidion/front-core-mobile/src/index.ts",
-      "@obsidion/sdk": "../../obsidion/aztec-contracts-mobile/src/index.ts",
+      "@obsidion/sdk": "../../obsidion/sdk-mobile/src/index.ts",
       "@obsidion/front-core-impl": "../../../front-core/src/index.ts",
-      "@obsidion/sdk-impl": "../../../aztec-contracts/src/index.ts",
+      "@obsidion/sdk-impl": "../../../sdk/src/index.ts",
     }
     if (obsidionPackages[moduleName]) {
       const resolved = path.resolve(__dirname, obsidionPackages[moduleName])
@@ -223,17 +223,17 @@ const createCustomResolver = (defaultResolver) => {
       }
     }
 
-    // Handle TypeScript path aliases (src/* in front-core and aztec-contracts)
+    // Handle TypeScript path aliases (src/* in front-core and sdk)
     if (moduleName.startsWith("src/") && context.originModulePath) {
       const fs = require("fs")
       const origin = context.originModulePath
 
-      // Check if we're in front-core or aztec-contracts
+      // Check if we're in front-core or sdk
       let packageRoot = null
       if (origin.includes("/front-core/")) {
         packageRoot = path.resolve(__dirname, "../../../front-core")
-      } else if (origin.includes("/aztec-contracts/")) {
-        packageRoot = path.resolve(__dirname, "../../../aztec-contracts")
+      } else if (origin.includes("/sdk/")) {
+        packageRoot = path.resolve(__dirname, "../../../sdk")
       }
 
       if (packageRoot) {

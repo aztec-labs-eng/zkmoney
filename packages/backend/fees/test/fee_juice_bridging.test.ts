@@ -19,9 +19,9 @@ import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { FPCDeployer } from "../src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../src/FeeJuiceBridgeHandler.js"
-import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
+import { deployTestToken } from "../../../sdk/test/utils/helper.js"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { ContractService } from "../../../aztec-contracts/src/services/contractService/ContractService.js"
+import { ContractService } from "../../../sdk/src/services/contractService/ContractService.js"
 
 import dotenv from "dotenv"
 dotenv.config()

@@ -51,12 +51,12 @@ import dotenv from "dotenv"
 
 import { inspectTransaction } from "../utils.js"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { ObsidionFPCContract } from "../../../../aztec-contracts/src/artifacts/ObsidionFPC.js"
-import { ZKAppAttestFeePaymentMethod } from "../../../../aztec-contracts/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
-import { sendEmptyTxs } from "../../../../aztec-contracts/src/utils/helper.js"
-import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"
+import { ObsidionFPCContract } from "../../../../sdk/src/artifacts/ObsidionFPC.js"
+import { ZKAppAttestFeePaymentMethod } from "../../../../sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
+import { sendEmptyTxs } from "../../../../sdk/src/utils/helper.js"
+import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
 import { EnrollmentPortalClient } from "../../src/appAttest/enrollmentPortalClient.js"
-import { BenchmarkFeePaymentMethod } from "../../../../aztec-contracts/src/feePaymentMethod/benchmark_fee_payment_method.js"
+import { BenchmarkFeePaymentMethod } from "../../../../sdk/src/feePaymentMethod/benchmark_fee_payment_method.js"
 import { MergeFPCService, MergeSigner } from "../../src/ObsidionFPC/index.js"
 import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
@@ -86,15 +86,15 @@ const L1_BRIDGE_ROOT = join(__dirname, "..", "..", "..", "..", "l1-bridge")
 // Paths to fixture proof/vkey
 const PROOF_DIR = join(
   __dirname,
-  "../../../../aztec-contracts/contracts/circuits/app_attest_key_derivation/target/proof",
+  "../../../../sdk/contracts/circuits/app_attest_key_derivation/target/proof",
 )
 const VK_DIR = join(
   __dirname,
-  "../../../../aztec-contracts/contracts/circuits/app_attest_key_derivation/target/vk",
+  "../../../../sdk/contracts/circuits/app_attest_key_derivation/target/vk",
 )
 const CERT_CHAIN_FIXTURE = join(
   __dirname,
-  "../../../../aztec-contracts/test/cert-chain/cert-chain-valid_dev.json",
+  "../../../../sdk/test/cert-chain/cert-chain-valid_dev.json",
 )
 
 // ── Helpers ──
@@ -111,7 +111,7 @@ function loadArtifact(path: string): { abi: any[]; bytecode: `0x${string}` } {
 
 async function getObsidionFPCArtifact() {
   const artifactJson = await import(
-    "../../../../aztec-contracts/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
+    "../../../../sdk/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
     { with: { type: "json" } }
   )
   return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)

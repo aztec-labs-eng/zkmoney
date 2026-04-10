@@ -40,10 +40,10 @@ import { deriveKeys } from "@aztec/stdlib/keys"
 import { createHash } from "crypto"
 
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { ObsidionFPCContract } from "../../../../aztec-contracts/src/artifacts/ObsidionFPC.js"
-import { ZKAppAttestFeePaymentMethod } from "../../../../aztec-contracts/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
-import { sendEmptyTxs } from "../../../../aztec-contracts/src/utils/helper.js"
-import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"
+import { ObsidionFPCContract } from "../../../../sdk/src/artifacts/ObsidionFPC.js"
+import { ZKAppAttestFeePaymentMethod } from "../../../../sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
+import { sendEmptyTxs } from "../../../../sdk/src/utils/helper.js"
+import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
 import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { profileInteraction } from "../utils.js"
 
@@ -58,15 +58,15 @@ const SPONSOR_ZK_SELECTOR = 0x3c8872e1
 // Paths to fixture proof/vkey (now using app_attest_chain, not app_attest_key_derivation)
 const PROOF_DIR = join(
   __dirname,
-  "../../../../aztec-contracts/src/artifacts/target/app_attest_chain/proof",
+  "../../../../sdk/src/artifacts/target/app_attest_chain/proof",
 )
 const VK_DIR = join(
   __dirname,
-  "../../../../aztec-contracts/src/artifacts/target/app_attest_chain/vk",
+  "../../../../sdk/src/artifacts/target/app_attest_chain/vk",
 )
 const CERT_CHAIN_FIXTURE = join(
   __dirname,
-  "../../../../aztec-contracts/test/cert-chain/cert-chain-valid_dev.json",
+  "../../../../sdk/test/cert-chain/cert-chain-valid_dev.json",
 )
 
 // Deterministic Grumpkin seed (must match generate-cert-chain-fixtures.mjs)
@@ -125,7 +125,7 @@ async function computeVkeyHash(vkey: Fr[]): Promise<Fr> {
 // Load ObsidionFPC artifact
 async function getObsidionFPCArtifact() {
   const artifactJson = await import(
-    "../../../../aztec-contracts/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
+    "../../../../sdk/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
     { with: { type: "json" } }
   )
   return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)

@@ -1,6 +1,7 @@
 packages:
   - packages/pxe
-  - packages/aztec-contracts
+  - packages/contracts
+  - packages/sdk
   - packages/front-core
   - packages/backend
   - packages/backend/fees

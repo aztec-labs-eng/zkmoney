@@ -28,7 +28,7 @@ import { deriveKeys } from "@aztec/aztec.js/keys"
 import { computeAddress } from "@aztec/stdlib/keys"
 import { bigIntToBytes32 } from "../../../l1-bridge/src/stealth.js"
 
-import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
+import { deployTestToken } from "../../../sdk/test/utils/helper.js"
 
 import {
   deployBridgeContracts,

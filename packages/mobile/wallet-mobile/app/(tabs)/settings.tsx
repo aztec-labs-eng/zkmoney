@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react"
 import { View, Text, StyleSheet, Alert, TouchableOpacity, ScrollView } from "react-native"
 import { useSafeAreaInsets } from "react-native-safe-area-context"
 
-import { useAztecContext, useBalance } from "@obsidion/front-core"
+import { useAztecContext, useAssetContext, useBalance } from "@obsidion/front-core"
 import { computeFeePayerBalanceStorageSlot } from "@aztec/protocol-contracts/fee-juice"
 import { ContractService, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 

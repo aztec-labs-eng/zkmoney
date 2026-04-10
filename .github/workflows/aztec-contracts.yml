@@ -118,7 +118,7 @@ jobs:
         env:
           CI: true
         run: |
-          cd packages/aztec-contracts
+          cd packages/sdk
           pnpm test -- contractServiceTestnet.test.ts
 
       - name: Stop Testnet PXE
@@ -154,52 +154,52 @@ jobs:
 
       - name: Run Email Registry Tests
         run: |
-          cd packages/aztec-contracts
+          cd packages/sdk
           pnpm test -- emailRegistry.test.ts
 
       - name: Run Email Registry Obsidion Account Tests
         run: |
-          cd packages/aztec-contracts
+          cd packages/sdk
           pnpm test -- emailRegistryObsidionAccount.test.ts
 
       - name: Run Account Email Tests
         run: |
-          cd packages/aztec-contracts
+          cd packages/sdk
           pnpm test -- accountEmail.test.ts
 
       - name: Run Identity Registry Tests
         run: |
-          cd packages/aztec-contracts
+          cd packages/sdk
           pnpm test -- identityRegistry.test.ts
 
       - name: Run Obsidion Test
         run: |
-          cd packages/aztec-contracts
+          cd packages/sdk
           pnpm test -- obsidion.test.ts
 
       - name: Run Webauthn Module Tests
         run: |
-          cd packages/aztec-contracts
+          cd packages/sdk
           pnpm test -- webauthn.test.ts
 
       - name: Run Token Service Tests
         run: |
-          cd packages/aztec-contracts
+          cd packages/sdk
           pnpm test -- tokenService.test.ts
 
       - name: Run Burner Escrow Tests
         run: |
-          cd packages/aztec-contracts
+          cd packages/sdk
           pnpm test -- escrow_ac_hp.test.ts
 
       - name: Run Two PXE Escrow Tests
         run: |
-          cd packages/aztec-contracts
+          cd packages/sdk
           pnpm test -- escrow_ac_two_pxe.test.ts
 
       - name: Run Pay to Email Service Tests
         run: |
-          cd packages/aztec-contracts
+          cd packages/sdk
           pnpm test -- paytoEmailService.test.ts
 
       - name: Run Frontend Tests

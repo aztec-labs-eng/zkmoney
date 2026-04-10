@@ -8,7 +8,7 @@
   "scripts": {
     "build": "rm -rf dist && tsc -b && tsc-alias && cp -r src/assets dist/",
     "clean": "rm -rf ./dist .tsbuildinfo",
-    "build:sdk": "pnpm --prefix ../aztec-contracts build",
+    "build:sdk": "pnpm --prefix ../sdk build",
     "test": "pnpm build:sdk && vitest run",
     "test:skip-build-sdk": "vitest run",
     "test:watch": "vitest",

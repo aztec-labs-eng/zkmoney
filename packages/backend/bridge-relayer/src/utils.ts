@@ -1,4 +1,4 @@
-import type { ContractService } from "@obsidion/sdk"
+import type { ContractService } from "@obsidion/contracts"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import assert from "assert"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"

@@ -50,7 +50,7 @@ import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"
+import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
 import { ApprovalSigner } from "../../src/appAttest/approvalSigner.js"
 
 import dotenv from "dotenv"
