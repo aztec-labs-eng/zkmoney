@@ -119,7 +119,7 @@ export function createUpdateTagRouter(
       // ── App Attest verification ───────────────────────────────────────
 
       if (config.APP_ATTEST_ENABLED) {
-        const accountAttested = await appAttestStore.hasUser(owner.userId)
+        const accountAttested = await appAttestStore.hasTaggingKey(owner.taggingPublicKey)
         if (accountAttested) {
           if (!attestAssertion || !keyId) {
             res.status(400).json({ error: "App Attest assertion required for attested accounts" })

@@ -128,11 +128,8 @@ export function createRegisterTagRouter(
       // ── App Attest verification ───────────────────────────────────────
 
       if (config.APP_ATTEST_ENABLED) {
-        // Check if this user already exists and has attested device keys
-        const existingOwner = await userStore.getByOwner(l2Address)
-        const accountAttested = existingOwner
-          ? await appAttestStore.hasUser(existingOwner.userId)
-          : false
+        // Check if this tagging key has attested device keys
+        const accountAttested = await appAttestStore.hasTaggingKey(taggingPublicKey)
         if (accountAttested) {
           if (!attestAssertion || !keyId) {
             res.status(400).json({ error: "App Attest assertion required for attested accounts" })

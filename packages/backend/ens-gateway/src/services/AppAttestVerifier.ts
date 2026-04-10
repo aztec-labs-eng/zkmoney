@@ -67,7 +67,9 @@ export class AppAttestVerifier {
     this.testMode = testMode
     this.store = store
     this.rootCaPem = opts?.rootCaPem ?? APPLE_APP_ATTEST_ROOT_CA_PEM
-    this.rpIdHash = createHash("sha256").update(opts?.appId ?? APP_ID).digest()
+    this.rpIdHash = createHash("sha256")
+      .update(opts?.appId ?? APP_ID)
+      .digest()
   }
 
   /**
@@ -211,7 +213,11 @@ export class AppAttestVerifier {
         console.error("[AppAttestVerifier] authenticatorData too short")
         return false
       }
-      const counterView = new DataView(authenticatorData.buffer, authenticatorData.byteOffset + 33, 4)
+      const counterView = new DataView(
+        authenticatorData.buffer,
+        authenticatorData.byteOffset + 33,
+        4,
+      )
       const counter = counterView.getUint32(0, false) // big-endian
 
       // 4. Validate counter increment
@@ -298,34 +304,34 @@ function extractOidExtension(cert: X509Certificate, oid: string): Buffer | null 
     const { length: outerLen, bytesRead: outerLenBytes } = readAsn1Length(certDer, pos)
     pos += outerLenBytes
 
-    // Now we're inside the extension value, which is:
-    // SEQUENCE { SEQUENCE { [1] OCTET_STRING(nonce) } }
+    // The extension value is: SEQUENCE { [1] EXPLICIT OCTET_STRING(nonce) }
     // Parse outer SEQUENCE
-    if (certDer[pos] !== 0x30) return null
+    if (certDer[pos] !== 0x30) {
+      return null
+    }
     pos++
     const { bytesRead: seqLenBytes } = readAsn1Length(certDer, pos)
     pos += seqLenBytes
 
-    // Parse inner SEQUENCE
-    if (certDer[pos] !== 0x30) return null
-    pos++
-    const { bytesRead: innerSeqLenBytes } = readAsn1Length(certDer, pos)
-    pos += innerSeqLenBytes
-
     // Parse [1] EXPLICIT (context-specific, constructed, tag 1 = 0xA1)
-    if (certDer[pos] !== 0xa1) return null
+    if (certDer[pos] !== 0xa1) {
+      return null
+    }
     pos++
     const { bytesRead: ctxLenBytes } = readAsn1Length(certDer, pos)
     pos += ctxLenBytes
 
     // Parse OCTET STRING containing the nonce
-    if (certDer[pos] !== 0x04) return null
+    if (certDer[pos] !== 0x04) {
+      return null
+    }
     pos++
     const { length: nonceLen, bytesRead: nonceLenBytes } = readAsn1Length(certDer, pos)
     pos += nonceLenBytes
 
     return Buffer.from(certDer.subarray(pos, pos + nonceLen))
-  } catch {
+  } catch (err) {
+    console.error("[extractOidExtension] Exception during parsing:", err)
     return null
   }
 }

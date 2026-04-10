@@ -1,15 +1,16 @@
 /**
  * PgAppAttestStore — Postgres-backed storage for Apple App Attest keys.
  *
- * Replaces the JSON-backed AppAttestStore. Links attest keys to users
- * via user_id (not l2Address), making the user store the source of truth.
+ * Attest keys are anchored on taggingPublicKey (the immutable user identity),
+ * not on userId or l2Address. This allows device attestation to happen before
+ * user registration (tag claim).
  */
 
 import type { Pool } from "pg"
 
 export interface AttestRecord {
   publicKey: string
-  userId: string
+  taggingPublicKey: string
   counter: number
   createdAt: number
 }
@@ -17,18 +18,18 @@ export interface AttestRecord {
 export class PgAppAttestStore {
   constructor(private readonly pool: Pool) {}
 
-  async register(keyId: string, publicKey: string, userId: string): Promise<void> {
+  async register(keyId: string, publicKey: string, taggingPublicKey: string): Promise<void> {
     await this.pool.query(
-      `INSERT INTO app_attest_keys (key_id, user_id, public_key)
+      `INSERT INTO app_attest_keys (key_id, tagging_public_key, public_key)
        VALUES ($1, $2, $3)
        ON CONFLICT (key_id) DO UPDATE SET public_key = $3`,
-      [keyId, userId, publicKey],
+      [keyId, taggingPublicKey, publicKey],
     )
   }
 
   async getByKeyId(keyId: string): Promise<AttestRecord | undefined> {
     const result = await this.pool.query(
-      `SELECT public_key, user_id, counter, created_at
+      `SELECT public_key, tagging_public_key, counter, created_at
        FROM app_attest_keys
        WHERE key_id = $1`,
       [keyId],
@@ -37,7 +38,7 @@ export class PgAppAttestStore {
     const row = result.rows[0]
     return {
       publicKey: row.public_key,
-      userId: row.user_id,
+      taggingPublicKey: row.tagging_public_key,
       counter: row.counter,
       createdAt: new Date(row.created_at).getTime(),
     }
@@ -51,10 +52,10 @@ export class PgAppAttestStore {
     return result.rows.length > 0
   }
 
-  async hasUser(userId: string): Promise<boolean> {
+  async hasTaggingKey(taggingPublicKey: string): Promise<boolean> {
     const result = await this.pool.query(
-      `SELECT 1 FROM app_attest_keys WHERE user_id = $1 LIMIT 1`,
-      [userId],
+      `SELECT 1 FROM app_attest_keys WHERE tagging_public_key = $1 LIMIT 1`,
+      [taggingPublicKey],
     )
     return result.rows.length > 0
   }
