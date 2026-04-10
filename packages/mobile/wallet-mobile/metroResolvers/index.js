@@ -79,6 +79,71 @@ const createCustomResolver = (defaultResolver) => {
       return defaultResolver(context, moduleName, platform)
     }
 
+    // Force @reown/appkit-* packages to use pre-built CommonJS instead of raw
+    // TypeScript source. These packages declare "react-native": "src/index.ts"
+    // which Metro picks up, but Babel's ESM→CJS transform creates a getter-only
+    // `default` property that a downstream transform tries to assign to, causing:
+    //   TypeError: Cannot assign to property 'default' which has only a getter
+    if (moduleName.startsWith("@reown/")) {
+      const fs = require("fs")
+      const parts = moduleName.split("/")
+      const packageName = `${parts[0]}/${parts[1]}`
+      const subpath = parts.slice(2).join("/")
+
+      const searchPaths = [
+        path.resolve(__dirname, "../node_modules"),
+        path.resolve(__dirname, "../../node_modules"),
+      ]
+
+      // Also search .pnpm stores
+      const pnpmDirs = [
+        path.resolve(__dirname, "../../node_modules/.pnpm"),
+        path.resolve(__dirname, "../../../../node_modules/.pnpm"),
+      ]
+      for (const pnpmDir of pnpmDirs) {
+        if (fs.existsSync(pnpmDir)) {
+          try {
+            const pnpmPattern = packageName.replace("/", "+") + "@"
+            const entries = fs.readdirSync(pnpmDir)
+            for (const dir of entries) {
+              if (dir.startsWith(pnpmPattern)) {
+                searchPaths.push(path.join(pnpmDir, dir, "node_modules"))
+              }
+            }
+          } catch {}
+        }
+      }
+
+      for (const searchPath of searchPaths) {
+        const packageDir = path.join(searchPath, packageName)
+        const pkgJsonPath = path.join(packageDir, "package.json")
+        if (fs.existsSync(pkgJsonPath)) {
+          try {
+            const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"))
+            const mainEntry = pkgJson.main || "lib/commonjs/index.js"
+            let resolvedPath
+            if (subpath) {
+              resolvedPath = path.join(packageDir, "lib/commonjs", subpath)
+              const extensions = ["", ".js", "/index.js"]
+              for (const ext of extensions) {
+                const testPath = resolvedPath + ext
+                if (fs.existsSync(testPath) && fs.statSync(testPath).isFile()) {
+                  if (DEBUG) console.log(`[resolver:reown] ${moduleName} -> ${testPath}`)
+                  return { type: "sourceFile", filePath: testPath }
+                }
+              }
+            } else {
+              resolvedPath = path.join(packageDir, mainEntry)
+              if (fs.existsSync(resolvedPath)) {
+                if (DEBUG) console.log(`[resolver:reown] ${moduleName} -> ${resolvedPath}`)
+                return { type: "sourceFile", filePath: resolvedPath }
+              }
+            }
+          } catch {}
+        }
+      }
+    }
+
     // Handle @obsidion packages - redirect to source files via wrapper packages
     const obsidionPackages = {
       "@obsidion/front-core": "../../obsidion/front-core-mobile/src/index.ts",
