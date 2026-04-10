@@ -16,11 +16,11 @@ import { createHash } from "node:crypto"
 import type { Server } from "node:http"
 import express from "express"
 
-import { createAttestKeyRouter } from "../../src/routes/attestKey.js"
-import type { IUserStore, OwnerRecord } from "../../src/stores/IUserStore.js"
-import type { AppAttestVerifier } from "../../src/services/AppAttestVerifier.js"
-import type { PgAppAttestStore } from "../../src/stores/PgAppAttestStore.js"
-import type { GatewayConfig } from "../../src/utils/config.js"
+import { createAttestKeyRouter } from "../../../src/routes/attestKey.js"
+import type { IUserStore, OwnerRecord } from "../../../src/stores/IUserStore.js"
+import type { AppAttestVerifier } from "../../../src/services/AppAttestVerifier.js"
+import type { PgAppAttestStore } from "../../../src/stores/PgAppAttestStore.js"
+import type { GatewayConfig } from "../../../src/utils/config.js"
 
 // ── Test constants ──────────────────────────────────────────────────────────
 
@@ -132,52 +132,56 @@ describe("createAttestKeyRouter POST /", () => {
 
   describe("given request body is missing or empty", () => {
     describe("when body is completely empty object", () => {
-      it("should respond 400 with missing fields error", async () => {
+      it("should respond 400 with validation failed error", async () => {
         const res = await post(prodBaseUrl, {})
         expect(res.status).toBe(400)
         const body = await res.json()
-        expect(body.error).toContain("Missing required fields")
+        expect(body.error).toBe("Validation failed")
+        expect(body.details).toBeDefined()
       })
     })
 
     describe("when keyId is missing", () => {
-      it("should respond 400 with missing fields error", async () => {
+      it("should respond 400 with validation failed error", async () => {
         const res = await post(prodBaseUrl, {
           attestation: TEST_ATTESTATION,
           l2Address: TEST_L2,
         })
         expect(res.status).toBe(400)
         const body = await res.json()
-        expect(body.error).toContain("Missing required fields")
+        expect(body.error).toBe("Validation failed")
+        expect(body.details.some((d: any) => d.field === "keyId")).toBe(true)
       })
     })
 
     describe("when attestation is missing", () => {
-      it("should respond 400 with missing fields error", async () => {
+      it("should respond 400 with validation failed error", async () => {
         const res = await post(prodBaseUrl, {
           keyId: TEST_KEY_ID,
           l2Address: TEST_L2,
         })
         expect(res.status).toBe(400)
         const body = await res.json()
-        expect(body.error).toContain("Missing required fields")
+        expect(body.error).toBe("Validation failed")
+        expect(body.details.some((d: any) => d.field === "attestation")).toBe(true)
       })
     })
 
     describe("when l2Address is missing", () => {
-      it("should respond 400 with missing fields error", async () => {
+      it("should respond 400 with validation failed error", async () => {
         const res = await post(prodBaseUrl, {
           keyId: TEST_KEY_ID,
           attestation: TEST_ATTESTATION,
         })
         expect(res.status).toBe(400)
         const body = await res.json()
-        expect(body.error).toContain("Missing required fields")
+        expect(body.error).toBe("Validation failed")
+        expect(body.details.some((d: any) => d.field === "l2Address")).toBe(true)
       })
     })
 
     describe("when all three fields are empty strings", () => {
-      it("should respond 400 with missing fields error", async () => {
+      it("should respond 400 with validation failed error", async () => {
         const res = await post(prodBaseUrl, {
           keyId: "",
           attestation: "",
@@ -185,7 +189,7 @@ describe("createAttestKeyRouter POST /", () => {
         })
         expect(res.status).toBe(400)
         const body = await res.json()
-        expect(body.error).toContain("Missing required fields")
+        expect(body.error).toBe("Validation failed")
       })
     })
   })
@@ -194,7 +198,7 @@ describe("createAttestKeyRouter POST /", () => {
 
   describe("given fields are present but malformed", () => {
     describe("when l2Address has no 0x prefix", () => {
-      it("should respond 400 with invalid l2Address error", async () => {
+      it("should respond 400 with invalid l2Address detail", async () => {
         const res = await post(prodBaseUrl, {
           keyId: TEST_KEY_ID,
           attestation: TEST_ATTESTATION,
@@ -202,12 +206,13 @@ describe("createAttestKeyRouter POST /", () => {
         })
         expect(res.status).toBe(400)
         const body = await res.json()
-        expect(body.error).toContain("Invalid l2Address")
+        expect(body.error).toBe("Validation failed")
+        expect(body.details.some((d: any) => d.message.includes("Invalid l2Address"))).toBe(true)
       })
     })
 
     describe("when l2Address is too short", () => {
-      it("should respond 400 with invalid l2Address error", async () => {
+      it("should respond 400 with invalid l2Address detail", async () => {
         const res = await post(prodBaseUrl, {
           keyId: TEST_KEY_ID,
           attestation: TEST_ATTESTATION,
@@ -215,12 +220,13 @@ describe("createAttestKeyRouter POST /", () => {
         })
         expect(res.status).toBe(400)
         const body = await res.json()
-        expect(body.error).toContain("Invalid l2Address")
+        expect(body.error).toBe("Validation failed")
+        expect(body.details.some((d: any) => d.message.includes("Invalid l2Address"))).toBe(true)
       })
     })
 
     describe("when l2Address is too long", () => {
-      it("should respond 400 with invalid l2Address error", async () => {
+      it("should respond 400 with invalid l2Address detail", async () => {
         const res = await post(prodBaseUrl, {
           keyId: TEST_KEY_ID,
           attestation: TEST_ATTESTATION,
@@ -228,12 +234,13 @@ describe("createAttestKeyRouter POST /", () => {
         })
         expect(res.status).toBe(400)
         const body = await res.json()
-        expect(body.error).toContain("Invalid l2Address")
+        expect(body.error).toBe("Validation failed")
+        expect(body.details.some((d: any) => d.message.includes("Invalid l2Address"))).toBe(true)
       })
     })
 
     describe("when l2Address contains non-hex characters", () => {
-      it("should respond 400 with invalid l2Address error", async () => {
+      it("should respond 400 with invalid l2Address detail", async () => {
         const res = await post(prodBaseUrl, {
           keyId: TEST_KEY_ID,
           attestation: TEST_ATTESTATION,
@@ -241,12 +248,13 @@ describe("createAttestKeyRouter POST /", () => {
         })
         expect(res.status).toBe(400)
         const body = await res.json()
-        expect(body.error).toContain("Invalid l2Address")
+        expect(body.error).toBe("Validation failed")
+        expect(body.details.some((d: any) => d.message.includes("Invalid l2Address"))).toBe(true)
       })
     })
 
     describe("when l2Address contains SQL injection attempt", () => {
-      it("should respond 400 with invalid l2Address error", async () => {
+      it("should respond 400 with invalid l2Address detail", async () => {
         const res = await post(prodBaseUrl, {
           keyId: TEST_KEY_ID,
           attestation: TEST_ATTESTATION,
@@ -254,12 +262,13 @@ describe("createAttestKeyRouter POST /", () => {
         })
         expect(res.status).toBe(400)
         const body = await res.json()
-        expect(body.error).toContain("Invalid l2Address")
+        expect(body.error).toBe("Validation failed")
+        expect(body.details.some((d: any) => d.message.includes("Invalid l2Address"))).toBe(true)
       })
     })
 
     describe("when keyId contains invalid base64 characters", () => {
-      it("should respond 400 with invalid keyId error", async () => {
+      it("should respond 400 with invalid keyId detail", async () => {
         const res = await post(prodBaseUrl, {
           keyId: "invalid-base64!!!@#$",
           attestation: TEST_ATTESTATION,
@@ -267,12 +276,13 @@ describe("createAttestKeyRouter POST /", () => {
         })
         expect(res.status).toBe(400)
         const body = await res.json()
-        expect(body.error).toContain("Invalid keyId")
+        expect(body.error).toBe("Validation failed")
+        expect(body.details.some((d: any) => d.message.includes("Invalid keyId"))).toBe(true)
       })
     })
 
     describe("when keyId is excessively long", () => {
-      it("should respond 400 with invalid keyId error", async () => {
+      it("should respond 400 with invalid keyId detail", async () => {
         const res = await post(prodBaseUrl, {
           keyId: "A".repeat(257),
           attestation: TEST_ATTESTATION,
@@ -280,12 +290,13 @@ describe("createAttestKeyRouter POST /", () => {
         })
         expect(res.status).toBe(400)
         const body = await res.json()
-        expect(body.error).toContain("Invalid keyId")
+        expect(body.error).toBe("Validation failed")
+        expect(body.details.some((d: any) => d.message.includes("Invalid keyId"))).toBe(true)
       })
     })
 
     describe("when attestation contains invalid base64 characters", () => {
-      it("should respond 400 with invalid attestation error", async () => {
+      it("should respond 400 with invalid attestation detail", async () => {
         const res = await post(prodBaseUrl, {
           keyId: TEST_KEY_ID,
           attestation: "not-valid-base64!!!",
@@ -293,7 +304,8 @@ describe("createAttestKeyRouter POST /", () => {
         })
         expect(res.status).toBe(400)
         const body = await res.json()
-        expect(body.error).toContain("Invalid attestation")
+        expect(body.error).toBe("Validation failed")
+        expect(body.details.some((d: any) => d.message.includes("Invalid attestation"))).toBe(true)
       })
     })
 
@@ -478,9 +490,7 @@ describe("createAttestKeyRouter POST /", () => {
                 attestation: TEST_ATTESTATION,
                 l2Address: TEST_L2,
               })
-              const expectedHash = createHash("sha256")
-                .update(TEST_L2, "utf-8")
-                .digest("hex")
+              const expectedHash = createHash("sha256").update(TEST_L2, "utf-8").digest("hex")
               expect(mockVerifyAttestation).toHaveBeenCalledWith(
                 TEST_ATTESTATION,
                 expectedHash,
