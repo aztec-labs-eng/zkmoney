@@ -33,6 +33,23 @@ export function createAttestKeyRouter(
         return
       }
 
+      const L2_ADDRESS_REGEX = /^0x[0-9a-fA-F]{64}$/
+      if (!L2_ADDRESS_REGEX.test(l2Address)) {
+        res.status(400).json({ error: "Invalid l2Address: must be 0x-prefixed 32-byte hex" })
+        return
+      }
+
+      const BASE64_REGEX = /^[A-Za-z0-9+/]+=*$/
+      if (!BASE64_REGEX.test(keyId) || keyId.length > 256) {
+        res.status(400).json({ error: "Invalid keyId: must be a base64 string" })
+        return
+      }
+
+      if (!BASE64_REGEX.test(attestation) || attestation.length > 1_048_576) {
+        res.status(400).json({ error: "Invalid attestation: must be a base64 string" })
+        return
+      }
+
       const owner = await userStore.getByOwner(l2Address)
       if (!owner) {
         res.status(404).json({ error: "User not found for this l2Address — register first" })
