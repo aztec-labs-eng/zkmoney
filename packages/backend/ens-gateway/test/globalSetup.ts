@@ -17,26 +17,30 @@ const DB_NAME = "ens_gateway_test"
 const DATABASE_URL = `postgres://${DB_USER}:${DB_PASS}@localhost:${HOST_PORT}/${DB_NAME}`
 
 export async function setup() {
-  // Remove stale container from a previous crashed run
-  execSync(`docker rm -f ${CONTAINER_NAME} 2>/dev/null || true`, { stdio: "pipe" })
+  try {
+    // Remove stale container from a previous crashed run
+    execSync(`docker rm -f ${CONTAINER_NAME} 2>/dev/null || true`, { stdio: "pipe" })
 
-  execSync(
-    [
-      "docker run -d",
-      `--name ${CONTAINER_NAME}`,
-      `-e POSTGRES_USER=${DB_USER}`,
-      `-e POSTGRES_PASSWORD=${DB_PASS}`,
-      `-e POSTGRES_DB=${DB_NAME}`,
-      `-p ${HOST_PORT}:5432`,
-      "--tmpfs /var/lib/postgresql/data",
-      "postgres:16-alpine",
-    ].join(" "),
-    { stdio: "pipe" },
-  )
+    execSync(
+      [
+        "docker run -d",
+        `--name ${CONTAINER_NAME}`,
+        `-e POSTGRES_USER=${DB_USER}`,
+        `-e POSTGRES_PASSWORD=${DB_PASS}`,
+        `-e POSTGRES_DB=${DB_NAME}`,
+        `-p ${HOST_PORT}:5432`,
+        "--tmpfs /var/lib/postgresql/data",
+        "postgres:16-alpine",
+      ].join(" "),
+      { stdio: "pipe" },
+    )
 
-  await waitForPostgres()
+    await waitForPostgres()
 
-  process.env.DATABASE_URL = DATABASE_URL
+    process.env.DATABASE_URL = DATABASE_URL
+  } catch {
+    console.warn("[globalSetup] Docker not available — skipping Postgres setup. Unit tests requiring DB will fail.")
+  }
 }
 
 export async function teardown() {

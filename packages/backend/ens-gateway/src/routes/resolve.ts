@@ -20,6 +20,8 @@ import type { IUserStore } from "../stores/IUserStore.js"
 import type { StealthAddressService } from "../services/StealthAddressService.js"
 import type { SigningService } from "../services/SigningService.js"
 import type { GatewayConfig } from "../utils/config.js"
+import { validateRequest } from "../middleware/validation.js"
+import { resolveParamsSchema } from "../validation/resolveSchema.js"
 
 export function createResolveRouter(
   stealthService: StealthAddressService,
@@ -38,12 +40,10 @@ export function createResolveRouter(
    * - sender: the resolver contract address
    * - data: hex-encoded callData (ABI-encoded name + inner call from resolve())
    */
-  router.get("/:sender/:data", async (req: Request, res: Response) => {
+  router.get("/:sender/:data", validateRequest(resolveParamsSchema, "params"), async (req: Request, res: Response) => {
     try {
       const { data } = req.params
-      const callData = (
-        typeof data === "string" && data.startsWith("0x") ? data : `0x${data}`
-      ) as `0x${string}`
+      const callData = (data.startsWith("0x") ? data : `0x${data}`) as `0x${string}`
 
       // Decode the callData: abi.encode(name, data) from the resolver's resolve()
       const [dnsName] = decodeAbiParameters(
