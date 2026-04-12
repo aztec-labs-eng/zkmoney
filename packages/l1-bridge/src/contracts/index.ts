@@ -184,6 +184,22 @@ export const ObsidionTokenPortalAbi = [
     stateMutability: "nonpayable",
   },
 
+  // State
+  {
+    name: "initialized",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "bool" }],
+    stateMutability: "view",
+  },
+  {
+    name: "paused",
+    type: "function",
+    inputs: [],
+    outputs: [{ name: "", type: "bool" }],
+    stateMutability: "view",
+  },
+
   // Events
   {
     name: "DepositToAztec",
@@ -194,6 +210,23 @@ export const ObsidionTokenPortalAbi = [
       { name: "key", type: "bytes32", indexed: false },
       { name: "index", type: "uint256", indexed: false },
     ],
+  },
+
+  // Errors
+  {
+    name: "AlreadyInitialized",
+    type: "error",
+    inputs: [],
+  },
+  {
+    name: "NotInitialized",
+    type: "error",
+    inputs: [],
+  },
+  {
+    name: "NotAdmin",
+    type: "error",
+    inputs: [],
   },
 ] as const
 

@@ -768,7 +768,7 @@
     },
     "obsidionTokenBridge": {
       "address": {
-        "testnet": "0x09b6df573e444f2265bae028c1ee6b6032f4ea492f650ba3f06572dc1f032e7e",
+        "testnet": "0x0f27250e842a0db61cb1a13980315be0388b9340dce0abdd7a0cc0ee10259e4c",
         "mainnet": "",
         "sandbox": "0x18d0f874874449c7a1b6a0b48650a72892e7fa72d23c74f3d726eb6cb4f0484f"
       },
@@ -776,7 +776,7 @@
     },
     "USDC": {
       "address": {
-        "testnet": "0x0bb48048192c08e9dbfa22b3319d6caa140d92717812e2f4b46d0a13e1b912b8",
+        "testnet": "0x0f1a4d79f645a2451b96319b95853450b5cca6439364eeaaa86975f876170fea",
         "mainnet": "",
         "sandbox": "0x2cc68b65739f3607e3452ccbe416109410bce159a960bd0719dc12f71bc5f289"
       },
@@ -784,7 +784,7 @@
     },
     "obsidionAccount": {
       "address": {
-        "testnet": "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12",
+        "testnet": "0x1bc009686da3f47b91bbdd53a8669e0743d8726b097998a3b6296bd27c60a9f5",
         "mainnet": "",
         "sandbox": "0x1cf0a27264e36d4aba809de66778faa1d521fa2a30497483edc804feb7c6a061"
       },
@@ -800,7 +800,7 @@
     },
     "obsidionFPC": {
       "address": {
-        "testnet": "0x1c159e671f74b6b6ddeddf8450791d100f33a67b032d3fd81da0d247db13bc7c",
+        "testnet": "0x09b43c29ed68c026976b2f9fe14ec7995262039a470e8b1ed77f03bbacec2484",
         "mainnet": "",
         "sandbox": "0x300116697f46291a60d99d01d5a6ae1d2b47161e4124cb52bcae028d8658868b"
       },
@@ -808,7 +808,7 @@
     },
     "emailRegistry": {
       "address": {
-        "testnet": "0x25b59b1ffc6a3152b79359093e368fc781a771ca4273e82082aa048af8e9145e",
+        "testnet": "0x2068a4d56b228ad7591cf380a5d98f177564de23000ce89b68fd90a84bcd00d6",
         "mainnet": "",
         "sandbox": "0x2f4ab5187f1a6a9979152b5521c9755343c2fddbaf95d2f68b70f72c7d33266c"
       },
@@ -817,10 +817,9 @@
   },
   "l1Addresses": {
     "testnet": {
-      "token": "0x441cba663f55f0fc1280a58ae92d6120d2a99ed8",
-      "portal": "0x0b6da55060b5905626617612293a4550e6df26e6",
-      "factory": "0x635f237e666eb910b9aad22abd04e919f5e624f5",
-      "resolver": "0x5afec9e0bb5d791880f2f19ed1f0522989cadce7"
+      "token": "0x007f477e75e633454e19f002119c23a82a5ba6bd",
+      "portal": "0xbfc61733fecb067f37b655615ccd9724a9f68c33",
+      "factory": "0x756777afffdfde7f3cdc6cead5139067f37199d1"
     },
     "sandbox": {
       "token": "0x8b64968f69e669facc86fa3484fd946f1bbe7c91",

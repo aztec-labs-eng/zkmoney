@@ -347,10 +347,14 @@ async function main() {
   const relayerAddress = bridgeService.getRelayerAddress()
 
   console.log(`BridgeService initialized`)
-  console.log(`  Portal: ${PORTAL_ADDRESS}`)
-  console.log(`  Token: ${L1_TOKEN_ADDRESS}`)
-  console.log(`  Relayer: ${relayerAddress}`)
-  console.log(`  Sandbox: ${IS_SANDBOX}`)
+  console.log(`  L1 Portal:  ${PORTAL_ADDRESS}`)
+  console.log(`  L1 Token:   ${L1_TOKEN_ADDRESS}`)
+  console.log(`  L1 Factory: ${FACTORY_ADDRESS ?? "not set"}`)
+  console.log(`  L2 Bridge:  ${L2_BRIDGE_ADDRESS ?? "not set"}`)
+  console.log(`  L2 Token:   ${L2_TOKEN_ADDRESS ?? "not set"}`)
+  console.log(`  Relayer:    ${relayerAddress}`)
+  console.log(`  Sandbox:    ${IS_SANDBOX}`)
+  console.log(`  Registry:   ${registryUrl ?? "(default)"}`)
 
   const app = createApp(bridgeService, undefined, undefined, sponsoredFeePaymentMethod)
 

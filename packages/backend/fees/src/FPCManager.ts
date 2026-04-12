@@ -314,7 +314,7 @@ export class FPCManager {
   }
 
   /**
-   * Deploy a QuoteFPC contract and fund it with fee juice.
+   * Deploy a ObsidionFPC contract and fund it with fee juice.
    *
    * @param operatorAddress - The operator who receives token payments
    * @param operatorPubkeyX - Operator's Grumpkin public key x coordinate
@@ -346,7 +346,7 @@ export class FPCManager {
     const isSandbox = network === "sandbox"
     const adminAddress = this.adminAccount.getAddress()
 
-    logger.info("Deploying QuoteFPC with funding...")
+    logger.info("Deploying ObsidionFPC with funding...")
 
     const deployOptions: SendInteractionOptions = { from: adminAddress }
     if (existingSponsoredPaymentMethod) {
@@ -361,13 +361,13 @@ export class FPCManager {
       adminAddress,
       deployOptions,
     )
-    logger.info(`FPCMultiAsset deployed at: ${fpc.address.toString()}`)
+    logger.info(`ObsidionFPC deployed at: ${fpc.address.toString()}`)
 
     const currentBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
     if (currentBalance >= minBalanceThreshold) {
-      logger.info(`FPCMultiAsset already has sufficient balance (${currentBalance})`)
+      logger.info(`ObsidionFPC already has sufficient balance (${currentBalance})`)
     } else {
-      logger.info(`Bridging ${feeJuiceAmount} fee juice to FPCMultiAsset...`)
+      logger.info(`Bridging ${feeJuiceAmount} fee juice to ObsidionFPC...`)
       const bridgeResult = await this.bridgingService.bridge(
         feeJuiceAmount,
         fpc.address,
@@ -386,7 +386,7 @@ export class FPCManager {
     }
 
     const fpcBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
-    logger.info(`FPCMultiAsset balance: ${fpcBalance}`)
+    logger.info(`ObsidionFPC balance: ${fpcBalance}`)
 
     return fpc
   }

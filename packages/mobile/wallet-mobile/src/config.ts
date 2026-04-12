@@ -1,3 +1,4 @@
+import { TESTNET_NODE_URL } from "@obsidion/sdk"
 import * as Device from "expo-device"
 
 export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"
@@ -24,8 +25,16 @@ export const EMAIL_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_EMAIL_REGI
 export const PAYLINK_STORAGE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_PAYLINK_STORAGE_URL ?? "")
 export const ADDRESS_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "")
 export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
-export const NODE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_NODE_URL ?? "")
-export const L1_RPC_URL = toDeviceUrl(process.env.EXPO_PUBLIC_L1_RPC_URL ?? "")
+export const NODE_URL = toDeviceUrl(
+  NETWORK === "sandbox"
+    ? (process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? "http://localhost:8080")
+    : (process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL),
+)
+export const L1_RPC_URL = toDeviceUrl(
+  NETWORK === "sandbox"
+    ? (process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? "http://localhost:8545")
+    : (process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? ""),
+)
 export const QUOTE_BACKEND_URL = toDeviceUrl(process.env.EXPO_PUBLIC_QUOTE_BACKEND_URL ?? "")
 
 // Set on process.env so SDK constants pick them up

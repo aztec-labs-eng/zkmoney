@@ -323,7 +323,7 @@ async function createSendOptions(
       fee: {
         paymentMethod: feePaymentMethod,
         gasSettings: GasSettings.default({
-          maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(1.5),
+          maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(2),
         }),
       },
     }
@@ -353,7 +353,7 @@ async function createDeployOptions(
       fee: {
         paymentMethod: feePaymentMethod,
         gasSettings: GasSettings.default({
-          maxFeesPerGas: await wallet.node.getCurrentMinFees(),
+          maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(2),
         }),
       },
     }
@@ -1067,37 +1067,53 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // )
 
   // ─────────────────────────────────────────────────────────────
-  // F0. Deploy L1 bridge infrastructure (sandbox only)
+  // F0. Deploy L1 bridge infrastructure
   // ─────────────────────────────────────────────────────────────
 
   let l1PortalAddress = options.portalAddress
   let l1TokenAddress: string | undefined
   let l1FactoryAddress: string | undefined
 
-  if (network === "sandbox" && !options.portalAddress) {
-    console.log("\n📦 Step F0: Deploying L1 bridge infrastructure (sandbox)...")
+  // Load existing L1 addresses from local registry file (the remote ContractService
+  // registry may not have L1 addresses, so read directly from the JSON file).
+  // Skip when --force + --deployL1 so that L1 contracts get redeployed fresh.
+  const skipL1Load = options.forceRedeploy && options.deployL1
+  try {
+    const regPath = options.registryPath || DEFAULT_REGISTRY_PATH
+    const regData = JSON.parse(readFileSync(regPath, "utf8"))
+    const l1Addrs = regData?.l1Addresses?.[network]
+    if (l1Addrs && !skipL1Load) {
+      if (!l1PortalAddress && l1Addrs.portal) l1PortalAddress = l1Addrs.portal
+      if (!l1TokenAddress && l1Addrs.token) l1TokenAddress = l1Addrs.token
+      if (!l1FactoryAddress && l1Addrs.factory) l1FactoryAddress = l1Addrs.factory
+    }
+  } catch {}
+
+  if (options.deployL1 && !l1PortalAddress) {
+    console.log(`\n📦 Step F0: Deploying L1 bridge infrastructure (${network})...`)
 
     try {
       const { createPublicClient, createWalletClient, http } = await import("viem")
       const { privateKeyToAccount } = await import("viem/accounts")
-      const { foundry } = await import("viem/chains")
-      const { deployBridgeContracts, initializePortal, mintTestTokens } = await import(
-        "@obsidion/l1-bridge"
-      )
+      const { foundry, sepolia } = await import("viem/chains")
+      const { deployBridgeContracts, mintTestTokens } = await import("@obsidion/l1-bridge")
 
-      const l1PrivateKey = (process.env.L1_PRIVATE_KEY_SANDBOX ??
-        process.env.L1_PRIVATE_KEY) as `0x${string}`
-      if (!l1PrivateKey)
-        throw new Error(
-          "L1_PRIVATE_KEY_SANDBOX or L1_PRIVATE_KEY env var is required for sandbox L1 deployment",
-        )
+      const isSandbox = network === "sandbox"
+      const l1Chain = isSandbox ? foundry : sepolia
+      const l1PrivateKey = (
+        isSandbox
+          ? process.env.L1_PRIVATE_KEY_SANDBOX ?? process.env.L1_PRIVATE_KEY
+          : process.env.L1_PRIVATE_KEY
+      ) as `0x${string}`
+      if (!l1PrivateKey) throw new Error("L1_PRIVATE_KEY env var is required for L1 deployment")
+
       const relayerAccount = privateKeyToAccount(
         l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`,
       )
-      const l1Public = createPublicClient({ chain: foundry, transport: http(l1RpcUrl) })
+      const l1Public = createPublicClient({ chain: l1Chain, transport: http(l1RpcUrl) })
       const l1Wallet = createWalletClient({
         account: relayerAccount,
-        chain: foundry,
+        chain: l1Chain,
         transport: http(l1RpcUrl),
       })
 
@@ -1130,24 +1146,43 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         options.registryPath,
       )
 
-      // Mint test tokens to depositor — priority: env var > CLI flag > Anvil account #1
+      // Mint test tokens to depositor if address is available
       const depositorAddr = process.env.DEPOSITOR_ADDRESS?.startsWith("0x")
         ? process.env.DEPOSITOR_ADDRESS
         : options.depositorAddress?.startsWith("0x")
         ? options.depositorAddress
-        : "0x70997970C51812dc3A010C7d01b50e0d17dc79C8" // Anvil account #1
-      {
+        : isSandbox
+        ? "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+        : undefined // Anvil account #1 default for sandbox
+      if (depositorAddr) {
         const depositor = depositorAddr as `0x${string}`
         const mintAmount = 10000n * 10n ** 6n // 10,000 USDC (6 decimals)
-        const ethAmount = 10n * 10n ** 18n // 10 ETH for gas
 
-        const ethTxHash = await l1Wallet.sendTransaction({
-          to: depositor,
-          value: ethAmount,
-          chain: foundry,
-        })
-        await l1Public.waitForTransactionReceipt({ hash: ethTxHash })
-        console.log(`   ✅ Sent 10 ETH to depositor ${depositor}`)
+        // Send ETH for gas
+        if (isSandbox) {
+          const ethAmount = 10n * 10n ** 18n // 10 ETH
+          const ethTxHash = await l1Wallet.sendTransaction({
+            to: depositor,
+            value: ethAmount,
+            chain: l1Chain,
+          })
+          await l1Public.waitForTransactionReceipt({ hash: ethTxHash })
+          console.log(`   ✅ Sent 10 ETH to depositor ${depositor}`)
+        } else {
+          const depositorBalance = await l1Public.getBalance({ address: depositor })
+          const minBalance = 10n ** 17n // 0.1 ETH
+          if (depositorBalance < minBalance) {
+            const ethTxHash = await l1Wallet.sendTransaction({
+              to: depositor,
+              value: minBalance,
+              chain: l1Chain,
+            })
+            await l1Public.waitForTransactionReceipt({ hash: ethTxHash })
+            console.log(`   ✅ Sent 0.1 ETH to depositor ${depositor}`)
+          } else {
+            console.log(`   ✅ Depositor already has sufficient ETH (${depositorBalance})`)
+          }
+        }
 
         await mintTestTokens(
           l1Wallet as any,
@@ -1185,6 +1220,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     try {
       // Build send options with fee payment (uses bootstrap FPC if our FPC isn't deployed)
       const tokenSendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
+
+      // When force-redeploying, old USDC/bridge artifacts may not match the on-chain version.
+      // Remove stale addresses so TokenService.create doesn't try to register them.
+      if (options.forceRedeploy) {
+        await contractService.removeContract("USDC")
+        await contractService.removeContract("obsidionTokenBridge")
+      }
 
       // Deploy token bridge (minter for USDC)
       const usdcService = await TokenService.create(wallet, adminAccount, "USDC")
@@ -1258,43 +1300,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         console.log(`   USDC already deployed at ${existingUsdc}, skipping...`)
       }
 
-      // Initialize L1 portal → L2 bridge link (sandbox only, after both sides deployed)
-      if (network === "sandbox" && l1PortalAddress && bridgeAddress && l1TokenAddress) {
-        try {
-          const { createPublicClient, createWalletClient, http } = await import("viem")
-          const { privateKeyToAccount } = await import("viem/accounts")
-          const { foundry } = await import("viem/chains")
-          const { initializePortal } = await import("@obsidion/l1-bridge")
-
-          const _l1Key = (process.env.L1_PRIVATE_KEY_SANDBOX ?? process.env.L1_PRIVATE_KEY) as `0x${string}`
-          const relayerAccount = privateKeyToAccount(_l1Key.startsWith("0x") ? _l1Key : `0x${_l1Key}`)
-          const l1Public = createPublicClient({ chain: foundry, transport: http(l1RpcUrl) })
-          const l1Wallet = createWalletClient({
-            account: relayerAccount,
-            chain: foundry,
-            transport: http(l1RpcUrl),
-          })
-
-          const nodeInfo = await node.getNodeInfo()
-          const registryAddress =
-            nodeInfo.l1ContractAddresses.registryAddress.toString() as `0x${string}`
-
-          await initializePortal(
-            l1Wallet as any,
-            l1Public as any,
-            l1PortalAddress as `0x${string}`,
-            registryAddress,
-            l1TokenAddress as `0x${string}`,
-            bridgeAddress.toString() as `0x${string}`,
-          )
-          console.log(`   ✅ L1 portal initialized (linked to L2 bridge)`)
-        } catch (initErr) {
-          console.error(
-            `   ⚠️ Portal initialization failed:`,
-            initErr instanceof Error ? initErr.message : initErr,
-          )
-        }
-      }
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)
       console.error(`   ❌ Failed to deploy bridge/tokens: ${errorMsg}`)
@@ -1317,6 +1322,81 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       saveDeploymentProgress("WETH", options.tokenAddresses.WETH, artifactHash, options)
     }
     console.log("   ✅ Token addresses registered")
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // F2. Initialize L1 portal → L2 bridge link
+  // ─────────────────────────────────────────────────────────────
+
+  // Resolve bridge address from the local JSON file (saveDeploymentProgress writes here,
+  // but ContractService's in-memory map may not have the freshly deployed address yet)
+  let l2BridgeAddress: string | undefined
+  try {
+    const regPath = options.registryPath || DEFAULT_REGISTRY_PATH
+    const regData = JSON.parse(readFileSync(regPath, "utf8"))
+    l2BridgeAddress = regData[options.version]?.obsidionTokenBridge?.address?.[network]
+  } catch {}
+
+  if (!l1PortalAddress || !l2BridgeAddress || !l1TokenAddress) {
+    console.log(`\n📦 Step F2: Skipping portal init (portal=${!!l1PortalAddress}, bridge=${!!l2BridgeAddress}, token=${!!l1TokenAddress})`)
+  } else {
+    try {
+      const { createPublicClient, createWalletClient, http } = await import("viem")
+      const { privateKeyToAccount } = await import("viem/accounts")
+      const { foundry, sepolia } = await import("viem/chains")
+      const { initializePortal } = await import("@obsidion/l1-bridge")
+
+      const isSandbox = network === "sandbox"
+      const l1Chain = isSandbox ? foundry : sepolia
+      const _l1Key = (
+        isSandbox
+          ? process.env.L1_PRIVATE_KEY_SANDBOX ?? process.env.L1_PRIVATE_KEY
+          : process.env.L1_PRIVATE_KEY
+      ) as `0x${string}`
+
+      if (_l1Key) {
+        const relayerAccount = privateKeyToAccount(
+          _l1Key.startsWith("0x") ? _l1Key : `0x${_l1Key}`,
+        )
+        const l1Public = createPublicClient({ chain: l1Chain, transport: http(l1RpcUrl) })
+        const l1Wallet = createWalletClient({
+          account: relayerAccount,
+          chain: l1Chain,
+          transport: http(l1RpcUrl),
+        })
+
+        // Check if portal is already initialized before calling initialize()
+        const isInitialized = await l1Public.readContract({
+          address: l1PortalAddress as `0x${string}`,
+          abi: [{ name: "initialized", type: "function", inputs: [], outputs: [{ type: "bool" }], stateMutability: "view" }],
+          functionName: "initialized",
+        })
+
+        if (isInitialized) {
+          console.log(`\n📦 Step F2: L1 portal already initialized, skipping`)
+        } else {
+          console.log(`\n📦 Step F2: Initializing L1 portal → L2 bridge link...`)
+          const nodeInfo = await node.getNodeInfo()
+          const registryAddress =
+            nodeInfo.l1ContractAddresses.registryAddress.toString() as `0x${string}`
+
+          await initializePortal(
+            l1Wallet as any,
+            l1Public as any,
+            l1PortalAddress as `0x${string}`,
+            registryAddress,
+            l1TokenAddress as `0x${string}`,
+            l2BridgeAddress as `0x${string}`,
+          )
+          console.log(`   ✅ L1 portal initialized (linked to L2 bridge ${l2BridgeAddress.slice(0, 10)}...)`)
+        }
+      }
+    } catch (initErr) {
+      console.error(
+        `   ⚠️ Portal initialization failed:`,
+        initErr instanceof Error ? initErr.message : initErr,
+      )
+    }
   }
 
   // ─────────────────────────────────────────────────────────────
@@ -1402,23 +1482,17 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const classId = contractClass.id.toString()
         console.log(`   New class ID: ${classId}`)
 
-        // 4. Register the contract class on-chain
-        console.log("   Registering paylinkEmail class on-chain...")
-        try {
+        // 4. Register the contract class on-chain (skip if already registered)
+        const emailClassMetadata = await wallet.node.getContractClass(contractClass.id)
+        console.log("emailClassMetadata: ", emailClassMetadata)
+        if (emailClassMetadata) {
+          console.log(`   Class ${classId} already registered on-chain, skipping`)
+        } else {
+          console.log("   Registering paylinkEmail class on-chain...")
           const publishInteraction = await publishContractClass(wallet, artifact)
           const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
           await publishInteraction.send(sendOptions)
           console.log(`   ✅ paylinkEmail class registered on-chain`)
-        } catch (err: any) {
-          if (
-            err?.message?.includes("already registered") ||
-            err?.message?.includes("already exists") ||
-            err?.message?.includes("Existing nullifier")
-          ) {
-            console.log(`   Class already registered on-chain, skipping`)
-          } else {
-            console.warn(`   ⚠️  Class registration failed: ${err?.message ?? err}`)
-          }
         }
 
         // 5. Update EXPECTED_PAYLINK_CLASS_IDS in PaylinkService
@@ -1501,23 +1575,16 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const classId = contractClass.id.toString()
         console.log(`   New class ID: ${classId}`)
 
-        // Register the contract class on-chain
-        console.log("   Registering paylinkDirect class on-chain...")
-        try {
+        // Register the contract class on-chain (skip if already registered)
+        const directClassMetadata = await wallet.node.getContractClass(contractClass.id)
+        if (directClassMetadata) {
+          console.log(`   Class ${classId} already registered on-chain, skipping`)
+        } else {
+          console.log("   Registering paylinkDirect class on-chain...")
           const publishInteraction = await publishContractClass(wallet, artifact)
           const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
           await publishInteraction.send(sendOptions)
           console.log(`   ✅ paylinkDirect class registered on-chain`)
-        } catch (err: any) {
-          if (
-            err?.message?.includes("already registered") ||
-            err?.message?.includes("already exists") ||
-            err?.message?.includes("Existing nullifier")
-          ) {
-            console.log(`   Class already registered on-chain, skipping`)
-          } else {
-            console.warn(`   ⚠️  Class registration failed: ${err?.message ?? err}`)
-          }
         }
 
         // Update EXPECTED_PAYLINK_CLASS_IDS in PaylinkService

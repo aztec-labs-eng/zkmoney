@@ -58,6 +58,7 @@ const { values } = parseArgs({
     includes: { type: "string", multiple: true },
     excludes: { type: "string", multiple: true },
     force: { type: "boolean", default: false },
+    deployL1: { type: "boolean", default: false },
     deployTokens: { type: "boolean", default: false },
     tokens: { type: "string", multiple: true },
     nodeUrl: { type: "string" },
@@ -90,6 +91,7 @@ Options:
   --includes <contracts>      Comma-separated contracts to deploy (default: all)
   --excludes <contracts>      Comma-separated contracts to skip
   --force                     Force redeploy even if contract exists
+  --deployL1                  Deploy L1 bridge contracts (skipped by default)
   --deployTokens              Deploy all local test tokens (bridge + USDC)
   --tokens <tokens>           Deploy specific tokens (e.g., USDC,DAI)
   --nodeUrl <url>             Aztec node URL (default: http://localhost:8080)
@@ -159,6 +161,7 @@ async function main() {
       includes,
       excludes,
       forceRedeploy: Boolean(values.force),
+      deployL1: Boolean(values.deployL1),
       deployLocalTokens: Boolean(values.deployTokens),
       deployTokens,
       l1RpcUrl: values.l1RpcUrl ? String(values.l1RpcUrl) : undefined,

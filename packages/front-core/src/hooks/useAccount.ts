@@ -65,8 +65,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     console.log("getAccountContract...")
     const currentAccount = await AccountStorage.get().getCurrentAccount()
 
-    console.log("currentAccount completeAddress: ", currentAccount?.completeAddress)
-
     service = service || authService
 
     if (

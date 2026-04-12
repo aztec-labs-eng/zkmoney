@@ -61,7 +61,6 @@ interface UseDepositFlowArgs {
 }
 
 export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArgs) {
-  console.log("[DepositFlow] useDepositFlow rendered, userTag:", JSON.stringify(userTag))
   // Ref keeps the latest userTag so callbacks never read a stale closure.
   const userTagRef = useRef(userTag)
   useEffect(() => { userTagRef.current = userTag }, [userTag])

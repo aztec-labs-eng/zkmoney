@@ -72,6 +72,8 @@ export interface DeployOptions {
   excludes?: DeployableContract[]
   /** Force redeploy even if contract already exists (default: false) */
   forceRedeploy?: boolean
+  /** Deploy L1 bridge contracts (default: false, uses existing from registry) */
+  deployL1?: boolean
 
   // ─────────────────────────────────────────────────────────────
   // L1 Bridge configuration

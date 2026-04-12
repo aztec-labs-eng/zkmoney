@@ -7,7 +7,7 @@ export const MPK_JWT_CAPSULE_SLOT = 0x42f0dc5an // 1123986106 == keccak256("mpkJ
 export const MAX_RECOVERY_WITNESS_LEN = 3
 export const JWK_SERIALIZED_LEN = 1339
 export const TESTNET_TIMEOUT = 300000
-export const FEE_MULTIPLIER = 1
+export const FEE_MULTIPLIER = 2
 export const DEFAULT_DECIMALS = 18
 export const USDC_DECIMALS = 6
 export const FEE_JUICE_DECIMALS = 0

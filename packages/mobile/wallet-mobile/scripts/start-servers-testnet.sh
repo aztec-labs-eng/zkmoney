@@ -41,6 +41,10 @@ echo ""
 for port in 5010 5020 5030 5040 8082 3457; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
+
+# Clean stale relayer/PXE state from previous runs
+rm -rf "$BACKEND_DIR/bridge-relayer/pxe-"*
+rm -rf "$BACKEND_DIR/ens-gateway/data/stealth-addresses.json"
 sleep 1
 
 # 3. Start address registry first — other services fetch addresses from it
@@ -65,6 +69,7 @@ PID_PAYLINK=$!
 (cd "$BACKEND_DIR/ens-gateway" && \
   IS_TEST_MODE=true NETWORK=$NETWORK \
   AZTEC_NODE_URL=$AZTEC_NODE_URL \
+  L1_CHAIN_ID=11155111 \
   npx tsx app.ts) &
 PID_ENS=$!
 
