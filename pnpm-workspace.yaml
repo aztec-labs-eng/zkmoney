@@ -4,12 +4,12 @@ packages:
   - packages/sdk
   - packages/front-core
   - packages/backend
-  - packages/backend/fees
+  - packages/backend/address-registry
   - packages/backend/bridge-relayer
   - packages/backend/email-registry
   - packages/backend/ens-gateway
+  - packages/backend/fees
   - packages/backend/paylinkStorage
-  # - packages/backend/claim-test-server  # removed, dir doesn't exist
   - packages/paylink-web
   - packages/l1-bridge
   # Mobile packages are managed by nested monorepo at packages/mobile/

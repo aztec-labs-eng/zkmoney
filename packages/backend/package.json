@@ -7,6 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "pnpm clean && pnpm build:sdk",
+    "typecheck": "pnpm --prefix address-registry typecheck && pnpm --prefix bridge-relayer typecheck && pnpm --prefix email-registry typecheck && pnpm --prefix ens-gateway typecheck && pnpm --prefix fees typecheck && pnpm --prefix paylinkStorage typecheck",
     "build:sdk": "pnpm --prefix ../sdk build",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "run:deploy": "rm -rf pxe-* && tsx scripts/deploy.ts",

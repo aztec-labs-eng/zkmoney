@@ -8,12 +8,6 @@ export const AZTEC_NODE_URL =
   process.env.AZTEC_NODE_URL ??
   (NETWORK === "testnet" ? "https://rpc.testnet.aztec-labs.com" : "http://localhost:8080")
 
-// Google Client ID
-export const GOOGLE_CLIENT_ID =
-  process.env.GOOGLE_CLIENT_ID ??
-  (NETWORK === "testnet"
-    ? "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
-    : "608497417676-1jr8bn7tg7bjochd9glr9cmg1pj7ufq2.apps.googleusercontent.com")
 
 // Backend URL (self-reference for paylink emails, etc.)
 export const BACKEND_URL =
@@ -22,7 +16,7 @@ export const BACKEND_URL =
 
 // Contract class IDs (for validation)
 export const EXPECTED_ESCROW_CLASS_ID =
-  "0x1c314a432a9e3078b0613fa9ab79dedb10f641ce6ea950c8afca0727dfbfd8ce"
+  "0x145a9c457b2e8e139614b03baa1dd1d49b5e0bdf2693f786d71b9d361ebd9806"
 export const EXPECTED_TOKEN_CLASS_ID =
   "0x0c718fe64a1ca57913f24656794e2fd3f9c0c70c513cb7dc861f64c52ced2b67"
 

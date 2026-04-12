@@ -55,12 +55,12 @@ import { ObsidionFPCContract } from "../../../../contracts/src/artifacts/Obsidio
 import { sendEmptyTxs } from "../../../../sdk/src/utils/helper.js"
 import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
 import { EnrollmentPortalClient } from "../../src/appAttest/enrollmentPortalClient.js"
-import { MergeFPCService, MergeSigner } from "../../src/ObsidionFPC/index.js"
+import { ObsidionFPCService, ObsidionSigner } from "../../src/ObsidionFPC/index.js"
 import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
 import { normalizeHex } from "../../src/appAttest/hex.js"
 import { userRateLimitStore, clearUserRateLimitStore } from "../../src/appAttest/rateLimiter.js"
-import { createMergeFPCRouter } from "../../src/routes/mergeFPC.js"
+import { createObsidionFPCRouter } from "../../src/routes/obsidionFPC.js"
 import type { UnifiedFeeResponse } from "../../src/ObsidionFPC/types.js"
 
 dotenv.config()
@@ -224,7 +224,7 @@ describe("Unified /fee endpoint integration", () => {
     )
 
     // Create signer
-    const signer = new MergeSigner(BACKEND_PRIVATE_KEY_BYTES)
+    const signer = new ObsidionSigner(BACKEND_PRIVATE_KEY_BYTES)
 
     // Register sponsored FPC for bootstrapping
     const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -309,9 +309,9 @@ describe("Unified /fee endpoint integration", () => {
       .simulate({ from: deployerAccount.getAddress() })
     console.log("ObsidionFPC fee juice balance:", fpcBalance.toString())
 
-    // Create MergeFPCService — operator = deployer for test simplicity
+    // Create ObsidionFPCService — operator = deployer for test simplicity
     const priceProvider = new StaticPriceProvider(1n, 1n)
-    const fpcService = new MergeFPCService(
+    const fpcService = new ObsidionFPCService(
       signer,
       fpcAddress,
       priceProvider,
@@ -325,7 +325,7 @@ describe("Unified /fee endpoint integration", () => {
     // Mount the router on an express app for supertest
     app = express()
     app.use(express.json())
-    app.use("/fees/api/fpc", createMergeFPCRouter(fpcService))
+    app.use("/fees/api/fpc", createObsidionFPCRouter(fpcService))
 
     // Deploy test token and mint to deployer
     const { contract: token } = await deployTestToken(

@@ -1085,9 +1085,15 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         "@obsidion/l1-bridge"
       )
 
-      const ANVIL_RELAYER_KEY =
-        "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
-      const relayerAccount = privateKeyToAccount(ANVIL_RELAYER_KEY)
+      const l1PrivateKey = (process.env.L1_PRIVATE_KEY_SANDBOX ??
+        process.env.L1_PRIVATE_KEY) as `0x${string}`
+      if (!l1PrivateKey)
+        throw new Error(
+          "L1_PRIVATE_KEY_SANDBOX or L1_PRIVATE_KEY env var is required for sandbox L1 deployment",
+        )
+      const relayerAccount = privateKeyToAccount(
+        l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`,
+      )
       const l1Public = createPublicClient({ chain: foundry, transport: http(l1RpcUrl) })
       const l1Wallet = createWalletClient({
         account: relayerAccount,
@@ -1096,7 +1102,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       })
 
       const nodeInfo = await node.getNodeInfo()
-      const registryAddress = nodeInfo.l1ContractAddresses.registryAddress.toString() as `0x${string}`
+      const registryAddress =
+        nodeInfo.l1ContractAddresses.registryAddress.toString() as `0x${string}`
 
       const l1Deployment = await deployBridgeContracts(
         l1Wallet as any,
@@ -1123,9 +1130,14 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         options.registryPath,
       )
 
-      // Mint test tokens to depositor if specified
-      if (options.depositorAddress && options.depositorAddress.startsWith("0x")) {
-        const depositor = options.depositorAddress as `0x${string}`
+      // Mint test tokens to depositor — priority: env var > CLI flag > Anvil account #1
+      const depositorAddr = process.env.DEPOSITOR_ADDRESS?.startsWith("0x")
+        ? process.env.DEPOSITOR_ADDRESS
+        : options.depositorAddress?.startsWith("0x")
+        ? options.depositorAddress
+        : "0x70997970C51812dc3A010C7d01b50e0d17dc79C8" // Anvil account #1
+      {
+        const depositor = depositorAddr as `0x${string}`
         const mintAmount = 10000n * 10n ** 6n // 10,000 USDC (6 decimals)
         const ethAmount = 10n * 10n ** 18n // 10 ETH for gas
 
@@ -1137,7 +1149,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         await l1Public.waitForTransactionReceipt({ hash: ethTxHash })
         console.log(`   ✅ Sent 10 ETH to depositor ${depositor}`)
 
-        await mintTestTokens(l1Wallet as any, l1Public as any, l1TokenAddress!, depositor, mintAmount)
+        await mintTestTokens(
+          l1Wallet as any,
+          l1Public as any,
+          l1TokenAddress! as `0x${string}`,
+          depositor,
+          mintAmount,
+        )
         console.log(`   ✅ Minted 10,000 USDC to depositor ${depositor}`)
       }
     } catch (error) {
@@ -1184,9 +1202,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const portalEthAddress = l1PortalAddress
           ? EthAddress.fromString(l1PortalAddress)
           : EthAddress.ZERO
-        const bridgeL1ChainId = l1PortalAddress
-          ? BigInt(l1ChainId)
-          : 0n
+        const bridgeL1ChainId = l1PortalAddress ? BigInt(l1ChainId) : 0n
         const bridge = await bridgeService.deployBridge(
           adminAccount.getAddress(),
           portalEthAddress,
@@ -1250,9 +1266,8 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           const { foundry } = await import("viem/chains")
           const { initializePortal } = await import("@obsidion/l1-bridge")
 
-          const ANVIL_RELAYER_KEY =
-            "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
-          const relayerAccount = privateKeyToAccount(ANVIL_RELAYER_KEY)
+          const _l1Key = (process.env.L1_PRIVATE_KEY_SANDBOX ?? process.env.L1_PRIVATE_KEY) as `0x${string}`
+          const relayerAccount = privateKeyToAccount(_l1Key.startsWith("0x") ? _l1Key : `0x${_l1Key}`)
           const l1Public = createPublicClient({ chain: foundry, transport: http(l1RpcUrl) })
           const l1Wallet = createWalletClient({
             account: relayerAccount,
@@ -1407,10 +1422,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         }
 
         // 5. Update EXPECTED_PAYLINK_CLASS_IDS in PaylinkService
-        const paylinkServicePath = resolve(
-          repoRoot,
-          "packages/sdk/src/services/PaylinkService.ts",
-        )
+        const paylinkServicePath = resolve(repoRoot, "packages/sdk/src/services/PaylinkService.ts")
         let paylinkSource = readFileSync(paylinkServicePath, "utf-8")
         const classIdPattern = /paylinkEmail: "0x[0-9a-fA-F]+"/
         if (classIdPattern.test(paylinkSource)) {
@@ -1461,84 +1473,83 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // ─────────────────────────────────────────────────────────────
 
   if (tokenAddressPatched) {
-  console.log("\n📋 Step: Paylink Direct")
-  try {
-    const { readFileSync, writeFileSync } = await import("fs")
-    const { resolve } = await import("path")
-    const { execSync } = await import("child_process")
-    const { loadContractArtifact } = await import("@aztec/stdlib/abi")
-    const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
-    const { publishContractClass } = await import("@aztec/aztec.js/deployment")
-
-    const { fileURLToPath } = await import("url")
-    const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
-
-    {
-    console.log("   Compiling paylink_direct...")
-    execSync(`bash ${repoRoot}/scripts/build_contracts.sh -c paylink_direct`, {
-      cwd: repoRoot,
-      stdio: "inherit",
-    })
-
-    const artifactJsonPath = resolve(
-      repoRoot,
-      "packages/contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
-    )
-    const artifact = loadContractArtifact(JSON.parse(readFileSync(artifactJsonPath, "utf-8")))
-    const contractClass = await getContractClassFromArtifact(artifact)
-    const classId = contractClass.id.toString()
-    console.log(`   New class ID: ${classId}`)
-
-    // Register the contract class on-chain
-    console.log("   Registering paylinkDirect class on-chain...")
+    console.log("\n📋 Step: Paylink Direct")
     try {
-      const publishInteraction = await publishContractClass(wallet, artifact)
-      const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-      await publishInteraction.send(sendOptions)
-      console.log(`   ✅ paylinkDirect class registered on-chain`)
-    } catch (err: any) {
-      if (
-        err?.message?.includes("already registered") ||
-        err?.message?.includes("already exists") ||
-        err?.message?.includes("Existing nullifier")
-      ) {
-        console.log(`   Class already registered on-chain, skipping`)
-      } else {
-        console.warn(`   ⚠️  Class registration failed: ${err?.message ?? err}`)
-      }
-    }
+      const { readFileSync, writeFileSync } = await import("fs")
+      const { resolve } = await import("path")
+      const { execSync } = await import("child_process")
+      const { loadContractArtifact } = await import("@aztec/stdlib/abi")
+      const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
+      const { publishContractClass } = await import("@aztec/aztec.js/deployment")
 
-    // Update EXPECTED_PAYLINK_CLASS_IDS in PaylinkService
-    const paylinkServicePath = resolve(
-      repoRoot,
-      "packages/sdk/src/services/PaylinkService.ts",
-    )
-    let paylinkSource = readFileSync(paylinkServicePath, "utf-8")
-    const classIdPattern = /paylinkDirect: "[0-9a-fA-Fx]*"/
-    if (classIdPattern.test(paylinkSource)) {
-      paylinkSource = paylinkSource.replace(classIdPattern, `paylinkDirect: "${classId}"`)
-      writeFileSync(paylinkServicePath, paylinkSource)
-      console.log(
-        `   Updated PaylinkService.EXPECTED_PAYLINK_CLASS_IDS.paylinkDirect → ${classId}`,
+      const { fileURLToPath } = await import("url")
+      const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
+
+      {
+        console.log("   Compiling paylink_direct...")
+        execSync(`bash ${repoRoot}/scripts/build_contracts.sh -c paylink_direct`, {
+          cwd: repoRoot,
+          stdio: "inherit",
+        })
+
+        const artifactJsonPath = resolve(
+          repoRoot,
+          "packages/contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
+        )
+        const artifact = loadContractArtifact(JSON.parse(readFileSync(artifactJsonPath, "utf-8")))
+        const contractClass = await getContractClassFromArtifact(artifact)
+        const classId = contractClass.id.toString()
+        console.log(`   New class ID: ${classId}`)
+
+        // Register the contract class on-chain
+        console.log("   Registering paylinkDirect class on-chain...")
+        try {
+          const publishInteraction = await publishContractClass(wallet, artifact)
+          const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
+          await publishInteraction.send(sendOptions)
+          console.log(`   ✅ paylinkDirect class registered on-chain`)
+        } catch (err: any) {
+          if (
+            err?.message?.includes("already registered") ||
+            err?.message?.includes("already exists") ||
+            err?.message?.includes("Existing nullifier")
+          ) {
+            console.log(`   Class already registered on-chain, skipping`)
+          } else {
+            console.warn(`   ⚠️  Class registration failed: ${err?.message ?? err}`)
+          }
+        }
+
+        // Update EXPECTED_PAYLINK_CLASS_IDS in PaylinkService
+        const paylinkServicePath = resolve(repoRoot, "packages/sdk/src/services/PaylinkService.ts")
+        let paylinkSource = readFileSync(paylinkServicePath, "utf-8")
+        const classIdPattern = /paylinkDirect: "[0-9a-fA-Fx]*"/
+        if (classIdPattern.test(paylinkSource)) {
+          paylinkSource = paylinkSource.replace(classIdPattern, `paylinkDirect: "${classId}"`)
+          writeFileSync(paylinkServicePath, paylinkSource)
+          console.log(
+            `   Updated PaylinkService.EXPECTED_PAYLINK_CLASS_IDS.paylinkDirect → ${classId}`,
+          )
+        }
+
+        results.push({
+          contractName: "paylinkDirect" as DeployableContract,
+          address: classId,
+          artifactHash: "",
+          skipped: false,
+        })
+        console.log("   ✅ Paylink Direct deployment complete")
+      }
+    } catch (error) {
+      console.warn(
+        `   ⚠️  Paylink Direct deployment failed: ${
+          error instanceof Error ? error.message : error
+        }`,
+      )
+      console.warn(
+        "   You may need to manually run: bash scripts/build_contracts.sh -c paylink_direct",
       )
     }
-
-    results.push({
-      contractName: "paylinkDirect" as DeployableContract,
-      address: classId,
-      artifactHash: "",
-      skipped: false,
-    })
-    console.log("   ✅ Paylink Direct deployment complete")
-    }
-  } catch (error) {
-    console.warn(
-      `   ⚠️  Paylink Direct deployment failed: ${error instanceof Error ? error.message : error}`,
-    )
-    console.warn(
-      "   You may need to manually run: bash scripts/build_contracts.sh -c paylink_direct",
-    )
-  }
   } // end if (tokenAddressPatched)
 
   // ─────────────────────────────────────────────────────────────

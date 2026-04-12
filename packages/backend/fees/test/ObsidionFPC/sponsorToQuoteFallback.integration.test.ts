@@ -50,7 +50,7 @@ import { ObsidionFPCContract } from "../../../../contracts/src/artifacts/Obsidio
 import { sendEmptyTxs } from "../../../../sdk/src/utils/helper.js"
 import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
 import { EnrollmentPortalClient } from "../../src/appAttest/enrollmentPortalClient.js"
-import { MergeFPCService, MergeSigner } from "../../src/ObsidionFPC/index.js"
+import { ObsidionFPCService, ObsidionSigner } from "../../src/ObsidionFPC/index.js"
 import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
 import { normalizeHex } from "../../src/appAttest/hex.js"
 import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
@@ -130,7 +130,7 @@ async function simulateAndApprove(opts: {
   from: AztecAddress
   wallet: ObsidionWalletTest
   sponsoredFeePaymentMethod: any
-  fpcService: MergeFPCService
+  fpcService: ObsidionFPCService
   fpcAddress: AztecAddress
   p256PrivKey: Uint8Array
   userIdHashHex: `0x${string}`
@@ -178,7 +178,7 @@ async function simulateAndApprove(opts: {
   expect(BigInt(approval.maxFee)).toBe(expectedMaxFee)
 
   // 5. Build fee payment method from approval
-  const paymentMethod = MergeFPCService.sponsorToPaymentMethod(
+  const paymentMethod = ObsidionFPCService.sponsorToPaymentMethod(
     approval,
     opts.fpcAddress,
     gasSettings,
@@ -222,7 +222,7 @@ describe("Sponsor → Quote Fallback Integration", () => {
 
   // L1 enrollment state
   let enrollmentClient: EnrollmentPortalClient
-  let fpcService: MergeFPCService
+  let fpcService: ObsidionFPCService
 
   // P256 test keypair
   let p256PrivKey: Uint8Array
@@ -318,8 +318,8 @@ describe("Sponsor → Quote Fallback Integration", () => {
     // Create EnrollmentPortalClient
     enrollmentClient = new EnrollmentPortalClient(publicClient as any, enrollmentPortalAddress)
 
-    // Create MergeSigner and MergeFPCService
-    const signer = new MergeSigner(BACKEND_PRIVATE_KEY_BYTES)
+    // Create ObsidionSigner and ObsidionFPCService
+    const signer = new ObsidionSigner(BACKEND_PRIVATE_KEY_BYTES)
 
     // Register sponsored FPC for bootstrapping
     const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -405,9 +405,9 @@ describe("Sponsor → Quote Fallback Integration", () => {
       .simulate({ from: deployerAccount.getAddress() })
     console.log("ObsidionFPC fee juice balance:", fpcBalance.toString())
 
-    // Create MergeFPCService with StaticPriceProvider (1:1, 0 fee bips for simplicity)
+    // Create ObsidionFPCService with StaticPriceProvider (1:1, 0 fee bips for simplicity)
     const priceProvider = new StaticPriceProvider(1n, 1n)
-    fpcService = new MergeFPCService(
+    fpcService = new ObsidionFPCService(
       signer,
       fpcAddress,
       priceProvider,

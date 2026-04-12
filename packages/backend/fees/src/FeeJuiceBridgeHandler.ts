@@ -254,7 +254,6 @@ export class FeeJuiceBridgeHandler {
 
     await waitForL1ToL2MessageReady(this.wallet.node, Fr.fromHexString(result.messageHash), {
       timeoutSeconds,
-      forPublicConsumption: true,
     })
 
     // Also wait for the message to be synced by the archiver

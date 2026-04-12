@@ -7,7 +7,7 @@ import emailRegistryRouter from "./src/routes/emailRegistry.js"
 import priceRouter from "./src/routes/priceRouter.js"
 import mailgunRouter from "./src/routes/mailgun.js"
 import { fetchPrices } from "./src/services/priceService.js"
-import { AZTEC_NODE_URL, NETWORK, GOOGLE_CLIENT_ID } from "./src/utils/constants.js"
+import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
 import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
 import type { NetworkType } from "@obsidion/sdk"
@@ -83,13 +83,24 @@ async function startJwkSyncCron() {
 
     const adminAccount = await wallet.getAdminAccount(Fr.fromString(adminSecretKey), Fr.ONE)
 
-    const networkId = (await (await wallet.node.getBlock(BlockNumber(1)))?.hash())?.toString() || ""
+    const blockHash = await (await wallet.node.getBlock(BlockNumber(1)))?.hash()
+    const networkId = blockHash ? BigInt(blockHash.toString()).toString() : ""
 
     const storage = new NodeContractServiceStorage("0.9.0", NETWORK)
     const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, NETWORK, {
       useHardcodedArtifact: true,
       useLocalArtifactForToken: true,
     })
+
+    // Register our SponsorFPC so the wallet can pay fees for JWK sync txs
+    await contractService.fetchAddressesForRegistry()
+    const sponsorFpcAddr = await contractService.getContractAddress("sponsorFPC")
+    if (sponsorFpcAddr) {
+      wallet.setOwnSponsorFPCAddress(sponsorFpcAddr)
+      logger.log(`  SponsorFPC: ${sponsorFpcAddr.toString()}`)
+    } else {
+      logger.error("sponsorFPC address not found — JWK sync will fail")
+    }
 
     const emailRegistryServer = new EmailRegistryServer(
       wallet,
@@ -136,7 +147,6 @@ app.listen(PORT, () => {
   logger.log(`Server is running on port ${PORT}`)
   logger.log(`Network: ${NETWORK}`)
   logger.log(`AZTEC_NODE_URL: ${AZTEC_NODE_URL}`)
-  logger.log(`GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}`)
 
   // Start JWK sync after server is listening
   startJwkSyncCron()

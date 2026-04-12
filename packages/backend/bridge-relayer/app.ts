@@ -35,19 +35,21 @@ import { relayerState } from "./src/RelayerState.js"
 import { BridgeService } from "./src/BridgeService.js"
 import { createRelayerBackend } from "./src/createRelayerBackend.js"
 
-dotenv.config()
+dotenv.config({ path: [".env", "../.env"] })
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
 const PORT = parseInt(process.env.PORT ?? "3457", 10)
-const RELAYER_PRIVATE_KEY = process.env.RELAYER_PRIVATE_KEY as `0x${string}`
+const IS_SANDBOX = (process.env.IS_SANDBOX ?? "true") === "true"
+const RELAYER_PRIVATE_KEY = (
+  process.env.RELAYER_PRIVATE_KEY ??
+  (IS_SANDBOX ? process.env.RELAYER_PRIVATE_KEY_SANDBOX : process.env.RELAYER_PRIVATE_KEY_TESTNET)
+) as `0x${string}`
 const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
 const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 const L1_CHAIN_ID = BigInt(process.env.L1_CHAIN_ID ?? "31337")
-const IS_SANDBOX = (process.env.IS_SANDBOX ?? "true") === "true"
-const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY as string | undefined
-const ADMIN_ACCOUNT_ADDRESS = process.env.ADMIN_ACCOUNT_ADDRESS as string | undefined
-const SPONSORED_FPC_ADDRESS = process.env.SPONSORED_FPC_ADDRESS as string | undefined
+const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY as string
+const RELAYER_SECRET_KEY = process.env.RELAYER_SECRET_KEY as string | undefined
 const LOG_SCAN_CHUNK_BLOCKS = process.env.LOG_SCAN_CHUNK_BLOCKS
   ? parseInt(process.env.LOG_SCAN_CHUNK_BLOCKS, 10)
   : undefined
@@ -109,6 +111,12 @@ export function createApp(
       message: "Bridge relayer service is running",
       bridgeServiceReady: true,
     })
+  })
+
+  /** GET /relayer-address — returns the L2 account that sends claim_private txs.
+   *  Clients register this as a sender to discover incoming notes. */
+  app.get("/relayer-address", (_req: Request, res: Response) => {
+    res.json({ address: injectedBridgeService.getRelayerAddress() })
   })
 
   /**
@@ -190,7 +198,7 @@ export function createApp(
             current.phase = phase
             current.updatedAt = Date.now()
             if (partialResult) {
-              current.result = { ...current.result, ...partialResult }
+              current.result = { ...(current.result as Record<string, unknown>), ...partialResult }
             }
           }
         },
@@ -292,6 +300,7 @@ async function main() {
   console.log("=".repeat(60))
 
   if (!RELAYER_PRIVATE_KEY) throw new Error("RELAYER_PRIVATE_KEY env var is required")
+  if (!ADMIN_SECRET_KEY) throw new Error("ADMIN_SECRET_KEY env var is required")
 
   // L1 addresses: from ContractService (address registry is the source of truth)
   const network = IS_SANDBOX ? "sandbox" : "testnet"
@@ -309,12 +318,13 @@ async function main() {
   await cs.fetchAddressesForRegistry()
   const l2BridgeAddr = await cs.getContractAddress("obsidionTokenBridge")
   const l2TokenAddr = await cs.getContractAddress("USDC")
+  const sponsoredFpcAddr = await cs.getContractAddress("sponsorFPC")
   ContractService.resetInstance()
   const L2_BRIDGE_ADDRESS = l2BridgeAddr?.toString() as `0x${string}` | undefined
   const L2_TOKEN_ADDRESS = l2TokenAddr?.toString() as `0x${string}` | undefined
   console.log(`  L2 bridge: ${L2_BRIDGE_ADDRESS ?? "not set"}, L2 token: ${L2_TOKEN_ADDRESS ?? "not set"}`)
 
-  const { bridgeService, sponsoredFeePaymentMethod, adminAccount } = await createRelayerBackend({
+  const { bridgeService, sponsoredFeePaymentMethod } = await createRelayerBackend({
     aztecNodeUrl: AZTEC_NODE_URL,
     relayerPrivateKey: RELAYER_PRIVATE_KEY,
     l1RpcUrl: L1_RPC_URL,
@@ -328,33 +338,18 @@ async function main() {
     isSandbox: IS_SANDBOX,
     factoryAddress: FACTORY_ADDRESS,
     adminSecretKey: ADMIN_SECRET_KEY,
-    adminAccountAddress: ADMIN_ACCOUNT_ADDRESS,
-    sponsoredFpcAddress: SPONSORED_FPC_ADDRESS,
+    relayerSecretKey: RELAYER_SECRET_KEY,
+    sponsoredFpcAddress: sponsoredFpcAddr?.toString(),
     logScanChunkBlocks: LOG_SCAN_CHUNK_BLOCKS,
     logScanLookbackBlocks: LOG_SCAN_LOOKBACK_BLOCKS,
   })
 
-  // Save the relayer's admin address to the registry so the mobile PXE can
-  // register it as a sender and discover incoming claim_private notes.
-  const relayerAdminAddress = adminAccount.getAddress().toString()
-  try {
-    const registryPath = process.env.REGISTRY_PATH ?? "../address-registry/deployed-contracts.json"
-    const { readFileSync, writeFileSync, existsSync } = await import("fs")
-    if (existsSync(registryPath)) {
-      const registry = JSON.parse(readFileSync(registryPath, "utf8"))
-      registry.relayerAdmin = registry.relayerAdmin || {}
-      registry.relayerAdmin[network] = relayerAdminAddress
-      writeFileSync(registryPath, JSON.stringify(registry, null, 2))
-      console.log(`  Saved relayer admin to registry: ${relayerAdminAddress}`)
-    }
-  } catch (err) {
-    console.warn(`  Could not save relayer admin to registry:`, err)
-  }
+  const relayerAddress = bridgeService.getRelayerAddress()
 
   console.log(`BridgeService initialized`)
   console.log(`  Portal: ${PORTAL_ADDRESS}`)
   console.log(`  Token: ${L1_TOKEN_ADDRESS}`)
-  console.log(`  Admin: ${relayerAdminAddress}`)
+  console.log(`  Relayer: ${relayerAddress}`)
   console.log(`  Sandbox: ${IS_SANDBOX}`)
 
   const app = createApp(bridgeService, undefined, undefined, sponsoredFeePaymentMethod)

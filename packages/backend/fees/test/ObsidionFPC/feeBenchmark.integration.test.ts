@@ -57,7 +57,7 @@ import { sendEmptyTxs } from "../../../../sdk/src/utils/helper.js"
 import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
 import { EnrollmentPortalClient } from "../../src/appAttest/enrollmentPortalClient.js"
 import { BenchmarkFeePaymentMethod } from "../../../../sdk/src/feePaymentMethod/benchmark_fee_payment_method.js"
-import { MergeFPCService, MergeSigner } from "../../src/ObsidionFPC/index.js"
+import { ObsidionFPCService, ObsidionSigner } from "../../src/ObsidionFPC/index.js"
 import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
 
@@ -251,7 +251,7 @@ describe("Fee Estimation Benchmark", () => {
   let tokenAddress: AztecAddress
 
   // Sponsor flow (backend-signed)
-  let fpcService: MergeFPCService
+  let fpcService: ObsidionFPCService
   let p256PrivKey: Uint8Array
   let userIdHashHex: `0x${string}`
   let tpkMHashHex: `0x${string}`
@@ -371,7 +371,7 @@ describe("Fee Estimation Benchmark", () => {
     const enrollmentClient = new EnrollmentPortalClient(publicClient as any, enrollmentPortalAddress)
 
     // ── Create signer ──
-    const signer = new MergeSigner(BACKEND_PRIVATE_KEY_BYTES)
+    const signer = new ObsidionSigner(BACKEND_PRIVATE_KEY_BYTES)
 
     // ── Register sponsored FPC for bootstrapping ──
     const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -452,9 +452,9 @@ describe("Fee Estimation Benchmark", () => {
       .simulate({ from: deployerAccount.getAddress() })
     console.log("ObsidionFPC fee juice balance:", fpcBalance.toString())
 
-    // ── Create MergeFPCService ──
+    // ── Create ObsidionFPCService ──
     const priceProvider = new StaticPriceProvider(1n, 1n)
-    fpcService = new MergeFPCService(
+    fpcService = new ObsidionFPCService(
       signer,
       fpcAddress,
       priceProvider,
@@ -581,7 +581,7 @@ describe("Fee Estimation Benchmark", () => {
       date,
     )
 
-    return MergeFPCService.sponsorToPaymentMethod(approval, fpcAddress, gasSettings)
+    return ObsidionFPCService.sponsorToPaymentMethod(approval, fpcAddress, gasSettings)
   }
 
   async function buildSponsorZkPM(baseEstimate: bigint, gasSettings: GasSettings) {

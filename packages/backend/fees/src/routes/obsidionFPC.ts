@@ -1,18 +1,18 @@
 import express, { Request, Response, Router } from "express"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { logger } from "@obsidion/sdk"
-import type { MergeFPCService } from "../ObsidionFPC/index.js"
+import type { ObsidionFPCService } from "../ObsidionFPC/index.js"
 import type { SponsorRequest, UnifiedFeeRequest } from "../ObsidionFPC/types.js"
 
 /**
  * Create unified FPC routes for both sponsor and quote flows.
  */
-export function createMergeFPCRouter(service: MergeFPCService): Router {
+export function createObsidionFPCRouter(service: ObsidionFPCService): Router {
   const router: Router = express.Router()
 
   /**
    * POST /fees/api/fpc/sponsor
-   * Sponsor flow: check enrollment + rate limit, sign approval.
+   * Sponsor flow: rate limit + sign approval.
    */
   router.post("/sponsor", async (req: Request, res: Response) => {
     try {
@@ -40,7 +40,6 @@ export function createMergeFPCRouter(service: MergeFPCService): Router {
       const result = await service.approveSponsor(
         userIdHash,
         tpkMHash,
-        request.p256Signature,
         BigInt(request.gasEstimate),
         request.date,
       )
@@ -50,12 +49,8 @@ export function createMergeFPCRouter(service: MergeFPCService): Router {
       logger.error("Error during sponsor approval:", error)
 
       const statusCode =
-        error.message === "User not enrolled"
-          ? 404
-          : error.message === "Daily transaction limit exceeded"
+        error.message === "Daily transaction limit exceeded"
           ? 429
-          : error.message === "Invalid P256 signature"
-          ? 401
           : 500
 
       return res.status(statusCode).json({
@@ -113,14 +108,7 @@ export function createMergeFPCRouter(service: MergeFPCService): Router {
     } catch (error: any) {
       logger.error("Error in unified fee endpoint:", error)
 
-      const statusCode =
-        error.message === "User not enrolled"
-          ? 404
-          : error.message === "Invalid P256 signature"
-          ? 401
-          : 500
-
-      return res.status(statusCode).json({
+      return res.status(500).json({
         error: error.message,
       })
     }

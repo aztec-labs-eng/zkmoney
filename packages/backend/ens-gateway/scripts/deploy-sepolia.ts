@@ -29,10 +29,15 @@ import {
 } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { sepolia } from "viem/chains"
-import { writeFileSync, readFileSync, existsSync } from "fs"
+import { writeFileSync, existsSync } from "fs"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { randomBytes } from "crypto"
+import {
+  ContractService,
+  NodeContractServiceStorage,
+  CONTRACT_SERVICE_VERSION,
+} from "@obsidion/contracts"
 
 // Reuse from l1-bridge
 import { loadArtifact } from "../../../l1-bridge/src/index.js"
@@ -129,43 +134,24 @@ function header(title: string) {
   console.log("=".repeat(60))
 }
 
-interface L1Deployment {
-  contracts: {
-    mockERC20: Address
-    bridgePolicy: Address
-    tokenPortal: Address
-    stealthDepositFactory: Address
-  }
-}
+async function loadL1Addresses(): Promise<{ factory: Address; portal: Address; token: Address }> {
+  const network = (process.env.NETWORK ?? "testnet") as "sandbox" | "testnet" | "mainnet"
+  const registryUrl = process.env.ADDRESS_REGISTRY_URL
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, network)
+  const cs = ContractService.getInstance(storage, undefined, undefined, network, undefined, registryUrl)
+  const l1 = await cs.getL1Addresses()
+  ContractService.resetInstance()
 
-function loadL1Addresses(): { factory: Address; portal: Address; token: Address } {
-  const deploymentFile = process.env.L1_DEPLOYMENT_FILE
-  if (deploymentFile) {
-    const resolvedPath = join(__dirname, deploymentFile)
-    if (!existsSync(resolvedPath)) {
-      console.error(`  ERROR: L1_DEPLOYMENT_FILE not found: ${resolvedPath}`)
-      process.exit(1)
-    }
-    const deployment: L1Deployment = JSON.parse(readFileSync(resolvedPath, "utf-8"))
-    return {
-      factory: deployment.contracts.stealthDepositFactory,
-      portal: deployment.contracts.tokenPortal,
-      token: deployment.contracts.mockERC20,
-    }
-  }
-
-  const factory = process.env.FACTORY_ADDRESS as Address | undefined
-  const portal = process.env.PORTAL_ADDRESS as Address | undefined
-  const token = process.env.TOKEN_ADDRESS as Address | undefined
-
-  if (!factory || !portal || !token) {
-    console.error("  ERROR: L1 bridge addresses not configured.")
-    console.error("  Set FACTORY_ADDRESS, PORTAL_ADDRESS, TOKEN_ADDRESS in .env")
-    console.error("  Or set L1_DEPLOYMENT_FILE to the path of sepolia-deployment.json")
+  if (!l1.factory || !l1.portal || !l1.token) {
+    console.error("  ERROR: L1 bridge addresses not found in address registry.")
     process.exit(1)
   }
 
-  return { factory, portal, token }
+  return {
+    factory: l1.factory as Address,
+    portal: l1.portal as Address,
+    token: l1.token as Address,
+  }
 }
 
 function sleep(ms: number): Promise<void> {
@@ -214,7 +200,7 @@ async function main() {
     process.exit(1)
   }
 
-  const l1Addresses = loadL1Addresses()
+  const l1Addresses = await loadL1Addresses()
 
   const fullDomain = `${ensLabel}.eth`
   const resolverDomain = `${ensSubdomain}.${fullDomain}`

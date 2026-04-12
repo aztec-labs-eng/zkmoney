@@ -7,7 +7,7 @@ import type { FieldLike } from "@aztec/aztec.js/abi"
 
 /**
  * Function selectors used as Poseidon2 domain separators.
- * Must match the globals in merge_fpc/main.nr.
+ * Must match the globals in obsidion_fpc/main.nr.
  */
 export const SPONSOR_SELECTOR = 0xa5ab8191
 export const QUOTE_SELECTOR = 0xa2a04078
@@ -22,7 +22,7 @@ export interface QuoteParams {
 }
 
 /**
- * Unified signer for MergeFPC — handles both sponsor and quote flows
+ * Unified signer for ObsidionFPC — handles both sponsor and quote flows
  * using Poseidon2 with the function selector as domain separator.
  */
 export class ObsidionSigner {

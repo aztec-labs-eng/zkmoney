@@ -98,7 +98,7 @@ export class L2Claimer {
 
   constructor(
     private wallet: ObsidionWalletBackend,
-    private adminAccount: BaseAccount,
+    private relayerAccount: BaseAccount,
     config: L2ClaimerConfig,
   ) {
     this.config = {
@@ -163,7 +163,7 @@ export class L2Claimer {
       const deadline = Date.now() + this.config.timeoutSeconds! * 1000
       while (Date.now() < deadline) {
         this.logger.info("Sandbox mode: sending empty txs to advance blocks")
-        await sendEmptyTxs(this.wallet, this.adminAccount, 2)
+        await sendEmptyTxs(this.wallet, this.relayerAccount, 2)
         const ready = await isL1ToL2MessageReady(this.wallet.node, messageHash)
         if (ready) {
           this.logger.info("L1→L2 message is now consumable")
@@ -216,7 +216,7 @@ export class L2Claimer {
     this.logger.info(`Message ready — preparing claim_private tx...`)
     const bridge = await this.getBridgeContract()
     this.logger.info(`  Bridge contract: ${bridge.address.toString()}`)
-    this.logger.info(`  Admin account: ${this.adminAccount.getAddress().toString()}`)
+    this.logger.info(`  Relayer account: ${this.relayerAccount.getAddress().toString()}`)
 
     // Convert secp256k1-derived values to BN254 field elements using fromBufferReduce
     // (these 256-bit values may exceed the BN254 field modulus)
@@ -248,7 +248,7 @@ export class L2Claimer {
       const gasSettings = GasSettings.default({ maxFeesPerGas: bumpedFees })
 
       const sendOptions = {
-        from: this.adminAccount.getAddress(),
+        from: this.relayerAccount.getAddress(),
         fee: feePaymentMethod
           ? { paymentMethod: feePaymentMethod, gasSettings }
           : { gasSettings },

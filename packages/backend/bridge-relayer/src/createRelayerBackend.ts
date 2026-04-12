@@ -10,7 +10,7 @@
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+// getInitialTestAccountsData removed — admin key is now always required
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { Chain } from "viem"
@@ -43,10 +43,10 @@ export interface RelayerBackendConfig {
   l2TimeoutSeconds?: number
   isSandbox?: boolean
   dataDirectory?: string
-  accountIndex?: number
-  /** Use an existing admin account instead of deploying a new one from test accounts */
-  adminSecretKey?: string
-  adminAccountAddress?: string
+  /** Admin secret key — required. Derives the admin account deterministically. */
+  adminSecretKey: string
+  /** Optional separate relayer secret key. If not provided, admin acts as relayer. */
+  relayerSecretKey?: string
   /** Override SponsoredFPC address (use custom FPC instead of Aztec Labs default) */
   sponsoredFpcAddress?: string
   /** Block window size for historical event recovery (default 10, raise for paid RPC tiers) */
@@ -58,6 +58,7 @@ export interface RelayerBackendConfig {
 export interface RelayerBackendResult {
   backend: ObsidionWalletBackend
   adminAccount: BaseAccount
+  relayerAccount: BaseAccount
   bridgeService: BridgeService
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   contractService: ContractService
@@ -95,29 +96,20 @@ export async function createRelayerBackend(
     sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(backend.pxe)
   }
 
-  let adminAccount: BaseAccount
+  // Admin account — required, derived deterministically from secret key
+  const { Fr } = await import("@aztec/aztec.js/fields")
+  const adminSecretKey = Fr.fromString(config.adminSecretKey)
+  const adminAccount = (await backend.getAdminAccount(adminSecretKey, Fr.ONE)) as unknown as BaseAccount
+  console.log(`  Admin account: ${adminAccount.getAddress().toString().slice(0, 10)}...`)
 
-  if (config.adminSecretKey && config.adminAccountAddress) {
-    // Use existing deployed account — register it on the local PXE without deploying
-    const { Fr } = await import("@aztec/aztec.js/fields")
-    const secretKey = Fr.fromString(config.adminSecretKey)
-    const account = await backend.getAdminAccount(secretKey, Fr.ONE)
-    adminAccount = account as unknown as BaseAccount
-    console.log(
-      `  Using existing admin account: ${adminAccount.getAddress().toString().slice(0, 10)}...`,
-    )
+  // Relayer account — optional separate key. If not provided, admin acts as relayer.
+  let relayerAccount: BaseAccount = adminAccount
+  if (config.relayerSecretKey) {
+    const relayerSecretKey = Fr.fromString(config.relayerSecretKey)
+    relayerAccount = (await backend.getAdminAccount(relayerSecretKey, Fr.ONE)) as unknown as BaseAccount
+    console.log(`  Relayer account: ${relayerAccount.getAddress().toString().slice(0, 10)}...`)
   } else {
-    // Deploy new admin account from test accounts (sandbox only)
-    const accountsData = await getInitialTestAccountsData()
-    const deployerData = accountsData[config.accountIndex ?? 2]
-    const { account } = await backend.createAdminAccount(
-      deployerData.secret,
-      deployerData.salt,
-      undefined,
-      sponsoredFeePaymentMethod,
-    )
-    adminAccount = account as BaseAccount
-    console.log(`  Deployed new admin account`)
+    console.log(`  Relayer account: admin (no separate RELAYER_SECRET_KEY)`)
   }
 
   const networkType = config.isSandbox ? "sandbox" : "testnet"
@@ -168,7 +160,7 @@ export async function createRelayerBackend(
     logScanLookbackBlocks: config.logScanLookbackBlocks,
   }
 
-  const bridgeService = new BridgeService(bridgeServiceConfig, backend, adminAccount as BaseAccount)
+  const bridgeService = new BridgeService(bridgeServiceConfig, backend, adminAccount as BaseAccount, relayerAccount as BaseAccount)
 
   // Register L2 contract artifacts on PXE so public function simulation works.
   // When the relayer processes a sweep, the PXE needs to resolve public_dispatch
@@ -212,6 +204,7 @@ export async function createRelayerBackend(
   return {
     backend,
     adminAccount: adminAccount as BaseAccount,
+    relayerAccount: relayerAccount as BaseAccount,
     bridgeService,
     sponsoredFeePaymentMethod,
     contractService,

@@ -91,17 +91,20 @@ export class BridgeService extends ServiceContractBase {
   private serviceLogger: Logger
   private serviceConfig: BridgeServiceConfig
   private adminAccount: BaseAccount
+  private relayerAccount: BaseAccount
   private tokenAddress?: AztecAddress
 
   constructor(
     config: BridgeServiceConfig,
     wallet: ObsidionWalletBackend,
     adminAccount: BaseAccount,
+    relayerAccount?: BaseAccount,
   ) {
     super("obsidionTokenBridge", wallet, undefined, adminAccount)
 
     this.serviceConfig = config
     this.adminAccount = adminAccount
+    this.relayerAccount = relayerAccount ?? adminAccount
     this.serviceLogger = createLogger("BridgeService")
 
     // L1 read operations (balance checks)
@@ -121,6 +124,11 @@ export class BridgeService extends ServiceContractBase {
       this.sweepManager = new SweepManager(sweepConfig)
       this.sweepManager.setRelayer(config.relayerPrivateKey, config.l1Chain as any)
     }
+  }
+
+  /** The L2 account that sends claim_private txs. Clients register this as a sender. */
+  getRelayerAddress(): string {
+    return this.relayerAccount.getAddress().toString()
   }
 
   // ===========================================================================
@@ -186,7 +194,7 @@ export class BridgeService extends ServiceContractBase {
 
     this.l2Claimer = new L2Claimer(
       this.wallet as ObsidionWalletBackend,
-      this.adminAccount,
+      this.relayerAccount,
       {
         bridgeAddress,
         bridgeArtifact,

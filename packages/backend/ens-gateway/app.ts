@@ -39,7 +39,7 @@ import { createResolveOwnerRouter } from "./src/routes/resolveOwner.js"
 import { createUpdateTagRouter } from "./src/routes/updateTag.js"
 import { createPool } from "./src/db/pool.js"
 
-dotenv.config()
+dotenv.config({ path: [".env", "../.env"] })
 
 export function createApp(config: GatewayConfig): {
   app: Express
