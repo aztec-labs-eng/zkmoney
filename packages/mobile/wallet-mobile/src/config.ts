@@ -4,25 +4,29 @@ export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true
 
 export const IS_SIMULATOR = !Device.isDevice
 
-export const ENS_GATEWAY_URL = process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "http://localhost:5030"
-
 export const NETWORK = (process.env.EXPO_PUBLIC_NETWORK ?? "testnet") as
   | "testnet"
   | "sandbox"
   | "mainnet"
 
 export const USE_HARDCODED_ARTIFACT = process.env.EXPO_PUBLIC_USE_HARDCODED_ARTIFACT !== "false"
-
 export const USE_LOCAL_ARTIFACT_FOR_TOKEN =
   process.env.EXPO_PUBLIC_USE_LOCAL_ARTIFACT_FOR_TOKEN !== "false"
 
+// On physical device, replace localhost with the dev machine's LAN IP
+const DEV_MACHINE_IP = process.env.EXPO_PUBLIC_DEV_MACHINE_IP ?? ""
+const toDeviceUrl = (url: string) =>
+  !IS_SIMULATOR && DEV_MACHINE_IP ? url.replace("localhost", DEV_MACHINE_IP) : url
+
 // Bridge EXPO_PUBLIC_ env vars to non-prefixed names for SDK consumption
 export const GOOGLE_IOS_CLIENT_ID = process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID ?? ""
-export const EMAIL_REGISTRY_URL = process.env.EXPO_PUBLIC_EMAIL_REGISTRY_URL ?? ""
-export const PAYLINK_STORAGE_URL = process.env.EXPO_PUBLIC_PAYLINK_STORAGE_URL ?? ""
-export const ADDRESS_REGISTRY_URL = process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? ""
-export const NODE_URL = process.env.EXPO_PUBLIC_NODE_URL ?? ""
-export const L1_RPC_URL = process.env.EXPO_PUBLIC_L1_RPC_URL ?? ""
+export const EMAIL_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_EMAIL_REGISTRY_URL ?? "")
+export const PAYLINK_STORAGE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_PAYLINK_STORAGE_URL ?? "")
+export const ADDRESS_REGISTRY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ADDRESS_REGISTRY_URL ?? "")
+export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_URL ?? "")
+export const NODE_URL = toDeviceUrl(process.env.EXPO_PUBLIC_NODE_URL ?? "")
+export const L1_RPC_URL = toDeviceUrl(process.env.EXPO_PUBLIC_L1_RPC_URL ?? "")
+export const QUOTE_BACKEND_URL = toDeviceUrl(process.env.EXPO_PUBLIC_QUOTE_BACKEND_URL ?? "")
 
 // Set on process.env so SDK constants pick them up
 if (EMAIL_REGISTRY_URL) process.env.EMAIL_REGISTRY_URL = EMAIL_REGISTRY_URL

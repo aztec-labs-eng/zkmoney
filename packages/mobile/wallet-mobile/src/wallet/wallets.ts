@@ -1,4 +1,19 @@
-import type { WcWallet } from "@reown/appkit-common-react-native"
+/** Mirrors WcWallet from @reown/appkit-common-react-native — declared locally
+ *  so tsc can resolve the type without depending on Reown's type declarations. */
+export interface WcWallet {
+  id: string
+  name: string
+  homepage?: string
+  image_id?: string
+  image_url?: string
+  order?: number
+  mobile_link?: string | null
+  desktop_link?: string | null
+  webapp_link?: string | null
+  link_mode?: string | null
+  app_store?: string | null
+  play_store?: string | null
+}
 
 export interface ListedWallet extends WcWallet {
   subtitle: string

@@ -147,7 +147,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       registryUrl={EMAIL_REGISTRY_URL}
       paylinkStorageUrl={PAYLINK_STORAGE_URL}
       useAuthenticator={useAuthenticator}
-      assetOptions={{ initialTokensToLoad: ["USDC"] }}
+      assetOptions={{ initialTokensToLoad: ["USDC"], relayerUrl: process.env.EXPO_PUBLIC_RELAYER_URL || "http://localhost:3457" }}
     >
       <EnrollmentProvider>
         <FeeServiceProvider>

@@ -31,6 +31,8 @@ let bypassLoadingCheckCounter = 0
 
 export type UseAssetOptions = {
   initialTokensToLoad?: string[]
+  /** Bridge-relayer URL for fetching the relayer's L2 sender address */
+  relayerUrl?: string
 }
 
 export const useAsset = (options?: UseAssetOptions) => {
@@ -73,6 +75,7 @@ export const useAsset = (options?: UseAssetOptions) => {
           obsidionWallet,
           obsidionAccount,
           newTokenService,
+          options?.relayerUrl,
         )
         setBridgeService(newBridgeService)
 

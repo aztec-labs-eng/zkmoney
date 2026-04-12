@@ -10,7 +10,7 @@ import {
   globalEventEmitter,
   Transaction as FCTransaction,
 } from "@obsidion/front-core"
-import { ContractService, Visibility } from "@obsidion/sdk"
+import { ContractService } from "@obsidion/sdk"
 import Icon from "react-native-vector-icons/Feather"
 import IonIcon from "react-native-vector-icons/Ionicons"
 import { BalanceCard, HomeScreenHeader } from "../components/HomeScreen"
@@ -89,7 +89,7 @@ export function HomeScreen() {
         if (usdcAddr) {
           await loadAssets({
             bypassLoadingCheck: true,
-            onlyPrivateOrPublic: Visibility.PRIVATE,
+
             tokensToUpdateBalance: [
               {
                 address: usdcAddr.toString(),
@@ -183,7 +183,7 @@ export function HomeScreen() {
           if (usdcAddr) {
             loadAssets({
               bypassLoadingCheck: true,
-              onlyPrivateOrPublic: Visibility.PRIVATE,
+  
               tokensToUpdateBalance: [
                 {
                   address: usdcAddr.toString(),

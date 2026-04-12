@@ -56,9 +56,11 @@ interface UseDepositFlowArgs {
    *  address via the ENS gateway. Owned by `HomeWithAccount` because it
    *  comes from a per-mount `fetch` of the resolver endpoint. */
   userTag: string
+  /** Called when a deposit completes — trigger balance refresh. */
+  onDepositComplete?: () => void
 }
 
-export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
+export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArgs) {
   console.log("[DepositFlow] useDepositFlow rendered, userTag:", JSON.stringify(userTag))
   // Ref keeps the latest userTag so callbacks never read a stale closure.
   const userTagRef = useRef(userTag)
@@ -123,6 +125,42 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
     },
     [setTabBarHidden],
   )
+
+  /** Enter the manual-transfer step with a freshly-generated stealth address.
+   *  Same backing call as enterDepositDetail, but no wallet connection is
+   *  required — the user sends USDC from any external wallet themselves.
+   *
+   *  After generating the address, register an `awaiting_funds` deposit
+   *  record so the gateway poller will detect the funding Transfer event
+   *  and surface it in WalletHistory once funds arrive. The record is
+   *  hidden from the UI until then.
+   *
+   *  Defined before openDepositFlow so the sandbox branch can reference it.
+   */
+  const handleTransferManually = useCallback(async () => {
+    const tag = userTagRef.current
+    console.log("[DepositFlow] handleTransferManually called, userTag:", JSON.stringify(tag))
+    if (!tag) {
+      console.error("[DepositFlow] userTag is empty! Cannot generate deposit address.")
+      Alert.alert("Error", "Tag not ready yet. Please wait for account setup to complete and try again.")
+      return
+    }
+    setManualIsGenerating(true)
+    try {
+      const deposit = await walletConnect.generateDepositAddress(tag)
+      try {
+        await registerAwaitingFundsDeposit(deposit.address)
+      } catch (trackErr) {
+        console.warn("[Manual] registerAwaitingFundsDeposit failed:", trackErr)
+      }
+      setDepositStep("manual")
+    } catch (err) {
+      console.error("[Manual] Failed to generate deposit address:", err)
+      Alert.alert("Error", "Failed to get deposit address. Make sure the ENS gateway is running.")
+    } finally {
+      setManualIsGenerating(false)
+    }
+  }, [walletConnect])
 
   /**
    * Fresh-start the deposit flow: reset all transient state, clear any
@@ -224,44 +262,6 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
     }
   }, [walletConnect])
 
-  /** Enter the manual-transfer step with a freshly-generated stealth address.
-   *  Same backing call as enterDepositDetail, but no wallet connection is
-   *  required — the user sends USDC from any external wallet themselves.
-   *
-   *  After generating the address, register an `awaiting_funds` deposit
-   *  record so the gateway poller will detect the funding Transfer event
-   *  and surface it in WalletHistory once funds arrive. The record is
-   *  hidden from the UI until then.
-   */
-  const handleTransferManually = useCallback(async () => {
-    const tag = userTagRef.current
-    console.log("[DepositFlow] handleTransferManually called, userTag:", JSON.stringify(tag))
-    if (!tag) {
-      console.error("[DepositFlow] userTag is empty! Cannot generate deposit address.")
-      Alert.alert("Error", "Tag not ready yet. Please wait for account setup to complete and try again.")
-      return
-    }
-    setManualIsGenerating(true)
-    try {
-      const deposit = await walletConnect.generateDepositAddress(tag)
-      // Start tracking immediately so the gateway poll loop is running by
-      // the time the user shares the address. If the user never sends
-      // anything, the record stays at awaiting_funds (invisible) forever.
-      try {
-        await registerAwaitingFundsDeposit(deposit.address)
-      } catch (trackErr) {
-        // Non-fatal — generation succeeded, just log and proceed.
-        console.warn("[Manual] registerAwaitingFundsDeposit failed:", trackErr)
-      }
-      setDepositStep("manual")
-    } catch (err) {
-      console.error("[Manual] Failed to generate deposit address:", err)
-      Alert.alert("Error", "Failed to get deposit address. Make sure the ENS gateway is running.")
-    } finally {
-      setManualIsGenerating(false)
-    }
-  }, [walletConnect])
-
   const handleRefreshDepositAddress = useCallback(async () => {
     setManualIsGenerating(true)
     try {
@@ -328,6 +328,40 @@ export function useDepositFlow({ userTag }: UseDepositFlowArgs) {
       setDepositStep("connect")
     }
   }, [setDepositFlowVisible])
+
+  // Auto-navigate from manual transfer → wallet history when deposit is detected.
+  // The DepositTrackingService transitions the record from `awaiting_funds` to
+  // `detecting` once the SweepPoller sees funds on the stealth address. When that
+  // happens, switch to the history screen so the user sees the deposit progress.
+  useEffect(() => {
+    if (depositStep !== "manual" || !depositFlowVisible) return
+    const currentAddr = walletConnect.depositAddress?.address?.toLowerCase()
+    if (!currentAddr) return
+
+    const record = storeRecords.find(
+      (r) =>
+        r.depositAddress.toLowerCase() === currentAddr &&
+        r.phase !== "awaiting_funds" &&
+        r.phase !== "expired",
+    )
+    if (record) {
+      console.log("[DepositFlow] Deposit detected, navigating to history:", record.phase)
+      setDepositStep("history")
+    }
+  }, [depositStep, depositFlowVisible, walletConnect.depositAddress, storeRecords])
+
+  // Trigger balance refresh when a deposit completes (L2 claim succeeded).
+  const completedDepositsRef = useRef(new Set<string>())
+  useEffect(() => {
+    if (!onDepositComplete) return
+    for (const record of storeRecords) {
+      if (record.phase === "done" && !completedDepositsRef.current.has(record.depositAddress)) {
+        completedDepositsRef.current.add(record.depositAddress)
+        console.log("[DepositFlow] Deposit completed, triggering balance refresh:", record.depositAddress.slice(0, 10))
+        onDepositComplete()
+      }
+    }
+  }, [storeRecords, onDepositComplete])
 
   // Auto-navigate to wallet detail when connection status changes to "connected".
   // Only triggers on the transition — not when already connected and navigating back.

@@ -11,11 +11,10 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ClientFeeService, ContractService, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import { SponsorZkFeeProvider, QuoteFeeProvider, SimulatorFeeProvider } from "../backend"
 import { useEnrollment } from "./EnrollmentContext"
-import { IS_SIMULATOR } from "../config"
+import { IS_SIMULATOR, QUOTE_BACKEND_URL, ADDRESS_REGISTRY_URL, NETWORK } from "../config"
 
-const QUOTE_BACKEND_URL = "https://54ac-80-87-23-82.ngrok-free.app"
-// The admin/operator address that receives token payments in the quote flow.
-// This is config.operator in the ObsidionFPC contract (derived from ADMIN_SECRET_KEY).
+// The fee-service operator address that receives token payments in the quote flow.
+// Currently the same key as adminAccount; should be separated for mainnet.
 const OPERATOR_ADDRESS = AztecAddress.fromString(
   "0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff",
 )
@@ -50,34 +49,16 @@ export function FeeServiceProvider({ children }: { children: React.ReactNode }) 
         const fpcAddress = await contractService.getContractAddress("obsidionFPC")
 
         if (acceptedAsset && fpcAddress) {
+          if (!QUOTE_BACKEND_URL) {
+            throw new Error(
+              "EXPO_PUBLIC_QUOTE_BACKEND_URL is required for quote fee flow",
+            )
+          }
+
           try {
             await obsidionWallet.pxe.registerSender(OPERATOR_ADDRESS)
-            // Register the deploy admin as sender
-            const adminAddr = await contractService.getContractAddress("adminAccount")
-            if (adminAddr) {
-              await obsidionWallet.pxe.registerSender(adminAddr)
-              console.log("[FeeServiceContext] Registered deploy admin as sender:", adminAddr.toString().slice(0, 10) + "...")
-            }
-            // Register the bridge-relayer's admin as sender so incoming
-            // claim_private notes (L1→L2 deposits) are discoverable by the mobile PXE.
-            // The relayer saves its admin to the registry under `relayerAdmin[network]`.
-            try {
-              const registryUrl = process.env.ADDRESS_REGISTRY_URL || "http://localhost:8082"
-              const res = await fetch(registryUrl)
-              if (res.ok) {
-                const registry = await res.json()
-                const network = process.env.EXPO_PUBLIC_NETWORK || "sandbox"
-                const relayerAdmin = registry?.relayerAdmin?.[network]
-                if (relayerAdmin) {
-                  await obsidionWallet.pxe.registerSender(AztecAddress.fromString(relayerAdmin))
-                  console.log("[FeeServiceContext] Registered relayer admin as sender:", relayerAdmin.slice(0, 10) + "...")
-                }
-              }
-            } catch (relayerErr) {
-              console.warn("[FeeServiceContext] Could not register relayer admin:", relayerErr)
-            }
           } catch (err) {
-            console.warn("[FeeServiceContext] Failed to register sender:", err)
+            console.warn("[FeeServiceContext] Failed to register operator as sender:", err)
           }
 
           feeService.setQuoteProvider(

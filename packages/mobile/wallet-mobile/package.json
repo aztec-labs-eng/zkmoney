@@ -10,7 +10,7 @@
     "ios": "pnpm clear:metro && export LANG=en_US.UTF-8 && npx expo run:ios --device",
     "ios:build": "pnpm build:all && npx expo run:ios --device 'iPhone 16'",
     "web": "pnpm build:all && expo start --web --port 5273",
-    "start": "pnpm clear:metro && npx expo start --dev-client --clear",
+    "start": "pnpm clear:metro && npx tsc --noEmit; npx expo start --dev-client --clear",
     "build:all": "pnpm build:bb && pnpm build:foundation && pnpm build:pxe:all && pnpm build:sdk && pnpm build:core && pnpm build:keys",
     "build:core": "pnpm --prefix ../../../packages/front-core build",
     "build:sdk": "pnpm --prefix ../../../packages/sdk build",

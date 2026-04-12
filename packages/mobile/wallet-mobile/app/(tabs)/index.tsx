@@ -237,7 +237,25 @@ function HomeWithAccount() {
   // in the hook so this file stays focused on the home/send/profile flows.
   // The hook registers its own BottomSheet handlers for cross-tab entry
   // from the Activity tab.
-  const depositFlow = useDepositFlow({ userTag })
+  const handleDepositComplete = useCallback(async () => {
+    const usdc = ASSET_CONSTANTS.USDC
+    const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+    if (usdcAddr) {
+      loadAssets({
+        bypassLoadingCheck: true,
+        tokensToUpdateBalance: [
+          {
+            address: usdcAddr.toString(),
+            symbol: usdc.symbol,
+            decimals: usdc.decimals,
+            name: usdc.name,
+          },
+        ],
+      })
+    }
+  }, [loadAssets])
+
+  const depositFlow = useDepositFlow({ userTag, onDepositComplete: handleDepositComplete })
 
   const setNewPaymentVisible = useCallback(
     (visible: boolean) => {

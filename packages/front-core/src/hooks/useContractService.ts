@@ -306,7 +306,9 @@ export const useContractService = (
 
     // Register ObsidionFPC from registry (if deployed on this network)
     try {
-      const obsidionFPCAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.obsidionFPC)
+      const obsidionFPCAddress = await contractService.getContractAddress(
+        DEFAULT_CONTRACTS.obsidionFPC,
+      )
       if (obsidionFPCAddress) {
         await contractService.registerContractWithName(DEFAULT_CONTRACTS.obsidionFPC)
         console.log("ObsidionFPC registered at:", obsidionFPCAddress.toString())
@@ -315,16 +317,7 @@ export const useContractService = (
       console.warn("Failed to register ObsidionFPC:", e)
     }
 
-    // Register ObsidionTokenBridge so the PXE can process incoming claim_private notes
-    try {
-      const bridgeAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.obsidionTokenBridge)
-      if (bridgeAddress) {
-        await contractService.registerContractWithName(DEFAULT_CONTRACTS.obsidionTokenBridge)
-        console.log("ObsidionTokenBridge registered at:", bridgeAddress.toString())
-      }
-    } catch (e) {
-      console.warn("Failed to register ObsidionTokenBridge:", e)
-    }
+    // Bridge contract registration moved to useAsset (via TokenBridgeService.create)
   }
 
   return {

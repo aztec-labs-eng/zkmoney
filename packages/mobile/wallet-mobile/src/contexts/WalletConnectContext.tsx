@@ -23,8 +23,7 @@ import {
 // due to their package boundary config and native code. Suppress errors with @ts-ignore;
 // this is safe here because runtime resolution is guaranteed by Metro config, and
 // live usage is entirely within guarded invocations.
-// @ts-ignore
-import type { WcWallet } from "@reown/appkit-common-react-native"
+import type { WcWallet } from "../wallet/wallets"
 // All @reown imports go through appkit.ts which guarantees
 // @walletconnect/react-native-compat polyfills load first.
 import {
@@ -353,7 +352,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
 
         try {
           console.log("[WalletConnect] Calling appKit.connect()...")
-          await appKit.connect({ wallet })
+          await appKit!.connect({ wallet })
           console.log("[WalletConnect] appKit.connect() resolved successfully")
 
           // Persist the wallet deep-link for later use (chain switch, signing)
@@ -382,7 +381,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
 
   const disconnect = useCallback(async () => {
     try {
-      await appKit.disconnect()
+      await appKit?.disconnect()
     } catch {
       // ignore — may already be disconnected
     }

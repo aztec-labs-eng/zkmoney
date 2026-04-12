@@ -16,7 +16,7 @@ import {
   TransactionService,
   getEstTime,
 } from "@obsidion/front-core"
-import { Visibility, QueueStatus } from "@obsidion/sdk"
+import { QueueStatus } from "@obsidion/sdk"
 import { provingProgress } from "@aztec/pxe/proving-progress"
 import { ProvingProgressToast } from "../ui/ProvingProgressToast"
 
@@ -82,8 +82,6 @@ export const TransactionCompletionModal = ({
         token,
         recipientAddress,
         amountStr,
-        Visibility.PRIVATE,
-        Visibility.PRIVATE,
       )
 
       if (result) {

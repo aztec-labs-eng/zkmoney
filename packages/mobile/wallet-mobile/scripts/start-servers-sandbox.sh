@@ -30,12 +30,13 @@ echo "Starting services..."
 echo "  Email Registry   → localhost:5010"
 echo "  Paylink Storage  → localhost:5020"
 echo "  ENS Gateway      → localhost:5030"
+echo "  Fees Service     → localhost:5040"
 echo "  Address Registry → localhost:8082"
 echo "  Bridge Relayer   → localhost:3457"
 echo ""
 
 # Kill any existing processes on these ports
-for port in 5010 5020 5030 8082 3457; do
+for port in 5010 5020 5030 5040 8082 3457; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
 sleep 1
@@ -63,15 +64,13 @@ PID_PAYLINK=$!
   npx tsx app.ts) &
 PID_ENS=$!
 
-# ADMIN_SECRET_KEY + ADMIN_ACCOUNT_ADDRESS: must match the deploy script's admin
-# so the relayer uses the same account the mobile PXE already registers as sender.
-# Use the same ADMIN_SECRET_KEY env var as `pnpm run:deploy` to share the admin.
+(cd "$BACKEND_DIR/fees" && \
+  PORT=5040 NETWORK=$NETWORK \
+  npx tsx app.ts) &
+PID_FEES=$!
+
 (cd "$BACKEND_DIR/bridge-relayer" && \
-  RELAYER_PRIVATE_KEY=0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80 \
-  ADDRESS_REGISTRY_URL=http://localhost:8082 \
-  ADMIN_SECRET_KEY=${ADMIN_SECRET_KEY:-} \
-  ADMIN_ACCOUNT_ADDRESS=0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff \
-  IS_SANDBOX=true \
+  L1_RPC_URL=http://localhost:8545 \
   npx tsx app.ts) &
 PID_RELAYER=$!
 
@@ -80,10 +79,11 @@ echo "All services started ($NETWORK)"
 echo "  Email Registry   PID: $PID_EMAIL"
 echo "  Paylink Storage  PID: $PID_PAYLINK"
 echo "  ENS Gateway      PID: $PID_ENS"
+echo "  Fees Service     PID: $PID_FEES"
 echo "  Address Registry PID: $PID_ADDR"
 echo "  Bridge Relayer   PID: $PID_RELAYER"
 echo ""
 echo "Press Ctrl+C to stop all services"
 
-trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_ADDR $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
+trap "echo 'Stopping...'; kill $PID_EMAIL $PID_PAYLINK $PID_ENS $PID_FEES $PID_ADDR $PID_RELAYER 2>/dev/null; exit" SIGINT SIGTERM
 wait

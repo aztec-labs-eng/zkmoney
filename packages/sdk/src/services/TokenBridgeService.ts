@@ -19,8 +19,27 @@ export class TokenBridgeService extends ServiceContractBase {
     wallet: ObsidionWallet,
     account: Account,
     tokenService: TokenService,
+    relayerUrl?: string,
   ): Promise<TokenBridgeService> {
     const service = new TokenBridgeService(wallet, account, tokenService)
+
+    // Fetch the relayer's L2 sender address and register it so the PXE
+    // can discover incoming claim_private notes from the bridge-relayer.
+    if (relayerUrl) {
+      try {
+        const res = await fetch(`${relayerUrl}/relayer-address`)
+        if (res.ok) {
+          const { address } = await res.json()
+          if (address) {
+            await wallet.pxe.registerSender(AztecAddress.fromString(address))
+            console.log("[TokenBridgeService] Registered relayer as sender:", address.slice(0, 10) + "...")
+          }
+        }
+      } catch (err) {
+        console.warn("[TokenBridgeService] Could not register relayer sender:", err)
+      }
+    }
+
     return service
   }
 
