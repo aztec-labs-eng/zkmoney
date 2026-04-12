@@ -1,7 +1,5 @@
 import { z } from "zod"
-
-const ETH_ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/
-const HEX_REGEX = /^(0x)?[a-fA-F0-9]+$/
+import { ETH_ADDRESS_REGEX, HEX_REGEX } from "./shared.js"
 
 export const resolveParamsSchema = z.object({
   sender: z

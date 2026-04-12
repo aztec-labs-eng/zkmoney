@@ -19,6 +19,9 @@ export class TagAttestService {
   /**
    * Generate an App Attest key, attest it with the L2 address, and register
    * it with the ENS gateway anchored to the taggingPublicKey (immutable identity).
+   *
+   * The clientDataHash binds (l2Address, taggingPublicKey) together so
+   * the Apple attestation itself proves the identity binding.
    * Called once during account creation.
    */
   async attestForAccount(
@@ -29,7 +32,7 @@ export class TagAttestService {
     if (!AppAttest.isSupported()) return
 
     const keyId = await AppAttest.generateKey()
-    const hashBytes = sha256(Buffer.from(l2Address, "utf-8"))
+    const hashBytes = sha256(Buffer.from(`${l2Address}:${taggingPublicKey}`, "utf-8"))
     const clientDataHash = Buffer.from(hashBytes).toString("base64")
     const attestation = await AppAttest.attestKey(keyId, clientDataHash)
 

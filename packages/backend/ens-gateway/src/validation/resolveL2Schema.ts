@@ -1,6 +1,5 @@
 import { z } from "zod"
-
-const TAG_REGEX = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/
+import { TAG_REGEX } from "./shared.js"
 
 export const resolveL2ParamsSchema = z.object({
   tag: z

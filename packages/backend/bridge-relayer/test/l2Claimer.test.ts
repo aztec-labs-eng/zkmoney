@@ -77,7 +77,7 @@ const MOCK_CONFIG: L2ClaimerConfig = {
   portalAddress: MOCK_PORTAL,
   l1ChainId: 31337n,
   timeoutSeconds: 10,
-  isSandbox: false,
+  network: "testnet",
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────

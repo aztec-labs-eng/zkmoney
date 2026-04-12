@@ -14,22 +14,16 @@ import { createPublicClient, createWalletClient, http } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { rmSync, readdirSync } from "fs"
 import { foundry } from "viem/chains"
-import { writeFileSync } from "fs"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { SingleKeyAccountContract } from "@aztec/accounts/single_key"
-import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { AccountManager } from "@aztec/aztec.js/wallet"
 import { deployBridgeContracts, initializePortal, mintTestTokens } from "@obsidion/l1-bridge"
 import { createRelayerBackend } from "../src/createRelayerBackend.js"
 import { createApp } from "../app.js"
 import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { EmailRegistryService } from "@obsidion/sdk"
-import { Fr } from "@aztec/foundation/curves/bn254"
-import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -45,10 +39,6 @@ const PORT = 3457
 const USER_ADDRESS = process.env.USER_ADDRESS as `0x${string}`
 const MINT_AMOUNT = 1000n * 10n ** 6n // 1000 tokens for testing (6 decimals, USDC-like)
 
-const TWITTER_CONSUMER_KEY = process.env.TWITTER_CONSUMER_KEY ?? ""
-const TWITTER_CONSUMER_SECRET = process.env.TWITTER_CONSUMER_SECRET ?? ""
-const PRIMUS_APP_ID = process.env.PRIMUS_APP_ID ?? ""
-const PRIMUS_APP_SECRET = process.env.PRIMUS_APP_SECRET ?? ""
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -95,7 +85,7 @@ async function main() {
 
   console.log("\nChecking infrastructure...")
   const [anvilOk, aztecOk] = await Promise.all([checkAnvil(), checkAztec()])
-∑
+
   if (!anvilOk) {
     console.error("Anvil is not running at " + L1_RPC_URL)
     console.error("Start with: aztec start --local-network")
@@ -279,62 +269,10 @@ async function main() {
   )
   console.log(`  Minted ${MINT_AMOUNT / 10n ** 6n} tokens to ${USER_ADDRESS}`)
 
-  // // ── STEP 7: Write .env ──────────────────────────────────────────────────
-
-  // console.log("\n" + "=".repeat(60))
-  // console.log("STEP 7: Write .env")
-  // console.log("=".repeat(60))
-
-  // const envContent = [
-  //   `RELAYER_PRIVATE_KEY=${RELAYER_PRIVATE_KEY}`,
-  //   `PORTAL_ADDRESS=${portalAddress}`,
-  //   `L1_TOKEN_ADDRESS=${l1TokenAddress}`,
-  //   `POLICY_ADDRESS=${policyAddress}`,
-  //   `L2_BRIDGE_ADDRESS=${l2BridgeAddress.toString()}`,
-  //   `L2_TOKEN_ADDRESS=${l2TokenAddress.toString()}`,
-  //   `L1_RPC_URL=${L1_RPC_URL}`,
-  //   `AZTEC_NODE_URL=${AZTEC_NODE_URL}`,
-  //   `L1_CHAIN_ID=${L1_CHAIN_ID}`,
-  //   `EMAIL_REGISTRY_ADDRESS=${emailRegistryAddress.toString()}`,
-  //   `RELAYER_ACCOUNT_ADDRESS=${adminAccount.getAddress().toString()}`,
-  //   `IS_SANDBOX=true`,
-  //   `TWITTER_CONSUMER_KEY=${TWITTER_CONSUMER_KEY}`,
-  //   `TWITTER_CONSUMER_SECRET=${TWITTER_CONSUMER_SECRET}`,
-  //   `PRIMUS_APP_ID=${PRIMUS_APP_ID}`,
-  //   `PRIMUS_APP_SECRET=${PRIMUS_APP_SECRET}`,
-  // ].join("\n")
-
-  // const envPath = join(__dirname, "..", ".env")
-  // writeFileSync(envPath, envContent + "\n")
-  // console.log(`  Written to ${envPath}`)
-  // console.log(envContent)
-
-  // // Also write webapp .env
-  // const webappEnvContent = [
-  //   `VITE_RELAYER_URL=http://localhost:${PORT}`,
-  //   `VITE_POLICY_ADDRESS=${policyAddress}`,
-  //   `VITE_PORTAL_ADDRESS=${portalAddress}`,
-  //   `VITE_L1_TOKEN_ADDRESS=${l1TokenAddress}`,
-  //   `VITE_L1_CHAIN_ID=${L1_CHAIN_ID}`,
-  //   `VITE_L2_BRIDGE_ADDRESS=${l2BridgeAddress.toString()}`,
-  //   `VITE_RELAYER_ACCOUNT_ADDRESS=${adminAccount.getAddress().toString()}`,
-  //   `VITE_L2_TOKEN_ADDRESS=${l2TokenAddress.toString()}`,
-  //   `VITE_EMAIL_REGISTRY_ADDRESS=${emailRegistryAddress.toString()}`,
-  //   `VITE_GOOGLE_CLIENT_ID=608497417676-1jr8bn7tg7bjochd9glr9cmg1pj7ufq2.apps.googleusercontent.com`,
-  //   `VITE_TWITTER_CONSUMER_KEY=${TWITTER_CONSUMER_KEY}`,
-  //   `VITE_TWITTER_CONSUMER_SECRET=${TWITTER_CONSUMER_SECRET}`,
-  //   `VITE_PRIMUS_APP_ID=${PRIMUS_APP_ID}`,
-  //   `VITE_PRIMUS_APP_SECRET=${PRIMUS_APP_SECRET}`,
-  // ].join("\n")
-
-  // const webappEnvPath = join(__dirname, "..", "..", "..", "paylink-web", ".env")
-  // writeFileSync(webappEnvPath, webappEnvContent + "\n")
-  // console.log(`\n  Webapp .env written to ${webappEnvPath}`)
-
-  // ── STEP 8: Start relayer HTTP server ───────────────────────────────────
+  // ── STEP 7: Start relayer HTTP server ───────────────────────────────────
 
   console.log("\n" + "=".repeat(60))
-  console.log("STEP 8: Start relayer HTTP server")
+  console.log("STEP 7: Start relayer HTTP server")
   console.log("=".repeat(60))
 
   const app = createApp(bridgeService)

@@ -189,6 +189,7 @@ describe("createAttestKeyRouter POST /", () => {
         expect(body.details.some((d: any) => d.field === "taggingPublicKey")).toBe(true)
       })
     })
+
   })
 
   // ── Malformed fields ────────────────────────────────────────────────────
@@ -370,7 +371,9 @@ describe("createAttestKeyRouter POST /", () => {
 
           it("should call verifyAttestation with correct clientDataHash", async () => {
             await post(prodBaseUrl, VALID_BODY)
-            const expectedHash = createHash("sha256").update(TEST_L2, "utf-8").digest("hex")
+            const expectedHash = createHash("sha256")
+              .update(`${TEST_L2}:${TEST_TAGGING_KEY}`, "utf-8")
+              .digest("hex")
             expect(mockVerifyAttestation).toHaveBeenCalledWith(
               TEST_ATTESTATION,
               expectedHash,

@@ -1,8 +1,9 @@
 import { z } from "zod"
+import { L2_ADDRESS_REGEX, HEX_PREFIX_REGEX, BASE64_REGEX } from "./shared.js"
 
-const L2_ADDRESS_REGEX = /^0x[0-9a-fA-F]{64}$/
-const HEX_PREFIX_REGEX = /^0x[0-9a-fA-F]+$/
-const BASE64_REGEX = /^[A-Za-z0-9+/]+=*$/
+// No separate signature field — the App Attest clientDataHash binds
+// (l2Address, taggingPublicKey) together, so the attestation itself
+// proves the identity binding.
 
 // TODO: For the KeyId and the attestation, double check the max lengths
 
@@ -12,6 +13,7 @@ export const attestKeySchema = z.object({
     .regex(L2_ADDRESS_REGEX, "Invalid l2Address: must be 0x-prefixed 32-byte hex"),
   taggingPublicKey: z
     .string()
+    .max(134, "taggingPublicKey too long")
     .regex(HEX_PREFIX_REGEX, "Invalid taggingPublicKey: must be 0x-prefixed hex string"),
   keyId: z
     .string()

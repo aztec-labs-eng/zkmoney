@@ -280,7 +280,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       l1Chain: foundry,
       l1ChainId: L1_CHAIN_ID,
       l2TimeoutSeconds: 300,
-      isSandbox: true,
+      network: "sandbox",
       factoryAddress,
     }
 

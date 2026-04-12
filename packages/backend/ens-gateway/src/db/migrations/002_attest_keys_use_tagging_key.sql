@@ -15,6 +15,11 @@ SET tagging_public_key = u.tagging_public_key
 FROM users u
 WHERE app_attest_keys.user_id = u.id;
 
+-- Remove orphaned rows (user_id with no matching users row) that
+-- would violate the NOT NULL constraint. These are dangling device
+-- attestations with no resolvable identity.
+DELETE FROM app_attest_keys WHERE tagging_public_key IS NULL;
+
 -- Make it NOT NULL now that existing rows are backfilled
 ALTER TABLE app_attest_keys ALTER COLUMN tagging_public_key SET NOT NULL;
 

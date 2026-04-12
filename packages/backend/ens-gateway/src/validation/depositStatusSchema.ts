@@ -1,6 +1,5 @@
 import { z } from "zod"
-
-const ETH_ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/
+import { ETH_ADDRESS_REGEX } from "./shared.js"
 
 export const depositStatusParamsSchema = z.object({
   depositAddress: z

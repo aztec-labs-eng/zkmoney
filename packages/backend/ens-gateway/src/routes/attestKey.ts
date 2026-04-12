@@ -6,6 +6,10 @@
  * Registers an Apple App Attest device key, anchored on the taggingPublicKey
  * (immutable identity). No user record is required — attestation can happen
  * before tag registration.
+ *
+ * The clientDataHash binds (l2Address, taggingPublicKey) together so the
+ * Apple attestation itself proves the identity binding — no separate
+ * signature is needed.
  */
 
 import { createHash } from "node:crypto"
@@ -39,7 +43,9 @@ export function createAttestKeyRouter(
           isTestMode: config.IS_TEST_MODE,
         })
 
-        const clientDataHash = createHash("sha256").update(l2Address, "utf-8").digest("hex")
+        const clientDataHash = createHash("sha256")
+          .update(`${l2Address}:${taggingPublicKey}`, "utf-8")
+          .digest("hex")
         console.log("[attest-key] clientDataHash (hex):", clientDataHash)
 
         if (config.IS_TEST_MODE) {

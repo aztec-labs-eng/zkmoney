@@ -1,8 +1,5 @@
 import { z } from "zod"
-
-const L2_ADDRESS_REGEX = /^0x[0-9a-fA-F]{64}$/
-const HEX_PREFIX_REGEX = /^0x[0-9a-fA-F]+$/
-const TAG_REGEX = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/
+import { L2_ADDRESS_REGEX, HEX_PREFIX_REGEX, TAG_REGEX } from "./shared.js"
 
 export const registerTagSchema = z.object({
   // Required fields
@@ -27,6 +24,7 @@ export const registerTagSchema = z.object({
     .regex(L2_ADDRESS_REGEX, "Invalid l2Address: must be 0x-prefixed 32-byte hex"),
   taggingPublicKey: z
     .string()
+    .max(134, "taggingPublicKey too long")
     .regex(HEX_PREFIX_REGEX, "Invalid taggingPublicKey: must be 0x-prefixed hex string"),
   rollupId: z.string().min(1, "rollupId is required"),
   signature: z.string().min(1, "signature is required"),

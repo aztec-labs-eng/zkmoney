@@ -1,6 +1,5 @@
 import { z } from "zod"
-
-const L2_ADDRESS_REGEX = /^0x[0-9a-fA-F]{64}$/
+import { L2_ADDRESS_REGEX } from "./shared.js"
 
 export const resolveOwnerParamsSchema = z.object({
   address: z

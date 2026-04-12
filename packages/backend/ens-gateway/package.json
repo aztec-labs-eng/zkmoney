@@ -13,7 +13,7 @@
     "db:reset": "docker compose up -d && pnpm db:wait && pnpm db:drop && pnpm db:migrate",
     "db:wait": "until psql postgres://postgres:postgres@localhost:5432/postgres -c 'SELECT 1' > /dev/null 2>&1; do echo 'Waiting for Postgres...'; sleep 1; done",
     "db:drop": "psql postgres://postgres:postgres@localhost:5432/postgres -c 'DROP DATABASE IF EXISTS ens_gateway' && psql postgres://postgres:postgres@localhost:5432/postgres -c 'CREATE DATABASE ens_gateway'",
-    "db:migrate": "psql postgres://postgres:postgres@localhost:5432/ens_gateway -f src/db/migrations/001_create_users_and_name_bindings.sql",
+    "db:migrate": "psql postgres://postgres:postgres@localhost:5432/ens_gateway -f src/db/migrations/001_create_users_and_name_bindings.sql && psql postgres://postgres:postgres@localhost:5432/ens_gateway -f src/db/migrations/002_attest_keys_use_tagging_key.sql",
     "db:migrate:json": "tsx scripts/migrate-json-to-pg.ts",
     "local:fork-ens": "tsx scripts/local-ens-setup/setup-fork-ens.ts",
     "deploy:sepolia": "tsx scripts/deploy-sepolia.ts",
