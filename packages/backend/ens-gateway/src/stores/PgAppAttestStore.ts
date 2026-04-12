@@ -22,7 +22,9 @@ export class PgAppAttestStore {
     await this.pool.query(
       `INSERT INTO app_attest_keys (key_id, tagging_public_key, public_key)
        VALUES ($1, $2, $3)
-       ON CONFLICT (key_id) DO UPDATE SET public_key = $3`,
+       ON CONFLICT (key_id)
+       DO UPDATE SET public_key = EXCLUDED.public_key
+       WHERE app_attest_keys.tagging_public_key = EXCLUDED.tagging_public_key`,
       [keyId, taggingPublicKey, publicKey],
     )
   }

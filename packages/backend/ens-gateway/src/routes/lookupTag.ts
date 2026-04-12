@@ -1,8 +1,8 @@
 /**
  * Tag Lookup Endpoint
  *
- * GET /lookup/:tag — checks if a tag name has ever been used (active or retired).
- * Used by the mobile client to check tag availability before registration.
+ * GET /lookup/:tag — checks if a tag exists and returns its status.
+ * Used by the mobile client to check tag availability and detect retired tags.
  *
  * The tag param is normalized (lowercased, @ prefix and .zkmoney suffix stripped)
  * and validated via Zod middleware before reaching the handler.
@@ -28,8 +28,19 @@ export function createLookupTagRouter(userStore: IUserStore): Router {
     async (req: Request<LookupTagParams>, res: Response) => {
       try {
         const { tag } = req.params
-        const exists = await userStore.hasTag(tag)
-        res.json({ exists })
+        const record = await userStore.getTagStatus(tag)
+
+        if (!record) {
+          res.json({ exists: false, status: "not_found" })
+          return
+        }
+
+        if (record.status === "retired") {
+          res.json({ exists: true, status: "retired", successor: record.successor })
+          return
+        }
+
+        res.json({ exists: true, status: "active" })
       } catch (err) {
         console.error("[GET /lookup/:tag] error:", err)
         res.status(500).json({ error: err instanceof Error ? err.message : String(err) })

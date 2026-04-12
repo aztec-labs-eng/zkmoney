@@ -123,12 +123,11 @@ describe("createDepositAddressRouter GET /:tag", () => {
     })
 
     describe("when tag contains uppercase letters", () => {
-      it("should respond 400 with validation failed error", async () => {
+      it("should normalize to lowercase and proceed", async () => {
+        // With the tag normalization transform, uppercase is lowercased — not rejected
         const res = await get("Alice")
-        expect(res.status).toBe(400)
-        const body = await res.json()
-        expect(body.error).toBe("Validation failed")
-        expect(body.details.some((d: any) => d.message.includes("alphanumeric"))).toBe(true)
+        // 404 because no user is registered, but validation passes
+        expect(res.status).toBe(404)
       })
     })
 

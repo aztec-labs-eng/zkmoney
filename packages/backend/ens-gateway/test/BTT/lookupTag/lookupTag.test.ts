@@ -19,8 +19,8 @@ import type { IUserStore } from "../../../src/stores/IUserStore.js"
 
 // ── Mocks ───────────────────────────────────────────────────────────────────
 
-const mockHasTag = vi.fn<[string], Promise<boolean>>()
-const userStore = { hasTag: mockHasTag } as unknown as IUserStore
+const mockGetTagStatus = vi.fn()
+const userStore = { getTagStatus: mockGetTagStatus } as unknown as IUserStore
 
 // ── Server ──────────────────────────────────────────────────────────────────
 
@@ -121,14 +121,14 @@ describe("createLookupTagRouter GET /:tag", () => {
 
   describe("given tag param is valid and normalized", () => {
     beforeEach(() => {
-      mockHasTag.mockResolvedValue(false)
+      mockGetTagStatus.mockResolvedValue(undefined)
     })
 
     describe("when tag contains uppercase letters", () => {
       it("should normalize to lowercase before lookup", async () => {
         const res = await get("Alice")
         expect(res.status).toBe(200)
-        expect(mockHasTag).toHaveBeenCalledWith("alice")
+        expect(mockGetTagStatus).toHaveBeenCalledWith("alice")
       })
     })
 
@@ -136,7 +136,7 @@ describe("createLookupTagRouter GET /:tag", () => {
       it("should strip prefix and lookup normalized tag", async () => {
         const res = await get("@alice")
         expect(res.status).toBe(200)
-        expect(mockHasTag).toHaveBeenCalledWith("alice")
+        expect(mockGetTagStatus).toHaveBeenCalledWith("alice")
       })
     })
 
@@ -144,7 +144,7 @@ describe("createLookupTagRouter GET /:tag", () => {
       it("should strip suffix and lookup normalized tag", async () => {
         const res = await get("alice.zkmoney")
         expect(res.status).toBe(200)
-        expect(mockHasTag).toHaveBeenCalledWith("alice")
+        expect(mockGetTagStatus).toHaveBeenCalledWith("alice")
       })
     })
 
@@ -152,7 +152,7 @@ describe("createLookupTagRouter GET /:tag", () => {
       it("should lookup as-is", async () => {
         const res = await get("alice")
         expect(res.status).toBe(200)
-        expect(mockHasTag).toHaveBeenCalledWith("alice")
+        expect(mockGetTagStatus).toHaveBeenCalledWith("alice")
       })
     })
   })
@@ -161,35 +161,52 @@ describe("createLookupTagRouter GET /:tag", () => {
 
   describe("given tag does not exist", () => {
     beforeEach(() => {
-      mockHasTag.mockResolvedValue(false)
+      mockGetTagStatus.mockResolvedValue(undefined)
     })
 
-    it("should respond 200 with exists false", async () => {
+    it("should respond 200 with exists false and status not_found", async () => {
       const res = await get("alice")
       expect(res.status).toBe(200)
       const body = await res.json()
       expect(body.exists).toBe(false)
+      expect(body.status).toBe("not_found")
     })
   })
 
-  describe("given tag exists", () => {
+  describe("given tag is active", () => {
     beforeEach(() => {
-      mockHasTag.mockResolvedValue(true)
+      mockGetTagStatus.mockResolvedValue({ status: "active" })
     })
 
-    it("should respond 200 with exists true", async () => {
+    it("should respond 200 with exists true and status active", async () => {
       const res = await get("alice")
       expect(res.status).toBe(200)
       const body = await res.json()
       expect(body.exists).toBe(true)
+      expect(body.status).toBe("active")
+    })
+  })
+
+  describe("given tag is retired", () => {
+    beforeEach(() => {
+      mockGetTagStatus.mockResolvedValue({ status: "retired", successor: "alice2" })
+    })
+
+    it("should respond 200 with exists true, status retired, and successor", async () => {
+      const res = await get("alice")
+      expect(res.status).toBe(200)
+      const body = await res.json()
+      expect(body.exists).toBe(true)
+      expect(body.status).toBe("retired")
+      expect(body.successor).toBe("alice2")
     })
   })
 
   // ── Unexpected error ──────────────────────────────────────────────────
 
-  describe("given userStore.hasTag throws", () => {
+  describe("given userStore.getTagStatus throws", () => {
     beforeEach(() => {
-      mockHasTag.mockRejectedValue(new Error("db connection lost"))
+      mockGetTagStatus.mockRejectedValue(new Error("db connection lost"))
     })
 
     it("should respond 500 with the error message", async () => {

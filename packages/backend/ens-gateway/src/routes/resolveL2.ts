@@ -22,8 +22,8 @@ export function createResolveL2Router(userStore: IUserStore): Router {
       const { tag } = req.params
       const rollupId = req.query.rollup as string | undefined
 
-      if (!rollupId) {
-        res.status(400).json({ error: "Missing required query parameter: rollup" })
+      if (!rollupId || rollupId.length > 128) {
+        res.status(400).json({ error: "Missing or invalid query parameter: rollup" })
         return
       }
 

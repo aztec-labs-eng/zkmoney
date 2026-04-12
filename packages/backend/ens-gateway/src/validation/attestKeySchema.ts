@@ -13,6 +13,7 @@ export const attestKeySchema = z.object({
     .regex(L2_ADDRESS_REGEX, "Invalid l2Address: must be 0x-prefixed 32-byte hex"),
   taggingPublicKey: z
     .string()
+    .min(66, "taggingPublicKey too short")
     .max(134, "taggingPublicKey too long")
     .regex(HEX_PREFIX_REGEX, "Invalid taggingPublicKey: must be 0x-prefixed hex string"),
   keyId: z
