@@ -254,8 +254,8 @@ export class BridgeService extends ServiceContractBase {
   async withdrawFromL1(params: {
     blockNumber: number
     amount: bigint
-    recipient: `0x${string}`
-    l2TxHash: string
+    recipient: Address
+    l2TxHash: Hex
   }): Promise<`0x${string}`> {
     if (!this.l1Withdrawer) {
       await this.initializeL1Withdrawer()
@@ -275,9 +275,9 @@ export class BridgeService extends ServiceContractBase {
   // ===========================================================================
 
   async processDeposit(
-    salt: `0x${string}`,
-    recipientHash: `0x${string}`,
-    refundAddress: `0x${string}`,
+    salt: Hex,
+    recipientHash: Hex,
+    refundAddress: Address,
     recipient: AztecAddress,
     claimParams: Omit<ClaimParams, "amount" | "messageLeafIndex" | "recipientHash">,
     feePaymentMethod?: FeePaymentMethod,

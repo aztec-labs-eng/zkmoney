@@ -27,6 +27,7 @@ import { sendEmptyTxs } from "@obsidion/sdk"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import { withTimeout } from "./utils.js"
 import { MAX_CLAIM_ATTEMPTS, PER_ATTEMPT_TIMEOUT_MS, MIN_FEE_FLOOR } from "./constants.js"
+import type { Address, Hex } from "viem"
 
 /**
  * Configuration for L2Claimer
@@ -39,7 +40,7 @@ export interface L2ClaimerConfig {
   /** L2 token contract address */
   tokenAddress: AztecAddress
   /** L1 portal address */
-  portalAddress: `0x${string}`
+  portalAddress: Address
   /** L1 chain ID */
   l1ChainId: bigint
   /** Timeout for waiting operations (in seconds) */
@@ -57,15 +58,15 @@ export interface ClaimParams {
   /** Amount to claim */
   amount: bigint
   /** ECDH shared secret for stealth verification */
-  sharedSecret: string
+  sharedSecret: Hex
   /** Stealth tag */
-  stealthTag: string
+  stealthTag: Hex
   /** Deposit nonce */
   nonce: bigint
   /** L1→L2 message leaf index from sweep result */
   messageLeafIndex: bigint
   /** Recipient hash from L1 sweep (used to compute message hash) */
-  recipientHash: `0x${string}`
+  recipientHash: Hex
 }
 
 /**

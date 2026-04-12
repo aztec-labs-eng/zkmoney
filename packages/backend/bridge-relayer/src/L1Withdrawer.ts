@@ -15,7 +15,7 @@ import { L1TokenPortalManager } from "@aztec/aztec.js/ethereum"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
-import type { Chain } from "viem"
+import type { Address, Chain, Hex } from "viem"
 import { sendEmptyTxs, type NetworkType } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import type { BaseAccount } from "@aztec/aztec.js/account"
@@ -25,17 +25,17 @@ import type { BaseAccount } from "@aztec/aztec.js/account"
  */
 export interface L1WithdrawerConfig {
   /** ObsidionTokenPortal address on L1 */
-  portalAddress: `0x${string}`
+  portalAddress: Address
   /** L1 ERC20 token address */
-  tokenAddress: `0x${string}`
+  tokenAddress: Address
   /** L1 Outbox contract address (from nodeInfo.l1ContractAddresses) */
-  outboxAddress: `0x${string}`
+  outboxAddress: Address
   /** L1 Rollup contract address (from nodeInfo.l1ContractAddresses) */
-  rollupAddress: `0x${string}`
+  rollupAddress: Address
   /** L1 RPC URL */
   l1RpcUrl: string
   /** Relayer private key for signing L1 transactions */
-  relayerPrivateKey: `0x${string}`
+  relayerPrivateKey: Hex
   /** L1 chain */
   l1Chain: Chain
   /** Timeout for waiting operations (in seconds) */
@@ -53,11 +53,11 @@ export interface WithdrawParams {
   /** Amount of tokens to withdraw */
   amount: bigint
   /** L1 recipient address */
-  recipient: `0x${string}`
+  recipient: Address
   /** L2 bridge contract address */
   l2BridgeAddress: AztecAddress
   /** L2 claim transaction hash (needed for membership witness computation) */
-  l2TxHash: string
+  l2TxHash: Hex
 }
 
 /**

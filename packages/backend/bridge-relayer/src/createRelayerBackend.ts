@@ -140,11 +140,11 @@ export async function createRelayerBackend(
   // Override contract addresses from config (registry may have stale addresses)
   if (config.l2BridgeAddress) {
     await storage.setContractAddress("obsidionTokenBridge", config.l2BridgeAddress)
-    console.log(`  Overriding bridge address: ${config.l2BridgeAddress.slice(0, 10)}...`)
+    console.log(`  Overriding bridge address: ${config.l2BridgeAddress.toString().slice(0, 10)}...`)
   }
   if (config.l2TokenAddress) {
     await storage.setContractAddress("USDC", config.l2TokenAddress)
-    console.log(`  Overriding token address: ${config.l2TokenAddress.slice(0, 10)}...`)
+    console.log(`  Overriding token address: ${config.l2TokenAddress.toString().slice(0, 10)}...`)
   }
 
   const l2BridgePlaceholder = AztecAddress.ZERO
@@ -156,7 +156,7 @@ export async function createRelayerBackend(
       portalAddress: config.portalAddress,
       tokenAddress: config.tokenAddress,
       l2BridgeAddress: config.l2BridgeAddress ?? AztecAddress.ZERO,
-      factoryAddress: config.factoryAddress,
+      factoryAddress: config.factoryAddress!,
     },
     relayerPrivateKey: config.relayerPrivateKey,
     l1Chain: config.l1Chain,
