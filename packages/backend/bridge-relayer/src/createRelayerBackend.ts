@@ -39,7 +39,7 @@ export interface RelayerBackendConfig {
   l1Chain: Chain
   portalAddress: Address
   tokenAddress: Address
-  factoryAddress: Address
+  factoryAddress?: Address
   l2BridgeAddress?: AztecAddress
   l2TokenAddress?: AztecAddress
   l2TimeoutSeconds?: number

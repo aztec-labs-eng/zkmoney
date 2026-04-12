@@ -18,7 +18,7 @@
  *   AZTEC_NODE_URL      - Aztec node URL (default: http://localhost:8080)
  *   L1_CHAIN_ID         - L1 chain ID as bigint string (default: 31337)
  *   PORT                - Server port (default: 3457)
- *   IS_SANDBOX          - "true" for sandbox mode (default: true)
+ *   IS_SANDBOX          - "true" for sandbox mode, "false" for testnet (default: true)
  */
 
 import express from "express"
@@ -47,7 +47,7 @@ const L2_TOKEN_ADDRESS = process.env.L2_TOKEN_ADDRESS as `0x${string}` | undefin
 const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
 const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 const L1_CHAIN_ID = BigInt(process.env.L1_CHAIN_ID ?? "31337")
-const IS_SANDBOX = (process.env.IS_SANDBOX ?? "true") === "true"
+const NETWORK = (process.env.IS_SANDBOX ?? "true") === "true" ? "sandbox" as const : "testnet" as const
 const FACTORY_ADDRESS = process.env.FACTORY_ADDRESS as `0x${string}` | undefined
 const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY as string | undefined
 const ADMIN_ACCOUNT_ADDRESS = process.env.ADMIN_ACCOUNT_ADDRESS as string | undefined
@@ -194,7 +194,7 @@ export function createApp(
             current.phase = phase
             current.updatedAt = Date.now()
             if (partialResult) {
-              current.result = { ...current.result, ...partialResult }
+              current.result = { ...(current.result as object), ...partialResult }
             }
           }
         },
@@ -307,10 +307,10 @@ async function main() {
     l1Chain: L1_CHAIN_ID === 11155111n ? sepolia : foundry,
     portalAddress: PORTAL_ADDRESS,
     tokenAddress: L1_TOKEN_ADDRESS,
-    l2BridgeAddress: L2_BRIDGE_ADDRESS,
-    l2TokenAddress: L2_TOKEN_ADDRESS,
+    l2BridgeAddress: L2_BRIDGE_ADDRESS ? AztecAddress.fromString(L2_BRIDGE_ADDRESS) : undefined,
+    l2TokenAddress: L2_TOKEN_ADDRESS ? AztecAddress.fromString(L2_TOKEN_ADDRESS) : undefined,
     l2TimeoutSeconds: 2400,
-    isSandbox: IS_SANDBOX,
+    network: NETWORK,
     factoryAddress: FACTORY_ADDRESS,
     adminSecretKey: ADMIN_SECRET_KEY,
     adminAccountAddress: ADMIN_ACCOUNT_ADDRESS,
@@ -322,7 +322,7 @@ async function main() {
   console.log(`BridgeService initialized`)
   console.log(`  Portal: ${PORTAL_ADDRESS}`)
   console.log(`  Token: ${L1_TOKEN_ADDRESS}`)
-  console.log(`  Sandbox: ${IS_SANDBOX}`)
+  console.log(`  Network: ${NETWORK}`)
 
   const app = createApp(bridgeService, undefined, undefined, sponsoredFeePaymentMethod)
 

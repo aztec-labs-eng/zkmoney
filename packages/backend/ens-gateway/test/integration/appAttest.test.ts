@@ -154,7 +154,7 @@ describe("App Attest integration", () => {
   it("registers a user and attests a device key", async () => {
     await registerAlice()
 
-    const { attestation, keyId } = await generateAttestation(ALICE_ADDR)
+    const { attestation, keyId } = await generateAttestation(ALICE_ADDR, ALICE_TPK)
     const res = await fetch(`${baseUrl}/attest-key`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -170,7 +170,7 @@ describe("App Attest integration", () => {
     await registerAlice()
 
     // Attest a device
-    const { attestation, keyId } = await generateAttestation(ALICE_ADDR)
+    const { attestation, keyId } = await generateAttestation(ALICE_ADDR, ALICE_TPK)
     await fetch(`${baseUrl}/attest-key`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -198,7 +198,7 @@ describe("App Attest integration", () => {
     await registerAlice()
 
     // Attest
-    const { attestation, keyId } = await generateAttestation(ALICE_ADDR)
+    const { attestation, keyId } = await generateAttestation(ALICE_ADDR, ALICE_TPK)
     await fetch(`${baseUrl}/attest-key`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -236,7 +236,7 @@ describe("App Attest integration", () => {
     await registerAlice()
 
     // Attest
-    const { attestation, keyId } = await generateAttestation(ALICE_ADDR)
+    const { attestation, keyId } = await generateAttestation(ALICE_ADDR, ALICE_TPK)
     await fetch(`${baseUrl}/attest-key`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
