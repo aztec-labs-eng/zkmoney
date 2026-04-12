@@ -20,6 +20,7 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { deployBridgeContracts, initializePortal, mintTestTokens } from "@obsidion/l1-bridge"
 import { createRelayerBackend } from "../src/createRelayerBackend.js"
+import { RelayerState } from "../src/RelayerState.js"
 import { createApp } from "../app.js"
 import { deployTestToken } from "../../../aztec-contracts/test/utils/helper.js"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
@@ -138,16 +139,19 @@ async function main() {
   console.log("STEP 2: Create relayer backend")
   console.log("=".repeat(60))
 
-  const relayer = await createRelayerBackend({
-    aztecNodeUrl: AZTEC_NODE_URL,
-    relayerPrivateKey: RELAYER_PRIVATE_KEY,
-    l1RpcUrl: L1_RPC_URL,
-    l1ChainId: L1_CHAIN_ID,
-    l1Chain: foundry,
-    portalAddress,
-    tokenAddress: l1TokenAddress,
-    dataDirectory: "pxe-relayer-local",
-  })
+  const relayer = await createRelayerBackend(
+    {
+      aztecNodeUrl: AZTEC_NODE_URL,
+      relayerPrivateKey: RELAYER_PRIVATE_KEY,
+      l1RpcUrl: L1_RPC_URL,
+      l1ChainId: L1_CHAIN_ID,
+      l1Chain: foundry,
+      portalAddress,
+      tokenAddress: l1TokenAddress,
+      dataDirectory: "pxe-relayer-local",
+    },
+    new RelayerState(),
+  )
   const { adminAccount, bridgeService, sponsoredFeePaymentMethod } = relayer
   console.log("  Relayer backend created")
 
@@ -275,7 +279,7 @@ async function main() {
   console.log("STEP 7: Start relayer HTTP server")
   console.log("=".repeat(60))
 
-  const app = createApp(bridgeService)
+  const app = createApp(bridgeService, relayer.store)
   app.listen(PORT, () => {
     console.log(`\n  Relayer listening on http://localhost:${PORT}`)
     console.log("\n" + "=".repeat(60))

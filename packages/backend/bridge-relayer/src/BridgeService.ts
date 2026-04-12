@@ -22,6 +22,7 @@ import type { BridgeResult } from "./types.js"
 import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CLAIM_TIMEOUT_MS } from "./constants.js"
 import { withTimeout } from "./utils.js"
+import { classifyClaimError, MessageAlreadyNullifiedError } from "./errors.js"
 
 /**
  * Configuration for BridgeService
@@ -179,8 +180,8 @@ export class BridgeService extends ServiceContractBase {
       {
         portalAddress: this.serviceConfig.l1Config.portalAddress,
         tokenAddress: this.serviceConfig.l1Config.tokenAddress,
-        outboxAddress: nodeInfo.l1ContractAddresses.outboxAddress.toString() as `0x${string}`,
-        rollupAddress: nodeInfo.l1ContractAddresses.rollupAddress.toString() as `0x${string}`,
+        outboxAddress: nodeInfo.l1ContractAddresses.outboxAddress.toString() as Address,
+        rollupAddress: nodeInfo.l1ContractAddresses.rollupAddress.toString() as Address,
         l1RpcUrl: this.serviceConfig.l1Config.l1RpcUrl,
         relayerPrivateKey: this.serviceConfig.relayerPrivateKey,
         l1Chain: this.serviceConfig.l1Chain,
@@ -256,7 +257,7 @@ export class BridgeService extends ServiceContractBase {
     amount: bigint
     recipient: Address
     l2TxHash: Hex
-  }): Promise<`0x${string}`> {
+  }): Promise<Hex> {
     if (!this.l1Withdrawer) {
       await this.initializeL1Withdrawer()
     }
@@ -281,7 +282,10 @@ export class BridgeService extends ServiceContractBase {
     recipient: AztecAddress,
     claimParams: Omit<ClaimParams, "amount" | "messageLeafIndex" | "recipientHash">,
     feePaymentMethod?: FeePaymentMethod,
-    onPhase?: (phase: "sweeping" | "claiming", partialResult?: { sweepTxHash?: string }) => void,
+    onPhase?: (
+      phase: "sweeping" | "claiming",
+      partialResult?: { sweepTxHash?: string },
+    ) => void | Promise<void>,
   ): Promise<BridgeResult> {
     this.serviceLogger.info(`Processing stealth deposit for ${recipient.toString()}`)
 
@@ -293,7 +297,7 @@ export class BridgeService extends ServiceContractBase {
     // that specific case and recover the historical DepositToAztec event so
     // we can still run the L2 claim — otherwise the user's funds are
     // bridged on L1 forever with nobody to claim them.
-    onPhase?.("sweeping")
+    await onPhase?.("sweeping")
     const sweepManager = this.getSweepManager()
     let sweep: Awaited<ReturnType<typeof sweepManager.submitSweep>>
     try {
@@ -322,7 +326,7 @@ export class BridgeService extends ServiceContractBase {
     }
 
     // Step 2: Claim on L2
-    onPhase?.("claiming", { sweepTxHash: sweep.txHash })
+    await onPhase?.("claiming", { sweepTxHash: sweep.txHash })
     const fullClaimParams: ClaimParams = {
       ...claimParams,
       amount: sweep.amount,
@@ -345,8 +349,8 @@ export class BridgeService extends ServiceContractBase {
       // chains — re-claiming is impossible by design (nullifiers are
       // single-use). Treat this as success rather than failing the job
       // and looping forever via the gateway's reconcile loop.
-      const message = claimErr instanceof Error ? claimErr.message : String(claimErr)
-      if (message.includes("No non-nullified L1 to L2 message")) {
+      const classified = classifyClaimError(claimErr)
+      if (classified instanceof MessageAlreadyNullifiedError) {
         this.serviceLogger.warn(
           `L1→L2 message for ${recipientHash} already nullified — claim was processed in a previous run, treating as complete`,
         )

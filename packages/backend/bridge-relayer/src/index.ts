@@ -13,5 +13,16 @@ export {
   type RelayerBackendResult,
 } from "./createRelayerBackend.js"
 export { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "./L2Claimer.js"
-export { relayerState, type UserRecord } from "./RelayerState.js"
+
+// In-memory store — kept for unit tests that do not need a running Postgres instance.
+export { RelayerState } from "./RelayerState.js"
+
+// Postgres-backed store — use this in production.
+export { PgRelayerStore } from "./db/PgRelayerStore.js"
+export type { IRelayerStore } from "./db/IRelayerStore.js"
+
+// Database infrastructure — pool factory and migration runner.
+export { createPool } from "./db/pool.js"
+export { migrate } from "./db/migrate.js"
+
 export * from "./types.js"

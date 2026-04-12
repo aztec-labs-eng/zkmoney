@@ -11,13 +11,7 @@ import { TxReceipt } from "@aztec/stdlib/tx"
 import { GasSettings, GasFees } from "@aztec/stdlib/gas"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 
-import {
-  waitForL1ToL2MessageReady,
-  isL1ToL2MessageReady,
-  L1ToL2Message,
-  L1Actor,
-  L2Actor,
-} from "@aztec/aztec.js/messaging"
+import { isL1ToL2MessageReady, L1ToL2Message, L1Actor, L2Actor } from "@aztec/aztec.js/messaging"
 import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge"
 import { ObsidionTokenBridgeContract, type NetworkType } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
@@ -28,6 +22,7 @@ import type { BaseAccount } from "@aztec/aztec.js/account"
 import { withTimeout } from "./utils.js"
 import { MAX_CLAIM_ATTEMPTS, PER_ATTEMPT_TIMEOUT_MS, MIN_FEE_FLOOR } from "./constants.js"
 import type { Address, Hex } from "viem"
+import { classifyClaimError, NullifierConflictError, ClaimTimeoutError } from "./errors.js"
 
 /**
  * Configuration for L2Claimer
@@ -138,7 +133,7 @@ export class L2Claimer {
    */
   async waitForMessageConsumable(params: ClaimParams): Promise<void> {
     const messageHash = await this.computeMessageHash(params)
-    console.log(`Waiting for L1→L2 message hash: ${messageHash.toString()}`)
+    this.logger.info(`Waiting for L1→L2 message hash: ${messageHash.toString()}`)
 
     if (this.config.network === "sandbox") {
       const deadline = Date.now() + this.config.timeoutSeconds! * 1000
@@ -257,19 +252,20 @@ export class L2Claimer {
         this.logger.info(`Claim successful: ${receipt.txHash.toString()}`)
         return receipt
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        const isNullifierConflict = msg.includes("Nullifier conflict")
-        const isTimeout = msg.includes("timed out")
+        const classified = classifyClaimError(err, attempt + 1, PER_ATTEMPT_TIMEOUT_MS)
+        const isRetryable =
+          classified instanceof NullifierConflictError || classified instanceof ClaimTimeoutError
 
-        if ((isNullifierConflict || isTimeout) && attempt < MAX_CLAIM_ATTEMPTS - 1) {
+        if (isRetryable && attempt < MAX_CLAIM_ATTEMPTS - 1) {
           this.logger.warn(
             `Claim attempt ${attempt + 1} failed: ${
-              isNullifierConflict ? "nullifier conflict" : "timeout"
+              classified instanceof NullifierConflictError ? "nullifier conflict" : "timeout"
             }. ` + `Retrying with ${2 ** (attempt + 1)}x fee...`,
           )
           continue
         }
 
+        const msg = err instanceof Error ? err.message : String(err)
         this.logger.error(`Claim failed after ${attempt + 1} attempts: ${msg}`)
         throw err
       }

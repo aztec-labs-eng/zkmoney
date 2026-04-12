@@ -14,6 +14,7 @@ import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { Chain, Hex } from "viem"
+import { createLogger } from "@aztec/foundation/log"
 
 import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import { BridgeService, type BridgeServiceConfig } from "./BridgeService.js"
@@ -28,6 +29,7 @@ import {
 } from "@obsidion/sdk"
 import { FPCDeployer } from "../../fees/src/FPCDeployer.js"
 import type { Address } from "viem/accounts"
+import type { IRelayerStore } from "./db/IRelayerStore.js"
 
 // TODO: Make a version of this without test accounts
 
@@ -63,11 +65,14 @@ export interface RelayerBackendResult {
   bridgeService: BridgeService
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   contractService: ContractService
+  store: IRelayerStore
 }
 
 export async function createRelayerBackend(
   config: RelayerBackendConfig,
+  store: IRelayerStore,
 ): Promise<RelayerBackendResult> {
+  const logger = createLogger("RelayerBackend")
   const aztecNode = createAztecNodeClient(config.aztecNodeUrl)
 
   const proverEnabled = config.network !== "sandbox"
@@ -75,7 +80,7 @@ export async function createRelayerBackend(
     dataDirectory: config.dataDirectory ?? `pxe-relayer-${Date.now()}`,
     proverEnabled,
   })
-  console.log(`  PXE created (prover: ${proverEnabled ? "enabled" : "disabled"})`)
+  logger.info(`PXE created (prover: ${proverEnabled ? "enabled" : "disabled"})`)
 
   // Register sponsored FPC
   let sponsoredFeePaymentMethod: any
@@ -86,7 +91,7 @@ export async function createRelayerBackend(
     sponsoredFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
       config.sponsoredFpcAddress,
     )
-    console.log(`  Using custom SponsorFPC: ${config.sponsoredFpcAddress.slice(0, 10)}...`)
+    logger.info(`Using custom SponsorFPC: ${config.sponsoredFpcAddress.slice(0, 10)}...`)
   } else {
     // Use Aztec Labs default SponsoredFPC (sandbox)
     const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -105,8 +110,8 @@ export async function createRelayerBackend(
     const secretKey = Fr.fromString(config.adminSecretKey)
     const account = await backend.getAdminAccount(secretKey, Fr.ONE)
     adminAccount = account as unknown as BaseAccount
-    console.log(
-      `  Using existing admin account: ${adminAccount.getAddress().toString().slice(0, 10)}...`,
+    logger.info(
+      `Using existing admin account: ${adminAccount.getAddress().toString().slice(0, 10)}...`,
     )
   } else {
     // Deploy new admin account from test accounts (sandbox only)
@@ -119,7 +124,7 @@ export async function createRelayerBackend(
       sponsoredFeePaymentMethod,
     )
     adminAccount = account as BaseAccount
-    console.log(`  Deployed new admin account`)
+    logger.info(`Deployed new admin account`)
   }
 
   const networkType: NetworkType = config.network ?? "sandbox"
@@ -140,11 +145,11 @@ export async function createRelayerBackend(
   // Override contract addresses from config (registry may have stale addresses)
   if (config.l2BridgeAddress) {
     await storage.setContractAddress("obsidionTokenBridge", config.l2BridgeAddress)
-    console.log(`  Overriding bridge address: ${config.l2BridgeAddress.toString().slice(0, 10)}...`)
+    logger.info(`Overriding bridge address: ${config.l2BridgeAddress.toString().slice(0, 10)}...`)
   }
   if (config.l2TokenAddress) {
     await storage.setContractAddress("USDC", config.l2TokenAddress)
-    console.log(`  Overriding token address: ${config.l2TokenAddress.toString().slice(0, 10)}...`)
+    logger.info(`Overriding token address: ${config.l2TokenAddress.toString().slice(0, 10)}...`)
   }
 
   const l2BridgePlaceholder = AztecAddress.ZERO
@@ -174,21 +179,18 @@ export async function createRelayerBackend(
   // on both the bridge and token contracts during transaction simulation.
   if (config.l2BridgeAddress && config.l2BridgeAddress !== l2BridgePlaceholder) {
     try {
-      const bridgeAddr = config.l2BridgeAddress
       const bridgeArtifact = await contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.obsidionTokenBridge,
       )
       const bridgeInstance = await aztecNode.getContract(config.l2BridgeAddress)
       if (bridgeInstance) {
         await backend.pxe.registerContract({ instance: bridgeInstance, artifact: bridgeArtifact })
-        console.log(
-          `  Registered bridge artifact on PXE: ${config.l2BridgeAddress
-            .toString()
-            .slice(0, 10)}...`,
+        logger.info(
+          `Registered bridge artifact on PXE: ${config.l2BridgeAddress.toString().slice(0, 10)}...`,
         )
       }
     } catch (err) {
-      console.warn(`  Could not register bridge artifact: ${err}`)
+      logger.warn(`Could not register bridge artifact: ${err}`)
     }
   }
 
@@ -199,18 +201,18 @@ export async function createRelayerBackend(
       const tokenInstance = await aztecNode.getContract(tokenAddr)
       if (tokenInstance) {
         await backend.pxe.registerContract({ instance: tokenInstance, artifact: tokenArtifact })
-        console.log(
-          `  Registered token artifact on PXE: ${config.l2TokenAddress.toString().slice(0, 10)}...`,
+        logger.info(
+          `Registered token artifact on PXE: ${config.l2TokenAddress.toString().slice(0, 10)}...`,
         )
       }
 
       // Initialize L2 claimer with the token address so processDeposit can claim on L2
       await bridgeService.initializeL2ClaimerWithToken(tokenAddr)
-      console.log(
-        `  L2Claimer initialized with token: ${config.l2TokenAddress.toString().slice(0, 10)}...`,
+      logger.info(
+        `L2Claimer initialized with token: ${config.l2TokenAddress.toString().slice(0, 10)}...`,
       )
     } catch (err) {
-      console.warn(`  Could not register token artifact: ${err}`)
+      logger.warn(`Could not register token artifact: ${err}`)
     }
   }
 
@@ -220,5 +222,6 @@ export async function createRelayerBackend(
     bridgeService,
     sponsoredFeePaymentMethod,
     contractService,
+    store,
   }
 }
