@@ -38,7 +38,7 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Build l1-bridge
-        run: cd packages/l1-bridge && pnpm build
+        run: cd packages/l1-bridge && forge build && pnpm build
 
       - name: Run ens-gateway tests
         run: cd packages/backend/ens-gateway && pnpm test
