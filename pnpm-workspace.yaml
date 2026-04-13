@@ -7,6 +7,10 @@ packages:
   - packages/backend/bridge-relayer
   - packages/backend/ens-gateway
   - packages/backend/claim-test-server
+  - packages/backend/address-registry
+  - packages/backend/artifact-registry
+  - packages/backend/email-registry
+  - packages/backend/paylinkStorage
   # - packages/wallet-web  # archived
   - packages/paylink-web
   - packages/l1-bridge
