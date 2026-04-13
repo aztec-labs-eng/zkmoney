@@ -129,8 +129,7 @@ jobs:
       - name: Start email registry backend
         run: |
           cd packages/backend/email-registry
-          npm install
-          npm start &
+          pnpm start &
           sleep 5
 
       - name: Run Email Registry Tests
