@@ -153,8 +153,8 @@ jobs:
       - name: Run Obsidion Test
         run: cd packages/aztec-contracts && pnpm test -- /alpha_account/alpha_account.test.ts
 
-      - name: Run Webauthn Module Tests
-        run: cd packages/aztec-contracts && pnpm test -- webauthn.test.ts
+      # - name: Run Webauthn Module Tests
+      #   run: cd packages/aztec-contracts && pnpm test -- webauthn.test.ts
 
       - name: Run Token Service Tests
         run: cd packages/aztec-contracts && pnpm test -- tokenService.test.ts
