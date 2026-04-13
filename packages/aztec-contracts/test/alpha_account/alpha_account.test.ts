@@ -171,7 +171,7 @@ describe("Alpha Account: entrypoint_setup", () => {
       if (shouldProfile()) await profile(method, { from: alphaAccount.getAddress() })
 
       const tx = await method.send({ from: alphaAccount.getAddress() })
-      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED || TxStatus.PROVEN)
+      expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(getTxStatus(tx))
     },
     TIMEOUT,
   )
@@ -217,7 +217,7 @@ describe("Alpha Account: entrypoint", () => {
       if (shouldProfile()) await profile(method, { from: alphaAccount.getAddress() })
 
       const tx = await method.send({ from: alphaAccount.getAddress() })
-      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED || TxStatus.PROVEN)
+      expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(getTxStatus(tx))
     },
     TIMEOUT,
   )
@@ -281,7 +281,7 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
       if (shouldProfile()) await profile(depositCall, options)
 
       const tx = await depositCall.send(options)
-      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED || TxStatus.PROVEN)
+      expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(getTxStatus(tx))
     },
     TIMEOUT,
   )
@@ -356,7 +356,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
       if (shouldProfile()) await profile(depositCall, options)
 
       const tx = await depositCall.send(options)
-      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED || TxStatus.PROVEN)
+      expect([TxStatus.CHECKPOINTED, TxStatus.PROVEN]).toContain(getTxStatus(tx))
     },
     TIMEOUT,
   )
