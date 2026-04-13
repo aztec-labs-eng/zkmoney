@@ -24,6 +24,7 @@ import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { secp256k1 } from "@noble/curves/secp256k1"
 import { Address, bytesToBigInt, getAddress, Hex } from "viem"
 import { bigIntToBytes32 } from "./utils.js"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 /**
  * Purpose index for BIP-32 derivation of ephemeral deposit keys.
@@ -257,7 +258,7 @@ export function generateDeterministicRefundAddress(
   const pubKeyWithoutPrefix = uncompressed.slice(1)
   const hash = keccak_256(pubKeyWithoutPrefix)
   const addressBytes = hash.slice(12)
-  return getAddress(bytesToHex(addressBytes))
+  return getAddress(`0x${bytesToHex(addressBytes)}`)
 }
 
 /**
@@ -296,7 +297,7 @@ export function deriveRefundPrivateKey(refundBasePrivateKey: bigint, nonce: bigi
  */
 export function generateStealthDeposit(
   recipientSpendingPubKey: Hex,
-  recipient: Address,
+  recipient: AztecAddress,
   nonce: bigint,
   portalAddress: Address,
   chainId: bigint,
@@ -344,7 +345,7 @@ export function generateStealthDeposit(
  */
 export function scanStealthDeposits(
   secretKey: bigint | Hex,
-  recipient: Address,
+  recipient: AztecAddress,
   portalAddress: Address,
   chainId: bigint,
   fromNonce: bigint,
@@ -391,7 +392,7 @@ export function scanStealthDeposits(
  */
 export function identifyDeposit(
   spendingPrivateKey: bigint,
-  myAddress: Address,
+  myAddress: AztecAddress,
   ephemeralPubKey: Hex,
   stealthTag: Hex,
 ): boolean {

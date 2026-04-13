@@ -7,7 +7,10 @@
 
 import * as fs from "node:fs"
 import * as path from "node:path"
+import { fileURLToPath } from "node:url"
 import pg from "pg"
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const { Pool } = pg
 
@@ -28,6 +31,7 @@ export async function setupTestDb(): Promise<pg.Pool> {
 
   // Drop existing tables
   await p.query(`
+    DROP TABLE IF EXISTS stealth_addresses CASCADE;
     DROP TABLE IF EXISTS app_attest_keys CASCADE;
     DROP TABLE IF EXISTS name_bindings CASCADE;
     DROP TABLE IF EXISTS l2_bindings CASCADE;
@@ -35,7 +39,7 @@ export async function setupTestDb(): Promise<pg.Pool> {
   `)
 
   // Run migrations in order
-  const migrationsDir = path.join(import.meta.dirname, "../../src/db/migrations")
+  const migrationsDir = path.join(__dirname, "../../src/db/migrations")
   const migrationFiles = fs.readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()
   for (const file of migrationFiles) {
     const sql = fs.readFileSync(path.join(migrationsDir, file), "utf-8")
@@ -47,12 +51,15 @@ export async function setupTestDb(): Promise<pg.Pool> {
 
 export async function truncateAll(): Promise<void> {
   const p = getPool()
-  await p.query("TRUNCATE app_attest_keys, name_bindings, l2_bindings, users CASCADE")
+  await p.query(
+    "TRUNCATE stealth_addresses, app_attest_keys, name_bindings, l2_bindings, users CASCADE",
+  )
 }
 
 export async function teardownTestDb(): Promise<void> {
   const p = getPool()
   await p.query(`
+    DROP TABLE IF EXISTS stealth_addresses CASCADE;
     DROP TABLE IF EXISTS app_attest_keys CASCADE;
     DROP TABLE IF EXISTS name_bindings CASCADE;
     DROP TABLE IF EXISTS l2_bindings CASCADE;

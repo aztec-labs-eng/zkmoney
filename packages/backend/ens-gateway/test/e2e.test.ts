@@ -13,14 +13,15 @@ process.env.DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5433/ens_gateway_test"
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest"
+import type { Server } from "http"
 import { encodeAbiParameters, decodeAbiParameters, keccak256, encodePacked, isAddress } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 
 import { createApp } from "../app.js"
 import type { GatewayConfig } from "../src/utils/config.js"
-import StealthAddressStore from "../src/stores/StealthAddressStore.js"
+import { PgStealthAddressStore } from "../src/stores/PgStealthAddressStore.js"
 import { deriveStealthKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
-import { setupTestDb, truncateAll, teardownTestDb } from "./unit/pgTestHelper.js"
+import { setupTestDb, truncateAll, teardownTestDb, getPool } from "./unit/pgTestHelper.js"
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -135,7 +136,7 @@ function hexToBytes(hex: `0x${string}`): Uint8Array {
 
 // ── Test setup ──────────────────────────────────────────────────────────────
 
-let server: ReturnType<typeof import("express").Express.prototype.listen>
+let server: Server
 let baseUrl: string
 let shutdownFn: () => Promise<void>
 
@@ -159,7 +160,6 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await truncateAll()
-  StealthAddressStore.clearAll()
 })
 
 afterAll(async () => {
@@ -326,7 +326,8 @@ describe.skipIf(!HAS_ANVIL)("Stealth address properties (requires Anvil)", () =>
     await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
 
-    const pending = StealthAddressStore.getPendingAddresses()
+    const stealthStore = new PgStealthAddressStore(getPool())
+    const pending = await stealthStore.getPendingAddresses()
     expect(pending.length).toBe(2)
     expect(pending[0].depositAddress).not.toBe(pending[1].depositAddress)
     expect(pending[0].salt).not.toBe(pending[1].salt)
@@ -339,7 +340,8 @@ describe.skipIf(!HAS_ANVIL)("Stealth address properties (requires Anvil)", () =>
     await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
     await fetch(`${baseUrl}/ccip/${DUMMY_RESOLVER}/${callData}`)
 
-    const pending = StealthAddressStore.getPendingAddresses()
+    const stealthStore = new PgStealthAddressStore(getPool())
+    const pending = await stealthStore.getPendingAddresses()
     const nonces = pending.map((r) => r.nonce)
     expect(nonces).toContain("0")
     expect(nonces).toContain("1")

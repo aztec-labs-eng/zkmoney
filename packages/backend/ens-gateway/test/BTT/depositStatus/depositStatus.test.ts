@@ -8,7 +8,7 @@
  *   - Relayer proxy: 404, non-ok, network error, ok with phase translation
  *   - Unexpected error
  *
- * StealthAddressStore is mocked via vi.mock. Global fetch is mocked for relayer calls.
+ * IStealthAddressStore is injected directly. Global fetch is mocked for relayer calls.
  */
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from "vitest"
@@ -17,15 +17,12 @@ import express from "express"
 
 import { createDepositStatusRouter } from "../../../src/routes/depositStatus.js"
 import type { GatewayConfig } from "../../../src/utils/config.js"
-import type { StealthAddressRecord } from "../../../src/stores/StealthAddressStore.js"
+import type { IStealthAddressStore, StealthAddressRecord } from "../../../src/stores/IStealthAddressStore.js"
 
-// ── Mock StealthAddressStore ────────────────────────────────────────────────
+// ── Mock IStealthAddressStore ───────────────────────────────────────────────
 
-const mockGetAddress = vi.fn<[string], StealthAddressRecord | null>()
-
-vi.mock("../../../src/stores/StealthAddressStore.js", () => ({
-  default: { getAddress: (...args: [string]) => mockGetAddress(...args) },
-}))
+const mockGetAddress = vi.fn<[string], Promise<StealthAddressRecord | null>>()
+const mockStealthStore = { getAddress: mockGetAddress } as unknown as IStealthAddressStore
 
 // ── Test constants ──────────────────────────────────────────────────────────
 
@@ -79,7 +76,7 @@ let server: Server
 
 beforeAll(async () => {
   const app = express()
-  app.use("/", createDepositStatusRouter(BASE_CONFIG))
+  app.use("/", createDepositStatusRouter(BASE_CONFIG, mockStealthStore))
 
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => {
@@ -184,7 +181,7 @@ describe("createDepositStatusRouter GET /:depositAddress", () => {
 
   describe("given depositAddress is valid but not found in store", () => {
     beforeEach(() => {
-      mockGetAddress.mockReturnValue(null)
+      mockGetAddress.mockResolvedValue(null)
     })
 
     it("should respond 404 with unknown deposit address error", async () => {
@@ -199,7 +196,7 @@ describe("createDepositStatusRouter GET /:depositAddress", () => {
 
   describe("given record exists with status failed", () => {
     it("should respond 200 with phase failed", async () => {
-      mockGetAddress.mockReturnValue({
+      mockGetAddress.mockResolvedValue({
         ...BASE_RECORD,
         status: "failed",
         sweepJobId: TEST_JOB_ID,
@@ -213,7 +210,7 @@ describe("createDepositStatusRouter GET /:depositAddress", () => {
     })
 
     it("should include funding fields when present", async () => {
-      mockGetAddress.mockReturnValue({
+      mockGetAddress.mockResolvedValue({
         ...BASE_RECORD,
         status: "failed",
         fundingTxHash: "0x" + "ff".repeat(32) as `0x${string}`,
@@ -234,7 +231,7 @@ describe("createDepositStatusRouter GET /:depositAddress", () => {
 
   describe("given record exists with no sweepJobId", () => {
     it("should respond 200 with phase detecting", async () => {
-      mockGetAddress.mockReturnValue({ ...BASE_RECORD })
+      mockGetAddress.mockResolvedValue({ ...BASE_RECORD })
       const res = await get(VALID_ADDRESS)
       expect(res.status).toBe(200)
       const body = await res.json()
@@ -243,7 +240,7 @@ describe("createDepositStatusRouter GET /:depositAddress", () => {
     })
 
     it("should include funding fields when present", async () => {
-      mockGetAddress.mockReturnValue({
+      mockGetAddress.mockResolvedValue({
         ...BASE_RECORD,
         fundingTxHash: "0x" + "ff".repeat(32) as `0x${string}`,
         fundingFromAddress: "0x" + "ee".repeat(20) as `0x${string}`,
@@ -262,7 +259,7 @@ describe("createDepositStatusRouter GET /:depositAddress", () => {
 
   describe("given record exists with a sweepJobId", () => {
     beforeEach(() => {
-      mockGetAddress.mockReturnValue({
+      mockGetAddress.mockResolvedValue({
         ...BASE_RECORD,
         status: "sweeping",
         sweepJobId: TEST_JOB_ID,
@@ -371,9 +368,7 @@ describe("createDepositStatusRouter GET /:depositAddress", () => {
 
   describe("given an unexpected error is thrown", () => {
     it("should respond 500 with the error message", async () => {
-      mockGetAddress.mockImplementation(() => {
-        throw new Error("disk read failure")
-      })
+      mockGetAddress.mockRejectedValue(new Error("disk read failure"))
       const res = await get(VALID_ADDRESS)
       expect(res.status).toBe(500)
       const body = await res.json()

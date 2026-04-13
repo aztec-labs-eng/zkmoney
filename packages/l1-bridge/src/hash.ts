@@ -6,6 +6,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { DOMAIN_MAGIC } from "./constants.js"
 import { Address, Hex } from "viem"
 import { bigIntToBytes } from "./utils.js"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 /**
  * Constant secret hash for NO_SECRET design
@@ -108,7 +109,7 @@ export function computeClaimContentHash(recipientHash: Hex, amount: bigint): Hex
  * @param recipient The Aztec recipient address (L2)
  * @returns The stealth tag as a hex string
  */
-export function computeStealthTag(sharedSecret: bigint, recipient: Address): Hex {
+export function computeStealthTag(sharedSecret: bigint, recipient: AztecAddress): Hex {
   const data = new Uint8Array(64)
 
   // Reduce sharedSecret mod Fr to match Noir's Field semantics
@@ -117,7 +118,7 @@ export function computeStealthTag(sharedSecret: bigint, recipient: Address): Hex
   data.set(secretBytes, 0)
 
   // recipient (32 bytes)
-  const recipientBytes = hexToBytes(recipient.slice(2).padStart(64, "0"))
+  const recipientBytes = hexToBytes(recipient.toString().slice(2).padStart(64, "0"))
   data.set(recipientBytes, 32)
 
   return sha256ToField([Buffer.from(data)]).toString()

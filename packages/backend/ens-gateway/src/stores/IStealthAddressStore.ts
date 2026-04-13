@@ -24,7 +24,7 @@ export interface StealthAddressRecord {
   /** Ephemeral public key (for recipient to derive shared secret) */
   ephemeralPublicKey: Hex
   /** ECDH shared secret (needed for L2 claim) */
-  sharedSecret: bigint
+  sharedSecret: Hex
   /** Stealth tag */
   stealthTag: Hex
   /** Deposit nonce */

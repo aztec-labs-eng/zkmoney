@@ -144,7 +144,6 @@ async function main() {
 
   console.log("\n  Contracts deployed:")
   console.log(`    MockERC20:             ${deployment.testToken}`)
-  console.log(`    BridgePolicy:          ${deployment.bridgePolicy}`)
   console.log(`    ObsidionTokenPortal:   ${deployment.tokenPortal} (not initialized)`)
   console.log(`    StealthDepositFactory: ${deployment.stealthDepositFactory}`)
 
@@ -177,7 +176,6 @@ async function main() {
     timestamp: new Date().toISOString(),
     contracts: {
       mockERC20: deployment.testToken,
-      bridgePolicy: deployment.bridgePolicy,
       tokenPortal: deployment.tokenPortal,
       stealthDepositFactory: deployment.stealthDepositFactory,
     },
@@ -196,7 +194,6 @@ async function main() {
   console.log("")
   console.log("Contracts:")
   console.log(`  MockERC20:             ${deployment.testToken}`)
-  console.log(`  BridgePolicy:          ${deployment.bridgePolicy}`)
   console.log(`  ObsidionTokenPortal:   ${deployment.tokenPortal}`)
   console.log(`  StealthDepositFactory: ${deployment.stealthDepositFactory}`)
   console.log("")

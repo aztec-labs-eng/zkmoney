@@ -1,7 +1,7 @@
 /**
  * L1 Contract Deployment utilities
  *
- * Deploys BridgePolicy, ObsidionTokenPortal, and test ERC20 contracts
+ * Deploys ObsidionTokenPortal, StealthDepositFactory, and test ERC20 contracts
  */
 import { type PublicClient, type WalletClient, type Address, getContract, Hex } from "viem"
 import { readFileSync } from "fs"
@@ -61,7 +61,6 @@ async function deployContract(
  * Deployment result with all contract addresses
  */
 export interface DeploymentResult {
-  bridgePolicy: Address
   tokenPortal: Address
   testToken: Address
   registryAddress: Address
@@ -102,35 +101,12 @@ export async function deployBridgeContracts(
   const testToken = tokenReceipt.contractAddress!
   console.log(`  MockERC20 deployed at: ${testToken}`)
 
-  // 2. Deploy BridgePolicy
-  console.log("Deploying BridgePolicy...")
-  const bridgePolicy = await deployContract(walletClient, publicClient, "BridgePolicy", [
-    account.address, // admin
-  ])
-  console.log(`  BridgePolicy deployed at: ${bridgePolicy}`)
-
-  // 3. Deploy ObsidionTokenPortal (without initialization)
+  // 2. Deploy ObsidionTokenPortal (without initialization)
   console.log("Deploying ObsidionTokenPortal...")
   const tokenPortal = await deployContract(walletClient, publicClient, "ObsidionTokenPortal", [])
   console.log(`  ObsidionTokenPortal deployed at: ${tokenPortal}`)
 
-  // 4. Add portal to BridgePolicy allowlist
-  console.log("Adding portal to allowlist...")
-  const policyArtifact = loadArtifact("BridgePolicy")
-  const policy = getContract({
-    address: bridgePolicy,
-    abi: policyArtifact.abi,
-    client: { public: publicClient, wallet: walletClient },
-  })
-
-  const allowHash = await policy.write.setPortalAllowed([tokenPortal, true], {
-    account,
-    chain: walletClient.chain!,
-  })
-  await publicClient.waitForTransactionReceipt({ hash: allowHash })
-  console.log(`  Portal added to allowlist`)
-
-  // 5. Deploy StealthDepositFactory
+  // 3. Deploy StealthDepositFactory
   console.log("Deploying StealthDepositFactory...")
   const stealthDepositFactory = await deployContract(
     walletClient,
@@ -141,7 +117,6 @@ export async function deployBridgeContracts(
   console.log(`  StealthDepositFactory deployed at: ${stealthDepositFactory}`)
 
   return {
-    bridgePolicy,
     tokenPortal,
     testToken,
     registryAddress,
