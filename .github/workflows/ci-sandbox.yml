@@ -157,7 +157,7 @@ jobs:
       #   run: cd packages/aztec-contracts && pnpm test -- webauthn.test.ts
 
       - name: Run Token Service Tests
-        run: cd packages/aztec-contracts && pnpm test -- tokenService.test.ts
+        run: cd packages/aztec-contracts && pnpm test -- token/
 
       - name: Run Paylink Email Tests
         run: cd packages/aztec-contracts && pnpm test -- paylink/email
@@ -170,9 +170,6 @@ jobs:
 
       - name: Run Paylink Twitter Tests
         run: cd packages/aztec-contracts && pnpm test -- paylink/twitter
-
-      - name: Run Token Tests
-        run: cd packages/aztec-contracts && pnpm test -- token/
 
       - name: Stop background processes
         if: always()
