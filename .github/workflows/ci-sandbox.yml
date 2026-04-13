@@ -15,6 +15,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Cache Aztec installation
         id: cache-aztec
         uses: actions/cache@v4
@@ -36,16 +41,11 @@ jobs:
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
 
-      - name: Start Anvil
-        run: |
-          anvil --host 0.0.0.0 -p 8545 &
-          sleep 3
-
       - name: Start Aztec Sandbox
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network --l1-rpc-urls=http://localhost:8545 &
+          aztec start --local-network &
           echo "Waiting for sandbox to be ready..."
-          for i in $(seq 1 60); do
+          for i in $(seq 1 120); do
             if curl -s -X POST http://localhost:8080 \
               -H "Content-Type: application/json" \
               -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
@@ -53,17 +53,12 @@ jobs:
               echo "Sandbox is ready after ~${i}s"
               break
             fi
-            if [ "$i" -eq 60 ]; then
-              echo "ERROR: Sandbox did not become ready within 60s"
+            if [ "$i" -eq 120 ]; then
+              echo "ERROR: Sandbox did not become ready within 120s"
               exit 1
             fi
             sleep 1
           done
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -84,13 +79,6 @@ jobs:
 
       - name: Build SDK
         run: cd packages/aztec-contracts && pnpm build
-
-      - name: Start PXE on Local Network
-        run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network \
-            --l1-rpc-urls=http://localhost:8545 \
-            --pxe.proverEnabled false &
-          sleep 10
 
       - name: Start email registry backend
         run: |
@@ -143,6 +131,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Cache Aztec installation
         id: cache-aztec
         uses: actions/cache@v4
@@ -164,15 +157,10 @@ jobs:
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
 
-      - name: Start Anvil
-        run: |
-          anvil --host 0.0.0.0 -p 8545 &
-          sleep 3
-
       - name: Start Aztec Sandbox
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network --l1-rpc-urls=http://localhost:8545 &
-          for i in $(seq 1 60); do
+          aztec start --local-network &
+          for i in $(seq 1 120); do
             if curl -s -X POST http://localhost:8080 \
               -H "Content-Type: application/json" \
               -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
@@ -180,17 +168,12 @@ jobs:
               echo "Sandbox is ready after ~${i}s"
               break
             fi
-            if [ "$i" -eq 60 ]; then
-              echo "ERROR: Sandbox did not become ready within 60s"
+            if [ "$i" -eq 120 ]; then
+              echo "ERROR: Sandbox did not become ready within 120s"
               exit 1
             fi
             sleep 1
           done
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -230,6 +213,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Cache Aztec installation
         id: cache-aztec
         uses: actions/cache@v4
@@ -251,15 +239,10 @@ jobs:
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
 
-      - name: Start Anvil
-        run: |
-          anvil --host 0.0.0.0 -p 8545 &
-          sleep 3
-
       - name: Start Aztec Sandbox
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network --l1-rpc-urls=http://localhost:8545 &
-          for i in $(seq 1 60); do
+          aztec start --local-network &
+          for i in $(seq 1 120); do
             if curl -s -X POST http://localhost:8080 \
               -H "Content-Type: application/json" \
               -d '{"jsonrpc":"2.0","method":"node_getVersion","params":[],"id":1}' \
@@ -267,17 +250,12 @@ jobs:
               echo "Sandbox is ready after ~${i}s"
               break
             fi
-            if [ "$i" -eq 60 ]; then
-              echo "ERROR: Sandbox did not become ready within 60s"
+            if [ "$i" -eq 120 ]; then
+              echo "ERROR: Sandbox did not become ready within 120s"
               exit 1
             fi
             sleep 1
           done
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -315,6 +293,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Cache Aztec installation
         id: cache-aztec
         uses: actions/cache@v4
@@ -335,11 +318,6 @@ jobs:
           echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
