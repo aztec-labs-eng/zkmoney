@@ -35,4 +35,4 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Run PXE tests
-        run: cd packages/pxe && pnpm test
+        run: cd packages/pxe && NODE_NO_WARNINGS=1 node --experimental-vm-modules ./node_modules/.bin/jest --passWithNoTests --maxWorkers=8

@@ -67,7 +67,7 @@ jobs:
 
       - name: Start Aztec Sandbox
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --sandbox &
+          VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network &
           echo "Waiting for sandbox to be ready..."
           for i in $(seq 1 60); do
             if curl -s -X POST http://localhost:8080 \
@@ -236,7 +236,7 @@ jobs:
 
       - name: Start Aztec Sandbox
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --sandbox &
+          VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network &
           for i in $(seq 1 60); do
             if curl -s -X POST http://localhost:8080 \
               -H "Content-Type: application/json" \
@@ -349,7 +349,7 @@ jobs:
 
       - name: Start Aztec Sandbox
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --sandbox &
+          VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network &
           for i in $(seq 1 60); do
             if curl -s -X POST http://localhost:8080 \
               -H "Content-Type: application/json" \
