@@ -92,15 +92,6 @@ jobs:
             sleep 1
           done
 
-      - name: Start PXE on Testnet
-        run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8082 --pxe \
-            --pxe.nodeUrl=https://aztec-testnet-fullnode.zkv.xyz \
-            --l1-chain-id 11155111 \
-            --l1-rpc-urls=https://eth-sepolia.public.blastapi.io \
-            --rollup-version 1714840162 &
-          sleep 10
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -140,7 +131,7 @@ jobs:
       #     lsof -ti :8082 2>/dev/null | xargs kill -9 2>/dev/null || true
       #     sleep 5
 
-      - name: Start PXE on Local Network
+      - name: Start Sandbox on Local Network
         run: |
           VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network \
             --l1-rpc-urls=http://localhost:8545 \
@@ -267,14 +258,6 @@ jobs:
             fi
             sleep 1
           done
-
-      - name: Start PXE on Sandbox
-        run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --port 8081 --pxe \
-            --pxe.nodeUrl=http://localhost:8080 \
-            --l1-rpc-urls=http://localhost:8545 \
-            --pxe.proverEnabled false &
-          sleep 10
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -430,6 +413,50 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Set up Docker
+        uses: docker/setup-buildx-action@v3
+
+      - name: Cache Docker images
+        id: cache-docker-images
+        uses: actions/cache@v4
+        with:
+          path: /tmp/docker-images
+          key: docker-images-${{ env.AZTEC_VERSION }}
+          restore-keys: docker-images-
+
+      - name: Load cached Docker images
+        if: steps.cache-docker-images.outputs.cache-hit == 'true'
+        run: |
+          docker load < /tmp/docker-images/aztec.tar
+          docker load < /tmp/docker-images/foundry.tar
+
+      - name: Pull and save Docker images
+        if: steps.cache-docker-images.outputs.cache-hit != 'true'
+        run: |
+          docker pull aztecprotocol/aztec:${{ env.AZTEC_VERSION }}
+          docker pull aztecprotocol/foundry:25f24e677a6a32a62512ad4f561995589ac2c7dc
+          mkdir -p /tmp/docker-images
+          docker save aztecprotocol/aztec:${{ env.AZTEC_VERSION }} > /tmp/docker-images/aztec.tar
+          docker save aztecprotocol/foundry:25f24e677a6a32a62512ad4f561995589ac2c7dc > /tmp/docker-images/foundry.tar
+
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+          restore-keys: aztec-installation-
+
+      - name: Install Aztec Sandbox
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        run: bash -i <(curl -s https://install.aztec.network)
+
+      - name: Add Aztec binaries to PATH
+        run: echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+
+      - name: Run Aztec Up
+        run: aztec-up ${{ env.AZTEC_VERSION }}
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -451,6 +478,23 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Cache contract artifacts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/aztec-contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr',
+            'packages/aztec-contracts/contracts/**/Nargo.toml') }}
+
+      - name: Build contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: pnpm build-contracts
+
+      - name: Build PXE
+        run: cd packages/pxe && pnpm build
 
       - name: Run front-core tests
         run: cd packages/front-core && pnpm test
