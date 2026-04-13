@@ -6,6 +6,7 @@ on:
 
 env:
   AZTEC_VERSION: 4.1.0-rc.4
+  USE_LOCAL_ARTIFACT: "true"
 
 jobs:
   build-contracts:
@@ -322,6 +323,9 @@ jobs:
 
       - name: Build PXE
         run: cd packages/pxe && pnpm build
+
+      - name: Build L1 Bridge
+        run: cd packages/l1-bridge && pnpm build
 
       - name: Build SDK
         run: cd packages/aztec-contracts && pnpm build
