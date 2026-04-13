@@ -11,6 +11,7 @@ import {
   loadStealthDepositBytecode,
 } from "@obsidion/l1-bridge"
 import { HDKey } from "@scure/bip32"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 import type { IStealthAddressStore } from "../stores/IStealthAddressStore.js"
 import type { GatewayConfig } from "../utils/config.js"
@@ -19,6 +20,7 @@ import {
   verifyRegistrationSignature,
   validateSpendingPublicKey,
 } from "../utils/register.js"
+import type { Address, Hex } from "viem"
 
 export type StealthKeysValidationResult =
   | { ok: true }
@@ -34,17 +36,17 @@ export interface ValidateStealthKeysInput {
 }
 
 export interface GeneratedStealthAddress {
-  depositAddress: `0x${string}`
-  salt: `0x${string}`
-  recipientHash: `0x${string}`
-  ephemeralPublicKey: `0x${string}`
+  depositAddress: Address
+  salt: Hex
+  recipientHash: Hex
+  ephemeralPublicKey: Hex
   sharedSecret: bigint
-  stealthTag: `0x${string}`
+  stealthTag: Hex
   nonce: bigint
 }
 
 export class StealthAddressService {
-  private bytecode: `0x${string}`
+  private bytecode: Hex
   private config: GatewayConfig
   private store: IStealthAddressStore
 
@@ -121,11 +123,11 @@ export class StealthAddressService {
    * @returns Generated stealth address and all parameters needed for sweep
    */
   async generate(
-    spendingPublicKey: `0x${string}`,
-    l2Address: `0x${string}`,
+    spendingPublicKey: Hex,
+    l2Address: AztecAddress,
     username: string,
     viewingKeyNodeXpriv: string,
-    refundBasePublicKey: `0x${string}`,
+    refundBasePublicKey: Hex,
   ): Promise<GeneratedStealthAddress> {
     const nonce = await this.store.nextNonce(username)
 
@@ -169,7 +171,7 @@ export class StealthAddressService {
       sharedSecret: stealthParams.sharedSecret,
       stealthTag: stealthParams.stealthTag,
       nonce: nonce.toString(),
-      recipient: l2Address,
+      recipient: l2Address.toString(),
       username,
       status: "pending",
       createdAt: Date.now(),

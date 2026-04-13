@@ -205,12 +205,6 @@ export class L2Claimer {
       Buffer.from(stealthTagBigInt.toString(16).padStart(64, "0"), "hex"),
     )
 
-    this.logger.info(
-      `  Sending claim_private(recipient=${params.recipient}, amount=${params.amount}, nonce=${params.nonce}, leafIndex=${params.messageLeafIndex})...`,
-    )
-    this.logger.info(`  sharedSecret: ${params.sharedSecret.slice(0, 8)}... -> Fr: ${sharedSecretFr.toString()}`)
-    this.logger.info(`  stealthTag: ${params.stealthTag.slice(0, 8)}... -> Fr: ${stealthTagFr.toString()}`)
-
     for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
       // Fetch fresh fees each attempt — they may have changed
       const minFees = await this.wallet.node.getCurrentMinFees()

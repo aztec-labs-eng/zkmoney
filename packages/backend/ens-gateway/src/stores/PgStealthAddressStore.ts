@@ -135,8 +135,8 @@ export class PgStealthAddressStore implements IStealthAddressStore {
     const result = await this.pool.query(
       `UPDATE stealth_addresses
        SET retries = retries + 1,
-           status = CASE WHEN retries + 1 > $2 THEN 'failed' ELSE 'pending' END,
-           sweep_job_id = CASE WHEN retries + 1 > $2 THEN sweep_job_id ELSE NULL END,
+           status = CASE WHEN retries + 1 >= $2 THEN 'failed' ELSE 'pending' END,
+           sweep_job_id = CASE WHEN retries + 1 >= $2 THEN sweep_job_id ELSE NULL END,
            status_updated_at = now()
        WHERE deposit_address = LOWER($1)
        RETURNING status`,
@@ -176,6 +176,12 @@ export class PgStealthAddressStore implements IStealthAddressStore {
   async getCount(): Promise<number> {
     const result = await this.pool.query(`SELECT COUNT(*) AS count FROM stealth_addresses`)
     return parseInt(result.rows[0].count, 10)
+  }
+
+  // ── Test helpers ─────────────────────────────────────────────────────────
+
+  async clearAll(): Promise<void> {
+    await this.pool.query(`DELETE FROM stealth_addresses`)
   }
 }
 

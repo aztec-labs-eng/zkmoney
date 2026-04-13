@@ -63,8 +63,8 @@ export const sweepRequestSchema = z.object({
   recipient: z
     .string()
     .regex(/^0x[0-9a-fA-F]{64}$/, "recipient must be a valid Aztec address (0x + 64 hex chars)"),
-  /** ECDH shared secret for stealth verification */
-  sharedSecret: bytes32HexSchema,
+  /** ECDH shared secret for stealth verification (0x-prefixed hex) */
+  sharedSecret: hexStringSchema,
   /** Stealth tag */
   stealthTag: bytes32HexSchema,
   /** Deposit nonce — string parseable to bigint (default "0" if omitted) */

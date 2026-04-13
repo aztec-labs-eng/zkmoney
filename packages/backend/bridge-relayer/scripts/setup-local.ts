@@ -126,10 +126,8 @@ async function main() {
     publicClient as any,
     registryAddress,
   )
-  const policyAddress = l1Deployment.bridgePolicy
   const portalAddress = l1Deployment.tokenPortal
   const l1TokenAddress = l1Deployment.testToken
-  console.log(`  BridgePolicy: ${policyAddress}`)
   console.log(`  TokenPortal:  ${portalAddress}`)
   console.log(`  TestERC20:    ${l1TokenAddress}`)
 

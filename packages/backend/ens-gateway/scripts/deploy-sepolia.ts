@@ -132,7 +132,6 @@ function header(title: string) {
 interface L1Deployment {
   contracts: {
     mockERC20: Address
-    bridgePolicy: Address
     tokenPortal: Address
     stealthDepositFactory: Address
   }

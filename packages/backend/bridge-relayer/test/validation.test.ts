@@ -9,25 +9,25 @@ import { describe, it, expect } from "vitest"
 import express from "express"
 import request from "supertest"
 
-import {
-  sweepRequestSchema,
-  withdrawRequestSchema,
-} from "../src/validation/schemas.js"
+import { sweepRequestSchema, withdrawRequestSchema } from "../src/validation/schemas.js"
 import { validateRequest } from "../src/validation/middleware.js"
 
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
 const VALID_HEX = "0xdeadbeefcafebabe"
+/** salt, recipientHash, stealthTag: bytes32HexSchema (0x + 64 hex chars). */
+const VALID_BYTES32 = "0x" + "11".repeat(32)
 const VALID_ADDRESS = "0xAbCdEf1234567890AbCdEf1234567890AbCdEf12"
 const VALID_AZTEC_RECIPIENT = "0x" + "1a".repeat(32) // 32-byte Aztec address string
 
 const validSweep = {
-  salt: VALID_HEX,
-  recipientHash: VALID_HEX,
+  salt: VALID_BYTES32,
+  recipientHash: VALID_BYTES32,
   refundAddress: VALID_ADDRESS,
   recipient: VALID_AZTEC_RECIPIENT,
-  sharedSecret: VALID_HEX,
-  stealthTag: VALID_HEX,
+  /** hexStringSchema: 0x-prefixed hex (not a decimal bigint string). */
+  sharedSecret: "0x" + "aa".repeat(32),
+  stealthTag: VALID_BYTES32,
   nonce: "42",
 }
 

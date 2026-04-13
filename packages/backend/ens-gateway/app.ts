@@ -45,6 +45,7 @@ dotenv.config()
 export function createApp(config: GatewayConfig): {
   app: Express
   userStore: IUserStore
+  stealthStore: PgStealthAddressStore
   stealthService: StealthAddressService | null
   signingService: SigningService | null
   sweepPoller: SweepPoller | null
@@ -136,7 +137,7 @@ export function createApp(config: GatewayConfig): {
     await pool.end()
   }
 
-  return { app, userStore, stealthService, signingService, sweepPoller, shutdown }
+  return { app, userStore, stealthStore, stealthService, signingService, sweepPoller, shutdown }
 }
 
 async function main() {

@@ -114,7 +114,6 @@ export class BridgeService extends ServiceContractBase {
     const deployed = await this.deployContract(
       [
         adminAddress,
-        params.tokenAddress,
         EthAddress.fromString(params.portalAddress),
         new Fr(this.serviceConfig.l1ChainId),
       ],

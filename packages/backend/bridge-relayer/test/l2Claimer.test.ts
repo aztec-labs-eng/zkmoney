@@ -22,8 +22,8 @@ function makeClaimParams(overrides?: Partial<ClaimParams>): ClaimParams {
   return {
     recipient: MOCK_ADDRESS,
     amount: 1000n,
-    sharedSecret: "12345",
-    stealthTag: "67890",
+    sharedSecret: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+    stealthTag: "0x67890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
     nonce: 0n,
     messageLeafIndex: 100n,
     recipientHash: MOCK_RECIPIENT_HASH,
@@ -130,7 +130,9 @@ describe("L2Claimer retry + fee bump", () => {
     const sendSpy = vi.fn().mockImplementation(async () => {
       attempt++
       if (attempt === 1) {
-        throw new Error("Nullifier conflict with existing tx 0xdead. Minimum required fee: 1, got: 0")
+        throw new Error(
+          "Nullifier conflict with existing tx 0xdead. Minimum required fee: 1, got: 0",
+        )
       }
       return { receipt: { txHash: { toString: () => "0xsuccess" } } }
     })
@@ -153,9 +155,7 @@ describe("L2Claimer retry + fee bump", () => {
   })
 
   it("escalates fees across all 3 attempts before failing", async () => {
-    const sendSpy = vi.fn().mockRejectedValue(
-      new Error("Nullifier conflict with existing tx"),
-    )
+    const sendSpy = vi.fn().mockRejectedValue(new Error("Nullifier conflict with existing tx"))
 
     const claimer = createClaimer(sendSpy)
 
@@ -187,9 +187,7 @@ describe("L2Claimer retry + fee bump", () => {
   })
 
   it("does not retry on non-retryable errors", async () => {
-    const sendSpy = vi.fn().mockRejectedValue(
-      new Error("No non-nullified L1 to L2 message"),
-    )
+    const sendSpy = vi.fn().mockRejectedValue(new Error("No non-nullified L1 to L2 message"))
 
     const claimer = createClaimer(sendSpy)
 
