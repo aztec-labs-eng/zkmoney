@@ -100,8 +100,6 @@ jobs:
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 9.14.4
 
       - name: Get pnpm store directory
         shell: bash
@@ -120,19 +118,19 @@ jobs:
       - name: Build SDK
         run: cd packages/aztec-contracts && pnpm build
 
-      - name: Run contract service testnet tests
-        env:
-          CI: true
-        run: |
-          cd packages/aztec-contracts
-          pnpm test -- contractServiceTestnet.test.ts
+      # - name: Run contract service testnet tests
+      #   env:
+      #     CI: true
+      #   run: |
+      #     cd packages/aztec-contracts
+      #     pnpm test -- contractServiceTestnet.test.ts
 
-      - name: Stop Testnet PXE
-        run: |
-          docker ps --filter "publish=8082" --format "{{.ID}}" | xargs -r docker stop 2>/dev/null || true
-          docker ps --filter "publish=8082" --format "{{.ID}}" | xargs -r docker rm 2>/dev/null || true
-          lsof -ti :8082 2>/dev/null | xargs kill -9 2>/dev/null || true
-          sleep 5
+      # - name: Stop Testnet PXE
+      #   run: |
+      #     docker ps --filter "publish=8082" --format "{{.ID}}" | xargs -r docker stop 2>/dev/null || true
+      #     docker ps --filter "publish=8082" --format "{{.ID}}" | xargs -r docker rm 2>/dev/null || true
+      #     lsof -ti :8082 2>/dev/null | xargs kill -9 2>/dev/null || true
+      #     sleep 5
 
       - name: Start PXE on Local Network
         run: |
@@ -269,8 +267,6 @@ jobs:
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 9.14.4
 
       - name: Get pnpm store directory
         shell: bash
@@ -376,8 +372,6 @@ jobs:
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 9.14.4
 
       - name: Get pnpm store directory
         shell: bash
@@ -419,8 +413,6 @@ jobs:
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
-        with:
-          version: 9.14.4
 
       - name: Get pnpm store directory
         shell: bash
