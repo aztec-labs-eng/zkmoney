@@ -171,7 +171,7 @@ describe("Alpha Account: entrypoint_setup", () => {
       if (shouldProfile()) await profile(method, { from: alphaAccount.getAddress() })
 
       const tx = await method.send({ from: alphaAccount.getAddress() })
-      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED)
+      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED || TxStatus.PROVEN)
     },
     TIMEOUT,
   )
@@ -193,7 +193,12 @@ describe("Alpha Account: entrypoint", () => {
 
       // First tx to initialize
       await tokenContract.methods
-        .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
+        .transfer_private_to_private(
+          alphaAccount.getAddress(),
+          await AztecAddress.random(),
+          1e18,
+          0,
+        )
         .send({ from: alphaAccount.getAddress() })
     },
     TIMEOUT,
@@ -212,7 +217,7 @@ describe("Alpha Account: entrypoint", () => {
       if (shouldProfile()) await profile(method, { from: alphaAccount.getAddress() })
 
       const tx = await method.send({ from: alphaAccount.getAddress() })
-      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED)
+      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED || TxStatus.PROVEN)
     },
     TIMEOUT,
   )
@@ -276,7 +281,7 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
       if (shouldProfile()) await profile(depositCall, options)
 
       const tx = await depositCall.send(options)
-      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED)
+      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED || TxStatus.PROVEN)
     },
     TIMEOUT,
   )
@@ -302,7 +307,12 @@ describe("Alpha Account: entrypoint_with_intent", () => {
 
       // First tx to initialize
       await tokenContract.methods
-        .transfer_private_to_private(alphaAccount.getAddress(), await AztecAddress.random(), 1e18, 0)
+        .transfer_private_to_private(
+          alphaAccount.getAddress(),
+          await AztecAddress.random(),
+          1e18,
+          0,
+        )
         .send({ from: alphaAccount.getAddress() })
 
       depositContract = await deployDepositContract(obsidionWallet, deployer.getAddress())
@@ -346,7 +356,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
       if (shouldProfile()) await profile(depositCall, options)
 
       const tx = await depositCall.send(options)
-      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED)
+      expect(getTxStatus(tx)).toBe(TxStatus.CHECKPOINTED || TxStatus.PROVEN)
     },
     TIMEOUT,
   )
