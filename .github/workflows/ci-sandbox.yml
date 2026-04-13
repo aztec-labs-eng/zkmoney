@@ -65,9 +65,17 @@ jobs:
       - name: Run Aztec Up
         run: aztec-up ${{ env.AZTEC_VERSION }}
 
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Start Anvil
+        run: |
+          anvil --host 0.0.0.0 -p 8545 &
+          sleep 3
+
       - name: Start Aztec Sandbox
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network &
+          VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network --l1-rpc-urls=http://localhost:8545 &
           echo "Waiting for sandbox to be ready..."
           for i in $(seq 1 60); do
             if curl -s -X POST http://localhost:8080 \
@@ -234,9 +242,17 @@ jobs:
       - name: Run Aztec Up
         run: aztec-up ${{ env.AZTEC_VERSION }}
 
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Start Anvil
+        run: |
+          anvil --host 0.0.0.0 -p 8545 &
+          sleep 3
+
       - name: Start Aztec Sandbox
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network &
+          VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network --l1-rpc-urls=http://localhost:8545 &
           for i in $(seq 1 60); do
             if curl -s -X POST http://localhost:8080 \
               -H "Content-Type: application/json" \
@@ -347,9 +363,17 @@ jobs:
       - name: Run Aztec Up
         run: aztec-up ${{ env.AZTEC_VERSION }}
 
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Start Anvil
+        run: |
+          anvil --host 0.0.0.0 -p 8545 &
+          sleep 3
+
       - name: Start Aztec Sandbox
         run: |
-          VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network &
+          VERSION=${{ env.AZTEC_VERSION }} aztec start --local-network --l1-rpc-urls=http://localhost:8545 &
           for i in $(seq 1 60); do
             if curl -s -X POST http://localhost:8080 \
               -H "Content-Type: application/json" \
