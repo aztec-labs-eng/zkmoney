@@ -19,6 +19,7 @@ import type { Chain } from "viem"
 import { sendEmptyTxs } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { BaseAccount } from "@aztec/aztec.js/account"
+import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 
 /**
  * Configuration for L1Withdrawer
@@ -42,6 +43,8 @@ export interface L1WithdrawerConfig {
   timeoutSeconds?: number
   /** Whether running in sandbox mode (enables block advancement) */
   isSandbox?: boolean
+  /** Custom fee payment method for sandbox empty txs */
+  feePaymentMethod?: FeePaymentMethod
 }
 
 /**
@@ -108,7 +111,7 @@ export class L1Withdrawer {
         }
         // Advance the chain by sending empty txs
         this.logger.info("Sandbox mode: sending empty txs to advance blocks")
-        await sendEmptyTxs(this.wallet, this.adminAccount, 2)
+        await sendEmptyTxs(this.wallet, this.adminAccount, 2, this.config.feePaymentMethod)
       }
       throw new Error(`Timed out waiting for block ${blockNumber} to be proven`)
     }

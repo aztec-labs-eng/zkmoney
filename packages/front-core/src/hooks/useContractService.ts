@@ -127,6 +127,16 @@ export const useContractService = (
 
       setContractService(newContractService)
       await initFPC(obsidionWallet, newContractService)
+
+      // Load L1 addresses (token, portal, factory) from registry
+      try {
+        const l1Addresses = await newContractService.getL1Addresses()
+        if (options.onL1AddressesLoaded) {
+          options.onL1AddressesLoaded(l1Addresses)
+        }
+      } catch (err) {
+        console.warn("Failed to load L1 addresses from registry:", err)
+      }
     }
     initializeContractService()
   }, [obsidionWallet, currentNetwork]) // Remove contractService from deps!

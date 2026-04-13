@@ -7,33 +7,45 @@ export const WALLETCONNECT_PROJECT_ID = process.env.EXPO_PUBLIC_WALLETCONNECT_PR
 // L1 RPC — two env vars, picked by network
 export const L1_RPC_URL =
   NETWORK === "sandbox"
-    ? (process.env.EXPO_PUBLIC_L1_RPC_LOCAL ?? "http://localhost:8545")
-    : (process.env.EXPO_PUBLIC_SEPOLIA_RPC_URL ?? "")
-
-// Kept for backward compat — consumers should migrate to L1_RPC_URL
-export const SEPOLIA_RPC_URL = L1_RPC_URL
+    ? (process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? "http://localhost:8545")
+    : (process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "")
 
 export const TARGET_CHAIN = NETWORK === "sandbox" ? foundry : sepolia
 
 export const MAINNET_CHAIN = mainnet
 
-// L1 contract addresses — Sepolia defaults, overwritten by ContractService.getL1Addresses() at runtime
-export let MOCK_ERC20_ADDRESS = "0x441cba663f55f0fc1280a58ae92d6120d2a99ed8" as Address
-export let TOKEN_PORTAL_ADDRESS = "0x0b6da55060b5905626617612293a4550e6df26e6" as Address
-export let STEALTH_FACTORY_ADDRESS = "0x635f237e666eb910b9aad22abd04e919f5e624f5" as Address
+// L1 contract addresses — loaded from address registry via ContractService at startup.
+// Consumers must not access these before setL1Addresses() is called.
+let _l1Token: Address | null = null
+let _l1Portal: Address | null = null
+let _l1Factory: Address | null = null
+
+export function getL1TokenAddress(): Address {
+  if (!_l1Token) throw new Error("L1 token address not loaded yet — call setL1Addresses first")
+  return _l1Token
+}
+export function getL1PortalAddress(): Address {
+  if (!_l1Portal) throw new Error("L1 portal address not loaded yet — call setL1Addresses first")
+  return _l1Portal
+}
+export function getL1FactoryAddress(): Address {
+  if (!_l1Factory) throw new Error("L1 factory address not loaded yet — call setL1Addresses first")
+  return _l1Factory
+}
+export function isL1AddressesLoaded(): boolean {
+  return _l1Token !== null
+}
+
 export const TOKEN_DECIMALS = 6 // MockERC20 uses 6 decimals (USDC-like)
 export const MAINNET_USDC_ADDRESS = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" as Address
 
 /** Called once at app startup after ContractService fetches the registry. */
 export function setL1Addresses(addresses: { token: string; portal: string; factory: string }) {
-  MOCK_ERC20_ADDRESS = addresses.token as Address
-  TOKEN_PORTAL_ADDRESS = addresses.portal as Address
-  STEALTH_FACTORY_ADDRESS = addresses.factory as Address
+  _l1Token = addresses.token as Address
+  _l1Portal = addresses.portal as Address
+  _l1Factory = addresses.factory as Address
+  console.log(`[L1 Addresses] token=${_l1Token}, portal=${_l1Portal}, factory=${_l1Factory}`)
 }
-
-// Legacy mock deposit address (replaced by ENS gateway stealth addresses)
-export const MOCK_DEPOSIT_ADDRESS = (process.env.EXPO_PUBLIC_DEPOSIT_ADDRESS ??
-  "0x2A3Ce312571612d2ca3A05F4AB5f6AbEde266271") as Address
 
 export const APP_METADATA = {
   name: "Obsidion",

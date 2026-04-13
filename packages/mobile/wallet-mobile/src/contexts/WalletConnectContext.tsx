@@ -36,7 +36,7 @@ import {
   useProvider,
 } from "../wallet/appkit"
 import {
-  MOCK_ERC20_ADDRESS,
+  getL1TokenAddress,
   L1_RPC_URL,
   TARGET_CHAIN,
   TOKEN_DECIMALS,
@@ -301,7 +301,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
     dispatch({ type: "SET_BALANCE_LOADING" })
     try {
       const balance = await publicClient.readContract({
-        address: MOCK_ERC20_ADDRESS,
+        address: getL1TokenAddress(),
         abi: [
           {
             name: "balanceOf",
@@ -490,7 +490,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
 
         const txPromise = walletClient.sendTransaction({
           account,
-          to: MOCK_ERC20_ADDRESS,
+          to: getL1TokenAddress(),
           data: encodeFunctionData({
             abi: ERC20_TRANSFER_ABI,
             functionName: "transfer",

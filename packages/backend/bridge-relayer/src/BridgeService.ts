@@ -72,6 +72,8 @@ export interface BridgeServiceConfig {
   logScanChunkBlocks?: number
   /** Total blocks to look back when recovering historical events (default 100k) */
   logScanLookbackBlocks?: number
+  /** Custom fee payment method for sandbox empty txs */
+  feePaymentMethod?: FeePaymentMethod
 }
 
 /**
@@ -203,6 +205,7 @@ export class BridgeService extends ServiceContractBase {
         l1ChainId: this.serviceConfig.l1ChainId,
         timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
         isSandbox: this.serviceConfig.isSandbox ?? true,
+        feePaymentMethod: this.serviceConfig.feePaymentMethod,
       },
     )
   }
@@ -224,6 +227,7 @@ export class BridgeService extends ServiceContractBase {
         l1Chain: this.serviceConfig.l1Chain,
         timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
         isSandbox: this.serviceConfig.isSandbox ?? true,
+        feePaymentMethod: this.serviceConfig.feePaymentMethod,
       },
     )
   }

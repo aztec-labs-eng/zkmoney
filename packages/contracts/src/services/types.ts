@@ -14,6 +14,8 @@ export interface ContractServiceOptions {
   addressRegistryURL?: string
   /** Custom artifact registry URL */
   artifactRegistryURL?: string
+  /** Called after L1 addresses are fetched from registry (token, portal, factory) */
+  onL1AddressesLoaded?: (addresses: { token: string; portal: string; factory: string; resolver: string }) => void
 }
 
 /** @deprecated Use ContractServiceOptions instead */

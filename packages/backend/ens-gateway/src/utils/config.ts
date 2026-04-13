@@ -124,7 +124,10 @@ export async function loadConfig(): Promise<GatewayConfig> {
 
   return {
     signerPrivateKey,
-    l1RpcUrl: process.env.L1_RPC_URL ?? "http://localhost:8545",
+    l1RpcUrl:
+      process.env.L1_RPC_URL ??
+      (network === "sandbox" ? process.env.L1_RPC_URL_SANDBOX : process.env.L1_RPC_URL_TESTNET) ??
+      "http://localhost:8545",
     l1ChainId: BigInt(process.env.L1_CHAIN_ID ?? "31337"),
     rollupId,
     factoryAddress: l1.factory as `0x${string}`,

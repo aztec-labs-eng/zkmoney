@@ -39,6 +39,10 @@ echo ""
 for port in 5010 5020 5030 5040 8082 3457; do
   lsof -ti:$port 2>/dev/null | xargs kill -9 2>/dev/null || true
 done
+
+# Clean stale relayer/PXE state from previous runs
+rm -rf "$BACKEND_DIR/bridge-relayer/pxe-"*
+rm -rf "$BACKEND_DIR/ens-gateway/data/stealth-addresses.json"
 sleep 1
 
 # 3. Start address registry first — ens-gateway and bridge-relayer fetch L1 addresses from it
@@ -70,7 +74,7 @@ PID_ENS=$!
 PID_FEES=$!
 
 (cd "$BACKEND_DIR/bridge-relayer" && \
-  L1_RPC_URL=http://localhost:8545 \
+  NETWORK=$NETWORK \
   npx tsx app.ts) &
 PID_RELAYER=$!
 

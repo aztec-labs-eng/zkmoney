@@ -18,7 +18,7 @@
  *   AZTEC_NODE_URL      - Aztec node URL (default: http://localhost:8080)
  *   L1_CHAIN_ID         - L1 chain ID as bigint string (default: 31337)
  *   PORT                - Server port (default: 3457)
- *   IS_SANDBOX          - "true" for sandbox mode (default: true)
+ *   NETWORK             - "sandbox" | "testnet" | "mainnet" (default: sandbox)
  */
 
 import express from "express"
@@ -40,12 +40,16 @@ dotenv.config({ path: [".env", "../.env"] })
 // ── Configuration ─────────────────────────────────────────────────────────────
 
 const PORT = parseInt(process.env.PORT ?? "3457", 10)
-const IS_SANDBOX = (process.env.IS_SANDBOX ?? "true") === "true"
+const NETWORK = (process.env.NETWORK ?? "sandbox") as "sandbox" | "testnet" | "mainnet"
+const IS_SANDBOX = NETWORK === "sandbox"
 const RELAYER_PRIVATE_KEY = (
   process.env.RELAYER_PRIVATE_KEY ??
   (IS_SANDBOX ? process.env.RELAYER_PRIVATE_KEY_SANDBOX : process.env.RELAYER_PRIVATE_KEY_TESTNET)
 ) as `0x${string}`
-const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
+const L1_RPC_URL =
+  process.env.L1_RPC_URL ??
+  (IS_SANDBOX ? process.env.L1_RPC_URL_SANDBOX : process.env.L1_RPC_URL_TESTNET) ??
+  "http://localhost:8545"
 const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 const L1_CHAIN_ID = BigInt(process.env.L1_CHAIN_ID ?? "31337")
 const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY as string
@@ -303,12 +307,11 @@ async function main() {
   if (!ADMIN_SECRET_KEY) throw new Error("ADMIN_SECRET_KEY env var is required")
 
   // L1 addresses: from ContractService (address registry is the source of truth)
-  const network = IS_SANDBOX ? "sandbox" : "testnet"
   const registryUrl = process.env.ADDRESS_REGISTRY_URL
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, network)
-  const cs = ContractService.getInstance(storage, undefined, undefined, network, undefined, registryUrl)
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK)
+  const cs = ContractService.getInstance(storage, undefined, undefined, NETWORK, undefined, registryUrl)
   const l1 = await cs.getL1Addresses()
-  console.log(`  L1 addresses loaded from ContractService (${network})`)
+  console.log(`  L1 addresses loaded from ContractService (${NETWORK})`)
 
   const PORTAL_ADDRESS = l1.portal as `0x${string}`
   const L1_TOKEN_ADDRESS = l1.token as `0x${string}`
@@ -353,7 +356,7 @@ async function main() {
   console.log(`  L2 Bridge:  ${L2_BRIDGE_ADDRESS ?? "not set"}`)
   console.log(`  L2 Token:   ${L2_TOKEN_ADDRESS ?? "not set"}`)
   console.log(`  Relayer:    ${relayerAddress}`)
-  console.log(`  Sandbox:    ${IS_SANDBOX}`)
+  console.log(`  Network:    ${NETWORK}`)
   console.log(`  Registry:   ${registryUrl ?? "(default)"}`)
 
   const app = createApp(bridgeService, undefined, undefined, sponsoredFeePaymentMethod)

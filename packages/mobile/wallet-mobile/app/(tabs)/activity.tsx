@@ -27,7 +27,7 @@ import {
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WALLETS } from "../../src/wallet/wallets"
-import { MOCK_ERC20_ADDRESS, TARGET_CHAIN } from "../../src/wallet/config"
+import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
 import { ENS_GATEWAY_URL } from "../../src/config"
 import {
@@ -220,7 +220,7 @@ export default function ActivityTab() {
     const address = walletConnect.depositAddress?.address
     if (!address) return ""
     return buildErc20TransferUriWithoutAmount({
-      token: MOCK_ERC20_ADDRESS,
+      token: getL1TokenAddress(),
       chainId: TARGET_CHAIN.id,
       to: address as Address,
     })

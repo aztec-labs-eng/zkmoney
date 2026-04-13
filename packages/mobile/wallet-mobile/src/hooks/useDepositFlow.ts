@@ -29,7 +29,7 @@ import type { Address } from "viem"
 import { useBottomSheet } from "../contexts/BottomSheetContext"
 import { useWalletConnect } from "../contexts/WalletConnectContext"
 import { WALLETS, type ListedWallet } from "../wallet/wallets"
-import { MOCK_ERC20_ADDRESS, TARGET_CHAIN } from "../wallet/config"
+import { getL1TokenAddress, TARGET_CHAIN } from "../wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { NETWORK } from "../config"
 import {
@@ -305,7 +305,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     const address = walletConnect.depositAddress?.address
     if (!address) return ""
     return buildErc20TransferUriWithoutAmount({
-      token: MOCK_ERC20_ADDRESS,
+      token: getL1TokenAddress(),
       chainId: TARGET_CHAIN.id,
       to: address as Address,
     })

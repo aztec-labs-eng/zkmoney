@@ -158,6 +158,7 @@ export async function createRelayerBackend(
     factoryAddress: config.factoryAddress,
     logScanChunkBlocks: config.logScanChunkBlocks,
     logScanLookbackBlocks: config.logScanLookbackBlocks,
+    feePaymentMethod: sponsoredFeePaymentMethod,
   }
 
   const bridgeService = new BridgeService(bridgeServiceConfig, backend, adminAccount as BaseAccount, relayerAccount as BaseAccount)

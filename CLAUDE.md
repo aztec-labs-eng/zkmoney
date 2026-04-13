@@ -61,6 +61,9 @@ cd packages/backend && pnpm test               # Backend tests (Vitest)
 
 > **NOTE**: Always use `pnpm build` (not raw `tsc` or `npx tsc`) to typecheck and build packages.
 > Each package's build script handles cleanup and uses the correct tsc configuration.
+>
+> **TYPECHECK RULE**: Run `pnpm build` from `packages/backend` if you modified more than 3 files
+> across backend server services. This typechecks the full chain (contracts → l1-bridge → sdk → backend).
 
 ### Backend services
 

@@ -79,7 +79,7 @@ PID_ENS=$!
 PID_FEES=$!
 
 (cd "$BACKEND_DIR/bridge-relayer" && \
-  IS_SANDBOX=false \
+  NETWORK=$NETWORK \
   AZTEC_NODE_URL=$AZTEC_NODE_URL \
   L1_CHAIN_ID=11155111 \
   npx tsx app.ts) &

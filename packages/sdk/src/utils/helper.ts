@@ -6,6 +6,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { TxSendResultMined } from "@aztec/aztec.js/contracts"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
+import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 
 /**
  * Helper method to create an async transaction with immediate hash and delayed completion
@@ -95,10 +96,11 @@ let feeJuiceContract: FeeJuiceContract | undefined
 export const sendEmptyTx = async (
   wallet: ObsidionWallet,
   account: Account,
+  feePaymentMethod?: FeePaymentMethod,
 ): Promise<TxSendResultMined<TxReceipt>> => {
   console.log("sendEmptyTx...")
 
-  const paymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+  const paymentMethod = feePaymentMethod ?? (await getSponsoredFeePaymentMethod(wallet.pxe))
 
   if (!feeJuiceContract) {
     const feeJuiceAddr = (await wallet.node.getNodeInfo()).protocolContractAddresses.feeJuice
@@ -113,10 +115,15 @@ export const sendEmptyTx = async (
   })
 }
 
-export const sendEmptyTxs = async (wallet: ObsidionWallet, account: Account, count: number) => {
+export const sendEmptyTxs = async (
+  wallet: ObsidionWallet,
+  account: Account,
+  count: number,
+  feePaymentMethod?: FeePaymentMethod,
+) => {
   for (let i = 0; i < count; i++) {
     const currentBlock = await wallet.node.getBlockNumber()
-    await sendEmptyTx(wallet, account)
+    await sendEmptyTx(wallet, account, feePaymentMethod)
 
     // Wait for block to increment
     while (true) {

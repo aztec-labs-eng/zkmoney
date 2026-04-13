@@ -30,6 +30,7 @@ import {
   ADDRESS_REGISTRY_URL,
   NODE_URL,
   L1_RPC_URL,
+  RELAYER_URL,
 } from "../src/config"
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
@@ -37,6 +38,7 @@ import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
 import { EnrollmentProgressToast } from "../src/components/ui/EnrollmentProgressToast"
 import { AppKitProvider, AppKitModal, appKit } from "../src/wallet/appkit"
 import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
+import { setL1Addresses } from "../src/wallet/config"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
@@ -50,6 +52,7 @@ const contractServiceOptions = {
   useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
   useLocalArtifactForToken: USE_LOCAL_ARTIFACT_FOR_TOKEN,
   addressRegistryURL: ADDRESS_REGISTRY_URL,
+  onL1AddressesLoaded: setL1Addresses,
 }
 
 function PXEInitializer({ children }: { children: React.ReactNode }) {
@@ -147,7 +150,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       registryUrl={EMAIL_REGISTRY_URL}
       paylinkStorageUrl={PAYLINK_STORAGE_URL}
       useAuthenticator={useAuthenticator}
-      assetOptions={{ initialTokensToLoad: ["USDC"], relayerUrl: process.env.EXPO_PUBLIC_RELAYER_URL || "http://localhost:3457" }}
+      assetOptions={{ initialTokensToLoad: ["USDC"], relayerUrl: RELAYER_URL }}
     >
       <EnrollmentProvider>
         <FeeServiceProvider>
