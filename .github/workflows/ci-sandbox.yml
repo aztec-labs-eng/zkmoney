@@ -134,7 +134,7 @@ jobs:
           sleep 5
 
       - name: Run Email Registry Tests
-        run: cd packages/aztec-contracts && pnpm test -- emailRegistry.test.ts
+        run: cd packages/aztec-contracts && pnpm test -- --allowOnly emailRegistry.test.ts
 
       - name: Run Email Registry Obsidion Account Tests
         run: cd packages/aztec-contracts && pnpm test -- emailRegistryObsidionAccount.test.ts
