@@ -23,7 +23,7 @@
   "bin": "./dest/bin/index.js",
   "scripts": {
     "build": "pnpm run clean && tsc -b",
-    "build:dev": "tsc -b --watch", 
+    "build:dev": "tsc -b --watch",
     "clean": "rm -rf ./dest tsconfig.tsbuildinfo ./src/config/package_info.ts",
     "test": "NODE_NO_WARNINGS=1 node --experimental-vm-modules ../node_modules/.bin/jest --passWithNoTests --maxWorkers=${JEST_MAX_WORKERS:-8}",
     "start": "LOG_LEVEL=${LOG_LEVEL:-debug} && node ./dest/bin/index.js",
@@ -65,11 +65,11 @@
     ],
     "testTimeout": 120000,
     "setupFiles": [
-      "../../foundation/src/jest/setup.mjs"
+      "../node_modules/@aztec/foundation/src/jest/setup.mjs"
     ],
-    "testEnvironment": "../../foundation/src/jest/env.mjs",
+    "testEnvironment": "../node_modules/@aztec/foundation/src/jest/env.mjs",
     "setupFilesAfterEnv": [
-      "../../foundation/src/jest/setupAfterEnv.mjs"
+      "../node_modules/@aztec/foundation/src/jest/setupAfterEnv.mjs"
     ]
   },
   "dependencies": {
@@ -96,6 +96,8 @@
     "@aztec/merkle-tree": "v4.1.0-rc.4",
     "@aztec/noir-test-contracts.js": "v4.1.0-rc.4",
     "@jest/globals": "^30.0.0",
+    "@swc/core": "^1.15.24",
+    "@swc/jest": "^0.2.39",
     "@types/jest": "^30.0.0",
     "@types/lodash.omit": "^4.5.7",
     "@types/lodash.times": "^4.3.9",

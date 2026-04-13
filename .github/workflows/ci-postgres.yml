@@ -43,5 +43,10 @@ jobs:
       - name: Build l1-bridge
         run: cd packages/l1-bridge && forge build && pnpm build
 
+      - name: Start Anvil
+        run: |
+          anvil --host 0.0.0.0 -p 8545 &
+          sleep 3
+
       - name: Run ens-gateway tests
         run: cd packages/backend/ens-gateway && pnpm test
