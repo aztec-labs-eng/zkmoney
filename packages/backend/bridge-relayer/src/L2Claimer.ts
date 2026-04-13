@@ -105,17 +105,6 @@ export class L2Claimer {
     )
     const recipient = new L2Actor(this.config.bridgeAddress, nodeInfo.rollupVersion)
 
-    this.logger.info(`Message hash inputs:`)
-    this.logger.info(`  portalAddress: ${this.config.portalAddress}`)
-    this.logger.info(`  l1ChainId: ${this.config.l1ChainId}`)
-    this.logger.info(`  bridgeAddress: ${this.config.bridgeAddress.toString()}`)
-    this.logger.info(`  rollupVersion: ${nodeInfo.rollupVersion}`)
-    this.logger.info(`  contentHash: ${contentHash}`)
-    this.logger.info(`  recipientHash: ${params.recipientHash}`)
-    this.logger.info(`  amount: ${params.amount}`)
-    this.logger.info(`  CONSTANT_SECRET_HASH: ${CONSTANT_SECRET_HASH}`)
-    this.logger.info(`  messageLeafIndex: ${params.messageLeafIndex}`)
-
     const message = new L1ToL2Message(
       sender,
       recipient,
@@ -183,16 +172,9 @@ export class L2Claimer {
    * (tx submitted but not included within PER_ATTEMPT_TIMEOUT_MS).
    */
   async claimPrivate(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
-    this.logger.info(`Claiming ${params.amount} tokens to private balance`)
-    this.logger.info(`  Recipient: ${params.recipient.toString()}`)
-    this.logger.info(`  Message leaf index: ${params.messageLeafIndex}`)
-
     await this.waitForMessageConsumable(params)
 
-    this.logger.info(`Message ready — preparing claim_private tx...`)
     const bridge = await this.getBridgeContract()
-    this.logger.info(`  Bridge contract: ${bridge.address.toString()}`)
-    this.logger.info(`  Admin account: ${this.adminAccount.getAddress().toString()}`)
 
     // Convert secp256k1-derived values to BN254 field elements using fromBufferReduce
     // (these 256-bit values may exceed the BN254 field modulus)
