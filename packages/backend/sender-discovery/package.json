@@ -3,7 +3,7 @@
   "module": "app.ts",
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "dev": "tsx watch app.ts",
     "start": "tsx app.ts",

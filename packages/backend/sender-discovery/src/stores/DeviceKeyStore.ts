@@ -63,19 +63,6 @@ export class DeviceKeyStore {
   }
 
   /**
-   * Check if a sender has any enrolled (non-revoked) device key.
-   */
-  async hasActiveSender(senderAddress: string): Promise<boolean> {
-    const result = await this.pool.query(
-      `SELECT 1 FROM device_keys
-       WHERE sender_address = $1 AND revoked_at IS NULL
-       LIMIT 1`,
-      [senderAddress],
-    )
-    return result.rows.length > 0
-  }
-
-  /**
    * Check if an App Attest keyId is already enrolled.
    */
   async hasAttestKeyId(keyId: string): Promise<boolean> {

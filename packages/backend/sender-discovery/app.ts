@@ -15,6 +15,7 @@ dotenv.config({ path: "../.env" })
 
 export interface AppConfig {
   appAttestEnabled?: boolean
+  rateLimit?: boolean
 }
 
 export function createApp(config: AppConfig = {}): {
@@ -49,8 +50,9 @@ export function createApp(config: AppConfig = {}): {
   const deviceKeyStore = new DeviceKeyStore(pool)
 
   // Routes
-  app.use("/", createRegisterRouter(appAttestVerifier, deviceKeyStore))
-  app.use("/", createTransfersRouter(deviceKeyStore))
+  const routeOpts = { rateLimit: config.rateLimit }
+  app.use("/", createRegisterRouter(appAttestVerifier, deviceKeyStore, routeOpts))
+  app.use("/", createTransfersRouter(deviceKeyStore, routeOpts))
 
   app.get("/health", (_req, res) => {
     res.json({ status: "ok", service: "sender-discovery" })
@@ -64,7 +66,7 @@ export function createApp(config: AppConfig = {}): {
 const isMainModule = process.argv[1]?.endsWith("app.ts") || process.argv[1]?.endsWith("app.js")
 
 if (isMainModule) {
-  const PORT = process.env.PORT || 5040
+  const PORT = process.env.PORT || 5050
 
   const { app } = createApp()
 

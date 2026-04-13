@@ -14,21 +14,31 @@ import { registerDeviceSchema } from "../validation/schemas.js"
 import type { AppAttestVerifier } from "../services/AppAttestVerifier.js"
 import type { DeviceKeyStore } from "../stores/DeviceKeyStore.js"
 
-const registerRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 10,
-  message: { error: "Too many registration requests" },
-})
+export interface RegisterRouterOptions {
+  rateLimit?: boolean
+}
 
 export function createRegisterRouter(
   appAttestVerifier: AppAttestVerifier,
   deviceKeyStore: DeviceKeyStore,
+  options: RegisterRouterOptions = {},
 ): Router {
   const router = Router()
 
+  const rateLimitMiddleware =
+    options.rateLimit === false
+      ? []
+      : [
+          rateLimit({
+            windowMs: 15 * 60 * 1000,
+            max: 10,
+            message: { error: "Too many registration requests" },
+          }),
+        ]
+
   router.post(
     "/register",
-    registerRateLimit,
+    ...rateLimitMiddleware,
     validateRequest(registerDeviceSchema, "body"),
     async (req: Request, res: Response) => {
       try {

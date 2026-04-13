@@ -14,28 +14,43 @@ import { validateRequest } from "../middleware/validation.js"
 import { postTransferSchema, getTransfersParamsSchema } from "../validation/schemas.js"
 import type { DeviceKeyStore } from "../stores/DeviceKeyStore.js"
 
-const postRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  max: 50,
-  message: { error: "Too many transfer announcements" },
-})
-
-const getRateLimit = rateLimit({
-  windowMs: 1 * 60 * 1000,
-  max: 30,
-  message: { error: "Too many poll requests" },
-})
+export interface TransfersRouterOptions {
+  rateLimit?: boolean
+}
 
 export function createTransfersRouter(
   deviceKeyStore: DeviceKeyStore,
+  options: TransfersRouterOptions = {},
 ): Router {
   const router = Router()
+
+  const postRateLimitMiddleware =
+    options.rateLimit === false
+      ? []
+      : [
+          rateLimit({
+            windowMs: 15 * 60 * 1000,
+            max: 50,
+            message: { error: "Too many transfer announcements" },
+          }),
+        ]
+
+  const getRateLimitMiddleware =
+    options.rateLimit === false
+      ? []
+      : [
+          rateLimit({
+            windowMs: 1 * 60 * 1000,
+            max: 30,
+            message: { error: "Too many poll requests" },
+          }),
+        ]
 
   // ── POST /transfer ─────────────────────────────────────────────────────────
 
   router.post(
     "/transfer",
-    postRateLimit,
+    ...postRateLimitMiddleware,
     validateRequest(postTransferSchema, "body"),
     async (req: Request, res: Response) => {
       try {
@@ -78,16 +93,18 @@ export function createTransfersRouter(
           return
         }
 
-        // 5. Upsert transfer event
+        // 5. Insert transfer event (ignore if already exists)
+        // ON CONFLICT DO NOTHING: the first announcement sets created_at, replays are
+        // silently ignored. This prevents replay attacks from refreshing created_at
+        // and defeating the 30-day TTL cleanup.
         await db
           .insert(transferEvents)
           .values({
             senderAddress,
             recipientHash,
           })
-          .onConflictDoUpdate({
+          .onConflictDoNothing({
             target: [transferEvents.senderAddress, transferEvents.recipientHash],
-            set: { createdAt: new Date() },
           })
 
         res.status(201).json({ ok: true })
@@ -102,7 +119,7 @@ export function createTransfersRouter(
 
   router.get(
     "/transfers/:recipientHash",
-    getRateLimit,
+    ...getRateLimitMiddleware,
     validateRequest(getTransfersParamsSchema, "params"),
     async (req: Request, res: Response) => {
       try {

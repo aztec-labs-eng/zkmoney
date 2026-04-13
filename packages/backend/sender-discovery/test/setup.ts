@@ -6,28 +6,21 @@
  */
 
 import pg from "pg"
-import { drizzle } from "drizzle-orm/node-postgres"
-import { sql } from "drizzle-orm"
 import { readFileSync } from "fs"
 import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
-import * as schema from "../src/db/schema.js"
+import { pool as appPool, closeDatabase as closeAppPool } from "../src/db/index.js"
 
 const { Pool } = pg
 
 const TEST_DATABASE_URL =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5434/sender_discovery"
 
-let testPool: pg.Pool | null = null
-let testDb: ReturnType<typeof drizzle<typeof schema>> | null = null
-
+/**
+ * Run migrations using the app's own pool (same pool the routes use).
+ * This avoids dual-pool issues — there's only one connection pool.
+ */
 export async function setupTestDatabase() {
-  if (!testPool) {
-    testPool = new Pool({ connectionString: TEST_DATABASE_URL, max: 5 })
-    testDb = drizzle(testPool, { schema })
-  }
-
-  // Run migration to ensure tables exist
   const __dirname = dirname(fileURLToPath(import.meta.url))
   const migrationSql = readFileSync(
     resolve(__dirname, "../src/db/migrations/001_create.sql"),
@@ -35,28 +28,20 @@ export async function setupTestDatabase() {
   )
 
   try {
-    await testPool.query(migrationSql)
+    await appPool.query(migrationSql)
   } catch (err: any) {
-    // Tables already exist — that's fine
     if (!err.message?.includes("already exists")) {
       throw err
     }
   }
-
-  return { db: testDb!, pool: testPool }
 }
 
 export async function truncateAll() {
-  if (!testPool) throw new Error("Test database not initialized")
-  await testPool.query("TRUNCATE transfer_events, device_keys RESTART IDENTITY CASCADE")
+  await appPool.query("TRUNCATE transfer_events, device_keys RESTART IDENTITY CASCADE")
 }
 
 export async function teardownTestDatabase() {
-  if (testPool) {
-    await testPool.end()
-    testPool = null
-    testDb = null
-  }
+  await closeAppPool()
 }
 
 export async function isDatabaseAvailable(): Promise<boolean> {

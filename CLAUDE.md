@@ -75,7 +75,7 @@ cd packages/backend/email-registry                  # Email registry service
 cd packages/backend/fees                            # Fee payment service
 cd packages/backend/bridge-relayer                  # L1 deposit sweeper (Bun runtime)
 cd packages/backend/auto-shielder                   # Auto-shielding service (Bun runtime)
-cd packages/backend/sender-discovery && pnpm start  # Sender discovery (localhost:5040)
+cd packages/backend/sender-discovery && pnpm start  # Sender discovery (localhost:5050)
 ```
 
 ### Sandbox
