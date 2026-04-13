@@ -368,6 +368,188 @@ async function createDeployOptions(
 }
 
 // ─────────────────────────────────────────────────────────────
+// Shared Paylink Recompilation Logic
+// ─────────────────────────────────────────────────────────────
+
+interface PaylinkCompileResult {
+  /** Map of camelCase contract name → class ID (e.g. { paylinkEmail: "0x..." }) */
+  classIds: Record<string, string>
+  /** Map of contract dir name → loaded artifact (e.g. { paylink_email: artifact }) */
+  artifacts: Record<string, ContractArtifact>
+}
+
+/**
+ * Patch Noir sources with the given addresses, compile all paylink contracts,
+ * and update class IDs in PaylinkService.ts + email-registry constants.
+ *
+ * This is the shared core used by both `--recompilePaylinks` (offline) and
+ * the normal deploy flow (Steps G + Paylink Direct).
+ *
+ * @param usdcAddress - Token address to patch into paylink_note lib
+ * @param emailRegistryAddr - Email registry address to patch into paylink_email (optional)
+ * @param contractDirs - Which paylink contract dirs to compile (e.g. ["paylink_email", "paylink_direct"])
+ */
+async function patchAndCompilePaylinks(
+  usdcAddress: string | undefined,
+  emailRegistryAddr: string | undefined,
+  contractDirs: string[],
+): Promise<PaylinkCompileResult> {
+  const { readFileSync: readFs, writeFileSync: writeFs } = await import("fs")
+  const { resolve } = await import("path")
+  const { execSync } = await import("child_process")
+  const { loadContractArtifact } = await import("@aztec/stdlib/abi")
+  const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
+  const { fileURLToPath } = await import("url")
+  const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
+
+  // 1. Patch TOKEN_ADDRESS in paylink_note lib (affects all paylink contracts)
+  if (usdcAddress) {
+    const libSrc = resolve(repoRoot, "packages/contracts/contracts/libs/paylink_note/src/lib.nr")
+    let libSource = readFs(libSrc, "utf-8")
+    const tokenPattern =
+      /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/
+    const tokenReplacement = `pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(${usdcAddress});`
+    if (tokenPattern.test(libSource)) {
+      libSource = libSource.replace(tokenPattern, tokenReplacement)
+      writeFs(libSrc, libSource)
+      console.log(`   Patched TOKEN_ADDRESS → ${usdcAddress}`)
+    }
+  }
+
+  // 2. Patch EMAIL_REGISTRY_ADDRESS in paylink_email (if address available)
+  if (emailRegistryAddr) {
+    const emailSrc = resolve(
+      repoRoot,
+      "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
+    )
+    let emailSource = readFs(emailSrc, "utf-8")
+    const emailPattern =
+      /global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/
+    const emailReplacement = `global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(${emailRegistryAddr});`
+    if (emailPattern.test(emailSource)) {
+      emailSource = emailSource.replace(emailPattern, emailReplacement)
+      writeFs(emailSrc, emailSource)
+      console.log(`   Patched EMAIL_REGISTRY_ADDRESS → ${emailRegistryAddr}`)
+    }
+  }
+
+  // 3. Compile contracts and collect class IDs + artifacts
+  const classIds: Record<string, string> = {}
+  const artifacts: Record<string, ContractArtifact> = {}
+
+  for (const contractDir of contractDirs) {
+    console.log(`   Compiling ${contractDir}...`)
+    execSync(`bash ${repoRoot}/scripts/build_contracts.sh -c ${contractDir}`, {
+      cwd: repoRoot,
+      stdio: "inherit",
+    })
+
+    const contractName = contractDir.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
+    const pascalName = contractDir
+      .split("_")
+      .map((s) => s[0].toUpperCase() + s.slice(1))
+      .join("")
+    const artifactJsonPath = resolve(
+      repoRoot,
+      `packages/contracts/src/artifacts/target/${contractDir}/${contractDir}-${pascalName}.json`,
+    )
+
+    const artifact = loadContractArtifact(JSON.parse(readFs(artifactJsonPath, "utf-8")))
+    const contractClass = await getContractClassFromArtifact(artifact)
+    const classId = contractClass.id.toString()
+    classIds[contractName] = classId
+    artifacts[contractDir] = artifact
+    console.log(`   ${contractDir} class ID: ${classId}`)
+  }
+
+  // 4. Update EXPECTED_PAYLINK_CLASS_IDS in PaylinkService.ts
+  const paylinkServicePath = resolve(repoRoot, "packages/sdk/src/services/PaylinkService.ts")
+  let paylinkSource = readFs(paylinkServicePath, "utf-8")
+
+  for (const [contractName, classId] of Object.entries(classIds)) {
+    const pattern = new RegExp(`${contractName}: "[0-9a-fA-Fx]*"`)
+    if (pattern.test(paylinkSource)) {
+      paylinkSource = paylinkSource.replace(pattern, `${contractName}: "${classId}"`)
+      console.log(`   Updated PaylinkService ${contractName} → ${classId}`)
+    }
+  }
+  writeFs(paylinkServicePath, paylinkSource)
+
+  // 5. Update EXPECTED_ESCROW_CLASS_ID in email-registry constants (paylinkEmail class ID)
+  if (classIds.paylinkEmail) {
+    const emailRegistryConstantsPath = resolve(
+      repoRoot,
+      "packages/backend/email-registry/src/utils/constants.ts",
+    )
+    let emailConstants = readFs(emailRegistryConstantsPath, "utf-8")
+    const escrowPattern = /EXPECTED_ESCROW_CLASS_ID\s*=\s*\n?\s*"0x[0-9a-fA-F]+"/
+    if (escrowPattern.test(emailConstants)) {
+      emailConstants = emailConstants.replace(
+        escrowPattern,
+        `EXPECTED_ESCROW_CLASS_ID =\n  "${classIds.paylinkEmail}"`,
+      )
+      writeFs(emailRegistryConstantsPath, emailConstants)
+      console.log(`   Updated email-registry EXPECTED_ESCROW_CLASS_ID → ${classIds.paylinkEmail}`)
+    }
+  }
+
+  return { classIds, artifacts }
+}
+
+/**
+ * Recompile all paylink contracts offline using addresses from the registry.
+ * No wallet, PXE, or on-chain transactions needed.
+ */
+async function recompilePaylinksOffline(options: DeployOptions): Promise<DeploymentSummary> {
+  const { network, version } = options
+  const registryPath = options.registryPath ?? DEFAULT_REGISTRY_PATH
+
+  console.log(`\n🔄 Recompiling paylink contracts for ${network}...`)
+
+  // Read addresses from registry
+  if (!existsSync(registryPath)) {
+    throw new Error(`Registry file not found at ${registryPath}`)
+  }
+  const registry = JSON.parse(
+    readFileSync(registryPath, "utf8"),
+  ) as ContractInfoByVersion
+  const versionData = registry[version]
+  if (!versionData) {
+    throw new Error(`No data for version ${version} in registry`)
+  }
+
+  const usdcAddress = (versionData.USDC as any)?.address?.[network]
+  const emailRegistryAddr = (versionData.emailRegistry as any)?.address?.[network]
+
+  if (!usdcAddress) {
+    throw new Error(`No USDC address found in registry for ${network}/${version}`)
+  }
+  console.log(`   USDC address: ${usdcAddress}`)
+  if (emailRegistryAddr) {
+    console.log(`   Email registry address: ${emailRegistryAddr}`)
+  }
+
+  const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
+  const { classIds } = await patchAndCompilePaylinks(usdcAddress, emailRegistryAddr, allPaylinks)
+
+  console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
+  console.log(`   Classes are assumed to already be registered on-chain.`)
+
+  return {
+    network,
+    version,
+    adminAccount: "",
+    results: Object.entries(classIds).map(([name, classId]) => ({
+      contractName: name as DeployableContract,
+      address: classId,
+      artifactHash: "",
+      skipped: false,
+    })),
+    errors: [],
+  }
+}
+
+// ─────────────────────────────────────────────────────────────
 // Main Deployment Function
 // ─────────────────────────────────────────────────────────────
 
@@ -391,6 +573,11 @@ async function createDeployOptions(
  * })
  */
 export async function deployContracts(options: DeployOptions): Promise<DeploymentSummary> {
+  // Early return: recompile paylinks offline (no wallet/PXE/on-chain)
+  if (options.recompilePaylinks) {
+    return recompilePaylinksOffline(options)
+  }
+
   const { network, version } = options
 
   // Get network-specific defaults
@@ -1400,224 +1587,59 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   }
 
   // ─────────────────────────────────────────────────────────────
-  // G. Paylink Email: patch, compile, register class, update IDs
+  // G. Paylink contracts: patch, compile, register class, update IDs
   // ─────────────────────────────────────────────────────────────
 
   const usdcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
   const shouldBuildPaylink = emailRegistryAddress || usdcAddress
-  // Track whether TOKEN_ADDRESS was patched — shared between paylinkEmail and paylinkDirect
-  let tokenAddressPatched = false
 
   if (shouldBuildPaylink) {
-    console.log("\n📦 Step G: Paylink Email deployment...")
+    console.log("\n📦 Step G: Paylink deployment (patch + compile + register)...")
     try {
-      const { readFileSync, writeFileSync } = await import("fs")
-      const { resolve } = await import("path")
-      const { execSync } = await import("child_process")
-      const { loadContractArtifact } = await import("@aztec/stdlib/abi")
-      const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
       const { publishContractClass } = await import("@aztec/aztec.js/deployment")
+      const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
 
-      const { fileURLToPath } = await import("url")
-      const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
+      const contractDirs = ["paylink_email", "paylink_direct"]
+      const { classIds, artifacts } = await patchAndCompilePaylinks(
+        usdcAddress?.toString(),
+        emailRegistryAddress?.toString(),
+        contractDirs,
+      )
 
-      let patched = false
+      // Register classes on-chain (skip if already registered)
+      for (const contractDir of contractDirs) {
+        const contractName = contractDir.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
+        const classId = classIds[contractName]
+        const artifact = artifacts[contractDir]
+        if (!classId || !artifact) continue
 
-      // 1. Patch EMAIL_REGISTRY_ADDRESS
-      if (emailRegistryAddress) {
-        const contractSrc = resolve(
-          repoRoot,
-          "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
-        )
-        let source = readFileSync(contractSrc, "utf-8")
-        const addrStr = emailRegistryAddress.toString()
-        const pattern =
-          /global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/
-        const replacement = `global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(${addrStr});`
-        if (pattern.test(source)) {
-          source = source.replace(pattern, replacement)
-          writeFileSync(contractSrc, source)
-          console.log(`   Patched EMAIL_REGISTRY_ADDRESS → ${addrStr}`)
-          patched = true
-        }
-      }
-
-      // 2. Patch TOKEN_ADDRESS
-      if (usdcAddress) {
-        const libSrc = resolve(
-          repoRoot,
-          "packages/contracts/contracts/libs/paylink_note/src/lib.nr",
-        )
-        let source = readFileSync(libSrc, "utf-8")
-        const addrStr = usdcAddress.toString()
-        const pattern =
-          /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/
-        const replacement = `pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(${addrStr});`
-        if (pattern.test(source)) {
-          source = source.replace(pattern, replacement)
-          writeFileSync(libSrc, source)
-          console.log(`   Patched TOKEN_ADDRESS → ${addrStr}`)
-          patched = true
-          tokenAddressPatched = true
-        }
-      }
-
-      if (!patched) {
-        console.log("   Addresses unchanged, skipping recompilation")
-      } else {
-        // 3. Compile
-        console.log("   Compiling paylink_email...")
-        execSync(`bash ${repoRoot}/scripts/build_contracts.sh -c paylink_email`, {
-          cwd: repoRoot,
-          stdio: "inherit",
-        })
-
-        // Get the new class ID
-        const artifactJsonPath = resolve(
-          repoRoot,
-          "packages/contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
-        )
-        const artifact = loadContractArtifact(JSON.parse(readFileSync(artifactJsonPath, "utf-8")))
         const contractClass = await getContractClassFromArtifact(artifact)
-        const classId = contractClass.id.toString()
-        console.log(`   New class ID: ${classId}`)
-
-        // 4. Register the contract class on-chain (skip if already registered)
-        const emailClassMetadata = await wallet.node.getContractClass(contractClass.id)
-        console.log("emailClassMetadata: ", emailClassMetadata)
-        if (emailClassMetadata) {
-          console.log(`   Class ${classId} already registered on-chain, skipping`)
+        const classMetadata = await wallet.node.getContractClass(contractClass.id)
+        if (classMetadata) {
+          console.log(`   Class ${classId} (${contractName}) already registered on-chain, skipping`)
         } else {
-          console.log("   Registering paylinkEmail class on-chain...")
+          console.log(`   Registering ${contractName} class on-chain...`)
           const publishInteraction = await publishContractClass(wallet, artifact)
           const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
           await publishInteraction.send(sendOptions)
-          console.log(`   ✅ paylinkEmail class registered on-chain`)
-        }
-
-        // 5. Update EXPECTED_PAYLINK_CLASS_IDS in PaylinkService
-        const paylinkServicePath = resolve(repoRoot, "packages/sdk/src/services/PaylinkService.ts")
-        let paylinkSource = readFileSync(paylinkServicePath, "utf-8")
-        const classIdPattern = /paylinkEmail: "0x[0-9a-fA-F]+"/
-        if (classIdPattern.test(paylinkSource)) {
-          paylinkSource = paylinkSource.replace(classIdPattern, `paylinkEmail: "${classId}"`)
-          writeFileSync(paylinkServicePath, paylinkSource)
-          console.log(
-            `   Updated PaylinkService.EXPECTED_PAYLINK_CLASS_IDS.paylinkEmail → ${classId}`,
-          )
-        }
-
-        // 6. Update EXPECTED_ESCROW_CLASS_ID in email-registry constants
-        const emailRegistryConstantsPath = resolve(
-          repoRoot,
-          "packages/backend/email-registry/src/utils/constants.ts",
-        )
-        let emailConstants = readFileSync(emailRegistryConstantsPath, "utf-8")
-        const escrowPattern = /EXPECTED_ESCROW_CLASS_ID\s*=\s*\n?\s*"0x[0-9a-fA-F]+"/
-        if (escrowPattern.test(emailConstants)) {
-          emailConstants = emailConstants.replace(
-            escrowPattern,
-            `EXPECTED_ESCROW_CLASS_ID =\n  "${classId}"`,
-          )
-          writeFileSync(emailRegistryConstantsPath, emailConstants)
-          console.log(`   Updated email-registry EXPECTED_ESCROW_CLASS_ID → ${classId}`)
+          console.log(`   ✅ ${contractName} class registered on-chain`)
         }
 
         results.push({
-          contractName: "paylinkEmail" as DeployableContract,
+          contractName: contractName as DeployableContract,
           address: classId,
           artifactHash: "",
           skipped: false,
         })
-        console.log("   ✅ Paylink Email deployment complete")
       }
+
+      console.log("   ✅ Paylink deployment complete")
     } catch (error) {
       console.warn(
-        `   ⚠️  Paylink Email deployment failed: ${error instanceof Error ? error.message : error}`,
-      )
-      console.warn(
-        "   You may need to manually run: bash scripts/build_contracts.sh -c paylink_email",
+        `   ⚠️  Paylink deployment failed: ${error instanceof Error ? error.message : error}`,
       )
     }
   }
-
-  // ─────────────────────────────────────────────────────────────
-  // Paylink Direct (no-validation paylink)
-  // Only depends on TOKEN_ADDRESS (usdcAddress), not emailRegistry
-  // ─────────────────────────────────────────────────────────────
-
-  if (tokenAddressPatched) {
-    console.log("\n📋 Step: Paylink Direct")
-    try {
-      const { readFileSync, writeFileSync } = await import("fs")
-      const { resolve } = await import("path")
-      const { execSync } = await import("child_process")
-      const { loadContractArtifact } = await import("@aztec/stdlib/abi")
-      const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
-      const { publishContractClass } = await import("@aztec/aztec.js/deployment")
-
-      const { fileURLToPath } = await import("url")
-      const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
-
-      {
-        console.log("   Compiling paylink_direct...")
-        execSync(`bash ${repoRoot}/scripts/build_contracts.sh -c paylink_direct`, {
-          cwd: repoRoot,
-          stdio: "inherit",
-        })
-
-        const artifactJsonPath = resolve(
-          repoRoot,
-          "packages/contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
-        )
-        const artifact = loadContractArtifact(JSON.parse(readFileSync(artifactJsonPath, "utf-8")))
-        const contractClass = await getContractClassFromArtifact(artifact)
-        const classId = contractClass.id.toString()
-        console.log(`   New class ID: ${classId}`)
-
-        // Register the contract class on-chain (skip if already registered)
-        const directClassMetadata = await wallet.node.getContractClass(contractClass.id)
-        if (directClassMetadata) {
-          console.log(`   Class ${classId} already registered on-chain, skipping`)
-        } else {
-          console.log("   Registering paylinkDirect class on-chain...")
-          const publishInteraction = await publishContractClass(wallet, artifact)
-          const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-          await publishInteraction.send(sendOptions)
-          console.log(`   ✅ paylinkDirect class registered on-chain`)
-        }
-
-        // Update EXPECTED_PAYLINK_CLASS_IDS in PaylinkService
-        const paylinkServicePath = resolve(repoRoot, "packages/sdk/src/services/PaylinkService.ts")
-        let paylinkSource = readFileSync(paylinkServicePath, "utf-8")
-        const classIdPattern = /paylinkDirect: "[0-9a-fA-Fx]*"/
-        if (classIdPattern.test(paylinkSource)) {
-          paylinkSource = paylinkSource.replace(classIdPattern, `paylinkDirect: "${classId}"`)
-          writeFileSync(paylinkServicePath, paylinkSource)
-          console.log(
-            `   Updated PaylinkService.EXPECTED_PAYLINK_CLASS_IDS.paylinkDirect → ${classId}`,
-          )
-        }
-
-        results.push({
-          contractName: "paylinkDirect" as DeployableContract,
-          address: classId,
-          artifactHash: "",
-          skipped: false,
-        })
-        console.log("   ✅ Paylink Direct deployment complete")
-      }
-    } catch (error) {
-      console.warn(
-        `   ⚠️  Paylink Direct deployment failed: ${
-          error instanceof Error ? error.message : error
-        }`,
-      )
-      console.warn(
-        "   You may need to manually run: bash scripts/build_contracts.sh -c paylink_direct",
-      )
-    }
-  } // end if (tokenAddressPatched)
 
   // ─────────────────────────────────────────────────────────────
   // Summary
