@@ -120,6 +120,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build PXE
+        run: cd packages/pxe && pnpm build
+
       - name: Build SDK
         run: cd packages/aztec-contracts && pnpm build
 
@@ -234,6 +237,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build PXE
+        run: cd packages/pxe && pnpm build
+
       - name: Build SDK
         run: cd packages/aztec-contracts && pnpm build
 
@@ -314,6 +320,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build PXE
+        run: cd packages/pxe && pnpm build
 
       - name: Build SDK
         run: cd packages/aztec-contracts && pnpm build
