@@ -11,8 +11,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: recursive
+
+      - name: Init l1-bridge submodules
+        run: git submodule update --init --recursive packages/l1-bridge/lib
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
