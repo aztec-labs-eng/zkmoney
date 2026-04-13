@@ -39,7 +39,6 @@ import { bigIntToBytes32 } from "../../../../l1-bridge/src/utils.js"
 import { createApp } from "../../app.js"
 import type { GatewayConfig } from "../../src/utils/config.js"
 import { signRegistration } from "../../src/utils/register.js"
-import StealthAddressStore from "../../src/stores/StealthAddressStore.js"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -132,9 +131,6 @@ async function main() {
     chain: foundry,
     transport: http(L1_RPC_URL),
   })
-
-  // Clear stealth store from previous runs
-  StealthAddressStore.clearAll()
 
   // ── Phase 1: Deploy ENS Registry ────────────────────────────────────────────
 

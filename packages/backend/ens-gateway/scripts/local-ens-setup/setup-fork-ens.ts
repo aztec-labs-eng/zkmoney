@@ -49,7 +49,6 @@ import { bigIntToBytes32 } from "../../../../l1-bridge/src/utils.js"
 import { createApp } from "../../app.js"
 import type { GatewayConfig } from "../../src/utils/config.js"
 import { signRegistration } from "../../src/utils/register.js"
-import StealthAddressStore from "../../src/stores/StealthAddressStore.js"
 import assert from "assert"
 
 const __filename = fileURLToPath(import.meta.url)
@@ -153,9 +152,6 @@ async function main() {
     chain: mainnet,
     transport: http(L1_RPC_URL),
   })
-
-  // Clear stealth store from previous runs
-  StealthAddressStore.clearAll()
 
   // ── Phase 1: Discover ENS Name Ownership ──────────────────────────────────
 

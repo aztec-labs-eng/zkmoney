@@ -12,7 +12,8 @@ import { randomUUID } from "crypto"
 import { validateRequest } from "../validation/middleware.js"
 import { withdrawRequestSchema } from "../validation/schemas.js"
 import { JobQueue, type Job, type WithdrawJobParams } from "../JobQueue.js"
-import { BridgeService } from "../BridgeService.js"
+import type { BridgeService } from "../BridgeService.js"
+import { createWithdrawWorker } from "../jobWorkers.js"
 import type { IRelayerStore } from "../db/IRelayerStore.js"
 import { jobResponse, sendError } from "../utils.js"
 
@@ -51,20 +52,7 @@ export function createWithdrawRouter({ store, bridgeService, withdrawQueue }: Wi
     await store.addJob(job)
     withdrawQueue.addJob(job)
 
-    withdrawQueue.enqueue(jobId, async () => {
-      const txHash = await bridgeService.withdrawFromL1({
-        blockNumber,
-        amount: BigInt(amount),
-        recipient,
-        l2TxHash,
-      })
-
-      return {
-        recipient,
-        amount,
-        txHash,
-      }
-    })
+    withdrawQueue.enqueue(jobId, createWithdrawWorker(withdrawParams, bridgeService))
 
     res.json({ jobId, status: "pending" })
   })

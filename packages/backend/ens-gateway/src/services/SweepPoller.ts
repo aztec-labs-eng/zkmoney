@@ -15,7 +15,7 @@ import {
 } from "viem"
 import { foundry } from "viem/chains"
 
-import StealthAddressStore from "../stores/StealthAddressStore.js"
+import type { IStealthAddressStore, StealthAddressRecord } from "../stores/IStealthAddressStore.js"
 import type { GatewayConfig } from "../utils/config.js"
 
 export class SweepPoller {
@@ -25,9 +25,11 @@ export class SweepPoller {
   private isReconciling = false
   private publicClient: PublicClient
   private config: GatewayConfig
+  private store: IStealthAddressStore
 
-  constructor(config: GatewayConfig) {
+  constructor(config: GatewayConfig, store: IStealthAddressStore) {
     this.config = config
+    this.store = store
     this.publicClient = createPublicClient({
       chain: foundry,
       transport: http(config.l1RpcUrl),
@@ -70,7 +72,7 @@ export class SweepPoller {
     this.isRunning = true
 
     try {
-      const pending = StealthAddressStore.getPendingAddresses()
+      const pending = await this.store.getPendingAddresses()
       if (pending.length === 0) return
 
       for (const record of pending) {
@@ -104,7 +106,7 @@ export class SweepPoller {
    * queue is in-memory only, so a relayer restart silently drops every
    * historical jobId. This loop is what unsticks deposits in that case.
    *
-   * Resets a record back to pending (via StealthAddressStore.resetForRetry)
+   * Resets a record back to pending (via store.resetForRetry)
    * when EITHER:
    *   - The relayer returns 404 for our stored jobId (provably lost), OR
    *   - The record has been in sweeping for longer than sweepStaleAfterMs
@@ -127,7 +129,7 @@ export class SweepPoller {
     this.isReconciling = true
 
     try {
-      const sweeping = StealthAddressStore.getSweepingAddresses()
+      const sweeping = await this.store.getSweepingAddresses()
       if (sweeping.length === 0) return
 
       for (const record of sweeping) {
@@ -159,7 +161,7 @@ export class SweepPoller {
               // through to the stale check and incorrectly retries a
               // successfully-completed deposit (the bug we just hit:
               // 0x720E4B21... was reset 10min after a successful sweep+claim).
-              StealthAddressStore.updateStatus(record.depositAddress, "swept")
+              await this.store.updateStatus(record.depositAddress, "swept")
               console.log(
                 `[SweepPoller] ${record.depositAddress} marked swept (job ${record.sweepJobId} done)`,
               )
@@ -174,9 +176,9 @@ export class SweepPoller {
                   record.depositAddress
                 } failed on relayer: ${body?.error ?? "(no message)"} — resetting for retry`,
               )
-              const result = StealthAddressStore.resetForRetry(record.depositAddress)
+              const result = await this.store.resetForRetry(record.depositAddress)
               if (result === "retried") {
-                const refreshed = StealthAddressStore.getAddress(record.depositAddress)
+                const refreshed = await this.store.getAddress(record.depositAddress)
                 if (refreshed) {
                   try {
                     await this.triggerSweep(refreshed)
@@ -208,14 +210,14 @@ export class SweepPoller {
         const reason = lost ? `relayer 404 (job ${record.sweepJobId})` : `stale after ${ageMs}ms`
         console.warn(`[SweepPoller] Resetting ${record.depositAddress} — ${reason}`)
 
-        const result = StealthAddressStore.resetForRetry(record.depositAddress)
+        const result = await this.store.resetForRetry(record.depositAddress)
         if (result !== "retried") continue
 
         // The reset cleared sweepJobId and bumped status back to pending.
         // Re-load the record and dispatch a new sweep immediately so we
         // don't depend on tick()'s balance check (which won't see funds
         // anymore if the prior attempt actually completed on-chain).
-        const refreshed = StealthAddressStore.getAddress(record.depositAddress)
+        const refreshed = await this.store.getAddress(record.depositAddress)
         if (!refreshed) continue
         try {
           await this.triggerSweep(refreshed)
@@ -255,7 +257,7 @@ export class SweepPoller {
    * are gone and we can't recover the sender's address from a state read.
    */
   private async captureFundingDetails(depositAddress: `0x${string}`): Promise<void> {
-    const existing = StealthAddressStore.getAddress(depositAddress)
+    const existing = await this.store.getAddress(depositAddress)
     if (existing?.fundingTxHash) return // already captured on a prior tick
 
     // Walk backward from the latest block in 10-block chunks. Alchemy's free
@@ -304,7 +306,7 @@ export class SweepPoller {
             return
           }
 
-          StealthAddressStore.setFundingDetails(depositAddress, {
+          await this.store.setFundingDetails(depositAddress, {
             fundingTxHash: latest.transactionHash,
             fundingFromAddress: from,
             fundingAmount: value.toString(),
@@ -334,13 +336,9 @@ export class SweepPoller {
     }
   }
 
-  private async triggerSweep(
-    record: (typeof StealthAddressStore)["prototype"] extends never
-      ? never
-      : ReturnType<typeof StealthAddressStore.getPendingAddresses>[number],
-  ): Promise<void> {
+  private async triggerSweep(record: StealthAddressRecord): Promise<void> {
     try {
-      StealthAddressStore.updateStatus(record.depositAddress, "sweeping")
+      await this.store.updateStatus(record.depositAddress, "sweeping")
 
       const response = await fetch(`${this.config.relayerUrl}/sweep`, {
         method: "POST",
@@ -365,14 +363,14 @@ export class SweepPoller {
       }
 
       const result = (await response.json()) as { jobId: string }
-      StealthAddressStore.updateStatus(record.depositAddress, "sweeping", result.jobId)
+      await this.store.updateStatus(record.depositAddress, "sweeping", result.jobId)
       console.log(
         `[SweepPoller] Sweep triggered for ${record.depositAddress}, jobId: ${result.jobId}`,
       )
     } catch (err) {
       console.error(`[SweepPoller] Failed to trigger sweep for ${record.depositAddress}:`, err)
       // Revert to pending so we retry on next tick
-      StealthAddressStore.updateStatus(record.depositAddress, "pending")
+      await this.store.updateStatus(record.depositAddress, "pending")
     }
   }
 }

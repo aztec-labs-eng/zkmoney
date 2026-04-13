@@ -23,6 +23,7 @@ import type { SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CLAIM_TIMEOUT_MS } from "./constants.js"
 import { withTimeout } from "./utils.js"
 import { classifyClaimError, MessageAlreadyNullifiedError } from "./errors.js"
+import type { JobPhase } from "./JobQueue.js"
 
 /**
  * Configuration for BridgeService
@@ -282,10 +283,7 @@ export class BridgeService extends ServiceContractBase {
     recipient: AztecAddress,
     claimParams: Omit<ClaimParams, "amount" | "messageLeafIndex" | "recipientHash">,
     feePaymentMethod?: FeePaymentMethod,
-    onPhase?: (
-      phase: "sweeping" | "claiming",
-      partialResult?: { sweepTxHash?: string },
-    ) => void | Promise<void>,
+    onPhase?: (phase: JobPhase, partialResult?: { sweepTxHash?: Hex }) => void | Promise<void>,
   ): Promise<BridgeResult> {
     this.serviceLogger.info(`Processing stealth deposit for ${recipient.toString()}`)
 

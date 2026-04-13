@@ -17,7 +17,8 @@ export type JobStatus = "pending" | "running" | "done" | "failed"
  * - "sweeping": L1 CREATE2 deploy + portal deposit in flight
  * - "claiming": L1 done, waiting for L1→L2 message + L2 claim_private
  */
-export type JobPhase = "sweeping" | "claiming"
+// TODO: add the callbacks into the phases throughout the job
+export type JobPhase = "sweeping" | "claiming" | "mining"
 
 /**
  * Typed parameters for a stealth CREATE2 sweep+claim job.
@@ -89,7 +90,9 @@ export class JobQueue {
     this.queue.push(id)
 
     // Kick off fn once a worker slot is free
-    void this.runWhenReady(id, fn)
+    void this.runWhenReady(id, fn).catch((err) =>
+      this.logger.error("Unexpected worker error for job " + id, err),
+    )
   }
 
   private async runWhenReady(id: string, fn: () => Promise<unknown>): Promise<void> {

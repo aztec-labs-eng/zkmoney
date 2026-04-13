@@ -29,6 +29,7 @@ import { createDepositStatusRouter } from "./src/routes/depositStatus.js"
 import { createDepositAddressRouter } from "./src/routes/depositAddress.js"
 import { PgUserStore } from "./src/stores/PgUserStore.js"
 import type { IUserStore } from "./src/stores/IUserStore.js"
+import { PgStealthAddressStore } from "./src/stores/PgStealthAddressStore.js"
 import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
 import { PgAppAttestStore } from "./src/stores/PgAppAttestStore.js"
 import { createRegisterTagRouter } from "./src/routes/registerTag.js"
@@ -72,6 +73,7 @@ export function createApp(config: GatewayConfig): {
   // Initialize user store + app attest
   const pool = createPool()
   const userStore: IUserStore = new PgUserStore(pool)
+  const stealthStore = new PgStealthAddressStore(pool)
   const appAttestStore = new PgAppAttestStore(pool)
   const appAttestVerifier = new AppAttestVerifier(config.IS_TEST_MODE, appAttestStore, {
     rootCaPem: config.APP_ATTEST_ROOT_CA_PEM,
@@ -102,9 +104,9 @@ export function createApp(config: GatewayConfig): {
   let sweepPoller: SweepPoller | null = null
 
   if (!config.TAG_RESOLVER_ONLY) {
-    stealthService = new StealthAddressService(config)
+    stealthService = new StealthAddressService(config, stealthStore)
     signingService = new SigningService(config)
-    sweepPoller = new SweepPoller(config)
+    sweepPoller = new SweepPoller(config, stealthStore)
 
     // CCIP-Read resolution endpoint
     app.use("/ccip", createResolveRouter(stealthService, signingService, config, userStore))
@@ -115,7 +117,7 @@ export function createApp(config: GatewayConfig): {
       createDepositAddressRouter(userStore, stealthService, config.rollupId),
     )
 
-    app.use("/deposit-status", createDepositStatusRouter(config))
+    app.use("/deposit-status", createDepositStatusRouter(config, stealthStore))
 
     sweepPoller.start()
   }

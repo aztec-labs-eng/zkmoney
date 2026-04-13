@@ -1,12 +1,12 @@
 import { Router, type Request, type Response } from "express"
 import { randomUUID } from "crypto"
-import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { validateRequest } from "../validation/middleware.js"
 import { sweepRequestSchema } from "../validation/schemas.js"
 import { JobQueue, type Job, type SweepJobParams } from "../JobQueue.js"
 import type { BridgeService } from "../BridgeService.js"
 import type { IRelayerStore } from "../db/IRelayerStore.js"
 import { jobResponse, sendError } from "../utils.js"
+import { createSweepWorker } from "../jobWorkers.js"
 
 export interface SweepRouterDeps {
   store: IRelayerStore
@@ -54,49 +54,10 @@ export function createSweepRouter(deps: SweepRouterDeps): Router {
     await store.addJob(job)
     sweepQueue.addJob(job)
 
-    sweepQueue.enqueue(jobId, async () => {
-      const recipientAddress = AztecAddress.fromString(recipient)
-
-      await bridgeService.registerBridgeContracts()
-
-      const result = await bridgeService.processDeposit(
-        salt,
-        recipientHash,
-        refundAddress,
-        recipientAddress,
-        {
-          recipient: recipientAddress,
-          sharedSecret: sharedSecret,
-          stealthTag: stealthTag,
-          nonce: BigInt(nonce),
-        },
-        feePaymentMethod,
-        async (phase, partialResult) => {
-          const current = sweepQueue.getJob(jobId)
-          if (current) {
-            current.phase = phase
-            current.updatedAt = Date.now()
-            if (partialResult) {
-              current.result = { ...(current.result as object), ...partialResult }
-            }
-            await store.updateJob(jobId, { phase, result: current.result })
-          }
-        },
-      )
-
-      return {
-        sweepTxHash: result.sweep.txHash,
-        // claimReceipt is undefined when the L1→L2 message was already
-        // nullified by a prior run. The job is still success — the gateway
-        // marks the record swept based on status === "done".
-        claimTxHash: result.claimReceipt
-          ? result.claimReceipt.txHash.toString()
-          : "(already-nullified)",
-        claimAlreadyNullified: result.claimAlreadyNullified ?? false,
-        amount: result.amount.toString(),
-        depositAddress: result.sweep.depositAddress,
-      }
-    })
+    sweepQueue.enqueue(
+      jobId,
+      createSweepWorker(jobId, sweepParams, bridgeService, store, sweepQueue, feePaymentMethod),
+    )
 
     res.json({ jobId, status: "pending" })
   })

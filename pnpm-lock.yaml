@@ -265,6 +265,9 @@ importers:
       '@aztec/foundation':
         specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4
+      '@aztec/l1-artifacts':
+        specifier: v4.1.0-rc.4
+        version: 4.1.0-rc.4
       '@aztec/noir-contracts.js':
         specifier: v4.1.0-rc.4
         version: 4.1.0-rc.4(@types/pg@8.20.0)(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)
@@ -304,6 +307,9 @@ importers:
       oauth-1.0a:
         specifier: ^2.2.6
         version: 2.2.6
+      pg:
+        specifier: ^8.13.1
+        version: 8.20.0
       tsx:
         specifier: ^4.19.3
         version: 4.21.0
@@ -312,7 +318,10 @@ importers:
         version: 5.7.3
       viem:
         specifier: npm:@aztec/viem@2.38.2
-        version: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@4.3.6)'
+        version: '@aztec/viem@2.38.2(bufferutil@4.1.0)(typescript@5.7.3)(utf-8-validate@6.0.6)(zod@3.25.76)'
+      zod:
+        specifier: ^3.23.8
+        version: 3.25.76
     devDependencies:
       '@types/cors':
         specifier: ^2.8.17
@@ -326,6 +335,15 @@ importers:
       '@types/node':
         specifier: ^22.10.5
         version: 22.19.13
+      '@types/pg':
+        specifier: ^8.11.11
+        version: 8.20.0
+      '@types/supertest':
+        specifier: ^6.0.3
+        version: 6.0.3
+      supertest:
+        specifier: ^7.1.4
+        version: 7.2.2
       vitest:
         specifier: ^2.1.9
         version: 2.1.9(@types/node@22.19.13)(jsdom@25.0.1(bufferutil@4.1.0)(utf-8-validate@6.0.6))

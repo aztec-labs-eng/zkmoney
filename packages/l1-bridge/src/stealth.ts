@@ -22,7 +22,7 @@ import {
 } from "./hash.js"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { bytesToBigInt } from "viem"
+import { Address, bytesToBigInt, getAddress, Hex } from "viem"
 import { bigIntToBytes32 } from "./utils.js"
 
 /**
@@ -43,7 +43,7 @@ export interface RefundBaseKeys {
   /** Base private key (secp256k1 scalar) — user-side only, never shared */
   refundBasePrivateKey: bigint
   /** Base public key (compressed, 33 bytes hex) — shared with gateway at registration */
-  refundBasePublicKey: `0x${string}`
+  refundBasePublicKey: Hex
 }
 
 /**
@@ -53,11 +53,11 @@ export interface StealthKeys {
   /** Spending private key (secp256k1 scalar) */
   spendingPrivateKey: bigint
   /** Spending public key (compressed, 33 bytes hex) */
-  spendingPublicKey: `0x${string}`
+  spendingPublicKey: Hex
   /** Viewing private key (secp256k1 scalar) — reserved for future scanning optimization */
   viewingPrivateKey: bigint
   /** Viewing public key (compressed, 33 bytes hex) */
-  viewingPublicKey: `0x${string}`
+  viewingPublicKey: Hex
 }
 
 /**
@@ -65,10 +65,10 @@ export interface StealthKeys {
  */
 export interface ScannedStealthDeposit {
   nonce: bigint
-  ephemeralPublicKey: `0x${string}`
+  ephemeralPublicKey: Hex
   sharedSecret: bigint
-  stealthTag: `0x${string}`
-  recipientHash: `0x${string}`
+  stealthTag: Hex
+  recipientHash: Hex
 }
 
 /**
@@ -78,13 +78,13 @@ export interface StealthDepositParams {
   /** Ephemeral private key (needed by sender to prove ownership, not shared) */
   ephemeralPrivateKey: bigint
   /** Ephemeral public key (shared publicly for recipient scanning) */
-  ephemeralPublicKey: `0x${string}`
+  ephemeralPublicKey: Hex
   /** ECDH shared secret */
   sharedSecret: bigint
   /** Stealth tag — sha256ToField(sharedSecret || recipient) */
-  stealthTag: `0x${string}`
+  stealthTag: Hex
   /** Recipient hash using stealth tag */
-  recipientHash: `0x${string}`
+  recipientHash: Hex
 }
 
 /**
@@ -97,7 +97,7 @@ export interface StealthDepositParams {
  * @param secretKey The Aztec secret key (as hex string or bigint)
  * @returns Stealth spending and viewing keypairs
  */
-export function deriveStealthKeys(secretKey: bigint | `0x${string}`): StealthKeys {
+export function deriveStealthKeys(secretKey: bigint | Hex): StealthKeys {
   const secretBytes =
     typeof secretKey === "bigint"
       ? bigIntToBytes32(secretKey)
@@ -126,9 +126,8 @@ export function deriveStealthKeys(secretKey: bigint | `0x${string}`): StealthKey
   }
 
   const spendingPublicKey =
-    `0x${bytesToHex(secp256k1.getPublicKey(spendingPrivateKey, true))}` as `0x${string}`
-  const viewingPublicKey =
-    `0x${bytesToHex(secp256k1.getPublicKey(viewingPrivateKey, true))}` as `0x${string}`
+    `0x${bytesToHex(secp256k1.getPublicKey(spendingPrivateKey, true))}` as Hex
+  const viewingPublicKey = `0x${bytesToHex(secp256k1.getPublicKey(viewingPrivateKey, true))}` as Hex
 
   return {
     spendingPrivateKey,
@@ -149,7 +148,7 @@ export function deriveStealthKeys(secretKey: bigint | `0x${string}`): StealthKey
  * @param secretKey The Aztec secret key (as hex string or bigint)
  * @returns Refund base keypair
  */
-export function deriveRefundBaseKeys(secretKey: bigint | `0x${string}`): RefundBaseKeys {
+export function deriveRefundBaseKeys(secretKey: bigint | Hex): RefundBaseKeys {
   const secretBytes =
     typeof secretKey === "bigint"
       ? bigIntToBytes32(secretKey)
@@ -166,7 +165,7 @@ export function deriveRefundBaseKeys(secretKey: bigint | `0x${string}`): RefundB
   }
 
   const refundBasePublicKey =
-    `0x${bytesToHex(secp256k1.getPublicKey(refundBasePrivateKey, true))}` as `0x${string}`
+    `0x${bytesToHex(secp256k1.getPublicKey(refundBasePrivateKey, true))}` as Hex
 
   return { refundBasePrivateKey, refundBasePublicKey }
 }
@@ -245,11 +244,11 @@ export function generateDeterministicEphemeralKey(
  * @returns Ethereum address for the refund key at this nonce
  */
 export function generateDeterministicRefundAddress(
-  refundBasePublicKey: `0x${string}`,
+  refundBasePublicKey: Hex,
   nonce: bigint,
-): `0x${string}` {
+): Address {
   const index = nonce + 2n
-  const basePoint = secp256k1.ProjectivePoint.fromHex((refundBasePublicKey as string).slice(2))
+  const basePoint = secp256k1.ProjectivePoint.fromHex(refundBasePublicKey.slice(2))
   const stealthPoint = basePoint.multiply(index)
 
   // Derive Ethereum address: uncompressed pubkey → keccak256 → last 20 bytes
@@ -258,7 +257,7 @@ export function generateDeterministicRefundAddress(
   const pubKeyWithoutPrefix = uncompressed.slice(1)
   const hash = keccak_256(pubKeyWithoutPrefix)
   const addressBytes = hash.slice(12)
-  return `0x${bytesToHex(addressBytes)}` as `0x${string}`
+  return getAddress(bytesToHex(addressBytes))
 }
 
 /**
@@ -296,10 +295,10 @@ export function deriveRefundPrivateKey(refundBasePrivateKey: bigint, nonce: bigi
  * @returns Stealth deposit parameters including ephemeral keys and recipientHash
  */
 export function generateStealthDeposit(
-  recipientSpendingPubKey: `0x${string}`,
-  recipient: `0x${string}`,
+  recipientSpendingPubKey: Hex,
+  recipient: Address,
   nonce: bigint,
-  portalAddress: `0x${string}`,
+  portalAddress: Address,
   chainId: bigint,
   viewingKeyNode?: HDKey,
 ): StealthDepositParams {
@@ -344,9 +343,9 @@ export function generateStealthDeposit(
  * @returns Array of scanned stealth deposits
  */
 export function scanStealthDeposits(
-  secretKey: bigint | `0x${string}`,
-  recipient: `0x${string}`,
-  portalAddress: `0x${string}`,
+  secretKey: bigint | Hex,
+  recipient: Address,
+  portalAddress: Address,
   chainId: bigint,
   fromNonce: bigint,
   toNonce: bigint,
@@ -392,9 +391,9 @@ export function scanStealthDeposits(
  */
 export function identifyDeposit(
   spendingPrivateKey: bigint,
-  myAddress: `0x${string}`,
-  ephemeralPubKey: `0x${string}`,
-  stealthTag: `0x${string}`,
+  myAddress: Address,
+  ephemeralPubKey: Hex,
+  stealthTag: Hex,
 ): boolean {
   const sharedSecret = computeSharedSecret(spendingPrivateKey, ephemeralPubKey)
   const expectedTag = computeStealthTag(sharedSecret, myAddress)
@@ -408,10 +407,7 @@ export function identifyDeposit(
  * @param ephemeralPubKey Ephemeral public key from the deposit
  * @returns The shared secret (needed for L2 stealth claim)
  */
-export function recoverSharedSecret(
-  spendingPrivateKey: bigint,
-  ephemeralPubKey: `0x${string}`,
-): bigint {
+export function recoverSharedSecret(spendingPrivateKey: bigint, ephemeralPubKey: Hex): bigint {
   return computeSharedSecret(spendingPrivateKey, ephemeralPubKey)
 }
 
@@ -421,8 +417,8 @@ export function recoverSharedSecret(
  * Compute ECDH shared secret between a private key and a public key.
  * Returns the x-coordinate of the shared point as a bigint.
  */
-function computeSharedSecret(privateKey: bigint, publicKey: `0x${string}`): bigint {
-  const pubKeyBytes = hexToBytes((publicKey as string).slice(2))
+function computeSharedSecret(privateKey: bigint, publicKey: Hex): bigint {
+  const pubKeyBytes = hexToBytes(publicKey.slice(2))
   const sharedPoint = secp256k1.getSharedSecret(privateKey, pubKeyBytes, true)
   // shared secret = x-coordinate (bytes 1..33 of compressed point)
   return bytesToBigInt(sharedPoint.slice(1, 33))

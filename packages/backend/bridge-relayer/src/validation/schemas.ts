@@ -4,11 +4,19 @@ import { z } from "zod"
 
 /**
  * Any 0x-prefixed hex string of one or more hex characters.
- * Covers salts, hashes, secrets, tags, and L2 tx hashes.
+ * Covers L2 tx hashes where exact length may vary.
  */
 const hexStringSchema = z
   .string()
   .regex(/^0x[0-9a-fA-F]+$/, "Must be a 0x-prefixed hex string")
+
+/**
+ * Exactly 32 bytes: 0x + 64 hex characters.
+ * Used for salts, hashes, secrets, and stealth tags.
+ */
+const bytes32HexSchema = z
+  .string()
+  .regex(/^0x[0-9a-fA-F]{64}$/, "Must be a 0x-prefixed 32-byte hex string (0x + 64 hex chars)")
 
 /**
  * Ethereum address: exactly 0x + 40 hex characters (case-insensitive).
@@ -46,17 +54,19 @@ const bigintStringSchema = z
  */
 export const sweepRequestSchema = z.object({
   /** CREATE2 salt used to derive the stealth deposit address */
-  salt: hexStringSchema,
+  salt: bytes32HexSchema,
   /** Recipient hash from the stealth deposit scheme */
-  recipientHash: hexStringSchema,
+  recipientHash: bytes32HexSchema,
   /** L1 refund address for failed sweeps (Ethereum address) */
   refundAddress: ethAddressSchema,
   /** L2 Aztec recipient address as a string */
-  recipient: z.string().min(1, "recipient must not be empty"),
+  recipient: z
+    .string()
+    .regex(/^0x[0-9a-fA-F]{64}$/, "recipient must be a valid Aztec address (0x + 64 hex chars)"),
   /** ECDH shared secret for stealth verification */
-  sharedSecret: hexStringSchema,
+  sharedSecret: bytes32HexSchema,
   /** Stealth tag */
-  stealthTag: hexStringSchema,
+  stealthTag: bytes32HexSchema,
   /** Deposit nonce — string parseable to bigint (default "0" if omitted) */
   nonce: bigintStringSchema.optional().default("0"),
 })

@@ -4,12 +4,12 @@
  * work was not completed.
  */
 
-import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { createLogger } from "@aztec/foundation/log"
 import type { JobQueue } from "./JobQueue.js"
 import type { SweepJobParams, WithdrawJobParams } from "./JobQueue.js"
 import type { BridgeService } from "./BridgeService.js"
 import type { IRelayerStore } from "./db/IRelayerStore.js"
+import { createSweepWorker, createWithdrawWorker } from "./jobWorkers.js"
 
 export async function recoverIncompleteJobs(
   store: IRelayerStore,
@@ -35,58 +35,19 @@ export async function recoverIncompleteJobs(
     }
 
     const queue = job.type === "sweep" ? sweepQueue : withdrawQueue
+    // Do NOT call store.addJob — the job already exists in Postgres.
+    // Only load into the in-memory map for the queue to pick up.
     queue.addJob(job)
 
     if (job.type === "sweep") {
       const p = job.params as SweepJobParams
-      queue.enqueue(job.id, async () => {
-        const recipientAddress = AztecAddress.fromString(p.recipient)
-        await bridgeService.registerBridgeContracts()
-        const result = await bridgeService.processDeposit(
-          p.salt,
-          p.recipientHash,
-          p.refundAddress,
-          recipientAddress,
-          {
-            recipient: recipientAddress,
-            sharedSecret: p.sharedSecret,
-            stealthTag: p.stealthTag,
-            nonce: BigInt(p.nonce),
-          },
-          feePaymentMethod,
-          async (phase, partialResult) => {
-            const current = queue.getJob(job.id)
-            if (current) {
-              current.phase = phase
-              current.updatedAt = Date.now()
-              if (partialResult) {
-                current.result = { ...(current.result as object), ...partialResult }
-              }
-              await store.updateJob(job.id, { phase, result: current.result })
-            }
-          },
-        )
-        return {
-          sweepTxHash: result.sweep.txHash,
-          claimTxHash: result.claimReceipt
-            ? result.claimReceipt.txHash.toString()
-            : "(already-nullified)",
-          claimAlreadyNullified: result.claimAlreadyNullified ?? false,
-          amount: result.amount.toString(),
-          depositAddress: result.sweep.depositAddress,
-        }
-      })
+      queue.enqueue(
+        job.id,
+        createSweepWorker(job.id, p, bridgeService, store, queue, feePaymentMethod),
+      )
     } else {
       const p = job.params as WithdrawJobParams
-      queue.enqueue(job.id, async () => {
-        const txHash = await bridgeService.withdrawFromL1({
-          blockNumber: p.blockNumber,
-          amount: BigInt(p.amount),
-          recipient: p.recipient,
-          l2TxHash: p.l2TxHash,
-        })
-        return { recipient: p.recipient, amount: p.amount, txHash }
-      })
+      queue.enqueue(job.id, createWithdrawWorker(p, bridgeService))
     }
   }
 }

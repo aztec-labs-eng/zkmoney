@@ -9,16 +9,21 @@
 
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { createLogger, type Logger } from "@aztec/foundation/log"
-import { computeL2ToL1MembershipWitness } from "@aztec/stdlib/messaging"
+import { computeL2ToL1MembershipWitness, getL2ToL1MessageLeafId } from "@aztec/stdlib/messaging"
 import { TxHash } from "@aztec/stdlib/tx"
 import { L1TokenPortalManager } from "@aztec/aztec.js/ethereum"
 import { createExtendedL1Client } from "@aztec/ethereum/client"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
-import type { Address, Chain, Hex } from "viem"
+import { getContract, type Address, type Chain, type Hex } from "viem"
 import { sendEmptyTxs, type NetworkType } from "@obsidion/sdk"
 import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import type { BaseAccount } from "@aztec/aztec.js/account"
+import { OutboxAbi } from "@aztec/l1-artifacts/OutboxAbi"
+import { TokenPortalAbi } from "@aztec/l1-artifacts/TokenPortalAbi"
+import type { ExtendedViemWalletClient, ViemContract } from "@aztec/ethereum/types"
+import type { EpochNumber } from "@aztec/foundation/schemas"
+import type { SiblingPath } from "@aztec/foundation/trees"
 
 /**
  * Configuration for L1Withdrawer
@@ -60,6 +65,11 @@ export interface WithdrawParams {
   l2TxHash: Hex
 }
 
+export interface L1Contracts {
+  outbox: ViemContract<typeof OutboxAbi>
+  portal: ViemContract<typeof TokenPortalAbi>
+}
+
 /**
  * L1 Withdrawer - Consumes L2→L1 outbox messages to release ERC20 on L1
  *
@@ -72,6 +82,7 @@ export interface WithdrawParams {
 export class L1Withdrawer {
   private config: L1WithdrawerConfig
   private logger: Logger
+  private contracts: L1Contracts | undefined
 
   constructor(
     private aztecNode: AztecNode,
@@ -127,6 +138,87 @@ export class L1Withdrawer {
     throw new Error(`Timed out waiting for block ${blockNumber} to be proven`)
   }
 
+  private async getContracts(extendedClient: ExtendedViemWalletClient): Promise<L1Contracts> {
+    if (this.contracts) {
+      return this.contracts
+    }
+    this.contracts = {
+      outbox: getContract({
+        address: this.config.outboxAddress,
+        abi: OutboxAbi,
+        client: extendedClient,
+      }),
+      portal: getContract({
+        address: this.config.portalAddress,
+        abi: TokenPortalAbi,
+        client: extendedClient,
+      }),
+    }
+    return this.contracts
+  }
+
+  /**
+   * Withdraws funds from the portal by consuming an L2 to L1 message. Returns once the tx is mined on L1.
+   * @param amount - Amount to withdraw.
+   * @param recipient - Who will receive the funds.
+   * @param epochNumber - Epoch number of the message.
+   * @param messageIndex - Index of the message.
+   * @param siblingPath - Sibling path of the message.
+   */
+  public async withdrawFunds(
+    amount: bigint,
+    recipient: EthAddress,
+    epochNumber: EpochNumber,
+    messageIndex: bigint,
+    siblingPath: SiblingPath<number>,
+    extendedClient: ExtendedViemWalletClient,
+  ): Promise<Hex> {
+    this.logger.info(
+      `Sending L1 tx to consume message at epoch ${epochNumber} index ${messageIndex} to withdraw ${amount}`,
+    )
+    if (!this.contracts) {
+      this.contracts = await this.getContracts(extendedClient)
+    }
+
+    const messageLeafId = getL2ToL1MessageLeafId({ leafIndex: messageIndex, siblingPath })
+    const isConsumedBefore = await this.contracts.outbox.read.hasMessageBeenConsumedAtEpoch([
+      BigInt(epochNumber),
+      messageLeafId,
+    ])
+    if (isConsumedBefore) {
+      throw new Error(
+        `L2 to L1 message at epoch ${epochNumber} index ${messageIndex} height ${siblingPath.pathSize} has already been consumed`,
+      )
+    }
+
+    // Call function on L1 contract to consume the message
+    const { request: withdrawRequest } = await this.contracts.portal.simulate.withdraw([
+      recipient.toString(),
+      amount,
+      false,
+      BigInt(epochNumber),
+      messageIndex,
+      siblingPath.toBufferArray().map((buf: Buffer): Hex => `0x${buf.toString("hex")}`),
+    ])
+
+    const txReceipt = await extendedClient.waitForTransactionReceipt({
+      hash: await extendedClient.writeContract(withdrawRequest),
+    })
+    const txHash = txReceipt.transactionHash
+
+    const isConsumedAfter = await this.contracts.outbox.read.hasMessageBeenConsumedAtEpoch([
+      BigInt(epochNumber),
+      messageLeafId,
+    ])
+    if (!isConsumedAfter) {
+      throw new Error(
+        `L2 to L1 message at epoch ${epochNumber} index ${messageIndex} height ${siblingPath.pathSize} not consumed after withdrawal`,
+      )
+    }
+
+    return txHash
+  }
+
   /**
    * Finalize an L2→L1 withdrawal by consuming the outbox message on L1.
    *
@@ -140,7 +232,7 @@ export class L1Withdrawer {
    * @param params - Withdrawal parameters
    * @returns L1 transaction hash
    */
-  async withdrawToL1(params: WithdrawParams): Promise<`0x${string}`> {
+  async withdrawToL1(params: WithdrawParams): Promise<Hex> {
     this.logger.info(`Finalizing L2→L1 withdrawal`)
     this.logger.info(`  Block: ${params.blockNumber}`)
     this.logger.info(`  Amount: ${params.amount}`)
@@ -186,18 +278,16 @@ export class L1Withdrawer {
     }
     this.logger.info(`  Leaf index: ${witness.leafIndex}, Epoch: ${witness.epochNumber}`)
 
-    // Step 5: Call portal.withdraw() via L1TokenPortalManager
-    await portalManager.withdrawFunds(
+    // Step 5: Call portal.withdraw() inline (mirrors L1TokenPortalManager.withdrawFunds)
+    // so we can capture the tx hash that withdrawFunds discards.
+    const l1txHash = await this.withdrawFunds(
       params.amount,
       EthAddress.fromString(params.recipient),
       witness.epochNumber,
       witness.leafIndex,
       witness.siblingPath,
+      extendedClient,
     )
-
-    this.logger.info(`L2→L1 withdrawal complete for recipient ${params.recipient}`)
-    // withdrawFunds doesn't return a tx hash, so we return a placeholder
-    // The tokens have been transferred — the tx was mined by the time withdrawFunds resolves
-    return "0x" as `0x${string}`
+    return l1txHash
   }
 }

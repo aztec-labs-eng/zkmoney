@@ -35,7 +35,7 @@
 
 import { Router, type Request, type Response } from "express"
 
-import StealthAddressStore from "../stores/StealthAddressStore.js"
+import type { IStealthAddressStore } from "../stores/IStealthAddressStore.js"
 import type { GatewayConfig } from "../utils/config.js"
 import { validateRequest } from "../middleware/validation.js"
 import {
@@ -50,7 +50,7 @@ interface RelayerJob {
   error?: string
 }
 
-export function createDepositStatusRouter(config: GatewayConfig): Router {
+export function createDepositStatusRouter(config: GatewayConfig, stealthStore: IStealthAddressStore): Router {
   const router = Router()
 
   router.get(
@@ -60,7 +60,7 @@ export function createDepositStatusRouter(config: GatewayConfig): Router {
       try {
         const { depositAddress } = req.params
 
-        const record = StealthAddressStore.getAddress(depositAddress)
+        const record = await stealthStore.getAddress(depositAddress)
         if (!record) {
           res.status(404).json({ error: "Unknown deposit address" })
           return

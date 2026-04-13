@@ -57,7 +57,7 @@ export function createDepositAddressRouter(
         return
       }
 
-      const stealth = stealthService.generate(
+      const stealth = await stealthService.generate(
         resolution.spendingPublicKey as `0x${string}`,
         resolution.l2Address as `0x${string}`,
         tag,
