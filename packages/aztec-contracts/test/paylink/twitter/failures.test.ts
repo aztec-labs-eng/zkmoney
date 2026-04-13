@@ -26,7 +26,7 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { attestation2 } from "./twitterTLSFixture"
+import { attestation2 } from "../../fixtures/twitter/twitterTLSFixture"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { AttestationFile } from "../../../src/twitter/att_verifier_parsing/src"
@@ -101,12 +101,7 @@ describe("PaylinkTwitter: failure cases", () => {
 
     await wallet.setAccounts([senderAccount])
 
-    paylinkService = new PaylinkService(
-      wallet,
-      senderAccount,
-      tokenService,
-      contractService,
-    )
+    paylinkService = new PaylinkService(wallet, senderAccount, tokenService, contractService)
 
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]

@@ -29,7 +29,7 @@ import { AztecNode } from "@aztec/aztec.js/node"
 import { TxHash } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
-import { attestation2 } from "./twitterTLSFixture"
+import { attestation2 } from "../../fixtures/twitter/twitterTLSFixture"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AttestationFile } from "../../../src/twitter/att_verifier_parsing/src"
@@ -108,12 +108,7 @@ describe("PaylinkTwitter: happy path", () => {
 
     await wallet.setAccounts([senderAccount])
 
-    paylinkService = new PaylinkService(
-      wallet,
-      senderAccount,
-      tokenService,
-      contractService,
-    )
+    paylinkService = new PaylinkService(wallet, senderAccount, tokenService, contractService)
 
     // Receiver PXE
     const receiverSetup = await setupAdditionalPXE(node)
@@ -149,10 +144,9 @@ describe("PaylinkTwitter: happy path", () => {
   // =============================================
 
   it("deposit -> claim (Twitter zkTLS attestation)", async () => {
-    commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkTwitter,
-      { username: "niallinio" },
-    )
+    commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkTwitter, {
+      username: "niallinio",
+    })
 
     const paylinkParams = await paylinkService.createPaylinkContract(
       {

@@ -46,9 +46,12 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
 import { shouldProfile } from "../../utils/testFlags.js"
-import { createMockAttestedLedger } from "../../utils/mockAttestedLedger.js"
 import { inspectTransaction } from "../../utils/txInspector.js"
-import { writeBenchmarkReport, BenchmarkEntry, profileStepsFor } from "../../utils/benchmarkReporter.js"
+import {
+  writeBenchmarkReport,
+  BenchmarkEntry,
+  profileStepsFor,
+} from "../../utils/benchmarkReporter.js"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { BenchmarkFeePaymentMethod } from "../../../src/feePaymentMethod/benchmark_fee_payment_method.js"
@@ -134,7 +137,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     const { jwt: _jwt } = setupJwtMocking(jwtPayload)
     jwt = _jwt
 
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC", createMockAttestedLedger())
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
     // Deploy bridge first (it will be the minter)
@@ -167,8 +170,12 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     )
     const emailRegistryContract = await emailRegistryService.deployEmailRegistryAndInitialize()
     emailRegistryAddress = emailRegistryContract.address
-    emailRegistryArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.emailRegistry)
-    emailRegistryInstance = (await node.getContract(emailRegistryAddress)!) as ContractInstanceWithAddress
+    emailRegistryArtifact = await contractService.getArtifactForContract(
+      DEFAULT_CONTRACTS.emailRegistry,
+    )
+    emailRegistryInstance = (await node.getContract(
+      emailRegistryAddress,
+    )!) as ContractInstanceWithAddress
     await emailRegistryService.addAudToContract()
 
     // Patch PaylinkEmail with actual token + registry addresses and recompile
@@ -189,15 +196,12 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
     await wallet.setAccounts([senderAccount])
 
-    const mockLedger = createMockAttestedLedger()
-
     paylinkService = new PaylinkService(
       wallet,
       senderAccount,
       tokenService,
       contractService,
       emailRegistryAddress,
-      mockLedger,
     )
 
     // ── 4. Setup receiver PXE ──
@@ -209,7 +213,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     // Compute tpkMHash for receiver
     receiverTpkMHash = await computeTpkMHash(accountsData[RECEIVER_ACCOUNT_INDEX].secret)
 
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC", createMockAttestedLedger())
+    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
 
     // Register ObsidionFPC on receiver PXE
     await registerObsidionFPCOnPXE(receiverWallet, fpcFixture)
@@ -231,7 +235,6 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       receiverTokenService,
       contractService,
       emailRegistryAddress,
-      mockLedger,
     )
 
     // Mint tokens for the sender via bridge drip (human-readable amount)
@@ -270,7 +273,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       const receiverPaymentMethod = new BenchmarkFeePaymentMethod(fpcAddress, gasSettings, maxFee)
 
       const feeOptions = {
-        sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
+        sendOptions: {
+          from: senderAccount.getAddress(),
+          fee: { paymentMethod: senderPaymentMethod },
+        },
         profile,
       }
 
@@ -295,7 +301,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-email-benchmark-fpc",
         functionName: "deposit (google)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
@@ -311,7 +320,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
       const receiverFeeOptions = {
-        sendOptions: { from: recipientAccount.getAddress(), fee: { paymentMethod: receiverPaymentMethod } },
+        sendOptions: {
+          from: recipientAccount.getAddress(),
+          fee: { paymentMethod: receiverPaymentMethod },
+        },
         profile,
       }
 
@@ -331,7 +343,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-email-benchmark-fpc",
         functionName: "claim (google)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString((await claimResult.txPromise).txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString((await claimResult.txPromise).txHash)),
+          node,
+        ),
         ...profileStepsFor(receiverPaylinkService, profile),
       })
 
@@ -353,7 +368,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       const senderPaymentMethod = new BenchmarkFeePaymentMethod(fpcAddress, gasSettings, maxFee)
 
       const feeOptions = {
-        sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
+        sendOptions: {
+          from: senderAccount.getAddress(),
+          fee: { paymentMethod: senderPaymentMethod },
+        },
         profile,
       }
 
@@ -379,7 +397,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-email-benchmark-fpc",
         functionName: "deposit (refund_pre_claim)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
@@ -395,7 +416,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true, // grace period
         {
-          sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: refundPaymentMethod } },
+          sendOptions: {
+            from: senderAccount.getAddress(),
+            fee: { paymentMethod: refundPaymentMethod },
+          },
           profile,
         },
       )
@@ -405,7 +429,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-email-benchmark-fpc",
         functionName: "refund_pre_claim",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString((await refundResult.txPromise).txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString((await refundResult.txPromise).txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
@@ -422,11 +449,22 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     it("deposit -> claim (Google JWT) with benchmark_teardown FPC", async () => {
       const gasSettings = await getGasSettings()
       const maxFee = gasSettings.getFeeLimit().toBigInt()
-      const senderPaymentMethod = new BenchmarkTeardownFeePaymentMethod(fpcAddress, gasSettings, maxFee)
-      const receiverPaymentMethod = new BenchmarkTeardownFeePaymentMethod(fpcAddress, gasSettings, maxFee)
+      const senderPaymentMethod = new BenchmarkTeardownFeePaymentMethod(
+        fpcAddress,
+        gasSettings,
+        maxFee,
+      )
+      const receiverPaymentMethod = new BenchmarkTeardownFeePaymentMethod(
+        fpcAddress,
+        gasSettings,
+        maxFee,
+      )
 
       const feeOptions = {
-        sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
+        sendOptions: {
+          from: senderAccount.getAddress(),
+          fee: { paymentMethod: senderPaymentMethod },
+        },
         profile,
       }
 
@@ -451,7 +489,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-email-benchmark-teardown-fpc",
         functionName: "deposit (google)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
@@ -467,7 +508,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
       const receiverFeeOptions = {
-        sendOptions: { from: recipientAccount.getAddress(), fee: { paymentMethod: receiverPaymentMethod } },
+        sendOptions: {
+          from: recipientAccount.getAddress(),
+          fee: { paymentMethod: receiverPaymentMethod },
+        },
         profile,
       }
 
@@ -487,7 +531,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-email-benchmark-teardown-fpc",
         functionName: "claim (google)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString((await claimResult.txPromise).txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString((await claimResult.txPromise).txHash)),
+          node,
+        ),
         ...profileStepsFor(receiverPaylinkService, profile),
       })
 
@@ -506,10 +553,17 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     it("deposit -> refund pre-claim with benchmark_teardown FPC", async () => {
       const gasSettings = await getGasSettings()
       const maxFee = gasSettings.getFeeLimit().toBigInt()
-      const senderPaymentMethod = new BenchmarkTeardownFeePaymentMethod(fpcAddress, gasSettings, maxFee)
+      const senderPaymentMethod = new BenchmarkTeardownFeePaymentMethod(
+        fpcAddress,
+        gasSettings,
+        maxFee,
+      )
 
       const feeOptions = {
-        sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
+        sendOptions: {
+          from: senderAccount.getAddress(),
+          fee: { paymentMethod: senderPaymentMethod },
+        },
         profile,
       }
 
@@ -535,14 +589,21 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-email-benchmark-teardown-fpc",
         functionName: "deposit (refund_pre_claim)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
       const balanceBefore = await tokenService.getBalance(senderAccount)
 
       // Refund during grace period (gracePeriod = true -> refund_pre_claim)
-      const refundPaymentMethod = new BenchmarkTeardownFeePaymentMethod(fpcAddress, gasSettings, maxFee)
+      const refundPaymentMethod = new BenchmarkTeardownFeePaymentMethod(
+        fpcAddress,
+        gasSettings,
+        maxFee,
+      )
       const refundResult = await paylinkService.refundPaylink(
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams.secret,
@@ -551,7 +612,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true, // grace period
         {
-          sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: refundPaymentMethod } },
+          sendOptions: {
+            from: senderAccount.getAddress(),
+            fee: { paymentMethod: refundPaymentMethod },
+          },
           profile,
         },
       )
@@ -561,7 +625,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-email-benchmark-teardown-fpc",
         functionName: "refund_pre_claim",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString((await refundResult.txPromise).txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString((await refundResult.txPromise).txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
@@ -577,9 +644,17 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   describe("sponsor_zk flow", () => {
     it("deposit -> claim (Google JWT) with sponsor_zk FPC", async () => {
       const gasSettings = await getGasSettings()
-      const senderPaymentMethod = await buildZkPaymentMethod(fpcFixture, senderTpkMHash, txIndexRef, gasSettings)
+      const senderPaymentMethod = await buildZkPaymentMethod(
+        fpcFixture,
+        senderTpkMHash,
+        txIndexRef,
+        gasSettings,
+      )
       const feeOptions = {
-        sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
+        sendOptions: {
+          from: senderAccount.getAddress(),
+          fee: { paymentMethod: senderPaymentMethod },
+        },
         profile,
       }
 
@@ -604,7 +679,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-email-sponsor-zk-fpc",
         functionName: "deposit (google)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
@@ -619,9 +697,17 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       // Claim via L2 with sponsor_zk FPC (using receiver's tpkMHash)
       const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
-      const receiverPaymentMethod = await buildZkPaymentMethod(fpcFixture, receiverTpkMHash, txIndexRef, gasSettings)
+      const receiverPaymentMethod = await buildZkPaymentMethod(
+        fpcFixture,
+        receiverTpkMHash,
+        txIndexRef,
+        gasSettings,
+      )
       const receiverFeeOptions = {
-        sendOptions: { from: recipientAccount.getAddress(), fee: { paymentMethod: receiverPaymentMethod } },
+        sendOptions: {
+          from: recipientAccount.getAddress(),
+          fee: { paymentMethod: receiverPaymentMethod },
+        },
         profile,
       }
 
@@ -641,7 +727,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-email-sponsor-zk-fpc",
         functionName: "claim (google)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString((await claimResult.txPromise).txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString((await claimResult.txPromise).txHash)),
+          node,
+        ),
         ...profileStepsFor(receiverPaylinkService, profile),
       })
 
@@ -659,9 +748,17 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
     it("deposit -> refund pre-claim with sponsor_zk FPC", async () => {
       const gasSettings = await getGasSettings()
-      const senderPaymentMethod = await buildZkPaymentMethod(fpcFixture, senderTpkMHash, txIndexRef, gasSettings)
+      const senderPaymentMethod = await buildZkPaymentMethod(
+        fpcFixture,
+        senderTpkMHash,
+        txIndexRef,
+        gasSettings,
+      )
       const feeOptions = {
-        sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
+        sendOptions: {
+          from: senderAccount.getAddress(),
+          fee: { paymentMethod: senderPaymentMethod },
+        },
         profile,
       }
 
@@ -687,14 +784,22 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-email-sponsor-zk-fpc",
         functionName: "deposit (refund_pre_claim)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
       const balanceBefore = await tokenService.getBalance(senderAccount)
 
       // Refund during grace period with sponsor_zk FPC
-      const refundPaymentMethod = await buildZkPaymentMethod(fpcFixture, senderTpkMHash, txIndexRef, gasSettings)
+      const refundPaymentMethod = await buildZkPaymentMethod(
+        fpcFixture,
+        senderTpkMHash,
+        txIndexRef,
+        gasSettings,
+      )
       const refundResult = await paylinkService.refundPaylink(
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams.secret,
@@ -703,7 +808,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true, // grace period
         {
-          sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: refundPaymentMethod } },
+          sendOptions: {
+            from: senderAccount.getAddress(),
+            fee: { paymentMethod: refundPaymentMethod },
+          },
           profile,
         },
       )
@@ -713,7 +821,10 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-email-sponsor-zk-fpc",
         functionName: "refund_pre_claim",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString((await refundResult.txPromise).txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString((await refundResult.txPromise).txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
