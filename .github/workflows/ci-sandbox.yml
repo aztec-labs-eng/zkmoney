@@ -8,8 +8,8 @@ env:
   AZTEC_VERSION: 4.1.0-rc.4
 
 jobs:
-  aztec-contracts:
-    name: Aztec Contracts
+  build-contracts:
+    name: Build Contracts
     runs-on: ubuntu-latest
 
     steps:
@@ -40,6 +40,49 @@ jobs:
           echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+
+      - name: Cache contract artifacts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/aztec-contracts/src/artifacts/target
+          key: contract-artifacts-${{ env.AZTEC_VERSION }}-${{ hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr', 'packages/aztec-contracts/contracts/**/Nargo.toml') }}
+
+      - name: Build contracts
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: bash scripts/build_contracts.sh
+
+  aztec-contracts:
+    name: Aztec Contracts
+    needs: [build-contracts]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+
+      - name: Restore contract artifacts
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/aztec-contracts/src/artifacts/target
+          key: contract-artifacts-${{ env.AZTEC_VERSION }}-${{ hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr', 'packages/aztec-contracts/contracts/**/Nargo.toml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -126,6 +169,7 @@ jobs:
 
   fees:
     name: Fees Service
+    needs: [build-contracts]
     runs-on: ubuntu-latest
 
     steps:
@@ -143,19 +187,17 @@ jobs:
           path: ~/.aztec
           key: aztec-installation-${{ env.AZTEC_VERSION }}
 
-      - name: Install Foundry (needed by Aztec installer)
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        uses: foundry-rs/foundry-toolchain@v1
-
-      - name: Install Aztec
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        run: VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
-
       - name: Add Aztec binaries to PATH
         run: |
           echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+
+      - name: Restore contract artifacts
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/aztec-contracts/src/artifacts/target
+          key: contract-artifacts-${{ env.AZTEC_VERSION }}-${{ hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr', 'packages/aztec-contracts/contracts/**/Nargo.toml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -208,6 +250,7 @@ jobs:
 
   bridge-relayer:
     name: Bridge Relayer
+    needs: [build-contracts]
     runs-on: ubuntu-latest
 
     steps:
@@ -225,19 +268,17 @@ jobs:
           path: ~/.aztec
           key: aztec-installation-${{ env.AZTEC_VERSION }}
 
-      - name: Install Foundry (needed by Aztec installer)
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        uses: foundry-rs/foundry-toolchain@v1
-
-      - name: Install Aztec
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        run: VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
-
       - name: Add Aztec binaries to PATH
         run: |
           echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+
+      - name: Restore contract artifacts
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/aztec-contracts/src/artifacts/target
+          key: contract-artifacts-${{ env.AZTEC_VERSION }}-${{ hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr', 'packages/aztec-contracts/contracts/**/Nargo.toml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -288,6 +329,7 @@ jobs:
 
   front-core:
     name: Front Core
+    needs: [build-contracts]
     runs-on: ubuntu-latest
 
     steps:
@@ -305,19 +347,17 @@ jobs:
           path: ~/.aztec
           key: aztec-installation-${{ env.AZTEC_VERSION }}
 
-      - name: Install Foundry (needed by Aztec installer)
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        uses: foundry-rs/foundry-toolchain@v1
-
-      - name: Install Aztec
-        if: steps.cache-aztec.outputs.cache-hit != 'true'
-        run: VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
-
       - name: Add Aztec binaries to PATH
         run: |
           echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
           echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+
+      - name: Restore contract artifacts
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/aztec-contracts/src/artifacts/target
+          key: contract-artifacts-${{ env.AZTEC_VERSION }}-${{ hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr', 'packages/aztec-contracts/contracts/**/Nargo.toml') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
@@ -335,20 +375,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Cache contract artifacts
-        id: cache-contracts
-        uses: actions/cache@v4
-        with:
-          path: packages/aztec-contracts/src/artifacts/target
-          key:
-            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr',
-            'packages/aztec-contracts/contracts/**/Nargo.toml') }}
-
-      - name: Build contracts
-        if: steps.cache-contracts.outputs.cache-hit != 'true'
-        run: bash scripts/build_contracts.sh
 
       - name: Build PXE
         run: cd packages/pxe && pnpm build
