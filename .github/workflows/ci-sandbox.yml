@@ -22,6 +22,10 @@ jobs:
           path: ~/.aztec
           key: aztec-installation-${{ env.AZTEC_VERSION }}
 
+      - name: Install Foundry (needed by Aztec installer)
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+
       - name: Install Aztec
         if: steps.cache-aztec.outputs.cache-hit != 'true'
         run: VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
@@ -145,6 +149,10 @@ jobs:
           path: ~/.aztec
           key: aztec-installation-${{ env.AZTEC_VERSION }}
 
+      - name: Install Foundry (needed by Aztec installer)
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+
       - name: Install Aztec
         if: steps.cache-aztec.outputs.cache-hit != 'true'
         run: VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
@@ -227,6 +235,10 @@ jobs:
           path: ~/.aztec
           key: aztec-installation-${{ env.AZTEC_VERSION }}
 
+      - name: Install Foundry (needed by Aztec installer)
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+
       - name: Install Aztec
         if: steps.cache-aztec.outputs.cache-hit != 'true'
         run: VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
@@ -306,6 +318,10 @@ jobs:
         with:
           path: ~/.aztec
           key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Install Foundry (needed by Aztec installer)
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@v1
 
       - name: Install Aztec
         if: steps.cache-aztec.outputs.cache-hit != 'true'
