@@ -34,7 +34,9 @@ jobs:
 
       - name: Install Aztec
         if: steps.cache-aztec.outputs.cache-hit != 'true'
-        run: VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{ env.AZTEC_VERSION }})
+        run:
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
+          env.AZTEC_VERSION }})
 
       - name: Add Aztec binaries to PATH
         run: |
@@ -47,7 +49,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: packages/aztec-contracts/src/artifacts/target
-          key: contract-artifacts-${{ env.AZTEC_VERSION }}-${{ hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr', 'packages/aztec-contracts/contracts/**/Nargo.toml') }}
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr',
+            'packages/aztec-contracts/contracts/**/Nargo.toml') }}
 
       - name: Build contracts
         if: steps.cache-contracts.outputs.cache-hit != 'true'
@@ -83,7 +88,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: packages/aztec-contracts/src/artifacts/target
-          key: contract-artifacts-${{ env.AZTEC_VERSION }}-${{ hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr', 'packages/aztec-contracts/contracts/**/Nargo.toml') }}
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr',
+            'packages/aztec-contracts/contracts/**/Nargo.toml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -139,14 +147,11 @@ jobs:
       - name: Run Email Registry Obsidion Account Tests
         run: cd packages/aztec-contracts && pnpm test -- emailRegistryObsidionAccount.test.ts
 
-      - name: Run Account Email Tests
-        run: cd packages/aztec-contracts && pnpm test -- accountEmail.test.ts
-
       - name: Run Identity Registry Tests
         run: cd packages/aztec-contracts && pnpm test -- identityRegistry.test.ts
 
       - name: Run Obsidion Test
-        run: cd packages/aztec-contracts && pnpm test -- obsidion.test.ts
+        run: cd packages/aztec-contracts && pnpm test -- /alpha_account/alpha_account.test.ts
 
       - name: Run Webauthn Module Tests
         run: cd packages/aztec-contracts && pnpm test -- webauthn.test.ts
@@ -154,14 +159,20 @@ jobs:
       - name: Run Token Service Tests
         run: cd packages/aztec-contracts && pnpm test -- tokenService.test.ts
 
-      - name: Run Burner Escrow Tests
-        run: cd packages/aztec-contracts && pnpm test -- escrow_ac_hp.test.ts
+      - name: Run Paylink Email Tests
+        run: cd packages/aztec-contracts && pnpm test -- paylink/email
 
-      - name: Run Two PXE Escrow Tests
-        run: cd packages/aztec-contracts && pnpm test -- escrow_ac_two_pxe.test.ts
+      - name: Run Paylink ZKP Name Tests
+        run: cd packages/aztec-contracts && pnpm test -- paylink/zkp_name
 
-      - name: Run Pay to Email Service Tests
-        run: cd packages/aztec-contracts && pnpm test -- paytoEmailService.test.ts
+      - name: Run Paylink Service Tests
+        run: cd packages/aztec-contracts && pnpm test -- paylinkService.test.ts
+
+      - name: Run Paylink Twitter Tests
+        run: cd packages/aztec-contracts && pnpm test -- paylink/twitter
+
+      - name: Run Token Tests
+        run: cd packages/aztec-contracts && pnpm test -- token/
 
       - name: Stop background processes
         if: always()
@@ -200,7 +211,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: packages/aztec-contracts/src/artifacts/target
-          key: contract-artifacts-${{ env.AZTEC_VERSION }}-${{ hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr', 'packages/aztec-contracts/contracts/**/Nargo.toml') }}
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr',
+            'packages/aztec-contracts/contracts/**/Nargo.toml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -284,7 +298,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: packages/aztec-contracts/src/artifacts/target
-          key: contract-artifacts-${{ env.AZTEC_VERSION }}-${{ hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr', 'packages/aztec-contracts/contracts/**/Nargo.toml') }}
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr',
+            'packages/aztec-contracts/contracts/**/Nargo.toml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -325,7 +342,9 @@ jobs:
         run: cd packages/pxe && pnpm build
 
       - name: Init l1-bridge submodules
-        run: git submodule update --init packages/l1-bridge/lib/forge-std packages/l1-bridge/lib/openzeppelin-contracts
+        run:
+          git submodule update --init packages/l1-bridge/lib/forge-std
+          packages/l1-bridge/lib/openzeppelin-contracts
 
       - name: Build L1 Bridge (TS + Solidity)
         run: |
@@ -375,7 +394,10 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: packages/aztec-contracts/src/artifacts/target
-          key: contract-artifacts-${{ env.AZTEC_VERSION }}-${{ hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr', 'packages/aztec-contracts/contracts/**/Nargo.toml') }}
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr',
+            'packages/aztec-contracts/contracts/**/Nargo.toml') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4
