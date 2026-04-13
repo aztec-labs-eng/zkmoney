@@ -422,19 +422,29 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         // proceed. If the wallet really can't sign on Sepolia, the eventual
         // `sendTransaction` call will surface a clear error.
         const chainIdHex = `0x${TARGET_CHAIN.id.toString(16)}`
+        const currentChainHex = await walletProvider.request({ method: "eth_chainId" }) as string
+        const alreadyOnTarget =
+          currentChainHex && parseInt(currentChainHex, 16) === TARGET_CHAIN.id
+
+        if (alreadyOnTarget) {
+          console.log("[WalletConnect] Already on target chain, skipping switch")
+        }
+
         try {
-          const switchPromise = walletProvider.request({
-            method: "wallet_switchEthereumChain",
-            params: [{ chainId: chainIdHex }],
-          })
+          if (!alreadyOnTarget) {
+            const switchPromise = walletProvider.request({
+              method: "wallet_switchEthereumChain",
+              params: [{ chainId: chainIdHex }],
+            })
 
-          // Open wallet AFTER the request is queued in the WC relay
-          const deepLinkForSwitch = await StorageUtil.getWalletConnectDeepLink()
-          if (deepLinkForSwitch?.href) {
-            CoreHelperUtil.openLink(deepLinkForSwitch.href)
+            // Open wallet AFTER the request is queued in the WC relay
+            const deepLinkForSwitch = await StorageUtil.getWalletConnectDeepLink()
+            if (deepLinkForSwitch?.href) {
+              CoreHelperUtil.openLink(deepLinkForSwitch.href)
+            }
+
+            await switchPromise
           }
-
-          await switchPromise
         } catch (switchErr: any) {
           // 4902 = chain not added — try adding it first
           if (switchErr?.code === 4902) {

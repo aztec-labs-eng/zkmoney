@@ -104,8 +104,23 @@ const originalConnect = (WalletConnectConnector as any).prototype.connect
 
 const ethersAdapter = new EthersAdapter()
 
+// WC session keys to wipe on cold start. The sign-client rehydrates stale
+// sessions from storage and tries to communicate with the relay on dead
+// topics, causing "No matching key" errors and broken deeplinks to MetaMask.
+// By returning undefined for these keys on the first read, the sign-client
+// sees no sessions to restore. New sessions created during the app lifecycle
+// are persisted normally via setItem and read back correctly.
+const WC_SESSION_KEY_PREFIXES = ["wc@2:client:0.3:session", "wc@2:core:0.3:pairing"]
+const sessionKeysCleared = new Set<string>()
+
 const storage: Storage = {
   getItem: async (key: string) => {
+    // On cold start, suppress stale WC session/pairing data
+    if (WC_SESSION_KEY_PREFIXES.some((p) => key.startsWith(p)) && !sessionKeysCleared.has(key)) {
+      sessionKeysCleared.add(key)
+      await AsyncStorage.removeItem(key)
+      return undefined
+    }
     const raw = await AsyncStorage.getItem(key)
     if (raw == null) return undefined
     try {
