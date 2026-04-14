@@ -72,7 +72,7 @@ export class PgUserStore implements IUserStore {
       console.log(`[PgUserStore.resolveTag] l2_bindings for user ${userId}:`, debugL2.rows)
 
       const debugUser = await this.pool.query(
-        `SELECT u.id, u.spending_public_key IS NOT NULL as has_spending, u.viewing_key_node_xpriv IS NOT NULL as has_viewing, u.refund_base_public_key IS NOT NULL as has_refund FROM users u WHERE u.id = $1`,
+        `SELECT u.id, u.tagging_public_key IS NOT NULL as has_tagging, u.spending_public_key IS NOT NULL as has_spending, u.viewing_key_node_xpriv IS NOT NULL as has_viewing, u.refund_base_public_key IS NOT NULL as has_refund FROM users u WHERE u.id = $1`,
         [userId],
       )
       console.log(`[PgUserStore.resolveTag] user keys:`, debugUser.rows)
