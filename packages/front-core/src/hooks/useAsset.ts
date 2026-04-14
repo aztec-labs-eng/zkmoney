@@ -16,7 +16,6 @@ import {
   ContractService,
   ContractName,
 } from "@obsidion/sdk"
-import { deriveTaggingSecretKey } from "@obsidion/sdk/sender-discovery-crypto"
 import { Asset } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
@@ -125,13 +124,11 @@ export const useAsset = (options?: UseAssetOptions) => {
       const secretKey = await getSecretKey()
       if (cancelled) return
 
-      const taggingSecretKey = secretKey ? deriveTaggingSecretKey(secretKey) : undefined
-
       senderDiscovery = new SenderDiscoveryService(
         obsidionWallet.pxe,
         obsidionAccount.getAddress().toString(),
         options!.senderDiscoveryUrl!,
-        taggingSecretKey,
+        secretKey,
       )
       senderDiscovery.startPolling()
     }

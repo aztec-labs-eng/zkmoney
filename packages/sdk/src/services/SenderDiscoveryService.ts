@@ -10,8 +10,8 @@
  */
 
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { computeSenderHash, grumpkinDecrypt } from "../utils/senderDiscoveryCrypto.js"
+import type { Fr } from "@aztec/foundation/curves/bn254"
+import { computeSenderHash, grumpkinDecrypt, deriveTaggingSecretKey } from "../utils/senderDiscoveryCrypto.js"
 
 /**
  * Minimal PXE interface — only what this service needs.
@@ -37,12 +37,20 @@ export class SenderDiscoveryService {
   private cursor: number | null = null
   private pollTimer: ReturnType<typeof setInterval> | null = null
 
+  private taggingSecretKey?: ReturnType<typeof deriveTaggingSecretKey>
+
+  /**
+   * @param secretKey — The account's master secret key (Fr). Used to derive the tagging
+   *   secret key for decrypting sender-discovery payloads. If omitted, decryption is skipped.
+   */
   constructor(
     private pxe: PXELike,
     private myAddress: string,
     private serviceUrl: string,
-    private taggingSecretKey?: GrumpkinScalar,
-  ) {}
+    secretKey?: Fr,
+  ) {
+    this.taggingSecretKey = secretKey ? deriveTaggingSecretKey(secretKey) : undefined
+  }
 
   /**
    * Poll once for new senders. Decrypts, verifies, and registers each with PXE.
