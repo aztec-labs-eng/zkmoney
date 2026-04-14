@@ -124,11 +124,12 @@ export class StealthAddressService {
    */
   async generate(
     spendingPublicKey: Hex,
-    l2Address: AztecAddress,
+    l2Address: string,
     username: string,
     viewingKeyNodeXpriv: string,
     refundBasePublicKey: Hex,
   ): Promise<GeneratedStealthAddress> {
+    const { AztecAddress } = await import("@aztec/aztec.js/addresses")
     const nonce = await this.store.nextNonce(username)
 
     // Deserialize viewing key node for deterministic ephemeral key derivation
@@ -137,7 +138,7 @@ export class StealthAddressService {
     // Generate stealth deposit params (deterministic ephemeral key)
     const stealthParams = generateStealthDeposit(
       spendingPublicKey,
-      l2Address,
+      AztecAddress.fromString(l2Address),
       nonce,
       this.config.portalAddress,
       this.config.l1ChainId,
@@ -171,7 +172,7 @@ export class StealthAddressService {
       sharedSecret: `0x${stealthParams.sharedSecret.toString(16)}` as `0x${string}`,
       stealthTag: stealthParams.stealthTag,
       nonce: nonce.toString(),
-      recipient: l2Address.toString(),
+      recipient: l2Address as `0x${string}`,
       username,
       status: "pending",
       createdAt: Date.now(),
