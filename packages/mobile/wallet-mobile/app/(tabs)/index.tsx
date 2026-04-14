@@ -229,14 +229,14 @@ function HomeWithAccount() {
     [rollupAddress, refreshContacts],
   )
 
-  // Seed test tags on ens-gateway
+  // Seed test tags on ens-gateway (wait for rollup address to be available)
   useEffect(() => {
-    if (IS_TEST_ACCOUNT) {
+    if (IS_TEST_ACCOUNT && rollupAddress) {
       seedTestTags(rollupAddress).catch((err) =>
         console.warn("[seedTestTags]", err instanceof Error ? err.message : err),
       )
     }
-  }, [])
+  }, [rollupAddress])
 
   // Lazy sender-discovery device registration
   useEffect(() => {

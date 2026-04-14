@@ -35,7 +35,7 @@ import type { IRelayerStore } from "./db/IRelayerStore.js"
 
 export interface RelayerBackendConfig {
   aztecNodeUrl: string
-  relayerPrivateKey: Hex
+  relayerPrivateKey?: Hex
   l1RpcUrl: string
   l1ChainId: bigint
   l1Chain: Chain

@@ -100,6 +100,7 @@ config.resolver.extraNodeModules = {
 
   // mock modules (custom implementations for React Native)
   "fs": require.resolve("./mocks/fs-mock.js"),
+  "node:fs": require.resolve("./mocks/fs-mock.js"),
   // "fs/promises": require.resolve("./mocks/fs-mock.js"), // fs-mock.js exports promises
   "net": require.resolve("./mocks/net-mock.js"),
   "crypto": require.resolve("./mocks/crypto-mock.js"),
@@ -112,6 +113,8 @@ config.resolver.extraNodeModules = {
   "@aztec/bb-prover/client/lazy": require.resolve("./mocks/bb-prover-mock.js"),
   "worker_threads": require.resolve("./mocks/worker_threads-mock.js"),
   "url": require.resolve("./mocks/url-mock.js"),
+  "node:path": require.resolve("path-browserify"),
+  "node:url": require.resolve("./mocks/url-mock.js"),
   "node:child_process": require.resolve("./mocks/child_process-empty.js"),
   "async_hooks": require.resolve("./mocks/async_hooks-mocks.js"),
   "module": require.resolve("./mocks/module-mock.js"),

@@ -41,26 +41,31 @@ import { createHealthRouter } from "./src/routes/health.js"
 import { createSweepRouter } from "./src/routes/sweep.js"
 import { createWithdrawRouter } from "./src/routes/withdraw.js"
 import { recoverIncompleteJobs } from "./src/recoverIncompleteJobs.js"
+import {
+  ContractService,
+  NodeContractServiceStorage,
+  CONTRACT_SERVICE_VERSION,
+} from "@obsidion/sdk"
 
-dotenv.config()
+dotenv.config({ path: [".env", "../.env"] })
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
 const PORT = parseInt(process.env.PORT ?? "3457", 10)
-const RELAYER_PRIVATE_KEY = process.env.RELAYER_PRIVATE_KEY as Hex
-const PORTAL_ADDRESS = process.env.PORTAL_ADDRESS as Address
-const L1_TOKEN_ADDRESS = process.env.L1_TOKEN_ADDRESS as Address
-const L2_BRIDGE_ADDRESS: string | undefined = process.env.L2_BRIDGE_ADDRESS
-const L2_TOKEN_ADDRESS: string | undefined = process.env.L2_TOKEN_ADDRESS
-const L1_RPC_URL = process.env.L1_RPC_URL ?? "http://localhost:8545"
+const NETWORK = (process.env.NETWORK ?? "sandbox") as "sandbox" | "testnet" | "mainnet"
+const IS_SANDBOX = NETWORK === "sandbox"
+const RELAYER_PRIVATE_KEY = (
+  process.env.RELAYER_PRIVATE_KEY ??
+  (IS_SANDBOX ? process.env.RELAYER_PRIVATE_KEY_SANDBOX : process.env.RELAYER_PRIVATE_KEY_TESTNET)
+) as Hex | undefined
+const L1_RPC_URL =
+  process.env.L1_RPC_URL ??
+  (IS_SANDBOX ? process.env.L1_RPC_URL_SANDBOX : process.env.L1_RPC_URL_TESTNET) ??
+  "http://localhost:8545"
 const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 const L1_CHAIN_ID = BigInt(process.env.L1_CHAIN_ID ?? "31337")
-const NETWORK =
-  (process.env.IS_SANDBOX ?? "true") === "true" ? ("sandbox" as const) : ("testnet" as const)
-const FACTORY_ADDRESS = process.env.FACTORY_ADDRESS as Address | undefined
-const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY!
-const ADMIN_ACCOUNT_ADDRESS = process.env.ADMIN_ACCOUNT_ADDRESS as string | undefined
-const SPONSORED_FPC_ADDRESS = process.env.SPONSORED_FPC_ADDRESS as string | undefined
+const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY as string
+const RELAYER_SECRET_KEY = process.env.RELAYER_SECRET_KEY as string | undefined
 const LOG_SCAN_CHUNK_BLOCKS = process.env.LOG_SCAN_CHUNK_BLOCKS
   ? parseInt(process.env.LOG_SCAN_CHUNK_BLOCKS, 10)
   : undefined
@@ -121,18 +126,30 @@ async function main() {
   logger.info("Bridge Relayer Server")
   logger.info("=".repeat(60))
 
-  if (!RELAYER_PRIVATE_KEY) throw new Error("RELAYER_PRIVATE_KEY env var is required")
-  if (!PORTAL_ADDRESS) throw new Error("PORTAL_ADDRESS env var is required")
-  if (!L1_TOKEN_ADDRESS) throw new Error("L1_TOKEN_ADDRESS env var is required")
+  if (!ADMIN_SECRET_KEY) throw new Error("ADMIN_SECRET_KEY env var is required")
 
-  // Validate database configuration — reference env var name only, never the value
-  const hasDbUrl = Boolean(process.env.DATABASE_URL)
-  const hasPgFallback = Boolean(process.env.PGHOST ?? process.env.PGDATABASE)
-  if (!hasDbUrl && !hasPgFallback) {
-    throw new Error(
-      "Database configuration is required. Set DATABASE_URL or PG* env vars (PGHOST, PGPORT, PGDATABASE, PGUSER, PGPASSWORD)",
-    )
-  }
+  // ── L1/L2 addresses from ContractService (address registry) ───────────────
+
+  const registryUrl = process.env.ADDRESS_REGISTRY_URL
+  const csStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK)
+  const cs = ContractService.getInstance(csStorage, undefined, undefined, NETWORK, undefined, registryUrl)
+  const l1 = await cs.getL1Addresses()
+  logger.info(`L1 addresses loaded from ContractService (${NETWORK})`)
+
+  const PORTAL_ADDRESS = l1.portal as Address
+  const L1_TOKEN_ADDRESS = l1.token as Address
+  const FACTORY_ADDRESS = (l1.factory || undefined) as Address | undefined
+
+  // L2 addresses from ContractService (stored in versioned section of registry)
+  await cs.fetchAddressesForRegistry()
+  const l2BridgeAddr = await cs.getContractAddress("obsidionTokenBridge")
+  const l2TokenAddr = await cs.getContractAddress("USDC")
+  const sponsoredFpcAddr = await cs.getContractAddress("sponsorFPC")
+  ContractService.resetInstance()
+
+  const L2_BRIDGE_ADDRESS = l2BridgeAddr ?? undefined
+  const L2_TOKEN_ADDRESS = l2TokenAddr ?? undefined
+  logger.info(`L2 bridge: ${L2_BRIDGE_ADDRESS ?? "not set"}, L2 token: ${L2_TOKEN_ADDRESS ?? "not set"}`)
 
   // ── Database setup ─────────────────────────────────────────────────────────
 
@@ -154,23 +171,27 @@ async function main() {
       l1Chain: L1_CHAIN_ID === 11155111n ? sepolia : foundry,
       portalAddress: PORTAL_ADDRESS,
       tokenAddress: L1_TOKEN_ADDRESS,
-      l2BridgeAddress: L2_BRIDGE_ADDRESS ? AztecAddress.fromString(L2_BRIDGE_ADDRESS) : undefined,
-      l2TokenAddress: L2_TOKEN_ADDRESS ? AztecAddress.fromString(L2_TOKEN_ADDRESS) : undefined,
+      l2BridgeAddress: L2_BRIDGE_ADDRESS,
+      l2TokenAddress: L2_TOKEN_ADDRESS,
       l2TimeoutSeconds: 2400,
       network: NETWORK,
       factoryAddress: FACTORY_ADDRESS,
       adminSecretKey: ADMIN_SECRET_KEY,
-      sponsoredFpcAddress: SPONSORED_FPC_ADDRESS,
+      relayerSecretKey: RELAYER_SECRET_KEY,
+      sponsoredFpcAddress: sponsoredFpcAddr?.toString(),
       logScanChunkBlocks: LOG_SCAN_CHUNK_BLOCKS,
       logScanLookbackBlocks: LOG_SCAN_LOOKBACK_BLOCKS,
     },
     store,
   )
 
+  const relayerAddress = bridgeService.getRelayerAddress()
   logger.info("BridgeService initialized", {
     portalAddress: PORTAL_ADDRESS,
     tokenAddress: L1_TOKEN_ADDRESS,
     network: NETWORK,
+    relayer: relayerAddress,
+    registry: registryUrl ?? "(default)",
   })
 
   // ── Queue setup ────────────────────────────────────────────────────────────

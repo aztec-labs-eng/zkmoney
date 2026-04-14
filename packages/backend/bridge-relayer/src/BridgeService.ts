@@ -31,8 +31,8 @@ import type { JobPhase } from "./JobQueue.js"
 export interface BridgeServiceConfig {
   /** L1 bridge configuration */
   l1Config: SweepManagerConfig
-  /** Relayer private key (for sponsoring L1 txs) */
-  relayerPrivateKey: Hex
+  /** Relayer private key (for sponsoring L1 txs). Optional in sandbox mode. */
+  relayerPrivateKey?: Hex
   /** L1 chain definition */
   l1Chain: Chain
   /** L1 chain ID (for bridge deployment) */
@@ -100,7 +100,9 @@ export class BridgeService extends ServiceContractBase {
         logScanLookbackBlocks: config.logScanLookbackBlocks,
       }
       this.sweepManager = new SweepManager(sweepConfig)
-      this.sweepManager.setRelayer(config.relayerPrivateKey, config.l1Chain as any)
+      if (config.relayerPrivateKey) {
+        this.sweepManager.setRelayer(config.relayerPrivateKey, config.l1Chain as any)
+      }
     }
   }
 
@@ -188,7 +190,7 @@ export class BridgeService extends ServiceContractBase {
         outboxAddress: nodeInfo.l1ContractAddresses.outboxAddress.toString() as Address,
         rollupAddress: nodeInfo.l1ContractAddresses.rollupAddress.toString() as Address,
         l1RpcUrl: this.serviceConfig.l1Config.l1RpcUrl,
-        relayerPrivateKey: this.serviceConfig.relayerPrivateKey,
+        relayerPrivateKey: this.serviceConfig.relayerPrivateKey!,
         l1Chain: this.serviceConfig.l1Chain,
         timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
         network: this.serviceConfig.network,
