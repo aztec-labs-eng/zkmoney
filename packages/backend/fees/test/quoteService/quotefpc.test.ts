@@ -56,7 +56,7 @@ import { ApprovalSigner } from "../../src/appAttest/approvalSigner.js"
 import dotenv from "dotenv"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FPCManager } from "../../src/FPCManager.js"
-import { RegisteredFPC } from "../../src/FPCDeployer.js"
+import { FPCDeployer, RegisteredFPC } from "../../src/FPCDeployer.js"
 import { QuoteResponse } from "../../src/quoteService/quoteService.js"
 import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -133,14 +133,11 @@ describe("QuoteFPC Integration Test", () => {
     await wallet.registerSender(recipientAccount.getAddress())
     await wallet.registerSender(otherAccount.getAddress())
 
-    // sponsor just for the deployment of the token
-    const sponsoredFPCInstance = await getSponsoredFPCInstance()
-    await wallet.pxe.registerContract({
-      instance: sponsoredFPCInstance,
-      artifact: SponsoredFPCContractArtifact,
-    })
-
-    sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+    // Register SponsoredFPC — use override address if sandbox differs from deterministic
+    const fpcDeployer = new FPCDeployer(wallet)
+    sponsoredFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+      process.env.SPONSORED_FPC_ADDRESS,
+    ) as any
     deployOptions = {
       from: deployerAccount.getAddress(),
       fee: { paymentMethod: sponsoredFeePaymentMethod },

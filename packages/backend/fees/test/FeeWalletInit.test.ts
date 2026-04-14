@@ -39,17 +39,14 @@ describe("Fee Wallet Initialization", () => {
   let contractService: any // Using 'any' due to dist/src module type mismatch
 
   it(" initialize the fee wallet", async () => {
+    // Use custom SponsoredFPC address if set (sandbox may differ from deterministic address)
+    const sponsoredFpcAddress = process.env.SPONSORED_FPC_ADDRESS || undefined
+
     feeWallet = await FPCManager.create({
       adminSecretKey: TEST_ADMIN_SECRET,
+      sponsoredFpcAddress,
     })
     expect(feeWallet.isReady()).toBeTruthy()
-
-    // Register SponsoredFPC for block advancement in tests
-    const sponsoredFPCInstance = await getSponsoredFPCInstance()
-    await feeWallet.getWallet().pxe.registerContract({
-      instance: sponsoredFPCInstance,
-      artifact: SponsoredFPCContractArtifact,
-    })
 
     sponsoredFPCPaymentMethod = await getSponsoredFeePaymentMethod(feeWallet.getWallet().pxe)
   }, 60000)

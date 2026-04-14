@@ -33,6 +33,10 @@ describe("ObsidionFPCService — quote flow", () => {
     signer = new ObsidionSigner(TEST_PRIVATE_KEY_BYTES)
   })
 
+  // Note: getQuote applies decimal scaling (10^12) to convert fee juice (18 decimals)
+  // to accepted asset (6 decimals). Test inputs must be large enough for meaningful output.
+  const SCALE = 10n ** 12n
+
   it("should compute 1:1 exchange rate with zero fee bips", async () => {
     const service = new ObsidionFPCService(
       signer,
@@ -43,10 +47,10 @@ describe("ObsidionFPCService — quote flow", () => {
       mockEnrollmentClient,
     )
 
-    const quote = await service.getQuote(userAddress, usdcAddress, 1000n)
+    const quote = await service.getQuote(userAddress, usdcAddress, 1000n * SCALE)
 
     expect(BigInt(quote.aaPaymentAmount)).toBe(1000n)
-    expect(BigInt(quote.fjAmount)).toBe(1000n)
+    expect(BigInt(quote.fjAmount)).toBe(1000n * SCALE)
   })
 
   it("should apply fee bips correctly", async () => {
@@ -60,7 +64,7 @@ describe("ObsidionFPCService — quote flow", () => {
       mockEnrollmentClient,
     )
 
-    const quote = await service.getQuote(userAddress, usdcAddress, 10000n)
+    const quote = await service.getQuote(userAddress, usdcAddress, 10000n * SCALE)
 
     // 10000 * 1 * 10100 / (1 * 10000) = 10100
     expect(BigInt(quote.aaPaymentAmount)).toBe(10100n)
@@ -77,13 +81,13 @@ describe("ObsidionFPCService — quote flow", () => {
       mockEnrollmentClient,
     )
 
-    const quote = await service.getQuote(userAddress, usdcAddress, 1000n)
+    const quote = await service.getQuote(userAddress, usdcAddress, 1000n * SCALE)
 
     expect(BigInt(quote.aaPaymentAmount)).toBe(2000n)
   })
 
   it("should ceil division for fractional amounts", async () => {
-    // Rate 1:3, so 10 fee juice = ceil(10/3) = 4 tokens
+    // Rate 1:3, so 10 fee juice units = ceil(10/3) = 4 tokens
     const service = new ObsidionFPCService(
       signer,
       fpcAddress,
@@ -93,7 +97,7 @@ describe("ObsidionFPCService — quote flow", () => {
       mockEnrollmentClient,
     )
 
-    const quote = await service.getQuote(userAddress, usdcAddress, 10n)
+    const quote = await service.getQuote(userAddress, usdcAddress, 10n * SCALE)
 
     expect(BigInt(quote.aaPaymentAmount)).toBe(4n)
   })

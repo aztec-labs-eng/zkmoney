@@ -90,18 +90,15 @@ describe("FPCDeployer Integration Test", () => {
       useLocalArtifactForToken: isLocalArtifact,
     })
 
-    const sponsoredFPCInstance = await getSponsoredFPCInstance()
-    await wallet.pxe.registerContract({
-      instance: sponsoredFPCInstance,
-      artifact: SponsoredFPCContractArtifact,
-    })
-
     // Create FPCDeployer (non-singleton)
     fpcDeployer = new FPCDeployer(
       //@ts-ignore
       wallet,
       contractService,
     )
+
+    // Register SponsoredFPC — use override address if sandbox differs from deterministic
+    await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
 
     deployerAccount = accounts[0]
     recipientAccount = accounts[1]
@@ -303,7 +300,7 @@ describe("FPCDeployer Integration Test", () => {
 
   describe("Aztec's Pre-deployed Sponsored FPC", () => {
     it("should register and return payment method for Aztec's Sponsored FPC", async () => {
-      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC()
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
 
       expect(paymentMethod).toBeDefined()
       const feePayer = await paymentMethod.getFeePayer()
@@ -313,7 +310,7 @@ describe("FPCDeployer Integration Test", () => {
     })
 
     it("should use Aztec's FPC to deploy something", async () => {
-      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC()
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
 
       // Use it to deploy something
       const token = await deployTestToken(

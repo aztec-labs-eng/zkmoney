@@ -63,7 +63,7 @@ const VK_DIR = join(
 )
 const CERT_CHAIN_FIXTURE = join(
   __dirname,
-  "../../../../sdk/test/cert-chain/cert-chain-valid_dev.json",
+  "../../../../sdk/test/fixtures/cert-chain/cert-chain-valid_dev.json",
 )
 
 // Deterministic Grumpkin seed (must match generate-cert-chain-fixtures.mjs)

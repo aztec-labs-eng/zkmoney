@@ -74,6 +74,7 @@ export class FPCManager {
     adminSecretKey?: Fr
     adminSalt?: Fr
     adminSigningKey?: Fq
+    sponsoredFpcAddress?: string
   }): Promise<FPCManager> {
     const SECRET_KEY = options?.adminSecretKey?.toString() || process.env.ADMIN_SECRET_KEY
     if (!SECRET_KEY) {
@@ -109,11 +110,16 @@ export class FPCManager {
 
     // 4. Register Aztec's sponsored FPC for fee payment (needed for admin account deployment)
     logger.info("Registering Aztec's sponsored FPC for bootstrapping...")
-    const sponsoredPaymentMethod = await fpcService.registerAndGetExistingSponsoredFPC()
-    // Get the FPC instance address directly since SponsoredFeePaymentMethod doesn't expose it
-    const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
-    const sponsoredFPCInstance = await getSponsoredFPCInstance()
-    wallet.setOwnSponsorFPCAddress(sponsoredFPCInstance.address)
+    const sponsoredPaymentMethod = await fpcService.registerAndGetExistingSponsoredFPC(
+      options?.sponsoredFpcAddress,
+    )
+    if (options?.sponsoredFpcAddress) {
+      wallet.setOwnSponsorFPCAddress(AztecAddress.fromString(options.sponsoredFpcAddress))
+    } else {
+      const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
+      const sponsoredFPCInstance = await getSponsoredFPCInstance()
+      wallet.setOwnSponsorFPCAddress(sponsoredFPCInstance.address)
+    }
     logger.info("Aztec's sponsored FPC registered")
 
     // 5. Create Schnorr admin account

@@ -70,18 +70,15 @@ describe("FeeJuiceBridgeHandler", () => {
       useLocalArtifactForToken: isLocalArtifact,
     })
 
-    const sponsoredFPCInstance = await getSponsoredFPCInstance()
-    await wallet.pxe.registerContract({
-      instance: sponsoredFPCInstance,
-      artifact: SponsoredFPCContractArtifact,
-    })
-
     // Initialize FPC deployer (non-singleton)
     fpcDeployer = new FPCDeployer(
       //@ts-ignore
       wallet,
       contractService,
     )
+
+    // Register SponsoredFPC — use override address if sandbox differs from deterministic
+    await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
 
     // Create L1 client from mnemonic
     const l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
@@ -351,7 +348,7 @@ describe("FeeJuiceBridgeHandler", () => {
 
   describe("Aztec's Existing Sponsored FPC", () => {
     it("should register Aztec's pre-deployed Sponsored FPC", async () => {
-      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC()
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
 
       expect(paymentMethod).toBeDefined()
       const fpcContract = paymentMethod.getFeePayer()
@@ -361,7 +358,7 @@ describe("FeeJuiceBridgeHandler", () => {
     })
 
     it("should use Aztec's FPC for fee payment", async () => {
-      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC()
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
 
       // Use the payment method in a transaction
       const sendOptions = {

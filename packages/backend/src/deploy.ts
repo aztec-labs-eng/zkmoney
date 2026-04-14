@@ -510,9 +510,7 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
   if (!existsSync(registryPath)) {
     throw new Error(`Registry file not found at ${registryPath}`)
   }
-  const registry = JSON.parse(
-    readFileSync(registryPath, "utf8"),
-  ) as ContractInfoByVersion
+  const registry = JSON.parse(readFileSync(registryPath, "utf8")) as ContractInfoByVersion
   const versionData = registry[version]
   if (!versionData) {
     throw new Error(`No data for version ${version} in registry`)
@@ -1486,7 +1484,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       } else {
         console.log(`   USDC already deployed at ${existingUsdc}, skipping...`)
       }
-
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : String(error)
       console.error(`   ❌ Failed to deploy bridge/tokens: ${errorMsg}`)
@@ -1525,7 +1522,9 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   } catch {}
 
   if (!l1PortalAddress || !l2BridgeAddress || !l1TokenAddress) {
-    console.log(`\n📦 Step F2: Skipping portal init (portal=${!!l1PortalAddress}, bridge=${!!l2BridgeAddress}, token=${!!l1TokenAddress})`)
+    console.log(
+      `\n📦 Step F2: Skipping portal init (portal=${!!l1PortalAddress}, bridge=${!!l2BridgeAddress}, token=${!!l1TokenAddress})`,
+    )
   } else {
     try {
       const { createPublicClient, createWalletClient, http } = await import("viem")
@@ -1542,9 +1541,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       ) as `0x${string}`
 
       if (_l1Key) {
-        const relayerAccount = privateKeyToAccount(
-          _l1Key.startsWith("0x") ? _l1Key : `0x${_l1Key}`,
-        )
+        const relayerAccount = privateKeyToAccount(_l1Key.startsWith("0x") ? _l1Key : `0x${_l1Key}`)
         const l1Public = createPublicClient({ chain: l1Chain, transport: http(l1RpcUrl) })
         const l1Wallet = createWalletClient({
           account: relayerAccount,
@@ -1555,7 +1552,15 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         // Check if portal is already initialized before calling initialize()
         const isInitialized = await l1Public.readContract({
           address: l1PortalAddress as `0x${string}`,
-          abi: [{ name: "initialized", type: "function", inputs: [], outputs: [{ type: "bool" }], stateMutability: "view" }],
+          abi: [
+            {
+              name: "initialized",
+              type: "function",
+              inputs: [],
+              outputs: [{ type: "bool" }],
+              stateMutability: "view",
+            },
+          ],
           functionName: "initialized",
         })
 
@@ -1573,9 +1578,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             l1PortalAddress as `0x${string}`,
             registryAddress,
             l1TokenAddress as `0x${string}`,
-            l2BridgeAddress as `0x${string}`,
+            AztecAddress.fromString(l2BridgeAddress),
           )
-          console.log(`   ✅ L1 portal initialized (linked to L2 bridge ${l2BridgeAddress.slice(0, 10)}...)`)
+          console.log(
+            `   ✅ L1 portal initialized (linked to L2 bridge ${l2BridgeAddress.slice(0, 10)}...)`,
+          )
         }
       }
     } catch (initErr) {
