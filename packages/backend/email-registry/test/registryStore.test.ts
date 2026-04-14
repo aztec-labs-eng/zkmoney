@@ -4,7 +4,6 @@ import {
   setupTestDatabase,
   cleanDatabase,
   teardownTestDatabase,
-  ensureTablesExist,
   isDatabaseAvailable,
 } from "./setup/db.js"
 
@@ -26,7 +25,6 @@ describe("RegistryStore (PostgreSQL)", () => {
     dbAvailable = await isDatabaseAvailable()
     if (dbAvailable) {
       await setupTestDatabase()
-      await ensureTablesExist()
     } else {
       return console.error("Database not available")
     }

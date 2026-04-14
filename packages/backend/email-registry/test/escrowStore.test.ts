@@ -4,7 +4,6 @@ import {
   setupTestDatabase,
   cleanDatabase,
   teardownTestDatabase,
-  ensureTablesExist,
   isDatabaseAvailable,
 } from "./setup/db.js"
 
@@ -21,7 +20,6 @@ describe("EscrowStore2 (PostgreSQL)", () => {
     dbAvailable = await isDatabaseAvailable()
     if (dbAvailable) {
       await setupTestDatabase()
-      await ensureTablesExist()
     }
   })
 

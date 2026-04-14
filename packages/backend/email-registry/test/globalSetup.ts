@@ -35,6 +35,7 @@ export async function setup() {
     )
 
     await waitForPostgres()
+    await createTables()
 
     process.env.DATABASE_URL = DATABASE_URL
   } catch {
@@ -49,6 +50,44 @@ export async function teardown() {
     execSync(`docker stop ${CONTAINER_NAME} && docker rm ${CONTAINER_NAME}`, { stdio: "pipe" })
   } catch {
     // Best-effort — container may already be gone
+  }
+}
+
+async function createTables(): Promise<void> {
+  const pool = new pg.Pool({ connectionString: DATABASE_URL })
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS escrow_records (
+        id SERIAL PRIMARY KEY,
+        network_id VARCHAR(255) NOT NULL,
+        contract_address VARCHAR(66) NOT NULL,
+        tx_hash VARCHAR(66) NOT NULL,
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS escrow_network_contract_idx
+        ON escrow_records(network_id, contract_address);
+
+      CREATE TABLE IF NOT EXISTS jwk_ids (
+        id SERIAL PRIMARY KEY,
+        network_id VARCHAR(255) NOT NULL,
+        jwk_id VARCHAR(66) NOT NULL,
+        last_updated TIMESTAMP DEFAULT NOW() NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS jwk_network_id_idx
+        ON jwk_ids(network_id, jwk_id);
+
+      CREATE TABLE IF NOT EXISTS sub_hash_mappings (
+        id SERIAL PRIMARY KEY,
+        network_id VARCHAR(255) NOT NULL,
+        email_hash VARCHAR(66) NOT NULL,
+        sub_hash VARCHAR(66) NOT NULL,
+        created_at TIMESTAMP DEFAULT NOW() NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS subhash_network_email_idx
+        ON sub_hash_mappings(network_id, email_hash);
+    `)
+  } finally {
+    await pool.end()
   }
 }
 
