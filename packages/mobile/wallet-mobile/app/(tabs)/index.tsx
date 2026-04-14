@@ -14,6 +14,7 @@ import {
   Transaction,
   TagService,
   normalizeTag,
+  AddressBookStorage,
 } from "@obsidion/front-core"
 import { AUTH_TYPE, QueueStatus, ContractService } from "@obsidion/sdk"
 import {
@@ -137,7 +138,94 @@ function HomeWithAccount() {
     }
   }, [enrollSponsorZk])
 
-  // Seed test tags on mount
+  // Contacts state for native UI
+  const [contactsJson, setContactsJson] = useState("[]")
+  const [addContactState, setAddContactState] = useState("idle")
+  const [addContactError, setAddContactError] = useState("")
+
+  const refreshContacts = useCallback(async () => {
+    const addressBook = AddressBookStorage.get()
+    const entries = await addressBook.getEntries()
+    const mapped = entries
+      .filter((e) => e.tag)
+      .map((e) => ({
+        id: e.tag!,
+        name: e.name,
+        tag: `@${e.tag}.zk.money`,
+      }))
+    setContactsJson(JSON.stringify(mapped))
+  }, [])
+
+  // Seed test contacts into AddressBookStorage on mount
+  useEffect(() => {
+    const seedAndLoad = async () => {
+      const addressBook = AddressBookStorage.get()
+      await addressBook.initialize()
+
+      const testContacts = [
+        { name: "Maria Teixeira", tag: "maria", address: "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138" },
+        { name: "Theo", tag: "theo", address: "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12" },
+        { name: "Simply Jack", tag: "simply-jack", address: "0x2393af26aa7ac639592ba4464e41ee8d28e2f138d186380922a740206fb38b4d" },
+      ]
+      for (const contact of testContacts) {
+        const existing = await addressBook.findByTag(contact.tag)
+        if (!existing) {
+          try { await addressBook.addEntry(contact) } catch {}
+        }
+      }
+
+      await refreshContacts()
+    }
+    seedAndLoad().catch(console.warn)
+  }, [])
+
+  // Add contact by tag — called from SwiftUI
+  const handleAddContact = useCallback(
+    async (event: { nativeEvent: { tag: string; name: string } }) => {
+      const tag = normalizeTag(event.nativeEvent.tag)
+      if (!tag) return
+
+      // Use provided name, or fall back to tag
+      const contactName = event.nativeEvent.name?.trim() || tag
+
+      setAddContactState("resolving")
+      setAddContactError("")
+
+      try {
+        // Check if already in address book
+        const addressBook = AddressBookStorage.get()
+        const existing = await addressBook.findByTag(tag)
+        if (existing) {
+          setAddContactState("error")
+          setAddContactError(`@${tag}.zk.money is already in your contacts`)
+          return
+        }
+
+        // Resolve tag to L2 address
+        const tagService = new TagService(ENS_GATEWAY_URL)
+        const result = await tagService.resolveL2(tag, rollupAddress ?? "")
+
+        if ("retired" in result) {
+          setAddContactState("error")
+          setAddContactError(`Tag retired — now @${result.successor}.zk.money`)
+          return
+        }
+
+        // Save to address book with custom name
+        await addressBook.addEntry({ name: contactName, tag, address: result.l2Address })
+        await refreshContacts()
+
+        setAddContactState("success")
+        setTimeout(() => setAddContactState("idle"), 2000)
+      } catch (err) {
+        setAddContactState("error")
+        setAddContactError(err instanceof Error ? err.message : "Could not resolve tag")
+      }
+    },
+    [rollupAddress, refreshContacts],
+  )
+
+  // Seed test tags on ens-gateway
   useEffect(() => {
     if (IS_TEST_ACCOUNT) {
       seedTestTags(rollupAddress).catch((err) =>
@@ -662,9 +750,12 @@ function HomeWithAccount() {
         style={StyleSheet.absoluteFill}
         pointerEvents={newPaymentVisible ? "auto" : "none"}
         visible={newPaymentVisible}
+        contacts={contactsJson}
+        addContactState={addContactState}
+        addContactError={addContactError}
         onBack={handleNewPaymentBack}
         onContactTap={handleContactTap}
-        onNewContactTap={() => {}}
+        onNewContactTap={handleAddContact}
         onGoToContactsTap={() => {}}
         onPaymentMethodTap={(event) => {
           if (event.nativeEvent.id === "payment-link") {

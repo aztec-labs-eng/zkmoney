@@ -57,9 +57,12 @@ export interface NativeAddFundsSheetViewProps extends ViewProps {
 
 export interface NativeNewPaymentViewProps extends ViewProps {
   visible: boolean
+  contacts?: string
   onBack?: () => void
   onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
-  onNewContactTap?: () => void
+  addContactState?: string
+  addContactError?: string
+  onNewContactTap?: (event: { nativeEvent: { tag: string; name: string } }) => void
   onGoToContactsTap?: () => void
   onPaymentMethodTap?: (event: { nativeEvent: { id: string } }) => void
   onDepositTap?: () => void

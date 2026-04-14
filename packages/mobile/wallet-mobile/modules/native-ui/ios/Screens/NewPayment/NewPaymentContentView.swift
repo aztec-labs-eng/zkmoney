@@ -14,7 +14,7 @@ struct NewPaymentContentView: View {
     @ObservedObject var viewModel: NewPaymentViewModel
     var onBack: (() -> Void)?
     var onContactTap: ((String, String, String) -> Void)?
-    var onNewContactTap: (() -> Void)?
+    var onNewContactTap: ((String, String) -> Void)?  // (tag, name)
     var onGoToContactsTap: (() -> Void)?
     var onPaymentMethodTap: ((String) -> Void)?
     var onDepositTap: (() -> Void)?
@@ -22,10 +22,13 @@ struct NewPaymentContentView: View {
     @State private var searchText: String = ""
     @FocusState private var isSearchFocused: Bool
 
-    private let contacts: [ContactOption] = [
-        ContactOption(id: "maria", name: "Maria Teixeira", tag: "@maria.zk.money"),
-        ContactOption(id: "theo", name: "Theo", tag: "@theo.zk.money"),
-    ]
+    @State private var showAddContact: Bool = false
+    @State private var addContactName: String = ""
+    @State private var addContactTag: String = ""
+    @FocusState private var isAddContactNameFocused: Bool
+    @FocusState private var isAddContactTagFocused: Bool
+
+    private var contacts: [ContactOption] { viewModel.contacts }
 
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
@@ -150,46 +153,165 @@ struct NewPaymentContentView: View {
                 .font(.system(size: 12, weight: .medium))
                 .foregroundColor(AppTheme.secondaryText)
 
-            Button(action: {
-                onNewContactTap?()
-            }) {
-                HStack(spacing: 12) {
-                    ZStack {
-                        PlusIconShape()
-                            .fill(Color.white)
-                            .frame(width: 15, height: 15)
+            if showAddContact {
+                addContactInputView
+            } else {
+                Button(action: {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showAddContact = true
                     }
-                    .frame(width: 44, height: 44)
-                    .modifier(LiquidGlassCircleModifier(
-                        fallbackColor: Color.white.opacity(0.2),
-                        shadowColor: .black.opacity(0.1),
-                        shadowRadius: 8.6
-                    ))
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        TitleGradientText(
-                            text: "New Contact",
-                            font: .system(size: 16, weight: .medium)
-                        )
-
-                        Text("@tag, email")
-                            .font(.system(size: 12))
-                            .foregroundColor(AppTheme.secondaryText)
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
+                        isAddContactNameFocused = true
                     }
+                }) {
+                    HStack(spacing: 12) {
+                        ZStack {
+                            PlusIconShape()
+                                .fill(Color.white)
+                                .frame(width: 15, height: 15)
+                        }
+                        .frame(width: 44, height: 44)
+                        .modifier(LiquidGlassCircleModifier(
+                            fallbackColor: Color.white.opacity(0.2),
+                            shadowColor: .black.opacity(0.1),
+                            shadowRadius: 8.6
+                        ))
 
-                    Spacer()
+                        VStack(alignment: .leading, spacing: 4) {
+                            TitleGradientText(
+                                text: "New Contact",
+                                font: .system(size: 16, weight: .medium)
+                            )
 
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(Color.white.opacity(0.5))
+                            Text("@tag, email")
+                                .font(.system(size: 12))
+                                .foregroundColor(AppTheme.secondaryText)
+                        }
+
+                        Spacer()
+
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundColor(Color.white.opacity(0.5))
+                    }
+                    .padding(.vertical, 4)
+                    .padding(12)
+                    .background(Color.white.opacity(0.05))
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .padding(.vertical, 4)
-                .padding(12)
-                .background(Color.white.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .buttonStyle(ScaleButtonStyle())
             }
-            .buttonStyle(ScaleButtonStyle())
         }
+        .onChange(of: viewModel.addContactState) { newState in
+            if newState == "success" {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    showAddContact = false
+                    addContactName = ""
+                    addContactTag = ""
+                }
+            }
+        }
+    }
+
+    private var addContactInputView: some View {
+        VStack(spacing: 8) {
+            VStack(spacing: 0) {
+                // Name field
+                HStack(spacing: 8) {
+                    Image(systemName: "person")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(AppTheme.secondaryText)
+                        .frame(width: 20)
+
+                    TextField("Name (optional)", text: $addContactName)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.white)
+                        .focused($isAddContactNameFocused)
+                        .submitLabel(.next)
+                        .autocorrectionDisabled()
+                        .onSubmit { isAddContactTagFocused = true }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+
+                Divider()
+                    .background(Color.white.opacity(0.1))
+
+                // Tag field
+                HStack(spacing: 8) {
+                    Text("@")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(AppTheme.secondaryText)
+                        .frame(width: 20)
+
+                    TextField("tag", text: $addContactTag)
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundColor(.white)
+                        .focused($isAddContactTagFocused)
+                        .submitLabel(.done)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                        .onSubmit { submitAddContact() }
+
+                    if viewModel.addContactState == "resolving" {
+                        ProgressView()
+                            .progressViewStyle(CircularProgressViewStyle(tint: .white))
+                            .scaleEffect(0.8)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .background(Color.white.opacity(0.05))
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+
+            // Action buttons
+            HStack(spacing: 8) {
+                Button(action: {
+                    withAnimation(.easeInOut(duration: 0.2)) {
+                        showAddContact = false
+                        addContactName = ""
+                        addContactTag = ""
+                    }
+                }) {
+                    Text("Cancel")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundColor(AppTheme.secondaryText)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                        .background(Color.white.opacity(0.05))
+                        .clipShape(Capsule())
+                }
+
+                Spacer()
+
+                Button(action: { submitAddContact() }) {
+                    Text("Add Contact")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 10)
+                        .background(addContactTag.isEmpty ? Color.white.opacity(0.1) : Color(red: 0.35, green: 0.37, blue: 0.78))
+                        .clipShape(Capsule())
+                }
+                .disabled(addContactTag.isEmpty || viewModel.addContactState == "resolving")
+            }
+
+            if !viewModel.addContactError.isEmpty {
+                Text(viewModel.addContactError)
+                    .font(.system(size: 12))
+                    .foregroundColor(Color(red: 0.9, green: 0.4, blue: 0.5))
+                    .padding(.horizontal, 4)
+            }
+        }
+    }
+
+    private func submitAddContact() {
+        let tag = addContactTag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !tag.isEmpty else { return }
+        guard viewModel.addContactState != "resolving" else { return }
+        let name = addContactName.trimmingCharacters(in: .whitespacesAndNewlines)
+        onNewContactTap?(tag, name)
     }
 
     // MARK: - Other Payment Methods
