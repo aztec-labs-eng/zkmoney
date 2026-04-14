@@ -2,30 +2,41 @@
 /**
  * Generate Prover.toml from cert chain fixtures and run nargo execute/prove.
  *
- * Supports the main circuit and 3 sub-circuits for local testing:
- *   - app_attest_nonce:          Nonce binding + environment (~10k constraints)
- *   - app_attest_key_derivation: P-256 key ownership + Grumpkin derivation (~105k)
- *   - app_attest_cert_verify:    Both P-384 ECDSA verifications (~200k)
- *   - app_attest_chain:          Full circuit (all steps, ~300k)
+ * The standalone sub-circuits (app_attest_nonce, app_attest_cert_verify, etc.) were
+ * removed; everything runs as the unified binary:
+ *   - app_attest_chain (packages/aztec-contracts/circuits/app_attest_chain)
  *
  * Usage:
- *   node scripts/generate-cert-chain-proof.mjs                       # execute all sub-circuits
- *   node scripts/generate-cert-chain-proof.mjs nonce                  # execute only nonce
- *   node scripts/generate-cert-chain-proof.mjs key_derivation         # execute only key_derivation
- *   node scripts/generate-cert-chain-proof.mjs cert_verify            # execute only cert_verify
- *   node scripts/generate-cert-chain-proof.mjs full                   # execute the full circuit
- *   node scripts/generate-cert-chain-proof.mjs key_derivation --prove # + generate & verify proof via bb
+ *   node scripts/generate-cert-chain-proof.mjs              # compile + execute app_attest_chain
+ *   node scripts/generate-cert-chain-proof.mjs full # same as no args
+ *   node scripts/generate-cert-chain-proof.mjs full --prove # + bb prove + verify
+ *
+ * With --prove, bb writes vk + proof under:
+ *   circuits/app_attest_chain/target/vk/vk
+ *   circuits/app_attest_chain/target/proof/proof.json
+ *   circuits/app_attest_chain/target/proof/public_inputs.json
+ * Integration tests load those paths (not src/artifacts).
+ *
+ * Deprecated aliases (map to full): nonce, cert_verify, key_derivation
  */
 
-import { readFileSync, writeFileSync, existsSync } from "fs"
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { execSync } from "child_process"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = join(__dirname, "..")
-const fixtureDir = join(root, "test", "cert-chain")
-const circuitsDir = join(root, "contracts", "circuits")
+const fixtureDir = join(root, "test", "fixtures", "cert-chain")
+/** Noir package roots live under ./circuits (not contracts/circuits). */
+const circuitsDir = join(root, "circuits")
+
+/** @type {Record<string, string>} */
+const DEPRECATED_CIRCUIT_ALIASES = {
+  nonce: "full",
+  cert_verify: "full",
+  key_derivation: "full",
+}
 
 /**
  * Format a JS number array as a TOML hex array string.
@@ -41,37 +52,12 @@ function toTomlHexScalar(v) {
 }
 
 /**
- * Sub-circuit definitions: which fixture fields each circuit needs.
+ * Circuit definitions: Noir package name + Prover.toml fields from fixture JSON.
  */
 const SUB_CIRCUITS = {
-  nonce: {
-    name: "app_attest_nonce",
-    description: "Nonce binding + environment check (Steps 3-4)",
-    fields: (fixture) => [
-      `credential_tbs = ${toTomlHexArray(fixture.credential_tbs)}`,
-      `auth_data = ${toTomlHexArray(fixture.auth_data)}`,
-      `client_data = ${toTomlHexArray(fixture.client_data)}`,
-      `environment = ${toTomlHexScalar(fixture.environment)}`,
-    ],
-  },
-  // key_derivation sub-circuit removed — Grumpkin key is now extracted from client_data
-  cert_verify: {
-    name: "app_attest_cert_verify",
-    description: "P-384 ECDSA signature verification (Steps 1-2)",
-    fields: (fixture) => [
-      `apple_root_key_x = ${toTomlHexArray(fixture.apple_root_key_x)}`,
-      `apple_root_key_y = ${toTomlHexArray(fixture.apple_root_key_y)}`,
-      `intermediate_key_x = ${toTomlHexArray(fixture.intermediate_key_x)}`,
-      `intermediate_key_y = ${toTomlHexArray(fixture.intermediate_key_y)}`,
-      `intermediate_tbs = ${toTomlHexArray(fixture.intermediate_tbs)}`,
-      `intermediate_sig = ${toTomlHexArray(fixture.intermediate_sig)}`,
-      `credential_tbs = ${toTomlHexArray(fixture.credential_tbs)}`,
-      `credential_sig = ${toTomlHexArray(fixture.credential_sig)}`,
-    ],
-  },
   full: {
     name: "app_attest_chain",
-    description: "Full circuit (all steps)",
+    description: "Full app attest chain circuit (cert verify + nonce binding + Grumpkin outputs)",
     fields: (fixture) => [
       `apple_root_key_x = ${toTomlHexArray(fixture.apple_root_key_x)}`,
       `apple_root_key_y = ${toTomlHexArray(fixture.apple_root_key_y)}`,
@@ -104,6 +90,7 @@ function runSubCircuit(key, fixture, { prove = false } = {}) {
   // Write Prover.toml
   const toml = circuit.fields(fixture).join("\n")
   const proverTomlPath = join(circuitDir, "Prover.toml")
+  mkdirSync(circuitDir, { recursive: true })
   writeFileSync(proverTomlPath, toml + "\n")
   console.log(`Written: ${proverTomlPath}`)
 
@@ -143,16 +130,18 @@ function runSubCircuit(key, fixture, { prove = false } = {}) {
   const bytecodeFile = join(targetDir, `${circuit.name}.json`)
   const witnessFile = join(targetDir, `${circuit.name}.gz`)
   const proofFile = join(targetDir, "proof")
-  const vkFile = join(targetDir, "vk")
+  const vkDir = join(targetDir, "vk")
+  /** bb prove -k expects the VK file, not the directory (see bb prove --help). */
+  const vkPath = join(vkDir, "vk")
 
   // Step 1: Write verification key (needed by prove)
   console.log(`\nWriting VK for ${circuit.name}...`)
   try {
     execSync(
-      `bb write_vk -b "${bytecodeFile}" -o "${vkFile}"`,
+      `bb write_vk -b "${bytecodeFile}" -o "${vkDir}"`,
       { cwd: circuitDir, stdio: "inherit", timeout: 600_000 },
     )
-    console.log(`VK written: ${vkFile}`)
+    console.log(`VK written: ${vkPath}`)
   } catch (error) {
     console.error(`\nWrite VK FAILED for ${circuit.name}`)
     return { success: false, compiled: true, executed: true, proved: false, error: "write_vk" }
@@ -162,7 +151,7 @@ function runSubCircuit(key, fixture, { prove = false } = {}) {
   console.log(`\nProving ${circuit.name} via bb...`)
   try {
     execSync(
-      `bb prove -b "${bytecodeFile}" -w "${witnessFile}" -k "${vkFile}" -o "${proofFile}" --output_format json`,
+      `bb prove -b "${bytecodeFile}" -w "${witnessFile}" -k "${vkPath}" -o "${proofFile}" --output_format json`,
       { cwd: circuitDir, stdio: "inherit", timeout: 600_000 },
     )
     console.log(`Proof generated: ${proofFile}`)
@@ -177,7 +166,7 @@ function runSubCircuit(key, fixture, { prove = false } = {}) {
   console.log(`\nVerifying ${circuit.name} proof...`)
   try {
     execSync(
-      `bb verify -k "${vkFile}/vk" -p "${proofFile}/proof.json" -i "${proofFile}/public_inputs.json"`,
+      `bb verify -k "${vkPath}" -p "${proofFile}/proof.json" -i "${proofFile}/public_inputs.json"`,
       { cwd: circuitDir, stdio: "inherit", timeout: 600_000 },
     )
     console.log(`Proof verified for ${circuit.name}!`)
@@ -207,15 +196,23 @@ function main() {
   const circuitArg = args.find((a) => !a.startsWith("--"))
   let circuitKeys
 
-  if (circuitArg && SUB_CIRCUITS[circuitArg]) {
-    circuitKeys = [circuitArg]
-  } else if (circuitArg) {
-    console.error(`Unknown circuit: ${circuitArg}`)
-    console.error(`Available: ${Object.keys(SUB_CIRCUITS).join(", ")}`)
-    process.exit(1)
+  if (circuitArg) {
+    const resolved =
+      SUB_CIRCUITS[circuitArg] ? circuitArg : DEPRECATED_CIRCUIT_ALIASES[circuitArg]
+    if (!resolved) {
+      console.error(`Unknown circuit: ${circuitArg}`)
+      console.error(`Available: ${Object.keys(SUB_CIRCUITS).join(", ")}`)
+      console.error(`Deprecated aliases: ${Object.keys(DEPRECATED_CIRCUIT_ALIASES).join(", ")}`)
+      process.exit(1)
+    }
+    if (resolved !== circuitArg) {
+      console.warn(
+        `Note: "${circuitArg}" is deprecated; running "${resolved}" (unified app_attest_chain).`,
+      )
+    }
+    circuitKeys = [resolved]
   } else {
-    // Run all sub-circuits (lightest first), skip full by default
-    circuitKeys = ["nonce", "cert_verify"]
+    circuitKeys = ["full"]
   }
 
   if (prove) {

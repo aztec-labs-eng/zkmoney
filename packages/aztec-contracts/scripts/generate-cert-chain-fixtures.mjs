@@ -6,7 +6,7 @@
  * a P-256 credential key, nonce binding via auth_data + client_data, and Grumpkin
  * key derivation from the P-256 private key.
  *
- * Produces JSON fixture files in test/cert-chain/
+ * Produces JSON fixture files in test/fixtures/cert-chain/
  *
  * Usage (from packages/aztec-contracts): npx tsx scripts/generate-cert-chain-fixtures.mjs
  */
@@ -23,7 +23,7 @@ import { fileURLToPath } from "url"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = join(__dirname, "..")
-const outputDir = join(root, "test", "cert-chain")
+const outputDir = join(root, "test", "fixtures", "cert-chain")
 mkdirSync(outputDir, { recursive: true })
 
 // ============================================================================
@@ -615,6 +615,7 @@ async function generateValidFixture(aaguid, environment, description) {
     credential_sig: credentialSig,
     auth_data: authData,
     client_data: clientData,
+    environment,
     expected_grumpkin_pk_x: grumpkin.pkX,
     expected_grumpkin_pk_y: grumpkin.pkY,
     description,
