@@ -1,15 +1,15 @@
 // Re-export all public APIs
 
 // Constants
-export { DOMAIN_MAGIC, DOMAIN_MAGIC_HEX, L1_DERIVATION_PATH_PREFIX } from "./constants.js"
+export {
+  DOMAIN_MAGIC,
+  DOMAIN_MAGIC_HEX,
+  L1_DERIVATION_PATH_PREFIX,
+  BALANCE_OF_ABI,
+} from "./constants.js"
 
 // Derivation utilities
-export {
-  deriveMnemonicFromSecretKey,
-  deriveL1PrivateKey,
-  deriveL1Address,
-  deriveL1Accounts,
-} from "./derivation.js"
+export { deriveMnemonicFromSecretKey, deriveL1PrivateKey, deriveL1Address } from "./derivation.js"
 
 // Hash utilities
 export {
@@ -20,9 +20,6 @@ export {
   CONSTANT_SECRET_HASH,
   CONSTANT_SECRET,
 } from "./hash.js"
-
-// Bridge Manager (L1 read operations)
-export { BridgeManager, type BridgeManagerConfig } from "./BridgeManager.js"
 
 // Sweep Manager (CREATE2 stealth flow)
 export { SweepManager, type SweepManagerConfig, type StealthSweepResult } from "./SweepManager.js"
@@ -45,6 +42,9 @@ export {
   type StealthDepositParams,
   type ScannedStealthDeposit,
 } from "./stealth.js"
+
+// Byte conversion utilities
+export { bigIntToBytes, bigIntToBytes32 } from "./utils.js"
 
 // CREATE2 address computation
 export { computeSalt, computeDepositAddress, loadStealthDepositBytecode } from "./create2.js"

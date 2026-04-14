@@ -35,10 +35,13 @@
 
 import { Router, type Request, type Response } from "express"
 
-import StealthAddressStore from "../stores/StealthAddressStore.js"
+import type { IStealthAddressStore } from "../stores/IStealthAddressStore.js"
 import type { GatewayConfig } from "../utils/config.js"
-
-const ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/
+import { validateRequest } from "../middleware/validation.js"
+import {
+  depositStatusParamsSchema,
+  type DepositStatusParams,
+} from "../validation/depositStatusSchema.js"
 
 interface RelayerJob {
   status?: string
@@ -47,136 +50,130 @@ interface RelayerJob {
   error?: string
 }
 
-export function createDepositStatusRouter(config: GatewayConfig): Router {
+export function createDepositStatusRouter(config: GatewayConfig, stealthStore: IStealthAddressStore): Router {
   const router = Router()
 
-  router.get("/:depositAddress", async (req: Request, res: Response) => {
-    try {
-      const raw =
-        typeof req.params.depositAddress === "string"
-          ? req.params.depositAddress
-          : req.params.depositAddress?.[0]
-
-      if (!raw?.match(ADDRESS_REGEX)) {
-        res.status(400).json({ error: "Invalid depositAddress" })
-        return
-      }
-
-      const record = StealthAddressStore.getAddress(raw)
-      if (!record) {
-        res.status(404).json({ error: "Unknown deposit address" })
-        return
-      }
-
-      // Funding metadata is captured by SweepPoller's getLogs scan when
-      // it first sees balance > 0. Surface it in every response so the
-      // mobile client can patch its local DepositRecord regardless of
-      // which lifecycle branch the deposit is currently in.
-      const fundingFields = {
-        ...(record.fundingTxHash ? { fundingTxHash: record.fundingTxHash } : {}),
-        ...(record.fundingFromAddress
-          ? { fundingFromAddress: record.fundingFromAddress }
-          : {}),
-        ...(record.fundingAmount ? { fundingAmount: record.fundingAmount } : {}),
-      }
-
-      // Terminal failed state from the gateway side (retries exhausted).
-      if (record.status === "failed") {
-        res.json({
-          depositAddress: record.depositAddress,
-          phase: "failed",
-          error: "Bridge retries exhausted",
-          ...(record.sweepJobId ? { jobId: record.sweepJobId } : {}),
-          ...fundingFields,
-        })
-        return
-      }
-
-      // Pre-sweep: SweepPoller may have updated record.status to "sweeping"
-      // and stored a jobId, or it may still be "pending" because no funds
-      // have been detected yet on L1.
-      if (!record.sweepJobId) {
-        res.json({
-          depositAddress: record.depositAddress,
-          phase: "detecting",
-          ...fundingFields,
-        })
-        return
-      }
-
-      // Proxy the relayer's job status and translate to user phases.
-      let job: RelayerJob
+  router.get(
+    "/:depositAddress",
+    validateRequest(depositStatusParamsSchema, "params"),
+    async (req: Request<DepositStatusParams>, res: Response) => {
       try {
-        const r = await fetch(`${config.relayerUrl}/sweep/${record.sweepJobId}`)
-        if (r.status === 404) {
-          // Relayer forgot the job (probably restarted). The reconcile loop
-          // will reset this record back to pending and re-trigger shortly —
-          // tell the client we're back in detection.
+        const { depositAddress } = req.params
+
+        const record = await stealthStore.getAddress(depositAddress)
+        if (!record) {
+          res.status(404).json({ error: "Unknown deposit address" })
+          return
+        }
+
+        // Funding metadata is captured by SweepPoller's getLogs scan when
+        // it first sees balance > 0. Surface it in every response so the
+        // mobile client can patch its local DepositRecord regardless of
+        // which lifecycle branch the deposit is currently in.
+        const fundingFields = {
+          ...(record.fundingTxHash ? { fundingTxHash: record.fundingTxHash } : {}),
+          ...(record.fundingFromAddress ? { fundingFromAddress: record.fundingFromAddress } : {}),
+          ...(record.fundingAmount ? { fundingAmount: record.fundingAmount } : {}),
+        }
+
+        // Terminal failed state from the gateway side (retries exhausted).
+        if (record.status === "failed") {
           res.json({
             depositAddress: record.depositAddress,
-            jobId: record.sweepJobId,
+            phase: "failed",
+            error: "Bridge retries exhausted",
+            ...(record.sweepJobId ? { jobId: record.sweepJobId } : {}),
+            ...fundingFields,
+          })
+          return
+        }
+
+        // Pre-sweep: SweepPoller may have updated record.status to "sweeping"
+        // and stored a jobId, or it may still be "pending" because no funds
+        // have been detected yet on L1.
+        if (!record.sweepJobId) {
+          res.json({
+            depositAddress: record.depositAddress,
             phase: "detecting",
             ...fundingFields,
           })
           return
         }
-        if (!r.ok) {
-          // Relayer is up but returned an error. Stalled, not failed.
+
+        // Proxy the relayer's job status and translate to user phases.
+        let job: RelayerJob
+        try {
+          const r = await fetch(`${config.relayerUrl}/sweep/${record.sweepJobId}`)
+          if (r.status === 404) {
+            // Relayer forgot the job (probably restarted). The reconcile loop
+            // will reset this record back to pending and re-trigger shortly —
+            // tell the client we're back in detection.
+            res.json({
+              depositAddress: record.depositAddress,
+              jobId: record.sweepJobId,
+              phase: "detecting",
+              ...fundingFields,
+            })
+            return
+          }
+          if (!r.ok) {
+            // Relayer is up but returned an error. Stalled, not failed.
+            res.json({
+              depositAddress: record.depositAddress,
+              jobId: record.sweepJobId,
+              phase: "stalled",
+              error: `Relayer returned ${r.status}`,
+              ...fundingFields,
+            })
+            return
+          }
+          job = (await r.json()) as RelayerJob
+        } catch (err) {
+          // Network error / connection refused. Stalled, not failed.
           res.json({
             depositAddress: record.depositAddress,
             jobId: record.sweepJobId,
             phase: "stalled",
-            error: `Relayer returned ${r.status}`,
+            error: `Failed to reach relayer: ${err instanceof Error ? err.message : String(err)}`,
             ...fundingFields,
           })
           return
         }
-        job = (await r.json()) as RelayerJob
-      } catch (err) {
-        // Network error / connection refused. Stalled, not failed.
+
+        let phase: "sweeping" | "claiming" | "done" | "stalled"
+        if (job.status === "done") {
+          phase = "done"
+        } else if (job.status === "failed") {
+          // Transient relayer failure. The gateway's reconcile loop will
+          // reset this record and trigger a fresh sweep (up to MAX_RETRIES).
+          // Only the gateway-side retry-exhaustion path — handled at the
+          // top of this handler via `record.status === "failed"` — produces
+          // a truly terminal "failed". Report "stalled" here so the mobile
+          // client keeps polling and sees the eventual recovery instead of
+          // locking its UI on a transient error.
+          phase = "stalled"
+        } else if (job.phase === "claiming") {
+          phase = "claiming"
+        } else {
+          phase = "sweeping"
+        }
+
         res.json({
           depositAddress: record.depositAddress,
           jobId: record.sweepJobId,
-          phase: "stalled",
-          error: `Failed to reach relayer: ${err instanceof Error ? err.message : String(err)}`,
+          phase,
+          ...(job.result?.sweepTxHash ? { sweepTxHash: job.result.sweepTxHash } : {}),
+          ...(job.result?.claimTxHash ? { claimTxHash: job.result.claimTxHash } : {}),
+          ...(job.result?.amount ? { amount: job.result.amount } : {}),
+          ...(job.error ? { error: job.error } : {}),
           ...fundingFields,
         })
-        return
+      } catch (err) {
+        console.error("[GET /deposit-status/:depositAddress] error:", err)
+        res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
       }
-
-      let phase: "sweeping" | "claiming" | "done" | "stalled"
-      if (job.status === "done") {
-        phase = "done"
-      } else if (job.status === "failed") {
-        // Transient relayer failure. The gateway's reconcile loop will
-        // reset this record and trigger a fresh sweep (up to MAX_RETRIES).
-        // Only the gateway-side retry-exhaustion path — handled at the
-        // top of this handler via `record.status === "failed"` — produces
-        // a truly terminal "failed". Report "stalled" here so the mobile
-        // client keeps polling and sees the eventual recovery instead of
-        // locking its UI on a transient error.
-        phase = "stalled"
-      } else if (job.phase === "claiming") {
-        phase = "claiming"
-      } else {
-        phase = "sweeping"
-      }
-
-      res.json({
-        depositAddress: record.depositAddress,
-        jobId: record.sweepJobId,
-        phase,
-        ...(job.result?.sweepTxHash ? { sweepTxHash: job.result.sweepTxHash } : {}),
-        ...(job.result?.claimTxHash ? { claimTxHash: job.result.claimTxHash } : {}),
-        ...(job.result?.amount ? { amount: job.result.amount } : {}),
-        ...(job.error ? { error: job.error } : {}),
-        ...fundingFields,
-      })
-    } catch (err) {
-      console.error("[GET /deposit-status/:depositAddress] error:", err)
-      res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
-    }
-  })
+    },
+  )
 
   return router
 }

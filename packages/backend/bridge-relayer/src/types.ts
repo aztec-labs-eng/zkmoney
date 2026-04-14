@@ -1,6 +1,7 @@
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { TxReceipt } from "@aztec/stdlib/tx"
 import type { StealthSweepResult } from "@obsidion/l1-bridge"
+import type { Address, Hex } from "viem"
 
 /**
  * Result of the full L1→L2 bridging flow
@@ -34,7 +35,7 @@ export interface UserRegistration {
   /** Aztec recipient address */
   recipient: AztecAddress
   /** L1 deposit EOA address */
-  depositEOA: `0x${string}`
+  depositEOA: Address
   /** EOA derivation index */
   derivationIndex: bigint
 }
@@ -44,11 +45,11 @@ export interface UserRegistration {
  */
 export interface DepositEvent {
   /** L1 deposit EOA that received tokens */
-  depositEOA: `0x${string}`
+  depositEOA: Address
   /** Token address */
-  token: `0x${string}`
+  token: Address
   /** Amount deposited */
   amount: bigint
   /** L1 transaction hash */
-  txHash: `0x${string}`
+  txHash: Hex
 }

@@ -1,0 +1,42 @@
+import { z } from "zod"
+import { L2_ADDRESS_REGEX, HEX_PREFIX_REGEX, TAG_REGEX } from "./shared.js"
+
+export const registerTagSchema = z.object({
+  // Required fields
+  tag: z
+    .string()
+    .min(1, "tag is required")
+    .transform((v) => {
+      let tag = v.trim().toLowerCase()
+      if (tag.startsWith("@")) tag = tag.slice(1)
+      if (tag.endsWith(".zkmoney")) tag = tag.slice(0, -8)
+      return tag
+    })
+    .pipe(
+      z
+        .string()
+        .min(3, "Tag must be at least 3 characters")
+        .max(32, "Tag must be at most 32 characters")
+        .regex(TAG_REGEX, "Tag must be alphanumeric with hyphens, no leading/trailing hyphens"),
+    ),
+  l2Address: z
+    .string()
+    .regex(L2_ADDRESS_REGEX, "Invalid l2Address: must be 0x-prefixed 32-byte hex"),
+  taggingPublicKey: z
+    .string()
+    .min(66, "taggingPublicKey too short")
+    .max(134, "taggingPublicKey too long")
+    .regex(HEX_PREFIX_REGEX, "Invalid taggingPublicKey: must be 0x-prefixed hex string"),
+  rollupId: z.string().min(1, "rollupId is required"),
+  signature: z.string().min(1, "signature is required"),
+
+  // Optional fields
+  attestAssertion: z.string().optional(),
+  keyId: z.string().optional(),
+  spendingPublicKey: z.string().optional(),
+  viewingKeyNodeXpriv: z.string().optional(),
+  refundBasePublicKey: z.string().optional(),
+  stealthSignature: z.string().optional(),
+})
+
+export type RegisterTagRequest = z.infer<typeof registerTagSchema>

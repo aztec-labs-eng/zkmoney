@@ -11,16 +11,16 @@
 import { Router, type Request, type Response } from "express"
 
 import type { IUserStore } from "../stores/IUserStore.js"
+import { validateRequest } from "../middleware/validation.js"
+import { resolveOwnerParamsSchema } from "../validation/resolveOwnerSchema.js"
 
 export function createResolveOwnerRouter(userStore: IUserStore): Router {
   const router = Router()
 
-  router.get("/:address", async (req: Request, res: Response) => {
+  router.get("/:address", validateRequest(resolveOwnerParamsSchema, "params"), async (req: Request, res: Response) => {
     try {
-      const address = req.params.address as string
-      console.log(`[resolve-owner] Looking up address: ${address}`)
+      const { address } = req.params
       const record = await userStore.getByOwner(address)
-      console.log(`[resolve-owner] Result:`, record ? { tag: record.tag, userId: record.userId } : "NOT FOUND")
       if (!record) {
         res.json({ tag: null })
         return

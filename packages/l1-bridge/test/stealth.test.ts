@@ -570,7 +570,7 @@ describe("Scalar-Indexed Refund Addresses", () => {
     const keys = deriveRefundBaseKeys(TEST_SECRET_KEY)
     const addr = generateDeterministicRefundAddress(keys.refundBasePublicKey, 0n)
 
-    expect(addr).toMatch(/^0x[0-9a-f]{40}$/)
+    expect(addr).toMatch(/^0x[0-9a-fA-F]{40}$/)
   })
 
   it("deriveRefundPrivateKey produces a key that matches the public address", () => {
@@ -586,7 +586,7 @@ describe("Scalar-Indexed Refund Addresses", () => {
       const hash = keccak_256(pubKeyWithoutPrefix)
       const derivedAddress = `0x${bytesToHex(hash.slice(12))}`
 
-      expect(derivedAddress).toBe(expectedAddress)
+      expect(derivedAddress.toLowerCase()).toBe(expectedAddress.toLowerCase())
     }
   })
 

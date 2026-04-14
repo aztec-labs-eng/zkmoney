@@ -7,19 +7,25 @@
   "scripts": {
     "build": "tsc",
     "typecheck": "tsc --noEmit",
-    "dev": "bun run --watch app.ts",
-    "start": "rm -rf pxe-* && bun run app.ts",
-    "setup-local": "bun run scripts/setup-local.ts",
+    "dev": "tsx --watch app.ts",
+    "start": "rm -rf pxe-* && tsx app.ts",
+    "setup-local": "tsx scripts/setup-local.ts",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "db:up": "docker run -d --name bridge-relayer-test-db -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=bridge_relayer_test -p 5434:5432 --tmpfs /var/lib/postgresql/data postgres:16-alpine && sleep 2 && pnpm db:migrate",
+    "db:down": "docker stop bridge-relayer-test-db && docker rm bridge-relayer-test-db",
+    "db:migrate": "for f in src/db/migrations/*.sql; do docker exec -i bridge-relayer-test-db psql -U postgres -d bridge_relayer_test < \"$f\"; done",
+    "db:reset": "pnpm db:down; pnpm db:up"
   },
   "dependencies": {
     "@aztec/accounts": "v4.1.0-rc.4",
+    "pg": "^8.13.1",
     "@aztec/aztec.js": "v4.1.0-rc.4",
     "@aztec/ethereum": "v4.1.0-rc.4",
     "@aztec/foundation": "v4.1.0-rc.4",
     "@aztec/noir-contracts.js": "v4.1.0-rc.4",
     "@aztec/pxe": "workspace:*",
+    "@aztec/l1-artifacts": "v4.1.0-rc.4",
     "@aztec/stdlib": "v4.1.0-rc.4",
     "@noble/curves": "^1.9.0",
     "@noble/hashes": "^1.4.0",
@@ -32,14 +38,18 @@
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
     "oauth-1.0a": "^2.2.6",
-    "viem": "npm:@aztec/viem@2.38.2"
+    "viem": "npm:@aztec/viem@2.38.2",
+    "tsx": "^4.19.3",
+    "zod": "^3.23.8"
   },
   "devDependencies": {
-    "@types/bun": "latest",
     "@types/cors": "^2.8.17",
+    "@types/pg": "^8.11.11",
     "@types/crypto-js": "^4.2.2",
     "@types/express": "^5.0.0",
     "@types/node": "^22.10.5",
+    "@types/supertest": "^6.0.3",
+    "supertest": "^7.1.4",
     "vitest": "^2.1.9"
   },
   "peerDependencies": {

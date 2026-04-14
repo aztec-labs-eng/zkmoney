@@ -33,12 +33,12 @@ import {
   deriveStealthKeys,
   extractViewingKeyNode,
 } from "../../../../l1-bridge/src/index.js"
+import { bigIntToBytes32 } from "../../../../l1-bridge/src/utils.js"
 
 // ENS gateway imports
 import { createApp } from "../../app.js"
 import type { GatewayConfig } from "../../src/utils/config.js"
 import { signRegistration } from "../../src/utils/register.js"
-import StealthAddressStore from "../../src/stores/StealthAddressStore.js"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -55,26 +55,6 @@ function findRepoRoot(startDir: string): string {
     }
     currentDir = parentDir
   }
-}
-
-/**
- * Convert a bigint to a 32-byte big-endian Uint8Array
- */
-export function bigIntToBytes32(value: bigint): Uint8Array {
-  return bigIntToBytes(value, 32)
-}
-
-/**
- * Convert a bigint to a byte array (big-endian)
- */
-function bigIntToBytes(value: bigint, length: number): Uint8Array {
-  const bytes = new Uint8Array(length)
-  let remaining = value
-  for (let i = length - 1; i >= 0; i--) {
-    bytes[i] = Number(remaining & 0xffn)
-    remaining >>= 8n
-  }
-  return bytes
 }
 
 // ── Anvil well-known accounts ────────────────────────────────────────────────
@@ -152,9 +132,6 @@ async function main() {
     transport: http(L1_RPC_URL),
   })
 
-  // Clear stealth store from previous runs
-  StealthAddressStore.clearAll()
-
   // ── Phase 1: Deploy ENS Registry ────────────────────────────────────────────
 
   header("Phase 1: Deploy ENS Registry at Canonical Address")
@@ -216,6 +193,7 @@ async function main() {
     signerPrivateKey: GATEWAY_SIGNER_PRIVATE_KEY,
     l1RpcUrl: L1_RPC_URL,
     l1ChainId: L1_CHAIN_ID,
+    rollupId: L1_CHAIN_ID.toString(),
     factoryAddress,
     portalAddress,
     tokenAddress,
@@ -223,6 +201,8 @@ async function main() {
     port: GATEWAY_PORT,
     responseTtl: 300,
     sweepPollInterval: 999_999_999, // disabled — no relayer
+    sweepStaleAfterMs: 999_999_999,
+    sweepReconcileInterval: 999_999_999,
     resolverAddress,
     APP_ATTEST_ENABLED: false,
     IS_TEST_MODE: false,
@@ -234,7 +214,7 @@ async function main() {
   const gatewayServer: Server = await new Promise((resolve) => {
     const server = app.listen(GATEWAY_PORT, () => {
       console.log(`  Gateway listening at http://localhost:${GATEWAY_PORT}`)
-      console.log(`  Signer address: ${signingService.signerAddress}`)
+      console.log(`  Signer address: ${signingService!.signerAddress}`)
       resolve(server)
     })
   })

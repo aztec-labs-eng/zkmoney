@@ -37,6 +37,7 @@ export function computeRegisterMessage(
   return Buffer.from(sha256(Buffer.from(preimage, "utf-8")))
 }
 
+// TODO: include expiry
 export function computeUpdateMessage(oldTag: string, newTag: string, l2Address: string): Buffer {
   const preimage = `OBSIDION_TAG_AUTH_V1:UPDATE:${oldTag}:${newTag}:${l2Address.toLowerCase()}`
   return Buffer.from(sha256(Buffer.from(preimage, "utf-8")))
@@ -44,6 +45,7 @@ export function computeUpdateMessage(oldTag: string, newTag: string, l2Address: 
 
 // ── Signature verification ──────────────────────────────────────────────────────
 
+// Can we use a raw TS Schnorr implementation?
 const schnorr = new Schnorr()
 
 export async function verifyTagSignature(

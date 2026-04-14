@@ -11,42 +11,18 @@ import { TxReceipt } from "@aztec/stdlib/tx"
 import { GasSettings, GasFees } from "@aztec/stdlib/gas"
 import { createLogger, type Logger } from "@aztec/foundation/log"
 
-import {
-  waitForL1ToL2MessageReady,
-  isL1ToL2MessageReady,
-  L1ToL2Message,
-  L1Actor,
-  L2Actor,
-} from "@aztec/aztec.js/messaging"
+import { isL1ToL2MessageReady, L1ToL2Message, L1Actor, L2Actor } from "@aztec/aztec.js/messaging"
 import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge"
-import { ObsidionTokenBridgeContract } from "@obsidion/sdk"
-import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import { ObsidionTokenBridgeContract, type NetworkType } from "@obsidion/sdk"
+import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
 import type { ContractArtifact } from "@aztec/stdlib/abi"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { sendEmptyTxs } from "@obsidion/sdk"
 import type { BaseAccount } from "@aztec/aztec.js/account"
-
-/** Maximum number of send attempts with fee escalation before giving up. */
-const MAX_CLAIM_ATTEMPTS = 3
-
-/** Per-attempt timeout for the claim_private send (5 minutes). */
-const PER_ATTEMPT_TIMEOUT_MS = 5 * 60 * 1000
-
-/** Minimum fee per gas — ensures we never submit with fee=0. */
-const MIN_FEE_FLOOR = 1n
-
-/**
- * Wrap a promise with a hard timeout that rejects with a labeled error.
- */
-function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms)
-  })
-  return Promise.race([promise, timeout]).finally(() => {
-    if (timer) clearTimeout(timer)
-  }) as Promise<T>
-}
+import { withTimeout } from "./utils.js"
+import { MAX_CLAIM_ATTEMPTS, PER_ATTEMPT_TIMEOUT_MS, MIN_FEE_FLOOR } from "./constants.js"
+import type { Address, Hex } from "viem"
+import { classifyClaimError, NullifierConflictError, ClaimTimeoutError } from "./errors.js"
 
 /**
  * Configuration for L2Claimer
@@ -59,15 +35,13 @@ export interface L2ClaimerConfig {
   /** L2 token contract address */
   tokenAddress: AztecAddress
   /** L1 portal address */
-  portalAddress: `0x${string}`
+  portalAddress: Address
   /** L1 chain ID */
   l1ChainId: bigint
   /** Timeout for waiting operations (in seconds) */
   timeoutSeconds?: number
-  /** Whether running in sandbox mode (enables block advancement) */
-  isSandbox?: boolean
-  /** Custom fee payment method (e.g. custom SponsorFPC) for sandbox empty txs */
-  feePaymentMethod?: FeePaymentMethod
+  /** Network type */
+  network: NetworkType
 }
 
 /**
@@ -79,15 +53,15 @@ export interface ClaimParams {
   /** Amount to claim */
   amount: bigint
   /** ECDH shared secret for stealth verification */
-  sharedSecret: string
+  sharedSecret: Hex
   /** Stealth tag */
-  stealthTag: string
+  stealthTag: Hex
   /** Deposit nonce */
   nonce: bigint
   /** L1→L2 message leaf index from sweep result */
   messageLeafIndex: bigint
   /** Recipient hash from L1 sweep (used to compute message hash) */
-  recipientHash: `0x${string}`
+  recipientHash: Hex
 }
 
 /**
@@ -100,13 +74,13 @@ export class L2Claimer {
 
   constructor(
     private wallet: ObsidionWalletBackend,
-    private relayerAccount: BaseAccount,
+    private adminAccount: BaseAccount,
     config: L2ClaimerConfig,
   ) {
     this.config = {
       ...config,
       timeoutSeconds: config.timeoutSeconds ?? 300,
-      isSandbox: config.isSandbox ?? true,
+      network: config.network,
     }
     this.logger = createLogger("L2Claimer")
   }
@@ -131,17 +105,6 @@ export class L2Claimer {
     )
     const recipient = new L2Actor(this.config.bridgeAddress, nodeInfo.rollupVersion)
 
-    this.logger.info(`Message hash inputs:`)
-    this.logger.info(`  portalAddress: ${this.config.portalAddress}`)
-    this.logger.info(`  l1ChainId: ${this.config.l1ChainId}`)
-    this.logger.info(`  bridgeAddress: ${this.config.bridgeAddress.toString()}`)
-    this.logger.info(`  rollupVersion: ${nodeInfo.rollupVersion}`)
-    this.logger.info(`  contentHash: ${contentHash}`)
-    this.logger.info(`  recipientHash: ${params.recipientHash}`)
-    this.logger.info(`  amount: ${params.amount}`)
-    this.logger.info(`  CONSTANT_SECRET_HASH: ${CONSTANT_SECRET_HASH}`)
-    this.logger.info(`  messageLeafIndex: ${params.messageLeafIndex}`)
-
     const message = new L1ToL2Message(
       sender,
       recipient,
@@ -159,13 +122,13 @@ export class L2Claimer {
    */
   async waitForMessageConsumable(params: ClaimParams): Promise<void> {
     const messageHash = await this.computeMessageHash(params)
-    console.log(`Waiting for L1→L2 message hash: ${messageHash.toString()}`)
+    this.logger.info(`Waiting for L1→L2 message hash: ${messageHash.toString()}`)
 
-    if (this.config.isSandbox) {
+    if (this.config.network === "sandbox") {
       const deadline = Date.now() + this.config.timeoutSeconds! * 1000
       while (Date.now() < deadline) {
         this.logger.info("Sandbox mode: sending empty txs to advance blocks")
-        await sendEmptyTxs(this.wallet, this.relayerAccount, 2, this.config.feePaymentMethod)
+        await sendEmptyTxs(this.wallet, this.adminAccount, 2)
         const ready = await isL1ToL2MessageReady(this.wallet.node, messageHash)
         if (ready) {
           this.logger.info("L1→L2 message is now consumable")
@@ -209,16 +172,9 @@ export class L2Claimer {
    * (tx submitted but not included within PER_ATTEMPT_TIMEOUT_MS).
    */
   async claimPrivate(params: ClaimParams, feePaymentMethod?: FeePaymentMethod): Promise<TxReceipt> {
-    this.logger.info(`Claiming ${params.amount} tokens to private balance`)
-    this.logger.info(`  Recipient: ${params.recipient.toString()}`)
-    this.logger.info(`  Message leaf index: ${params.messageLeafIndex}`)
-
     await this.waitForMessageConsumable(params)
 
-    this.logger.info(`Message ready — preparing claim_private tx...`)
     const bridge = await this.getBridgeContract()
-    this.logger.info(`  Bridge contract: ${bridge.address.toString()}`)
-    this.logger.info(`  Relayer account: ${this.relayerAccount.getAddress().toString()}`)
 
     // Convert secp256k1-derived values to BN254 field elements using fromBufferReduce
     // (these 256-bit values may exceed the BN254 field modulus)
@@ -230,12 +186,6 @@ export class L2Claimer {
     const stealthTagFr = Fr.fromBufferReduce(
       Buffer.from(stealthTagBigInt.toString(16).padStart(64, "0"), "hex"),
     )
-
-    this.logger.info(
-      `  Sending claim_private(recipient=${params.recipient}, amount=${params.amount}, nonce=${params.nonce}, leafIndex=${params.messageLeafIndex})...`,
-    )
-    this.logger.info(`  sharedSecret: ${params.sharedSecret} -> Fr: ${sharedSecretFr.toString()}`)
-    this.logger.info(`  stealthTag: ${params.stealthTag} -> Fr: ${stealthTagFr.toString()}`)
 
     for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
       // Fetch fresh fees each attempt — they may have changed
@@ -250,10 +200,8 @@ export class L2Claimer {
       const gasSettings = GasSettings.default({ maxFeesPerGas: bumpedFees })
 
       const sendOptions = {
-        from: this.relayerAccount.getAddress(),
-        fee: feePaymentMethod
-          ? { paymentMethod: feePaymentMethod, gasSettings }
-          : { gasSettings },
+        from: this.adminAccount.getAddress(),
+        fee: feePaymentMethod ? { paymentMethod: feePaymentMethod, gasSettings } : { gasSettings },
       }
 
       this.logger.info(
@@ -280,18 +228,20 @@ export class L2Claimer {
         this.logger.info(`Claim successful: ${receipt.txHash.toString()}`)
         return receipt
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err)
-        const isNullifierConflict = msg.includes("Nullifier conflict")
-        const isTimeout = msg.includes("timed out")
+        const classified = classifyClaimError(err, attempt + 1, PER_ATTEMPT_TIMEOUT_MS)
+        const isRetryable =
+          classified instanceof NullifierConflictError || classified instanceof ClaimTimeoutError
 
-        if ((isNullifierConflict || isTimeout) && attempt < MAX_CLAIM_ATTEMPTS - 1) {
+        if (isRetryable && attempt < MAX_CLAIM_ATTEMPTS - 1) {
           this.logger.warn(
-            `Claim attempt ${attempt + 1} failed: ${isNullifierConflict ? "nullifier conflict" : "timeout"}. ` +
-              `Retrying with ${2 ** (attempt + 1)}x fee...`,
+            `Claim attempt ${attempt + 1} failed: ${
+              classified instanceof NullifierConflictError ? "nullifier conflict" : "timeout"
+            }. ` + `Retrying with ${2 ** (attempt + 1)}x fee...`,
           )
           continue
         }
 
+        const msg = err instanceof Error ? err.message : String(err)
         this.logger.error(`Claim failed after ${attempt + 1} attempts: ${msg}`)
         throw err
       }

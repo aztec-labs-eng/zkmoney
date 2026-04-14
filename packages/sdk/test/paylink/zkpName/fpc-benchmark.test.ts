@@ -23,9 +23,12 @@ import {
 } from "../../utils"
 import { shouldProfile } from "../../utils/testFlags.js"
 import { patchAndCompilePaylink } from "../../utils/patchPaylink"
-import { createMockAttestedLedger } from "../../utils/mockAttestedLedger.js"
 import { inspectTransaction } from "../../utils/txInspector.js"
-import { writeBenchmarkReport, BenchmarkEntry, profileStepsFor } from "../../utils/benchmarkReporter.js"
+import {
+  writeBenchmarkReport,
+  BenchmarkEntry,
+  profileStepsFor,
+} from "../../utils/benchmarkReporter.js"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import {
   ContractService,
@@ -111,7 +114,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
     senderTpkMHash = await computeTpkMHash(accountsData[SENDER_ACCOUNT_INDEX].secret)
 
     // ── 3. Deploy token, patch+compile paylink ──
-    tokenService = await TokenService.create(wallet, senderAccount, "USDC", createMockAttestedLedger())
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
     const bridge = await bridgeService.deployBridge(
@@ -148,15 +151,12 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
 
     await wallet.setAccounts([senderAccount])
 
-    const mockLedger = createMockAttestedLedger()
-
     paylinkService = new PaylinkService(
       wallet,
       senderAccount,
       tokenService,
       contractService,
       undefined,
-      mockLedger,
     )
 
     // ── 4. Setup receiver PXE ──
@@ -167,7 +167,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
     // Compute tpkMHash for receiver
     receiverTpkMHash = await computeTpkMHash(accountsData[RECEIVER_ACCOUNT_INDEX].secret)
 
-    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC", createMockAttestedLedger())
+    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
 
     // Register ObsidionFPC on receiver PXE
     await registerObsidionFPCOnPXE(receiverWallet, fpcFixture)
@@ -185,7 +185,6 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       receiverTokenService,
       contractService,
       undefined,
-      mockLedger,
     )
 
     // Mint tokens for the sender via bridge drip
@@ -223,7 +222,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       const receiverPaymentMethod = new BenchmarkFeePaymentMethod(fpcAddress, gasSettings, maxFee)
 
       const feeOptions = {
-        sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
+        sendOptions: {
+          from: senderAccount.getAddress(),
+          fee: { paymentMethod: senderPaymentMethod },
+        },
         profile,
       }
 
@@ -247,7 +249,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-zkp-name-benchmark-fpc",
         functionName: "deposit",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
@@ -263,7 +268,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
       const receiverFeeOptions = {
-        sendOptions: { from: recipientAccount.getAddress(), fee: { paymentMethod: receiverPaymentMethod } },
+        sendOptions: {
+          from: recipientAccount.getAddress(),
+          fee: { paymentMethod: receiverPaymentMethod },
+        },
         profile,
       }
 
@@ -280,7 +288,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-zkp-name-benchmark-fpc",
         functionName: "claim (zkPassport)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString((await claimResult.txPromise).txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString((await claimResult.txPromise).txHash)),
+          node,
+        ),
         ...profileStepsFor(receiverPaylinkService, profile),
       })
 
@@ -304,7 +315,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       const senderPaymentMethod = new BenchmarkFeePaymentMethod(fpcAddress, gasSettings, maxFee)
 
       const feeOptions = {
-        sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
+        sendOptions: {
+          from: senderAccount.getAddress(),
+          fee: { paymentMethod: senderPaymentMethod },
+        },
         profile,
       }
 
@@ -328,7 +342,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-zkp-name-benchmark-fpc",
         functionName: "deposit (refund_pre_claim)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
@@ -343,7 +360,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true,
         {
-          sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: refundPaymentMethod } },
+          sendOptions: {
+            from: senderAccount.getAddress(),
+            fee: { paymentMethod: refundPaymentMethod },
+          },
           profile,
         },
       )
@@ -353,7 +373,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-zkp-name-benchmark-fpc",
         functionName: "refund_pre_claim",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString((await refundResult.txPromise).txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString((await refundResult.txPromise).txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
@@ -370,11 +393,22 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
     it("deposit -> claim (zkPassport name) with benchmark_teardown FPC", async () => {
       const gasSettings = await getGasSettings()
       const maxFee = gasSettings.getFeeLimit().toBigInt()
-      const senderPaymentMethod = new BenchmarkTeardownFeePaymentMethod(fpcAddress, gasSettings, maxFee)
-      const receiverPaymentMethod = new BenchmarkTeardownFeePaymentMethod(fpcAddress, gasSettings, maxFee)
+      const senderPaymentMethod = new BenchmarkTeardownFeePaymentMethod(
+        fpcAddress,
+        gasSettings,
+        maxFee,
+      )
+      const receiverPaymentMethod = new BenchmarkTeardownFeePaymentMethod(
+        fpcAddress,
+        gasSettings,
+        maxFee,
+      )
 
       const feeOptions = {
-        sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
+        sendOptions: {
+          from: senderAccount.getAddress(),
+          fee: { paymentMethod: senderPaymentMethod },
+        },
         profile,
       }
 
@@ -398,7 +432,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-zkp-name-benchmark-teardown-fpc",
         functionName: "deposit",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
@@ -412,7 +449,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
       const receiverFeeOptions = {
-        sendOptions: { from: recipientAccount.getAddress(), fee: { paymentMethod: receiverPaymentMethod } },
+        sendOptions: {
+          from: recipientAccount.getAddress(),
+          fee: { paymentMethod: receiverPaymentMethod },
+        },
         profile,
       }
 
@@ -429,7 +469,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-zkp-name-benchmark-teardown-fpc",
         functionName: "claim (zkPassport)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString((await claimResult.txPromise).txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString((await claimResult.txPromise).txHash)),
+          node,
+        ),
         ...profileStepsFor(receiverPaylinkService, profile),
       })
 
@@ -449,10 +492,17 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
     it("deposit -> refund pre-claim with benchmark_teardown FPC", async () => {
       const gasSettings = await getGasSettings()
       const maxFee = gasSettings.getFeeLimit().toBigInt()
-      const senderPaymentMethod = new BenchmarkTeardownFeePaymentMethod(fpcAddress, gasSettings, maxFee)
+      const senderPaymentMethod = new BenchmarkTeardownFeePaymentMethod(
+        fpcAddress,
+        gasSettings,
+        maxFee,
+      )
 
       const feeOptions = {
-        sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
+        sendOptions: {
+          from: senderAccount.getAddress(),
+          fee: { paymentMethod: senderPaymentMethod },
+        },
         profile,
       }
 
@@ -476,13 +526,20 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-zkp-name-benchmark-teardown-fpc",
         functionName: "deposit (refund_pre_claim)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
       const balanceBefore = await tokenService.getBalance(senderAccount)
 
-      const refundPaymentMethod = new BenchmarkTeardownFeePaymentMethod(fpcAddress, gasSettings, maxFee)
+      const refundPaymentMethod = new BenchmarkTeardownFeePaymentMethod(
+        fpcAddress,
+        gasSettings,
+        maxFee,
+      )
       const refundResult = await paylinkService.refundPaylink(
         DEFAULT_CONTRACTS.paylinkZKPName,
         paylinkParams.secret,
@@ -491,7 +548,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true,
         {
-          sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: refundPaymentMethod } },
+          sendOptions: {
+            from: senderAccount.getAddress(),
+            fee: { paymentMethod: refundPaymentMethod },
+          },
           profile,
         },
       )
@@ -501,7 +561,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-zkp-name-benchmark-teardown-fpc",
         functionName: "refund_pre_claim",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString((await refundResult.txPromise).txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString((await refundResult.txPromise).txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
@@ -517,9 +580,17 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
   describe("sponsor_zk flow", () => {
     it("deposit -> claim (zkPassport name) with sponsor_zk FPC", async () => {
       const gasSettings = await getGasSettings()
-      const senderPaymentMethod = await buildZkPaymentMethod(fpcFixture, senderTpkMHash, txIndexRef, gasSettings)
+      const senderPaymentMethod = await buildZkPaymentMethod(
+        fpcFixture,
+        senderTpkMHash,
+        txIndexRef,
+        gasSettings,
+      )
       const feeOptions = {
-        sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
+        sendOptions: {
+          from: senderAccount.getAddress(),
+          fee: { paymentMethod: senderPaymentMethod },
+        },
         profile,
       }
 
@@ -543,7 +614,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-zkp-name-sponsor-zk-fpc",
         functionName: "deposit",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
@@ -556,9 +630,17 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
 
       const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
-      const receiverPaymentMethod = await buildZkPaymentMethod(fpcFixture, receiverTpkMHash, txIndexRef, gasSettings)
+      const receiverPaymentMethod = await buildZkPaymentMethod(
+        fpcFixture,
+        receiverTpkMHash,
+        txIndexRef,
+        gasSettings,
+      )
       const receiverFeeOptions = {
-        sendOptions: { from: recipientAccount.getAddress(), fee: { paymentMethod: receiverPaymentMethod } },
+        sendOptions: {
+          from: recipientAccount.getAddress(),
+          fee: { paymentMethod: receiverPaymentMethod },
+        },
         profile,
       }
 
@@ -575,7 +657,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-zkp-name-sponsor-zk-fpc",
         functionName: "claim (zkPassport)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString((await claimResult.txPromise).txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString((await claimResult.txPromise).txHash)),
+          node,
+        ),
         ...profileStepsFor(receiverPaylinkService, profile),
       })
 
@@ -594,9 +679,17 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
 
     it("deposit -> refund pre-claim with sponsor_zk FPC", async () => {
       const gasSettings = await getGasSettings()
-      const senderPaymentMethod = await buildZkPaymentMethod(fpcFixture, senderTpkMHash, txIndexRef, gasSettings)
+      const senderPaymentMethod = await buildZkPaymentMethod(
+        fpcFixture,
+        senderTpkMHash,
+        txIndexRef,
+        gasSettings,
+      )
       const feeOptions = {
-        sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: senderPaymentMethod } },
+        sendOptions: {
+          from: senderAccount.getAddress(),
+          fee: { paymentMethod: senderPaymentMethod },
+        },
         profile,
       }
 
@@ -620,13 +713,21 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-zkp-name-sponsor-zk-fpc",
         functionName: "deposit (refund_pre_claim)",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString(paylinkParams.txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString(paylinkParams.txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 
       const balanceBefore = await tokenService.getBalance(senderAccount)
 
-      const refundPaymentMethod = await buildZkPaymentMethod(fpcFixture, senderTpkMHash, txIndexRef, gasSettings)
+      const refundPaymentMethod = await buildZkPaymentMethod(
+        fpcFixture,
+        senderTpkMHash,
+        txIndexRef,
+        gasSettings,
+      )
       const refundResult = await paylinkService.refundPaylink(
         DEFAULT_CONTRACTS.paylinkZKPName,
         paylinkParams.secret,
@@ -635,7 +736,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
         new TxHash(Fr.fromString(paylinkParams.txHash)),
         true,
         {
-          sendOptions: { from: senderAccount.getAddress(), fee: { paymentMethod: refundPaymentMethod } },
+          sendOptions: {
+            from: senderAccount.getAddress(),
+            fee: { paymentMethod: refundPaymentMethod },
+          },
           profile,
         },
       )
@@ -645,7 +749,10 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
       benchmarkResults.push({
         flowName: "paylink-zkp-name-sponsor-zk-fpc",
         functionName: "refund_pre_claim",
-        txInspection: await inspectTransaction(new TxHash(Fr.fromString((await refundResult.txPromise).txHash)), node),
+        txInspection: await inspectTransaction(
+          new TxHash(Fr.fromString((await refundResult.txPromise).txHash)),
+          node,
+        ),
         ...profileStepsFor(paylinkService, profile),
       })
 

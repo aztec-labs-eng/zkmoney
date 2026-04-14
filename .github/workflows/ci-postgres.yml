@@ -1,0 +1,52 @@
+name: CI — Postgres-backed Services
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  ens-gateway:
+    name: ENS Gateway
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init l1-bridge submodules
+        run: git submodule update --init --recursive packages/l1-bridge/lib
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build l1-bridge
+        run: cd packages/l1-bridge && forge build && pnpm build
+
+      - name: Start Anvil
+        run: |
+          anvil --host 0.0.0.0 -p 8545 &
+          sleep 3
+
+      - name: Run ens-gateway tests
+        run: cd packages/backend/ens-gateway && pnpm test

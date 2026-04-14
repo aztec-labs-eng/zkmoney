@@ -14,7 +14,7 @@
 import dotenv from "dotenv"
 dotenv.config()
 
-import { createPublicClient, createWalletClient, http, formatUnits, type Address } from "viem"
+import { createPublicClient, createWalletClient, http, formatUnits, type Address, Hex } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { sepolia } from "viem/chains"
 import { readFileSync, existsSync } from "fs"
@@ -28,7 +28,7 @@ const __dirname = dirname(__filename)
 
 async function main() {
   const rpcUrl = process.env.SEPOLIA_RPC_URL
-  const deployerKey = process.env.DEPLOYER_PRIVATE_KEY as `0x${string}` | undefined
+  const deployerKey = process.env.DEPLOYER_PRIVATE_KEY as Hex | undefined
   const mintTo = (process.env.MINT_TO ?? undefined) as Address | undefined
   const mintAmount = BigInt(process.env.MINT_AMOUNT ?? "1000000000") // 1000e6
 

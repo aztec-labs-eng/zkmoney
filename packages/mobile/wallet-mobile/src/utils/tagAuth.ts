@@ -2,9 +2,9 @@ import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { Grumpkin } from "@aztec/foundation/crypto/grumpkin"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
-import { type GrumpkinScalar, Point } from "@aztec/foundation/curves/grumpkin"
-import { Fq, Fr } from "@aztec/foundation/curves/bn254"
-import { deriveKeys } from "@aztec/aztec.js/keys"
+import { Point } from "@aztec/foundation/curves/grumpkin"
+import { Fq } from "@aztec/foundation/curves/bn254"
+import { Fr } from "@aztec/aztec.js/fields"
 import { DomainSeparator } from "@aztec/constants"
 
 // ── Key derivation ──────────────────────────────────────────────────────────────

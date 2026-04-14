@@ -9,25 +9,26 @@
 import { Router, type Request, type Response } from "express"
 
 import type { IUserStore } from "../stores/IUserStore.js"
-import { normalizeTag } from "../utils/normalizeTag.js"
+import { validateRequest } from "../middleware/validation.js"
+import { resolveL2ParamsSchema } from "../validation/resolveL2Schema.js"
 
 // ── Route Handler ───────────────────────────────────────────────────────────
 
 export function createResolveL2Router(userStore: IUserStore): Router {
   const router = Router()
 
-  router.get("/:tag", async (req: Request, res: Response) => {
+  router.get("/:tag", validateRequest(resolveL2ParamsSchema, "params"), async (req: Request, res: Response) => {
     try {
-      const normalized = normalizeTag(req.params.tag as string)
+      const { tag } = req.params
       const rollupId = req.query.rollup as string | undefined
 
-      if (!rollupId) {
-        res.status(400).json({ error: "Missing required query parameter: rollup" })
+      if (!rollupId || rollupId.length > 128) {
+        res.status(400).json({ error: "Missing or invalid query parameter: rollup" })
         return
       }
 
       // First check if the tag exists at all (active or retired)
-      const tagStatus = await userStore.getTagStatus(normalized)
+      const tagStatus = await userStore.getTagStatus(tag)
 
       if (!tagStatus) {
         res.status(404).json({ error: "tag not found" })
@@ -40,7 +41,7 @@ export function createResolveL2Router(userStore: IUserStore): Router {
       }
 
       // Tag is active — resolve to L2 address on the requested rollup
-      const resolution = await userStore.resolveTag(normalized, rollupId)
+      const resolution = await userStore.resolveTag(tag, rollupId)
 
       if (!resolution) {
         res.status(404).json({ error: "user has no address on this rollup" })

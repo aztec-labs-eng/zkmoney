@@ -4,6 +4,9 @@ import { keccak256 } from "@aztec/foundation/crypto/keccak"
 import { Fr } from "@aztec/aztec.js/fields"
 
 import { DOMAIN_MAGIC } from "./constants.js"
+import { Address, Hex } from "viem"
+import { bigIntToBytes } from "./utils.js"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 /**
  * Constant secret hash for NO_SECRET design
@@ -33,11 +36,11 @@ export const CONSTANT_SECRET = 0n
  * @returns The recipientHash as a hex string
  */
 export function computeRecipientHash(
-  portal: `0x${string}`,
-  recipient: `0x${string}`,
+  portal: Address,
+  recipient: Address,
   derivationIndex: bigint,
   chainId: bigint,
-): `0x${string}` {
+): Hex {
   // Build the 84-byte preimage
   const data = new Uint8Array(84)
 
@@ -73,10 +76,7 @@ export function computeRecipientHash(
  * @param amount The amount to claim
  * @returns The content hash as a hex string
  */
-export function computeClaimContentHash(
-  recipientHash: `0x${string}`,
-  amount: bigint,
-): `0x${string}` {
+export function computeClaimContentHash(recipientHash: Hex, amount: bigint): Hex {
   // Compute selector: keccak256("claim(bytes32,uint256)")[0:4]
   const selectorPreimage = new TextEncoder().encode("claim(bytes32,uint256)")
   const selectorHash = keccak256(Buffer.from(selectorPreimage))
@@ -109,10 +109,7 @@ export function computeClaimContentHash(
  * @param recipient The Aztec recipient address (L2)
  * @returns The stealth tag as a hex string
  */
-export function computeStealthTag(
-  sharedSecret: bigint,
-  recipient: `0x${string}`,
-): `0x${string}` {
+export function computeStealthTag(sharedSecret: bigint, recipient: AztecAddress): Hex {
   const data = new Uint8Array(64)
 
   // Reduce sharedSecret mod Fr to match Noir's Field semantics
@@ -121,7 +118,7 @@ export function computeStealthTag(
   data.set(secretBytes, 0)
 
   // recipient (32 bytes)
-  const recipientBytes = hexToBytes(recipient.slice(2).padStart(64, "0"))
+  const recipientBytes = hexToBytes(recipient.toString().slice(2).padStart(64, "0"))
   data.set(recipientBytes, 32)
 
   return sha256ToField([Buffer.from(data)]).toString()
@@ -143,11 +140,11 @@ export function computeStealthTag(
  * @returns The recipientHash as a hex string
  */
 export function computeStealthRecipientHash(
-  portal: `0x${string}`,
-  stealthTag: `0x${string}`,
+  portal: Address,
+  stealthTag: Hex,
   nonce: bigint,
   chainId: bigint,
-): `0x${string}` {
+): Hex {
   const data = new Uint8Array(84)
 
   // DOMAIN_MAGIC (16 bytes)
@@ -170,17 +167,4 @@ export function computeStealthRecipientHash(
   data.set(nonceBytes, 76)
 
   return sha256ToField([Buffer.from(data)]).toString()
-}
-
-/**
- * Convert a bigint to a byte array (big-endian)
- */
-function bigIntToBytes(value: bigint, length: number): Uint8Array {
-  const bytes = new Uint8Array(length)
-  let remaining = value
-  for (let i = length - 1; i >= 0; i--) {
-    bytes[i] = Number(remaining & 0xffn)
-    remaining >>= 8n
-  }
-  return bytes
 }

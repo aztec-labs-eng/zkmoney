@@ -13,7 +13,8 @@ import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/Sponsored
 // getInitialTestAccountsData removed — admin key is now always required
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
-import type { Chain } from "viem"
+import type { Chain, Hex } from "viem"
+import { createLogger } from "@aztec/foundation/log"
 
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { BridgeService, type BridgeServiceConfig } from "./BridgeService.js"
@@ -24,24 +25,27 @@ import {
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   DEFAULT_CONTRACTS,
+  type NetworkType,
 } from "@obsidion/sdk"
 import { FPCDeployer } from "../../fees/src/FPCDeployer.js"
+import type { Address } from "viem/accounts"
+import type { IRelayerStore } from "./db/IRelayerStore.js"
 
 // TODO: Make a version of this without test accounts
 
 export interface RelayerBackendConfig {
   aztecNodeUrl: string
-  relayerPrivateKey: `0x${string}`
+  relayerPrivateKey: Hex
   l1RpcUrl: string
   l1ChainId: bigint
   l1Chain: Chain
-  portalAddress: `0x${string}`
-  tokenAddress: `0x${string}`
-  factoryAddress?: `0x${string}`
-  l2BridgeAddress?: `0x${string}`
-  l2TokenAddress?: `0x${string}`
+  portalAddress: Address
+  tokenAddress: Address
+  factoryAddress?: Address
+  l2BridgeAddress?: AztecAddress
+  l2TokenAddress?: AztecAddress
   l2TimeoutSeconds?: number
-  isSandbox?: boolean
+  network?: NetworkType
   dataDirectory?: string
   /** Admin secret key — required. Derives the admin account deterministically. */
   adminSecretKey: string
@@ -62,19 +66,22 @@ export interface RelayerBackendResult {
   bridgeService: BridgeService
   sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   contractService: ContractService
+  store: IRelayerStore
 }
 
 export async function createRelayerBackend(
   config: RelayerBackendConfig,
+  store: IRelayerStore,
 ): Promise<RelayerBackendResult> {
+  const logger = createLogger("RelayerBackend")
   const aztecNode = createAztecNodeClient(config.aztecNodeUrl)
 
-  const proverEnabled = !config.isSandbox
+  const proverEnabled = config.network !== "sandbox"
   const backend = await ObsidionWalletBackend.create(aztecNode, {
     dataDirectory: config.dataDirectory ?? `pxe-relayer-${Date.now()}`,
     proverEnabled,
   })
-  console.log(`  PXE created (prover: ${proverEnabled ? "enabled" : "disabled"})`)
+  logger.info(`PXE created (prover: ${proverEnabled ? "enabled" : "disabled"})`)
 
   // Register sponsored FPC
   let sponsoredFeePaymentMethod: any
@@ -85,7 +92,7 @@ export async function createRelayerBackend(
     sponsoredFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
       config.sponsoredFpcAddress,
     )
-    console.log(`  Using custom SponsorFPC: ${config.sponsoredFpcAddress.slice(0, 10)}...`)
+    logger.info(`Using custom SponsorFPC: ${config.sponsoredFpcAddress.slice(0, 10)}...`)
   } else {
     // Use Aztec Labs default SponsoredFPC (sandbox)
     const sponsoredFPCInstance = await getSponsoredFPCInstance()
@@ -112,7 +119,7 @@ export async function createRelayerBackend(
     console.log(`  Relayer account: admin (no separate RELAYER_SECRET_KEY)`)
   }
 
-  const networkType = config.isSandbox ? "sandbox" : "testnet"
+  const networkType: NetworkType = config.network ?? "sandbox"
 
   // Initialize ContractService singleton
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, networkType)
@@ -129,18 +136,15 @@ export async function createRelayerBackend(
 
   // Override contract addresses from config (registry may have stale addresses)
   if (config.l2BridgeAddress) {
-    await storage.setContractAddress(
-      "obsidionTokenBridge",
-      AztecAddress.fromString(config.l2BridgeAddress),
-    )
-    console.log(`  Overriding bridge address: ${config.l2BridgeAddress.slice(0, 10)}...`)
+    await storage.setContractAddress("obsidionTokenBridge", config.l2BridgeAddress)
+    logger.info(`Overriding bridge address: ${config.l2BridgeAddress.toString().slice(0, 10)}...`)
   }
   if (config.l2TokenAddress) {
-    await storage.setContractAddress("USDC", AztecAddress.fromString(config.l2TokenAddress))
-    console.log(`  Overriding token address: ${config.l2TokenAddress.slice(0, 10)}...`)
+    await storage.setContractAddress("USDC", config.l2TokenAddress)
+    logger.info(`Overriding token address: ${config.l2TokenAddress.toString().slice(0, 10)}...`)
   }
 
-  const l2BridgePlaceholder = ("0x" + "00".repeat(32)) as `0x${string}`
+  const l2BridgePlaceholder = AztecAddress.ZERO
 
   const bridgeServiceConfig: BridgeServiceConfig = {
     l1Config: {
@@ -148,14 +152,14 @@ export async function createRelayerBackend(
       chainId: config.l1ChainId,
       portalAddress: config.portalAddress,
       tokenAddress: config.tokenAddress,
-      l2BridgeAddress: config.l2BridgeAddress ?? l2BridgePlaceholder,
+      l2BridgeAddress: config.l2BridgeAddress ?? AztecAddress.ZERO,
+      factoryAddress: config.factoryAddress!,
     },
     relayerPrivateKey: config.relayerPrivateKey,
     l1Chain: config.l1Chain,
     l1ChainId: config.l1ChainId,
     l2TimeoutSeconds: config.l2TimeoutSeconds ?? 300,
-    isSandbox: config.isSandbox ?? true,
-    factoryAddress: config.factoryAddress,
+    network: networkType,
     logScanChunkBlocks: config.logScanChunkBlocks,
     logScanLookbackBlocks: config.logScanLookbackBlocks,
     feePaymentMethod: sponsoredFeePaymentMethod,
@@ -168,37 +172,40 @@ export async function createRelayerBackend(
   // on both the bridge and token contracts during transaction simulation.
   if (config.l2BridgeAddress && config.l2BridgeAddress !== l2BridgePlaceholder) {
     try {
-      const bridgeAddr = AztecAddress.fromString(config.l2BridgeAddress)
       const bridgeArtifact = await contractService.getArtifactForContract(
         DEFAULT_CONTRACTS.obsidionTokenBridge,
       )
-      const bridgeInstance = await aztecNode.getContract(bridgeAddr)
+      const bridgeInstance = await aztecNode.getContract(config.l2BridgeAddress)
       if (bridgeInstance) {
         await backend.pxe.registerContract({ instance: bridgeInstance, artifact: bridgeArtifact })
-        console.log(
-          `  Registered bridge artifact on PXE: ${config.l2BridgeAddress.slice(0, 10)}...`,
+        logger.info(
+          `Registered bridge artifact on PXE: ${config.l2BridgeAddress.toString().slice(0, 10)}...`,
         )
       }
     } catch (err) {
-      console.warn(`  Could not register bridge artifact: ${err}`)
+      logger.warn(`Could not register bridge artifact: ${err}`)
     }
   }
 
   if (config.l2TokenAddress) {
     try {
-      const tokenAddr = AztecAddress.fromString(config.l2TokenAddress)
+      const tokenAddr = config.l2TokenAddress!
       const tokenArtifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
       const tokenInstance = await aztecNode.getContract(tokenAddr)
       if (tokenInstance) {
         await backend.pxe.registerContract({ instance: tokenInstance, artifact: tokenArtifact })
-        console.log(`  Registered token artifact on PXE: ${config.l2TokenAddress.slice(0, 10)}...`)
+        logger.info(
+          `Registered token artifact on PXE: ${config.l2TokenAddress.toString().slice(0, 10)}...`,
+        )
       }
 
       // Initialize L2 claimer with the token address so processDeposit can claim on L2
       await bridgeService.initializeL2ClaimerWithToken(tokenAddr)
-      console.log(`  L2Claimer initialized with token: ${config.l2TokenAddress.slice(0, 10)}...`)
+      logger.info(
+        `L2Claimer initialized with token: ${config.l2TokenAddress.toString().slice(0, 10)}...`,
+      )
     } catch (err) {
-      console.warn(`  Could not register token artifact: ${err}`)
+      logger.warn(`Could not register token artifact: ${err}`)
     }
   }
 
@@ -209,5 +216,6 @@ export async function createRelayerBackend(
     bridgeService,
     sponsoredFeePaymentMethod,
     contractService,
+    store,
   }
 }

@@ -1,8 +1,7 @@
 /**
  * SweepManager - Manages CREATE2 stealth deposit addresses and sweeps
  *
- * Parallel to BridgeManager (EIP-7702 flow), this class orchestrates
- * the stealth CREATE2 deposit flow:
+ * Orchestrates the stealth CREATE2 deposit flow:
  *
  * 1. Compute stealth deposit address (off-chain, no tx needed)
  * 2. User sends tokens to the address
@@ -20,14 +19,14 @@ import {
   type PublicClient,
   type Chain,
   type Account,
+  Hex,
 } from "viem"
-import { privateKeyToAccount } from "viem/accounts"
+import { Address, privateKeyToAccount } from "viem/accounts"
 
 import { computeSalt, computeDepositAddress, loadStealthDepositBytecode } from "./create2.js"
-import {
-  StealthDepositFactoryAbi,
-  ObsidionTokenPortalAbi,
-} from "./contracts/index.js"
+import { StealthDepositFactoryAbi, ObsidionTokenPortalAbi } from "./contracts/index.js"
+import { BALANCE_OF_ABI, DEPOSIT_TO_AZTEC_EVENT } from "./constants.js"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 /** Timeout for the writeContract RPC call itself (60s). */
 const WRITE_CONTRACT_TIMEOUT_MS = 60_000
@@ -60,11 +59,13 @@ export interface SweepManagerConfig {
   /** L1 chain ID */
   chainId: bigint
   /** StealthDepositFactory address */
-  factoryAddress: `0x${string}`
+  factoryAddress: Address
   /** TokenPortal address */
-  portalAddress: `0x${string}`
+  portalAddress: Address
   /** ERC20 token address */
-  tokenAddress: `0x${string}`
+  tokenAddress: Address
+  /** L2 bridge contract address */
+  l2BridgeAddress: AztecAddress
   /**
    * Block window size for historical log scans (eth_getLogs).
    * Alchemy free tier caps at 10. Paid tiers / self-hosted nodes can use
@@ -88,18 +89,18 @@ const DEFAULT_LOG_SCAN_LOOKBACK_BLOCKS = 100_000
  * Result of a stealth sweep operation
  */
 export interface StealthSweepResult {
-  /** Deployed StealthDeposit address */
-  depositAddress: `0x${string}`
   /** Amount swept */
   amount: bigint
   /** The recipientHash used */
-  recipientHash: `0x${string}`
+  recipientHash: Hex
   /** L1→L2 message leaf index (needed for L2 claim) */
   messageLeafIndex: bigint
   /** The message key emitted by the inbox */
-  messageKey: `0x${string}`
+  messageKey: Hex
   /** Transaction hash of the deploy/sweep tx */
-  txHash: `0x${string}`
+  txHash: Hex
+  /** Deployed StealthDeposit address */
+  depositAddress?: Address
 }
 
 export class SweepManager {
@@ -108,7 +109,8 @@ export class SweepManager {
   private relayerAccount: Account | null = null
   private relayerChain: Chain | null = null
   private publicClient: PublicClient
-  private stealthDepositBytecode: `0x${string}` | null = null
+  private stealthDepositBytecode: Hex | null = null
+  public l2BridgeAddress: AztecAddress | null = null
 
   constructor(config: SweepManagerConfig) {
     this.config = config
@@ -120,7 +122,7 @@ export class SweepManager {
   /**
    * Set the relayer account for submitting transactions
    */
-  setRelayer(privateKey: `0x${string}`, chain: Chain): void {
+  setRelayer(privateKey: Hex, chain: Chain): void {
     const account = privateKeyToAccount(privateKey)
     this.relayerAccount = account
     this.relayerChain = chain
@@ -132,6 +134,13 @@ export class SweepManager {
   }
 
   /**
+   * Update the L2 bridge address after deployment
+   */
+  setL2BridgeAddress(l2BridgeAddress: AztecAddress): void {
+    this.config.l2BridgeAddress = l2BridgeAddress
+  }
+
+  /**
    * Get the stealth deposit address for given parameters.
    *
    * This is computed entirely off-chain — no transaction needed.
@@ -140,10 +149,7 @@ export class SweepManager {
    * @param refundAddress The sender's refund address
    * @returns The deterministic deposit address
    */
-  getStealthDepositAddress(
-    recipientHash: `0x${string}`,
-    refundAddress: `0x${string}`,
-  ): `0x${string}` {
+  getStealthDepositAddress(recipientHash: Hex, refundAddress: Address): Address {
     const bytecode = this.getStealthDepositBytecode()
     const salt = computeSalt(recipientHash, refundAddress, this.config.tokenAddress)
 
@@ -168,9 +174,9 @@ export class SweepManager {
    * @returns Sweep result with messageLeafIndex for L2 claim
    */
   async submitSweep(
-    salt: `0x${string}`,
-    recipientHash: `0x${string}`,
-    refundAddress: `0x${string}`,
+    salt: Hex,
+    recipientHash: Hex,
+    refundAddress: Address,
   ): Promise<StealthSweepResult> {
     if (!this.relayerClient || !this.relayerAccount || !this.relayerChain) {
       throw new Error("Relayer not configured")
@@ -231,9 +237,10 @@ export class SweepManager {
       eventName: "StealthDepositDeployed",
     })
 
-    const depositAddress = factoryLogs.length > 0
-      ? factoryLogs[0].args.depositAddress as `0x${string}`
-      : "0x0000000000000000000000000000000000000000" as `0x${string}`
+    const depositAddress =
+      factoryLogs.length > 0
+        ? (factoryLogs[0].args.depositAddress as Address)
+        : ("0x0000000000000000000000000000000000000000" as Address)
 
     return {
       depositAddress,
@@ -250,7 +257,7 @@ export class SweepManager {
    * address. Used by the recovery path to distinguish "deploy reverted because
    * the address already has bytecode" from any other revert reason.
    */
-  async isAlreadyDeployed(depositAddress: `0x${string}`): Promise<boolean> {
+  async isAlreadyDeployed(depositAddress: Address): Promise<boolean> {
     const code = await this.publicClient.getCode({ address: depositAddress })
     return code !== undefined && code !== "0x"
   }
@@ -276,15 +283,9 @@ export class SweepManager {
    * would mean the address has code at it but the constructor never reached
    * the portal — a state we shouldn't see in practice.
    */
-  async findHistoricalDepositEvent(
-    recipientHash: `0x${string}`,
-  ): Promise<StealthSweepResult> {
-    const chunkSize = BigInt(
-      this.config.logScanChunkBlocks ?? DEFAULT_LOG_SCAN_CHUNK_BLOCKS,
-    )
-    const lookback = BigInt(
-      this.config.logScanLookbackBlocks ?? DEFAULT_LOG_SCAN_LOOKBACK_BLOCKS,
-    )
+  async findHistoricalDepositEvent(recipientHash: Hex): Promise<StealthSweepResult> {
+    const chunkSize = BigInt(this.config.logScanChunkBlocks ?? DEFAULT_LOG_SCAN_CHUNK_BLOCKS)
+    const lookback = BigInt(this.config.logScanLookbackBlocks ?? DEFAULT_LOG_SCAN_LOOKBACK_BLOCKS)
 
     const latestBlock = await this.publicClient.getBlockNumber()
     const minBlock = latestBlock > lookback ? latestBlock - lookback : 0n
@@ -292,17 +293,6 @@ export class SweepManager {
     console.log(
       `[SweepManager] Scanning portal ${this.config.portalAddress} for DepositToAztec(recipientHash=${recipientHash}) in blocks [${minBlock}..${latestBlock}], chunk=${chunkSize}`,
     )
-
-    const eventDef = {
-      type: "event",
-      name: "DepositToAztec",
-      inputs: [
-        { name: "recipientHash", type: "bytes32", indexed: true },
-        { name: "amount", type: "uint256", indexed: false },
-        { name: "key", type: "bytes32", indexed: false },
-        { name: "index", type: "uint256", indexed: false },
-      ],
-    } as const
 
     let toBlock = latestBlock
     let chunksScanned = 0
@@ -314,7 +304,7 @@ export class SweepManager {
       try {
         const logs = await this.publicClient.getLogs({
           address: this.config.portalAddress,
-          event: eventDef,
+          event: DEPOSIT_TO_AZTEC_EVENT,
           args: { recipientHash },
           fromBlock: clampedFrom,
           toBlock,
@@ -327,16 +317,15 @@ export class SweepManager {
           // is small enough that there's typically only one anyway.
           const event = logs[logs.length - 1]
           const args = event.args as {
-            recipientHash: `0x${string}`
+            recipientHash: Hex
             amount: bigint
-            key: `0x${string}`
+            key: Hex
             index: bigint
           }
           console.log(
             `[SweepManager] Found DepositToAztec for ${recipientHash} at block ${event.blockNumber} after ${chunksScanned} chunk(s) — amount=${args.amount}, leafIndex=${args.index}`,
           )
           return {
-            depositAddress: "0x0000000000000000000000000000000000000000",
             amount: args.amount,
             recipientHash: args.recipientHash,
             messageLeafIndex: args.index,
@@ -367,18 +356,10 @@ export class SweepManager {
   /**
    * Check the ERC20 balance of a deposit address
    */
-  async getDepositBalance(address: `0x${string}`): Promise<bigint> {
+  async getDepositBalance(address: Address): Promise<bigint> {
     const balance = await this.publicClient.readContract({
       address: this.config.tokenAddress,
-      abi: [
-        {
-          name: "balanceOf",
-          type: "function",
-          inputs: [{ name: "account", type: "address" }],
-          outputs: [{ name: "", type: "uint256" }],
-          stateMutability: "view",
-        },
-      ],
+      abi: BALANCE_OF_ABI,
       functionName: "balanceOf",
       args: [address],
     })
@@ -388,7 +369,7 @@ export class SweepManager {
   /**
    * Load and cache the StealthDeposit bytecode
    */
-  private getStealthDepositBytecode(): `0x${string}` {
+  private getStealthDepositBytecode(): Hex {
     if (!this.stealthDepositBytecode) {
       this.stealthDepositBytecode = loadStealthDepositBytecode()
     }

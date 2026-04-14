@@ -17,7 +17,15 @@
  */
 
 import dotenv from "dotenv"
-import { createPublicClient, createWalletClient, http, formatEther, formatUnits, type Address } from "viem"
+import {
+  createPublicClient,
+  createWalletClient,
+  http,
+  formatEther,
+  formatUnits,
+  type Address,
+  Hex,
+} from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { sepolia } from "viem/chains"
 import { writeFileSync, existsSync } from "fs"
@@ -47,7 +55,7 @@ async function main() {
   header("Phase 0: Config Validation")
 
   const rpcUrl = process.env.SEPOLIA_RPC_URL
-  const deployerKey = process.env.DEPLOYER_PRIVATE_KEY as `0x${string}` | undefined
+  const deployerKey = process.env.DEPLOYER_PRIVATE_KEY as Hex | undefined
 
   if (!rpcUrl) {
     console.error("  ERROR: SEPOLIA_RPC_URL not set in .env")
@@ -136,7 +144,6 @@ async function main() {
 
   console.log("\n  Contracts deployed:")
   console.log(`    MockERC20:             ${deployment.testToken}`)
-  console.log(`    BridgePolicy:          ${deployment.bridgePolicy}`)
   console.log(`    ObsidionTokenPortal:   ${deployment.tokenPortal} (not initialized)`)
   console.log(`    StealthDepositFactory: ${deployment.stealthDepositFactory}`)
 
@@ -153,7 +160,9 @@ async function main() {
       account.address,
       mintAmount,
     )
-    console.log(`  Minted ${formatUnits(mintAmount, MOCK_TOKEN_DECIMALS)} tokens to ${account.address}`)
+    console.log(
+      `  Minted ${formatUnits(mintAmount, MOCK_TOKEN_DECIMALS)} tokens to ${account.address}`,
+    )
   }
 
   // ── Phase 6: Write output ─────────────────────────────────────────────────
@@ -167,7 +176,6 @@ async function main() {
     timestamp: new Date().toISOString(),
     contracts: {
       mockERC20: deployment.testToken,
-      bridgePolicy: deployment.bridgePolicy,
       tokenPortal: deployment.tokenPortal,
       stealthDepositFactory: deployment.stealthDepositFactory,
     },
@@ -186,7 +194,6 @@ async function main() {
   console.log("")
   console.log("Contracts:")
   console.log(`  MockERC20:             ${deployment.testToken}`)
-  console.log(`  BridgePolicy:          ${deployment.bridgePolicy}`)
   console.log(`  ObsidionTokenPortal:   ${deployment.tokenPortal}`)
   console.log(`  StealthDepositFactory: ${deployment.stealthDepositFactory}`)
   console.log("")

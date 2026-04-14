@@ -106,7 +106,7 @@ describe("QuoteService", () => {
   })
 
   describe("CoinGeckoPriceProvider", () => {
-    it.only("should compute correct rateNum/rateDen from API response", async () => {
+    it("should compute correct rateNum/rateDen from API response", async () => {
       const provider = new CoinGeckoPriceProvider(TEST_API_KEY, new StaticPriceProvider(1n, 1n))
 
       const quoteService = new QuoteService(signer, fpcAddress, provider, 0, 300)

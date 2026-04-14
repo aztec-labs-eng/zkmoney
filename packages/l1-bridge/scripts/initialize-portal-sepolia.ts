@@ -18,13 +18,7 @@
 import dotenv from "dotenv"
 dotenv.config()
 
-import {
-  createPublicClient,
-  createWalletClient,
-  http,
-  formatEther,
-  type Address,
-} from "viem"
+import { createPublicClient, createWalletClient, http, formatEther, type Address } from "viem"
 import { privateKeyToAccount } from "viem/accounts"
 import { sepolia } from "viem/chains"
 import { readFileSync, existsSync } from "fs"
@@ -32,6 +26,7 @@ import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 
 import { initializePortal } from "../src/deploy.js"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -46,7 +41,7 @@ async function main() {
   const rpcUrl = process.env.SEPOLIA_RPC_URL
   const deployerKey = process.env.DEPLOYER_PRIVATE_KEY as `0x${string}` | undefined
   const aztecNodeUrl = process.env.AZTEC_NODE_URL ?? "https://rpc.testnet.aztec-labs.com"
-  const l2BridgeAddress = process.env.L2_BRIDGE_ADDRESS as `0x${string}` | undefined
+  const l2BridgeAddress = process.env.L2_BRIDGE_ADDRESS as AztecAddress | undefined
 
   if (!rpcUrl) {
     console.error("  ERROR: SEPOLIA_RPC_URL not set in .env")
@@ -96,7 +91,9 @@ async function main() {
   })
 
   const nodeInfo = await nodeInfoRes.json()
-  const registryAddress = nodeInfo.result?.l1ContractAddresses?.registryAddress as Address | undefined
+  const registryAddress = nodeInfo.result?.l1ContractAddresses?.registryAddress as
+    | Address
+    | undefined
 
   if (!registryAddress) {
     console.error("  ERROR: Could not fetch registry address from Aztec node")

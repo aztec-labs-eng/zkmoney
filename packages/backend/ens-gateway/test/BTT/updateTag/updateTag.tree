@@ -1,0 +1,50 @@
+createUpdateTagRouter PUT /
+├── given required fields are missing
+│   ├── when body is empty
+│   │   └── it should respond 400 with validation failed error
+│   ├── when oldTag is missing
+│   │   └── it should respond 400 with validation failed error
+│   ├── when newTag is missing
+│   │   └── it should respond 400 with validation failed error
+│   ├── when l2Address is missing
+│   │   └── it should respond 400 with validation failed error
+│   └── when signature is missing
+│       └── it should respond 400 with validation failed error
+├── given fields are malformed
+│   ├── when l2Address has wrong format
+│   │   └── it should respond 400 with validation failed error
+│   ├── when oldTag fails validation after normalization
+│   │   └── it should respond 400 with validation failed error
+│   └── when newTag fails validation after normalization
+│       └── it should respond 400 with validation failed error
+├── given fields are valid and owner not found
+│   └── it should respond 404 with no tag found
+├── given fields are valid and owner found and config.IS_TEST_MODE is true
+│   ├── when tags normalize correctly
+│   │   └── it should normalize both tags before updating
+│   ├── when update succeeds
+│   │   └── it should respond 200 with oldTag and newTag
+│   ├── when tag does not belong to this account
+│   │   └── it should respond 403 with tag does not belong
+│   ├── when edit limit reached
+│   │   └── it should respond 403 with edit limit reached
+│   ├── when new tag is already taken
+│   │   └── it should respond 409 with tag already taken
+│   └── when userStore.updateTag throws unexpected error
+│       └── it should respond 500 with the error message
+├── given fields are valid and owner found and config.IS_TEST_MODE is false
+│   ├── when signature format is invalid
+│   │   └── it should respond 400 with invalid signature format
+│   ├── when signature verification fails
+│   │   └── it should respond 401 with invalid signature
+│   └── when signature verification succeeds
+│       └── it should respond 200 with oldTag and newTag
+├── given App Attest is enabled and account is attested
+│   ├── when assertion is missing
+│   │   └── it should respond 400 with assertion required
+│   ├── when assertion verification fails
+│   │   └── it should respond 401 with invalid assertion
+│   └── when assertion verification succeeds
+│       └── it should proceed to update
+└── given an unexpected error is thrown
+    └── it should respond 500 with the error message
