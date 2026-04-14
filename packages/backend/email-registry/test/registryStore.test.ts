@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest"
-import RegistryStore from "../registryStore"
+import RegistryStore from "../src/registryStore"
 import {
   setupTestDatabase,
   cleanDatabase,
   teardownTestDatabase,
   ensureTablesExist,
   isDatabaseAvailable,
-} from "./setup/db"
+} from "./setup/db.js"
 
 describe("RegistryStore (PostgreSQL)", () => {
   const TEST_NETWORK_ID = "1".repeat(77)

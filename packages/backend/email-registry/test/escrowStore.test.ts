@@ -1,12 +1,12 @@
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from "vitest"
-import EscrowStore from "../escrowStore"
+import EscrowStore from "../src/escrowStore"
 import {
   setupTestDatabase,
   cleanDatabase,
   teardownTestDatabase,
   ensureTablesExist,
   isDatabaseAvailable,
-} from "./setup/db"
+} from "./setup/db.js"
 
 describe("EscrowStore2 (PostgreSQL)", () => {
   const TEST_NETWORK_ID = "0x" + "a".repeat(64)

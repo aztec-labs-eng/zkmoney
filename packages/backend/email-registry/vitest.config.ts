@@ -5,7 +5,8 @@ export default defineConfig({
     environment: "node",
     globals: true,
     setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.test.ts"],
+    globalSetup: ["test/globalSetup.ts"],
+    include: ["test/**/*.test.ts"],
     exclude: ["**/node_modules/**", "**/dist/**"],
   },
 })
