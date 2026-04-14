@@ -22,7 +22,8 @@ import {
   computeRegisterMessage,
   computeUpdateMessage,
 } from "../../src/utils/tagAuth"
-import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, IS_SIMULATOR } from "../../src/config"
+import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, IS_SIMULATOR, SENDER_DISCOVERY_URL } from "../../src/config"
+import { announceTransfer } from "../../src/utils/senderDiscovery"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { TagAttestService } from "../../src/backend/TagAttestService"
@@ -548,6 +549,14 @@ function HomeWithAccount() {
 
         await result.txPromise
         provingProgress.emitStageComplete("mining")
+
+        // Announce transfer for sender discovery (fire-and-forget)
+        if (SENDER_DISCOVERY_URL) {
+          const myAddress = obsidionAccount.getAddress().toString()
+          announceTransfer(myAddress, recipientAddress, SENDER_DISCOVERY_URL).catch((err) =>
+            console.warn("[SenderDiscovery] Announcement failed:", err),
+          )
+        }
 
         if (queueId) {
           transactionService.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
