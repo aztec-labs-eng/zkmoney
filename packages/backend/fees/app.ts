@@ -2,7 +2,6 @@ import express from "express"
 import type { Express } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
-import bridgeRouter from "./src/routes/bridge.js"
 import { createAppAttestRouter } from "./src/routes/appAttest.js"
 import { createQuoteRouter } from "./src/routes/quote.js"
 import { createObsidionFPCRouter } from "./src/routes/obsidionFPC.js"
@@ -52,7 +51,6 @@ app.use((req, res, next) => {
 app.use(express.json())
 
 // Routes
-app.use("/fees/api/bridge", bridgeRouter)
 
 // Health check
 app.get("/fees/api/health", (req, res) => {

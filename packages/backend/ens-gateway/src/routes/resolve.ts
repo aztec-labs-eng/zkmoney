@@ -13,6 +13,7 @@
  */
 
 import { Router, type Request, type Response } from "express"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { createPublicClient, http, decodeAbiParameters, encodeAbiParameters } from "viem"
 
 import { extractUsername } from "../utils/dnsName.js"
@@ -75,7 +76,7 @@ export function createResolveRouter(
         // Generate fresh stealth address (deterministic via viewing key node)
         const stealth = await stealthService.generate(
           resolution.spendingPublicKey as `0x${string}`,
-          resolution.l2Address as `0x${string}`,
+          AztecAddress.fromString(resolution.l2Address),
           username,
           resolution.viewingKeyNodeXpriv,
           resolution.refundBasePublicKey as `0x${string}`,

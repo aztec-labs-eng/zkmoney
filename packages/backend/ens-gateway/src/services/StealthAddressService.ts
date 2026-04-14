@@ -168,7 +168,7 @@ export class StealthAddressService {
       recipientHash: stealthParams.recipientHash,
       refundAddress,
       ephemeralPublicKey: stealthParams.ephemeralPublicKey,
-      sharedSecret: stealthParams.sharedSecret,
+      sharedSecret: `0x${stealthParams.sharedSecret.toString(16)}` as `0x${string}`,
       stealthTag: stealthParams.stealthTag,
       nonce: nonce.toString(),
       recipient: l2Address.toString(),

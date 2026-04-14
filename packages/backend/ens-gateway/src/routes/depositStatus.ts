@@ -60,7 +60,7 @@ export function createDepositStatusRouter(config: GatewayConfig, stealthStore: I
       try {
         const { depositAddress } = req.params
 
-        const record = await stealthStore.getAddress(depositAddress)
+        const record = await stealthStore.getAddress(depositAddress as `0x${string}`)
         if (!record) {
           res.status(404).json({ error: "Unknown deposit address" })
           return

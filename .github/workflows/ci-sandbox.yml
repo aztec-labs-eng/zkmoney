@@ -48,17 +48,17 @@ jobs:
         id: cache-contracts
         uses: actions/cache@v4
         with:
-          path: packages/aztec-contracts/src/artifacts/target
+          path: packages/contracts/src/artifacts/target
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr',
-            'packages/aztec-contracts/contracts/**/Nargo.toml') }}
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
 
       - name: Build contracts
         if: steps.cache-contracts.outputs.cache-hit != 'true'
         run: bash scripts/build_contracts.sh
 
-  aztec-contracts:
+  sdk-tests:
     name: Aztec Contracts
     needs: [build-contracts]
     runs-on: ubuntu-latest
@@ -87,11 +87,11 @@ jobs:
       - name: Restore contract artifacts
         uses: actions/cache/restore@v4
         with:
-          path: packages/aztec-contracts/src/artifacts/target
+          path: packages/contracts/src/artifacts/target
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr',
-            'packages/aztec-contracts/contracts/**/Nargo.toml') }}
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -133,7 +133,7 @@ jobs:
         run: cd packages/pxe && pnpm build
 
       - name: Build SDK
-        run: cd packages/aztec-contracts && pnpm build
+        run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
       - name: Start email registry backend
         run: |
@@ -142,34 +142,34 @@ jobs:
           sleep 5
 
       - name: Run Email Registry Tests
-        run: cd packages/aztec-contracts && pnpm test -- --allowOnly emailRegistry.test.ts
+        run: cd packages/sdk && pnpm test -- --allowOnly emailRegistry.test.ts
 
       - name: Run Email Registry Obsidion Account Tests
-        run: cd packages/aztec-contracts && pnpm test -- emailRegistryObsidionAccount.test.ts
+        run: cd packages/sdk && pnpm test -- emailRegistryObsidionAccount.test.ts
 
       - name: Run Identity Registry Tests
-        run: cd packages/aztec-contracts && pnpm test -- identityRegistry.test.ts
+        run: cd packages/sdk && pnpm test -- identityRegistry.test.ts
 
       - name: Run Obsidion Test
-        run: cd packages/aztec-contracts && pnpm test -- /alpha_account/alpha_account.test.ts
+        run: cd packages/sdk && pnpm test -- /alpha_account/alpha_account.test.ts
 
       # - name: Run Webauthn Module Tests
-      #   run: cd packages/aztec-contracts && pnpm test -- webauthn.test.ts
+      #   run: cd packages/sdk && pnpm test -- webauthn.test.ts
 
       - name: Run Token Service Tests
-        run: cd packages/aztec-contracts && pnpm test -- token/
+        run: cd packages/sdk && pnpm test -- token/
 
       - name: Run Paylink Email Tests
-        run: cd packages/aztec-contracts && pnpm test -- paylink/email
+        run: cd packages/sdk && pnpm test -- paylink/email
 
       - name: Run Paylink ZKP Name Tests
-        run: cd packages/aztec-contracts && pnpm test -- paylink/zkp_name
+        run: cd packages/sdk && pnpm test -- paylink/zkp_name
 
       - name: Run Paylink Service Tests
-        run: cd packages/aztec-contracts && pnpm test -- paylinkService.test.ts
+        run: cd packages/sdk && pnpm test -- paylinkService.test.ts
 
       # - name: Run Paylink Twitter Tests
-      #   run: cd packages/aztec-contracts && pnpm test -- paylink/twitter
+      #   run: cd packages/sdk && pnpm test -- paylink/twitter
 
       - name: Stop background processes
         if: always()
@@ -207,11 +207,11 @@ jobs:
       - name: Restore contract artifacts
         uses: actions/cache/restore@v4
         with:
-          path: packages/aztec-contracts/src/artifacts/target
+          path: packages/contracts/src/artifacts/target
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr',
-            'packages/aztec-contracts/contracts/**/Nargo.toml') }}
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -252,7 +252,7 @@ jobs:
         run: cd packages/pxe && pnpm build
 
       - name: Build SDK
-        run: cd packages/aztec-contracts && pnpm build
+        run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
       - name: Run fees tests
         env:
@@ -294,11 +294,11 @@ jobs:
       - name: Restore contract artifacts
         uses: actions/cache/restore@v4
         with:
-          path: packages/aztec-contracts/src/artifacts/target
+          path: packages/contracts/src/artifacts/target
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr',
-            'packages/aztec-contracts/contracts/**/Nargo.toml') }}
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
 
       - name: Start Aztec Sandbox
         run: |
@@ -350,7 +350,7 @@ jobs:
           pnpm build
 
       - name: Build SDK
-        run: cd packages/aztec-contracts && pnpm build
+        run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
       - name: Run bridge-relayer tests
         run: cd packages/backend/bridge-relayer && pnpm test
@@ -390,11 +390,11 @@ jobs:
       - name: Restore contract artifacts
         uses: actions/cache/restore@v4
         with:
-          path: packages/aztec-contracts/src/artifacts/target
+          path: packages/contracts/src/artifacts/target
           key:
             contract-artifacts-${{ env.AZTEC_VERSION }}-${{
-            hashFiles('packages/aztec-contracts/contracts/**/src/**/*.nr',
-            'packages/aztec-contracts/contracts/**/Nargo.toml') }}
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
 
       - name: Install pnpm
         uses: pnpm/action-setup@v4

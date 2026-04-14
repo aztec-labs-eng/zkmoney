@@ -58,7 +58,7 @@ const L1_CHAIN_ID = BigInt(process.env.L1_CHAIN_ID ?? "31337")
 const NETWORK =
   (process.env.IS_SANDBOX ?? "true") === "true" ? ("sandbox" as const) : ("testnet" as const)
 const FACTORY_ADDRESS = process.env.FACTORY_ADDRESS as Address | undefined
-const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY as string | undefined
+const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY!
 const ADMIN_ACCOUNT_ADDRESS = process.env.ADMIN_ACCOUNT_ADDRESS as string | undefined
 const SPONSORED_FPC_ADDRESS = process.env.SPONSORED_FPC_ADDRESS as string | undefined
 const LOG_SCAN_CHUNK_BLOCKS = process.env.LOG_SCAN_CHUNK_BLOCKS
@@ -160,7 +160,6 @@ async function main() {
       network: NETWORK,
       factoryAddress: FACTORY_ADDRESS,
       adminSecretKey: ADMIN_SECRET_KEY,
-      adminAccountAddress: ADMIN_ACCOUNT_ADDRESS,
       sponsoredFpcAddress: SPONSORED_FPC_ADDRESS,
       logScanChunkBlocks: LOG_SCAN_CHUNK_BLOCKS,
       logScanLookbackBlocks: LOG_SCAN_LOOKBACK_BLOCKS,

@@ -12,7 +12,7 @@ import { SweepManager, type SweepManagerConfig, BALANCE_OF_ABI } from "@obsidion
 import { L2Claimer, type ClaimParams } from "./L2Claimer.js"
 import { L1Withdrawer } from "./L1Withdrawer.js"
 import { ServiceContractBase, ObsidionTokenBridgeContract, type NetworkType } from "@obsidion/sdk"
-import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
+import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import type { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import type { TxReceipt } from "@aztec/stdlib/tx"
@@ -47,6 +47,8 @@ export interface BridgeServiceConfig {
   logScanChunkBlocks?: number
   /** Total blocks to look back when recovering historical events (default 100k) */
   logScanLookbackBlocks?: number
+  /** Fee payment method for sponsored claims */
+  feePaymentMethod?: FeePaymentMethod
 }
 
 /**

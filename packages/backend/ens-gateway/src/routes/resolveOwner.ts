@@ -19,7 +19,7 @@ export function createResolveOwnerRouter(userStore: IUserStore): Router {
 
   router.get("/:address", validateRequest(resolveOwnerParamsSchema, "params"), async (req: Request, res: Response) => {
     try {
-      const { address } = req.params
+      const address = req.params.address as string
       const record = await userStore.getByOwner(address)
       if (!record) {
         res.json({ tag: null })

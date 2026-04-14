@@ -1,5 +1,5 @@
 import type { ContractService } from "@obsidion/sdk"
-import type { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend"
+import type { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { Response } from "express"
 import type { Job } from "./JobQueue"
 import assert from "assert"

@@ -12,6 +12,7 @@
  */
 
 import { Router, type Request, type Response } from "express"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 
 import type { IUserStore } from "../stores/IUserStore.js"
 import type { StealthAddressService } from "../services/StealthAddressService.js"
@@ -60,7 +61,7 @@ export function createDepositAddressRouter(
 
       const stealth = await stealthService.generate(
         resolution.spendingPublicKey as `0x${string}`,
-        resolution.l2Address as `0x${string}`,
+        AztecAddress.fromString(resolution.l2Address),
         tag,
         resolution.viewingKeyNodeXpriv,
         resolution.refundBasePublicKey as `0x${string}`,

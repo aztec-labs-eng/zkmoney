@@ -19,7 +19,7 @@ export function createResolveL2Router(userStore: IUserStore): Router {
 
   router.get("/:tag", validateRequest(resolveL2ParamsSchema, "params"), async (req: Request, res: Response) => {
     try {
-      const { tag } = req.params
+      const tag = req.params.tag as string
       const rollupId = req.query.rollup as string | undefined
 
       if (!rollupId || rollupId.length > 128) {
