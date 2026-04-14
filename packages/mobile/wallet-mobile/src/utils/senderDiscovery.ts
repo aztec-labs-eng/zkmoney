@@ -16,7 +16,7 @@
 import { ed25519 } from "@noble/curves/ed25519"
 import { bytesToHex } from "@noble/hashes/utils"
 import { Point } from "@aztec/foundation/curves/grumpkin"
-import { computeSenderHash, grumpkinEncrypt } from "@obsidion/sdk"
+import { computeSenderHash, grumpkinEncrypt } from "@obsidion/sdk/sender-discovery-crypto"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 
 // ── Storage ──────────────────────────────────────────────────────────────────

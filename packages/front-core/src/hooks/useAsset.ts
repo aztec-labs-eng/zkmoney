@@ -15,8 +15,8 @@ import {
   Token,
   ContractService,
   ContractName,
-  deriveTaggingSecretKey,
 } from "@obsidion/sdk"
+import { deriveTaggingSecretKey } from "@obsidion/sdk/sender-discovery-crypto"
 import { Asset } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"

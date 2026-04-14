@@ -18,6 +18,11 @@
       "types": "./dist/obsidion/ObsidionWalletBackend.d.ts",
       "import": "./dist/obsidion/ObsidionWalletBackend.js",
       "require": "./dist/obsidion/ObsidionWalletBackend.js"
+    },
+    "./sender-discovery-crypto": {
+      "types": "./dist/utils/senderDiscoveryCrypto.d.ts",
+      "import": "./dist/utils/senderDiscoveryCrypto.js",
+      "require": "./dist/utils/senderDiscoveryCrypto.js"
     }
   },
   "scripts": {
