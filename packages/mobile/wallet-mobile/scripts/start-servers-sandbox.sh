@@ -25,6 +25,10 @@ echo "Ensuring DB tables exist..."
   npx tsx src/scripts/create_tables.ts 2>/dev/null) || echo "  Tables already exist"
 (docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
   "$BACKEND_DIR/ens-gateway/src/db/migrations/001_create_users_and_name_bindings.sql" 2>/dev/null) || echo "  ENS gateway tables already exist"
+(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
+  "$BACKEND_DIR/ens-gateway/src/db/migrations/002_attest_keys_use_tagging_key.sql" 2>/dev/null) || echo "  ENS gateway migration 002 already applied"
+(docker exec -i ens-gateway-db psql -U postgres -d ens_gateway < \
+  "$BACKEND_DIR/ens-gateway/src/db/migrations/003_create_stealth_addresses.sql" 2>/dev/null) || echo "  ENS gateway migration 003 already applied"
 (cd "$BACKEND_DIR/sender-discovery" && npx tsx src/db/migrate.ts 2>/dev/null) || echo "  Sender discovery tables already exist"
 
 echo ""
