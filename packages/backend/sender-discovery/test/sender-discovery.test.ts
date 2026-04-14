@@ -78,7 +78,7 @@ beforeAll(async () => {
   if (!dbAvailable) return
 
   await setupTestDatabase()
-  const created = createApp({ appAttestEnabled: false, rateLimit: false })
+  const created = createApp({ appAttestEnabled: false, rateLimit: false, network: "test" })
   app = created.app
   deviceKeyStore = created.deviceKeyStore
 })
@@ -95,7 +95,7 @@ describe("GET /health", () => {
   it.skipIf(!dbAvailable)("returns ok", async () => {
     const res = await request(app).get("/health")
     expect(res.status).toBe(200)
-    expect(res.body).toEqual({ status: "ok", service: "sender-discovery" })
+    expect(res.body).toEqual({ status: "ok", service: "sender-discovery", network: "test" })
   })
 })
 

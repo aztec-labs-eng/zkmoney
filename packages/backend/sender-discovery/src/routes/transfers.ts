@@ -20,6 +20,7 @@ export interface TransfersRouterOptions {
 
 export function createTransfersRouter(
   deviceKeyStore: DeviceKeyStore,
+  network: string,
   options: TransfersRouterOptions = {},
 ): Router {
   const router = Router()
@@ -94,17 +95,15 @@ export function createTransfersRouter(
         }
 
         // 5. Insert transfer event (ignore if already exists)
-        // ON CONFLICT DO NOTHING: the first announcement sets created_at, replays are
-        // silently ignored. This prevents replay attacks from refreshing created_at
-        // and defeating the 30-day TTL cleanup.
         await db
           .insert(transferEvents)
           .values({
+            network,
             senderAddress,
             recipientHash,
           })
           .onConflictDoNothing({
-            target: [transferEvents.senderAddress, transferEvents.recipientHash],
+            target: [transferEvents.network, transferEvents.senderAddress, transferEvents.recipientHash],
           })
 
         res.status(201).json({ ok: true })
@@ -132,7 +131,10 @@ export function createTransfersRouter(
           return
         }
 
-        const conditions = [eq(transferEvents.recipientHash, recipientHash.toLowerCase())]
+        const conditions = [
+          eq(transferEvents.network, network),
+          eq(transferEvents.recipientHash, recipientHash.toLowerCase()),
+        ]
         if (cursor !== null) {
           conditions.push(gt(transferEvents.id, cursor))
         }
