@@ -23,7 +23,7 @@ import {
   computeUpdateMessage,
 } from "../../src/utils/tagAuth"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, IS_SIMULATOR, SENDER_DISCOVERY_URL } from "../../src/config"
-import { announceTransfer } from "../../src/utils/senderDiscovery"
+import { announceTransfer, registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { TagAttestService } from "../../src/backend/TagAttestService"
@@ -145,6 +145,25 @@ function HomeWithAccount() {
       )
     }
   }, [])
+
+  // Lazy sender-discovery device registration
+  useEffect(() => {
+    if (!obsidionAccount || !SENDER_DISCOVERY_URL) return
+
+    const ensureRegistered = async () => {
+      try {
+        const registered = await isDeviceRegistered()
+        if (registered) return
+
+        const senderAddress = obsidionAccount.getAddress().toString()
+        // App Attest disabled for v1 — dummy attestation, server skips verification
+        await registerDevice(senderAddress, "dGVzdA==", `device-${Date.now()}`, SENDER_DISCOVERY_URL)
+      } catch (err) {
+        console.warn("[SenderDiscovery] Device registration failed:", err)
+      }
+    }
+    ensureRegistered()
+  }, [obsidionAccount])
 
   // Profile state
   const [profileVisible, setProfileVisible] = useState(false)

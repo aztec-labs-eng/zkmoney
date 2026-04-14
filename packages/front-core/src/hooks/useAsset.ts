@@ -11,6 +11,7 @@ import {
 import {
   TokenService,
   TokenBridgeService,
+  SenderDiscoveryService,
   Token,
   ContractService,
   ContractName,
@@ -33,6 +34,8 @@ export type UseAssetOptions = {
   initialTokensToLoad?: string[]
   /** Bridge-relayer URL for fetching the relayer's L2 sender address */
   relayerUrl?: string
+  /** Sender discovery service URL for polling incoming transfer announcements */
+  senderDiscoveryUrl?: string
 }
 
 export const useAsset = (options?: UseAssetOptions) => {
@@ -109,6 +112,22 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     initializeTokenService()
   }, [obsidionWallet, tokenService, obsidionAccount])
+
+  // Sender discovery polling — register new senders with PXE so their notes are discoverable
+  useEffect(() => {
+    if (!obsidionWallet || !obsidionAccount || !options?.senderDiscoveryUrl) return
+
+    const senderDiscovery = new SenderDiscoveryService(
+      obsidionWallet.pxe,
+      obsidionAccount.getAddress().toString(),
+      options.senderDiscoveryUrl,
+    )
+    senderDiscovery.startPolling()
+
+    return () => {
+      senderDiscovery.stopPolling()
+    }
+  }, [obsidionWallet, obsidionAccount, options?.senderDiscoveryUrl])
 
   // Keep track of all tokens
   useEffect(() => {
