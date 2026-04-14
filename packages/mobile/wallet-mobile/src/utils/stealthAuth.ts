@@ -9,7 +9,7 @@
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 // @ts-ignore — subpath types not resolved by TS but works at runtime via Metro
 import { secp256k1 } from "@noble/curves/secp256k1"
-import { bigIntToBytes32 } from "@obsidion/l1-bridge/dist/utils.js"
+import { bigIntToBytes32 } from "@obsidion/l1-bridge"
 
 const REGISTRATION_DOMAIN = "OBSIDION_ENS_REGISTER:"
 
