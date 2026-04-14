@@ -1,7 +1,8 @@
 /**
- * Simple migration runner — executes SQL files from the migrations directory.
+ * Simple migration runner — executes SQL files from the migrations directory in order.
+ * Idempotent: skips migrations that have already been applied.
  */
-import { readFileSync } from "fs"
+import { readFileSync, readdirSync } from "fs"
 import { resolve, dirname } from "path"
 import { fileURLToPath } from "url"
 import { pool } from "./index.js"
@@ -9,12 +10,26 @@ import { pool } from "./index.js"
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
 async function migrate() {
-  const migrationPath = resolve(__dirname, "migrations/001_create.sql")
-  const sql = readFileSync(migrationPath, "utf-8")
+  const migrationsDir = resolve(__dirname, "migrations")
+  const files = readdirSync(migrationsDir)
+    .filter((f) => f.endsWith(".sql"))
+    .sort()
 
   try {
-    await pool.query(sql)
-    console.log("Migration 001_create.sql applied successfully")
+    for (const file of files) {
+      const sql = readFileSync(resolve(migrationsDir, file), "utf-8")
+      try {
+        await pool.query(sql)
+        console.log(`Migration ${file} applied successfully`)
+      } catch (err: any) {
+        if (err.message?.includes("already exists") || err.message?.includes("does not exist")) {
+          console.log(`Migration ${file} already applied, skipping`)
+        } else {
+          throw err
+        }
+      }
+    }
+    console.log("All migrations complete")
   } catch (error) {
     console.error("Migration failed:", error)
     process.exit(1)

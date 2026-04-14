@@ -2,8 +2,8 @@
  * DeviceKeyStore — Postgres-backed storage for enrolled Ed25519 device keys.
  *
  * Each device registers via App Attest and enrolls an Ed25519 public key
- * bound to a sender L2 address. Follows the PgAppAttestStore pattern from ens-gateway.
- * All queries are scoped by network (sandbox/testnet/mainnet).
+ * bound to a sender hash (SHA256 of domain-separated address).
+ * Server never sees raw addresses. All queries are scoped by network.
  */
 
 import type { Pool } from "pg"
@@ -11,7 +11,7 @@ import type { Pool } from "pg"
 export interface DeviceKey {
   id: number
   network: string
-  senderAddress: string
+  senderHash: string
   appAttestKeyId: string
   devicePublicKey: string
   createdAt: Date
@@ -25,21 +25,21 @@ export class DeviceKeyStore {
   ) {}
 
   /**
-   * Enroll a new device key for a sender address.
+   * Enroll a new device key for a sender hash.
    * Returns the deviceKeyId (row id) for future reference.
    */
   async register(
-    senderAddress: string,
+    senderHash: string,
     appAttestKeyId: string,
     devicePublicKey: string,
   ): Promise<number> {
     const result = await this.pool.query(
-      `INSERT INTO device_keys (network, sender_address, app_attest_key_id, device_public_key)
+      `INSERT INTO device_keys (network, sender_hash, app_attest_key_id, device_public_key)
        VALUES ($1, $2, $3, $4)
-       ON CONFLICT (network, sender_address, device_public_key)
+       ON CONFLICT (network, sender_hash, device_public_key)
        DO UPDATE SET app_attest_key_id = $3, created_at = now(), revoked_at = NULL
        RETURNING id`,
-      [this.network, senderAddress, appAttestKeyId, devicePublicKey],
+      [this.network, senderHash, appAttestKeyId, devicePublicKey],
     )
     return result.rows[0].id
   }
@@ -50,7 +50,7 @@ export class DeviceKeyStore {
    */
   async getById(deviceKeyId: number): Promise<DeviceKey | null> {
     const result = await this.pool.query(
-      `SELECT id, network, sender_address, app_attest_key_id, device_public_key, created_at, revoked_at
+      `SELECT id, network, sender_hash, app_attest_key_id, device_public_key, created_at, revoked_at
        FROM device_keys
        WHERE id = $1 AND network = $2`,
       [deviceKeyId, this.network],
@@ -60,7 +60,7 @@ export class DeviceKeyStore {
     return {
       id: row.id,
       network: row.network,
-      senderAddress: row.sender_address,
+      senderHash: row.sender_hash,
       appAttestKeyId: row.app_attest_key_id,
       devicePublicKey: row.device_public_key,
       createdAt: new Date(row.created_at),

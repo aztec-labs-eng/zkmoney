@@ -9,6 +9,7 @@ export interface TagLookupResult {
 export interface TagResolveResult {
   l2Address: string
   rollupId: string
+  taggingPublicKey: string
 }
 
 export interface TagRetiredResult {

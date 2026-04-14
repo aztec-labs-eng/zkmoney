@@ -48,6 +48,7 @@
     "@aztec/wallet-sdk": "v4.1.0-rc.4",
     "@obsidion/contracts": "workspace:*",
     "@obsidion/l1-bridge": "workspace:*",
+    "@noble/ciphers": "^1.2.1",
     "@noble/curves": "^1.9.7",
     "@noble/hashes": "^1.4.0",
     "@noble/secp256k1": "^3.0.0",

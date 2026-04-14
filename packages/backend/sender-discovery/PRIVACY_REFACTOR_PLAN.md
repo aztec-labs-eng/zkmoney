@@ -33,9 +33,9 @@ When sending:
 
 | Data | Before | After |
 |------|--------|-------|
-| Registration | raw `senderAddress` | `senderHash = SHA256(senderAddress)` |
+| Registration | raw `senderAddress` | `senderHash = hash(senderAddress)` |
 | Transfer sender | raw `senderAddress` | `senderHash` (for auth) + `encryptedSender` (opaque blob) |
-| Transfer recipient | `SHA256(recipientAddress)` | `SHA256(recipientAddress)` (unchanged) |
+| Transfer recipient | `SHA256(recipientAddress)` | `computeHash(recipientAddress)` (domain-separated, unchanged logic) |
 | Poll response | raw `senderAddress` | `encryptedSender` (only recipient can decrypt) |
 
 ## Crypto
@@ -67,17 +67,17 @@ ciphertext = xchacha20poly1305(symmetricKey, nonce).encrypt(UTF8(senderAddress))
 encryptedSender = base64(ephemeralPub.toCompressedBuffer() || nonce || ciphertext)
 
 // Recipient decrypts
-parse encryptedSender → ephemeralPubCompressed (33 bytes), nonce (24 bytes), ciphertext
+parse encryptedSender → ephemeralPubCompressed (32 bytes), nonce (24 bytes), ciphertext
 ephemeralPub = Point.fromCompressedBuffer(ephemeralPubCompressed)  // validates curve membership
 sharedPoint = Grumpkin.mul(ephemeralPub, myTaggingSecretKey)
 symmetricKey = SHA256(sharedPoint.x.toBuffer())
 senderAddress = xchacha20poly1305(symmetricKey, nonce).decrypt(ciphertext)
 ```
 
-**Critical**: Use `Point.fromCompressedBuffer()` (33 bytes) NOT `Point.fromBuffer()` (64 bytes):
+**Critical**: Use `Point.fromCompressedBuffer()` (32 bytes) NOT `Point.fromBuffer()` (64 bytes):
 - `fromCompressedBuffer()` reconstructs from x+sign via the curve equation → **validates curve membership**
 - `fromBuffer()` just reads x/y without validation → accepts invalid points → potential ECDH attack
-- Compressed format is also smaller (33 bytes vs 64 bytes)
+- Compressed format is also smaller (32 bytes vs 64 bytes)
 
 **Libraries needed**:
 - `Grumpkin` from `@aztec/foundation/crypto/grumpkin` — ECDH
@@ -127,7 +127,7 @@ After:
 { "senderHash": "<64-char SHA256 hex>", "attestation": "...", "keyId": "...", "devicePublicKey": "..." }
 ```
 
-- `senderHash = SHA256(senderAddress.toLowerCase())` — computed client-side
+- `senderHash = SHA256("OBSIDION_SENDER_DISCOVERY:" + senderAddress.toLowerCase())` — computed client-side
 - Server stores `senderHash` instead of raw address in `device_keys`
 - Challenge derivation: `SHA256("OBSIDION_SENDER_DISCOVERY_V1:REGISTER:<senderHash>:<devicePublicKey>")`
 - Server never learns the raw address
@@ -157,8 +157,10 @@ Before:
 
 After:
 ```json
-{ "transfers": [{ "id": 42, "encryptedSender": "<base64>", "createdAt": 1713000000 }] }
+{ "transfers": [{ "id": 42, "senderHash": "<64-char hex>", "encryptedSender": "<base64>", "createdAt": 1713000000 }] }
 ```
+
+**Integrity check on receiver side**: After decrypting `encryptedSender`, the receiver MUST verify `computeHash(decryptedAddress) === senderHash` before calling `registerSender()`. This prevents a malicious device from encrypting a different address under an authenticated `senderHash` — without this check, a device registered under Alice's hash could encrypt Bob's address and trick the recipient into registering the wrong sender.
 
 ## DB Schema Changes
 
@@ -204,18 +206,19 @@ export function grumpkinDecrypt(ciphertext: string, mySecretKey: GrumpkinScalar)
 |------|--------|
 | `src/routes/resolveL2.ts` | Add `taggingPublicKey` to JSON response |
 
-### SDK (3 files)
+### SDK (4 files)
 | File | Change |
 |------|--------|
 | `src/utils/senderDiscoveryCrypto.ts` | New: Grumpkin ECDH encrypt/decrypt (shared by sender + receiver) |
-| `src/services/SenderDiscoveryService.ts` | Decrypt `encryptedSender` in `pollOnce()`, accept tagging secret key in constructor |
+| `src/utils/index.ts` | Export `senderDiscoveryCrypto` so mobile can import via `@obsidion/sdk` |
+| `src/services/SenderDiscoveryService.ts` | Decrypt `encryptedSender` in `pollOnce()`, verify `hash(decrypted) === senderHash`, accept tagging secret key in constructor |
 | `package.json` | Add `@noble/ciphers` |
 
 ### front-core (2 files)
 | File | Change |
 |------|--------|
 | `src/backend/services/TagService.ts` | Add `taggingPublicKey` to `TagResolveResult` |
-| `src/hooks/useAsset.ts` | Pass tagging secret key to `SenderDiscoveryService` constructor (needs `getSecretKey` from account context or passed as option) |
+| `src/hooks/useAsset.ts` | Derive tagging secret key via `sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])`, pass the derived `GrumpkinScalar` to `SenderDiscoveryService` constructor. SDK stays decoupled from key derivation. |
 
 ### sender-discovery backend (6 files)
 | File | Change |
@@ -264,7 +267,7 @@ export function grumpkinDecrypt(ciphertext: string, mySecretKey: GrumpkinScalar)
 
 **Operator with ens-gateway access**: If the same operator runs both ens-gateway and sender-discovery (current deployment):
 - ens-gateway stores `tag → l2Address` mappings in plaintext
-- Operator can precompute `SHA256(l2Address.toLowerCase())` for every tagged user
+- Operator can precompute `SHA256("OBSIDION_SENDER_DISCOVERY:" + l2Address.toLowerCase())` for every tagged user
 - This lets them deanonymize both `senderHash` and `recipientHash`
 
 This refactor protects against DB leaks and service-level isolation, but not against a malicious operator with cross-service access.

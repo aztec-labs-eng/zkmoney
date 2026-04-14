@@ -55,7 +55,7 @@ export function createTransfersRouter(
     validateRequest(postTransferSchema, "body"),
     async (req: Request, res: Response) => {
       try {
-        const { senderAddress, recipientHash, deviceKeyId, signature } = req.body
+        const { senderHash, recipientHash, encryptedSender, deviceKeyId, signature } = req.body
 
         // 1. Look up device key
         const deviceKey = await deviceKeyStore.getById(deviceKeyId)
@@ -64,8 +64,8 @@ export function createTransfersRouter(
           return
         }
 
-        // 2. Verify ownership: key must belong to this sender
-        if (deviceKey.senderAddress !== senderAddress) {
+        // 2. Verify ownership: key must belong to this sender (via hash)
+        if (deviceKey.senderHash !== senderHash) {
           res.status(403).json({ error: "Device key does not belong to this sender" })
           return
         }
@@ -77,7 +77,7 @@ export function createTransfersRouter(
         }
 
         // 4. Verify Ed25519 signature
-        const message = `OBSIDION_SENDER_DISCOVERY_V1:TRANSFER:${senderAddress}:${recipientHash}`
+        const message = `OBSIDION_SENDER_DISCOVERY_V1:TRANSFER:${senderHash}:${recipientHash}`
         const messageBytes = new TextEncoder().encode(message)
         const signatureBytes = Buffer.from(signature, "base64")
         const publicKeyBytes = Buffer.from(deviceKey.devicePublicKey, "base64")
@@ -99,11 +99,12 @@ export function createTransfersRouter(
           .insert(transferEvents)
           .values({
             network,
-            senderAddress,
+            senderHash,
             recipientHash,
+            encryptedSender,
           })
           .onConflictDoNothing({
-            target: [transferEvents.network, transferEvents.senderAddress, transferEvents.recipientHash],
+            target: [transferEvents.network, transferEvents.senderHash, transferEvents.recipientHash],
           })
 
         res.status(201).json({ ok: true })
@@ -142,7 +143,8 @@ export function createTransfersRouter(
         const results = await db
           .select({
             id: transferEvents.id,
-            senderAddress: transferEvents.senderAddress,
+            senderHash: transferEvents.senderHash,
+            encryptedSender: transferEvents.encryptedSender,
             createdAt: transferEvents.createdAt,
           })
           .from(transferEvents)
@@ -156,7 +158,8 @@ export function createTransfersRouter(
         res.json({
           transfers: results.map((r) => ({
             id: r.id,
-            senderAddress: r.senderAddress,
+            senderHash: r.senderHash,
+            encryptedSender: r.encryptedSender,
             createdAt: Math.floor(r.createdAt.getTime() / 1000),
           })),
           nextCursor,

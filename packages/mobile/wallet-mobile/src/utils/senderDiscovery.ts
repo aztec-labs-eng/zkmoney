@@ -2,19 +2,21 @@
  * Sender Discovery — Mobile sender-side utilities.
  *
  * Handles Ed25519 device key management and transfer announcement signing.
- * The private key is stored in AsyncStorage as hex.
+ * Encrypts sender addresses using recipient's tagging public key (Grumpkin ECDH).
+ * The device private key is stored in AsyncStorage as hex.
  *
  * Usage:
  *   // During account setup:
  *   await registerDevice(senderAddress, attestation, keyId, serviceUrl)
  *
  *   // After a successful transfer:
- *   await announceTransfer(senderAddress, recipientAddress, serviceUrl)
+ *   await announceTransfer(senderAddress, recipientAddress, recipientTaggingPubKeyHex, serviceUrl)
  */
 
 import { ed25519 } from "@noble/curves/ed25519"
-import { sha256 } from "@noble/hashes/sha256"
 import { bytesToHex } from "@noble/hashes/utils"
+import { Point } from "@aztec/foundation/curves/grumpkin"
+import { computeSenderHash, grumpkinEncrypt } from "@obsidion/sdk"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 
 // ── Storage ──────────────────────────────────────────────────────────────────
@@ -46,8 +48,8 @@ async function saveDeviceKey(key: StoredDeviceKey): Promise<void> {
 /**
  * Register this device with the sender-discovery service.
  *
- * Generates an Ed25519 keypair, sends it with the App Attest attestation
- * to POST /register, and stores the returned deviceKeyId locally.
+ * Generates an Ed25519 keypair, sends the sender hash (not raw address)
+ * with the App Attest attestation to POST /register.
  */
 export async function registerDevice(
   senderAddress: string,
@@ -59,11 +61,13 @@ export async function registerDevice(
   const publicKey = ed25519.getPublicKey(privateKey)
   const publicKeyBase64 = Buffer.from(publicKey).toString("base64")
 
+  const senderHash = computeSenderHash(senderAddress)
+
   const res = await fetch(`${serviceUrl}/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      senderAddress: senderAddress.toLowerCase(),
+      senderHash,
       attestation,
       keyId,
       devicePublicKey: publicKeyBase64,
@@ -92,12 +96,16 @@ export async function registerDevice(
 /**
  * Announce a transfer to the sender-discovery service.
  *
- * Signs the message with the stored Ed25519 device key and POSTs to the server.
+ * Encrypts the sender address with the recipient's tagging public key,
+ * signs with the stored Ed25519 device key, and POSTs to the server.
  * Fire-and-forget — errors are logged but don't throw.
+ *
+ * @param recipientTaggingPubKeyHex — recipient's tagging public key as hex string (from ens-gateway resolveL2)
  */
 export async function announceTransfer(
   senderAddress: string,
   recipientAddress: string,
+  recipientTaggingPubKeyHex: string,
   serviceUrl: string,
 ): Promise<void> {
   const deviceKey = await loadDeviceKey()
@@ -106,10 +114,15 @@ export async function announceTransfer(
     return
   }
 
-  const sender = senderAddress.toLowerCase()
-  const recipientHash = computeRecipientHash(recipientAddress)
+  const senderHash = computeSenderHash(senderAddress)
+  const recipientHash = computeSenderHash(recipientAddress)
 
-  const message = `OBSIDION_SENDER_DISCOVERY_V1:TRANSFER:${sender}:${recipientHash}`
+  // Encrypt sender address with recipient's tagging public key
+  const recipientPubKey = Point.fromString(recipientTaggingPubKeyHex)
+  const encryptedSender = await grumpkinEncrypt(senderAddress, recipientPubKey)
+
+  // Sign with senderHash (server never sees raw address)
+  const message = `OBSIDION_SENDER_DISCOVERY_V1:TRANSFER:${senderHash}:${recipientHash}`
   const messageBytes = new TextEncoder().encode(message)
   const privateKeyBytes = hexToBytes(deviceKey.privateKeyHex)
   const signature = ed25519.sign(messageBytes, privateKeyBytes)
@@ -119,8 +132,9 @@ export async function announceTransfer(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      senderAddress: sender,
+      senderHash,
       recipientHash,
+      encryptedSender,
       deviceKeyId: deviceKey.deviceKeyId,
       signature: signatureBase64,
     }),
@@ -146,11 +160,6 @@ export async function isDeviceRegistered(): Promise<boolean> {
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
-
-function computeRecipientHash(address: string): string {
-  const hash = sha256(new TextEncoder().encode(address.toLowerCase()))
-  return bytesToHex(hash)
-}
 
 function hexToBytes(hex: string): Uint8Array {
   const h = hex.startsWith("0x") ? hex.slice(2) : hex

@@ -658,11 +658,14 @@ function HomeWithAccount() {
         provingProgress.emitStageComplete("mining")
 
         // Announce transfer for sender discovery (fire-and-forget)
-        if (SENDER_DISCOVERY_URL) {
+        if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {
           const myAddress = obsidionAccount.getAddress().toString()
-          announceTransfer(myAddress, recipientAddress, SENDER_DISCOVERY_URL).catch((err) =>
-            console.warn("[SenderDiscovery] Announcement failed:", err),
-          )
+          announceTransfer(
+            myAddress,
+            recipientAddress,
+            resolveResult.taggingPublicKey,
+            SENDER_DISCOVERY_URL,
+          ).catch((err) => console.warn("[SenderDiscovery] Announcement failed:", err))
         }
 
         if (queueId) {

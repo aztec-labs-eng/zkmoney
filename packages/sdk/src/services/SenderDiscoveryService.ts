@@ -2,15 +2,16 @@
  * SenderDiscoveryService — Receiver-side polling for sender discovery.
  *
  * Polls the sender-discovery backend for new transfer announcements,
- * then registers discovered senders with the local PXE so their notes
- * become discoverable on the next contract sync.
+ * decrypts sender addresses using the recipient's tagging secret key,
+ * verifies integrity (hash check), then registers discovered senders
+ * with the local PXE so their notes become discoverable.
  *
  * Cross-platform: works on both mobile and web.
  */
 
-import { sha256 } from "@noble/hashes/sha256"
-import { bytesToHex } from "@noble/hashes/utils"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
+import { computeSenderHash, grumpkinDecrypt } from "../utils/senderDiscoveryCrypto.js"
 
 /**
  * Minimal PXE interface — only what this service needs.
@@ -22,7 +23,8 @@ interface PXELike {
 
 interface TransferEvent {
   id: number
-  senderAddress: string
+  senderHash: string
+  encryptedSender: string
   createdAt: number
 }
 
@@ -39,23 +41,15 @@ export class SenderDiscoveryService {
     private pxe: PXELike,
     private myAddress: string,
     private serviceUrl: string,
+    private taggingSecretKey?: GrumpkinScalar,
   ) {}
 
   /**
-   * Compute the blinded recipient hash for an address.
-   * SHA256(address lowercase), returned as 64-char hex (no 0x prefix).
-   */
-  static computeRecipientHash(address: string): string {
-    const hash = sha256(new TextEncoder().encode(address.toLowerCase()))
-    return bytesToHex(hash)
-  }
-
-  /**
-   * Poll once for new senders. Registers each with PXE.
+   * Poll once for new senders. Decrypts, verifies, and registers each with PXE.
    * Returns the list of newly discovered sender addresses.
    */
   async pollOnce(): Promise<string[]> {
-    const recipientHash = SenderDiscoveryService.computeRecipientHash(this.myAddress)
+    const recipientHash = computeSenderHash(this.myAddress)
     const url = this.cursor !== null
       ? `${this.serviceUrl}/transfers/${recipientHash}?cursor=${this.cursor}`
       : `${this.serviceUrl}/transfers/${recipientHash}`
@@ -80,14 +74,36 @@ export class SenderDiscoveryService {
     const newSenders: string[] = []
     for (const transfer of data.transfers) {
       try {
-        await this.pxe.registerSender(AztecAddress.fromString(transfer.senderAddress))
-        newSenders.push(transfer.senderAddress)
+        // Decrypt sender address
+        if (!this.taggingSecretKey) {
+          console.warn("[SenderDiscovery] No tagging secret key — cannot decrypt sender")
+          continue
+        }
+
+        const decryptedAddress = await grumpkinDecrypt(
+          transfer.encryptedSender,
+          this.taggingSecretKey,
+        )
+
+        // Integrity check: verify hash(decrypted) === senderHash
+        const expectedHash = computeSenderHash(decryptedAddress)
+        if (expectedHash !== transfer.senderHash) {
+          console.warn(
+            `[SenderDiscovery] Integrity check failed for transfer ${transfer.id}: ` +
+              `hash mismatch (expected ${transfer.senderHash.slice(0, 10)}..., ` +
+              `got ${expectedHash.slice(0, 10)}...)`,
+          )
+          continue
+        }
+
+        await this.pxe.registerSender(AztecAddress.fromString(decryptedAddress))
+        newSenders.push(decryptedAddress)
         console.log(
-          `[SenderDiscovery] Registered sender: ${transfer.senderAddress.slice(0, 10)}...`,
+          `[SenderDiscovery] Registered sender: ${decryptedAddress.slice(0, 10)}...`,
         )
       } catch (err) {
         console.warn(
-          `[SenderDiscovery] Failed to register sender ${transfer.senderAddress.slice(0, 10)}...:`,
+          `[SenderDiscovery] Failed to process transfer ${transfer.id}:`,
           err,
         )
       }

@@ -15,6 +15,7 @@ import {
   Token,
   ContractService,
   ContractName,
+  deriveTaggingSecretKey,
 } from "@obsidion/sdk"
 import { Asset } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
@@ -40,7 +41,7 @@ export type UseAssetOptions = {
 
 export const useAsset = (options?: UseAssetOptions) => {
   const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
+  const { obsidionAccount, getSecretKey } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
   const [bridgeService, setBridgeService] = useState<TokenBridgeService | null>(null)
@@ -117,15 +118,28 @@ export const useAsset = (options?: UseAssetOptions) => {
   useEffect(() => {
     if (!obsidionWallet || !obsidionAccount || !options?.senderDiscoveryUrl) return
 
-    const senderDiscovery = new SenderDiscoveryService(
-      obsidionWallet.pxe,
-      obsidionAccount.getAddress().toString(),
-      options.senderDiscoveryUrl,
-    )
-    senderDiscovery.startPolling()
+    let senderDiscovery: SenderDiscoveryService | null = null
+    let cancelled = false
+
+    const start = async () => {
+      const secretKey = await getSecretKey()
+      if (cancelled) return
+
+      const taggingSecretKey = secretKey ? deriveTaggingSecretKey(secretKey) : undefined
+
+      senderDiscovery = new SenderDiscoveryService(
+        obsidionWallet.pxe,
+        obsidionAccount.getAddress().toString(),
+        options!.senderDiscoveryUrl!,
+        taggingSecretKey,
+      )
+      senderDiscovery.startPolling()
+    }
+    start()
 
     return () => {
-      senderDiscovery.stopPolling()
+      cancelled = true
+      senderDiscovery?.stopPolling()
     }
   }, [obsidionWallet, obsidionAccount, options?.senderDiscoveryUrl])
 

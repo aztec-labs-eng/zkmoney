@@ -1,8 +1,8 @@
 /**
  * POST /register — Device registration via App Attest
  *
- * Enrolls an Ed25519 public key bound to a sender's L2 address.
- * Server derives the challenge from the request fields (never trusts client-supplied hash).
+ * Enrolls an Ed25519 public key bound to a sender hash (domain-separated SHA256).
+ * Server never sees the raw sender address.
  */
 
 import { createHash } from "node:crypto"
@@ -42,7 +42,7 @@ export function createRegisterRouter(
     validateRequest(registerDeviceSchema, "body"),
     async (req: Request, res: Response) => {
       try {
-        const { senderAddress, attestation, keyId, devicePublicKey } = req.body
+        const { senderHash, attestation, keyId, devicePublicKey } = req.body
 
         // Check if this attest keyId is already enrolled
         const alreadyEnrolled = await deviceKeyStore.hasAttestKeyId(keyId)
@@ -51,8 +51,8 @@ export function createRegisterRouter(
           return
         }
 
-        // Server derives the challenge — never trust client-supplied hash
-        const challengePreimage = `OBSIDION_SENDER_DISCOVERY_V1:REGISTER:${senderAddress}:${devicePublicKey}`
+        // Server derives the challenge from senderHash (never sees raw address)
+        const challengePreimage = `OBSIDION_SENDER_DISCOVERY_V1:REGISTER:${senderHash}:${devicePublicKey}`
         const clientDataHash = createHash("sha256")
           .update(Buffer.from(challengePreimage, "utf-8"))
           .digest("hex")
@@ -72,7 +72,7 @@ export function createRegisterRouter(
 
         // Enroll the device key
         const deviceKeyId = await deviceKeyStore.register(
-          senderAddress,
+          senderHash,
           keyId,
           devicePublicKey,
         )

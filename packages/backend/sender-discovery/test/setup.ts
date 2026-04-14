@@ -22,15 +22,18 @@ const TEST_DATABASE_URL =
  */
 export async function setupTestDatabase() {
   const __dirname = dirname(fileURLToPath(import.meta.url))
-  const migrationSql = readFileSync(
-    resolve(__dirname, "../src/db/migrations/001_create.sql"),
-    "utf-8",
-  )
+  const migrationsDir = resolve(__dirname, "../src/db/migrations")
 
-  try {
-    await appPool.query(migrationSql)
-  } catch (err: any) {
-    if (!err.message?.includes("already exists")) {
+  const migrations = ["001_create.sql", "002_privacy.sql"]
+  for (const file of migrations) {
+    const sql = readFileSync(resolve(migrationsDir, file), "utf-8")
+    try {
+      await appPool.query(sql)
+    } catch (err: any) {
+      // Skip if migration was already applied (table/column/index already exists or was already renamed)
+      if (err.message?.includes("already exists") || err.message?.includes("does not exist")) {
+        continue
+      }
       throw err
     }
   }
