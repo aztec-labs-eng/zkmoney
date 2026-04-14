@@ -163,7 +163,7 @@ jobs:
         run: cd packages/sdk && pnpm test -- paylink/email
 
       - name: Run Paylink ZKP Name Tests
-        run: cd packages/sdk && pnpm test -- paylink/zkp_name
+        run: cd packages/sdk && pnpm test -- paylink/zkpName
 
       - name: Run Paylink Service Tests
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts
