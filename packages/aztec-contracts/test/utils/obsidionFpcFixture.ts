@@ -39,7 +39,6 @@ import { ZKAppAttestFeePaymentMethod } from "../../src/feePaymentMethod/zk_app_a
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 const MNEMONIC = "test test test test test test test test test test test junk"
 const L1_RPC_URL = "http://localhost:8545"
-const KEY_DERIVATION_DOMAIN_SEP = 0x41505041 // "APPA"
 const SPONSOR_ZK_SELECTOR = 0x3c8872e1
 
 const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
@@ -47,16 +46,19 @@ const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
   0xda, 0x31, 0x29, 0x1a, 0x5e, 0x96, 0xbb, 0x7a, 0x56, 0x63, 0x9e, 0x17, 0x7d, 0x30, 0x1b, 0xeb,
 ])
 
-// Paths to ZK fixtures (relative to this file -> packages/aztec-contracts root)
-const PROOF_DIR = resolve(__dirname, "../../contracts/circuits/app_attest_key_derivation/target/proof")
-const VK_DIR = resolve(__dirname, "../../contracts/circuits/app_attest_key_derivation/target/vk")
-const CERT_CHAIN_FIXTURE = resolve(__dirname, "../fixtures/cert-chain/cert-chain-valid_dev.json")
+// Paths to bb output from `node scripts/generate-cert-chain-proof.mjs full --prove`
+const PROOF_DIR = resolve(__dirname, "../../circuits/app_attest_chain/target/proof")
+const VK_DIR = resolve(__dirname, "../../circuits/app_attest_chain/target/vk")
+
+// Deterministic Grumpkin seed (must match generate-cert-chain-fixtures.mjs)
+const GRUMPKIN_SEED = Buffer.from([
+  0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe,
+  0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+  0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10,
+  0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0xa0, 0xb0,
+])
 
 // ── Internal helpers ──
-
-function bytesToField(bytes: number[]): Fr {
-  return Fr.fromBufferReduce(Buffer.from(bytes))
-}
 
 function loadVkey(): Fr[] {
   const vkBuf = readFileSync(join(VK_DIR, "vk"))
@@ -80,16 +82,9 @@ async function getObsidionFPCArtifact() {
   return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)
 }
 
-async function deriveGrumpkinKey(fixture: any) {
-  const skField = bytesToField(fixture.p256_private_key)
-  const pkXField = bytesToField(fixture.credential_pk_x)
-  const pkYField = bytesToField(fixture.credential_pk_y)
-  const domainSep = new Fr(BigInt(KEY_DERIVATION_DOMAIN_SEP))
-
-  const skGrumpkin = await poseidon2HashFoundation([skField, pkXField, pkYField, domainSep])
-
+async function loadGrumpkinKey() {
+  const privateKey = GrumpkinScalar.fromBufferReduce(GRUMPKIN_SEED)
   const schnorr = new Schnorr()
-  const privateKey = GrumpkinScalar.fromBuffer(skGrumpkin.toBuffer())
   const pubKey = await schnorr.computePublicKey(privateKey)
   const buf = pubKey.toBuffer()
 
@@ -146,21 +141,26 @@ export async function setupObsidionFPC(
     fee: { paymentMethod: sponsoredFeePaymentMethod },
   }
 
-  // 1. Load ZK cert chain fixtures
-  const fixture = JSON.parse(readFileSync(CERT_CHAIN_FIXTURE, "utf-8"))
+  // 1. Load ZK cert chain proof/vk (from generate-cert-chain-proof.mjs full --prove)
   const certChainVkey = loadVkey()
   const certChainProof = loadProof()
 
-  // 2. Derive Grumpkin key from fixture
-  const derived = await deriveGrumpkinKey(fixture)
+  // 2. Grumpkin key (must match circuit public outputs for this fixture)
+  const derived = await loadGrumpkinKey()
+  const publicInputs = JSON.parse(readFileSync(join(PROOF_DIR, "public_inputs.json"), "utf-8"))
+  if (derived.publicKeyX.toString() !== publicInputs.public_inputs[0]) {
+    throw new Error("Grumpkin pk_x does not match proof public inputs; regenerate proof/vk")
+  }
+  if (derived.publicKeyY.toString() !== publicInputs.public_inputs[1]) {
+    throw new Error("Grumpkin pk_y does not match proof public inputs; regenerate proof/vk")
+  }
 
-  // 3. Compute ZK userIdHash from P256 public key
-  const p256PubUncompressed = Buffer.concat([
-    Buffer.from([0x04]),
-    Buffer.from(fixture.credential_pk_x),
-    Buffer.from(fixture.credential_pk_y),
+  // 3. ZK userIdHash from Grumpkin pubkey (same as sponsor_zk integration test)
+  const grumpkinPubUncompressed = Buffer.concat([
+    derived.publicKeyX.toBuffer(),
+    derived.publicKeyY.toBuffer(),
   ])
-  const zkUserIdDigest = createHash("sha256").update(p256PubUncompressed).digest()
+  const zkUserIdDigest = createHash("sha256").update(grumpkinPubUncompressed).digest()
   const zkUserIdHashFr = Fr.fromBufferReduce(zkUserIdDigest)
 
   // 4. Deploy ObsidionFPC
