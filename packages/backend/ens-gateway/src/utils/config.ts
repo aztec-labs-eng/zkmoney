@@ -83,11 +83,14 @@ export async function loadConfig(): Promise<GatewayConfig> {
   if (!signerPrivateKey) throw new Error("GATEWAY_SIGNER_PRIVATE_KEY is required")
 
   // L1 addresses: always from ContractService (address registry is the source of truth).
-  // Dynamic import so tests that never call loadConfig() don't pull @obsidion/contracts
-  // into the module graph — avoids needing a built dist/ of contracts in CI.
-  const { ContractService, NodeContractServiceStorage, CONTRACT_SERVICE_VERSION } = await import(
-    "@obsidion/contracts"
-  )
+  // The package id is held in a variable so vitest/vite cannot statically resolve it —
+  // tests that never call loadConfig() never trigger @obsidion/contracts resolution, and
+  // CI can skip building its dist/. Node's ESM resolver handles it at runtime in prod.
+  const contractsPkg = "@obsidion/contracts"
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const { ContractService, NodeContractServiceStorage, CONTRACT_SERVICE_VERSION } = (await import(
+    contractsPkg,
+  )) as any
   const network = (process.env.NETWORK ?? "sandbox") as "sandbox" | "testnet" | "mainnet"
   const registryUrl = process.env.ADDRESS_REGISTRY_URL
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, network)
