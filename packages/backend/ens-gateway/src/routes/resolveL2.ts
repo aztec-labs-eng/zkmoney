@@ -47,7 +47,11 @@ export function createResolveL2Router(userStore: IUserStore): Router {
         return
       }
 
-      res.json({ l2Address: resolution.l2Address, rollupId: resolution.rollupId })
+      res.json({
+        l2Address: resolution.l2Address,
+        rollupId: resolution.rollupId,
+        taggingPublicKey: resolution.taggingPublicKey,
+      })
     } catch (err) {
       console.error("[GET /resolve-l2/:tag] error:", err)
       res.status(500).json({ error: err instanceof Error ? err.message : String(err) })

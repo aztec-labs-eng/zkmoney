@@ -23,6 +23,7 @@
  *   --portalAddress       L1 ObsidionTokenPortal address for bridge (default: EthAddress.ZERO)
  *   --registryPath        Path to deployed-contracts.json
  *   --sponsoredFpcAddress Override sponsored FPC address
+ *   --recompilePaylinks   Recompile paylink contracts offline (no on-chain txs)
  *   -h, --help            Show help
  *
  * Environment Variables:
@@ -71,6 +72,7 @@ const { values } = parseArgs({
     operatorPrivateKey: { type: "string" },
     portalAddress: { type: "string" },
     depositorAddress: { type: "string" },
+    recompilePaylinks: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
   strict: false,
@@ -101,6 +103,7 @@ Options:
   --operatorPrivateKey <hex>  Operator Grumpkin private key for ObsidionFPC (32-byte hex)
   --portalAddress <hex>       L1 ObsidionTokenPortal address for bridge (default: EthAddress.ZERO)
   --registryPath <path>       Path to deployed-contracts.json
+  --recompilePaylinks         Recompile paylink contracts offline (no wallet/PXE/on-chain txs)
   -h, --help                  Show this help message
 
 Available Contracts:
@@ -179,6 +182,7 @@ async function main() {
         : undefined,
       portalAddress: values.portalAddress ? String(values.portalAddress) : undefined,
       depositorAddress: values.depositorAddress ? String(values.depositorAddress) : undefined,
+      recompilePaylinks: Boolean(values.recompilePaylinks),
     })
 
     // Exit with error code if there were errors

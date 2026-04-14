@@ -75,6 +75,7 @@ cd packages/backend/email-registry                  # Email registry service
 cd packages/backend/fees                            # Fee payment service
 cd packages/backend/bridge-relayer                  # L1 deposit sweeper (Bun runtime)
 cd packages/backend/auto-shielder                   # Auto-shielding service (Bun runtime)
+cd packages/backend/sender-discovery && pnpm start  # Sender discovery (localhost:5050)
 ```
 
 ### Sandbox
@@ -104,6 +105,7 @@ packages/
     fees/            — Fee payment contract service
     bridge-relayer/  — L1 deposit sweeper (Bun runtime)
     auto-shielder/   — Auto-shielding service (Bun runtime)
+    sender-discovery/ — Note discovery hint service (App Attest + Ed25519)
     email-registry/  — Email verification (Mailgun)
     address-registry/ — Contract deployer registry
     artifact-registry/ — Artifact storage

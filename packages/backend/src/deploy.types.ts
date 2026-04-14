@@ -130,6 +130,16 @@ export interface DeployOptions {
   // ─────────────────────────────────────────────────────────────
   /** Path to deployed-contracts.json registry file */
   registryPath?: string
+
+  // ─────────────────────────────────────────────────────────────
+  // Paylink recompilation (offline, no on-chain txs)
+  // ─────────────────────────────────────────────────────────────
+  /**
+   * Recompile paylink contracts with addresses from the registry for the target network,
+   * then update class IDs in TS source files. No wallet, PXE, or on-chain transactions needed.
+   * Useful when switching networks where artifacts become stale due to hardcoded addresses.
+   */
+  recompilePaylinks?: boolean
 }
 
 /**
