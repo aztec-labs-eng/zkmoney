@@ -5,8 +5,6 @@
  * L1 addresses can come from env vars OR from the address registry via ContractService.
  */
 
-import { ContractService, NodeContractServiceStorage, CONTRACT_SERVICE_VERSION } from "@obsidion/contracts"
-
 export interface GatewayConfig {
   /** Private key for signing CCIP-Read responses */
   signerPrivateKey: `0x${string}`
@@ -84,7 +82,12 @@ export async function loadConfig(): Promise<GatewayConfig> {
   const signerPrivateKey = process.env.GATEWAY_SIGNER_PRIVATE_KEY as `0x${string}`
   if (!signerPrivateKey) throw new Error("GATEWAY_SIGNER_PRIVATE_KEY is required")
 
-  // L1 addresses: always from ContractService (address registry is the source of truth)
+  // L1 addresses: always from ContractService (address registry is the source of truth).
+  // Dynamic import so tests that never call loadConfig() don't pull @obsidion/contracts
+  // into the module graph — avoids needing a built dist/ of contracts in CI.
+  const { ContractService, NodeContractServiceStorage, CONTRACT_SERVICE_VERSION } = await import(
+    "@obsidion/contracts"
+  )
   const network = (process.env.NETWORK ?? "sandbox") as "sandbox" | "testnet" | "mainnet"
   const registryUrl = process.env.ADDRESS_REGISTRY_URL
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, network)
