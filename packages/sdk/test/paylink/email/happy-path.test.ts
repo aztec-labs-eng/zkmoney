@@ -134,6 +134,7 @@ describe("PaylinkEmail: deposit flows", () => {
     // Deploy email registry via server
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryServer = new EmailRegistryServer(
+      // @ts-ignore
       wallet,
       deployerAccount,
       networkID.toString(),
@@ -166,7 +167,7 @@ describe("PaylinkEmail: deposit flows", () => {
     // Load fresh artifact from disk (bypasses vitest's cached static import)
     const artifactJsonPath = resolve(
       __dirname,
-      "../../../src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
+      "../../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
     )
     const freshArtifact = loadContractArtifact(
       JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,

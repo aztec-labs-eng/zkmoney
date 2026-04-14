@@ -73,9 +73,7 @@ jobs:
         ports:
           - 5433:5432
         options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 3s
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s
           --health-retries 10
 
     steps:
@@ -163,6 +161,9 @@ jobs:
           pnpm start &
           sleep 5
 
+      - name: Run Alpha Account Tests
+        run: cd packages/sdk && pnpm test -- /alpha_account/
+
       - name: Run Email Registry Tests
         run: cd packages/sdk && pnpm test -- --allowOnly emailRegistry.test.ts
 
@@ -186,6 +187,9 @@ jobs:
 
       - name: Run Paylink ZKP Name Tests
         run: cd packages/sdk && pnpm test -- paylink/zkpName
+
+      - name: Run Paylink Direct Tests
+        run: cd packages/sdk && pnpm test -- paylink/direct
 
       - name: Run Paylink Service Tests
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts

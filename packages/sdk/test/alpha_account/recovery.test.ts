@@ -24,7 +24,7 @@ import type { AztecNode } from "@aztec/aztec.js/node"
 import type { PXE } from "@aztec/pxe/server"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { TokenContract } from "../../src/artifacts/index.js"
+import { TokenContract } from "@obsidion/contracts"
 import { TIMEOUT, deployTestToken } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"

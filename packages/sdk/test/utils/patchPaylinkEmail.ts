@@ -29,16 +29,13 @@ import { ContractName } from "@obsidion/contracts"
 const REPO_ROOT = resolve(__dirname, "../../../../")
 
 // Shared constants live in the lib
-const LIB_SRC = resolve(
-  REPO_ROOT,
-  "packages/sdk/contracts/libs/paylink_note/src/lib.nr",
-)
+const LIB_SRC = resolve(REPO_ROOT, "packages/contracts/contracts/libs/paylink_note/src/lib.nr")
 const LIB_BACKUP = LIB_SRC + ".bak"
 
 // EMAIL_REGISTRY_ADDRESS lives in the contract
 const CONTRACT_SRC = resolve(
   REPO_ROOT,
-  "packages/sdk/contracts/paylink/paylink_email/src/main.nr",
+  "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
 )
 const CONTRACT_BACKUP = CONTRACT_SRC + ".bak"
 
@@ -113,8 +110,9 @@ export async function patchAndCompilePaylinkEmail(addresses: PatchAddresses): Pr
     }
 
     // 4. Compile — explicitly set VERSION to avoid inheriting stale env values
-    const version = JSON.parse(readFileSync(resolve(REPO_ROOT, "package.json"), "utf-8"))
-      .scripts["update-versions"].match(/--newVersion\s+([\w.-]+)/)?.[1]
+    const version = JSON.parse(readFileSync(resolve(REPO_ROOT, "package.json"), "utf-8")).scripts[
+      "update-versions"
+    ].match(/--newVersion\s+([\w.-]+)/)?.[1]
     execSync(`bash ${REPO_ROOT}/scripts/build_contracts.sh -c paylink_email`, {
       cwd: REPO_ROOT,
       stdio: "inherit",

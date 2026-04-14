@@ -103,7 +103,7 @@ describe("PaylinkZKPName: happy path", () => {
     // Load fresh artifact
     const artifactJsonPath = resolve(
       __dirname,
-      "../../../src/artifacts/target/paylink_zkp_name/paylink_zkp_name-PaylinkZKPName.json",
+      "../../../../contracts/src/artifacts/target/paylink_zkp_name/paylink_zkp_name-PaylinkZKPName.json",
     )
     const freshArtifact = loadContractArtifact(
       JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
@@ -112,12 +112,7 @@ describe("PaylinkZKPName: happy path", () => {
 
     await wallet.setAccounts([senderAccount])
 
-    paylinkService = new PaylinkService(
-      wallet,
-      senderAccount,
-      tokenService,
-      contractService,
-    )
+    paylinkService = new PaylinkService(wallet, senderAccount, tokenService, contractService)
 
     // Receiver PXE
     const receiverSetup = await setupAdditionalPXE(node)
@@ -152,10 +147,10 @@ describe("PaylinkZKPName: happy path", () => {
   // =============================================
 
   it("deposit -> claim (zkPassport name proof)", async () => {
-    commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkZKPName,
-      { firstName: "John", lastName: "Smith" },
-    )
+    commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkZKPName, {
+      firstName: "John",
+      lastName: "Smith",
+    })
 
     const paylinkParams = await paylinkService.createPaylinkContract(
       {

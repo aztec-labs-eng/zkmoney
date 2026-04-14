@@ -3,23 +3,21 @@ import {
   ContractService,
   DEFAULT_CONTRACTS,
   DepositContract,
-  EcdsaK256AuthenticatorService,
   EcdsaK256ModuleContract,
   ObsidionAccountContract,
 } from "../../src"
-import {
-  EcdsaKAuthenticator,
-  ObsidionAccount,
-  ObsidionWalletTest,
-} from "../../src/obsidion/index.js"
+import { ObsidionAccount } from "@obsidion/sdk"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { Account, Salt } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
+import { ObsidionWallet } from "../../src/obsidion/_ObsidionWallet.js"
 import { mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import { expect } from "vitest"
+import { EcdsaK256AuthenticatorService } from "../../src/services/modules/auth"
+import { EcdsaKAuthenticator } from "../../src/obsidion/authenticators"
 
 export async function deployEcdsaAuthenticatorContract(
   ecdsaK256Service: EcdsaK256AuthenticatorService,
@@ -50,7 +48,7 @@ export function createAuthenticatorWithAddress(moduleAddress: AztecAddress) {
 }
 
 export async function deployAccountWithFeePayload(
-  wallet: ObsidionWalletTest,
+  wallet: ObsidionWallet,
   account: Account,
   secretKey: Fr,
   salt: Salt,
@@ -63,7 +61,7 @@ export async function deployAccountWithFeePayload(
   }
   console.log(
     "Deploy payload calls:",
-    deployPayload.calls.map((c) => c.name),
+    deployPayload.calls.map((c: any) => c.name),
   )
 
   const feeExecutionPayload = feePaymentMethod ? await feePaymentMethod.getExecutionPayload() : null
@@ -91,11 +89,11 @@ export async function deployAccountWithFeePayload(
 }
 
 export async function deployDepositContract(
-  obsidionWallet: ObsidionWalletTest,
+  obsidionWallet: ObsidionWallet,
   from: AztecAddress,
 ): Promise<DepositContract> {
   const pre_artifact = await import(
-    "../../src/artifacts/target/deposit/deposit_contract-Deposit.json"
+    "../../../contracts/src/artifacts/target/deposit/deposit_contract-Deposit.json"
   )
   const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
 
@@ -124,12 +122,12 @@ export async function arePubkeysEqual(
     throw new Error("pubkey1 has invalid length")
   }
 
-  if (pubkey2.x.length !== 32 || pubkey2.y.length !== 32) {
+  if (pubkey2.result.x.length !== 32 || pubkey2.result.y.length !== 32) {
     throw new Error("pubkey2 has invalid length")
   }
 
   for (let i = 0; i < 32; i++) {
-    if (pubkey1.x[i] !== pubkey2.x[i] || pubkey1.y[i] !== pubkey2.y[i]) {
+    if (pubkey1.x[i] !== pubkey2.result.x[i] || pubkey1.y[i] !== pubkey2.result.y[i]) {
       return false
     }
   }
@@ -138,7 +136,7 @@ export async function arePubkeysEqual(
 }
 
 export async function getObsidionAccountContract(
-  obsidionWallet: ObsidionWalletTest,
+  obsidionWallet: ObsidionWallet,
   obsidionAccount: ObsidionAccount,
   contractService: ContractService,
 ): Promise<ObsidionAccountContract> {

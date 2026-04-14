@@ -4,8 +4,9 @@
 //that process the data.
 import { beforeAll, describe, expect, it } from "vitest"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { ContractService, ObsidionWalletTest } from "../../src/index.js"
+import { AccountWithSecretKey, BaseAccount } from "@aztec/aztec.js/account"
+import { ContractService } from "../../src/index.js"
+import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { setupTest } from "../utils"
 import {
   bundleProofsFromFixture,
@@ -26,9 +27,9 @@ const profile = shouldProfile()
 describe("ZkPassport Proof Verification", () => {
   let wallet: ObsidionWalletTest
   let identityRegistryAddress: AztecAddress
-  let userAccount: AccountWithSecretKey
-  let userAccount2: AccountWithSecretKey
-  let deployerAccount: AccountWithSecretKey
+  let userAccount: BaseAccount
+  let userAccount2: BaseAccount
+  let deployerAccount: BaseAccount
   let passportId: bigint
   let contractService: ContractService
   let artifact: ContractArtifact
@@ -37,6 +38,7 @@ describe("ZkPassport Proof Verification", () => {
 
   beforeAll(async () => {
     const setup = await setupTest()
+    // @ts-ignore
     wallet = setup.wallet
     contractService = setup.contractService
 
@@ -45,7 +47,11 @@ describe("ZkPassport Proof Verification", () => {
     userAccount2 = setup.accounts[2]
 
     // Create identity registry service with deployer as admin
-    identityRegistryService = new IdentityRegistryService(wallet, deployerAccount)
+    identityRegistryService = new IdentityRegistryService(
+      // @ts-ignore
+      wallet,
+      deployerAccount,
+    )
   })
 
   it("should deploy the contract", async () => {

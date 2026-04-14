@@ -29,7 +29,7 @@ const REPO_ROOT = resolve(__dirname, "../../../../")
 
 const LIB_SRC = resolve(
   REPO_ROOT,
-  "packages/sdk/contracts/libs/paylink_note/src/lib.nr",
+  "packages/contracts/contracts/libs/paylink_note/src/lib.nr",
 )
 const LIB_BACKUP = LIB_SRC + ".bak"
 
