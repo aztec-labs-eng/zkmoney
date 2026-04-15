@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef } from "react"
+import { debounce } from "lodash-es"
 import { CredentialResponse } from "@react-oauth/google"
 import {
-  LastJwkIdUpdateStorage,
   EmailStorage,
   NetworkStorage,
   TransactionService,
@@ -9,13 +9,11 @@ import {
   AddressBookStorage,
 } from "src/backend"
 import { useAccountContext, useUserPreferencesContext, useAztecContext } from "src/contexts"
-import { debounce } from "lodash-es"
 import {
   JwtInput,
   EmailRegistryService,
   ContractService,
   DEFAULT_CONTRACTS,
-  JWK_UPDATE_INTERVAL,
   PublicKeyRegistry,
   prepareJwtFromProvider,
   QueueStatus,
@@ -46,7 +44,7 @@ export enum EmailAction {
 
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-export const useEmail = (registryUrl: string, googleClientId: string) => {
+export const useEmail = (registryUrl: string) => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const [emailRegistryService, setEmailRegistryService] = useState<EmailRegistryService | null>(
@@ -72,53 +70,21 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
         const emailRegistryAddress = await ContractService.getInstance().getContractAddress(
           DEFAULT_CONTRACTS.emailRegistry,
         )
-        let emailRegistryService
-        if (!emailRegistryAddress) {
-          emailRegistryService = new EmailRegistryService(
-            obsidionWallet,
-            undefined, // No deployer in frontend - deployment happens in backend
-            registryUrl,
-            [googleClientId], //TODO: add apple
-            networkId,
-          )
-        } else {
-          emailRegistryService = new EmailRegistryService(
-            obsidionWallet,
-            undefined, // No deployer in frontend - deployment happens in backend
-            registryUrl,
-            [googleClientId], //TODO: add apple
-            networkId,
-            emailRegistryAddress,
-          )
-        }
 
-        setEmailRegistryService(emailRegistryService)
+        const service = new EmailRegistryService(
+          obsidionWallet,
+          registryUrl,
+          networkId,
+          emailRegistryAddress || undefined,
+        )
+
+        setEmailRegistryService(service)
       } catch (error) {
         console.log("Error initializing email registry service", error)
       }
     }
-    // initEmailService()
-  }, [obsidionWallet, obsidionAccount, registryUrl, googleClientId])
-
-  // periodical check if jwik isn't expired and update jwk if expired
-  useEffect(() => {
-    const checkJwikExpiration = async () => {
-      if (!emailRegistryService) return
-
-      await (async () => {
-        const lastUpdate = await LastJwkIdUpdateStorage.get().getLastJwkIdUpdateCheck()
-        if (!lastUpdate) return
-
-        const now = Date.now()
-
-        if (lastUpdate && now - lastUpdate > JWK_UPDATE_INTERVAL) {
-          await emailRegistryService.checkAndUpdateJWK_ID()
-          await LastJwkIdUpdateStorage.get().setLastJwkIdUpdateCheck(now)
-        }
-      })()
-    }
-    checkJwikExpiration()
-  }, [emailRegistryService])
+    initEmailService()
+  }, [obsidionWallet, obsidionAccount, registryUrl])
 
   useEffect(() => {
     const getNonce = async () => {
@@ -793,14 +759,13 @@ export const useEmail = (registryUrl: string, googleClientId: string) => {
 // Custom hook for auto email lookup with debouncing
 export const useAutoEmailLookup = (
   registryUrl: string,
-  googleClientId: string,
   email: string,
   debounceMs: number = 750,
 ) => {
   const [isLooking, setIsLooking] = useState(false)
   const [lookupResult, setLookupResult] = useState<EmailLookupResult | null>(null)
   const [lookupError, setLookupError] = useState<string | null>(null)
-  const { autoLookupEmailAddress } = useEmail(registryUrl, googleClientId)
+  const { autoLookupEmailAddress } = useEmail(registryUrl)
   const debouncedLookupRef = useRef<ReturnType<typeof debounce> | null>(null)
 
   // Reset states when email changes

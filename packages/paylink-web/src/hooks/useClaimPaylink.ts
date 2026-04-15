@@ -50,11 +50,11 @@ import { parseHashingData, type AttestationFile, type ParsedHashingData } from "
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 
 // Artifact JSONs
-import l1SendToEmailArtifactJson from "../../../aztec-contracts/src/artifacts/target/l1_send_to_email/l1_send_to_email-L1SendToEmail.json"
-import l1TwitterTlsArtifactJson from "../../../aztec-contracts/src/artifacts/target/l1_twitter_tls/l1_twitter_tls-L1TwitterTLS.json"
-import tokenArtifactJson from "../../../aztec-contracts/src/artifacts/target/wonderland_token/token_contract-Token.json"
-import bridgeArtifactJson from "../../../aztec-contracts/src/artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json"
-import emailRegistryArtifactJson from "../../../aztec-contracts/src/artifacts/target/email_registry/email_registry-EmailRegistry.json"
+import l1SendToEmailArtifactJson from "../../../sdk/src/artifacts/target/l1_send_to_email/l1_send_to_email-L1SendToEmail.json"
+import l1TwitterTlsArtifactJson from "../../../sdk/src/artifacts/target/l1_twitter_tls/l1_twitter_tls-L1TwitterTLS.json"
+import tokenArtifactJson from "../../../sdk/src/artifacts/target/wonderland_token/token_contract-Token.json"
+import bridgeArtifactJson from "../../../sdk/src/artifacts/target/token_bridge/obsidion_token_bridge-ObsidionTokenBridge.json"
+import emailRegistryArtifactJson from "../../../sdk/src/artifacts/target/email_registry/email_registry-EmailRegistry.json"
 
 const MAX_RESPONSE_NUM = 1
 const ALLOWED_URLS = ["https://api.x.com"]

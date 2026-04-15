@@ -9,11 +9,7 @@
 
 import { beforeAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
-import {
-  L1_CHAIN_ID,
-  getSponsoredFeePaymentMethod,
-  getSponsoredFPCInstance,
-} from "@obsidion/sdk"
+import { L1_CHAIN_ID, getSponsoredFeePaymentMethod, getSponsoredFPCInstance } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
@@ -40,12 +36,13 @@ import { deriveKeys } from "@aztec/stdlib/keys"
 import { createHash } from "crypto"
 
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { ObsidionFPCContract } from "../../../../aztec-contracts/src/artifacts/ObsidionFPC.js"
-import { ZKAppAttestFeePaymentMethod } from "../../../../aztec-contracts/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
-import { sendEmptyTxs } from "../../../../aztec-contracts/src/utils/helper.js"
-import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"
+import { ObsidionFPCContract } from "../../../../contracts/src/artifacts/ObsidionFPC.js"
+import { ZKAppAttestFeePaymentMethod } from "../../../../sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
+import { sendEmptyTxs } from "../../../../sdk/src/utils/helper.js"
+import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
 import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { profileInteraction } from "../utils.js"
+import { ObsidionWallet } from "../../../../sdk/src/obsidion/ObsidionWallet.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -55,26 +52,24 @@ const MNEMONIC = "test test test test test test test test test test test junk"
 const L1_RPC_URL = "http://localhost:8545"
 const SPONSOR_ZK_SELECTOR = 0x3c8872e1
 
-// Paths to fixture proof/vkey (now using app_attest_chain, not app_attest_key_derivation)
+// Paths to proof/vk from `node scripts/generate-cert-chain-proof.mjs full --prove` (bb output)
 const PROOF_DIR = join(
   __dirname,
-  "../../../../aztec-contracts/src/artifacts/target/app_attest_chain/proof",
+  "../../../../contracts/circuits/app_attest_chain/target/proof",
 )
 const VK_DIR = join(
   __dirname,
-  "../../../../aztec-contracts/src/artifacts/target/app_attest_chain/vk",
+  "../../../../contracts/circuits/app_attest_chain/target/vk",
 )
 const CERT_CHAIN_FIXTURE = join(
   __dirname,
-  "../../../../aztec-contracts/test/cert-chain/cert-chain-valid_dev.json",
+  "../../../../sdk/test/fixtures/cert-chain/cert-chain-valid_dev.json",
 )
 
 // Deterministic Grumpkin seed (must match generate-cert-chain-fixtures.mjs)
 const GRUMPKIN_SEED = Buffer.from([
-  0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe,
-  0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
-  0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10,
-  0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0xa0, 0xb0,
+  0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+  0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0xa0, 0xb0,
 ])
 
 /**
@@ -125,7 +120,7 @@ async function computeVkeyHash(vkey: Fr[]): Promise<Fr> {
 // Load ObsidionFPC artifact
 async function getObsidionFPCArtifact() {
   const artifactJson = await import(
-    "../../../../aztec-contracts/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
+    "../../../../contracts/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
     { with: { type: "json" } }
   )
   return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)
@@ -172,10 +167,7 @@ describe("ZK Sponsor Flow Integration", () => {
     console.log("Grumpkin key loaded and verified against proof outputs")
 
     // Compute userIdHash from Grumpkin pubkey (since P-256 credential key is no longer in fixture)
-    const grumpkinPubUncompressed = Buffer.concat([
-      grumpkinPkX.toBuffer(),
-      grumpkinPkY.toBuffer(),
-    ])
+    const grumpkinPubUncompressed = Buffer.concat([grumpkinPkX.toBuffer(), grumpkinPkY.toBuffer()])
     const userIdDigest = createHash("sha256").update(grumpkinPubUncompressed).digest()
     userIdHashFr = Fr.fromBufferReduce(userIdDigest)
 
@@ -265,14 +257,19 @@ describe("ZK Sponsor Flow Integration", () => {
     console.log("Bridging fee juice to ObsidionFPC...")
     const bridgeResult = await portalManager.bridgeTokensPublic(fpcAddress, FEE_JUICE_AMOUNT, true)
 
-    await sendEmptyTxs(wallet, deployerAccount, 2)
+    await sendEmptyTxs(wallet as unknown as ObsidionWallet, deployerAccount, 2)
 
     await waitForL1ToL2MessageReady(wallet.node, Fr.fromHexString(bridgeResult.messageHash), {
       timeoutSeconds: 120,
     })
 
     await feeJuiceContract.methods
-      .claim(fpcAddress, bridgeResult.claimAmount, bridgeResult.claimSecret, bridgeResult.messageLeafIndex)
+      .claim(
+        fpcAddress,
+        bridgeResult.claimAmount,
+        bridgeResult.claimSecret,
+        bridgeResult.messageLeafIndex,
+      )
       .send({ from: deployerAccount.getAddress() })
 
     const fpcBalance = await feeJuiceContract.methods
@@ -282,6 +279,7 @@ describe("ZK Sponsor Flow Integration", () => {
 
     // Deploy test token
     const { contract: token } = await deployTestToken(
+      //@ts-ignore
       wallet,
       deployerAccount.getAddress(),
       deployerAccount.getAddress(),
@@ -314,10 +312,7 @@ describe("ZK Sponsor Flow Integration", () => {
       SPONSOR_ZK_SELECTOR,
     )
 
-    const signature = await schnorr.constructSignature(
-      approvalHash.toBuffer(),
-      grumpkinPrivKey,
-    )
+    const signature = await schnorr.constructSignature(approvalHash.toBuffer(), grumpkinPrivKey)
     const sigBytes = Array.from(signature.toBuffer())
 
     // Estimate gas
@@ -335,7 +330,9 @@ describe("ZK Sponsor Flow Integration", () => {
       fee: { gasSettings, estimateGas: true, estimatedGasPadding: 0.1 },
     })
 
-    const billedGas = simResult.estimatedGas!.gasLimits.add(simResult.estimatedGas!.teardownGasLimits)
+    const billedGas = simResult.estimatedGas!.gasLimits.add(
+      simResult.estimatedGas!.teardownGasLimits,
+    )
     const maxFee = billedGas.computeFee(gasSettings.maxFeesPerGas).toBigInt() * 200n // large buffer for ZK overhead
 
     const paymentMethod = new ZKAppAttestFeePaymentMethod(
@@ -401,9 +398,7 @@ describe("ZK Sponsor Flow Integration", () => {
       1n,
     )
 
-    await expect(
-      replayInteraction.send(sendOptions),
-    ).rejects.toThrow()
+    await expect(replayInteraction.send(sendOptions)).rejects.toThrow()
   })
 
   it("should reject txIndex >= MAX_DAILY_TX (txIndex=20)", async () => {
@@ -411,13 +406,8 @@ describe("ZK Sponsor Flow Integration", () => {
     // The contract asserts tx_index < 20, so txIndex=20 should fail during simulation
     const { sendOptions } = await buildZkPaymentMethod(date, 20)
 
-    const interaction = tokenContract.methods.mint_to_private(
-      deployerAccount.getAddress(),
-      1n,
-    )
+    const interaction = tokenContract.methods.mint_to_private(deployerAccount.getAddress(), 1n)
 
-    await expect(
-      interaction.send(sendOptions),
-    ).rejects.toThrow()
+    await expect(interaction.send(sendOptions)).rejects.toThrow()
   })
 })

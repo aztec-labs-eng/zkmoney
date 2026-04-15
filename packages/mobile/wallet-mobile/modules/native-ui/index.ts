@@ -57,9 +57,12 @@ export interface NativeAddFundsSheetViewProps extends ViewProps {
 
 export interface NativeNewPaymentViewProps extends ViewProps {
   visible: boolean
+  contacts?: string
   onBack?: () => void
   onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
-  onNewContactTap?: () => void
+  addContactState?: string
+  addContactError?: string
+  onNewContactTap?: (event: { nativeEvent: { tag: string; name: string } }) => void
   onGoToContactsTap?: () => void
   onPaymentMethodTap?: (event: { nativeEvent: { id: string } }) => void
   onDepositTap?: () => void
@@ -82,16 +85,6 @@ export interface NativeSendFundsContactViewProps extends ViewProps {
   onConfirmTap?: () => void
   onDone?: () => void
   onRetry?: () => void
-}
-
-// ─── NativeAccountCreationView ──────────────────────────────────────────────
-
-export interface NativeAccountCreationViewProps extends ViewProps {
-  isCreating: boolean
-  status: string
-  progress: number
-  error: string
-  onCreateTap?: () => void
 }
 
 // ─── NativeOnboardingView ───────────────────────────────────────────────────
@@ -138,6 +131,52 @@ export interface NativeProfileViewProps extends ViewProps {
   onBack?: () => void
   onEditTag?: () => void
   onRecoverSigningKey?: () => void
+}
+
+// ─── NativeSendFundsLinkView ────────────────────────────────────────────────
+
+export interface NativeSendFundsLinkViewProps extends ViewProps {
+  visible: boolean
+  step: "amount" | "sending" | "share"
+  amount: string
+  provingStage: string
+  provingElapsed: number
+  paylinkUrl: string
+  createdTimestamp: string
+  errorMessage: string
+  onBack?: () => void
+  onSendTap?: (event: {
+    nativeEvent: {
+      amount: string
+      expirationDays: number
+      protectionEnabled: boolean
+      validationType: string
+      validationValue: string
+    }
+  }) => void
+  onCopyLink?: () => void
+  onShareLink?: () => void
+  onCancelPaylink?: () => void
+  onDone?: () => void
+}
+
+// ─── NativeClaimPaylinkView ──────────────────────────────────────────────────
+
+export interface NativeClaimPaylinkViewProps extends ViewProps {
+  visible: boolean
+  step: "input" | "claiming" | "success" | "error"
+  parsedAmount: string
+  parsedType: string
+  provingStage: string
+  provingElapsed: number
+  errorMessage: string
+  onBack?: () => void
+  onUrlPasted?: (event: { nativeEvent: { url: string } }) => void
+  onClaimDirect?: () => void
+  onClaimWithApple?: () => void
+  onClaimWithGoogle?: () => void
+  onDone?: () => void
+  onRetry?: () => void
 }
 
 // ─── NativeActivityView ─────────────────────────────────────────────────────
@@ -211,10 +250,10 @@ export interface BridgeProgress {
 export interface WalletHistoryTransaction {
   id: string
   type: "deposit" | "withdrawal"
-  amount: string       // formatted, e.g. "$25.23" or "-$37.25"
-  timeLabel: string    // e.g. "16:42"
-  dateLabel: string    // section header, e.g. "03 February"
-  status: string       // "awaiting_signature" | "pending" | "confirmed" | "failed" | "idle"
+  amount: string // formatted, e.g. "$25.23" or "-$37.25"
+  timeLabel: string // e.g. "16:42"
+  dateLabel: string // section header, e.g. "03 February"
+  status: string // "awaiting_signature" | "pending" | "confirmed" | "failed" | "idle"
   errorMessage?: string
   /**
    * Stealth bridge phase. Empty for non-active or non-deposit transactions.
@@ -288,9 +327,6 @@ function resolveViews() {
       sendFundsContact: requireNativeViewManager<NativeSendFundsContactViewProps>(
         "NativeSendFundsContact",
       ) as React.ComponentType<NativeSendFundsContactViewProps>,
-      accountCreation: requireNativeViewManager<NativeAccountCreationViewProps>(
-        "NativeAccountCreation",
-      ) as React.ComponentType<NativeAccountCreationViewProps>,
       contactPaymentHistory: requireNativeViewManager<NativeContactPaymentHistoryViewProps>(
         "NativeContactPaymentHistory",
       ) as React.ComponentType<NativeContactPaymentHistoryViewProps>,
@@ -303,6 +339,12 @@ function resolveViews() {
       profile: requireNativeViewManager<NativeProfileViewProps>(
         "NativeProfile",
       ) as React.ComponentType<NativeProfileViewProps>,
+      sendFundsLink: requireNativeViewManager<NativeSendFundsLinkViewProps>(
+        "NativeSendFundsLink",
+      ) as React.ComponentType<NativeSendFundsLinkViewProps>,
+      claimPaylink: requireNativeViewManager<NativeClaimPaylinkViewProps>(
+        "NativeClaimPaylink",
+      ) as React.ComponentType<NativeClaimPaylinkViewProps>,
       connectWallet: requireNativeViewManager<NativeConnectWalletViewProps>(
         "NativeConnectWallet",
       ) as React.ComponentType<NativeConnectWalletViewProps>,
@@ -323,11 +365,12 @@ function resolveViews() {
     addFundsSheet: Fallback as React.ComponentType<NativeAddFundsSheetViewProps>,
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
     sendFundsContact: Fallback as React.ComponentType<NativeSendFundsContactViewProps>,
-    accountCreation: Fallback as React.ComponentType<NativeAccountCreationViewProps>,
     contactPaymentHistory: Fallback as React.ComponentType<NativeContactPaymentHistoryViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
     profile: Fallback as React.ComponentType<NativeProfileViewProps>,
+    sendFundsLink: Fallback as React.ComponentType<NativeSendFundsLinkViewProps>,
+    claimPaylink: Fallback as React.ComponentType<NativeClaimPaylinkViewProps>,
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
     walletDetail: Fallback as React.ComponentType<NativeWalletDetailViewProps>,
     walletHistory: Fallback as React.ComponentType<NativeWalletHistoryViewProps>,
@@ -342,11 +385,12 @@ export const NativeTabBarView = views.tabBar
 export const NativeAddFundsSheetView = views.addFundsSheet
 export const NativeNewPaymentView = views.newPayment
 export const NativeSendFundsContactView = views.sendFundsContact
-export const NativeAccountCreationView = views.accountCreation
 export const NativeContactPaymentHistoryView = views.contactPaymentHistory
 export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding
 export const NativeProfileView = views.profile
+export const NativeSendFundsLinkView = views.sendFundsLink
+export const NativeClaimPaylinkView = views.claimPaylink
 export const NativeConnectWalletView = views.connectWallet
 export const NativeWalletDetailView = views.walletDetail
 export const NativeWalletHistoryView = views.walletHistory

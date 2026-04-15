@@ -49,9 +49,10 @@
     "emailRegistry": {
       "address": {
         "testnet": "0x1472cba2ec17626d93d5c8a9332a5c410a90ff9d3c551a16e574b20da909eba9",
-        "mainnet": ""
+        "mainnet": "",
+        "sandbox": "0x27ca251d6b6ee611f71ebe6c3143da7246843715f8e3b335fd98ee01d820cdb0"
       },
-      "artifactHash": "0x20b2a46cd862529bea025b907e882595a1f16c87e8117054ba94551dc3f1b092"
+      "artifactHash": "0x07f1a8ff797d8ff9dd21fa51bfd21ca33702284e44c3c371edc96be3d541bc2f"
     },
     "identityRegistry": {
       "address": {
@@ -72,6 +73,30 @@
         "mainnet": ""
       },
       "artifactHash": "0x2a13b4a30f5e0d514e88d80e32c3409c312b858d6f6ca75343ddf84189df88fc"
+    },
+    "adminAccount": {
+      "address": {
+        "testnet": "",
+        "mainnet": "",
+        "sandbox": "0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff"
+      },
+      "artifactHash": "0x0c28c4b1417384c2105dffdfb10cf75ad26da72f39922d6de261851cdb937521"
+    },
+    "sponsorFPC": {
+      "address": {
+        "testnet": "",
+        "mainnet": "",
+        "sandbox": "0x04f26c112c65d78e5191a1558d3eda4d0be4d17d4152d6ecfcac49f62086f546"
+      },
+      "artifactHash": "0x1f4d3fccdbdbbd415c712d2e1262911c3bcd19c189ada035972db152c0219574"
+    },
+    "obsidionAccount": {
+      "address": {
+        "testnet": "",
+        "mainnet": "",
+        "sandbox": "0x04b54e996144084a799d5a5b4dbf8cd941369ad2734d9c126c04bcc087b6b278"
+      },
+      "artifactHash": "0x262db0effe74b05aec619678c13b4c543c2b98327bb23692d32982df1322097d"
     }
   },
   "0.1.0": {
@@ -737,31 +762,31 @@
       "address": {
         "testnet": "0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff"
       },
       "artifactHash": "0x0c28c4b1417384c2105dffdfb10cf75ad26da72f39922d6de261851cdb937521"
     },
     "obsidionTokenBridge": {
       "address": {
-        "testnet": "0x09b6df573e444f2265bae028c1ee6b6032f4ea492f650ba3f06572dc1f032e7e",
+        "testnet": "0x0f27250e842a0db61cb1a13980315be0388b9340dce0abdd7a0cc0ee10259e4c",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x1cfa15a85f30d58677a440afa3a78973df285aa30673e80d21596368a66079f0"
       },
       "artifactHash": "0x0bf5c7fcb52ad02efc2e03b579eea31a3831c38b5e17ef95e3e1d0974a4c0ac6"
     },
     "USDC": {
       "address": {
-        "testnet": "0x0bb48048192c08e9dbfa22b3319d6caa140d92717812e2f4b46d0a13e1b912b8",
+        "testnet": "0x0f1a4d79f645a2451b96319b95853450b5cca6439364eeaaa86975f876170fea",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x2204f6e5d65341ebab3db6d5c089455098faaf6c84008384b9d01ddbb006f575"
       },
-      "artifactHash": "0x0178b76c99f271a4231790d81983602c274092211c740ad496e6c2ef64a1bd90"
+      "artifactHash": "0x2b87558d010721d1657caf8a7cfe30b05b462169d2a71a6808817f9a7422a2ac"
     },
     "obsidionAccount": {
       "address": {
-        "testnet": "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12",
+        "testnet": "0x1bc009686da3f47b91bbdd53a8669e0743d8726b097998a3b6296bd27c60a9f5",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x2bad3ff73f2c7c94002a9b89be63a2c789562ad7da583a6e935a400c07fd5a93"
       },
       "artifactHash": "0x262db0effe74b05aec619678c13b4c543c2b98327bb23692d32982df1322097d"
     },
@@ -769,16 +794,37 @@
       "address": {
         "testnet": "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
         "mainnet": "",
-        "sandbox": ""
+        "sandbox": "0x23ee02952eb409681e95c7069225c01b6cac7bc17af256d6a5bb4958ac983b31"
       },
       "artifactHash": "0x1f4d3fccdbdbbd415c712d2e1262911c3bcd19c189ada035972db152c0219574"
     },
     "obsidionFPC": {
       "address": {
-        "testnet": "0x1c159e671f74b6b6ddeddf8450791d100f33a67b032d3fd81da0d247db13bc7c",
-        "mainnet": ""
+        "testnet": "0x09b43c29ed68c026976b2f9fe14ec7995262039a470e8b1ed77f03bbacec2484",
+        "mainnet": "",
+        "sandbox": "0x29b5c89cf69c1a8c20744e6ab3d88a423a3117ba7a934747201e65fc8f35954f"
       },
       "artifactHash": "0x136baa75c4796d2197128d0c37d28b70ceb43458d701fdb7715e8525313adc00"
+    },
+    "emailRegistry": {
+      "address": {
+        "testnet": "0x2068a4d56b228ad7591cf380a5d98f177564de23000ce89b68fd90a84bcd00d6",
+        "mainnet": "",
+        "sandbox": "0x1fd2f0c99a6cb1943cc550eb8139021f77d24627bdc92af51d0dcff43b8d8984"
+      },
+      "artifactHash": "0x07f1a8ff797d8ff9dd21fa51bfd21ca33702284e44c3c371edc96be3d541bc2f"
+    }
+  },
+  "l1Addresses": {
+    "testnet": {
+      "token": "0x007f477e75e633454e19f002119c23a82a5ba6bd",
+      "portal": "0xbfc61733fecb067f37b655615ccd9724a9f68c33",
+      "factory": "0x756777afffdfde7f3cdc6cead5139067f37199d1"
+    },
+    "sandbox": {
+      "token": "0xc351628eb244ec633d5f21fbd6621e1a683b1181",
+      "portal": "0xcbeaf3bde82155f56486fb5a1072cb8baaf547cc",
+      "factory": "0xb0d4afd8879ed9f52b28595d31b441d079b2ca07"
     }
   }
 }

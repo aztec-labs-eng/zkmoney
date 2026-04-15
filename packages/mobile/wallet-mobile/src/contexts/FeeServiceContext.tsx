@@ -11,13 +11,12 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ClientFeeService, ContractService, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import { SponsorZkFeeProvider, QuoteFeeProvider, SimulatorFeeProvider } from "../backend"
 import { useEnrollment } from "./EnrollmentContext"
-import { IS_SIMULATOR } from "../config"
+import { IS_SIMULATOR, QUOTE_BACKEND_URL, ADDRESS_REGISTRY_URL, NETWORK } from "../config"
 
-const QUOTE_BACKEND_URL = "https://54ac-80-87-23-82.ngrok-free.app"
-// The admin/operator address that receives token payments in the quote flow.
-// This is config.operator in the ObsidionFPC contract (derived from ADMIN_SECRET_KEY).
+// The fee-service operator address that receives token payments in the quote flow.
+// Currently the same key as adminAccount; should be separated for mainnet.
 const OPERATOR_ADDRESS = AztecAddress.fromString(
-  "0x24091538b6c3e57982dbb39fab0728dffee9338583889a5de55f07e8b61dc846",
+  "0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff",
 )
 
 export function FeeServiceProvider({ children }: { children: React.ReactNode }) {
@@ -50,6 +49,12 @@ export function FeeServiceProvider({ children }: { children: React.ReactNode }) 
         const fpcAddress = await contractService.getContractAddress("obsidionFPC")
 
         if (acceptedAsset && fpcAddress) {
+          if (!QUOTE_BACKEND_URL) {
+            throw new Error(
+              "EXPO_PUBLIC_QUOTE_BACKEND_URL is required for quote fee flow",
+            )
+          }
+
           try {
             await obsidionWallet.pxe.registerSender(OPERATOR_ADDRESS)
           } catch (err) {

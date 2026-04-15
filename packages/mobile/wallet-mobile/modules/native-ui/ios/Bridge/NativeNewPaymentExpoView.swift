@@ -3,6 +3,9 @@ import SwiftUI
 
 class NewPaymentViewModel: ObservableObject {
     @Published var visible: Bool = false
+    @Published var contacts: [ContactOption] = []
+    @Published var addContactState: String = "idle" // idle | resolving | success | error
+    @Published var addContactError: String = ""
 }
 
 public final class NativeNewPaymentExpoView: ExpoView {
@@ -23,7 +26,7 @@ public final class NativeNewPaymentExpoView: ExpoView {
                 viewModel: viewModel,
                 onBack: { [weak self] in self?.onBack() },
                 onContactTap: { [weak self] id, name, tag in self?.onContactTap(["id": id, "name": name, "tag": tag]) },
-                onNewContactTap: { [weak self] in self?.onNewContactTap() },
+                onNewContactTap: { [weak self] tag, name in self?.onNewContactTap(["tag": tag, "name": name]) },
                 onGoToContactsTap: { [weak self] in self?.onGoToContactsTap() },
                 onPaymentMethodTap: { [weak self] id in self?.onPaymentMethodTap(["id": id]) },
                 onDepositTap: { [weak self] in self?.onDepositTap() }

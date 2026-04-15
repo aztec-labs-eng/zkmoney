@@ -4,8 +4,8 @@
  * This configuration works with the nested monorepo structure:
  * - packages/mobile/ is a separate pnpm workspace with pnpm.overrides
  * - pnpm.overrides forces all deps to use local @aztec/foundation, pxe, simulator, etc.
- * - Wrapper packages (front-core-mobile, aztec-contracts-mobile) ensure front-core
- *   and aztec-contracts use mobile Aztec forks while remaining environment-agnostic
+ * - Wrapper packages (front-core-mobile, sdk-mobile) ensure front-core
+ *   and sdk use mobile Aztec forks while remaining environment-agnostic
  * - Metro resolvers handle:
  *   1. Node.js polyfills/mocks (fs, net, crypto, etc.)
  *   2. Workspace package resolution
@@ -72,11 +72,13 @@ config.resolver.alias = {
   // Force workspace packages to use mobile-specific wrappers
   // These are handled by custom resolver, but kept here for clarity and potential performance
   "@obsidion/front-core": path.resolve(__dirname, "../obsidion/front-core-mobile/src/index.ts"),
-  "@obsidion/sdk": path.resolve(__dirname, "../obsidion/aztec-contracts-mobile/src/index.ts"),
+  "@obsidion/sdk": path.resolve(__dirname, "../obsidion/sdk-mobile/src/index.ts"),
 
   // Point -impl packages directly to SOURCE files (not dist) to avoid built dependencies
+  "@obsidion/contracts": path.resolve(__dirname, "../../contracts/src/index.ts"),
   "@obsidion/front-core-impl": path.resolve(__dirname, "../../front-core/src/index.ts"),
-  "@obsidion/sdk-impl": path.resolve(__dirname, "../../aztec-contracts/src/index.ts"),
+  "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
+  "@obsidion/l1-bridge-impl": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
 }
 
 // Add ES module support
@@ -98,6 +100,7 @@ config.resolver.extraNodeModules = {
 
   // mock modules (custom implementations for React Native)
   "fs": require.resolve("./mocks/fs-mock.js"),
+  "node:fs": require.resolve("./mocks/fs-mock.js"),
   // "fs/promises": require.resolve("./mocks/fs-mock.js"), // fs-mock.js exports promises
   "net": require.resolve("./mocks/net-mock.js"),
   "crypto": require.resolve("./mocks/crypto-mock.js"),
@@ -110,6 +113,8 @@ config.resolver.extraNodeModules = {
   "@aztec/bb-prover/client/lazy": require.resolve("./mocks/bb-prover-mock.js"),
   "worker_threads": require.resolve("./mocks/worker_threads-mock.js"),
   "url": require.resolve("./mocks/url-mock.js"),
+  "node:path": require.resolve("path-browserify"),
+  "node:url": require.resolve("./mocks/url-mock.js"),
   "node:child_process": require.resolve("./mocks/child_process-empty.js"),
   "async_hooks": require.resolve("./mocks/async_hooks-mocks.js"),
   "module": require.resolve("./mocks/module-mock.js"),
@@ -129,19 +134,19 @@ config.resolver.blockList = exclusionList([
   // Entire irrelevant workspace packages
   ...["../../backend"].map(createBlockRegex),
 
-  // Block node_modules and dist in front-core/aztec-contracts
+  // Block node_modules and dist in front-core/sdk
   ...["../../front-core/node_modules", "../../front-core/dist"].map(createBlockRegex),
 
-  // For aztec-contracts, block specific problematic packages
-  ...["../../aztec-contracts/node_modules/@aztec", "../../aztec-contracts/dist"].map(
-    createBlockRegex,
-  ),
+  // For sdk, block specific problematic packages
+  ...["../../sdk/node_modules/@aztec", "../../sdk/dist"].map(createBlockRegex),
+
+  // Block node_modules and dist in contracts
+  ...["../../contracts/node_modules", "../../contracts/dist"].map(createBlockRegex),
 
   // Block wrapper packages' node_modules
-  ...[
-    "../obsidion/front-core-mobile/node_modules",
-    "../obsidion/aztec-contracts-mobile/node_modules",
-  ].map(createBlockRegex),
+  ...["../obsidion/front-core-mobile/node_modules", "../obsidion/sdk-mobile/node_modules"].map(
+    createBlockRegex,
+  ),
 
   // Block node_modules in mobile workspace packages (Metro should only use 'dest' folders)
   ...[
@@ -200,13 +205,13 @@ config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
 
 // Node modules paths - Metro needs to know where to find installed packages
 // The mobile workspace has its own node_modules at packages/mobile/node_modules
-// NOTE: We DON'T include paths to symlinked packages (front-core, aztec-contracts)
+// NOTE: We DON'T include paths to symlinked packages (front-core, sdk)
 // because they have pnpm symlinks that cause SHA-1 errors. Custom resolvers handle them.
 config.resolver.nodeModulesPaths = [
   path.resolve(__dirname, "node_modules"), // wallet-mobile's node_modules (primary)
   path.resolve(__dirname, "../node_modules"), // packages/mobile/node_modules (for workspace deps)
   // IMPORTANT: The parent node_modules contains all transitive dependencies of
-  // front-core and aztec-contracts thanks to pnpm workspace hoisting.
+  // front-core and sdk thanks to pnpm workspace hoisting.
   // This prevents "Unable to resolve module X" errors for packages that are
   // dependencies of our source packages but not direct deps of wallet-mobile.
 ]
@@ -235,14 +240,16 @@ config.watchFolders = [
   path.resolve(__dirname, "../noir/noirc_abi_rn"),
   // Mobile wrapper packages
   path.resolve(__dirname, "../obsidion/front-core-mobile"),
-  path.resolve(__dirname, "../obsidion/aztec-contracts-mobile"),
+  path.resolve(__dirname, "../obsidion/sdk-mobile"),
+  path.resolve(__dirname, "../obsidion/l1-bridge-mobile"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-simulator"),
   path.resolve(__dirname, "../obsidion/aztec-sqlite-store"),
   path.resolve(__dirname, "../obsidion/react-native-keys"),
   // Main workspace packages (linked via link: protocol from wrappers)
   path.resolve(__dirname, "../../front-core"),
-  path.resolve(__dirname, "../../aztec-contracts"),
+  path.resolve(__dirname, "../../contracts"),
+  path.resolve(__dirname, "../../sdk"),
   path.resolve(__dirname, "../../l1-bridge"),
   // Parent node_modules for transitive dependencies
   path.resolve(__dirname, "../node_modules"),

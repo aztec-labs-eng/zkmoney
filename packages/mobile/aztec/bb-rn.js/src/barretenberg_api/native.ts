@@ -240,12 +240,7 @@ export class BarretenbergApiNative {
     // point to the same 64-byte buffer, and the C++ side reads [s,s] instead of [s,e].
     const sCopy = new Uint8Array(sigS).buffer;
     const eCopy = new Uint8Array(sigE).buffer;
-    return await bbrn.schnorrVerifySignature(
-      toAB(msg.buffer),
-      toAB(publicKey.buffer),
-      toAB(sCopy),
-      toAB(eCopy),
-    );
+    return await bbrn.schnorrVerifySignature(toAB(msg.buffer), toAB(publicKey.buffer), toAB(sCopy), toAB(eCopy));
   }
 
   // MARK: Secp256k1 Functions
@@ -421,8 +416,7 @@ export class BarretenbergApiNative {
    * @returns G1 point (64 bytes)
    */
   async eccBn254G1Add(pointA: Uint8Array, pointB: Uint8Array): Promise<Uint8Array> {
-    const resultAB = await bbrn.eccBn254G1Add(toAB(pointA.buffer), toAB(pointB.buffer));
-    return new Uint8Array(resultAB);
+    throw new Error('eccBn254G1Add: not implemented in bbapi v4 (native stub returns false)');
   }
 
   /**
@@ -431,8 +425,7 @@ export class BarretenbergApiNative {
    * @returns Negated G1 point (64 bytes)
    */
   async eccBn254G1Neg(point: Uint8Array): Promise<Uint8Array> {
-    const resultAB = await bbrn.eccBn254G1Neg(toAB(point.buffer));
-    return new Uint8Array(resultAB);
+    throw new Error('eccBn254G1Neg: not implemented in bbapi v4 (native stub returns false)');
   }
 
   /**
@@ -442,7 +435,7 @@ export class BarretenbergApiNative {
    * @returns true if equal
    */
   async eccBn254G1Eq(pointA: Uint8Array, pointB: Uint8Array): Promise<boolean> {
-    return bbrn.eccBn254G1Eq(toAB(pointA.buffer), toAB(pointB.buffer));
+    throw new Error('eccBn254G1Eq: not implemented in bbapi v4 (native stub returns false)');
   }
 
   /**
@@ -464,7 +457,11 @@ export class BarretenbergApiNative {
    * @param scalar Fr scalar (32 bytes)
    * @returns G2 point (128 bytes)
    */
+  // NOTE: Requires patched barretenberg-rs. Upstream Bn254G2Point is missing serde_bytes
+  // on its [Vec<u8>; 2] fields, causing msgpack to serialize bytes as integer arrays
+  // instead of bin32 blobs. Fix: add serde_array2_bytes to generated_types.rs.
   async eccBn254G2Mul(point: Uint8Array, scalar: Uint8Array): Promise<Uint8Array> {
+    throw new Error('eccBn254G2Mul: implemented in bbapi v4 but has bugs');
     const resultAB = await bbrn.eccBn254G2Mul(toAB(point.buffer), toAB(scalar.buffer));
     return new Uint8Array(resultAB);
   }
@@ -476,8 +473,7 @@ export class BarretenbergApiNative {
    * @returns G2 point (128 bytes)
    */
   async eccBn254G2Add(pointA: Uint8Array, pointB: Uint8Array): Promise<Uint8Array> {
-    const resultAB = await bbrn.eccBn254G2Add(toAB(pointA.buffer), toAB(pointB.buffer));
-    return new Uint8Array(resultAB);
+    throw new Error('eccBn254G2Add: not implemented in bbapi v4 (native stub returns false)');
   }
 
   /**
@@ -486,8 +482,7 @@ export class BarretenbergApiNative {
    * @returns Negated G2 point (128 bytes)
    */
   async eccBn254G2Neg(point: Uint8Array): Promise<Uint8Array> {
-    const resultAB = await bbrn.eccBn254G2Neg(toAB(point.buffer));
-    return new Uint8Array(resultAB);
+    throw new Error('eccBn254G2Neg: not implemented in bbapi v4 (native stub returns false)');
   }
 
   /**
@@ -497,7 +492,7 @@ export class BarretenbergApiNative {
    * @returns true if equal
    */
   async eccBn254G2Eq(pointA: Uint8Array, pointB: Uint8Array): Promise<boolean> {
-    return bbrn.eccBn254G2Eq(toAB(pointA.buffer), toAB(pointB.buffer));
+    throw new Error('eccBn254G2Eq: not implemented in bbapi v4 (native stub returns false)');
   }
 
   // MARK: UltraHonk Circuit Proving

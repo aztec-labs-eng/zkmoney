@@ -3,101 +3,138 @@ import type { RequestHandler, Router } from "express"
 import RegistryStore from "../registryStore.js"
 import rateLimit from "express-rate-limit"
 import { logger } from "../utils/logger.js"
+import { getEmailHashSchema, storeMappingSchema } from "../utils/validationHelper.js"
 
 const router: Router = express.Router()
 
 // Store mapping handler
-const storeMappingHandler: RequestHandler = async (req, res, next) => {
-  const { emailHash, subHash, networkId } = req.body
+const storeMappingHandler: RequestHandler = async (req, res) => {
+  const validationResult = storeMappingSchema.safeParse(req.body)
 
-  if (!emailHash || !subHash) {
-    res.status(400).json({ error: "Missing emailHash or subHash" })
+  if (!validationResult.success) {
+    const errors = validationResult.error.issues.map((err: any) => ({
+      field: err.path.join("."),
+      message: err.message,
+    }))
+    logger.log("Validation failed for store-mapping:", { body: req.body, errors })
+    res.status(400).json({ error: "Validation failed", details: errors })
     return
   }
+
+  const { emailHash, subHash, networkId } = validationResult.data
 
   logger.log("Received mapping request:", { emailHash, subHash })
 
-  try {
-    RegistryStore.addSubHashMapping(emailHash, subHash, networkId)
-    logger.log("Successfully stored mapping:", { emailHash, subHash })
-    res.json({ success: true })
-  } catch (error) {
-    console.error("Failed to store mapping:", { emailHash, subHash, error })
-    res.status(500).json({ error: "Failed to store mapping" })
+  const result = await RegistryStore.addSubHashMapping(emailHash, subHash, networkId)
+
+  if (result.isErr()) {
+    const error = result.error
+    logger.log("Failed to store mapping:", { emailHash, subHash, error: error.message })
+    res.status(500).json({
+      error: "Failed to store mapping",
+      code: error.code,
+      message: error.message,
+    })
+    return
   }
+
+  logger.log("Successfully stored mapping:", { emailHash, subHash })
+  res.json({ success: true })
 }
 
 // Get subHash handler
-const getSubHashHandler: RequestHandler = async (req, res, next) => {
-  const { emailHash, networkId } = req.params
+const getSubHashHandler: RequestHandler = async (req, res) => {
+  const validationResult = getEmailHashSchema.safeParse(req.params)
 
-  if (!emailHash || !networkId) {
-    res.status(400).json({ error: "Missing emailHash or networkId parameter" })
+  if (!validationResult.success) {
+    const errors = validationResult.error.issues.map((err: any) => ({
+      field: err.path.join("."),
+      message: err.message,
+    }))
+    res.status(400).json({ error: "Validation failed", details: errors })
     return
   }
 
-  // Ensure emailHash is in 0x format
-  const normalizedEmailHash = emailHash.toLowerCase().startsWith("0x")
-    ? emailHash.toLowerCase()
-    : `0x${emailHash.toLowerCase()}`
+  const { emailHash, networkId } = validationResult.data
 
-  logger.log("Received retrieval request for emailHash:", normalizedEmailHash)
+  logger.log("Received retrieval request for emailHash:", emailHash)
 
-  try {
-    const mapping = RegistryStore.getSubHashMapping(normalizedEmailHash, networkId)
+  const result = await RegistryStore.getSubHashMapping(emailHash, networkId)
 
-    if (!mapping) {
-      logger.log("No mapping found for emailHash:", normalizedEmailHash)
-      res.status(404).json({ error: "Mapping not found" })
-      return
-    }
-
-    logger.log("Successfully retrieved mapping:", {
-      emailHash: mapping.emailHash,
-      subHash: mapping.subHash,
+  if (result.isErr()) {
+    const error = result.error
+    logger.log("No mapping found for emailHash:", emailHash, error.message)
+    res.status(404).json({
+      error: "Mapping not found",
+      code: error.code,
+      message: error.message,
     })
-    res.json({ subHash: mapping.subHash })
-  } catch (error) {
-    console.error("Failed to retrieve mapping:", { emailHash: normalizedEmailHash, error })
-    res.status(500).json({ error: "Failed to retrieve mapping" })
+    return
   }
+
+  if (!result.value) {
+    res.status(404).json({
+      error: "Mapping not found",
+      code: "NOT_FOUND",
+      message: "Mapping not found",
+    })
+    return
+  }
+  const mapping = result.value
+  logger.log("Successfully retrieved mapping:", {
+    emailHash: mapping.emailHash,
+    subHash: mapping.subHash,
+  })
+  res.json({ subHash: mapping.subHash })
 }
 
 // Check if email hash exists handler
-const checkEmailHashHandler: RequestHandler = async (req, res, next) => {
-  const { emailHash, networkId } = req.params
+const checkEmailHashHandler: RequestHandler = async (req, res) => {
+  const validationResult = getEmailHashSchema.safeParse(req.params)
 
-  if (!emailHash || !networkId) {
-    res.status(400).json({ error: "Missing emailHash or networkId parameter" })
+  if (!validationResult.success) {
+    const errors = validationResult.error.issues.map((err: any) => ({
+      field: err.path.join("."),
+      message: err.message,
+    }))
+    res.status(400).json({ error: "Validation failed", details: errors })
     return
   }
 
-  // Ensure emailHash is in 0x format
-  const normalizedEmailHash = emailHash.toLowerCase().startsWith("0x")
-    ? emailHash.toLowerCase()
-    : `0x${emailHash.toLowerCase()}`
+  const { emailHash, networkId } = validationResult.data
 
-  logger.log("Received check request for emailHash:", normalizedEmailHash)
+  logger.log("Received check request for emailHash:", emailHash)
 
-  try {
-    const exists = RegistryStore.hasEmailHash(normalizedEmailHash, networkId)
+  const result = await RegistryStore.hasEmailHash(emailHash, networkId)
 
-    logger.log("EmailHash check result:", {
-      emailHash: normalizedEmailHash,
-      exists,
+  if (result.isErr()) {
+    const error = result.error
+    logger.log("Failed to check emailHash:", { emailHash: emailHash, error: error.message })
+    res.status(500).json({
+      error: "Failed to check emailHash",
+      code: error.code,
+      message: error.message,
     })
-    res.json({ exists })
-  } catch (error) {
-    console.error("Failed to check emailHash:", { emailHash: normalizedEmailHash, error })
-    res.status(500).json({ error: "Failed to check emailHash" })
+    return
   }
+
+  const exists = result.value
+  logger.log("EmailHash check result:", {
+    emailHash: emailHash,
+    exists,
+  })
+  res.json({ exists })
 }
 
 // Rate limit configuration
-const subHashRateLimit = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
-  max: 100, // limit each IP to 100 requests per windowMs
-})
+// Disable rate limiting in test environment to avoid test pollution
+const subHashRateLimit =
+  process.env.NODE_ENV === "test"
+    ? (req: any, res: any, next: any) => next()
+    : rateLimit({
+        windowMs: 15 * 60 * 1000, // 15 minutes
+        max: 100, // limit each IP to 100 requests per windowMs
+      })
 
 // Routes
 router.post("/store-mapping", storeMappingHandler)

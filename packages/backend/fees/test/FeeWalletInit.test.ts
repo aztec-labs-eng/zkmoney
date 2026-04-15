@@ -23,7 +23,7 @@ dotenv.config()
 // Testing the FPCManager class which will be used to deploy infrastructure contracts
 // using a Schnorr admin account.
 
-const FEE_JUICE_AMOUNT = 100000000000000000n // 1e18 - sandbox has limited fee juice
+const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18 - sandbox has limited fee juice
 const TEST_ADMIN_SECRET = Fr.random() // Generate a random secret for testing
 
 describe("Fee Wallet Initialization", () => {
@@ -39,17 +39,14 @@ describe("Fee Wallet Initialization", () => {
   let contractService: any // Using 'any' due to dist/src module type mismatch
 
   it(" initialize the fee wallet", async () => {
+    // Use custom SponsoredFPC address if set (sandbox may differ from deterministic address)
+    const sponsoredFpcAddress = process.env.SPONSORED_FPC_ADDRESS || undefined
+
     feeWallet = await FPCManager.create({
       adminSecretKey: TEST_ADMIN_SECRET,
+      sponsoredFpcAddress,
     })
     expect(feeWallet.isReady()).toBeTruthy()
-
-    // Register SponsoredFPC for block advancement in tests
-    const sponsoredFPCInstance = await getSponsoredFPCInstance()
-    await feeWallet.getWallet().pxe.registerContract({
-      instance: sponsoredFPCInstance,
-      artifact: SponsoredFPCContractArtifact,
-    })
 
     sponsoredFPCPaymentMethod = await getSponsoredFeePaymentMethod(feeWallet.getWallet().pxe)
   }, 60000)
@@ -115,8 +112,9 @@ describe("Fee Wallet Initialization", () => {
         maxFeesPerGas: (await feeWallet.getWallet().node.getCurrentMinFees()).mul(1.5),
       }),
     )
-    const tx = await feeWallet.topSponsoredFPCWithFeeJuice(
+    const tx = await feeWallet.topFPCWithFeeJuice(
       FEE_JUICE_AMOUNT,
+      ourSponsoredFPCAddress,
       true,
       obsidionFeePaymentMethod,
     )
@@ -151,7 +149,7 @@ describe("Fee Wallet Initialization", () => {
     ).send(deployOption)
 
     expect(ecdsaAuthenticatorContract).toBeDefined()
-    ecdsaK256AuthAddress = ecdsaAuthenticatorContract.address
+    ecdsaK256AuthAddress = ecdsaAuthenticatorContract.contract.address
 
     // Capture the ECDSA module instance and artifact for registration on other PXEs
     ecdsaK256ModuleInstance = (await feeWallet
@@ -224,7 +222,8 @@ describe("Fee Wallet Initialization", () => {
     expect(fpcAddress).toEqual(ourFPC.address)
 
     // Verify balance
-    const balance = await feeWallet.getSponsoredFPCBalance(ourFPC.address)
+    const balance = await feeWallet.getFPCBalance(ourFPC.address)
+
     expect(balance).toBeGreaterThanOrEqual(FEE_JUICE_AMOUNT)
     console.log("Our Sponsored FPC balance:", balance.toString())
   }, 300000)

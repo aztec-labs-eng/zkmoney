@@ -172,7 +172,10 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
 
   protected normalizeKey(key: K): string {
     const arr = (Array.isArray(key) ? key : [key]) as any[];
-    return arr.map(el => (typeof el === 'number' ? `n_${el}` : String(el))).join(',');
+    // Zero-pad numbers to 12 digits so SQLite string comparisons preserve numeric ordering.
+    // Without padding, "n_21" < "n_5" lexicographically, which breaks range queries like
+    // deleteBlockHashesBefore() that rely on key < ? comparisons.
+    return arr.map(el => (typeof el === 'number' ? `n_${String(el).padStart(12, '0')}` : String(el))).join(',');
   }
 
   protected denormalizeKey(key: string): K {
@@ -183,4 +186,5 @@ export class OPSqliteAztecMap<K extends Key, V extends Value> implements AztecAs
   protected slot(key: K, index: number = 0): string {
     return `map:${this.name}:slot:${this.normalizeKey(key)}:${index}`;
   }
+
 }

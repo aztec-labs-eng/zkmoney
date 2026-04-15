@@ -15,7 +15,7 @@ import { useAztecContext } from "src/contexts"
 import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
 import { CompleteAddress } from "@aztec/stdlib/contract"
-import { Fr } from "@aztec/aztec.js/fields"
+import { Fr } from "@aztec/foundation/curves/bn254"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { waitForTx } from "@aztec/aztec.js/node"
@@ -64,8 +64,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
     console.log("getAccountContract...")
     const currentAccount = await AccountStorage.get().getCurrentAccount()
-
-    console.log("currentAccount completeAddress: ", currentAccount?.completeAddress)
 
     service = service || authService
 
@@ -140,9 +138,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     updateStatus: (status: string) => void,
     accountName?: string,
   ): Promise<ObsidionAccount> => {
-    updateStatus(
-      `${isImport ? "Recovering" : "Creating"} passkey...`,
-    )
+    updateStatus(`${isImport ? "Recovering" : "Creating"} passkey...`)
 
     console.log("createAccount...")
     const latestIndex = await AccountStorage.get().getTotalAccountLen()
@@ -157,16 +153,13 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
     let obsidionAccount: ObsidionAccount
     if (isImport) {
-      const { authProvider, secretKey, credentialId, pubkey } =
-        await authService.recoverPasskey()
+      const { authProvider, secretKey, credentialId, pubkey } = await authService.recoverPasskey()
 
       updateStatus(`Creating imported account...`)
 
-      obsidionAccount = await obsidionWallet.getObsidionAccountWallet(
-        secretKey,
-        authProvider,
-        { register: true },
-      )
+      obsidionAccount = await obsidionWallet.getObsidionAccountWallet(secretKey, authProvider, {
+        register: true,
+      })
 
       await storeAccount(obsidionAccount, accountName, credentialId, pubkey, latestIndex)
       setObsidionAccount(obsidionAccount)
@@ -182,14 +175,10 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
           updateStatus,
         )
 
-        obsidionAccount = await obsidionWallet.createObsidionAccount(
-          secretKey,
-          authProvider,
-          {
-            timeout: (await NetworkStorage.get().isProd()) ? TESTNET_TIMEOUT : undefined,
-            updateStatus,
-          },
-        )
+        obsidionAccount = await obsidionWallet.createObsidionAccount(secretKey, authProvider, {
+          timeout: (await NetworkStorage.get().isProd()) ? TESTNET_TIMEOUT : undefined,
+          updateStatus,
+        })
 
         console.log("Account created at:", obsidionAccount.getAddress().toString())
 
@@ -236,9 +225,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
    * Assumes the master secret key is available (stored in Keychain).
    * The recovery entrypoint proves MSK knowledge and enables the new key on-chain.
    */
-  const recoverSigningKey = async (
-    updateStatus?: (status: string) => void,
-  ): Promise<boolean> => {
+  const recoverSigningKey = async (updateStatus?: (status: string) => void): Promise<boolean> => {
     assert(obsidionWallet, "wallet not found")
     assert(authService, "authService not found")
     assert(obsidionAccount, "account not found")

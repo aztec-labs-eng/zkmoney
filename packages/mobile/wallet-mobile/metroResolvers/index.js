@@ -34,7 +34,7 @@
  * =======================================
  * 1. Block irrelevant packages (backend, l1-bridge) - via blockList
  * 2. Handle special cases (ethers/utils) - via aliases
- * 3. Workspace package resolution (front-core, aztec-contracts symlinks)
+ * 3. Workspace package resolution (front-core, sdk symlinks)
  *
  * Note: Node.js polyfills/mocks are handled in metro.config.js extraNodeModules
  *
@@ -52,8 +52,8 @@ const DEBUG = process.env.METRO_RESOLVER_DEBUG === "1"
  * Priority order:
  * 1. @obsidion packages - redirect to mobile wrapper packages
  * 2. Mobile workspace @aztec packages with subpaths (dynamic resolution)
- * 3. TypeScript ESM imports (.js -> .ts) - for aztec-contracts/front-core
- * 4. TypeScript path aliases (src/* in front-core and aztec-contracts)
+ * 3. TypeScript ESM imports (.js -> .ts) - for sdk/front-core
+ * 4. TypeScript path aliases (src/* in front-core and sdk)
  * 5. Default Metro resolver with universal fallback
  *
  * Note: Node.js polyfills (fs, net, crypto, etc.) are handled by metro.config.js
@@ -62,7 +62,7 @@ const DEBUG = process.env.METRO_RESOLVER_DEBUG === "1"
  * Dynamic workspace resolution replaces ~200 lines of hardcoded subpath maps.
  * Universal fallback handles ALL resolution failures with sophisticated package.json
  * exports parsing (exact match, wildcards, conditionals) + .pnpm store searching
- * for transitive dependencies from front-core/aztec-contracts.
+ * for transitive dependencies from front-core/sdk.
  */
 const createCustomResolver = (defaultResolver) => {
   return (context, moduleName, platform) => {
@@ -79,12 +79,79 @@ const createCustomResolver = (defaultResolver) => {
       return defaultResolver(context, moduleName, platform)
     }
 
+    // Force @reown/appkit-* packages to use pre-built CommonJS instead of raw
+    // TypeScript source. These packages declare "react-native": "src/index.ts"
+    // which Metro picks up, but Babel's ESM→CJS transform creates a getter-only
+    // `default` property that a downstream transform tries to assign to, causing:
+    //   TypeError: Cannot assign to property 'default' which has only a getter
+    if (moduleName.startsWith("@reown/")) {
+      const fs = require("fs")
+      const parts = moduleName.split("/")
+      const packageName = `${parts[0]}/${parts[1]}`
+      const subpath = parts.slice(2).join("/")
+
+      const searchPaths = [
+        path.resolve(__dirname, "../node_modules"),
+        path.resolve(__dirname, "../../node_modules"),
+      ]
+
+      // Also search .pnpm stores
+      const pnpmDirs = [
+        path.resolve(__dirname, "../../node_modules/.pnpm"),
+        path.resolve(__dirname, "../../../../node_modules/.pnpm"),
+      ]
+      for (const pnpmDir of pnpmDirs) {
+        if (fs.existsSync(pnpmDir)) {
+          try {
+            const pnpmPattern = packageName.replace("/", "+") + "@"
+            const entries = fs.readdirSync(pnpmDir)
+            for (const dir of entries) {
+              if (dir.startsWith(pnpmPattern)) {
+                searchPaths.push(path.join(pnpmDir, dir, "node_modules"))
+              }
+            }
+          } catch {}
+        }
+      }
+
+      for (const searchPath of searchPaths) {
+        const packageDir = path.join(searchPath, packageName)
+        const pkgJsonPath = path.join(packageDir, "package.json")
+        if (fs.existsSync(pkgJsonPath)) {
+          try {
+            const pkgJson = JSON.parse(fs.readFileSync(pkgJsonPath, "utf8"))
+            const mainEntry = pkgJson.main || "lib/commonjs/index.js"
+            let resolvedPath
+            if (subpath) {
+              resolvedPath = path.join(packageDir, "lib/commonjs", subpath)
+              const extensions = ["", ".js", "/index.js"]
+              for (const ext of extensions) {
+                const testPath = resolvedPath + ext
+                if (fs.existsSync(testPath) && fs.statSync(testPath).isFile()) {
+                  if (DEBUG) console.log(`[resolver:reown] ${moduleName} -> ${testPath}`)
+                  return { type: "sourceFile", filePath: testPath }
+                }
+              }
+            } else {
+              resolvedPath = path.join(packageDir, mainEntry)
+              if (fs.existsSync(resolvedPath)) {
+                if (DEBUG) console.log(`[resolver:reown] ${moduleName} -> ${resolvedPath}`)
+                return { type: "sourceFile", filePath: resolvedPath }
+              }
+            }
+          } catch {}
+        }
+      }
+    }
+
     // Handle @obsidion packages - redirect to source files via wrapper packages
     const obsidionPackages = {
       "@obsidion/front-core": "../../obsidion/front-core-mobile/src/index.ts",
-      "@obsidion/sdk": "../../obsidion/aztec-contracts-mobile/src/index.ts",
+      "@obsidion/sdk": "../../obsidion/sdk-mobile/src/index.ts",
+      "@obsidion/contracts": "../../../contracts/src/index.ts",
       "@obsidion/front-core-impl": "../../../front-core/src/index.ts",
-      "@obsidion/sdk-impl": "../../../aztec-contracts/src/index.ts",
+      "@obsidion/sdk-impl": "../../../sdk/src/index.ts",
+      "@obsidion/l1-bridge-impl": "../../../l1-bridge/src/index.ts",
     }
     if (obsidionPackages[moduleName]) {
       const resolved = path.resolve(__dirname, obsidionPackages[moduleName])
@@ -223,17 +290,17 @@ const createCustomResolver = (defaultResolver) => {
       }
     }
 
-    // Handle TypeScript path aliases (src/* in front-core and aztec-contracts)
+    // Handle TypeScript path aliases (src/* in front-core and sdk)
     if (moduleName.startsWith("src/") && context.originModulePath) {
       const fs = require("fs")
       const origin = context.originModulePath
 
-      // Check if we're in front-core or aztec-contracts
+      // Check if we're in front-core or sdk
       let packageRoot = null
       if (origin.includes("/front-core/")) {
         packageRoot = path.resolve(__dirname, "../../../front-core")
-      } else if (origin.includes("/aztec-contracts/")) {
-        packageRoot = path.resolve(__dirname, "../../../aztec-contracts")
+      } else if (origin.includes("/sdk/")) {
+        packageRoot = path.resolve(__dirname, "../../../sdk")
       }
 
       if (packageRoot) {

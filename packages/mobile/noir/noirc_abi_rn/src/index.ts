@@ -48,6 +48,7 @@ interface NoircAbiRNJSI {
   serializeWitnessJSI(witnessMsgpack: ArrayBuffer): Promise<ArrayBuffer>
   abiEncodeJSI(abiMsgpack: ArrayBuffer, inputsMsgpack: ArrayBuffer): Promise<ArrayBuffer>
   abiDecodeJSI(abiMsgpack: ArrayBuffer, witnessMsgpack: ArrayBuffer): Promise<ArrayBuffer>
+  abiDecodeErrorJSI(inputJson: string): string // Synchronous — runs on JS thread
 }
 
 // Install JSI bindings at module load time
@@ -260,15 +261,34 @@ export async function serializeWitness(witnessMap: WitnessMap): Promise<Uint8Arr
 }
 
 /**
- * Decodes an error from an assertion payload
- * @param abi - The function ABI
- * @param payload - The raw assertion payload
- * @returns Decoded error message
+ * Decodes an error from an assertion payload via synchronous JSI → Rust.
+ * Mirrors upstream WASM abiDecodeError: returns a string for String/FmtString errors,
+ * or a structured object for Custom errors.
+ *
+ * @param abi - The function ABI (only error_types field is used)
+ * @param payload - The raw assertion payload { selector, data }
+ * @returns Decoded error message (string) or structured error (object)
  */
-export function abiDecodeError(_abi: any, payload: RawAssertionPayload): string {
-  // Note: abiDecodeError is rarely used in production and wasn't migrated to JSI
-  // Return a basic error message with the selector
-  return `Error (selector: ${payload.selector})`
+export function abiDecodeError(abi: any, payload: RawAssertionPayload): string | Record<string, any> {
+  if (!hasJSI || !jsi || typeof jsi.abiDecodeErrorJSI !== "function") {
+    // Fallback if native module not available (shouldn't happen in production)
+    return `Error (selector: ${payload.selector})`
+  }
+
+  try {
+    const input = JSON.stringify({
+      error_types: abi.error_types ?? abi.errorTypes ?? {},
+      selector: payload.selector,
+      data: payload.data,
+    })
+
+    const resultJson = jsi.abiDecodeErrorJSI(input)
+    return JSON.parse(resultJson)
+  } catch (e) {
+    // If native decode fails, return a basic error message rather than crashing
+    console.warn("[noirc_abi_rn] abiDecodeError native call failed:", e)
+    return `Error (selector: ${payload.selector})`
+  }
 }
 
 /**

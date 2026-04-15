@@ -281,7 +281,7 @@ describe("TransactionService", () => {
       manager.recordTransaction(queueId, txHash, action, {
         token: mockToken,
         recipient,
-        escrowSecret: "secret123",
+        payToEmailSecret: "secret123",
       })
 
       expect(mockTransactionService.createEmailPaymentTransaction).toHaveBeenCalledWith(

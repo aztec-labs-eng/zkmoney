@@ -1,9 +1,6 @@
 import { AppAttestFeePaymentMethod, logger } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { checkUserRateLimit } from "../appAttest/rateLimiter.js"
-import { p256 } from "@noble/curves/p256"
-import { createHash } from "crypto"
-import type { EnrollmentPortalClient } from "../appAttest/enrollmentPortalClient.js"
 import type { PriceProvider } from "../quoteService/priceProvider.js"
 import { ObsidionSigner, type QuoteParams } from "./ObsidionSigner.js"
 import type { SponsorResponse, UnifiedFeeRequest, UnifiedFeeResponse } from "./types.js"
@@ -27,7 +24,7 @@ export function getUtcDateInt(): number {
 }
 
 /**
- * Unified FPC service for MergeFPC — handles both sponsor and quote flows.
+ * Unified FPC service for ObsidionFPC — handles both sponsor and quote flows.
  */
 export class ObsidionFPCService {
   constructor(
@@ -38,7 +35,6 @@ export class ObsidionFPCService {
     private feeBips: number,
     /** Quote validity in seconds (default 300). */
     private validitySeconds: number = 300,
-    private enrollmentClient: EnrollmentPortalClient,
     /** Gas buffer percentage for sponsor flow (default 10). */
     private gasBufferPercent: number = DEFAULT_GAS_BUFFER_PERCENT,
     /** Operator address that receives token payments in quote flow. */
@@ -58,20 +54,11 @@ export class ObsidionFPCService {
   async approveSponsor(
     userIdHashHex: `0x${string}`,
     tpkMHashHex: `0x${string}`,
-    p256SignatureHex: string,
     gasEstimate: bigint,
     date?: number,
   ): Promise<SponsorResponse> {
     const normalizedUserIdHashHex = normalizeHex(userIdHashHex)
     const normalizedTpkMHashHex = normalizeHex(tpkMHashHex)
-
-    // Check enrollment via L1
-    const enrollment = await this.enrollmentClient.getEnrollment(
-      `0x${normalizedUserIdHashHex}` as `0x${string}`,
-    )
-    if (!enrollment || !enrollment.active) {
-      throw new Error("User not enrolled")
-    }
 
     // Use provided date or compute today's UTC date as YYYYMMDD
     if (date === undefined) {
@@ -82,32 +69,6 @@ export class ObsidionFPCService {
     const txIndex = checkUserRateLimit(normalizedUserIdHashHex)
     if (txIndex === null) {
       throw new Error("Daily transaction limit exceeded")
-    }
-
-    // Build 70-byte preimage: userIdHash(32) || tpkMHash(32) || date(4 BE) || txIndex(2 BE)
-    const preimage = Buffer.alloc(70)
-    hexToBuffer(normalizedUserIdHashHex).copy(preimage, 0)
-    hexToBuffer(normalizedTpkMHashHex).copy(preimage, 32)
-    preimage.writeUInt32BE(date, 64)
-    preimage.writeUInt16BE(txIndex, 68)
-
-    // SHA256 hash the preimage
-    const hash = createHash("sha256").update(preimage).digest()
-
-    // Reconstruct P256 public key from enrollment
-    const pubkeyX = Buffer.from(enrollment.p256PubkeyX.slice(2), "hex")
-    const pubkeyY = Buffer.from(enrollment.p256PubkeyY.slice(2), "hex")
-    const pubkeyUncompressed = Buffer.concat([Buffer.from([0x04]), pubkeyX, pubkeyY])
-
-    // Verify P256 signature
-    const sigBytes = hexToBuffer(p256SignatureHex)
-    try {
-      const valid = p256.verify(sigBytes, hash, pubkeyUncompressed)
-      if (!valid) {
-        throw new Error("Invalid P256 signature")
-      }
-    } catch (e: any) {
-      throw new Error("Invalid P256 signature")
     }
 
     // Compute maxFee = gasEstimate + buffer
@@ -187,7 +148,7 @@ export class ObsidionFPCService {
    */
   async getUnifiedFee(request: UnifiedFeeRequest): Promise<UnifiedFeeResponse> {
     const hasSponsorCredentials =
-      request.userIdHash && request.tpkMHash && request.p256Signature && request.gasEstimate
+      request.userIdHash && request.tpkMHash && request.gasEstimate
 
     if (hasSponsorCredentials) {
       try {
@@ -201,7 +162,6 @@ export class ObsidionFPCService {
         const result = await this.approveSponsor(
           userIdHash,
           tpkMHash,
-          request.p256Signature!,
           BigInt(request.gasEstimate!),
           request.date,
         )

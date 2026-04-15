@@ -24,7 +24,7 @@ import type { Address } from "viem"
 import { registerAwaitingFundsDeposit } from "../backend"
 import { useWalletConnect } from "../contexts/WalletConnectContext"
 import {
-  MOCK_ERC20_ADDRESS,
+  getL1TokenAddress,
   TARGET_CHAIN,
   TOKEN_DECIMALS,
 } from "../wallet/config"
@@ -49,7 +49,7 @@ export function useDepositViaEip681() {
 
       // Build the EIP-681 URI targeting the stealth address.
       const uri = buildErc20TransferUri({
-        token: MOCK_ERC20_ADDRESS,
+        token: getL1TokenAddress(),
         chainId: TARGET_CHAIN.id,
         to: stealthAddress,
         amount,

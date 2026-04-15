@@ -1,18 +1,39 @@
 import { vi } from "vitest"
 
-// Mock @aztec/aztec.js with all expected exports
-vi.mock("@aztec/aztec.js", async () => {
+// Mock @aztec/aztec.js subpath exports used by this package
+vi.mock("@aztec/aztec.js/account", async () => {
   return {
-    deriveKeys: vi.fn().mockResolvedValue({ publicKeys: "mockedPublicKeys" }),
-    computeAddress: vi.fn().mockResolvedValue("mockedEscrowAddress"),
+    Account: class {},
+    BaseAccount: class {},
+    AccountWithSecretKey: class {},
+  }
+})
+
+vi.mock("@aztec/aztec.js/fields", async () => {
+  return {
     Fr: { fromString: vi.fn((str) => `Fr(${str})`), random: vi.fn(() => "Fr(random)") },
-    TxHash: { fromString: vi.fn((str) => ({ toString: () => str })) },
-    TxStatus: {
-      SUCCESS: "success",
-      PENDING: "pending",
-      FAILED: "failed",
-      MINED: "mined",
-      DROPPED: "dropped",
+  }
+})
+
+vi.mock("@aztec/aztec.js/contracts", async () => {
+  return {
+    SendInteractionOptions: {},
+    DeployOptions: {},
+    NO_WAIT: Symbol("NO_WAIT"),
+  }
+})
+
+vi.mock("@aztec/aztec.js/node", async () => {
+  return {
+    createAztecNodeClient: vi.fn(),
+    AztecNode: {},
+  }
+})
+
+vi.mock("@aztec/stdlib/aztec-address", async () => {
+  return {
+    AztecAddress: {
+      fromString: vi.fn((str) => ({ toString: () => str })),
     },
   }
 })
@@ -32,22 +53,5 @@ vi.mock("mailgun.js", () => {
         },
       })
     },
-  }
-})
-
-// Mock Aztec Node client
-vi.mock("@aztec/aztec-node", () => {
-  return {
-    createAztecNodeRpcClient: vi.fn().mockReturnValue({
-      getTxReceipt: vi.fn(),
-      getContract: vi.fn(),
-    }),
-    TxStatus: {
-      MINED: "mined",
-      FAILED: "failed",
-      PENDING: "pending",
-      DROPPED: "dropped",
-    },
-    toTxHash: (hash: string) => hash,
   }
 })

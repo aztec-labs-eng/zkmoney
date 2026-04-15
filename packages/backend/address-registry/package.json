@@ -7,6 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "pnpm clean && tsc -b",
+    "typecheck": "tsc --noEmit",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run"
   },

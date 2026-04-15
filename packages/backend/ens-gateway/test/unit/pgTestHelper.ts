@@ -7,7 +7,10 @@
 
 import * as fs from "node:fs"
 import * as path from "node:path"
+import { fileURLToPath } from "node:url"
 import pg from "pg"
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const { Pool } = pg
 
@@ -17,7 +20,7 @@ export function getPool(): pg.Pool {
   if (!pool) {
     pool = new Pool({
       connectionString:
-        process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5432/ens_gateway_test",
+        process.env.DATABASE_URL ?? "postgres://postgres:postgres@localhost:5433/ens_gateway_test",
     })
   }
   return pool
@@ -28,31 +31,35 @@ export async function setupTestDb(): Promise<pg.Pool> {
 
   // Drop existing tables
   await p.query(`
+    DROP TABLE IF EXISTS stealth_addresses CASCADE;
     DROP TABLE IF EXISTS app_attest_keys CASCADE;
     DROP TABLE IF EXISTS name_bindings CASCADE;
     DROP TABLE IF EXISTS l2_bindings CASCADE;
     DROP TABLE IF EXISTS users CASCADE;
   `)
 
-  // Run migration
-  const migrationPath = path.join(
-    import.meta.dirname,
-    "../../src/db/migrations/001_create_users_and_name_bindings.sql",
-  )
-  const migrationSql = fs.readFileSync(migrationPath, "utf-8")
-  await p.query(migrationSql)
+  // Run migrations in order
+  const migrationsDir = path.join(__dirname, "../../src/db/migrations")
+  const migrationFiles = fs.readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()
+  for (const file of migrationFiles) {
+    const sql = fs.readFileSync(path.join(migrationsDir, file), "utf-8")
+    await p.query(sql)
+  }
 
   return p
 }
 
 export async function truncateAll(): Promise<void> {
   const p = getPool()
-  await p.query("TRUNCATE app_attest_keys, name_bindings, l2_bindings, users CASCADE")
+  await p.query(
+    "TRUNCATE stealth_addresses, app_attest_keys, name_bindings, l2_bindings, users CASCADE",
+  )
 }
 
 export async function teardownTestDb(): Promise<void> {
   const p = getPool()
   await p.query(`
+    DROP TABLE IF EXISTS stealth_addresses CASCADE;
     DROP TABLE IF EXISTS app_attest_keys CASCADE;
     DROP TABLE IF EXISTS name_bindings CASCADE;
     DROP TABLE IF EXISTS l2_bindings CASCADE;

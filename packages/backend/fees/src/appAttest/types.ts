@@ -8,8 +8,6 @@ export interface ApproveRequest {
   userIdHash: string
   /** Hex-encoded tpkMHash (32 bytes) */
   tpkMHash: string
-  /** Hex-encoded P256 signature (64 bytes r||s) */
-  p256Signature: string
   /** YYYYMMDD integer for the UTC date (optional, server computes default) */
   date?: number
 }

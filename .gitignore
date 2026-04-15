@@ -14,12 +14,14 @@ dest
 *.pem
 
 # package-specific ignores
-packages/aztec-contracts/test/test.test.ts
-packages/aztec-contracts/contracts/**/*/target/
-packages/aztec-contracts/test/**/debug-*.json
-packages/aztec-contracts/src/artifacts/target/
-packages/backend/email-registry/data/*.json
+packages/sdk/test/test.test.ts
+packages/sdk/test/**/debug-*.json
+packages/contracts/contracts/**/*/target/
+packages/contracts/**/codegenCache.json
+packages/contracts/src/artifacts/target/
+packages/backend/email-registry/data/
 packages/backend/ens-gateway/data/
+packages/backend/paylinkStorage/data/
 packages/wallet-web/public/*.wasm
 
 coverage/
@@ -40,3 +42,5 @@ paylink-refunds.json
 CLAUDE.md
 .mcp.json
 .claude
+
+.context/

@@ -311,13 +311,52 @@ RCT_EXPORT_BLOCKING_SYNCHRONOUS_METHOD(install) {
     );
     
     // ========================================================================
+    // abiDecodeErrorJSI function (SYNCHRONOUS — runs on JS thread)
+    // ========================================================================
+    auto abiDecodeErrorJSI = jsi::Function::createFromHostFunction(
+        runtime,
+        jsi::PropNameID::forAscii(runtime, "abiDecodeErrorJSI"),
+        1, // argc: JSON string
+        [](jsi::Runtime& rt, const jsi::Value&, const jsi::Value* args, size_t count) -> jsi::Value {
+            if (count < 1 || !args[0].isString()) {
+                throw jsi::JSError(rt, "abiDecodeErrorJSI: expected JSON string argument");
+            }
+
+            // Get JSON string from JS
+            std::string inputJson = args[0].asString(rt).utf8(rt);
+
+            uint8_t* result_out = nullptr;
+            size_t result_out_len = 0;
+
+            // Call Rust synchronously (pure CPU, microseconds)
+            bool success = noirc_abi_decode_error_jsi(
+                reinterpret_cast<const uint8_t*>(inputJson.data()),
+                inputJson.size(),
+                &result_out,
+                &result_out_len
+            );
+
+            if (!success || result_out == nullptr) {
+                throw jsi::JSError(rt, "noirc_abi_decode_error_jsi failed");
+            }
+
+            // Convert result to JS string
+            std::string resultJson(reinterpret_cast<const char*>(result_out), result_out_len);
+            noirc_abi_free_buffer(result_out, result_out_len);
+
+            return jsi::String::createFromUtf8(rt, resultJson);
+        }
+    );
+
+    // ========================================================================
     // Install on globalThis.__noircabinative
     // ========================================================================
     jsi::Object noircabinative(runtime);
     noircabinative.setProperty(runtime, "serializeWitnessJSI", std::move(serializeWitnessJSI));
     noircabinative.setProperty(runtime, "abiEncodeJSI", std::move(abiEncodeJSI));
     noircabinative.setProperty(runtime, "abiDecodeJSI", std::move(abiDecodeJSI));
-    
+    noircabinative.setProperty(runtime, "abiDecodeErrorJSI", std::move(abiDecodeErrorJSI));
+
     runtime.global().setProperty(runtime, "__noircabinative", std::move(noircabinative));
 }
 

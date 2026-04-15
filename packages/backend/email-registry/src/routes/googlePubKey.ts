@@ -2,67 +2,47 @@ import express from "express"
 import type { Router } from "express"
 import RegistryStore from "../registryStore.js"
 import { logger } from "../utils/logger.js"
+import { networkISchema } from "../utils/validationHelper.js"
 
 const router: Router = express.Router()
 
 // Get current stored JWK IDs
 router.get("/get-jwk/:networkId", async (req, res) => {
-  try {
-    const { networkId } = req.params
-
-    logger.log("Getting JWK IDs for network:", networkId.slice(0, 8))
-
-    const jwkIds = RegistryStore.getJwkIds(networkId)
-    logger.log("Successfully got JWK IDs:", jwkIds)
-    res.json({ success: true, jwkIds })
-  } catch (error) {
-    res.status(500).json({ success: false, error: (error as Error).message })
+  const validationResult = networkISchema.safeParse(req.params)
+  if (!validationResult.success) {
+    const errors = validationResult.error.issues.map((err: any) => ({
+      field: err.path.join("."),
+      message: err.message,
+    }))
+    logger.log("Validation failed for get-jwk:", { params: req.params, errors })
+    res.status(400).json({ success: false, error: "Validation failed", details: errors })
+    return
   }
-})
+  const { networkId } = validationResult.data
 
-// Add a new JWK ID
-router.post("/add-jwk", async (req, res) => {
-  try {
-    const { jwkId, networkId } = req.body
+  logger.log("Getting JWK IDs for network:", networkId.slice(0, 8))
 
-    if (!jwkId) {
-      res.status(400).json({ success: false, error: "jwkId is required" })
-    }
+  const jwkIdsResult = await RegistryStore.getJwkIds(networkId)
 
-    logger.log("Adding JWK ID:", jwkId, "for network:", networkId.slice(0, 8))
-
-    // Ensure the jwkId is in the correct format
-    if (!jwkId.startsWith("0x")) {
-      res.status(400).json({ success: false, error: "jwkId must start with 0x" })
-    }
-
-    RegistryStore.addJwkId(jwkId as `0x${string}`, networkId)
-    res.json({ success: true, message: "JWK ID added successfully" })
-  } catch (error) {
-    res.status(500).json({ success: false, error: (error as Error).message })
+  if (jwkIdsResult.isErr()) {
+    const error = jwkIdsResult.error
+    logger.log("Failed to get JWK IDs:", error.message)
+    res.status(500).json({
+      success: false,
+      error: error.message,
+      code: error.code,
+    })
+    return
   }
-})
 
-// Remove a JWK ID
-router.delete("/remove-jwk", async (req, res) => {
-  try {
-    const { jwkId, networkId } = req.body
-
-    if (!jwkId) {
-      res.status(400).json({ success: false, error: "jwkId is required" })
-    }
-
-    logger.log("Removing JWK ID:", jwkId, "for network:", networkId.slice(0, 8))
-
-    if (!jwkId.startsWith("0x")) {
-      res.status(400).json({ success: false, error: "jwkId must start with 0x" })
-    }
-
-    RegistryStore.removeJwkId(jwkId as `0x${string}`, networkId)
-    res.json({ success: true, message: "JWK ID removed successfully" })
-  } catch (error) {
-    res.status(500).json({ success: false, error: (error as Error).message })
-  }
+  const jwkIds = jwkIdsResult.value
+  logger.log("Successfully got JWK IDs:", jwkIds)
+  // Convert BigInt to string for JSON serialization
+  const serializedJwkIds = jwkIds.map((jwk: { id: bigint; lastUpdated: number }) => ({
+    id: jwk.id.toString(),
+    lastUpdated: jwk.lastUpdated,
+  }))
+  res.json({ success: true, jwkIds: serializedJwkIds })
 })
 
 export default router

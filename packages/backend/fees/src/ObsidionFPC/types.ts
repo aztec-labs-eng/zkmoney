@@ -6,8 +6,6 @@ export interface SponsorRequest {
   userIdHash: string
   /** Hex-encoded tpkMHash (32 bytes) */
   tpkMHash: string
-  /** Hex-encoded P256 signature (64 bytes r||s) */
-  p256Signature: string
   /** Client's gas estimate (stringified bigint) */
   gasEstimate: string
   /** YYYYMMDD integer for the UTC date (optional, server computes default) */
@@ -48,8 +46,6 @@ export interface UnifiedFeeRequest {
   userIdHash?: string
   /** Hex-encoded tpkMHash (sponsor-specific, optional) */
   tpkMHash?: string
-  /** Hex-encoded P256 signature (sponsor-specific, optional) */
-  p256Signature?: string
   /** Client's gas estimate as stringified bigint (sponsor-specific, optional) */
   gasEstimate?: string
   /** YYYYMMDD integer for the UTC date (optional) */

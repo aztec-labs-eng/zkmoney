@@ -61,6 +61,9 @@ cd packages/backend && pnpm test               # Backend tests (Vitest)
 
 > **NOTE**: Always use `pnpm build` (not raw `tsc` or `npx tsc`) to typecheck and build packages.
 > Each package's build script handles cleanup and uses the correct tsc configuration.
+>
+> **TYPECHECK RULE**: Run `pnpm build` from `packages/backend` if you modified more than 3 files
+> across backend server services. This typechecks the full chain (contracts → l1-bridge → sdk → backend).
 
 ### Backend services
 
@@ -72,6 +75,7 @@ cd packages/backend/email-registry                  # Email registry service
 cd packages/backend/fees                            # Fee payment service
 cd packages/backend/bridge-relayer                  # L1 deposit sweeper (Bun runtime)
 cd packages/backend/auto-shielder                   # Auto-shielding service (Bun runtime)
+cd packages/backend/sender-discovery && pnpm start  # Sender discovery (localhost:5050)
 ```
 
 ### Sandbox
@@ -101,6 +105,7 @@ packages/
     fees/            — Fee payment contract service
     bridge-relayer/  — L1 deposit sweeper (Bun runtime)
     auto-shielder/   — Auto-shielding service (Bun runtime)
+    sender-discovery/ — Note discovery hint service (App Attest + Ed25519)
     email-registry/  — Email verification (Mailgun)
     address-registry/ — Contract deployer registry
     artifact-registry/ — Artifact storage
@@ -270,6 +275,21 @@ Forces all `@aztec/*` imports to resolve to mobile forks at install time. Also o
   runtime download.
 - **Injectable artifacts** — Noir contract artifacts transformed to be parameter-based (not
   hardcoded JSON imports).
+
+## Computer-Use MCP (iOS Simulator)
+
+Before using computer-use MCP to interact with the iOS simulator, **read
+`packages/mobile/wallet-mobile/COMPUTER_USE_GUIDE.md`**. It covers build commands, app navigation
+map, all user flows, computer-use gotchas, and backend service requirements.
+
+Key points:
+- **Faucet first** — without Add Funds, all send operations fail
+- **Google/Apple Sign-In don't work on simulator** — use Skip or direct paylink claim
+- **`type` tool doesn't work** with iOS simulator text fields — use on-screen keyboard taps or
+  clipboard paste instead
+- **Dismiss keyboard** before navigating — stuck keyboards block the tab bar
+- **Multi-monitor** — Simulator may be on any display, use `switch_display` to find it
+- **Maestro preferred** over computer-use for automated UI testing (no focus stealing)
 
 ## Troubleshooting (mobile)
 

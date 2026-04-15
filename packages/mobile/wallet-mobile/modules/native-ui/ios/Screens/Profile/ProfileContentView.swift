@@ -73,7 +73,7 @@ struct ProfileContentView: View {
 
             // Tag display
             if !viewModel.tag.isEmpty {
-                Text("@\(viewModel.tag).zkmoney")
+                Text("@\(viewModel.tag).zk.money")
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundColor(.white)
             } else {

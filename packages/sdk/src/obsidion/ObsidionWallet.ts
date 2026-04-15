@@ -1,0 +1,387 @@
+import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
+import {
+  ContractService,
+  DEFAULT_CONTRACTS,
+  FPCPaymentType,
+  getFPCContractName,
+  ContractName,
+} from "@obsidion/contracts"
+import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
+import { createPXE as createPXELazy, PXE, PXECreationOptions } from "@aztec/pxe/client/lazy"
+import { ObsidionAccount } from "./alpha/account/ObsidionAccount.js"
+import {
+  ObsidionAccountContractManager,
+  AlphaContractManagerOptions,
+} from "./alpha/account/ObsidionAccountContractManager.js"
+import { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
+import { ExecutionPayload, mergeExecutionPayloads, TxSimulationResult } from "@aztec/stdlib/tx"
+import { AztecNode } from "@aztec/aztec.js/node"
+import { Fr } from "@aztec/aztec.js/fields"
+import { Aliased } from "@aztec/aztec.js/wallet"
+import { Account, SignerlessAccount } from "@aztec/aztec.js/account"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
+import { CompleteAddress } from "@aztec/aztec.js/addresses"
+import { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
+import { createTxFromPublicCalls, FEE_MULTIPLIER } from "../utils/index.js"
+import type { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
+import { GasSettings } from "@aztec/stdlib/gas"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import {
+  ObsidionFeeJuicePaymentMethod,
+  PrivateFeePaymentMethod,
+  PublicFeePaymentMethod,
+} from "../feePaymentMethod/index.js"
+import { Visibility } from "../utils/enums.js"
+import { ClientFeeService } from "../services/ClientFeeService.js"
+
+export type CreateObsidionAccountWalletOptions = {
+  timeout?: number
+  updateStatus?: (status: string) => void
+}
+
+export type GetObsidionAccountWalletOptions = {
+  completeAddress?: CompleteAddress
+  register?: boolean
+}
+
+export interface FeePaymentOptions {
+  visibility?: Visibility
+  fpcPaymentType?: FPCPaymentType
+  gasSettings?: GasSettings
+}
+
+/**
+ * ObsidionWallet for the alpha (non-modular) account system.
+ * No authenticator/recovery service registries -- auth is handled by AlphaAuthProvider.
+ */
+export class ObsidionWallet extends BaseWallet {
+  public accounts: Map<string, Account> = new Map()
+  public feeService: ClientFeeService | null = null
+
+  constructor(public pxe: PXE, public node: AztecNode) {
+    super(pxe, node)
+  }
+
+  /**
+   * Set the fee service that decides which fee payment method to use.
+   * When set, getDefaultSendOptions delegates to the FeeService
+   * (SponsorZk default, Quote fallback) before falling through to
+   * the default SPONSOR_FPC path.
+   */
+  setFeeService(service: ClientFeeService | null): void {
+    this.feeService = service
+  }
+
+  static async create(
+    node: AztecNode,
+    overridePXEConfig?: Partial<PXEConfig>,
+    options: PXECreationOptions = { loggers: {} },
+  ): Promise<ObsidionWallet> {
+    const pxeConfig = Object.assign(getPXEConfig(), {
+      proverEnabled: overridePXEConfig?.proverEnabled ?? false,
+      ...overridePXEConfig,
+    })
+    const l1Contracts = await node.getL1ContractAddresses()
+    const rollupAddress = l1Contracts.rollupAddress
+    pxeConfig.dataDirectory = `pxe-${rollupAddress}`
+
+    const pxe = await createPXELazy(node, pxeConfig, options)
+    return new ObsidionWallet(pxe, node)
+  }
+
+  static async createWithPXE(pxe: PXE, node: AztecNode): Promise<ObsidionWallet> {
+    return new ObsidionWallet(pxe, node)
+  }
+
+  protected addAccount(address: AztecAddress, account: Account): void {
+    this.accounts.set(address.toString(), account)
+  }
+
+  protected async getAccountArtifact(): Promise<ContractArtifact> {
+    return ContractService.getInstance().getArtifactForContract(this.getAccountContractName())
+  }
+
+  protected getAccountContractName(): ContractName {
+    return DEFAULT_CONTRACTS.obsidionAccountAlpha
+  }
+
+  protected async getContractManagerOptions(): Promise<AlphaContractManagerOptions> {
+    return {
+      artifact: await this.getAccountArtifact(),
+      contractName: this.getAccountContractName(),
+    }
+  }
+
+  protected createInitializationChecker() {
+    return async (address: AztecAddress) => {
+      const metadata = await this.getContractMetadata(address)
+      return metadata.isContractInitialized
+    }
+  }
+
+  async createObsidionAccount(
+    secretKey: Fr,
+    authProvider: AlphaAuthProvider,
+    options?: CreateObsidionAccountWalletOptions,
+  ) {
+    const { updateStatus } = options ?? {}
+    updateStatus?.(`Crafting account...`)
+
+    const accountContractManager = await ObsidionAccountContractManager.create(
+      secretKey,
+      await this.getContractManagerOptions(),
+      true,
+    )
+
+    const obsidionAccount = new ObsidionAccount(
+      await accountContractManager.getCompleteAddress(),
+      accountContractManager,
+      authProvider,
+      await this.node.getNodeInfo(),
+      this.createInitializationChecker(),
+    )
+
+    this.addAccount(accountContractManager.address, obsidionAccount)
+    return obsidionAccount
+  }
+
+  private getObsidionAccountPromise: Promise<ObsidionAccount> | null = null
+
+  public async getObsidionAccountWallet(
+    secretKey: Fr,
+    authProvider: AlphaAuthProvider,
+    options: GetObsidionAccountWalletOptions,
+  ): Promise<ObsidionAccount> {
+    if (this.getObsidionAccountPromise) {
+      return await this.getObsidionAccountPromise
+    }
+
+    this.getObsidionAccountPromise = (async () => {
+      try {
+        let accountContractManager: ObsidionAccountContractManager
+        let compAddress: CompleteAddress
+        const cmOptions = await this.getContractManagerOptions()
+
+        if (options.completeAddress) {
+          accountContractManager = await ObsidionAccountContractManager.createFromCompleteAddress(
+            secretKey,
+            options.completeAddress,
+            cmOptions,
+            options.register ?? false,
+          )
+          compAddress = options.completeAddress
+        } else {
+          accountContractManager = await ObsidionAccountContractManager.create(
+            secretKey,
+            cmOptions,
+            options.register ?? false,
+          )
+          compAddress = await accountContractManager.getCompleteAddress()
+        }
+
+        const obsidionAccount = new ObsidionAccount(
+          compAddress,
+          accountContractManager,
+          authProvider,
+          await this.node.getNodeInfo(),
+          this.createInitializationChecker(),
+        )
+
+        this.addAccount(accountContractManager.address, obsidionAccount)
+
+        await new Promise((resolve) => setTimeout(resolve, 500))
+
+        return obsidionAccount
+      } catch (error) {
+        this.getObsidionAccountPromise = null
+        throw error
+      }
+    })()
+
+    return await this.getObsidionAccountPromise
+  }
+
+  async getDefaultSendOptions(
+    from: AztecAddress,
+    options?: FeePaymentOptions,
+  ): Promise<SendInteractionOptions> {
+    const contractService = ContractService.getInstance()
+    const gas = options?.gasSettings || (await this.getGasSettings())
+
+    const paymentType = options?.fpcPaymentType ?? FPCPaymentType.SPONSOR_FPC
+
+    // Commented out for now as we wait for app attest working
+    // 1. Try FeeService (SponsorZk → Quote fallback)
+    if (this.feeService && paymentType === FPCPaymentType.SPONSOR_FPC) {
+      const fpcAddress = await contractService.getContractAddress(
+        getFPCContractName(FPCPaymentType.OBSIDION_FPC),
+      )
+      if (fpcAddress) {
+        try {
+          const paymentMethod = await this.feeService.getFeePaymentMethod(
+            from,
+            fpcAddress,
+            this,
+            gas,
+          )
+          return { from, fee: { paymentMethod } }
+        } catch (err) {
+          console.warn("[Wallet] FeeService failed, falling back to default:", err)
+        }
+      }
+    }
+
+    // 2. Default path: SPONSOR_FPC or token FPC (USDC/EURC)
+    const contractName = getFPCContractName(paymentType)
+    const fpcAddress = await contractService.getContractAddress(contractName)
+    console.log(
+      `[Wallet] FPC address for ${contractName}: ${fpcAddress?.toString().slice(0, 10)}...`,
+    )
+
+    if (!fpcAddress) {
+      throw new Error(`FPC address not found for payment type: ${paymentType}`)
+    }
+
+    let paymentMethod: FeePaymentMethod
+    console.log(`[Wallet] Using default path: paymentType=${paymentType}`)
+    if (paymentType === FPCPaymentType.SPONSOR_FPC) {
+      paymentMethod = new ObsidionFeeJuicePaymentMethod(fpcAddress, gas)
+    } else {
+      const visibility = options?.visibility ?? Visibility.PUBLIC
+      if (visibility === Visibility.PRIVATE) {
+        paymentMethod = new PrivateFeePaymentMethod(fpcAddress, from, this, gas)
+      } else {
+        paymentMethod = new PublicFeePaymentMethod(fpcAddress, from, this, gas)
+      }
+    }
+
+    return {
+      from,
+      fee: { paymentMethod },
+    }
+  }
+
+  // TODO: use this with the simulation results
+  protected async getGasSettings(): Promise<GasSettings> {
+    const minFees = await this.node.getCurrentMinFees()
+    const maxFeesPerGas = minFees.mul(FEE_MULTIPLIER)
+    const settings = GasSettings.default({ maxFeesPerGas })
+    return settings
+  }
+
+  public async getAccountFromAddress(address: AztecAddress): Promise<Account> {
+    let account: Account | undefined
+    if (address.equals(AztecAddress.ZERO)) {
+      account = new SignerlessAccount()
+    } else {
+      account = this.accounts.get(address?.toString() ?? "")
+    }
+    if (!account) {
+      throw new Error(`Account not found in wallet for address: ${address}`)
+    }
+    return account
+  }
+
+  public async getAccounts(): Promise<Aliased<AztecAddress>[]> {
+    return Array.from(this.accounts.values()).map((account) => ({
+      alias: account.getAddress().toString(),
+      item: account.getAddress(),
+    }))
+  }
+
+  async simulatePublicCalls(calls: FunctionCall[]): Promise<Fr[][]> {
+    if (calls.length === 0) {
+      return []
+    }
+
+    const nodeInfo = await this._getCachedNodeInfo()
+    const tx = await createTxFromPublicCalls(nodeInfo, calls)
+    const result = await this.node.simulatePublicCalls(tx, true)
+    const returnValues = result.publicReturnValues.map((x) => x.values ?? [])
+    return returnValues
+  }
+
+  async simulatePublicCall(call: FunctionCall): Promise<Fr | undefined>
+  async simulatePublicCall(call: FunctionCall, returnType: "fr"): Promise<Fr | undefined>
+  async simulatePublicCall(call: FunctionCall, returnType: "bool"): Promise<boolean>
+  async simulatePublicCall(call: FunctionCall, returnType: "address"): Promise<AztecAddress>
+  async simulatePublicCall(call: FunctionCall, returnType: "bigint"): Promise<bigint>
+  async simulatePublicCall(
+    call: FunctionCall,
+    returnType?: "fr" | "bool" | "address" | "bigint",
+  ): Promise<Fr | undefined | boolean | AztecAddress | bigint> {
+    const result = await this.simulatePublicCalls([call])
+    const value = result[0]?.[0]
+
+    switch (returnType) {
+      case "bool":
+        return value?.toBigInt() !== 0n
+      case "address":
+        if (!value) throw new Error("Failed to get address from public call")
+        return AztecAddress.fromField(value)
+      case "bigint":
+        return value?.toBigInt() ?? 0n
+      case "fr":
+      default:
+        return value
+    }
+  }
+
+  override async simulateTx(
+    executionPayload: ExecutionPayload,
+    opts: SimulateInteractionOptions,
+  ): Promise<TxSimulationResult> {
+    const feeOptions = opts.fee?.estimateGas
+      ? await this.completeFeeOptionsForEstimation(
+          opts.from,
+          executionPayload.feePayer,
+          opts.fee?.gasSettings,
+        )
+      : await this.completeFeeOptions(opts.from, executionPayload.feePayer, opts.fee?.gasSettings)
+
+    const feeExecutionPayload = await feeOptions.walletFeePaymentMethod?.getExecutionPayload()
+    const executionOptions: DefaultAccountEntrypointOptions = {
+      txNonce: Fr.random(),
+      cancellable: this.cancellableTransactions,
+      feePaymentMethodOptions: feeOptions.accountFeePaymentMethodOptions,
+    }
+
+    const finalPayload = feeExecutionPayload
+      ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
+      : executionPayload
+
+    const realAccount = await this.getAccountFromAddress(opts.from)
+    const txRequest = await realAccount.createTxExecutionRequest(
+      finalPayload,
+      feeOptions.gasSettings,
+      await this.getChainInfo(),
+      executionOptions,
+    )
+
+    return this.pxe.simulateTx(txRequest, {
+      simulatePublic: true,
+      skipTxValidation: true,
+      skipFeeEnforcement: true,
+      scopes: this.scopesFrom(opts.from),
+    })
+  }
+
+  private static readonly NODE_INFO_CACHE_TTL_MS = 30_000
+  private _nodeInfoPromise: Promise<{ info: any; blockHeader: any }> | null = null
+  private _nodeInfoCacheExpiry = 0
+
+  private async _getCachedNodeInfo(): Promise<{ info: any; blockHeader: any }> {
+    const now = Date.now()
+    if (this._nodeInfoPromise && now < this._nodeInfoCacheExpiry) {
+      return this._nodeInfoPromise
+    }
+    this._nodeInfoPromise = (async () => {
+      const info = await this.node.getNodeInfo()
+      const blockHeader = (await this.node.getBlockHeader())!
+      return { info, blockHeader }
+    })()
+    this._nodeInfoCacheExpiry = now + ObsidionWallet.NODE_INFO_CACHE_TTL_MS
+    return this._nodeInfoPromise
+  }
+}

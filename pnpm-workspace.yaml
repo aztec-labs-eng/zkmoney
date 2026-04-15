@@ -1,13 +1,16 @@
 packages:
   - packages/pxe
-  - packages/aztec-contracts
+  - packages/contracts
+  - packages/sdk
   - packages/front-core
   - packages/backend
-  - packages/backend/fees
+  - packages/backend/address-registry
   - packages/backend/bridge-relayer
+  - packages/backend/email-registry
   - packages/backend/ens-gateway
-  - packages/backend/claim-test-server
-  # - packages/wallet-web  # archived
+  - packages/backend/fees
+  - packages/backend/paylinkStorage
+  - packages/backend/sender-discovery
   - packages/paylink-web
   - packages/l1-bridge
   # Mobile packages are managed by nested monorepo at packages/mobile/

@@ -15,6 +15,11 @@ import { Router, type Request, type Response } from "express"
 
 import type { IUserStore } from "../stores/IUserStore.js"
 import type { StealthAddressService } from "../services/StealthAddressService.js"
+import { validateRequest } from "../middleware/validation.js"
+import {
+  depositAddressParamsSchema,
+  type DepositAddressParams,
+} from "../validation/depositAddressSchema.js"
 
 export function createDepositAddressRouter(
   userStore: IUserStore,
@@ -23,26 +28,22 @@ export function createDepositAddressRouter(
 ): Router {
   const router = Router()
 
-  router.get("/:tag", async (req: Request, res: Response) => {
+  router.get("/:tag", validateRequest(depositAddressParamsSchema, "params"), async (req: Request<DepositAddressParams>, res: Response) => {
     try {
-      const tag =
-        typeof req.params.tag === "string" ? req.params.tag : req.params.tag?.[0]
-      if (!tag) {
-        res.status(400).json({ error: "Missing tag" })
-        return
-      }
+      const { tag } = req.params
 
-      console.log(`[deposit-address] Looking up tag: "${tag}"`)
+      console.log(`[deposit-address] Looking up tag: "${tag}" with rollupId: "${rollupId}"`)
       const resolution = await userStore.resolveTag(tag, rollupId)
       console.log(
-        `[deposit-address] User found:`,
+        `[deposit-address] resolveTag result:`,
         resolution
           ? {
               l2Address: resolution.l2Address,
               hasSpendingKey: !!resolution.spendingPublicKey,
               hasViewingKey: !!resolution.viewingKeyNodeXpriv,
+              hasRefundKey: !!resolution.refundBasePublicKey,
             }
-          : "NOT FOUND",
+          : "NOT FOUND (null)",
       )
 
       if (
@@ -57,9 +58,9 @@ export function createDepositAddressRouter(
         return
       }
 
-      const stealth = stealthService.generate(
+      const stealth = await stealthService.generate(
         resolution.spendingPublicKey as `0x${string}`,
-        resolution.l2Address as `0x${string}`,
+        resolution.l2Address,
         tag,
         resolution.viewingKeyNodeXpriv,
         resolution.refundBasePublicKey as `0x${string}`,

@@ -1,7 +1,7 @@
 import express from "express"
 import cors from "cors"
 import { readFileSync } from "fs"
-import { ContractInfoByVersion } from "../src/deploy.types.js"
+import type { ContractInfoByVersion } from "../src/deploy.types.js"
 
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./serve.ts
 // rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./address-registry/ ubuntu@18.143.122.241:/home/ubuntu/address-registry/
@@ -23,8 +23,7 @@ function serve() {
     res.json(deployedContracts)
   })
 
-  // Start listening on port 8081
-  const PORT = 8081
+  const PORT = process.env.PORT ? parseInt(process.env.PORT) : 8081
   app.listen(PORT, () => {
     console.log(`Server running at http://localhost:${PORT}`)
   })

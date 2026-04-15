@@ -1,12 +1,12 @@
 import express, { Request, Response, Router } from "express"
 import { logger } from "@obsidion/sdk"
-import type { AppAttestService } from "../appAttest/appAttestService.js"
+import type { AppAttestFPCService } from "../appAttest/appAttestService.js"
 import type { ApproveRequest } from "../appAttest/types.js"
 
 /**
  * Create App Attest routes for transaction approval.
  */
-export function createAppAttestRouter(service: AppAttestService): Router {
+export function createAppAttestRouter(service: AppAttestFPCService): Router {
   const router: Router = express.Router()
 
   /**
@@ -26,7 +26,6 @@ export function createAppAttestRouter(service: AppAttestService): Router {
       const result = await service.approveTransaction(
         request.userIdHash,
         request.tpkMHash,
-        request.p256Signature,
         request.date,
       )
 
@@ -35,12 +34,8 @@ export function createAppAttestRouter(service: AppAttestService): Router {
       logger.error("Error during transaction approval:", error)
 
       const statusCode =
-        error.message === "User not enrolled"
-          ? 404
-          : error.message === "Daily transaction limit exceeded"
+        error.message === "Daily transaction limit exceeded"
           ? 429
-          : error.message === "Invalid P256 signature"
-          ? 401
           : 500
 
       return res.status(statusCode).json({

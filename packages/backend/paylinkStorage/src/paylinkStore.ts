@@ -10,8 +10,9 @@ interface PaylinkData {
 
 class PaylinkStore {
   private static paylinks: Map<string, PaylinkData> = new Map()
-  private static dataDir = path.join(process.cwd(), "data")
-  private static dataFile = path.join(this.dataDir, "paylinks.json")
+  private static network = process.env.NETWORK || "sandbox"
+  private static dataDir = path.join(process.cwd(), "data", PaylinkStore.network)
+  private static dataFile = path.join(PaylinkStore.dataDir, "paylinks.json")
   private static initialized = false
 
   private static saveToDisk() {

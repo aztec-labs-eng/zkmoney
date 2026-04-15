@@ -7,6 +7,7 @@ import {
   IdentityStorage,
   LastJwkIdUpdateStorage,
   NetworkStorage,
+  NetworkStorageConfig,
   TokenStorage,
   UserPreferencesStorage,
   SelectedAssetStorage,
@@ -17,16 +18,16 @@ import {
   TokenPriceStorage,
 } from "src/backend"
 
-export const useStorage = (env: string, _storageAdapter: IStorageAdapter) => {
+export const useStorage = (networkConfig: NetworkStorageConfig, _storageAdapter: IStorageAdapter) => {
   const [storageAdapter, setStorageAdapter] = useState<IStorageAdapter | null>(null)
   useEffect(() => {
     const initStorage = async () => {
       console.log("initStorage...")
-      console.log("env", env)
-      if (storageAdapter || !env) return
+      console.log("env", networkConfig.env)
+      if (storageAdapter || !networkConfig.env) return
 
       UIConfigStorage.get(_storageAdapter)
-      NetworkStorage.get(_storageAdapter, env)
+      NetworkStorage.get(_storageAdapter, networkConfig)
       AccountStorage.get(_storageAdapter)
       BalanceStorage.get(_storageAdapter)
       EmailStorage.get(_storageAdapter)

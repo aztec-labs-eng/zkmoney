@@ -54,6 +54,30 @@ export class PgUserStore implements IUserStore {
   }
 
   async resolveTag(tag: string, rollupId: string): Promise<TagResolution | undefined> {
+    console.log(`[PgUserStore.resolveTag] tag="${tag}" rollupId="${rollupId}"`)
+
+    // Debug: check if the tag exists at all (ignoring rollupId)
+    const debugName = await this.pool.query(
+      `SELECT nb.name, nb.user_id, nb.is_active FROM name_bindings nb WHERE nb.name = $1`,
+      [tag],
+    )
+    console.log(`[PgUserStore.resolveTag] name_bindings for "${tag}":`, debugName.rows)
+
+    if (debugName.rows.length > 0) {
+      const userId = debugName.rows[0].user_id
+      const debugL2 = await this.pool.query(
+        `SELECT lb.l2_address, lb.rollup_id, lb.is_active FROM l2_bindings lb WHERE lb.user_id = $1`,
+        [userId],
+      )
+      console.log(`[PgUserStore.resolveTag] l2_bindings for user ${userId}:`, debugL2.rows)
+
+      const debugUser = await this.pool.query(
+        `SELECT u.id, u.tagging_public_key IS NOT NULL as has_tagging, u.spending_public_key IS NOT NULL as has_spending, u.viewing_key_node_xpriv IS NOT NULL as has_viewing, u.refund_base_public_key IS NOT NULL as has_refund FROM users u WHERE u.id = $1`,
+        [userId],
+      )
+      console.log(`[PgUserStore.resolveTag] user keys:`, debugUser.rows)
+    }
+
     const result = await this.pool.query(
       `SELECT
          lb.l2_address,
@@ -69,6 +93,7 @@ export class PgUserStore implements IUserStore {
       [tag, rollupId],
     )
 
+    console.log(`[PgUserStore.resolveTag] final query returned ${result.rows.length} rows`)
     if (result.rows.length === 0) return undefined
 
     const row = result.rows[0]

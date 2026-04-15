@@ -34,7 +34,6 @@ import {
 
 import type { Abi, WitnessMap } from '@aztec/noir-types';
 import type { NoirCompiledCircuitWithName } from '@aztec/stdlib/noir';
-import type { CircuitSimulationStats } from '@aztec/stdlib/stats';
 
 // Import internalized conversion functions (async, optimized for RN)
 import {
@@ -242,18 +241,9 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     const abiEncodeMs = t1 - t0;
     const execMs = (outputWitness as any).duration ?? t2 - t1;
     const abiDecodeMs = t3 - t2;
-    this.log.info(
+    this.log.debug(
       `[Perf][Kernel][simulate] ${circuitType}: encode=${abiEncodeMs.toFixed(1)}ms exec=${execMs.toFixed(1)}ms decode=${abiDecodeMs.toFixed(1)}ms`,
     );
-
-    console.log(`Simulated ${circuitType}`, {
-      eventName: 'circuit-simulation',
-      circuitName: mapProtocolArtifactNameToCircuitName(circuitType),
-      duration: outputWitness.duration,
-      inputSize: inputs.toBuffer().length,
-      outputSize: output.toBuffer().length,
-    } satisfies CircuitSimulationStats);
-
     return await this.makeEmptyKernelSimulateOutput<O>(output, circuitType);
   }
 

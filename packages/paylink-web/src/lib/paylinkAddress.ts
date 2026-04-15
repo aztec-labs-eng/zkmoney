@@ -18,8 +18,8 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 // Vite handles JSON imports and will bundle these.
 // Import artifact JSONs directly.
 // Vite handles JSON imports and will bundle these.
-import l1SendToEmailArtifactJson from "../../../aztec-contracts/src/artifacts/target/l1_send_to_email/l1_send_to_email-L1SendToEmail.json"
-import l1TwitterTLSArtifactJson from "../../../aztec-contracts/src/artifacts/target/l1_twitter_tls/l1_twitter_tls-L1TwitterTLS.json"
+import l1SendToEmailArtifactJson from "../../../sdk/src/artifacts/target/l1_send_to_email/l1_send_to_email-L1SendToEmail.json"
+import l1TwitterTLSArtifactJson from "../../../sdk/src/artifacts/target/l1_twitter_tls/l1_twitter_tls-L1TwitterTLS.json"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { Buffer } from "buffer"

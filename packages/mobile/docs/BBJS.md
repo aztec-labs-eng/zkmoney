@@ -292,12 +292,32 @@ Bump the version field if tracking Aztec versions there.
 pnpm build:native   # builds ios_sim + ios + creates XCFramework
 ```
 
-### 8. Verify
+### 8. Run bb-rn-tester parity tests
+
+> **MANDATORY** — do not consider a version bump complete without passing parity tests.
+
+Re-generate fixtures from the new upstream bb.js and run the test app:
+
+```bash
+cd packages/mobile/bb-rn-tester/scripts
+npm install                    # picks up new @aztec/bb.js version
+npm run generate               # re-generate WASM reference fixtures
+
+cd ..
+npx expo run:ios --device      # rebuild app with new native modules
+# Tap "Run Tests" — all tests must pass
+```
+
+This catches serialization regressions, API changes, and native implementation bugs that would
+otherwise only surface at runtime during proving or transaction flows.
+
+### 9. Verify
 
 - `cargo check` passes for both targets
 - XCFramework created successfully
 - iOS app builds and runs with new version
 - Contract artifact deserialization works (test with an actual circuit execution)
+- **bb-rn-tester parity tests pass** (step 8)
 
 ### Version Map (current)
 

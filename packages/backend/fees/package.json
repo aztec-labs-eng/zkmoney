@@ -10,6 +10,7 @@
   "scripts": {
     "start": "tsx app.ts",
     "dev": "tsx --watch app.ts",
+    "typecheck": "tsc --noEmit",
     "test": "rm -rf pxe-* && vitest run",
     "test:watch": "vitest",
     "deploy:fpc": "tsx scripts/deployFPC.ts",

@@ -1636,6 +1636,10 @@ pub extern "C" fn bb_ecc_bn254_g1_is_on_curve(point_ptr: *const c_uchar, point_l
 }
 
 // ========== BN254 G2 ECC ==========
+// NOTE: G2 mul requires a fix in barretenberg-rs generated_types.rs:
+// Bn254G2Point.x/y ([Vec<u8>; 2]) must use serde_array2_bytes to serialize
+// as msgpack bin32 blobs. Without this, bytes serialize as integer arrays
+// and the C++ bbapi crashes on deserialization.
 
 #[no_mangle]
 pub extern "C" fn bb_ecc_bn254_g2_mul(

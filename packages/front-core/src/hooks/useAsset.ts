@@ -8,7 +8,14 @@ import {
   SelectedAssetStorage,
   TokenPriceStorage,
 } from "src/backend"
-import { TokenService, TokenBridgeService, Token, ContractService, ContractName } from "@obsidion/sdk"
+import {
+  TokenService,
+  TokenBridgeService,
+  SenderDiscoveryService,
+  Token,
+  ContractService,
+  ContractName,
+} from "@obsidion/sdk"
 import { Asset } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
@@ -25,11 +32,15 @@ let bypassLoadingCheckCounter = 0
 
 export type UseAssetOptions = {
   initialTokensToLoad?: string[]
+  /** Bridge-relayer URL for fetching the relayer's L2 sender address */
+  relayerUrl?: string
+  /** Sender discovery service URL for polling incoming transfer announcements */
+  senderDiscoveryUrl?: string
 }
 
 export const useAsset = (options?: UseAssetOptions) => {
   const { obsidionWallet } = useAztecContext()
-  const { obsidionAccount } = useAccountContext()
+  const { obsidionAccount, getSecretKey } = useAccountContext()
 
   const [tokenService, setTokenService] = useState<TokenService | null>(null)
   const [bridgeService, setBridgeService] = useState<TokenBridgeService | null>(null)
@@ -67,6 +78,7 @@ export const useAsset = (options?: UseAssetOptions) => {
           obsidionWallet,
           obsidionAccount,
           newTokenService,
+          options?.relayerUrl,
         )
         setBridgeService(newBridgeService)
 
@@ -100,6 +112,33 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     initializeTokenService()
   }, [obsidionWallet, tokenService, obsidionAccount])
+
+  // Sender discovery polling — register new senders with PXE so their notes are discoverable
+  useEffect(() => {
+    if (!obsidionWallet || !obsidionAccount || !options?.senderDiscoveryUrl) return
+
+    let senderDiscovery: SenderDiscoveryService | null = null
+    let cancelled = false
+
+    const start = async () => {
+      const secretKey = await getSecretKey()
+      if (cancelled) return
+
+      senderDiscovery = new SenderDiscoveryService(
+        obsidionWallet.pxe,
+        obsidionAccount.getAddress().toString(),
+        options!.senderDiscoveryUrl!,
+        secretKey,
+      )
+      senderDiscovery.startPolling()
+    }
+    start()
+
+    return () => {
+      cancelled = true
+      senderDiscovery?.stopPolling()
+    }
+  }, [obsidionWallet, obsidionAccount, options?.senderDiscoveryUrl])
 
   // Keep track of all tokens
   useEffect(() => {
@@ -175,14 +214,9 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     // if testnet, push faucet assets to tokens (avoiding duplicates)
     if (await NetworkStorage.get().isProd()) {
-      console.log("[loadAssets] isProd=true, calling addFaucetAssetsOnTestnet...")
       tokensToLoad = await addFaucetAssetsOnTestnet(
         tokensToLoad,
         tokensToUpdateBalance !== undefined && tokensToUpdateBalance.length > 0,
-      )
-      console.log(
-        "[loadAssets] tokensToLoad after faucet expansion:",
-        tokensToLoad.map((t) => t.symbol),
       )
     }
 
@@ -192,14 +226,6 @@ export const useAsset = (options?: UseAssetOptions) => {
       return
     }
 
-    console.log(
-      "[loadAssets] fetching balances for:",
-      tokensToLoad.map((t) => t.symbol),
-      "skipLocal:",
-      skipLocal,
-      "onlyLocal:",
-      onlyLocal,
-    )
     if (skipLocal && !onlyLocal) {
       await getAssets(tokensToLoad, false, accountCompAddress, _tokenService)
     } else if (!skipLocal && onlyLocal) {
@@ -208,7 +234,6 @@ export const useAsset = (options?: UseAssetOptions) => {
       getAssets(tokensToLoad, !skipLocal, accountCompAddress, _tokenService)
       await getAssets(tokensToLoad, false, accountCompAddress, _tokenService)
     }
-    console.log("[loadAssets] getAssets completed")
 
     // if there is another call overriding current call, return w/o setting assetsLoading to false
     if (currentBypassLoadingCheckCounter < bypassLoadingCheckCounter) return
@@ -326,7 +351,7 @@ export const useAsset = (options?: UseAssetOptions) => {
 
     // search for token in balances
     const tokenBalance = balances[token.address]
-
+    console.log("tokenBalance: ", tokenBalance)
     // search for token in assets
     const existingAsset = assets?.find((asset) => asset.address === token.address)
 
@@ -337,6 +362,8 @@ export const useAsset = (options?: UseAssetOptions) => {
     const rawBalance =
       isBalanceFetched && tokenBalance !== undefined ? Number(tokenBalance) : defaultBalance
     const balance = decimals > 0 ? rawBalance / 10 ** decimals : rawBalance
+
+    console.log("balance: ", balance)
 
     return {
       ...constAssetParams,

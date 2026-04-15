@@ -13,7 +13,7 @@ import {
 } from "@obsidion/sdk"
 import { FPCDeployer, RegisteredFPC } from "./FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "./FeeJuiceBridgeHandler.js"
-import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
+import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 
 export const SANDBOX_URL = "http://localhost:8080"
 
@@ -74,13 +74,11 @@ export class FPCManager {
     adminSecretKey?: Fr
     adminSalt?: Fr
     adminSigningKey?: Fq
+    sponsoredFpcAddress?: string
   }): Promise<FPCManager> {
-    const SECRET_KEY =
-      options?.adminSecretKey?.toString() || process.env.OBSIDION_DEPLOYER_SECRET_KEY
+    const SECRET_KEY = options?.adminSecretKey?.toString() || process.env.ADMIN_SECRET_KEY
     if (!SECRET_KEY) {
-      throw new Error(
-        "adminSecretKey or OBSIDION_DEPLOYER_SECRET_KEY environment variable is required",
-      )
+      throw new Error("adminSecretKey or ADMIN_SECRET_KEY environment variable is required")
     }
 
     logger.info("Initializing FPCManager with Schnorr admin account...")
@@ -112,11 +110,16 @@ export class FPCManager {
 
     // 4. Register Aztec's sponsored FPC for fee payment (needed for admin account deployment)
     logger.info("Registering Aztec's sponsored FPC for bootstrapping...")
-    const sponsoredPaymentMethod = await fpcService.registerAndGetExistingSponsoredFPC()
-    // Get the FPC instance address directly since SponsoredFeePaymentMethod doesn't expose it
-    const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
-    const sponsoredFPCInstance = await getSponsoredFPCInstance()
-    wallet.setOwnSponsorFPCAddress(sponsoredFPCInstance.address)
+    const sponsoredPaymentMethod = await fpcService.registerAndGetExistingSponsoredFPC(
+      options?.sponsoredFpcAddress,
+    )
+    if (options?.sponsoredFpcAddress) {
+      wallet.setOwnSponsorFPCAddress(AztecAddress.fromString(options.sponsoredFpcAddress))
+    } else {
+      const { getSponsoredFPCInstance } = await import("@obsidion/sdk")
+      const sponsoredFPCInstance = await getSponsoredFPCInstance()
+      wallet.setOwnSponsorFPCAddress(sponsoredFPCInstance.address)
+    }
     logger.info("Aztec's sponsored FPC registered")
 
     // 5. Create Schnorr admin account
@@ -317,7 +320,7 @@ export class FPCManager {
   }
 
   /**
-   * Deploy a QuoteFPC contract and fund it with fee juice.
+   * Deploy a ObsidionFPC contract and fund it with fee juice.
    *
    * @param operatorAddress - The operator who receives token payments
    * @param operatorPubkeyX - Operator's Grumpkin public key x coordinate
@@ -349,7 +352,7 @@ export class FPCManager {
     const isSandbox = network === "sandbox"
     const adminAddress = this.adminAccount.getAddress()
 
-    logger.info("Deploying QuoteFPC with funding...")
+    logger.info("Deploying ObsidionFPC with funding...")
 
     const deployOptions: SendInteractionOptions = { from: adminAddress }
     if (existingSponsoredPaymentMethod) {
@@ -364,13 +367,13 @@ export class FPCManager {
       adminAddress,
       deployOptions,
     )
-    logger.info(`FPCMultiAsset deployed at: ${fpc.address.toString()}`)
+    logger.info(`ObsidionFPC deployed at: ${fpc.address.toString()}`)
 
     const currentBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
     if (currentBalance >= minBalanceThreshold) {
-      logger.info(`FPCMultiAsset already has sufficient balance (${currentBalance})`)
+      logger.info(`ObsidionFPC already has sufficient balance (${currentBalance})`)
     } else {
-      logger.info(`Bridging ${feeJuiceAmount} fee juice to FPCMultiAsset...`)
+      logger.info(`Bridging ${feeJuiceAmount} fee juice to ObsidionFPC...`)
       const bridgeResult = await this.bridgingService.bridge(
         feeJuiceAmount,
         fpc.address,
@@ -389,7 +392,7 @@ export class FPCManager {
     }
 
     const fpcBalance = await this.bridgingService.getL2Balance(fpc.address, adminAddress)
-    logger.info(`FPCMultiAsset balance: ${fpcBalance}`)
+    logger.info(`ObsidionFPC balance: ${fpcBalance}`)
 
     return fpc
   }

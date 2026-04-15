@@ -61,7 +61,7 @@ describe("approvalSigner", () => {
     // Load the Noir test fixture to cross-validate
     const noirFixturePath = join(
       __dirname,
-      "../../../../aztec-contracts/test/app-attest/debug-app-attest-valid.json",
+      "../../../../sdk/test/app-attest/debug-app-attest-valid.json",
     )
     let noirFixture: any
     try {

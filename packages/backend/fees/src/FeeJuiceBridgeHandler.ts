@@ -15,9 +15,9 @@ import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { sendEmptyTxs } from "../../../aztec-contracts/src/utils/helper.js"
-import { ObsidionWalletBackend } from "../../src/ObsidionWalletBackend.js"
-import { ObsidionWallet } from "../../../aztec-contracts/src/obsidion/ObsidionWallet.js"
+import { sendEmptyTxs } from "../../../sdk/src/utils/helper.js"
+import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import { ObsidionWallet } from "../../../sdk/src/obsidion/ObsidionWallet.js"
 
 /**
  * Result of bridging fee juice from L1 to L2
@@ -254,7 +254,6 @@ export class FeeJuiceBridgeHandler {
 
     await waitForL1ToL2MessageReady(this.wallet.node, Fr.fromHexString(result.messageHash), {
       timeoutSeconds,
-      forPublicConsumption: true,
     })
 
     // Also wait for the message to be synced by the archiver

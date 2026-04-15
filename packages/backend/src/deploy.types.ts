@@ -2,9 +2,10 @@
  * Type definitions for the unified deployment script
  */
 
-import { DEFAULT_CONTRACTS, ContractName } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS } from "@obsidion/sdk"
+import type { ContractName } from "@obsidion/sdk"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
-import { ExtendedViemWalletClient } from "@aztec/ethereum/types"
+import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 
 /**
  * Deployable contract names - uses DEFAULT_CONTRACTS constant values to avoid typos
@@ -17,11 +18,6 @@ export type DeployableContract =
  * Network types supported by the deployment script
  */
 export type NetworkType = "sandbox" | "testnet" | "mainnet"
-
-/**
- * Artifact handling modes
- */
-export type ArtifactMode = "skip" | "upload" | "uploadOnly"
 
 /**
  * Options for the unified deployment script
@@ -76,6 +72,8 @@ export interface DeployOptions {
   excludes?: DeployableContract[]
   /** Force redeploy even if contract already exists (default: false) */
   forceRedeploy?: boolean
+  /** Deploy L1 bridge contracts (default: false, uses existing from registry) */
+  deployL1?: boolean
 
   // ─────────────────────────────────────────────────────────────
   // L1 Bridge configuration
@@ -100,17 +98,8 @@ export interface DeployOptions {
   sponsoredFpcAddress?: string
   /** Deploy local test tokens (default: false) */
   deployLocalTokens?: boolean
-
-  // ─────────────────────────────────────────────────────────────
-  // Artifact handling
-  // ─────────────────────────────────────────────────────────────
-  /**
-   * Artifact handling mode:
-   * - "skip": Don't upload artifacts (default)
-   * - "upload": Upload artifacts, then deploy contracts
-   * - "uploadOnly": Upload artifacts only, skip deployment
-   */
-  artifactMode?: ArtifactMode
+  /** Deploy specific tokens (e.g., ["USDC", "DAI"]) — overrides deployLocalTokens */
+  deployTokens?: string[]
 
   // ─────────────────────────────────────────────────────────────
   // ObsidionFPC configuration
@@ -118,8 +107,6 @@ export interface DeployOptions {
   /** Operator private key (32-byte hex string) for ObsidionFPC Grumpkin Schnorr keypair.
    *  Also reads from OBSIDION_FPC_OPERATOR_KEY env var if not provided. */
   operatorPrivateKey?: string
-  /** Certificate chain verification key hash for ObsidionFPC (default: Fr.ZERO for backend sponsor flow) */
-  certChainVkeyHash?: Fr
 
   // ─────────────────────────────────────────────────────────────
   // Environment-specific
@@ -132,10 +119,27 @@ export interface DeployOptions {
   timeout?: number
 
   // ─────────────────────────────────────────────────────────────
+  // Sandbox L1 deployment
+  // ─────────────────────────────────────────────────────────────
+  /** L1 address to receive minted test USDC + ETH for gas on sandbox.
+   *  Can be an Anvil test account or an external wallet (e.g., Rabby). */
+  depositorAddress?: string
+
+  // ─────────────────────────────────────────────────────────────
   // Registry configuration
   // ─────────────────────────────────────────────────────────────
   /** Path to deployed-contracts.json registry file */
   registryPath?: string
+
+  // ─────────────────────────────────────────────────────────────
+  // Paylink recompilation (offline, no on-chain txs)
+  // ─────────────────────────────────────────────────────────────
+  /**
+   * Recompile paylink contracts with addresses from the registry for the target network,
+   * then update class IDs in TS source files. No wallet, PXE, or on-chain transactions needed.
+   * Useful when switching networks where artifacts become stale due to hardcoded addresses.
+   */
+  recompilePaylinks?: boolean
 }
 
 /**

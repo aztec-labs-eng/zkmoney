@@ -1,10 +1,24 @@
-export const AZTEC_NODE_URL = process.env.NODE_URL ?? "https://rpc.testnet.aztec-labs.com" //"http://localhost:8080"
-//TODO: Make these env variables
+import type { NetworkType } from "@obsidion/sdk"
+
+// Network toggle: "sandbox" or "testnet" (default: sandbox)
+export const NETWORK = (process.env.NETWORK ?? "sandbox") as NetworkType
+
+// Node URL
+export const AZTEC_NODE_URL =
+  process.env.AZTEC_NODE_URL ??
+  (NETWORK === "testnet" ? "https://rpc.testnet.aztec-labs.com" : "http://localhost:8080")
+
+
+// Backend URL (self-reference for paylink emails, etc.)
+export const BACKEND_URL =
+  process.env.BACKEND_URL ??
+  (NETWORK === "testnet" ? "https://registry.obsidion.xyz/email" : "http://localhost:5010/email")
+
+// Contract class IDs (for validation)
 export const EXPECTED_ESCROW_CLASS_ID =
-  "0x16aea78e152bd6c9be6f6238e3afd32c1131c6be56fc6cbef58f4b30057f902e"
+  "0x0c3cff1bfbb69eb6eeaa01aa41176a78d0f6f18eb963391aae486538865e643b"
 export const EXPECTED_TOKEN_CLASS_ID =
   "0x0c718fe64a1ca57913f24656794e2fd3f9c0c70c513cb7dc861f64c52ced2b67"
-//TODO: make this dynamic so we do not have to update everytime
 
 // Security Configuration
 export const RATE_LIMIT_WINDOW = 15 * 60 * 1000 // 15 minutes

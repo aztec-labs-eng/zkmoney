@@ -1,0 +1,22 @@
+createResolveL2Router GET /:tag
+├── given tag param is invalid
+│   ├── when tag is too short
+│   │   └── it should respond 400 with validation failed error
+│   ├── when tag contains special characters
+│   │   └── it should respond 400 with validation failed error
+│   └── when tag starts with a hyphen
+│       └── it should respond 400 with validation failed error
+├── given tag is valid but rollup query param is missing
+│   └── it should respond 400 with missing rollup error
+├── given tag normalizes uppercase and passes validation
+│   └── it should normalize to lowercase before lookup
+├── given tag is not found
+│   └── it should respond 404 with tag not found
+├── given tag is retired
+│   └── it should respond 410 with tag retired and successor
+├── given tag is active but no address on rollup
+│   └── it should respond 404 with no address on rollup
+├── given tag is active and has address on rollup
+│   └── it should respond 200 with l2Address and rollupId
+└── given an unexpected error is thrown
+    └── it should respond 500 with the error message

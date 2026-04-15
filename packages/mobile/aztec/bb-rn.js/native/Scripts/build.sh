@@ -60,7 +60,7 @@ esac
 
 # Resolve BARRETENBERG_VERSION: env override > Nargo.toml tag > error
 if [ -z "$BARRETENBERG_VERSION" ]; then
-  NARGO_TOML="$(cd "$(dirname "$0")/../../../../.." && pwd)/aztec-contracts/contracts/account/Nargo.toml"
+  NARGO_TOML="$(cd "$(dirname "$0")/../../../../.." && pwd)/sdk/contracts/account/Nargo.toml"
   if [ -f "$NARGO_TOML" ]; then
     BARRETENBERG_VERSION=$(grep 'tag = ' "$NARGO_TOML" | head -1 | sed 's/.*tag = "v\{0,1\}\([^"]*\)".*/\1/')
   fi

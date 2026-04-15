@@ -75,36 +75,14 @@ export class AccountStorage {
   }
 
   public async updateAccount(completeAddress: string, accountState: AccountState) {
-    console.log("[AccountStorage] Updating account:", completeAddress.slice(0, 10) + "...")
     const accounts = await this.getAccounts()
     const accountIndex = accounts.findIndex(
       (account) => account.completeAddress === completeAddress,
     )
     assert(accountIndex !== -1, "Account not found")
 
-    const previousTxCount = accounts[accountIndex].transactions.length
-    const newTxCount = accountState.transactions.length
-
-    // Log active transactions (those with queueId)
-    const activeTxs = accountState.transactions.filter((tx) => tx.queueId)
-    if (activeTxs.length > 0) {
-      console.log(
-        `[AccountStorage] Active transactions: ${activeTxs.length}`,
-        activeTxs.map((tx) => ({ id: tx.queueId, status: tx.status, detailed: tx.detailedStatus })),
-      )
-    }
-
     accounts[accountIndex] = accountState
     await this.saveAccounts(new Map(accounts.map((account, index) => [index, account])))
-
-    // Log transaction information specifically
-    console.log(
-      `[AccountStorage] Account updated successfully${
-        previousTxCount !== newTxCount
-          ? `, transaction count changed: ${previousTxCount} -> ${newTxCount}`
-          : ""
-      }`,
-    )
 
     // Broadcast an event that the account was updated
     // This can help components react to changes

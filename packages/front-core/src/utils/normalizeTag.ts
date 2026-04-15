@@ -1,12 +1,13 @@
 /**
  * Normalizes a tag input to bare lowercase form.
- * Strips "@" prefix, ".zkmoney" suffix, lowercases, trims.
- * "Mary" -> "mary", "@mary.zkmoney" -> "mary", "@MARY" -> "mary"
+ * Strips "@" prefix, ".zk.money" / ".zkmoney" suffix, lowercases, trims.
+ * "Mary" -> "mary", "@mary.zk.money" -> "mary", "@mary.zkmoney" -> "mary"
  */
 export function normalizeTag(input: string): string {
   let tag = input.trim().toLowerCase()
   if (tag.startsWith("@")) tag = tag.slice(1)
-  if (tag.endsWith(".zkmoney")) tag = tag.slice(0, -8)
+  if (tag.endsWith(".zk.money")) tag = tag.slice(0, -9)
+  else if (tag.endsWith(".zkmoney")) tag = tag.slice(0, -8)
   return tag
 }
 

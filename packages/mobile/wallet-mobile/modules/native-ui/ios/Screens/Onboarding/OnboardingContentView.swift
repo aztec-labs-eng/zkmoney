@@ -11,6 +11,8 @@ struct OnboardingContentView: View {
     var onTagInputChanged: ((String) -> Void)?
     var onMaybeLater: (() -> Void)?
 
+    @FocusState private var isTagFieldFocused: Bool
+
     private let purpleCyanGradient = LinearGradient(
         colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
         startPoint: .leading,
@@ -23,38 +25,21 @@ struct OnboardingContentView: View {
         endPoint: .bottomTrailing
     )
 
+    /// Maps steps to visual groups so page1/page2/page3 don't trigger animation between each other.
+    private var visualStep: String {
+        switch viewModel.step {
+        case "page1", "page2", "page3": return "introPage"
+        default: return viewModel.step
+        }
+    }
+
     var body: some View {
         ZStack {
             switch viewModel.step {
             case "splash":
                 splashView
-            case "page1":
-                onboardingPage(
-                    imageName: "onboarding-shield",
-                    title: "The first private\nspending account",
-                    description: "Balances and transactions visible only to you — not the blockchain, not strangers, not anyone.",
-                    buttonText: "Next",
-                    showArrow: true,
-                    currentPage: 0
-                )
-            case "page2":
-                onboardingPage(
-                    imageName: "onboarding-coin",
-                    title: "You own your assets,\nnot the bank",
-                    description: "Full ownership of your funds. No freezes, no limits, no permission needed.",
-                    buttonText: "Next",
-                    showArrow: true,
-                    currentPage: 1
-                )
-            case "page3":
-                onboardingPage(
-                    imageName: "onboarding-safe",
-                    title: "Pay anyone and\nanywhere, privately",
-                    description: "Send to friends, receive salary, split bills without exposing your financial life.",
-                    buttonText: "Let's go",
-                    showArrow: false,
-                    currentPage: 2
-                )
+            case "page1", "page2", "page3":
+                singleOnboardingPage
             case "login":
                 loginView
             case "createAccount":
@@ -65,7 +50,7 @@ struct OnboardingContentView: View {
                 splashView
             }
         }
-        .animation(.easeInOut(duration: 0.3), value: viewModel.step)
+        .animation(.easeInOut(duration: 0.3), value: visualStep)
     }
 
     // MARK: - Splash
@@ -87,21 +72,55 @@ struct OnboardingContentView: View {
         }
     }
 
-    // MARK: - Onboarding Page (shared layout)
+    // MARK: - Onboarding Intro Pages (page1/page2/page3)
+    // Single view identity — content swaps based on step, no SwiftUI view insert/remove.
 
-    private func onboardingPage(
-        imageName: String,
-        title: String,
-        description: String,
-        buttonText: String,
-        showArrow: Bool,
-        currentPage: Int
-    ) -> some View {
+    private var introPageImageName: String {
+        switch viewModel.step {
+        case "page2": return "onboarding-coin"
+        case "page3": return "onboarding-safe"
+        default: return "onboarding-shield"
+        }
+    }
+
+    private var introPageTitle: String {
+        switch viewModel.step {
+        case "page2": return "You own your assets,\nnot the bank"
+        case "page3": return "Pay anyone and\nanywhere, privately"
+        default: return "The first private\nspending account"
+        }
+    }
+
+    private var introPageDescription: String {
+        switch viewModel.step {
+        case "page2": return "Full ownership of your funds. No freezes, no limits, no permission needed."
+        case "page3": return "Send to friends, receive salary, split bills without exposing your financial life."
+        default: return "Balances and transactions visible only to you — not the blockchain, not strangers, not anyone."
+        }
+    }
+
+    private var introPageButtonText: String {
+        viewModel.step == "page3" ? "Let's go" : "Next"
+    }
+
+    private var introPageShowArrow: Bool {
+        viewModel.step != "page3"
+    }
+
+    private var introPageCurrentPage: Int {
+        switch viewModel.step {
+        case "page2": return 1
+        case "page3": return 2
+        default: return 0
+        }
+    }
+
+    private var singleOnboardingPage: some View {
         VStack(spacing: 0) {
             Spacer()
 
             // Illustration
-            Image(imageName, bundle: NativeUIBundle.bundle)
+            Image(introPageImageName, bundle: NativeUIBundle.bundle)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .frame(height: 280)
@@ -113,13 +132,13 @@ struct OnboardingContentView: View {
 
             // Title + Description
             VStack(alignment: .leading, spacing: 4) {
-                Text(title)
+                Text(introPageTitle)
                     .font(.system(size: 32, weight: .semibold))
                     .tracking(32 * 0.0094)
                     .foregroundStyle(titleGradient)
                     .lineSpacing(4)
 
-                Text(description)
+                Text(introPageDescription)
                     .font(.system(size: 14))
                     .foregroundColor(Color(hex: "#C2BFBF"))
                     .lineSpacing(2)
@@ -137,8 +156,8 @@ struct OnboardingContentView: View {
                 HStack(spacing: 6) {
                     ForEach(0..<3, id: \.self) { i in
                         Circle()
-                            .fill(i == currentPage ? Color.white : Color(hex: "#3D3F3E"))
-                            .frame(width: i == currentPage ? 8 : 6, height: i == currentPage ? 8 : 6)
+                            .fill(i == introPageCurrentPage ? Color.white : Color(hex: "#3D3F3E"))
+                            .frame(width: i == introPageCurrentPage ? 8 : 6, height: i == introPageCurrentPage ? 8 : 6)
                     }
                 }
 
@@ -147,10 +166,10 @@ struct OnboardingContentView: View {
                 // Button
                 Button(action: { onNext?() }) {
                     HStack(spacing: 4) {
-                        Text(buttonText)
+                        Text(introPageButtonText)
                             .font(.system(size: 18, weight: .semibold))
                             .foregroundColor(.white)
-                        if showArrow {
+                        if introPageShowArrow {
                             Image(systemName: "arrow.right")
                                 .font(.system(size: 16, weight: .semibold))
                                 .foregroundColor(.white)
@@ -396,8 +415,9 @@ struct OnboardingContentView: View {
                 .autocapitalization(.none)
                 .disableAutocorrection(true)
                 .textInputAutocapitalization(.never)
+                .focused($isTagFieldFocused)
 
-                Text(".zkmoney")
+                Text(".zk.money")
                     .font(.system(size: 18, weight: .medium))
                     .foregroundColor(Color(hex: "#B3B3B3"))
             }
@@ -459,6 +479,11 @@ struct OnboardingContentView: View {
             .padding(.bottom, 40)
         }
         .background(onboardingBackground)
+        .onAppear {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                isTagFieldFocused = true
+            }
+        }
     }
 
     // MARK: - Shared Background

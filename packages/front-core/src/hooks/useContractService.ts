@@ -127,6 +127,16 @@ export const useContractService = (
 
       setContractService(newContractService)
       await initFPC(obsidionWallet, newContractService)
+
+      // Load L1 addresses (token, portal, factory) from registry
+      try {
+        const l1Addresses = await newContractService.getL1Addresses()
+        if (options.onL1AddressesLoaded) {
+          options.onL1AddressesLoaded(l1Addresses)
+        }
+      } catch (err) {
+        console.warn("Failed to load L1 addresses from registry:", err)
+      }
     }
     initializeContractService()
   }, [obsidionWallet, currentNetwork]) // Remove contractService from deps!
@@ -304,17 +314,20 @@ export const useContractService = (
 
     contractService.setContractAddress(DEFAULT_CONTRACTS.sponsorFPC, sponsoredFPCAddress)
 
-    // Register ObsidionFPC (hardcoded testnet address — will move to registry later)
+    // Register ObsidionFPC from registry (if deployed on this network)
     try {
-      const obsidionFPCAddress = AztecAddress.fromString(
-        "0x1c159e671f74b6b6ddeddf8450791d100f33a67b032d3fd81da0d247db13bc7c",
+      const obsidionFPCAddress = await contractService.getContractAddress(
+        DEFAULT_CONTRACTS.obsidionFPC,
       )
-      await contractService.setContractAddress(DEFAULT_CONTRACTS.obsidionFPC, obsidionFPCAddress)
-      await contractService.registerContractWithName(DEFAULT_CONTRACTS.obsidionFPC)
-      console.log("ObsidionFPC registered at:", obsidionFPCAddress.toString())
+      if (obsidionFPCAddress) {
+        await contractService.registerContractWithName(DEFAULT_CONTRACTS.obsidionFPC)
+        console.log("ObsidionFPC registered at:", obsidionFPCAddress.toString())
+      }
     } catch (e) {
       console.warn("Failed to register ObsidionFPC:", e)
     }
+
+    // Bridge contract registration moved to useAsset (via TokenBridgeService.create)
   }
 
   return {

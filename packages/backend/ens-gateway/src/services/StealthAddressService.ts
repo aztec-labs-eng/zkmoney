@@ -11,14 +11,16 @@ import {
   loadStealthDepositBytecode,
 } from "@obsidion/l1-bridge"
 import { HDKey } from "@scure/bip32"
+import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
-import StealthAddressStore from "../stores/StealthAddressStore.js"
+import type { IStealthAddressStore } from "../stores/IStealthAddressStore.js"
 import type { GatewayConfig } from "../utils/config.js"
 import {
   computeRegistrationMessageHash,
   verifyRegistrationSignature,
   validateSpendingPublicKey,
 } from "../utils/register.js"
+import type { Address, Hex } from "viem"
 
 export type StealthKeysValidationResult =
   | { ok: true }
@@ -34,21 +36,23 @@ export interface ValidateStealthKeysInput {
 }
 
 export interface GeneratedStealthAddress {
-  depositAddress: `0x${string}`
-  salt: `0x${string}`
-  recipientHash: `0x${string}`
-  ephemeralPublicKey: `0x${string}`
+  depositAddress: Address
+  salt: Hex
+  recipientHash: Hex
+  ephemeralPublicKey: Hex
   sharedSecret: bigint
-  stealthTag: `0x${string}`
+  stealthTag: Hex
   nonce: bigint
 }
 
 export class StealthAddressService {
-  private bytecode: `0x${string}`
+  private bytecode: Hex
   private config: GatewayConfig
+  private store: IStealthAddressStore
 
-  constructor(config: GatewayConfig) {
+  constructor(config: GatewayConfig, store: IStealthAddressStore) {
     this.config = config
+    this.store = store
     this.bytecode = loadStealthDepositBytecode()
   }
 
@@ -118,14 +122,15 @@ export class StealthAddressService {
    * @param viewingKeyNodeXpriv HD extended private key for deterministic ephemeral keys
    * @returns Generated stealth address and all parameters needed for sweep
    */
-  generate(
-    spendingPublicKey: `0x${string}`,
-    l2Address: `0x${string}`,
+  async generate(
+    spendingPublicKey: Hex,
+    l2Address: string,
     username: string,
     viewingKeyNodeXpriv: string,
-    refundBasePublicKey: `0x${string}`,
-  ): GeneratedStealthAddress {
-    const nonce = StealthAddressStore.nextNonce(username)
+    refundBasePublicKey: Hex,
+  ): Promise<GeneratedStealthAddress> {
+    const { AztecAddress } = await import("@aztec/aztec.js/addresses")
+    const nonce = await this.store.nextNonce(username)
 
     // Deserialize viewing key node for deterministic ephemeral key derivation
     const viewingKeyNode = HDKey.fromExtendedKey(viewingKeyNodeXpriv)
@@ -133,7 +138,7 @@ export class StealthAddressService {
     // Generate stealth deposit params (deterministic ephemeral key)
     const stealthParams = generateStealthDeposit(
       spendingPublicKey,
-      l2Address,
+      AztecAddress.fromString(l2Address),
       nonce,
       this.config.portalAddress,
       this.config.l1ChainId,
@@ -158,16 +163,16 @@ export class StealthAddressService {
     )
 
     // Store for sweep poller
-    StealthAddressStore.addAddress({
+    await this.store.addAddress({
       depositAddress,
       salt,
       recipientHash: stealthParams.recipientHash,
       refundAddress,
       ephemeralPublicKey: stealthParams.ephemeralPublicKey,
-      sharedSecret: stealthParams.sharedSecret.toString(),
+      sharedSecret: `0x${stealthParams.sharedSecret.toString(16)}` as `0x${string}`,
       stealthTag: stealthParams.stealthTag,
       nonce: nonce.toString(),
-      recipient: l2Address,
+      recipient: l2Address as `0x${string}`,
       username,
       status: "pending",
       createdAt: Date.now(),

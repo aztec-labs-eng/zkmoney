@@ -1,0 +1,56 @@
+name: CI — L1 Bridge
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  l1-bridge:
+    name: L1 Bridge
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Init l1-bridge submodules
+        run: git submodule update --init packages/l1-bridge/lib/forge-std packages/l1-bridge/lib/openzeppelin-contracts
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Install Foundry
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Cache Foundry build
+        uses: actions/cache@v4
+        with:
+          path: |
+            packages/l1-bridge/out
+            packages/l1-bridge/cache
+          key: foundry-build-${{ hashFiles('packages/l1-bridge/contracts/**/*.sol', 'packages/l1-bridge/foundry.toml') }}
+          restore-keys: foundry-build-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run Solidity tests
+        run: cd packages/l1-bridge && pnpm test
+
+      - name: Run TypeScript tests
+        run: cd packages/l1-bridge && pnpm test:ts

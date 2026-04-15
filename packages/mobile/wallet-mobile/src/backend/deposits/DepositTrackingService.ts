@@ -112,6 +112,7 @@ export class DepositTrackingService {
           l1ChainId: opts.l1ChainId,
           amount: opts.amount,
           tokenSymbol: opts.tokenSymbol,
+          walletAddress: "unknown",
           startTime: Date.now(),
         },
       )

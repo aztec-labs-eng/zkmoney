@@ -1,0 +1,16 @@
+createResolveRouter GET /:sender/:data
+├── given params are invalid
+│   ├── when sender is not a valid ethereum address
+│   │   └── it should respond 400 with validation failed error
+│   └── when data contains non-hex characters
+│       └── it should respond 400 with validation failed error
+├── given params are valid but callData is malformed
+│   └── it should respond 500 with decode error
+├── given user is not found or missing stealth keys
+│   └── it should respond 404 with user not found
+├── given user is found with stealth keys
+│   ├── it should generate a stealth deposit address
+│   ├── it should sign the response
+│   └── it should respond 200 with ABI-encoded data
+└── given an unexpected error is thrown
+    └── it should respond 500 with the error message

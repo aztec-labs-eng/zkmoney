@@ -1,0 +1,47 @@
+createAttestKeyRouter POST /
+├── given request body is missing or empty
+│   ├── when body is completely empty object
+│   │   └── it should respond 400 with validation failed error
+│   ├── when keyId is missing
+│   │   └── it should respond 400 with validation failed error
+│   ├── when attestation is missing
+│   │   └── it should respond 400 with validation failed error
+│   ├── when l2Address is missing
+│   │   └── it should respond 400 with validation failed error
+│   └── when taggingPublicKey is missing
+│       └── it should respond 400 with validation failed error
+├── given fields are present but malformed
+│   ├── when l2Address has no 0x prefix
+│   │   └── it should respond 400 with validation failed error
+│   ├── when l2Address is too short
+│   │   └── it should respond 400 with validation failed error
+│   ├── when taggingPublicKey has no 0x prefix
+│   │   └── it should respond 400 with validation failed error
+│   ├── when taggingPublicKey contains non-hex characters
+│   │   └── it should respond 400 with validation failed error
+│   ├── when keyId contains invalid base64 characters
+│   │   └── it should respond 400 with validation failed error
+│   ├── when keyId is excessively long
+│   │   └── it should respond 400 with validation failed error
+│   └── when attestation contains invalid base64 characters
+│       └── it should respond 400 with validation failed error
+├── given all fields are valid
+│   ├── given config.IS_TEST_MODE is true
+│   │   ├── when appAttestStore.register succeeds
+│   │   │   ├── it should register with dummy public key and taggingPublicKey
+│   │   │   ├── it should not call appAttestVerifier.verifyAttestation
+│   │   │   └── it should respond 201 with keyId
+│   │   └── when appAttestStore.register throws
+│   │       └── it should respond 500 with the error message
+│   └── given config.IS_TEST_MODE is false
+│       ├── when appAttestVerifier.verifyAttestation returns null
+│       │   └── it should respond 401 with attestation failed error
+│       ├── when appAttestVerifier.verifyAttestation throws
+│       │   └── it should respond 500 with the error message
+│       └── when appAttestVerifier.verifyAttestation returns a result
+│           ├── when appAttestStore.register succeeds
+│           │   ├── it should call verifyAttestation with correct clientDataHash
+│           │   ├── it should register with the verified public key and taggingPublicKey
+│           │   └── it should respond 201 with keyId
+│           └── when appAttestStore.register throws
+│               └── it should respond 500 with the error message

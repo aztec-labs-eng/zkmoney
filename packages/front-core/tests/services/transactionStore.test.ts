@@ -140,21 +140,21 @@ import { QueueStatus } from "@obsidion/sdk"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { TxStatus } from "@aztec/stdlib/tx"
 
-vi.mock("@aztec/aztec.js", async (importOriginal) => {
+vi.mock("@aztec/aztec.js/node", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@aztec/aztec.js/node")>()
   return {
     ...actual,
     createAztecNodeClient: vi.fn(),
+  }
+})
+
+vi.mock("@aztec/stdlib/tx", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@aztec/stdlib/tx")>()
+  return {
+    ...actual,
     TxHash: {
+      ...actual.TxHash,
       fromString: vi.fn((str: string) => ({ toString: () => str })),
-    },
-    TxStatus: {
-      SUCCESS: "SUCCESS",
-      PENDING: "PENDING",
-      APP_LOGIC_REVERTED: "APP_LOGIC_REVERTED",
-      TEARDOWN_REVERTED: "TEARDOWN_REVERTED",
-      BOTH_REVERTED: "BOTH_REVERTED",
-      DROPPED: "DROPPED",
     },
   }
 })
@@ -606,7 +606,7 @@ describe("TransactionStore", () => {
       ]
 
       mockNode.getTxReceipt.mockResolvedValue({
-        status: TxStatus.SUCCESS,
+        status: TxStatus.CHECKPOINTED,
       })
 
       await TransactionStore.getTransactions()
@@ -640,7 +640,7 @@ describe("TransactionStore", () => {
       ]
 
       mockNode.getTxReceipt.mockResolvedValue({
-        status: TxStatus.APP_LOGIC_REVERTED,
+        status: TxStatus.DROPPED,
       })
 
       await TransactionStore.getTransactions()
@@ -717,10 +717,10 @@ describe("TransactionStore", () => {
         expect.objectContaining({
           transactions: expect.arrayContaining([
             expect.objectContaining({
-              emailPaymentAction: "send_email_payment",
+              emailPaymentAction: "Pay To Email",
               token: token,
               to: "recipient@example.com",
-              escrowSecret: "escrow-secret",
+              payToEmailSecret: "escrow-secret",
               obsidionAccountAddress: "0xobsidionaddress",
               partialAddress: "0xpartialaddress",
               tokenAddress: "0xtokenaddress",

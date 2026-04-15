@@ -51,6 +51,14 @@ struct SendFundsContactContentView: View {
                 .animation(.spring(response: 0.35, dampingFraction: 0.88), value: viewModel.step)
             }
         }
+        .onChange(of: viewModel.visible) { isVisible in
+            if isVisible {
+                // Dismiss any lingering iOS keyboard from previous screens
+                UIApplication.shared.sendAction(
+                    #selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil
+                )
+            }
+        }
         .onChange(of: viewModel.step) { newStep in
             if newStep == "amount" {
                 amountText = "0"
@@ -590,5 +598,6 @@ struct SendFundsContactContentView: View {
     }
 }
 
+// NumpadKey and NumpadButtonStyle are defined in Components/NumpadView.swift
 // MARK: - Numpad Types
 // NumpadKey and NumpadButtonStyle are defined in Components/NumpadTypes.swift

@@ -50,13 +50,13 @@ import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
-import { deployTestToken } from "../../../../aztec-contracts/test/utils/helper.js"
+import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
 import { ApprovalSigner } from "../../src/appAttest/approvalSigner.js"
 
 import dotenv from "dotenv"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FPCManager } from "../../src/FPCManager.js"
-import { RegisteredFPC } from "../../src/FPCDeployer.js"
+import { FPCDeployer, RegisteredFPC } from "../../src/FPCDeployer.js"
 import { QuoteResponse } from "../../src/quoteService/quoteService.js"
 import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -133,14 +133,11 @@ describe("QuoteFPC Integration Test", () => {
     await wallet.registerSender(recipientAccount.getAddress())
     await wallet.registerSender(otherAccount.getAddress())
 
-    // sponsor just for the deployment of the token
-    const sponsoredFPCInstance = await getSponsoredFPCInstance()
-    await wallet.pxe.registerContract({
-      instance: sponsoredFPCInstance,
-      artifact: SponsoredFPCContractArtifact,
-    })
-
-    sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+    // Register SponsoredFPC — use override address if sandbox differs from deterministic
+    const fpcDeployer = new FPCDeployer(wallet)
+    sponsoredFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+      process.env.SPONSORED_FPC_ADDRESS,
+    ) as any
     deployOptions = {
       from: deployerAccount.getAddress(),
       fee: { paymentMethod: sponsoredFeePaymentMethod },
@@ -152,6 +149,7 @@ describe("QuoteFPC Integration Test", () => {
       artifact: tokenContractArtifact2,
       instance: tokenContractInstance2,
     } = await deployTestToken(
+      //@ts-ignore
       wallet,
       deployerAccount.getAddress(),
       deployerAccount.getAddress(),
@@ -249,8 +247,8 @@ describe("QuoteFPC Integration Test", () => {
 
     console.log("sim gas", simulatedTransfer.estimatedGas)
 
-    const billedGas = simulatedTransfer.estimatedGas.gasLimits.add(
-      simulatedTransfer.estimatedGas.teardownGasLimits,
+    const billedGas = simulatedTransfer.estimatedGas!.gasLimits.add(
+      simulatedTransfer.estimatedGas!.teardownGasLimits,
     )
     const currentFees = await wallet.node.getCurrentMinFees()
     console.log("currentFees", currentFees)
@@ -319,11 +317,11 @@ describe("QuoteFPC Integration Test", () => {
     const transfer = await interaction.send(sendOptions)
 
     expect(transfer).toBeDefined()
-    expect(transfer.txHash).not.toBe(undefined)
-    console.log("transfer.txHash:", transfer.txHash.toString())
+    expect(transfer.receipt.txHash).not.toBe(undefined)
+    console.log("transfer.txHash:", transfer.receipt.txHash.toString())
 
     // extract the fee from the receipt
-    const gasUsed = transfer.transactionFee
+    const gasUsed = transfer.receipt.transactionFee
     console.log("gasUsed:", gasUsed)
 
     //get the recipient balance
@@ -347,12 +345,12 @@ describe("QuoteFPC Integration Test", () => {
 
     console.log("fee being paid:", BigInt(quote.aaPaymentAmount))
 
-    const quikmaf = recipientBalance - BigInt(quote.aaPaymentAmount) - TRANSFER_AMOUNT
+    const quikmaf = recipientBalance.result - BigInt(quote.aaPaymentAmount) - TRANSFER_AMOUNT
     console.log("quikmaf:", quikmaf)
 
-    expect(recipientBalanceAfter).toBe(quikmaf)
+    expect(recipientBalanceAfter.result).toBe(quikmaf as bigint)
 
-    // expect(otherBalance).toBeGreaterThan(1000)
+    // expect(otherBalance.result).toBeGreaterThan(1000)
   })
 
   // spinning up a fresh pxe to query the balances, with single note, the new pxe cannot find the notes.

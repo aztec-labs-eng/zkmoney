@@ -23,15 +23,21 @@ import {
 // due to their package boundary config and native code. Suppress errors with @ts-ignore;
 // this is safe here because runtime resolution is guaranteed by Metro config, and
 // live usage is entirely within guarded invocations.
-// @ts-ignore
-import type { WcWallet } from "@reown/appkit-common-react-native"
-// @ts-ignore
-import { CoreHelperUtil, StorageUtil, WcController } from "@reown/appkit-core-react-native"
-
-import { appKit, ConnectionsController, useAppKit, useProvider } from "../wallet/appkit"
+import type { WcWallet } from "../wallet/wallets"
+// All @reown imports go through appkit.ts which guarantees
+// @walletconnect/react-native-compat polyfills load first.
 import {
-  MOCK_ERC20_ADDRESS,
-  SEPOLIA_RPC_URL,
+  appKit,
+  ConnectionsController,
+  CoreHelperUtil,
+  StorageUtil,
+  WcController,
+  useAppKit,
+  useProvider,
+} from "../wallet/appkit"
+import {
+  getL1TokenAddress,
+  L1_RPC_URL,
   TARGET_CHAIN,
   TOKEN_DECIMALS,
   TX_CONFIRMATIONS,
@@ -39,7 +45,7 @@ import {
 } from "../wallet/config"
 import { DepositAddressService } from "../backend/DepositAddressService"
 import { asyncStorageAdapter, DepositStore, DepositTrackingService } from "../backend"
-import { ENS_GATEWAY_URL } from "../config"
+import { ENS_GATEWAY_URL, NETWORK } from "../config"
 import { WALLETS } from "../wallet/wallets"
 
 // Lazily-instantiated singletons. We initialize them at import time so the
@@ -211,7 +217,7 @@ function usePublicClient() {
     () =>
       createPublicClient({
         chain: TARGET_CHAIN,
-        transport: http(SEPOLIA_RPC_URL, { batch: true }),
+        transport: http(L1_RPC_URL, { batch: true }),
       }),
     [],
   )
@@ -225,11 +231,13 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   const [state, dispatch] = useReducer(reducer, initialState)
   const publicClient = usePublicClient()
 
-  const { open: openModal } = useAppKit()
-  const { provider: walletProvider } = useProvider()
+  // useAppKit/useProvider require AppKitProvider ancestor — skip on sandbox
+  const { open: openModal } = NETWORK !== "sandbox" ? useAppKit() : { open: () => {} }
+  const { provider: walletProvider } = NETWORK !== "sandbox" ? useProvider() : { provider: null }
 
   // Read AppKit connection state reactively via valtio snapshot
   // (matches reference app pattern — bypasses broken useAccount hook)
+  // On sandbox, ConnectionsController.state is a valtio proxy stub.
   const {
     isConnected: appKitConnected,
     activeNamespace,
@@ -293,7 +301,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
     dispatch({ type: "SET_BALANCE_LOADING" })
     try {
       const balance = await publicClient.readContract({
-        address: MOCK_ERC20_ADDRESS,
+        address: getL1TokenAddress(),
         abi: [
           {
             name: "balanceOf",
@@ -344,7 +352,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
 
         try {
           console.log("[WalletConnect] Calling appKit.connect()...")
-          await appKit.connect({ wallet })
+          await appKit!.connect({ wallet })
           console.log("[WalletConnect] appKit.connect() resolved successfully")
 
           // Persist the wallet deep-link for later use (chain switch, signing)
@@ -373,7 +381,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
 
   const disconnect = useCallback(async () => {
     try {
-      await appKit.disconnect()
+      await appKit?.disconnect()
     } catch {
       // ignore — may already be disconnected
     }
@@ -414,19 +422,29 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         // proceed. If the wallet really can't sign on Sepolia, the eventual
         // `sendTransaction` call will surface a clear error.
         const chainIdHex = `0x${TARGET_CHAIN.id.toString(16)}`
+        const currentChainHex = await walletProvider.request({ method: "eth_chainId" }) as string
+        const alreadyOnTarget =
+          currentChainHex && parseInt(currentChainHex, 16) === TARGET_CHAIN.id
+
+        if (alreadyOnTarget) {
+          console.log("[WalletConnect] Already on target chain, skipping switch")
+        }
+
         try {
-          const switchPromise = walletProvider.request({
-            method: "wallet_switchEthereumChain",
-            params: [{ chainId: chainIdHex }],
-          })
+          if (!alreadyOnTarget) {
+            const switchPromise = walletProvider.request({
+              method: "wallet_switchEthereumChain",
+              params: [{ chainId: chainIdHex }],
+            })
 
-          // Open wallet AFTER the request is queued in the WC relay
-          const deepLinkForSwitch = await StorageUtil.getWalletConnectDeepLink()
-          if (deepLinkForSwitch?.href) {
-            CoreHelperUtil.openLink(deepLinkForSwitch.href)
+            // Open wallet AFTER the request is queued in the WC relay
+            const deepLinkForSwitch = await StorageUtil.getWalletConnectDeepLink()
+            if (deepLinkForSwitch?.href) {
+              CoreHelperUtil.openLink(deepLinkForSwitch.href)
+            }
+
+            await switchPromise
           }
-
-          await switchPromise
         } catch (switchErr: any) {
           // 4902 = chain not added — try adding it first
           if (switchErr?.code === 4902) {
@@ -437,7 +455,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
                   {
                     chainId: chainIdHex,
                     chainName: TARGET_CHAIN.name,
-                    rpcUrls: [SEPOLIA_RPC_URL],
+                    rpcUrls: [L1_RPC_URL],
                     nativeCurrency: TARGET_CHAIN.nativeCurrency,
                     blockExplorerUrls: TARGET_CHAIN.blockExplorers
                       ? [TARGET_CHAIN.blockExplorers.default.url]
@@ -482,7 +500,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
 
         const txPromise = walletClient.sendTransaction({
           account,
-          to: MOCK_ERC20_ADDRESS,
+          to: getL1TokenAddress(),
           data: encodeFunctionData({
             abi: ERC20_TRANSFER_ABI,
             functionName: "transfer",

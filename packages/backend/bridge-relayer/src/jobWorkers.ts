@@ -1,0 +1,108 @@
+/**
+ * Shared job worker functions for sweep and withdraw operations.
+ *
+ * These are used by both the route handlers (new jobs) and
+ * recoverIncompleteJobs (restarted jobs) to avoid duplicating
+ * the orchestration logic.
+ */
+
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+import type { JobQueue } from "./JobQueue.js"
+import type { SweepJobParams, WithdrawJobParams } from "./JobQueue.js"
+import type { BridgeService } from "./BridgeService.js"
+import type { IRelayerStore } from "./db/IRelayerStore.js"
+import assert from "assert"
+import type { Hex } from "viem"
+import type { Address } from "viem/accounts"
+
+export interface SweepJobResult {
+  sweepTxHash: Hex
+  claimTxHash: Hex | null
+  claimAlreadyNullified: boolean
+  amount: string
+  depositAddress: Address | undefined
+}
+
+export interface WithdrawJobResult {
+  recipient: Address
+  amount: string
+  txHash: Hex
+}
+
+/**
+ * Creates the async worker function for a sweep job.
+ * Call `queue.enqueue(jobId, createSweepWorker(...))` to schedule it.
+ */
+export function createSweepWorker(
+  jobId: string,
+  params: SweepJobParams,
+  bridgeService: BridgeService,
+  store: IRelayerStore,
+  queue: JobQueue,
+  feePaymentMethod?: any,
+): () => Promise<SweepJobResult> {
+  return async () => {
+    const recipientAddress = AztecAddress.fromString(params.recipient)
+
+    assert(recipientAddress.isValid, "Invalid recipient address")
+
+    await bridgeService.registerBridgeContracts()
+
+    const result = await bridgeService.processDeposit(
+      params.salt,
+      params.recipientHash,
+      params.refundAddress,
+      recipientAddress,
+      {
+        recipient: recipientAddress,
+        sharedSecret: params.sharedSecret,
+        stealthTag: params.stealthTag,
+        nonce: BigInt(params.nonce),
+      },
+      feePaymentMethod,
+      async (phase, partialResult) => {
+        const current = queue.getJob(jobId)
+        if (current) {
+          current.phase = phase
+          current.updatedAt = Date.now()
+          if (partialResult) {
+            current.result = { ...(current.result as object), ...partialResult }
+          }
+          await store.updateJob(jobId, { phase, result: current.result })
+        }
+      },
+    )
+
+    return {
+      sweepTxHash: result.sweep.txHash,
+      claimTxHash: result.claimReceipt ? (result.claimReceipt.txHash.toString() as Hex) : null,
+      claimAlreadyNullified: result.claimAlreadyNullified ?? false,
+      amount: result.amount.toString(),
+      depositAddress: result.sweep.depositAddress,
+    }
+  }
+}
+
+/**
+ * Creates the async worker function for a withdraw job.
+ * Call `queue.enqueue(jobId, createWithdrawWorker(...))` to schedule it.
+ */
+export function createWithdrawWorker(
+  params: WithdrawJobParams,
+  bridgeService: BridgeService,
+): () => Promise<WithdrawJobResult> {
+  return async () => {
+    const txHash = await bridgeService.withdrawFromL1({
+      blockNumber: params.blockNumber,
+      amount: BigInt(params.amount),
+      recipient: params.recipient,
+      l2TxHash: params.l2TxHash,
+    })
+
+    return {
+      recipient: params.recipient,
+      amount: params.amount,
+      txHash,
+    }
+  }
+}

@@ -1,0 +1,30 @@
+/**
+ * Paylink processor module
+ * Provides type-specific processors for handling different paylink commitments
+ */
+
+export { PaylinkProcessorFactory } from "./PaylinkProcessorFactory.js"
+export { BasePaylinkProcessor } from "./processors/BasePaylinkProcessor.js"
+export type { PaylinkConstructorArgs } from "./processors/BasePaylinkProcessor.js"
+export { DirectPaylinkProcessor } from "./processors/DirectPaylinkProcessor.js"
+export { EmailPaylinkProcessor } from "./processors/EmailPaylinkProcessor.js"
+export { NamePaylinkProcessor } from "./processors/NamePaylinkProcessor.js"
+export { TwitterPaylinkProcessor } from "./processors/TwitterPaylinkProcessor.js"
+export { PaylinkStorageClient } from "./PaylinkStorageClient.js"
+export type {
+  CommitmentInput,
+  DirectClaimInput,
+  EmailCommitmentInput,
+  NameCommitmentInput,
+  TwitterCommitmentInput,
+  ClaimInput,
+  EmailClaimInput,
+  GoogleEmailClaimInput,
+  AppleEmailClaimInput,
+  NameClaimInput,
+  TwitterClaimInput,
+  BaseClaimInput,
+  PaylinkClaimParams,
+  ClaimService,
+  ClaimTransactionResult,
+} from "./types.js"

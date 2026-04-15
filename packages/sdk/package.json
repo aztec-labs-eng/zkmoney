@@ -1,0 +1,84 @@
+{
+  "name": "@obsidion/sdk",
+  "version": "1.0.0",
+  "main": "./dist/index.js",
+  "author": "porco",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "require": "./dist/index.js"
+    },
+    "./test": {
+      "import": "./dist/test.js",
+      "require": "./dist/test.js"
+    },
+    "./backend": {
+      "types": "./dist/obsidion/ObsidionWalletBackend.d.ts",
+      "import": "./dist/obsidion/ObsidionWalletBackend.js",
+      "require": "./dist/obsidion/ObsidionWalletBackend.js"
+    }
+  },
+  "scripts": {
+    "build": "pnpm --filter @obsidion/contracts build && pnpm --filter @obsidion/l1-bridge build && rm -rf dist && tsc -b",
+    "clean": "rm -rf ./dist .tsbuildinfo",
+    "generate:malformed-jwt": "tsx scripts/generate-malformed-jwt-fixtures.mjs",
+    "sync:malformed-jwt": "tsx scripts/sync-malformed-jwt-to-noir.mjs",
+    "test": "rm -rf pxe-* && CI=true vitest run",
+    "test:debug": "rm -rf pxe-* && LOG_LEVEL='info;debug:contract_log' CI=true vitest run",
+    "test:coverage": "vitest run --coverage",
+    "validate:script": "./validate-script.sh run-tests.sh",
+    "test:with-validation": "npm run validate:script && ./run-tests.sh"
+  },
+  "dependencies": {
+    "@aztec/accounts": "v4.1.0-rc.4",
+    "@aztec/aztec.js": "v4.1.0-rc.4",
+    "@aztec/constants": "v4.1.0-rc.4",
+    "@aztec/entrypoints": "v4.1.0-rc.4",
+    "@aztec/ethereum": "v4.1.0-rc.4",
+    "@aztec/foundation": "v4.1.0-rc.4",
+    "@aztec/kv-store": "v4.1.0-rc.4",
+    "@aztec/l1-artifacts": "v4.1.0-rc.4",
+    "@aztec/noir-contracts.js": "v4.1.0-rc.4",
+    "@aztec/noir-protocol-circuits-types": "v4.1.0-rc.4",
+    "@aztec/protocol-contracts": "v4.1.0-rc.4",
+    "@aztec/pxe": "workspace:*",
+    "@aztec/stdlib": "v4.1.0-rc.4",
+    "@aztec/wallet-sdk": "v4.1.0-rc.4",
+    "@obsidion/contracts": "workspace:*",
+    "@obsidion/l1-bridge": "workspace:*",
+    "@noble/ciphers": "^1.2.1",
+    "@noble/curves": "^1.9.7",
+    "@noble/hashes": "^1.4.0",
+    "@noble/secp256k1": "^3.0.0",
+    "@shield-labs/utils": "0.1.0",
+    "@zkpassport/poseidon2": "0.6.2",
+    "@zkpassport/registry": "0.12.0",
+    "@zkpassport/utils": "0.32.0",
+    "buffer": "^6.0.3",
+    "dotenv": "^16.4.7",
+    "eventemitter3": "^5.0.1",
+    "lodash-es": "^4.17.21",
+    "ox": "^0.6.9",
+    "ts-essentials": "^10.0.4",
+    "ts-node": "10.9.1",
+    "typescript": "5.7.3",
+    "viem": "npm:@aztec/viem@2.38.2",
+    "vite-plugin-wasm": "^3.3.0",
+    "vitest": "^2.1.5",
+    "webauthn-p256": "^0.0.10",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@obsidion/bridge-relayer": "workspace:*",
+    "@obsidion/fees-service": "workspace:*",
+    "@types/jsonwebtoken": "^9.0.10",
+    "@types/lodash-es": "^4.17.12",
+    "@types/node": "^18.19.83",
+    "@vitest/coverage-v8": "2.1.9",
+    "fake-indexeddb": "^6.2.3",
+    "jsonwebtoken": "^9.0.2",
+    "tsx": "^4.21.0"
+  }
+}

@@ -12,7 +12,7 @@ import {
   verifyRegistrationSignature,
   signRegistration,
 } from "../../src/utils/register.js"
-import { bigIntToBytes32 } from "../../../../l1-bridge/src/stealth.js"
+import { bigIntToBytes32 } from "../../../../l1-bridge/src/utils.js"
 
 // ── Test fixtures ──────────────────────────────────────────────────────────────
 

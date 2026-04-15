@@ -13,27 +13,41 @@
 import { sha256 } from "@aztec/foundation/crypto/sha256"
 import { AppAttest } from "../../modules/app-attest"
 import { AppAttestStorage } from "./appAttest/AppAttestStorage"
+import { asyncStorageAdapter } from "./adapters/AsyncStorageAdapter"
 
 export class TagAttestService {
   /**
    * Generate an App Attest key, attest it with the L2 address, and register
-   * it with the ENS gateway. Called once during account creation.
+   * it with the ENS gateway anchored to the taggingPublicKey (immutable identity).
+   *
+   * The clientDataHash binds (l2Address, taggingPublicKey) together so
+   * the Apple attestation itself proves the identity binding.
+   * Called once during account creation.
    */
-  async attestForAccount(l2Address: string, gatewayUrl: string): Promise<void> {
+  async attestForAccount(
+    l2Address: string,
+    taggingPublicKey: string,
+    gatewayUrl: string,
+  ): Promise<void> {
     if (!AppAttest.isSupported()) return
 
     const keyId = await AppAttest.generateKey()
-    const hashBytes = sha256(Buffer.from(l2Address, "utf-8"))
+    const hashBytes = sha256(Buffer.from(`${l2Address}:${taggingPublicKey}`, "utf-8"))
     const clientDataHash = Buffer.from(hashBytes).toString("base64")
     const attestation = await AppAttest.attestKey(keyId, clientDataHash)
 
-    await fetch(`${gatewayUrl}/attest-key`, {
+    const res = await fetch(`${gatewayUrl}/attest-key`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ keyId, attestation, l2Address }),
+      body: JSON.stringify({ keyId, attestation, l2Address, taggingPublicKey }),
     })
 
-    await AppAttestStorage.get().saveTagKeyId(keyId)
+    if (!res.ok) {
+      const body = await res.json().catch(() => ({ error: res.statusText }))
+      throw new Error(`Attest key failed (${res.status}): ${body.error || res.statusText}`)
+    }
+
+    await AppAttestStorage.get(asyncStorageAdapter).saveTagKeyId(keyId)
   }
 
   /**
@@ -48,7 +62,7 @@ export class TagAttestService {
   }> {
     if (!AppAttest.isSupported()) return {}
 
-    const keyId = await AppAttestStorage.get().getTagKeyId()
+    const keyId = await AppAttestStorage.get(asyncStorageAdapter).getTagKeyId()
     if (!keyId) return {}
 
     const hashB64 = clientDataHash.toString("base64")

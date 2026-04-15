@@ -91,10 +91,8 @@ async function getChain(): Promise<TestChain> {
  * that AppAttestVerifier.extractOidExtension expects:
  *
  *   SEQUENCE {
- *     SEQUENCE {
- *       [1] EXPLICIT {
- *         OCTET STRING (nonce, 32 bytes)
- *       }
+ *     [1] EXPLICIT {
+ *       OCTET STRING (nonce, 32 bytes)
  *     }
  *   }
  */
@@ -105,11 +103,8 @@ function buildAppleNonceExtensionValue(nonce: Buffer): ArrayBuffer {
   // [1] EXPLICIT (A1 <len> <octetString>)
   const explicit1 = new Uint8Array([0xa1, octetString.length, ...octetString])
 
-  // Inner SEQUENCE (30 <len> <explicit1>)
-  const innerSeq = new Uint8Array([0x30, explicit1.length, ...explicit1])
-
-  // Outer SEQUENCE (30 <len> <innerSeq>)
-  const outerSeq = new Uint8Array([0x30, innerSeq.length, ...innerSeq])
+  // SEQUENCE { [1] { OCTET STRING } } — single SEQUENCE, matching real Apple certs
+  const outerSeq = new Uint8Array([0x30, explicit1.length, ...explicit1])
 
   return outerSeq.buffer
 }
@@ -161,14 +156,22 @@ export async function getTestRootCaPem(): Promise<string> {
 
 /**
  * Generate a CBOR-encoded App Attest attestation.
+ *
+ * The clientDataHash binds (l2Address, taggingPublicKey) together to match
+ * the server's attestKey route: SHA-256(`${l2Address}:${taggingPublicKey}`).
  */
-export async function generateAttestation(l2Address: string): Promise<{
+export async function generateAttestation(
+  l2Address: string,
+  taggingPublicKey: string,
+): Promise<{
   attestation: string
   keyId: string
   publicKey: string
 }> {
   const chain = await getChain()
-  const clientDataHash = createHash("sha256").update(l2Address, "utf-8").digest()
+  const clientDataHash = createHash("sha256")
+    .update(`${l2Address}:${taggingPublicKey}`, "utf-8")
+    .digest()
 
   const authData = buildAttestationAuthData(chain.credentialPublicKeyUncompressed)
 
