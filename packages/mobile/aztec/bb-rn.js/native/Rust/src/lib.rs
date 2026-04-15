@@ -1711,6 +1711,23 @@ pub extern "C" fn bb_ecc_bn254_g2_eq(
 // UltraHonk Circuit Proving (for standalone Noir circuits like app_attest_chain)
 // ============================================================================
 
+// C++ globals from barretenberg/polynomials/backing_memory.hpp.
+// Setting slow_low_memory = true makes polynomial storage use file-backed mmap
+// instead of heap, trading ~2x proving speed for dramatically lower peak RAM.
+extern "C" {
+    static mut slow_low_memory: bool;
+    static mut storage_budget: usize;
+}
+
+fn configure_low_memory(enabled: bool, budget_bytes: u64) {
+    unsafe {
+        slow_low_memory = enabled;
+        if budget_bytes > 0 {
+            storage_budget = budget_bytes as usize;
+        }
+    }
+}
+
 /// Default ProofSystemSettings for UltraHonk proving.
 fn ultra_honk_settings() -> ProofSystemSettings {
     ProofSystemSettings {
@@ -1814,7 +1831,12 @@ pub extern "C" fn bb_circuit_prove(
 
         let settings = ultra_honk_settings();
 
-        eprintln!("[bb_circuit_prove] Starting UltraHonk prove...");
+        // Enable low-memory mode: file-backed mmap for polynomial storage.
+        // Reduces peak RAM from ~2.5GB to <1GB at the cost of ~2x slower proving.
+        // 2GB budget — polynomials beyond this fall back to heap.
+        configure_low_memory(true, 2_147_483_648);
+
+        eprintln!("[bb_circuit_prove] Starting UltraHonk prove (low_memory_mode, budget=2GB)...");
         let start = std::time::Instant::now();
 
         let resp = api
