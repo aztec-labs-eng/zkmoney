@@ -142,7 +142,7 @@ describe("PaylinkZKPName: FPC benchmark (ObsidionFPC)", () => {
     // Load fresh artifact
     const artifactJsonPath = resolve(
       __dirname,
-      "../../../src/artifacts/target/paylink_zkp_name/paylink_zkp_name-PaylinkZKPName.json",
+      "../../../../contracts/src/artifacts/target/paylink_zkp_name/paylink_zkp_name-PaylinkZKPName.json",
     )
     const freshArtifact = loadContractArtifact(
       JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,

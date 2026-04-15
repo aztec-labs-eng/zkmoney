@@ -90,7 +90,7 @@ describe("PaylinkZKPName: failure cases", () => {
 
     const artifactJsonPath = resolve(
       __dirname,
-      "../../../src/artifacts/target/paylink_zkp_name/paylink_zkp_name-PaylinkZKPName.json",
+      "../../../../contracts/src/artifacts/target/paylink_zkp_name/paylink_zkp_name-PaylinkZKPName.json",
     )
     const freshArtifact = loadContractArtifact(
       JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
@@ -99,12 +99,7 @@ describe("PaylinkZKPName: failure cases", () => {
 
     await wallet.setAccounts([senderAccount])
 
-    paylinkService = new PaylinkService(
-      wallet,
-      senderAccount,
-      tokenService,
-      contractService,
-    )
+    paylinkService = new PaylinkService(wallet, senderAccount, tokenService, contractService)
 
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]

@@ -106,7 +106,7 @@ describe("PaylinkDirect: deposit flows", () => {
     // Load fresh artifact from disk (bypasses vitest's cached static import)
     const artifactJsonPath = resolve(
       __dirname,
-      "../../../src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
+      "../../../../contracts/src/artifacts/target/paylink_direct/paylink_direct-PaylinkDirect.json",
     )
     const freshArtifact = loadContractArtifact(
       JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
@@ -116,12 +116,7 @@ describe("PaylinkDirect: deposit flows", () => {
     await wallet.setAccounts([senderAccount])
 
     // No registryAddress needed for direct paylinks
-    paylinkService = new PaylinkService(
-      wallet,
-      senderAccount,
-      tokenService,
-      contractService,
-    )
+    paylinkService = new PaylinkService(wallet, senderAccount, tokenService, contractService)
 
     // Set up receiver PXE
     const receiverSetup = await setupAdditionalPXE(node)

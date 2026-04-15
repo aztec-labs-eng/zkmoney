@@ -120,11 +120,7 @@ describe("PaylinkEmail: failure cases", () => {
     const { generateJwt: genJwt } = await import("../../utils/jwt")
     wrongEmailJwt = genJwt(wrongEmailPayload, keyPairs[0])
 
-    tokenService = await TokenService.create(
-      wallet,
-      senderAccount,
-      "USDC",
-    )
+    tokenService = await TokenService.create(wallet, senderAccount, "USDC")
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
     // Deploy bridge first (it will be the minter)
@@ -149,11 +145,14 @@ describe("PaylinkEmail: failure cases", () => {
     // Deploy email registry via server
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryServer = new EmailRegistryServer(
+      // @ts-ignore
       wallet,
       deployerAccount,
       networkID.toString(),
     )
-    const emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(GOOGLE_CLIENT_ID)
+    const emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(
+      GOOGLE_CLIENT_ID,
+    )
     emailRegistryAddress = emailRegistryContract.address
     emailRegistryArtifact = await contractService.getArtifactForContract(
       DEFAULT_CONTRACTS.emailRegistry,
@@ -166,7 +165,7 @@ describe("PaylinkEmail: failure cases", () => {
     const pkr = new PublicKeyRegistry()
     const publicKeys = await pkr.getPublicKeys()
     for (const key of publicKeys) {
-      await emailRegistryServer.addJWK(key.jwk_id)
+      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
     }
 
     // Patch and recompile PaylinkEmail with real addresses
@@ -178,7 +177,7 @@ describe("PaylinkEmail: failure cases", () => {
     // Load fresh artifact from disk (bypasses vitest's cached static import)
     const artifactJsonPath = resolve(
       __dirname,
-      "../../../src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
+      "../../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
     )
     const freshArtifact = loadContractArtifact(
       JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
@@ -199,11 +198,7 @@ describe("PaylinkEmail: failure cases", () => {
     const receiverSetup = await setupAdditionalPXE(node)
     recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
-    receiverTokenService = await TokenService.create(
-      receiverWallet,
-      recipientAccount,
-      "USDC",
-    )
+    receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
     await receiverWallet.pxe.registerContract({
       instance: tokenInstance,
       artifact: tokenArtifact,

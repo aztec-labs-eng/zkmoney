@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi, afterEach } from "vitest"
 import React from "react"
 import { render, act } from "@testing-library/react"
 import { useFaucet } from "../../src/hooks/useFaucet"
-import type { TokenService, Token } from "@obsidion/sdk"
+import type { TokenBridgeService, Token } from "@obsidion/sdk"
 
 const MOCK_TOKEN_ADDRESS = "0x1234567890123456789012345678901234567890123456789012345678901234"
 const MOCK_TX_HASH = "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
@@ -66,11 +66,11 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   }
 })
 
-const renderUseFaucetHook = (tokenService: TokenService | null) => {
+const renderUseFaucetHook = (bridgeService: TokenBridgeService | null) => {
   const result: { current: ReturnType<typeof useFaucet> | null } = { current: null }
 
   const Wrapper = () => {
-    result.current = useFaucet(tokenService)
+    result.current = useFaucet(bridgeService)
     return null
   }
 
@@ -90,14 +90,14 @@ describe("useFaucet", () => {
   })
 
   describe("getFaucet", () => {
-    it("should throw error when tokenService is null", async () => {
+    it("should throw error when bridgeService is null", async () => {
       const { result, unmount } = renderUseFaucetHook(null)
 
       await expect(async () => {
         await act(async () => {
           await result.current.getFaucet("WETH")
         })
-      }).rejects.toThrow("Token Service not available")
+      }).rejects.toThrow("Bridge Service not available")
 
       unmount()
     })
@@ -108,9 +108,9 @@ describe("useFaucet", () => {
         txPromise: Promise.resolve({ txHash: MOCK_TX_HASH }),
       }
 
-      const mockTokenService = {
+      const mockBridgeService = {
         dripToken: vi.fn().mockResolvedValue(mockTxResult),
-      } as unknown as TokenService
+      } as unknown as TokenBridgeService
 
       const { ContractService } = await import("@obsidion/sdk")
       vi.mocked(ContractService.getInstance).mockReturnValue({
@@ -134,7 +134,7 @@ describe("useFaucet", () => {
         addToken: mockAddToken,
       } as any)
 
-      const { result, unmount } = renderUseFaucetHook(mockTokenService)
+      const { result, unmount } = renderUseFaucetHook(mockBridgeService)
 
       let token: Token | undefined
       await act(async () => {
@@ -147,16 +147,7 @@ describe("useFaucet", () => {
       expect(token?.name).toBe("WETH")
       expect(token?.decimals).toBe(18)
 
-      expect(mockTokenService.dripToken).toHaveBeenCalledWith(
-        {
-          address: MOCK_TOKEN_ADDRESS,
-          name: "WETH",
-          symbol: "WETH",
-          decimals: 18,
-        },
-        "3",
-        false,
-      )
+      expect(mockBridgeService.dripToken).toHaveBeenCalledWith("3")
 
       expect(mockAddToken).toHaveBeenCalledWith({
         address: MOCK_TOKEN_ADDRESS,
@@ -183,9 +174,9 @@ describe("useFaucet", () => {
     })
 
     it("should handle error when asset not found", async () => {
-      const mockTokenService = {
+      const mockBridgeService = {
         dripToken: vi.fn(),
-      } as unknown as TokenService
+      } as unknown as TokenBridgeService
 
       const { TransactionService } = await import("../../src/backend")
       const mockCompleteTransaction = vi.fn()
@@ -196,7 +187,7 @@ describe("useFaucet", () => {
         completeTransaction: mockCompleteTransaction,
       } as any)
 
-      const { result, unmount } = renderUseFaucetHook(mockTokenService)
+      const { result, unmount } = renderUseFaucetHook(mockBridgeService)
 
       let token: Token | undefined
       await act(async () => {
@@ -214,9 +205,9 @@ describe("useFaucet", () => {
     })
 
     it("should handle error when contract address not found", async () => {
-      const mockTokenService = {
+      const mockBridgeService = {
         dripToken: vi.fn(),
-      } as unknown as TokenService
+      } as unknown as TokenBridgeService
 
       const { ContractService } = await import("@obsidion/sdk")
       vi.mocked(ContractService.getInstance).mockReturnValue({
@@ -232,7 +223,7 @@ describe("useFaucet", () => {
         completeTransaction: mockCompleteTransaction,
       } as any)
 
-      const { result, unmount } = renderUseFaucetHook(mockTokenService)
+      const { result, unmount } = renderUseFaucetHook(mockBridgeService)
 
       let token: Token | undefined
       await act(async () => {
@@ -250,9 +241,9 @@ describe("useFaucet", () => {
     })
 
     it("should handle error when dripToken fails", async () => {
-      const mockTokenService = {
+      const mockBridgeService = {
         dripToken: vi.fn().mockRejectedValue(new Error("Drip failed")),
-      } as unknown as TokenService
+      } as unknown as TokenBridgeService
 
       const { ContractService } = await import("@obsidion/sdk")
       vi.mocked(ContractService.getInstance).mockReturnValue({
@@ -268,7 +259,7 @@ describe("useFaucet", () => {
         completeTransaction: mockCompleteTransaction,
       } as any)
 
-      const { result, unmount } = renderUseFaucetHook(mockTokenService)
+      const { result, unmount } = renderUseFaucetHook(mockBridgeService)
 
       let token: Token | undefined
       await act(async () => {
@@ -287,9 +278,9 @@ describe("useFaucet", () => {
         txPromise: Promise.resolve({ txHash: MOCK_TX_HASH }),
       }
 
-      const mockTokenService = {
+      const mockBridgeService = {
         dripToken: vi.fn().mockResolvedValue(mockTxResult),
-      } as unknown as TokenService
+      } as unknown as TokenBridgeService
 
       const { ContractService } = await import("@obsidion/sdk")
       vi.mocked(ContractService.getInstance).mockReturnValue({
@@ -308,7 +299,7 @@ describe("useFaucet", () => {
         addToken: vi.fn(),
       } as any)
 
-      const { result, unmount } = renderUseFaucetHook(mockTokenService)
+      const { result, unmount } = renderUseFaucetHook(mockBridgeService)
 
       let token: Token | undefined
       await act(async () => {
@@ -319,14 +310,7 @@ describe("useFaucet", () => {
       expect(token?.symbol).toBe("USDC")
       expect(token?.decimals).toBe(6)
 
-      expect(mockTokenService.dripToken).toHaveBeenCalledWith(
-        expect.objectContaining({
-          symbol: "USDC",
-          decimals: 6,
-        }),
-        "1000",
-        false,
-      )
+      expect(mockBridgeService.dripToken).toHaveBeenCalledWith("1000")
 
       unmount()
     })

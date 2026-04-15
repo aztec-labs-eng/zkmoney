@@ -129,22 +129,24 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/sdk")>()
   return {
     ...actual,
-    EmailRegistryService: vi.fn(),
+    EmailRegistryService: vi.fn().mockImplementation(() => ({
+      getContractAddress: vi.fn().mockResolvedValue(null),
+    })),
     ContractService: {
       getInstance: vi.fn(() => ({
         getContractAddress: vi.fn(),
       })),
     },
     PublicKeyRegistry: vi.fn(),
-    prepareJwtFromGoogle: vi.fn(),
+    prepareJwtFromProvider: vi.fn(),
   }
 })
 
-const renderUseEmailHook = async (registryUrl: string, googleClientId: string) => {
+const renderUseEmailHook = async (registryUrl: string) => {
   const result: { current: ReturnType<typeof useEmail> | null } = { current: null }
 
   const Wrapper = () => {
-    result.current = useEmail(registryUrl, googleClientId)
+    result.current = useEmail(registryUrl)
     return null
   }
 
@@ -168,7 +170,7 @@ describe("useEmail", () => {
 
   describe("Initial state", () => {
     it("should initialize with correct default values", async () => {
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       expect(result.current.registryUrl).toBe(registryUrl)
       expect(result.current.emailRegistryService).toBeNull()
@@ -206,7 +208,7 @@ describe("useEmail", () => {
         removeEmailFromRegistry: vi.fn(),
       } as any)
 
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       let email
       await act(async () => {
@@ -228,7 +230,7 @@ describe("useEmail", () => {
         removeEmailFromRegistry: vi.fn(),
       } as any)
 
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       let email
       await act(async () => {
@@ -249,7 +251,7 @@ describe("useEmail", () => {
         removeEmailFromRegistry: vi.fn(),
       } as any)
 
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       let email
       await act(async () => {
@@ -264,7 +266,7 @@ describe("useEmail", () => {
 
   describe("autoLookupEmailAddress", () => {
     it("should return error when email registry not available", async () => {
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       let lookupResult
       await act(async () => {
@@ -312,7 +314,7 @@ describe("useEmail", () => {
         obsidionDeployer: {} as any,
       })
 
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       // Wait for emailRegistryService to be initialized
       await act(async () => {
@@ -336,7 +338,7 @@ describe("useEmail", () => {
 
   describe("lookupEmailAddress", () => {
     it("should return error when email registry not available", async () => {
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       let lookupResult
       await act(async () => {
@@ -355,7 +357,7 @@ describe("useEmail", () => {
 
   describe("processGoogleCredential", () => {
     it("should return null for empty credential", async () => {
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       let authResult
       await act(async () => {
@@ -374,12 +376,13 @@ describe("useEmail", () => {
         subHash: BigInt(123),
         emailHash: BigInt(456),
         email: VALID_EMAIL,
+        jwk_id: "0x01" as `0x${string}`,
       }
 
-      const { prepareJwtFromGoogle } = await import("@obsidion/sdk")
-      vi.mocked(prepareJwtFromGoogle).mockResolvedValue(mockProcessedResult)
+      const { prepareJwtFromProvider } = await import("@obsidion/sdk")
+      vi.mocked(prepareJwtFromProvider).mockResolvedValue(mockProcessedResult)
 
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       let authResult
       await act(async () => {
@@ -397,10 +400,10 @@ describe("useEmail", () => {
     })
 
     it("should handle processing errors", async () => {
-      const { prepareJwtFromGoogle } = await import("@obsidion/sdk")
-      vi.mocked(prepareJwtFromGoogle).mockRejectedValue(new Error("Invalid JWT"))
+      const { prepareJwtFromProvider } = await import("@obsidion/sdk")
+      vi.mocked(prepareJwtFromProvider).mockRejectedValue(new Error("Invalid JWT"))
 
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       let authResult
       await act(async () => {
@@ -416,7 +419,7 @@ describe("useEmail", () => {
 
   describe("handleAddEmailSuccess", () => {
     it("should return false when email registry not initialized", async () => {
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       const mockCredential: CredentialResponse = {
         credential: "test-credential",
@@ -463,7 +466,7 @@ describe("useEmail", () => {
       vi.mocked(useContractServiceContext).mockReturnValue({
         obsidionDeployer: {} as any,
       })
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       // Wait for emailRegistryService to be initialized
       await act(async () => {
@@ -486,7 +489,7 @@ describe("useEmail", () => {
 
   describe("handleUnlinkEmailSuccess", () => {
     it("should return false when email registry not initialized", async () => {
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       const mockCredential: CredentialResponse = {
         credential: "test-credential",
@@ -506,7 +509,7 @@ describe("useEmail", () => {
 
   describe("handleRemoveEmailSuccess", () => {
     it("should return false when email registry not initialized", async () => {
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       let success
       await act(async () => {
@@ -522,7 +525,7 @@ describe("useEmail", () => {
 
   describe("resetState", () => {
     it("should reset error and success states", async () => {
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       // Trigger an error first
       const mockCredential: CredentialResponse = {}
@@ -562,7 +565,7 @@ describe("useEmail", () => {
         autoAddEmailRecipients: true,
       } as any)
 
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       await act(async () => {
         await result.current.autoAddEmailRecipient(VALID_EMAIL, VALID_ADDRESS)
@@ -590,7 +593,7 @@ describe("useEmail", () => {
         autoAddEmailRecipients: false,
       } as any)
 
-      const { result, unmount } = await renderUseEmailHook(registryUrl, googleClientId)
+      const { result, unmount } = await renderUseEmailHook(registryUrl)
 
       await act(async () => {
         await result.current.autoAddEmailRecipient(VALID_EMAIL, VALID_ADDRESS)

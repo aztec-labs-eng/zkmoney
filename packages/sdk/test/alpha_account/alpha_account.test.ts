@@ -21,7 +21,7 @@ import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
-import { TokenContract, DepositContract } from "../../src/artifacts/index.js"
+import { TokenContract, DepositContract } from "@obsidion/contracts"
 import { TIMEOUT, deployTestToken, profile, shouldProfile } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
 import { deployDepositContract } from "../account/utils.js"
@@ -240,7 +240,11 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
       authProvider = result.authProvider
 
       tokenContract = await deployAndFundToken(alphaAccount.getAddress())
-      depositContract = await deployDepositContract(obsidionWallet, deployer.getAddress())
+      depositContract = await deployDepositContract(
+        // @ts-ignore
+        obsidionWallet,
+        deployer.getAddress(),
+      )
     },
     TIMEOUT,
   )
@@ -315,7 +319,11 @@ describe("Alpha Account: entrypoint_with_intent", () => {
         )
         .send({ from: alphaAccount.getAddress() })
 
-      depositContract = await deployDepositContract(obsidionWallet, deployer.getAddress())
+      depositContract = await deployDepositContract(
+        // @ts-ignore
+        obsidionWallet,
+        deployer.getAddress(),
+      )
     },
     TIMEOUT,
   )

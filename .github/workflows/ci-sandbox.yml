@@ -59,9 +59,22 @@ jobs:
         run: bash scripts/build_contracts.sh
 
   sdk-tests:
-    name: Aztec Contracts
+    name: SDK Integration Tests
     needs: [build-contracts]
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: email_registry
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s
+          --health-retries 10
 
     steps:
       - uses: actions/checkout@v4
@@ -135,11 +148,21 @@ jobs:
       - name: Build SDK
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
+      - name: Initialize email-registry schema
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -p 5433 -U postgres -d email_registry \
+            -f packages/backend/email-registry/scripts/init-schema.sql
+
       - name: Start email registry backend
         run: |
           cd packages/backend/email-registry
           pnpm start &
           sleep 5
+
+      - name: Run Alpha Account Tests
+        run: cd packages/sdk && pnpm test -- /alpha_account/
 
       - name: Run Email Registry Tests
         run: cd packages/sdk && pnpm test -- --allowOnly emailRegistry.test.ts
@@ -164,6 +187,9 @@ jobs:
 
       - name: Run Paylink ZKP Name Tests
         run: cd packages/sdk && pnpm test -- paylink/zkpName
+
+      - name: Run Paylink Direct Tests
+        run: cd packages/sdk && pnpm test -- paylink/direct
 
       - name: Run Paylink Service Tests
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts

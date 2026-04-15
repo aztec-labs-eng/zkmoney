@@ -99,7 +99,7 @@ describe("PaylinkTwitter: happy path", () => {
     // Load fresh artifact
     const artifactJsonPath = resolve(
       __dirname,
-      "../../../src/artifacts/target/paylink_twitter/paylink_twitter-PaylinkTwitter.json",
+      "../../../../contracts/src/artifacts/target/paylink_twitter/paylink_twitter-PaylinkTwitter.json",
     )
     const freshArtifact = loadContractArtifact(
       JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,

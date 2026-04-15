@@ -29,7 +29,7 @@ import { resolve, join } from "path"
 import { createHash } from "crypto"
 
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
-import { ObsidionFPCContract } from "../../src/artifacts/ObsidionFPC.js"
+import { ObsidionFPCContract } from "@obsidion/contracts"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
 import { ZKAppAttestFeePaymentMethod } from "../../src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
@@ -47,15 +47,13 @@ const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
 ])
 
 // Paths to bb output from `node scripts/generate-cert-chain-proof.mjs full --prove`
-const PROOF_DIR = resolve(__dirname, "../../circuits/app_attest_chain/target/proof")
-const VK_DIR = resolve(__dirname, "../../circuits/app_attest_chain/target/vk")
+const PROOF_DIR = resolve(__dirname, "../../../contracts/circuits/app_attest_chain/target/proof")
+const VK_DIR = resolve(__dirname, "../../../contracts/circuits/app_attest_chain/target/vk")
 
 // Deterministic Grumpkin seed (must match generate-cert-chain-fixtures.mjs)
 const GRUMPKIN_SEED = Buffer.from([
-  0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe,
-  0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
-  0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10,
-  0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0xa0, 0xb0,
+  0xde, 0xad, 0xbe, 0xef, 0xca, 0xfe, 0xba, 0xbe, 0x01, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef,
+  0xfe, 0xdc, 0xba, 0x98, 0x76, 0x54, 0x32, 0x10, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0xa0, 0xb0,
 ])
 
 // ── Internal helpers ──
@@ -76,7 +74,7 @@ function loadProof(): Fr[] {
 
 async function getObsidionFPCArtifact() {
   const artifactJson = await import(
-    "../../src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
+    "../../../contracts/src/artifacts/target/obsidion_fpc/obsidion_fpc-ObsidionFPC.json",
     { with: { type: "json" } }
   )
   return loadContractArtifact(artifactJson.default as unknown as NoirCompiledContract)
@@ -205,11 +203,7 @@ export async function setupObsidionFPC(
     createEthereumChain([L1_RPC_URL], L1_CHAIN_ID.LOCAL).chainInfo,
   )
 
-  const portalManager = await L1FeeJuicePortalManager.new(
-    node,
-    l1Client,
-    createLogger("FeeJuice"),
-  )
+  const portalManager = await L1FeeJuicePortalManager.new(node, l1Client, createLogger("FeeJuice"))
 
   const feeJuiceContract = FeeJuiceContract.at(
     (await node.getProtocolContractAddresses()).feeJuice,
@@ -225,7 +219,12 @@ export async function setupObsidionFPC(
   })
 
   await feeJuiceContract.methods
-    .claim(fpcAddress, bridgeResult.claimAmount, bridgeResult.claimSecret, bridgeResult.messageLeafIndex)
+    .claim(
+      fpcAddress,
+      bridgeResult.claimAmount,
+      bridgeResult.claimSecret,
+      bridgeResult.messageLeafIndex,
+    )
     .send({ from: deployerAccount.getAddress() })
 
   const fpcBalance = await feeJuiceContract.methods

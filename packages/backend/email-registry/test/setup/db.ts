@@ -1,6 +1,6 @@
 import { drizzle } from "drizzle-orm/node-postgres"
 import pg from "pg"
-import { escrowRecords, jwkIds, subHashMappings } from "../../db/schema.js"
+import { escrowRecords, jwkIds, subHashMappings } from "../../src/db/schema.js"
 import { sql } from "drizzle-orm"
 
 const { Pool } = pg

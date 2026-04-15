@@ -92,6 +92,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
 
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryServer = new EmailRegistryServer(
+      // @ts-ignore
       wallet,
       deployerAccount,
       networkID.toString(),
@@ -118,7 +119,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     // Load fresh artifact
     const artifactJsonPath = resolve(
       __dirname,
-      "../../src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
+      "../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
     )
     const freshArtifact = loadContractArtifact(
       JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
@@ -135,9 +136,8 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
       .send({ from: alphaAccount.getAddress() })
     console.log("Alpha account initialized via first tx")
 
-    // 8. Create services for paylink deposit
-    tokenService = await TokenService.create(wallet, alphaAccount, "USDC")
-    tokenService.contractAddress = token
+    // 8. Create services for paylink deposit (registry USDC may differ from deployTestToken)
+    tokenService = await TokenService.create(wallet, alphaAccount, "USDC", token)
 
     paylinkService = new PaylinkService(
       wallet,
@@ -176,7 +176,12 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
           until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
         },
         DEFAULT_CONTRACTS.paylinkEmail,
-        { sendOptions: { fee: { paymentMethod: sponsoredFeePaymentMethod } } },
+        {
+          sendOptions: {
+            fee: { paymentMethod: sponsoredFeePaymentMethod },
+            from: alphaAccount.getAddress(),
+          },
+        },
       )
 
       console.log("[Test] Paylink deposit succeeded!")

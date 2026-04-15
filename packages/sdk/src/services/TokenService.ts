@@ -29,6 +29,7 @@ export class TokenService extends ServiceContractBase {
     wallet: ObsidionWallet,
     account: Account,
     tokenName: ContractName = "USDC",
+    contractAddress?: AztecAddress,
   ): Promise<TokenService> {
     const holderAccount = (await wallet.getAccounts()).some((acc) =>
       acc.item.equals(account.getAddress()),
@@ -41,12 +42,16 @@ export class TokenService extends ServiceContractBase {
     const service = new TokenService(wallet, account, tokenName)
     await service.ensureContractsRegistered()
 
-    // Try to resolve existing address
-    try {
-      const address = await service.getContractAddress()
-      service.contractAddress = address
-    } catch {
-      // Token not deployed yet — that's OK for deploy scenarios
+    if (contractAddress) {
+      service.contractAddress = contractAddress
+    } else {
+      // Try to resolve existing address
+      try {
+        const address = await service.getContractAddress()
+        service.contractAddress = address
+      } catch {
+        // Token not deployed yet — that's OK for deploy scenarios
+      }
     }
 
     return service
