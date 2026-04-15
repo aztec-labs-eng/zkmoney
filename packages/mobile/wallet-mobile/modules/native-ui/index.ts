@@ -87,16 +87,6 @@ export interface NativeSendFundsContactViewProps extends ViewProps {
   onRetry?: () => void
 }
 
-// ─── NativeAccountCreationView ──────────────────────────────────────────────
-
-export interface NativeAccountCreationViewProps extends ViewProps {
-  isCreating: boolean
-  status: string
-  progress: number
-  error: string
-  onCreateTap?: () => void
-}
-
 // ─── NativeOnboardingView ───────────────────────────────────────────────────
 
 export interface NativeOnboardingViewProps extends ViewProps {
@@ -337,9 +327,6 @@ function resolveViews() {
       sendFundsContact: requireNativeViewManager<NativeSendFundsContactViewProps>(
         "NativeSendFundsContact",
       ) as React.ComponentType<NativeSendFundsContactViewProps>,
-      accountCreation: requireNativeViewManager<NativeAccountCreationViewProps>(
-        "NativeAccountCreation",
-      ) as React.ComponentType<NativeAccountCreationViewProps>,
       contactPaymentHistory: requireNativeViewManager<NativeContactPaymentHistoryViewProps>(
         "NativeContactPaymentHistory",
       ) as React.ComponentType<NativeContactPaymentHistoryViewProps>,
@@ -378,7 +365,6 @@ function resolveViews() {
     addFundsSheet: Fallback as React.ComponentType<NativeAddFundsSheetViewProps>,
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
     sendFundsContact: Fallback as React.ComponentType<NativeSendFundsContactViewProps>,
-    accountCreation: Fallback as React.ComponentType<NativeAccountCreationViewProps>,
     contactPaymentHistory: Fallback as React.ComponentType<NativeContactPaymentHistoryViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
@@ -399,7 +385,6 @@ export const NativeTabBarView = views.tabBar
 export const NativeAddFundsSheetView = views.addFundsSheet
 export const NativeNewPaymentView = views.newPayment
 export const NativeSendFundsContactView = views.sendFundsContact
-export const NativeAccountCreationView = views.accountCreation
 export const NativeContactPaymentHistoryView = views.contactPaymentHistory
 export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding
