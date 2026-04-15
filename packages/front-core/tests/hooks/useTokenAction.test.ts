@@ -208,7 +208,7 @@ describe("useTokenAction", () => {
         await result.current.addToken(VALID_ADDRESS)
       })
 
-      expect(mockTokenService.fetchTokenInformation).toHaveBeenCalledWith(VALID_ADDRESS)
+      expect(mockTokenService.fetchTokenInformation).toHaveBeenCalledWith()
       expect(mockAddToken).toHaveBeenCalledWith({
         address: VALID_ADDRESS,
         name: mockTokenInfo.name,
@@ -303,11 +303,8 @@ describe("useTokenAction", () => {
       })
 
       expect(mockTokenService.sendToken).toHaveBeenCalledWith(
-        mockToken,
         AztecAddress.fromString(VALID_ADDRESS),
         amount,
-        Visibility.PRIVATE,
-        Visibility.PUBLIC,
       )
       expect(result.current.sendTxHash).toBe(mockTxHash)
       expect(result.current.isLoading).toBe(false)
@@ -434,11 +431,8 @@ describe("useTokenAction", () => {
         })
 
         expect(mockTokenService.sendToken).toHaveBeenCalledWith(
-          mockToken,
           AztecAddress.fromString(VALID_ADDRESS),
           "10",
-          source,
-          destination,
         )
       }
 

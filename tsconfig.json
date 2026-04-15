@@ -15,6 +15,9 @@
     // Strictness
     "strict": true,
 
+    // Allow .ts files (e.g. tests) to import .tsx sources when TS falls back to this config
+    "jsx": "react-jsx",
+
     // Source maps and declarations (override in packages as needed)
     "sourceMap": true,
     "declaration": true,

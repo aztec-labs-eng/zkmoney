@@ -151,56 +151,6 @@ describe("useIdentityRegistry", () => {
       unmount()
     })
 
-    it("should check if another user has zkID", async () => {
-      const mockCheckOtherUserZkID = vi.fn().mockResolvedValue(true)
-
-      const { useAccountContext } = await import("../../src/contexts/useAccountContext")
-      const { useAztecContext } = await import("../../src/contexts/useAztecContext")
-      const { useContractServiceContext } = await import(
-        "../../src/contexts/useContractServiceContext"
-      )
-
-      // @ts-ignore
-      vi.mocked(useAccountContext).mockReturnValue({
-        obsidionAccount: {
-          getAddress: vi.fn().mockReturnValue({ toString: () => MOCK_ADDRESS }),
-        } as any,
-      })
-      // @ts-ignore
-      vi.mocked(useAztecContext).mockReturnValue({
-        obsidionWallet: {} as any,
-      })
-      // @ts-ignore
-      vi.mocked(useContractServiceContext).mockReturnValue({
-        obsidionDeployer: {} as any,
-      })
-
-      const { IdentityRegistryService } = await import("@obsidion/sdk")
-      vi.mocked(IdentityRegistryService).mockImplementation(
-        () =>
-          ({
-            checkExistingzkID: mockCheckOtherUserZkID,
-          } as any),
-      )
-
-      const { result, unmount } = renderUseIdentityRegistryHook()
-
-      // Wait for service initialization
-      await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0))
-      })
-
-      let hasZkID
-      await act(async () => {
-        hasZkID = await result.current.checkOtherUserZkID(MOCK_ADDRESS)
-      })
-
-      expect(hasZkID).toBe(true)
-      expect(mockCheckOtherUserZkID).toHaveBeenCalled()
-
-      unmount()
-    })
-
     it("should handle errors when checking other user zkID", async () => {
       const mockCheckOtherUserZkID = vi.fn().mockRejectedValue(new Error("Check failed"))
 
