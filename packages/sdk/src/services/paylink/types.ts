@@ -144,6 +144,28 @@ export type TwitterClaimInput = AttestationFile
 export interface DirectClaimInput extends BaseClaimInput {}
 
 /**
+ * Email paylink (ZK-JWT) — nested proof bundle verified in-contract via `verify_jwt`.
+ */
+export interface ZkProofClaimInput {
+  zkProof: {
+    vkey: FieldLike[]
+    proof: FieldLike[]
+    public_inputs: string[]
+  }
+}
+
+export function isZkProofClaimInput(proof: ClaimInput): proof is ZkProofClaimInput {
+  if (typeof proof !== "object" || proof === null || !("zkProof" in proof)) return false
+  const zk = (proof as ZkProofClaimInput).zkProof
+  return zk != null && typeof zk === "object"
+}
+
+/**
  * Union type for all claim inputs
  */
-export type ClaimInput = EmailClaimInput | NameClaimInput | TwitterClaimInput | DirectClaimInput
+export type ClaimInput =
+  | EmailClaimInput
+  | NameClaimInput
+  | TwitterClaimInput
+  | DirectClaimInput
+  | ZkProofClaimInput

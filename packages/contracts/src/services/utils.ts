@@ -25,6 +25,7 @@ import PaylinkDirectContractArtifactJson from '../artifacts/target/paylink_direc
 import PaylinkEmailContractArtifactJson from '../artifacts/target/paylink_email/paylink_email-PaylinkEmail.json' with { type: 'json' };
 import PaylinkTwitterContractArtifactJson from '../artifacts/target/paylink_twitter/paylink_twitter-PaylinkTwitter.json' with { type: 'json' };
 import PaylinkZKPNameContractArtifactJson from '../artifacts/target/paylink_zkp_name/paylink_zkp_name-PaylinkZKPName.json' with { type: 'json' };
+import PaylinkEmailZkContractArtifactJson from '../artifacts/target/paylink_email_zk/paylink_email_zk-PaylinkEmailZk.json' with { type: 'json' };
 
 // import {TokenContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Token.js' with { type: 'json' };
 // import {DripperContractArtifact} from '@defi-wonderland/aztec-standards/current/artifacts/Dripper.js' with { type: 'json' };
@@ -178,6 +179,9 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   }
   if (contract === DEFAULT_CONTRACTS.paylinkZKPName) {
     artifactJson = PaylinkZKPNameContractArtifactJson
+  }
+  if (contract === DEFAULT_CONTRACTS.paylinkEmailZk) {
+    artifactJson = PaylinkEmailZkContractArtifactJson
   }
   if (contract === DEFAULT_CONTRACTS.obsidionFPC) {
     artifactJson = ObsidionFPCContractArtifactJson

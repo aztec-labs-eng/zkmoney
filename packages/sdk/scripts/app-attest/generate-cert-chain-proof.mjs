@@ -25,7 +25,7 @@ import { execSync } from "child_process"
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const root = join(__dirname, "..")
 const fixtureDir = join(root, "test", "cert-chain")
-const circuitsDir = join(root, "contracts", "circuits")
+const circuitsDir = join(root, "..", "contracts", "circuits")
 
 /**
  * Format a JS number array as a TOML hex array string.

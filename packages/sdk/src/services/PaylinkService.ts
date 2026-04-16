@@ -39,6 +39,7 @@ import { PaylinkDirectClaimService } from "./paylink/claimServices/PaylinkDirect
 import { PaylinkEmailClaimService } from "./paylink/claimServices/PaylinkEmailClaimService.js"
 import { PaylinkZKPNameClaimService } from "./paylink/claimServices/PaylinkZKPNameClaimService.js"
 import { PaylinkTwitterClaimService } from "./paylink/claimServices/PaylinkTwitterClaimService.js"
+import { PaylinkEmailZkClaimService } from "./paylink/claimServices/PaylinkEmailZkClaimService.js"
 import { hashAndTruncate } from "../utils/helper.js"
 import { Capsule } from "@aztec/stdlib/tx"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -65,10 +66,11 @@ function fromBase64Url(b64url: string): string {
  * These must be updated whenever the paylink contracts are recompiled.
  */
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkEmail: "0x0c3cff1bfbb69eb6eeaa01aa41176a78d0f6f18eb963391aae486538865e643b",
+  paylinkEmail: "0x0e2be2f8ce33bb45ee1bd872c0e0fc4799a48236ac503c83968225770764ce76",
   paylinkTwitter: "0x19a39f9ed6760c228a90723c199ad39f453b73bdcf2d6a211381d1abdfded7f9",
   paylinkZKPName: "0x215b101231c306505eeadb07304f4622e49a35060a9fbeec71648c8a2a751931",
-  paylinkDirect: "0x1b0764a0bd1d5b4160bb4d2439ca417bd860882b3becf915ae33ad246efaf23f",
+  paylinkDirect: "0x190f4f38f8fcf4f4b2d940c51a42288f612ca390eff4e317a7f7bc8ee40c67eb",
+  paylinkEmailZk: "0x176a051fdb872c63426ce3fd6906852735ebdae204a83432b76455e6138f3ed9",
 }
 
 export type PaylinkInitParams = {
@@ -229,6 +231,10 @@ export class PaylinkService extends ServiceBase {
         service = new PaylinkDirectClaimService(this.wallet, this.sender)
         break
 
+      case DEFAULT_CONTRACTS.paylinkEmailZk:
+        service = new PaylinkEmailZkClaimService(this.wallet, this.sender)
+        break
+
       default:
         throw new Error(`Unsupported paylink type: ${paylinkType}`)
     }
@@ -293,7 +299,8 @@ export class PaylinkService extends ServiceBase {
       paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
       paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
       paylinkType === DEFAULT_CONTRACTS.paylinkZKPName ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkDirect
+      paylinkType === DEFAULT_CONTRACTS.paylinkDirect ||
+      paylinkType === DEFAULT_CONTRACTS.paylinkEmailZk
     const contractName = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
     const artifact = await this.contractService.getArtifactForContract(contractName)
 
@@ -369,7 +376,8 @@ export class PaylinkService extends ServiceBase {
       paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
       paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
       paylinkType === DEFAULT_CONTRACTS.paylinkZKPName ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkDirect
+      paylinkType === DEFAULT_CONTRACTS.paylinkDirect ||
+      paylinkType === DEFAULT_CONTRACTS.paylinkEmailZk
     const escrowtype = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
     const initializerName = isUnifiedContract ? "deposit" : undefined
 
@@ -698,7 +706,11 @@ export class PaylinkService extends ServiceBase {
     const encryptedData = Buffer.from(encryptedDataB64, "base64")
 
     console.log("[parsePaylinkUrl] encryptedData length:", encryptedData.length, "bytes")
-    console.log("[parsePaylinkUrl] encryptedData type:", typeof encryptedData, encryptedData.constructor?.name)
+    console.log(
+      "[parsePaylinkUrl] encryptedData type:",
+      typeof encryptedData,
+      encryptedData.constructor?.name,
+    )
 
     // Verify hash matches
     const computedHash = hashAndTruncate(encryptedData)
@@ -760,19 +772,42 @@ export class PaylinkService extends ServiceBase {
 
     console.log("[decryptPaylinkData] encryptedData length:", encryptedData.length)
     console.log("[decryptPaylinkData] iv length:", iv.length, "type:", iv.constructor?.name)
-    console.log("[decryptPaylinkData] ciphertext length:", ciphertext.length, "type:", ciphertext.constructor?.name)
-    console.log("[decryptPaylinkData] aesKey length:", aesKey.length, "type:", aesKey.constructor?.name)
+    console.log(
+      "[decryptPaylinkData] ciphertext length:",
+      ciphertext.length,
+      "type:",
+      ciphertext.constructor?.name,
+    )
+    console.log(
+      "[decryptPaylinkData] aesKey length:",
+      aesKey.length,
+      "type:",
+      aesKey.constructor?.name,
+    )
     console.log("[decryptPaylinkData] iv hex:", Buffer.from(iv).toString("hex"))
     console.log("[decryptPaylinkData] aesKey hex:", Buffer.from(aesKey).toString("hex"))
 
     const decrypted = await aes.decryptBufferCBC(ciphertext, iv, aesKey)
 
     console.log("[decryptPaylinkData] decrypted length:", decrypted.length)
-    console.log("[decryptPaylinkData] decrypted type:", typeof decrypted, decrypted.constructor?.name)
+    console.log(
+      "[decryptPaylinkData] decrypted type:",
+      typeof decrypted,
+      decrypted.constructor?.name,
+    )
     const decryptedStr = Buffer.from(decrypted).toString("utf8")
-    console.log("[decryptPaylinkData] decrypted string (first 200):", decryptedStr.substring(0, 200))
-    console.log("[decryptPaylinkData] decrypted string (last 50):", decryptedStr.substring(decryptedStr.length - 50))
-    console.log("[decryptPaylinkData] decrypted charCodes at end:", JSON.stringify([...decryptedStr].slice(-10).map(c => c.charCodeAt(0))))
+    console.log(
+      "[decryptPaylinkData] decrypted string (first 200):",
+      decryptedStr.substring(0, 200),
+    )
+    console.log(
+      "[decryptPaylinkData] decrypted string (last 50):",
+      decryptedStr.substring(decryptedStr.length - 50),
+    )
+    console.log(
+      "[decryptPaylinkData] decrypted charCodes at end:",
+      JSON.stringify([...decryptedStr].slice(-10).map((c) => c.charCodeAt(0))),
+    )
 
     // AES-CBC decryption may include PKCS7 padding bytes — strip them
     const lastByte = decrypted[decrypted.length - 1]
@@ -822,4 +857,3 @@ export class PaylinkService extends ServiceBase {
     return instance.address
   }
 }
-

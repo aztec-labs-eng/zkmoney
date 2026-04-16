@@ -24,6 +24,8 @@ export type {
   NameClaimInput,
   TwitterClaimInput,
   BaseClaimInput,
+  ZkProofClaimInput,
+  isZkProofClaimInput,
   PaylinkClaimParams,
   ClaimService,
   ClaimTransactionResult,
