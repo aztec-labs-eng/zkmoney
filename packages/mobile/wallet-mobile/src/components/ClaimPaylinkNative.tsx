@@ -39,6 +39,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   const [errorMessage, setErrorMessage] = useState("")
   const [provingStage, setProvingStage] = useState("")
   const [provingElapsed, setProvingElapsed] = useState(0)
+  const [cachedEmail, setCachedEmail] = useState("")
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
@@ -53,20 +54,23 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   const { claimPayment, claimZkPayment } = usePaylinkEmail()
   const { claimDirectPaylink } = usePaylink()
 
+  const resetAll = useCallback(() => {
+    setStep("input")
+    setParsedAmount("")
+    setParsedType("")
+    setErrorMessage("")
+    setProvingStage("")
+    setProvingElapsed(0)
+    setCachedEmail("")
+    parsedParamsRef.current = null
+    nonceRef.current = null
+    cachedZkProofRef.current = null
+  }, [])
+
   // Reset state when hidden
   useEffect(() => {
-    if (!visible) {
-      setStep("input")
-      setParsedAmount("")
-      setParsedType("")
-      setErrorMessage("")
-      setProvingStage("")
-      setProvingElapsed(0)
-      parsedParamsRef.current = null
-      nonceRef.current = null
-      cachedZkProofRef.current = null
-    }
-  }, [visible])
+    if (!visible) resetAll()
+  }, [visible, resetAll])
 
   // Check for interrupted zkJWT proving on mount
   useEffect(() => {
@@ -138,6 +142,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       setErrorMessage("")
       setParsedAmount("")
       setParsedType("")
+      setCachedEmail("")
       cachedZkProofRef.current = null
 
       try {
@@ -155,7 +160,8 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
           )
           if (cached) {
             cachedZkProofRef.current = cached
-            console.log("[ClaimPaylink] Found valid cached zkJWT proof for target email")
+            setCachedEmail(cached.email || "")
+            console.log("[ClaimPaylink] Found valid cached zkJWT proof for target email:", cached.email)
           }
         }
       } catch (error) {
@@ -170,18 +176,25 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // Claim via the existing JWT-in-circuit path (paylinkEmail)
   const executeClaim = useCallback(
     async (jwt: string, provider: "google" | "apple", authorizationCode?: string) => {
-      if (!parsedParamsRef.current || !nonceRef.current) {
+      const params = parsedParamsRef.current
+      const nonce = nonceRef.current
+      if (!params || !nonce) {
         setErrorMessage("Missing claim data")
         setStep("error")
         return
       }
 
+      // Proving starts: release refs so stale data can't leak into a later session
+      parsedParamsRef.current = null
+      nonceRef.current = null
+      cachedZkProofRef.current = null
+
       try {
         const result = await claimPayment(
-          parsedParamsRef.current,
+          params,
           jwt,
           provider,
-          nonceRef.current.preimage,
+          nonce.preimage,
           authorizationCode,
         )
 
@@ -203,20 +216,26 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // Claim via the ZK proof path (paylinkEmailZk)
   const executeZkClaim = useCallback(
     async (jwt: string, provider: "google" | "apple") => {
-      if (!parsedParamsRef.current || !obsidionAccount) {
+      const params = parsedParamsRef.current
+      const nonce = nonceRef.current
+      let zkProof = cachedZkProofRef.current
+      if (!params || !obsidionAccount) {
         setErrorMessage("Missing claim data")
         setStep("error")
         return
       }
 
+      // Proving starts: release refs so stale data can't leak into a later session
+      parsedParamsRef.current = null
+      nonceRef.current = null
+      cachedZkProofRef.current = null
+
       try {
         const callerAddress = obsidionAccount.getAddress().toString()
         console.log("[ClaimPaylink] executeZkClaim — provider:", provider, "jwt length:", jwt.length)
 
-        // Check for cached proof first
-        let zkProof = cachedZkProofRef.current
         if (!zkProof) {
-          if (!nonceRef.current) {
+          if (!nonce) {
             throw new Error("Nonce not computed — OAuth required for fresh proof")
           }
           console.log("[ClaimPaylink] No cached proof, generating fresh zkJWT proof...")
@@ -225,7 +244,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
             zkJwtService.proveInBackground(
               jwt,
               provider,
-              nonceRef.current!.preimage,
+              nonce.preimage,
               callerAddress,
               {
                 onProgress: (p) => {
@@ -244,18 +263,17 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
           })
 
           console.log("[ClaimPaylink] Loading cached proof after generation...")
-          zkProof = await zkJwtService.getCachedZkProof(callerAddress)
+          zkProof = await zkJwtService.getCachedZkProof(callerAddress, params.commitment?.toString())
           if (!zkProof) {
             throw new Error("Failed to generate zkJWT proof")
           }
-          cachedZkProofRef.current = zkProof
           console.log("[ClaimPaylink] Proof cached, proceeding to claim")
         } else {
           console.log("[ClaimPaylink] Using cached proof")
         }
 
         console.log("[ClaimPaylink] Calling claimZkPayment...")
-        const result = await claimZkPayment(parsedParamsRef.current, zkProof)
+        const result = await claimZkPayment(params, zkProof)
 
         if (result.success) {
           setStep("success")
@@ -274,12 +292,18 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
 
   // Direct claim — no authentication needed
   const handleClaimDirect = useCallback(async () => {
-    if (!parsedParamsRef.current) return
+    const params = parsedParamsRef.current
+    if (!params) return
 
     setStep("claiming")
 
+    // Proving starts: release refs so stale data can't leak into a later session
+    parsedParamsRef.current = null
+    nonceRef.current = null
+    cachedZkProofRef.current = null
+
     try {
-      const result = await claimDirectPaylink(parsedParamsRef.current)
+      const result = await claimDirectPaylink(params)
 
       if (result.success) {
         setStep("success")
@@ -293,6 +317,14 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       setStep("error")
     }
   }, [claimDirectPaylink])
+
+  // Cached proof claim — no OAuth needed
+  const handleClaimCached = useCallback(async () => {
+    if (!parsedParamsRef.current || !cachedZkProofRef.current) return
+
+    setStep("claiming")
+    await executeZkClaim("", cachedZkProofRef.current.provider)
+  }, [executeZkClaim])
 
   // Apple Sign-In + Claim (routes to ZK or legacy path based on paylink type)
   const handleClaimWithApple = useCallback(async () => {
@@ -406,16 +438,19 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   }, [computeNonce, executeClaim, executeZkClaim])
 
   const handleRetry = useCallback(() => {
-    setStep("input")
-    setErrorMessage("")
-    setProvingStage("")
-    setProvingElapsed(0)
-  }, [])
+    resetAll()
+  }, [resetAll])
 
   const handleBack = useCallback(() => {
     if (step === "claiming") return
+    resetAll()
     onBack()
-  }, [step, onBack])
+  }, [step, onBack, resetAll])
+
+  const handleDone = useCallback(() => {
+    resetAll()
+    onDone()
+  }, [onDone, resetAll])
 
   return (
     <NativeClaimPaylinkView
@@ -428,12 +463,15 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       provingStage={provingStage}
       provingElapsed={provingElapsed}
       errorMessage={errorMessage}
+      hasCachedProof={!!cachedZkProofRef.current}
+      cachedEmail={cachedEmail}
       onBack={handleBack}
       onUrlPasted={handleUrlPasted}
       onClaimDirect={handleClaimDirect}
+      onClaimCached={handleClaimCached}
       onClaimWithApple={handleClaimWithApple}
       onClaimWithGoogle={handleClaimWithGoogle}
-      onDone={onDone}
+      onDone={handleDone}
       onRetry={handleRetry}
     />
   )

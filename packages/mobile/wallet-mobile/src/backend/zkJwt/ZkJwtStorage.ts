@@ -14,6 +14,7 @@ export interface ZkJwtCacheMetadata {
   callerAddress: string
   cachedAt: number
   provider: "google" | "apple"
+  email: string
 }
 
 export interface ProofBundle {

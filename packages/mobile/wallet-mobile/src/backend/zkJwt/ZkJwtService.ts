@@ -22,6 +22,8 @@ export interface CachedZkProof {
   vkey: string[]
   proof: string[]
   public_inputs: string[]
+  email: string
+  provider: "google" | "apple"
 }
 
 export class ZkJwtService {
@@ -100,7 +102,7 @@ export class ZkJwtService {
 
       emit("preparing-inputs")
       const publicKeyRegistry = new PublicKeyRegistry()
-      const { input: jwtInput, jwk_id } = await prepareJwtFromProvider(
+      const { input: jwtInput, jwk_id, email } = await prepareJwtFromProvider(
         jwt,
         noncePreimage,
         publicKeyRegistry,
@@ -122,6 +124,7 @@ export class ZkJwtService {
         callerAddress,
         cachedAt: Date.now(),
         provider,
+        email,
       }
 
       await storage.saveProofCache(result.proof, result.vkey, result.publicInputs, metadata)
@@ -158,14 +161,26 @@ export class ZkJwtService {
       const bundle = await storage.getProof(commitment)
       if (!bundle) return null
       if (!this.isCacheValid(bundle.metadata, callerAddress, commitment)) return null
-      return { vkey: bundle.vkey, proof: bundle.proof, public_inputs: bundle.publicInputs }
+      return {
+        vkey: bundle.vkey,
+        proof: bundle.proof,
+        public_inputs: bundle.publicInputs,
+        email: bundle.metadata.email ?? "",
+        provider: bundle.metadata.provider,
+      }
     }
 
     // No commitment — scan all proofs for first valid match
     const allProofs = await storage.listProofs()
     for (const bundle of allProofs) {
       if (this.isCacheValid(bundle.metadata, callerAddress)) {
-        return { vkey: bundle.vkey, proof: bundle.proof, public_inputs: bundle.publicInputs }
+        return {
+          vkey: bundle.vkey,
+          proof: bundle.proof,
+          public_inputs: bundle.publicInputs,
+          email: bundle.metadata.email ?? "",
+          provider: bundle.metadata.provider,
+        }
       }
     }
     return null

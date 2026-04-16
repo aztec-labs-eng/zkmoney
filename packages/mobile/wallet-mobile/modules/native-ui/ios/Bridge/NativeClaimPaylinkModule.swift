@@ -9,6 +9,7 @@ public class NativeClaimPaylinkModule: Module {
                 "onBack",
                 "onUrlPasted",
                 "onClaimDirect",
+                "onClaimCached",
                 "onClaimWithApple",
                 "onClaimWithGoogle",
                 "onDone",
@@ -54,6 +55,18 @@ public class NativeClaimPaylinkModule: Module {
             Prop("errorMessage") { (view, errorMessage: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.errorMessage = errorMessage ?? ""
+                }
+            }
+
+            Prop("hasCachedProof") { (view, hasCachedProof: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.hasCachedProof = hasCachedProof ?? false
+                }
+            }
+
+            Prop("cachedEmail") { (view, cachedEmail: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.cachedEmail = cachedEmail ?? ""
                 }
             }
         }

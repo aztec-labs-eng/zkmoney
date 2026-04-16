@@ -9,6 +9,8 @@ class ClaimPaylinkViewModel: ObservableObject {
     @Published var provingStage: String = ""
     @Published var provingElapsed: Int = 0
     @Published var errorMessage: String = ""
+    @Published var hasCachedProof: Bool = false
+    @Published var cachedEmail: String = ""
 }
 
 public final class NativeClaimPaylinkExpoView: ExpoView {
@@ -18,6 +20,7 @@ public final class NativeClaimPaylinkExpoView: ExpoView {
     let onBack = EventDispatcher()
     let onUrlPasted = EventDispatcher()
     let onClaimDirect = EventDispatcher()
+    let onClaimCached = EventDispatcher()
     let onClaimWithApple = EventDispatcher()
     let onClaimWithGoogle = EventDispatcher()
     let onDone = EventDispatcher()
@@ -33,6 +36,7 @@ public final class NativeClaimPaylinkExpoView: ExpoView {
                     self?.onUrlPasted(["url": url])
                 },
                 onClaimDirect: { [weak self] in self?.onClaimDirect() },
+                onClaimCached: { [weak self] in self?.onClaimCached() },
                 onClaimWithApple: { [weak self] in self?.onClaimWithApple() },
                 onClaimWithGoogle: { [weak self] in self?.onClaimWithGoogle() },
                 onDone: { [weak self] in self?.onDone() },

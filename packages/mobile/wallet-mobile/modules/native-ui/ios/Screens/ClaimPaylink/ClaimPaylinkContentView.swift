@@ -7,6 +7,7 @@ struct ClaimPaylinkContentView: View {
     var onBack: (() -> Void)?
     var onUrlPasted: ((String) -> Void)?
     var onClaimDirect: (() -> Void)?
+    var onClaimCached: (() -> Void)?
     var onClaimWithApple: (() -> Void)?
     var onClaimWithGoogle: (() -> Void)?
     var onDone: (() -> Void)?
@@ -120,7 +121,31 @@ struct ClaimPaylinkContentView: View {
 
             // Claim buttons (shown when URL is parsed)
             if !viewModel.parsedAmount.isEmpty {
-                if viewModel.parsedType == "Direct" {
+                if viewModel.hasCachedProof && !viewModel.cachedEmail.isEmpty {
+                    // Cached proof available — single claim button, no OAuth needed
+                    Button(action: { onClaimCached?() }) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "bolt.fill")
+                                .font(.system(size: 16, weight: .medium))
+                            Text("Claim as \(viewModel.cachedEmail)")
+                                .font(.system(size: 16, weight: .semibold))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.7)
+                        }
+                        .foregroundColor(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 52)
+                        .background(
+                            LinearGradient(
+                                colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
+                                startPoint: .leading,
+                                endPoint: .trailing
+                            )
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(ScaleButtonStyle())
+                } else if viewModel.parsedType == "Direct" {
                     // Direct paylink — single claim button, no authentication
                     Button(action: { onClaimDirect?() }) {
                         HStack(spacing: 8) {
