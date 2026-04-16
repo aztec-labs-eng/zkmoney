@@ -1,4 +1,18 @@
-export { ZkJwtStorage, type ZkJwtState, type ZkJwtCacheMetadata, type ProofBundle } from "./ZkJwtStorage"
-export { ZkJwtService, type ZkJwtProgress, type ZkJwtCallbacks, type CachedZkProof } from "./ZkJwtService"
-export { proveFromJwt, proveZkJwtFixture, type ZkJwtProofResult, type ZkJwtFixtureResult } from "./ZkJwtProver"
-export { getZkJwtCircuitManifest, getZkJwtTestInputs } from "./zkJwtCircuit"
+export {
+  ZkJwtStorage,
+  ZkJwtService,
+  type ZkJwtState,
+  type ZkJwtCacheMetadata,
+  type ProofBundle,
+  type ZkJwtProgress,
+  type ZkJwtCallbacks,
+  type ZkJwtServiceDeps,
+  type CachedZkProof,
+  type IZkJwtProver,
+  type ZkJwtProofResult,
+} from "@obsidion/front-core"
+
+export { MobileZkJwtProver } from "./MobileZkJwtProver"
+export { createZkJwtService } from "./createZkJwtService"
+export { proveFromJwt, type ZkJwtFixtureResult } from "./ZkJwtProver"
+export { getZkJwtCircuitManifest } from "./zkJwtCircuit"

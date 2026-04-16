@@ -19,12 +19,9 @@ import {
 } from "../../../modules/noir-prover"
 import { getZkJwtCircuitManifest } from "./zkJwtCircuit"
 import type { JwtInput } from "@obsidion/sdk"
+import type { ZkJwtProofResult } from "@obsidion/front-core"
 
-export interface ZkJwtProofResult {
-  proof: string[]
-  vkey: string[]
-  publicInputs: string[]
-}
+export type { ZkJwtProofResult }
 
 export interface ZkJwtFixtureResult {
   proofHex: string[]

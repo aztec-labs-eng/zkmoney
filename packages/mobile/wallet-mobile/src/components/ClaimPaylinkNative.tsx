@@ -14,7 +14,7 @@ import { PaylinkService } from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID } from "@/config"
-import { ZkJwtService, type CachedZkProof } from "@/backend"
+import { createZkJwtService, type CachedZkProof } from "@/backend"
 
 type ClaimStep = "input" | "claiming" | "success" | "error"
 
@@ -47,7 +47,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   const nonceRef = useRef<{ preimage: bigint; nonce: string } | null>(null)
   const cachedZkProofRef = useRef<CachedZkProof | null>(null)
 
-  const zkJwtService = useMemo(() => new ZkJwtService(), [])
+  const zkJwtService = useMemo(() => createZkJwtService(), [])
 
   const { obsidionAccount } = useAccountContext()
   const { assets } = useAssetContext()

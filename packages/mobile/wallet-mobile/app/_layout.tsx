@@ -18,7 +18,7 @@ import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 
-import { AsyncStorageAdapter, AppAttestStorage, ZkJwtStorage, MobileContractServiceStorage } from "../src/backend"
+import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/backend"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -43,7 +43,6 @@ import { setL1Addresses } from "../src/wallet/config"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
-ZkJwtStorage.get(asyncStorageAdapter) // Initialize zkJWT proof cache singleton
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK)
 
 
