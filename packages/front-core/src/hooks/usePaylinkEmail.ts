@@ -172,7 +172,7 @@ export const usePaylinkEmail = () => {
 
         // Compute email commitment hash
         const emailHash = await paylinkService.computeCommitmentHash(
-          DEFAULT_CONTRACTS.paylinkEmail,
+          DEFAULT_CONTRACTS.paylinkEmailZk,
           email,
         )
 
@@ -196,7 +196,7 @@ export const usePaylinkEmail = () => {
         // Create the paylink contract (deploys escrow, proves tx, sends)
         const paylinkParams = await paylinkService.createPaylinkContract(
           initParams,
-          DEFAULT_CONTRACTS.paylinkEmail,
+          DEFAULT_CONTRACTS.paylinkEmailZk,
         )
 
         const txHash = paylinkParams.txHash
@@ -340,6 +340,73 @@ export const usePaylinkEmail = () => {
   )
 
   /**
+   * Claim a paylink using a pre-generated zkJWT proof (cached or fresh).
+   */
+  const claimZkPayment = useCallback(
+    async (
+      paylinkParams: PaylinkParams,
+      zkProof: { vkey: string[]; proof: string[]; public_inputs: string[] },
+    ): Promise<EmailClaimResult> => {
+      if (!paylinkService || !obsidionWallet || !obsidionAccount) {
+        return { success: false, error: "Payment service not initialized" }
+      }
+
+      setIsProcessing(true)
+
+      try {
+        const claimQueueId = await transactionService.startTrackingTx(
+          EmailPaymentActionEnum.CLAIM,
+          300000,
+          paylinkService,
+        )
+        setCurrentQueueId(claimQueueId)
+
+        const result = await paylinkService.claimPaylink(
+          DEFAULT_CONTRACTS.paylinkEmailZk,
+          paylinkParams,
+          { zkProof },
+        )
+
+        const txHash = (await result.txHash).toString()
+        transactionService.recordTransaction(claimQueueId, txHash, EmailPaymentActionEnum.CLAIM)
+
+        const txResult = await result.txPromise
+        transactionService.completeTransaction(claimQueueId, QueueStatus.SUCCESS, txResult.txHash)
+
+        if (paylinkParams.secret) {
+          markTransactionAsClaimed(
+            paylinkParams.secret.toString(),
+            obsidionAccount.getAddress().toString(),
+          )
+        }
+
+        return {
+          success: true,
+          txHash: txResult.txHash,
+          queueId: claimQueueId,
+        }
+      } catch (error) {
+        console.error("Failed to claim payment (ZK):", error)
+        if (currentQueueId) {
+          transactionService.completeTransaction(
+            currentQueueId,
+            QueueStatus.FAILED,
+            undefined,
+            error instanceof Error ? error.message : "Unknown error",
+          )
+        }
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : "Unknown error occurred",
+        }
+      } finally {
+        setIsProcessing(false)
+      }
+    },
+    [paylinkService, obsidionWallet, obsidionAccount, transactionService, currentQueueId],
+  )
+
+  /**
    * Refund a paylink (either pre-claim grace period or post-claim window expiry).
    */
   const refundPayment = useCallback(
@@ -359,7 +426,7 @@ export const usePaylinkEmail = () => {
         setCurrentQueueId(refundQueueId)
 
         const result = await paylinkService.refundPaylink(
-          DEFAULT_CONTRACTS.paylinkEmail,
+          DEFAULT_CONTRACTS.paylinkEmailZk,
           paylinkParams.secret,
           paylinkParams.initHash,
           paylinkParams.ciphertext,
@@ -463,6 +530,7 @@ export const usePaylinkEmail = () => {
     currentQueueId,
     createEmailPaylink,
     claimPayment,
+    claimZkPayment,
     refundPayment,
     generatePaymentLink,
     markTransactionAsClaimed,

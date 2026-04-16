@@ -1,14 +1,20 @@
-import React, { useState, useCallback, useEffect, useRef } from "react"
+import React, { useState, useCallback, useEffect, useRef, useMemo } from "react"
 import { StyleSheet } from "react-native"
 import * as AppleAuthentication from "expo-apple-authentication"
 import { authorize } from "react-native-app-auth"
 import { NativeClaimPaylinkView } from "../../modules/native-ui"
 import { provingProgress } from "@aztec/pxe/proving-progress"
-import { usePaylinkEmail, usePaylink, useAccountContext, useAssetContext } from "@obsidion/front-core"
+import {
+  usePaylinkEmail,
+  usePaylink,
+  useAccountContext,
+  useAssetContext,
+} from "@obsidion/front-core"
 import { PaylinkService } from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID } from "@/config"
+import { ZkJwtService, type CachedZkProof } from "@/backend"
 
 type ClaimStep = "input" | "claiming" | "success" | "error"
 
@@ -20,6 +26,7 @@ interface ClaimPaylinkNativeProps {
 
 const PAYLINK_TYPE_LABELS: Record<string, string> = {
   paylinkEmail: "Email",
+  paylinkEmailZk: "Email",
   paylinkTwitter: "Twitter",
   paylinkZKPName: "Name",
   paylinkDirect: "Direct",
@@ -37,10 +44,13 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
 
   const parsedParamsRef = useRef<PaylinkParams | null>(null)
   const nonceRef = useRef<{ preimage: bigint; nonce: string } | null>(null)
+  const cachedZkProofRef = useRef<CachedZkProof | null>(null)
+
+  const zkJwtService = useMemo(() => new ZkJwtService(), [])
 
   const { obsidionAccount } = useAccountContext()
   const { assets } = useAssetContext()
-  const { claimPayment } = usePaylinkEmail()
+  const { claimPayment, claimZkPayment } = usePaylinkEmail()
   const { claimDirectPaylink } = usePaylink()
 
   // Reset state when hidden
@@ -54,8 +64,14 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       setProvingElapsed(0)
       parsedParamsRef.current = null
       nonceRef.current = null
+      cachedZkProofRef.current = null
     }
   }, [visible])
+
+  // Check for interrupted zkJWT proving on mount
+  useEffect(() => {
+    zkJwtService.checkAndRecoverProving()
+  }, [zkJwtService])
 
   // Listen to proving progress events
   useEffect(() => {
@@ -122,21 +138,36 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       setErrorMessage("")
       setParsedAmount("")
       setParsedType("")
+      cachedZkProofRef.current = null
 
       try {
         const params = await PaylinkService.parsePaylinkUrl(url)
         parsedParamsRef.current = params
         setParsedAmount(formatAmount(params.amount))
         setParsedType(PAYLINK_TYPE_LABELS[params.paylinkType] ?? params.paylinkType)
+
+        if (obsidionAccount) {
+          const callerAddress = obsidionAccount.getAddress().toString()
+          const cached = await zkJwtService.matchProofForPaylink(
+            callerAddress,
+            params.paylinkType,
+            params.commitment?.toString(),
+          )
+          if (cached) {
+            cachedZkProofRef.current = cached
+            console.log("[ClaimPaylink] Found valid cached zkJWT proof for target email")
+          }
+        }
       } catch (error) {
         console.error("[ClaimPaylink] Failed to parse URL:", error)
         setErrorMessage(error instanceof Error ? error.message : "Invalid payment link")
         parsedParamsRef.current = null
       }
     },
-    [formatAmount],
+    [formatAmount, obsidionAccount, zkJwtService],
   )
 
+  // Claim via the existing JWT-in-circuit path (paylinkEmail)
   const executeClaim = useCallback(
     async (jwt: string, provider: "google" | "apple", authorizationCode?: string) => {
       if (!parsedParamsRef.current || !nonceRef.current) {
@@ -169,6 +200,78 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     [claimPayment],
   )
 
+  // Claim via the ZK proof path (paylinkEmailZk)
+  const executeZkClaim = useCallback(
+    async (jwt: string, provider: "google" | "apple") => {
+      if (!parsedParamsRef.current || !obsidionAccount) {
+        setErrorMessage("Missing claim data")
+        setStep("error")
+        return
+      }
+
+      try {
+        const callerAddress = obsidionAccount.getAddress().toString()
+        console.log("[ClaimPaylink] executeZkClaim — provider:", provider, "jwt length:", jwt.length)
+
+        // Check for cached proof first
+        let zkProof = cachedZkProofRef.current
+        if (!zkProof) {
+          if (!nonceRef.current) {
+            throw new Error("Nonce not computed — OAuth required for fresh proof")
+          }
+          console.log("[ClaimPaylink] No cached proof, generating fresh zkJWT proof...")
+          // Generate proof on-device and cache it
+          await new Promise<void>((resolve, reject) => {
+            zkJwtService.proveInBackground(
+              jwt,
+              provider,
+              nonceRef.current!.preimage,
+              callerAddress,
+              {
+                onProgress: (p) => {
+                  console.log(`[ClaimPaylink] zkJWT ${p.stage}`)
+                },
+                onComplete: () => {
+                  console.log("[ClaimPaylink] zkJWT proof generation complete")
+                  resolve()
+                },
+                onError: (err) => {
+                  console.error("[ClaimPaylink] zkJWT proof generation failed:", err.message)
+                  reject(err)
+                },
+              },
+            )
+          })
+
+          console.log("[ClaimPaylink] Loading cached proof after generation...")
+          zkProof = await zkJwtService.getCachedZkProof(callerAddress)
+          if (!zkProof) {
+            throw new Error("Failed to generate zkJWT proof")
+          }
+          cachedZkProofRef.current = zkProof
+          console.log("[ClaimPaylink] Proof cached, proceeding to claim")
+        } else {
+          console.log("[ClaimPaylink] Using cached proof")
+        }
+
+        console.log("[ClaimPaylink] Calling claimZkPayment...")
+        const result = await claimZkPayment(parsedParamsRef.current, zkProof)
+
+        if (result.success) {
+          setStep("success")
+        } else {
+          setErrorMessage(result.error ?? "Claim failed")
+          setStep("error")
+        }
+      } catch (error) {
+        console.error("[ClaimPaylink] ZK claim failed:", error)
+        setErrorMessage(error instanceof Error ? error.message : "Unknown error")
+        setStep("error")
+      }
+    },
+    [claimZkPayment, obsidionAccount, zkJwtService],
+  )
+
   // Direct claim — no authentication needed
   const handleClaimDirect = useCallback(async () => {
     if (!parsedParamsRef.current) return
@@ -191,9 +294,17 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     }
   }, [claimDirectPaylink])
 
-  // Apple Sign-In + Claim
+  // Apple Sign-In + Claim (routes to ZK or legacy path based on paylink type)
   const handleClaimWithApple = useCallback(async () => {
     if (!parsedParamsRef.current) return
+    const isZk = parsedParamsRef.current.paylinkType === "paylinkEmailZk"
+
+    // For ZK path with cached proof, skip OAuth entirely
+    if (isZk && cachedZkProofRef.current) {
+      setStep("claiming")
+      await executeZkClaim("", "apple")
+      return
+    }
 
     const nonceData = computeNonce()
     if (!nonceData) {
@@ -213,24 +324,15 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         throw new Error("No identity token received from Apple")
       }
 
-      // Debug: decode and log the JWT payload
-      try {
-        const parts = credential.identityToken.split(".")
-        const payload = JSON.parse(atob(parts[1]))
-        console.log("[ClaimPaylink] Apple JWT payload:", JSON.stringify(payload, null, 2))
-        console.log("[ClaimPaylink] Apple JWT iss:", payload.iss)
-        console.log("[ClaimPaylink] Apple JWT aud:", payload.aud)
-        console.log("[ClaimPaylink] Apple JWT email:", payload.email)
-        console.log("[ClaimPaylink] Apple JWT nonce:", payload.nonce)
-        console.log("[ClaimPaylink] Apple JWT nonce_supported:", payload.nonce_supported)
-        console.log("[ClaimPaylink] Expected nonce:", nonceData.nonce)
-        console.log("[ClaimPaylink] Nonce match:", payload.nonce === nonceData.nonce)
-        console.log("[ClaimPaylink] authorizationCode:", credential.authorizationCode?.substring(0, 20) + "...")
-      } catch (e) {
-        console.log("[ClaimPaylink] Failed to decode JWT for debug:", e)
+      if (isZk) {
+        await executeZkClaim(credential.identityToken, "apple")
+      } else {
+        await executeClaim(
+          credential.identityToken,
+          "apple",
+          credential.authorizationCode ?? undefined,
+        )
       }
-
-      await executeClaim(credential.identityToken, "apple", credential.authorizationCode ?? undefined)
     } catch (error: unknown) {
       if ((error as { code?: string }).code === "ERR_REQUEST_CANCELED") {
         setStep("input")
@@ -240,11 +342,19 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       setErrorMessage(error instanceof Error ? error.message : "Apple Sign-In failed")
       setStep("error")
     }
-  }, [computeNonce, executeClaim])
+  }, [computeNonce, executeClaim, executeZkClaim])
 
-  // Google Sign-In + Claim (via react-native-app-auth)
+  // Google Sign-In + Claim (routes to ZK or legacy path based on paylink type)
   const handleClaimWithGoogle = useCallback(async () => {
     if (!parsedParamsRef.current) return
+    const isZk = parsedParamsRef.current.paylinkType === "paylinkEmailZk"
+
+    // For ZK path with cached proof, skip OAuth entirely
+    if (isZk && cachedZkProofRef.current) {
+      setStep("claiming")
+      await executeZkClaim("", "google")
+      return
+    }
 
     const nonceData = computeNonce()
     if (!nonceData) {
@@ -264,7 +374,9 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       const result = await authorize({
         issuer: "https://accounts.google.com",
         clientId: GOOGLE_IOS_CLIENT_ID,
-        redirectUrl: `com.googleusercontent.apps.${GOOGLE_IOS_CLIENT_ID.split(".")[0]}:/oauthredirect`,
+        redirectUrl: `com.googleusercontent.apps.${
+          GOOGLE_IOS_CLIENT_ID.split(".")[0]
+        }:/oauthredirect`,
         scopes: ["openid", "email"],
         useNonce: false,
         additionalParameters: {
@@ -276,7 +388,11 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
         throw new Error("No id_token received from Google")
       }
 
-      await executeClaim(result.idToken, "google")
+      if (isZk) {
+        await executeZkClaim(result.idToken, "google")
+      } else {
+        await executeClaim(result.idToken, "google")
+      }
     } catch (error: unknown) {
       const message = error instanceof Error ? error.message : String(error)
       if (message.includes("cancelled") || message.includes("canceled")) {
@@ -287,7 +403,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       setErrorMessage(message)
       setStep("error")
     }
-  }, [computeNonce, executeClaim])
+  }, [computeNonce, executeClaim, executeZkClaim])
 
   const handleRetry = useCallback(() => {
     setStep("input")
