@@ -8,8 +8,6 @@
  *                        to documents dir + clipboard for SDK tests
  */
 
-import * as Clipboard from "expo-clipboard"
-import RNFS from "react-native-fs"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import {
   setupCircuit,

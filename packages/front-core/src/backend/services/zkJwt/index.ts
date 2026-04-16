@@ -1,4 +1,5 @@
 export type { IZkJwtProver, ZkJwtProofResult } from "./IZkJwtProver"
+export type { IZkJwtRegistryCheck } from "./IZkJwtRegistryCheck"
 export {
   ZkJwtStorage,
   type ZkJwtState,

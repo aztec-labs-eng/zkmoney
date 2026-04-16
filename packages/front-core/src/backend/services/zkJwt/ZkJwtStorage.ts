@@ -8,13 +8,14 @@ const MAX_CACHED_PROOFS = 10
 export type ZkJwtState = "idle" | "proving" | "cached" | "error"
 
 export interface ZkJwtCacheMetadata {
-  iat: number
-  jwkId: string
-  commitment: string
-  callerAddress: string
-  cachedAt: number
-  provider: "google" | "apple"
-  email: string
+  iat: number // unix timestamp
+  jwkId: string // identifier for the keys used to sign the jwt
+  audHash: string // registry-allowlisted aud_hash that the proof was bound to
+  commitment: string // hash of the commitment to the identity
+  callerAddress: string // address of the caller
+  cachedAt: number // unix timestamp
+  provider: "google" | "apple" // provider of the jwt
+  email: string // email of the user
 }
 
 export interface ProofBundle {

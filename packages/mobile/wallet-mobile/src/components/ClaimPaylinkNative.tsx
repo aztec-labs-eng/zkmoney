@@ -9,11 +9,12 @@ import {
   usePaylink,
   useAccountContext,
   useAssetContext,
+  useEmail,
 } from "@obsidion/front-core"
 import { PaylinkService } from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
-import { GOOGLE_IOS_CLIENT_ID } from "@/config"
+import { GOOGLE_IOS_CLIENT_ID, EMAIL_REGISTRY_URL } from "@/config"
 import { createZkJwtService, type CachedZkProof } from "@/backend"
 
 type ClaimStep = "input" | "claiming" | "success" | "error"
@@ -47,12 +48,24 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   const nonceRef = useRef<{ preimage: bigint; nonce: string } | null>(null)
   const cachedZkProofRef = useRef<CachedZkProof | null>(null)
 
-  const zkJwtService = useMemo(() => createZkJwtService(), [])
-
   const { obsidionAccount } = useAccountContext()
   const { assets } = useAssetContext()
   const { claimPayment, claimZkPayment } = usePaylinkEmail()
   const { claimDirectPaylink } = usePaylink()
+  const { emailRegistryService } = useEmail(EMAIL_REGISTRY_URL)
+
+  const zkJwtService = useMemo(() => {
+    if (!emailRegistryService || !obsidionAccount) {
+      return createZkJwtService()
+    }
+    const account = obsidionAccount
+    return createZkJwtService({
+      registry: {
+        isValidJwk: (jwkId) => emailRegistryService.isValidJwk(jwkId, account),
+        isAudAllowed: (audHash) => emailRegistryService.isAudAllowed(audHash, account),
+      },
+    })
+  }, [emailRegistryService, obsidionAccount])
 
   const resetAll = useCallback(() => {
     setStep("input")
@@ -263,7 +276,11 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
           })
 
           console.log("[ClaimPaylink] Loading cached proof after generation...")
-          zkProof = await zkJwtService.getCachedZkProof(callerAddress, params.commitment?.toString())
+          const commitmentHex = params.commitment?.toString()
+          if (!commitmentHex) {
+            throw new Error("paylinkEmailZk link is missing commitmentHash")
+          }
+          zkProof = await zkJwtService.getCachedZkProof(callerAddress, commitmentHex)
           if (!zkProof) {
             throw new Error("Failed to generate zkJWT proof")
           }

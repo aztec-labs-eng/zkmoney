@@ -2,10 +2,12 @@ import { prepareJwtFromProvider, PublicKeyRegistry } from "@obsidion/sdk"
 import type { JwtProvider } from "@obsidion/sdk"
 
 import type { IZkJwtProver } from "./IZkJwtProver"
+import type { IZkJwtRegistryCheck } from "./IZkJwtRegistryCheck"
 import {
   ZkJwtStorage,
   type ZkJwtState,
   type ZkJwtCacheMetadata,
+  type ProofBundle,
 } from "./ZkJwtStorage"
 
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000 // 1 week
@@ -32,11 +34,13 @@ export interface CachedZkProof {
 export interface ZkJwtServiceDeps {
   prover: IZkJwtProver
   storage: ZkJwtStorage
+  registry?: IZkJwtRegistryCheck
 }
 
 export class ZkJwtService {
   private readonly prover: IZkJwtProver
   private readonly storage: ZkJwtStorage
+  private readonly registry: IZkJwtRegistryCheck | undefined
 
   private _state: ZkJwtState = "idle"
   private _currentProgress: ZkJwtProgress | null = null
@@ -45,6 +49,7 @@ export class ZkJwtService {
   constructor(deps: ZkJwtServiceDeps) {
     this.prover = deps.prover
     this.storage = deps.storage
+    this.registry = deps.registry
     this.checkState()
   }
 
@@ -114,12 +119,11 @@ export class ZkJwtService {
 
       emit("preparing-inputs")
       const publicKeyRegistry = new PublicKeyRegistry()
-      const { input: jwtInput, jwk_id, email } = await prepareJwtFromProvider(
-        jwt,
-        noncePreimage,
-        publicKeyRegistry,
-        provider,
-      )
+      const {
+        input: jwtInput,
+        jwk_id,
+        email,
+      } = await prepareJwtFromProvider(jwt, noncePreimage, publicKeyRegistry, provider)
 
       emit("proving")
       const result = await this.prover.prove(jwtInput, callerAddress)
@@ -132,6 +136,7 @@ export class ZkJwtService {
       const metadata: ZkJwtCacheMetadata = {
         iat,
         jwkId: jwk_id,
+        audHash: result.publicInputs[3]!,
         commitment: result.publicInputs[2]!,
         callerAddress,
         cachedAt: Date.now(),
@@ -159,28 +164,99 @@ export class ZkJwtService {
   }
 
   /**
-   * Load cached proof if valid for the given claim parameters.
-   * If commitment is provided, looks up that specific proof.
-   * If not, scans all cached proofs for the first valid one (backward compat).
+   * Load the cached proof for a specific commitment, if still valid for this
+   * caller. Returns null when the bundle is missing, belongs to another
+   * caller, invalid (in which case it is evicted), or temporarily
+   * unverifiable due to a transient registry RPC error (retained; retry later).
    */
-  async getCachedZkProof(
-    callerAddress: string,
-    commitment?: string,
-  ): Promise<CachedZkProof | null> {
-    if (commitment) {
-      const bundle = await this.storage.getProof(commitment)
-      if (!bundle) return null
-      if (!this.isCacheValid(bundle.metadata, callerAddress, commitment)) return null
-      return this.toCachedZkProof(bundle)
+  async getCachedZkProof(callerAddress: string, commitment: string): Promise<CachedZkProof | null> {
+    const bundle = await this.storage.getProof(commitment)
+    if (!bundle) return null
+    if (bundle.metadata.callerAddress !== callerAddress) return null
+    const status = await this.classifyBundle(bundle)
+    if (status === false) {
+      await this.evictProof(bundle.metadata.commitment)
+      return null
     }
+    if (status === "error") return null
+    return this.toCachedZkProof(bundle)
+  }
 
+  /**
+   * Walk every cached proof and evict any that are durably invalid (missing
+   * audHash, iat/TTL expired, or rejected by the EmailRegistry pre-check).
+   * Does not consider caller — other callers' bundles remain valid for them.
+   * Transient registry failures leave the bundle in place so a flaky RPC
+   * does not wipe the cache.
+   */
+  async pruneExpiredProofs(): Promise<void> {
     const allProofs = await this.storage.listProofs()
     for (const bundle of allProofs) {
-      if (this.isCacheValid(bundle.metadata, callerAddress)) {
-        return this.toCachedZkProof(bundle)
+      if ((await this.classifyBundle(bundle)) === false) {
+        await this.evictProof(bundle.metadata.commitment)
       }
     }
-    return null
+  }
+
+  /**
+   * `true`  — passes every check, safe to hand to the claim path.
+   * `false` — stale JWK/AUD, expired TTL, or missing required fields; evict.
+   * `"error"` — registry RPC failed; retain and retry next time.
+   */
+  private async classifyBundle(bundle: ProofBundle): Promise<boolean | "error"> {
+    if (!bundle.metadata.audHash) {
+      console.log("[ZkJwtService] Cache invalid: legacy entry missing audHash")
+      return false
+    }
+    const now = Date.now()
+    if (now - bundle.metadata.iat * 1000 > CACHE_TTL_MS) {
+      console.log("[ZkJwtService] Cache invalid: IAT expired")
+      return false
+    }
+    if (now - bundle.metadata.cachedAt > CACHE_TTL_MS) {
+      console.log("[ZkJwtService] Cache invalid: cache TTL exceeded")
+      return false
+    }
+
+    // Registry pre-check — the two lookups are independent, so run them
+    // concurrently to halve tail latency on the happy path. `allSettled`
+    // keeps a definitive `false` authoritative even if the other side
+    // rejects — so we never mark a durably-invalid bundle as retryable.
+    if (this.registry) {
+      const [jwkResult, audResult] = await Promise.allSettled([
+        this.registry.isValidJwk(bundle.metadata.jwkId),
+        this.registry.isAudAllowed(bundle.metadata.audHash),
+      ])
+
+      if (jwkResult.status === "fulfilled" && !jwkResult.value) {
+        console.log("[ZkJwtService] Cache invalid: jwk_id no longer allowlisted")
+        return false
+      }
+      if (audResult.status === "fulfilled" && !audResult.value) {
+        console.log("[ZkJwtService] Cache invalid: aud_hash no longer allowlisted")
+        return false
+      }
+      if (jwkResult.status === "rejected" || audResult.status === "rejected") {
+        const err =
+          jwkResult.status === "rejected"
+            ? jwkResult.reason
+            : (audResult as PromiseRejectedResult).reason
+        console.warn("[ZkJwtService] Registry pre-check failed (transient); retaining cache:", err)
+        return "error"
+      }
+    }
+
+    return true
+  }
+
+  private async evictProof(commitment: string): Promise<void> {
+    await this.storage.removeProof(commitment)
+    // If the cache is now empty, flip the service state so the UI's
+    // "cached-claim" shortcut button doesn't linger.
+    if (!(await this.storage.hasAnyProof())) {
+      await this.storage.setState("idle")
+      this._state = "idle"
+    }
   }
 
   private toCachedZkProof(bundle: {
@@ -201,11 +277,7 @@ export class ZkJwtService {
   /**
    * Check if cached proof passes all invalidation conditions.
    */
-  isCacheValid(
-    metadata: ZkJwtCacheMetadata,
-    callerAddress: string,
-    commitment?: string,
-  ): boolean {
+  isCacheValid(metadata: ZkJwtCacheMetadata, callerAddress: string, commitment?: string): boolean {
     if (metadata.callerAddress !== callerAddress) {
       console.log("[ZkJwtService] Cache invalid: caller address changed")
       return false
@@ -213,6 +285,11 @@ export class ZkJwtService {
 
     if (commitment && metadata.commitment !== commitment) {
       console.log("[ZkJwtService] Cache invalid: commitment mismatch")
+      return false
+    }
+
+    if (!metadata.audHash) {
+      console.log("[ZkJwtService] Cache invalid: legacy entry missing audHash")
       return false
     }
 
@@ -248,8 +325,10 @@ export class ZkJwtService {
   }
 
   /**
-   * Match a cached proof for a parsed paylink. Returns the proof if the paylink
-   * is a paylinkEmailZk and a valid cached proof exists for the target commitment.
+   * Match a cached proof for a parsed paylink. Returns the proof only when
+   * the paylink is a paylinkEmailZk *and* carries a target commitment.
+   * Older paylinks without a commitmentHash fall through to null so the UI
+   * takes the OAuth + fresh-proof path.
    */
   async matchProofForPaylink(
     callerAddress: string,
@@ -257,6 +336,7 @@ export class ZkJwtService {
     commitment?: string,
   ): Promise<CachedZkProof | null> {
     if (paylinkType !== "paylinkEmailZk") return null
+    if (!commitment) return null
     return this.getCachedZkProof(callerAddress, commitment)
   }
 

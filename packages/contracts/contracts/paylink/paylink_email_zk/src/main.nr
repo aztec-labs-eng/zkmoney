@@ -16,7 +16,8 @@ pub contract PaylinkEmailZk {
         utils::comparison::Comparator,
     };
 
-    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x263cf9021730782fc8bd59b3d5c03569e5ff72d866fba3047a606e1ec1fda8d1);
+    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x1baf11c062f5df8caef89960f3c5161a95b992f46b23a5889d8d90c78c0078b2);
+    global VKEY_HASH: Field = 0x2812bd735948537ad215f1d3e49d3774064a44441e7773d72f21bb476f09de19;
 
     // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name)
     global VKEY_SIZE: u32 = 115;
@@ -105,11 +106,12 @@ pub contract PaylinkEmailZk {
             zkjwt_vkey,
             zkjwt_proof,
             [caller, email_hash, pre_email_hash, aud_hash, iat, jwk_id],
-            vkey_hash,
+            VKEY_HASH,
             HONK_IDENTIFIER,
         );
         // TODO: Check the iat is inside the allowed period.
         // We could allow this for paylinks under a certain amount.
+        // Decide on what this period should be
 
         // Reuse paylink claim logic (matches pre_email_hash against note)
         execute_claim(
