@@ -1,5 +1,13 @@
 import React, { useEffect, useRef, useState } from "react"
-import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, Alert, DevSettings } from "react-native"
+import {
+  View,
+  Text,
+  StyleSheet,
+  ActivityIndicator,
+  TouchableOpacity,
+  Alert,
+  DevSettings,
+} from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import { SafeAreaProvider } from "react-native-safe-area-context"
@@ -36,7 +44,6 @@ import {
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
 import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
-import { EnrollmentProgressToast } from "../src/components/ui/EnrollmentProgressToast"
 import { AppKitProvider, AppKitModal, appKit } from "../src/wallet/appkit"
 import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
 import { setL1Addresses } from "../src/wallet/config"
@@ -44,7 +51,6 @@ import { setL1Addresses } from "../src/wallet/config"
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK)
-
 
 const useWindowDimensions = () => ({ width: 375, height: 812 })
 const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
@@ -100,7 +106,9 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         onPress: async () => {
           try {
             await AsyncStorage.clear()
-            try { await SecureKeys.deleteMasterSecret() } catch {}
+            try {
+              await SecureKeys.deleteMasterSecret()
+            } catch {}
             const RNFS = require("react-native-fs")
             const dbDir = RNFS.LibraryDirectoryPath
             for (const prefix of ["sandbox", "testnet", "mainnet"]) {
@@ -167,11 +175,8 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
               </WalletConnectProvider>
             </AppKitProvider>
           ) : (
-            <WalletConnectProvider>
-              {children}
-            </WalletConnectProvider>
+            <WalletConnectProvider>{children}</WalletConnectProvider>
           )}
-          <EnrollmentProgressToast />
         </FeeServiceProvider>
       </EnrollmentProvider>
     </ObsidionAppProvider>
@@ -199,6 +204,7 @@ export default function RootLayout() {
         <PXEInitializer>
           <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="onboarding" />
           </Stack>
           <StatusBar style="light" />
         </PXEInitializer>

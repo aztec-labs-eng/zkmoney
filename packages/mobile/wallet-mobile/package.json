@@ -25,7 +25,9 @@
     "build:noirc_abi_rn": "pnpm --prefix ../noir/noirc_abi_rn build",
     "build:keys": "pnpm --prefix ../obsidion/react-native-keys build",
     "build:pods": "cd ios && rm -rf Pods Podfile.lock && pod install && cd ..",
-    "android": "expo run:android"
+    "android": "expo run:android",
+    "test": "vitest run",
+    "test:watch": "vitest"
   },
   "dependencies": {
     "@aztec/aztec.js": "4.1.0-rc.4",
@@ -114,14 +116,19 @@
   "devDependencies": {
     "@babel/core": "^7.25.2",
     "@babel/plugin-transform-typescript": "^7.28.5",
+    "@babel/types": "^7.25.2",
     "@react-native-community/cli": "^20.1.2",
+    "@testing-library/react": "^16.3.0",
+    "react-dom": "19.1.0",
     "@types/pako": "^2.0.0",
     "@types/react": "~19.1.0",
     "@types/react-native-vector-icons": "^6.4.18",
     "@types/text-encoding": "^0.0.40",
     "babel-preset-expo": "^54.0.6",
+    "jsdom": "^25.0.1",
     "metro-config": "^0.81.0",
     "react-native-worklets": "0.5.1",
-    "typescript": "5.7.3"
+    "typescript": "5.7.3",
+    "vitest": "^2.1.5"
   }
 }
