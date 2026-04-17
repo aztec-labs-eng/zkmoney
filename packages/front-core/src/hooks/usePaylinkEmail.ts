@@ -47,7 +47,7 @@ export const usePaylinkEmail = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
-  const { autoAddEmailRecipient, registryUrl, emailRegistryAddress, paylinkStorageUrl } = useEmailContext()
+  const { registryUrl, emailRegistryAddress, paylinkStorageUrl } = useEmailContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
@@ -172,7 +172,7 @@ export const usePaylinkEmail = () => {
 
         // Compute email commitment hash
         const emailHash = await paylinkService.computeCommitmentHash(
-          DEFAULT_CONTRACTS.paylinkEmailZk,
+          DEFAULT_CONTRACTS.paylinkEmail,
           email,
         )
 
@@ -196,7 +196,7 @@ export const usePaylinkEmail = () => {
         // Create the paylink contract (deploys escrow, proves tx, sends)
         const paylinkParams = await paylinkService.createPaylinkContract(
           initParams,
-          DEFAULT_CONTRACTS.paylinkEmailZk,
+          DEFAULT_CONTRACTS.paylinkEmail,
         )
 
         const txHash = paylinkParams.txHash
@@ -362,7 +362,7 @@ export const usePaylinkEmail = () => {
         setCurrentQueueId(claimQueueId)
 
         const result = await paylinkService.claimPaylink(
-          DEFAULT_CONTRACTS.paylinkEmailZk,
+          DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams,
           { zkProof },
         )
@@ -426,7 +426,7 @@ export const usePaylinkEmail = () => {
         setCurrentQueueId(refundQueueId)
 
         const result = await paylinkService.refundPaylink(
-          DEFAULT_CONTRACTS.paylinkEmailZk,
+          DEFAULT_CONTRACTS.paylinkEmail,
           paylinkParams.secret,
           paylinkParams.initHash,
           paylinkParams.ciphertext,

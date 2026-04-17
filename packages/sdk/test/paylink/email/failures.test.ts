@@ -1,16 +1,17 @@
 /**
- * PaylinkEmail failure cases (L2 deposit only — faster tests):
- *   - Wrong email hash on claim
+ * PaylinkEmail failure cases (zkJWT claim flow):
+ *   - Wrong email hash on claim (deposit committed to wrong email, fixture pre_email_hash mismatches)
  *   - Claim outside window (too early / too late)
- *   - Refund by wrong sender (wrong sender_hash)
  *   - Double claim (nullifier already exists)
+ *   - Refund by wrong sender (wrong sender_hash)
  *   - Refund in wrong time window
  *
  * Prerequisites: aztec start (sandbox only)
  *
- * Note: PaylinkEmail has hardcoded TOKEN_ADDRESS.
- * We must deploy a token, patch the contract source with real addresses,
- * and recompile before running tests.
+ * Every claim in this file uses the shared fixture at test/fixtures/zkjwt/
+ * fixture.json. The fixture's caller (public_inputs[0]) is bound to
+ * `accounts[SENDER_ACCOUNT_INDEX]` — the recipient role here matches
+ * happy-path-zk.test.ts's index mapping.
  */
 
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
@@ -21,13 +22,16 @@ import {
   setupAdditionalPXE,
   setupTest,
   restoreFetch,
-  createJwtPayload,
-  setupJwtMocking,
   GOOGLE_CLIENT_ID,
-  BACKEND_URL,
   APPLE_AUD,
 } from "../../utils"
-import { patchAndCompilePaylinkEmail } from "../../utils/patchPaylinkEmail"
+import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
+import {
+  loadZkJwtFixture,
+  registerFixtureRegistryEntries,
+  toZkProofClaimInput,
+  type ZkJwtFixture,
+} from "../../utils/zkJwtFixtureHelpers"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
@@ -39,10 +43,7 @@ import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { EmailRegistryServer } from "../../../../backend/email-registry/src/services/EmailRegistryServer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
-import { ContractArtifact } from "@aztec/aztec.js/abi"
-import { generateAppleSignInFixture } from "../../utils/appleJwtGenerator"
-import { computeNonce, PublicKeyRegistry } from "../../../src/email"
-import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
 import { resolve } from "path"
@@ -68,16 +69,17 @@ describe("PaylinkEmail: failure cases", () => {
   let tokenArtifact: ContractArtifact
   let emailRegistryInstance: ContractInstanceWithAddress
   let emailRegistryArtifact: ContractArtifact
-  let jwt: string
-  let wrongEmailJwt: string
-  let googleNoncePreimage: bigint
-  let wrongGoogleNoncePreimage: bigint
   let restorePatch: (() => void) | undefined
+  let fixture: ZkJwtFixture
 
+  // The fixture's pre_email_hash corresponds to this email; any deposit that
+  // commits to this hash is claimable with the fixture zkProof.
   const recipientEmail = "johnny@obsidion.xyz"
   const wrongEmail = "wrong@evil.com"
 
   beforeAll(async () => {
+    fixture = loadZkJwtFixture()
+
     const {
       wallet: _wallet,
       accounts: _accounts,
@@ -86,44 +88,16 @@ describe("PaylinkEmail: failure cases", () => {
 
     wallet = _wallet
     deployerAccount = _accounts[DEFAULT_ACCOUNT_INDEX]
-    senderAccount = _accounts[SENDER_ACCOUNT_INDEX]
-    recipientAccount = _accounts[RECEIVER_ACCOUNT_INDEX]
+    // Match happy-path-zk.test.ts index mapping: fixture caller is bound to
+    // accounts[SENDER_ACCOUNT_INDEX], so that account is the recipient.
+    senderAccount = _accounts[RECEIVER_ACCOUNT_INDEX]
+    recipientAccount = _accounts[SENDER_ACCOUNT_INDEX]
     contractService = _contractService
     node = _wallet.node
-
-    // Nonces bound to recipientAccount
-    googleNoncePreimage = Fr.random().toBigInt()
-    wrongGoogleNoncePreimage = Fr.random().toBigInt()
-    const googleNonce = computeNonce(googleNoncePreimage, recipientAccount.getAddress().toBigInt())
-    const wrongGoogleNonce = computeNonce(
-      wrongGoogleNoncePreimage,
-      recipientAccount.getAddress().toBigInt(),
-    )
-
-    // Correct JWT for recipientEmail
-    const jwtPayload = createJwtPayload(recipientEmail, googleNonce)
-    // JWT for wrong email
-    const wrongEmailPayload = createJwtPayload(wrongEmail, wrongGoogleNonce)
-
-    const appleNoncePreimage = Fr.random().toBigInt()
-    const appleNonce = computeNonce(appleNoncePreimage, recipientAccount.getAddress().toBigInt())
-    const generatedAppleFixture = generateAppleSignInFixture("test@apple.com", appleNonce)
-
-    const { jwt: _jwt, keyPairs } = setupJwtMocking(
-      jwtPayload,
-      undefined,
-      generatedAppleFixture.jwks,
-    )
-    jwt = _jwt
-
-    // Generate wrong email JWT with the same signing keys
-    const { generateJwt: genJwt } = await import("../../utils/jwt")
-    wrongEmailJwt = genJwt(wrongEmailPayload, keyPairs[0])
 
     tokenService = await TokenService.create(wallet, senderAccount, "USDC")
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
 
-    // Deploy bridge first (it will be the minter)
     const bridge = await bridgeService.deployBridge(
       senderAccount.getAddress(),
       EthAddress.ZERO,
@@ -139,16 +113,15 @@ describe("PaylinkEmail: failure cases", () => {
     tokenArtifact = await contractService.getArtifactForContract("USDC")
     tokenInstance = (await node.getContract(token)!) as ContractInstanceWithAddress
 
-    // Set token on bridge
     await bridgeService.setToken(tokenContract.address, { userAccount: senderAccount })
 
-    // Deploy email registry via server
     const networkID = poseidon2Hash([BigInt(await wallet.node.getBlockNumber())])
     const emailRegistryServer = new EmailRegistryServer(
       // @ts-ignore
       wallet,
       deployerAccount,
       networkID.toString(),
+      contractService,
     )
     const emailRegistryContract = await emailRegistryServer.deployEmailRegistryAndInitialize(
       GOOGLE_CLIENT_ID,
@@ -161,20 +134,24 @@ describe("PaylinkEmail: failure cases", () => {
       emailRegistryAddress,
     )!) as ContractInstanceWithAddress
     await emailRegistryServer.addAudToContract(APPLE_AUD)
-    // Add Google public keys
-    const pkr = new PublicKeyRegistry()
-    const publicKeys = await pkr.getPublicKeys()
-    for (const key of publicKeys) {
-      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
-    }
 
-    // Patch and recompile PaylinkEmail with real addresses
-    restorePatch = await patchAndCompilePaylinkEmail({
+    await registerFixtureRegistryEntries({
+      emailRegistryServer,
+      contractService,
+      wallet,
+      emailRegistryAddress,
+      emailRegistryArtifact,
+      deployerAccount,
+      fixture,
+    })
+
+    restorePatch = await patchAndCompilePaylinkEmailZk({
       tokenAddress: token.toString(),
       emailRegistryAddress: emailRegistryAddress.toString(),
     })
 
-    // Load fresh artifact from disk (bypasses vitest's cached static import)
+    // Load the freshly patched artifact from disk (bypasses vitest's cached
+    // static import).
     const artifactJsonPath = resolve(
       __dirname,
       "../../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
@@ -194,9 +171,8 @@ describe("PaylinkEmail: failure cases", () => {
       emailRegistryAddress,
     )
 
-    // Receiver PXE
     const receiverSetup = await setupAdditionalPXE(node)
-    recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
+    recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
     receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
     await receiverWallet.pxe.registerContract({
@@ -217,7 +193,6 @@ describe("PaylinkEmail: failure cases", () => {
       emailRegistryAddress,
     )
 
-    // Mint tokens for the sender via bridge drip (human-readable amount)
     const dripTx = await bridgeService.dripToken("1000", {
       userAccount: senderAccount,
     })
@@ -234,9 +209,10 @@ describe("PaylinkEmail: failure cases", () => {
   // =============================================
 
   it("claim fails with wrong email (hash mismatch)", async () => {
-    // Create paylink committed to recipientEmail
+    // Deposit commits to a different email than the fixture's pre_email_hash.
+    // execute_claim asserts note.hash == commitment_hash and reverts.
     const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
-      email: recipientEmail,
+      email: wrongEmail,
     })
 
     const paylinkParams = await paylinkService.createPaylinkContract(
@@ -252,15 +228,10 @@ describe("PaylinkEmail: failure cases", () => {
       { profile },
     )
 
-    // Try to claim with wrong email JWT
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams,
-      {
-        provider: "google",
-        jwt: wrongEmailJwt,
-        nonce_preimage: wrongGoogleNoncePreimage,
-      },
+      toZkProofClaimInput(fixture),
       { profile },
     )
     await expect(claimResult.txPromise).rejects.toThrow()
@@ -275,7 +246,6 @@ describe("PaylinkEmail: failure cases", () => {
       email: recipientEmail,
     })
 
-    // Claim window far in the future
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
@@ -292,11 +262,7 @@ describe("PaylinkEmail: failure cases", () => {
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams,
-      {
-        provider: "google",
-        jwt: jwt,
-        nonce_preimage: googleNoncePreimage,
-      },
+      toZkProofClaimInput(fixture),
       { profile },
     )
     await expect(claimResult.txPromise).rejects.toThrow()
@@ -311,7 +277,6 @@ describe("PaylinkEmail: failure cases", () => {
       email: recipientEmail,
     })
 
-    // Claim window in the past
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
@@ -328,11 +293,7 @@ describe("PaylinkEmail: failure cases", () => {
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams,
-      {
-        provider: "google",
-        jwt: jwt,
-        nonce_preimage: googleNoncePreimage,
-      },
+      toZkProofClaimInput(fixture),
       { profile },
     )
     await expect(claimResult.txPromise).rejects.toThrow()
@@ -360,21 +321,15 @@ describe("PaylinkEmail: failure cases", () => {
       { profile },
     )
 
-    // First claim should succeed
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams,
-      {
-        provider: "google",
-        jwt: jwt,
-        nonce_preimage: googleNoncePreimage,
-      },
+      toZkProofClaimInput(fixture),
       { profile },
     )
     await claimResult.txHash
     await claimResult.txPromise
 
-    // Verify it's now claimed
     const isClaimed = await receiverPaylinkService.isPaylinkClaimed(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.initHash,
@@ -382,20 +337,15 @@ describe("PaylinkEmail: failure cases", () => {
     )
     expect(isClaimed).toBe(true)
 
-    // Second claim should fail (note already consumed, nullifier exists)
-    // The error may occur at claimPaylink() call time or at txPromise resolution
+    // Second claim should fail — the error may surface at claimPaylink() or at
+    // txPromise resolution.
     try {
       const secondClaimResult = await receiverPaylinkService.claimPaylink(
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams,
-        {
-          provider: "google",
-          jwt: jwt,
-          nonce_preimage: googleNoncePreimage,
-        },
+        toZkProofClaimInput(fixture),
         { profile },
       )
-      // If claimPaylink didn't throw, the tx should revert
       await expect(secondClaimResult.txPromise).rejects.toThrow()
     } catch {
       // claimPaylink itself threw — double claim prevented
@@ -411,7 +361,6 @@ describe("PaylinkEmail: failure cases", () => {
       email: recipientEmail,
     })
 
-    // Claim window in the future -> grace period refund
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
@@ -425,7 +374,6 @@ describe("PaylinkEmail: failure cases", () => {
       { profile },
     )
 
-    // Receiver tries to refund (should fail — sender_hash won't match)
     const refundResult = await receiverPaylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
@@ -447,7 +395,6 @@ describe("PaylinkEmail: failure cases", () => {
       email: recipientEmail,
     })
 
-    // Claim window is currently open (from_claimable well in the past)
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
@@ -461,7 +408,6 @@ describe("PaylinkEmail: failure cases", () => {
       { profile },
     )
 
-    // Try pre-claim refund when window is open (should fail: now >= from_claimable)
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,
@@ -479,7 +425,6 @@ describe("PaylinkEmail: failure cases", () => {
       email: recipientEmail,
     })
 
-    // Claim window is currently open
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
         amount: 1000000n,
@@ -493,7 +438,6 @@ describe("PaylinkEmail: failure cases", () => {
       { profile },
     )
 
-    // Try post-claim refund when window is open (should fail: now <= until_claimable)
     const refundResult = await paylinkService.refundPaylink(
       DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams.secret,

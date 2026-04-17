@@ -326,7 +326,7 @@ export class ZkJwtService {
 
   /**
    * Match a cached proof for a parsed paylink. Returns the proof only when
-   * the paylink is a paylinkEmailZk *and* carries a target commitment.
+   * the paylink is a paylinkEmail *and* carries a target commitment.
    * Older paylinks without a commitmentHash fall through to null so the UI
    * takes the OAuth + fresh-proof path.
    */
@@ -335,7 +335,7 @@ export class ZkJwtService {
     paylinkType: string,
     commitment?: string,
   ): Promise<CachedZkProof | null> {
-    if (paylinkType !== "paylinkEmailZk") return null
+    if (paylinkType !== "paylinkEmail") return null
     if (!commitment) return null
     return this.getCachedZkProof(callerAddress, commitment)
   }

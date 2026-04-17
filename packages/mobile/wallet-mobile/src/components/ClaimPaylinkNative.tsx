@@ -15,7 +15,7 @@ import { PaylinkService } from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID, EMAIL_REGISTRY_URL } from "@/config"
-import { createZkJwtService, type CachedZkProof } from "@/backend"
+import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/backend"
 
 type ClaimStep = "input" | "claiming" | "success" | "error"
 
@@ -27,7 +27,6 @@ interface ClaimPaylinkNativeProps {
 
 const PAYLINK_TYPE_LABELS: Record<string, string> = {
   paylinkEmail: "Email",
-  paylinkEmailZk: "Email",
   paylinkTwitter: "Twitter",
   paylinkZKPName: "Name",
   paylinkDirect: "Direct",
@@ -174,7 +173,10 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
           if (cached) {
             cachedZkProofRef.current = cached
             setCachedEmail(cached.email || "")
-            console.log("[ClaimPaylink] Found valid cached zkJWT proof for target email:", cached.email)
+            console.log(
+              "[ClaimPaylink] Found valid cached zkJWT proof for target email:",
+              cached.email,
+            )
           }
         }
       } catch (error) {
@@ -203,13 +205,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       cachedZkProofRef.current = null
 
       try {
-        const result = await claimPayment(
-          params,
-          jwt,
-          provider,
-          nonce.preimage,
-          authorizationCode,
-        )
+        const result = await claimPayment(params, jwt, provider, nonce.preimage, authorizationCode)
 
         if (result.success) {
           setStep("success")
@@ -226,7 +222,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     [claimPayment],
   )
 
-  // Claim via the ZK proof path (paylinkEmailZk)
+  // Claim via the ZK proof path (paylinkEmail)
   const executeZkClaim = useCallback(
     async (jwt: string, provider: "google" | "apple") => {
       const params = parsedParamsRef.current
@@ -245,7 +241,12 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
 
       try {
         const callerAddress = obsidionAccount.getAddress().toString()
-        console.log("[ClaimPaylink] executeZkClaim — provider:", provider, "jwt length:", jwt.length)
+        console.log(
+          "[ClaimPaylink] executeZkClaim — provider:",
+          provider,
+          "jwt length:",
+          jwt.length,
+        )
 
         if (!zkProof) {
           if (!nonce) {
@@ -254,31 +255,25 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
           console.log("[ClaimPaylink] No cached proof, generating fresh zkJWT proof...")
           // Generate proof on-device and cache it
           await new Promise<void>((resolve, reject) => {
-            zkJwtService.proveInBackground(
-              jwt,
-              provider,
-              nonce.preimage,
-              callerAddress,
-              {
-                onProgress: (p) => {
-                  console.log(`[ClaimPaylink] zkJWT ${p.stage}`)
-                },
-                onComplete: () => {
-                  console.log("[ClaimPaylink] zkJWT proof generation complete")
-                  resolve()
-                },
-                onError: (err) => {
-                  console.error("[ClaimPaylink] zkJWT proof generation failed:", err.message)
-                  reject(err)
-                },
+            zkJwtService.proveInBackground(jwt, provider, nonce.preimage, callerAddress, {
+              onProgress: (p: ZkJwtProgress) => {
+                console.log(`[ClaimPaylink] zkJWT ${p.stage}`)
               },
-            )
+              onComplete: () => {
+                console.log("[ClaimPaylink] zkJWT proof generation complete")
+                resolve()
+              },
+              onError: (err: Error) => {
+                console.error("[ClaimPaylink] zkJWT proof generation failed:", err.message)
+                reject(err)
+              },
+            })
           })
 
           console.log("[ClaimPaylink] Loading cached proof after generation...")
           const commitmentHex = params.commitment?.toString()
           if (!commitmentHex) {
-            throw new Error("paylinkEmailZk link is missing commitmentHash")
+            throw new Error("paylinkEmail link is missing commitmentHash")
           }
           zkProof = await zkJwtService.getCachedZkProof(callerAddress, commitmentHex)
           if (!zkProof) {
@@ -346,7 +341,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // Apple Sign-In + Claim (routes to ZK or legacy path based on paylink type)
   const handleClaimWithApple = useCallback(async () => {
     if (!parsedParamsRef.current) return
-    const isZk = parsedParamsRef.current.paylinkType === "paylinkEmailZk"
+    const isZk = parsedParamsRef.current.paylinkType === "paylinkEmail"
 
     // For ZK path with cached proof, skip OAuth entirely
     if (isZk && cachedZkProofRef.current) {
@@ -396,7 +391,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   // Google Sign-In + Claim (routes to ZK or legacy path based on paylink type)
   const handleClaimWithGoogle = useCallback(async () => {
     if (!parsedParamsRef.current) return
-    const isZk = parsedParamsRef.current.paylinkType === "paylinkEmailZk"
+    const isZk = parsedParamsRef.current.paylinkType === "paylinkEmail"
 
     // For ZK path with cached proof, skip OAuth entirely
     if (isZk && cachedZkProofRef.current) {

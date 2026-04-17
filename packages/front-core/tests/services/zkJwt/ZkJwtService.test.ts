@@ -119,7 +119,7 @@ describe("ZkJwtService.isCacheValid", () => {
 })
 
 describe("ZkJwtService.matchProofForPaylink", () => {
-  it("returns null without touching storage for non-paylinkEmailZk paylinks", async () => {
+  it("returns null without touching storage for non-paylinkEmail paylinks", async () => {
     const { service, adapter } = build()
     const spy = vi.spyOn(adapter, "getItem")
     const result = await service.matchProofForPaylink(
@@ -131,7 +131,7 @@ describe("ZkJwtService.matchProofForPaylink", () => {
     expect(spy).not.toHaveBeenCalled()
   })
 
-  it("returns the cached proof for a valid paylinkEmailZk match", async () => {
+  it("returns the cached proof for a valid paylinkEmail match", async () => {
     const { service, storage } = build()
     await storage.saveProofCache(
       ["p"],
@@ -141,7 +141,7 @@ describe("ZkJwtService.matchProofForPaylink", () => {
     )
     const result = await service.matchProofForPaylink(
       DEFAULTS.caller,
-      "paylinkEmailZk",
+      "paylinkEmail",
       DEFAULTS.commitment,
     )
     expect(result).not.toBeNull()
@@ -151,7 +151,7 @@ describe("ZkJwtService.matchProofForPaylink", () => {
     expect(result!.vkey).toEqual(["v"])
   })
 
-  it("returns null when paylinkEmailZk cache is stale (iat expired)", async () => {
+  it("returns null when paylinkEmail cache is stale (iat expired)", async () => {
     const { service, storage } = build()
     const meta = makeMetadata({
       iat: Math.floor((NOW - ONE_WEEK_MS - 1_000) / 1000),
@@ -159,7 +159,7 @@ describe("ZkJwtService.matchProofForPaylink", () => {
     })
     await storage.saveProofCache(["p"], ["v"], ["pi"], meta)
     expect(
-      await service.matchProofForPaylink(DEFAULTS.caller, "paylinkEmailZk", DEFAULTS.commitment),
+      await service.matchProofForPaylink(DEFAULTS.caller, "paylinkEmail", DEFAULTS.commitment),
     ).toBeNull()
   })
 })
@@ -399,7 +399,7 @@ describe("ZkJwtService registry pre-check", () => {
 
       const result = await service.matchProofForPaylink(
         DEFAULTS.caller,
-        "paylinkEmailZk",
+        "paylinkEmail",
         DEFAULTS.commitment,
       )
       expect(result).not.toBeNull()
@@ -421,7 +421,7 @@ describe("ZkJwtService registry pre-check", () => {
 
       const result = await service.matchProofForPaylink(
         DEFAULTS.caller,
-        "paylinkEmailZk",
+        "paylinkEmail",
         DEFAULTS.commitment,
       )
       expect(result).toBeNull()
@@ -444,7 +444,7 @@ describe("ZkJwtService registry pre-check", () => {
 
       const result = await service.matchProofForPaylink(
         DEFAULTS.caller,
-        "paylinkEmailZk",
+        "paylinkEmail",
         DEFAULTS.commitment,
       )
       expect(result).toBeNull()
@@ -464,7 +464,7 @@ describe("ZkJwtService registry pre-check", () => {
 
       const result = await service.matchProofForPaylink(
         DEFAULTS.caller,
-        "paylinkEmailZk",
+        "paylinkEmail",
         DEFAULTS.commitment,
       )
       expect(result).toBeNull()
@@ -484,7 +484,7 @@ describe("ZkJwtService registry pre-check", () => {
 
       const result = await service.matchProofForPaylink(
         DEFAULTS.caller,
-        "paylinkEmailZk",
+        "paylinkEmail",
         DEFAULTS.commitment,
       )
       expect(result).toBeNull()
@@ -505,7 +505,7 @@ describe("ZkJwtService registry pre-check", () => {
 
       const result = await service.matchProofForPaylink(
         DEFAULTS.caller,
-        "paylinkEmailZk",
+        "paylinkEmail",
         DEFAULTS.commitment,
       )
       expect(result).toBeNull()
@@ -513,7 +513,7 @@ describe("ZkJwtService registry pre-check", () => {
       expect(await storage.getState()).toBe("cached")
     })
 
-    it("skips registry entirely for non-paylinkEmailZk paylinks", async () => {
+    it("skips registry entirely for non-paylinkEmail paylinks", async () => {
       const { registry, jwkMock, audMock } = makeRegistry()
       const { service, storage } = build({ registry })
       await seedValidBundle(storage)
@@ -539,7 +539,7 @@ describe("ZkJwtService registry pre-check", () => {
       )
       const result = await service.matchProofForPaylink(
         DEFAULTS.caller,
-        "paylinkEmailZk",
+        "paylinkEmail",
         DEFAULTS.commitment,
       )
       expect(result).toBeNull()
@@ -561,7 +561,7 @@ describe("ZkJwtService registry pre-check", () => {
       )
       const result = await service.matchProofForPaylink(
         DEFAULTS.caller,
-        "paylinkEmailZk",
+        "paylinkEmail",
         DEFAULTS.commitment,
       )
       expect(result).toBeNull()
@@ -629,7 +629,7 @@ describe("ZkJwtService registry pre-check", () => {
       await storage.saveProofCache(["p"], ["v"], ["pi"], makeMetadata({ cachedAt: NOW - 1_000 }))
       const result = await service.matchProofForPaylink(
         DEFAULTS.caller,
-        "paylinkEmailZk",
+        "paylinkEmail",
         DEFAULTS.commitment,
       )
       expect(result).not.toBeNull()

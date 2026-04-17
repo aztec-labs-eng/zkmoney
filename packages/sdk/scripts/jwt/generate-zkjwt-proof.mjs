@@ -25,7 +25,7 @@ import { fileURLToPath } from "url"
 import { execSync } from "child_process"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const CIRCUIT_DIR = join(__dirname, "../../contracts/circuits/zkJWT")
+const CIRCUIT_DIR = join(__dirname, "../../../contracts/circuits/zkJWT")
 const PACKAGE_NAME = "zkJWT"
 
 // Allow overriding the bb binary (the aztec-bundled bb.js CLI under
