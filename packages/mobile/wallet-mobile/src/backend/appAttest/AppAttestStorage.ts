@@ -8,6 +8,7 @@
  */
 
 import type { IStorageAdapter } from "@obsidion/front-core"
+import { getUtcDateInt } from "../fees/dateUtils"
 import type { SponsorZkState } from "../fees/SponsorZkService"
 
 // One key per concern — each stores a single JSON object
@@ -24,8 +25,19 @@ export interface AppAttestEnrollment {
   grumpkinPkX: string // hex Fr
   grumpkinPkY: string // hex Fr
   userIdHash: string // hex Fr
-  certChainVkey: string[] // hex Fr[]
-  vkeyHash: string // hex Fr — Poseidon2 hash of vkey fields, must match FPC constructor arg
+}
+
+/**
+ * Consolidated cert-chain proof cache. The blob is self-describing: the
+ * `vkeyHash` pins the proof to the specific circuit version that generated
+ * it, and the `vkeyFields` + `publicInputs` remove the need to re-derive
+ * them from the bundled circuit on every sponsored transaction.
+ */
+export interface CachedCertChainProof {
+  vkeyHash: string // hex Fr — must match EXPECTED_APP_ATTEST_VKEY_HASH at read time
+  vkeyFields: string[] // hex Fr[] — 115 fields
+  proofFields: string[] // hex Fr[] — ~500 fields
+  publicInputs: string[] // hex Fr[]
 }
 
 export class AppAttestStorage {
@@ -87,19 +99,27 @@ export class AppAttestStorage {
   // Cert chain proof cache
   // ============================================================================
 
-  async getCachedProofFields(): Promise<string[] | null> {
+  async getCachedProof(): Promise<CachedCertChainProof | null> {
     const stored = await this.storage.getItem(KEY_PROOF_CACHE)
     if (!stored) return null
     try {
-      return JSON.parse(stored) as string[]
+      const parsed = JSON.parse(stored) as Partial<CachedCertChainProof>
+      if (
+        typeof parsed?.vkeyHash !== "string" ||
+        !Array.isArray(parsed.vkeyFields) ||
+        !Array.isArray(parsed.proofFields) ||
+        !Array.isArray(parsed.publicInputs)
+      ) {
+        return null
+      }
+      return parsed as CachedCertChainProof
     } catch {
       return null
     }
   }
 
-  async setCachedProofFields(hexFields: string[]): Promise<void> {
-    const json = JSON.stringify(hexFields)
-    await this.storage.setItem(KEY_PROOF_CACHE, json)
+  async setCachedProof(proof: CachedCertChainProof): Promise<void> {
+    await this.storage.setItem(KEY_PROOF_CACHE, JSON.stringify(proof))
   }
 
   // ============================================================================
@@ -117,7 +137,9 @@ export class AppAttestStorage {
     }
   }
 
-  async setTxIndex(date: number, index: number): Promise<void> {
+  /** Persists the tx counter for the current UTC calendar day only (`getUtcDateInt()`). */
+  async setTxIndex(index: number): Promise<void> {
+    const date = getUtcDateInt()
     const indexes: Record<string, number> = { [String(date)]: index }
     await this.storage.setItem(KEY_TX_INDEXES, JSON.stringify(indexes))
   }
