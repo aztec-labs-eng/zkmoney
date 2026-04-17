@@ -39,6 +39,7 @@ import {
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
 import { PaylinkService } from "../../../src/services/PaylinkService"
+import { EmailRegistryService } from "../../../src/services/EmailRegistryService"
 import { ObsidionWalletTest } from "../../../src/obsidion/ObsidionWalletTest"
 import { EmailRegistryServer } from "../../../../backend/email-registry/src/services/EmailRegistryServer"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
@@ -67,6 +68,11 @@ function vkBase64ToFields(base64: string): Fr[] {
   return fields
 }
 
+function vkeyHash(vkey: Fr[]): bigint {
+  const vkeyBigints = vkey.map((f) => f.toBigInt())
+  return poseidon2Hash(vkeyBigints)
+}
+
 describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let wallet: ObsidionWalletTest
   let deployerAccount: BaseAccount
@@ -87,6 +93,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let emailRegistryArtifact: ContractArtifact
   let restorePatch: (() => void) | undefined
   let fixture: ZkJwtFixture
+  let emailRegistryService: EmailRegistryService
 
   beforeAll(async () => {
     fixture = loadZkJwtFixture()
@@ -184,6 +191,26 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     const sendOpts = { from: deployerAccount.getAddress() }
     await emailRegistry.methods.add_aud(fixtureAudHash).send(sendOpts)
 
+    // Verify registry entries persisted using EmailRegistryService
+    emailRegistryService = new EmailRegistryService(
+      // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
+      wallet,
+      "",
+      "",
+      emailRegistryAddress,
+    )
+    const jwkValid = await emailRegistryService.isValidJwk(
+      fixture.public_inputs[5]!,
+      deployerAccount,
+    )
+    const audValid = await emailRegistryService.isAudAllowed(
+      fixture.public_inputs[3]!,
+      deployerAccount,
+    )
+    console.log(`[zkJWT test] registry check — jwk_id valid: ${jwkValid}, aud_hash valid: ${audValid}`)
+    expect(jwkValid).toBe(true)
+    expect(audValid).toBe(true)
+
     restorePatch = await patchAndCompilePaylinkEmailZk({
       tokenAddress: token.toString(),
       emailRegistryAddress: emailRegistryAddress.toString(),
@@ -262,7 +289,29 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
     const vkeyFields = vkBase64ToFields(fixture.vk_base64)
+    const vkeyHashBigint = vkeyHash(vkeyFields)
+    console.log(`[zkJWT test] vkey hash: ${vkeyHashBigint}`)
     const proofFields = fixture.proof.map((hex) => Fr.fromHexString(hex))
+
+    // Pre-claim diagnostics: verify all public_inputs and registry state
+    const labels = ["caller", "email_hash", "pre_email_hash", "aud_hash", "iat", "jwk_id"]
+    for (let i = 0; i < 6; i++) {
+      console.log(`[zkJWT test] public_inputs[${i}] (${labels[i]}): ${fixture.public_inputs[i]}`)
+    }
+    expect(fixture.public_inputs).toHaveLength(6)
+    expect(fixture.public_inputs[5]).toBeDefined()
+
+    const preClaimJwkValid = await emailRegistryService.isValidJwk(
+      fixture.public_inputs[5]!,
+      recipientAccount,
+    )
+    const preClaimAudValid = await emailRegistryService.isAudAllowed(
+      fixture.public_inputs[3]!,
+      recipientAccount,
+    )
+    console.log(`[zkJWT test] pre-claim registry — jwk_id valid: ${preClaimJwkValid}, aud_hash valid: ${preClaimAudValid}`)
+    expect(preClaimJwkValid).toBe(true)
+    expect(preClaimAudValid).toBe(true)
 
     const claimResult = await receiverPaylinkService.claimPaylink(
       DEFAULT_CONTRACTS.paylinkEmailZk,
