@@ -198,7 +198,6 @@ export default function RootLayout() {
       >
         <PXEInitializer>
           <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen name="onboarding" />
             <Stack.Screen name="(tabs)" />
           </Stack>
           <StatusBar style="light" />
