@@ -164,4 +164,11 @@ export class AppAttestStorage {
     await this.storage.removeItem(KEY_TX_INDEXES)
     await this.storage.removeItem(KEY_TAG_KEY_ID)
   }
+
+  static resetForTests(): void {
+    if (process.env.NODE_ENV !== "test") {
+      throw new Error("AppAttestStorage.resetForTests() is only available in test environments")
+    }
+    AppAttestStorage.instance = null
+  }
 }

@@ -8,12 +8,14 @@
  */
 
 import { Fr } from "@aztec/foundation/curves/bn254"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { GasSettings } from "@aztec/stdlib/gas"
+import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 
-import { AppAttestService, AppAttestStorage } from "../appAttest"
+import { AppAttestService } from "../appAttest/AppAttestService"
+import { AppAttestStorage } from "../appAttest/AppAttestStorage"
 import type { PackagedCircuit } from "../../../modules/noir-prover"
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
+import { getUtcDateInt } from "./dateUtils"
 
 export type EnrollmentStage =
   | "generating-key"
@@ -133,6 +135,7 @@ export class SponsorZkService {
       await AppAttestStorage.get().setEnrollmentState("enrolled")
 
       callbacks?.onComplete?.()
+      console.log("[SponsorZkService] Enrollment complete")
     } catch (error) {
       this._state = "error"
       this._currentProgress = null
@@ -168,7 +171,7 @@ export class SponsorZkService {
       this._state = "enrolled"
     }
 
-    const date = SponsorZkService.getUtcDateInt()
+    const date = getUtcDateInt()
     const txIndex = await this.getAndIncrementTxIndex(date)
 
     return this.appAttest.createFeePaymentMethod({
@@ -249,8 +252,4 @@ export class SponsorZkService {
     await AppAttestStorage.get().setEnrollmentState("idle")
   }
 
-  static getUtcDateInt(): number {
-    const now = new Date()
-    return now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate()
-  }
 }
