@@ -1,6 +1,10 @@
 /**
- * Patches PaylinkEmailZk hardcoded addresses, recompiles, and provides restore.
- * Mirrors patchPaylinkEmail.ts but targets paylink_email_zk contract.
+ * Patches PaylinkEmail hardcoded addresses for the zkJWT happy-path test,
+ * recompiles, and provides restore.
+ *
+ * The branch merged the old paylink_email_zk contract into paylink_email, so
+ * this helper and patchPaylinkEmail.ts now target the same source. They share
+ * .bak file paths — do not run concurrently.
  */
 
 import { readFileSync, writeFileSync, copyFileSync, existsSync, unlinkSync } from "fs"
@@ -19,7 +23,7 @@ const LIB_BACKUP = LIB_SRC + ".bak"
 
 const CONTRACT_SRC = resolve(
   REPO_ROOT,
-  "packages/contracts/contracts/paylink/paylink_email_zk/src/main.nr",
+  "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
 )
 const CONTRACT_BACKUP = CONTRACT_SRC + ".bak"
 
@@ -38,11 +42,11 @@ function patchFile(filePath: string, globals: Record<string, GlobalDef>) {
     let replacement: string
 
     if (def.type === "Field") {
-      placeholder = new RegExp(`global ${name}: Field = [0-9a-fA-Fx]+;`)
+      placeholder = new RegExp(`(pub\\s+)?global ${name}: Field = [0-9a-fA-Fx]+;`)
       replacement = `global ${name}: Field = ${def.value};`
     } else {
       placeholder = new RegExp(
-        `global ${name}: ${def.type} = ${def.type}::from_field\\([0-9a-fA-Fx]+\\);`,
+        `(pub\\s+)?global ${name}: ${def.type} = ${def.type}::from_field\\([0-9a-fA-Fx]+\\);`,
       )
       replacement = `global ${name}: ${def.type} = ${def.type}::from_field(${def.value});`
     }
@@ -55,7 +59,9 @@ function patchFile(filePath: string, globals: Record<string, GlobalDef>) {
   writeFileSync(filePath, source)
 }
 
-export async function patchAndCompilePaylinkEmailZk(addresses: PatchAddresses): Promise<() => void> {
+export async function patchAndCompilePaylinkEmailZk(
+  addresses: PatchAddresses,
+): Promise<() => void> {
   copyFileSync(LIB_SRC, LIB_BACKUP)
   copyFileSync(CONTRACT_SRC, CONTRACT_BACKUP)
 
@@ -77,6 +83,8 @@ export async function patchAndCompilePaylinkEmailZk(addresses: PatchAddresses): 
     }
     if (Object.keys(libGlobals).length > 0) {
       patchFile(LIB_SRC, libGlobals)
+      const libSrcAfter = readFileSync(LIB_SRC, "utf-8")
+      const tokenLine = libSrcAfter.match(/global TOKEN_ADDRESS:[^\n]+/)?.[0]
     }
 
     const contractGlobals: Record<string, GlobalDef> = {}
@@ -88,12 +96,14 @@ export async function patchAndCompilePaylinkEmailZk(addresses: PatchAddresses): 
     }
     if (Object.keys(contractGlobals).length > 0) {
       patchFile(CONTRACT_SRC, contractGlobals)
+      const contractSrcAfter = readFileSync(CONTRACT_SRC, "utf-8")
+      const regLine = contractSrcAfter.match(/global EMAIL_REGISTRY_ADDRESS:[^\n]+/)?.[0]
     }
 
     const version = JSON.parse(readFileSync(resolve(REPO_ROOT, "package.json"), "utf-8")).scripts[
       "update-versions"
     ].match(/--newVersion\s+([\w.-]+)/)?.[1]
-    execSync(`bash ${REPO_ROOT}/scripts/build_contracts.sh -c paylink_email_zk`, {
+    execSync(`bash ${REPO_ROOT}/scripts/build_contracts.sh -c paylink_email`, {
       cwd: REPO_ROOT,
       stdio: "inherit",
       env: { ...process.env, VERSION: version ?? "" },
@@ -101,13 +111,13 @@ export async function patchAndCompilePaylinkEmailZk(addresses: PatchAddresses): 
 
     const artifactJsonPath = resolve(
       REPO_ROOT,
-      "packages/contracts/src/artifacts/target/paylink_email_zk/paylink_email_zk-PaylinkEmailZk.json",
+      "packages/contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
     )
     const artifact = loadContractArtifact(
       JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
     )
     const classId = (await getContractClassFromArtifact(artifact)).id.toString()
-    EXPECTED_PAYLINK_CLASS_IDS["paylinkEmailZk" as ContractName] = classId
+    EXPECTED_PAYLINK_CLASS_IDS["paylinkEmail" as ContractName] = classId
   } catch (err) {
     restore()
     throw err

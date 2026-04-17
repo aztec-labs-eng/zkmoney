@@ -50,7 +50,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 
 /**
  * Generate a zkJWT proof from a real JWT + caller address.
- * Returns hex-encoded proof/vkey/publicInputs ready for PaylinkEmailZkClaimService.
+ * Returns hex-encoded proof/vkey/publicInputs ready for PaylinkEmailClaimService.
  */
 export async function proveFromJwt(jwtInput: JwtInput, caller: string): Promise<ZkJwtProofResult> {
   const manifest = getZkJwtCircuitManifest()

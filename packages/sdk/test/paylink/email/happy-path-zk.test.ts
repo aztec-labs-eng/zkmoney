@@ -1,16 +1,14 @@
 /**
- * PaylinkEmailZk: deposit → claim_zk (pre-generated zkJWT proof)
+ * PaylinkEmail: deposit → claim_zk (pre-generated zkJWT proof)
  *
  * Uses PaylinkService.createPaylinkContract + claimPaylink to exercise the
  * full service flow (same as happy-path.test.ts for paylink_email).
  *
- * The fixture at test/fixtures/zkjwt/fixture.json was generated on-device via
- * bb-rn.js (packages/mobile/wallet-mobile/src/backend/zkJwt/ZkJwtProver.ts).
- *
- * IMPORTANT: The fixture's public_inputs[0] (caller) is bound to the address
- * in Prover.toml. If the test's recipient account has a different address,
- * claim_zk will revert with "caller mismatch". To fix: regenerate the fixture
- * on mobile with the correct address, then update fixture.json.
+ * Loads a pre-generated proof from test/fixtures/zkjwt/fixture.json. The
+ * fixture's public_inputs[0] (caller) is bound to a fixed address in
+ * Prover.toml — if the test's recipient differs, claim_zk reverts with
+ * "caller mismatch". A fresh-proof generator (generateZkJwtFixture.ts) is
+ * staged but disabled until the local nargo/bb toolchain versions line up.
  *
  * Prerequisites: aztec start (sandbox)
  */
@@ -18,7 +16,6 @@
 import { beforeAll, afterAll, it, describe, expect } from "vitest"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
-import { Fr } from "@aztec/aztec.js/fields"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
@@ -37,6 +34,12 @@ import {
   APPLE_AUD,
 } from "../../utils"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
+import {
+  loadZkJwtFixture,
+  registerFixtureRegistryEntries,
+  toZkProofClaimInput,
+  type ZkJwtFixture,
+} from "../../utils/zkJwtFixtureHelpers"
 import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { EmailRegistryService } from "../../../src/services/EmailRegistryService"
@@ -46,32 +49,6 @@ import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { PublicKeyRegistry } from "../../../src/email"
 
 const __dirname = resolve(import.meta.url.replace("file://", ""), "..")
-
-const FIXTURE_PATH = resolve(__dirname, "../../fixtures/zkjwt/fixture.json")
-
-interface ZkJwtFixture {
-  proof: string[]
-  public_inputs: string[]
-  vk_base64: string
-}
-
-function loadZkJwtFixture(): ZkJwtFixture {
-  return JSON.parse(readFileSync(FIXTURE_PATH, "utf-8"))
-}
-
-function vkBase64ToFields(base64: string): Fr[] {
-  const buf = Buffer.from(base64, "base64")
-  const fields: Fr[] = []
-  for (let i = 0; i < 115; i++) {
-    fields.push(Fr.fromBuffer(Buffer.from(buf.subarray(i * 32, (i + 1) * 32))))
-  }
-  return fields
-}
-
-function vkeyHash(vkey: Fr[]): bigint {
-  const vkeyBigints = vkey.map((f) => f.toBigInt())
-  return poseidon2Hash(vkeyBigints)
-}
 
 describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let wallet: ObsidionWalletTest
@@ -113,21 +90,6 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     recipientAccount = _accounts[SENDER_ACCOUNT_INDEX]
     contractService = _contractService
     node = _wallet.node
-
-    console.log(
-      `[zkJWT test] recipientAccount address: ${recipientAccount.getAddress().toString()}`,
-    )
-    console.log(`[zkJWT test] fixture caller:           ${fixture.public_inputs[0]}`)
-    const callerMatch =
-      recipientAccount.getAddress().toString().toLowerCase() ===
-      fixture.public_inputs[0]!.toLowerCase()
-    console.log(`[zkJWT test] caller match: ${callerMatch}`)
-    if (!callerMatch) {
-      console.warn(
-        `[zkJWT test] WARNING: fixture caller does not match recipientAccount.\n` +
-          `  Update Prover.toml caller to "${recipientAccount.getAddress()}" and regenerate fixture on mobile.`,
-      )
-    }
 
     tokenService = await TokenService.create(wallet, senderAccount, "USDC")
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
@@ -174,24 +136,16 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
     }
 
-    // Register the fixture's jwk_id so is_valid_jwk_id passes on-chain.
-    // The fixture proof was generated from a test JWT signed with a specific
-    // RSA key whose poseidon2 hash is public_inputs[5].
-    const fixtureJwkId = BigInt(fixture.public_inputs[5]!)
-    await emailRegistryServer.addJWK(fixtureJwkId)
-
-    // Also register the fixture's aud_hash directly via add_aud (bypassing
-    // processAud since we already have the poseidon hash from the proof).
-    const fixtureAudHash = BigInt(fixture.public_inputs[3]!)
-    const emailRegistry = await contractService.getContractWithArtifactAndAddress(
-      emailRegistryAddress,
+    await registerFixtureRegistryEntries({
+      emailRegistryServer,
+      contractService,
       wallet,
+      emailRegistryAddress,
       emailRegistryArtifact,
-    )
-    const sendOpts = { from: deployerAccount.getAddress() }
-    await emailRegistry.methods.add_aud(fixtureAudHash).send(sendOpts)
+      deployerAccount,
+      fixture,
+    })
 
-    // Verify registry entries persisted using EmailRegistryService
     emailRegistryService = new EmailRegistryService(
       // @ts-ignore — ObsidionWalletTest extends ObsidionWallet
       wallet,
@@ -207,7 +161,9 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       fixture.public_inputs[3]!,
       deployerAccount,
     )
-    console.log(`[zkJWT test] registry check — jwk_id valid: ${jwkValid}, aud_hash valid: ${audValid}`)
+    console.log(
+      `[zkJWT test] registry check — jwk_id valid: ${jwkValid}, aud_hash valid: ${audValid}`,
+    )
     expect(jwkValid).toBe(true)
     expect(audValid).toBe(true)
 
@@ -218,12 +174,12 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
 
     const artifactJsonPath = resolve(
       __dirname,
-      "../../../../contracts/src/artifacts/target/paylink_email_zk/paylink_email_zk-PaylinkEmailZk.json",
+      "../../../../contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",
     )
     const freshArtifact = loadContractArtifact(
       JSON.parse(readFileSync(artifactJsonPath, "utf-8")) as NoirCompiledContract,
     )
-    contractService.overrideArtifact(DEFAULT_CONTRACTS.paylinkEmailZk, freshArtifact)
+    contractService.overrideArtifact(DEFAULT_CONTRACTS.paylinkEmail, freshArtifact)
 
     await wallet.setAccounts([senderAccount])
 
@@ -267,10 +223,9 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   })
 
   it("deposit → claim_zk (pre-generated zkJWT proof)", async () => {
-    const commitment = await paylinkService.computeCommitmentHash(
-      DEFAULT_CONTRACTS.paylinkEmailZk,
-      { email: "johnny@obsidion.xyz" },
-    )
+    const commitment = await paylinkService.computeCommitmentHash(DEFAULT_CONTRACTS.paylinkEmail, {
+      email: "johnny@obsidion.xyz",
+    })
 
     const paylinkParams = await paylinkService.createPaylinkContract(
       {
@@ -281,26 +236,14 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
         from_claimable: 0n,
         until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
       },
-      DEFAULT_CONTRACTS.paylinkEmailZk,
+      DEFAULT_CONTRACTS.paylinkEmail,
     )
 
     console.log(`[zkJWT test] deposit tx: ${paylinkParams.txHash}`)
 
     const balanceBefore = await receiverTokenService.getBalance(recipientAccount)
 
-    const vkeyFields = vkBase64ToFields(fixture.vk_base64)
-    const vkeyHashBigint = vkeyHash(vkeyFields)
-    console.log(`[zkJWT test] vkey hash: ${vkeyHashBigint}`)
-    const proofFields = fixture.proof.map((hex) => Fr.fromHexString(hex))
-
-    // Pre-claim diagnostics: verify all public_inputs and registry state
-    const labels = ["caller", "email_hash", "pre_email_hash", "aud_hash", "iat", "jwk_id"]
-    for (let i = 0; i < 6; i++) {
-      console.log(`[zkJWT test] public_inputs[${i}] (${labels[i]}): ${fixture.public_inputs[i]}`)
-    }
     expect(fixture.public_inputs).toHaveLength(6)
-    expect(fixture.public_inputs[5]).toBeDefined()
-
     const preClaimJwkValid = await emailRegistryService.isValidJwk(
       fixture.public_inputs[5]!,
       recipientAccount,
@@ -309,20 +252,13 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
       fixture.public_inputs[3]!,
       recipientAccount,
     )
-    console.log(`[zkJWT test] pre-claim registry — jwk_id valid: ${preClaimJwkValid}, aud_hash valid: ${preClaimAudValid}`)
     expect(preClaimJwkValid).toBe(true)
     expect(preClaimAudValid).toBe(true)
 
     const claimResult = await receiverPaylinkService.claimPaylink(
-      DEFAULT_CONTRACTS.paylinkEmailZk,
+      DEFAULT_CONTRACTS.paylinkEmail,
       paylinkParams,
-      {
-        zkProof: {
-          vkey: vkeyFields,
-          proof: proofFields,
-          public_inputs: fixture.public_inputs,
-        },
-      },
+      toZkProofClaimInput(fixture),
     )
     await claimResult.txHash
     await claimResult.txPromise

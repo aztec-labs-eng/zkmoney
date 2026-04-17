@@ -35,14 +35,16 @@ import { MerkleTreeId } from "@aztec/stdlib/trees"
 import { PaylinkProcessorFactory } from "./paylink/PaylinkProcessorFactory.js"
 import { CommitmentInput, ClaimInput, type ClaimService } from "./paylink/types.js"
 import { PaylinkStorageClient } from "./paylink/PaylinkStorageClient.js"
-import { PaylinkDirectClaimService } from "./paylink/claimServices/PaylinkDirectClaimService.js"
-import { PaylinkEmailClaimService } from "./paylink/claimServices/PaylinkEmailClaimService.js"
-import { PaylinkZKPNameClaimService } from "./paylink/claimServices/PaylinkZKPNameClaimService.js"
-import { PaylinkTwitterClaimService } from "./paylink/claimServices/PaylinkTwitterClaimService.js"
-import { PaylinkEmailZkClaimService } from "./paylink/claimServices/PaylinkEmailZkClaimService.js"
+
 import { hashAndTruncate } from "../utils/helper.js"
 import { Capsule } from "@aztec/stdlib/tx"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import {
+  PaylinkDirectClaimService,
+  PaylinkEmailClaimService,
+  PaylinkTwitterClaimService,
+  PaylinkZKPNameClaimService,
+} from "./index.js"
 
 const DOMAIN = "https://claim.zk.money"
 
@@ -66,11 +68,10 @@ function fromBase64Url(b64url: string): string {
  * These must be updated whenever the paylink contracts are recompiled.
  */
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkEmail: "0x2a43c6a511f446e6996ec3dfc7720d62f741885c348c8b686bd31b1e18ff83d3",
+  paylinkEmail: "0x2c252d80a411b1bed2fb8793c27d44aa7a00d499a13e9cd0446e495a86cfd01c",
   paylinkTwitter: "0x19a39f9ed6760c228a90723c199ad39f453b73bdcf2d6a211381d1abdfded7f9",
   paylinkZKPName: "0x215b101231c306505eeadb07304f4622e49a35060a9fbeec71648c8a2a751931",
   paylinkDirect: "0x2cfa7f573e0fc37dc74e3c6363049f3be180103c4bfc2e9144c811ae98e6ce73",
-  paylinkEmailZk: "0x2c252d80a411b1bed2fb8793c27d44aa7a00d499a13e9cd0446e495a86cfd01c",
 }
 
 export type PaylinkInitParams = {
@@ -212,12 +213,7 @@ export class PaylinkService extends ServiceBase {
         if (!this.registryAddress) {
           throw new Error("Registry address is required for email paylinks")
         }
-        service = new PaylinkEmailClaimService(
-          this.wallet,
-          this.sender,
-          this.tokenService,
-          this.registryAddress,
-        )
+        service = new PaylinkEmailClaimService(this.wallet, this.sender)
         break
 
       case DEFAULT_CONTRACTS.paylinkZKPName:
@@ -230,10 +226,6 @@ export class PaylinkService extends ServiceBase {
 
       case DEFAULT_CONTRACTS.paylinkDirect:
         service = new PaylinkDirectClaimService(this.wallet, this.sender)
-        break
-
-      case DEFAULT_CONTRACTS.paylinkEmailZk:
-        service = new PaylinkEmailZkClaimService(this.wallet, this.sender)
         break
 
       default:
@@ -300,8 +292,7 @@ export class PaylinkService extends ServiceBase {
       paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
       paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
       paylinkType === DEFAULT_CONTRACTS.paylinkZKPName ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkDirect ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkEmailZk
+      paylinkType === DEFAULT_CONTRACTS.paylinkDirect
     const contractName = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
     const artifact = await this.contractService.getArtifactForContract(contractName)
 
@@ -377,8 +368,7 @@ export class PaylinkService extends ServiceBase {
       paylinkType === DEFAULT_CONTRACTS.paylinkEmail ||
       paylinkType === DEFAULT_CONTRACTS.paylinkTwitter ||
       paylinkType === DEFAULT_CONTRACTS.paylinkZKPName ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkDirect ||
-      paylinkType === DEFAULT_CONTRACTS.paylinkEmailZk
+      paylinkType === DEFAULT_CONTRACTS.paylinkDirect
     const escrowtype = isUnifiedContract ? paylinkType : this.getContractNameForType(paylinkType)
     const initializerName = isUnifiedContract ? "deposit" : undefined
 

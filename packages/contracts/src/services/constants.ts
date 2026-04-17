@@ -27,7 +27,6 @@ export const DEFAULT_CONTRACTS = {
   paylinkTwitter: "paylinkTwitter",
   paylinkZKPName: "paylinkZKPName",
   paylinkDirect: "paylinkDirect",
-  paylinkEmailZk: "paylinkEmailZk",
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
@@ -54,7 +53,6 @@ export const DEFAULT_CONTRACTS_NAME = [
   DEFAULT_CONTRACTS.paylinkTwitter,
   DEFAULT_CONTRACTS.paylinkZKPName,
   DEFAULT_CONTRACTS.paylinkDirect,
-  DEFAULT_CONTRACTS.paylinkEmailZk,
 ] as const
 
 /**

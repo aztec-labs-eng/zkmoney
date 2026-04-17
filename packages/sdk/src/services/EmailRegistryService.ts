@@ -180,7 +180,7 @@ export class EmailRegistryService extends ServiceContractBase {
    * Check if a JWK id (Poseidon2 hash of the RSA public key modulus) is on
    * the EmailRegistry allowlist. Cached zkJWT proofs should be validated
    * against this before being reused to avoid on-chain reverts from
-   * PaylinkEmailZk.claim_zk's `assert_aud_and_jwk_id`.
+   * PaylinkEmail.claim's `assert_aud_and_jwk_id`.
    */
   public async isValidJwk(jwkId: string | bigint, account: Account): Promise<boolean> {
     const emailRegistry = await this.getEmailRegistryContract()
