@@ -2,6 +2,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Account } from "@aztec/aztec.js/account"
+import { TxReceipt } from "@aztec/stdlib/tx"
 import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
 import { DEFAULT_CONTRACTS, ObsidionTokenBridgeContract } from "@obsidion/contracts"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
@@ -138,15 +139,18 @@ export class TokenBridgeService extends ServiceContractBase {
       txHash,
       amount,
       humanReadableAmount,
+      receipt,
     }: {
       txHash: string
       amount: bigint
       humanReadableAmount: string
+      receipt: TxReceipt
     }) => ({
       txHash,
       amount,
       humanReadableAmount,
       l1Recipient: l1Recipient.toString(),
+      blockNumber: receipt.blockNumber,
     })
 
     return this.sendAndWait(initFn, buildResult, {
