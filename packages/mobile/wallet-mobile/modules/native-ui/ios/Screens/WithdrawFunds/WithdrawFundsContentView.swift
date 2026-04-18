@@ -19,6 +19,13 @@ struct WithdrawFundsContentView: View {
 
     @State private var amountText: String = "0"
 
+    // Synchronous guard against rapid double-tap on Confirm. The `viewModel.step`
+    // propagation crosses DispatchQueue.main.async, so relying on `step == "sending"`
+    // alone leaves a window where two taps both fire onConfirmTap. This local
+    // state flips in the tap handler and resets when the view model leaves
+    // "sending" (via viewModel.step onChange below).
+    @State private var submitInFlight: Bool = false
+
     private var amountIsValid: Bool {
         guard let value = Double(amountText.replacingOccurrences(of: ",", with: ".")) else { return false }
         if value <= 0 { return false }
@@ -282,16 +289,23 @@ struct WithdrawFundsContentView: View {
     }
 
     private var confirmButton: some View {
-        Button(action: {
-            if viewModel.step == "confirm" { onConfirmTap?() }
+        let isSubmitting = submitInFlight || viewModel.step == "sending"
+        return Button(action: {
+            // Synchronous same-frame guard: flip the local flag before calling
+            // onConfirmTap so a duplicated tap on the next touch event short-
+            // circuits before reaching React. The TS hook has its own
+            // inFlightRef as a second barrier.
+            if submitInFlight || viewModel.step != "confirm" { return }
+            submitInFlight = true
+            onConfirmTap?()
         }) {
             HStack(spacing: 8) {
-                if viewModel.step == "sending" {
+                if isSubmitting {
                     ProgressView()
                         .progressViewStyle(CircularProgressViewStyle(tint: .white))
                         .scaleEffect(0.8)
                 }
-                Text(viewModel.step == "sending" ? "Submitting…" : "Confirm withdrawal")
+                Text(isSubmitting ? "Submitting…" : "Confirm withdrawal")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundColor(.white)
             }
@@ -299,7 +313,7 @@ struct WithdrawFundsContentView: View {
             .padding(.vertical, 16)
             .background(
                 Group {
-                    if viewModel.step == "sending" {
+                    if isSubmitting {
                         Color.white.opacity(0.1)
                     } else {
                         AppTheme.purpleCyanGradient
@@ -308,9 +322,20 @@ struct WithdrawFundsContentView: View {
             )
             .clipShape(Capsule())
         }
-        .disabled(viewModel.step == "sending")
-        .opacity(viewModel.step == "sending" ? 0.6 : 1.0)
+        .disabled(isSubmitting)
+        .opacity(isSubmitting ? 0.6 : 1.0)
         .buttonStyle(ScaleButtonStyle())
+        .onChange(of: viewModel.step) { newStep in
+            // Release the local guard once the hook has settled into a
+            // non-in-flight state. Covers both success and failure paths.
+            if newStep != "sending" && newStep != "confirm" {
+                submitInFlight = false
+            } else if newStep == "confirm" {
+                // User navigated back into confirm from a failed attempt —
+                // ready to accept a new tap.
+                submitInFlight = false
+            }
+        }
     }
 
     // MARK: - Proving
