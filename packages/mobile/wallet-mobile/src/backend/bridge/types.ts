@@ -1,0 +1,89 @@
+/**
+ * Shared types for the on-device bridge-flow stores.
+ *
+ * Deposit and withdrawal records are disjoint (see
+ * `docs/brainstorms/mobile-bridge-local-storage-architecture-requirements.md`
+ * R1–R3) — this module hosts withdrawal-specific types and the small set of
+ * types that the activity aggregator uses to unify both flows at read time.
+ */
+
+import type { Address, Hash, Hex } from "viem"
+
+export type WithdrawalPhase =
+  | "submitting" // User tapped Confirm. Pre-mine: no l2TxHash yet. Keyed by localId.
+  | "l2_mined" // exit_to_l1_private tx included on L2. l2TxHash + blockNumber known.
+  | "awaiting_proven" // POST /withdraw accepted. Relayer is waiting for the L2 block to be proven on L1.
+  | "finalizing_l1" // Block proven, relayer is submitting / confirming portal.withdraw() on L1.
+  | "done" // L1 tx confirmed. l1TxHash set.
+  | "failed" // Terminal failure (schema reject, exhausted retries, or job reported failed).
+
+/**
+ * When a withdrawal is in `awaiting_proven` and the real wait has
+ * exceeded ~2× the ETA fallback, the bubble subline flips to
+ * "Taking longer than usual". The UI toggle is driven by whether
+ * `stallStartedAt` is set on the record.
+ */
+export type WithdrawalProvenance =
+  | "deposit-attested" // Recipient is a linked wallet the user previously proved control of by depositing from it.
+  | "saved-recipient" // Recipient is an L1 address the user entered manually (arbitrary address flow).
+
+export interface WithdrawalRecord {
+  /**
+   * Locally-generated stable ID, assigned at the moment the user taps Confirm.
+   * Used as the store key until `l2TxHash` is known, then the record rekeys
+   * to `l2TxHash` via RecordStore.rekey.
+   */
+  localId: string
+
+  /** L2 tx hash of the exit_to_l1_private call (set at `l2_mined` phase). */
+  l2TxHash?: Hash
+
+  /** L2 block number containing the exit tx (required by the relayer's /withdraw schema). */
+  blockNumber?: number
+
+  /** Destination L1 address (checksummed). */
+  recipient: Address
+
+  /** Optional user-provided label; becomes the linked-wallet display name when set. */
+  recipientAlias?: string
+
+  /** Whether this recipient is a previously-deposited-from wallet or a user-pasted one. */
+  recipientProvenance: WithdrawalProvenance
+
+  /** Decimal token-unit amount string (e.g. "12.5"). */
+  amount: string
+
+  /** Token ticker for display ("USDC"). */
+  tokenSymbol: string
+
+  /** Relayer job ID once POST /withdraw has been accepted. Cleared only via clearAll. */
+  jobId?: string
+
+  /** L1 tx hash of the consumed portal.withdraw() call (set at `done` phase). */
+  l1TxHash?: Hex
+
+  /** Current phase (see WithdrawalPhase). */
+  phase: WithdrawalPhase
+
+  /** Error message when phase === "failed". */
+  error?: string
+
+  /** ms epoch when the user tapped Confirm. */
+  startTime: number
+
+  /** ms epoch when the record reached a terminal phase (`done` or `failed`). */
+  endTime?: number
+
+  /**
+   * ms epoch stamped when the tracker first detects the job has been in the
+   * awaiting_proven phase longer than 2× the ETA. Drives the "Taking longer
+   * than usual" subline. Unset on all other phases.
+   */
+  stallStartedAt?: number
+}
+
+/** Phases that stop polling and stamp `endTime`. */
+export const WITHDRAWAL_TERMINAL_PHASES: ReadonlySet<WithdrawalPhase> = new Set<WithdrawalPhase>([
+  "done",
+  "failed",
+])
