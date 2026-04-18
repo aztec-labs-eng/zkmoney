@@ -11,7 +11,28 @@ export const L1_RPC_URL =
     ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? "http://localhost:8545"
     : process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? ""
 
-export const TARGET_CHAIN = NETWORK === Network.SANDBOX ? foundry : sepolia
+/**
+ * Pick the viem chain for the active NETWORK. The old ternary
+ * `NETWORK === SANDBOX ? foundry : sepolia` silently sent mainnet users to
+ * sepolia — this switch surfaces the intent per branch so adding a new
+ * network (e.g. a second testnet) is a one-line change and a forgotten
+ * case becomes a loud fallback.
+ */
+function pickTargetChain() {
+  switch (NETWORK) {
+    case Network.SANDBOX:
+      return foundry
+    case Network.MAINNET:
+      return mainnet
+    case Network.TESTNET:
+      return sepolia
+    default:
+      console.warn(`[TARGET_CHAIN] unknown NETWORK "${NETWORK}"; falling back to sepolia`)
+      return sepolia
+  }
+}
+
+export const TARGET_CHAIN = pickTargetChain()
 
 export const MAINNET_CHAIN = mainnet
 

@@ -73,6 +73,19 @@ describe("TokenBridgeService — exitToL1Private", () => {
     expect(typeof settled.blockNumber).toBe("number")
     expect(settled.blockNumber).toBeGreaterThan(0)
 
+    // The mobile hook also depends on `amount` / `humanReadableAmount` /
+    // `l1Recipient` on the settled result — a silent SDK regression that
+    // dropped any of these would surface on-device as "upgrade the sdk
+    // patch" runtime errors. Lock the full shape here.
+    expect(typeof settled.amount).toBe("bigint")
+    expect(settled.amount).toBe(exitRawAmount)
+    expect(typeof settled.humanReadableAmount).toBe("string")
+    expect(settled.humanReadableAmount.length).toBeGreaterThan(0)
+    expect(typeof settled.l1Recipient).toBe("string")
+    expect(settled.l1Recipient.toLowerCase()).toBe(EthAddress.ZERO.toString().toLowerCase())
+    expect(typeof settled.txHash).toBe("string")
+    expect(settled.txHash).toMatch(/^0x[0-9a-fA-F]+$/)
+
     const balanceAfter = await tokenService.getBalance(deployerAccount)
     expect(balanceBefore - balanceAfter).toBe(exitRawAmount)
   })

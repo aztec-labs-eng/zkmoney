@@ -7,20 +7,15 @@
  * sees the imperative handle exposed via ref + the rendered component.
  */
 
-import { useCallback, useEffect, useState } from "react"
+import { useCallback, useState } from "react"
 import { Alert, Linking } from "react-native"
 import { isAddress, getAddress } from "viem"
 
 import { asyncStorageAdapter } from "../../backend/adapters"
-import {
-  WithdrawalStore,
-  WithdrawalTrackingService,
-} from "../../backend/bridge"
+import { WithdrawalStore, WithdrawalTrackingService } from "../../backend/bridge"
 import { useBottomSheet } from "../../contexts/BottomSheetContext"
-import {
-  useWithdrawFlow,
-  type WithdrawFlowHandle as WithdrawFlowHookHandle,
-} from "../../hooks/useWithdrawFlow"
+import { useWithdrawFlow, type UseWithdrawFlowResult } from "../../hooks/useWithdrawFlow"
+import { l1ExplorerTxUrl } from "../../utils/explorer"
 
 export interface UseWithdrawIntegrationOptions {
   /** Current L2 balance in token units (USDC). Passed through to the amount screen. */
@@ -46,28 +41,16 @@ export interface UseWithdrawIntegrationResult {
   addressSheetTitle: string
   addressSheetSubtitle: string
   handleAddressSheetDismiss: () => void
-  handleAddressSheetSubmit: (event: {
-    nativeEvent: { address: string; alias: string }
-  }) => void
+  handleAddressSheetSubmit: (event: { nativeEvent: { address: string; alias: string } }) => void
 
   // Withdraw funds screen props (view spread).
   withdrawFundsVisible: boolean
-  withdrawFlow: WithdrawFlowHookHandle
+  withdrawFlow: UseWithdrawFlowResult
   handleWithdrawBack: () => void
   handleWithdrawAmountEntered: (event: { nativeEvent: { amount: string } }) => void
   handleWithdrawConfirm: () => void
   handleWithdrawDone: () => void
   handleWithdrawRetry: () => void
-}
-
-/**
- * Resolve the block-explorer URL for an L1 tx hash. Hardcoded to Etherscan
- * mainnet — per-chain routing is a deferred-to-implementation item in the
- * plan. When NETWORK-conditional routing lands, swap this for a helper
- * driven off the `Network` enum.
- */
-function explorerUrl(hash: string): string {
-  return `https://etherscan.io/tx/${hash}`
 }
 
 export function useWithdrawIntegration(
@@ -91,17 +74,10 @@ export function useWithdrawIntegration(
     [setTabBarHidden],
   )
 
-  // Warm up the WithdrawalStore + tracker and resume any in-flight withdrawals
-  // left over from a previous app session. Mirrors the DepositTrackingService
-  // resume pattern, minus the expired-revival step (withdraws have no TTL —
-  // once burned, the relayer will finalize eventually).
-  useEffect(() => {
-    const store = WithdrawalStore.get(asyncStorageAdapter)
-    const tracker = WithdrawalTrackingService.get(store)
-    void tracker.resumeAll().catch((err) => {
-      console.warn("[WithdrawalTracking] resumeAll failed:", err)
-    })
-  }, [])
+  // Bridge bootstrap + resume happens in app/_layout.tsx post-PXE-init so a
+  // cold launch straight to the Activity tab still picks up stalled work
+  // (this component mounts only inside HomeWithAccount). No hook-level
+  // resume is needed here any longer.
 
   // ── Imperative entry points ──────────────────────────────────────────────
 
@@ -155,7 +131,7 @@ export function useWithdrawIntegration(
   }, [])
 
   const openExplorer = useCallback((hash: string) => {
-    void Linking.openURL(explorerUrl(hash)).catch((err) => {
+    void Linking.openURL(l1ExplorerTxUrl(hash)).catch((err) => {
       console.warn("[Withdraw] open explorer failed:", err)
     })
   }, [])

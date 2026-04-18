@@ -11,6 +11,7 @@ import type { JobQueue } from "./JobQueue.js"
 import type { SweepJobParams, WithdrawJobParams } from "./JobQueue.js"
 import type { BridgeService } from "./BridgeService.js"
 import type { IRelayerStore } from "./db/IRelayerStore.js"
+import { AlreadyConsumedError } from "./L1Withdrawer.js"
 import assert from "assert"
 import type { Hex } from "viem"
 import type { Address } from "viem/accounts"
@@ -26,7 +27,13 @@ export interface SweepJobResult {
 export interface WithdrawJobResult {
   recipient: Address
   amount: string
-  txHash: Hex
+  /**
+   * L1 tx hash of the consumed portal.withdraw() call. Optional because the
+   * already-consumed recovery path (a prior attempt succeeded but we couldn't
+   * recover its tx hash from logs) still surfaces `done` — without the
+   * Etherscan link.
+   */
+  txHash?: Hex
 }
 
 /**
@@ -92,17 +99,31 @@ export function createWithdrawWorker(
   bridgeService: BridgeService,
 ): () => Promise<WithdrawJobResult> {
   return async () => {
-    const txHash = await bridgeService.withdrawFromL1({
-      blockNumber: params.blockNumber,
-      amount: BigInt(params.amount),
-      recipient: params.recipient,
-      l2TxHash: params.l2TxHash,
-    })
+    try {
+      const txHash = await bridgeService.withdrawFromL1({
+        blockNumber: params.blockNumber,
+        amount: BigInt(params.amount),
+        recipient: params.recipient,
+        l2TxHash: params.l2TxHash,
+      })
 
-    return {
-      recipient: params.recipient,
-      amount: params.amount,
-      txHash,
+      return {
+        recipient: params.recipient,
+        amount: params.amount,
+        txHash,
+      }
+    } catch (err) {
+      if (err instanceof AlreadyConsumedError) {
+        // Prior attempt already consumed the message — the user's funds
+        // arrived on L1. Surface as `done` without an l1TxHash so the mobile
+        // bubble doesn't show `failed` on a successful withdrawal.
+        return {
+          recipient: params.recipient,
+          amount: params.amount,
+          txHash: undefined,
+        }
+      }
+      throw err
     }
   }
 }

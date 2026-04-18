@@ -24,6 +24,7 @@
  *   failed   → failed     (with error)
  */
 
+import { isHex } from "viem"
 import type { Address, Hash, Hex } from "viem"
 
 import { RELAYER_URL } from "../../config"
@@ -35,6 +36,17 @@ const DEFAULT_POLL_INTERVAL_MS = 4000
 const POST_BACKOFF_INITIAL_MS = 2_000
 const POST_BACKOFF_MAX_MS = 60_000
 const POST_BACKOFF_MAX_ATTEMPTS = 12 // ~10 minutes of doubling then capping
+
+// Fetch timeouts — prevent a slow or hung relayer TCP connection from
+// stalling a tick or the whole POST loop. On abort we back off and retry.
+const POST_FETCH_TIMEOUT_MS = 15_000
+const POLL_FETCH_TIMEOUT_MS = 8_000
+
+// 404-loop cap — a healthy relayer returns the job within a few seconds of
+// POST, but a lost job (relayer DB wipe, different replica) will 404 forever.
+// After this many consecutive 404s we mark the record failed with a clear
+// message instead of polling indefinitely.
+const POLL_MAX_CONSECUTIVE_404 = 10
 
 /**
  * When a record has been in `awaiting_proven` for more than this factor × the
@@ -66,11 +78,32 @@ export class WithdrawalTrackingService {
 
   private store: WithdrawalStore
   private relayerUrl: string
-  private polls = new Map<string, ReturnType<typeof setInterval>>()
+  /** Map from lowercased l2TxHash → timer handle for the NEXT scheduled tick. */
+  private polls = new Map<string, ReturnType<typeof setTimeout>>()
+  /** Records currently inside an awaited tick; stop() must not clear these. */
+  private ticking = new Set<string>()
+  /** Records that are stopping — suppress re-scheduling after the await returns. */
+  private stopping = new Set<string>()
+  /** Consecutive 404 counters keyed by lowercased l2TxHash. */
+  private consecutive404 = new Map<string, number>()
+  /** Pending stall-patch in-flight, keyed by lowercased l2TxHash. */
+  private pendingStallPatches = new Set<string>()
 
   private constructor(store: WithdrawalStore, relayerUrl: string) {
     this.store = store
     this.relayerUrl = relayerUrl
+  }
+
+  /**
+   * Reset the singleton so the next `get()` rebinds with fresh config.
+   * Called from the network-switch / account-rotation handler. Stops all
+   * outstanding polls first so no tick runs against the old URL.
+   */
+  static reset(): void {
+    if (WithdrawalTrackingService.instance) {
+      WithdrawalTrackingService.instance.stopAll()
+      WithdrawalTrackingService.instance = null
+    }
   }
 
   static get(
@@ -106,6 +139,10 @@ export class WithdrawalTrackingService {
       )
     }
 
+    // Ensure in-memory map reflects disk before the dedupe check. Without
+    // this, a concurrent resumeAll can double-POST the same l2TxHash.
+    await this.store.load()
+
     const existing = this.store.getByL2TxHash(record.l2TxHash)
     if (existing?.jobId && !isTerminalPhase(existing.phase)) {
       // Already tracked. Ensure we're polling and return.
@@ -139,9 +176,14 @@ export class WithdrawalTrackingService {
 
   /**
    * Manual retry invoked from the UI (the "Retry finalization" button).
-   * If the record has a `jobId`, re-enters polling (the permissionless L1
-   * consumer will short-circuit if the outbox message has already been
-   * consumed). Otherwise re-POSTs.
+   * Three cases:
+   *   1. Record has a `jobId` AND is in phase `failed` → relayer already
+   *      marked the job terminal; polling it again is a no-op loop. Clear
+   *      jobId + error and fall through to re-POST as a fresh submission.
+   *   2. Record has a `jobId` AND is non-terminal (stuck mid-poll) → resume
+   *      polling; the permissionless L1 consumer short-circuits if the
+   *      outbox message has already been consumed.
+   *   3. No `jobId` yet → re-POST as a fresh submission.
    */
   async retry(l2TxHash: string): Promise<void> {
     const record = this.store.getByL2TxHash(l2TxHash)
@@ -149,21 +191,36 @@ export class WithdrawalTrackingService {
       throw new Error(`WithdrawalTrackingService.retry: no record for l2TxHash ${l2TxHash}`)
     }
 
-    if (record.jobId) {
-      // Clear the failed state, resume polling.
+    if (record.jobId && record.phase !== "failed") {
+      // Case 2: non-terminal job, resume polling.
       await this.store.patch(l2TxHash, { phase: "awaiting_proven", error: undefined })
       this.ensurePolling(l2TxHash, DEFAULT_POLL_INTERVAL_MS)
       return
     }
 
+    // Case 1 or 3: need a fresh job. Clear the terminal jobId (if any) and
+    // re-submit. The backend's l2_tx_hash unique constraint (see /withdraw
+    // route) will return the existing non-terminal job id on conflict, so
+    // the client never double-spends a still-live job.
+    if (record.jobId) {
+      // Reset to l2_mined (the pre-POST state) — the L2 burn itself is still
+      // valid, only the relayer job is terminal.
+      await this.store.patch(l2TxHash, {
+        phase: "l2_mined",
+        jobId: undefined,
+        error: undefined,
+      })
+    }
+
     if (!record.blockNumber || !record.l2TxHash) {
       throw new Error(
-        `WithdrawalTrackingService.retry: record ${l2TxHash} has no jobId and is missing l2TxHash/blockNumber`,
+        `WithdrawalTrackingService.retry: record ${l2TxHash} is missing l2TxHash/blockNumber`,
       )
     }
 
-    // No jobId yet — re-POST as a fresh submission.
-    await this.submit(record)
+    // Re-read to avoid stale local state after the patch above.
+    const fresh = this.store.getByL2TxHash(l2TxHash) ?? record
+    await this.submit(fresh)
   }
 
   /**
@@ -175,6 +232,8 @@ export class WithdrawalTrackingService {
    *   got a chance to call `exitToL1Private`. The hook's own resume logic
    *   (if any) would handle that; otherwise the record stays parked so the
    *   user sees it in the UI and can manually retry or cancel.
+   * - Records in `l2_mined` but still keyed by `localId` (persist succeeded,
+   *   rekey failed): heal by rekeying to `l2TxHash`, then submit.
    * - Records in `l2_mined` with no `jobId`: the L2 tx mined but the first
    *   POST never landed. Submit now.
    * - Records in `awaiting_proven` / `finalizing_l1` with a `jobId`: resume
@@ -187,6 +246,7 @@ export class WithdrawalTrackingService {
 
     let resumed = 0
     let resubmitted = 0
+    let healed = 0
 
     for (const record of records) {
       if (isTerminalPhase(record.phase)) continue
@@ -195,8 +255,35 @@ export class WithdrawalTrackingService {
       // Nothing the tracker can do; leave it for the user or hook.
       if (!record.l2TxHash) continue
 
-      if (record.phase === "l2_mined" || (!record.jobId && record.blockNumber !== undefined)) {
-        // Need to POST — kick off submit asynchronously.
+      // Self-healing for split-persist fallout: data was patched at phase
+      // 'l2_mined' with l2TxHash set, but the subsequent rekey failed, so the
+      // record is still stored under `localId`. Detect by looking up the
+      // record via its known l2TxHash — if the lookup misses, the store key
+      // is still the localId, and we rekey before submitting.
+      const canonical = this.store.getByL2TxHash(record.l2TxHash)
+      if (!canonical) {
+        try {
+          await this.store.markMined(
+            record.localId,
+            record.l2TxHash,
+            record.blockNumber ?? 0,
+            record.rawAmount ?? "0",
+          )
+          healed++
+        } catch (err) {
+          console.warn(
+            `[WithdrawalTracking] heal rekey failed for ${record.l2TxHash}:`,
+            err,
+          )
+          continue
+        }
+      }
+
+      // Strict: only resubmit when phase is `l2_mined` AND no jobId. The
+      // previous broader `!jobId && blockNumber !== undefined` branch fired
+      // on transiently-missing jobId for awaiting_proven/finalizing_l1
+      // records, causing duplicate POSTs.
+      if (record.phase === "l2_mined" && !record.jobId) {
         void this.submit(record).catch((err) => {
           console.warn(
             `[WithdrawalTracking] resume-submit failed for ${record.l2TxHash}:`,
@@ -213,6 +300,9 @@ export class WithdrawalTrackingService {
       }
     }
 
+    if (healed > 0) {
+      console.log(`[WithdrawalTracking] healed ${healed} stranded withdrawal(s) by rekeying`)
+    }
     if (resumed > 0) {
       console.log(`[WithdrawalTracking] resumed polling for ${resumed} withdrawal(s)`)
     }
@@ -226,35 +316,73 @@ export class WithdrawalTrackingService {
     const key = l2TxHash.toLowerCase()
     const handle = this.polls.get(key)
     if (handle) {
-      clearInterval(handle)
+      clearTimeout(handle)
       this.polls.delete(key)
     }
+    // If we're racing an in-flight await tick, mark stopping so the loop
+    // won't reschedule itself when the await returns.
+    if (this.ticking.has(key)) {
+      this.stopping.add(key)
+    }
+    this.consecutive404.delete(key)
   }
 
   stopAll(): void {
     for (const handle of this.polls.values()) {
-      clearInterval(handle)
+      clearTimeout(handle)
     }
     this.polls.clear()
+    for (const key of this.ticking) {
+      this.stopping.add(key)
+    }
+    this.consecutive404.clear()
   }
 
   // ============================================================================
   // Internal
   // ============================================================================
 
+  /**
+   * Start a self-scheduling tick loop for the given withdrawal. Each tick
+   * awaits the previous tick's completion before scheduling the next, so
+   * slow relayer responses can't pile up overlapping ticks that last-write-
+   * win on AsyncStorage.
+   */
   private ensurePolling(l2TxHash: string, intervalMs: number): void {
     const key = l2TxHash.toLowerCase()
-    if (this.polls.has(key)) return
+    if (this.polls.has(key) || this.ticking.has(key)) return
+    // Clear any residual stopping flag from a previous run.
+    this.stopping.delete(key)
 
-    const handle = setInterval(() => {
-      void this.tick(l2TxHash)
-    }, intervalMs)
-    this.polls.set(key, handle)
+    const loop = async () => {
+      if (this.stopping.has(key)) {
+        this.stopping.delete(key)
+        return
+      }
+      this.polls.delete(key)
+      this.ticking.add(key)
+      try {
+        await this.tick(l2TxHash)
+      } finally {
+        this.ticking.delete(key)
+      }
+      if (this.stopping.has(key)) {
+        this.stopping.delete(key)
+        return
+      }
+      // Only reschedule if the tick didn't transition the record to terminal
+      // (tick calls stop() on terminal phases, which sets stopping=true).
+      const current = this.store.getByL2TxHash(l2TxHash)
+      if (!current || isTerminalPhase(current.phase)) return
+      this.polls.set(key, setTimeout(loop, intervalMs))
+    }
 
-    void this.tick(l2TxHash)
+    // Kick off immediately; subsequent ticks are scheduled by the loop.
+    void loop()
   }
 
   private async tick(l2TxHash: string): Promise<void> {
+    const key = l2TxHash.toLowerCase()
     const record = this.store.getByL2TxHash(l2TxHash)
     if (!record || !record.jobId) {
       this.stop(l2TxHash)
@@ -267,9 +395,20 @@ export class WithdrawalTrackingService {
 
     let response: WithdrawJobStatus
     try {
-      const res = await fetch(`${this.relayerUrl}/withdraw/${record.jobId}`)
+      const res = await fetchWithTimeout(
+        `${this.relayerUrl}/withdraw/${record.jobId}`,
+        POLL_FETCH_TIMEOUT_MS,
+      )
       if (res.status === 404) {
-        // Transient — job not yet visible to this replica. Keep polling.
+        const count = (this.consecutive404.get(key) ?? 0) + 1
+        this.consecutive404.set(key, count)
+        if (count >= POLL_MAX_CONSECUTIVE_404) {
+          await this.failRecord(
+            l2TxHash,
+            `Relayer could not find job ${record.jobId} after ${count} checks.`,
+          )
+          this.stop(l2TxHash)
+        }
         return
       }
       if (!res.ok) {
@@ -277,6 +416,7 @@ export class WithdrawalTrackingService {
         return
       }
       response = (await res.json()) as WithdrawJobStatus
+      this.consecutive404.delete(key)
     } catch (err) {
       console.warn(`[WithdrawalTracking] poll failed for ${l2TxHash}:`, err)
       this.markStallIfOverdue(record)
@@ -294,10 +434,26 @@ export class WithdrawalTrackingService {
     const nextPhase = mapRelayerStatusToPhase(response.status)
 
     if (nextPhase === "done") {
-      const l1TxHash = response.result?.txHash
+      // Validate the relayer's response shape before trusting it. A done
+      // payload must carry a well-formed txHash and match the record's
+      // recipient + rawAmount — drift would surface as a broken Etherscan
+      // link or mask an incident.
+      const result = response.result
+      const mismatch = describeDoneMismatch(record, result)
+      if (mismatch) {
+        console.warn(
+          `[WithdrawalTracking] relayer returned inconsistent done for ${l2TxHash}: ${mismatch}`,
+        )
+        await this.store.patch(l2TxHash, {
+          phase: "failed",
+          error: `Relayer returned inconsistent result: ${mismatch}`,
+        })
+        this.stop(l2TxHash)
+        return
+      }
       await this.store.patch(l2TxHash, {
         phase: "done",
-        l1TxHash,
+        l1TxHash: result!.txHash,
         error: undefined,
         stallStartedAt: undefined,
       })
@@ -338,10 +494,19 @@ export class WithdrawalTrackingService {
     if (record.stallStartedAt) return
     const elapsed = Date.now() - record.startTime
     if (elapsed < AWAITING_PROVEN_STALL_MS) return
-    void this.store.patch(record.l2TxHash!, {
-      phase: "awaiting_proven",
-      stallStartedAt: Date.now(),
-    })
+    const key = record.l2TxHash!.toLowerCase()
+    // Guard the fire-and-forget patch so a slow persist doesn't race with
+    // itself if tick fires again before the first patch lands.
+    if (this.pendingStallPatches.has(key)) return
+    this.pendingStallPatches.add(key)
+    void this.store
+      .patch(record.l2TxHash!, {
+        phase: "awaiting_proven",
+        stallStartedAt: Date.now(),
+      })
+      .finally(() => {
+        this.pendingStallPatches.delete(key)
+      })
   }
 
   /**
@@ -359,11 +524,15 @@ export class WithdrawalTrackingService {
 
     for (let attempt = 1; attempt <= POST_BACKOFF_MAX_ATTEMPTS; attempt++) {
       try {
-        const res = await fetch(`${this.relayerUrl}/withdraw`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        })
+        const res = await fetchWithTimeout(
+          `${this.relayerUrl}/withdraw`,
+          POST_FETCH_TIMEOUT_MS,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          },
+        )
 
         if (res.ok) {
           const parsed = (await res.json()) as WithdrawSubmitResponse
@@ -408,6 +577,28 @@ export class WithdrawalTrackingService {
   }
 }
 
+/**
+ * Validate the relayer's `done` payload against the record we submitted.
+ * Returns a human-readable mismatch description, or null if the payload
+ * matches. Protects against relayer misbehavior or bookkeeping drift.
+ */
+function describeDoneMismatch(
+  record: WithdrawalRecord,
+  result: WithdrawJobStatus["result"] | undefined,
+): string | null {
+  if (!result) return "missing result"
+  if (!result.txHash || !isHex(result.txHash)) return "invalid l1 txHash"
+  if (!result.recipient) return "missing recipient"
+  if (result.recipient.toLowerCase() !== record.recipient.toLowerCase()) {
+    return `recipient mismatch (expected ${record.recipient})`
+  }
+  if (result.amount === undefined || result.amount === null) return "missing amount"
+  if (record.rawAmount && String(result.amount) !== record.rawAmount) {
+    return `amount mismatch (expected ${record.rawAmount})`
+  }
+  return null
+}
+
 function mapRelayerStatusToPhase(
   status: "pending" | "running" | "done" | "failed",
 ): WithdrawalPhase {
@@ -429,4 +620,21 @@ function isTerminalPhase(phase: WithdrawalPhase): boolean {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+/**
+ * `fetch` with an AbortController timeout. On abort the promise rejects so
+ * the caller's catch block runs its transient-failure handling (backoff for
+ * POST, skip-tick for GET). React Native ≥0.72 supports AbortController.
+ */
+function fetchWithTimeout(
+  input: string,
+  timeoutMs: number,
+  init: RequestInit = {},
+): Promise<Response> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
+  return fetch(input, { ...init, signal: controller.signal }).finally(() => {
+    clearTimeout(timer)
+  })
 }

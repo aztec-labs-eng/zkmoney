@@ -74,6 +74,19 @@ export interface L1Contracts {
 }
 
 /**
+ * Sentinel error for the case where the outbox message was already consumed
+ * by a prior attempt and we can't recover the l1 txHash from logs. The worker
+ * treats this as a soft success (mark job done, no l1TxHash) rather than a
+ * failure, since the user's funds did arrive on L1.
+ */
+export class AlreadyConsumedError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "AlreadyConsumedError"
+  }
+}
+
+/**
  * L1 Withdrawer - Consumes L2→L1 outbox messages to release ERC20 on L1
  *
  * Usage:
@@ -111,14 +124,39 @@ export class L1Withdrawer {
   private async waitForProvenBlock(blockNumber: number): Promise<void> {
     this.logger.info(`Waiting for block ${blockNumber} to be proven...`)
 
+    // Proven-block waits regularly span 20–40 minutes in production. A single
+    // transient 5xx from the Aztec node should not abort the whole job —
+    // retry-per-attempt with a small consecutive-failure cap instead.
+    const MAX_CONSECUTIVE_NODE_ERRORS = 3
+    let consecutiveErrors = 0
+
+    const tryGetProvenBlock = async (): Promise<number | null> => {
+      try {
+        const n = await this.aztecNode.getProvenBlockNumber()
+        consecutiveErrors = 0
+        return n
+      } catch (err) {
+        consecutiveErrors++
+        this.logger.warn(
+          `getProvenBlockNumber attempt failed (${consecutiveErrors}/${MAX_CONSECUTIVE_NODE_ERRORS}): ${err instanceof Error ? err.message : err}`,
+        )
+        if (consecutiveErrors >= MAX_CONSECUTIVE_NODE_ERRORS) {
+          throw err
+        }
+        return null
+      }
+    }
+
     if (this.config.network === Network.SANDBOX) {
       const deadline = Date.now() + this.config.timeoutSeconds! * 1000
       while (Date.now() < deadline) {
-        const provenBlock = await this.aztecNode.getProvenBlockNumber()
-        this.logger.info(`Proven block: ${provenBlock}, waiting for: ${blockNumber}`)
-        if (provenBlock >= blockNumber) {
-          this.logger.info(`Block ${blockNumber} is now proven`)
-          return
+        const provenBlock = await tryGetProvenBlock()
+        if (provenBlock !== null) {
+          this.logger.info(`Proven block: ${provenBlock}, waiting for: ${blockNumber}`)
+          if (provenBlock >= blockNumber) {
+            this.logger.info(`Block ${blockNumber} is now proven`)
+            return
+          }
         }
         // Advance the chain by sending empty txs
         this.logger.info("Sandbox mode: sending empty txs to advance blocks")
@@ -130,15 +168,59 @@ export class L1Withdrawer {
     // Production mode: poll until proven
     const deadline = Date.now() + this.config.timeoutSeconds! * 1000
     while (Date.now() < deadline) {
-      const provenBlock = await this.aztecNode.getProvenBlockNumber()
-      if (provenBlock >= blockNumber) {
-        this.logger.info(`Block ${blockNumber} is now proven`)
-        return
+      const provenBlock = await tryGetProvenBlock()
+      if (provenBlock !== null) {
+        if (provenBlock >= blockNumber) {
+          this.logger.info(`Block ${blockNumber} is now proven`)
+          return
+        }
+        this.logger.debug(`Proven block: ${provenBlock}, waiting for: ${blockNumber}`)
       }
-      this.logger.debug(`Proven block: ${provenBlock}, waiting for: ${blockNumber}`)
       await new Promise((resolve) => setTimeout(resolve, 5000))
     }
     throw new Error(`Timed out waiting for block ${blockNumber} to be proven`)
+  }
+
+  /**
+   * Scan the outbox for a `MessageConsumed` event matching this epoch and
+   * messageHash. Returns the L1 tx hash that consumed it, or `null` if none
+   * is found within the search window or the lookup fails.
+   *
+   * Used by the already-consumed recovery path so a successful prior withdraw
+   * surfaces as `done` (with the real l1TxHash) rather than `failed`.
+   * The search window is bounded to ~10k blocks to stay under eth_getLogs
+   * provider limits — outbox consumption happens close in time to the submit,
+   * so that's generous.
+   *
+   * Null return is benign: the worker falls back to `AlreadyConsumedError` →
+   * marks the job `done` without an `l1TxHash`. The user's funds still
+   * arrived on L1 — the only missing piece is the Etherscan link.
+   */
+  private async findMessageConsumedTxHash(
+    extendedClient: ExtendedViemWalletClient,
+    epoch: bigint,
+    messageHash: Hex,
+  ): Promise<Hex | null> {
+    try {
+      const latest = await extendedClient.getBlockNumber()
+      const SEARCH_WINDOW = 10_000n
+      const fromBlock = latest > SEARCH_WINDOW ? latest - SEARCH_WINDOW : 0n
+      const logs = await extendedClient.getContractEvents({
+        address: this.config.outboxAddress,
+        abi: OutboxAbi,
+        eventName: "MessageConsumed",
+        args: { epoch, messageHash },
+        fromBlock,
+        toBlock: latest,
+      })
+      const hit = logs[0]
+      return hit?.transactionHash ?? null
+    } catch (err) {
+      this.logger.warn(
+        `findMessageConsumedTxHash failed: ${err instanceof Error ? err.message : err}`,
+      )
+      return null
+    }
   }
 
   private async getContracts(extendedClient: ExtendedViemWalletClient): Promise<L1Contracts> {
@@ -189,8 +271,30 @@ export class L1Withdrawer {
       messageLeafId,
     ])
     if (isConsumedBefore) {
-      throw new Error(
-        `L2 to L1 message at epoch ${epochNumber} index ${messageIndex} height ${siblingPath.pathSize} has already been consumed`,
+      // A previous withdraw attempt already consumed this message — the
+      // withdrawal succeeded. Resolve the tx hash from the MessageConsumed
+      // event so the client bubble shows "done" with a working Etherscan
+      // link, rather than `failed`. If event lookup fails (log compaction,
+      // RPC issue), fall back to surfacing a distinct "already-consumed"
+      // sentinel so the job worker marks it done with no tx hash.
+      this.logger.info(
+        `L2→L1 message at epoch ${epochNumber} index ${messageIndex} already consumed; recovering l1 txHash`,
+      )
+      // messageLeafId is a bigint; convert to the 32-byte hex the event log
+      // uses. Pad to 64 nibbles so the topic filter matches.
+      const messageHashHex: Hex = `0x${messageLeafId.toString(16).padStart(64, "0")}`
+      const priorTxHash = await this.findMessageConsumedTxHash(
+        extendedClient,
+        BigInt(epochNumber),
+        messageHashHex,
+      )
+      if (priorTxHash) {
+        return priorTxHash
+      }
+      // Last resort: throw a distinguishable error so the worker can decide
+      // whether to mark the job done without an l1TxHash.
+      throw new AlreadyConsumedError(
+        `L2→L1 message at epoch ${epochNumber} index ${messageIndex} already consumed (prior tx hash unavailable)`,
       )
     }
 
@@ -204,8 +308,15 @@ export class L1Withdrawer {
       siblingPath.toBufferArray().map((buf: Buffer): Hex => `0x${buf.toString("hex")}`),
     ])
 
+    // Hard timeout on the L1 receipt wait so a stuck RPC can't park a worker
+    // slot indefinitely. The 180s budget covers the block-time window plus a
+    // few retries; anything longer is a stuck mempool and a human-visible
+    // incident worth surfacing.
+    const RECEIPT_TIMEOUT_MS = 180_000
+    const txHashSent = await extendedClient.writeContract(withdrawRequest)
     const txReceipt = await extendedClient.waitForTransactionReceipt({
-      hash: await extendedClient.writeContract(withdrawRequest),
+      hash: txHashSent,
+      timeout: RECEIPT_TIMEOUT_MS,
     })
     const txHash = txReceipt.transactionHash
 

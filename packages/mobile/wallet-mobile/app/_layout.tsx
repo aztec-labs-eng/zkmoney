@@ -28,6 +28,12 @@ import { createLogger } from "@aztec/foundation/log"
 import { Network } from "@obsidion/sdk"
 
 import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/backend"
+import { DepositStore } from "../src/backend/deposits"
+import {
+  BridgeActivityFeed,
+  WithdrawalStore,
+  WithdrawalTrackingService,
+} from "../src/backend/bridge"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -88,6 +94,22 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           )
           await initializePXE(prover, store, simulator)
           console.log("[_layout.tsx] PXE initialized")
+
+          // Bridge bootstrap: initialize singletons + resume in-flight
+          // withdrawals here (not in useWithdrawIntegration) so cold-launching
+          // straight to the Activity tab still picks up stalled work. Each
+          // call is lazy + idempotent so an earlier-mount screen that already
+          // initialized the singletons is unaffected.
+          try {
+            const depositStore = DepositStore.get(asyncStorageAdapter)
+            const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
+            BridgeActivityFeed.get(depositStore, withdrawalStore)
+            const tracker = WithdrawalTrackingService.get(withdrawalStore)
+            await tracker.resumeAll()
+          } catch (err) {
+            console.warn("[_layout.tsx] bridge resume failed:", err)
+          }
+
           setPxeReady(true)
         } catch (error) {
           pxeInitRef.current = false

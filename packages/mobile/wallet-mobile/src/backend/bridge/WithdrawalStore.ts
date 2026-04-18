@@ -17,6 +17,7 @@
  */
 
 import type { IStorageAdapter } from "@obsidion/front-core"
+import { isHash } from "viem"
 import { RecordStore } from "./RecordStore"
 import {
   WITHDRAWAL_TERMINAL_PHASES,
@@ -125,6 +126,14 @@ export class WithdrawalStore {
     blockNumber: number,
     rawAmount: string,
   ): Promise<WithdrawalRecord> {
+    // Fail fast on a malformed hash — silently storing a non-0x / non-hex
+    // string will trip the outbox lookup later under the guise of "relayer
+    // couldn't find the message" and mask the real root cause.
+    if (!isHash(l2TxHash)) {
+      throw new Error(
+        `WithdrawalStore.markMined: l2TxHash is not a valid 32-byte hex hash (${l2TxHash})`,
+      )
+    }
     await this.store.load()
     const oldKey = localId.toLowerCase()
     const existing = this.store.getByKey(oldKey)
@@ -133,7 +142,7 @@ export class WithdrawalStore {
     }
     const next: WithdrawalRecord = {
       ...existing,
-      l2TxHash: l2TxHash as WithdrawalRecord["l2TxHash"],
+      l2TxHash,
       blockNumber,
       rawAmount,
       phase: "l2_mined",

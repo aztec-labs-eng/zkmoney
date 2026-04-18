@@ -45,6 +45,15 @@ export class RecordStore<TRecord> {
   private loaded = false
   private loadPromise: Promise<void> | null = null
 
+  /**
+   * Serializes `persist()` calls so concurrent writers (resumeAll fan-out,
+   * tick's applyJobStatus, useWithdrawFlow.markMined) can't interleave their
+   * JSON.stringify → setItem round trips. Each mutation chains onto the
+   * previous one via this promise; failures are caught inside `persist()`
+   * so one bad write doesn't poison the chain.
+   */
+  private persistChain: Promise<void> = Promise.resolve()
+
   private updatedListeners = new Set<UpdatedListener<TRecord>>()
   private listChangedListeners = new Set<ListChangedListener<TRecord>>()
 
@@ -80,10 +89,27 @@ export class RecordStore<TRecord> {
       }
     })()
 
-    return this.loadPromise
+    await this.loadPromise
+    // Emit listChanged once after the initial load so subscribers that ran
+    // `store.list()` before load completed can pick up the real state
+    // without waiting for the next write.
+    this.emitListChanged()
   }
 
-  private async persist(): Promise<void> {
+  /**
+   * Serialize the JSON write via persistChain so concurrent callers can't
+   * interleave setItem calls (which would last-write-win against each other
+   * on AsyncStorage).
+   */
+  private persist(): Promise<void> {
+    const next = this.persistChain
+      .catch(() => {})
+      .then(() => this.doPersist())
+    this.persistChain = next
+    return next
+  }
+
+  private async doPersist(): Promise<void> {
     const obj: Record<string, TRecord> = {}
     for (const [k, record] of this.records.entries()) {
       obj[k] = record

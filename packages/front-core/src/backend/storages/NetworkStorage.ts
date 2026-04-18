@@ -37,9 +37,11 @@ export class NetworkStorage {
   private static instance: NetworkStorage | null = null
   private defaultNetworks: NetworkConfig[]
   private storage: IStorageAdapter
+  private runtimeConfig: NetworkStorageConfig
 
   private constructor(storage: IStorageAdapter, config: NetworkStorageConfig) {
     this.storage = storage
+    this.runtimeConfig = config
     this.defaultNetworks = this.getDefaultNetworks(config)
   }
 
@@ -50,8 +52,51 @@ export class NetworkStorage {
       }
 
       NetworkStorage.instance = new NetworkStorage(storage, config)
+    } else if (config) {
+      NetworkStorage.instance.updateRuntimeConfig(config)
     }
     return NetworkStorage.instance
+  }
+
+  /** Refresh URLs from the latest app config (mobile LAN IP, env changes) without resetting storage. */
+  private updateRuntimeConfig(config: NetworkStorageConfig) {
+    this.runtimeConfig = config
+    this.defaultNetworks = this.getDefaultNetworks(config)
+  }
+
+  /**
+   * Persisted network list can lag behind EXPO_PUBLIC_* URLs (e.g. localhost on device).
+   * Patch the active default entry from runtime config and clear chain id when the L2 URL changes.
+   */
+  private syncStoredConfigsWithRuntime(configs: Record<string, NetworkConfig>): boolean {
+    const cfg = this.runtimeConfig
+    let changed = false
+
+    if (cfg.env === "development") {
+      const sandbox = configs[DEFAULT_SANDBOX_NAME]
+      if (sandbox && cfg.nodeUrl && sandbox.nodeUrl !== cfg.nodeUrl) {
+        sandbox.nodeUrl = cfg.nodeUrl
+        sandbox.id = ""
+        changed = true
+      }
+      if (sandbox && cfg.l1RpcUrl && sandbox.l1RpcUrl !== cfg.l1RpcUrl) {
+        sandbox.l1RpcUrl = cfg.l1RpcUrl
+        changed = true
+      }
+    } else {
+      const testnet = configs[DEFAULT_TESTNET_NAME]
+      if (testnet && cfg.nodeUrl && testnet.nodeUrl !== cfg.nodeUrl) {
+        testnet.nodeUrl = cfg.nodeUrl
+        testnet.id = ""
+        changed = true
+      }
+      if (testnet && cfg.l1RpcUrl && testnet.l1RpcUrl !== cfg.l1RpcUrl) {
+        testnet.l1RpcUrl = cfg.l1RpcUrl
+        changed = true
+      }
+    }
+
+    return changed
   }
 
   private getDefaultNetworks(config: NetworkStorageConfig): NetworkConfig[] {
@@ -197,6 +242,10 @@ export class NetworkStorage {
         patched = true
       }
     })
+
+    if (this.syncStoredConfigsWithRuntime(configs)) {
+      patched = true
+    }
 
     if (patched) {
       await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))

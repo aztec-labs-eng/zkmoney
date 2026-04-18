@@ -240,6 +240,25 @@ export class PgRelayerStore implements IRelayerStore {
     return rowToJob(result.rows[0])
   }
 
+  async findActiveWithdrawJob(l2TxHash: string): Promise<Job | undefined> {
+    // The partial unique index on LOWER(params->>'l2TxHash') (migration 002)
+    // guarantees at most one non-terminal row per l2TxHash — but failed jobs
+    // are still kept for audit, so filter out `failed` here.
+    const result = await this.pool.query<JobRow>(
+      `SELECT id, type, status, phase, params, result, error, created_at, updated_at
+       FROM relayer_jobs
+       WHERE type = 'withdraw'
+         AND LOWER(params->>'l2TxHash') = $1
+         AND status <> 'failed'
+       ORDER BY created_at DESC
+       LIMIT 1`,
+      [l2TxHash.toLowerCase()],
+    )
+
+    if (result.rows.length === 0) return undefined
+    return rowToJob(result.rows[0])
+  }
+
   async listJobs(): Promise<Job[]> {
     const result = await this.pool.query<JobRow>(
       `SELECT id, type, status, phase, params, result, error, created_at, updated_at

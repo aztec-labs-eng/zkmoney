@@ -13,6 +13,7 @@ import type {
   ProgressStepKey,
   WalletHistoryTransaction,
 } from "../../../modules/native-ui"
+import { l1ExplorerTxBase, l2ExplorerTxEffectsBase } from "../explorer"
 import type { DepositRecord } from "../../backend"
 import type { WithdrawalRecord } from "../../backend/bridge"
 
@@ -94,8 +95,8 @@ export function phaseToCurrentIndex(phase: DepositRecord["phase"]): number {
   }
 }
 
-const L1_EXPLORER = "https://sepolia.etherscan.io/tx/"
-const L2_EXPLORER = "https://testnet.aztecscan.xyz/tx-effects/"
+const L1_EXPLORER = l1ExplorerTxBase()
+const L2_EXPLORER = l2ExplorerTxEffectsBase()
 
 function explorerUrlForStep(key: ProgressStepKey, record: DepositRecord): string | undefined {
   switch (key) {

@@ -25,22 +25,17 @@ import {
 import {
   BridgeActivityFeed,
   type BridgeItem,
-  groupBridgeHistory,
   WithdrawalStore,
   type WithdrawalRecord,
 } from "../../src/backend/bridge"
+import { buildWalletHistoryProps } from "../../src/backend/bridge/walletHistoryProps"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WALLETS } from "../../src/wallet/wallets"
 import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
 import { ENS_GATEWAY_URL } from "../../src/config"
-import {
-  COINBASE_WALLET_ID,
-  depositRecordToTransaction,
-  truncateAddress,
-  withdrawalRecordToTransaction,
-} from "../../src/utils/deposit/depositFlowHelpers"
+import { COINBASE_WALLET_ID } from "../../src/utils/deposit/depositFlowHelpers"
 
 interface NativeTransaction {
   id: string
@@ -189,13 +184,21 @@ export default function ActivityTab() {
     }
   }, [])
 
-  // Mirror for withdrawals. WithdrawalStore doesn't expose an async load() —
-  // it loads lazily on first .list() access inside its constructor path, so
-  // just subscribe.
+  // Mirror for withdrawals. Await load() explicitly so a cold launch on the
+  // activity tab (before any write this session) still sees persisted
+  // records. RecordStore.load() emits listChanged once after parse, but the
+  // initial render runs `list()` synchronously — the then-callback backfills
+  // the real state.
   useEffect(() => {
-    setWithdrawals(withdrawalStore.list())
-    const unsubscribe = withdrawalStore.onListChanged((records) => setWithdrawals(records))
+    let cancelled = false
+    void withdrawalStore.load().then(() => {
+      if (!cancelled) setWithdrawals(withdrawalStore.list())
+    })
+    const unsubscribe = withdrawalStore.onListChanged((records) => {
+      if (!cancelled) setWithdrawals(records)
+    })
     return () => {
+      cancelled = true
       unsubscribe()
     }
   }, [])
@@ -248,29 +251,25 @@ export default function ActivityTab() {
 
   const walletHistoryProps = useMemo(() => {
     if (!viewingWalletAddress) return null
-
-    const walletAddrLower = viewingWalletAddress.toLowerCase()
-    const groups = groupBridgeHistory(feedItems)
-    const group = groups.find((g) => g.key === walletAddrLower)
-    if (!group) return null
-
-    const members = [...group.items].reverse()
-
+    const props = buildWalletHistoryProps({
+      targetAddressLower: viewingWalletAddress.toLowerCase(),
+      feedItems,
+      walletContext: {
+        walletAddress: walletConnect.connectedAddress ?? undefined,
+        walletImageUrl:
+          walletConnect.connectedWalletIcon ??
+          WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
+      },
+    })
+    if (!props) return null
+    // Swift side still uses `walletAddress` for the truncated display value;
+    // adapt here rather than rippling the rename through the native module.
     return {
-      walletName: group.label,
-      walletAddress: group.walletAddress
-        ? truncateAddress(group.walletAddress)
-        : truncateAddress(walletConnect.connectedAddress ?? ""),
-      walletAddressFull: group.walletAddress,
-      walletImageUrl:
-        group.walletImageUrl ??
-        walletConnect.connectedWalletIcon ??
-        WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
-      transactions: members.map((item) =>
-        item.kind === "deposit"
-          ? depositRecordToTransaction(item.record)
-          : withdrawalRecordToTransaction(item.record),
-      ),
+      walletName: props.walletName,
+      walletAddress: props.walletAddressDisplay,
+      walletAddressFull: props.walletAddressFull,
+      walletImageUrl: props.walletImageUrl,
+      transactions: props.transactions,
     }
   }, [
     viewingWalletAddress,
