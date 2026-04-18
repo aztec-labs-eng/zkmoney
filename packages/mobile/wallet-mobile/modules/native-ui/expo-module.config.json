@@ -18,6 +18,8 @@
       "NativeWalletDetailModule",
       "NativeWalletHistoryModule",
       "NativeManualTransferModule",
+      "NativeAddressEntrySheetModule",
+      "NativeWithdrawFundsModule",
       "AppAttestModule"
     ]
   }
