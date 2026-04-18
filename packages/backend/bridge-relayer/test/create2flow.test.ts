@@ -294,7 +294,6 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       l1ChainId: L1_CHAIN_ID,
       l2TimeoutSeconds: 300,
       network: Network.SANDBOX,
-      factoryAddress,
     }
 
     bridgeService = new BridgeService(bridgeServiceConfig, obsidionWallet, adminAccount)

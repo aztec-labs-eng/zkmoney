@@ -24,6 +24,7 @@ import { TokenPortalAbi } from "@aztec/l1-artifacts/TokenPortalAbi"
 import type { ExtendedViemWalletClient, ViemContract } from "@aztec/ethereum/types"
 import type { EpochNumber } from "@aztec/foundation/schemas"
 import type { SiblingPath } from "@aztec/foundation/trees"
+import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 
 /**
  * Configuration for L1Withdrawer
@@ -47,6 +48,8 @@ export interface L1WithdrawerConfig {
   timeoutSeconds?: number
   /** Whether running in sandbox mode (enables block advancement) */
   network: Network
+  /** Fee payment method */
+  feePaymentMethod?: FeePaymentMethod
 }
 
 /**
@@ -119,7 +122,7 @@ export class L1Withdrawer {
         }
         // Advance the chain by sending empty txs
         this.logger.info("Sandbox mode: sending empty txs to advance blocks")
-        await sendEmptyTxs(this.wallet, this.adminAccount, 2)
+        await sendEmptyTxs(this.wallet, this.adminAccount, 2, this.config.feePaymentMethod)
       }
       throw new Error(`Timed out waiting for block ${blockNumber} to be proven`)
     }

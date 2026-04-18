@@ -42,6 +42,8 @@ export interface L2ClaimerConfig {
   timeoutSeconds?: number
   /** Network type */
   network: Network
+  /** Fee payment method */
+  feePaymentMethod?: FeePaymentMethod
 }
 
 /**
@@ -128,7 +130,7 @@ export class L2Claimer {
       const deadline = Date.now() + this.config.timeoutSeconds! * 1000
       while (Date.now() < deadline) {
         this.logger.info("Sandbox mode: sending empty txs to advance blocks")
-        await sendEmptyTxs(this.wallet, this.adminAccount, 2)
+        await sendEmptyTxs(this.wallet, this.adminAccount, 2, this.config.feePaymentMethod)
         const ready = await isL1ToL2MessageReady(this.wallet.node, messageHash)
         if (ready) {
           this.logger.info("L1→L2 message is now consumable")
