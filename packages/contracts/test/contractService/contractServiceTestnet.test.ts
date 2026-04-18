@@ -47,7 +47,7 @@ describe("Contract Service Tests", () => {
   const TESTNET_NODE_URL = "https://aztec-testnet-fullnode.zkv.xyz"
   const TESTNET_PXE_URL = "http://localhost:8082"
   const SANDBOX_PXE_URL = "http://localhost:8080"
-  const NETWORK_TYPE = "testnet"
+  const NETWORK_TYPE = Network.TESTNET
 
   const customFetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
@@ -156,9 +156,7 @@ describe("Contract Service Tests", () => {
     // Test version mismatch with registry
     contractService.setVersion("5.0.0")
     // await expect(contractService.fetchAddressesForRegistry()).rejects.toThrow()
-    const webauthnModuleAddress = await contractService.getContractAddress(
-      "webauthnModule",
-    )
+    const webauthnModuleAddress = await contractService.getContractAddress("webauthnModule")
     console.log("WebAuthn Module Address (non-existent version):", webauthnModuleAddress)
     expect(webauthnModuleAddress).not.toBeDefined()
 
@@ -493,7 +491,7 @@ describe("Contract Service Tests", () => {
   // Test artifact hash functionality
   it("gets artifact hash for contracts", async () => {
     // Switch back to testnet for testing artifact hash functionality
-    await contractService.setActiveNetwork(node, pxe, "testnet")
+    await contractService.setActiveNetwork(node, pxe, Network.TESTNET)
 
     const webauthnModuleHash = await contractService.getArtifactHashForContract("webauthnModule")
     console.log("Webauthn Module Artifact Hash:", webauthnModuleHash)
@@ -615,10 +613,10 @@ describe("Contract Service Tests", () => {
     const sandboxPxeConfig = getPXEConfig()
     sandboxPxeConfig.proverEnabled = false
     sandboxPxe = await createPXE(sandboxNode, sandboxPxeConfig)
-    await contractService.setActiveNetwork(sandboxNode, sandboxPxe, "sandbox")
+    await contractService.setActiveNetwork(sandboxNode, sandboxPxe, Network.SANDBOX)
     const activeNetwork = contractService.getActiveNetwork()
     console.log("Active Network:", activeNetwork)
-    expect(activeNetwork).toBe("sandbox")
+    expect(activeNetwork).toBe(Network.SANDBOX)
 
     const nodeInfo = await sandboxNode.getNodeInfo()
     console.log("Node Info:", nodeInfo.l1ChainId)
@@ -636,7 +634,7 @@ describe("Contract Service Tests", () => {
     // This test is skipped and needs refactoring to work with the new type system
     const activeNetwork = contractService.getActiveNetwork()
     console.log("Active Network:", activeNetwork)
-    expect(activeNetwork).toBe("sandbox")
+    expect(activeNetwork).toBe(Network.SANDBOX)
 
     paymentMethod = await getSponsoredFeePaymentMethod(sandboxPxe)
 
@@ -668,7 +666,7 @@ describe("Contract Service Fetch Function Tests", () => {
     // Create minimal mock objects for testing
     mockNode = {} as AztecNode
     mockPxe = {} as PXE
-    mockStorage = new NodeContractServiceStorage("0.4.0", "testnet")
+    mockStorage = new NodeContractServiceStorage("0.4.0", Network.TESTNET)
   })
 
   afterAll(() => {
@@ -676,7 +674,12 @@ describe("Contract Service Fetch Function Tests", () => {
   })
 
   it("should use default fetch when no custom fetch is provided", () => {
-    const contractService = ContractService.getInstance(mockStorage, mockNode, mockPxe, "testnet")
+    const contractService = ContractService.getInstance(
+      mockStorage,
+      mockNode,
+      mockPxe,
+      Network.TESTNET,
+    )
     const fetchFunction = contractService.getFetchFunction()
 
     // Should be a function (either global fetch or fallback)
@@ -691,7 +694,7 @@ describe("Contract Service Fetch Function Tests", () => {
       mockStorage,
       mockNode,
       mockPxe,
-      "testnet",
+      Network.TESTNET,
       undefined,
       undefined,
       undefined,
@@ -706,7 +709,12 @@ describe("Contract Service Fetch Function Tests", () => {
   it("should allow updating fetch function after initialization", () => {
     ContractService.resetInstance()
 
-    const contractService = ContractService.getInstance(mockStorage, mockNode, mockPxe, "testnet")
+    const contractService = ContractService.getInstance(
+      mockStorage,
+      mockNode,
+      mockPxe,
+      Network.TESTNET,
+    )
     const newFetch = vi.fn()
 
     contractService.setFetchFunction(newFetch)
@@ -723,7 +731,7 @@ describe("Contract Service Fetch Function Tests", () => {
       mockStorage,
       mockNode,
       mockPxe,
-      "testnet",
+      Network.TESTNET,
       undefined,
       undefined,
       undefined,

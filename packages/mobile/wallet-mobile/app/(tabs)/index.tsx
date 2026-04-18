@@ -23,8 +23,17 @@ import {
   computeRegisterMessage,
   computeUpdateMessage,
 } from "../../src/utils/tagAuth"
-import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, IS_SIMULATOR, SENDER_DISCOVERY_URL } from "../../src/config"
-import { announceTransfer, registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
+import {
+  ENS_GATEWAY_URL,
+  IS_TEST_ACCOUNT,
+  IS_SIMULATOR,
+  SENDER_DISCOVERY_URL,
+} from "../../src/config"
+import {
+  announceTransfer,
+  registerDevice,
+  isDeviceRegistered,
+} from "../../src/utils/senderDiscovery"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { TagAttestService } from "../../src/backend/TagAttestService"
@@ -80,7 +89,7 @@ function resetApp() {
           try {
             const RNFS = require("react-native-fs")
             const dbDir = RNFS.LibraryDirectoryPath
-            for (const prefix of ["sandbox", "testnet", "mainnet"]) {
+            for (const prefix of [Network.SANDBOX, Network.TESTNET, Network.MAINNET]) {
               const dbName = `${prefix}_pxe_data`
               for (const suffix of ["", "-wal", "-shm"]) {
                 const path = `${dbDir}/${dbName}${suffix}`
@@ -167,14 +176,28 @@ function HomeWithAccount() {
       await addressBook.initialize()
 
       const testContacts = [
-        { name: "Maria Teixeira", tag: "maria", address: "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138" },
-        { name: "Theo", tag: "theo", address: "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12" },
-        { name: "Simply Jack", tag: "simply-jack", address: "0x2393af26aa7ac639592ba4464e41ee8d28e2f138d186380922a740206fb38b4d" },
+        {
+          name: "Maria Teixeira",
+          tag: "maria",
+          address: "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
+        },
+        {
+          name: "Theo",
+          tag: "theo",
+          address: "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12",
+        },
+        {
+          name: "Simply Jack",
+          tag: "simply-jack",
+          address: "0x2393af26aa7ac639592ba4464e41ee8d28e2f138d186380922a740206fb38b4d",
+        },
       ]
       for (const contact of testContacts) {
         const existing = await addressBook.findByTag(contact.tag)
         if (!existing) {
-          try { await addressBook.addEntry(contact) } catch {}
+          try {
+            await addressBook.addEntry(contact)
+          } catch {}
         }
       }
 
@@ -249,7 +272,12 @@ function HomeWithAccount() {
 
         const senderAddress = obsidionAccount.getAddress().toString()
         // App Attest disabled for v1 — dummy attestation, server skips verification
-        await registerDevice(senderAddress, "dGVzdA==", `device-${Date.now()}`, SENDER_DISCOVERY_URL)
+        await registerDevice(
+          senderAddress,
+          "dGVzdA==",
+          `device-${Date.now()}`,
+          SENDER_DISCOVERY_URL,
+        )
       } catch (err) {
         console.warn("[SenderDiscovery] Device registration failed:", err)
       }
@@ -690,7 +718,14 @@ function HomeWithAccount() {
         setSendStep("failed")
       }
     } catch (error) {
-      console.error("Send transaction error:", error instanceof Error ? error.message : error, error instanceof Error ? error.stack : "", (error as any)?.rawAssertionPayload ? JSON.stringify((error as any).rawAssertionPayload) : "")
+      console.error(
+        "Send transaction error:",
+        error instanceof Error ? error.message : error,
+        error instanceof Error ? error.stack : "",
+        (error as any)?.rawAssertionPayload
+          ? JSON.stringify((error as any).rawAssertionPayload)
+          : "",
+      )
       provingProgress.emitReset()
       if (queueId) {
         transactionService.completeTransaction(

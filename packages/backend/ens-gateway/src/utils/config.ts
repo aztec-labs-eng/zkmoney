@@ -1,3 +1,5 @@
+import { Network } from "@obsidion/sdk"
+
 /**
  * ENS Gateway Configuration
  *
@@ -89,9 +91,9 @@ export async function loadConfig(): Promise<GatewayConfig> {
   const contractsPkg = "@obsidion/contracts"
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const { ContractService, NodeContractServiceStorage, CONTRACT_SERVICE_VERSION } = (await import(
-    contractsPkg,
+    contractsPkg
   )) as any
-  const network = (process.env.NETWORK ?? "sandbox") as "sandbox" | "testnet" | "mainnet"
+  const network = process.env.NETWORK ?? Network.SANDBOX
   const registryUrl = process.env.ADDRESS_REGISTRY_URL
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, network)
   const cs = ContractService.getInstance(
@@ -132,7 +134,9 @@ export async function loadConfig(): Promise<GatewayConfig> {
     signerPrivateKey,
     l1RpcUrl:
       process.env.L1_RPC_URL ??
-      (network === "sandbox" ? process.env.L1_RPC_URL_SANDBOX : process.env.L1_RPC_URL_TESTNET) ??
+      (network === Network.SANDBOX
+        ? process.env.L1_RPC_URL_SANDBOX
+        : process.env.L1_RPC_URL_TESTNET) ??
       "http://localhost:8545",
     l1ChainId: BigInt(process.env.L1_CHAIN_ID ?? "31337"),
     rollupId,

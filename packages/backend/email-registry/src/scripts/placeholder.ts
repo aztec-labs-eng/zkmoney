@@ -6,6 +6,7 @@ import {
   ContractService,
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
+  Network,
 } from "@obsidion/sdk"
 
 interface Placeholder {
@@ -31,14 +32,20 @@ export async function placeholder(): Promise<Placeholder> {
   )
   console.log(`Admin account: ${adminAccount.getAddress().toString()}`)
 
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
 
   ContractService.resetInstance()
 
-  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
-    useHardcodedArtifact: true,
-    useLocalArtifactForToken: true,
-  })
+  const contractService = ContractService.getInstance(
+    storage,
+    wallet.node,
+    wallet.pxe,
+    Network.SANDBOX,
+    {
+      useHardcodedArtifact: true,
+      useLocalArtifactForToken: true,
+    },
+  )
 
   return { wallet, adminAccount, contractService }
 }

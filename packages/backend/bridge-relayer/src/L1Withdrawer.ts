@@ -16,7 +16,7 @@ import { createExtendedL1Client } from "@aztec/ethereum/client"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import type { AztecAddress } from "@aztec/aztec.js/addresses"
 import { getContract, type Address, type Chain, type Hex } from "viem"
-import { sendEmptyTxs, type NetworkType } from "@obsidion/sdk"
+import { sendEmptyTxs, Network } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import type { BaseAccount } from "@aztec/aztec.js/account"
 import { OutboxAbi } from "@aztec/l1-artifacts/OutboxAbi"
@@ -46,7 +46,7 @@ export interface L1WithdrawerConfig {
   /** Timeout for waiting operations (in seconds) */
   timeoutSeconds?: number
   /** Whether running in sandbox mode (enables block advancement) */
-  network: NetworkType
+  network: Network
 }
 
 /**
@@ -108,7 +108,7 @@ export class L1Withdrawer {
   private async waitForProvenBlock(blockNumber: number): Promise<void> {
     this.logger.info(`Waiting for block ${blockNumber} to be proven...`)
 
-    if (this.config.network === "sandbox") {
+    if (this.config.network === Network.SANDBOX) {
       const deadline = Date.now() + this.config.timeoutSeconds! * 1000
       while (Date.now() < deadline) {
         const provenBlock = await this.aztecNode.getProvenBlockNumber()

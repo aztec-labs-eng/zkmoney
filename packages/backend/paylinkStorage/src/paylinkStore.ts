@@ -1,3 +1,4 @@
+import { Network } from "@obsidion/sdk"
 import * as fs from "fs"
 import * as path from "path"
 
@@ -10,7 +11,7 @@ interface PaylinkData {
 
 class PaylinkStore {
   private static paylinks: Map<string, PaylinkData> = new Map()
-  private static network = process.env.NETWORK || "sandbox"
+  private static network = process.env.NETWORK || Network.SANDBOX
   private static dataDir = path.join(process.cwd(), "data", PaylinkStore.network)
   private static dataFile = path.join(PaylinkStore.dataDir, "paylinks.json")
   private static initialized = false

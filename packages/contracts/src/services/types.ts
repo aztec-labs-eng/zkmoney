@@ -15,15 +15,27 @@ export interface ContractServiceOptions {
   /** Custom artifact registry URL */
   artifactRegistryURL?: string
   /** Called after L1 addresses are fetched from registry (token, portal, factory) */
-  onL1AddressesLoaded?: (addresses: { token: string; portal: string; factory: string; resolver: string }) => void
+  onL1AddressesLoaded?: (addresses: {
+    token: string
+    portal: string
+    factory: string
+    resolver: string
+  }) => void
 }
 
 /** @deprecated Use ContractServiceOptions instead */
 export type ArtifactOptions = ContractServiceOptions
 
-export type NetworkType = "testnet" | "sandbox" | "mainnet"
+export enum Network {
+  TESTNET = "testnet",
+  SANDBOX = "sandbox",
+  MAINNET = "mainnet",
+}
 
-export type NetworkMap<T> = Record<NetworkType, Record<string, T>>
+/** Alias for call sites that import `NetworkType` instead of `Network`. */
+export type NetworkType = Network
+
+export type NetworkMap<T> = Record<Network, Record<string, T>>
 
 // IContractServiceStorage.ts
 export interface IContractServiceStorage {

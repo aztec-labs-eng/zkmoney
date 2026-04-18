@@ -48,6 +48,7 @@ import {
   truncateAddress,
 } from "../utils/deposit/depositFlowHelpers"
 import { useDepositViaEip681 } from "./useDepositViaEip681"
+import { Network } from "@obsidion/sdk"
 
 export type DepositStep = "connect" | "detail" | "history" | "manual"
 
@@ -63,7 +64,9 @@ interface UseDepositFlowArgs {
 export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArgs) {
   // Ref keeps the latest userTag so callbacks never read a stale closure.
   const userTagRef = useRef(userTag)
-  useEffect(() => { userTagRef.current = userTag }, [userTag])
+  useEffect(() => {
+    userTagRef.current = userTag
+  }, [userTag])
 
   const walletConnect = useWalletConnect()
   const sendDepositViaEip681 = useDepositViaEip681()
@@ -141,7 +144,10 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     console.log("[DepositFlow] handleTransferManually called, userTag:", JSON.stringify(tag))
     if (!tag) {
       console.error("[DepositFlow] userTag is empty! Cannot generate deposit address.")
-      Alert.alert("Error", "Tag not ready yet. Please wait for account setup to complete and try again.")
+      Alert.alert(
+        "Error",
+        "Tag not ready yet. Please wait for account setup to complete and try again.",
+      )
       return
     }
     setManualIsGenerating(true)
@@ -177,7 +183,12 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
    * even when there's no active session.
    */
   const openDepositFlow = useCallback(async () => {
-    console.log("[DepositFlow] openDepositFlow called, NETWORK:", NETWORK, "userTag:", JSON.stringify(userTag))
+    console.log(
+      "[DepositFlow] openDepositFlow called, NETWORK:",
+      NETWORK,
+      "userTag:",
+      JSON.stringify(userTag),
+    )
     try {
       await walletConnect.disconnect()
     } catch (err) {
@@ -191,7 +202,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     setSelectedExternalWallet(null)
     walletConnect.resetTransaction()
 
-    if (NETWORK === "sandbox") {
+    if (NETWORK === Network.SANDBOX) {
       setDepositStep("manual")
       setDepositFlowVisible(true)
       void handleTransferManually()
@@ -321,7 +332,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
   }, [manualTransferQrPayload])
 
   const handleManualBack = useCallback(() => {
-    if (NETWORK === "sandbox") {
+    if (NETWORK === Network.SANDBOX) {
       setDepositFlowVisible(false)
     } else {
       setDepositStep("connect")
@@ -356,7 +367,10 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     for (const record of storeRecords) {
       if (record.phase === "done" && !completedDepositsRef.current.has(record.depositAddress)) {
         completedDepositsRef.current.add(record.depositAddress)
-        console.log("[DepositFlow] Deposit completed, triggering balance refresh:", record.depositAddress.slice(0, 10))
+        console.log(
+          "[DepositFlow] Deposit completed, triggering balance refresh:",
+          record.depositAddress.slice(0, 10),
+        )
         onDepositComplete()
       }
     }
@@ -567,8 +581,8 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
         walletAddress: group?.walletAddress
           ? truncateAddress(group.walletAddress)
           : record.walletAddress
-            ? truncateAddress(record.walletAddress)
-            : truncateAddress(walletConnect.connectedAddress ?? ""),
+          ? truncateAddress(record.walletAddress)
+          : truncateAddress(walletConnect.connectedAddress ?? ""),
         walletImageUrl:
           group?.walletImageUrl ??
           record.walletImageUrl ??
@@ -676,7 +690,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
   const manualTransferProps = {
     depositAddress: walletConnect.depositAddress?.address ?? "",
     tokenSymbol: "USDC",
-    networkName: NETWORK === "sandbox" ? "Anvil (Local)" : "Ethereum (ERC20)",
+    networkName: NETWORK === Network.SANDBOX ? "Anvil (Local)" : "Ethereum (ERC20)",
     qrPayload: manualTransferQrPayload,
     isGenerating: manualIsGenerating,
     onCopyTap: handleCopyDepositAddress,

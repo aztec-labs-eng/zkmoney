@@ -18,6 +18,7 @@ import {
   EcdsaK256ModuleContract,
   ObsidionAccount,
   EcdsaK256AlphaAuthProvider,
+  Network,
 } from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { assert } from "ts-essentials"
@@ -96,15 +97,21 @@ export const setupTest = async (
   await wallet.setAccounts(accounts)
 
   const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
 
   // clear the contract service instance if exits
   ContractService.resetInstance()
 
-  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
-    useHardcodedArtifact: isLocalArtifact,
-    useLocalArtifactForToken: isLocalArtifact,
-  })
+  const contractService = ContractService.getInstance(
+    storage,
+    wallet.node,
+    wallet.pxe,
+    Network.SANDBOX,
+    {
+      useHardcodedArtifact: isLocalArtifact,
+      useLocalArtifactForToken: isLocalArtifact,
+    },
+  )
 
   const sponsoredFPCInstance = await getSponsoredFPCInstance()
 

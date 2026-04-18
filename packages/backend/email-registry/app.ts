@@ -10,7 +10,7 @@ import { fetchPrices } from "./src/services/priceService.js"
 import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
 import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
-import type { NetworkType } from "@obsidion/sdk"
+import { Network } from "@obsidion/sdk"
 dotenv.config()
 dotenv.config({ path: "../.env" }) // Load parent backend .env too
 
@@ -57,7 +57,7 @@ fetchPrices().catch((err) => {
 // We sync every 4 hours to stay ahead.
 
 async function startJwkSyncCron() {
-  if (NETWORK === "sandbox") {
+  if (NETWORK === Network.SANDBOX) {
     logger.log("Skipping JWK sync cron in sandbox mode")
     return
   }
@@ -72,7 +72,7 @@ async function startJwkSyncCron() {
     const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
     const node = createAztecNodeClient(AZTEC_NODE_URL)
-    const proverEnabled = NETWORK !== ("sandbox" as NetworkType)
+    const proverEnabled = NETWORK !== Network.SANDBOX
     const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
 
     const adminSecretKey = process.env.ADMIN_SECRET_KEY

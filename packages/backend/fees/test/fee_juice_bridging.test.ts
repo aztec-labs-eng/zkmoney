@@ -11,6 +11,7 @@ import {
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
   Visibility,
+  Network,
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
@@ -62,13 +63,19 @@ describe("FeeJuiceBridgeHandler", () => {
     recipientAccount = accounts[1]
 
     const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
 
     ContractService.resetInstance()
-    contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
-      useHardcodedArtifact: isLocalArtifact,
-      useLocalArtifactForToken: isLocalArtifact,
-    })
+    contractService = ContractService.getInstance(
+      storage,
+      wallet.node,
+      wallet.pxe,
+      Network.SANDBOX,
+      {
+        useHardcodedArtifact: isLocalArtifact,
+        useLocalArtifactForToken: isLocalArtifact,
+      },
+    )
 
     // Initialize FPC deployer (non-singleton)
     fpcDeployer = new FPCDeployer(
@@ -348,7 +355,9 @@ describe("FeeJuiceBridgeHandler", () => {
 
   describe("Aztec's Existing Sponsored FPC", () => {
     it("should register Aztec's pre-deployed Sponsored FPC", async () => {
-      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+        process.env.SPONSORED_FPC_ADDRESS,
+      )
 
       expect(paymentMethod).toBeDefined()
       const fpcContract = paymentMethod.getFeePayer()
@@ -358,7 +367,9 @@ describe("FeeJuiceBridgeHandler", () => {
     })
 
     it("should use Aztec's FPC for fee payment", async () => {
-      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+        process.env.SPONSORED_FPC_ADDRESS,
+      )
 
       // Use the payment method in a transaction
       const sendOptions = {

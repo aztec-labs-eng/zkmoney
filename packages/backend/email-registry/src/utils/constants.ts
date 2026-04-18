@@ -1,18 +1,19 @@
-import type { NetworkType } from "@obsidion/sdk"
+import { Network } from "@obsidion/sdk"
 
-// Network toggle: "sandbox" or "testnet" (default: sandbox)
-export const NETWORK = (process.env.NETWORK ?? "sandbox") as NetworkType
+// Network toggle: Network.SANDBOX or Network.TESTNET (default: sandbox)
+export const NETWORK = process.env.NETWORK ?? Network.SANDBOX
 
 // Node URL
 export const AZTEC_NODE_URL =
   process.env.AZTEC_NODE_URL ??
-  (NETWORK === "testnet" ? "https://rpc.testnet.aztec-labs.com" : "http://localhost:8080")
-
+  (NETWORK === Network.TESTNET ? "https://rpc.testnet.aztec-labs.com" : "http://localhost:8080")
 
 // Backend URL (self-reference for paylink emails, etc.)
 export const BACKEND_URL =
   process.env.BACKEND_URL ??
-  (NETWORK === "testnet" ? "https://registry.obsidion.xyz/email" : "http://localhost:5010/email")
+  (NETWORK === Network.TESTNET
+    ? "https://registry.obsidion.xyz/email"
+    : "http://localhost:5010/email")
 
 // Contract class IDs (for validation)
 export const EXPECTED_ESCROW_CLASS_ID =

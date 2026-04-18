@@ -186,11 +186,11 @@ describe("TransactionStore", () => {
 
     // Setup mock network config
     mockNetworkConfig = {
-      name: "testnet",
+      name: Network.TESTNET,
       displayName: "Test Network",
       description: "Test",
       id: "test-id",
-      type: "testnet",
+      type: Network.TESTNET,
       pxeUrl: "",
       nodeUrl: "http://localhost:8080",
       l1RpcUrl: "http://localhost:8545",

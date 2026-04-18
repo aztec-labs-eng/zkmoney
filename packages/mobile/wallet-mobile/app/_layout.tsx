@@ -1,5 +1,13 @@
 import React, { useEffect, useRef, useState } from "react"
-import { View, Text, StyleSheet, ActivityIndicator, TouchableOpacity, Alert, DevSettings } from "react-native"
+import {
+  View,
+  Text,
+  StyleSheet,
+  ActivityIndicator,
+  TouchableOpacity,
+  Alert,
+  DevSettings,
+} from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import { SafeAreaProvider } from "react-native-safe-area-context"
@@ -44,7 +52,6 @@ import { setL1Addresses } from "../src/wallet/config"
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK)
-
 
 const useWindowDimensions = () => ({ width: 375, height: 812 })
 const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
@@ -100,10 +107,12 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
         onPress: async () => {
           try {
             await AsyncStorage.clear()
-            try { await SecureKeys.deleteMasterSecret() } catch {}
+            try {
+              await SecureKeys.deleteMasterSecret()
+            } catch {}
             const RNFS = require("react-native-fs")
             const dbDir = RNFS.LibraryDirectoryPath
-            for (const prefix of ["sandbox", "testnet", "mainnet"]) {
+            for (const prefix of [Network.SANDBOX, Network.TESTNET, Network.MAINNET]) {
               const dbName = `${prefix}_pxe_data`
               for (const suffix of ["", "-wal", "-shm"]) {
                 try {
@@ -159,7 +168,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     >
       <EnrollmentProvider>
         <FeeServiceProvider>
-          {NETWORK !== "sandbox" && appKit ? (
+          {NETWORK !== Network.SANDBOX && appKit ? (
             <AppKitProvider instance={appKit}>
               <WalletConnectProvider>
                 {children}
@@ -167,9 +176,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
               </WalletConnectProvider>
             </AppKitProvider>
           ) : (
-            <WalletConnectProvider>
-              {children}
-            </WalletConnectProvider>
+            <WalletConnectProvider>{children}</WalletConnectProvider>
           )}
           <EnrollmentProgressToast />
         </FeeServiceProvider>
@@ -185,7 +192,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ObsidionCoreProvider
         networkConfig={{
-          env: NETWORK === "sandbox" ? "development" : "production",
+          env: NETWORK === Network.SANDBOX ? "development" : "production",
           nodeUrl: NODE_URL || undefined,
           l1RpcUrl: L1_RPC_URL || undefined,
         }}

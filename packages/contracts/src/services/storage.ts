@@ -1,17 +1,17 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
-import { ContractName, IContractServiceStorage, NetworkType } from "./types.js"
+import { ContractName, IContractServiceStorage, Network } from "./types.js"
 
 // NodeContractServiceStorage.ts
 export class NodeContractServiceStorage implements IContractServiceStorage {
   // top‐level maps, keyed by network
   private artifactHashCache = new Map<ContractName, string>()
-  private contractAddressMap = new Map<NetworkType, Map<ContractName, AztecAddress>>()
-  private artifactCache = new Map<NetworkType, Map<ContractName, Promise<ContractArtifact>>>()
+  private contractAddressMap = new Map<Network, Map<ContractName, AztecAddress>>()
+  private artifactCache = new Map<Network, Map<ContractName, Promise<ContractArtifact>>>()
 
-  constructor(private version: string, private network: NetworkType = "testnet") {}
+  constructor(private version: string, private network: Network = Network.TESTNET) {}
 
-  public switchNetwork(network: NetworkType) {
+  public switchNetwork(network: Network) {
     this.network = network
   }
 

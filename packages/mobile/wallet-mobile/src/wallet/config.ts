@@ -1,16 +1,17 @@
 import { sepolia, mainnet, foundry } from "viem/chains"
 import type { Address } from "viem"
 import { NETWORK } from "../config"
+import { Network } from "@obsidion/sdk"
 
 export const WALLETCONNECT_PROJECT_ID = process.env.EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID ?? ""
 
 // L1 RPC — two env vars, picked by network
 export const L1_RPC_URL =
-  NETWORK === "sandbox"
-    ? (process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? "http://localhost:8545")
-    : (process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "")
+  NETWORK === Network.SANDBOX
+    ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? "http://localhost:8545"
+    : process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? ""
 
-export const TARGET_CHAIN = NETWORK === "sandbox" ? foundry : sepolia
+export const TARGET_CHAIN = NETWORK === Network.SANDBOX ? foundry : sepolia
 
 export const MAINNET_CHAIN = mainnet
 
