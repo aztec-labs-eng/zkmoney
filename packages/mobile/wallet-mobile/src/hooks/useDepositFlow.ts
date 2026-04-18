@@ -575,14 +575,14 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
       // reversed view here.
       const members = group ? [...group.deposits].reverse() : [record]
 
+      const walletAddressFull =
+        group?.walletAddress ?? record.walletAddress ?? walletConnect.connectedAddress ?? ""
+
       return {
         walletName:
           group?.walletName ?? record.walletName ?? walletConnect.connectedWalletName ?? "Wallet",
-        walletAddress: group?.walletAddress
-          ? truncateAddress(group.walletAddress)
-          : record.walletAddress
-          ? truncateAddress(record.walletAddress)
-          : truncateAddress(walletConnect.connectedAddress ?? ""),
+        walletAddress: walletAddressFull ? truncateAddress(walletAddressFull) : "",
+        walletAddressFull,
         walletImageUrl:
           group?.walletImageUrl ??
           record.walletImageUrl ??
@@ -624,6 +624,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     return {
       walletName: walletConnect.connectedWalletName ?? "Wallet",
       walletAddress: truncateAddress(walletConnect.connectedAddress ?? ""),
+      walletAddressFull: walletConnect.connectedAddress ?? "",
       walletImageUrl:
         walletConnect.connectedWalletIcon ??
         WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
@@ -707,6 +708,10 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     connectWalletProps,
     walletDetailProps,
     walletHistoryViewProps,
+    /** Full (un-truncated) address of the wallet currently shown in history.
+     *  Used by the withdraw flow — `walletHistoryViewProps.walletAddress` is
+     *  truncated for display and isn't a valid address. */
+    walletHistoryAddressFull: walletHistoryProps.walletAddressFull,
     manualTransferProps,
   }
 }

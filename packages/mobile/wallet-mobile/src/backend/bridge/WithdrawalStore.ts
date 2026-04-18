@@ -123,6 +123,7 @@ export class WithdrawalStore {
     localId: string,
     l2TxHash: string,
     blockNumber: number,
+    rawAmount: string,
   ): Promise<WithdrawalRecord> {
     await this.store.load()
     const oldKey = localId.toLowerCase()
@@ -134,6 +135,7 @@ export class WithdrawalStore {
       ...existing,
       l2TxHash: l2TxHash as WithdrawalRecord["l2TxHash"],
       blockNumber,
+      rawAmount,
       phase: "l2_mined",
     }
     const newKey = l2TxHash.toLowerCase()

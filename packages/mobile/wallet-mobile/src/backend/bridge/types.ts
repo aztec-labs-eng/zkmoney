@@ -53,6 +53,14 @@ export interface WithdrawalRecord {
   /** Decimal token-unit amount string (e.g. "12.5"). */
   amount: string
 
+  /**
+   * Raw on-chain amount (bigint serialized as string) that was emitted by
+   * the L2 burn — this is what the relayer must pass to `getL2ToL1MessageLeaf`
+   * so the recomputed leaf matches the message in the tx. Set at `l2_mined`
+   * phase alongside `l2TxHash`/`blockNumber`. Missing on legacy pre-mine records.
+   */
+  rawAmount?: string
+
   /** Token ticker for display ("USDC"). */
   tokenSymbol: string
 

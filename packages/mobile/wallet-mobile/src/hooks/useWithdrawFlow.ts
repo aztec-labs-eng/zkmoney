@@ -234,7 +234,7 @@ export function useWithdrawFlow(): WithdrawFlowHandle {
 
     // 2. Sign + mine the L2 burn. The SDK entrypoint signing path triggers
     //    the implicit WebAuthn/passkey prompt.
-    let txResult: { txHash: string; blockNumber: number }
+    let txResult: { txHash: string; blockNumber: number; rawAmount: bigint }
     try {
       const ethRecipient = EthAddress.fromString(draft.recipient)
       const handle = await bridgeService.exitToL1Private(ethRecipient, amount)
@@ -243,10 +243,10 @@ export function useWithdrawFlow(): WithdrawFlowHandle {
         settled?.blockNumber !== undefined && settled.blockNumber !== null
           ? Number(settled.blockNumber)
           : NaN
-      if (!settled?.txHash || Number.isNaN(blockNumber)) {
-        throw new Error("SDK did not return txHash or blockNumber — upgrade the sdk patch")
+      if (!settled?.txHash || Number.isNaN(blockNumber) || settled?.amount === undefined) {
+        throw new Error("SDK did not return txHash, blockNumber, or amount — upgrade the sdk patch")
       }
-      txResult = { txHash: settled.txHash, blockNumber }
+      txResult = { txHash: settled.txHash, blockNumber, rawAmount: settled.amount }
       provingProgress.emitStageComplete("mining")
     } catch (err) {
       // R20: abort cleanly with no record written. The seed record IS written
@@ -272,6 +272,7 @@ export function useWithdrawFlow(): WithdrawFlowHandle {
         draft.localId,
         txResult.txHash,
         txResult.blockNumber,
+        txResult.rawAmount.toString(),
       )
       setActiveKey(txResult.txHash.toLowerCase())
     } catch (err) {
