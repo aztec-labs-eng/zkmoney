@@ -135,7 +135,11 @@ function HomeWithAccount() {
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { transactions, refresh: refreshTransactions } = useTransactions(obsidionAccount)
-  const { setSheetVisible, setTabBarHidden } = useBottomSheet()
+  const {
+    setSheetVisible,
+    setTabBarHidden,
+    setWithdrawFlowStartForLinkedWalletHandler,
+  } = useBottomSheet()
   const {
     enroll: enrollSponsorZk,
     isEnrolled,
@@ -405,6 +409,17 @@ function HomeWithAccount() {
   // Parent only needs the imperative ref + a balance number (for amount
   // entry + the Withdraw button enable gate).
   const withdrawRef = useRef<WithdrawFlowHandle>(null)
+
+  // Expose withdraw-for-linked-wallet through BottomSheetContext so the
+  // Activity tab can trigger the flow without holding a direct ref.
+  useEffect(() => {
+    setWithdrawFlowStartForLinkedWalletHandler((params) => {
+      withdrawRef.current?.openForLinkedWallet(params)
+    })
+    return () => {
+      setWithdrawFlowStartForLinkedWalletHandler(() => {})
+    }
+  }, [setWithdrawFlowStartForLinkedWalletHandler])
 
   // Current L2 balance in USDC units. Drives both the withdraw amount screen
   // and the WalletHistory Withdraw button enable gate.
@@ -905,7 +920,7 @@ function HomeWithAccount() {
         {...depositFlow.walletHistoryViewProps}
         onWithdrawTap={() =>
           withdrawRef.current?.openForLinkedWallet({
-            address: depositFlow.walletHistoryViewProps.walletAddress,
+            address: depositFlow.walletHistoryAddressFull,
             alias: depositFlow.walletHistoryViewProps.walletName,
           })
         }

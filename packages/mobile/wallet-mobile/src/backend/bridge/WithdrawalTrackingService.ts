@@ -100,9 +100,9 @@ export class WithdrawalTrackingService {
    * that job instead of spawning a new one.
    */
   async submit(record: WithdrawalRecord): Promise<void> {
-    if (!record.l2TxHash || record.blockNumber === undefined) {
+    if (!record.l2TxHash || record.blockNumber === undefined || !record.rawAmount) {
       throw new Error(
-        `WithdrawalTrackingService.submit: record ${record.localId} missing l2TxHash/blockNumber`,
+        `WithdrawalTrackingService.submit: record ${record.localId} missing l2TxHash/blockNumber/rawAmount`,
       )
     }
 
@@ -113,9 +113,13 @@ export class WithdrawalTrackingService {
       return
     }
 
+    // The relayer expects the raw on-chain amount (what the L2 tx emitted),
+    // NOT the user-entered display amount. Using display units here produces
+    // a leaf that doesn't match the message in the tx and the witness lookup
+    // throws "L2ToL1Message does not exist".
     const jobId = await this.postWithRetry({
       blockNumber: record.blockNumber,
-      amount: record.amount,
+      amount: record.rawAmount,
       recipient: record.recipient,
       l2TxHash: record.l2TxHash,
     })

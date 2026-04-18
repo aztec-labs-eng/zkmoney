@@ -36,16 +36,21 @@ import {
   asyncStorageAdapter,
   DepositStore,
   type DepositRecord,
-  groupDeposits,
-  findGroupForDeposit,
   registerAwaitingFundsDeposit,
 } from "../backend"
+import {
+  BridgeActivityFeed,
+  type BridgeItem,
+  groupBridgeHistory,
+  WithdrawalStore,
+} from "../backend/bridge"
 import type { WalletItemData, WalletHistoryTransaction } from "../../modules/native-ui"
 
 import {
   COINBASE_WALLET_ID,
   depositRecordToTransaction,
   truncateAddress,
+  withdrawalRecordToTransaction,
 } from "../utils/deposit/depositFlowHelpers"
 import { useDepositViaEip681 } from "./useDepositViaEip681"
 import { Network } from "@obsidion/sdk"
@@ -96,10 +101,21 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
    *  Add-Funds button through the EIP-681 deeplink path instead of `sendDeposit`. */
   const [selectedExternalWallet, setSelectedExternalWallet] = useState<ListedWallet | null>(null)
   /** Snapshot of all DepositStore records, kept in sync via subscription so
-   *  the WalletHistory screen re-renders as the bridge phase advances. */
+   *  the deposit-specific logic (active-record resolution, onDepositComplete
+   *  bookkeeping) keeps working independently of the merged feed. */
   const [storeRecords, setStoreRecords] = useState<DepositRecord[]>(() =>
     DepositStore.get(asyncStorageAdapter).list(),
   )
+
+  /** Snapshot of the merged deposits+withdrawals feed. Drives WalletHistory
+   *  rendering — grouped by L1 address via `groupBridgeHistory`. */
+  const [feedItems, setFeedItems] = useState<BridgeItem[]>(() => {
+    const feed = BridgeActivityFeed.get(
+      DepositStore.get(asyncStorageAdapter),
+      WithdrawalStore.get(asyncStorageAdapter),
+    )
+    return feed.list()
+  })
 
   // ────────────────────────────────────────────────────────────────────────
   // Effects
@@ -116,6 +132,18 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     })
     return () => {
       cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  useEffect(() => {
+    const feed = BridgeActivityFeed.get(
+      DepositStore.get(asyncStorageAdapter),
+      WithdrawalStore.get(asyncStorageAdapter),
+    )
+    setFeedItems(feed.list())
+    const unsubscribe = feed.onChanged((items) => setFeedItems(items))
+    return () => {
       unsubscribe()
     }
   }, [])
@@ -558,29 +586,27 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
       : null
 
     if (record) {
-      // Group all stored deposits by (walletName, walletAddress) and find the
-      // group containing the looked-up record. This lets WalletHistory show
-      // every deposit from the same source wallet in one screen.
-      // Exclude awaiting_funds and expired records from the grouping so
-      // unfunded / abandoned EIP-681 attempts don't show up as siblings of
-      // confirmed deposits.
-      const visibleRecords = storeRecords.filter(
-        (r) => r.phase !== "awaiting_funds" && r.phase !== "expired",
-      )
-      const groups = groupDeposits(visibleRecords)
-      const group = findGroupForDeposit(groups, record.depositAddress)
-      // Render oldest-first so the most recent deposit sits at the bottom
-      // of the chat-style WalletHistory list. The grouper returns
-      // newest-first; we don't mutate that order, we just project a
-      // reversed view here.
-      const members = group ? [...group.deposits].reverse() : [record]
+      // Merged grouping keyed by L1 address — a deposit-attested wallet and
+      // any withdrawal to the same address collapse into one chat thread.
+      // `groupBridgeHistory` already excludes nothing — it's the caller's job
+      // to pre-filter. We don't filter here because both stores already
+      // exclude their hidden phases at write time.
+      const walletAddrLower = record.walletAddress?.toLowerCase() ?? ""
+      const groups = groupBridgeHistory(feedItems)
+      const group = groups.find((g) => g.key === walletAddrLower)
+      // Render oldest-first so the most recent item sits at the bottom of the
+      // chat-style list. `groupBridgeHistory` returns newest-first; reverse
+      // for display without mutating.
+      const members = group
+        ? [...group.items].reverse()
+        : [{ kind: "deposit" as const, record }]
 
       const walletAddressFull =
         group?.walletAddress ?? record.walletAddress ?? walletConnect.connectedAddress ?? ""
 
       return {
         walletName:
-          group?.walletName ?? record.walletName ?? walletConnect.connectedWalletName ?? "Wallet",
+          group?.label ?? record.walletName ?? walletConnect.connectedWalletName ?? "Wallet",
         walletAddress: walletAddressFull ? truncateAddress(walletAddressFull) : "",
         walletAddressFull,
         walletImageUrl:
@@ -588,7 +614,11 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
           record.walletImageUrl ??
           walletConnect.connectedWalletIcon ??
           WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
-        transactions: members.map(depositRecordToTransaction),
+        transactions: members.map((item) =>
+          item.kind === "deposit"
+            ? depositRecordToTransaction(item.record)
+            : withdrawalRecordToTransaction(item.record),
+        ),
       }
     }
 
@@ -633,6 +663,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
   }, [
     viewingDepositAddress,
     storeRecords,
+    feedItems,
     walletConnect.depositAddress,
     walletConnect.connectedWalletName,
     walletConnect.connectedAddress,

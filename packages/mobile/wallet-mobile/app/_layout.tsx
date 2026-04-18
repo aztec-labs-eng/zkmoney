@@ -25,6 +25,7 @@ import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
+import { Network } from "@obsidion/sdk"
 
 import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/backend"
 import { useAuthenticator } from "../src/hooks"
@@ -51,7 +52,7 @@ import { setL1Addresses } from "../src/wallet/config"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
-const contractServiceStorage = new MobileContractServiceStorage(NETWORK)
+const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
 
 const useWindowDimensions = () => ({ width: 375, height: 812 })
 const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })

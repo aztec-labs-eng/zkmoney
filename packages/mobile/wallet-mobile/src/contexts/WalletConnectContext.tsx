@@ -47,6 +47,7 @@ import { DepositAddressService } from "../backend/DepositAddressService"
 import { asyncStorageAdapter, DepositStore, DepositTrackingService } from "../backend"
 import { ENS_GATEWAY_URL, NETWORK } from "../config"
 import { WALLETS } from "../wallet/wallets"
+import { Network } from "@obsidion/sdk"
 
 // Lazily-instantiated singletons. We initialize them at import time so the
 // store/tracker exist before WalletConnectProvider mounts — that way the
