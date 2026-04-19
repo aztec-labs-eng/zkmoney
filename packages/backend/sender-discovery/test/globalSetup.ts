@@ -7,6 +7,9 @@
  */
 
 import { execSync } from "node:child_process"
+import { readFileSync } from "node:fs"
+import { dirname, resolve } from "node:path"
+import { fileURLToPath } from "node:url"
 import pg from "pg"
 
 const CONTAINER_NAME = "sender-discovery-test-db"
@@ -37,6 +40,14 @@ export async function setup() {
     await waitForPostgres()
 
     process.env.DATABASE_URL = DATABASE_URL
+
+    // Apply migrations ONCE here, before any test file's beforeAll fires.
+    // This avoids parallel test files racing on CREATE TABLE and hitting
+    // "duplicate key value violates unique constraint pg_class_relname_nsp_index"
+    // — which pg's DDL emits when two sessions attempt to create the same
+    // table simultaneously. The "skip on already-exists" pattern in
+    // setup.ts's runtime migrator doesn't match this specific error.
+    await applyMigrations()
   } catch {
     console.warn(
       "[globalSetup] Docker not available — skipping Postgres setup. Tests requiring DB will fail.",
@@ -65,4 +76,31 @@ async function waitForPostgres(maxWaitMs = 30_000): Promise<void> {
     }
   }
   throw new Error(`Postgres did not become ready on port ${HOST_PORT} within ${maxWaitMs}ms`)
+}
+
+async function applyMigrations(): Promise<void> {
+  const __dirname = dirname(fileURLToPath(import.meta.url))
+  const migrationsDir = resolve(__dirname, "../src/db/migrations")
+  const migrations = ["001_create.sql", "002_privacy.sql", "003_app_attest_only.sql"]
+
+  const pool = new pg.Pool({ connectionString: DATABASE_URL })
+  try {
+    for (const file of migrations) {
+      const sql = readFileSync(resolve(migrationsDir, file), "utf-8")
+      try {
+        await pool.query(sql)
+      } catch (err: any) {
+        // Idempotent retry — already-applied migrations are fine.
+        if (
+          err.message?.includes("already exists") ||
+          err.message?.includes("does not exist")
+        ) {
+          continue
+        }
+        throw err
+      }
+    }
+  } finally {
+    await pool.end()
+  }
 }

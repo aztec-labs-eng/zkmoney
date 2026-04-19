@@ -1,10 +1,21 @@
 /**
- * SenderDiscoveryService — Receiver-side polling for sender discovery.
+ * SenderDiscoveryService — Receiver-side polling for sender discovery (v2).
  *
- * Polls the sender-discovery backend for new transfer announcements,
- * decrypts sender addresses using the recipient's tagging secret key,
- * verifies integrity (hash check), then registers discovered senders
- * with the local PXE so their notes become discoverable.
+ * Polls the sender-discovery backend at `/v2/transfers/:recipientHash`,
+ * decrypts each encryptedSender using the recipient's tagging secret key
+ * (Grumpkin ECDH), and registers the resulting address with the local PXE
+ * so future notes from that sender are discoverable.
+ *
+ * **Posture: hint service, not authentication service.** Per
+ * PRIVACY_REFACTOR_PLAN_V2.md §11.1, sender-discovery announcements are
+ * untrusted hints — the server (or anyone who can write to it) can
+ * fabricate rows, so the receiver does NOT check `hash(decrypted) ===
+ * senderHash` (there is no server-supplied senderHash anymore). PXE's
+ * on-chain note sync is the integrity oracle: a spoofed sender registers
+ * harmlessly and produces no notes. `pxe.registerSender` is idempotent, so
+ * duplicate rows for the same sender are absorbed there. DO NOT re-introduce
+ * a server-side dedup key here — that would reintroduce a sender-identity
+ * leak on the server side (§13 item 3).
  *
  * Cross-platform: works on both mobile and web.
  */
@@ -23,7 +34,6 @@ interface PXELike {
 
 interface TransferEvent {
   id: number
-  senderHash: string
   encryptedSender: string
   createdAt: number
 }
@@ -59,8 +69,8 @@ export class SenderDiscoveryService {
   async pollOnce(): Promise<string[]> {
     const recipientHash = computeSenderHash(this.myAddress)
     const url = this.cursor !== null
-      ? `${this.serviceUrl}/transfers/${recipientHash}?cursor=${this.cursor}`
-      : `${this.serviceUrl}/transfers/${recipientHash}`
+      ? `${this.serviceUrl}/v2/transfers/${recipientHash}?cursor=${this.cursor}`
+      : `${this.serviceUrl}/v2/transfers/${recipientHash}`
 
     let data: PollResponse
     try {
@@ -93,17 +103,9 @@ export class SenderDiscoveryService {
           this.taggingSecretKey,
         )
 
-        // Integrity check: verify hash(decrypted) === senderHash
-        const expectedHash = computeSenderHash(decryptedAddress)
-        if (expectedHash !== transfer.senderHash) {
-          console.warn(
-            `[SenderDiscovery] Integrity check failed for transfer ${transfer.id}: ` +
-              `hash mismatch (expected ${transfer.senderHash.slice(0, 10)}..., ` +
-              `got ${expectedHash.slice(0, 10)}...)`,
-          )
-          continue
-        }
-
+        // No integrity check here — sender-discovery is a hint service
+        // (§11.1). PXE registration is idempotent and a spoofed sender
+        // syncs no notes, so we accept the decrypted address at face value.
         await this.pxe.registerSender(AztecAddress.fromString(decryptedAddress))
         newSenders.push(decryptedAddress)
         console.log(

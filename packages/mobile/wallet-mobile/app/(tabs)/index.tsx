@@ -238,18 +238,30 @@ function HomeWithAccount() {
     }
   }, [rollupAddress])
 
-  // Lazy sender-discovery device registration
+  // Lazy sender-discovery device registration. Under v2 (see
+  // PRIVACY_REFACTOR_PLAN_V2.md §9.5), isDeviceRegistered returns a 4-state
+  // enum instead of a boolean; the rotation timer initialised in _layout.tsx
+  // already handles `needs_rotation` in the background, so we only act on
+  // `not_registered`. Consumes the typed RegisterResult so `upgrade_required`
+  // surfaces to the user instead of being dropped into a generic log.
   useEffect(() => {
     if (!obsidionAccount || !SENDER_DISCOVERY_URL) return
 
     const ensureRegistered = async () => {
       try {
-        const registered = await isDeviceRegistered()
-        if (registered) return
-
-        const senderAddress = obsidionAccount.getAddress().toString()
-        // App Attest disabled for v1 — dummy attestation, server skips verification
-        await registerDevice(senderAddress, "dGVzdA==", `device-${Date.now()}`, SENDER_DISCOVERY_URL)
+        const state = await isDeviceRegistered()
+        if (state !== "not_registered") return
+        const result = await registerDevice(SENDER_DISCOVERY_URL)
+        if (result.ok) return
+        if (result.reason === "upgrade_required") {
+          Alert.alert(
+            "Update required",
+            "Your app version is out of date. Some privacy features (sender discovery) are paused until you update.",
+          )
+          return
+        }
+        if (result.reason === "unsupported") return
+        console.warn(`[SenderDiscovery] Device registration failed: ${result.reason}`)
       } catch (err) {
         console.warn("[SenderDiscovery] Device registration failed:", err)
       }
@@ -664,7 +676,14 @@ function HomeWithAccount() {
         await result.txPromise
         provingProgress.emitStageComplete("mining")
 
-        // Announce transfer for sender discovery (fire-and-forget)
+        // Announce transfer for sender discovery. Fire-and-forget from the
+        // user's perspective — the payment has already settled — but we DO
+        // consume the typed result so a server-forced `upgrade_required`
+        // surfaces to the user instead of silently dropping. Other non-ok
+        // outcomes (rate-limit, network error) go to the log.
+        //
+        // Placeholder UX: Alert. Proper full-screen "update to continue"
+        // modal from PRIVACY_REFACTOR_PLAN_V2.md §4.5 is follow-up work.
         if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {
           const myAddress = obsidionAccount.getAddress().toString()
           announceTransfer(
@@ -672,7 +691,21 @@ function HomeWithAccount() {
             recipientAddress,
             resolveResult.taggingPublicKey,
             SENDER_DISCOVERY_URL,
-          ).catch((err) => console.warn("[SenderDiscovery] Announcement failed:", err))
+          )
+            .then((result) => {
+              if (result.announced) return
+              if (result.reason === "upgrade_required") {
+                Alert.alert(
+                  "Update required",
+                  "Your app version is out of date. Sender-discovery announcements are paused until you update. Your transfer was sent successfully.",
+                )
+                return
+              }
+              console.warn(
+                `[SenderDiscovery] Announcement not delivered: ${result.reason ?? "unknown"}`,
+              )
+            })
+            .catch((err) => console.warn("[SenderDiscovery] Announcement failed:", err))
         }
 
         if (queueId) {

@@ -6,9 +6,6 @@
  */
 
 import pg from "pg"
-import { readFileSync } from "fs"
-import { resolve, dirname } from "path"
-import { fileURLToPath } from "url"
 import { pool as appPool, closeDatabase as closeAppPool } from "../src/db/index.js"
 
 const { Pool } = pg
@@ -17,30 +14,22 @@ const TEST_DATABASE_URL =
   process.env.DATABASE_URL ?? "postgresql://postgres:postgres@localhost:5434/sender_discovery"
 
 /**
- * Run migrations using the app's own pool (same pool the routes use).
- * This avoids dual-pool issues — there's only one connection pool.
+ * No-op — migrations run once in `globalSetup.ts` before any test file's
+ * `beforeAll` fires. Kept for API compatibility so individual test files
+ * can still call `setupTestDatabase()` without branching. Running
+ * migrations here under parallel test files would race and trigger
+ * `duplicate key value violates unique constraint pg_class_*` errors.
  */
-export async function setupTestDatabase() {
-  const __dirname = dirname(fileURLToPath(import.meta.url))
-  const migrationsDir = resolve(__dirname, "../src/db/migrations")
-
-  const migrations = ["001_create.sql", "002_privacy.sql"]
-  for (const file of migrations) {
-    const sql = readFileSync(resolve(migrationsDir, file), "utf-8")
-    try {
-      await appPool.query(sql)
-    } catch (err: any) {
-      // Skip if migration was already applied (table/column/index already exists or was already renamed)
-      if (err.message?.includes("already exists") || err.message?.includes("does not exist")) {
-        continue
-      }
-      throw err
-    }
-  }
+export async function setupTestDatabase(): Promise<void> {
+  // Intentionally blank. See comment above.
 }
 
 export async function truncateAll() {
-  await appPool.query("TRUNCATE transfer_events, device_keys RESTART IDENTITY CASCADE")
+  // Order matters: transfer_events_v2 FKs device_keys_v2. CASCADE takes care
+  // of it either way but listing in dependency order is clearer.
+  await appPool.query(
+    "TRUNCATE transfer_events_v2, device_keys_v2, transfer_events, device_keys RESTART IDENTITY CASCADE",
+  )
 }
 
 export async function teardownTestDatabase() {

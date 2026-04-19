@@ -18,8 +18,11 @@ import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 
+import Constants from "expo-constants"
+
 import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/backend"
 import { useAuthenticator } from "../src/hooks"
+import { configureSenderDiscoveryService } from "../src/utils/senderDiscovery"
 import {
   IS_TEST_ACCOUNT,
   NETWORK,
@@ -44,6 +47,35 @@ import { setL1Addresses } from "../src/wallet/config"
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK)
+
+// Sender-discovery v2 (PRIVACY_REFACTOR_PLAN_V2.md §9.5). Configure the
+// SenderDiscoveryAttestService once at module-load with the canonical network
+// tag, app version, and service URL. The service's rotation timer is started
+// inside configureSenderDiscoveryService; it no-ops on simulator via
+// AppAttest.isSupported() (§9.7).
+const APP_VERSION_RAW = Constants.expoConfig?.version ?? "0.0.0"
+// Canonical version grammar per §4.5 / §C.0: three decimal ints, no prerelease
+// tags. Strip any "-beta.1" / "+build" suffix the Info.plist might carry so
+// the header + signed preimage both receive a form the backend's regex will
+// accept. If the stripped version is still malformed, fall back to "0.0.0"
+// and let the server-side floor surface a 426 instead of shipping garbage.
+function canonicalAppVersion(raw: string): string {
+  const base = raw.split(/[-+]/)[0]
+  return /^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$/.test(base)
+    ? base
+    : "0.0.0"
+}
+// Always configure, even on simulator — the service's internal isSupported()
+// check (§9.7) returns false there and every lifecycle method no-ops, while
+// getRegistrationState() returns "unsupported" so the app-layer 4-state
+// switch in (tabs)/index.tsx can branch cleanly.
+if (SENDER_DISCOVERY_URL) {
+  configureSenderDiscoveryService({
+    network: NETWORK,
+    appVersion: canonicalAppVersion(APP_VERSION_RAW),
+    serviceUrl: SENDER_DISCOVERY_URL,
+  })
+}
 
 
 const useWindowDimensions = () => ({ width: 375, height: 812 })

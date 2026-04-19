@@ -1,171 +1,319 @@
 /**
- * Sender Discovery — Mobile sender-side utilities.
+ * Sender Discovery — mobile sender-side transport helpers (v2).
  *
- * Handles Ed25519 device key management and transfer announcement signing.
- * Encrypts sender addresses using recipient's tagging public key (Grumpkin ECDH).
- * The device private key is stored in AsyncStorage as hex.
+ * Thin wrappers over `SenderDiscoveryAttestService` that handle HTTP shaping,
+ * error-code mapping, and Grumpkin ECDH encryption of the sender address
+ * for the recipient. The service owns App Attest state + assertion
+ * generation; this module owns wire-level concerns.
  *
- * Usage:
- *   // During account setup:
- *   await registerDevice(senderAddress, attestation, keyId, serviceUrl)
+ * See PRIVACY_REFACTOR_PLAN_V2.md §9.2 for the caller contracts and full
+ * error matrix (403 re_attest_required / 426 upgrade_required / 429
+ * rate_limit_* / 401 bad_signature / network).
  *
- *   // After a successful transfer:
- *   await announceTransfer(senderAddress, recipientAddress, recipientTaggingPubKeyHex, serviceUrl)
+ * Lifecycle: `configureSenderDiscoveryService(config)` MUST be called at
+ * app startup (see `app/_layout.tsx`). All exported helpers call the
+ * configured service internally.
  */
 
-import { ed25519 } from "@noble/curves/ed25519"
-import { bytesToHex } from "@noble/hashes/utils"
 import { Point } from "@aztec/foundation/curves/grumpkin"
-import { computeSenderHash, grumpkinEncrypt } from "@obsidion/sdk"
-import AsyncStorage from "@react-native-async-storage/async-storage"
+import { grumpkinEncrypt } from "@obsidion/sdk"
+import {
+  SenderDiscoveryAttestService,
+  type DeviceRegistrationState,
+  type RegisterResult,
+  type SenderDiscoveryAttestConfig,
+} from "../backend/SenderDiscoveryAttestService"
 
-// ── Storage ──────────────────────────────────────────────────────────────────
+// ── Module-level singleton ──────────────────────────────────────────────────
 
-const STORAGE_KEY = "@obsidion/sender-discovery/device-key"
+let service: SenderDiscoveryAttestService | null = null
 
-interface StoredDeviceKey {
-  privateKeyHex: string
-  publicKeyBase64: string
-  deviceKeyId: number
-}
-
-async function loadDeviceKey(): Promise<StoredDeviceKey | null> {
-  const json = await AsyncStorage.getItem(STORAGE_KEY)
-  if (!json) return null
-  try {
-    return JSON.parse(json) as StoredDeviceKey
-  } catch {
-    return null
+/**
+ * Initialise the sender-discovery service with network + app-version config.
+ * Call once at app startup. Subsequent calls replace the service and restart
+ * the rotation timer.
+ */
+export function configureSenderDiscoveryService(config: SenderDiscoveryAttestConfig): void {
+  if (service) {
+    service.stopRotationTimer()
   }
+  service = new SenderDiscoveryAttestService(config)
+  service.startRotationTimer()
 }
 
-async function saveDeviceKey(key: StoredDeviceKey): Promise<void> {
-  await AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(key))
+export function getSenderDiscoveryService(): SenderDiscoveryAttestService {
+  if (!service) {
+    throw new Error(
+      "SenderDiscovery not configured — call configureSenderDiscoveryService at app startup",
+    )
+  }
+  return service
 }
 
-// ── Registration ─────────────────────────────────────────────────────────────
+// ── Device lifecycle ────────────────────────────────────────────────────────
 
 /**
  * Register this device with the sender-discovery service.
  *
- * Generates an Ed25519 keypair, sends the sender hash (not raw address)
- * with the App Attest attestation to POST /register.
+ * v2 signature drops `senderAddress` / attestation / keyId — the service
+ * owns all of that now. `serviceUrl` is retained for call-site stability
+ * with the app-level config constant; it must match the URL the service
+ * was configured with.
+ *
+ * Returns a typed result the caller can pattern-match on. The app layer
+ * is expected to surface `upgrade_required` as a "please update" UX.
+ * `unsupported_device` (simulator) and `bad_signature` (client-bug) are
+ * logged but otherwise silent. Transient / network failures get surfaced
+ * so the caller can decide whether to retry.
  */
-export async function registerDevice(
-  senderAddress: string,
-  attestation: string,
-  keyId: string,
-  serviceUrl: string,
-): Promise<{ deviceKeyId: number }> {
-  const privateKey = ed25519.utils.randomPrivateKey()
-  const publicKey = ed25519.getPublicKey(privateKey)
-  const publicKeyBase64 = Buffer.from(publicKey).toString("base64")
-
-  const senderHash = computeSenderHash(senderAddress)
-
-  const res = await fetch(`${serviceUrl}/register`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      senderHash,
-      attestation,
-      keyId,
-      devicePublicKey: publicKeyBase64,
-    }),
-  })
-
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    throw new Error(`Device registration failed: ${(body as any).error ?? res.status}`)
-  }
-
-  const { deviceKeyId } = (await res.json()) as { deviceKeyId: number }
-
-  await saveDeviceKey({
-    privateKeyHex: bytesToHex(privateKey),
-    publicKeyBase64,
-    deviceKeyId,
-  })
-
-  console.log(`[SenderDiscovery] Device registered, deviceKeyId: ${deviceKeyId}`)
-  return { deviceKeyId }
+export async function registerDevice(serviceUrl: string): Promise<RegisterResult> {
+  const svc = getSenderDiscoveryService()
+  assertMatchingServiceUrl(svc, serviceUrl)
+  return svc.register()
 }
 
-// ── Transfer Announcement ────────────────────────────────────────────────────
+/**
+ * Revoke the currently registered device.
+ *
+ * Returns a typed result — treat `unsupported` / `not_registered` / `ok`
+ * as success, `upgrade_required` as a UX surface, everything else as a
+ * warning to log.
+ */
+export async function revokeDevice(serviceUrl: string) {
+  const svc = getSenderDiscoveryService()
+  assertMatchingServiceUrl(svc, serviceUrl)
+  return svc.revoke()
+}
+
+/**
+ * Return the current device registration state. Replaces v1's boolean.
+ *
+ * - `"registered"`    : non-expired, not in the 3-day rotation window.
+ * - `"needs_rotation"`: functional but within 3 days of expiry — the
+ *   rotation timer is already handling this in the background; the caller
+ *   can ignore or proactively re-register.
+ * - `"not_registered"`: no local enrollment; caller should invoke
+ *   `registerDevice()`.
+ * - `"unsupported"`   : simulator or non-iOS device — sender flows are
+ *   skipped silently (§9.7); polling still works for receivers.
+ */
+export async function isDeviceRegistered(): Promise<DeviceRegistrationState> {
+  const svc = getSenderDiscoveryService()
+  return svc.getRegistrationState()
+}
+
+// ── Announce transfer ───────────────────────────────────────────────────────
+
+export interface AnnounceTransferResult {
+  /** True if a row was accepted by the server. */
+  announced: boolean
+  /** Reason the announcement was skipped / dropped, if `announced` is false. */
+  reason?:
+    | "unsupported_device"
+    | "rate_limit"
+    | "upgrade_required"
+    | "re_attest_required_after_retry"
+    | "bad_signature"
+    | "network_error"
+}
 
 /**
  * Announce a transfer to the sender-discovery service.
  *
- * Encrypts the sender address with the recipient's tagging public key,
- * signs with the stored Ed25519 device key, and POSTs to the server.
- * Fire-and-forget — errors are logged but don't throw.
+ * Signature preserved from v1 — the `senderAddress` arg is still needed
+ * locally (it's what we encrypt into the blob for the recipient); it
+ * just never goes to the server (§2 of the plan).
  *
- * @param recipientTaggingPubKeyHex — recipient's tagging public key as hex string (from ens-gateway resolveL2)
+ * Fire-and-forget from the app layer's perspective: returns a richer
+ * `AnnounceTransferResult` instead of throwing, so the caller can log or
+ * metric the drop reason without blocking the user-facing send flow.
  */
 export async function announceTransfer(
   senderAddress: string,
   recipientAddress: string,
   recipientTaggingPubKeyHex: string,
   serviceUrl: string,
-): Promise<void> {
-  const deviceKey = await loadDeviceKey()
-  if (!deviceKey || !deviceKey.deviceKeyId) {
-    console.warn("[SenderDiscovery] No device key registered, skipping announcement")
-    return
+): Promise<AnnounceTransferResult> {
+  const svc = getSenderDiscoveryService()
+  assertMatchingServiceUrl(svc, serviceUrl)
+
+  if (!svc.isSupported()) {
+    console.warn("[SenderDiscovery] skipping announcement — unsupported device (simulator)")
+    return { announced: false, reason: "unsupported_device" }
   }
 
-  const senderHash = computeSenderHash(senderAddress)
-  const recipientHash = computeSenderHash(recipientAddress)
-
-  // Encrypt sender address with recipient's tagging public key
+  // Encrypt sender address to recipient's Grumpkin tagging pubkey.
   const recipientPubKey = Point.fromString(recipientTaggingPubKeyHex)
   const encryptedSender = await grumpkinEncrypt(senderAddress, recipientPubKey)
 
-  // Sign with senderHash (server never sees raw address)
-  const message = `OBSIDION_SENDER_DISCOVERY_V1:TRANSFER:${senderHash}:${recipientHash}`
-  const messageBytes = new TextEncoder().encode(message)
-  const privateKeyBytes = hexToBytes(deviceKey.privateKeyHex)
-  const signature = ed25519.sign(messageBytes, privateKeyBytes)
-  const signatureBase64 = Buffer.from(signature).toString("base64")
+  // recipientHash = domain-separated SHA-256 of the recipient address. The
+  // mobile sender computes this locally for the wire and the clientDataHash
+  // preimage; it matches `computeSenderHash` in the SDK.
+  const recipientHash = await computeRecipientHash(recipientAddress)
 
-  const res = await fetch(`${serviceUrl}/transfer`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      senderHash,
-      recipientHash,
-      encryptedSender,
-      deviceKeyId: deviceKey.deviceKeyId,
-      signature: signatureBase64,
-    }),
-  })
+  // Attempt #1.
+  const first = await postTransfer(
+    svc,
+    serviceUrl,
+    recipientHash,
+    encryptedSender,
+  )
+  if (first.kind === "ok") return { announced: true }
 
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    console.warn(
-      `[SenderDiscovery] Transfer announcement failed: ${(body as any).error ?? res.status}`,
+  // Both `re_attest_required` and `device_not_found` are self-healed the same
+  // way: clear any stale active enrollment, register fresh, retry once.
+  //  - re_attest_required: server says our key exists but has expired.
+  //  - device_not_found:   server has no row for our key at all (network
+  //                        switch on the install, or backend DB wipe).
+  if (first.kind === "re_attest_required" || first.kind === "device_not_found") {
+    console.log(
+      `[SenderDiscovery] server says ${first.kind} — re-registering + retrying once`,
     )
-    return
+    const rotation = await svc.register()
+    if (!rotation.ok) {
+      if (rotation.reason === "upgrade_required") {
+        return { announced: false, reason: "upgrade_required" }
+      }
+      console.warn(
+        `[SenderDiscovery] re-registration during transfer retry failed: ${rotation.reason}`,
+      )
+      return { announced: false, reason: "network_error" }
+    }
+    const second = await postTransfer(svc, serviceUrl, recipientHash, encryptedSender)
+    if (second.kind === "ok") return { announced: true }
+    if (second.kind === "re_attest_required" || second.kind === "device_not_found") {
+      console.warn(
+        `[SenderDiscovery] ${second.kind} after re-registration — giving up this announcement`,
+      )
+      return { announced: false, reason: "re_attest_required_after_retry" }
+    }
+    return mapFailureToResult(second)
   }
-
-  console.log(`[SenderDiscovery] Transfer announced to ${recipientHash.slice(0, 10)}...`)
+  return mapFailureToResult(first)
 }
 
-/**
- * Check if this device has a registered sender-discovery key.
- */
-export async function isDeviceRegistered(): Promise<boolean> {
-  const key = await loadDeviceKey()
-  return key !== null && key.deviceKeyId > 0
+// ── Internals ───────────────────────────────────────────────────────────────
+
+type PostOutcome =
+  | { kind: "ok" }
+  | { kind: "re_attest_required" }
+  | { kind: "device_not_found" }
+  | { kind: "upgrade_required"; minVersion?: string }
+  | { kind: "rate_limit"; code: string }
+  | { kind: "bad_signature"; reason?: string }
+  | { kind: "network_error"; status?: number; error?: string }
+
+async function postTransfer(
+  svc: SenderDiscoveryAttestService,
+  serviceUrl: string,
+  recipientHash: string,
+  encryptedSender: string,
+): Promise<PostOutcome> {
+  const clientDataHash = svc.buildTransferHash({ recipientHash, encryptedSender })
+  const signed = await svc.generateAssertion(clientDataHash)
+  if (!signed) {
+    // Service returns null when unsupported / not registered; should already
+    // be caught by the caller's `isSupported` guard but be defensive.
+    return { kind: "network_error", error: "assertion_unavailable" }
+  }
+
+  let res: Response
+  try {
+    res = await fetch(`${serviceUrl}/v2/transfer`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-App-Version": svc.appVersion,
+      },
+      body: JSON.stringify({
+        appAttestKeyId: signed.appAttestKeyId,
+        recipientHash,
+        encryptedSender,
+        assertion: signed.assertion,
+      }),
+    })
+  } catch (err) {
+    console.warn("[SenderDiscovery] network error on /v2/transfer:", err)
+    return { kind: "network_error", error: err instanceof Error ? err.message : String(err) }
+  }
+
+  if (res.ok) return { kind: "ok" }
+
+  const body = await safeJson(res)
+  if (res.status === 403 && body?.error === "re_attest_required") {
+    return { kind: "re_attest_required" }
+  }
+  if (res.status === 403 && body?.error === "device_not_found") {
+    // Backend has no row for our active key. Happens after a network switch
+    // on a reused install, or after a backend DB wipe in dev/staging.
+    return { kind: "device_not_found" }
+  }
+  if (res.status === 426 && body?.error === "upgrade_required") {
+    return { kind: "upgrade_required", minVersion: body?.minVersion }
+  }
+  if (res.status === 429) {
+    return { kind: "rate_limit", code: body?.error ?? "rate_limit" }
+  }
+  if (res.status === 401) {
+    console.warn(
+      `[SenderDiscovery] 401 bad_signature on /v2/transfer (${body?.reason ?? "unknown"}) — client-side bug`,
+    )
+    return { kind: "bad_signature", reason: body?.reason }
+  }
+  console.warn(`[SenderDiscovery] /v2/transfer failed ${res.status}: ${body?.error ?? res.statusText}`)
+  return { kind: "network_error", status: res.status, error: body?.error }
 }
 
-// ── Helpers ──────────────────────────────────────────────────────────────────
-
-function hexToBytes(hex: string): Uint8Array {
-  const h = hex.startsWith("0x") ? hex.slice(2) : hex
-  const bytes = new Uint8Array(h.length / 2)
-  for (let i = 0; i < bytes.length; i++) {
-    bytes[i] = parseInt(h.substring(i * 2, i * 2 + 2), 16)
+function mapFailureToResult(f: PostOutcome): AnnounceTransferResult {
+  switch (f.kind) {
+    case "upgrade_required":
+      return { announced: false, reason: "upgrade_required" }
+    case "rate_limit":
+      return { announced: false, reason: "rate_limit" }
+    case "bad_signature":
+      return { announced: false, reason: "bad_signature" }
+    case "network_error":
+      return { announced: false, reason: "network_error" }
+    case "re_attest_required":
+      return { announced: false, reason: "re_attest_required_after_retry" }
+    case "device_not_found":
+      // Reached here means self-heal was attempted and still failed. Roll
+      // into the "re_attest_required_after_retry" bucket so the caller has
+      // a consistent "we already tried once" signal.
+      return { announced: false, reason: "re_attest_required_after_retry" }
+    case "ok":
+      return { announced: true }
   }
-  return bytes
+}
+
+// Domain-separated SHA-256 of a lowercased L2 address. Matches the SDK's
+// `computeSenderHash` — we duplicate the constant inline instead of importing
+// so this module stays lightweight.
+const SD_DOMAIN_SEPARATOR = "OBSIDION_SENDER_DISCOVERY:"
+
+async function computeRecipientHash(address: string): Promise<string> {
+  const { sha256 } = await import("@aztec/foundation/crypto/sha256")
+  const bytes = sha256(
+    Buffer.from(SD_DOMAIN_SEPARATOR + address.toLowerCase(), "utf-8"),
+  )
+  return Buffer.from(bytes).toString("hex")
+}
+
+async function safeJson(res: Response): Promise<any> {
+  try {
+    return await res.json()
+  } catch {
+    return null
+  }
+}
+
+function assertMatchingServiceUrl(
+  svc: SenderDiscoveryAttestService,
+  serviceUrl: string,
+): void {
+  if (svc.serviceUrl !== serviceUrl) {
+    throw new Error(
+      `SenderDiscovery configured with different URL than call-site; did the app config change without reconfiguring?`,
+    )
+  }
 }
