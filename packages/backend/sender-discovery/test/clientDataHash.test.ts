@@ -28,15 +28,15 @@ describe("buildRegisterHash", () => {
   it.each([
     {
       network: "sandbox" as const,
-      expected: "a8bfc37e4ee23e0bc72168e67c41e9690e3c8f3b5e7ba94ba9aa84e018f8dd95",
+      expected: "18986e7c2ae56daa41bfc8f050cd639b33d7f5b89728efc9b808c746e3d3005b",
     },
     {
       network: "testnet" as const,
-      expected: "35e39dffcd2707b852deff7e53499408689f4dff12b3ad1acab033612fb7ddf1",
+      expected: "813e337174d980c2b4cc433f52104572127fe20f86929a75c6e14f85a6aaf6cf",
     },
     {
       network: "mainnet" as const,
-      expected: "aad68e16dc0077af2d4e6399a32723563b88247d60ca7aef6e61f6ac75a8b502",
+      expected: "329bbf1d379b21366d87f8cc3c845b52d58a259ef6e24ace053425e206f6abe3",
     },
   ])("matches pinned vector for $network", ({ network, expected }) => {
     const hash = buildRegisterHash({
@@ -91,15 +91,15 @@ describe("buildTransferHash", () => {
   it.each([
     {
       network: "sandbox" as const,
-      expected: "2a8a2c0f82613edfa7aa2f1f36ecbed7daa6116199f98e8ee5f8fd1fe3f6ce24",
+      expected: "38c2f1bae533ba3742b82047e30931e92a45ffea38e965407b830c988ea5c14b",
     },
     {
       network: "testnet" as const,
-      expected: "a1105f13335fc9bd048086ad4f7196cc32524edef911f3fcbcda055383f307b6",
+      expected: "aeafccaedf95f50c81f6c153ebe52e68758da6909a713b9ae2a5f6d51841dec2",
     },
     {
       network: "mainnet" as const,
-      expected: "d4b4218505f405cae7bed281ac5b376ab53660be776cce29d14c3f49a9caa6d7",
+      expected: "8693077686825cd5f7ccf10a36e558fc4f6c9eb728e645391e00b78aae1754ba",
     },
   ])("matches pinned vector for $network", ({ network, expected }) => {
     const hash = buildTransferHash({
@@ -154,15 +154,15 @@ describe("buildRevokeHash", () => {
   it.each([
     {
       network: "sandbox" as const,
-      expected: "2a347e8d687ca6f6ea7eb435fde89cd0397b900743270a3338dadf25a7a9399f",
+      expected: "e663d570016b1de28c8301fa771326b57087d80d99f2a1e1acddf9615ccf3edf",
     },
     {
       network: "testnet" as const,
-      expected: "2fbbcd64db7402030d6f8ae37e16c5e3872fe296179814e3bba4d21cf00a9666",
+      expected: "216021a8215d9f2ebd99b96830f0553d5d719ff7b517e34f7e91429b2ef76d8e",
     },
     {
       network: "mainnet" as const,
-      expected: "100b7189db625f9a7f12ad76b473dd0c22c5b0e60c827bca91a3a5e6a105da6f",
+      expected: "b09a19c79cc4ae439aa25ebc2f7c9f29ba377758c7a912d3e790b9562daf4446",
     },
   ])("matches pinned vector for $network", ({ network, expected }) => {
     const hash = buildRevokeHash({

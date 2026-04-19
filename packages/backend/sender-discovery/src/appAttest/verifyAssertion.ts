@@ -2,7 +2,7 @@
  * verifyAssertion — pure function. No DB, no state, no side effects.
  *
  * Implements the full App Attest assertion verification algorithm from
- * PRIVACY_REFACTOR_PLAN_V2.md Appendix B.4. The caller (§4.2 / §4.4 route
+ * PRIVACY_REFACTOR_PLAN.md Appendix B.4. The caller (§4.2 / §4.4 route
  * handlers) handles all stateful concerns: device lookup, counter monotonicity
  * check, floor advance, rate-limit, insert. This function only answers "is
  * this assertion cryptographically valid over this clientDataHash under this
@@ -32,7 +32,7 @@ export type AssertionFailureReason =
  *   the caller computed via `buildTransferHash` / `buildRevokeHash`.
  * @param attestedPublicKey Uncompressed P-256 point bytes (65 bytes,
  *   0x04-prefixed), as extracted from the leaf cert at attestation time and
- *   loaded from `device_keys_v2.attested_public_key`.
+ *   loaded from `device_keys.attested_public_key`.
  */
 export function verifyAssertion(
   assertionBase64: string,

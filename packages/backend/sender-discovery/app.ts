@@ -3,16 +3,12 @@ import type { Express } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
 import { lt } from "drizzle-orm"
-import { db, pool } from "./src/db/index.js"
-import { transferEvents, transferEventsV2 } from "./src/db/schema.js"
+import { db } from "./src/db/index.js"
+import { transferEvents } from "./src/db/schema.js"
 import { createRegisterRouter } from "./src/routes/register.js"
-import { createTransfersRouter } from "./src/routes/transfers.js"
-import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
-import { DeviceKeyStore } from "./src/stores/DeviceKeyStore.js"
-import { createV2RegisterRouter } from "./src/routes/v2/register.js"
-import { createV2TransferRouter } from "./src/routes/v2/transfer.js"
-import { createV2PollRouter } from "./src/routes/v2/poll.js"
-import { createV2RevokeRouter } from "./src/routes/v2/revoke.js"
+import { createTransferRouter } from "./src/routes/transfer.js"
+import { createPollRouter } from "./src/routes/poll.js"
+import { createRevokeRouter } from "./src/routes/revoke.js"
 import {
   getAcceptedEnvironment,
   getMinAppVersion,
@@ -28,21 +24,19 @@ export interface AppConfig {
   appAttestEnabled?: boolean
   rateLimit?: boolean
   network?: string
-  /** Override MIN_APP_VERSION for tests. Must be canonical (§4.5). */
+  /** Override MIN_APP_VERSION for tests. Must be canonical major.minor.patch. */
   minAppVersion?: string
 }
 
 export function createApp(config: AppConfig = {}): {
   app: Express
-  deviceKeyStore: DeviceKeyStore
-  appAttestVerifier: AppAttestVerifier
 } {
   const appAttestEnabled = config.appAttestEnabled ?? process.env.APP_ATTEST_ENABLED !== "false"
   const network = config.network ?? process.env.NETWORK ?? "sandbox"
 
   if (!isValidNetworkTag(network)) {
     throw new Error(
-      `Invalid NETWORK '${network}' — must be 'sandbox', 'testnet', or 'mainnet' (see §C.0)`,
+      `Invalid NETWORK '${network}' — must be 'sandbox', 'testnet', or 'mainnet'`,
     )
   }
   const networkTag: NetworkTag = network
@@ -51,7 +45,7 @@ export function createApp(config: AppConfig = {}): {
   const minAppVersion = parseVersion(minVersionRaw)
   if (!minAppVersion) {
     throw new Error(
-      `MIN_APP_VERSION '${minVersionRaw}' does not match canonical major.minor.patch (§4.5)`,
+      `MIN_APP_VERSION '${minVersionRaw}' does not match canonical major.minor.patch`,
     )
   }
   const acceptedEnvironment = getAcceptedEnvironment()
@@ -76,30 +70,20 @@ export function createApp(config: AppConfig = {}): {
 
   app.use(express.json())
 
-  // Services
-  const appAttestVerifier = new AppAttestVerifier(!appAttestEnabled)
-  const deviceKeyStore = new DeviceKeyStore(pool, network)
-
-  // v1 routes (kept live during rollout per §10)
-  const routeOpts = { rateLimit: config.rateLimit }
-  app.use("/", createRegisterRouter(appAttestVerifier, deviceKeyStore, routeOpts))
-  app.use("/", createTransfersRouter(deviceKeyStore, network, routeOpts))
-
-  // v2 routes
-  const v2Opts = { ...routeOpts, appAttestEnabled }
+  const routeOpts = { rateLimit: config.rateLimit, appAttestEnabled }
   app.use(
-    "/v2",
-    createV2RegisterRouter(db, networkTag, minAppVersion, acceptedEnvironment, v2Opts),
+    "/",
+    createRegisterRouter(db, networkTag, minAppVersion, acceptedEnvironment, routeOpts),
   )
-  app.use("/v2", createV2TransferRouter(db, networkTag, minAppVersion, v2Opts))
-  app.use("/v2", createV2PollRouter(db, networkTag, v2Opts))
-  app.use("/v2", createV2RevokeRouter(db, networkTag, minAppVersion, v2Opts))
+  app.use("/", createTransferRouter(db, networkTag, minAppVersion, routeOpts))
+  app.use("/", createPollRouter(db, networkTag, routeOpts))
+  app.use("/", createRevokeRouter(db, networkTag, minAppVersion, routeOpts))
 
   app.get("/health", (_req, res) => {
     res.json({ status: "ok", service: "sender-discovery", network })
   })
 
-  return { app, deviceKeyStore, appAttestVerifier }
+  return { app }
 }
 
 // ── Main entry point ─────────────────────────────────────────────────────────
@@ -119,15 +103,9 @@ if (isMainModule) {
   setInterval(async () => {
     try {
       const cutoff = new Date(Date.now() - THIRTY_DAYS_MS)
-      const v1Result = await db.delete(transferEvents).where(lt(transferEvents.createdAt, cutoff))
-      const v2Result = await db
-        .delete(transferEventsV2)
-        .where(lt(transferEventsV2.createdAt, cutoff))
-      const total = (v1Result.rowCount ?? 0) + (v2Result.rowCount ?? 0)
-      if (total > 0) {
-        console.log(
-          `[cleanup] Deleted ${v1Result.rowCount ?? 0} v1 + ${v2Result.rowCount ?? 0} v2 expired transfer events`,
-        )
+      const result = await db.delete(transferEvents).where(lt(transferEvents.createdAt, cutoff))
+      if (result.rowCount && result.rowCount > 0) {
+        console.log(`[cleanup] Deleted ${result.rowCount} expired transfer events`)
       }
     } catch (err) {
       console.error("[cleanup] Failed to clean up expired events:", err)

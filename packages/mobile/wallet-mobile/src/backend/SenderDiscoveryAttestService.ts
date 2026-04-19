@@ -1,12 +1,12 @@
 /**
- * SenderDiscoveryAttestService — sender-discovery v2 App Attest wrapper.
+ * SenderDiscoveryAttestService — sender-discovery App Attest wrapper.
  *
  * Mirrors the shape of `TagAttestService`: wraps the shared
  * `modules/app-attest` native primitive, persists state via the shared
  * `AppAttestStorage` singleton, and owns the sender-discovery-specific
  * lifecycle (register, rotation, assertion generation, revoke).
  *
- * See `PRIVACY_REFACTOR_PLAN_V2.md` §9.1 (service design), §9.2 (caller
+ * See `PRIVACY_REFACTOR_PLAN.md` §9.1 (service design), §9.2 (caller
  * contracts), §9.6 (reset interaction), §9.7 (simulator behavior), §9.8
  * (cross-consumer coordination with sponsor + tag), §4.1 client contract
  * for idempotent retry.
@@ -81,9 +81,12 @@ export interface SenderDiscoveryAttestConfig {
 
 const THREE_DAYS_SEC = 3 * 24 * 60 * 60
 const ONE_DAY_MS = 24 * 60 * 60 * 1000
-const DS_REGISTER = "OBSIDION_SENDER_DISCOVERY_V2:REGISTER:"
-const DS_TRANSFER = "OBSIDION_SENDER_DISCOVERY_V2:TRANSFER:"
-const DS_REVOKE = "OBSIDION_SENDER_DISCOVERY_V2:REVOKE:"
+// "_V1" is a protocol version for the clientDataHash preimage layout — not
+// the client app version. Kept here for future preimage-format evolution.
+// Must match the backend's src/appAttest/clientDataHash.ts byte-for-byte.
+const DS_REGISTER = "OBSIDION_SENDER_DISCOVERY_V1:REGISTER:"
+const DS_TRANSFER = "OBSIDION_SENDER_DISCOVERY_V1:TRANSFER:"
+const DS_REVOKE = "OBSIDION_SENDER_DISCOVERY_V1:REVOKE:"
 
 export class SenderDiscoveryAttestService {
   private rotationTimer: ReturnType<typeof setInterval> | null = null
@@ -138,7 +141,7 @@ export class SenderDiscoveryAttestService {
   // ── Register ────────────────────────────────────────────────────────────────
 
   /**
-   * Generate (or replay) an attestation and POST to `/v2/register`.
+   * Generate (or replay) an attestation and POST to `/register`.
    *
    * **Flow (per §4.1 client contract):**
    * 1. If a `pending` enrollment exists AND its (network, appVersion) match
@@ -203,7 +206,7 @@ export class SenderDiscoveryAttestService {
 
     let res: Response
     try {
-      res = await fetch(`${this.config.serviceUrl}/v2/register`, {
+      res = await fetch(`${this.config.serviceUrl}/register`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -333,7 +336,7 @@ export class SenderDiscoveryAttestService {
 
   /**
    * Self-revoke the currently-active device. Generates a fresh assertion
-   * over the REVOKE preimage and POSTs `/v2/device/revoke`. Semantically
+   * over the REVOKE preimage and POSTs `/device/revoke`. Semantically
    * idempotent on the server side (§4.4). Soft-succeeds only on the
    * specific `401 replay` case.
    */
@@ -350,7 +353,7 @@ export class SenderDiscoveryAttestService {
 
     let res: Response
     try {
-      res = await fetch(`${this.config.serviceUrl}/v2/device/revoke`, {
+      res = await fetch(`${this.config.serviceUrl}/device/revoke`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

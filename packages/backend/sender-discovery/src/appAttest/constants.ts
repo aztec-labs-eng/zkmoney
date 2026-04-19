@@ -1,6 +1,6 @@
 /**
- * App Attest constants for sender-discovery v2.
- * See PRIVACY_REFACTOR_PLAN_V2.md Appendix B.1 / B.2.
+ * App Attest constants for sender-discovery.
+ * See PRIVACY_REFACTOR_PLAN.md Appendix B.1 / B.2.
  */
 
 import { createHash } from "node:crypto"
@@ -57,7 +57,7 @@ export const AAGUID_PROD: Buffer = Buffer.concat([
  */
 export const AAGUID_DEV: Buffer = Buffer.from("appattestdevelop", "ascii")
 
-// ── Environment tag stored in device_keys_v2.environment ────────────────────
+// ── Environment tag stored in device_keys.environment ──────────────────────
 
 export type AppAttestEnvironment = "prod" | "sandbox"
 
@@ -85,7 +85,7 @@ export function getAcceptedEnvironment(): AppAttestEnvironment {
 export const VERSION_REGEX = /^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$/
 
 /**
- * Read MIN_APP_VERSION from env. On day one of v2 launch this should be set
+ * Read MIN_APP_VERSION from env. On day one of launch this should be set
  * to the launch version string (§4.5 governance). If unset, the floor is
  * "0.0.0" so all canonical versions pass — intended for dev only.
  */

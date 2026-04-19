@@ -1,12 +1,12 @@
 /**
- * Sender Discovery — mobile sender-side transport helpers (v2).
+ * Sender Discovery — mobile sender-side transport helpers.
  *
  * Thin wrappers over `SenderDiscoveryAttestService` that handle HTTP shaping,
  * error-code mapping, and Grumpkin ECDH encryption of the sender address
  * for the recipient. The service owns App Attest state + assertion
  * generation; this module owns wire-level concerns.
  *
- * See PRIVACY_REFACTOR_PLAN_V2.md §9.2 for the caller contracts and full
+ * See PRIVACY_REFACTOR_PLAN.md §9.2 for the caller contracts and full
  * error matrix (403 re_attest_required / 426 upgrade_required / 429
  * rate_limit_* / 401 bad_signature / network).
  *
@@ -55,10 +55,9 @@ export function getSenderDiscoveryService(): SenderDiscoveryAttestService {
 /**
  * Register this device with the sender-discovery service.
  *
- * v2 signature drops `senderAddress` / attestation / keyId — the service
- * owns all of that now. `serviceUrl` is retained for call-site stability
- * with the app-level config constant; it must match the URL the service
- * was configured with.
+ * The service owns all App Attest state; the caller passes `serviceUrl` for
+ * call-site stability with the app-level config constant (it must match the
+ * URL the service was configured with).
  *
  * Returns a typed result the caller can pattern-match on. The app layer
  * is expected to surface `upgrade_required` as a "please update" UX.
@@ -219,7 +218,7 @@ async function postTransfer(
 
   let res: Response
   try {
-    res = await fetch(`${serviceUrl}/v2/transfer`, {
+    res = await fetch(`${serviceUrl}/transfer`, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -233,7 +232,7 @@ async function postTransfer(
       }),
     })
   } catch (err) {
-    console.warn("[SenderDiscovery] network error on /v2/transfer:", err)
+    console.warn("[SenderDiscovery] network error on /transfer:", err)
     return { kind: "network_error", error: err instanceof Error ? err.message : String(err) }
   }
 
@@ -256,11 +255,11 @@ async function postTransfer(
   }
   if (res.status === 401) {
     console.warn(
-      `[SenderDiscovery] 401 bad_signature on /v2/transfer (${body?.reason ?? "unknown"}) — client-side bug`,
+      `[SenderDiscovery] 401 bad_signature on /transfer (${body?.reason ?? "unknown"}) — client-side bug`,
     )
     return { kind: "bad_signature", reason: body?.reason }
   }
-  console.warn(`[SenderDiscovery] /v2/transfer failed ${res.status}: ${body?.error ?? res.statusText}`)
+  console.warn(`[SenderDiscovery] /transfer failed ${res.status}: ${body?.error ?? res.statusText}`)
   return { kind: "network_error", status: res.status, error: body?.error }
 }
 

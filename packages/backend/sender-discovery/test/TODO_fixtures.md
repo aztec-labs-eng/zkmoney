@@ -36,8 +36,8 @@ piecing together conversations.
 
 ### Step 1 — backend prep (my side, ~10 min; not yet landed)
 
-Add a `FIXTURE_CAPTURE=true` env branch to `src/routes/v2/register.ts` and
-`src/routes/v2/transfer.ts` that, after successful verification, writes a
+Add a `FIXTURE_CAPTURE=true` env branch to `src/routes/register.ts` and
+`src/routes/transfer.ts` that, after successful verification, writes a
 JSON blob to `test/fixtures/`:
 
 ```
@@ -54,7 +54,7 @@ test/fixtures/transfer.json = {
   recipientHash, encryptedSender,
   assertion,                         // base64 CBOR from the request
   clientDataHash_transfer,           // hex
-  attestedPublicKey,                 // hex (pulled from device_keys_v2 row)
+  attestedPublicKey,                 // hex (pulled from device_keys row)
   counter,                           // uint32 from parsed assertion
   capturedAt
 }
@@ -91,9 +91,9 @@ there.
 2. Build + install on device: `pnpm ios`.
 3. Let the app start — the `ensureRegistered` effect in
    `app/(tabs)/index.tsx` fires `registerDevice()` on mount, which POSTs to
-   `/v2/register`. Backend writes `register.json`.
+   `/register`. Backend writes `register.json`.
 4. Send any test transfer — `announceTransfer()` fires, POSTs to
-   `/v2/transfer`. Backend writes `transfer.json`.
+   `/transfer`. Backend writes `transfer.json`.
 
 Both fixtures come from the same device / same `appAttestKeyId`, so the
 `transfer.json` assertion can be verified against the `register.json`
@@ -150,7 +150,7 @@ tested cryptographic primitives (ECDSA verify, X.509 cert chain verify, CBOR
 decode) via `node:crypto` and `cbor-x` — both of which are heavily-used,
 standards-compliant implementations. The code paths under test are mostly
 glue that wire these primitives together, and the glue itself is exercised
-by the non-cert-chain failure tests already in the suite. So shipping v2
+by the non-cert-chain failure tests already in the suite. So shipping
 without this fixture coverage is defensible.
 
 Do this when:

@@ -1,5 +1,5 @@
 /**
- * v2 route integration tests.
+ * Route integration tests.
  *
  * Runs against a real Postgres (`pnpm db:up`) with `appAttestEnabled: false`
  * so the App Attest crypto-verification is stubbed. That lets us exercise
@@ -7,7 +7,7 @@
  * floor, idempotent register fast-path, transaction semantics, rate
  * limits, counter handling, poll response shape, revoke idempotency.
  *
- * Covers the four /v2/* endpoints plus cross-endpoint flows.
+ * Covers the four endpoints plus cross-endpoint flows.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest"
@@ -60,7 +60,7 @@ let app: Express
 const dbAvailable = await isDatabaseAvailable()
 
 if (!dbAvailable) {
-  console.warn("Skipping v2 route tests — Postgres not available on port 5434.")
+  console.warn("Skipping route tests — Postgres not available on port 5434.")
 }
 
 beforeAll(async () => {
@@ -85,14 +85,14 @@ beforeEach(async () => {
   await truncateAll()
 })
 
-// ── /v2/register ────────────────────────────────────────────────────────────
+// ── /register ────────────────────────────────────────────────────────────
 
-describe.skipIf(!dbAvailable)("/v2/register", () => {
+describe.skipIf(!dbAvailable)("/register", () => {
   const keyId = makeAppAttestKeyId("register-base")
 
   it("rejects requests without X-App-Version header", async () => {
     const res = await request(app)
-      .post("/v2/register")
+      .post("/register")
       .send({ appAttestKeyId: keyId, attestation: DUMMY_ATTESTATION })
     expect(res.status).toBe(400)
     expect(res.body).toEqual({ error: "version_header_missing" })
@@ -100,7 +100,7 @@ describe.skipIf(!dbAvailable)("/v2/register", () => {
 
   it("rejects requests with malformed X-App-Version header", async () => {
     const res = await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", "v1.2.3")
       .send({ appAttestKeyId: keyId, attestation: DUMMY_ATTESTATION })
     expect(res.status).toBe(400)
@@ -109,7 +109,7 @@ describe.skipIf(!dbAvailable)("/v2/register", () => {
 
   it("rejects appAttestKeyId that isn't 44 base64 chars", async () => {
     const res = await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: "A".repeat(40), attestation: DUMMY_ATTESTATION })
     expect(res.status).toBe(400)
@@ -118,7 +118,7 @@ describe.skipIf(!dbAvailable)("/v2/register", () => {
 
   it("rejects missing attestation", async () => {
     const res = await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId })
     expect(res.status).toBe(400)
@@ -126,7 +126,7 @@ describe.skipIf(!dbAvailable)("/v2/register", () => {
 
   it("returns 201 on successful first-time enrollment", async () => {
     const res = await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, attestation: DUMMY_ATTESTATION })
     expect(res.status).toBe(201)
@@ -137,14 +137,14 @@ describe.skipIf(!dbAvailable)("/v2/register", () => {
 
   it("is idempotent on byte-for-byte retry (200 with same expiresAt)", async () => {
     const first = await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, attestation: DUMMY_ATTESTATION })
     expect(first.status).toBe(201)
     const expiresAt = first.body.expiresAt
 
     const second = await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, attestation: DUMMY_ATTESTATION })
     expect(second.status).toBe(200)
@@ -153,14 +153,14 @@ describe.skipIf(!dbAvailable)("/v2/register", () => {
 
   it("rejects re-register with a different attestation under the same keyId (409)", async () => {
     await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, attestation: DUMMY_ATTESTATION })
       .expect(201)
 
     const differentBlob = Buffer.from("different-bytes").toString("base64")
     const res = await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, attestation: differentBlob })
     expect(res.status).toBe(409)
@@ -175,7 +175,7 @@ describe.skipIf(!dbAvailable)("/v2/register", () => {
       minAppVersion: "99.0.0", // high floor
     })
     const res = await request(strictApp.app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, attestation: DUMMY_ATTESTATION })
     expect(res.status).toBe(426)
@@ -190,11 +190,11 @@ describe.skipIf(!dbAvailable)("/v2/register", () => {
     const key = makeAppAttestKeyId("concurrent")
     const [first, second] = await Promise.all([
       request(app)
-        .post("/v2/register")
+        .post("/register")
         .set("X-App-Version", APP_VERSION)
         .send({ appAttestKeyId: key, attestation: DUMMY_ATTESTATION }),
       request(app)
-        .post("/v2/register")
+        .post("/register")
         .set("X-App-Version", APP_VERSION)
         .send({ appAttestKeyId: key, attestation: DUMMY_ATTESTATION }),
     ])
@@ -205,21 +205,21 @@ describe.skipIf(!dbAvailable)("/v2/register", () => {
   })
 })
 
-// ── /v2/transfer ────────────────────────────────────────────────────────────
+// ── /transfer ────────────────────────────────────────────────────────────
 
-describe.skipIf(!dbAvailable)("/v2/transfer", () => {
+describe.skipIf(!dbAvailable)("/transfer", () => {
   const keyId = makeAppAttestKeyId("transfer-base")
 
   async function enroll(kid: string = keyId): Promise<void> {
     await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: kid, attestation: DUMMY_ATTESTATION })
       .expect(201)
   }
 
   it("rejects requests without X-App-Version header", async () => {
-    const res = await request(app).post("/v2/transfer").send({
+    const res = await request(app).post("/transfer").send({
       appAttestKeyId: keyId,
       recipientHash: ALICE,
       encryptedSender: DUMMY_ENCRYPTED_SENDER,
@@ -231,7 +231,7 @@ describe.skipIf(!dbAvailable)("/v2/transfer", () => {
 
   it("returns 403 device_not_found when the device isn't enrolled", async () => {
     const res = await request(app)
-      .post("/v2/transfer")
+      .post("/transfer")
       .set("X-App-Version", APP_VERSION)
       .send({
         appAttestKeyId: makeAppAttestKeyId("unknown"),
@@ -246,7 +246,7 @@ describe.skipIf(!dbAvailable)("/v2/transfer", () => {
   it("rejects uppercase recipientHash via Zod validation", async () => {
     await enroll()
     const res = await request(app)
-      .post("/v2/transfer")
+      .post("/transfer")
       .set("X-App-Version", APP_VERSION)
       .send({
         appAttestKeyId: keyId,
@@ -260,7 +260,7 @@ describe.skipIf(!dbAvailable)("/v2/transfer", () => {
   it("returns 201 on a valid announcement", async () => {
     await enroll()
     const res = await request(app)
-      .post("/v2/transfer")
+      .post("/transfer")
       .set("X-App-Version", APP_VERSION)
       .send({
         appAttestKeyId: keyId,
@@ -275,7 +275,7 @@ describe.skipIf(!dbAvailable)("/v2/transfer", () => {
   it("advances counter_floor so immediate second call trips the 30s rate limit", async () => {
     await enroll()
     await request(app)
-      .post("/v2/transfer")
+      .post("/transfer")
       .set("X-App-Version", APP_VERSION)
       .send({
         appAttestKeyId: keyId,
@@ -286,7 +286,7 @@ describe.skipIf(!dbAvailable)("/v2/transfer", () => {
       .expect(201)
 
     const second = await request(app)
-      .post("/v2/transfer")
+      .post("/transfer")
       .set("X-App-Version", APP_VERSION)
       .send({
         appAttestKeyId: keyId,
@@ -307,7 +307,7 @@ describe.skipIf(!dbAvailable)("/v2/transfer", () => {
       minAppVersion: "99.0.0",
     })
     const res = await request(strict.app)
-      .post("/v2/transfer")
+      .post("/transfer")
       .set("X-App-Version", APP_VERSION)
       .send({
         appAttestKeyId: keyId,
@@ -320,29 +320,29 @@ describe.skipIf(!dbAvailable)("/v2/transfer", () => {
   })
 })
 
-// ── GET /v2/transfers/:recipientHash ────────────────────────────────────────
+// ── GET /transfers/:recipientHash ────────────────────────────────────────
 
-describe.skipIf(!dbAvailable)("GET /v2/transfers/:recipientHash", () => {
+describe.skipIf(!dbAvailable)("GET /transfers/:recipientHash", () => {
   it("returns empty transfers with nextCursor=null when no rows", async () => {
-    const res = await request(app).get(`/v2/transfers/${ALICE}`)
+    const res = await request(app).get(`/transfers/${ALICE}`)
     expect(res.status).toBe(200)
     expect(res.body).toEqual({ transfers: [], nextCursor: null })
   })
 
   it("rejects uppercase recipientHash in the URL path", async () => {
-    const res = await request(app).get(`/v2/transfers/${ALICE.toUpperCase()}`)
+    const res = await request(app).get(`/transfers/${ALICE.toUpperCase()}`)
     expect(res.status).toBe(400)
   })
 
   it("returns announced rows without senderHash", async () => {
     const keyId = makeAppAttestKeyId("poll-base")
     await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, attestation: DUMMY_ATTESTATION })
       .expect(201)
     await request(app)
-      .post("/v2/transfer")
+      .post("/transfer")
       .set("X-App-Version", APP_VERSION)
       .send({
         appAttestKeyId: keyId,
@@ -352,7 +352,7 @@ describe.skipIf(!dbAvailable)("GET /v2/transfers/:recipientHash", () => {
       })
       .expect(201)
 
-    const res = await request(app).get(`/v2/transfers/${ALICE}`)
+    const res = await request(app).get(`/transfers/${ALICE}`)
     expect(res.status).toBe(200)
     expect(res.body.transfers).toHaveLength(1)
     const row = res.body.transfers[0]
@@ -367,12 +367,12 @@ describe.skipIf(!dbAvailable)("GET /v2/transfers/:recipientHash", () => {
   it("filters out transfers addressed to a different recipientHash", async () => {
     const keyId = makeAppAttestKeyId("poll-filter")
     await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, attestation: DUMMY_ATTESTATION })
       .expect(201)
     await request(app)
-      .post("/v2/transfer")
+      .post("/transfer")
       .set("X-App-Version", APP_VERSION)
       .send({
         appAttestKeyId: keyId,
@@ -382,7 +382,7 @@ describe.skipIf(!dbAvailable)("GET /v2/transfers/:recipientHash", () => {
       })
       .expect(201)
 
-    const res = await request(app).get(`/v2/transfers/${BOB}`)
+    const res = await request(app).get(`/transfers/${BOB}`)
     expect(res.status).toBe(200)
     expect(res.body.transfers).toEqual([])
   })
@@ -391,12 +391,12 @@ describe.skipIf(!dbAvailable)("GET /v2/transfers/:recipientHash", () => {
     const kidA = makeAppAttestKeyId("cursor-a")
     const kidB = makeAppAttestKeyId("cursor-b")
     await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: kidA, attestation: DUMMY_ATTESTATION })
       .expect(201)
     await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: kidB, attestation: DUMMY_ATTESTATION })
       .expect(201)
@@ -404,7 +404,7 @@ describe.skipIf(!dbAvailable)("GET /v2/transfers/:recipientHash", () => {
     // Two announcements to ALICE from two distinct devices (single device
     // would trip the 30s per-key limit).
     await request(app)
-      .post("/v2/transfer")
+      .post("/transfer")
       .set("X-App-Version", APP_VERSION)
       .send({
         appAttestKeyId: kidA,
@@ -414,7 +414,7 @@ describe.skipIf(!dbAvailable)("GET /v2/transfers/:recipientHash", () => {
       })
       .expect(201)
     await request(app)
-      .post("/v2/transfer")
+      .post("/transfer")
       .set("X-App-Version", APP_VERSION)
       .send({
         appAttestKeyId: kidB,
@@ -425,13 +425,13 @@ describe.skipIf(!dbAvailable)("GET /v2/transfers/:recipientHash", () => {
       .expect(201)
 
     // Page 1: both rows.
-    const page1 = await request(app).get(`/v2/transfers/${ALICE}`).expect(200)
+    const page1 = await request(app).get(`/transfers/${ALICE}`).expect(200)
     expect(page1.body.transfers).toHaveLength(2)
     const firstId = page1.body.transfers[0].id
 
     // Page 2: only rows with id > firstId.
     const page2 = await request(app)
-      .get(`/v2/transfers/${ALICE}`)
+      .get(`/transfers/${ALICE}`)
       .query({ cursor: firstId })
     expect(page2.status).toBe(200)
     expect(page2.body.transfers).toHaveLength(1)
@@ -439,19 +439,19 @@ describe.skipIf(!dbAvailable)("GET /v2/transfers/:recipientHash", () => {
   })
 
   it("rejects negative cursor", async () => {
-    const res = await request(app).get(`/v2/transfers/${ALICE}`).query({ cursor: "-1" })
+    const res = await request(app).get(`/transfers/${ALICE}`).query({ cursor: "-1" })
     expect(res.status).toBe(400)
   })
 })
 
-// ── /v2/device/revoke ───────────────────────────────────────────────────────
+// ── /device/revoke ───────────────────────────────────────────────────────
 
-describe.skipIf(!dbAvailable)("/v2/device/revoke", () => {
+describe.skipIf(!dbAvailable)("/device/revoke", () => {
   const keyId = makeAppAttestKeyId("revoke-base")
 
   async function enroll(): Promise<void> {
     await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, attestation: DUMMY_ATTESTATION })
       .expect(201)
@@ -459,7 +459,7 @@ describe.skipIf(!dbAvailable)("/v2/device/revoke", () => {
 
   it("rejects requests without X-App-Version header", async () => {
     const res = await request(app)
-      .post("/v2/device/revoke")
+      .post("/device/revoke")
       .send({ appAttestKeyId: keyId, assertion: DUMMY_ASSERTION })
     expect(res.status).toBe(400)
     expect(res.body).toEqual({ error: "version_header_missing" })
@@ -467,7 +467,7 @@ describe.skipIf(!dbAvailable)("/v2/device/revoke", () => {
 
   it("returns 403 device_not_found when device never enrolled", async () => {
     const res = await request(app)
-      .post("/v2/device/revoke")
+      .post("/device/revoke")
       .set("X-App-Version", APP_VERSION)
       .send({
         appAttestKeyId: makeAppAttestKeyId("never-enrolled"),
@@ -480,7 +480,7 @@ describe.skipIf(!dbAvailable)("/v2/device/revoke", () => {
   it("returns 200 on successful revoke", async () => {
     await enroll()
     const res = await request(app)
-      .post("/v2/device/revoke")
+      .post("/device/revoke")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, assertion: DUMMY_ASSERTION })
     expect(res.status).toBe(200)
@@ -490,14 +490,14 @@ describe.skipIf(!dbAvailable)("/v2/device/revoke", () => {
   it("does NOT reject on already-revoked device — permissive idempotency", async () => {
     await enroll()
     await request(app)
-      .post("/v2/device/revoke")
+      .post("/device/revoke")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, assertion: DUMMY_ASSERTION })
       .expect(200)
 
     // A fresh-assertion re-revoke (stub bumps counter each call) returns 200.
     const second = await request(app)
-      .post("/v2/device/revoke")
+      .post("/device/revoke")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, assertion: DUMMY_ASSERTION })
     expect(second.status).toBe(200)
@@ -506,13 +506,13 @@ describe.skipIf(!dbAvailable)("/v2/device/revoke", () => {
   it("causes subsequent transfers to return 403 revoked", async () => {
     await enroll()
     await request(app)
-      .post("/v2/device/revoke")
+      .post("/device/revoke")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, assertion: DUMMY_ASSERTION })
       .expect(200)
 
     const res = await request(app)
-      .post("/v2/transfer")
+      .post("/transfer")
       .set("X-App-Version", APP_VERSION)
       .send({
         appAttestKeyId: keyId,
@@ -527,13 +527,13 @@ describe.skipIf(!dbAvailable)("/v2/device/revoke", () => {
   it("returns 409 revoked on re-register attempt of revoked key", async () => {
     await enroll()
     await request(app)
-      .post("/v2/device/revoke")
+      .post("/device/revoke")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, assertion: DUMMY_ASSERTION })
       .expect(200)
 
     const res = await request(app)
-      .post("/v2/register")
+      .post("/register")
       .set("X-App-Version", APP_VERSION)
       .send({ appAttestKeyId: keyId, attestation: DUMMY_ATTESTATION })
     expect(res.status).toBe(409)

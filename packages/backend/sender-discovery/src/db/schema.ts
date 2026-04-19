@@ -11,29 +11,6 @@ import {
   foreignKey,
 } from "drizzle-orm/pg-core"
 
-// ── v1 (kept live during rollout per PRIVACY_REFACTOR_PLAN_V2.md §10) ───────
-
-export const transferEvents = pgTable(
-  "transfer_events",
-  {
-    id: serial("id").primaryKey(),
-    network: varchar("network", { length: 10 }).notNull(),
-    senderHash: varchar("sender_hash", { length: 64 }).notNull(),
-    recipientHash: varchar("recipient_hash", { length: 64 }).notNull(),
-    encryptedSender: text("encrypted_sender").notNull(),
-    createdAt: timestamp("created_at").defaultNow().notNull(),
-  },
-  (table) => [
-    index("idx_transfer_events_recipient_id").on(table.network, table.recipientHash, table.id),
-    uniqueIndex("idx_transfer_events_sender_recipient").on(table.network, table.senderHash, table.recipientHash),
-  ],
-)
-
-export type TransferEvent = typeof transferEvents.$inferSelect
-export type NewTransferEvent = typeof transferEvents.$inferInsert
-
-// ── v2 (PRIVACY_REFACTOR_PLAN_V2.md §5) ─────────────────────────────────────
-
 // Postgres BYTEA columns. Drizzle has no first-class bytea primitive; use
 // customType to emit BYTEA and round-trip Buffer values.
 const bytea = customType<{ data: Buffer; notNull: true }>({
@@ -42,8 +19,8 @@ const bytea = customType<{ data: Buffer; notNull: true }>({
   },
 })
 
-export const deviceKeysV2 = pgTable(
-  "device_keys_v2",
+export const deviceKeys = pgTable(
+  "device_keys",
   {
     id: serial("id").primaryKey(),
     network: varchar("network", { length: 10 }).notNull(),
@@ -57,15 +34,15 @@ export const deviceKeysV2 = pgTable(
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
   },
   (table) => [
-    uniqueIndex("device_keys_v2_network_app_attest_key_id_key").on(
+    uniqueIndex("device_keys_network_app_attest_key_id_key").on(
       table.network,
       table.appAttestKeyId,
     ),
   ],
 )
 
-export const transferEventsV2 = pgTable(
-  "transfer_events_v2",
+export const transferEvents = pgTable(
+  "transfer_events",
   {
     id: serial("id").primaryKey(),
     network: varchar("network", { length: 10 }).notNull(),
@@ -77,30 +54,30 @@ export const transferEventsV2 = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
-    uniqueIndex("transfer_events_v2_network_key_counter_key").on(
+    uniqueIndex("transfer_events_network_key_counter_key").on(
       table.network,
       table.appAttestKeyId,
       table.counter,
     ),
-    index("idx_transfer_events_v2_recipient").on(
+    index("idx_transfer_events_recipient").on(
       table.network,
       table.recipientHash,
       table.id,
     ),
-    index("idx_transfer_events_v2_ratelimit").on(
+    index("idx_transfer_events_ratelimit").on(
       table.network,
       table.appAttestKeyId,
       table.createdAt,
     ),
     foreignKey({
       columns: [table.network, table.appAttestKeyId],
-      foreignColumns: [deviceKeysV2.network, deviceKeysV2.appAttestKeyId],
-      name: "transfer_events_v2_device_keys_v2_fk",
+      foreignColumns: [deviceKeys.network, deviceKeys.appAttestKeyId],
+      name: "transfer_events_device_keys_fk",
     }),
   ],
 )
 
-export type DeviceKeyV2 = typeof deviceKeysV2.$inferSelect
-export type NewDeviceKeyV2 = typeof deviceKeysV2.$inferInsert
-export type TransferEventV2 = typeof transferEventsV2.$inferSelect
-export type NewTransferEventV2 = typeof transferEventsV2.$inferInsert
+export type DeviceKey = typeof deviceKeys.$inferSelect
+export type NewDeviceKey = typeof deviceKeys.$inferInsert
+export type TransferEvent = typeof transferEvents.$inferSelect
+export type NewTransferEvent = typeof transferEvents.$inferInsert

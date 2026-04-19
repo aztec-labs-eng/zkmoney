@@ -81,7 +81,7 @@ async function waitForPostgres(maxWaitMs = 30_000): Promise<void> {
 async function applyMigrations(): Promise<void> {
   const __dirname = dirname(fileURLToPath(import.meta.url))
   const migrationsDir = resolve(__dirname, "../src/db/migrations")
-  const migrations = ["001_create.sql", "002_privacy.sql", "003_app_attest_only.sql"]
+  const migrations = ["001_schema.sql"]
 
   const pool = new pg.Pool({ connectionString: DATABASE_URL })
   try {

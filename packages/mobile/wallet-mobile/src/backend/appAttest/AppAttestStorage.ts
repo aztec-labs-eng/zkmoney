@@ -18,7 +18,7 @@ const KEY_TX_INDEXES = "@obsidion/sponsor-zk/tx-indexes"
 const KEY_TAG_KEY_ID = "@obsidion/app-attest/tag-key-id"
 const LEGACY_TAG_KEY = "app_attest_key_id"
 
-// Sender-discovery v2 (PRIVACY_REFACTOR_PLAN_V2.md §9.1). Two slots:
+// Sender-discovery (PRIVACY_REFACTOR_PLAN.md §9.1). Two slots:
 //   - active : the confirmed enrollment (generateAssertion uses this)
 //   - pending: bytes attested but not yet confirmed by the server (for lost-
 //              response retries and in-flight rotation)
@@ -200,7 +200,7 @@ export class AppAttestStorage {
   }
 
   // ============================================================================
-  // Sender-discovery v2 enrollment (§9.1 — two-slot active/pending model)
+  // Sender-discovery enrollment (§9.1 — two-slot active/pending model)
   // ============================================================================
 
   async getSenderDiscoveryActive(): Promise<ActiveSenderDiscoveryEnrollment | null> {

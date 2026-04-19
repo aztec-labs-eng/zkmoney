@@ -1,13 +1,13 @@
 /**
- * SenderDiscoveryService — Receiver-side polling for sender discovery (v2).
+ * SenderDiscoveryService — Receiver-side polling for sender discovery.
  *
- * Polls the sender-discovery backend at `/v2/transfers/:recipientHash`,
+ * Polls the sender-discovery backend at `/transfers/:recipientHash`,
  * decrypts each encryptedSender using the recipient's tagging secret key
  * (Grumpkin ECDH), and registers the resulting address with the local PXE
  * so future notes from that sender are discoverable.
  *
  * **Posture: hint service, not authentication service.** Per
- * PRIVACY_REFACTOR_PLAN_V2.md §11.1, sender-discovery announcements are
+ * PRIVACY_REFACTOR_PLAN.md §11.1, sender-discovery announcements are
  * untrusted hints — the server (or anyone who can write to it) can
  * fabricate rows, so the receiver does NOT check `hash(decrypted) ===
  * senderHash` (there is no server-supplied senderHash anymore). PXE's
@@ -69,8 +69,8 @@ export class SenderDiscoveryService {
   async pollOnce(): Promise<string[]> {
     const recipientHash = computeSenderHash(this.myAddress)
     const url = this.cursor !== null
-      ? `${this.serviceUrl}/v2/transfers/${recipientHash}?cursor=${this.cursor}`
-      : `${this.serviceUrl}/v2/transfers/${recipientHash}`
+      ? `${this.serviceUrl}/transfers/${recipientHash}?cursor=${this.cursor}`
+      : `${this.serviceUrl}/transfers/${recipientHash}`
 
     let data: PollResponse
     try {

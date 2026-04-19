@@ -1,6 +1,6 @@
 /**
  * Reference implementation that emits canonical clientDataHash test vectors
- * for Appendix C.1 / C.2 / C.3 of PRIVACY_REFACTOR_PLAN_V2.md.
+ * for Appendix C.1 / C.2 / C.3 of PRIVACY_REFACTOR_PLAN.md.
  *
  * Usage: `pnpm tsx test/generateClientDataHashVectors.ts`
  *
@@ -60,7 +60,7 @@ function buildRegisterVector(network: "sandbox" | "testnet" | "mainnet"): Vector
     appAttestKeyId: APP_ATTEST_KEY_ID,
   })
   const preimage = Buffer.concat([
-    Buffer.from("OBSIDION_SENDER_DISCOVERY_V2:REGISTER:", "utf-8"),
+    Buffer.from("OBSIDION_SENDER_DISCOVERY_V1:REGISTER:", "utf-8"),
     Buffer.from(network, "utf-8"),
     Buffer.from(":", "utf-8"),
     Buffer.from(APP_VERSION, "utf-8"),
@@ -93,7 +93,7 @@ function buildTransferVector(network: "sandbox" | "testnet" | "mainnet"): Vector
     .update(Buffer.from(ENCRYPTED_SENDER, "utf-8"))
     .digest()
   const preimage = Buffer.concat([
-    Buffer.from("OBSIDION_SENDER_DISCOVERY_V2:TRANSFER:", "utf-8"),
+    Buffer.from("OBSIDION_SENDER_DISCOVERY_V1:TRANSFER:", "utf-8"),
     Buffer.from(network, "utf-8"),
     Buffer.from(":", "utf-8"),
     Buffer.from(APP_VERSION, "utf-8"),
@@ -125,7 +125,7 @@ function buildRevokeVector(network: "sandbox" | "testnet" | "mainnet"): Vector {
     appAttestKeyId: APP_ATTEST_KEY_ID,
   })
   const preimage = Buffer.concat([
-    Buffer.from("OBSIDION_SENDER_DISCOVERY_V2:REVOKE:", "utf-8"),
+    Buffer.from("OBSIDION_SENDER_DISCOVERY_V1:REVOKE:", "utf-8"),
     Buffer.from(network, "utf-8"),
     Buffer.from(":", "utf-8"),
     Buffer.from(APP_VERSION, "utf-8"),

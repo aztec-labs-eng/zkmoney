@@ -30,19 +30,19 @@ the rest idempotently.
 │ 1. DCAppAttest    │                            │                      │
 │    .generateKey() │                            │                      │
 │ 2. attestKey(...) │                            │                      │
-│ 3. POST /v2/      │                            │                      │
-│    register   ────┼──── HTTPS + App Attest ─── │ verify attestation   │
-│                   │                            │ → device_keys_v2 row │
+│ 3. POST /register │                            │                      │
+│            ───────┼──── HTTPS + App Attest ─── │ verify attestation   │
+│                   │                            │ → device_keys row    │
 │                   │                            │                      │
 │ 4. send L2 tx     │                            │                      │
 │ 5. generateAsser- │                            │                      │
 │    tion + POST ─  │                            │                      │
-│    /v2/transfer ──┼──── HTTPS + assertion ──── │ verify assertion     │
-│                   │                            │ → transfer_events_v2 │
+│    /transfer ─────┼──── HTTPS + assertion ──── │ verify assertion     │
+│                   │                            │ → transfer_events    │
 └───────────────────┘                            │                      │
                                                  │                      │
 ┌───────────────────┐                            │                      │
-│ Cross-platform    │   GET /v2/transfers/       │                      │
+│ Cross-platform    │   GET /transfers/          │                      │
 │ receiver (SDK)    │  :recipientHash?cursor=… ──│ returns encrypted    │
 │                   │                            │ blobs, no sender ID  │
 │ decrypt + PXE     │                            │                      │
@@ -58,7 +58,11 @@ decimal integers, no leading zeros, no prerelease suffixes). The version string 
 bound into every signed preimage; a tampered header fails the signature check with `401`, not the
 floor check.
 
-### `POST /v2/register`
+The `_V1` suffix in every domain separator (`OBSIDION_SENDER_DISCOVERY_V1:…`) is a **preimage
+layout version**, distinct from `X-App-Version`. Future preimage-format changes can bump to
+`_V2` without colliding with existing assertions.
+
+### `POST /register`
 
 Enroll a device via App Attest. Also idempotent for lost-response recovery: a byte-for-byte
 identical resubmission of the original attestation returns `200` with the existing `expiresAt`.
@@ -81,7 +85,7 @@ identical resubmission of the original attestation returns `200` with the existi
    - Revoked → `409 revoked`.
    - Submitted attestation matches the stored blob byte-for-byte → `200 { ok: true, expiresAt }`.
    - Otherwise → `409 key_already_enrolled`.
-4. Compute `clientDataHash_register = SHA256("OBSIDION_SENDER_DISCOVERY_V2:REGISTER:" ‖ network ‖
+4. Compute `clientDataHash_register = SHA256("OBSIDION_SENDER_DISCOVERY_V1:REGISTER:" ‖ network ‖
    ":" ‖ appVersion ‖ ":" ‖ appAttestKeyId)`.
 5. Run full App Attest attestation verification: CBOR decode, rpIdHash, signCount == 0, aaguid
    matches `AAGUID_PROD` or `AAGUID_DEV` (must match deployment's accepted environment),
@@ -89,11 +93,11 @@ identical resubmission of the original attestation returns `200` with the existi
    nonce extension equals `SHA256(authData ‖ clientDataHash_register)`, `credentialPublicKey`
    from `authData` matches the leaf cert's `subjectPublicKey`. Failure → `401 bad_signature`.
 6. Version floor check. Below `MIN_APP_VERSION` → `426 upgrade_required`.
-7. Insert `device_keys_v2` row with ON CONFLICT DO NOTHING (concurrent-request race falls
-   through to the step-3 byte-match path using the winner's stored row). Return `201 { ok: true,
+7. Insert `device_keys` row with ON CONFLICT DO NOTHING (concurrent-request race falls through
+   to the step-3 byte-match path using the winner's stored row). Return `201 { ok: true,
    expiresAt }` (30 days from now).
 
-### `POST /v2/transfer`
+### `POST /transfer`
 
 Announce a transfer. Runs inside one Postgres transaction with a per-key row lock (`SELECT ...
 FOR UPDATE`) so the three-tier rate-limit check below is strictly serialized.
@@ -118,7 +122,7 @@ FOR UPDATE`) so the three-tier rate-limit check below is strictly serialized.
 
    Steps 4–11 run inside a single Postgres transaction:
 
-4. `SELECT ... FOR UPDATE` on `device_keys_v2` by `(network, appAttestKeyId)`. Missing → `403
+4. `SELECT ... FOR UPDATE` on `device_keys` by `(network, appAttestKeyId)`. Missing → `403
    device_not_found`.
 5. Liveness: revoked → `403 revoked`; expired → `403 re_attest_required`.
 6. Pure App Attest assertion verification (see `src/appAttest/verifyAssertion.ts`). Failure →
@@ -129,11 +133,11 @@ FOR UPDATE`) so the three-tier rate-limit check below is strictly serialized.
    - 1 per 30 s → `429 rate_limit_30s`
    - 10 per hour → `429 rate_limit_hourly`
    - 50 per day → `429 rate_limit_daily`
-10. Insert row into `transfer_events_v2`.
+10. Insert row into `transfer_events`.
 11. Update `counter_floor = signCount`.
 12. Commit → `201 { ok: true }`.
 
-### `GET /v2/transfers/:recipientHash`
+### `GET /transfers/:recipientHash`
 
 Unauthenticated receiver polling. Cursor-paginated.
 
@@ -158,7 +162,7 @@ The receiver decrypts `encryptedSender` locally with their Grumpkin tagging secr
 `pxe.registerSender(decryptedAddress)`. No `senderHash` in the response — the hint-service model
 does not provide server-side authentication of the claimed sender (see Threat model).
 
-### `POST /v2/device/revoke`
+### `POST /device/revoke`
 
 Self-revoke. The device signs a REVOKE-specific `clientDataHash` with its own attested key;
 there is no account-level revocation from another device. Semantically idempotent server-side
@@ -179,7 +183,7 @@ does **NOT** emit `403 revoked` or `403 re_attest_required`; the only `403` it r
 }
 ```
 
-`clientDataHash_revoke = SHA256("OBSIDION_SENDER_DISCOVERY_V2:REVOKE:" ‖ network ‖ ":" ‖
+`clientDataHash_revoke = SHA256("OBSIDION_SENDER_DISCOVERY_V1:REVOKE:" ‖ network ‖ ":" ‖
 appVersion ‖ ":" ‖ appAttestKeyId)`.
 
 **Flow:**
@@ -203,13 +207,13 @@ appVersion ‖ ":" ‖ appAttestKeyId)`.
 
 ## Error precedence
 
-This ordering applies to `/v2/register` and `/v2/transfer` when multiple gates would trigger on
-a single request. `/v2/device/revoke` deliberately deviates — see below.
+This ordering applies to `/register` and `/transfer` when multiple gates would trigger on a
+single request. `/device/revoke` deliberately deviates — see below.
 
 1. `400 Validation failed` — Zod middleware, before the handler runs. Malformed body, wrong
    field types, non-canonical `appAttestKeyId` or `recipientHash`, invalid base64.
 2. `400 version_header_missing` — `X-App-Version` absent or malformed.
-3. `403 device_not_found` — no row in `device_keys_v2` (register only reaches this via the
+3. `403 device_not_found` — no row in `device_keys` (register only reaches this via the
    idempotent-path lookup; transfer reaches it when the caller isn't enrolled).
 4. `403 revoked` — device row has `revoked_at`. Applies to transfer; register emits the same
    error with code `revoked` at step 3 of its flow instead.
@@ -222,7 +226,7 @@ a single request. `/v2/device/revoke` deliberately deviates — see below.
 8. `401 replay` — `signCount <= counter_floor`.
 9. `429 rate_limit_*` — sliding-window cap hit (transfer only).
 
-**`/v2/device/revoke` carve-outs:** the revoke endpoint is designed to be permissive so users
+**`/device/revoke` carve-outs:** the revoke endpoint is designed to be permissive so users
 can cleanly revoke a device that is already expired or already revoked. Specifically, revoke
 does **NOT** return `403 revoked` or `403 re_attest_required` at all. A re-revoke with a fresh
 assertion returns `200`. A literal request replay (same assertion bytes) returns `401 replay`
@@ -232,9 +236,9 @@ the usual order.
 
 ## Database schema
 
-Two tables under the v2 model (see `src/db/migrations/003_app_attest_only.sql`).
+Two tables (see `src/db/migrations/001_schema.sql`).
 
-### `device_keys_v2`
+### `device_keys`
 
 | column               | type         | notes                                                      |
 | -------------------- | ------------ | ---------------------------------------------------------- |
@@ -250,15 +254,15 @@ Two tables under the v2 model (see `src/db/migrations/003_app_attest_only.sql`).
 | revoked_at           | timestamptz  | null unless revoked                                        |
 
 Constraints: `UNIQUE (network, app_attest_key_id)`. Partial index
-`idx_device_keys_v2_expiry` on `expires_at WHERE revoked_at IS NULL`.
+`idx_device_keys_expiry` on `expires_at WHERE revoked_at IS NULL`.
 
-### `transfer_events_v2`
+### `transfer_events`
 
 | column              | type        | notes                                                  |
 | ------------------- | ----------- | ------------------------------------------------------ |
 | id                  | serial PK   |                                                        |
 | network             | varchar(10) |                                                        |
-| app_attest_key_id   | text        | FK → `device_keys_v2 (network, app_attest_key_id)`     |
+| app_attest_key_id   | text        | FK → `device_keys (network, app_attest_key_id)`        |
 | recipient_hash      | varchar(64) | domain-separated SHA-256, lowercase hex                |
 | encrypted_sender    | text        | base64 Grumpkin-ECDH ciphertext                        |
 | assertion           | text        | base64 CBOR assertion. Retained for retrofit (§11.1)   |
@@ -271,11 +275,6 @@ rate-limit query.
 
 Rows older than 30 days are GC'd by a server-side `setInterval` in `app.ts`.
 
-### v1 tables
-
-`transfer_events` and `device_keys` remain during rollout and are served by the legacy `/register`
-and `/transfer` handlers. A follow-up migration will drop them after v1 traffic stops.
-
 ## Authentication model
 
 | Layer | When | Proves |
@@ -283,17 +282,17 @@ and `/transfer` handlers. A follow-up migration will drop them after v1 traffic 
 | App Attest attestation | Registration (once per install, once per 30-day rotation) | Key was generated inside iOS Secure Enclave on a genuine device running our App-Store-signed binary. |
 | App Attest assertion | Every authenticated request | Request came from the same device holding the attested key; monotonic counter prevents replay. |
 | Version binding in `clientDataHash` | Every authenticated request | Header-tampering attacker cannot bypass `MIN_APP_VERSION` floor (version is cryptographically included in every signed preimage). |
-| Per-IP rate limit (express-rate-limit) | Register + transfer + poll only (see table below). Not applied to `/v2/device/revoke` — revocation is expected to be rare enough that the per-IP middleware on the other routes is sufficient outer defense. | Outer defense against flooding, pre-auth. |
+| Per-IP rate limit (express-rate-limit) | Register + transfer + poll only (see table below). Not applied to `/device/revoke` — revocation is expected to be rare enough that the per-IP middleware on the other routes is sufficient outer defense. | Outer defense against flooding, pre-auth. |
 | Per-key rate limit | Transfer only, inside the transaction. | 1/30s, 10/hr, 50/day per `appAttestKeyId`, strictly serialized via `SELECT FOR UPDATE`. |
 
-**Concrete per-IP caps** (from the route handlers in `src/routes/v2/`):
+**Concrete per-IP caps** (from the route handlers in `src/routes/`):
 
 | Endpoint | Window | Max |
 | -------- | ------ | --- |
-| `POST /v2/register` | 15 min | 10 |
-| `POST /v2/transfer` | 15 min | 50 |
-| `GET /v2/transfers/:recipientHash` | 1 min | 30 |
-| `POST /v2/device/revoke` | — | no per-IP limit |
+| `POST /register` | 15 min | 10 |
+| `POST /transfer` | 15 min | 50 |
+| `GET /transfers/:recipientHash` | 1 min | 30 |
+| `POST /device/revoke` | — | no per-IP limit |
 
 **App Attest authenticates request origin, not sender identity.** The client code is trusted to
 encrypt the correct (own) sender address into `encryptedSender` — the server has no way to
@@ -307,14 +306,14 @@ unmodified binaries from that specific bug by design, not by math.
 - Raw sender addresses (never sent to server, never stored).
 - Sender identity as any form of server-side identifier. The server sees `appAttestKeyId` which
   is an opaque per-install token with no binding to any account or address.
-- Cross-service correlation via sender — previous `senderHash` attack surface is fully removed.
+- Cross-service correlation via sender.
 
 **Leaked / accepted residual risks:**
 
 - `recipientHash` is brute-forceable by anyone with a candidate address list. `GET
-  /v2/transfers/:recipientHash` is unauthenticated, so this is a public enumeration, not just
-  an operator leak. Fix lives in `ens-gateway` (separate privacy plan).
-- Monotonic `counter` in `transfer_events_v2` reveals per-device announcement volume over time.
+  /transfers/:recipientHash` is unauthenticated, so this is a public enumeration, not just an
+  operator leak. Fix lives in `ens-gateway` (separate privacy plan).
+- Monotonic `counter` in `transfer_events` reveals per-device announcement volume over time.
 - `(appAttestKeyId → recipient_hash)` edges reveal which recipients a given install has
   announced to.
 - Announcement timing and volume.
@@ -322,7 +321,7 @@ unmodified binaries from that specific bug by design, not by math.
   PXE on-chain sync is the integrity oracle — fake rows produce no notes and self-cancel.
 - Key-churn evasion of the per-key rate limit: an attacker minting fresh App Attest keys gets
   fresh quota each time. Apple's receipt / fraud-assessment API could detect key farming but
-  is not implemented in v1.
+  is not wired up.
 
 ## App Attest integration (backend)
 
@@ -349,16 +348,18 @@ Vectors.ts` regenerates them from the reference Node implementation.
 
 ```shell
 pnpm db:up             # Start local Postgres on port 5434
-pnpm db:migrate        # Apply all three migrations
+pnpm db:migrate        # Apply the schema migration
 pnpm start             # Run service on localhost:5050
-pnpm test              # Run Vitest (23 tests, DB required)
+pnpm test              # Run Vitest (DB required, brought up automatically in globalSetup)
 pnpm test:watch        # Watch mode
 pnpm typecheck         # tsc --noEmit
 ```
 
-Tests skip gracefully when Postgres is unavailable — no CI noise. The existing integration
-suite uses `supertest` and covers v1 endpoints; v2-specific coverage is a follow-up (see
-Appendix C.4 of the design for cross-language vector-testing guidance).
+The integration suite uses `supertest` with `appAttestEnabled: false` so the App Attest crypto
+is stubbed. That exercises every other concern end-to-end (Zod validation, header parsing,
+version floor, idempotent register fast-path, transaction semantics, rate limits, counter
+handling, poll response shape, revoke idempotency). Real-device fixture coverage for the
+attestation and assertion crypto paths is tracked in `test/TODO_fixtures.md`.
 
 ## Environment variables
 
@@ -369,21 +370,7 @@ Appendix C.4 of the design for cross-language vector-testing guidance).
 | `NETWORK`            | `sandbox`                                                      | L2 network tag. One of `sandbox` / `testnet` / `mainnet`. |
 | `APP_ATTEST_ENABLED` | `true`                                                         | Set to `false` only in dev/test; disables attestation crypto verification but keeps the rest of the flow intact. |
 | `APP_ATTEST_ENV`     | `prod`                                                         | `prod` or `sandbox`. Which App Attest environment this deployment accepts. Production must not accept `sandbox`. |
-| `MIN_APP_VERSION`    | `0.0.0`                                                        | `X-App-Version` floor. On v2 launch, set to the launch version string for a hard cutover. |
-
-## Rollout and migration
-
-v1 endpoints (`/register`, `/transfer`, `GET /transfers/:recipientHash`) stay mounted alongside
-the new `/v2/*` endpoints. Rollout phases:
-
-1. **Backend deploy** — v2 live alongside v1.
-2. **Mobile ship** with v2 code. Mobile is hardcoded to `/v2/transfers/:recipientHash` via the
-   SDK's `SenderDiscoveryService`. First-launch enrollment uses `/v2/register`.
-3. **Force-update floor** raised to the v2-capable mobile version.
-4. **Monitor v1 traffic.** Once zero for a 30-day cycle, run a follow-up migration that drops
-   `transfer_events` and `device_keys`, and remove the v1 handlers.
-
-No data migration between v1 and v2 is required. v1 rows age out after 30 days on their own.
+| `MIN_APP_VERSION`    | `0.0.0`                                                        | `X-App-Version` floor. At launch, set to the launch version string for a hard cutover. |
 
 ## Design doc
 
@@ -395,6 +382,6 @@ preserves every intermediate version. Notable specifications retained in-code:
   plus `test/clientDataHash_vectors.md`.
 - **App Attest verification algorithm** — step-by-step comments in
   `src/appAttest/verifyAttestation.ts`.
-- **§4.2 transaction flow** — inline commentary in `src/routes/v2/transfer.ts`.
+- **§4.2 transaction flow** — inline commentary in `src/routes/transfer.ts`.
 - **Error precedence** — "Error precedence" section above.
 - **Threat model** — "Privacy" section above.

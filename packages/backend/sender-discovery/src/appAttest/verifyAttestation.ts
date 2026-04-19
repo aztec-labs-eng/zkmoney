@@ -1,6 +1,6 @@
 /**
  * verifyAttestation — App Attest attestation verification per
- * PRIVACY_REFACTOR_PLAN_V2.md Appendix B.3.
+ * PRIVACY_REFACTOR_PLAN.md Appendix B.3.
  *
  * Returns the attested public key + the detected environment tag on success.
  * The caller (§4.1 handler) is responsible for all DB writes.

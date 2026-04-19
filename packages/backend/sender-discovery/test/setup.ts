@@ -25,10 +25,10 @@ export async function setupTestDatabase(): Promise<void> {
 }
 
 export async function truncateAll() {
-  // Order matters: transfer_events_v2 FKs device_keys_v2. CASCADE takes care
-  // of it either way but listing in dependency order is clearer.
+  // Order matters: transfer_events FKs device_keys. CASCADE handles it
+  // either way but listing in dependency order is clearer.
   await appPool.query(
-    "TRUNCATE transfer_events_v2, device_keys_v2, transfer_events, device_keys RESTART IDENTITY CASCADE",
+    "TRUNCATE transfer_events, device_keys RESTART IDENTITY CASCADE",
   )
 }
 

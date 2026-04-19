@@ -1,40 +1,43 @@
 /**
- * POST /v2/device/revoke — self-revoke a device.
+ * POST /device/revoke — self-revoke a device.
  *
- * See PRIVACY_REFACTOR_PLAN_V2.md §4.4. Semantically idempotent (re-revoke
- * with a fresh assertion returns 200; COALESCE preserves original
- * revoked_at), but NOT wire-level idempotent — a literal request replay
- * hits the counter_floor check and returns 401.
+ * Semantically idempotent (re-revoke with a fresh assertion returns 200;
+ * COALESCE preserves the original revoked_at), but NOT wire-level
+ * idempotent — a literal request replay hits the counter_floor check and
+ * returns 401 replay. Clients should treat that 401 as soft-success.
+ *
+ * Deliberately permissive: does NOT reject on expired or already-revoked
+ * devices. The only 403 this endpoint emits is device_not_found.
  */
 
 import { Router, type Request, type Response, type Router as ExpressRouter } from "express"
 import { and, eq, sql } from "drizzle-orm"
-import { validateRequest } from "../../middleware/validation.js"
-import { postV2RevokeSchema } from "../../validation/schemasV2.js"
-import { deviceKeysV2 } from "../../db/schema.js"
-import type { Database } from "../../db/index.js"
-import { buildRevokeHash } from "../../appAttest/clientDataHash.js"
-import { verifyAssertion } from "../../appAttest/verifyAssertion.js"
-import type { NetworkTag } from "../../appAttest/constants.js"
-import type { ParsedVersion } from "../../appAttest/versionCheck.js"
+import { validateRequest } from "../middleware/validation.js"
+import { postRevokeSchema } from "../validation/schemas.js"
+import { deviceKeys } from "../db/schema.js"
+import type { Database } from "../db/index.js"
+import { buildRevokeHash } from "../appAttest/clientDataHash.js"
+import { verifyAssertion } from "../appAttest/verifyAssertion.js"
+import type { NetworkTag } from "../appAttest/constants.js"
+import type { ParsedVersion } from "../appAttest/versionCheck.js"
 import { enforceVersionFloor, parseVersionHeader } from "./helpers.js"
 
-export interface CreateV2RevokeRouterOptions {
+export interface CreateRevokeRouterOptions {
   appAttestEnabled?: boolean
 }
 
-export function createV2RevokeRouter(
+export function createRevokeRouter(
   db: Database,
   network: NetworkTag,
   minAppVersion: ParsedVersion,
-  options: CreateV2RevokeRouterOptions = {},
+  options: CreateRevokeRouterOptions = {},
 ): ExpressRouter {
   const router = Router()
   const appAttestEnabled = options.appAttestEnabled ?? true
 
   router.post(
     "/device/revoke",
-    validateRequest(postV2RevokeSchema, "body"),
+    validateRequest(postRevokeSchema, "body"),
     async (req: Request, res: Response) => {
       try {
         const { appAttestKeyId, assertion } = req.body as {
@@ -42,27 +45,23 @@ export function createV2RevokeRouter(
           assertion: string
         }
 
-        // Step 1: parse X-App-Version.
         const parsedVersion = parseVersionHeader(req, res)
         if (!parsedVersion) return
 
-        // Step 2: compute clientDataHash_revoke.
         const clientDataHash = buildRevokeHash({
           network,
           appVersion: parsedVersion.raw,
           appAttestKeyId,
         })
 
-        // Transaction: lock the device row, verify, then set revoked_at
-        // idempotently via COALESCE.
         const outcome = await db.transaction(async (tx) => {
           const rows = await tx
             .select()
-            .from(deviceKeysV2)
+            .from(deviceKeys)
             .where(
               and(
-                eq(deviceKeysV2.network, network),
-                eq(deviceKeysV2.appAttestKeyId, appAttestKeyId),
+                eq(deviceKeys.network, network),
+                eq(deviceKeys.appAttestKeyId, appAttestKeyId),
               ),
             )
             .for("update")
@@ -72,9 +71,9 @@ export function createV2RevokeRouter(
           }
           const device = rows[0]
 
-          // Intentionally do NOT reject on expired or already-revoked here.
-          // A fresh re-revoke (with a new assertion) is a valid idempotent
-          // no-op per §4.4.
+          // Intentionally do NOT reject on expired or already-revoked —
+          // a fresh re-revoke (with a new assertion) is a valid idempotent
+          // no-op.
 
           let parsedCounter: number
           if (appAttestEnabled) {
@@ -96,14 +95,14 @@ export function createV2RevokeRouter(
           }
 
           await tx
-            .update(deviceKeysV2)
+            .update(deviceKeys)
             .set({
-              // COALESCE preserves the original revoked_at on a re-revoke so
-              // we can still report "revoked since X" correctly.
-              revokedAt: sql`COALESCE(${deviceKeysV2.revokedAt}, NOW())`,
+              // COALESCE preserves the original revoked_at on a re-revoke
+              // so we can still report "revoked since X" correctly.
+              revokedAt: sql`COALESCE(${deviceKeys.revokedAt}, NOW())`,
               counterFloor: parsedCounter,
             })
-            .where(eq(deviceKeysV2.id, device.id))
+            .where(eq(deviceKeys.id, device.id))
 
           return { status: 200, body: { ok: true } }
         })
@@ -111,7 +110,7 @@ export function createV2RevokeRouter(
         res.status(outcome.status).json(outcome.body)
       } catch (err) {
         if (err instanceof RouterResponseAlreadySent) return
-        console.error("[POST /v2/device/revoke] error:", err)
+        console.error("[POST /device/revoke] error:", err)
         if (!res.headersSent) {
           res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
         }

@@ -1,16 +1,15 @@
 /**
- * Shared helpers for /v2/* route handlers.
+ * Shared helpers for route handlers.
  *
  * The version-floor check is deliberately NOT implemented as pre-route
- * middleware, because per §4.5 it must run AFTER signature verification (so
- * that a tampered header returns 401 bad_signature and a legit old client
- * returns 426 upgrade_required). Each route calls `parseAndFloorCheck` at
- * the right point in its flow.
+ * middleware: it must run AFTER signature verification so that a tampered
+ * header returns 401 bad_signature while a legit old client returns 426
+ * upgrade_required. Each route calls these helpers at the right points.
  */
 
 import type { Request, Response } from "express"
-import { appVersionSchema } from "../../validation/schemasV2.js"
-import { isBelowFloor, parseVersion, type ParsedVersion } from "../../appAttest/versionCheck.js"
+import { appVersionSchema } from "../validation/schemas.js"
+import { isBelowFloor, parseVersion, type ParsedVersion } from "../appAttest/versionCheck.js"
 
 /**
  * Parse the X-App-Version header. Returns a ParsedVersion on success; sends a
@@ -40,7 +39,7 @@ export function parseVersionHeader(req: Request, res: Response): ParsedVersion |
  * return `true` (i.e. caller should abort). Otherwise return `false`.
  *
  * Must only be called after the assertion / attestation has verified, so the
- * version is authenticated (§4.5 check order).
+ * version is authenticated.
  */
 export function enforceVersionFloor(
   candidate: ParsedVersion,

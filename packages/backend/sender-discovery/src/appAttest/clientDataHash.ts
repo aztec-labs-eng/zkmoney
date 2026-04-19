@@ -1,9 +1,14 @@
 /**
- * Canonical clientDataHash builders per PRIVACY_REFACTOR_PLAN_V2.md Appendix C.
+ * Canonical clientDataHash builders.
  *
  * Every preimage is raw ASCII / UTF-8 byte concatenation. Separators are
  * explicit colon bytes, no length prefixes, no framing. Whatever comes out
  * here must match what the iOS client signs byte-for-byte.
+ *
+ * The `_V1` suffix in each domain separator is a **protocol version** for
+ * the preimage layout itself — distinct from `X-App-Version`. Future
+ * preimage-format changes can bump to `_V2` / `_V3` without colliding with
+ * the current shape; that's the only reason the marker is here.
  *
  * Wire compatibility rule: the `appAttestKeyId` and `appVersion` strings in
  * these preimages MUST be the exact UTF-8 bytes as received in the request
@@ -14,10 +19,11 @@
 import { createHash } from "node:crypto"
 import type { NetworkTag } from "./constants.js"
 
-// Domain separators (per §C.1 / C.2 / C.3). Stored as UTF-8 byte buffers.
-const DS_REGISTER = Buffer.from("OBSIDION_SENDER_DISCOVERY_V2:REGISTER:", "utf-8")
-const DS_TRANSFER = Buffer.from("OBSIDION_SENDER_DISCOVERY_V2:TRANSFER:", "utf-8")
-const DS_REVOKE = Buffer.from("OBSIDION_SENDER_DISCOVERY_V2:REVOKE:", "utf-8")
+// Domain separators — UTF-8 byte buffers. The "_V1" is a protocol version
+// for this preimage layout, not the client app version.
+const DS_REGISTER = Buffer.from("OBSIDION_SENDER_DISCOVERY_V1:REGISTER:", "utf-8")
+const DS_TRANSFER = Buffer.from("OBSIDION_SENDER_DISCOVERY_V1:TRANSFER:", "utf-8")
+const DS_REVOKE = Buffer.from("OBSIDION_SENDER_DISCOVERY_V1:REVOKE:", "utf-8")
 const COLON = Buffer.from(":", "utf-8")
 
 const RECIPIENT_HASH_REGEX = /^[0-9a-f]{64}$/
@@ -37,7 +43,7 @@ function assertCanonicalRecipientHash(recipientHash: string): void {
  * Build the `clientDataHash` that App Attest's attestKey signs over via its
  * nonce extension, per Appendix C.1.
  *
- *   SHA256("OBSIDION_SENDER_DISCOVERY_V2:REGISTER:" || network || ":" ||
+ *   SHA256("OBSIDION_SENDER_DISCOVERY_V1:REGISTER:" || network || ":" ||
  *          appVersion || ":" || appAttestKeyId)
  */
 export function buildRegisterHash(params: {
@@ -58,9 +64,9 @@ export function buildRegisterHash(params: {
 
 /**
  * Build the `clientDataHash` that an App Attest assertion signs over for
- * `/v2/transfer`, per Appendix C.2.
+ * `/transfer`, per Appendix C.2.
  *
- *   SHA256("OBSIDION_SENDER_DISCOVERY_V2:TRANSFER:" || network || ":" ||
+ *   SHA256("OBSIDION_SENDER_DISCOVERY_V1:TRANSFER:" || network || ":" ||
  *          appVersion || ":" || recipientHash || SHA256(encryptedSenderUtf8))
  *
  * `encryptedSenderUtf8` is the UTF-8 bytes of the base64 string in the request
@@ -91,9 +97,9 @@ export function buildTransferHash(params: {
 
 /**
  * Build the `clientDataHash` that an App Attest assertion signs over for
- * `/v2/device/revoke`, per Appendix C.3.
+ * `/device/revoke`, per Appendix C.3.
  *
- *   SHA256("OBSIDION_SENDER_DISCOVERY_V2:REVOKE:" || network || ":" ||
+ *   SHA256("OBSIDION_SENDER_DISCOVERY_V1:REVOKE:" || network || ":" ||
  *          appVersion || ":" || appAttestKeyId)
  */
 export function buildRevokeHash(params: {

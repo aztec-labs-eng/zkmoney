@@ -1,29 +1,28 @@
 /**
- * GET /v2/transfers/:recipientHash — receiver polling.
+ * GET /transfers/:recipientHash — receiver polling.
  *
- * See PRIVACY_REFACTOR_PLAN_V2.md §4.3. Unauthenticated (by design — see
- * §11.2). Response rows drop `senderHash`; the recipient decrypts
- * `encryptedSender` locally and passes the plaintext address to
- * `pxe.registerSender`.
+ * Unauthenticated by design. Response rows drop any sender identifier; the
+ * recipient decrypts `encryptedSender` locally and passes the plaintext
+ * address to `pxe.registerSender`. Hard page cap of 100 rows.
  */
 
 import { Router, type Request, type Response, type Router as ExpressRouter } from "express"
 import rateLimit from "express-rate-limit"
 import { and, eq, gt } from "drizzle-orm"
-import { validateRequest } from "../../middleware/validation.js"
-import { getV2TransfersParamsSchema } from "../../validation/schemasV2.js"
-import { transferEventsV2 } from "../../db/schema.js"
-import type { Database } from "../../db/index.js"
-import type { NetworkTag } from "../../appAttest/constants.js"
+import { validateRequest } from "../middleware/validation.js"
+import { getTransfersParamsSchema } from "../validation/schemas.js"
+import { transferEvents } from "../db/schema.js"
+import type { Database } from "../db/index.js"
+import type { NetworkTag } from "../appAttest/constants.js"
 
-export interface CreateV2PollRouterOptions {
+export interface CreatePollRouterOptions {
   rateLimit?: boolean
 }
 
-export function createV2PollRouter(
+export function createPollRouter(
   db: Database,
   network: NetworkTag,
-  options: CreateV2PollRouterOptions = {},
+  options: CreatePollRouterOptions = {},
 ): ExpressRouter {
   const router = Router()
 
@@ -41,7 +40,7 @@ export function createV2PollRouter(
   router.get(
     "/transfers/:recipientHash",
     ...rateLimitMiddleware,
-    validateRequest(getV2TransfersParamsSchema, "params"),
+    validateRequest(getTransfersParamsSchema, "params"),
     async (req: Request, res: Response) => {
       try {
         const recipientHash = (req.params as { recipientHash: string }).recipientHash
@@ -53,22 +52,22 @@ export function createV2PollRouter(
         }
 
         const conditions = [
-          eq(transferEventsV2.network, network),
-          eq(transferEventsV2.recipientHash, recipientHash),
+          eq(transferEvents.network, network),
+          eq(transferEvents.recipientHash, recipientHash),
         ]
         if (cursor !== null) {
-          conditions.push(gt(transferEventsV2.id, cursor))
+          conditions.push(gt(transferEvents.id, cursor))
         }
 
         const rows = await db
           .select({
-            id: transferEventsV2.id,
-            encryptedSender: transferEventsV2.encryptedSender,
-            createdAt: transferEventsV2.createdAt,
+            id: transferEvents.id,
+            encryptedSender: transferEvents.encryptedSender,
+            createdAt: transferEvents.createdAt,
           })
-          .from(transferEventsV2)
+          .from(transferEvents)
           .where(and(...conditions))
-          .orderBy(transferEventsV2.id)
+          .orderBy(transferEvents.id)
           .limit(100)
 
         const lastId = rows.length > 0 ? rows[rows.length - 1].id : null
@@ -83,7 +82,7 @@ export function createV2PollRouter(
           nextCursor,
         })
       } catch (err) {
-        console.error("[GET /v2/transfers] error:", err)
+        console.error("[GET /transfers] error:", err)
         res.status(500).json({ error: err instanceof Error ? err.message : String(err) })
       }
     },
