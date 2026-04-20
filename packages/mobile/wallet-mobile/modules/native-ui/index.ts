@@ -27,10 +27,13 @@ export interface TabConfig {
 
 export interface NativeHomeViewProps extends ViewProps {
   cards: CardData[]
+  /** Count shown on the messages-icon badge; omit or set to 0 to hide. */
+  unreadMessageCount?: number
   onSearchTap?: () => void
   onScanTap?: () => void
   onNotificationTap?: () => void
   onProfileTap?: () => void
+  onMessagesTap?: () => void
   onAddFundsTap?: () => void
   onSendFundsTap?: () => void
   onCardTap?: (event: { nativeEvent: { id: string } }) => void
@@ -147,11 +150,66 @@ export interface NativeContactPaymentHistoryViewProps extends ViewProps {
   contactTag: string
   /** JSON-encoded `NativeConversationItem[]`. */
   items: string
+  /**
+   * "accepted" renders the full composer + Send/Request footer (default).
+   * "request" hides both and shows an Accept / Block banner at the top of
+   * the thread — for Requests-bucket conversations surfaced by the inbox.
+   */
+  conversationKind?: "accepted" | "request"
+  /**
+   * "tag" renders `contactName` + `@tag` as today (default).
+   * "address" renders the truncated EIP-55 address header and suppresses
+   * Send / Request payment buttons regardless of `conversationKind` — for
+   * inbound DMs from non-Obsidion peers.
+   */
+  senderKind?: "tag" | "address"
   onBack?: () => void
   onSend?: () => void
   onRequest?: () => void
   onMoreTap?: () => void
   onSendText?: (event: { nativeEvent: { body: string } }) => void
+  /** Fired from the Request-state banner. */
+  onAccept?: () => void
+  /** Fired from the Request-state banner. */
+  onBlock?: () => void
+}
+
+// ─── NativeMessagesInboxView ────────────────────────────────────────────────
+
+/** One row in the Messages inbox — mirrors `InboxConversationItem.swift`. */
+export interface InboxConversationItem {
+  id: string
+  peerXmtpAddress: string | null
+  /** Label kind from useXmtpPeerLabel: "tag" (known Obsidion user) or "address". */
+  labelKind: "tag" | "address"
+  /** Primary display string (e.g. "@alice" or "0xAbcd…1234"). */
+  display: string
+  /** Optional secondary display (e.g. human name). */
+  subtitle?: string | null
+  lastMessagePreview?: string | null
+  /** Epoch milliseconds. */
+  lastMessageTimestamp?: number | null
+  unread: boolean
+}
+
+export interface NativeMessagesInboxViewProps extends ViewProps {
+  visible: boolean
+  /** JSON-encoded `InboxConversationItem[]` for conversations with consent = allowed. */
+  acceptedJson: string
+  /** JSON-encoded `InboxConversationItem[]` for conversations with consent = unknown. */
+  requestsJson: string
+  onClose?: () => void
+  onAccept?: (event: { nativeEvent: { conversationId: string } }) => void
+  onBlock?: (event: { nativeEvent: { conversationId: string } }) => void
+  onConversationTap?: (event: {
+    nativeEvent: {
+      conversationId: string
+      peerXmtpAddress: string
+      labelKind: "tag" | "address"
+      display: string
+      bucket: "accepted" | "requests"
+    }
+  }) => void
 }
 
 // ─── NativeProfileView ──────────────────────────────────────────────────────
@@ -366,6 +424,9 @@ function resolveViews() {
       contactPaymentHistory: requireNativeViewManager<NativeContactPaymentHistoryViewProps>(
         "NativeContactPaymentHistory",
       ) as React.ComponentType<NativeContactPaymentHistoryViewProps>,
+      messagesInbox: requireNativeViewManager<NativeMessagesInboxViewProps>(
+        "NativeMessagesInbox",
+      ) as React.ComponentType<NativeMessagesInboxViewProps>,
       activity: requireNativeViewManager<NativeActivityViewProps>(
         "NativeActivity",
       ) as React.ComponentType<NativeActivityViewProps>,
@@ -402,6 +463,7 @@ function resolveViews() {
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
     sendFundsContact: Fallback as React.ComponentType<NativeSendFundsContactViewProps>,
     contactPaymentHistory: Fallback as React.ComponentType<NativeContactPaymentHistoryViewProps>,
+    messagesInbox: Fallback as React.ComponentType<NativeMessagesInboxViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
     profile: Fallback as React.ComponentType<NativeProfileViewProps>,
@@ -422,6 +484,7 @@ export const NativeAddFundsSheetView = views.addFundsSheet
 export const NativeNewPaymentView = views.newPayment
 export const NativeSendFundsContactView = views.sendFundsContact
 export const NativeContactPaymentHistoryView = views.contactPaymentHistory
+export const NativeMessagesInboxView = views.messagesInbox
 export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding
 export const NativeProfileView = views.profile

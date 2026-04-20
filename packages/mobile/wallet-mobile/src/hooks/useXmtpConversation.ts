@@ -3,7 +3,7 @@
  * identified by their Aztec tag.
  *
  * Responsibilities:
- *   - Resolve the peer's `xmtpAddress` via xmtp-registry
+ *   - Resolve the peer's `xmtpAddress` via ens-gateway `/resolve-l2`
  *   - Open (or find) the DM with that peer
  *   - Expose decoded messages as a raw `XmtpRawMessage[]` (verification +
  *     rendering policy live upstream — the consuming screen owns the PXE
@@ -78,7 +78,25 @@ export interface UseXmtpConversationApi {
   ) => Promise<string | null>
 }
 
-export function useXmtpConversation(peerAztecTag: string | undefined): UseXmtpConversationApi {
+export interface UseXmtpConversationParams {
+  /** Aztec tag of the peer. When provided, ens-gateway forward-resolves it. */
+  peerAztecTag?: string
+  /**
+   * XMTP Ethereum address of the peer. When provided without a tag (e.g.
+   * inbound Requests from non-Obsidion senders), the DM is opened directly
+   * and no forward resolve is attempted.
+   */
+  peerXmtpAddress?: string
+}
+
+export function useXmtpConversation(
+  params: UseXmtpConversationParams | string | undefined,
+): UseXmtpConversationApi {
+  const normalized = useMemo(
+    () => (typeof params === "string" ? { peerAztecTag: params } : params ?? {}),
+    [params],
+  )
+
   const [state, setState] = useState<UseXmtpConversationState>({
     status: "idle",
     messages: [],
@@ -88,12 +106,13 @@ export function useXmtpConversation(peerAztecTag: string | undefined): UseXmtpCo
   const peerXmtpAddressRef = useRef<string | undefined>(undefined)
 
   const normalizedTag = useMemo(
-    () => (peerAztecTag ? normalizeTag(peerAztecTag) : ""),
-    [peerAztecTag],
+    () => (normalized.peerAztecTag ? normalizeTag(normalized.peerAztecTag) : ""),
+    [normalized.peerAztecTag],
   )
+  const directAddress = normalized.peerXmtpAddress
 
   const openDm = useCallback(async () => {
-    if (!normalizedTag) return
+    if (!normalizedTag && !directAddress) return
     const manager = XmtpClientManager.getInstance()
     if (!manager.isReady()) {
       setState((s) => ({
@@ -106,31 +125,38 @@ export function useXmtpConversation(peerAztecTag: string | undefined): UseXmtpCo
 
     setState((s) => ({ ...s, status: "resolving" }))
     try {
-      // Forward-resolve tag → xmtpAddress via ens-gateway. After the
-      // xmtp-registry consolidation (Units 1–2 of the plan) this field is
-      // included in /resolve-l2 responses.
-      const tagService = new TagService(ENS_GATEWAY_URL)
-      const resolved = await tagService.resolveL2(normalizedTag, ROLLUP_ID)
-      if ("retired" in resolved) {
-        setState((s) => ({
-          ...s,
-          status: "failed",
-          error: `tag retired (successor: ${resolved.successor})`,
-        }))
-        return
-      }
-      if (!resolved.xmtpAddress) {
-        setState((s) => ({
-          ...s,
-          status: "failed",
-          error: "peer has no xmtp binding",
-        }))
-        return
-      }
-      peerXmtpAddressRef.current = resolved.xmtpAddress
+      let xmtpAddress: string | undefined = directAddress
 
-      setState((s) => ({ ...s, status: "opening", peerXmtpAddress: resolved.xmtpAddress }))
-      const dm = await manager.findOrCreateDm(resolved.xmtpAddress)
+      if (!xmtpAddress && normalizedTag) {
+        const tagService = new TagService(ENS_GATEWAY_URL)
+        const resolved = await tagService.resolveL2(normalizedTag, ROLLUP_ID)
+        if ("retired" in resolved) {
+          setState((s) => ({
+            ...s,
+            status: "failed",
+            error: `tag retired (successor: ${resolved.successor})`,
+          }))
+          return
+        }
+        if (!resolved.xmtpAddress) {
+          setState((s) => ({
+            ...s,
+            status: "failed",
+            error: "peer has no xmtp binding",
+          }))
+          return
+        }
+        xmtpAddress = resolved.xmtpAddress
+      }
+
+      if (!xmtpAddress) {
+        setState((s) => ({ ...s, status: "failed", error: "no peer address" }))
+        return
+      }
+      peerXmtpAddressRef.current = xmtpAddress
+
+      setState((s) => ({ ...s, status: "opening", peerXmtpAddress: xmtpAddress }))
+      const dm = await manager.findOrCreateDm(xmtpAddress)
       dmRef.current = dm
       setState((s) => ({ ...s, status: "ready" }))
     } catch (err) {
@@ -140,7 +166,7 @@ export function useXmtpConversation(peerAztecTag: string | undefined): UseXmtpCo
         error: err instanceof Error ? err.message : String(err),
       }))
     }
-  }, [normalizedTag])
+  }, [normalizedTag, directAddress])
 
   const refresh = useCallback(async () => {
     const dm = dmRef.current
@@ -159,11 +185,11 @@ export function useXmtpConversation(peerAztecTag: string | undefined): UseXmtpCo
     }
   }, [])
 
-  // Open the DM whenever the peer tag changes.
+  // Open the DM whenever the peer identifier changes.
   useEffect(() => {
-    if (!normalizedTag) return
+    if (!normalizedTag && !directAddress) return
     void openDm().then(() => void refresh())
-  }, [normalizedTag, openDm, refresh])
+  }, [normalizedTag, directAddress, openDm, refresh])
 
   // Polling loop — cheap placeholder until Unit 7+ wires real streaming.
   useEffect(() => {

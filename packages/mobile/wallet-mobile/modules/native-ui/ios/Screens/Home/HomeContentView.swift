@@ -4,6 +4,7 @@ import UIKit
 class HomeViewModel: ObservableObject {
     @Published var cards: [CardData] = []
     @Published var activeCardIndex: Int = 0
+    @Published var unreadMessageCount: Int = 0
 }
 
 struct HomeContentView: View {
@@ -13,6 +14,7 @@ struct HomeContentView: View {
     var onScanTap: (() -> Void)?
     var onNotificationTap: (() -> Void)?
     var onProfileTap: (() -> Void)?
+    var onMessagesTap: (() -> Void)?
     var onAddFundsTap: (() -> Void)?
     var onSendFundsTap: (() -> Void)?
     var onCardTap: ((String) -> Void)?
@@ -80,7 +82,9 @@ struct HomeContentView: View {
                 onSearchTap: { onSearchTap?() },
                 onScanTap: { onScanTap?() },
                 onNotificationTap: { onNotificationTap?() },
-                onProfileTap: { onProfileTap?() }
+                onProfileTap: { onProfileTap?() },
+                onMessagesTap: { onMessagesTap?() },
+                unreadMessageCount: viewModel.unreadMessageCount
             )
             .padding(.horizontal, 16)
             .background(

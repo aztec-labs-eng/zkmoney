@@ -6,6 +6,8 @@ class ContactPaymentHistoryViewModel: ObservableObject {
     @Published var contactName: String = ""
     @Published var contactTag: String = ""
     @Published var items: [NativeConversationItem] = []
+    @Published var conversationKind: String = "accepted"
+    @Published var senderKind: String = "tag"
 }
 
 public final class NativeContactPaymentHistoryExpoView: ExpoView {
@@ -17,6 +19,8 @@ public final class NativeContactPaymentHistoryExpoView: ExpoView {
     let onRequest = EventDispatcher()
     let onMoreTap = EventDispatcher()
     let onSendText = EventDispatcher()
+    let onAccept = EventDispatcher()
+    let onBlock = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -29,7 +33,9 @@ public final class NativeContactPaymentHistoryExpoView: ExpoView {
                 onMoreTap: { [weak self] in self?.onMoreTap() },
                 onSendText: { [weak self] body in
                     self?.onSendText(["body": body])
-                }
+                },
+                onAccept: { [weak self] in self?.onAccept() },
+                onBlock: { [weak self] in self?.onBlock() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

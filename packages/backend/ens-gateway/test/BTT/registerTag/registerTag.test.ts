@@ -228,6 +228,20 @@ describe("createRegisterTagRouter POST /", () => {
         expect(body.details.some((d: any) => d.field === "signature")).toBe(true)
       })
     })
+
+    describe("when xmtpAddress is missing", () => {
+      // Required by the XMTP identity consolidation (Unit 2). Covers the
+      // scenario the retired xmtp-registry service previously guarded with
+      // its own schema-level validation.
+      it("should respond 400 with validation failed error", async () => {
+        const { xmtpAddress: _, ...rest } = VALID_BODY
+        const res = await post(testBaseUrl, rest)
+        expect(res.status).toBe(400)
+        const body = await res.json()
+        expect(body.error).toBe("Validation failed")
+        expect(body.details.some((d: any) => d.field === "xmtpAddress")).toBe(true)
+      })
+    })
   })
 
   // ── Malformed fields ──────────────────────────────────────────────────
@@ -264,6 +278,29 @@ describe("createRegisterTagRouter POST /", () => {
         expect(body.details.some((d: any) => d.field === "tag")).toBe(true)
       })
     })
+
+    describe("when xmtpAddress has wrong format", () => {
+      it("should respond 400 with validation failed error", async () => {
+        const res = await post(testBaseUrl, { ...VALID_BODY, xmtpAddress: "not-an-address" })
+        expect(res.status).toBe(400)
+        const body = await res.json()
+        expect(body.error).toBe("Validation failed")
+        expect(
+          body.details.some((d: any) => d.message.includes("Invalid xmtpAddress")),
+        ).toBe(true)
+      })
+    })
+
+    describe("when xmtpInboxId is provided as empty string", () => {
+      // Old xmtp-registry accepted omitted xmtpInboxId but rejected empty strings.
+      // ens-gateway uses `z.string().min(1).optional()` so the same invariant holds.
+      it("should respond 400 with validation failed error", async () => {
+        const res = await post(testBaseUrl, { ...VALID_BODY, xmtpInboxId: "" })
+        expect(res.status).toBe(400)
+        const body = await res.json()
+        expect(body.error).toBe("Validation failed")
+      })
+    })
   })
 
   // ── Test mode (signature skipped) ─────────────────────────────────────
@@ -291,6 +328,28 @@ describe("createRegisterTagRouter POST /", () => {
           expect.any(String),
           expect.any(String),
           expect.any(Object),
+        )
+      })
+
+      it("should accept requests that omit xmtpInboxId", async () => {
+        // xmtp-registry allowed optional xmtpInboxId; ens-gateway preserves that.
+        // xmtpAddress remains required, xmtpInboxId is optional on registration.
+        const { xmtpInboxId: _, ...rest } = VALID_BODY as Record<string, unknown>
+        const res = await post(testBaseUrl, rest)
+        expect(res.status).toBe(201)
+      })
+
+      it("should forward xmtpAddress + xmtpInboxId into the store call", async () => {
+        await post(testBaseUrl, { ...VALID_BODY, xmtpInboxId: "abcd1234abcd1234" })
+        expect(mockRegister).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.any(String),
+          expect.any(String),
+          expect.any(String),
+          expect.objectContaining({
+            xmtpAddress: TEST_XMTP,
+            xmtpInboxId: "abcd1234abcd1234",
+          }),
         )
       })
     })

@@ -22,7 +22,6 @@ function makeConfig() {
   return resolveConfig({
     home,
     ensGatewayUrl: "http://test.local:8082",
-    xmtpRegistryUrl: "http://test.local:5060",
     aztecNodeUrl: "http://test.local:8080",
     xmtpEnv: "dev",
     network: "sandbox",
@@ -72,7 +71,7 @@ describe("runSendBadMetadata", () => {
     ).rejects.toThrow(/positive integer/)
   })
 
-  test("surfaces 'tag not found' when registry returns 404", async () => {
+  test("surfaces 'tag not found' when ens-gateway returns 404", async () => {
     // Pre-create the identity so loadOrCreate doesn't try to do anything weird.
     await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
 
@@ -85,6 +84,6 @@ describe("runSendBadMetadata", () => {
         amountAtomic: "100",
         config: makeConfig(),
       }),
-    ).rejects.toThrow(/not found in xmtp-registry/)
+    ).rejects.toThrow(/not found in ens-gateway/)
   })
 })

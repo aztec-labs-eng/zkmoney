@@ -7,8 +7,14 @@ struct ContactPaymentHistoryContentView: View {
     var onRequest: (() -> Void)?
     var onMoreTap: (() -> Void)?
     var onSendText: ((String) -> Void)?
+    var onAccept: (() -> Void)?
+    var onBlock: (() -> Void)?
 
     @State private var composerText: String = ""
+
+    private var isRequestMode: Bool { viewModel.conversationKind == "request" }
+    private var isAddressSender: Bool { viewModel.senderKind == "address" }
+    private var showPaymentButtons: Bool { !isRequestMode && !isAddressSender }
 
     private let primaryGradient = LinearGradient(
         colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
@@ -23,6 +29,12 @@ struct ContactPaymentHistoryContentView: View {
                 .padding(.top, 13)
                 .padding(.bottom, 8)
 
+            if isRequestMode {
+                acceptBlockBanner
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 8)
+            }
+
             if viewModel.items.isEmpty {
                 Spacer()
                 emptyStateView
@@ -31,13 +43,19 @@ struct ContactPaymentHistoryContentView: View {
                 chatHistoryView
             }
 
-            composerView
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+            if !isRequestMode {
+                composerView
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
+            }
 
-            bottomButtonsView
-                .padding(.horizontal, 24)
-                .padding(.bottom, 24)
+            if showPaymentButtons {
+                bottomButtonsView
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 24)
+            } else {
+                Color.clear.frame(height: 12)
+            }
         }
         .background(
             ZStack {
@@ -72,19 +90,75 @@ struct ContactPaymentHistoryContentView: View {
             Spacer()
 
             VStack(spacing: 2) {
-                Text(viewModel.contactName)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
+                if isAddressSender {
+                    // Non-Obsidion peer: render truncated address only.
+                    Text(truncatedAddress(viewModel.contactName))
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .monospacedDigit()
+                } else {
+                    Text(viewModel.contactName)
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(.white)
 
-                Text(viewModel.contactTag)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color(hex: "#E1E1E1"))
+                    Text(viewModel.contactTag)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color(hex: "#E1E1E1"))
+                }
             }
 
             Spacer()
 
             Color.clear.frame(width: 40, height: 40)
         }
+    }
+
+    // MARK: - Accept / Block banner (Request state)
+
+    private var acceptBlockBanner: some View {
+        VStack(spacing: 12) {
+            Text("This person isn't in your Accepted list yet.")
+                .font(.system(size: 13, weight: .regular))
+                .foregroundStyle(Color(hex: "#C5C5C5"))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, alignment: .center)
+
+            HStack(spacing: 12) {
+                Button(action: { onBlock?() }) {
+                    Text("Block")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Color(hex: "#FF5C5C"))
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(Color(hex: "#1A1A1A"))
+                        .clipShape(Capsule())
+                        .overlay(Capsule().stroke(Color(hex: "#FF5C5C").opacity(0.4), lineWidth: 1))
+                }
+
+                Button(action: { onAccept?() }) {
+                    Text("Accept")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 12)
+                        .background(primaryGradient)
+                        .clipShape(Capsule())
+                }
+            }
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(Color(hex: "#111111"))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .stroke(Color.white.opacity(0.08), lineWidth: 1))
+    }
+
+    private func truncatedAddress(_ raw: String) -> String {
+        guard raw.count > 10 else { return raw }
+        let prefix = raw.prefix(6)
+        let suffix = raw.suffix(4)
+        return "\(prefix)…\(suffix)"
     }
 
     // MARK: - Empty State

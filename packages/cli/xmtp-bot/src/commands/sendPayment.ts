@@ -3,8 +3,7 @@ import type { ResolvedConfig } from "../config.ts"
 import { buildAztecFundTransfer } from "@obsidion/sdk"
 import { loadOrCreateIdentity } from "../identity.ts"
 import { createXmtpClient, sendPaymentMetadata } from "../xmtp.ts"
-import { resolveByTag } from "../registry.ts"
-import { resolveTag as resolveEnsTag } from "../ens.ts"
+import { resolveTag } from "../ens.ts"
 import { ensureFunded, getOrCreateWallet } from "../aztec.ts"
 
 const DEFAULT_TOKEN_ADDRESS =
@@ -24,21 +23,18 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     throw new Error(`amountAtomic must be a positive integer, got "${opts.amountAtomic}"`)
   }
 
-  // Resolve recipient on both registries up front so we fail fast if either
-  // mapping is missing — no on-chain operation is wasted in that case.
-  const xmtpResolved = await resolveByTag({
+  // Single ens-gateway resolve now carries both the L2 and XMTP bindings
+  // (XMTP identity consolidation plan). Fail fast if either is missing.
+  const recipient = await resolveTag({
     tag: opts.recipient,
-    registryUrl: opts.config.xmtpRegistryUrl,
-  })
-  if (!xmtpResolved || !xmtpResolved.xmtpInboxId) {
-    throw new Error(`Recipient tag "${opts.recipient}" not found in xmtp-registry`)
-  }
-  const ensResolved = await resolveEnsTag({
-    tag: opts.recipient,
+    rollupId: opts.config.rollupId,
     gatewayUrl: opts.config.ensGatewayUrl,
   })
-  if (!ensResolved) {
+  if (!recipient) {
     throw new Error(`Recipient tag "${opts.recipient}" not found in ens-gateway`)
+  }
+  if (!recipient.xmtpInboxId) {
+    throw new Error(`Recipient tag "${opts.recipient}" has no xmtp binding`)
   }
 
   const identity = await loadOrCreateIdentity({
@@ -74,12 +70,12 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
   log.info("performing tag-to-tag transfer", {
     from: identity.persisted.tag,
     to: opts.recipient,
-    toL2Address: ensResolved.l2Address,
+    toL2Address: recipient.l2Address,
     amountAtomic: amount.toString(),
     token: token.address,
   })
   const { txHash } = await wallet.transferToTag({
-    recipientL2Address: ensResolved.l2Address,
+    recipientL2Address: recipient.l2Address,
     tokenAddress: token.address,
     amountAtomic: amount,
   })
@@ -96,6 +92,6 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
 
   // 4. Send via XMTP custom content type.
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
-  const messageId = await sendPaymentMetadata(client, xmtpResolved.xmtpInboxId, content)
+  const messageId = await sendPaymentMetadata(client, recipient.xmtpInboxId, content)
   log.info("payment metadata sent", { messageId, txHash })
 }

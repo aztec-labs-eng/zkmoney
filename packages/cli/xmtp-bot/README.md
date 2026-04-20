@@ -1,10 +1,12 @@
 # @obsidion/xmtp-bot
 
 A Node CLI that acts as a persistent second XMTP user for development. Owns its own
-Aztec sandbox account, registers a tag in `ens-gateway`, registers an XMTP inbox in
-`xmtp-registry`, and can send/receive DMs — including verified payment metadata backed
-by real Aztec tag-to-tag transfers. Lets you exercise the mobile XMTP integration from
-your Mac without a second device.
+Aztec sandbox account, registers a tag in `ens-gateway` (which now owns the XMTP
+binding as part of the identity consolidation in
+`docs/plans/2026-04-20-005-feat-xmtp-identity-consolidation-plan.md`), and can
+send/receive DMs — including verified payment metadata backed by real Aztec
+tag-to-tag transfers. Lets you exercise the mobile XMTP integration from your
+Mac without a second device.
 
 See the requirements doc at
 `docs/brainstorms/2026-04-20-xmtp-test-counterparty-cli-requirements.md` and the plan at
@@ -14,7 +16,6 @@ See the requirements doc at
 
 - Aztec sandbox running (`aztec start --local-network`)
 - `ens-gateway` running with `APP_ATTEST_ENABLED=false`
-- `xmtp-registry` running with `APP_ATTEST_ENABLED=false`
 - Node `>= 20.10.0`
 
 ## Quick start
@@ -22,7 +23,8 @@ See the requirements doc at
 ```shell
 cd packages/cli/xmtp-bot
 
-# First run: generates identity and registers in both services
+# First run: generates identity, bootstraps XMTP, and registers the tag
+# (xmtpAddress + xmtpInboxId are included in the register-tag body).
 pnpm start register
 
 # Leave a listener open in one terminal:
@@ -38,8 +40,8 @@ pnpm start send-bad-metadata <phone-tag> 999
 
 | Command | Description |
 |---|---|
-| `register` | Bootstraps the Aztec wallet (mirrors `bridge-relayer` setup), then registers the tag with `ens-gateway` and the XMTP inbox with `xmtp-registry`. Idempotent. `--fresh` wipes existing identity first. |
-| `send-text <tag> <msg>` | Send a plain XMTP text DM to `<tag>`. Resolves recipient via `xmtp-registry`. |
+| `register` | Bootstraps the Aztec wallet (mirrors `bridge-relayer` setup), spins up the XMTP client to obtain an `inboxId`, then registers the tag with `ens-gateway` carrying `xmtpAddress` + `xmtpInboxId` in one call. Idempotent. `--fresh` wipes existing identity first. |
+| `send-text <tag> <msg>` | Send a plain XMTP text DM to `<tag>`. Resolves recipient via `ens-gateway` (`/resolve-l2/<tag>` returns the XMTP binding alongside the L2 address). |
 | `send-bad-metadata <tag> <amount>` | Send wire-identical metadata without a backing transfer. Exercises the recipient's unverified path on the phone. |
 | `listen` | Stream all incoming messages from the inbox; print text + structured payment summaries. JSON-line output. SIGINT shuts down cleanly. |
 | `send-payment <tag> <amount>` | Real Aztec sandbox `transfer_in_private` to `<tag>`'s L2 address (resolved via ens-gateway), followed by the matching verified XMTP metadata. Strict ordering: no XMTP send if the on-chain tx fails. |
@@ -50,7 +52,6 @@ pnpm start send-bad-metadata <phone-tag> 999
 |---|---|
 | `--tag <name>` / `XMTP_BOT_TAG` | `sandbox-bot` |
 | `--ens-gateway-url` / `ENS_GATEWAY_URL` | `http://localhost:5030` |
-| `--xmtp-registry-url` / `XMTP_REGISTRY_URL` | `http://localhost:5060` |
 | `--address-registry-url` / `ADDRESS_REGISTRY_URL` | `http://localhost:8082` |
 | `--aztec-node-url` / `AZTEC_NODE_URL` | `http://localhost:8080` |
 | `--xmtp-env` / `XMTP_BOT_ENV` | `dev` (other: `production`, `local`) |
@@ -98,11 +99,11 @@ to the L2 address logged on first `register`.
 
 ## App Attest bypass
 
-Both `ens-gateway` and `xmtp-registry` require Apple App Attest in production. For the
-CLI, run both services with `APP_ATTEST_ENABLED=false`. The CLI produces a real Schnorr
-signature for `ens-gateway` (so the core auth path is still exercised) and passes dummy
-strings for the `xmtp-registry` `attestation`/`keyId` fields, which the server stores
-without verification in test mode.
+`ens-gateway` requires Apple App Attest in production. For the CLI, run the
+service with `APP_ATTEST_ENABLED=false`. The CLI produces a real Schnorr
+signature over the canonical register-tag preimage (which now includes
+`xmtpAddress`), so the core auth path is still exercised; App Attest is
+skipped in test mode.
 
 ## Tests
 

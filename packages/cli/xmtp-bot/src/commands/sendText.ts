@@ -2,7 +2,7 @@ import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { loadOrCreateIdentity } from "../identity.ts"
 import { createXmtpClient, sendText } from "../xmtp.ts"
-import { resolveByTag } from "../registry.ts"
+import { resolveTag } from "../ens.ts"
 
 export interface SendTextOptions {
   tag: string
@@ -12,12 +12,16 @@ export interface SendTextOptions {
 }
 
 export async function runSendText(opts: SendTextOptions): Promise<void> {
-  const recipient = await resolveByTag({
+  const recipient = await resolveTag({
     tag: opts.recipient,
-    registryUrl: opts.config.xmtpRegistryUrl,
+    rollupId: opts.config.rollupId,
+    gatewayUrl: opts.config.ensGatewayUrl,
   })
-  if (!recipient || !recipient.xmtpInboxId) {
-    throw new Error(`Recipient tag "${opts.recipient}" not found in xmtp-registry`)
+  if (!recipient) {
+    throw new Error(`Recipient tag "${opts.recipient}" not found in ens-gateway`)
+  }
+  if (!recipient.xmtpInboxId) {
+    throw new Error(`Recipient tag "${opts.recipient}" has no xmtp binding`)
   }
 
   const identity = await loadOrCreateIdentity({

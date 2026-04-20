@@ -5,7 +5,13 @@ public class NativeHomeModule: Module {
         Name("NativeHome")
 
         View(NativeHomeExpoView.self) {
-            Events("onSearchTap", "onScanTap", "onNotificationTap", "onProfileTap", "onAddFundsTap", "onSendFundsTap", "onCardTap")
+            Events("onSearchTap", "onScanTap", "onNotificationTap", "onProfileTap", "onMessagesTap", "onAddFundsTap", "onSendFundsTap", "onCardTap")
+
+            Prop("unreadMessageCount") { (view, count: Int?) in
+                DispatchQueue.main.async {
+                    view.viewModel.unreadMessageCount = count ?? 0
+                }
+            }
 
             Prop("cards") { (view, cards: [[String: Any]]?) in
                 guard let cards = cards else { return }

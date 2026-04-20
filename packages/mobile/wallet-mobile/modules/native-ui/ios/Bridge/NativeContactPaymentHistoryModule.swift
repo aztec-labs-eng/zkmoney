@@ -5,7 +5,7 @@ public class NativeContactPaymentHistoryModule: Module {
         Name("NativeContactPaymentHistory")
 
         View(NativeContactPaymentHistoryExpoView.self) {
-            Events("onBack", "onSend", "onRequest", "onMoreTap", "onSendText")
+            Events("onBack", "onSend", "onRequest", "onMoreTap", "onSendText", "onAccept", "onBlock")
 
             Prop("visible") { (view, visible: Bool?) in
                 DispatchQueue.main.async {
@@ -22,6 +22,23 @@ public class NativeContactPaymentHistoryModule: Module {
             Prop("contactTag") { (view, tag: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.contactTag = tag ?? ""
+                }
+            }
+
+            // "accepted" (default) renders composer + Send/Request footer.
+            // "request" hides both and shows an Accept/Block banner.
+            Prop("conversationKind") { (view, kind: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.conversationKind = kind ?? "accepted"
+                }
+            }
+
+            // "tag" (default) renders contactName + @tag.
+            // "address" renders a truncated EIP-55 header and hides Send/Request
+            // regardless of conversationKind (non-Obsidion peer).
+            Prop("senderKind") { (view, kind: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.senderKind = kind ?? "tag"
                 }
             }
 
