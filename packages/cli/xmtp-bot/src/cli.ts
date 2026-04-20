@@ -14,7 +14,6 @@ dotenv.config()
 interface GlobalOpts {
   tag?: string
   ensGatewayUrl?: string
-  xmtpRegistryUrl?: string
   addressRegistryUrl?: string
   aztecNodeUrl?: string
   xmtpEnv?: XmtpEnv
@@ -26,7 +25,6 @@ function buildConfig(program: Command): { tag: string; config: ReturnType<typeof
   const globals = program.optsWithGlobals<GlobalOpts>()
   const overrides: ConfigOverrides = {
     ensGatewayUrl: globals.ensGatewayUrl,
-    xmtpRegistryUrl: globals.xmtpRegistryUrl,
     addressRegistryUrl: globals.addressRegistryUrl,
     aztecNodeUrl: globals.aztecNodeUrl,
     xmtpEnv: globals.xmtpEnv,
@@ -44,7 +42,6 @@ program
   .description("Obsidion XMTP test counterparty CLI")
   .option("--tag <name>", "persisted identity name (default: sandbox-bot)")
   .option("--ens-gateway-url <url>", "override ens-gateway URL")
-  .option("--xmtp-registry-url <url>", "override xmtp-registry URL")
   .option("--address-registry-url <url>", "override address-registry URL")
   .option("--aztec-node-url <url>", "override Aztec node URL")
   .option("--xmtp-env <env>", "XMTP environment: dev | production | local")
@@ -53,7 +50,7 @@ program
 
 program
   .command("register")
-  .description("Register this CLI identity with ens-gateway and xmtp-registry")
+  .description("Register this CLI identity with ens-gateway (owns XMTP binding)")
   .option("--fresh", "wipe existing identity before registering", false)
   .action(async (cmdOpts: { fresh: boolean }) => {
     const { tag, config } = buildConfig(program)

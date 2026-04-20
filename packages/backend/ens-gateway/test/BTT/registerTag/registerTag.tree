@@ -10,19 +10,27 @@ createRegisterTagRouter POST /
 │   │   └── it should respond 400 with validation failed error
 │   ├── when rollupId is missing
 │   │   └── it should respond 400 with validation failed error
-│   └── when signature is missing
+│   ├── when signature is missing
+│   │   └── it should respond 400 with validation failed error
+│   └── when xmtpAddress is missing
 │       └── it should respond 400 with validation failed error
 ├── given fields are malformed
 │   ├── when l2Address has wrong format
 │   │   └── it should respond 400 with validation failed error
 │   ├── when taggingPublicKey has wrong format
 │   │   └── it should respond 400 with validation failed error
-│   └── when tag fails validation after normalization
-│       └── it should respond 400 with tag validation error
+│   ├── when tag fails validation after normalization
+│   │   └── it should respond 400 with tag validation error
+│   ├── when xmtpAddress has wrong format
+│   │   └── it should respond 400 with validation failed error
+│   └── when xmtpInboxId is provided as empty string
+│       └── it should respond 400 with validation failed error
 ├── given fields are valid and config.IS_TEST_MODE is true
 │   ├── when registration succeeds
 │   │   ├── it should respond 201 with tag and l2Address and rollupId
-│   │   └── it should normalize the tag before registering
+│   │   ├── it should normalize the tag before registering
+│   │   ├── it should accept requests that omit xmtpInboxId
+│   │   └── it should forward xmtpAddress + xmtpInboxId into the store call
 │   ├── when tag is already taken
 │   │   └── it should respond 409 with tag already taken
 │   ├── when xmtpAddress is already bound to a different account

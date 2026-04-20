@@ -3,7 +3,6 @@ import { resolveConfig, XMTP_ENVS } from "../src/config.ts"
 
 const ENV_KEYS = [
   "ENS_GATEWAY_URL",
-  "XMTP_REGISTRY_URL",
   "ADDRESS_REGISTRY_URL",
   "AZTEC_NODE_URL",
   "XMTP_BOT_ENV",
@@ -33,7 +32,6 @@ describe("resolveConfig", () => {
   test("returns sandbox defaults with no env or flags", () => {
     const cfg = resolveConfig()
     expect(cfg.ensGatewayUrl).toBe("http://localhost:5030")
-    expect(cfg.xmtpRegistryUrl).toBe("http://localhost:5060")
     expect(cfg.addressRegistryUrl).toBe("http://localhost:8082")
     expect(cfg.aztecNodeUrl).toBe("http://localhost:8080")
     expect(cfg.xmtpEnv).toBe("dev")

@@ -27,6 +27,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage"
 import {
   Client,
   PublicIdentity,
+  type ConsentState,
+  type Conversation,
   type InboxId,
 } from "@xmtp/react-native-sdk"
 import type { Fr } from "@aztec/aztec.js/fields"
@@ -178,6 +180,64 @@ export class XmtpClientManager {
   async sendText(peerAddress: string, text: string): Promise<string> {
     const dm = await this.findOrCreateDm(peerAddress)
     return dm.send(text)
+  }
+
+  // ── Inbox / consent ─────────────────────────────────────────────────────
+
+  /**
+   * Sync from the network then return all known conversations. Includes
+   * DMs and groups; the inbox UI filters down to DMs for v1.
+   */
+  async listConversations(): Promise<Conversation<any>[]> {
+    const client = this.requireClient()
+    await client.conversations.sync()
+    return client.conversations.list() as Promise<Conversation<any>[]>
+  }
+
+  /**
+   * Update the consent state for a conversation (allowed / denied / unknown).
+   * Used by the Messages inbox Accept / Block actions — allowed surfaces the
+   * conversation in the Accepted bucket, denied hides it entirely.
+   *
+   * Falls back gracefully if the iOS SDK build lacks `updateConsent` on the
+   * Conversation surface: callers get a warning and the bucket filtering
+   * degrades to "everything visible". Tracked as a follow-up in the plan.
+   */
+  async updateConsent(conversation: Conversation<any>, state: ConsentState): Promise<void> {
+    const asAny = conversation as unknown as {
+      updateConsent?: (state: ConsentState) => Promise<void>
+    }
+    if (typeof asAny.updateConsent !== "function") {
+      console.warn(
+        "[XmtpClientManager] updateConsent not available on Conversation — " +
+          "SDK fork may need upgrade; skipping",
+      )
+      return
+    }
+    await asAny.updateConsent(state)
+  }
+
+  /**
+   * Return the peer's XMTP Ethereum address for a DM. The RN SDK exposes
+   * `peerInboxId()` directly on DMs; we resolve it to an identity via
+   * `inboxStates` so the inbox UI can reverse-resolve a tag via ens-gateway.
+   */
+  async getDmPeerAddress(conversation: Conversation<any>): Promise<string | null> {
+    const asAny = conversation as unknown as { peerInboxId?: () => Promise<string> }
+    if (typeof asAny.peerInboxId !== "function") return null
+    const peerInboxId = await asAny.peerInboxId()
+    if (!peerInboxId) return null
+
+    const client = this.requireClient()
+    try {
+      const states = await client.inboxStates(false, [peerInboxId as InboxId])
+      const state = states?.[0]
+      const ethIdentity = state?.identities?.find((i: any) => i.kind === "ETHEREUM")
+      return ethIdentity?.identifier ?? null
+    } catch (err) {
+      console.warn("[XmtpClientManager] getDmPeerAddress failed:", err)
+      return null
+    }
   }
 
   /**

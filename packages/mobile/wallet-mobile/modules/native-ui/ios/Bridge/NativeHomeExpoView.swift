@@ -9,6 +9,7 @@ public final class NativeHomeExpoView: ExpoView {
     let onScanTap = EventDispatcher()
     let onNotificationTap = EventDispatcher()
     let onProfileTap = EventDispatcher()
+    let onMessagesTap = EventDispatcher()
     let onAddFundsTap = EventDispatcher()
     let onSendFundsTap = EventDispatcher()
     let onCardTap = EventDispatcher()
@@ -22,6 +23,7 @@ public final class NativeHomeExpoView: ExpoView {
                 onScanTap: { [weak self] in self?.onScanTap() },
                 onNotificationTap: { [weak self] in self?.onNotificationTap() },
                 onProfileTap: { [weak self] in self?.onProfileTap() },
+                onMessagesTap: { [weak self] in self?.onMessagesTap() },
                 onAddFundsTap: { [weak self] in self?.onAddFundsTap() },
                 onSendFundsTap: { [weak self] in self?.onSendFundsTap() },
                 onCardTap: { [weak self] id in self?.onCardTap(["id": id]) }

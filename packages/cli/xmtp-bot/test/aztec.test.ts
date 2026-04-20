@@ -5,7 +5,6 @@ import { join } from "node:path"
 import { runSendPayment } from "../src/commands/sendPayment.ts"
 import { resolveConfig } from "../src/config.ts"
 import { loadOrCreateIdentity } from "../src/identity.ts"
-import { computeTagHash } from "../src/registry.ts"
 
 let home: string
 
@@ -22,7 +21,6 @@ function makeConfig() {
   return resolveConfig({
     home,
     ensGatewayUrl: "http://test.local:8082",
-    xmtpRegistryUrl: "http://test.local:5060",
     aztecNodeUrl: "http://test.local:8080",
     xmtpEnv: "dev",
     network: "sandbox",
@@ -54,39 +52,10 @@ describe("runSendPayment guards", () => {
     expect(fetchCalled).toBe(false)
   })
 
-  test("aborts when xmtp-registry resolve returns 404", async () => {
-    await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
-
-    vi.stubGlobal("fetch", async (url: string) => {
-      if (url.includes("/resolve/")) return new Response("", { status: 404 })
-      return new Response("", { status: 500 })
-    })
-
-    await expect(
-      runSendPayment({
-        tag: "alice",
-        recipient: "ghost",
-        amountAtomic: "100",
-        config: makeConfig(),
-      }),
-    ).rejects.toThrow(/not found in xmtp-registry/)
-  })
-
   test("aborts before any on-chain transfer when ens-gateway resolve returns 404", async () => {
     await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
 
-    vi.stubGlobal("fetch", async (url: string) => {
-      if (url.includes("test.local:5060/resolve/" + computeTagHash("ghost"))) {
-        return new Response(
-          JSON.stringify({ xmtpAddress: "0x" + "ab".repeat(20), xmtpInboxId: "inbox-1" }),
-          { status: 200 },
-        )
-      }
-      if (url.includes("test.local:8082/resolve/")) {
-        return new Response("", { status: 404 })
-      }
-      return new Response("", { status: 500 })
-    })
+    vi.stubGlobal("fetch", async () => new Response("", { status: 404 }))
 
     await expect(
       runSendPayment({
@@ -96,5 +65,31 @@ describe("runSendPayment guards", () => {
         config: makeConfig(),
       }),
     ).rejects.toThrow(/not found in ens-gateway/)
+  })
+
+  test("surfaces 'no xmtp binding' when ens-gateway returns a row without xmtpInboxId", async () => {
+    await loadOrCreateIdentity({ tag: "alice", network: "sandbox", fresh: false, home })
+
+    vi.stubGlobal("fetch", async () =>
+      new Response(
+        JSON.stringify({
+          l2Address: "0x" + "11".repeat(32),
+          taggingPublicKey: "0x" + "22".repeat(32),
+          rollupId: "aztec-sandbox-test",
+          xmtpAddress: null,
+          xmtpInboxId: null,
+        }),
+        { status: 200 },
+      ),
+    )
+
+    await expect(
+      runSendPayment({
+        tag: "alice",
+        recipient: "ghost",
+        amountAtomic: "100",
+        config: makeConfig(),
+      }),
+    ).rejects.toThrow(/has no xmtp binding/)
   })
 })

@@ -31,6 +31,8 @@ import { TagAttestService } from "../../src/backend/TagAttestService"
 import { XmtpBootstrapService } from "../../src/backend/xmtp/XmtpBootstrapService"
 import { XmtpClientManager } from "../../src/backend/xmtp/XmtpClientManager"
 import { useXmtpConversation } from "../../src/hooks/useXmtpConversation"
+import { useXmtpInbox, type InboxConversation } from "../../src/hooks/useXmtpInbox"
+import { truncateAddress } from "../../src/hooks/useXmtpPeerLabel"
 import {
   buildAztecFundTransfer,
   applyRenderingPolicy,
@@ -45,6 +47,7 @@ import {
   NativeHomeView,
   NativeNewPaymentView,
   NativeContactPaymentHistoryView,
+  NativeMessagesInboxView,
   NativeSendFundsContactView,
   NativeOnboardingView,
   NativeProfileView,
@@ -53,6 +56,7 @@ import {
   NativeWalletHistoryView,
   NativeManualTransferView,
   type CardData,
+  type InboxConversationItem as NativeInboxConversationItem,
 } from "../../modules/native-ui"
 import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
 import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
@@ -120,10 +124,40 @@ function resetApp() {
 
 type SendStep = "amount" | "confirm" | "sending" | "success" | "failed"
 
+function toNativeInboxItem(c: InboxConversation): NativeInboxConversationItem {
+  const labelKind: "tag" | "address" = c.peerRecord ? "tag" : "address"
+  const display = c.peerRecord
+    ? `@${c.peerRecord.tag}`
+    : c.peerXmtpAddress
+      ? truncateAddress(c.peerXmtpAddress)
+      : "unknown"
+  return {
+    id: c.conversationId,
+    peerXmtpAddress: c.peerXmtpAddress,
+    labelKind,
+    display,
+    subtitle: null,
+    lastMessagePreview: c.lastMessagePreview,
+    lastMessageTimestamp: c.lastMessageTimestamp,
+    unread: c.unread,
+  }
+}
+
 interface SelectedContact {
   id: string
   name: string
   tag: string
+  /** Present when the conversation is sourced from the Messages inbox. */
+  xmtpAddress?: string
+  /** "accepted" (default) or "request" — controls CPH composer/footer. */
+  conversationKind?: "accepted" | "request"
+  /** "tag" (default) for Obsidion peers, "address" for non-registry senders. */
+  senderKind?: "tag" | "address"
+  /**
+   * Conversation id from the XMTP SDK — used to call accept/block on the
+   * right conversation when the user taps through from a Requests row.
+   */
+  conversationId?: string
 }
 
 function HomeWithAccount() {
@@ -355,6 +389,7 @@ function HomeWithAccount() {
   const [sendContactVisible, setSendContactVisibleRaw] = useState(false)
   const [sendLinkVisible, setSendLinkVisibleRaw] = useState(false)
   const [claimPaylinkVisible, setClaimPaylinkVisibleRaw] = useState(false)
+  const [messagesInboxVisible, setMessagesInboxVisibleRaw] = useState(false)
 
   // Deposit flow — all state, handlers, effects, and Native*View props live
   // in the hook so this file stays focused on the home/send/profile flows.
@@ -416,6 +451,14 @@ function HomeWithAccount() {
   const setClaimPaylinkVisible = useCallback(
     (visible: boolean) => {
       setClaimPaylinkVisibleRaw(visible)
+      setTabBarHidden(visible)
+    },
+    [setTabBarHidden],
+  )
+
+  const setMessagesInboxVisible = useCallback(
+    (visible: boolean) => {
+      setMessagesInboxVisibleRaw(visible)
       setTabBarHidden(visible)
     },
     [setTabBarHidden],
@@ -500,9 +543,99 @@ function HomeWithAccount() {
   // ─── Contact Conversation (XMTP messages + PXE transactions) ────────────
 
   // Opens the DM with the currently-selected contact over XMTP. Degrades
-  // silently if the contact isn't registered in the xmtp-registry, if the
-  // XMTP client isn't ready, etc. See useXmtpConversation for state shape.
-  const xmtp = useXmtpConversation(selectedContact?.tag)
+  // silently if the contact isn't registered in ens-gateway, if the XMTP
+  // client isn't ready, etc. See useXmtpConversation for state shape.
+  const xmtp = useXmtpConversation(
+    selectedContact?.tag
+      ? { peerAztecTag: selectedContact.tag }
+      : selectedContact?.xmtpAddress
+        ? { peerXmtpAddress: selectedContact.xmtpAddress }
+        : undefined,
+  )
+
+  // ─── Messages Inbox ────────────────────────────────────────────────────
+  const inbox = useXmtpInbox()
+
+  const acceptedInboxJson = useMemo(
+    () => JSON.stringify(inbox.state.accepted.map(toNativeInboxItem)),
+    [inbox.state.accepted],
+  )
+  const requestsInboxJson = useMemo(
+    () => JSON.stringify(inbox.state.requests.map(toNativeInboxItem)),
+    [inbox.state.requests],
+  )
+
+  const handleMessagesTap = useCallback(() => {
+    setMessagesInboxVisible(true)
+  }, [setMessagesInboxVisible])
+
+  const handleInboxClose = useCallback(() => {
+    setMessagesInboxVisible(false)
+  }, [setMessagesInboxVisible])
+
+  const handleInboxAccept = useCallback(
+    (event: { nativeEvent: { conversationId: string } }) => {
+      void inbox.accept(event.nativeEvent.conversationId)
+    },
+    [inbox],
+  )
+
+  const handleInboxBlock = useCallback(
+    (event: { nativeEvent: { conversationId: string } }) => {
+      void inbox.block(event.nativeEvent.conversationId)
+    },
+    [inbox],
+  )
+
+  const handleInboxConversationTap = useCallback(
+    (event: {
+      nativeEvent: {
+        conversationId: string
+        peerXmtpAddress: string
+        labelKind: "tag" | "address"
+        display: string
+        bucket: "accepted" | "requests"
+      }
+    }) => {
+      const { conversationId, peerXmtpAddress, labelKind, display, bucket } = event.nativeEvent
+      // Resolve the full inbox record so we can hydrate CPH with the tag
+      // when we have one (drives normal Send flow; avoids a second round-trip).
+      const match =
+        inbox.state.accepted.find((c) => c.conversationId === conversationId) ||
+        inbox.state.requests.find((c) => c.conversationId === conversationId)
+      const peerTag = match?.peerRecord?.tag ?? (labelKind === "tag" ? display.replace(/^@/, "") : "")
+      setSelectedContact({
+        id: conversationId,
+        name:
+          labelKind === "tag"
+            ? (match?.peerRecord?.tag ? `@${match.peerRecord.tag}` : display)
+            : peerXmtpAddress || display,
+        tag: peerTag,
+        xmtpAddress: peerXmtpAddress || undefined,
+        conversationKind: bucket === "accepted" ? "accepted" : "request",
+        senderKind: labelKind,
+        conversationId,
+      })
+      setMessagesInboxVisible(false)
+      setContactHistoryVisible(true)
+    },
+    [inbox.state.accepted, inbox.state.requests, setMessagesInboxVisible, setContactHistoryVisible],
+  )
+
+  const handleCphAccept = useCallback(() => {
+    const id = selectedContact?.conversationId
+    if (!id) return
+    void inbox.accept(id)
+    setSelectedContact((prev) => (prev ? { ...prev, conversationKind: "accepted" } : prev))
+  }, [inbox, selectedContact?.conversationId])
+
+  const handleCphBlock = useCallback(() => {
+    const id = selectedContact?.conversationId
+    if (!id) return
+    void inbox.block(id)
+    setContactHistoryVisible(false)
+    setSelectedContact(null)
+  }, [inbox, selectedContact?.conversationId, setContactHistoryVisible])
 
   const contactItemsJson = useMemo(() => {
     if (!selectedContact) return "[]"
@@ -642,8 +775,14 @@ function HomeWithAccount() {
 
   const handleContactHistoryBack = useCallback(() => {
     setContactHistoryVisible(false)
-    setNewPaymentVisible(true)
-  }, [])
+    // Contacts arriving from the Messages inbox carry a `conversationId`;
+    // returning to the inbox preserves the natural navigation stack.
+    if (selectedContact?.conversationId) {
+      setMessagesInboxVisible(true)
+    } else {
+      setNewPaymentVisible(true)
+    }
+  }, [selectedContact?.conversationId, setMessagesInboxVisible])
 
   const handleContactHistorySend = useCallback(() => {
     setContactHistoryVisible(false)
@@ -866,8 +1005,10 @@ function HomeWithAccount() {
       <NativeHomeView
         style={StyleSheet.absoluteFill}
         cards={cards}
+        unreadMessageCount={inbox.unreadRequestCount}
         onProfileTap={() => setProfileVisible(true)}
         onNotificationTap={handleResetApp}
+        onMessagesTap={handleMessagesTap}
         onAddFundsTap={handleAddFundsTap}
         onSendFundsTap={handleSendFundsTap}
       />
@@ -934,11 +1075,27 @@ function HomeWithAccount() {
         contactName={selectedContact?.name ?? ""}
         contactTag={selectedContact?.tag ?? ""}
         items={contactItemsJson}
+        conversationKind={selectedContact?.conversationKind ?? "accepted"}
+        senderKind={selectedContact?.senderKind ?? "tag"}
         onBack={handleContactHistoryBack}
         onSend={handleContactHistorySend}
         onRequest={() => {}}
         onMoreTap={() => {}}
         onSendText={handleContactSendText}
+        onAccept={handleCphAccept}
+        onBlock={handleCphBlock}
+      />
+
+      <NativeMessagesInboxView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={messagesInboxVisible ? "auto" : "none"}
+        visible={messagesInboxVisible}
+        acceptedJson={acceptedInboxJson}
+        requestsJson={requestsInboxJson}
+        onClose={handleInboxClose}
+        onAccept={handleInboxAccept}
+        onBlock={handleInboxBlock}
+        onConversationTap={handleInboxConversationTap}
       />
 
       <NativeSendFundsContactView

@@ -7,7 +7,7 @@
   "type": "module",
   "scripts": {
     "build": "pnpm clean && pnpm build:sdk",
-    "typecheck": "pnpm --prefix address-registry typecheck && pnpm --prefix bridge-relayer typecheck && pnpm --prefix email-registry typecheck && pnpm --prefix ens-gateway typecheck && pnpm --prefix fees typecheck && pnpm --prefix paylinkStorage typecheck && pnpm --prefix sender-discovery typecheck && pnpm --prefix xmtp-registry typecheck",
+    "typecheck": "pnpm --prefix address-registry typecheck && pnpm --prefix bridge-relayer typecheck && pnpm --prefix email-registry typecheck && pnpm --prefix ens-gateway typecheck && pnpm --prefix fees typecheck && pnpm --prefix paylinkStorage typecheck && pnpm --prefix sender-discovery typecheck",
     "build:sdk": "pnpm --prefix ../sdk build",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "run:deploy": "rm -rf pxe-* && tsx scripts/deploy.ts",
@@ -16,11 +16,7 @@
     "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts",
     "deploy:legacy": "rm -rf pxe-* && vite-node --config vite.config.ts --env-file=.env ./index.ts",
     "test": "vitest run",
-    "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts",
-    "xmtp-registry:up": "pnpm --prefix xmtp-registry docker:up",
-    "xmtp-registry:down": "pnpm --prefix xmtp-registry docker:down",
-    "xmtp-registry:logs": "pnpm --prefix xmtp-registry docker:logs",
-    "xmtp-registry:rebuild": "pnpm --prefix xmtp-registry docker:rebuild"
+    "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts"
   },
   "dependencies": {
     "@aztec/accounts": "v4.1.0-rc.4",

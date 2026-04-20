@@ -11,6 +11,7 @@
       "NativeActivityModule",
       "NativeOnboardingModule",
       "NativeContactPaymentHistoryModule",
+      "NativeMessagesInboxModule",
       "NativeProfileModule",
       "NativeSendFundsLinkModule",
       "NativeClaimPaylinkModule",

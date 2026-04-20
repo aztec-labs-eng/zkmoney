@@ -4,7 +4,7 @@ import type { ResolvedConfig } from "../config.ts"
 import { buildAztecFundTransfer } from "@obsidion/sdk"
 import { loadOrCreateIdentity } from "../identity.ts"
 import { createXmtpClient, sendPaymentMetadata } from "../xmtp.ts"
-import { resolveByTag } from "../registry.ts"
+import { resolveTag } from "../ens.ts"
 
 /** Default token used when --token is not supplied. Matches the USDC fixture
  * the wallet seeds in sandbox. */
@@ -25,12 +25,16 @@ export async function runSendBadMetadata(opts: SendBadMetadataOptions): Promise<
     throw new Error(`amountAtomic must be a positive integer, got "${opts.amountAtomic}"`)
   }
 
-  const recipient = await resolveByTag({
+  const recipient = await resolveTag({
     tag: opts.recipient,
-    registryUrl: opts.config.xmtpRegistryUrl,
+    rollupId: opts.config.rollupId,
+    gatewayUrl: opts.config.ensGatewayUrl,
   })
-  if (!recipient || !recipient.xmtpInboxId) {
-    throw new Error(`Recipient tag "${opts.recipient}" not found in xmtp-registry`)
+  if (!recipient) {
+    throw new Error(`Recipient tag "${opts.recipient}" not found in ens-gateway`)
+  }
+  if (!recipient.xmtpInboxId) {
+    throw new Error(`Recipient tag "${opts.recipient}" has no xmtp binding`)
   }
 
   const identity = await loadOrCreateIdentity({

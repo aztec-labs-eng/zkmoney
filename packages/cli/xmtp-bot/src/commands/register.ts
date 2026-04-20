@@ -2,7 +2,6 @@ import { log } from "../log.ts"
 import type { ResolvedConfig } from "../config.ts"
 import { loadOrCreateIdentity, updatePersistedIdentity } from "../identity.ts"
 import { createXmtpClient } from "../xmtp.ts"
-import { registerXmtpIdentity } from "../registry.ts"
 import { registerTag } from "../ens.ts"
 import { getOrCreateWallet } from "../aztec.ts"
 
@@ -12,6 +11,12 @@ export interface RegisterOptions {
   config: ResolvedConfig
 }
 
+/**
+ * End-to-end registration for the CLI counterparty. ens-gateway is now the
+ * single identity service (XMTP identity consolidation plan, Unit 2) and
+ * requires `xmtpAddress` + `xmtpInboxId` in the register-tag body, so the
+ * XMTP client must bootstrap before we sign the Schnorr preimage.
+ */
 export async function runRegister(opts: RegisterOptions): Promise<void> {
   const identity = await loadOrCreateIdentity({
     tag: opts.tag,
@@ -25,9 +30,7 @@ export async function runRegister(opts: RegisterOptions): Promise<void> {
     file: identity.identityFilePath,
   })
 
-  // Bootstrap the Aztec wallet first — same path as the bridge-relayer. This
-  // creates / re-uses the on-chain Schnorr admin account derived from the
-  // CLI's secret and persists `l2Address` to the identity file.
+  // 1. Bootstrap the Aztec wallet so we have an L2 address for the tag binding.
   log.info("bootstrapping Aztec wallet", { nodeUrl: opts.config.aztecNodeUrl })
   const wallet = await getOrCreateWallet({
     identity,
@@ -36,8 +39,15 @@ export async function runRegister(opts: RegisterOptions): Promise<void> {
     addressRegistryUrl: opts.config.addressRegistryUrl,
   })
 
-  // Register the tag with ens-gateway so the phone can resolve `<tag>` to the
-  // CLI's L2 address for tag-to-tag transfers.
+  // 2. XMTP client bootstrap — get the inbox id before registering. ens-gateway
+  // now requires both xmtpAddress (from the signer bundle) and xmtpInboxId.
+  log.info("creating XMTP client", { env: opts.config.xmtpEnv, dbPath: identity.dbPath })
+  const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
+  log.info("XMTP client ready", { inboxId: client.inboxId })
+  updatePersistedIdentity(identity, { xmtpInboxId: client.inboxId })
+
+  // 3. Single registration call — includes xmtpAddress + xmtpInboxId in the body
+  // and the Schnorr signature over the extended preimage.
   log.info("registering tag with ens-gateway", { url: opts.config.ensGatewayUrl })
   const ensResult = await registerTag({
     identity,
@@ -46,20 +56,6 @@ export async function runRegister(opts: RegisterOptions): Promise<void> {
     gatewayUrl: opts.config.ensGatewayUrl,
   })
   log.info("ens-gateway registration ok", { status: ensResult.status })
-
-  // XMTP inbox + xmtp-registry entry, so the phone can resolve `<tag>` to the
-  // CLI's xmtpInboxId for sending DMs.
-  log.info("creating XMTP client", { env: opts.config.xmtpEnv, dbPath: identity.dbPath })
-  const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
-  log.info("XMTP client ready", { inboxId: client.inboxId })
-  updatePersistedIdentity(identity, { xmtpInboxId: client.inboxId })
-
-  log.info("registering with xmtp-registry", { url: opts.config.xmtpRegistryUrl })
-  const xmtpResult = await registerXmtpIdentity({
-    identity,
-    registryUrl: opts.config.xmtpRegistryUrl,
-  })
-  log.info("xmtp-registry registration ok", { status: xmtpResult.status, id: xmtpResult.id })
 
   updatePersistedIdentity(identity, { lastRegistered: new Date().toISOString() })
   log.info("register complete", {
