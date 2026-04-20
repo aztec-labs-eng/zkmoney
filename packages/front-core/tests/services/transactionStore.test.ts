@@ -136,7 +136,7 @@ import {
   ContractCallTransaction,
   AccountActions,
 } from "../../src/types"
-import { QueueStatus } from "@obsidion/sdk"
+import { Network, QueueStatus } from "@obsidion/sdk"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { TxStatus } from "@aztec/stdlib/tx"
 
