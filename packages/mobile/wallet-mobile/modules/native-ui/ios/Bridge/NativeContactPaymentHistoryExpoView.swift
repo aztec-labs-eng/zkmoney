@@ -5,7 +5,7 @@ class ContactPaymentHistoryViewModel: ObservableObject {
     @Published var visible: Bool = false
     @Published var contactName: String = ""
     @Published var contactTag: String = ""
-    @Published var transactions: [NativeTransactionItem] = []
+    @Published var items: [NativeConversationItem] = []
 }
 
 public final class NativeContactPaymentHistoryExpoView: ExpoView {
@@ -16,6 +16,7 @@ public final class NativeContactPaymentHistoryExpoView: ExpoView {
     let onSend = EventDispatcher()
     let onRequest = EventDispatcher()
     let onMoreTap = EventDispatcher()
+    let onSendText = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -25,7 +26,10 @@ public final class NativeContactPaymentHistoryExpoView: ExpoView {
                 onBack: { [weak self] in self?.onBack() },
                 onSend: { [weak self] in self?.onSend() },
                 onRequest: { [weak self] in self?.onRequest() },
-                onMoreTap: { [weak self] in self?.onMoreTap() }
+                onMoreTap: { [weak self] in self?.onMoreTap() },
+                onSendText: { [weak self] body in
+                    self?.onSendText(["body": body])
+                }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

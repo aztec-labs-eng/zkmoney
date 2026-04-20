@@ -5,7 +5,7 @@ public class NativeContactPaymentHistoryModule: Module {
         Name("NativeContactPaymentHistory")
 
         View(NativeContactPaymentHistoryExpoView.self) {
-            Events("onBack", "onSend", "onRequest", "onMoreTap")
+            Events("onBack", "onSend", "onRequest", "onMoreTap", "onSendText")
 
             Prop("visible") { (view, visible: Bool?) in
                 DispatchQueue.main.async {
@@ -25,14 +25,18 @@ public class NativeContactPaymentHistoryModule: Module {
                 }
             }
 
-            Prop("transactions") { (view, json: String?) in
+            // JSON array of `NativeConversationItem` — union of transactions,
+            // verified payment metadata, and text messages. Replaces the
+            // single-purpose `transactions` prop so the chat surface can
+            // interleave XMTP messages with PXE transactions.
+            Prop("items") { (view, json: String?) in
                 guard let json = json,
                       let data = json.data(using: .utf8),
-                      let items = try? JSONDecoder().decode([NativeTransactionItem].self, from: data) else {
-                    DispatchQueue.main.async { view.viewModel.transactions = [] }
+                      let items = try? JSONDecoder().decode([NativeConversationItem].self, from: data) else {
+                    DispatchQueue.main.async { view.viewModel.items = [] }
                     return
                 }
-                DispatchQueue.main.async { view.viewModel.transactions = items }
+                DispatchQueue.main.async { view.viewModel.items = items }
             }
         }
     }

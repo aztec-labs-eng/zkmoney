@@ -107,15 +107,51 @@ export interface NativeOnboardingViewProps extends ViewProps {
 
 // ─── NativeContactPaymentHistoryView ────────────────────────────────────────
 
+/**
+ * Tagged-union item rendered in the Contact Payment History chat.
+ * JSON-encoded into the `items` prop. Matches `NativeConversationItem`
+ * in `ios/Screens/ContactPaymentHistory/NativeConversationItem.swift`.
+ */
+export type NativeConversationItem =
+  | {
+      id: string
+      kind: "tx"
+      direction: "sent" | "received"
+      timestamp: number
+      amount: number
+      symbol: string
+      price: number
+      status: string
+    }
+  | {
+      id: string
+      kind: "text"
+      direction: "sent" | "received"
+      timestamp: number
+      body: string
+    }
+  | {
+      id: string
+      kind: "payment-metadata"
+      direction: "sent" | "received"
+      timestamp: number
+      metadataAmount: string
+      metadataDecimals: number
+      metadataTokenSymbol?: string
+      metadataMemo?: string
+    }
+
 export interface NativeContactPaymentHistoryViewProps extends ViewProps {
   visible: boolean
   contactName: string
   contactTag: string
-  transactions: string
+  /** JSON-encoded `NativeConversationItem[]`. */
+  items: string
   onBack?: () => void
   onSend?: () => void
   onRequest?: () => void
   onMoreTap?: () => void
+  onSendText?: (event: { nativeEvent: { body: string } }) => void
 }
 
 // ─── NativeProfileView ──────────────────────────────────────────────────────

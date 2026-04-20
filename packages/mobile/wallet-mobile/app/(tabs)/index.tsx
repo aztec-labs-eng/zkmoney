@@ -24,14 +24,21 @@ import {
   computeUpdateMessage,
 } from "../../src/utils/tagAuth"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, IS_SIMULATOR, SENDER_DISCOVERY_URL, XMTP_REGISTRY_URL, NETWORK } from "../../src/config"
-import { announceTransfer, registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
+import { registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { TagAttestService } from "../../src/backend/TagAttestService"
 import { XmtpBootstrapService } from "../../src/backend/xmtp/XmtpBootstrapService"
 import { XmtpClientManager } from "../../src/backend/xmtp/XmtpClientManager"
 import { XmtpRegistryClient } from "../../src/backend/xmtp/XmtpRegistryClient"
-import { buildAztecFundTransfer } from "@obsidion/sdk"
+import { useXmtpConversation } from "../../src/hooks/useXmtpConversation"
+import {
+  buildAztecFundTransfer,
+  applyRenderingPolicy,
+  verifyFundTransfer,
+  type VerifierContext,
+} from "@obsidion/sdk"
+import type { NativeConversationItem } from "../../modules/native-ui"
 import { parseUnits } from "viem"
 import { seedTestTags, TEST_CONTACTS } from "../../src/utils/seedTestTags"
 import { provingProgress } from "@aztec/pxe/proving-progress"
@@ -491,35 +498,124 @@ function HomeWithAccount() {
     [totalBalanceUsd],
   )
 
-  // ─── Contact Transaction History ─────────────────────────────────────────
+  // ─── Contact Conversation (XMTP messages + PXE transactions) ────────────
 
-  const contactTransactionsJson = useMemo(() => {
+  // Opens the DM with the currently-selected contact over XMTP. Degrades
+  // silently if the contact isn't registered in the xmtp-registry, if the
+  // XMTP client isn't ready, etc. See useXmtpConversation for state shape.
+  const xmtp = useXmtpConversation(selectedContact?.tag)
+
+  const contactItemsJson = useMemo(() => {
     if (!selectedContact) return "[]"
     const normalized = normalizeTag(selectedContact.tag)
     const contactAddress = TEST_CONTACTS.find((c) => c.tag === normalized)?.l2Address
-    if (!contactAddress) return "[]"
 
-    const filtered = transactions.filter((tx: Transaction) => {
-      if (!("token" in tx) || !tx.token) return false
-      const isSend = tx.action === "send"
-      const toAddr = isSend && "to" in tx ? (tx as any).to : undefined
-      const fromAddr = !isSend && "from" in tx ? (tx as any).from : undefined
-      return toAddr === contactAddress || fromAddr === contactAddress
+    // 1. Filter PXE transactions to ones with this contact.
+    const matchingTxs = contactAddress
+      ? transactions.filter((tx: Transaction) => {
+          if (!("token" in tx) || !tx.token) return false
+          const isSend = tx.action === "send"
+          const toAddr = isSend && "to" in tx ? (tx as any).to : undefined
+          const fromAddr = !isSend && "from" in tx ? (tx as any).from : undefined
+          return toAddr === contactAddress || fromAddr === contactAddress
+        })
+      : []
+
+    // 2. Build verifier context from ALL received transactions (across
+    // contacts). The verifier looks up by txHash, so scoping broader than
+    // matchingTxs is safe and future-proof for paylink claims.
+    const verifierCtx: VerifierContext = {
+      incomingTransactions: transactions
+        .filter((tx: Transaction) => "token" in tx && tx.token && tx.action !== "send")
+        .map((tx: Transaction) => {
+          const anyTx = tx as any
+          const tokenDecimals = anyTx.token?.decimals ?? 6
+          const amountFloat = Number(anyTx.token?.amount ?? 0)
+          return {
+            txHash: (anyTx.txHash ?? "").toString(),
+            type: "received" as const,
+            tokenAddress: (anyTx.token?.address ?? "").toString(),
+            amountAtomic: parseUnits(String(amountFloat), tokenDecimals).toString(),
+          }
+        }),
+    }
+
+    // 3. Transform XMTP messages → NativeConversationItem via rendering policy.
+    const xmtpItems: NativeConversationItem[] = []
+    for (const msg of xmtp.state.messages) {
+      if (msg.kind === "text") {
+        const rendered = applyRenderingPolicy({
+          kind: "text",
+          body: msg.body,
+          direction: msg.direction,
+          timestamp: msg.timestamp,
+          messageId: msg.messageId,
+        })
+        if (!rendered || rendered.kind !== "text") continue
+        xmtpItems.push({
+          id: msg.messageId,
+          kind: "text",
+          direction: rendered.direction === "outgoing" ? "sent" : "received",
+          timestamp: rendered.timestamp,
+          body: rendered.body,
+        })
+        continue
+      }
+      if (msg.kind === "payment-metadata") {
+        const verification = verifyFundTransfer(msg.content, verifierCtx)
+        const rendered = applyRenderingPolicy({
+          kind: "payment-metadata",
+          content: msg.content,
+          direction: msg.direction,
+          verification,
+          timestamp: msg.timestamp,
+          messageId: msg.messageId,
+        })
+        if (!rendered || rendered.kind !== "payment-metadata") continue
+        xmtpItems.push({
+          id: msg.messageId,
+          kind: "payment-metadata",
+          direction: rendered.direction === "outgoing" ? "sent" : "received",
+          timestamp: rendered.timestamp,
+          metadataAmount: rendered.content.amount,
+          metadataDecimals: rendered.content.decimals,
+          metadataTokenSymbol: rendered.content.tokenSymbol,
+          metadataMemo: rendered.content.memo,
+        })
+        continue
+      }
+      // Unknown content types are filtered out by the policy.
+    }
+
+    // 4. Transform PXE transactions → NativeConversationItem('tx').
+    const txItems: NativeConversationItem[] = matchingTxs.map((tx: Transaction) => {
+      const anyTx = tx as any
+      return {
+        id: anyTx.txHash || anyTx.queueId || String(tx.timestamp),
+        kind: "tx" as const,
+        direction:
+          tx.action === "send" ? ("sent" as const) : ("received" as const),
+        timestamp: tx.timestamp,
+        amount: anyTx.token?.amount ?? 0,
+        symbol: anyTx.token?.symbol ?? "USDC",
+        price: anyTx.token?.price ?? 1,
+        status: tx.status,
+      }
     })
 
-    return JSON.stringify(
-      filtered.map((tx: Transaction) => ({
-        id: (tx as any).txHash || (tx as any).queueId || String(tx.timestamp),
-        type: tx.action === "send" ? "sent" : "received",
-        label: selectedContact.name,
-        amount: (tx as any).token?.amount ?? 0,
-        symbol: (tx as any).token?.symbol ?? "USDC",
-        price: (tx as any).token?.price ?? 1,
-        timestamp: tx.timestamp,
-        status: tx.status,
-      })),
-    )
-  }, [selectedContact, transactions])
+    // 5. Merge + sort chronologically.
+    const merged = [...txItems, ...xmtpItems]
+    merged.sort((a, b) => a.timestamp - b.timestamp)
+    return JSON.stringify(merged)
+  }, [selectedContact, transactions, xmtp.state.messages])
+
+  const handleContactSendText = useCallback(
+    (event: { nativeEvent: { body: string } }) => {
+      if (!event.nativeEvent.body.trim()) return
+      void xmtp.sendText(event.nativeEvent.body)
+    },
+    [xmtp],
+  )
 
   // ─── Event Handlers ──────────────────────────────────────────────────────
 
@@ -669,21 +765,10 @@ function HomeWithAccount() {
         await result.txPromise
         provingProgress.emitStageComplete("mining")
 
-        // Announce transfer for sender discovery (fire-and-forget).
-        // NOTE: Unit 9 of the XMTP plan removes this path once XMTP is the
-        // sole transport for fund notifications. Running both in parallel
-        // during Phase 3 gives us an observable migration.
-        if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {
-          const myAddress = obsidionAccount.getAddress().toString()
-          announceTransfer(
-            myAddress,
-            recipientAddress,
-            resolveResult.taggingPublicKey,
-            SENDER_DISCOVERY_URL,
-          ).catch((err) => console.warn("[SenderDiscovery] Announcement failed:", err))
-        }
-
         // Fire the XMTP fund-transfer DM (fire-and-forget).
+        // Supersedes the old sender-discovery announcement path (removed in
+        // Unit 9 of the XMTP plan — XMTP is now the sole transport for
+        // tag-to-tag fund notifications).
         // Skips silently when:
         //   - the user doesn't yet have a tag in state (cold start race)
         //   - the recipient isn't in the xmtp-registry (they haven't onboarded XMTP)
@@ -845,11 +930,12 @@ function HomeWithAccount() {
         visible={contactHistoryVisible}
         contactName={selectedContact?.name ?? ""}
         contactTag={selectedContact?.tag ?? ""}
-        transactions={contactTransactionsJson}
+        items={contactItemsJson}
         onBack={handleContactHistoryBack}
         onSend={handleContactHistorySend}
         onRequest={() => {}}
         onMoreTap={() => {}}
+        onSendText={handleContactSendText}
       />
 
       <NativeSendFundsContactView
