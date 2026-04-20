@@ -11,6 +11,7 @@ packages:
   - packages/backend/fees
   - packages/backend/paylinkStorage
   - packages/backend/sender-discovery
+  - packages/backend/xmtp-registry
   - packages/paylink-web
   - packages/l1-bridge
   # Mobile packages are managed by nested monorepo at packages/mobile/
