@@ -24,14 +24,14 @@ import {
   type AztecFundTransferContent,
 } from "@obsidion/sdk"
 
-import { normalizeTag } from "@obsidion/front-core"
+import { normalizeTag, useAztecContext } from "@obsidion/front-core"
 import type { Dm } from "@xmtp/react-native-sdk"
 import type { DecodedMessage, DecodedMessageUnion } from "@xmtp/react-native-sdk"
 
 import { TagService } from "@obsidion/front-core"
 
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
-import { ENS_GATEWAY_URL, ROLLUP_ID } from "../config"
+import { ENS_GATEWAY_URL } from "../config"
 
 const TEXT_CONTENT_TYPE_ID = "xmtp.org/text:1.0"
 const AZTEC_FUND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-fund-transfer:1.0"
@@ -105,11 +105,31 @@ export function useXmtpConversation(
   const codecRef = useRef(new AztecFundTransferCodec())
   const peerXmtpAddressRef = useRef<string | undefined>(undefined)
 
+  // Track XMTP manager readiness so the open-DM effect waits for a warm
+  // client. Without this, opening a chat before XmtpClientManager.bootstrap
+  // completes leaves the hook in `status: "failed"` permanently because no
+  // dependency ever changes to retrigger openDm.
+  const [managerReady, setManagerReady] = useState(
+    () => XmtpClientManager.getInstance().isReady(),
+  )
+  useEffect(() => {
+    const unsubscribe = XmtpClientManager.getInstance().subscribe((s) => {
+      setManagerReady(s.status === "ready")
+    })
+    return unsubscribe
+  }, [])
+
   const normalizedTag = useMemo(
     () => (normalized.peerAztecTag ? normalizeTag(normalized.peerAztecTag) : ""),
     [normalized.peerAztecTag],
   )
   const directAddress = normalized.peerXmtpAddress
+
+  // The hex rollup address from the live Aztec context — same value the rest
+  // of the app uses for resolveL2 / register-tag. The previous static
+  // `ROLLUP_ID` env-var import resolved to "" in dev and made every resolve
+  // call 400 with "Missing or invalid query parameter: rollup".
+  const { rollupAddress } = useAztecContext()
 
   const openDm = useCallback(async () => {
     if (!normalizedTag && !directAddress) return
@@ -128,8 +148,16 @@ export function useXmtpConversation(
       let xmtpAddress: string | undefined = directAddress
 
       if (!xmtpAddress && normalizedTag) {
+        if (!rollupAddress) {
+          setState((s) => ({
+            ...s,
+            status: "failed",
+            error: "no rollup address from context",
+          }))
+          return
+        }
         const tagService = new TagService(ENS_GATEWAY_URL)
-        const resolved = await tagService.resolveL2(normalizedTag, ROLLUP_ID)
+        const resolved = await tagService.resolveL2(normalizedTag, rollupAddress)
         if ("retired" in resolved) {
           setState((s) => ({
             ...s,
@@ -166,30 +194,42 @@ export function useXmtpConversation(
         error: err instanceof Error ? err.message : String(err),
       }))
     }
-  }, [normalizedTag, directAddress])
+  }, [normalizedTag, directAddress, rollupAddress])
 
   const refresh = useCallback(async () => {
     const dm = dmRef.current
-    if (!dm) return
+    if (!dm) {
+      console.log("[useXmtpConversation] refresh skipped — no dm")
+      return
+    }
     try {
       await dm.sync()
       const decoded = (await dm.messages()) as DecodedMessageUnion<any>[]
       const manager = XmtpClientManager.getInstance()
       const myInboxId = manager.getState().inboxId
       const raws = decoded.map((m) => toRawMessage(m, myInboxId, codecRef.current))
-      // Sort newest last — our UI expects chronological order.
       raws.sort((a, b) => a.timestamp - b.timestamp)
+      console.log("[useXmtpConversation] refresh", {
+        dmId: (dm as any).id,
+        peer: peerXmtpAddressRef.current,
+        myInboxId,
+        rawCount: decoded.length,
+        kinds: raws.map((r) => `${r.kind}:${r.direction}`),
+        contentTypeIds: decoded.map((m) => m.contentTypeId),
+      })
       setState((s) => ({ ...s, messages: raws }))
     } catch (err) {
       console.warn("[useXmtpConversation] refresh failed:", err)
     }
   }, [])
 
-  // Open the DM whenever the peer identifier changes.
+  // Open the DM whenever the peer identifier changes OR the XMTP manager
+  // transitions to ready.
   useEffect(() => {
+    if (!managerReady) return
     if (!normalizedTag && !directAddress) return
     void openDm().then(() => void refresh())
-  }, [normalizedTag, directAddress, openDm, refresh])
+  }, [managerReady, normalizedTag, directAddress, openDm, refresh])
 
   // Polling loop — cheap placeholder until Unit 7+ wires real streaming.
   useEffect(() => {
@@ -213,10 +253,15 @@ export function useXmtpConversation(
 
   const sendTransfer = useCallback(async (content: AztecFundTransferContent) => {
     const peerAddress = peerXmtpAddressRef.current
-    if (!peerAddress) return null
+    if (!peerAddress) {
+      console.warn("[useXmtpConversation] sendTransfer skipped — no peerAddress")
+      return null
+    }
     try {
       const manager = XmtpClientManager.getInstance()
+      console.log("[useXmtpConversation] sendTransfer ->", { peerAddress, content })
       const messageId = await manager.sendTransfer(peerAddress, content)
+      console.log("[useXmtpConversation] sendTransfer ok", { messageId })
       await refresh()
       return messageId
     } catch (err) {

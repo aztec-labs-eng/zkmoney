@@ -19,14 +19,14 @@ import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import {
   ContractService,
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
   DEFAULT_CONTRACTS,
   ObsidionFeeJuicePaymentMethod,
-  ObsidionTokenBridgeContract,
+  TokenService,
+  TokenBridgeService,
   getSponsoredFPCInstance,
   getSponsoredFeePaymentMethod,
   type NetworkType,
@@ -40,23 +40,27 @@ import { log } from "./log.ts"
 export interface AztecWallet {
   /** L2 address of the CLI account on the sandbox. */
   l2Address: string
-  /** Token addresses fetched from the address registry (USDC for now). */
-  defaultTokenAddress: string | null
+  /** Default token (USDC) address resolved from the address registry. */
+  defaultTokenAddress: string
+  tokenSymbol: string
+  tokenDecimals: number
   /**
-   * Top up the CLI's L2 account by calling `obsidionTokenBridge.drip_to_private`
-   * — the same path the mobile wallet's faucet uses. No-op if the bridge
-   * address isn't in the registry.
+   * Top up the CLI's L2 account by calling `bridgeService.dripToken` — the
+   * same path the mobile wallet's faucet uses. Amount is human-readable
+   * (e.g. "10" for 10 USDC).
    */
-  drip(amountAtomic: bigint): Promise<{ txHash: string } | null>
+  drip(amount: string): Promise<{ txHash: string }>
   /**
-   * Perform a private tag-to-tag token transfer. Returns the L2 transaction
-   * hash so the caller can populate `noteHash` in the XMTP metadata payload.
+   * Tag-to-tag private transfer via TokenService. Amount is human-readable
+   * (e.g. "10" for 10 USDC). Returns the L2 tx hash plus the parsed atomic
+   * amount so the XMTP metadata can reference both.
    */
   transferToTag(args: {
     recipientL2Address: string
-    tokenAddress: string
-    amountAtomic: bigint
-  }): Promise<{ txHash: string }>
+    amount: string
+  }): Promise<{ txHash: string; amountAtomic: bigint }>
+  /** Private balance in atomic units. */
+  getBalance(): Promise<bigint>
 }
 
 export interface GetOrCreateWalletOptions {
@@ -152,105 +156,65 @@ export async function getOrCreateWallet(opts: GetOrCreateWalletOptions): Promise
     updatePersistedIdentity(identity, { l2Address })
   }
 
-  const bridgeAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.obsidionTokenBridge)
-  const usdcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
-
-  // Register bridge + USDC artifacts on the PXE so we can call them.
-  if (bridgeAddress) {
-    try {
-      const artifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.obsidionTokenBridge,
-      )
-      const instance = await aztecNode.getContract(bridgeAddress)
-      if (instance) await backend.pxe.registerContract({ instance, artifact })
-    } catch (err) {
-      log.warn("could not register obsidionTokenBridge artifact", {
-        message: err instanceof Error ? err.message : String(err),
-      })
-    }
-  }
-  if (usdcAddress) {
-    try {
-      const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.USDC)
-      const instance = await aztecNode.getContract(usdcAddress)
-      if (instance) await backend.pxe.registerContract({ instance, artifact })
-    } catch (err) {
-      log.warn("could not register USDC artifact", {
-        message: err instanceof Error ? err.message : String(err),
-      })
-    }
-  }
+  // TokenService + TokenBridgeService own contract registration, artifact
+  // lookup, and decimal handling. The mobile wallet uses the same services,
+  // so the bot stays in lock-step with the deployed token's actual ABI
+  // (avoids the stock-TokenContract selector mismatch that broke earlier).
+  const tokenService = await TokenService.create(backend, account, "USDC")
+  const bridgeService = await TokenBridgeService.create(backend, account, tokenService)
+  const tokenInfo = await tokenService.fetchTokenInformation()
 
   return {
     l2Address,
-    defaultTokenAddress: usdcAddress?.toString() ?? null,
-    async drip(amountAtomic) {
-      if (!bridgeAddress) {
-        log.warn("drip skipped: obsidionTokenBridge not in address registry")
-        return null
-      }
-      const bridgeArtifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.obsidionTokenBridge,
-      )
-      const bridge = await ObsidionTokenBridgeContract.at(bridgeAddress, bridgeArtifact, backend)
-      log.info("dripping from bridge", {
-        bridge: bridgeAddress.toString(),
-        amountAtomic: amountAtomic.toString(),
-      })
-      const tx = await bridge.methods
-        .drip_to_private(amountAtomic)
-        .send({
+    defaultTokenAddress: tokenInfo.address,
+    tokenSymbol: tokenInfo.symbol,
+    tokenDecimals: tokenInfo.decimals,
+    async drip(amount) {
+      log.info("dripping from bridge", { amount, token: tokenInfo.symbol })
+      const result = await bridgeService.dripToken(amount, {
+        sendOptions: {
           from: account.getAddress(),
           fee: { paymentMethod: sponsoredFeePaymentMethod },
-        })
-      if (!tx.receipt.txHash) throw new Error("drip_to_private receipt missing txHash")
-      const txHash = tx.receipt.txHash.toString()
-      log.info("drip landed", { txHash, status: tx.receipt.status })
-      return { txHash }
+        },
+      })
+      const settled = await result.txPromise
+      log.info("drip landed", { txHash: settled.txHash })
+      return { txHash: settled.txHash }
     },
     async transferToTag(args) {
-      const tokenContract = await TokenContract.at(
-        AztecAddress.fromString(args.tokenAddress),
-        backend,
-      )
-
-      log.info("submitting transfer_in_private", {
+      log.info("submitting transfer", {
         from: l2Address,
         to: args.recipientL2Address,
-        token: args.tokenAddress,
-        amountAtomic: args.amountAtomic.toString(),
+        token: tokenInfo.address,
+        amount: args.amount,
       })
-
-      const tx = await tokenContract.methods
-        .transfer_in_private(
-          account.getAddress(),
-          AztecAddress.fromString(args.recipientL2Address),
-          args.amountAtomic,
-          0,
-        )
-        .send({
-          from: account.getAddress(),
-          fee: { paymentMethod: sponsoredFeePaymentMethod },
-        })
-
-      if (!tx.receipt.txHash) {
-        throw new Error("transfer_in_private receipt missing txHash")
-      }
-      const txHash = tx.receipt.txHash.toString()
+      const result = await tokenService.sendToken(
+        AztecAddress.fromString(args.recipientL2Address),
+        args.amount,
+        {
+          sendOptions: {
+            from: account.getAddress(),
+            fee: { paymentMethod: sponsoredFeePaymentMethod },
+          },
+        },
+      )
+      const settled = await result.txPromise
       log.info("transfer landed", {
-        txHash,
-        status: tx.receipt.status,
-        blockNumber: tx.receipt.blockNumber,
+        txHash: settled.txHash,
+        amountAtomic: settled.amount.toString(),
       })
-      return { txHash }
+      return { txHash: settled.txHash, amountAtomic: settled.amount }
+    },
+    async getBalance() {
+      return tokenService.getBalance()
     },
   }
 }
 
 export interface EnsureFundedOptions {
   wallet: AztecWallet
-  /** Atomic amount to drip in if the wallet might be underfunded. */
-  amountAtomic: bigint
+  /** Human-readable amount to drip (e.g. "10" for 10 USDC). */
+  amount: string
 }
 
 /**
@@ -263,11 +227,5 @@ export interface EnsureFundedOptions {
  * specific token. Worth adding once we want strict idempotence.
  */
 export async function ensureFunded(opts: EnsureFundedOptions): Promise<void> {
-  const result = await opts.wallet.drip(opts.amountAtomic)
-  if (!result) {
-    log.warn(
-      "ensureFunded: bridge address missing from registry. " +
-        "Cannot auto-fund — faucet from the mobile wallet to the CLI's L2 address.",
-    )
-  }
+  await opts.wallet.drip(opts.amount)
 }

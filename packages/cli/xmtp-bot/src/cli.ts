@@ -1,13 +1,20 @@
 #!/usr/bin/env -S node --import tsx
 import { Command } from "commander"
 import dotenv from "dotenv"
-import { resolveConfig, type ConfigOverrides, type XmtpEnv } from "./config.ts"
+import {
+  resolveConfig,
+  fetchRollupIdFromNode,
+  type ConfigOverrides,
+  type ResolvedConfig,
+  type XmtpEnv,
+} from "./config.ts"
 import { log } from "./log.ts"
 import { runRegister } from "./commands/register.ts"
 import { runSendText } from "./commands/sendText.ts"
 import { runSendPayment } from "./commands/sendPayment.ts"
 import { runSendBadMetadata } from "./commands/sendBadMetadata.ts"
 import { runListen } from "./commands/listen.ts"
+import { runBalance } from "./commands/balance.ts"
 
 dotenv.config()
 
@@ -21,7 +28,7 @@ interface GlobalOpts {
   home?: string
 }
 
-function buildConfig(program: Command): { tag: string; config: ReturnType<typeof resolveConfig> } {
+async function buildConfig(program: Command): Promise<{ tag: string; config: ResolvedConfig }> {
   const globals = program.optsWithGlobals<GlobalOpts>()
   const overrides: ConfigOverrides = {
     ensGatewayUrl: globals.ensGatewayUrl,
@@ -32,6 +39,9 @@ function buildConfig(program: Command): { tag: string; config: ReturnType<typeof
     home: globals.home,
   }
   const config = resolveConfig(overrides)
+  if (!config.rollupId) {
+    config.rollupId = await fetchRollupIdFromNode(config.aztecNodeUrl)
+  }
   const tag = globals.tag ?? process.env.XMTP_BOT_TAG ?? "sandbox-bot"
   return { tag, config }
 }
@@ -53,7 +63,7 @@ program
   .description("Register this CLI identity with ens-gateway (owns XMTP binding)")
   .option("--fresh", "wipe existing identity before registering", false)
   .action(async (cmdOpts: { fresh: boolean }) => {
-    const { tag, config } = buildConfig(program)
+    const { tag, config } = await buildConfig(program)
     log.info("config resolved", { tag, ...config })
     await runRegister({ tag, fresh: cmdOpts.fresh, config })
   })
@@ -62,23 +72,24 @@ program
   .command("send-text <recipient> <message>")
   .description("Send a plain-text XMTP DM to <recipient> (tag)")
   .action(async (recipient: string, message: string) => {
-    const { tag, config } = buildConfig(program)
+    const { tag, config } = await buildConfig(program)
     await runSendText({ tag, recipient, message, config })
   })
 
 program
-  .command("send-payment <recipient> <amountAtomic>")
-  .description("Perform a real sandbox transfer to <recipient> and send verified XMTP metadata")
-  .option("--token <address>", "token contract address (defaults to USDC fixture)")
-  .action(async (recipient: string, amountAtomic: string, cmdOpts: { token?: string }) => {
-    const { tag, config } = buildConfig(program)
-    await runSendPayment({
-      tag,
-      recipient,
-      amountAtomic,
-      tokenAddress: cmdOpts.token,
-      config,
-    })
+  .command("send-payment <recipient> <amount>")
+  .description("Send <amount> USDC (human-readable, e.g. 10) to <recipient> with verified XMTP metadata")
+  .action(async (recipient: string, amount: string) => {
+    const { tag, config } = await buildConfig(program)
+    await runSendPayment({ tag, recipient, amount, config })
+  })
+
+program
+  .command("balance")
+  .description("Print the bot's private USDC balance")
+  .action(async () => {
+    const { tag, config } = await buildConfig(program)
+    await runBalance({ tag, config })
   })
 
 program
@@ -86,7 +97,7 @@ program
   .description("Send a hand-crafted (unverified) payment metadata message")
   .option("--token <address>", "token contract address (defaults to USDC fixture)")
   .action(async (recipient: string, amountAtomic: string, cmdOpts: { token?: string }) => {
-    const { tag, config } = buildConfig(program)
+    const { tag, config } = await buildConfig(program)
     await runSendBadMetadata({
       tag,
       recipient,
@@ -100,7 +111,7 @@ program
   .command("listen")
   .description("Subscribe to the XMTP inbox and print incoming messages")
   .action(async () => {
-    const { tag, config } = buildConfig(program)
+    const { tag, config } = await buildConfig(program)
     await runListen({ tag, config })
   })
 

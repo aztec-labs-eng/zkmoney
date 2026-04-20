@@ -33,10 +33,7 @@ import {
 } from "@xmtp/react-native-sdk"
 import type { Fr } from "@aztec/aztec.js/fields"
 
-import {
-  AztecFundTransferContentTypeId,
-  type AztecFundTransferContent,
-} from "@obsidion/sdk"
+import { AztecFundTransferContentTypeId, type AztecFundTransferContent } from "@obsidion/sdk"
 
 import { xmtpCodecs } from "./codecs"
 import { createXmtpSignerFromSecret, type XmtpSignerBundle } from "./XmtpSigner"
@@ -165,11 +162,13 @@ export class XmtpClientManager {
    * peer has no XMTP inbox (use `canMessage` first to short-circuit with a
    * user-facing fallback).
    */
-  async sendTransfer(
-    peerAddress: string,
-    content: AztecFundTransferContent,
-  ): Promise<string> {
+  async sendTransfer(peerAddress: string, content: AztecFundTransferContent): Promise<string> {
     const dm = await this.findOrCreateDm(peerAddress)
+    console.log("[XmtpClientManager] sendTransfer", {
+      peerAddress,
+      dmId: (dm as any).id,
+      clientInboxId: this.state.inboxId,
+    })
     return dm.send(content, { contentType: AztecFundTransferContentTypeId })
   }
 
@@ -349,9 +348,7 @@ async function loadOrCreateDbEncryptionKey(): Promise<Uint8Array> {
   if (existingHex) {
     const bytes = hexToBytes(existingHex)
     if (bytes.length === 32) return bytes
-    console.warn(
-      "[XmtpClientManager] stored dbEncryptionKey is not 32 bytes — regenerating",
-    )
+    console.warn("[XmtpClientManager] stored dbEncryptionKey is not 32 bytes — regenerating")
   }
 
   const fresh = randomBytes32()

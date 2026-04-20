@@ -22,6 +22,7 @@
     "@aztec/pxe": "workspace:*",
     "@aztec/stdlib": "v4.1.0-rc.4",
     "@noble/hashes": "^1.7.2",
+    "@obsidion/contracts": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@xmtp/content-type-primitives": "^2.0.2",
     "@xmtp/node-sdk": "^4.5.0",

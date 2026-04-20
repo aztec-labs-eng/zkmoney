@@ -28,9 +28,38 @@ const DEFAULTS: ResolvedConfig = {
   addressRegistryUrl: "http://localhost:8082",
   aztecNodeUrl: "http://localhost:8080",
   xmtpEnv: "dev",
-  rollupId: "aztec-sandbox",
+  // Empty string signals "auto-detect from Aztec node at runtime" — the mobile app
+  // and ens-gateway key l2_bindings on the L1 rollup address (hex), so the CLI
+  // must use the same value or resolvers return 404.
+  rollupId: "",
   network: "sandbox",
   home: defaultHome(),
+}
+
+export async function fetchRollupIdFromNode(aztecNodeUrl: string): Promise<string> {
+  const res = await fetch(aztecNodeUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      method: "node_getNodeInfo",
+      params: [],
+      id: 1,
+    }),
+  })
+  if (!res.ok) {
+    throw new Error(
+      `Aztec node at ${aztecNodeUrl} returned ${res.status} for rollup lookup. Is the sandbox running?`,
+    )
+  }
+  const body = (await res.json()) as {
+    result?: { l1ContractAddresses?: { rollupAddress?: string } }
+  }
+  const rollupId = body.result?.l1ContractAddresses?.rollupAddress
+  if (!rollupId) {
+    throw new Error(`Aztec node at ${aztecNodeUrl} did not return a rollupAddress`)
+  }
+  return rollupId
 }
 
 function defaultHome(): string {
