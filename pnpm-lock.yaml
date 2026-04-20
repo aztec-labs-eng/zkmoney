@@ -366,6 +366,9 @@ importers:
       express:
         specifier: ^4.21.2
         version: 4.22.1
+      express-rate-limit:
+        specifier: ^7.1.5
+        version: 7.5.1(express@4.22.1)
       pg:
         specifier: ^8.13.1
         version: 8.20.0
