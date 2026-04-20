@@ -1,0 +1,105 @@
+# @obsidion/xmtp-bot
+
+A Node CLI that acts as a persistent second XMTP user for development. Owns its own
+Aztec sandbox account, registers a tag in `ens-gateway`, registers an XMTP inbox in
+`xmtp-registry`, and can send/receive DMs — including verified payment metadata backed
+by real Aztec tag-to-tag transfers. Lets you exercise the mobile XMTP integration from
+your Mac without a second device.
+
+See the requirements doc at
+`docs/brainstorms/2026-04-20-xmtp-test-counterparty-cli-requirements.md` and the plan at
+`docs/plans/2026-04-20-004-feat-xmtp-test-counterparty-cli-plan.md`.
+
+## Prerequisites
+
+- Aztec sandbox running (`aztec start --local-network`)
+- `ens-gateway` running with `APP_ATTEST_ENABLED=false`
+- `xmtp-registry` running with `APP_ATTEST_ENABLED=false`
+- Node `>= 20.10.0`
+
+## Quick start
+
+```shell
+cd packages/cli/xmtp-bot
+
+# First run: generates identity and registers in both services
+pnpm start register
+
+# Leave a listener open in one terminal:
+pnpm start listen
+
+# From another terminal or the phone, send to `sandbox-bot`:
+pnpm start send-text <phone-tag> "hello phone"
+pnpm start send-payment <phone-tag> 100
+pnpm start send-bad-metadata <phone-tag> 999
+```
+
+## Subcommands
+
+| Command | Description |
+|---|---|
+| `register` | Bootstraps the Aztec wallet (mirrors `bridge-relayer` setup), then registers the tag with `ens-gateway` and the XMTP inbox with `xmtp-registry`. Idempotent. `--fresh` wipes existing identity first. |
+| `send-text <tag> <msg>` | Send a plain XMTP text DM to `<tag>`. Resolves recipient via `xmtp-registry`. |
+| `send-bad-metadata <tag> <amount>` | Send wire-identical metadata without a backing transfer. Exercises the recipient's unverified path on the phone. |
+| `listen` | Stream all incoming messages from the inbox; print text + structured payment summaries. JSON-line output. SIGINT shuts down cleanly. |
+| `send-payment <tag> <amount>` | Real Aztec sandbox `transfer_in_private` to `<tag>`'s L2 address (resolved via ens-gateway), followed by the matching verified XMTP metadata. Strict ordering: no XMTP send if the on-chain tx fails. |
+
+## Options
+
+| Flag / env | Default |
+|---|---|
+| `--tag <name>` / `XMTP_BOT_TAG` | `sandbox-bot` |
+| `--ens-gateway-url` / `ENS_GATEWAY_URL` | `http://localhost:8082` |
+| `--xmtp-registry-url` / `XMTP_REGISTRY_URL` | `http://localhost:5060` |
+| `--aztec-node-url` / `AZTEC_NODE_URL` | `http://localhost:8080` |
+| `--xmtp-env` / `XMTP_BOT_ENV` | `dev` (other: `production`, `local`) |
+| `--network` / `NETWORK` | `sandbox` |
+| `--home` / `XMTP_BOT_HOME` | `~/.obsidion-cli` |
+
+`XMTP_BOT_JSON=1` switches logging to JSON-per-line (use with `listen`). `XMTP_BOT_DEBUG=1`
+enables debug-level logs.
+
+## Identity persistence
+
+The CLI stores its identity at `<home>/<tag>.json` and the XMTP encrypted SQLite at
+`<home>/<tag>.db3`. Re-running without `--fresh` reuses the same inbox — the phone sees
+one stable test contact across sessions.
+
+> **`--fresh` warning.** XMTP enforces a 10-installation cap per inbox. Each `--fresh`
+> cycle on the same Aztec secret consumes one installation slot. Use sparingly.
+
+## Aztec wallet bootstrap
+
+The CLI uses the same Aztec backend bootstrap as `packages/backend/bridge-relayer/`:
+`ObsidionWalletBackend.create(node, { proverEnabled: false })` (in-process PXE),
+Aztec Labs' default `SponsoredFPC` for fees, and a deterministic Schnorr admin
+account derived from the CLI's secret with `salt = Fr.ONE`. Same secret
+always yields the same L2 address.
+
+The PXE data directory is `pxe-{rollupAddress}` in the CWD (matches the relayer
+pattern). After a sandbox restart the rollup address changes, so a fresh PXE
+dir is created — there's no manual cleanup beyond that.
+
+## Deferred work (see plan Unit 6 "Deferred to Implementation")
+
+- **Funding bootstrap.** `ensureFunded` is a no-op + warning. The CLI's L2
+  address (logged on first `register`) needs USDC (or whatever token) before
+  `send-payment` can do anything useful. Faucet from the mobile wallet to that
+  address until an explicit `bootstrap-funds` subcommand lands.
+- **Exact "transfer confirmed" definition.** Currently uses the result of
+  `tx.send().receipt` — i.e., locally included. Tighten to L2 finality once the
+  mobile spec lands on a definition.
+
+## App Attest bypass
+
+Both `ens-gateway` and `xmtp-registry` require Apple App Attest in production. For the
+CLI, run both services with `APP_ATTEST_ENABLED=false`. The CLI produces a real Schnorr
+signature for `ens-gateway` (so the core auth path is still exercised) and passes dummy
+strings for the `xmtp-registry` `attestation`/`keyId` fields, which the server stores
+without verification in test mode.
+
+## Tests
+
+```shell
+pnpm test
+```

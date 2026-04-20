@@ -1,0 +1,74 @@
+import { afterEach, beforeEach, describe, expect, test } from "vitest"
+import { resolveConfig, XMTP_ENVS } from "../src/config.ts"
+
+const ENV_KEYS = [
+  "ENS_GATEWAY_URL",
+  "XMTP_REGISTRY_URL",
+  "AZTEC_NODE_URL",
+  "XMTP_BOT_ENV",
+  "ROLLUP_ID",
+  "NETWORK",
+  "XMTP_BOT_HOME",
+] as const
+
+describe("resolveConfig", () => {
+  const saved: Record<string, string | undefined> = {}
+
+  beforeEach(() => {
+    for (const k of ENV_KEYS) {
+      saved[k] = process.env[k]
+      delete process.env[k]
+    }
+    process.env.XMTP_BOT_HOME = "/tmp/xmtp-bot-test"
+  })
+
+  afterEach(() => {
+    for (const k of ENV_KEYS) {
+      if (saved[k] === undefined) delete process.env[k]
+      else process.env[k] = saved[k]
+    }
+  })
+
+  test("returns sandbox defaults with no env or flags", () => {
+    const cfg = resolveConfig()
+    expect(cfg.ensGatewayUrl).toBe("http://localhost:8082")
+    expect(cfg.xmtpRegistryUrl).toBe("http://localhost:5060")
+    expect(cfg.aztecNodeUrl).toBe("http://localhost:8080")
+    expect(cfg.xmtpEnv).toBe("dev")
+    expect(cfg.network).toBe("sandbox")
+    expect(cfg.rollupId).toBe("aztec-sandbox")
+  })
+
+  test("env vars override defaults", () => {
+    process.env.ENS_GATEWAY_URL = "http://other:9000"
+    process.env.XMTP_BOT_ENV = "production"
+    process.env.NETWORK = "testnet"
+    const cfg = resolveConfig()
+    expect(cfg.ensGatewayUrl).toBe("http://other:9000")
+    expect(cfg.xmtpEnv).toBe("production")
+    expect(cfg.network).toBe("testnet")
+  })
+
+  test("overrides beat env vars", () => {
+    process.env.ENS_GATEWAY_URL = "http://env-wins:1"
+    const cfg = resolveConfig({ ensGatewayUrl: "http://override-wins:2" })
+    expect(cfg.ensGatewayUrl).toBe("http://override-wins:2")
+  })
+
+  test("invalid xmtp env value is rejected", () => {
+    expect(() => resolveConfig({ xmtpEnv: "mainnet" })).toThrow(/Invalid XMTP env/)
+  })
+
+  test("all three valid xmtp envs resolve", () => {
+    for (const env of XMTP_ENVS) {
+      const cfg = resolveConfig({ xmtpEnv: env })
+      expect(cfg.xmtpEnv).toBe(env)
+    }
+  })
+
+  test("home override takes precedence over XMTP_BOT_HOME env", () => {
+    process.env.XMTP_BOT_HOME = "/env/path"
+    const cfg = resolveConfig({ home: "/explicit/path" })
+    expect(cfg.home).toBe("/explicit/path")
+  })
+})
