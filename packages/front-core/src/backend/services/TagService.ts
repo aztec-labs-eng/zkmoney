@@ -10,6 +10,8 @@ export interface TagResolveResult {
   l2Address: string
   rollupId: string
   taggingPublicKey: string
+  xmtpAddress?: string | null
+  xmtpInboxId?: string | null
 }
 
 export interface TagRetiredResult {
@@ -26,6 +28,8 @@ export class TagService {
     taggingPublicKey: string,
     rollupId: string,
     signature: string,
+    xmtpAddress: string,
+    xmtpInboxId?: string,
     attestAssertion?: string,
     keyId?: string,
     stealthKeys?: {
@@ -45,6 +49,8 @@ export class TagService {
         taggingPublicKey,
         rollupId,
         signature,
+        xmtpAddress,
+        ...(xmtpInboxId ? { xmtpInboxId } : {}),
         ...(attestAssertion ? { attestAssertion } : {}),
         ...(keyId ? { keyId } : {}),
         ...(stealthKeys ? stealthKeys : {}),

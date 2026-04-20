@@ -28,9 +28,10 @@ import { normalizeTag } from "@obsidion/front-core"
 import type { Dm } from "@xmtp/react-native-sdk"
 import type { DecodedMessage, DecodedMessageUnion } from "@xmtp/react-native-sdk"
 
+import { TagService } from "@obsidion/front-core"
+
 import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
-import { XmtpRegistryClient } from "../backend/xmtp/XmtpRegistryClient"
-import { XMTP_REGISTRY_URL } from "../config"
+import { ENS_GATEWAY_URL, ROLLUP_ID } from "../config"
 
 const TEXT_CONTENT_TYPE_ID = "xmtp.org/text:1.0"
 const AZTEC_FUND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-fund-transfer:1.0"
@@ -105,13 +106,24 @@ export function useXmtpConversation(peerAztecTag: string | undefined): UseXmtpCo
 
     setState((s) => ({ ...s, status: "resolving" }))
     try {
-      const registry = new XmtpRegistryClient(XMTP_REGISTRY_URL)
-      const resolved = await registry.resolve(normalizedTag)
-      if (!resolved) {
+      // Forward-resolve tag → xmtpAddress via ens-gateway. After the
+      // xmtp-registry consolidation (Units 1–2 of the plan) this field is
+      // included in /resolve-l2 responses.
+      const tagService = new TagService(ENS_GATEWAY_URL)
+      const resolved = await tagService.resolveL2(normalizedTag, ROLLUP_ID)
+      if ("retired" in resolved) {
         setState((s) => ({
           ...s,
           status: "failed",
-          error: "peer not in xmtp-registry",
+          error: `tag retired (successor: ${resolved.successor})`,
+        }))
+        return
+      }
+      if (!resolved.xmtpAddress) {
+        setState((s) => ({
+          ...s,
+          status: "failed",
+          error: "peer has no xmtp binding",
         }))
         return
       }

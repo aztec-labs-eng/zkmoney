@@ -23,14 +23,13 @@ import {
   computeRegisterMessage,
   computeUpdateMessage,
 } from "../../src/utils/tagAuth"
-import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, IS_SIMULATOR, SENDER_DISCOVERY_URL, XMTP_REGISTRY_URL, NETWORK } from "../../src/config"
+import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, IS_SIMULATOR, SENDER_DISCOVERY_URL, NETWORK } from "../../src/config"
 import { registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { TagAttestService } from "../../src/backend/TagAttestService"
 import { XmtpBootstrapService } from "../../src/backend/xmtp/XmtpBootstrapService"
 import { XmtpClientManager } from "../../src/backend/xmtp/XmtpClientManager"
-import { XmtpRegistryClient } from "../../src/backend/xmtp/XmtpRegistryClient"
 import { useXmtpConversation } from "../../src/hooks/useXmtpConversation"
 import {
   buildAztecFundTransfer,
@@ -771,17 +770,21 @@ function HomeWithAccount() {
         // tag-to-tag fund notifications).
         // Skips silently when:
         //   - the user doesn't yet have a tag in state (cold start race)
-        //   - the recipient isn't in the xmtp-registry (they haven't onboarded XMTP)
+        //   - the recipient has no xmtp_address bound in ens-gateway
         //   - the XMTP client hasn't bootstrapped yet (network/login race)
         // Any of these degrade to "the send still happened, just no chat bubble
         // on the recipient's side". None of them should block the sender's UX.
         void (async () => {
           if (!userTag) return
           try {
-            const registry = new XmtpRegistryClient(XMTP_REGISTRY_URL)
-            const resolved = await registry.resolve(normalizeTag(selectedContact.tag))
-            if (!resolved) {
-              console.log("[XMTP] recipient not registered in xmtp-registry — skipping DM")
+            const tagService = new TagService(ENS_GATEWAY_URL)
+            const rollupId = rollupAddress ?? ""
+            const resolved = await tagService.resolveL2(
+              normalizeTag(selectedContact.tag),
+              rollupId,
+            )
+            if ("retired" in resolved || !resolved.xmtpAddress) {
+              console.log("[XMTP] recipient has no xmtp binding — skipping DM")
               return
             }
             const manager = XmtpClientManager.getInstance()
@@ -1091,6 +1094,19 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
       const l2Address = obsidionAccount?.getAddress().toString() ?? ""
       if (secretKey && l2Address) {
         const tagService = new TagService(ENS_GATEWAY_URL)
+        // Bootstrap XMTP FIRST so the derived xmtpAddress + inboxId can be
+        // bound into the Schnorr preimage that /register-tag verifies.
+        const bootstrapService = new XmtpBootstrapService()
+        const bootstrapResult = await bootstrapService.bootstrapForAccount(
+          secretKey,
+          "pending",
+        )
+        if (bootstrapResult.status === "failed") {
+          console.warn("[XMTP] bootstrap failed during auto-tag:", bootstrapResult.reason)
+          return
+        }
+        const { xmtpAddress, xmtpInboxId } = bootstrapResult.identity
+
         const maxRetries = 5
         for (let i = 0; i < maxRetries; i++) {
           const words = generate({ exactly: 2, minLength: 3, maxLength: 6 }) as string[]
@@ -1101,10 +1117,11 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
             secretKey,
             randomTag,
             l2Address,
+            xmtpAddress,
           )
 
           const tagAttestService = new TagAttestService()
-          const msgHash = computeRegisterMessage(randomTag, l2Address, taggingPubKey)
+          const msgHash = computeRegisterMessage(randomTag, l2Address, taggingPubKey, xmtpAddress)
           const { attestAssertion, attestKeyId } = await tagAttestService
             .generateTagAssertion(Buffer.from(msgHash))
             .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
@@ -1143,23 +1160,14 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
             taggingPubKey,
             rollupAddress ?? "",
             signature,
+            xmtpAddress,
+            xmtpInboxId,
             attestAssertion,
             attestKeyId,
             stealthKeys,
           )
 
-          // Kick off XMTP inbox + registry bootstrap in the background.
-          // Silent enrollment — mirrors the sponsor ZK pattern: never block
-          // onboarding completion, log failures for diagnostics.
-          void new XmtpBootstrapService({ registryUrl: XMTP_REGISTRY_URL })
-            .bootstrapForAccount(secretKey, randomTag)
-            .then((res) => console.log("[XMTP] bootstrap:", res))
-            .catch((err) =>
-              console.warn(
-                "[XMTP] bootstrap failed:",
-                err instanceof Error ? err.message : err,
-              ),
-            )
+          await bootstrapService.markRegistered(randomTag)
 
           break
         }
@@ -1196,10 +1204,24 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
 
         const l2Address = obsidionAccount?.getAddress().toString() ?? ""
 
-        const { signature, taggingPubKey } = await signTagRegistration(secretKey, tag, l2Address)
+        // Bootstrap XMTP first so xmtpAddress + inboxId are known before the
+        // Schnorr preimage (which binds xmtpAddress) is computed.
+        const bootstrapService = new XmtpBootstrapService()
+        const bootstrapResult = await bootstrapService.bootstrapForAccount(secretKey, tag)
+        if (bootstrapResult.status === "failed") {
+          throw new Error(`XMTP bootstrap failed: ${bootstrapResult.reason}`)
+        }
+        const { xmtpAddress, xmtpInboxId } = bootstrapResult.identity
+
+        const { signature, taggingPubKey } = await signTagRegistration(
+          secretKey,
+          tag,
+          l2Address,
+          xmtpAddress,
+        )
 
         const tagAttestService = new TagAttestService()
-        const msgHash = computeRegisterMessage(tag, l2Address, taggingPubKey)
+        const msgHash = computeRegisterMessage(tag, l2Address, taggingPubKey, xmtpAddress)
         const { attestAssertion, attestKeyId } = await tagAttestService
           .generateTagAssertion(Buffer.from(msgHash))
           .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
@@ -1235,23 +1257,14 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
           taggingPubKey,
           rollupAddress ?? "",
           signature,
+          xmtpAddress,
+          xmtpInboxId,
           attestAssertion,
           attestKeyId,
           stealthKeys,
         )
 
-        // Kick off XMTP inbox + registry bootstrap in the background.
-        // Silent enrollment — mirrors the sponsor ZK pattern: never block
-        // onboarding completion, log failures for diagnostics.
-        void new XmtpBootstrapService({ registryUrl: XMTP_REGISTRY_URL })
-          .bootstrapForAccount(secretKey, tag)
-          .then((res) => console.log("[XMTP] bootstrap:", res))
-          .catch((err) =>
-            console.warn(
-              "[XMTP] bootstrap failed:",
-              err instanceof Error ? err.message : err,
-            ),
-          )
+        await bootstrapService.markRegistered(tag)
 
         // Success — dismiss onboarding
         onComplete()
