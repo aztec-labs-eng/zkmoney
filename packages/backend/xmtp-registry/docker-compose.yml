@@ -10,6 +10,31 @@ services:
       - "5438:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d xmtp_registry"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  xmtp-registry:
+    build:
+      context: .
+    container_name: xmtp-registry-service
+    environment:
+      PORT: 5060
+      NETWORK: ${NETWORK:-sandbox}
+      # App Attest verification is disabled by default in the container for
+      # local development. Flip to "true" when running against real devices
+      # that generate valid attestations.
+      APP_ATTEST_ENABLED: ${APP_ATTEST_ENABLED:-false}
+      # Inside the docker network we reach Postgres by its service name.
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/xmtp_registry
+    ports:
+      - "5060:5060"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   pgdata:

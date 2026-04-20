@@ -62,7 +62,9 @@ export class AppAttestVerifier {
    * Verify an Apple App Attest attestation object.
    *
    * @param attestation  Base64-encoded CBOR attestation from DCAppAttestService.attestKey
-   * @param clientDataHash  Hex-encoded SHA-256 hash of the challenge data
+   * @param clientDataHash  Base64-encoded SHA-256 hash of the challenge data
+   *                        (matches the mobile TagAttestService / AppAttest
+   *                        native-module convention)
    * @param keyId  The key identifier from DCAppAttestService.generateKey
    * @returns  { publicKey } on success (hex string of uncompressed P256 key), null on failure
    */
@@ -116,7 +118,7 @@ export class AppAttestVerifier {
       }
 
       // 4. Compute nonce = SHA-256(authData || clientDataHash)
-      const clientDataHashBuf = Buffer.from(clientDataHash, "hex")
+      const clientDataHashBuf = Buffer.from(clientDataHash, "base64")
       const nonceData = Buffer.concat([authDataBuf, clientDataHashBuf])
       const expectedNonce = createHash("sha256").update(nonceData).digest()
 

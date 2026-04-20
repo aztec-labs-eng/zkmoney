@@ -16,7 +16,11 @@
     "bridge:fee-juice": "rm -rf pxe-* && tsx scripts/bridgeFeeJuice.ts",
     "deploy:legacy": "rm -rf pxe-* && vite-node --config vite.config.ts --env-file=.env ./index.ts",
     "test": "vitest run",
-    "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts"
+    "serve:registry": "node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./address-registry/serve.ts",
+    "xmtp-registry:up": "pnpm --prefix xmtp-registry docker:up",
+    "xmtp-registry:down": "pnpm --prefix xmtp-registry docker:down",
+    "xmtp-registry:logs": "pnpm --prefix xmtp-registry docker:logs",
+    "xmtp-registry:rebuild": "pnpm --prefix xmtp-registry docker:rebuild"
   },
   "dependencies": {
     "@aztec/accounts": "v4.1.0-rc.4",

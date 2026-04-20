@@ -82,10 +82,45 @@ Public, rate-limited. Returns the XMTP identity for a given tag hash.
 
 ## Local development
 
+> **Pick one mode.** Both workflows bind `localhost:5060`. Running `pnpm dev`
+> or `pnpm start` on top of an already-running container produces
+> `EADDRINUSE: :::5060`. Use `pnpm docker:down` (or `pnpm db:down`) before
+> switching.
+
+### Docker (recommended)
+
+Runs Postgres and the service together with migrations applied automatically
+on container start. Exposes the service on `localhost:5060`.
+
 ```shell
-pnpm db:up        # start Postgres on port 5438
-pnpm db:migrate   # apply migrations
-pnpm dev          # tsx watch app.ts
+# From packages/backend/xmtp-registry/
+pnpm docker:up         # builds image + starts postgres + service
+pnpm docker:logs       # tail service logs
+pnpm docker:down       # stop + remove containers
+
+# Or from packages/backend/ (wrapper scripts):
+pnpm xmtp-registry:up
+pnpm xmtp-registry:logs
+pnpm xmtp-registry:down
+
+# Force a rebuild after code changes:
+pnpm docker:rebuild
+```
+
+On first start you should see migration + boot log lines:
+
+```
+Migration 001_create.sql applied successfully
+All migrations complete
+XMTP Registry running on port 5060 (network: sandbox, App Attest: disabled)
+```
+
+### Without Docker (Postgres via compose, service via tsx)
+
+```shell
+pnpm db:up        # start just the Postgres container on port 5438
+pnpm db:migrate   # apply migrations against localhost:5438
+pnpm dev          # tsx watch app.ts — talks to localhost:5438
 ```
 
 ## Tests

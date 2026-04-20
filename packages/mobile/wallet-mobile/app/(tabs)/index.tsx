@@ -23,11 +23,16 @@ import {
   computeRegisterMessage,
   computeUpdateMessage,
 } from "../../src/utils/tagAuth"
-import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, IS_SIMULATOR, SENDER_DISCOVERY_URL } from "../../src/config"
+import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, IS_SIMULATOR, SENDER_DISCOVERY_URL, XMTP_REGISTRY_URL, NETWORK } from "../../src/config"
 import { announceTransfer, registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 import { TagAttestService } from "../../src/backend/TagAttestService"
+import { XmtpBootstrapService } from "../../src/backend/xmtp/XmtpBootstrapService"
+import { XmtpClientManager } from "../../src/backend/xmtp/XmtpClientManager"
+import { XmtpRegistryClient } from "../../src/backend/xmtp/XmtpRegistryClient"
+import { buildAztecFundTransfer } from "@obsidion/sdk"
+import { parseUnits } from "viem"
 import { seedTestTags, TEST_CONTACTS } from "../../src/utils/seedTestTags"
 import { provingProgress } from "@aztec/pxe/proving-progress"
 import {
@@ -664,7 +669,10 @@ function HomeWithAccount() {
         await result.txPromise
         provingProgress.emitStageComplete("mining")
 
-        // Announce transfer for sender discovery (fire-and-forget)
+        // Announce transfer for sender discovery (fire-and-forget).
+        // NOTE: Unit 9 of the XMTP plan removes this path once XMTP is the
+        // sole transport for fund notifications. Running both in parallel
+        // during Phase 3 gives us an observable migration.
         if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {
           const myAddress = obsidionAccount.getAddress().toString()
           announceTransfer(
@@ -674,6 +682,57 @@ function HomeWithAccount() {
             SENDER_DISCOVERY_URL,
           ).catch((err) => console.warn("[SenderDiscovery] Announcement failed:", err))
         }
+
+        // Fire the XMTP fund-transfer DM (fire-and-forget).
+        // Skips silently when:
+        //   - the user doesn't yet have a tag in state (cold start race)
+        //   - the recipient isn't in the xmtp-registry (they haven't onboarded XMTP)
+        //   - the XMTP client hasn't bootstrapped yet (network/login race)
+        // Any of these degrade to "the send still happened, just no chat bubble
+        // on the recipient's side". None of them should block the sender's UX.
+        void (async () => {
+          if (!userTag) return
+          try {
+            const registry = new XmtpRegistryClient(XMTP_REGISTRY_URL)
+            const resolved = await registry.resolve(normalizeTag(selectedContact.tag))
+            if (!resolved) {
+              console.log("[XMTP] recipient not registered in xmtp-registry — skipping DM")
+              return
+            }
+            const manager = XmtpClientManager.getInstance()
+            if (!manager.isReady()) {
+              console.log("[XMTP] client not ready — skipping DM for this send")
+              return
+            }
+            if (!txHash) {
+              console.log("[XMTP] no txHash available — skipping DM")
+              return
+            }
+            const content = buildAztecFundTransfer({
+              senderTag: userTag,
+              noteHash: txHash,
+              token: {
+                address: usdcAsset.address,
+                symbol: usdcAsset.symbol,
+                decimals: usdcAsset.decimals,
+              },
+              amountAtomic: parseUnits(enteredAmount, usdcAsset.decimals),
+              networkId: `aztec-${NETWORK}`,
+            })
+            const messageId = await manager.sendTransfer(resolved.xmtpAddress, content)
+            console.log(
+              "[XMTP] sent AztecFundTransfer to",
+              resolved.xmtpAddress,
+              "messageId=",
+              messageId,
+            )
+          } catch (err) {
+            console.warn(
+              "[XMTP] DM send failed:",
+              err instanceof Error ? err.message : err,
+            )
+          }
+        })()
 
         if (queueId) {
           transactionService.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
@@ -1003,6 +1062,19 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
             stealthKeys,
           )
 
+          // Kick off XMTP inbox + registry bootstrap in the background.
+          // Silent enrollment — mirrors the sponsor ZK pattern: never block
+          // onboarding completion, log failures for diagnostics.
+          void new XmtpBootstrapService({ registryUrl: XMTP_REGISTRY_URL })
+            .bootstrapForAccount(secretKey, randomTag)
+            .then((res) => console.log("[XMTP] bootstrap:", res))
+            .catch((err) =>
+              console.warn(
+                "[XMTP] bootstrap failed:",
+                err instanceof Error ? err.message : err,
+              ),
+            )
+
           break
         }
       }
@@ -1081,6 +1153,19 @@ function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
           attestKeyId,
           stealthKeys,
         )
+
+        // Kick off XMTP inbox + registry bootstrap in the background.
+        // Silent enrollment — mirrors the sponsor ZK pattern: never block
+        // onboarding completion, log failures for diagnostics.
+        void new XmtpBootstrapService({ registryUrl: XMTP_REGISTRY_URL })
+          .bootstrapForAccount(secretKey, tag)
+          .then((res) => console.log("[XMTP] bootstrap:", res))
+          .catch((err) =>
+            console.warn(
+              "[XMTP] bootstrap failed:",
+              err instanceof Error ? err.message : err,
+            ),
+          )
 
         // Success — dismiss onboarding
         onComplete()

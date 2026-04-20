@@ -1,0 +1,263 @@
+/**
+ * useXmtpConversation — React hook that owns an XMTP DM with a peer
+ * identified by their Aztec tag.
+ *
+ * Responsibilities:
+ *   - Resolve the peer's `xmtpAddress` via xmtp-registry
+ *   - Open (or find) the DM with that peer
+ *   - Expose decoded messages as a raw `XmtpRawMessage[]` (verification +
+ *     rendering policy live upstream — the consuming screen owns the PXE
+ *     context needed for verification)
+ *   - Provide `sendText` and `sendTransfer` helpers bound to the DM
+ *   - Poll for new messages on a light interval (streaming comes in Unit 7+)
+ *
+ * Degrades silently when the registry can't resolve, the client isn't
+ * ready yet, or the peer isn't reachable over XMTP. The hook never throws
+ * — consumers read `state.status` + `state.error` for diagnostics.
+ */
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+
+import {
+  AztecFundTransferCodec,
+  CodecDecodeError,
+  type AztecFundTransferContent,
+} from "@obsidion/sdk"
+
+import { normalizeTag } from "@obsidion/front-core"
+import type { Dm } from "@xmtp/react-native-sdk"
+import type { DecodedMessage, DecodedMessageUnion } from "@xmtp/react-native-sdk"
+
+import { XmtpClientManager } from "../backend/xmtp/XmtpClientManager"
+import { XmtpRegistryClient } from "../backend/xmtp/XmtpRegistryClient"
+import { XMTP_REGISTRY_URL } from "../config"
+
+const TEXT_CONTENT_TYPE_ID = "xmtp.org/text:1.0"
+const AZTEC_FUND_TRANSFER_TYPE_ID = "obsidion.xyz/aztec-fund-transfer:1.0"
+
+const REFRESH_INTERVAL_MS = 5_000
+
+export type XmtpRawMessage =
+  | {
+      kind: "text"
+      messageId: string
+      timestamp: number
+      direction: "incoming" | "outgoing"
+      body: string
+    }
+  | {
+      kind: "payment-metadata"
+      messageId: string
+      timestamp: number
+      direction: "incoming" | "outgoing"
+      content: AztecFundTransferContent
+    }
+  | {
+      kind: "unknown"
+      messageId: string
+      timestamp: number
+      direction: "incoming" | "outgoing"
+      contentTypeId: string
+      fallbackText?: string
+    }
+
+export interface UseXmtpConversationState {
+  status: "idle" | "resolving" | "opening" | "ready" | "failed"
+  messages: XmtpRawMessage[]
+  error?: string
+  peerXmtpAddress?: string
+}
+
+export interface UseXmtpConversationApi {
+  state: UseXmtpConversationState
+  refresh: () => Promise<void>
+  sendText: (body: string) => Promise<string | null>
+  sendTransfer: (
+    content: AztecFundTransferContent,
+  ) => Promise<string | null>
+}
+
+export function useXmtpConversation(peerAztecTag: string | undefined): UseXmtpConversationApi {
+  const [state, setState] = useState<UseXmtpConversationState>({
+    status: "idle",
+    messages: [],
+  })
+  const dmRef = useRef<Dm<any> | null>(null)
+  const codecRef = useRef(new AztecFundTransferCodec())
+  const peerXmtpAddressRef = useRef<string | undefined>(undefined)
+
+  const normalizedTag = useMemo(
+    () => (peerAztecTag ? normalizeTag(peerAztecTag) : ""),
+    [peerAztecTag],
+  )
+
+  const openDm = useCallback(async () => {
+    if (!normalizedTag) return
+    const manager = XmtpClientManager.getInstance()
+    if (!manager.isReady()) {
+      setState((s) => ({
+        ...s,
+        status: "failed",
+        error: "XMTP client not ready — bootstrap first",
+      }))
+      return
+    }
+
+    setState((s) => ({ ...s, status: "resolving" }))
+    try {
+      const registry = new XmtpRegistryClient(XMTP_REGISTRY_URL)
+      const resolved = await registry.resolve(normalizedTag)
+      if (!resolved) {
+        setState((s) => ({
+          ...s,
+          status: "failed",
+          error: "peer not in xmtp-registry",
+        }))
+        return
+      }
+      peerXmtpAddressRef.current = resolved.xmtpAddress
+
+      setState((s) => ({ ...s, status: "opening", peerXmtpAddress: resolved.xmtpAddress }))
+      const dm = await manager.findOrCreateDm(resolved.xmtpAddress)
+      dmRef.current = dm
+      setState((s) => ({ ...s, status: "ready" }))
+    } catch (err) {
+      setState((s) => ({
+        ...s,
+        status: "failed",
+        error: err instanceof Error ? err.message : String(err),
+      }))
+    }
+  }, [normalizedTag])
+
+  const refresh = useCallback(async () => {
+    const dm = dmRef.current
+    if (!dm) return
+    try {
+      await dm.sync()
+      const decoded = (await dm.messages()) as DecodedMessageUnion<any>[]
+      const manager = XmtpClientManager.getInstance()
+      const myInboxId = manager.getState().inboxId
+      const raws = decoded.map((m) => toRawMessage(m, myInboxId, codecRef.current))
+      // Sort newest last — our UI expects chronological order.
+      raws.sort((a, b) => a.timestamp - b.timestamp)
+      setState((s) => ({ ...s, messages: raws }))
+    } catch (err) {
+      console.warn("[useXmtpConversation] refresh failed:", err)
+    }
+  }, [])
+
+  // Open the DM whenever the peer tag changes.
+  useEffect(() => {
+    if (!normalizedTag) return
+    void openDm().then(() => void refresh())
+  }, [normalizedTag, openDm, refresh])
+
+  // Polling loop — cheap placeholder until Unit 7+ wires real streaming.
+  useEffect(() => {
+    if (state.status !== "ready") return
+    const interval = setInterval(() => void refresh(), REFRESH_INTERVAL_MS)
+    return () => clearInterval(interval)
+  }, [state.status, refresh])
+
+  const sendText = useCallback(async (body: string) => {
+    const dm = dmRef.current
+    if (!dm || !body.trim()) return null
+    try {
+      const messageId = await dm.send(body)
+      await refresh()
+      return messageId
+    } catch (err) {
+      console.warn("[useXmtpConversation] sendText failed:", err)
+      return null
+    }
+  }, [refresh])
+
+  const sendTransfer = useCallback(async (content: AztecFundTransferContent) => {
+    const peerAddress = peerXmtpAddressRef.current
+    if (!peerAddress) return null
+    try {
+      const manager = XmtpClientManager.getInstance()
+      const messageId = await manager.sendTransfer(peerAddress, content)
+      await refresh()
+      return messageId
+    } catch (err) {
+      console.warn("[useXmtpConversation] sendTransfer failed:", err)
+      return null
+    }
+  }, [refresh])
+
+  return { state, refresh, sendText, sendTransfer }
+}
+
+// ────────────────────────────────────────────────────────────────────────────
+// Internal helpers
+// ────────────────────────────────────────────────────────────────────────────
+
+function toRawMessage(
+  m: DecodedMessage<any>,
+  myInboxId: string | undefined,
+  codec: AztecFundTransferCodec,
+): XmtpRawMessage {
+  const timestamp = Math.floor(m.sentNs / 1_000_000)
+  const direction: "incoming" | "outgoing" =
+    myInboxId && m.senderInboxId === myInboxId ? "outgoing" : "incoming"
+
+  if (m.contentTypeId === TEXT_CONTENT_TYPE_ID) {
+    const body = typeof m.nativeContent.text === "string" ? m.nativeContent.text : ""
+    return {
+      kind: "text",
+      messageId: m.id,
+      timestamp,
+      direction,
+      body,
+    }
+  }
+
+  if (m.contentTypeId === AZTEC_FUND_TRANSFER_TYPE_ID) {
+    try {
+      // DecodedMessage.content() uses the registered codec; we can also
+      // decode directly off nativeContent.encoded if present. Prefer the
+      // codec path for safety.
+      const decoded = m.content() as AztecFundTransferContent
+      return {
+        kind: "payment-metadata",
+        messageId: m.id,
+        timestamp,
+        direction,
+        content: decoded,
+      }
+    } catch (err) {
+      if (err instanceof CodecDecodeError) {
+        return {
+          kind: "unknown",
+          messageId: m.id,
+          timestamp,
+          direction,
+          contentTypeId: m.contentTypeId,
+          fallbackText: m.fallback,
+        }
+      }
+      console.warn("[useXmtpConversation] failed to decode payment metadata:", err)
+      return {
+        kind: "unknown",
+        messageId: m.id,
+        timestamp,
+        direction,
+        contentTypeId: m.contentTypeId,
+        fallbackText: m.fallback,
+      }
+    }
+  }
+
+  // Anything else (reactions, attachments, future content types) falls
+  // through as "unknown" — the rendering policy drops it.
+  return {
+    kind: "unknown",
+    messageId: m.id,
+    timestamp,
+    direction,
+    contentTypeId: m.contentTypeId,
+    fallbackText: m.fallback,
+  }
+}

@@ -9,9 +9,13 @@
     "start": "tsx app.ts",
     "test": "vitest run",
     "test:watch": "vitest",
-    "db:up": "docker compose up -d",
+    "db:up": "docker compose up -d postgres",
     "db:down": "docker compose down",
-    "db:migrate": "tsx src/db/migrate.ts"
+    "db:migrate": "tsx src/db/migrate.ts",
+    "docker:up": "docker compose up -d --build",
+    "docker:down": "docker compose down",
+    "docker:logs": "docker compose logs -f xmtp-registry",
+    "docker:rebuild": "docker compose up -d --build --force-recreate xmtp-registry"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",

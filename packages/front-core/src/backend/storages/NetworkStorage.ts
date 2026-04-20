@@ -204,6 +204,25 @@ export class NetworkStorage {
       }
     })
 
+    // patch: sync sandbox URLs with current env-provided defaults so that
+    // changing EXPO_PUBLIC_DEV_MACHINE_IP in .env doesn't leave stale LAN IPs
+    // in AsyncStorage from a previous network.
+    const defaultSandbox = this.defaultNetworks.find((n) => n.type === NETWORK.SANDBOX)
+    if (defaultSandbox) {
+      Object.values(configs).forEach((network) => {
+        if (network.type === NETWORK.SANDBOX) {
+          if (network.nodeUrl !== defaultSandbox.nodeUrl) {
+            network.nodeUrl = defaultSandbox.nodeUrl
+            patched = true
+          }
+          if (network.l1RpcUrl !== defaultSandbox.l1RpcUrl) {
+            network.l1RpcUrl = defaultSandbox.l1RpcUrl
+            patched = true
+          }
+        }
+      })
+    }
+
     if (patched) {
       await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))
     }

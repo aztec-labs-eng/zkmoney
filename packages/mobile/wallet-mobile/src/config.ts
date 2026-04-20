@@ -30,6 +30,9 @@ export const QUOTE_BACKEND_URL = toDeviceUrl(process.env.EXPO_PUBLIC_QUOTE_BACKE
 export const SENDER_DISCOVERY_URL = toDeviceUrl(
   process.env.EXPO_PUBLIC_SENDER_DISCOVERY_URL ?? "http://localhost:5050",
 )
+export const XMTP_REGISTRY_URL = toDeviceUrl(
+  process.env.EXPO_PUBLIC_XMTP_REGISTRY_URL ?? "http://localhost:5060",
+)
 
 export const NODE_URL = toDeviceUrl(
   NETWORK === "sandbox"

@@ -25,6 +25,11 @@ export interface RegisterRouterOptions {
 /**
  * Derive the App Attest challenge hash from the request fields.
  *
+ * Returns base64 to match the rest of the mobile App Attest surface
+ * (`TagAttestService` passes base64 to the iOS `DCAppAttestService.attestKey`
+ * native call). Both client and server must use identical encoding for
+ * attestation verification to succeed.
+ *
  * Exported so tests can compute the same hash the server expects without
  * duplicating the string format.
  */
@@ -36,7 +41,7 @@ export function deriveRegistrationChallenge(args: {
   const preimage =
     `OBSIDION_XMTP_REGISTRY_V1:REGISTER:` +
     `${args.tagHash}:${args.xmtpAddress}:${args.xmtpInboxId ?? ""}`
-  return createHash("sha256").update(Buffer.from(preimage, "utf-8")).digest("hex")
+  return createHash("sha256").update(Buffer.from(preimage, "utf-8")).digest("base64")
 }
 
 export function createRegisterRouter(
