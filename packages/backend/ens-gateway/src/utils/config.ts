@@ -1,4 +1,8 @@
-import { Network } from "@obsidion/sdk"
+enum Network {
+  TESTNET = "testnet",
+  SANDBOX = "sandbox",
+  MAINNET = "mainnet",
+}
 
 /**
  * ENS Gateway Configuration

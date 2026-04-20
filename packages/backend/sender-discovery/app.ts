@@ -7,9 +7,8 @@ import { db, pool } from "./src/db/index.js"
 import { transferEvents } from "./src/db/schema.js"
 import { createRegisterRouter } from "./src/routes/register.js"
 import { createTransfersRouter } from "./src/routes/transfers.js"
-import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
+import { AppAttestVerifier, Network } from "./src/services/AppAttestVerifier.js"
 import { DeviceKeyStore } from "./src/stores/DeviceKeyStore.js"
-import { Network } from "@obsidion/sdk"
 
 dotenv.config()
 dotenv.config({ path: "../.env" })
@@ -70,7 +69,7 @@ const isMainModule = process.argv[1]?.endsWith("app.ts") || process.argv[1]?.end
 
 if (isMainModule) {
   const PORT = process.env.PORT || 5050
-  const NETWORK = process.env.NETWORK ?? Network.SANDBOX
+  const NETWORK = process.env.NETWORK ?? "sandbox"
 
   const { app } = createApp()
 

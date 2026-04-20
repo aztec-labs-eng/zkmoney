@@ -7,10 +7,9 @@ import emailRegistryRouter from "./src/routes/emailRegistry.js"
 import priceRouter from "./src/routes/priceRouter.js"
 import mailgunRouter from "./src/routes/mailgun.js"
 import { fetchPrices } from "./src/services/priceService.js"
-import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
+import { AZTEC_NODE_URL, Network, NETWORK } from "./src/utils/constants.js"
 import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
-import { Network } from "@obsidion/sdk"
 dotenv.config()
 dotenv.config({ path: "../.env" }) // Load parent backend .env too
 
@@ -86,11 +85,17 @@ async function startJwkSyncCron() {
     const blockHash = await (await wallet.node.getBlock(BlockNumber(1)))?.hash()
     const networkId = blockHash ? BigInt(blockHash.toString()).toString() : ""
 
-    const storage = new NodeContractServiceStorage("0.9.0", NETWORK)
-    const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, NETWORK, {
-      useHardcodedArtifact: true,
-      useLocalArtifactForToken: true,
-    })
+    const storage = new NodeContractServiceStorage("0.9.0", NETWORK as Network)
+    const contractService = ContractService.getInstance(
+      storage,
+      wallet.node,
+      wallet.pxe,
+      NETWORK as Network,
+      {
+        useHardcodedArtifact: true,
+        useLocalArtifactForToken: true,
+      },
+    )
 
     // Register our SponsorFPC so the wallet can pay fees for JWK sync txs
     await contractService.fetchAddressesForRegistry()

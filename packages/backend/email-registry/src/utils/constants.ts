@@ -1,4 +1,8 @@
-import { Network } from "@obsidion/sdk"
+export enum Network {
+  TESTNET = "testnet",
+  SANDBOX = "sandbox",
+  MAINNET = "mainnet",
+}
 
 // Network toggle: Network.SANDBOX or Network.TESTNET (default: sandbox)
 export const NETWORK = process.env.NETWORK ?? Network.SANDBOX
@@ -17,7 +21,7 @@ export const BACKEND_URL =
 
 // Contract class IDs (for validation)
 export const EXPECTED_ESCROW_CLASS_ID =
-  "0x2239c5bf9a21265b2d1703fc97e94470a7920d4289700f5d8307e2912832b76b"
+  "0x26ebb3e3308c2d3cff5c747f9190aa3a50f30b831e8d71b239bc6a0072ab5b6c"
 export const EXPECTED_TOKEN_CLASS_ID =
   "0x0c718fe64a1ca57913f24656794e2fd3f9c0c70c513cb7dc861f64c52ced2b67"
 
