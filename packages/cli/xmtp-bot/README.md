@@ -49,8 +49,9 @@ pnpm start send-bad-metadata <phone-tag> 999
 | Flag / env | Default |
 |---|---|
 | `--tag <name>` / `XMTP_BOT_TAG` | `sandbox-bot` |
-| `--ens-gateway-url` / `ENS_GATEWAY_URL` | `http://localhost:8082` |
+| `--ens-gateway-url` / `ENS_GATEWAY_URL` | `http://localhost:5030` |
 | `--xmtp-registry-url` / `XMTP_REGISTRY_URL` | `http://localhost:5060` |
+| `--address-registry-url` / `ADDRESS_REGISTRY_URL` | `http://localhost:8082` |
 | `--aztec-node-url` / `AZTEC_NODE_URL` | `http://localhost:8080` |
 | `--xmtp-env` / `XMTP_BOT_ENV` | `dev` (other: `production`, `local`) |
 | `--network` / `NETWORK` | `sandbox` |
@@ -70,25 +71,30 @@ one stable test contact across sessions.
 
 ## Aztec wallet bootstrap
 
-The CLI uses the same Aztec backend bootstrap as `packages/backend/bridge-relayer/`:
-`ObsidionWalletBackend.create(node, { proverEnabled: false })` (in-process PXE),
-Aztec Labs' default `SponsoredFPC` for fees, and a deterministic Schnorr admin
-account derived from the CLI's secret with `salt = Fr.ONE`. Same secret
-always yields the same L2 address.
+Same path as `packages/backend/bridge-relayer/`:
+`ObsidionWalletBackend.create(node, { proverEnabled: false })` (in-process
+PXE), deterministic Schnorr admin account derived from the CLI's secret with
+`salt = Fr.ONE`, and a sponsor FPC chosen by:
 
-The PXE data directory is `pxe-{rollupAddress}` in the CWD (matches the relayer
-pattern). After a sandbox restart the rollup address changes, so a fresh PXE
-dir is created — there's no manual cleanup beyond that.
+1. **Our deployed `sponsorFPC`** (preferred) — fetched from `address-registry`
+   via `ContractService`, registered on the PXE, used via
+   `ObsidionFeeJuicePaymentMethod`. Same FPC the wallet itself uses.
+2. **Aztec Labs' default `SponsoredFPC`** — fallback only when the registry
+   has no entry. Mirrors the `setupFeePaymentMethod` behavior in
+   `packages/backend/src/deploy.ts`.
 
-## Deferred work (see plan Unit 6 "Deferred to Implementation")
+The PXE data directory is `pxe-{rollupAddress}` in the CWD (matches the
+relayer). After a sandbox restart the rollup address changes, so a fresh PXE
+dir is created — no manual cleanup.
 
-- **Funding bootstrap.** `ensureFunded` is a no-op + warning. The CLI's L2
-  address (logged on first `register`) needs USDC (or whatever token) before
-  `send-payment` can do anything useful. Faucet from the mobile wallet to that
-  address until an explicit `bootstrap-funds` subcommand lands.
-- **Exact "transfer confirmed" definition.** Currently uses the result of
-  `tx.send().receipt` — i.e., locally included. Tighten to L2 finality once the
-  mobile spec lands on a definition.
+## Funding
+
+`send-payment` calls `ensureFunded` which dispatches
+`obsidionTokenBridge.drip_to_private(amountAtomic)` against the bridge address
+fetched from `address-registry` — the same code path the mobile wallet's
+`useFaucet` hook uses. If the bridge address isn't in the registry, the CLI
+warns and continues; the operator can faucet manually from the mobile wallet
+to the L2 address logged on first `register`.
 
 ## App Attest bypass
 

@@ -48,14 +48,28 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     home: opts.config.home,
   })
 
-  const token = opts.tokenAddress ? { address: opts.tokenAddress, decimals: 6 } : DEFAULT_TOKEN
   const amount = BigInt(opts.amountAtomic)
 
-  // 1. Aztec wallet bootstrap (deferred — throws until Unit 6 PXE setup lands).
-  const wallet = await getOrCreateWallet({ identity, nodeUrl: opts.config.aztecNodeUrl })
-  await ensureFunded({ wallet, tokenAddress: token.address, minAmountAtomic: amount })
+  // 1. Aztec wallet bootstrap. Same path as the bridge-relayer: in-process PXE,
+  //    sponsor FPC resolved from the address registry, deterministic admin
+  //    Schnorr account derived from the CLI's secret.
+  const wallet = await getOrCreateWallet({
+    identity,
+    nodeUrl: opts.config.aztecNodeUrl,
+    network: opts.config.network,
+    addressRegistryUrl: opts.config.addressRegistryUrl,
+  })
 
-  // 2. Real on-chain transfer. Strict ordering: XMTP send only fires after
+  // 2. Pick the token to transfer. Default to USDC from the address registry;
+  //    only fall back to the hardcoded fixture if the registry has no entry.
+  const tokenAddress =
+    opts.tokenAddress ?? wallet.defaultTokenAddress ?? DEFAULT_TOKEN_ADDRESS
+  const token = { address: tokenAddress, symbol: "USDC", decimals: 6 }
+
+  // 3. Top up via the bridge faucet (same flow as the mobile wallet's useFaucet).
+  await ensureFunded({ wallet, amountAtomic: amount })
+
+  // 4. Real on-chain transfer. Strict ordering: XMTP send only fires after
   //    the local tx is confirmed, so the metadata always references real state.
   log.info("performing tag-to-tag transfer", {
     from: identity.persisted.tag,

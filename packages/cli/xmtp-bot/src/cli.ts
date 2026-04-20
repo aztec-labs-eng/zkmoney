@@ -15,6 +15,7 @@ interface GlobalOpts {
   tag?: string
   ensGatewayUrl?: string
   xmtpRegistryUrl?: string
+  addressRegistryUrl?: string
   aztecNodeUrl?: string
   xmtpEnv?: XmtpEnv
   network?: string
@@ -26,6 +27,7 @@ function buildConfig(program: Command): { tag: string; config: ReturnType<typeof
   const overrides: ConfigOverrides = {
     ensGatewayUrl: globals.ensGatewayUrl,
     xmtpRegistryUrl: globals.xmtpRegistryUrl,
+    addressRegistryUrl: globals.addressRegistryUrl,
     aztecNodeUrl: globals.aztecNodeUrl,
     xmtpEnv: globals.xmtpEnv,
     network: globals.network,
@@ -43,6 +45,7 @@ program
   .option("--tag <name>", "persisted identity name (default: sandbox-bot)")
   .option("--ens-gateway-url <url>", "override ens-gateway URL")
   .option("--xmtp-registry-url <url>", "override xmtp-registry URL")
+  .option("--address-registry-url <url>", "override address-registry URL")
   .option("--aztec-node-url <url>", "override Aztec node URL")
   .option("--xmtp-env <env>", "XMTP environment: dev | production | local")
   .option("--network <name>", "network label (e.g. sandbox, testnet)")

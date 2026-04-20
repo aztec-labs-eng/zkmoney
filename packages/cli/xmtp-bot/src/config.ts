@@ -6,6 +6,7 @@ export type XmtpEnv = (typeof XMTP_ENVS)[number]
 export interface ResolvedConfig {
   ensGatewayUrl: string
   xmtpRegistryUrl: string
+  addressRegistryUrl: string
   aztecNodeUrl: string
   xmtpEnv: XmtpEnv
   rollupId: string
@@ -16,6 +17,7 @@ export interface ResolvedConfig {
 export interface ConfigOverrides {
   ensGatewayUrl?: string
   xmtpRegistryUrl?: string
+  addressRegistryUrl?: string
   aztecNodeUrl?: string
   xmtpEnv?: string
   rollupId?: string
@@ -24,8 +26,9 @@ export interface ConfigOverrides {
 }
 
 const DEFAULTS: ResolvedConfig = {
-  ensGatewayUrl: "http://localhost:8082",
+  ensGatewayUrl: "http://localhost:5030",
   xmtpRegistryUrl: "http://localhost:5060",
+  addressRegistryUrl: "http://localhost:8082",
   aztecNodeUrl: "http://localhost:8080",
   xmtpEnv: "dev",
   rollupId: "aztec-sandbox",
@@ -58,6 +61,10 @@ export function resolveConfig(overrides: ConfigOverrides = {}): ResolvedConfig {
       overrides.ensGatewayUrl ?? process.env.ENS_GATEWAY_URL ?? DEFAULTS.ensGatewayUrl,
     xmtpRegistryUrl:
       overrides.xmtpRegistryUrl ?? process.env.XMTP_REGISTRY_URL ?? DEFAULTS.xmtpRegistryUrl,
+    addressRegistryUrl:
+      overrides.addressRegistryUrl ??
+      process.env.ADDRESS_REGISTRY_URL ??
+      DEFAULTS.addressRegistryUrl,
     aztecNodeUrl:
       overrides.aztecNodeUrl ?? process.env.AZTEC_NODE_URL ?? DEFAULTS.aztecNodeUrl,
     xmtpEnv: parsedEnv.data,

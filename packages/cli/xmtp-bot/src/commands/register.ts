@@ -29,7 +29,12 @@ export async function runRegister(opts: RegisterOptions): Promise<void> {
   // creates / re-uses the on-chain Schnorr admin account derived from the
   // CLI's secret and persists `l2Address` to the identity file.
   log.info("bootstrapping Aztec wallet", { nodeUrl: opts.config.aztecNodeUrl })
-  const wallet = await getOrCreateWallet({ identity, nodeUrl: opts.config.aztecNodeUrl })
+  const wallet = await getOrCreateWallet({
+    identity,
+    nodeUrl: opts.config.aztecNodeUrl,
+    network: opts.config.network,
+    addressRegistryUrl: opts.config.addressRegistryUrl,
+  })
 
   // Register the tag with ens-gateway so the phone can resolve `<tag>` to the
   // CLI's L2 address for tag-to-tag transfers.
