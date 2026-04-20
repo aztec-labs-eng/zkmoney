@@ -12,21 +12,35 @@ import {
 
 const ADDR_66 = "0x" + "ab".repeat(32) // 66-char hex address
 const GRUMPKIN_66 = "0x" + "cd".repeat(32) // 66-char hex grumpkin key
+const XMTP_ADDR = "0x" + "ef".repeat(20) // 42-char ETH-format address
+const XMTP_ADDR_2 = "0x" + "12".repeat(20)
 
 
 // ── Tests ────────────────────────────────────────────────────────────────────────
 
 describe("computeRegisterMessage", () => {
   it("is deterministic (same inputs produce same output)", () => {
-    const h1 = computeRegisterMessage("alice", ADDR_66, GRUMPKIN_66)
-    const h2 = computeRegisterMessage("alice", ADDR_66, GRUMPKIN_66)
+    const h1 = computeRegisterMessage("alice", ADDR_66, GRUMPKIN_66, XMTP_ADDR)
+    const h2 = computeRegisterMessage("alice", ADDR_66, GRUMPKIN_66, XMTP_ADDR)
     expect(h1.toString("hex")).toBe(h2.toString("hex"))
   })
 
   it("differs for different tags", () => {
-    const h1 = computeRegisterMessage("alice", ADDR_66, GRUMPKIN_66)
-    const h2 = computeRegisterMessage("bob", ADDR_66, GRUMPKIN_66)
+    const h1 = computeRegisterMessage("alice", ADDR_66, GRUMPKIN_66, XMTP_ADDR)
+    const h2 = computeRegisterMessage("bob", ADDR_66, GRUMPKIN_66, XMTP_ADDR)
     expect(h1.toString("hex")).not.toBe(h2.toString("hex"))
+  })
+
+  it("differs for different xmtp addresses", () => {
+    const h1 = computeRegisterMessage("alice", ADDR_66, GRUMPKIN_66, XMTP_ADDR)
+    const h2 = computeRegisterMessage("alice", ADDR_66, GRUMPKIN_66, XMTP_ADDR_2)
+    expect(h1.toString("hex")).not.toBe(h2.toString("hex"))
+  })
+
+  it("is case-insensitive on xmtp address (stored+lowercased)", () => {
+    const lower = computeRegisterMessage("alice", ADDR_66, GRUMPKIN_66, XMTP_ADDR.toLowerCase())
+    const upper = computeRegisterMessage("alice", ADDR_66, GRUMPKIN_66, XMTP_ADDR.toUpperCase())
+    expect(lower.toString("hex")).toBe(upper.toString("hex"))
   })
 })
 
@@ -59,7 +73,7 @@ describe("sign + verify roundtrip", () => {
     const signingKey = deriveTagSigningKey(secretKey)
     const pubKey = await schnorr.computePublicKey(signingKey)
 
-    const msg = computeRegisterMessage("alice", ADDR_66, pubKey.toString())
+    const msg = computeRegisterMessage("alice", ADDR_66, pubKey.toString(), XMTP_ADDR)
     // Sign with length prefix (matching mobile fork behavior)
     const sig = await schnorr.constructSignature(msg, signingKey)
 
@@ -72,7 +86,7 @@ describe("sign + verify roundtrip", () => {
 
     const signingKey1 = deriveTagSigningKey(Fr.ZERO)
     const pubKey1 = await schnorr.computePublicKey(signingKey1)
-    const msg = computeRegisterMessage("alice", ADDR_66, pubKey1.toString())
+    const msg = computeRegisterMessage("alice", ADDR_66, pubKey1.toString(), XMTP_ADDR)
     const sig = await schnorr.constructSignature(msg, signingKey1)
 
     const signingKey2 = deriveTagSigningKey(new Fr(1n))
@@ -87,11 +101,25 @@ describe("sign + verify roundtrip", () => {
     const signingKey = deriveTagSigningKey(Fr.ZERO)
     const pubKey = await schnorr.computePublicKey(signingKey)
 
-    const msg = computeRegisterMessage("alice", ADDR_66, pubKey.toString())
+    const msg = computeRegisterMessage("alice", ADDR_66, pubKey.toString(), XMTP_ADDR)
     const sig = await schnorr.constructSignature(msg, signingKey)
 
-    const tamperedMsg = computeRegisterMessage("bob", ADDR_66, pubKey.toString())
+    const tamperedMsg = computeRegisterMessage("bob", ADDR_66, pubKey.toString(), XMTP_ADDR)
     const valid = await verifyTagSignature(tamperedMsg, pubKey, sig)
+    expect(valid).toBe(false)
+  })
+
+  it("rejects a signature that swapped xmtp address after signing", async () => {
+    const schnorr = new Schnorr()
+    const signingKey = deriveTagSigningKey(Fr.ZERO)
+    const pubKey = await schnorr.computePublicKey(signingKey)
+
+    const msg = computeRegisterMessage("alice", ADDR_66, pubKey.toString(), XMTP_ADDR)
+    const sig = await schnorr.constructSignature(msg, signingKey)
+
+    // Reassemble the message using a different xmtp address — verification must fail.
+    const swappedMsg = computeRegisterMessage("alice", ADDR_66, pubKey.toString(), XMTP_ADDR_2)
+    const valid = await verifyTagSignature(swappedMsg, pubKey, sig)
     expect(valid).toBe(false)
   })
 })

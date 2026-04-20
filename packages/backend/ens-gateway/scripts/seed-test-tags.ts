@@ -32,14 +32,25 @@ const L2_ADDRESS =
 // Arbitrary deterministic secrets for the two test contacts. These are only
 // used to produce a valid Schnorr sig + pubkey for the server to verify — the
 // keys themselves don't need to correspond to any real Aztec account.
+// Dummy deterministic xmtp addresses for the test contacts. In real usage the
+// mobile client derives the xmtp address from the Aztec secret; for seeding we
+// just need a value that's unique per tag so the registry accepts it.
 const TEST_CONTACTS = [
-  { tag: "maria", secretHex: "0x4d41524941" }, // "MARIA"
-  { tag: "theo", secretHex: "0x5448454f" }, // "THEO"
+  {
+    tag: "maria",
+    secretHex: "0x4d41524941",
+    xmtpAddress: "0x4d41524941414141414141414141414141414141",
+  },
+  {
+    tag: "theo",
+    secretHex: "0x5448454f",
+    xmtpAddress: "0x5448454f4141414141414141414141414141414141".slice(0, 42),
+  },
 ] as const
 
 // ── Main ────────────────────────────────────────────────────────────────────
 
-async function seedOne(tag: string, secretHex: string) {
+async function seedOne(tag: string, secretHex: string, xmtpAddress: string) {
   const secretKey = Fr.fromString(secretHex)
 
   // Derive a Grumpkin signing key (any deterministic derivation works — the
@@ -48,7 +59,7 @@ async function seedOne(tag: string, secretHex: string) {
   const pubKey = await Grumpkin.mul(Grumpkin.generator, signingKey)
   const pubKeyHex = "0x" + pubKey.toBuffer().toString("hex")
 
-  const msg = computeRegisterMessage(tag, L2_ADDRESS, pubKeyHex)
+  const msg = computeRegisterMessage(tag, L2_ADDRESS, pubKeyHex, xmtpAddress)
   const schnorr = new Schnorr()
   const sig = await schnorr.constructSignature(msg, signingKey)
   const sigHex = "0x" + sig.toBuffer().toString("hex")
@@ -59,6 +70,7 @@ async function seedOne(tag: string, secretHex: string) {
     taggingPublicKey: pubKeyHex,
     rollupId: ROLLUP_ID,
     signature: sigHex,
+    xmtpAddress,
   }
 
   console.log(`\nRegistering @${tag}.zkmoney...`)
@@ -92,7 +104,7 @@ async function main() {
 
   for (const contact of TEST_CONTACTS) {
     try {
-      await seedOne(contact.tag, contact.secretHex)
+      await seedOne(contact.tag, contact.secretHex, contact.xmtpAddress)
     } catch (err) {
       console.error(err instanceof Error ? err.message : err)
     }

@@ -32,8 +32,9 @@ export function computeRegisterMessage(
   tag: string,
   l2Address: string,
   taggingPublicKey: string,
+  xmtpAddress: string,
 ): Buffer {
-  const preimage = `OBSIDION_TAG_AUTH_V1:REGISTER:${tag}:${l2Address.toLowerCase()}:${taggingPublicKey.toLowerCase()}`
+  const preimage = `OBSIDION_TAG_AUTH_V1:REGISTER:${tag}:${l2Address.toLowerCase()}:${taggingPublicKey.toLowerCase()}:${xmtpAddress.toLowerCase()}`
   return Buffer.from(sha256(Buffer.from(preimage, "utf-8")))
 }
 

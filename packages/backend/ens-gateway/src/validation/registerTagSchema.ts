@@ -1,5 +1,5 @@
 import { z } from "zod"
-import { L2_ADDRESS_REGEX, HEX_PREFIX_REGEX, TAG_REGEX } from "./shared.js"
+import { L2_ADDRESS_REGEX, HEX_PREFIX_REGEX, TAG_REGEX, ETH_ADDRESS_REGEX } from "./shared.js"
 
 export const registerTagSchema = z.object({
   // Required fields
@@ -29,8 +29,12 @@ export const registerTagSchema = z.object({
     .regex(HEX_PREFIX_REGEX, "Invalid taggingPublicKey: must be 0x-prefixed hex string"),
   rollupId: z.string().min(1, "rollupId is required"),
   signature: z.string().min(1, "signature is required"),
+  xmtpAddress: z
+    .string()
+    .regex(ETH_ADDRESS_REGEX, "Invalid xmtpAddress: must be 0x-prefixed 20-byte hex"),
 
   // Optional fields
+  xmtpInboxId: z.string().min(1).optional(),
   attestAssertion: z.string().optional(),
   keyId: z.string().optional(),
   spendingPublicKey: z.string().optional(),

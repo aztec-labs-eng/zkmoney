@@ -7,6 +7,7 @@
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from "vitest"
 import { PgUserStore } from "../../src/stores/PgUserStore.js"
+import { XmtpAddressConflictError } from "../../src/stores/IUserStore.js"
 import { setupTestDb, truncateAll, teardownTestDb, getPool } from "./pgTestHelper.js"
 
 // ── Test constants ──────────────────────────────────────────────────────────
@@ -18,6 +19,10 @@ const CAROL_TPK = "0x" + "c1".repeat(32)
 const ALICE_ADDR = "0x" + "aa".repeat(32)
 const BOB_ADDR = "0x" + "bb".repeat(32)
 const CAROL_ADDR = "0x" + "cc".repeat(32)
+
+const ALICE_XMTP = "0x" + "a1".repeat(20)
+const BOB_XMTP = "0x" + "b1".repeat(20)
+const CAROL_XMTP = "0x" + "c1".repeat(20)
 
 const ROLLUP_A = "rollup-a"
 const ROLLUP_B = "rollup-b"
@@ -43,7 +48,9 @@ beforeEach(async () => {
 
 describe("users table — identity anchored on tagging public key", () => {
   it("registers a user and retrieves by tag and owner", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
 
     const tagStatus = await store.getTagStatus("alice")
     expect(tagStatus).toBeDefined()
@@ -55,26 +62,54 @@ describe("users table — identity anchored on tagging public key", () => {
     expect(resolution!.l2Address).toBe(ALICE_ADDR)
     expect(resolution!.rollupId).toBe(ROLLUP_A)
     expect(resolution!.taggingPublicKey).toBe(ALICE_TPK)
+    expect(resolution!.xmtpAddress).toBe(ALICE_XMTP)
 
     const owner = await store.getByOwner(ALICE_ADDR)
     expect(owner).toBeDefined()
     expect(owner!.tag).toBe("alice")
     expect(owner!.taggingPublicKey).toBe(ALICE_TPK)
+    expect(owner!.xmtpAddress).toBe(ALICE_XMTP)
     expect(owner!.editCount).toBe(0)
   })
 
-  it("tagging public key is unique — rejects duplicate identity", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+  it("same tagging key + same xmtp address is idempotent — no error", async () => {
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
 
-    await expect(store.register("alice2", ALICE_TPK, BOB_ADDR, ROLLUP_A)).rejects.toThrow(
-      "account already has a tag",
-    )
+    // Replay: same inputs. Must not throw, must not duplicate.
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
+
+    expect(await store.getCount()).toBe(1)
+  })
+
+  it("same tagging key + different xmtp address throws XmtpAddressConflictError", async () => {
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
+
+    await expect(
+      store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, { xmtpAddress: BOB_XMTP }),
+    ).rejects.toThrow(XmtpAddressConflictError)
+  })
+
+  it("xmtp address already owned by a different tagging key is a conflict", async () => {
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
+
+    await expect(
+      store.register("bob", BOB_TPK, BOB_ADDR, ROLLUP_A, { xmtpAddress: ALICE_XMTP }),
+    ).rejects.toThrow(XmtpAddressConflictError)
   })
 
   it("stores stealth keys on the user record (shared across rollups)", async () => {
     const spendingKey = "0x02" + "ab".repeat(32)
     const viewingKey = "xprv..."
     await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
       spendingPublicKey: spendingKey,
       viewingKeyNodeXpriv: viewingKey,
     })
@@ -83,11 +118,59 @@ describe("users table — identity anchored on tagging public key", () => {
     expect(resA!.spendingPublicKey).toBe(spendingKey)
     expect(resA!.viewingKeyNodeXpriv).toBe(viewingKey)
 
-    // Register on a second rollup — stealth keys are the same
+    // Register on a second rollup — stealth keys + xmtp binding are the same
     await store.registerL2Address(ALICE_TPK, "0x" + "dd".repeat(32), ROLLUP_B)
     const resB = await store.resolveTag("alice", ROLLUP_B)
     expect(resB!.spendingPublicKey).toBe(spendingKey)
     expect(resB!.viewingKeyNodeXpriv).toBe(viewingKey)
+    expect(resB!.xmtpAddress).toBe(ALICE_XMTP)
+  })
+})
+
+// ── XMTP reverse resolution ──────────────────────────────────────────────────
+
+describe("resolveByXmtpAddress — reverse lookup", () => {
+  it("returns full identity bundle for a bound xmtp address", async () => {
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
+
+    const res = await store.resolveByXmtpAddress(ALICE_XMTP)
+    expect(res).toBeDefined()
+    expect(res!.tag).toBe("alice")
+    expect(res!.l2Address).toBe(ALICE_ADDR)
+    expect(res!.rollupId).toBe(ROLLUP_A)
+    expect(res!.taggingPublicKey).toBe(ALICE_TPK)
+    expect(res!.xmtpAddress).toBe(ALICE_XMTP)
+  })
+
+  it("is case-insensitive on input", async () => {
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
+
+    const lower = await store.resolveByXmtpAddress(ALICE_XMTP.toLowerCase())
+    const upper = await store.resolveByXmtpAddress(ALICE_XMTP.toUpperCase())
+    expect(lower).toBeDefined()
+    expect(upper).toBeDefined()
+    expect(lower!.tag).toBe("alice")
+    expect(upper!.tag).toBe("alice")
+  })
+
+  it("returns undefined for an unbound xmtp address", async () => {
+    const res = await store.resolveByXmtpAddress(ALICE_XMTP)
+    expect(res).toBeUndefined()
+  })
+
+  it("includes xmtp_inbox_id when persisted", async () => {
+    const inboxId = "abcd1234"
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+      xmtpInboxId: inboxId,
+    })
+
+    const res = await store.resolveByXmtpAddress(ALICE_XMTP)
+    expect(res!.xmtpInboxId).toBe(inboxId)
   })
 })
 
@@ -95,42 +178,46 @@ describe("users table — identity anchored on tagging public key", () => {
 
 describe("name_bindings — tag registration and updates", () => {
   it("rejects registering a tag that is already active", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
 
-    await expect(store.register("alice", BOB_TPK, BOB_ADDR, ROLLUP_A)).rejects.toThrow(
-      "tag already taken",
-    )
+    await expect(
+      store.register("alice", BOB_TPK, BOB_ADDR, ROLLUP_A, { xmtpAddress: BOB_XMTP }),
+    ).rejects.toThrow("tag already taken")
   })
 
   it("should not be able to register the same tag (alice) on a different rollup", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
 
-    await expect(store.register("alice", BOB_TPK, BOB_ADDR, ROLLUP_B)).rejects.toThrow(
-      "tag already taken",
-    )
+    await expect(
+      store.register("alice", BOB_TPK, BOB_ADDR, ROLLUP_B, { xmtpAddress: BOB_XMTP }),
+    ).rejects.toThrow("tag already taken")
   })
 
   it("retires old tag and creates new one on update", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
     await store.updateTag("alice", "alice2", ALICE_TPK)
 
-    // Old tag is retired with successor
     const oldTag = await store.getTagStatus("alice")
     expect(oldTag).toBeDefined()
     expect(oldTag!.status).toBe("retired")
     expect(oldTag!.successor).toBe("alice2")
 
-    // New tag is active
     const newTag = await store.getTagStatus("alice2")
     expect(newTag).toBeDefined()
     expect(newTag!.status).toBe("active")
 
-    // Resolution works with new tag
     const resolution = await store.resolveTag("alice2", ROLLUP_A)
     expect(resolution).toBeDefined()
     expect(resolution!.l2Address).toBe(ALICE_ADDR)
+    // XMTP binding is preserved through tag rename.
+    expect(resolution!.xmtpAddress).toBe(ALICE_XMTP)
 
-    // Owner record reflects update
     const owner = await store.getByOwner(ALICE_ADDR)
     expect(owner!.tag).toBe("alice2")
     expect(owner!.previousTag).toBe("alice")
@@ -138,7 +225,9 @@ describe("name_bindings — tag registration and updates", () => {
   })
 
   it("enforces edit limit — rejects second tag update", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
     await store.updateTag("alice", "alice2", ALICE_TPK)
 
     await expect(store.updateTag("alice2", "alice3", ALICE_TPK)).rejects.toThrow(
@@ -147,16 +236,20 @@ describe("name_bindings — tag registration and updates", () => {
   })
 
   it("retired tag cannot be re-registered by another user", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
     await store.updateTag("alice", "alice2", ALICE_TPK)
 
-    await expect(store.register("alice", BOB_TPK, BOB_ADDR, ROLLUP_A)).rejects.toThrow(
-      "tag already taken",
-    )
+    await expect(
+      store.register("alice", BOB_TPK, BOB_ADDR, ROLLUP_A, { xmtpAddress: BOB_XMTP }),
+    ).rejects.toThrow("tag already taken")
   })
 
   it("rejects update when oldTag does not match current tag", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
 
     await expect(store.updateTag("wrong-tag", "alice2", ALICE_TPK)).rejects.toThrow(
       "tag does not belong to this account",
@@ -170,7 +263,9 @@ describe("name_bindings — tag registration and updates", () => {
   })
 
   it("resolving a retired tag returns undefined", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
     await store.updateTag("alice", "alice2", ALICE_TPK)
 
     const resolution = await store.resolveTag("alice", ROLLUP_A)
@@ -178,7 +273,9 @@ describe("name_bindings — tag registration and updates", () => {
   })
 
   it("hasTag returns true for both active and retired tags", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
     await store.updateTag("alice", "alice2", ALICE_TPK)
 
     expect(await store.hasTag("alice")).toBe(true)
@@ -187,8 +284,12 @@ describe("name_bindings — tag registration and updates", () => {
   })
 
   it("concurrent register race — only one wins", async () => {
-    const p1 = store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
-    const p2 = store.register("alice", BOB_TPK, BOB_ADDR, ROLLUP_A)
+    const p1 = store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
+    const p2 = store.register("alice", BOB_TPK, BOB_ADDR, ROLLUP_A, {
+      xmtpAddress: BOB_XMTP,
+    })
 
     const results = await Promise.allSettled([p1, p2])
     const fulfilled = results.filter((r) => r.status === "fulfilled")
@@ -200,9 +301,13 @@ describe("name_bindings — tag registration and updates", () => {
 
   it("getCount returns number of active tags", async () => {
     expect(await store.getCount()).toBe(0)
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
     expect(await store.getCount()).toBe(1)
-    await store.register("bob", BOB_TPK, BOB_ADDR, ROLLUP_A)
+    await store.register("bob", BOB_TPK, BOB_ADDR, ROLLUP_A, {
+      xmtpAddress: BOB_XMTP,
+    })
     expect(await store.getCount()).toBe(2)
     await store.updateTag("alice", "alice2", ALICE_TPK)
     expect(await store.getCount()).toBe(2)
@@ -214,7 +319,9 @@ describe("name_bindings — tag registration and updates", () => {
 describe("l2_bindings — multi-rollup L2 address management", () => {
   it("resolves to different addresses on different rollups", async () => {
     const addrB = "0x" + "dd".repeat(32)
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
     await store.registerL2Address(ALICE_TPK, addrB, ROLLUP_B)
 
     const resA = await store.resolveTag("alice", ROLLUP_A)
@@ -227,14 +334,18 @@ describe("l2_bindings — multi-rollup L2 address management", () => {
   })
 
   it("returns undefined when user has no address on the requested rollup", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
 
     const res = await store.resolveTag("alice", ROLLUP_B)
     expect(res).toBeUndefined()
   })
 
   it("registerL2Address updates existing rollup binding", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
 
     const newAddr = "0x" + "ee".repeat(32)
     await store.registerL2Address(ALICE_TPK, newAddr, ROLLUP_A)
@@ -254,7 +365,9 @@ describe("l2_bindings — multi-rollup L2 address management", () => {
 
   it("getByOwner returns the correct rollup context", async () => {
     const addrB = "0x" + "dd".repeat(32)
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
     await store.registerL2Address(ALICE_TPK, addrB, ROLLUP_B)
 
     const ownerA = await store.getByOwner(ALICE_ADDR)
@@ -274,7 +387,9 @@ describe("l2_bindings — multi-rollup L2 address management", () => {
 
 describe("core invariants", () => {
   it("tagging public key is the immutable identity — L2 address can change", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
 
     const newAddr = "0x" + "ff".repeat(32)
     await store.registerL2Address(ALICE_TPK, newAddr, ROLLUP_A)
@@ -289,7 +404,9 @@ describe("core invariants", () => {
 
   it("tags are global — same tag resolves on any rollup the user is on", async () => {
     const addrB = "0x" + "dd".repeat(32)
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
     await store.registerL2Address(ALICE_TPK, addrB, ROLLUP_B)
 
     await store.updateTag("alice", "alice2", ALICE_TPK)
@@ -304,7 +421,9 @@ describe("core invariants", () => {
   })
 
   it("a stale tag must not resolve to an L2 address", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
     await store.updateTag("alice", "alice2", ALICE_TPK)
 
     const resolution = await store.resolveTag("alice", ROLLUP_A)
@@ -318,6 +437,7 @@ describe("core invariants", () => {
   it("changing name does not change identity — L1 and L2 stay linked", async () => {
     const spendingKey = "0x02" + "ab".repeat(32)
     await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
       spendingPublicKey: spendingKey,
     })
 
@@ -330,8 +450,12 @@ describe("core invariants", () => {
   })
 
   it("name only affects discoverability — not identity", async () => {
-    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A)
-    await store.register("bob", BOB_TPK, BOB_ADDR, ROLLUP_A)
+    await store.register("alice", ALICE_TPK, ALICE_ADDR, ROLLUP_A, {
+      xmtpAddress: ALICE_XMTP,
+    })
+    await store.register("bob", BOB_TPK, BOB_ADDR, ROLLUP_A, {
+      xmtpAddress: BOB_XMTP,
+    })
 
     const aliceOwner = await store.getByOwner(ALICE_ADDR)
     const bobOwner = await store.getByOwner(BOB_ADDR)

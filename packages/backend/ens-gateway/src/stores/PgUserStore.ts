@@ -2,7 +2,8 @@
  * PgUserStore — Postgres-backed storage for user registrations.
  *
  * Three-table schema:
- *   users         — immutable identity anchored on tagging public key (tpk_m)
+ *   users         — immutable identity anchored on tagging public key (tpk_m).
+ *                   Also owns the XMTP binding (xmtp_address, xmtp_inbox_id).
  *   l2_bindings   — per-rollup L2 address bindings
  *   name_bindings — mutable tag-to-user mapping (append-only history)
  *
@@ -10,11 +11,13 @@
  */
 
 import type { Pool } from "pg"
-import type {
-  IUserStore,
-  TagRecord,
-  TagResolution,
-  OwnerRecord,
+import {
+  XmtpAddressConflictError,
+  type IUserStore,
+  type TagRecord,
+  type TagResolution,
+  type OwnerRecord,
+  type XmtpResolution,
 } from "./IUserStore.js"
 
 // ── Store ───────────────────────────────────────────────────────────────────
@@ -54,30 +57,6 @@ export class PgUserStore implements IUserStore {
   }
 
   async resolveTag(tag: string, rollupId: string): Promise<TagResolution | undefined> {
-    console.log(`[PgUserStore.resolveTag] tag="${tag}" rollupId="${rollupId}"`)
-
-    // Debug: check if the tag exists at all (ignoring rollupId)
-    const debugName = await this.pool.query(
-      `SELECT nb.name, nb.user_id, nb.is_active FROM name_bindings nb WHERE nb.name = $1`,
-      [tag],
-    )
-    console.log(`[PgUserStore.resolveTag] name_bindings for "${tag}":`, debugName.rows)
-
-    if (debugName.rows.length > 0) {
-      const userId = debugName.rows[0].user_id
-      const debugL2 = await this.pool.query(
-        `SELECT lb.l2_address, lb.rollup_id, lb.is_active FROM l2_bindings lb WHERE lb.user_id = $1`,
-        [userId],
-      )
-      console.log(`[PgUserStore.resolveTag] l2_bindings for user ${userId}:`, debugL2.rows)
-
-      const debugUser = await this.pool.query(
-        `SELECT u.id, u.tagging_public_key IS NOT NULL as has_tagging, u.spending_public_key IS NOT NULL as has_spending, u.viewing_key_node_xpriv IS NOT NULL as has_viewing, u.refund_base_public_key IS NOT NULL as has_refund FROM users u WHERE u.id = $1`,
-        [userId],
-      )
-      console.log(`[PgUserStore.resolveTag] user keys:`, debugUser.rows)
-    }
-
     const result = await this.pool.query(
       `SELECT
          lb.l2_address,
@@ -85,7 +64,9 @@ export class PgUserStore implements IUserStore {
          u.tagging_public_key,
          u.spending_public_key,
          u.viewing_key_node_xpriv,
-         u.refund_base_public_key
+         u.refund_base_public_key,
+         u.xmtp_address,
+         u.xmtp_inbox_id
        FROM name_bindings nb
        JOIN users u ON u.id = nb.user_id
        JOIN l2_bindings lb ON lb.user_id = u.id AND lb.rollup_id = $2 AND lb.is_active = true
@@ -93,7 +74,6 @@ export class PgUserStore implements IUserStore {
       [tag, rollupId],
     )
 
-    console.log(`[PgUserStore.resolveTag] final query returned ${result.rows.length} rows`)
     if (result.rows.length === 0) return undefined
 
     const row = result.rows[0]
@@ -104,6 +84,8 @@ export class PgUserStore implements IUserStore {
       spendingPublicKey: row.spending_public_key ?? undefined,
       viewingKeyNodeXpriv: row.viewing_key_node_xpriv ?? undefined,
       refundBasePublicKey: row.refund_base_public_key ?? undefined,
+      xmtpAddress: row.xmtp_address ?? undefined,
+      xmtpInboxId: row.xmtp_inbox_id ?? undefined,
     }
   }
 
@@ -122,6 +104,8 @@ export class PgUserStore implements IUserStore {
       `SELECT
          u.id AS user_id,
          u.tagging_public_key,
+         u.xmtp_address,
+         u.xmtp_inbox_id,
          u.created_at AS user_created_at,
          lb.rollup_id
        FROM l2_bindings lb
@@ -133,9 +117,15 @@ export class PgUserStore implements IUserStore {
 
     if (result.rows.length === 0) return undefined
 
-    const { user_id: userId, tagging_public_key, user_created_at, rollup_id } = result.rows[0]
+    const {
+      user_id: userId,
+      tagging_public_key,
+      xmtp_address,
+      xmtp_inbox_id,
+      user_created_at,
+      rollup_id,
+    } = result.rows[0]
 
-    // Get current active tag
     const activeResult = await this.pool.query(
       `SELECT name FROM name_bindings WHERE user_id = $1 AND is_active = true LIMIT 1`,
       [userId],
@@ -143,7 +133,6 @@ export class PgUserStore implements IUserStore {
 
     if (activeResult.rows.length === 0) return undefined
 
-    // Get all bindings to compute edit count and previous tag
     const bindingsResult = await this.pool.query(
       `SELECT name, is_active
        FROM name_bindings
@@ -165,6 +154,8 @@ export class PgUserStore implements IUserStore {
       rollupId: rollup_id,
       editCount,
       registeredAt: new Date(user_created_at).getTime(),
+      xmtpAddress: xmtp_address ?? undefined,
+      xmtpInboxId: xmtp_inbox_id ?? undefined,
     }
   }
 
@@ -176,6 +167,40 @@ export class PgUserStore implements IUserStore {
     return result.rows.length > 0
   }
 
+  // ── XMTP queries ────────────────────────────────────────────────────────
+
+  async resolveByXmtpAddress(xmtpAddress: string): Promise<XmtpResolution | undefined> {
+    // Case-insensitive lookup; response carries the stored casing.
+    const result = await this.pool.query(
+      `SELECT
+         u.tagging_public_key,
+         u.xmtp_address,
+         u.xmtp_inbox_id,
+         nb.name AS tag,
+         lb.l2_address,
+         lb.rollup_id
+       FROM users u
+       JOIN name_bindings nb ON nb.user_id = u.id AND nb.is_active = true
+       JOIN l2_bindings lb ON lb.user_id = u.id AND lb.is_active = true
+       WHERE lower(u.xmtp_address) = lower($1)
+       ORDER BY lb.created_at DESC
+       LIMIT 1`,
+      [xmtpAddress],
+    )
+
+    if (result.rows.length === 0) return undefined
+
+    const row = result.rows[0]
+    return {
+      tag: row.tag,
+      l2Address: row.l2_address,
+      rollupId: row.rollup_id,
+      taggingPublicKey: row.tagging_public_key,
+      xmtpAddress: row.xmtp_address,
+      xmtpInboxId: row.xmtp_inbox_id ?? undefined,
+    }
+  }
+
   // ── Mutations ─────────────────────────────────────────────────────────
 
   async register(
@@ -183,7 +208,9 @@ export class PgUserStore implements IUserStore {
     taggingPublicKey: string,
     l2Address: string,
     rollupId: string,
-    opts?: {
+    opts: {
+      xmtpAddress: string
+      xmtpInboxId?: string
       spendingPublicKey?: string
       viewingKeyNodeXpriv?: string
       refundBasePublicKey?: string
@@ -193,13 +220,62 @@ export class PgUserStore implements IUserStore {
     try {
       await client.query("BEGIN")
 
-      // Check tagging key not already registered
+      // Look up existing user by tagging key (lock for upsert semantics).
       const existingUser = await client.query(
-        `SELECT id FROM users WHERE tagging_public_key = $1 FOR UPDATE`,
+        `SELECT id, xmtp_address FROM users WHERE tagging_public_key = $1 FOR UPDATE`,
         [taggingPublicKey],
       )
+
       if (existingUser.rows.length > 0) {
-        throw new Error("account already has a tag")
+        const existingXmtp = existingUser.rows[0].xmtp_address as string | null
+        // Idempotent: same tagging key + same xmtp address → no-op.
+        if (
+          existingXmtp !== null &&
+          existingXmtp.toLowerCase() === opts.xmtpAddress.toLowerCase()
+        ) {
+          await client.query("COMMIT")
+          return
+        }
+        // Same tagging key but no xmtp binding yet (pre-consolidation row) →
+        // allow patching in the xmtp binding atomically. This supports the R16
+        // migration path where existing users re-register on launch.
+        if (existingXmtp === null) {
+          // Verify xmtp_address isn't already owned by a *different* account.
+          const xmtpConflict = await client.query(
+            `SELECT 1 FROM users
+             WHERE lower(xmtp_address) = lower($1) AND tagging_public_key <> $2
+             LIMIT 1`,
+            [opts.xmtpAddress, taggingPublicKey],
+          )
+          if (xmtpConflict.rows.length > 0) {
+            throw new XmtpAddressConflictError()
+          }
+          await client.query(
+            `UPDATE users
+             SET xmtp_address = $1,
+                 xmtp_inbox_id = COALESCE($2, xmtp_inbox_id)
+             WHERE id = $3`,
+            [opts.xmtpAddress, opts.xmtpInboxId ?? null, existingUser.rows[0].id],
+          )
+          await client.query("COMMIT")
+          return
+        }
+        // Same tagging key but a different xmtp address — not idempotent.
+        // The derivation is deterministic, so this shouldn't happen in
+        // practice. Treat as a conflict for safety.
+        throw new XmtpAddressConflictError(
+          "tagging key already bound to a different xmtp address",
+        )
+      }
+
+      // No existing user for this tagging key. Check that the candidate
+      // xmtp_address isn't already owned by someone else.
+      const xmtpConflict = await client.query(
+        `SELECT 1 FROM users WHERE lower(xmtp_address) = lower($1) LIMIT 1`,
+        [opts.xmtpAddress],
+      )
+      if (xmtpConflict.rows.length > 0) {
+        throw new XmtpAddressConflictError()
       }
 
       // Check tag not already taken
@@ -211,16 +287,25 @@ export class PgUserStore implements IUserStore {
         throw new Error("tag already taken")
       }
 
-      // Insert user
+      // Insert user with full identity bundle
       const insertUser = await client.query(
-        `INSERT INTO users (tagging_public_key, spending_public_key, viewing_key_node_xpriv, refund_base_public_key)
-         VALUES ($1, $2, $3, $4)
+        `INSERT INTO users (
+           tagging_public_key,
+           spending_public_key,
+           viewing_key_node_xpriv,
+           refund_base_public_key,
+           xmtp_address,
+           xmtp_inbox_id
+         )
+         VALUES ($1, $2, $3, $4, $5, $6)
          RETURNING id`,
         [
           taggingPublicKey,
-          opts?.spendingPublicKey ?? null,
-          opts?.viewingKeyNodeXpriv ?? null,
-          opts?.refundBasePublicKey ?? null,
+          opts.spendingPublicKey ?? null,
+          opts.viewingKeyNodeXpriv ?? null,
+          opts.refundBasePublicKey ?? null,
+          opts.xmtpAddress,
+          opts.xmtpInboxId ?? null,
         ],
       )
       const userId = insertUser.rows[0].id
@@ -253,7 +338,6 @@ export class PgUserStore implements IUserStore {
     try {
       await client.query("BEGIN")
 
-      // Get user by tagging public key and lock
       const userResult = await client.query(
         `SELECT id FROM users WHERE tagging_public_key = $1 FOR UPDATE`,
         [taggingPublicKey],
@@ -263,7 +347,6 @@ export class PgUserStore implements IUserStore {
       }
       const userId = userResult.rows[0].id
 
-      // Verify current active tag matches oldTag
       const activeBinding = await client.query(
         `SELECT name FROM name_bindings WHERE user_id = $1 AND is_active = true FOR UPDATE`,
         [userId],
@@ -272,7 +355,6 @@ export class PgUserStore implements IUserStore {
         throw new Error("tag does not belong to this account")
       }
 
-      // Check edit limit
       const bindingCount = await client.query(
         `SELECT COUNT(*) AS count FROM name_bindings WHERE user_id = $1`,
         [userId],
@@ -281,7 +363,6 @@ export class PgUserStore implements IUserStore {
         throw new Error("edit limit reached")
       }
 
-      // Check new tag is not taken
       const existingTag = await client.query(
         `SELECT 1 FROM name_bindings WHERE name = $1 LIMIT 1`,
         [newTag],
@@ -290,14 +371,12 @@ export class PgUserStore implements IUserStore {
         throw new Error("tag already taken")
       }
 
-      // Deactivate old binding
       await client.query(
         `UPDATE name_bindings SET is_active = false, expires_at = now()
          WHERE name = $1 AND user_id = $2 AND is_active = true`,
         [oldTag, userId],
       )
 
-      // Create new active binding
       await client.query(
         `INSERT INTO name_bindings (name, user_id, is_active)
          VALUES ($1, $2, true)`,
@@ -322,7 +401,6 @@ export class PgUserStore implements IUserStore {
     try {
       await client.query("BEGIN")
 
-      // Get user by tagging public key
       const userResult = await client.query(
         `SELECT id FROM users WHERE tagging_public_key = $1 FOR UPDATE`,
         [taggingPublicKey],
@@ -332,14 +410,12 @@ export class PgUserStore implements IUserStore {
       }
       const userId = userResult.rows[0].id
 
-      // Deactivate any existing binding for this rollup
       await client.query(
         `UPDATE l2_bindings SET is_active = false
          WHERE user_id = $1 AND rollup_id = $2 AND is_active = true`,
         [userId, rollupId],
       )
 
-      // Create new active binding
       await client.query(
         `INSERT INTO l2_bindings (user_id, l2_address, rollup_id, is_active)
          VALUES ($1, $2, $3, true)`,

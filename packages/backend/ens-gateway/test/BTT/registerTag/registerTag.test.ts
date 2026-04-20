@@ -20,6 +20,7 @@ import express from "express"
 
 import { createRegisterTagRouter } from "../../../src/routes/registerTag.js"
 import type { IUserStore } from "../../../src/stores/IUserStore.js"
+import { XmtpAddressConflictError } from "../../../src/stores/IUserStore.js"
 import type { AppAttestVerifier } from "../../../src/services/AppAttestVerifier.js"
 import type { PgAppAttestStore } from "../../../src/stores/PgAppAttestStore.js"
 import type { GatewayConfig } from "../../../src/utils/config.js"
@@ -53,6 +54,7 @@ const TEST_L2 = "0x" + "aa".repeat(32)
 const TEST_TPK = "0x" + "bb".repeat(32)
 const TEST_ROLLUP = "test-rollup"
 const TEST_SIG = "0x" + "cc".repeat(64) // 64 bytes hex
+const TEST_XMTP = "0x" + "ef".repeat(20) // EIP-55 20-byte hex
 
 const DUMMY_HEX = "0x0000000000000000000000000000000000000000" as `0x${string}`
 const DUMMY_KEY =
@@ -83,6 +85,7 @@ const VALID_BODY = {
   taggingPublicKey: TEST_TPK,
   rollupId: TEST_ROLLUP,
   signature: TEST_SIG,
+  xmtpAddress: TEST_XMTP,
 }
 
 // ── Mocks ───────────────────────────────────────────────────────────────────
@@ -305,16 +308,17 @@ describe("createRegisterTagRouter POST /", () => {
       })
     })
 
-    describe("when account already has a tag", () => {
+    describe("when xmtpAddress is already bound to a different account", () => {
       beforeEach(() => {
-        mockRegister.mockRejectedValue(new Error("account already has a tag"))
+        mockRegister.mockRejectedValue(new XmtpAddressConflictError())
       })
 
-      it("should respond 409 with account already has a tag", async () => {
+      it("should respond 409 with XMTP_ADDRESS_OWNED_ELSEWHERE code", async () => {
         const res = await post(testBaseUrl, VALID_BODY)
         expect(res.status).toBe(409)
         const body = await res.json()
-        expect(body.error).toBe("account already has a tag")
+        expect(body.code).toBe("XMTP_ADDRESS_OWNED_ELSEWHERE")
+        expect(body.error).toMatch(/xmtp address/i)
       })
     })
 

@@ -25,8 +25,8 @@ createRegisterTagRouter POST /
 │   │   └── it should normalize the tag before registering
 │   ├── when tag is already taken
 │   │   └── it should respond 409 with tag already taken
-│   ├── when account already has a tag
-│   │   └── it should respond 409 with account already has a tag
+│   ├── when xmtpAddress is already bound to a different account
+│   │   └── it should respond 409 with XMTP_ADDRESS_OWNED_ELSEWHERE code
 │   └── when userStore.register throws unexpected error
 │       └── it should respond 500 with the error message
 ├── given fields are valid and config.IS_TEST_MODE is false

@@ -11,6 +11,7 @@ import { Router, type Request, type Response } from "express"
 import { Point } from "@aztec/foundation/curves/grumpkin"
 
 import type { IUserStore } from "../stores/IUserStore.js"
+import { XmtpAddressConflictError } from "../stores/IUserStore.js"
 import type { PgAppAttestStore } from "../stores/PgAppAttestStore.js"
 import type { AppAttestVerifier } from "../services/AppAttestVerifier.js"
 import type { GatewayConfig } from "../utils/config.js"
@@ -48,6 +49,8 @@ export function createRegisterTagRouter(
           signature,
           attestAssertion,
           keyId,
+          xmtpAddress,
+          xmtpInboxId,
           spendingPublicKey,
           viewingKeyNodeXpriv,
           refundBasePublicKey,
@@ -57,7 +60,12 @@ export function createRegisterTagRouter(
         // ── Reconstruct auth message and verify signature ─────────────────
 
         if (!config.IS_TEST_MODE) {
-          const msg = computeRegisterMessage(normalizedTag, l2Address, taggingPublicKey)
+          const msg = computeRegisterMessage(
+            normalizedTag,
+            l2Address,
+            taggingPublicKey,
+            xmtpAddress,
+          )
 
           let sig: SchnorrSignature
           try {
@@ -100,7 +108,12 @@ export function createRegisterTagRouter(
               res.status(400).json({ error: "App Attest assertion required for attested accounts" })
               return
             }
-            const attestMsg = computeRegisterMessage(normalizedTag, l2Address, taggingPublicKey)
+            const attestMsg = computeRegisterMessage(
+              normalizedTag,
+              l2Address,
+              taggingPublicKey,
+              xmtpAddress,
+            )
             const attestValid = await appAttestVerifier.verifyAssertion(
               attestAssertion,
               attestMsg.toString("hex"),
@@ -138,13 +151,22 @@ export function createRegisterTagRouter(
 
         try {
           await userStore.register(normalizedTag, taggingPublicKey, l2Address, rollupId, {
+            xmtpAddress,
+            xmtpInboxId: xmtpInboxId || undefined,
             spendingPublicKey: spendingPublicKey || undefined,
             viewingKeyNodeXpriv: viewingKeyNodeXpriv || undefined,
             refundBasePublicKey: refundBasePublicKey || undefined,
           })
         } catch (err) {
+          if (err instanceof XmtpAddressConflictError) {
+            res.status(409).json({
+              error: err.message,
+              code: "XMTP_ADDRESS_OWNED_ELSEWHERE",
+            })
+            return
+          }
           const message = err instanceof Error ? err.message : String(err)
-          if (message === "account already has a tag" || message === "tag already taken") {
+          if (message === "tag already taken") {
             res.status(409).json({ error: message })
             return
           }
