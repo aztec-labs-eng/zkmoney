@@ -36,6 +36,10 @@ module.exports = function (api) {
     presets: ["babel-preset-expo"],
     plugins: [
       importMetaPlugin,
+      // Required by @xmtp/react-native-sdk — its generated bindings use
+      // `export * as …` re-export syntax that older RN/Expo Babel setups
+      // don't transform by default.
+      "@babel/plugin-proposal-export-namespace-from",
       [
         "module:react-native-dotenv",
         {

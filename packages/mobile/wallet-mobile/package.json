@@ -4,7 +4,7 @@
   "main": "./index.js",
   "private": true,
   "license": "(MIT-0 OR Apache-2.0)",
-  "op-sqlite": {},
+  "op-sqlite": { "sqlcipher": false },
   "scripts": {
     "clear:metro": "rm -rf node_modules/.cache .expo/web-cache .expo/*.cache /tmp/metro-* /tmp/react-* /tmp/haste-map-*",
     "ios": "pnpm clear:metro && export LANG=en_US.UTF-8 && npx expo run:ios --device",
@@ -109,10 +109,13 @@
     "valtio": "2.1.8",
     "viem": "^2.47.6",
     "webauthn-p256": "^0.0.10",
+    "@xmtp/content-type-primitives": "^2.0.2",
+    "@xmtp/react-native-sdk": "^5.7.0",
     "zod": "^3.23.8"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
+    "@babel/plugin-proposal-export-namespace-from": "^7.18.9",
     "@babel/plugin-transform-typescript": "^7.28.5",
     "@react-native-community/cli": "^20.1.2",
     "@types/pako": "^2.0.0",
