@@ -5,4 +5,9 @@ export * from "./types.js"
 export * from "./simulatePublic.js"
 export * from "./enums.js"
 export * from "./logger.js"
-export { computeSenderHash, grumpkinEncrypt, grumpkinDecrypt } from "./senderDiscoveryCrypto.js"
+export {
+  computeSenderHash,
+  grumpkinEncrypt,
+  grumpkinDecrypt,
+  deriveTaggingSecretKey,
+} from "./senderDiscoveryCrypto.js"

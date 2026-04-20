@@ -1,22 +1,22 @@
 /**
  * Sender Discovery — Mobile sender-side utilities.
  *
- * Handles Ed25519 device key management and transfer announcement signing.
- * Encrypts sender addresses using recipient's tagging public key (Grumpkin ECDH).
+ * Handles Ed25519 device key management (registration + existence check).
  * The device private key is stored in AsyncStorage as hex.
+ *
+ * The old `announceTransfer` announcement path was removed in Unit 9 of
+ * the XMTP migration — XMTP is now the sole transport for tag-to-tag fund
+ * notifications. `/register` + `device_keys` remain for any non-
+ * announcement-path consumers on the backend.
  *
  * Usage:
  *   // During account setup:
  *   await registerDevice(senderAddress, attestation, keyId, serviceUrl)
- *
- *   // After a successful transfer:
- *   await announceTransfer(senderAddress, recipientAddress, recipientTaggingPubKeyHex, serviceUrl)
  */
 
 import { ed25519 } from "@noble/curves/ed25519"
 import { bytesToHex } from "@noble/hashes/utils"
-import { Point } from "@aztec/foundation/curves/grumpkin"
-import { computeSenderHash, grumpkinEncrypt } from "@obsidion/sdk"
+import { computeSenderHash } from "@obsidion/sdk"
 import AsyncStorage from "@react-native-async-storage/async-storage"
 
 // ── Storage ──────────────────────────────────────────────────────────────────
@@ -92,64 +92,6 @@ export async function registerDevice(
 }
 
 // ── Transfer Announcement ────────────────────────────────────────────────────
-
-/**
- * Announce a transfer to the sender-discovery service.
- *
- * Encrypts the sender address with the recipient's tagging public key,
- * signs with the stored Ed25519 device key, and POSTs to the server.
- * Fire-and-forget — errors are logged but don't throw.
- *
- * @param recipientTaggingPubKeyHex — recipient's tagging public key as hex string (from ens-gateway resolveL2)
- */
-export async function announceTransfer(
-  senderAddress: string,
-  recipientAddress: string,
-  recipientTaggingPubKeyHex: string,
-  serviceUrl: string,
-): Promise<void> {
-  const deviceKey = await loadDeviceKey()
-  if (!deviceKey || !deviceKey.deviceKeyId) {
-    console.warn("[SenderDiscovery] No device key registered, skipping announcement")
-    return
-  }
-
-  const senderHash = computeSenderHash(senderAddress)
-  const recipientHash = computeSenderHash(recipientAddress)
-
-  // Encrypt sender address with recipient's tagging public key
-  const recipientPubKey = Point.fromString(recipientTaggingPubKeyHex)
-  const encryptedSender = await grumpkinEncrypt(senderAddress, recipientPubKey)
-
-  // Sign with senderHash (server never sees raw address)
-  const message = `OBSIDION_SENDER_DISCOVERY_V1:TRANSFER:${senderHash}:${recipientHash}`
-  const messageBytes = new TextEncoder().encode(message)
-  const privateKeyBytes = hexToBytes(deviceKey.privateKeyHex)
-  const signature = ed25519.sign(messageBytes, privateKeyBytes)
-  const signatureBase64 = Buffer.from(signature).toString("base64")
-
-  const res = await fetch(`${serviceUrl}/transfer`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      senderHash,
-      recipientHash,
-      encryptedSender,
-      deviceKeyId: deviceKey.deviceKeyId,
-      signature: signatureBase64,
-    }),
-  })
-
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}))
-    console.warn(
-      `[SenderDiscovery] Transfer announcement failed: ${(body as any).error ?? res.status}`,
-    )
-    return
-  }
-
-  console.log(`[SenderDiscovery] Transfer announced to ${recipientHash.slice(0, 10)}...`)
-}
 
 /**
  * Check if this device has a registered sender-discovery key.

@@ -28,7 +28,8 @@ import dotenv from "dotenv"
 import { pathToFileURL } from "url"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
 import { createLogger } from "@aztec/foundation/log"
-import { foundry, sepolia } from "viem/chains"
+import { foundry, mainnet, sepolia } from "viem/chains"
+import type { Chain } from "viem"
 import type { Address, Hex } from "viem"
 import { JobQueue } from "./src/JobQueue.js"
 import { BridgeService } from "./src/BridgeService.js"
@@ -64,6 +65,27 @@ const L1_RPC_URL =
   "http://localhost:8545"
 const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 const L1_CHAIN_ID = BigInt(process.env.L1_CHAIN_ID ?? "31337")
+
+/**
+ * Pick the viem chain object for the configured L1_CHAIN_ID. The old
+ * `L1_CHAIN_ID === 11155111n ? sepolia : foundry` ternary silently routed
+ * mainnet (chain id 1) to foundry — this switch makes the intent explicit
+ * and surfaces misconfiguration loudly instead of using the wrong chain.
+ */
+function pickL1Chain(chainId: bigint): Chain {
+  switch (chainId) {
+    case 1n:
+      return mainnet
+    case 11155111n:
+      return sepolia
+    case 31337n:
+      return foundry
+    default:
+      throw new Error(
+        `Unknown L1_CHAIN_ID ${chainId}. Add it to pickL1Chain in bridge-relayer/app.ts.`,
+      )
+  }
+}
 const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY as string
 const RELAYER_SECRET_KEY = process.env.RELAYER_SECRET_KEY as string | undefined
 const LOG_SCAN_CHUNK_BLOCKS = process.env.LOG_SCAN_CHUNK_BLOCKS
@@ -95,10 +117,27 @@ export function createApp(
 ): Express {
   const app: Express = express()
 
+  // CORS: `origin: true` reflects whatever Origin the caller sends back, so
+  // combined with `credentials: true` it's effectively open. Drive the
+  // allowlist from env (comma-separated) so production can lock this down.
+  // Default falls back to `origin: true` ONLY when RELAYER_ALLOWED_ORIGINS
+  // is unset AND NODE_ENV !== "production" — easier local development.
+  const allowedOrigins = (process.env.RELAYER_ALLOWED_ORIGINS ?? "")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean)
+  const prod = process.env.NODE_ENV === "production"
+  const corsOrigin: boolean | string | string[] =
+    allowedOrigins.length > 0
+      ? allowedOrigins
+      : prod
+        ? false // production without an allowlist = reject all cross-origin
+        : true
+
   app.use(
     cors({
       credentials: true,
-      origin: true,
+      origin: corsOrigin,
       methods: ["GET", "POST", "OPTIONS"],
       allowedHeaders: ["Content-Type", "Authorization"],
       preflightContinue: false,
@@ -168,7 +207,7 @@ async function main() {
       relayerPrivateKey: RELAYER_PRIVATE_KEY,
       l1RpcUrl: L1_RPC_URL,
       l1ChainId: L1_CHAIN_ID,
-      l1Chain: L1_CHAIN_ID === 11155111n ? sepolia : foundry,
+      l1Chain: pickL1Chain(L1_CHAIN_ID),
       portalAddress: PORTAL_ADDRESS,
       tokenAddress: L1_TOKEN_ADDRESS,
       l2BridgeAddress: L2_BRIDGE_ADDRESS,

@@ -24,7 +24,7 @@ export async function setupTestDatabase() {
   const __dirname = dirname(fileURLToPath(import.meta.url))
   const migrationsDir = resolve(__dirname, "../src/db/migrations")
 
-  const migrations = ["001_create.sql", "002_privacy.sql"]
+  const migrations = ["001_create.sql", "002_privacy.sql", "003_drop_transfers.sql"]
   for (const file of migrations) {
     const sql = readFileSync(resolve(migrationsDir, file), "utf-8")
     try {
@@ -40,7 +40,9 @@ export async function setupTestDatabase() {
 }
 
 export async function truncateAll() {
-  await appPool.query("TRUNCATE transfer_events, device_keys RESTART IDENTITY CASCADE")
+  // `transfer_events` was dropped in 003_drop_transfers.sql when the XMTP
+  // DM flow replaced the announcement path. Only `device_keys` remains.
+  await appPool.query("TRUNCATE device_keys RESTART IDENTITY CASCADE")
 }
 
 export async function teardownTestDatabase() {

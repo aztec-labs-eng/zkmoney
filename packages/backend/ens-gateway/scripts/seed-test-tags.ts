@@ -21,13 +21,41 @@ import { computeRegisterMessage } from "../src/utils/schnorrAuth.js"
 // ── Config ──────────────────────────────────────────────────────────────────
 
 const SERVER_URL = process.env.SERVER_URL ?? "http://localhost:5030"
-const ROLLUP_ID =
-  process.env.ROLLUP_ID ?? "0xf6d0d42ace06829becb78c74f49879528fc632c1"
+const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
 // Default: the current mobile account from the app logs. Override via env for
 // different installs.
 const L2_ADDRESS =
   process.env.L2_ADDRESS ??
   "0x07eda96abdf97fd7cb27a5634fc2b0b6b251ccdd4ee7a786a7d1476bb6072745"
+
+async function fetchRollupId(): Promise<string> {
+  if (process.env.ROLLUP_ID) return process.env.ROLLUP_ID
+  const res = await fetch(AZTEC_NODE_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      method: "node_getNodeInfo",
+      params: [],
+      id: 1,
+    }),
+  })
+  if (!res.ok) {
+    throw new Error(
+      `Failed to query ${AZTEC_NODE_URL} for rollupAddress: ${res.status}. Is the sandbox running? Override with ROLLUP_ID=0x...`,
+    )
+  }
+  const body = (await res.json()) as {
+    result?: { l1ContractAddresses?: { rollupAddress?: string } }
+  }
+  const rollupId = body.result?.l1ContractAddresses?.rollupAddress
+  if (!rollupId) {
+    throw new Error(
+      `Aztec node at ${AZTEC_NODE_URL} did not return a rollupAddress. Override with ROLLUP_ID=0x...`,
+    )
+  }
+  return rollupId
+}
 
 // Arbitrary deterministic secrets for the two test contacts. These are only
 // used to produce a valid Schnorr sig + pubkey for the server to verify — the
@@ -50,7 +78,7 @@ const TEST_CONTACTS = [
 
 // ── Main ────────────────────────────────────────────────────────────────────
 
-async function seedOne(tag: string, secretHex: string, xmtpAddress: string) {
+async function seedOne(tag: string, secretHex: string, rollupId: string, xmtpAddress: string) {
   const secretKey = Fr.fromString(secretHex)
 
   // Derive a Grumpkin signing key (any deterministic derivation works — the
@@ -68,7 +96,7 @@ async function seedOne(tag: string, secretHex: string, xmtpAddress: string) {
     tag,
     l2Address: L2_ADDRESS,
     taggingPublicKey: pubKeyHex,
-    rollupId: ROLLUP_ID,
+    rollupId,
     signature: sigHex,
     xmtpAddress,
   }
@@ -97,14 +125,16 @@ async function seedOne(tag: string, secretHex: string, xmtpAddress: string) {
 }
 
 async function main() {
+  const rollupId = await fetchRollupId()
+
   console.log("Seeding test tags")
   console.log(`  Server:    ${SERVER_URL}`)
-  console.log(`  RollupId:  ${ROLLUP_ID}`)
+  console.log(`  RollupId:  ${rollupId}${process.env.ROLLUP_ID ? " (env override)" : " (from Aztec node)"}`)
   console.log(`  L2Address: ${L2_ADDRESS}`)
 
   for (const contact of TEST_CONTACTS) {
     try {
-      await seedOne(contact.tag, contact.secretHex, contact.xmtpAddress)
+      await seedOne(contact.tag, contact.secretHex, rollupId, contact.xmtpAddress)
     } catch (err) {
       console.error(err instanceof Error ? err.message : err)
     }

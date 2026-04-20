@@ -65,10 +65,10 @@ function fromBase64Url(b64url: string): string {
  * These must be updated whenever the paylink contracts are recompiled.
  */
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkEmail: "0x2239c5bf9a21265b2d1703fc97e94470a7920d4289700f5d8307e2912832b76b",
+  paylinkEmail: "0x0ec4bd38dc8ed23f1a5deec6909160df0f6ef79b0c78656417be7aceab512425",
   paylinkTwitter: "0x19a39f9ed6760c228a90723c199ad39f453b73bdcf2d6a211381d1abdfded7f9",
   paylinkZKPName: "0x215b101231c306505eeadb07304f4622e49a35060a9fbeec71648c8a2a751931",
-  paylinkDirect: "0x1a5cd0ceb0555936e3e1c087060680499e863ff4925f3490bccebd464ea65036",
+  paylinkDirect: "0x030ad030d4648301d6004ef2550f198f6b69f9a27e29d51aac50942d872f235e",
 }
 
 export type PaylinkInitParams = {

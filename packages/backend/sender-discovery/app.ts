@@ -2,11 +2,8 @@ import express from "express"
 import type { Express } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
-import { lt } from "drizzle-orm"
-import { db, pool } from "./src/db/index.js"
-import { transferEvents } from "./src/db/schema.js"
+import { pool } from "./src/db/index.js"
 import { createRegisterRouter } from "./src/routes/register.js"
-import { createTransfersRouter } from "./src/routes/transfers.js"
 import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
 import { DeviceKeyStore } from "./src/stores/DeviceKeyStore.js"
 
@@ -52,9 +49,12 @@ export function createApp(config: AppConfig = {}): {
   const deviceKeyStore = new DeviceKeyStore(pool, network)
 
   // Routes
+  // NOTE: the transfer-announcement path (`POST /transfer`, `GET /transfers/:recipientHash`)
+  // was removed in Unit 9 of the XMTP migration. XMTP DMs are now the sole
+  // transport for tag-to-tag fund notifications. `/register` + `device_keys`
+  // remain in case any other path binds an Ed25519 device key.
   const routeOpts = { rateLimit: config.rateLimit }
   app.use("/", createRegisterRouter(appAttestVerifier, deviceKeyStore, routeOpts))
-  app.use("/", createTransfersRouter(deviceKeyStore, network, routeOpts))
 
   app.get("/health", (_req, res) => {
     res.json({ status: "ok", service: "sender-discovery", network })
@@ -72,22 +72,6 @@ if (isMainModule) {
   const NETWORK = process.env.NETWORK ?? "sandbox"
 
   const { app } = createApp()
-
-  // TTL cleanup: delete transfer events older than 30 days (runs every hour)
-  const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000
-  const ONE_HOUR_MS = 60 * 60 * 1000
-
-  setInterval(async () => {
-    try {
-      const cutoff = new Date(Date.now() - THIRTY_DAYS_MS)
-      const result = await db.delete(transferEvents).where(lt(transferEvents.createdAt, cutoff))
-      if (result.rowCount && result.rowCount > 0) {
-        console.log(`[cleanup] Deleted ${result.rowCount} expired transfer events`)
-      }
-    } catch (err) {
-      console.error("[cleanup] Failed to clean up expired events:", err)
-    }
-  }, ONE_HOUR_MS)
 
   app.listen(PORT, () => {
     console.log(

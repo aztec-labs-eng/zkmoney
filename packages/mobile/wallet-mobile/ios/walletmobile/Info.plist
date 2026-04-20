@@ -39,12 +39,6 @@
           <string>exp+wallet-mobile</string>
         </array>
       </dict>
-      <dict>
-        <key>CFBundleURLSchemes</key>
-        <array>
-          <string>com.googleusercontent.apps.989379677244-4vac2mlgg40l0pjgihoktb2mlq1uu429</string>
-        </array>
-      </dict>
     </array>
     <key>CFBundleVersion</key>
     <string>1</string>
