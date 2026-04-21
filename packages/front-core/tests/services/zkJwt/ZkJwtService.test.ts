@@ -124,7 +124,7 @@ describe("ZkJwtService.matchProofForPaylink", () => {
     const spy = vi.spyOn(adapter, "getItem")
     const result = await service.matchProofForPaylink(
       DEFAULTS.caller,
-      "paylinkEmail",
+      "paylinkDirect",
       DEFAULTS.commitment,
     )
     expect(result).toBeNull()
@@ -520,7 +520,7 @@ describe("ZkJwtService registry pre-check", () => {
 
       const result = await service.matchProofForPaylink(
         DEFAULTS.caller,
-        "paylinkEmail",
+        "paylinkDirect",
         DEFAULTS.commitment,
       )
       expect(result).toBeNull()
