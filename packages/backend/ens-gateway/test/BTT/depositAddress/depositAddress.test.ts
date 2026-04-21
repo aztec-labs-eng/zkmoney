@@ -131,6 +131,14 @@ describe("createDepositAddressRouter GET /:tag", () => {
       })
     })
 
+    describe("when tag has .zk.money suffix", () => {
+      it("should strip suffix before lookup", async () => {
+        const res = await get("alice.zk.money")
+        // 404 because no user is registered, but validation passes with stripped tag
+        expect(res.status).toBe(404)
+      })
+    })
+
     describe("when tag contains special characters", () => {
       it("should respond 400 with validation failed error", async () => {
         const res = await get("alice!@#")
