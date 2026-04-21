@@ -1,20 +1,10 @@
 /**
- * Patches PaylinkEmail hardcoded addresses (split across lib and contract),
- * recompiles via the build script, and provides a restore function.
+ * Patches PaylinkEmail hardcoded addresses for the zkJWT happy-path test,
+ * recompiles, and provides restore.
  *
- * Also updates EXPECTED_PAYLINK_CLASS_IDS in memory with the freshly
- * compiled class ID so the assertion passes at runtime.
- *
- * Shared constants (TOKEN_ADDRESS) live in the paylink_note lib.
- * EMAIL_REGISTRY_ADDRESS lives in the contract.
- *
- * Usage:
- *   const restore = await patchAndCompilePaylinkEmail({
- *     tokenAddress: "0x...",
- *     emailRegistryAddress: "0x...",
- *   })
- *   // ... deploy and call deposit / claim ...
- *   restore()  // restores original files
+ * The branch merged the old paylink_email_zk contract into paylink_email, so
+ * this helper and patchPaylinkEmail.ts now target the same source. They share
+ * .bak file paths — do not run concurrently.
  */
 
 import { readFileSync, writeFileSync, copyFileSync, existsSync, unlinkSync } from "fs"
@@ -28,11 +18,9 @@ import { ContractName } from "@obsidion/contracts"
 
 const REPO_ROOT = resolve(__dirname, "../../../../")
 
-// Shared constants live in the lib
 const LIB_SRC = resolve(REPO_ROOT, "packages/contracts/contracts/libs/paylink_note/src/lib.nr")
 const LIB_BACKUP = LIB_SRC + ".bak"
 
-// EMAIL_REGISTRY_ADDRESS lives in the contract
 const CONTRACT_SRC = resolve(
   REPO_ROOT,
   "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
@@ -54,11 +42,11 @@ function patchFile(filePath: string, globals: Record<string, GlobalDef>) {
     let replacement: string
 
     if (def.type === "Field") {
-      placeholder = new RegExp(`global ${name}: Field = [0-9a-fA-Fx]+;`)
+      placeholder = new RegExp(`(pub\\s+)?global ${name}: Field = [0-9a-fA-Fx]+;`)
       replacement = `global ${name}: Field = ${def.value};`
     } else {
       placeholder = new RegExp(
-        `global ${name}: ${def.type} = ${def.type}::from_field\\([0-9a-fA-Fx]+\\);`,
+        `(pub\\s+)?global ${name}: ${def.type} = ${def.type}::from_field\\([0-9a-fA-Fx]+\\);`,
       )
       replacement = `global ${name}: ${def.type} = ${def.type}::from_field(${def.value});`
     }
@@ -71,8 +59,9 @@ function patchFile(filePath: string, globals: Record<string, GlobalDef>) {
   writeFileSync(filePath, source)
 }
 
-export async function patchAndCompilePaylinkEmail(addresses: PatchAddresses): Promise<() => void> {
-  // 1. Backup originals
+export async function patchAndCompilePaylinkEmailZk(
+  addresses: PatchAddresses,
+): Promise<() => void> {
   copyFileSync(LIB_SRC, LIB_BACKUP)
   copyFileSync(CONTRACT_SRC, CONTRACT_BACKUP)
 
@@ -88,16 +77,16 @@ export async function patchAndCompilePaylinkEmail(addresses: PatchAddresses): Pr
   }
 
   try {
-    // 2. Patch shared constants in lib
     const libGlobals: Record<string, GlobalDef> = {}
     if (addresses.tokenAddress) {
       libGlobals.TOKEN_ADDRESS = { type: "AztecAddress", value: addresses.tokenAddress }
     }
     if (Object.keys(libGlobals).length > 0) {
       patchFile(LIB_SRC, libGlobals)
+      const libSrcAfter = readFileSync(LIB_SRC, "utf-8")
+      const tokenLine = libSrcAfter.match(/global TOKEN_ADDRESS:[^\n]+/)?.[0]
     }
 
-    // 3. Patch contract-specific constants
     const contractGlobals: Record<string, GlobalDef> = {}
     if (addresses.emailRegistryAddress) {
       contractGlobals.EMAIL_REGISTRY_ADDRESS = {
@@ -107,9 +96,10 @@ export async function patchAndCompilePaylinkEmail(addresses: PatchAddresses): Pr
     }
     if (Object.keys(contractGlobals).length > 0) {
       patchFile(CONTRACT_SRC, contractGlobals)
+      const contractSrcAfter = readFileSync(CONTRACT_SRC, "utf-8")
+      const regLine = contractSrcAfter.match(/global EMAIL_REGISTRY_ADDRESS:[^\n]+/)?.[0]
     }
 
-    // 4. Compile — explicitly set VERSION to avoid inheriting stale env values
     const version = JSON.parse(readFileSync(resolve(REPO_ROOT, "package.json"), "utf-8")).scripts[
       "update-versions"
     ].match(/--newVersion\s+([\w.-]+)/)?.[1]
@@ -119,7 +109,6 @@ export async function patchAndCompilePaylinkEmail(addresses: PatchAddresses): Pr
       env: { ...process.env, VERSION: version ?? "" },
     })
 
-    // 5. Update expected class ID in memory
     const artifactJsonPath = resolve(
       REPO_ROOT,
       "packages/contracts/src/artifacts/target/paylink_email/paylink_email-PaylinkEmail.json",

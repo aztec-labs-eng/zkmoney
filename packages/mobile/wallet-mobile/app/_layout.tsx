@@ -167,7 +167,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     >
       <EnrollmentProvider>
         <FeeServiceProvider>
-          {NETWORK !== "sandbox" && appKit ? (
+          {appKit ? (
             <AppKitProvider instance={appKit}>
               <WalletConnectProvider>
                 {children}

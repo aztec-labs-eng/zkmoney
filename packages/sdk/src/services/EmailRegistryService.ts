@@ -176,6 +176,47 @@ export class EmailRegistryService extends ServiceContractBase {
     })
   }
 
+  /**
+   * Check if a JWK id (Poseidon2 hash of the RSA public key modulus) is on
+   * the EmailRegistry allowlist. Cached zkJWT proofs should be validated
+   * against this before being reused to avoid on-chain reverts from
+   * PaylinkEmail.claim's `assert_aud_and_jwk_id`.
+   */
+  public async isValidJwk(jwkId: string | bigint, account: Account): Promise<boolean> {
+    const emailRegistry = await this.getEmailRegistryContract()
+    const jwkField = Fr.fromString(jwkId.toString())
+    try {
+      const call = await emailRegistry.methods.is_valid_jwk(jwkField).getFunctionCall()
+      return await this.wallet.simulatePublicCall(call, "bool")
+    } catch (e) {
+      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
+      const simResult = await emailRegistry.methods
+        .is_valid_jwk(jwkField)
+        .simulate({ from: account.getAddress() })
+      return simResult.result !== 0n
+    }
+  }
+
+  /**
+   * Check if an `aud` hash (Poseidon2 hash of the OAuth client id field) is
+   * on the EmailRegistry allowlist. Counterpart of `isValidJwk` — both must
+   * pass before a cached zkJWT proof may be reused.
+   */
+  public async isAudAllowed(audHash: string | bigint, account: Account): Promise<boolean> {
+    const emailRegistry = await this.getEmailRegistryContract()
+    const audField = Fr.fromString(audHash.toString())
+    try {
+      const call = await emailRegistry.methods.is_aud_allowed(audField).getFunctionCall()
+      return await this.wallet.simulatePublicCall(call, "bool")
+    } catch (e) {
+      console.log("simulatePublicCall failed, falling back to contract instance method: ", e)
+      const simResult = await emailRegistry.methods
+        .is_aud_allowed(audField)
+        .simulate({ from: account.getAddress() })
+      return simResult.result !== 0n
+    }
+  }
+
   public async getRegisteredAddress(email: string, account: Account): Promise<string | null> {
     console.log("getRegisteredAddress: ", email, account.getAddress().toString())
     try {

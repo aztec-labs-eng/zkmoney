@@ -16,8 +16,6 @@ import {
   setupAdditionalPXE,
   setupTest,
   restoreFetch,
-  createJwtPayload,
-  setupJwtMocking,
   GOOGLE_CLIENT_ID,
   APPLE_AUD,
   setupObsidionFPC,
@@ -26,7 +24,13 @@ import {
   buildZkPaymentMethod,
   ObsidionFPCFixture,
 } from "../../utils"
-import { patchAndCompilePaylinkEmail } from "../../utils/patchPaylinkEmail"
+import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
+import {
+  loadZkJwtFixture,
+  registerFixtureRegistryEntries,
+  toZkProofClaimInput,
+  type ZkJwtFixture,
+} from "../../utils/zkJwtFixtureHelpers"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
@@ -39,7 +43,6 @@ import { EmailRegistryServer } from "../../../../backend/email-registry/src/serv
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
-import { computeNonce, PublicKeyRegistry } from "../../../src/email"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { readFileSync } from "fs"
@@ -80,9 +83,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   let tokenArtifact: ContractArtifact
   let emailRegistryInstance: ContractInstanceWithAddress
   let emailRegistryArtifact: ContractArtifact
-  let jwt: string
-  let googleNoncePreimage: bigint
   let restorePatch: (() => void) | undefined
+  let fixture: ZkJwtFixture
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
   let receiverSponsoredFeePaymentMethod: SponsoredFeePaymentMethod
 
@@ -100,19 +102,22 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
   const recipientEmail = "johnny@obsidion.xyz"
 
   beforeAll(async () => {
+    fixture = loadZkJwtFixture()
+
     // ── 1. Standard sandbox setup ──
     const {
       wallet: _wallet,
       accounts: _accounts,
-      secretKeys,
       contractService: _contractService,
       sponsoredFeePaymentMethod: _fpm,
     } = await setupTest()
 
     wallet = _wallet
     deployerAccount = _accounts[DEFAULT_ACCOUNT_INDEX]
-    senderAccount = _accounts[SENDER_ACCOUNT_INDEX]
-    recipientAccount = _accounts[RECEIVER_ACCOUNT_INDEX]
+    // Match happy-path-zk.test.ts index mapping: fixture caller is bound to
+    // accounts[SENDER_ACCOUNT_INDEX], so that account is the claim recipient.
+    senderAccount = _accounts[RECEIVER_ACCOUNT_INDEX]
+    recipientAccount = _accounts[SENDER_ACCOUNT_INDEX]
     contractService = _contractService
     node = _wallet.node
     sponsoredFeePaymentMethod = _fpm
@@ -121,20 +126,11 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     fpcFixture = await setupObsidionFPC(wallet, deployerAccount, sponsoredFeePaymentMethod)
     fpcAddress = fpcFixture.fpcAddress
 
-    // Compute tpkMHash for sender
+    // Compute tpkMHash for sender (the account role that pays FPC fees on deposit).
     const accountsData = await getInitialTestAccountsData()
-    senderTpkMHash = await computeTpkMHash(accountsData[SENDER_ACCOUNT_INDEX].secret)
+    senderTpkMHash = await computeTpkMHash(accountsData[RECEIVER_ACCOUNT_INDEX].secret)
 
     // ── 3. Deploy token, email registry, patch+compile paylink ──
-
-    // Generate nonce preimages and compute nonces bound to recipientAccount's address
-    googleNoncePreimage = Fr.random().toBigInt()
-    const googleNonce = computeNonce(googleNoncePreimage, recipientAccount.getAddress().toBigInt())
-
-    // Create JWT payloads with nonces bound to recipientAccount
-    const jwtPayload = createJwtPayload(recipientEmail, googleNonce)
-    const { jwt: _jwt } = setupJwtMocking(jwtPayload)
-    jwt = _jwt
 
     tokenService = await TokenService.create(wallet, senderAccount, "USDC")
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
@@ -178,14 +174,18 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
     )!) as ContractInstanceWithAddress
     await emailRegistryServer.addAudToContract(APPLE_AUD)
 
-    const pkr = new PublicKeyRegistry()
-    const publicKeys = await pkr.getPublicKeys()
-    for (const key of publicKeys) {
-      await emailRegistryServer.addJWK(BigInt(key.jwk_id!))
-    }
+    await registerFixtureRegistryEntries({
+      emailRegistryServer,
+      contractService,
+      wallet,
+      emailRegistryAddress,
+      emailRegistryArtifact,
+      deployerAccount,
+      fixture,
+    })
 
-    // Patch PaylinkEmail with actual token + registry addresses and recompile
-    restorePatch = await patchAndCompilePaylinkEmail({
+    // Patch PaylinkEmail (zkJWT variant) with actual token + registry addresses and recompile.
+    restorePatch = await patchAndCompilePaylinkEmailZk({
       tokenAddress: token.toString(),
       emailRegistryAddress: emailRegistryAddress.toString(),
     })
@@ -212,12 +212,12 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
     // ── 4. Setup receiver PXE ──
     const receiverSetup = await setupAdditionalPXE(node)
-    recipientAccount = receiverSetup.accounts[RECEIVER_ACCOUNT_INDEX]
+    recipientAccount = receiverSetup.accounts[SENDER_ACCOUNT_INDEX]
     receiverWallet = receiverSetup.wallet
     receiverSponsoredFeePaymentMethod = receiverSetup.sponsoredFeePaymentMethod
 
-    // Compute tpkMHash for receiver
-    receiverTpkMHash = await computeTpkMHash(accountsData[RECEIVER_ACCOUNT_INDEX].secret)
+    // Compute tpkMHash for receiver (the account role that claims and pays FPC fees).
+    receiverTpkMHash = await computeTpkMHash(accountsData[SENDER_ACCOUNT_INDEX].secret)
 
     receiverTokenService = await TokenService.create(receiverWallet, recipientAccount, "USDC")
 
@@ -336,11 +336,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       const claimResult = await receiverPaylinkService.claimPaylink(
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams,
-        {
-          provider: "google",
-          jwt: jwt,
-          nonce_preimage: googleNoncePreimage,
-        },
+        toZkProofClaimInput(fixture),
         receiverFeeOptions,
       )
       await claimResult.txHash
@@ -524,11 +520,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       const claimResult = await receiverPaylinkService.claimPaylink(
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams,
-        {
-          provider: "google",
-          jwt: jwt,
-          nonce_preimage: googleNoncePreimage,
-        },
+        toZkProofClaimInput(fixture),
         receiverFeeOptions,
       )
       await claimResult.txHash
@@ -720,11 +712,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
       const claimResult = await receiverPaylinkService.claimPaylink(
         DEFAULT_CONTRACTS.paylinkEmail,
         paylinkParams,
-        {
-          provider: "google",
-          jwt: jwt,
-          nonce_preimage: googleNoncePreimage,
-        },
+        toZkProofClaimInput(fixture),
         receiverFeeOptions,
       )
       await claimResult.txHash

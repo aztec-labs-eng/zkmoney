@@ -165,8 +165,12 @@ describe("PaylinkService Encryption and URL Tests", () => {
       // Create encrypted data
       const encrypted = await PaylinkServiceAny.encryptPaylinkData(mockPaylinkParams, aesKey)
       const hash = hashAndTruncate(encrypted)
-      const hashEncoded = Buffer.from(hash, "hex").toString("base64")
-      const keyEncoded = aesKey.toString("base64")
+      // Must match PaylinkService's URL encoding: base64 -> base64url (replace +/ and strip padding).
+      // Otherwise a "/" in the hash's base64 gets interpreted as a path separator and truncated.
+      const toBase64Url = (b64: string) =>
+        b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
+      const hashEncoded = toBase64Url(Buffer.from(hash, "hex").toString("base64"))
+      const keyEncoded = toBase64Url(aesKey.toString("base64"))
 
       const testUrl = `https://claim.zk.money/${hashEncoded}#${keyEncoded}`
 

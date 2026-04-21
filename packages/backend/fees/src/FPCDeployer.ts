@@ -17,13 +17,24 @@ import {
 } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-// import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
-import SponsorFPCContractArtifact  from "../../../contracts/src/artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
+// Local sandbox uses Aztec's canonical SponsoredFPC (auto-deployed by
+// `aztec start --local-network`).
+import { SponsoredFPCContractArtifact as LocalSponsorFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+// Testnet has its own SponsorFPC pinned in this repo: after Aztec SDK bumps
+// the canonical artifact's class id drifts, but the on-chain testnet instance
+// still matches this pinned JSON. PXE's registerContract validates
+// `hash(artifact) === instance.currentContractClassId`, so the artifact must
+// match the deployment target.
+import TestnetSponsorFPCArtifactJson from "../../../contracts/src/artifacts/target/sponsor_fpc/sponsor_fpc-SponsorFPC.json" with { type: "json" }
 import { SponsoredFeePaymentMethod, type FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import assert from "assert"
+
+const TestnetSponsorFPCContractArtifact = loadContractArtifact(
+  TestnetSponsorFPCArtifactJson as unknown as NoirCompiledContract,
+)
 
 /**
  * Registered FPC contract details
@@ -308,21 +319,28 @@ export class FPCDeployer {
    * Will be removed once Aztec stops deploying Sponsored FPC.
    * Can't be usable in mainnet.
    *
+   * @param overrideAddress - Explicit FPC address to register (typically testnet).
+   * @param options.useTestnetArtifact - Force which artifact registerContract sees.
+   *   Defaults to `true` when `overrideAddress` is set (testnet: the deployed
+   *   instance's class id matches the repo-pinned artifact) and `false`
+   *   otherwise (local sandbox: canonical `@aztec/noir-contracts.js` artifact).
    * @returns SponsoredFeePaymentMethod for Aztec's existing Sponsored FPC
    */
   async registerAndGetExistingSponsoredFPC(
     overrideAddress?: string,
+    options?: { useTestnetArtifact?: boolean },
   ): Promise<FeePaymentMethod> {
     console.log("🔗 Registering Aztec's existing Sponsored FPC...")
+
+    const useTestnetArtifact = options?.useTestnetArtifact ?? !!overrideAddress
+    const artifact = useTestnetArtifact
+      ? TestnetSponsorFPCContractArtifact
+      : LocalSponsorFPCContractArtifact
 
     if (overrideAddress) {
       // Use the provided address directly (e.g., Aztec team's announced address)
       const address = AztecAddress.fromString(overrideAddress)
       console.log(`   Using override FPC address: ${address.toString()}`)
-
-      const artifact = loadContractArtifact(
-        SponsorFPCContractArtifact as unknown as NoirCompiledContract,
-      )
 
       // Still need to register the contract on PXE so simulation can resolve it
       const instance = await this.wallet.node.getContract(address)
@@ -347,10 +365,6 @@ export class FPCDeployer {
     const existingSponsoredFPCInstance = await getSponsoredFPCInstance()
     const fpcAddress = existingSponsoredFPCInstance.address
     console.log(`   Computed SponsoredFPC address: ${fpcAddress.toString()}`)
-
-    const artifact = loadContractArtifact(
-      SponsorFPCContractArtifact as unknown as NoirCompiledContract,
-    )
 
     // Verify the contract exists on the node before registering
     const instance = await this.wallet.node.getContract(fpcAddress)
