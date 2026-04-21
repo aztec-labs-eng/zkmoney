@@ -8,12 +8,27 @@
  */
 
 import { Fr } from "@aztec/foundation/curves/bn254"
-import { GasSettings } from "@aztec/stdlib/gas"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { GasSettings } from "@aztec/stdlib/gas"
+import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
+import type { Fieldable } from "@aztec/foundation/serialize"
 
-import { AppAttestService, AppAttestStorage } from "../appAttest"
-import type { PackagedCircuit } from "../../../modules/noir-prover"
+import { AppAttestService } from "../appAttest/AppAttestService"
+import { AppAttestStorage } from "../appAttest/AppAttestStorage"
+import { EXPECTED_APP_ATTEST_VKEY_HASH, getAppAttestVkey } from "../appAttest/appAttestCircuit"
+import type { PackagedCircuit, ProofResult } from "../../../modules/noir-prover"
 import { ZKAppAttestFeePaymentMethod } from "@obsidion/sdk"
+import { getUtcDateInt } from "./dateUtils"
+
+export interface LoadedCachedProof {
+  vkeyFields: Fr[]
+  proofFields: Fr[]
+  publicInputs: Fr[]
+}
+
+function frToHex(f: Fr): string {
+  return "0x" + f.toBuffer().toString("hex")
+}
 
 export type EnrollmentStage =
   | "generating-key"
@@ -125,14 +140,15 @@ export class SponsorZkService {
       // Run the full enrollment (key gen → attest → parse → prove → cache)
       const proofResult = await this.appAttest.enroll(circuitManifest, vk)
 
-      // Cache proof fields for per-transaction use
-      await this.cacheProofFields(proofResult.proof)
+      // Cache the consolidated proof blob (vkey + proof + publicInputs)
+      await this.cacheProof(proofResult)
 
       emit("complete")
       this._state = "enrolled"
       await AppAttestStorage.get().setEnrollmentState("enrolled")
 
       callbacks?.onComplete?.()
+      console.log("[SponsorZkService] Enrollment complete")
     } catch (error) {
       this._state = "error"
       this._currentProgress = null
@@ -168,8 +184,7 @@ export class SponsorZkService {
       this._state = "enrolled"
     }
 
-    const date = SponsorZkService.getUtcDateInt()
-    const txIndex = await this.getAndIncrementTxIndex(date)
+    const { date, txIndex } = await this.getAndIncrementTxIndex()
 
     return this.appAttest.createFeePaymentMethod({
       ...params,
@@ -182,24 +197,45 @@ export class SponsorZkService {
    * Get the next transaction index for today and increment.
    * Resets to 0 on new day. Max 20 per day (enforced on-chain).
    */
-  private async getAndIncrementTxIndex(date: number): Promise<number> {
+  private async getAndIncrementTxIndex(): Promise<{ date: number; txIndex: number }> {
     const storage = AppAttestStorage.get()
+    const date = getUtcDateInt()
     const txIndex = await storage.getTxIndex(date)
 
     if (txIndex >= 20) {
       throw new Error("Daily transaction limit reached (20). Try again tomorrow.")
     }
 
-    await storage.setTxIndex(date, txIndex + 1)
-    return txIndex
+    if (getUtcDateInt() !== date) {
+      throw new Error(
+        "SponsorZkService: UTC day changed while updating tx index; retry the operation.",
+      )
+    }
+
+    await storage.setTxIndex(txIndex + 1)
+    return { date, txIndex }
   }
 
   /**
-   * Check if enrollment was interrupted (crash recovery).
-   * Call on app startup to detect incomplete enrollments.
+   * Check if enrollment was interrupted, or if the cached proof belongs to
+   * a stale circuit version. Call on app startup. Returns true when any
+   * recovery action was taken (caller may want to log / schedule re-enroll).
    */
   async checkAndRecoverEnrollment(): Promise<boolean> {
     const storage = AppAttestStorage.get()
+
+    // Detect a proof cache bound to a different circuit version (e.g. app upgrade
+    // shipped a new vkey). Clear everything so auto-enroll regenerates silently.
+    const cached = await storage.getCachedProof()
+    if (cached && cached.vkeyHash !== EXPECTED_APP_ATTEST_VKEY_HASH) {
+      console.warn(
+        "[SponsorZkService] Cached proof vkeyHash does not match current circuit; clearing.",
+      )
+      await storage.clearAll()
+      this._state = "idle"
+      return true
+    }
+
     const state = await storage.getEnrollmentState()
     if (state === "enrolling") {
       console.warn("[SponsorZkService] Detected interrupted enrollment, clearing state")
@@ -214,15 +250,35 @@ export class SponsorZkService {
   }
 
   /**
-   * Load the cached cert chain proof as Fr[] (500 Fields).
-   * Returns null if no proof is cached.
+   * Load the cached cert-chain proof bundle (vkey + proof + publicInputs)
+   * and validate its vkey hash against the current circuit version.
+   *
+   * Returns null when:
+   *   - no cache exists yet, or
+   *   - the cache is malformed, or
+   *   - the cache was generated against a different circuit version.
+   *
+   * On version mismatch the cache is cleared so the auto-enroll loop picks
+   * it up and silently regenerates.
    */
-  async loadCachedProof(): Promise<Fr[] | null> {
-    const hexFields = await AppAttestStorage.get().getCachedProofFields()
-    if (!hexFields) return null
+  async loadCachedProof(): Promise<LoadedCachedProof | null> {
+    const storage = AppAttestStorage.get()
+    const cached = await storage.getCachedProof()
+    if (!cached) return null
+
+    if (cached.vkeyHash !== EXPECTED_APP_ATTEST_VKEY_HASH) {
+      console.warn("[SponsorZkService] Cached proof vkeyHash mismatch; clearing for re-enrollment.")
+      await storage.clearAll()
+      this._state = "idle"
+      return null
+    }
 
     try {
-      return hexFields.map((hex) => Fr.fromHexString(hex))
+      return {
+        vkeyFields: cached.vkeyFields.map((h) => Fr.fromHexString(h)),
+        proofFields: cached.proofFields.map((h) => Fr.fromHexString(h)),
+        publicInputs: cached.publicInputs.map((h) => Fr.fromHexString(h)),
+      }
     } catch {
       console.warn("[SponsorZkService] Failed to parse cached proof")
       return null
@@ -230,13 +286,31 @@ export class SponsorZkService {
   }
 
   /**
-   * Cache the cert chain proof fields for later use.
-   * Called after successful proof generation during enrollment.
+   * Persist the consolidated cert-chain proof bundle. Called after successful
+   * proof generation during enrollment. Fails loudly if the bundled vkey
+   * does not hash to EXPECTED_APP_ATTEST_VKEY_HASH — this prevents shipping
+   * a constant that's out of sync with the bundled circuit.
    */
-  async cacheProofFields(proofFields: Fr[]): Promise<void> {
-    // Store as 0x-prefixed hex strings to match Fr.fromHexString() expectations
-    const hexFields = proofFields.map((f) => "0x" + f.toBuffer().toString("hex"))
-    await AppAttestStorage.get().setCachedProofFields(hexFields)
+  async cacheProof(proofResult: ProofResult): Promise<void> {
+    const vkeyFields = getAppAttestVkey()
+    const vkeyHashFr = await poseidon2Hash(vkeyFields as unknown as Fieldable[])
+    const vkeyHash = frToHex(vkeyHashFr)
+
+    if (vkeyHash !== EXPECTED_APP_ATTEST_VKEY_HASH) {
+      throw new Error(
+        `SponsorZkService: bundled vkey hash mismatch.\n` +
+          `  Computed: ${vkeyHash}\n` +
+          `  Expected: ${EXPECTED_APP_ATTEST_VKEY_HASH}\n` +
+          `Update EXPECTED_APP_ATTEST_VKEY_HASH in appAttestCircuit.ts and rebuild.`,
+      )
+    }
+
+    await AppAttestStorage.get().setCachedProof({
+      vkeyHash,
+      vkeyFields: vkeyFields.map(frToHex),
+      proofFields: proofResult.proof.map(frToHex),
+      publicInputs: proofResult.publicInputs.map(frToHex),
+    })
   }
 
   /**
@@ -247,10 +321,5 @@ export class SponsorZkService {
     this._currentProgress = null
     this.enrollmentPromise = null
     await AppAttestStorage.get().setEnrollmentState("idle")
-  }
-
-  static getUtcDateInt(): number {
-    const now = new Date()
-    return now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate()
   }
 }

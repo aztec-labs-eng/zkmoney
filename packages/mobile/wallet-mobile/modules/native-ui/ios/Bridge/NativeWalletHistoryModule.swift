@@ -8,12 +8,21 @@ public class NativeWalletHistoryModule: Module {
             Events(
                 "onDepositAgainTap",
                 "onWithdrawTap",
+                "onWithdrawToNewAddressTap",
+                "onRetryFinalizationTap",
+                "onOpenExplorer",
                 "onBack"
             )
 
             Prop("visible") { (view, visible: Bool?) in
                 DispatchQueue.main.async {
                     view.viewModel.visible = visible ?? false
+                }
+            }
+
+            Prop("withdrawEnabled") { (view, enabled: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.withdrawEnabled = enabled ?? true
                 }
             }
 

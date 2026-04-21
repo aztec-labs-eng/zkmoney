@@ -1,5 +1,5 @@
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { NetworkType } from "@obsidion/sdk"
+import { Network } from "@obsidion/sdk"
 import { NETWORK_STORAGE_KEY } from "./constants"
 import { IStorageAdapter } from "./adapter"
 import { BlockNumber } from "@aztec/foundation/branded-types"
@@ -8,23 +8,17 @@ import { BlockNumber } from "@aztec/foundation/branded-types"
 const OLD_TESTNET_NODE_URL1 = "https://registry.obsidion.xyz/node"
 const OLD_TESTNET_NODE_URL2 = "https://full-node.alpha-testnet.aztec.network"
 
-export const DEFAULT_TESTNET_NAME = "testnet"
-export const DEFAULT_SANDBOX_NAME = "sandbox"
+export const DEFAULT_TESTNET_NAME = Network.TESTNET
+export const DEFAULT_SANDBOX_NAME = Network.SANDBOX
 export const DEFAULT_TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
 export const DEFAULT_TESTNET_L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
-
-export const NETWORK = {
-  SANDBOX: "sandbox" as NetworkType, // whatever localhost
-  TESTNET: "testnet" as NetworkType,
-  MAINNET: "mainnet" as NetworkType,
-}
 
 export interface NetworkConfig {
   name: string
   displayName: string
   description: string
   id: string // first block hash
-  type: NetworkType
+  type: Network
   pxeUrl: string
   nodeUrl: string
   l1RpcUrl: string
@@ -43,9 +37,11 @@ export class NetworkStorage {
   private static instance: NetworkStorage | null = null
   private defaultNetworks: NetworkConfig[]
   private storage: IStorageAdapter
+  private runtimeConfig: NetworkStorageConfig
 
   private constructor(storage: IStorageAdapter, config: NetworkStorageConfig) {
     this.storage = storage
+    this.runtimeConfig = config
     this.defaultNetworks = this.getDefaultNetworks(config)
   }
 
@@ -56,18 +52,61 @@ export class NetworkStorage {
       }
 
       NetworkStorage.instance = new NetworkStorage(storage, config)
+    } else if (config) {
+      NetworkStorage.instance.updateRuntimeConfig(config)
     }
     return NetworkStorage.instance
+  }
+
+  /** Refresh URLs from the latest app config (mobile LAN IP, env changes) without resetting storage. */
+  private updateRuntimeConfig(config: NetworkStorageConfig) {
+    this.runtimeConfig = config
+    this.defaultNetworks = this.getDefaultNetworks(config)
+  }
+
+  /**
+   * Persisted network list can lag behind EXPO_PUBLIC_* URLs (e.g. localhost on device).
+   * Patch the active default entry from runtime config and clear chain id when the L2 URL changes.
+   */
+  private syncStoredConfigsWithRuntime(configs: Record<string, NetworkConfig>): boolean {
+    const cfg = this.runtimeConfig
+    let changed = false
+
+    if (cfg.env === "development") {
+      const sandbox = configs[DEFAULT_SANDBOX_NAME]
+      if (sandbox && cfg.nodeUrl && sandbox.nodeUrl !== cfg.nodeUrl) {
+        sandbox.nodeUrl = cfg.nodeUrl
+        sandbox.id = ""
+        changed = true
+      }
+      if (sandbox && cfg.l1RpcUrl && sandbox.l1RpcUrl !== cfg.l1RpcUrl) {
+        sandbox.l1RpcUrl = cfg.l1RpcUrl
+        changed = true
+      }
+    } else {
+      const testnet = configs[DEFAULT_TESTNET_NAME]
+      if (testnet && cfg.nodeUrl && testnet.nodeUrl !== cfg.nodeUrl) {
+        testnet.nodeUrl = cfg.nodeUrl
+        testnet.id = ""
+        changed = true
+      }
+      if (testnet && cfg.l1RpcUrl && testnet.l1RpcUrl !== cfg.l1RpcUrl) {
+        testnet.l1RpcUrl = cfg.l1RpcUrl
+        changed = true
+      }
+    }
+
+    return changed
   }
 
   private getDefaultNetworks(config: NetworkStorageConfig): NetworkConfig[] {
     return [
       {
         name: DEFAULT_TESTNET_NAME,
-        displayName: "Testnet",
+        displayName: Network.TESTNET,
         description: "Official Aztec Testnet",
         id: "",
-        type: NETWORK.TESTNET,
+        type: Network.TESTNET,
         pxeUrl: "",
         nodeUrl: DEFAULT_TESTNET_NODE_URL,
         l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
@@ -77,10 +116,10 @@ export class NetworkStorage {
       },
       {
         name: DEFAULT_SANDBOX_NAME,
-        displayName: "Sandbox",
+        displayName: Network.SANDBOX,
         description: "Localhost Sandbox. PXE is in browser by default.",
         id: "",
-        type: NETWORK.SANDBOX,
+        type: Network.SANDBOX,
         pxeUrl: "",
         nodeUrl: config.nodeUrl ?? "http://localhost:8080",
         l1RpcUrl: config.l1RpcUrl ?? "http://localhost:8545",
@@ -196,13 +235,17 @@ export class NetworkStorage {
     // patch: replace the nodeUrl with the new one
     Object.values(configs).forEach((network) => {
       if (
-        network.type === NETWORK.TESTNET &&
+        network.type === Network.TESTNET &&
         (network.nodeUrl === OLD_TESTNET_NODE_URL1 || network.nodeUrl === OLD_TESTNET_NODE_URL2)
       ) {
         network.nodeUrl = DEFAULT_TESTNET_NODE_URL
         patched = true
       }
     })
+
+    if (this.syncStoredConfigsWithRuntime(configs)) {
+      patched = true
+    }
 
     if (patched) {
       await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))
@@ -233,7 +276,7 @@ export class NetworkStorage {
 
   public async isProd(): Promise<boolean> {
     const network = await this.getNetwork()
-    return network.type === NETWORK.TESTNET
+    return network.type === Network.TESTNET
   }
 
   public async getNetworkId(nodeUrl: string): Promise<string> {

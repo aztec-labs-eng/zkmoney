@@ -45,6 +45,7 @@ import {
   ContractService,
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
+  Network,
 } from "@obsidion/sdk"
 
 dotenv.config({ path: [".env", "../.env"] })
@@ -52,12 +53,12 @@ dotenv.config({ path: [".env", "../.env"] })
 // ── Configuration ─────────────────────────────────────────────────────────────
 
 const PORT = parseInt(process.env.PORT ?? "3457", 10)
-const NETWORK = (process.env.NETWORK ?? "sandbox") as "sandbox" | "testnet" | "mainnet"
-const IS_SANDBOX = NETWORK === "sandbox"
-const RELAYER_PRIVATE_KEY = (
-  process.env.RELAYER_PRIVATE_KEY ??
-  (IS_SANDBOX ? process.env.RELAYER_PRIVATE_KEY_SANDBOX : process.env.RELAYER_PRIVATE_KEY_TESTNET)
-) as Hex | undefined
+const NETWORK = (process.env.NETWORK ?? Network.SANDBOX) as Network
+const IS_SANDBOX = NETWORK === Network.SANDBOX
+const RELAYER_PRIVATE_KEY = (process.env.RELAYER_PRIVATE_KEY ??
+  (IS_SANDBOX
+    ? process.env.RELAYER_PRIVATE_KEY_SANDBOX
+    : process.env.RELAYER_PRIVATE_KEY_TESTNET)) as Hex | undefined
 const L1_RPC_URL =
   process.env.L1_RPC_URL ??
   (IS_SANDBOX ? process.env.L1_RPC_URL_SANDBOX : process.env.L1_RPC_URL_TESTNET) ??
@@ -132,7 +133,14 @@ async function main() {
 
   const registryUrl = process.env.ADDRESS_REGISTRY_URL
   const csStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK)
-  const cs = ContractService.getInstance(csStorage, undefined, undefined, NETWORK, undefined, registryUrl)
+  const cs = ContractService.getInstance(
+    csStorage,
+    undefined,
+    undefined,
+    NETWORK,
+    undefined,
+    registryUrl,
+  )
   const l1 = await cs.getL1Addresses()
   logger.info(`L1 addresses loaded from ContractService (${NETWORK})`)
 
@@ -149,7 +157,9 @@ async function main() {
 
   const L2_BRIDGE_ADDRESS = l2BridgeAddr ?? undefined
   const L2_TOKEN_ADDRESS = l2TokenAddr ?? undefined
-  logger.info(`L2 bridge: ${L2_BRIDGE_ADDRESS ?? "not set"}, L2 token: ${L2_TOKEN_ADDRESS ?? "not set"}`)
+  logger.info(
+    `L2 bridge: ${L2_BRIDGE_ADDRESS ?? "not set"}, L2 token: ${L2_TOKEN_ADDRESS ?? "not set"}`,
+  )
 
   // ── Database setup ─────────────────────────────────────────────────────────
 
@@ -200,7 +210,14 @@ async function main() {
   const sweepQueue = new JobQueue(1, store)
   const withdrawQueue = new JobQueue(50, store)
 
-  await recoverIncompleteJobs(store, sweepQueue, withdrawQueue, bridgeService, sponsoredFeePaymentMethod, logger)
+  await recoverIncompleteJobs(
+    store,
+    sweepQueue,
+    withdrawQueue,
+    bridgeService,
+    sponsoredFeePaymentMethod,
+    logger,
+  )
 
   // ── HTTP server ────────────────────────────────────────────────────────────
 

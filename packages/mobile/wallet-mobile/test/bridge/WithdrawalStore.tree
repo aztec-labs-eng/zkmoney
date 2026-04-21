@@ -1,0 +1,41 @@
+WithdrawalStore
+├── create
+│   ├── when inserting a fresh record in submitting phase
+│   │   └── it should be fetchable by localId appear in list and have no endTime
+│   └── when the caller supplies a record already in a terminal phase
+│       └── it should stamp endTime at creation
+├── get and getByL2TxHash
+│   ├── when the caller passes the key in mixed case
+│   │   └── it should resolve to the lowercased record
+│   ├── when the l2TxHash is supplied in mixed case via getByL2TxHash
+│   │   └── it should resolve to the rekeyed record
+│   └── when no record matches
+│       └── it should return null
+├── patch
+│   ├── when patching an existing record by its current key
+│   │   └── it should shallow merge and emit events
+│   ├── when patching a record whose key is unknown
+│   │   └── it should throw with a descriptive message
+│   ├── when patching pushes the record into a terminal phase with no existing endTime
+│   │   └── it should stamp endTime
+│   └── when patching into a terminal phase and endTime already exists
+│       └── it should preserve the existing endTime for idempotence
+├── markMined
+│   ├── when called with a valid localId
+│   │   └── it should rekey localId to l2TxHash lowercased set l2_mined phase and populate l2TxHash blockNumber rawAmount
+│   ├── when called with an unknown localId
+│   │   └── it should throw without mutating storage
+│   ├── when the l2TxHash is supplied in mixed case
+│   │   └── it should persist under the lowercased key and be fetchable via getByL2TxHash in any case
+│   └── when the l2TxHash is not a valid 32 byte hex hash
+│       └── it should throw fail fast without mutating storage
+├── stampTerminal idempotence
+│   ├── when a terminal phase record already has endTime
+│   │   └── subsequent patches should preserve the existing endTime exactly
+│   └── when a non terminal phase is written
+│       └── endTime should remain unset
+└── delegation smoke
+    ├── when remove is called on an existing key
+    │   └── it should delete the record
+    └── when clearAll is called on a populated store
+        └── it should empty the store

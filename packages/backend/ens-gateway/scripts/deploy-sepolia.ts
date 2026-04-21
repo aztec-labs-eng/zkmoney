@@ -37,6 +37,7 @@ import {
   ContractService,
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
+  Network,
 } from "@obsidion/contracts"
 
 // Reuse from l1-bridge
@@ -135,10 +136,17 @@ function header(title: string) {
 }
 
 async function loadL1Addresses(): Promise<{ factory: Address; portal: Address; token: Address }> {
-  const network = (process.env.NETWORK ?? "testnet") as "sandbox" | "testnet" | "mainnet"
+  const network = process.env.NETWORK ?? Network.TESTNET
   const registryUrl = process.env.ADDRESS_REGISTRY_URL
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, network)
-  const cs = ContractService.getInstance(storage, undefined, undefined, network, undefined, registryUrl)
+  const cs = ContractService.getInstance(
+    storage,
+    undefined,
+    undefined,
+    network,
+    undefined,
+    registryUrl,
+  )
   const l1 = await cs.getL1Addresses()
   ContractService.resetInstance()
 
@@ -323,7 +331,11 @@ async function main() {
 
     const totalPrice = price.base + price.premium
     const priceWithBuffer = (totalPrice * 120n) / 100n // 20% buffer
-    console.log(`  Rent price: ${formatEther(totalPrice)} ETH (for ${Number(registrationDuration) / 86400} days)`)
+    console.log(
+      `  Rent price: ${formatEther(totalPrice)} ETH (for ${
+        Number(registrationDuration) / 86400
+      } days)`,
+    )
 
     // Get min commitment age
     const minCommitmentAge = (await publicClient.readContract({
@@ -519,7 +531,9 @@ async function main() {
     if (resolverResult === "0x0000000000000000000000000000000000000000") {
       console.error(`  WARNING: Resolver not set on registry level. May be set via NameWrapper.`)
     } else {
-      console.error(`  WARNING: Resolver mismatch. Expected: ${resolverAddress}, Got: ${resolverResult}`)
+      console.error(
+        `  WARNING: Resolver mismatch. Expected: ${resolverAddress}, Got: ${resolverResult}`,
+      )
     }
   } else {
     console.log(`  Resolver verified on ${resolverDomain}: ${resolverAddress}`)

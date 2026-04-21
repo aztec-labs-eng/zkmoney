@@ -1,22 +1,29 @@
-import type { NetworkType } from "@obsidion/sdk"
+export enum Network {
+  TESTNET = "testnet",
+  SANDBOX = "sandbox",
+  MAINNET = "mainnet",
+}
 
-// Network toggle: "sandbox" or "testnet" (default: sandbox)
-export const NETWORK = (process.env.NETWORK ?? "sandbox") as NetworkType
+// Network toggle: Network.SANDBOX or Network.TESTNET (default: sandbox)
+export const NETWORK = process.env.NETWORK ?? Network.SANDBOX
 
 // Node URL
 export const AZTEC_NODE_URL =
   process.env.AZTEC_NODE_URL ??
-  (NETWORK === "testnet" ? "https://rpc.testnet.aztec-labs.com" : "http://localhost:8080")
-
+  (NETWORK === Network.TESTNET ? "https://rpc.testnet.aztec-labs.com" : "http://localhost:8080")
 
 // Backend URL (self-reference for paylink emails, etc.)
 export const BACKEND_URL =
   process.env.BACKEND_URL ??
-  (NETWORK === "testnet" ? "https://registry.obsidion.xyz/email" : "http://localhost:5010/email")
+  (NETWORK === Network.TESTNET
+    ? "https://registry.obsidion.xyz/email"
+    : "http://localhost:5010/email")
 
 // Contract class IDs (for validation)
 export const EXPECTED_ESCROW_CLASS_ID =
-  "0x25cd4bd981bed0fb98810a90f2ca96e1446f78a95efaadf8de1418a009a0dbda"
+  "0x2a43c6a511f446e6996ec3dfc7720d62f741885c348c8b686bd31b1e18ff83d3"
+export const EXPECTED_ESCROW_ZK_CLASS_ID =
+  "0x2c252d80a411b1bed2fb8793c27d44aa7a00d499a13e9cd0446e495a86cfd01c"
 export const EXPECTED_TOKEN_CLASS_ID =
   "0x0c718fe64a1ca57913f24656794e2fd3f9c0c70c513cb7dc861f64c52ced2b67"
 

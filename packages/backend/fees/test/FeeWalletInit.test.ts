@@ -8,6 +8,7 @@ import {
   FPCPaymentType,
   EcdsaK256ModuleContract,
   getSponsoredFeePaymentMethod,
+  Network,
 } from "@obsidion/sdk"
 import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -208,7 +209,7 @@ describe("Fee Wallet Initialization", () => {
       .registerAndGetExistingSponsoredFPC()
 
     const ourFPC = await feeWallet.deploySponsoredFPCWithFunding({
-      network: "sandbox",
+      network: Network.SANDBOX,
       existingSponsoredPaymentMethod: existingPaymentMethod,
       feeJuiceAmount: FEE_JUICE_AMOUNT,
     })

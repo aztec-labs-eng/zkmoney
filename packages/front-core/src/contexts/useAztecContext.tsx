@@ -1,9 +1,9 @@
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
-import { L1_CHAIN_ID, ObsidionWallet, ObsidionAlphaTestWallet } from "@obsidion/sdk"
+import { L1_CHAIN_ID, ObsidionWallet, ObsidionAlphaTestWallet, Network } from "@obsidion/sdk"
 import { assert } from "ts-essentials"
-import { NETWORK, NetworkConfig, NetworkStorage } from "src/backend"
+import { NetworkConfig, NetworkStorage } from "src/backend"
 import { PXE } from "@aztec/pxe/client/lazy"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
@@ -90,7 +90,7 @@ export const AztecProvider = ({
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
     // const fetch = makeFetch([1, 1, 1, 2, 4, 8], false)
 
-    const isProd = network.type === NETWORK.TESTNET
+    const isProd = network.type === Network.TESTNET
     console.log("isProd", isProd)
     try {
       // console.time("createPXEService")

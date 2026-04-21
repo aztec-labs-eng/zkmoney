@@ -25,6 +25,8 @@
     "clean": "rm -rf ./dist .tsbuildinfo",
     "generate:malformed-jwt": "tsx scripts/generate-malformed-jwt-fixtures.mjs",
     "sync:malformed-jwt": "tsx scripts/sync-malformed-jwt-to-noir.mjs",
+    "prove:zkjwt": "node scripts/generate-zkjwt-proof.mjs",
+    "prove:zkjwt:bb": "node scripts/generate-zkjwt-proof.mjs --prove",
     "test": "rm -rf pxe-* && CI=true vitest run",
     "test:debug": "rm -rf pxe-* && LOG_LEVEL='info;debug:contract_log' CI=true vitest run",
     "test:coverage": "vitest run --coverage",

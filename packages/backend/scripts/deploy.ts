@@ -50,11 +50,12 @@ import { parseArgs } from "node:util"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deployContracts } from "../src/deploy.js"
 import type { DeployableContract } from "../src/deploy.types.js"
+import { Network } from "@obsidion/sdk"
 
 // Parse command line arguments
 const { values } = parseArgs({
   options: {
-    network: { type: "string", short: "n", default: "sandbox" },
+    network: { type: "string", short: "n", default: Network.SANDBOX },
     version: { type: "string" },
     includes: { type: "string", multiple: true },
     excludes: { type: "string", multiple: true },
@@ -139,8 +140,9 @@ if (!values.version) {
 }
 
 // Validate network
-const network = values.network as "sandbox" | "testnet" | "mainnet"
-if (!["sandbox", "testnet", "mainnet"].includes(network)) {
+// ?? LOL
+const network = values.network as Network
+if (![Network.SANDBOX, Network.TESTNET, Network.MAINNET].includes(network)) {
   console.error(`Error: Invalid network "${network}". Must be sandbox, testnet, or mainnet`)
   process.exit(1)
 }
@@ -177,9 +179,7 @@ async function main() {
       sponsoredFpcAddress: values.sponsoredFpcAddress
         ? String(values.sponsoredFpcAddress)
         : undefined,
-      operatorPrivateKey: values.operatorPrivateKey
-        ? String(values.operatorPrivateKey)
-        : undefined,
+      operatorPrivateKey: values.operatorPrivateKey ? String(values.operatorPrivateKey) : undefined,
       portalAddress: values.portalAddress ? String(values.portalAddress) : undefined,
       depositorAddress: values.depositorAddress ? String(values.depositorAddress) : undefined,
       recompilePaylinks: Boolean(values.recompilePaylinks),

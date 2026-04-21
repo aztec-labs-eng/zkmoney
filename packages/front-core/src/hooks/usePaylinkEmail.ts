@@ -6,15 +6,10 @@ import {
   ContractService,
   PaylinkParams,
   DEFAULT_CONTRACTS,
+  Network,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
-import {
-  AccountStorage,
-  NETWORK,
-  NetworkStorage,
-  TransactionService,
-  globalEventEmitter,
-} from "src/backend"
+import { AccountStorage, NetworkStorage, TransactionService, globalEventEmitter } from "src/backend"
 import { useAccountContext, useAssetContext, useAztecContext, useEmailContext } from "src/contexts"
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -47,7 +42,7 @@ export const usePaylinkEmail = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
-  const { autoAddEmailRecipient, registryUrl, emailRegistryAddress, paylinkStorageUrl } = useEmailContext()
+  const { registryUrl, emailRegistryAddress, paylinkStorageUrl } = useEmailContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
@@ -340,6 +335,73 @@ export const usePaylinkEmail = () => {
   )
 
   /**
+   * Claim a paylink using a pre-generated zkJWT proof (cached or fresh).
+   */
+  const claimZkPayment = useCallback(
+    async (
+      paylinkParams: PaylinkParams,
+      zkProof: { vkey: string[]; proof: string[]; public_inputs: string[] },
+    ): Promise<EmailClaimResult> => {
+      if (!paylinkService || !obsidionWallet || !obsidionAccount) {
+        return { success: false, error: "Payment service not initialized" }
+      }
+
+      setIsProcessing(true)
+
+      try {
+        const claimQueueId = await transactionService.startTrackingTx(
+          EmailPaymentActionEnum.CLAIM,
+          300000,
+          paylinkService,
+        )
+        setCurrentQueueId(claimQueueId)
+
+        const result = await paylinkService.claimPaylink(
+          DEFAULT_CONTRACTS.paylinkEmail,
+          paylinkParams,
+          { zkProof },
+        )
+
+        const txHash = (await result.txHash).toString()
+        transactionService.recordTransaction(claimQueueId, txHash, EmailPaymentActionEnum.CLAIM)
+
+        const txResult = await result.txPromise
+        transactionService.completeTransaction(claimQueueId, QueueStatus.SUCCESS, txResult.txHash)
+
+        if (paylinkParams.secret) {
+          markTransactionAsClaimed(
+            paylinkParams.secret.toString(),
+            obsidionAccount.getAddress().toString(),
+          )
+        }
+
+        return {
+          success: true,
+          txHash: txResult.txHash,
+          queueId: claimQueueId,
+        }
+      } catch (error) {
+        console.error("Failed to claim payment (ZK):", error)
+        if (currentQueueId) {
+          transactionService.completeTransaction(
+            currentQueueId,
+            QueueStatus.FAILED,
+            undefined,
+            error instanceof Error ? error.message : "Unknown error",
+          )
+        }
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : "Unknown error occurred",
+        }
+      } finally {
+        setIsProcessing(false)
+      }
+    },
+    [paylinkService, obsidionWallet, obsidionAccount, transactionService, currentQueueId],
+  )
+
+  /**
    * Refund a paylink (either pre-claim grace period or post-claim window expiry).
    */
   const refundPayment = useCallback(
@@ -429,7 +491,7 @@ export const usePaylinkEmail = () => {
   const sendPaylinkEmail = useCallback(
     async (email: string, paylink: string, txHash: string, networkId: string): Promise<boolean> => {
       const network = (await NetworkStorage.get().getNetwork()).type
-      if (network === NETWORK.SANDBOX) {
+      if (network === Network.SANDBOX) {
         console.log("Skipping paylink email in sandbox")
         return false
       }
@@ -463,6 +525,7 @@ export const usePaylinkEmail = () => {
     currentQueueId,
     createEmailPaylink,
     claimPayment,
+    claimZkPayment,
     refundPayment,
     generatePaymentLink,
     markTransactionAsClaimed,

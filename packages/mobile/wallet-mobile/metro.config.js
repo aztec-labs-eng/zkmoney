@@ -156,6 +156,12 @@ config.resolver.blockList = exclusionList([
     "../noir/noirc_abi_rn",
     "../aztec/bb-rn.js",
   ].map((pkg) => createBlockRegex(`${pkg}/node_modules`)),
+
+  // Block test files and helpers — these are Vitest-only and must not land in the RN bundle.
+  // Added as literal regexes (not via createBlockRegex) because these are content-based
+  // patterns, not path prefixes.
+  /.*\.test\.tsx?$/,
+  /.*\/__test-helpers__\/.*/,
 ])
 
 // Custom resolver DISABLED - causes roundToNearestPixel errors

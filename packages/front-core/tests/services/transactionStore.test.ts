@@ -136,7 +136,7 @@ import {
   ContractCallTransaction,
   AccountActions,
 } from "../../src/types"
-import { QueueStatus } from "@obsidion/sdk"
+import { Network, QueueStatus } from "@obsidion/sdk"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { TxStatus } from "@aztec/stdlib/tx"
 
@@ -186,11 +186,11 @@ describe("TransactionStore", () => {
 
     // Setup mock network config
     mockNetworkConfig = {
-      name: "testnet",
+      name: Network.TESTNET,
       displayName: "Test Network",
       description: "Test",
       id: "test-id",
-      type: "testnet",
+      type: Network.TESTNET,
       pxeUrl: "",
       nodeUrl: "http://localhost:8080",
       l1RpcUrl: "http://localhost:8545",

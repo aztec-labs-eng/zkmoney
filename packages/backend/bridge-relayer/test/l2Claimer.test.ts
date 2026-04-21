@@ -11,6 +11,7 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { GasFees } from "@aztec/stdlib/gas"
 
 import { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "../src/L2Claimer.js"
+import { Network } from "@obsidion/sdk"
 
 // ── Test Fixtures ──────────────────────────────────────────────────────────
 
@@ -77,7 +78,7 @@ const MOCK_CONFIG: L2ClaimerConfig = {
   portalAddress: MOCK_PORTAL,
   l1ChainId: 31337n,
   timeoutSeconds: 10,
-  network: "testnet",
+  network: Network.TESTNET,
 }
 
 // ── Tests ──────────────────────────────────────────────────────────────────

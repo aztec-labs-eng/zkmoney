@@ -20,21 +20,22 @@ import {
   asyncStorageAdapter,
   DepositStore,
   type DepositRecord,
-  groupDeposits,
-  findGroupForDeposit,
   registerAwaitingFundsDeposit,
 } from "../../src/backend"
+import {
+  BridgeActivityFeed,
+  type BridgeItem,
+  WithdrawalStore,
+  type WithdrawalRecord,
+} from "../../src/backend/bridge"
+import { buildWalletHistoryProps } from "../../src/backend/bridge/walletHistoryProps"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WALLETS } from "../../src/wallet/wallets"
 import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
 import { ENS_GATEWAY_URL } from "../../src/config"
-import {
-  COINBASE_WALLET_ID,
-  depositRecordToTransaction,
-  truncateAddress,
-} from "../../src/utils/deposit/depositFlowHelpers"
+import { COINBASE_WALLET_ID } from "../../src/utils/deposit/depositFlowHelpers"
 
 interface NativeTransaction {
   id: string
@@ -116,19 +117,56 @@ function transformDeposits(deposits: DepositRecord[]): NativeTransaction[] {
   })
 }
 
-// DepositStore singleton — same instance is used by WalletConnectContext.
-// We instantiate it here too in case the user opens the activity tab before
-// the deposit flow has been entered this session.
+/**
+ * Map a WithdrawalRecord onto the activity-tab transaction shape. Same
+ * status bucketing as deposits so the SwiftUI badge renders consistently.
+ *
+ * The row id is the withdrawal's stable key (`l2TxHash` once mined, else
+ * `localId`) — matches what `WalletHistoryTransaction.id` carries in the
+ * chat-thread view and what `onRetryFinalizationTap` passes back.
+ */
+function transformWithdrawals(withdrawals: WithdrawalRecord[]): NativeTransaction[] {
+  return withdrawals.map((w) => {
+    const status =
+      w.phase === "failed" ? "failed" : w.phase === "done" ? "confirmed" : "pending"
+    const amountNumber = Number(w.amount)
+    const recipientLabel = w.recipientAlias ?? truncateMiddle(w.recipient, 15)
+    return {
+      id: w.l2TxHash ?? w.localId,
+      type: "withdrawal",
+      label: `Withdrawal to ${recipientLabel}`,
+      amount: Number.isFinite(amountNumber) ? amountNumber : 0,
+      symbol: w.tokenSymbol,
+      price: 1,
+      timestamp: w.startTime,
+      status,
+    }
+  })
+}
+
+// DepositStore + WithdrawalStore singletons — same instances are used elsewhere.
+// We instantiate them here too in case the user opens the activity tab before
+// the deposit/withdraw flows have been entered this session.
 const depositStore = DepositStore.get(asyncStorageAdapter)
+const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
+const bridgeFeed = BridgeActivityFeed.get(depositStore, withdrawalStore)
 
 export default function ActivityTab() {
   const { obsidionAccount } = useAccountContext()
   const { transactions } = useTransactions(obsidionAccount)
   const navigation = useNavigation()
   const walletConnect = useWalletConnect()
-  const { setTabBarHidden, onDepositFlowStartWithWallet } = useBottomSheet()
+  const {
+    setTabBarHidden,
+    onDepositFlowStartWithWallet,
+    onWithdrawFlowStartForLinkedWallet,
+  } = useBottomSheet()
 
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
+    withdrawalStore.list(),
+  )
+  const [feedItems, setFeedItems] = useState<BridgeItem[]>(() => bridgeFeed.list())
 
   // Subscribe to deposit store changes so the list updates as the bridge
   // tracker advances each deposit through its phases.
@@ -142,6 +180,35 @@ export default function ActivityTab() {
     })
     return () => {
       cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  // Mirror for withdrawals. Await load() explicitly so a cold launch on the
+  // activity tab (before any write this session) still sees persisted
+  // records. RecordStore.load() emits listChanged once after parse, but the
+  // initial render runs `list()` synchronously — the then-callback backfills
+  // the real state.
+  useEffect(() => {
+    let cancelled = false
+    void withdrawalStore.load().then(() => {
+      if (!cancelled) setWithdrawals(withdrawalStore.list())
+    })
+    const unsubscribe = withdrawalStore.onListChanged((records) => {
+      if (!cancelled) setWithdrawals(records)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  // Merged feed — drives WalletHistory grouping by L1 address so deposits and
+  // withdrawals to the same wallet collapse into one chat thread.
+  useEffect(() => {
+    setFeedItems(bridgeFeed.list())
+    const unsubscribe = bridgeFeed.onChanged((items) => setFeedItems(items))
+    return () => {
       unsubscribe()
     }
   }, [])
@@ -170,46 +237,47 @@ export default function ActivityTab() {
       JSON.stringify([
         ...transformTransactions(transactions),
         ...transformDeposits(visibleDeposits),
+        ...transformWithdrawals(withdrawals),
       ]),
-    [transactions, visibleDeposits],
+    [transactions, visibleDeposits, withdrawals],
   )
 
   // ── WalletHistory overlay ─────────────────────────────────────────────
 
-  const [viewingDepositAddress, setViewingDepositAddress] = useState<string | null>(null)
+  // The overlay is now keyed by L1 wallet address (lowercased). Tapping a
+  // deposit row resolves its wallet; tapping a withdrawal row uses its
+  // recipient directly. Either one opens the merged thread.
+  const [viewingWalletAddress, setViewingWalletAddress] = useState<string | null>(null)
 
   const walletHistoryProps = useMemo(() => {
-    if (!viewingDepositAddress) return null
-
-    const lookupKey = viewingDepositAddress.toLowerCase()
-    const record = deposits.find(
-      (r) =>
-        r.depositAddress.toLowerCase() === lookupKey &&
-        r.phase !== "awaiting_funds",
-    )
-    if (!record) return null
-
-    const visibleRecords = deposits.filter((r) => r.phase !== "awaiting_funds")
-    const groups = groupDeposits(visibleRecords)
-    const group = findGroupForDeposit(groups, record.depositAddress)
-    const members = group ? [...group.deposits].reverse() : [record]
-
+    if (!viewingWalletAddress) return null
+    const props = buildWalletHistoryProps({
+      targetAddressLower: viewingWalletAddress.toLowerCase(),
+      feedItems,
+      walletContext: {
+        walletAddress: walletConnect.connectedAddress ?? undefined,
+        walletImageUrl:
+          walletConnect.connectedWalletIcon ??
+          WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
+      },
+    })
+    if (!props) return null
+    // Swift side still uses `walletAddress` for the truncated display value;
+    // adapt here rather than rippling the rename through the native module.
     return {
-      walletName:
-        group?.walletName ?? record.walletName ?? walletConnect.connectedWalletName ?? "Wallet",
-      walletAddress: group?.walletAddress
-        ? truncateAddress(group.walletAddress)
-        : record.walletAddress
-          ? truncateAddress(record.walletAddress)
-          : truncateAddress(walletConnect.connectedAddress ?? ""),
-      walletImageUrl:
-        group?.walletImageUrl ??
-        record.walletImageUrl ??
-        walletConnect.connectedWalletIcon ??
-        WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
-      transactions: members.map(depositRecordToTransaction),
+      walletName: props.walletName,
+      walletAddress: props.walletAddressDisplay,
+      walletAddressFull: props.walletAddressFull,
+      walletImageUrl: props.walletImageUrl,
+      transactions: props.transactions,
     }
-  }, [viewingDepositAddress, deposits, walletConnect.connectedWalletName, walletConnect.connectedAddress, walletConnect.connectedWalletId, walletConnect.connectedWalletIcon])
+  }, [
+    viewingWalletAddress,
+    feedItems,
+    walletConnect.connectedAddress,
+    walletConnect.connectedWalletIcon,
+    walletConnect.connectedWalletId,
+  ])
 
   // ── Manual transfer overlay ───────────────────────────────────────────
 
@@ -235,20 +303,54 @@ export default function ActivityTab() {
   const handleTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
-      const isDeposit = deposits.some(
+      // Resolve the tapped row to an L1 wallet address:
+      //   - deposit row id is the deposit address → look up walletAddress
+      //   - withdrawal row id is l2TxHash || localId → look up recipient
+      const deposit = deposits.find(
         (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
       )
-      if (!isDeposit) return
-      setViewingDepositAddress(id)
-      setTabBarHidden(true)
+      if (deposit?.walletAddress) {
+        setViewingWalletAddress(deposit.walletAddress)
+        setTabBarHidden(true)
+        return
+      }
+      const withdrawal = withdrawals.find(
+        (w) => (w.l2TxHash ?? w.localId) === id,
+      )
+      if (withdrawal?.recipient) {
+        setViewingWalletAddress(withdrawal.recipient)
+        setTabBarHidden(true)
+      }
     },
-    [deposits, setTabBarHidden],
+    [deposits, withdrawals, setTabBarHidden],
   )
 
   const handleWalletHistoryBack = useCallback(() => {
-    setViewingDepositAddress(null)
+    setViewingWalletAddress(null)
     setTabBarHidden(false)
   }, [setTabBarHidden])
+
+  /**
+   * Withdraw button handler for the WalletHistory overlay when it was opened
+   * from the Activity tab. `WithdrawFlowNative` is hosted by the Home tab
+   * (see app/(tabs)/index.tsx), so we navigate there first and then fire the
+   * cross-tab handler from BottomSheetContext, mirroring the deposit-flow
+   * handoff pattern below.
+   */
+  const handleWithdrawFromHistory = useCallback(() => {
+    if (!walletHistoryProps?.walletAddressFull) return
+    const address = walletHistoryProps.walletAddressFull
+    const alias = walletHistoryProps.walletName
+    setViewingWalletAddress(null)
+    setTabBarHidden(false)
+    navigation.navigate("index" as never)
+    requestAnimationFrame(() => onWithdrawFlowStartForLinkedWallet({ address, alias }))
+  }, [
+    walletHistoryProps,
+    navigation,
+    setTabBarHidden,
+    onWithdrawFlowStartForLinkedWallet,
+  ])
 
   /**
    * Smart "Deposit" button routing from WalletHistory. Determines the
@@ -289,7 +391,7 @@ export default function ActivityTab() {
     const wallet = WALLETS.find(
       (w: any) => walletNameLower.includes(w.name?.toLowerCase()) || w.name?.toLowerCase().includes(walletNameLower),
     )
-    setViewingDepositAddress(null)
+    setViewingWalletAddress(null)
     setTabBarHidden(false)
     navigation.navigate("index" as never)
     if (wallet) {
@@ -337,7 +439,7 @@ export default function ActivityTab() {
     }
   }, [walletConnect, userTag])
 
-  const showWalletHistory = viewingDepositAddress !== null && walletHistoryProps !== null
+  const showWalletHistory = viewingWalletAddress !== null && walletHistoryProps !== null
 
   return (
     <View style={{ flex: 1 }}>
@@ -357,7 +459,7 @@ export default function ActivityTab() {
         walletImageUrl={walletHistoryProps?.walletImageUrl}
         transactions={walletHistoryProps?.transactions ?? []}
         onDepositAgainTap={handleDepositFromHistory}
-        onWithdrawTap={() => {}}
+        onWithdrawTap={handleWithdrawFromHistory}
         onBack={handleWalletHistoryBack}
       />
 

@@ -379,10 +379,11 @@ export class TokenService extends ServiceContractBase {
     from: AztecAddress,
     amount: bigint,
     caller: AztecAddress,
+    nonce: Fr,
   ): Promise<AuthWitness> {
     const tokenContract = await this.requireTokenContract()
 
-    const burnCall = tokenContract.methods.burn_private(from, amount, 0)
+    const burnCall = tokenContract.methods.burn_private(from, amount, nonce)
 
     const authwit = await this.wallet.createAuthWit(from, {
       caller,

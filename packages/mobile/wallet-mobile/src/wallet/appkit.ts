@@ -36,6 +36,7 @@ import { NETWORK } from "../config"
 import { WalletConnectConnector } from "@reown/appkit-react-native/lib/module/connectors/WalletConnectConnector"
 // @ts-ignore — internal subpath, no published types
 import { WcController } from "@reown/appkit-core-react-native"
+import { Network } from "@obsidion/sdk"
 
 const REQUIRED_CHAINS = [`eip155:${mainnet.id}`, `eip155:${TARGET_CHAIN.id}`]
 const REQUIRED_METHODS = ["eth_sendTransaction", "personal_sign", "eth_signTypedData_v4"]
@@ -158,7 +159,7 @@ const storage: Storage = {
 // WC modules are still loaded; we just don't initialize an AppKit instance.
 // The deposit flow skips WC on sandbox via useDepositFlow.
 export const appKit =
-  NETWORK !== "sandbox"
+  NETWORK !== Network.SANDBOX
     ? createAppKit({
         projectId: WALLETCONNECT_PROJECT_ID,
         metadata: APP_METADATA,

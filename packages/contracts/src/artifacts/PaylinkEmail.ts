@@ -107,8 +107,8 @@ export class PaylinkEmailContract extends ContractBase {
   /** Type-safe wrappers for the public methods exposed by the contract. */
   public declare methods: {
     
-    /** claim(jwt: struct) */
-    claim: ((jwt: { header_and_payload: (bigint | number)[], base64_decode_offset: (bigint | number), signature_limbs: (bigint | number)[], public_key_e: (bigint | number), public_key_limbs: (bigint | number)[], public_key_redc_limbs: (bigint | number)[], nonce_preimage: FieldLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** claim(zkjwt_vkey: array, zkjwt_proof: array, caller: field, email_hash: field, pre_email_hash: field, aud_hash: field, iat: field, jwk_id: field) */
+    claim: ((zkjwt_vkey: FieldLike[], zkjwt_proof: FieldLike[], caller: FieldLike, email_hash: FieldLike, pre_email_hash: FieldLike, aud_hash: FieldLike, iat: FieldLike, jwk_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** deposit(amount: integer, emailhash: field, from_claimable: integer, until_claimable: integer) */
     deposit: ((amount: (bigint | number), emailhash: FieldLike, from_claimable: (bigint | number), until_claimable: (bigint | number)) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

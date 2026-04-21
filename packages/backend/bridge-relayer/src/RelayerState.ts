@@ -47,6 +47,17 @@ export class RelayerState implements IRelayerStore {
     return this.jobs.get(id)
   }
 
+  async findActiveWithdrawJob(l2TxHash: string): Promise<Job | undefined> {
+    const target = l2TxHash.toLowerCase()
+    for (const job of this.jobs.values()) {
+      if (job.type !== "withdraw") continue
+      if (job.status === "failed") continue
+      const params = job.params as { l2TxHash?: string }
+      if (params.l2TxHash && params.l2TxHash.toLowerCase() === target) return job
+    }
+    return undefined
+  }
+
   async listJobs(): Promise<Job[]> {
     return Array.from(this.jobs.values())
   }

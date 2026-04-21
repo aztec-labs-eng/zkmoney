@@ -35,6 +35,13 @@ struct WalletHistoryTx: Identifiable, Equatable {
     let errorMessage: String?
     let bridgePhase: String  // "" for non-active or non-deposit transactions
     let progress: BridgeProgress?
+    /// Withdrawal-only. L1 finalization tx hash, populated in `done` phase.
+    /// When present, the bubble surfaces a "View on Etherscan" link.
+    let l1TxHash: String?
+    /// Withdrawal-only. Authoritative key for the record in WithdrawalStore —
+    /// either the L2 tx hash (post-mine) or the pre-mine `localId`. Used by
+    /// the retry button to identify which record to re-submit.
+    let retryHandle: String?
 }
 
 /// Wallet history screen — chat-bubble style transaction list with the
@@ -44,6 +51,9 @@ struct WalletHistoryContentView: View {
     @ObservedObject var viewModel: WalletHistoryViewModel
     var onDepositAgainTap: (() -> Void)?
     var onWithdrawTap: (() -> Void)?
+    var onWithdrawToNewAddressTap: (() -> Void)?
+    var onRetryFinalizationTap: ((String) -> Void)?
+    var onOpenExplorer: ((String) -> Void)?
     var onBack: (() -> Void)?
 
     var body: some View {
@@ -96,7 +106,11 @@ struct WalletHistoryContentView: View {
                             walletImageUrl: viewModel.walletImageUrl,
                             bridgePhase: tx.bridgePhase,
                             progress: tx.progress,
-                            initiallyExpanded: tx.id == initiallyExpandedTxId
+                            initiallyExpanded: tx.id == initiallyExpandedTxId,
+                            l1TxHash: tx.l1TxHash,
+                            onOpenExplorer: { hash in onOpenExplorer?(hash) },
+                            onRetryTap: { handle in onRetryFinalizationTap?(handle) },
+                            retryHandle: tx.retryHandle
                         )
                     }
                 }
@@ -132,43 +146,70 @@ struct WalletHistoryContentView: View {
     // MARK: - Bottom Actions
 
     private var bottomActionBar: some View {
-        HStack(spacing: 12) {
-            Button(action: { onWithdrawTap?() }) {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.up")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.white)
+        VStack(spacing: 10) {
+            HStack(spacing: 12) {
+                Button(action: {
+                    guard viewModel.withdrawEnabled else { return }
+                    onWithdrawTap?()
+                }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.up")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white)
 
-                    Text("Withdraw")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white)
+                        Text("Withdraw")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(.white)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .background(Color(hex: "#1A1A1A"))
+                    .overlay(
+                        Capsule().stroke(Color(hex: "#2A2A2A"), lineWidth: 1)
+                    )
+                    .clipShape(Capsule())
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(Color(hex: "#1A1A1A"))
-                .overlay(
-                    Capsule().stroke(Color(hex: "#2A2A2A"), lineWidth: 1)
+                .buttonStyle(ScaleButtonStyle())
+                .disabled(!viewModel.withdrawEnabled)
+                .opacity(viewModel.withdrawEnabled ? 1.0 : 0.5)
+                .accessibilityLabel(
+                    viewModel.withdrawEnabled
+                        ? "Withdraw to this wallet"
+                        : "Withdraw (disabled — no balance to withdraw)"
                 )
-                .clipShape(Capsule())
-            }
-            .buttonStyle(ScaleButtonStyle())
 
-            Button(action: { onDepositAgainTap?() }) {
-                HStack(spacing: 4) {
-                    Text("Deposit")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundColor(.white)
+                Button(action: { onDepositAgainTap?() }) {
+                    HStack(spacing: 4) {
+                        Text("Deposit")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundColor(.white)
 
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.white)
+                        Image(systemName: "arrow.down")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 16)
+                    .background(AppTheme.purpleCyanGradient)
+                    .clipShape(Capsule())
                 }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(AppTheme.purpleCyanGradient)
-                .clipShape(Capsule())
+                .buttonStyle(ScaleButtonStyle())
             }
-            .buttonStyle(ScaleButtonStyle())
+
+            if viewModel.withdrawEnabled {
+                Button(action: { onWithdrawToNewAddressTap?() }) {
+                    Text("Withdraw to a different address")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundColor(AppTheme.secondaryText)
+                        .underline()
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Opens an address entry sheet")
+            } else {
+                Text("No balance to withdraw")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(AppTheme.secondaryText)
+            }
         }
     }
 }

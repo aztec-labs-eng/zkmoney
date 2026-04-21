@@ -1,16 +1,14 @@
 import { BasePaylinkProcessor, PaylinkConstructorArgs } from "./BasePaylinkProcessor.js"
 import { ContractName, DEFAULT_CONTRACTS } from "@obsidion/contracts"
-import { CommitmentInput, EmailCommitmentInput, ClaimInput, EmailClaimInput } from "../types.js"
-import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
-  bytesToFields,
-  EMAIL_LEN,
-  stringToFixedByteArray,
-  EncodedJwtInput,
-  encodeJwtInput,
-  prepareJwtFromProvider,
-} from "../../../email/utils.js"
-import { PublicKeyRegistry } from "../../../email/PublicKeyRegistry.js"
+  CommitmentInput,
+  EmailCommitmentInput,
+  ClaimInput,
+  isZkProofClaimInput,
+  ZkProofClaimInput,
+} from "../types.js"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "../../../email/utils.js"
 import { FieldLike } from "@aztec/aztec.js/abi"
 import assert from "assert"
 
@@ -59,12 +57,7 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
    * Includes registry_address for email verification
    */
   getConstructorArgs(args: PaylinkConstructorArgs): unknown[] {
-    return [
-      args.amount,
-      args.hash,
-      args.from_claimable,
-      args.until_claimable,
-    ]
+    return [args.amount, args.hash, args.from_claimable, args.until_claimable]
   }
 
   /**
@@ -72,29 +65,12 @@ export class EmailPaylinkProcessor extends BasePaylinkProcessor {
    * Supports Google (plain string or provider: 'google') and Apple (provider: 'apple' with authorizationCode).
    * @param proof - Raw JWT string (treated as Google), GoogleEmailClaimInput, or AppleEmailClaimInput
    */
-  async prepareClaimInputs(proof: ClaimInput): Promise<EncodedJwtInput> {
-    const publicKeyRegistry = new PublicKeyRegistry()
-    const claimInput = proof as EmailClaimInput
-
-    let result: Awaited<ReturnType<typeof prepareJwtFromProvider>>
-
-    if (typeof claimInput === "string" || claimInput.provider === "google") {
-      const jwt = typeof claimInput === "string" ? claimInput : claimInput.jwt
-      const nonce_preimage = typeof claimInput === "string" ? 0n : claimInput.nonce_preimage
-      result = await prepareJwtFromProvider(jwt, nonce_preimage, publicKeyRegistry, "google")
-    } else if (claimInput.provider === "apple") {
-      result = await prepareJwtFromProvider(
-        claimInput.jwt,
-        claimInput.nonce_preimage,
-        publicKeyRegistry,
-        "apple",
-      )
-    } else {
-      throw new Error(
-        `Invalid email claim input: expected string, { provider: 'google', jwt } or { provider: 'apple', jwt, authorizationCode }`,
-      )
-    }
-
-    return encodeJwtInput(result.input)
+  async prepareClaimInputs(proof: ClaimInput): Promise<ZkProofClaimInput> {
+    assert(isZkProofClaimInput(proof), "zkProof is required for email ZK claim")
+    const input = proof
+    assert(input.zkProof.vkey?.length === 115, "vkey must have 115 fields")
+    assert(input.zkProof.proof?.length === 500, "proof must have 500 fields")
+    assert(input.zkProof.public_inputs?.length === 6, "public_inputs must have 6 entries")
+    return input
   }
 }

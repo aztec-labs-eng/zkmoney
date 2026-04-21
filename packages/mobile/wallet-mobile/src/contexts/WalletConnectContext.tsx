@@ -47,6 +47,7 @@ import { DepositAddressService } from "../backend/DepositAddressService"
 import { asyncStorageAdapter, DepositStore, DepositTrackingService } from "../backend"
 import { ENS_GATEWAY_URL, NETWORK } from "../config"
 import { WALLETS } from "../wallet/wallets"
+import { Network } from "@obsidion/sdk"
 
 // Lazily-instantiated singletons. We initialize them at import time so the
 // store/tracker exist before WalletConnectProvider mounts — that way the
@@ -232,8 +233,9 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   const publicClient = usePublicClient()
 
   // useAppKit/useProvider require AppKitProvider ancestor — skip on sandbox
-  const { open: openModal } = NETWORK !== "sandbox" ? useAppKit() : { open: () => {} }
-  const { provider: walletProvider } = NETWORK !== "sandbox" ? useProvider() : { provider: null }
+  const { open: openModal } = NETWORK !== Network.SANDBOX ? useAppKit() : { open: () => {} }
+  const { provider: walletProvider } =
+    NETWORK !== Network.SANDBOX ? useProvider() : { provider: null }
 
   // Read AppKit connection state reactively via valtio snapshot
   // (matches reference app pattern — bypasses broken useAccount hook)
@@ -247,7 +249,8 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   // Extract address + wallet name directly from the connection
   // (bypasses broken findEOAForNetwork chain-ID prefix matching)
   const { appKitAddress, appKitWalletName, appKitWalletIcon } = useMemo(() => {
-    if (!appKitConnected || !activeNamespace) return { appKitAddress: null, appKitWalletName: null, appKitWalletIcon: null }
+    if (!appKitConnected || !activeNamespace)
+      return { appKitAddress: null, appKitWalletName: null, appKitWalletIcon: null }
     const connection = connections.get(activeNamespace)
     const firstAccount = connection?.accounts?.[0]
     if (!firstAccount) return { appKitAddress: null, appKitWalletName: null }
@@ -422,9 +425,8 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         // proceed. If the wallet really can't sign on Sepolia, the eventual
         // `sendTransaction` call will surface a clear error.
         const chainIdHex = `0x${TARGET_CHAIN.id.toString(16)}`
-        const currentChainHex = await walletProvider.request({ method: "eth_chainId" }) as string
-        const alreadyOnTarget =
-          currentChainHex && parseInt(currentChainHex, 16) === TARGET_CHAIN.id
+        const currentChainHex = (await walletProvider.request({ method: "eth_chainId" })) as string
+        const alreadyOnTarget = currentChainHex && parseInt(currentChainHex, 16) === TARGET_CHAIN.id
 
         if (alreadyOnTarget) {
           console.log("[WalletConnect] Already on target chain, skipping switch")

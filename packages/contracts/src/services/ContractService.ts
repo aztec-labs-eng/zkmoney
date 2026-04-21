@@ -16,7 +16,7 @@ import {
   ContractServiceOptions,
   ContractName,
   IContractServiceStorage,
-  NetworkType,
+  Network,
   FetchFunction,
 } from "./types.js"
 import { DEFAULT_CONTRACTS, DEFAULT_CONTRACTS_NAME, networks } from "./constants.js"
@@ -31,7 +31,7 @@ let isArtifactFetchInProgress: Map<string, Promise<ContractArtifact>> | null = n
 export class ContractService {
   private node: AztecNode
   private pxe: PXE
-  private network: NetworkType
+  private network: Network
   private storage: IContractServiceStorage
   private addressRegistryURL: string
   private artifactRegistryURL: string
@@ -46,7 +46,7 @@ export class ContractService {
    * @param storage - Storage implementation (required)
    * @param node - Aztec node instance
    * @param pxe - PXE instance
-   * @param network - Network type (testnet, sandbox, mainnet)
+   * @param network - Network (testnet, sandbox, mainnet)
    * @param options - Contract service options (includes artifact/address config and fetch function)
    * @param addressRegistryURL - URL for the address registry
    * @param artifactRegistryURL - URL for the artifact registry
@@ -79,7 +79,7 @@ export class ContractService {
     storage?: IContractServiceStorage,
     node?: AztecNode,
     pxe?: PXE,
-    network?: NetworkType,
+    network?: Network,
     options?: ContractServiceOptions,
     addressRegistryURL: string = ADDRESS_REGISTRY_URL,
     artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
@@ -97,7 +97,7 @@ export class ContractService {
     // Use local registry for sandbox, remote for other networks
     const resolvedAddressRegistryURL =
       addressRegistryURL ||
-      (network === "sandbox" ? "http://localhost:8081/addresses" : ADDRESS_REGISTRY_URL)
+      (network === Network.SANDBOX ? "http://localhost:8081/addresses" : ADDRESS_REGISTRY_URL)
 
     ContractService.instance = new ContractService(
       storage,
@@ -123,7 +123,7 @@ export class ContractService {
     storage: IContractServiceStorage | undefined,
     node: AztecNode | undefined,
     pxe: PXE | undefined,
-    network: NetworkType = "testnet",
+    network: Network = Network.TESTNET,
     addressRegistryURL: string,
     artifactRegistryURL: string,
     options?: ContractServiceOptions,
@@ -148,7 +148,7 @@ export class ContractService {
   /**
    * Get the currently active network
    */
-  public getActiveNetwork(): NetworkType {
+  public getActiveNetwork(): Network {
     return this.network
   }
 
@@ -167,7 +167,7 @@ export class ContractService {
   /**
    * Set the active network
    */
-  public async setActiveNetwork(node: AztecNode, pxe: PXE, network: NetworkType): Promise<void> {
+  public async setActiveNetwork(node: AztecNode, pxe: PXE, network: Network): Promise<void> {
     // TODO: network validation by fetching chain id from both node and pxe
     this.node = node
     this.pxe = pxe
@@ -798,7 +798,7 @@ export class ContractService {
 
     for (const network of networks) {
       if (currentNetwork !== network) {
-        this.storage.switchNetwork(network as NetworkType)
+        this.storage.switchNetwork(network as Network)
         await this.storage.removeContract(name)
       }
     }

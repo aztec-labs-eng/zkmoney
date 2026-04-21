@@ -23,7 +23,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Schnorr } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
-import { poseidon2Hash, poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { poseidon2HashPacked } from "./appAttestCrypto"
 import { sha256 } from "@noble/hashes/sha2"
 
@@ -48,8 +48,6 @@ import {
   buildCircuitInputs,
   getPublicKeyCoordinates,
 } from "./appAttestUtils"
-import { Fieldable } from "@aztec/foundation/serialize"
-
 export class AppAttestService {
   private schnorr = new Schnorr()
   private enrollmentData: AppAttestEnrollment | null = null
@@ -122,19 +120,12 @@ export class AppAttestService {
       const userIdDigest = sha256(p256Uncompressed)
       const userIdHash = Fr.fromBufferReduce(Buffer.from(userIdDigest))
 
-      // Compute VKey hash (Poseidon2 of 115 vkey fields — must match FPC constructor arg)
-      const { getAppAttestVkey } = await import("./appAttestCircuit")
-      const vkeyFields = getAppAttestVkey() as unknown as Fieldable[]
-      const vkeyHashFr = await poseidon2Hash(vkeyFields)
-
       const data: AppAttestEnrollment = {
         attestKeyId: keyId,
         grumpkinPrivKey: grumpkinPrivKey.toBuffer().toString("hex"),
         grumpkinPkX: grumpkinPkXFr.toString(),
         grumpkinPkY: grumpkinPkYFr.toString(),
         userIdHash: userIdHash.toString(),
-        certChainVkey: [vk],
-        vkeyHash: vkeyHashFr.toString(),
       }
 
       await AppAttestStorage.get().saveEnrollment(data)
@@ -214,8 +205,4 @@ export class AppAttestService {
     )
   }
 
-  static getUtcDateInt(): number {
-    const now = new Date()
-    return now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate()
-  }
 }
