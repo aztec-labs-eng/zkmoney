@@ -13,4 +13,5 @@ packages:
   - packages/backend/sender-discovery
   - packages/paylink-web
   - packages/l1-bridge
+  - packages/web-bench
   # Mobile packages are managed by nested monorepo at packages/mobile/
