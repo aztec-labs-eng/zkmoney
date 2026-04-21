@@ -1,22 +1,34 @@
 import ExpoModulesCore
 import SwiftUI
 
-public final class NativeProfileExpoView: ExpoView {
-    private var hostingController: UIHostingController<ProfileContentView>?
-    let viewModel = ProfileViewModel()
+public final class NativeAccountPrivacyExpoView: ExpoView {
+    private var hostingController: UIHostingController<AccountPrivacyContentView>?
+    let viewModel = AccountPrivacyViewModel()
 
     let onBack = EventDispatcher()
+    let onEditAvatar = EventDispatcher()
     let onEditTag = EventDispatcher()
-    let onRecoverSigningKey = EventDispatcher()
+    let onEditEmail = EventDispatcher()
+    let onZkPassportTap = EventDispatcher()
+    let onLinkXAccount = EventDispatcher()
+    let onUnlinkXAccount = EventDispatcher()
+    let onDiscoverabilityToggle = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil && hostingController == nil {
-            let contentView = ProfileContentView(
+            let contentView = AccountPrivacyContentView(
                 viewModel: viewModel,
                 onBack: { [weak self] in self?.onBack() },
+                onEditAvatar: { [weak self] in self?.onEditAvatar() },
                 onEditTag: { [weak self] in self?.onEditTag() },
-                onRecoverSigningKey: { [weak self] in self?.onRecoverSigningKey() }
+                onEditEmail: { [weak self] in self?.onEditEmail() },
+                onZkPassportTap: { [weak self] in self?.onZkPassportTap() },
+                onLinkXAccount: { [weak self] in self?.onLinkXAccount() },
+                onUnlinkXAccount: { [weak self] in self?.onUnlinkXAccount() },
+                onDiscoverabilityToggle: { [weak self] enabled in
+                    self?.onDiscoverabilityToggle(["enabled": enabled])
+                }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

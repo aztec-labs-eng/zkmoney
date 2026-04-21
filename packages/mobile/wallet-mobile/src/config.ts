@@ -1,5 +1,6 @@
 import { Network, TESTNET_NODE_URL } from "@obsidion/sdk"
 import * as Device from "expo-device"
+import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
 
 export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"
 
@@ -43,3 +44,28 @@ export const L1_RPC_URL = toDeviceUrl(
 if (EMAIL_REGISTRY_URL) process.env.EMAIL_REGISTRY_URL = EMAIL_REGISTRY_URL
 if (PAYLINK_STORAGE_URL) process.env.PAYLINK_STORAGE_URL = PAYLINK_STORAGE_URL
 if (ADDRESS_REGISTRY_URL) process.env.ADDRESS_REGISTRY_URL = ADDRESS_REGISTRY_URL
+
+// ─── Profile tab ────────────────────────────────────────────────────────────
+
+/**
+ * Dev-only compile-time default for the Profile security meter. Set to a
+ * non-null value here only for local QA / design review. The 3 meter states
+ * for design parity are captured via SwiftUI `#Preview` macros — NOT via this
+ * constant — so leaving it `null` is the right default for all builds.
+ */
+export const DEMO_SECURITY_LEVEL_DEFAULT: SecurityLevel | null = null
+
+export const PROFILE_REFERRAL = {
+  enabled: true,
+  amountLabel: "$50",
+  perInviteLabel: "$5",
+} as const
+
+export const PROFILE_EXTERNAL_URLS: Record<OpenExternalUrlKind, string> = {
+  twitter: "https://twitter.com/obsidionlabs",
+  "app-store": "https://apps.apple.com/app/obsidion",
+  support: "https://obsidion.xyz/support",
+  "report-bug": "https://github.com/obsidionlabs/obsidion-wallet/issues",
+  "suggest-feature": "https://obsidion.xyz/feedback",
+  about: "https://obsidion.xyz/about",
+}

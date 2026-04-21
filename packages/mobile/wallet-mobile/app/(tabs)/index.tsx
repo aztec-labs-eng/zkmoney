@@ -18,14 +18,12 @@ import {
   AddressBookStorage,
 } from "@obsidion/front-core"
 import { QueueStatus, ContractService, Network } from "@obsidion/sdk"
-import { signTagUpdate, computeUpdateMessage } from "../../src/utils/tagAuth"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
 import {
   announceTransfer,
   registerDevice,
   isDeviceRegistered,
 } from "../../src/utils/senderDiscovery"
-import { TagAttestService } from "../../src/backend/TagAttestService"
 import { seedTestTags, TEST_CONTACTS } from "../../src/utils/seedTestTags"
 import { provingProgress } from "@aztec/pxe/proving-progress"
 import {
@@ -33,7 +31,6 @@ import {
   NativeNewPaymentView,
   NativeContactPaymentHistoryView,
   NativeSendFundsContactView,
-  NativeProfileView,
   NativeConnectWalletView,
   NativeWalletDetailView,
   NativeWalletHistoryView,
@@ -58,7 +55,7 @@ interface SelectedContact {
 }
 
 function HomeWithAccount() {
-  const { obsidionAccount, getSecretKey, recoverSigningKey } = useAccountContext()
+  const { obsidionAccount } = useAccountContext()
   const { rollupAddress } = useAztecContext()
   const { totalBalanceUsd, usdcAsset } = useBalance()
   const { tokenService, loadAssets } = useAssetContext()
@@ -216,34 +213,8 @@ function HomeWithAccount() {
     ensureRegistered()
   }, [obsidionAccount])
 
-  // Profile state
-  const [profileVisible, setProfileVisible] = useState(false)
+  // User tag (used by deposit flow). Tag editing lives in the Profile tab now.
   const [userTag, setUserTag] = useState("")
-  const [isEditingTag, setIsEditingTag] = useState(false)
-  const [editTagError, setEditTagError] = useState("")
-
-  // Recovery state
-  const [isRecoveringKey, setIsRecoveringKey] = useState(false)
-  const [recoveryStatus, setRecoveryStatus] = useState("")
-  const recoveringRef = useRef(false)
-
-  const handleRecoverSigningKey = useCallback(async () => {
-    if (recoveringRef.current) return
-    recoveringRef.current = true
-    setIsRecoveringKey(true)
-    setRecoveryStatus("")
-    try {
-      const success = await recoverSigningKey((status) => setRecoveryStatus(status))
-      if (success) {
-        Alert.alert("Success", "Signing key recovered successfully")
-      }
-    } catch (err) {
-      Alert.alert("Recovery Failed", err instanceof Error ? err.message : "Unknown error")
-    } finally {
-      recoveringRef.current = false
-      setIsRecoveringKey(false)
-    }
-  }, [recoverSigningKey])
 
   // Fetch user's tag on mount
   useEffect(() => {
@@ -256,44 +227,6 @@ function HomeWithAccount() {
       })
       .catch(() => {})
   }, [obsidionAccount])
-
-  const handleEditTag = useCallback(() => {
-    if (!obsidionAccount || !userTag) return
-    const l2Address = obsidionAccount.getAddress().toString()
-    Alert.prompt("Edit Tag", `Current: @${userTag}.zk.money\nEnter new tag:`, async (newTag) => {
-      if (!newTag || newTag.trim() === "") return
-      const normalized = newTag.trim().toLowerCase()
-      setIsEditingTag(true)
-      setEditTagError("")
-      try {
-        const secretKey = await getSecretKey()
-        if (!secretKey) throw new Error("Secret key not available")
-        const { signature } = await signTagUpdate(secretKey, userTag, normalized, l2Address)
-
-        const tagAttestService = new TagAttestService()
-        const msgHash = computeUpdateMessage(userTag, normalized, l2Address)
-        const { attestAssertion, attestKeyId } = await tagAttestService
-          .generateTagAssertion(Buffer.from(msgHash))
-          .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
-
-        const tagService = new TagService(ENS_GATEWAY_URL)
-        await tagService.updateTag(
-          userTag,
-          normalized,
-          l2Address,
-          signature,
-          attestAssertion,
-          attestKeyId,
-        )
-        setUserTag(normalized)
-        Alert.alert("Success", `Tag updated to @${normalized}.zk.money`)
-      } catch (err) {
-        setEditTagError(err instanceof Error ? err.message : "Update failed")
-      } finally {
-        setIsEditingTag(false)
-      }
-    })
-  }, [obsidionAccount, userTag, getSecretKey])
 
   const handleResetApp = useCallback(() => resetApp(), [])
 
@@ -708,25 +641,9 @@ function HomeWithAccount() {
       <NativeHomeView
         style={StyleSheet.absoluteFill}
         cards={cards}
-        onProfileTap={() => setProfileVisible(true)}
         onNotificationTap={handleResetApp}
         onAddFundsTap={handleAddFundsTap}
         onSendFundsTap={handleSendFundsTap}
-      />
-
-      <NativeProfileView
-        style={StyleSheet.absoluteFill}
-        pointerEvents={profileVisible ? "auto" : "none"}
-        visible={profileVisible}
-        tag={userTag}
-        l2Address={obsidionAccount?.getAddress().toString() ?? ""}
-        isEditing={isEditingTag}
-        editError={editTagError}
-        isRecovering={isRecoveringKey}
-        recoveryStatus={recoveryStatus}
-        onBack={() => setProfileVisible(false)}
-        onEditTag={handleEditTag}
-        onRecoverSigningKey={handleRecoverSigningKey}
       />
 
       <NativeNewPaymentView

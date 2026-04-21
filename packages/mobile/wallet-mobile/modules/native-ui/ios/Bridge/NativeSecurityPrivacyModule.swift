@@ -1,11 +1,11 @@
 import ExpoModulesCore
 
-public class NativeProfileModule: Module {
+public class NativeSecurityPrivacyModule: Module {
     public func definition() -> ModuleDefinition {
-        Name("NativeProfile")
+        Name("NativeSecurityPrivacy")
 
-        View(NativeProfileExpoView.self) {
-            Events("onBack", "onEditTag", "onRecoverSigningKey")
+        View(NativeSecurityPrivacyExpoView.self) {
+            Events("onBack", "onItemTap", "onBiometricsToggle", "onBackupAccountTap")
 
             Prop("visible") { (view, visible: Bool?) in
                 DispatchQueue.main.async {
@@ -13,27 +13,21 @@ public class NativeProfileModule: Module {
                 }
             }
 
-            Prop("tag") { (view, tag: String?) in
+            Prop("level") { (view, level: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.tag = tag ?? ""
+                    view.viewModel.level = SecurityLevelValue.from(level)
                 }
             }
 
-            Prop("l2Address") { (view, l2Address: String?) in
+            Prop("authenticationItems") { (view, itemsJson: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.l2Address = l2Address ?? ""
+                    view.viewModel.authenticationItems = SecurityItemData.parse(itemsJson)
                 }
             }
 
-            Prop("isEditing") { (view, isEditing: Bool?) in
+            Prop("backupItems") { (view, itemsJson: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.isEditing = isEditing ?? false
-                }
-            }
-
-            Prop("editError") { (view, editError: String?) in
-                DispatchQueue.main.async {
-                    view.viewModel.editError = editError ?? ""
+                    view.viewModel.backupItems = SecurityItemData.parse(itemsJson)
                 }
             }
 
