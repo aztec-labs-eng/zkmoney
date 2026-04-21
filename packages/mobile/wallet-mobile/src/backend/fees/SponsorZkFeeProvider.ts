@@ -12,13 +12,9 @@ import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import { Fieldable } from "@aztec/foundation/serialize"
 import type { SponsorZkProvider } from "@obsidion/sdk"
 import { SponsorZkService } from "./SponsorZkService"
-import { getAppAttestVkey } from "../appAttest"
 
 export class SponsorZkFeeProvider implements SponsorZkProvider {
-  constructor(
-    private pxe: PXE,
-    private service: SponsorZkService,
-  ) {}
+  constructor(private pxe: PXE, private service: SponsorZkService) {}
 
   async createPaymentMethod(
     from: AztecAddress,
@@ -42,10 +38,8 @@ export class SponsorZkFeeProvider implements SponsorZkProvider {
         tpkM.y as unknown as Fieldable,
       ])
 
-      const certChainVkey = getAppAttestVkey()
-
-      const cachedProofData = await this.service.loadCachedProof()
-      if (!cachedProofData) {
+      const cached = await this.service.loadCachedProof()
+      if (!cached) {
         console.warn("[SponsorZkFeeProvider] No cached proof found, falling back")
         return null
       }
@@ -58,8 +52,8 @@ export class SponsorZkFeeProvider implements SponsorZkProvider {
         gasSettings,
         maxFee,
         tpkMHash: tpkMHash as unknown as Fr,
-        certChainVkey,
-        certChainProof: cachedProofData,
+        certChainVkey: cached.vkeyFields,
+        certChainProof: cached.proofFields,
       })
     } catch (err) {
       console.warn("[SponsorZkFeeProvider] Failed:", err)

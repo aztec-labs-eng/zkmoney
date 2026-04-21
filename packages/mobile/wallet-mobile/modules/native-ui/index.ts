@@ -218,9 +218,12 @@ export interface NativeClaimPaylinkViewProps extends ViewProps {
   provingStage: string
   provingElapsed: number
   errorMessage: string
+  hasCachedProof: boolean
+  cachedEmail: string
   onBack?: () => void
   onUrlPasted?: (event: { nativeEvent: { url: string } }) => void
   onClaimDirect?: () => void
+  onClaimCached?: () => void
   onClaimWithApple?: () => void
   onClaimWithGoogle?: () => void
   onDone?: () => void

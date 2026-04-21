@@ -29,7 +29,7 @@ import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
 import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenContract } from "../../src/index.js"
 import { PaylinkService } from "../../src/services/PaylinkService.js"
-import { patchAndCompilePaylinkEmail } from "../utils/patchPaylinkEmail.js"
+import { patchAndCompilePaylinkEmailZk } from "../utils/patchPaylinkEmailZk.js"
 import { TIMEOUT, deployTestToken } from "../utils/index.js"
 import {
   setupTest,
@@ -111,7 +111,7 @@ describe("Alpha Account + PaylinkEmail deposit", () => {
     }
 
     // 5. Patch and compile PaylinkEmail with actual addresses
-    restorePatch = await patchAndCompilePaylinkEmail({
+    restorePatch = await patchAndCompilePaylinkEmailZk({
       tokenAddress: token.toString(),
       emailRegistryAddress: emailRegistryAddress.toString(),
     })

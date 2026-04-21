@@ -1,0 +1,103 @@
+/**
+ * Shared helpers for tests that claim PaylinkEmail via a pre-generated zkJWT
+ * proof. Each helper pulls straight from test/fixtures/zkjwt/fixture.json and
+ * centralizes the Fr conversions + registry registration so call sites stay
+ * short and identical across happy-path-zk / failures / fpc-benchmark.
+ */
+
+import { readFileSync } from "fs"
+import { resolve } from "path"
+import { BaseAccount } from "@aztec/aztec.js/account"
+import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { Fr } from "@aztec/aztec.js/fields"
+import { ContractArtifact } from "@aztec/stdlib/abi"
+import { poseidon2Hash } from "@zkpassport/poseidon2"
+import { ContractService } from "../../src/index.js"
+import type { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
+import type { EmailRegistryServer } from "../../../backend/email-registry/src/services/EmailRegistryServer"
+
+const FIXTURE_PATH = resolve(__dirname, "../fixtures/zkjwt/fixture.json")
+
+export interface ZkJwtFixture {
+  proof: string[]
+  public_inputs: string[]
+  vk_base64: string
+}
+
+/** Fixture's caller (public_inputs[0]). Claims must come from this address. */
+export function fixtureCaller(fixture: ZkJwtFixture): string {
+  return fixture.public_inputs[0]!
+}
+
+export function loadZkJwtFixture(): ZkJwtFixture {
+  return JSON.parse(readFileSync(FIXTURE_PATH, "utf-8"))
+}
+
+export function vkBase64ToFields(base64: string): Fr[] {
+  const buf = Buffer.from(base64, "base64")
+  const fields: Fr[] = []
+  for (let i = 0; i < 115; i++) {
+    fields.push(Fr.fromBuffer(Buffer.from(buf.subarray(i * 32, (i + 1) * 32))))
+  }
+  return fields
+}
+
+export function vkeyHash(vkey: Fr[]): bigint {
+  return poseidon2Hash(vkey.map((f) => f.toBigInt()))
+}
+
+/**
+ * Build the zkProof argument that `claimPaylink` expects. Fr-encodes vkey +
+ * proof; public_inputs stay as hex strings (what the contract ABI expects).
+ */
+export function toZkProofClaimInput(fixture: ZkJwtFixture): {
+  zkProof: { vkey: Fr[]; proof: Fr[]; public_inputs: string[] }
+} {
+  return {
+    zkProof: {
+      vkey: vkBase64ToFields(fixture.vk_base64),
+      proof: fixture.proof.map((hex) => Fr.fromHexString(hex)),
+      public_inputs: fixture.public_inputs,
+    },
+  }
+}
+
+/**
+ * Registers the fixture's jwk_id (public_inputs[5]) and aud_hash
+ * (public_inputs[3]) against the on-chain EmailRegistry so is_valid_jwk_id
+ * and is_allowed_aud pass during the zkProof claim.
+ *
+ * `add_aud` is called directly with the poseidon2 hash (not a string) because
+ * the fixture already exposes the hash via public_inputs[3] — running it back
+ * through `processAud` would re-hash a string that doesn't exist.
+ */
+export async function registerFixtureRegistryEntries(params: {
+  emailRegistryServer: EmailRegistryServer
+  contractService: ContractService
+  wallet: ObsidionWalletTest
+  emailRegistryAddress: AztecAddress
+  emailRegistryArtifact: ContractArtifact
+  deployerAccount: BaseAccount
+  fixture: ZkJwtFixture
+}): Promise<void> {
+  const {
+    emailRegistryServer,
+    contractService,
+    wallet,
+    emailRegistryAddress,
+    emailRegistryArtifact,
+    deployerAccount,
+    fixture,
+  } = params
+
+  await emailRegistryServer.addJWK(BigInt(fixture.public_inputs[5]!))
+
+  const emailRegistry = await contractService.getContractWithArtifactAndAddress(
+    emailRegistryAddress,
+    wallet,
+    emailRegistryArtifact,
+  )
+  await emailRegistry.methods
+    .add_aud(BigInt(fixture.public_inputs[3]!))
+    .send({ from: deployerAccount.getAddress() })
+}

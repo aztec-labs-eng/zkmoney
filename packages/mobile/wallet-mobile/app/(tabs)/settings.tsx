@@ -38,13 +38,14 @@ export default function SettingsScreen() {
 
   const refreshStatus = useCallback(async () => {
     const storage = AppAttestStorage.get()
-    const fields = await storage.getCachedProofFields()
-    setProofFieldCount(fields ? fields.length : null)
-    const enrollment = await storage.getEnrollment()
-    if (enrollment?.vkeyHash) {
-      setVkeyHash(enrollment.vkeyHash)
+    const cached = await storage.getCachedProof()
+    setProofFieldCount(cached ? cached.proofFields.length : null)
+
+    // Prefer the hash recorded with the cached proof; otherwise compute from
+    // the bundled vkey (useful pre-enrollment or when the cache is empty).
+    if (cached?.vkeyHash) {
+      setVkeyHash(cached.vkeyHash)
     } else {
-      // Fallback: compute from bundled vkey (for enrollments before vkeyHash was stored)
       const hash = await poseidon2Hash(getAppAttestVkey() as unknown as Fieldable[])
       const hashStr = (hash as any).toString()
       setVkeyHash(hashStr)

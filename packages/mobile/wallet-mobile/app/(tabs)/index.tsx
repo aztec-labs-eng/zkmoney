@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { View, StyleSheet, Alert, TouchableOpacity, Text, DevSettings } from "react-native"
+import { View, StyleSheet, Alert } from "react-native"
+import { useRouter } from "expo-router"
 import {
   useAccountContext,
   useAztecContext,
@@ -16,26 +17,14 @@ import {
   normalizeTag,
   AddressBookStorage,
 } from "@obsidion/front-core"
-import { AUTH_TYPE, QueueStatus, ContractService, Network } from "@obsidion/sdk"
-import {
-  signTagRegistration,
-  signTagUpdate,
-  computeRegisterMessage,
-  computeUpdateMessage,
-} from "../../src/utils/tagAuth"
-import {
-  ENS_GATEWAY_URL,
-  IS_TEST_ACCOUNT,
-  IS_SIMULATOR,
-  SENDER_DISCOVERY_URL,
-} from "../../src/config"
+import { QueueStatus, ContractService, Network } from "@obsidion/sdk"
+import { signTagUpdate, computeUpdateMessage } from "../../src/utils/tagAuth"
+import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
 import {
   announceTransfer,
   registerDevice,
   isDeviceRegistered,
 } from "../../src/utils/senderDiscovery"
-import { SecureKeys } from "@obsidion/react-native-keys"
-import AsyncStorage from "@react-native-async-storage/async-storage"
 import { TagAttestService } from "../../src/backend/TagAttestService"
 import { seedTestTags, TEST_CONTACTS } from "../../src/utils/seedTestTags"
 import { provingProgress } from "@aztec/pxe/proving-progress"
@@ -44,7 +33,6 @@ import {
   NativeNewPaymentView,
   NativeContactPaymentHistoryView,
   NativeSendFundsContactView,
-  NativeOnboardingView,
   NativeProfileView,
   NativeConnectWalletView,
   NativeWalletDetailView,
@@ -52,71 +40,12 @@ import {
   NativeManualTransferView,
   type CardData,
 } from "../../modules/native-ui"
-import {
-  WithdrawFlowNative,
-  type WithdrawFlowHandle,
-} from "../../src/components/WithdrawFlow"
 import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
 import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
+import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
-import { useEnrollment } from "../../src/contexts/EnrollmentContext"
-import {
-  getAppAttestCircuitManifest,
-  getAppAttestVkBase64,
-} from "../../src/backend/appAttest/appAttestCircuit"
-import { generate } from "random-words"
-import {
-  deriveStealthKeys,
-  deriveRefundBaseKeys,
-  extractViewingKeyNode,
-} from "@obsidion/l1-bridge/stealth"
-import { computeRegistrationMessageHash, signWithSecp256k1 } from "@/utils/stealthAuth"
-import assert from "assert"
-
-// ─── Shared Reset Logic ─────────────────────────────────────────────────────
-
-function resetApp() {
-  Alert.alert("Reset App", "Clear all data and restart? This will delete your account.", [
-    { text: "Cancel", style: "cancel" },
-    {
-      text: "Reset",
-      style: "destructive",
-      onPress: async () => {
-        try {
-          await AsyncStorage.clear()
-          try {
-            await SecureKeys.deleteMasterSecret()
-          } catch {}
-          // Wipe PXE SQLite databases by deleting files directly
-          // (opening a second connection while PXE is alive causes SIGABRT)
-          try {
-            const RNFS = require("react-native-fs")
-            const dbDir = RNFS.LibraryDirectoryPath
-            for (const prefix of [Network.SANDBOX, Network.TESTNET, Network.MAINNET]) {
-              const dbName = `${prefix}_pxe_data`
-              for (const suffix of ["", "-wal", "-shm"]) {
-                const path = `${dbDir}/${dbName}${suffix}`
-                try {
-                  if (await RNFS.exists(path)) {
-                    await RNFS.unlink(path)
-                  }
-                } catch {}
-              }
-              console.log(`[Reset] Deleted PXE store files: ${dbName}`)
-            }
-          } catch (e) {
-            console.warn("[Reset] Failed to wipe PXE stores:", e)
-          }
-          console.log("[Reset] All data cleared, reloading...")
-          DevSettings.reload()
-        } catch (err) {
-          Alert.alert("Error", err instanceof Error ? err.message : "Reset failed")
-        }
-      },
-    },
-  ])
-}
+import { resetApp } from "../../src/utils/resetApp"
 
 // ─── Home with Account ───────────────────────────────────────────────────────
 
@@ -135,29 +64,8 @@ function HomeWithAccount() {
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { transactions, refresh: refreshTransactions } = useTransactions(obsidionAccount)
-  const {
-    setSheetVisible,
-    setTabBarHidden,
-    setWithdrawFlowStartForLinkedWalletHandler,
-  } = useBottomSheet()
-  const {
-    enroll: enrollSponsorZk,
-    isEnrolled,
-    isEnrolling,
-    error: sponsorZkError,
-  } = useEnrollment()
-
-  const handleEnrollSponsorZk = useCallback(() => {
-    try {
-      console.log("[HomeTab] Starting Sponsor ZK enrollment...")
-      const circuitManifest = getAppAttestCircuitManifest()
-      const vk = getAppAttestVkBase64()
-      enrollSponsorZk(circuitManifest, vk)
-    } catch (err) {
-      console.error("[HomeTab] Sponsor ZK enrollment error:", err)
-      Alert.alert("Enrollment Error", err instanceof Error ? err.message : "Unknown error")
-    }
-  }, [enrollSponsorZk])
+  const { setSheetVisible, setTabBarHidden, setWithdrawFlowStartForLinkedWalletHandler } =
+    useBottomSheet()
 
   // Contacts state for native UI
   const [contactsJson, setContactsJson] = useState("[]")
@@ -184,6 +92,21 @@ function HomeWithAccount() {
       await addressBook.initialize()
 
       const testContacts = [
+        {
+          name: "Maria Teixeira",
+          tag: "maria",
+          address: "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
+        },
+        {
+          name: "Theo",
+          tag: "theo",
+          address: "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12",
+        },
+        {
+          name: "Simply Jack",
+          tag: "simply-jack",
+          address: "0x2393af26aa7ac639592ba4464e41ee8d28e2f138d186380922a740206fb38b4d",
+        },
         {
           name: "Maria Teixeira",
           tag: "maria",
@@ -791,22 +714,6 @@ function HomeWithAccount() {
         onSendFundsTap={handleSendFundsTap}
       />
 
-      {!IS_SIMULATOR && (
-        <TouchableOpacity
-          style={styles.enrollButton}
-          onPress={handleEnrollSponsorZk}
-          disabled={isEnrolling}
-        >
-          <Text style={styles.enrollButtonText}>
-            {isEnrolling
-              ? "Enrolling..."
-              : sponsorZkError
-              ? "Retry Sponsor ZK"
-              : "Enroll Sponsor ZK"}
-          </Text>
-        </TouchableOpacity>
-      )}
-
       <NativeProfileView
         style={StyleSheet.absoluteFill}
         pointerEvents={profileVisible ? "auto" : "none"}
@@ -946,285 +853,17 @@ function HomeWithAccount() {
 
 // ─── Root ────────────────────────────────────────────────────────────────────
 
-// ─── Onboarding ─────────────────────────────────────────────────────────────
-
-const STEPS = ["splash", "page1", "page2", "page3", "login", "createAccount", "claimTag"] as const
-
-function OnboardingFlow({ onComplete }: { onComplete: () => void }) {
-  const { createAccount, obsidionAccount, getSecretKey } = useAccountContext()
-  const { rollupAddress } = useAztecContext()
-  const { setTabBarHidden } = useBottomSheet()
-  const [stepIndex, setStepIndex] = useState(0)
-  const [isCreating, setIsCreating] = useState(false)
-  const [creationStatus, setCreationStatus] = useState("")
-  const [creationError, setCreationError] = useState("")
-  const [tagInput, setTagInput] = useState("")
-  const [tagError, setTagError] = useState("")
-  const [isRegistering, setIsRegistering] = useState(false)
-
-  const currentStep = STEPS[stepIndex]
-
-  useEffect(() => {
-    setTabBarHidden(true)
-    return () => setTabBarHidden(false)
-  }, [setTabBarHidden])
-
-  const handleNext = useCallback(() => {
-    if (stepIndex < STEPS.length - 1) {
-      setStepIndex((i) => i + 1)
-    }
-  }, [stepIndex])
-
-  const handleSkip = useCallback(() => {
-    const createIdx = STEPS.indexOf("createAccount")
-    setStepIndex(createIdx)
-  }, [])
-
-  const handleCreateAccount = useCallback(async () => {
-    if (isCreating) return
-    setIsCreating(true)
-    setCreationError("")
-    setCreationStatus("Creating account...")
-    try {
-      const account = await createAccount(
-        false,
-        AUTH_TYPE.WEB_AUTHN,
-        setCreationStatus,
-        "Mobile Account",
-      )
-      if (account) {
-        // App Attest: generate key and attest during account creation
-        try {
-          const taggingPubKey = account
-            .getCompleteAddress()
-            .publicKeys.masterTaggingPublicKey.toString()
-          const tagAttestService = new TagAttestService()
-          await tagAttestService.attestForAccount(
-            account.getAddress().toString(),
-            taggingPubKey,
-            ENS_GATEWAY_URL,
-          )
-        } catch (err) {
-          console.warn("[TagAttest] attestation failed:", err)
-          // Non-fatal — app works without attestation
-        }
-
-        const claimIdx = STEPS.indexOf("claimTag")
-        setStepIndex(claimIdx)
-      }
-    } catch (err) {
-      setCreationError(err instanceof Error ? err.message : "Account creation failed")
-    } finally {
-      setIsCreating(false)
-    }
-  }, [isCreating, createAccount])
-
-  const handleMaybeLater = useCallback(async () => {
-    setIsRegistering(true)
-    setCreationStatus("Assigning your tag...")
-    try {
-      const secretKey = await getSecretKey()
-      const l2Address = obsidionAccount?.getAddress().toString() ?? ""
-      if (secretKey && l2Address) {
-        const tagService = new TagService(ENS_GATEWAY_URL)
-        const maxRetries = 5
-        for (let i = 0; i < maxRetries; i++) {
-          const words = generate({ exactly: 2, minLength: 3, maxLength: 6 }) as string[]
-          const randomTag = words.join("-")
-          const lookup = await tagService.lookupTag(randomTag)
-          if (lookup.exists) continue
-          const { signature, taggingPubKey } = await signTagRegistration(
-            secretKey,
-            randomTag,
-            l2Address,
-          )
-
-          const tagAttestService = new TagAttestService()
-          const msgHash = computeRegisterMessage(randomTag, l2Address, taggingPubKey)
-          const { attestAssertion, attestKeyId } = await tagAttestService
-            .generateTagAssertion(Buffer.from(msgHash))
-            .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
-
-          // Derive stealth keys + refund base key + signature for L1 deposits
-          const stealth = deriveStealthKeys(secretKey.toBigInt())
-          const refundBase = deriveRefundBaseKeys(secretKey.toBigInt())
-          const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
-          const xpriv = viewingKeyNode.privateExtendedKey
-          const msgHashStealth = computeRegistrationMessageHash(
-            randomTag,
-            stealth.spendingPublicKey,
-            l2Address,
-            xpriv,
-            refundBase.refundBasePublicKey,
-          )
-          const stealthSig = signWithSecp256k1(
-            stealth.spendingPrivateKey,
-            msgHashStealth,
-            stealth.spendingPublicKey,
-          )
-          const stealthKeys = {
-            spendingPublicKey: stealth.spendingPublicKey,
-            viewingKeyNodeXpriv: xpriv,
-            refundBasePublicKey: refundBase.refundBasePublicKey,
-            stealthSignature: stealthSig,
-          }
-          assert(stealthKeys, "Stealth keys not derived")
-          if (!IS_SIMULATOR) {
-            assert(attestAssertion, "Tagging public key not derived")
-          }
-
-          await tagService.registerTag(
-            randomTag,
-            l2Address,
-            taggingPubKey,
-            rollupAddress ?? "",
-            signature,
-            attestAssertion,
-            attestKeyId,
-            stealthKeys,
-          )
-
-          break
-        }
-      }
-    } catch (err) {
-      console.warn("[handleMaybeLater] auto-tag failed:", err instanceof Error ? err.message : err)
-    } finally {
-      setIsRegistering(false)
-      setCreationStatus("")
-    }
-    onComplete()
-  }, [onComplete, getSecretKey, obsidionAccount])
-
-  const handleTagInputChanged = useCallback((event: { nativeEvent: { text: string } }) => {
-    setTagInput(event.nativeEvent.text)
-    setTagError("")
-  }, [])
-
-  const handleClaimTag = useCallback(
-    async (event: { nativeEvent: { tag: string } }) => {
-      const tag = event.nativeEvent.tag
-      setIsRegistering(true)
-      setTagError("")
-      try {
-        const tagService = new TagService(ENS_GATEWAY_URL)
-        const lookup = await tagService.lookupTag(tag)
-        if (lookup.exists) {
-          setTagError("Tag already taken, try another")
-          return
-        }
-
-        const secretKey = await getSecretKey()
-        if (!secretKey) throw new Error("Secret key not available")
-
-        const l2Address = obsidionAccount?.getAddress().toString() ?? ""
-
-        const { signature, taggingPubKey } = await signTagRegistration(secretKey, tag, l2Address)
-
-        const tagAttestService = new TagAttestService()
-        const msgHash = computeRegisterMessage(tag, l2Address, taggingPubKey)
-        const { attestAssertion, attestKeyId } = await tagAttestService
-          .generateTagAssertion(Buffer.from(msgHash))
-          .catch(() => ({} as { attestAssertion?: string; attestKeyId?: string }))
-
-        // Derive stealth keys + refund base key + signature for L1 deposits
-        const stealth = deriveStealthKeys(secretKey.toBigInt())
-        const refundBase = deriveRefundBaseKeys(secretKey.toBigInt())
-        const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
-        const xpriv = viewingKeyNode.privateExtendedKey
-        const msgHashStealth = computeRegistrationMessageHash(
-          tag,
-          stealth.spendingPublicKey,
-          l2Address,
-          xpriv,
-          refundBase.refundBasePublicKey,
-        )
-        const stealthSig = signWithSecp256k1(
-          stealth.spendingPrivateKey,
-          msgHashStealth,
-          stealth.spendingPublicKey,
-        )
-        const stealthKeys = {
-          spendingPublicKey: stealth.spendingPublicKey,
-          viewingKeyNodeXpriv: xpriv,
-          refundBasePublicKey: refundBase.refundBasePublicKey,
-          stealthSignature: stealthSig,
-        }
-        assert(stealthKeys, "Stealth keys not derived")
-
-        await tagService.registerTag(
-          tag,
-          l2Address,
-          taggingPubKey,
-          rollupAddress ?? "",
-          signature,
-          attestAssertion,
-          attestKeyId,
-          stealthKeys,
-        )
-
-        // Success — dismiss onboarding
-        onComplete()
-      } catch (err) {
-        setTagError(err instanceof Error ? err.message : "Registration failed")
-      } finally {
-        setIsRegistering(false)
-      }
-    },
-    [obsidionAccount, onComplete, getSecretKey],
-  )
-
-  return (
-    <View style={{ flex: 1 }}>
-      <NativeOnboardingView
-        style={StyleSheet.absoluteFill}
-        step={currentStep}
-        isCreating={isCreating}
-        creationStatus={creationStatus}
-        creationError={creationError}
-        tagInput={tagInput}
-        tagError={tagError}
-        isRegistering={isRegistering}
-        onNext={handleNext}
-        onSkip={handleSkip}
-        onCreateAccount={handleCreateAccount}
-        onClaimTag={handleClaimTag}
-        onTagInputChanged={handleTagInputChanged}
-        onMaybeLater={handleMaybeLater}
-      />
-      <TouchableOpacity
-        style={{ position: "absolute", top: 60, right: 20, padding: 8, zIndex: 999 }}
-        onPress={resetApp}
-      >
-        <Text style={{ color: "rgba(255,255,255,0.4)", fontSize: 12 }}>Reset</Text>
-      </TouchableOpacity>
-    </View>
-  )
-}
-
-// ─── Root ────────────────────────────────────────────────────────────────────
-
 export default function HomeTab() {
   const { accountExists, obsidionAccount } = useAccountContext()
-  const [onboardingDone, setOnboardingDone] = useState(false)
-  const inOnboarding = useRef(false)
+  const router = useRouter()
 
-  // Still loading account state
-  if (accountExists === undefined) {
-    return null
-  }
+  useEffect(() => {
+    if (accountExists === false) {
+      router.replace("/onboarding")
+    }
+  }, [accountExists, router])
 
-  // Latch: once we see no account, stay in onboarding until onComplete
-  if (accountExists === false && !onboardingDone) {
-    inOnboarding.current = true
-  }
-
-  if (inOnboarding.current && !onboardingDone) {
-    return <OnboardingFlow onComplete={() => setOnboardingDone(true)} />
-  }
-
-  // Account exists but account object still loading
-  if (!obsidionAccount) {
+  if (accountExists !== true || !obsidionAccount) {
     return null
   }
 
@@ -1235,19 +874,5 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#070908",
-  },
-  enrollButton: {
-    position: "absolute",
-    bottom: 90,
-    alignSelf: "center",
-    backgroundColor: "#5b5fc7",
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 12,
-  },
-  enrollButtonText: {
-    color: "#fff",
-    fontSize: 14,
-    fontWeight: "600",
   },
 })

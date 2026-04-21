@@ -51,7 +51,6 @@ import {
 
 import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
 import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
-import { EnrollmentProgressToast } from "../src/components/ui/EnrollmentProgressToast"
 import { AppKitProvider, AppKitModal, appKit } from "../src/wallet/appkit"
 import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
 import { setL1Addresses } from "../src/wallet/config"
@@ -201,7 +200,6 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           ) : (
             <WalletConnectProvider>{children}</WalletConnectProvider>
           )}
-          <EnrollmentProgressToast />
         </FeeServiceProvider>
       </EnrollmentProvider>
     </ObsidionAppProvider>
@@ -229,6 +227,7 @@ export default function RootLayout() {
         <PXEInitializer>
           <Stack screenOptions={{ headerShown: false }}>
             <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="onboarding" />
           </Stack>
           <StatusBar style="light" />
         </PXEInitializer>

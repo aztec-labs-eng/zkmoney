@@ -1,10 +1,18 @@
 import { defineConfig } from "vitest/config"
+import path from "path"
 
 export default defineConfig({
   test: {
-    environment: "node",
     globals: true,
-    include: ["src/**/*.test.ts", "test/**/*.test.ts"],
-    exclude: ["**/node_modules/**", "**/dist/**"],
+    environment: "node",
+    environmentMatchGlobs: [["tests/contexts/**", "jsdom"]],
+    setupFiles: ["./tests/setup.ts"],
+    include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
+  },
+  resolve: {
+    alias: {
+      "@": path.resolve(__dirname, "./src"),
+      "src": path.resolve(__dirname, "./src"),
+    },
   },
 })

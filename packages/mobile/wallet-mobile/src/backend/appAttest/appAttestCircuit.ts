@@ -49,3 +49,20 @@ export function getAppAttestVkey(): Fr[] {
 export function getAppAttestVkBase64(): string {
   return APP_ATTEST_VK_BASE64
 }
+
+/**
+ * Poseidon2 hash of the 115 vkey fields above.
+ *
+ * This constant pins the cert-chain cache to a specific circuit version. The
+ * sponsor-ZK service validates every cached proof's `vkeyHash` against this
+ * value on every read; a mismatch triggers silent clear + re-enrollment.
+ *
+ * HOW TO UPDATE after regenerating the vkey:
+ *   1. Rebuild the circuit and refresh APP_ATTEST_VK_BASE64 above.
+ *   2. Run the app; the first enrollment attempt will throw with both the
+ *      computed hash and this constant. Copy the computed value here.
+ *   3. Shipping an outdated constant causes every enrolled device to
+ *      silently re-enroll once on upgrade, which is the intended behaviour.
+ */
+export const EXPECTED_APP_ATTEST_VKEY_HASH =
+  "0x13c9a123de2e66c94257bf8d442efe390db1f6beee6106d1b3dcb8b05d6a9062"
