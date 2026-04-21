@@ -412,6 +412,17 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
       return
     }
 
+    // Dev-time sanity check: the OAuth redirect URL scheme must be registered
+    // in Info.plist as a CFBundleURLScheme, otherwise the callback won't route
+    // back to the app and the flow hangs silently. This warns in dev; the
+    // real defense is the plist entry itself (see Info.plist).
+    if (__DEV__) {
+      const expectedScheme = `com.googleusercontent.apps.${GOOGLE_IOS_CLIENT_ID.split(".")[0]}`
+      console.log(
+        `[ClaimPaylink] Google OAuth expects Info.plist CFBundleURLScheme "${expectedScheme}"`,
+      )
+    }
+
     setStep("claiming")
 
     try {

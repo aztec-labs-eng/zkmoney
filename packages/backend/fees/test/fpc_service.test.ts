@@ -17,6 +17,7 @@ import {
   DEFAULT_CONTRACTS,
   getFPCContractName,
   ContractService,
+  Network,
 } from "@obsidion/sdk"
 import { Contract, SendInteractionOptions } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -82,13 +83,19 @@ describe("FPCDeployer Integration Test", () => {
     )
 
     const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
 
     ContractService.resetInstance()
-    contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, "sandbox", {
-      useHardcodedArtifact: isLocalArtifact,
-      useLocalArtifactForToken: isLocalArtifact,
-    })
+    contractService = ContractService.getInstance(
+      storage,
+      wallet.node,
+      wallet.pxe,
+      Network.SANDBOX,
+      {
+        useHardcodedArtifact: isLocalArtifact,
+        useLocalArtifactForToken: isLocalArtifact,
+      },
+    )
 
     // Create FPCDeployer (non-singleton)
     fpcDeployer = new FPCDeployer(
@@ -300,7 +307,9 @@ describe("FPCDeployer Integration Test", () => {
 
   describe("Aztec's Pre-deployed Sponsored FPC", () => {
     it("should register and return payment method for Aztec's Sponsored FPC", async () => {
-      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+        process.env.SPONSORED_FPC_ADDRESS,
+      )
 
       expect(paymentMethod).toBeDefined()
       const feePayer = await paymentMethod.getFeePayer()
@@ -310,7 +319,9 @@ describe("FPCDeployer Integration Test", () => {
     })
 
     it("should use Aztec's FPC to deploy something", async () => {
-      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(process.env.SPONSORED_FPC_ADDRESS)
+      const paymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+        process.env.SPONSORED_FPC_ADDRESS,
+      )
 
       // Use it to deploy something
       const token = await deployTestToken(

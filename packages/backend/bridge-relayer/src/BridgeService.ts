@@ -88,11 +88,12 @@ export class BridgeService extends ServiceContractBase {
     })
 
     // CREATE2 stealth sweep flow
-    if (config.factoryAddress) {
+    const factoryAddress = config.l1Config.factoryAddress
+    if (factoryAddress) {
       const sweepConfig: SweepManagerConfig = {
         l1RpcUrl: config.l1Config.l1RpcUrl,
         chainId: config.l1Config.chainId,
-        factoryAddress: config.factoryAddress,
+        factoryAddress,
         portalAddress: config.l1Config.portalAddress,
         tokenAddress: config.l1Config.tokenAddress,
         l2BridgeAddress: config.l1Config.l2BridgeAddress,
@@ -174,6 +175,7 @@ export class BridgeService extends ServiceContractBase {
       l1ChainId: this.serviceConfig.l1ChainId,
       timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
       network: this.serviceConfig.network,
+      feePaymentMethod: this.serviceConfig.feePaymentMethod,
     })
   }
 
@@ -194,6 +196,7 @@ export class BridgeService extends ServiceContractBase {
         l1Chain: this.serviceConfig.l1Chain,
         timeoutSeconds: this.serviceConfig.l2TimeoutSeconds ?? 300,
         network: this.serviceConfig.network,
+        feePaymentMethod: this.serviceConfig.feePaymentMethod,
       },
     )
   }

@@ -3,6 +3,7 @@ import {
   ContractName,
   IContractServiceStorage,
   NetworkType,
+  Network,
   CONTRACT_SERVICE_VERSION,
   NetworkMap,
 } from "@obsidion/sdk"
@@ -22,7 +23,7 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
   private useMemoryFallback = false
   private initialized = false
 
-  constructor(private network: NetworkType = "testnet") {
+  constructor(private network: NetworkType = Network.TESTNET) {
     // Initialize asynchronously - fire and forget
     this.initialize().catch((error) => {
       console.warn("Error initializing MobileContractServiceStorage:", error)
@@ -247,7 +248,7 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
   async clearAll(): Promise<void> {
     await this.ensureInitialized()
 
-    this.network = "testnet"
+    this.network = Network.TESTNET
     this.artifactCache = new Map()
 
     if (this.useMemoryFallback) {

@@ -10,6 +10,7 @@ import {
   TESTNET_TIMEOUT,
   CONTRACT_SERVICE_VERSION,
   ContractService,
+  Network,
 } from "@obsidion/sdk"
 import { FPCDeployer, RegisteredFPC } from "./FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "./FeeJuiceBridgeHandler.js"
@@ -91,12 +92,12 @@ export class FPCManager {
 
     // 2. Initialize ContractService
     const isLocalArtifact = process.env.USE_LOCAL_ARTIFACT === "true"
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
     const contractService = ContractService.getInstance(
       storage,
       wallet.node,
       wallet.pxe,
-      "sandbox",
+      Network.SANDBOX,
       {
         useHardcodedArtifact: isLocalArtifact,
         useLocalArtifactForToken: isLocalArtifact,
@@ -159,7 +160,7 @@ export class FPCManager {
    * Deploy our own Sponsored FPC with full funding flow
    */
   async deploySponsoredFPCWithFunding(options: {
-    network: "sandbox" | "testnet" | "mainnet"
+    network: Network
     existingSponsoredPaymentMethod?: FeePaymentMethod
     feeJuiceAmount?: bigint
     minBalanceThreshold?: bigint
@@ -173,7 +174,7 @@ export class FPCManager {
       bridgeTimeoutSeconds = 120,
     } = options
 
-    const isSandbox = network === "sandbox"
+    const isSandbox = network === Network.SANDBOX
     const adminAddress = this.adminAccount.getAddress()
 
     logger.info("📦 Deploying our own Sponsored FPC with funding...")
@@ -334,7 +335,7 @@ export class FPCManager {
     operatorPubkeyY: Fr,
     certChainVkeyHash: Fr,
     options: {
-      network: "sandbox" | "testnet" | "mainnet"
+      network: Network
       existingSponsoredPaymentMethod?: FeePaymentMethod
       feeJuiceAmount?: bigint
       minBalanceThreshold?: bigint
@@ -349,7 +350,7 @@ export class FPCManager {
       bridgeTimeoutSeconds = 120,
     } = options
 
-    const isSandbox = network === "sandbox"
+    const isSandbox = network === Network.SANDBOX
     const adminAddress = this.adminAccount.getAddress()
 
     logger.info("Deploying ObsidionFPC with funding...")

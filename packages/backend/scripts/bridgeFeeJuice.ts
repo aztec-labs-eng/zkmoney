@@ -30,7 +30,7 @@ import { parseArgs } from "node:util"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TESTNET_NODE_URL, AZTEC_NODE_URL, L1_RPC_URL, L1_CHAIN_ID } from "@obsidion/sdk"
+import { TESTNET_NODE_URL, AZTEC_NODE_URL, L1_RPC_URL, L1_CHAIN_ID, Network } from "@obsidion/sdk"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -41,7 +41,7 @@ const { values } = parseArgs({
   options: {
     recipient: { type: "string" },
     amount: { type: "string", default: "1000" },
-    network: { type: "string", short: "n", default: "testnet" },
+    network: { type: "string", short: "n", default: Network.TESTNET },
     adminSecretKey: { type: "string" },
     l1PrivateKey: { type: "string" },
     l1Mnemonic: { type: "string" },
@@ -105,22 +105,24 @@ async function main() {
   }
 
   const rawL1PrivateKey = values.l1PrivateKey || process.env.L1_PRIVATE_KEY
-  const l1PrivateKey = rawL1PrivateKey && !rawL1PrivateKey.startsWith("0x") ? `0x${rawL1PrivateKey}` : rawL1PrivateKey
+  const l1PrivateKey =
+    rawL1PrivateKey && !rawL1PrivateKey.startsWith("0x") ? `0x${rawL1PrivateKey}` : rawL1PrivateKey
   const l1Mnemonic = values.l1Mnemonic || process.env.L1_MNEMONIC
   if (!l1PrivateKey && !l1Mnemonic) {
     console.error("❌ --l1PrivateKey / L1_PRIVATE_KEY or --l1Mnemonic / L1_MNEMONIC is required")
     process.exit(1)
   }
 
-  const network = values.network as "sandbox" | "testnet"
-  const isSandbox = network === "sandbox"
+  const network = values.network as Network.SANDBOX | Network.TESTNET
+  const isSandbox = network === Network.SANDBOX
   const recipient = AztecAddress.fromString(values.recipient)
   const amount = BigInt(values.amount!) * 10n ** 18n
   const timeout = parseInt(values.timeout!)
   const sponsoredFpcAddress = values.sponsoredFpcAddress
 
   const nodeUrl = isSandbox ? AZTEC_NODE_URL : TESTNET_NODE_URL
-  const l1RpcUrl = values.l1RpcUrl || process.env.L1_RPC_URL || (isSandbox ? L1_RPC_URL.LOCAL : L1_RPC_URL.SEPOLIA)
+  const l1RpcUrl =
+    values.l1RpcUrl || process.env.L1_RPC_URL || (isSandbox ? L1_RPC_URL.LOCAL : L1_RPC_URL.SEPOLIA)
   const l1ChainId = isSandbox ? L1_CHAIN_ID.LOCAL : L1_CHAIN_ID.SEPOLIA
 
   console.log("\n🌉 Fee Juice Bridge Script")
@@ -206,12 +208,14 @@ async function main() {
     )
     console.log(`   ✅ Bridge complete`)
     console.log(`   ⚠️  SAVE THIS — needed to retry claim if it fails:`)
-    console.log(`   bridgeResult=${JSON.stringify({
-      claimAmount: bridgeResult.claimAmount.toString(),
-      claimSecret: bridgeResult.claimSecret.toString(),
-      messageHash: bridgeResult.messageHash,
-      messageLeafIndex: bridgeResult.messageLeafIndex.toString(),
-    })}`)
+    console.log(
+      `   bridgeResult=${JSON.stringify({
+        claimAmount: bridgeResult.claimAmount.toString(),
+        claimSecret: bridgeResult.claimSecret.toString(),
+        messageHash: bridgeResult.messageHash,
+        messageLeafIndex: bridgeResult.messageLeafIndex.toString(),
+      })}`,
+    )
   }
 
   // 7. Register Aztec's Sponsored FPC for paying claim tx fee (bootstrap pattern)

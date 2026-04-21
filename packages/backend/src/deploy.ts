@@ -10,7 +10,7 @@
  *
  * Usage:
  *   import { deployContracts } from "./deploy.js"
- *   await deployContracts({ network: "sandbox", version: "0.6.0" })
+ *   await deployContracts({ network: Network.SANDBOX, version: "0.6.0" })
  */
 
 import { readFileSync, writeFileSync, existsSync } from "fs"
@@ -45,6 +45,7 @@ import {
   ContractName,
   ObsidionFeeJuicePaymentMethod,
   getAppAttestCertChainVkeyHash,
+  Network,
 } from "@obsidion/sdk"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
@@ -287,7 +288,7 @@ async function setupFeePaymentMethod(
     )
     return paymentMethod
   } catch (error) {
-    if (options.network === "sandbox") {
+    if (options.network === Network.SANDBOX) {
       // Sandbox: SponsoredFPC might not be registered with PXE yet — register it manually
       console.log("Registering sandbox SponsoredFPC...")
       const { getSponsoredFPCInstance, getSponsoredFeePaymentMethod } = await import(
@@ -559,12 +560,12 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
  *
  * @example
  * // Full sandbox deployment
- * await deployContracts({ network: "sandbox", version: "0.6.0" })
+ * await deployContracts({ network: Network.SANDBOX, version: "0.6.0" })
  *
  * @example
  * // Partial testnet deployment (email registry only)
  * await deployContracts({
- *   network: "testnet",
+ *   network: Network.TESTNET,
  *   version: "0.6.0",
  *   includes: ["emailRegistry"],
  *   adminSecretKey: Fr.fromString("0x..."),
@@ -585,19 +586,21 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const l1RpcUrl = options.l1RpcUrl ?? networkDefaults.l1RpcUrl
   const l1ChainId = options.l1ChainId ?? networkDefaults.l1ChainId
   const registryPath = options.registryPath ?? DEFAULT_REGISTRY_PATH
-  const timeout = options.timeout ?? (network === "sandbox" ? undefined : TESTNET_TIMEOUT)
+  const timeout = options.timeout ?? (network === Network.SANDBOX ? undefined : TESTNET_TIMEOUT)
 
   // Network-specific env vars for email configuration
   const googleClientId =
     options.googleClientId ??
-    (network === "sandbox"
+    (network === Network.SANDBOX
       ? process.env.GOOGLE_CLIENT_ID_SANDBOX
       : process.env.GOOGLE_CLIENT_ID_TESTNET) ??
     process.env.GOOGLE_CLIENT_ID
 
   const backendUrl =
     options.backendUrl ??
-    (network === "sandbox" ? process.env.BACKEND_URL_SANDBOX : process.env.BACKEND_URL_TESTNET) ??
+    (network === Network.SANDBOX
+      ? process.env.BACKEND_URL_SANDBOX
+      : process.env.BACKEND_URL_TESTNET) ??
     process.env.BACKEND_URL ??
     "https://registry.obsidion.xyz/email"
 
@@ -620,7 +623,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // Create Aztec node and wallet
   const node = createAztecNodeClient(nodeUrl)
   // proverEnabled: true only for testnet/mainnet (sandbox uses simulated proofs)
-  const proverEnabled = network !== "sandbox"
+  const proverEnabled = network !== Network.SANDBOX
   const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
   console.log(`   Connected to Aztec node (prover: ${proverEnabled ? "enabled" : "disabled"})`)
 
@@ -745,7 +748,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       try {
         // Validate L1 config for non-sandbox (need either l1Clients, l1Mnemonic, or L1_PRIVATE_KEY)
         const l1PrivateKey = process.env.L1_PRIVATE_KEY
-        if (network !== "sandbox" && !options.l1Clients && !options.l1Mnemonic && !l1PrivateKey) {
+        if (
+          network !== Network.SANDBOX &&
+          !options.l1Clients &&
+          !options.l1Mnemonic &&
+          !l1PrivateKey
+        ) {
           throw new Error(
             "L1 configuration (l1Clients, l1Mnemonic, or L1_PRIVATE_KEY env) required for testnet/mainnet",
           )
@@ -755,7 +763,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         if (!l1Client) {
           // For sandbox, always use test mnemonic (pre-funded Anvil accounts)
           // For testnet/mainnet, prefer L1_PRIVATE_KEY
-          const useL1PrivateKey = network !== "sandbox" && l1PrivateKey
+          const useL1PrivateKey = network !== Network.SANDBOX && l1PrivateKey
 
           if (useL1PrivateKey) {
             // Use L1_PRIVATE_KEY env var (testnet/mainnet only)
@@ -788,7 +796,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         const ourFPC = await fpcManager.deploySponsoredFPCWithFunding({
           network,
           existingSponsoredPaymentMethod: feePaymentMethod,
-          bridgeTimeoutSeconds: network === "sandbox" ? 120 : 600,
+          bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
         })
 
         // Set our FPC on wallet - subsequent operations will use wallet's default
@@ -916,12 +924,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           // Ensure L1 infrastructure is available (create if Step D was skipped)
           if (!l1Client) {
             const l1PrivateKey = process.env.L1_PRIVATE_KEY
-            if (network !== "sandbox" && !options.l1Mnemonic && !l1PrivateKey) {
+            if (network !== Network.SANDBOX && !options.l1Mnemonic && !l1PrivateKey) {
               throw new Error(
                 "L1 configuration (l1Mnemonic or L1_PRIVATE_KEY env) required for ObsidionFPC funding",
               )
             }
-            const useL1PrivateKey = network !== "sandbox" && l1PrivateKey
+            const useL1PrivateKey = network !== Network.SANDBOX && l1PrivateKey
             if (useL1PrivateKey) {
               const key = l1PrivateKey!.startsWith("0x") ? l1PrivateKey! : `0x${l1PrivateKey!}`
               l1Client = FeeJuiceBridgeHandler.createL1ClientFromPrivateKey(
@@ -969,7 +977,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
             {
               network,
               existingSponsoredPaymentMethod: obsidionFpcFeeMethod,
-              bridgeTimeoutSeconds: network === "sandbox" ? 120 : 600,
+              bridgeTimeoutSeconds: network === Network.SANDBOX ? 120 : 600,
             },
           )
 
@@ -1283,7 +1291,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const { foundry, sepolia } = await import("viem/chains")
       const { deployBridgeContracts, mintTestTokens } = await import("@obsidion/l1-bridge")
 
-      const isSandbox = network === "sandbox"
+      const isSandbox = network === Network.SANDBOX
       const l1Chain = isSandbox ? foundry : sepolia
       const l1PrivateKey = (
         isSandbox
@@ -1532,7 +1540,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       const { foundry, sepolia } = await import("viem/chains")
       const { initializePortal } = await import("@obsidion/l1-bridge")
 
-      const isSandbox = network === "sandbox"
+      const isSandbox = network === Network.SANDBOX
       const l1Chain = isSandbox ? foundry : sepolia
       const _l1Key = (
         isSandbox

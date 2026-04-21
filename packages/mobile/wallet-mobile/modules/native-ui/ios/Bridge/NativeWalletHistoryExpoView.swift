@@ -7,6 +7,9 @@ class WalletHistoryViewModel: ObservableObject {
     @Published var walletAddress: String = ""
     @Published var walletImageUrl: String?
     @Published var transactions: [WalletHistoryTx] = []
+    /// Gates the bottom Withdraw button. Disabled when there is no L2 balance
+    /// in the selected token for this wallet.
+    @Published var withdrawEnabled: Bool = true
 }
 
 public final class NativeWalletHistoryExpoView: ExpoView {
@@ -15,6 +18,9 @@ public final class NativeWalletHistoryExpoView: ExpoView {
 
     let onDepositAgainTap = EventDispatcher()
     let onWithdrawTap = EventDispatcher()
+    let onWithdrawToNewAddressTap = EventDispatcher()
+    let onRetryFinalizationTap = EventDispatcher()
+    let onOpenExplorer = EventDispatcher()
     let onBack = EventDispatcher()
 
     public override func didMoveToWindow() {
@@ -24,6 +30,13 @@ public final class NativeWalletHistoryExpoView: ExpoView {
                 viewModel: viewModel,
                 onDepositAgainTap: { [weak self] in self?.onDepositAgainTap() },
                 onWithdrawTap: { [weak self] in self?.onWithdrawTap() },
+                onWithdrawToNewAddressTap: { [weak self] in self?.onWithdrawToNewAddressTap() },
+                onRetryFinalizationTap: { [weak self] handle in
+                    self?.onRetryFinalizationTap(["handle": handle])
+                },
+                onOpenExplorer: { [weak self] hash in
+                    self?.onOpenExplorer(["hash": hash])
+                },
                 onBack: { [weak self] in self?.onBack() }
             )
             let hc = UIHostingController(rootView: contentView)
@@ -65,6 +78,8 @@ func walletHistoryTxFromDict(_ dict: [String: Any]) -> WalletHistoryTx? {
     let errorMessage = dict["errorMessage"] as? String
     let bridgePhase = (dict["bridgePhase"] as? String) ?? ""
     let progress = bridgeProgressFromDict(dict["progress"] as? [String: Any])
+    let l1TxHash = dict["l1TxHash"] as? String
+    let retryHandle = dict["retryHandle"] as? String
 
     return WalletHistoryTx(
         id: id,
@@ -75,7 +90,9 @@ func walletHistoryTxFromDict(_ dict: [String: Any]) -> WalletHistoryTx? {
         status: status,
         errorMessage: errorMessage,
         bridgePhase: bridgePhase,
-        progress: progress
+        progress: progress,
+        l1TxHash: l1TxHash,
+        retryHandle: retryHandle
     )
 }
 

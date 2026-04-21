@@ -7,7 +7,7 @@ import { db, pool } from "./src/db/index.js"
 import { transferEvents } from "./src/db/schema.js"
 import { createRegisterRouter } from "./src/routes/register.js"
 import { createTransfersRouter } from "./src/routes/transfers.js"
-import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
+import { AppAttestVerifier, Network } from "./src/services/AppAttestVerifier.js"
 import { DeviceKeyStore } from "./src/stores/DeviceKeyStore.js"
 
 dotenv.config()
@@ -25,7 +25,7 @@ export function createApp(config: AppConfig = {}): {
   appAttestVerifier: AppAttestVerifier
 } {
   const appAttestEnabled = config.appAttestEnabled ?? process.env.APP_ATTEST_ENABLED !== "false"
-  const network = config.network ?? process.env.NETWORK ?? "sandbox"
+  const network = config.network ?? process.env.NETWORK ?? Network.SANDBOX
 
   const app: Express = express()
 
@@ -91,7 +91,9 @@ if (isMainModule) {
 
   app.listen(PORT, () => {
     console.log(
-      `Sender Discovery Service running on port ${PORT} (network: ${NETWORK}, App Attest: ${process.env.APP_ATTEST_ENABLED !== "false" ? "enabled" : "disabled"})`,
+      `Sender Discovery Service running on port ${PORT} (network: ${NETWORK}, App Attest: ${
+        process.env.APP_ATTEST_ENABLED !== "false" ? "enabled" : "disabled"
+      })`,
     )
   })
 }

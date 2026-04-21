@@ -21,17 +21,35 @@ struct TransactionBubble: View {
     let status: String              // mirrors WalletConnectContext txStatus
     let errorMessage: String?
     let walletImageUrl: String?
-    var bridgePhase: String = ""    // "" | "detecting" | "sweeping" | "claiming" | "done" | "failed"
+    /// Flow-phase indicator. Non-empty to drive phase-specific copy + icon.
+    /// Deposit phases: "detecting" | "sweeping" | "claiming" | "stalled" | "done" | "failed"
+    /// Withdrawal phases: "submitting" | "l2_mined" | "awaiting_proven" | "finalizing_l1" | "done" | "failed"
+    /// Withdrawal only: "awaiting_proven_stalled" (subline flips to "Taking longer than usual").
+    var bridgePhase: String = ""
     /// Optional bridge progress payload. When non-nil and isExpandable=true,
     /// the bubble renders a tappable dot row + collapsible per-step timeline.
+    /// Used for deposits only today.
     var progress: BridgeProgress? = nil
     /// When true the bubble starts in the expanded state on first render —
     /// used by WalletHistoryContentView for the most recent in-flight deposit
     /// so the user immediately sees the timeline without tapping.
     var initiallyExpanded: Bool = false
+    /// L1 tx hash surfaced on the `done` phase for withdrawals. When present,
+    /// a tappable "View on Etherscan" link appears below the amount row.
+    var l1TxHash: String? = nil
+    /// Invoked when the user taps the "View on Etherscan" link. The TS layer
+    /// resolves the correct explorer URL from the chain ID.
+    var onOpenExplorer: ((String) -> Void)? = nil
+    /// Invoked when the user taps "Retry finalization" on a failed withdrawal.
+    /// The closure receives the tx hash that identifies the record.
+    var onRetryTap: ((String) -> Void)? = nil
+    /// Transaction identifier used by retry callbacks. For withdrawals this is
+    /// typically the `l2TxHash` (authoritative key in WithdrawalStore).
+    var retryHandle: String? = nil
 
     @State private var didInitializeExpansion: Bool = false
     @State private var isExpanded: Bool = false
+    @State private var retryInFlight: Bool = false
 
     var body: some View {
         HStack(alignment: .bottom, spacing: 4) {
@@ -61,6 +79,13 @@ struct TransactionBubble: View {
         VStack(alignment: direction == .deposit ? .leading : .trailing, spacing: 8) {
             typeChip
             amountSection
+            if direction == .withdrawal {
+                if bridgePhase == "done", let hash = l1TxHash, !hash.isEmpty {
+                    explorerLinkRow(hash)
+                } else if bridgePhase == "failed" {
+                    retryRow
+                }
+            }
             if let progress = progress, progress.isExpandable {
                 progressSection(progress)
             }
@@ -69,6 +94,71 @@ struct TransactionBubble: View {
         .frame(minWidth: 150, idealWidth: 200, maxWidth: 240, alignment: direction == .deposit ? .leading : .trailing)
         .background(bubbleBackground)
         .clipShape(BubbleShape(direction: direction))
+    }
+
+    // MARK: - Withdrawal-specific rows
+
+    @ViewBuilder
+    private func explorerLinkRow(_ hash: String) -> some View {
+        Button(action: { onOpenExplorer?(hash) }) {
+            HStack(spacing: 4) {
+                Text("View on Etherscan")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(Color.white.opacity(0.85))
+                Image(systemName: "arrow.up.right.square")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundColor(Color.white.opacity(0.85))
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("View L1 transaction on Etherscan, tap to open")
+    }
+
+    @ViewBuilder
+    private var retryRow: some View {
+        Button(action: {
+            guard let h = retryHandle, !retryInFlight else { return }
+            retryInFlight = true
+            onRetryTap?(h)
+            // Re-enable the button after a short cooldown so the user can tap
+            // again if the fresh POST also failed. The tracker owns the longer
+            // backoff; this is just local button debounce.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                retryInFlight = false
+            }
+        }) {
+            HStack(spacing: 6) {
+                if retryInFlight {
+                    ProgressView()
+                        .tint(.white)
+                        .scaleEffect(0.6)
+                        .frame(width: 12, height: 12)
+                    Text("Retrying…")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundColor(.white)
+                } else {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(.white)
+                    Text("Retry finalization")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundColor(.white)
+                }
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 8)
+                    .fill(Color.white.opacity(retryInFlight ? 0.08 : 0.18))
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(retryInFlight || retryHandle == nil)
+        .accessibilityLabel(
+            retryInFlight
+                ? "Retrying finalization"
+                : "Retry finalization — re-submit this withdrawal to the relayer"
+        )
     }
 
     // MARK: - Progress Section
@@ -304,12 +394,21 @@ struct TransactionBubble: View {
     private var displayLabel: String {
         if !bridgePhase.isEmpty {
             switch bridgePhase {
+            // Deposit phases
             case "detecting": return "Waiting for relayer"
             case "sweeping":  return "Sweeping"
             case "claiming":  return "Claiming"
             case "stalled":   return "Bridge stalled"
+            // Withdrawal phases (distinct strings so no collision with deposit)
+            case "submitting":        return "Submitting"
+            case "l2_mined":          return "Processing"
+            case "awaiting_proven":   return "Processing"
+            case "awaiting_proven_stalled":
+                return "Taking longer than usual"
+            case "finalizing_l1":     return "Finalizing on L1"
+            // Shared terminal phases
             case "done":      return timeLabel
-            case "failed":    return "Bridge failed"
+            case "failed":    return errorMessage ?? "Failed"
             default:          return timeLabel
             }
         }
@@ -326,11 +425,12 @@ struct TransactionBubble: View {
     private var statusIcon: some View {
         if !bridgePhase.isEmpty {
             switch bridgePhase {
-            case "detecting", "sweeping", "claiming":
+            case "detecting", "sweeping", "claiming",
+                 "submitting", "l2_mined", "awaiting_proven", "finalizing_l1":
                 ProgressView()
                     .tint(AppTheme.secondaryText)
                     .scaleEffect(0.55)
-            case "stalled":
+            case "stalled", "awaiting_proven_stalled":
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 11))
                     .foregroundColor(Color(hex: "#F59E0B"))

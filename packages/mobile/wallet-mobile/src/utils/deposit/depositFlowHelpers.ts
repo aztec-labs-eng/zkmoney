@@ -13,7 +13,9 @@ import type {
   ProgressStepKey,
   WalletHistoryTransaction,
 } from "../../../modules/native-ui"
+import { l1ExplorerTxBase, l2ExplorerTxEffectsBase } from "../explorer"
 import type { DepositRecord } from "../../backend"
+import type { WithdrawalRecord } from "../../backend/bridge"
 
 // Fixed step pipeline for the L1→L2 stealth bridge. Order matters — the
 // SwiftUI dot row renders these left-to-right.
@@ -93,8 +95,8 @@ export function phaseToCurrentIndex(phase: DepositRecord["phase"]): number {
   }
 }
 
-const L1_EXPLORER = "https://sepolia.etherscan.io/tx/"
-const L2_EXPLORER = "https://testnet.aztecscan.xyz/tx-effects/"
+const L1_EXPLORER = l1ExplorerTxBase()
+const L2_EXPLORER = l2ExplorerTxEffectsBase()
 
 function explorerUrlForStep(key: ProgressStepKey, record: DepositRecord): string | undefined {
   switch (key) {
@@ -164,4 +166,49 @@ export function depositRecordToTransaction(record: DepositRecord): WalletHistory
 export function truncateAddress(addr: string): string {
   if (addr.length <= 10) return addr
   return `${addr.slice(0, 4)}...${addr.slice(-4)}`
+}
+
+/**
+ * Map a WithdrawalRecord to the SwiftUI WalletHistoryTransaction shape so it
+ * can render in the chat-style linked-wallet history alongside deposits.
+ *
+ * - id: `l2TxHash` once mined, else `localId` — also used as the `retryHandle`
+ *   fed back to `onRetryFinalizationTap` so `WithdrawalStore.get(handle)`
+ *   resolves cleanly in either state.
+ * - amount: rendered as `-$<value>` to distinguish outflows in the bubble.
+ * - bridgePhase: pass through, with the `awaiting_proven_stalled` synthetic
+ *   emitted when the tracker has set `stallStartedAt` (matches the native
+ *   view's documented contract — see modules/native-ui/index.ts).
+ * - progress: left undefined — withdrawal bubbles don't use the 5-dot step
+ *   progress renderer (deposits only).
+ */
+export function withdrawalRecordToTransaction(
+  record: WithdrawalRecord,
+): WalletHistoryTransaction {
+  const date = new Date(record.startTime)
+  const handle = record.l2TxHash ?? record.localId
+  const bridgePhase =
+    record.phase === "awaiting_proven" && record.stallStartedAt
+      ? "awaiting_proven_stalled"
+      : record.phase
+  return {
+    id: handle,
+    type: "withdrawal",
+    amount: `-$${record.amount}`,
+    timeLabel: date.toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }),
+    dateLabel: date.toLocaleDateString(undefined, {
+      day: "2-digit",
+      month: "long",
+    }),
+    status:
+      record.phase === "failed" ? "failed" : record.phase === "done" ? "confirmed" : "pending",
+    errorMessage: record.error,
+    bridgePhase,
+    l1TxHash: record.l1TxHash,
+    retryHandle: handle,
+  }
 }

@@ -1,14 +1,11 @@
-import { TESTNET_NODE_URL } from "@obsidion/sdk"
+import { Network, TESTNET_NODE_URL } from "@obsidion/sdk"
 import * as Device from "expo-device"
 
 export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"
 
 export const IS_SIMULATOR = !Device.isDevice
 
-export const NETWORK = (process.env.EXPO_PUBLIC_NETWORK ?? "testnet") as
-  | "testnet"
-  | "sandbox"
-  | "mainnet"
+export const NETWORK = process.env.EXPO_PUBLIC_NETWORK ?? Network.TESTNET
 
 export const USE_HARDCODED_ARTIFACT = process.env.EXPO_PUBLIC_USE_HARDCODED_ARTIFACT !== "false"
 export const USE_LOCAL_ARTIFACT_FOR_TOKEN =
@@ -32,14 +29,14 @@ export const SENDER_DISCOVERY_URL = toDeviceUrl(
 )
 
 export const NODE_URL = toDeviceUrl(
-  NETWORK === "sandbox"
-    ? (process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? "http://localhost:8080")
-    : (process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL),
+  NETWORK === Network.SANDBOX
+    ? process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? "http://localhost:8080"
+    : process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL,
 )
 export const L1_RPC_URL = toDeviceUrl(
-  NETWORK === "sandbox"
-    ? (process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? "http://localhost:8545")
-    : (process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? ""),
+  NETWORK === Network.SANDBOX
+    ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? "http://localhost:8545"
+    : process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "",
 )
 
 // Set on process.env so SDK constants pick them up

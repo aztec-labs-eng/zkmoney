@@ -35,6 +35,7 @@ import {
   getSponsoredFPCInstance,
   FPCPaymentType,
   QuoteFPCFeePaymentMethod,
+  Network,
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
@@ -135,9 +136,9 @@ describe("QuoteFPC Integration Test", () => {
 
     // Register SponsoredFPC — use override address if sandbox differs from deterministic
     const fpcDeployer = new FPCDeployer(wallet)
-    sponsoredFeePaymentMethod = await fpcDeployer.registerAndGetExistingSponsoredFPC(
+    sponsoredFeePaymentMethod = (await fpcDeployer.registerAndGetExistingSponsoredFPC(
       process.env.SPONSORED_FPC_ADDRESS,
-    ) as any
+    )) as any
     deployOptions = {
       from: deployerAccount.getAddress(),
       fee: { paymentMethod: sponsoredFeePaymentMethod },
@@ -201,7 +202,7 @@ describe("QuoteFPC Integration Test", () => {
       Fr.fromBufferReduce(pubKey.y),
       Fr.ZERO, // cert_chain_vkey_hash (not used in backend-based sponsor flow)
       {
-        network: "sandbox",
+        network: Network.SANDBOX,
         feeJuiceAmount: FEE_JUICE_AMOUNT,
         minBalanceThreshold: MIN_BALANCE_THRESHOLD,
       },

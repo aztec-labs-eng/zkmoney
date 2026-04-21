@@ -30,7 +30,11 @@ app.use(express.json())
 app.use("/paylink", paylinkRouter)
 
 app.listen(PORT, () => {
-  console.log(`Paylink Storage Service is running on port ${PORT} (network: ${process.env.NETWORK || "sandbox"})`)
+  console.log(
+    `Paylink Storage Service is running on port ${PORT} (network: ${
+      process.env.NETWORK || "sandbox"
+    })`,
+  )
 })
 
 export default app

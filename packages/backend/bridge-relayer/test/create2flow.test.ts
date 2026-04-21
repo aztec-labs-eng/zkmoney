@@ -56,6 +56,7 @@ import {
   NodeContractServiceStorage,
   CONTRACT_SERVICE_VERSION,
   TokenContract,
+  Network,
 } from "@obsidion/sdk"
 
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -248,12 +249,12 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     console.log(`   Admin account: ${adminAccount.getAddress().toString()}`)
 
     // -- ContractService ------------------------------------------------------
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, "sandbox")
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, Network.SANDBOX)
     contractService = ContractService.getInstance(
       storage,
       aztecNode,
       obsidionWallet.pxe,
-      "sandbox",
+      Network.SANDBOX,
       {
         useHardcodedArtifact: true,
         useLocalArtifactForToken: true,
@@ -292,8 +293,7 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
       l1Chain: foundry,
       l1ChainId: L1_CHAIN_ID,
       l2TimeoutSeconds: 300,
-      network: "sandbox",
-      factoryAddress,
+      network: Network.SANDBOX,
     }
 
     bridgeService = new BridgeService(bridgeServiceConfig, obsidionWallet, adminAccount)

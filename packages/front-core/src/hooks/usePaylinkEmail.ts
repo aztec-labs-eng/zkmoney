@@ -6,15 +6,10 @@ import {
   ContractService,
   PaylinkParams,
   DEFAULT_CONTRACTS,
+  Network,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
-import {
-  AccountStorage,
-  NETWORK,
-  NetworkStorage,
-  TransactionService,
-  globalEventEmitter,
-} from "src/backend"
+import { AccountStorage, NetworkStorage, TransactionService, globalEventEmitter } from "src/backend"
 import { useAccountContext, useAssetContext, useAztecContext, useEmailContext } from "src/contexts"
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
@@ -496,7 +491,7 @@ export const usePaylinkEmail = () => {
   const sendPaylinkEmail = useCallback(
     async (email: string, paylink: string, txHash: string, networkId: string): Promise<boolean> => {
       const network = (await NetworkStorage.get().getNetwork()).type
-      if (network === NETWORK.SANDBOX) {
+      if (network === Network.SANDBOX) {
         console.log("Skipping paylink email in sandbox")
         return false
       }

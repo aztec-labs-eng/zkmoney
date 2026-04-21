@@ -2,7 +2,7 @@
  * Contract Service Sandbox Integration Test
  *
  * This test validates the new unified registry flow where sandbox contracts
- * are loaded from the main deployed-contracts.json (with network="sandbox")
+ * are loaded from the main deployed-contracts.json (with network=Network.SANDBOX)
  * instead of a separate sandbox-specific file.
  *
  * Prerequisites:
@@ -40,7 +40,7 @@ describe("Contract Service Sandbox Integration", () => {
   let storage: NodeContractServiceStorage
 
   const SANDBOX_URL = "http://localhost:8080"
-  const NETWORK_TYPE = "sandbox"
+  const NETWORK_TYPE = Network.SANDBOX
 
   beforeAll(async () => {
     // Reset the singletons to ensure clean state
@@ -285,12 +285,12 @@ describe("Contract Service Sandbox Integration", () => {
 
   it("should demonstrate unified flow works like testnet", async () => {
     // This test demonstrates that sandbox now uses the same flow as testnet:
-    // 1. Load addresses from main registry (just with network="sandbox")
+    // 1. Load addresses from main registry (just with network=Network.SANDBOX)
     // 2. Fetch artifacts using the same methods
     // 3. Register and interact with contracts identically
 
     const activeNetwork = contractService.getActiveNetwork()
-    expect(activeNetwork).toBe("sandbox")
+    expect(activeNetwork).toBe(Network.SANDBOX)
 
     const addressRegistryURL = contractService.getAddressRegistryURL()
     console.log("  - Using address registry:", addressRegistryURL)

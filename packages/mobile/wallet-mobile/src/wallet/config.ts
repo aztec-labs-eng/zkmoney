@@ -1,16 +1,38 @@
 import { sepolia, mainnet, foundry } from "viem/chains"
 import type { Address } from "viem"
 import { NETWORK } from "../config"
+import { Network } from "@obsidion/sdk"
 
 export const WALLETCONNECT_PROJECT_ID = process.env.EXPO_PUBLIC_WALLETCONNECT_PROJECT_ID ?? ""
 
 // L1 RPC — two env vars, picked by network
 export const L1_RPC_URL =
-  NETWORK === "sandbox"
-    ? (process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? "http://localhost:8545")
-    : (process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "")
+  NETWORK === Network.SANDBOX
+    ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? "http://localhost:8545"
+    : process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? ""
 
-export const TARGET_CHAIN = NETWORK === "sandbox" ? foundry : sepolia
+/**
+ * Pick the viem chain for the active NETWORK. The old ternary
+ * `NETWORK === SANDBOX ? foundry : sepolia` silently sent mainnet users to
+ * sepolia — this switch surfaces the intent per branch so adding a new
+ * network (e.g. a second testnet) is a one-line change and a forgotten
+ * case becomes a loud fallback.
+ */
+function pickTargetChain() {
+  switch (NETWORK) {
+    case Network.SANDBOX:
+      return foundry
+    case Network.MAINNET:
+      return mainnet
+    case Network.TESTNET:
+      return sepolia
+    default:
+      console.warn(`[TARGET_CHAIN] unknown NETWORK "${NETWORK}"; falling back to sepolia`)
+      return sepolia
+  }
+}
+
+export const TARGET_CHAIN = pickTargetChain()
 
 export const MAINNET_CHAIN = mainnet
 

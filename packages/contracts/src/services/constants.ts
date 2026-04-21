@@ -1,7 +1,7 @@
-import { ContractName } from "./types.js"
+import { ContractName, Network } from "./types.js"
 
 export const CONTRACT_SERVICE_VERSION = "0.9.0"
-export const networks = ["testnet", "sandbox"]
+export const networks = [Network.TESTNET, Network.SANDBOX]
 
 export const DEFAULT_CONTRACTS = {
   obsidionAccount: "obsidionAccount",

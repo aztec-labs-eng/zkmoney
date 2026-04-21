@@ -3,7 +3,7 @@
  */
 
 import { DEFAULT_CONTRACTS } from "@obsidion/sdk"
-import type { ContractName } from "@obsidion/sdk"
+import type { ContractName, Network } from "@obsidion/sdk"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 
@@ -17,7 +17,7 @@ export type DeployableContract =
 /**
  * Network types supported by the deployment script
  */
-export type NetworkType = "sandbox" | "testnet" | "mainnet"
+export type NetworkType = Network
 
 /**
  * Options for the unified deployment script

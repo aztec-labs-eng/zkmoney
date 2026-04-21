@@ -17,7 +17,7 @@ import {
   normalizeTag,
   AddressBookStorage,
 } from "@obsidion/front-core"
-import { QueueStatus, ContractService } from "@obsidion/sdk"
+import { QueueStatus, ContractService, Network } from "@obsidion/sdk"
 import { signTagUpdate, computeUpdateMessage } from "../../src/utils/tagAuth"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
 import {
@@ -42,6 +42,7 @@ import {
 } from "../../modules/native-ui"
 import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
 import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
+import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { resetApp } from "../../src/utils/resetApp"
@@ -63,7 +64,8 @@ function HomeWithAccount() {
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { transactions, refresh: refreshTransactions } = useTransactions(obsidionAccount)
-  const { setSheetVisible, setTabBarHidden } = useBottomSheet()
+  const { setSheetVisible, setTabBarHidden, setWithdrawFlowStartForLinkedWalletHandler } =
+    useBottomSheet()
 
   // Contacts state for native UI
   const [contactsJson, setContactsJson] = useState("[]")
@@ -90,6 +92,21 @@ function HomeWithAccount() {
       await addressBook.initialize()
 
       const testContacts = [
+        {
+          name: "Maria Teixeira",
+          tag: "maria",
+          address: "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
+        },
+        {
+          name: "Theo",
+          tag: "theo",
+          address: "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12",
+        },
+        {
+          name: "Simply Jack",
+          tag: "simply-jack",
+          address: "0x2393af26aa7ac639592ba4464e41ee8d28e2f138d186380922a740206fb38b4d",
+        },
         {
           name: "Maria Teixeira",
           tag: "maria",
@@ -310,6 +327,29 @@ function HomeWithAccount() {
   }, [loadAssets])
 
   const depositFlow = useDepositFlow({ userTag, onDepositComplete: handleDepositComplete })
+
+  // All withdraw state, effects, and handlers live inside <WithdrawFlowNative />.
+  // Parent only needs the imperative ref + a balance number (for amount
+  // entry + the Withdraw button enable gate).
+  const withdrawRef = useRef<WithdrawFlowHandle>(null)
+
+  // Expose withdraw-for-linked-wallet through BottomSheetContext so the
+  // Activity tab can trigger the flow without holding a direct ref.
+  useEffect(() => {
+    setWithdrawFlowStartForLinkedWalletHandler((params) => {
+      withdrawRef.current?.openForLinkedWallet(params)
+    })
+    return () => {
+      setWithdrawFlowStartForLinkedWalletHandler(() => {})
+    }
+  }, [setWithdrawFlowStartForLinkedWalletHandler])
+
+  // Current L2 balance in USDC units. Drives both the withdraw amount screen
+  // and the WalletHistory Withdraw button enable gate.
+  const l2UsdcBalance = useMemo(() => {
+    const parsed = parseFloat(totalBalanceUsd)
+    return Number.isFinite(parsed) ? parsed : 0
+  }, [totalBalanceUsd])
 
   const setNewPaymentVisible = useCallback(
     (visible: boolean) => {
@@ -705,6 +745,9 @@ function HomeWithAccount() {
             setSendLinkVisible(true)
           } else if (event.nativeEvent.id === "claim-paylink") {
             setClaimPaylinkVisible(true)
+          } else if (event.nativeEvent.id === "send-to-l1") {
+            setNewPaymentVisible(false)
+            withdrawRef.current?.openSendToL1()
           }
         }}
         onDepositTap={() => {
@@ -782,6 +825,16 @@ function HomeWithAccount() {
         }
         visible={depositFlow.depositFlowVisible && depositFlow.depositStep === "history"}
         {...depositFlow.walletHistoryViewProps}
+        onWithdrawTap={() =>
+          withdrawRef.current?.openForLinkedWallet({
+            address: depositFlow.walletHistoryAddressFull,
+            alias: depositFlow.walletHistoryViewProps.walletName,
+          })
+        }
+        onWithdrawToNewAddressTap={() => withdrawRef.current?.openToNewAddress()}
+        onRetryFinalizationTap={(e) => withdrawRef.current?.retry(e.nativeEvent.handle)}
+        onOpenExplorer={(e) => withdrawRef.current?.openExplorer(e.nativeEvent.hash)}
+        withdrawEnabled={l2UsdcBalance > 0}
       />
 
       <NativeManualTransferView
@@ -792,6 +845,8 @@ function HomeWithAccount() {
         visible={depositFlow.depositFlowVisible && depositFlow.depositStep === "manual"}
         {...depositFlow.manualTransferProps}
       />
+
+      <WithdrawFlowNative ref={withdrawRef} balance={l2UsdcBalance} />
     </View>
   )
 }

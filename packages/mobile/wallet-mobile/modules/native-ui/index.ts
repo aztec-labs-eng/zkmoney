@@ -53,6 +53,54 @@ export interface NativeAddFundsSheetViewProps extends ViewProps {
   onFaucetTap?: () => void
 }
 
+// ─── NativeWithdrawFundsView ─────────────────────────────────────────────────
+
+export interface NativeWithdrawFundsViewProps extends ViewProps {
+  visible: boolean
+  /** Destination L1 address (checksum-preserved). Always shown truncated beside alias. */
+  recipientAddress: string
+  /** Optional user-provided label; when empty the truncated address is used as the display label. */
+  recipientAlias?: string
+  /** "deposit-attested" (verified by a prior deposit) vs "saved-recipient" (user-pasted). */
+  recipientProvenance?: "deposit-attested" | "saved-recipient"
+  step: "amount" | "confirm" | "sending" | "success" | "failed"
+  amount: string
+  balance?: string
+  balanceRaw?: number
+  tokenSymbol?: string
+  etaText?: string
+  errorMessage?: string
+  provingStage?: string
+  provingElapsed?: number
+  l1TxHash?: string
+  onBack?: () => void
+  onAmountEntered?: (event: { nativeEvent: { amount: string } }) => void
+  onConfirmTap?: () => void
+  onDone?: () => void
+  onRetry?: () => void
+}
+
+// ─── NativeAddressEntrySheetView ─────────────────────────────────────────────
+
+export interface NativeAddressEntrySheetViewProps extends ViewProps {
+  visible: boolean
+  /** Main sheet title (e.g. "Withdraw to L1", "Send to L1 address"). */
+  title?: string
+  /** Optional subline under the title. */
+  subtitle?: string
+  /** Pre-fill the address field (used by the WalletHistory override flow). */
+  initialAddress?: string
+  /** Pre-fill the alias field. */
+  initialAlias?: string
+  onDismiss?: () => void
+  /**
+   * Fires when the user taps Continue on a structurally-valid address.
+   * The TS consumer should still pass the address through `viem.getAddress`
+   * to enforce EIP-55 checksum before using it downstream.
+   */
+  onSubmit?: (event: { nativeEvent: { address: string; alias: string } }) => void
+}
+
 // ─── NativeNewPaymentView ────────────────────────────────────────────────────
 
 export interface NativeNewPaymentViewProps extends ViewProps {
@@ -259,15 +307,28 @@ export interface WalletHistoryTransaction {
   status: string // "awaiting_signature" | "pending" | "confirmed" | "failed" | "idle"
   errorMessage?: string
   /**
-   * Stealth bridge phase. Empty for non-active or non-deposit transactions.
-   * One of: "" | "detecting" | "sweeping" | "claiming" | "done" | "failed"
+   * Flow phase. Empty for non-active transactions.
+   * Deposit phases: "" | "detecting" | "sweeping" | "claiming" | "stalled" | "done" | "failed"
+   * Withdrawal phases: "submitting" | "l2_mined" | "awaiting_proven"
+   *                  | "awaiting_proven_stalled" | "finalizing_l1" | "done" | "failed"
    */
   bridgePhase?: string
   /**
    * Per-step progress payload. Present for non-terminal deposits with phase
-   * info. Absent for `done` deposits and non-deposit transactions.
+   * info. Absent for `done` deposits and for all withdrawals.
    */
   progress?: BridgeProgress
+  /**
+   * Withdrawal-only. L1 finalization tx hash, set at `done` phase. When
+   * present, the bubble renders a "View on Etherscan" link.
+   */
+  l1TxHash?: string
+  /**
+   * Withdrawal-only. Authoritative key into WithdrawalStore (l2TxHash when
+   * mined, else localId). Passed back by `onRetryFinalizationTap` so the
+   * consumer can identify the record to re-submit.
+   */
+  retryHandle?: string
 }
 
 export interface NativeWalletHistoryViewProps extends ViewProps {
@@ -276,8 +337,16 @@ export interface NativeWalletHistoryViewProps extends ViewProps {
   walletAddress: string
   walletImageUrl?: string
   transactions: WalletHistoryTransaction[]
+  /** Gates the bottom Withdraw button. Defaults to true in Swift. */
+  withdrawEnabled?: boolean
   onDepositAgainTap?: () => void
   onWithdrawTap?: () => void
+  /** User tapped the "Withdraw to a different address" text link. */
+  onWithdrawToNewAddressTap?: () => void
+  /** User tapped Retry finalization on a failed withdrawal bubble. */
+  onRetryFinalizationTap?: (event: { nativeEvent: { handle: string } }) => void
+  /** User tapped "View on Etherscan" on a done withdrawal bubble. */
+  onOpenExplorer?: (event: { nativeEvent: { hash: string } }) => void
   onBack?: () => void
 }
 
@@ -324,6 +393,12 @@ function resolveViews() {
       addFundsSheet: requireNativeViewManager<NativeAddFundsSheetViewProps>(
         "NativeAddFundsSheet",
       ) as React.ComponentType<NativeAddFundsSheetViewProps>,
+      addressEntrySheet: requireNativeViewManager<NativeAddressEntrySheetViewProps>(
+        "NativeAddressEntrySheet",
+      ) as React.ComponentType<NativeAddressEntrySheetViewProps>,
+      withdrawFunds: requireNativeViewManager<NativeWithdrawFundsViewProps>(
+        "NativeWithdrawFunds",
+      ) as React.ComponentType<NativeWithdrawFundsViewProps>,
       newPayment: requireNativeViewManager<NativeNewPaymentViewProps>(
         "NativeNewPayment",
       ) as React.ComponentType<NativeNewPaymentViewProps>,
@@ -366,6 +441,8 @@ function resolveViews() {
     home: Fallback as React.ComponentType<NativeHomeViewProps>,
     tabBar: Fallback as React.ComponentType<NativeTabBarViewProps>,
     addFundsSheet: Fallback as React.ComponentType<NativeAddFundsSheetViewProps>,
+    addressEntrySheet: Fallback as React.ComponentType<NativeAddressEntrySheetViewProps>,
+    withdrawFunds: Fallback as React.ComponentType<NativeWithdrawFundsViewProps>,
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
     sendFundsContact: Fallback as React.ComponentType<NativeSendFundsContactViewProps>,
     contactPaymentHistory: Fallback as React.ComponentType<NativeContactPaymentHistoryViewProps>,
@@ -386,6 +463,8 @@ const views = resolveViews()
 export const NativeHomeView = views.home
 export const NativeTabBarView = views.tabBar
 export const NativeAddFundsSheetView = views.addFundsSheet
+export const NativeAddressEntrySheetView = views.addressEntrySheet
+export const NativeWithdrawFundsView = views.withdrawFunds
 export const NativeNewPaymentView = views.newPayment
 export const NativeSendFundsContactView = views.sendFundsContact
 export const NativeContactPaymentHistoryView = views.contactPaymentHistory

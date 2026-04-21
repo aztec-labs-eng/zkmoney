@@ -25,8 +25,15 @@ import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
 import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
+import { Network } from "@obsidion/sdk"
 
 import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/backend"
+import { DepositStore } from "../src/backend/deposits"
+import {
+  BridgeActivityFeed,
+  WithdrawalStore,
+  WithdrawalTrackingService,
+} from "../src/backend/bridge"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -50,7 +57,7 @@ import { setL1Addresses } from "../src/wallet/config"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
-const contractServiceStorage = new MobileContractServiceStorage(NETWORK)
+const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
 
 const useWindowDimensions = () => ({ width: 375, height: 812 })
 const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
@@ -86,6 +93,22 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           )
           await initializePXE(prover, store, simulator)
           console.log("[_layout.tsx] PXE initialized")
+
+          // Bridge bootstrap: initialize singletons + resume in-flight
+          // withdrawals here (not in useWithdrawIntegration) so cold-launching
+          // straight to the Activity tab still picks up stalled work. Each
+          // call is lazy + idempotent so an earlier-mount screen that already
+          // initialized the singletons is unaffected.
+          try {
+            const depositStore = DepositStore.get(asyncStorageAdapter)
+            const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
+            BridgeActivityFeed.get(depositStore, withdrawalStore)
+            const tracker = WithdrawalTrackingService.get(withdrawalStore)
+            await tracker.resumeAll()
+          } catch (err) {
+            console.warn("[_layout.tsx] bridge resume failed:", err)
+          }
+
           setPxeReady(true)
         } catch (error) {
           pxeInitRef.current = false
@@ -111,7 +134,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             } catch {}
             const RNFS = require("react-native-fs")
             const dbDir = RNFS.LibraryDirectoryPath
-            for (const prefix of ["sandbox", "testnet", "mainnet"]) {
+            for (const prefix of [Network.SANDBOX, Network.TESTNET, Network.MAINNET]) {
               const dbName = `${prefix}_pxe_data`
               for (const suffix of ["", "-wal", "-shm"]) {
                 try {
@@ -167,7 +190,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     >
       <EnrollmentProvider>
         <FeeServiceProvider>
-          {appKit ? (
+          {NETWORK !== Network.SANDBOX && appKit ? (
             <AppKitProvider instance={appKit}>
               <WalletConnectProvider>
                 {children}
@@ -190,7 +213,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <ObsidionCoreProvider
         networkConfig={{
-          env: NETWORK === "sandbox" ? "development" : "production",
+          env: NETWORK === Network.SANDBOX ? "development" : "production",
           nodeUrl: NODE_URL || undefined,
           l1RpcUrl: L1_RPC_URL || undefined,
         }}

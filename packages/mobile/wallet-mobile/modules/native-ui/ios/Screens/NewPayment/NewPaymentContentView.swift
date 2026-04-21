@@ -353,6 +353,13 @@ struct NewPaymentContentView: View {
                 title: "Pay to X handle",
                 description: "Send or request link to someone's X"
             )
+
+            paymentMethodCard(
+                id: "send-to-l1",
+                systemIcon: "arrow.up.right",
+                title: "Send to L1 address",
+                description: "Withdraw to an Ethereum address"
+            )
         }
     }
 

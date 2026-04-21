@@ -10,10 +10,15 @@
  * Persistence: serialized to a single JSON object under one storage key,
  * keyed by lowercased depositAddress. No backfill from gateway state —
  * deposits are session-forward only (only ones initiated in-app are tracked).
+ *
+ * Plumbing (load/persist/listeners) is delegated to the generic RecordStore
+ * kernel so DepositStore and WithdrawalStore share one implementation of
+ * those invariants.
  */
 
 import type { IStorageAdapter } from "@obsidion/front-core"
 import type { Address, Hash } from "viem"
+import { RecordStore } from "../bridge/RecordStore"
 
 export type DepositPhase =
   | "awaiting_funds" // EIP-681 deeplink fired, gateway hasn't seen funds yet. Hidden from UI.
@@ -78,17 +83,24 @@ const KEY_DEPOSITS = "@obsidion/deposits/records"
 type UpdatedListener = (record: DepositRecord) => void
 type ListChangedListener = (records: DepositRecord[]) => void
 
+const TERMINAL_ENDTIME_PHASES: ReadonlySet<DepositPhase> = new Set([
+  "done",
+  "failed",
+  "expired",
+])
+
 export class DepositStore {
   private static instance: DepositStore | null = null
-  private storage: IStorageAdapter
-  private records = new Map<string, DepositRecord>()
-  private loaded = false
-  private loadPromise: Promise<void> | null = null
-  private updatedListeners = new Set<UpdatedListener>()
-  private listChangedListeners = new Set<ListChangedListener>()
+  private store: RecordStore<DepositRecord>
 
   private constructor(storage: IStorageAdapter) {
-    this.storage = storage
+    this.store = new RecordStore<DepositRecord>({
+      storage,
+      storageKey: KEY_DEPOSITS,
+      keyOf: (r) => r.depositAddress.toLowerCase(),
+      sortBy: (r) => r.startTime,
+      label: "DepositStore",
+    })
   }
 
   static get(storage?: IStorageAdapter): DepositStore {
@@ -102,46 +114,11 @@ export class DepositStore {
   }
 
   // ============================================================================
-  // Persistence
+  // Persistence (delegated to kernel)
   // ============================================================================
 
-  /**
-   * Lazily hydrate from storage. Subsequent calls reuse the same promise so
-   * concurrent callers don't double-load.
-   */
   async load(): Promise<void> {
-    if (this.loaded) return
-    if (this.loadPromise) return this.loadPromise
-
-    this.loadPromise = (async () => {
-      try {
-        const raw = await this.storage.getItem(KEY_DEPOSITS)
-        if (raw) {
-          const parsed = JSON.parse(raw) as Record<string, DepositRecord>
-          for (const [addr, record] of Object.entries(parsed)) {
-            this.records.set(addr.toLowerCase(), record)
-          }
-        }
-      } catch (err) {
-        console.warn("[DepositStore] Failed to load from storage:", err)
-      } finally {
-        this.loaded = true
-      }
-    })()
-
-    return this.loadPromise
-  }
-
-  private async persist(): Promise<void> {
-    const obj: Record<string, DepositRecord> = {}
-    for (const [addr, record] of this.records.entries()) {
-      obj[addr] = record
-    }
-    try {
-      await this.storage.setItem(KEY_DEPOSITS, JSON.stringify(obj))
-    } catch (err) {
-      console.warn("[DepositStore] Failed to persist:", err)
-    }
+    return this.store.load()
   }
 
   // ============================================================================
@@ -149,12 +126,11 @@ export class DepositStore {
   // ============================================================================
 
   get(depositAddress: Address): DepositRecord | null {
-    return this.records.get(depositAddress.toLowerCase()) ?? null
+    return this.store.getByKey(depositAddress.toLowerCase())
   }
 
   list(): DepositRecord[] {
-    // Newest first — useful for activity feeds
-    return Array.from(this.records.values()).sort((a, b) => b.startTime - a.startTime)
+    return this.store.list()
   }
 
   // ============================================================================
@@ -173,10 +149,10 @@ export class DepositStore {
     patch: Partial<DepositRecord> & Pick<DepositRecord, "phase">,
     fallback?: Omit<DepositRecord, "depositAddress" | "phase">,
   ): Promise<DepositRecord> {
-    await this.load()
+    await this.store.load()
 
     const key = depositAddress.toLowerCase()
-    const existing = this.records.get(key)
+    const existing = this.store.getByKey(key)
 
     let next: DepositRecord
     if (existing) {
@@ -194,38 +170,23 @@ export class DepositStore {
       }
     }
 
-    if (
-      (next.phase === "done" || next.phase === "failed" || next.phase === "expired") &&
-      !next.endTime
-    ) {
+    if (TERMINAL_ENDTIME_PHASES.has(next.phase) && !next.endTime) {
       next.endTime = Date.now()
     }
 
-    this.records.set(key, next)
-    await this.persist()
-
-    this.emitUpdated(next)
-    this.emitListChanged()
-    return next
+    return this.store.setRecord(key, next)
   }
 
   async remove(depositAddress: Address): Promise<void> {
-    await this.load()
-    const key = depositAddress.toLowerCase()
-    if (this.records.delete(key)) {
-      await this.persist()
-      this.emitListChanged()
-    }
+    await this.store.removeByKey(depositAddress.toLowerCase())
   }
 
   async clearAll(): Promise<void> {
-    this.records.clear()
-    await this.storage.removeItem(KEY_DEPOSITS)
-    this.emitListChanged()
+    await this.store.clearAll()
   }
 
   // ============================================================================
-  // Subscriptions
+  // Subscriptions (delegated to kernel)
   // ============================================================================
 
   /**
@@ -233,8 +194,7 @@ export class DepositStore {
    * Returns an unsubscribe function.
    */
   onUpdated(listener: UpdatedListener): () => void {
-    this.updatedListeners.add(listener)
-    return () => this.updatedListeners.delete(listener)
+    return this.store.onUpdated(listener)
   }
 
   /**
@@ -242,28 +202,6 @@ export class DepositStore {
    * Returns an unsubscribe function.
    */
   onListChanged(listener: ListChangedListener): () => void {
-    this.listChangedListeners.add(listener)
-    return () => this.listChangedListeners.delete(listener)
-  }
-
-  private emitUpdated(record: DepositRecord): void {
-    for (const listener of this.updatedListeners) {
-      try {
-        listener(record)
-      } catch (err) {
-        console.warn("[DepositStore] updated listener error:", err)
-      }
-    }
-  }
-
-  private emitListChanged(): void {
-    const snapshot = this.list()
-    for (const listener of this.listChangedListeners) {
-      try {
-        listener(snapshot)
-      } catch (err) {
-        console.warn("[DepositStore] listChanged listener error:", err)
-      }
-    }
+    return this.store.onListChanged(listener)
   }
 }

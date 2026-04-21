@@ -18,7 +18,10 @@ import {
   TokenPriceStorage,
 } from "src/backend"
 
-export const useStorage = (networkConfig: NetworkStorageConfig, _storageAdapter: IStorageAdapter) => {
+export const useStorage = (
+  networkConfig: NetworkStorageConfig,
+  _storageAdapter: IStorageAdapter,
+) => {
   const [storageAdapter, setStorageAdapter] = useState<IStorageAdapter | null>(null)
   useEffect(() => {
     const initStorage = async () => {

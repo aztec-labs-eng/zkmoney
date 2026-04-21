@@ -27,7 +27,8 @@
     "build:pods": "cd ios && rm -rf Pods Podfile.lock && pod install && cd ..",
     "android": "expo run:android",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
     "@aztec/aztec.js": "4.1.0-rc.4",
@@ -129,6 +130,6 @@
     "metro-config": "^0.81.0",
     "react-native-worklets": "0.5.1",
     "typescript": "5.7.3",
-    "vitest": "^2.1.5"
+    "vitest": "^2.1.9"
   }
 }

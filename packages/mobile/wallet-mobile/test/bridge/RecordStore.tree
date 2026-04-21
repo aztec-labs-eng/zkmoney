@@ -1,0 +1,49 @@
+RecordStore
+├── load
+│   ├── when storage is empty
+│   │   └── it should mark loaded and emit one listChanged with empty list
+│   ├── when storage has pre-existing records
+│   │   └── it should hydrate all records and emit listChanged once with the hydrated list
+│   ├── when load is called concurrently before first resolve
+│   │   └── it should dedupe via shared loadPromise and call getItem exactly once
+│   └── when storage getItem throws
+│       └── it should swallow the error mark loaded and still emit listChanged
+├── setRecord
+│   ├── when the key is new
+│   │   └── it should insert persist and emit updated and listChanged
+│   └── when the key already exists
+│       └── it should replace the record and emit updated and listChanged
+├── rekey
+│   ├── when oldKey differs from newKey
+│   │   └── it should delete oldKey and set newKey in a single persist round trip
+│   └── when oldKey equals newKey
+│       └── it should behave like setRecord with no delete
+├── removeByKey
+│   ├── when the key exists
+│   │   └── it should delete persist and emit listChanged
+│   └── when the key does not exist
+│       └── it should be a no-op with no persist and no emit
+├── clearAll
+│   ├── when called on a populated store
+│   │   └── it should empty the map call removeItem and emit listChanged with empty list
+│   └── when followed by setRecord on the same instance
+│       └── it should persist only the new record with no resurrection of pre-clear data
+├── persist round trip
+│   └── when records are written and a fresh instance loads the same adapter
+│       └── it should hydrate the identical record set
+├── persist serialization via persistChain
+│   ├── when three setRecord calls race via the deferred adapter
+│   │   └── it should fire setItem invocations in submission order one at a time
+│   ├── when an earlier persist throws via failOne
+│   │   └── it should not poison the chain and a subsequent setRecord should still persist
+│   ├── negative control with three direct setItem calls bypassing RecordStore
+│   │   └── it should produce three pending entries synchronously to prove the fixture distinguishes
+│   └── drain validation with flushOne then another setItem
+│       └── it should leave pendingSetItems length at one after drain
+└── listeners
+    ├── when an onUpdated listener throws
+    │   └── it should still fire the other onUpdated listeners complete the mutation and warn
+    ├── when an onListChanged listener throws
+    │   └── it should still fire the other onListChanged listeners and warn
+    └── when unsubscribe is called
+        └── it should stop delivering events to that listener
