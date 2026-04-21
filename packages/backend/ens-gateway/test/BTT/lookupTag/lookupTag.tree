@@ -17,7 +17,7 @@ createLookupTagRouter GET /:tag
 │   │   └── it should normalize to lowercase before lookup
 │   ├── when tag has @ prefix
 │   │   └── it should strip prefix and lookup normalized tag
-│   ├── when tag has .zkmoney suffix
+│   ├── when tag has .zk.money suffix
 │   │   └── it should strip suffix and lookup normalized tag
 │   └── when tag is already lowercase alphanumeric
 │       └── it should lookup as-is

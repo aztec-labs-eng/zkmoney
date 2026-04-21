@@ -98,7 +98,7 @@ App Launch
   |     Page 2: "Pay anyone and anywhere, privately"  [Let's go]
   |     Sign-in: Google / Apple / X / Skip
   |     Create Account: "Your wallet, your rules"     [Create Account]
-  |     Claim Tag: "@______.zkmoney"                   [Claim tag / Maybe later]
+  |     Claim Tag: "@______.zk.money"                  [Claim tag / Maybe later]
   |
   +-- Home Tab (main screen)
   |     - Profile icon (top-left) -- opens profile overlay
@@ -165,7 +165,7 @@ Home -> [> New Payment] -> tap contact (e.g. Maria Teixeira)
   -> Send Amount screen (numpad, USD amount)
   -> [Send funds]
   -> Confirm Send screen:
-       To: Maria Teixeira (@maria.zkmoney)
+       To: Maria Teixeira (@maria.zk.money)
        Amount: 10 USDC
        Network fee: Free (sponsored)
        Network: Aztec Testnet
