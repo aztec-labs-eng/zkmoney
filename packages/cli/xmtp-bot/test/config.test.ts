@@ -36,7 +36,9 @@ describe("resolveConfig", () => {
     expect(cfg.aztecNodeUrl).toBe("http://localhost:8080")
     expect(cfg.xmtpEnv).toBe("dev")
     expect(cfg.network).toBe("sandbox")
-    expect(cfg.rollupId).toBe("aztec-sandbox")
+    // Empty default — CLI auto-fetches rollup address from the Aztec node at runtime
+    // so it stays in sync with the mobile app's convention.
+    expect(cfg.rollupId).toBe("")
   })
 
   test("env vars override defaults", () => {

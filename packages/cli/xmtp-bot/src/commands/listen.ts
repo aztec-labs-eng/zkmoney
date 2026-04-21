@@ -23,6 +23,28 @@ export async function runListen(opts: ListenOptions): Promise<void> {
     env: opts.config.xmtpEnv,
   })
 
+  // Diagnostic: dump conversations after initial sync + on a loop.
+  const dumpConvos = async (label: string) => {
+    try {
+      await client.conversations.sync()
+      const all = await client.conversations.list()
+      log.raw({
+        kind: "conversation-snapshot",
+        when: label,
+        count: all.length,
+        ids: all.map((c) => c.id),
+      })
+    } catch (err) {
+      log.error("convo dump failed", {
+        message: err instanceof Error ? err.message : String(err),
+      })
+    }
+  }
+  await dumpConvos("after-initial-sync")
+  const dumpInterval = setInterval(() => {
+    void dumpConvos("periodic")
+  }, 10_000)
+
   const dispose = await streamAllMessages(client, {
     onText: (m) =>
       log.raw({
@@ -57,6 +79,7 @@ export async function runListen(opts: ListenOptions): Promise<void> {
   await new Promise<void>((resolve) => {
     const shutdown = async () => {
       log.info("shutting down")
+      clearInterval(dumpInterval)
       await dispose()
       resolve()
     }

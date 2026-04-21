@@ -44,10 +44,10 @@ describe("runSendPayment guards", () => {
       runSendPayment({
         tag: "alice",
         recipient: "bob",
-        amountAtomic: "0",
+        amount: "0",
         config: makeConfig(),
       }),
-    ).rejects.toThrow(/positive integer/)
+    ).rejects.toThrow(/positive number/)
 
     expect(fetchCalled).toBe(false)
   })
@@ -61,7 +61,7 @@ describe("runSendPayment guards", () => {
       runSendPayment({
         tag: "alice",
         recipient: "ghost",
-        amountAtomic: "100",
+        amount: "100",
         config: makeConfig(),
       }),
     ).rejects.toThrow(/not found in ens-gateway/)
@@ -87,7 +87,7 @@ describe("runSendPayment guards", () => {
       runSendPayment({
         tag: "alice",
         recipient: "ghost",
-        amountAtomic: "100",
+        amount: "100",
         config: makeConfig(),
       }),
     ).rejects.toThrow(/has no xmtp binding/)

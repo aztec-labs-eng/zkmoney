@@ -13,6 +13,13 @@ import type { Identity } from "./identity.ts"
  * is a `const enum` that cannot cross the `verbatimModuleSyntax` boundary. */
 const IDENTIFIER_KIND_ETHEREUM = 0 as const
 
+/** Same workaround for `ConsentState`. Unknown = 0, Allowed = 1, Denied = 2.
+ * We stream from Unknown + Allowed so a fresh DM from a peer who hasn't been
+ * explicitly accepted still delivers its messages — otherwise the first
+ * message from a new contact is silently dropped by node-sdk's default filter. */
+const CONSENT_STATE_UNKNOWN = 0 as const
+const CONSENT_STATE_ALLOWED = 1 as const
+
 export interface CreateXmtpClientOptions {
   identity: Identity
   env: XmtpEnv
@@ -113,6 +120,7 @@ export async function streamAllMessages(
   const stream = await client.conversations.streamAllMessages({
     retryAttempts: Number.MAX_SAFE_INTEGER,
     retryDelay: 5_000,
+    consentStates: [CONSENT_STATE_UNKNOWN, CONSENT_STATE_ALLOWED] as never,
     onValue: (msg: DecodedMessage<unknown>) => {
       // Skip our own messages so listen doesn't echo what we just sent.
       if (msg.senderInboxId === client.inboxId) return

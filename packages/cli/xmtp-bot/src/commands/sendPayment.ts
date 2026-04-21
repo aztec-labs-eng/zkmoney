@@ -6,25 +6,19 @@ import { createXmtpClient, sendPaymentMetadata } from "../xmtp.ts"
 import { resolveTag } from "../ens.ts"
 import { ensureFunded, getOrCreateWallet } from "../aztec.ts"
 
-const DEFAULT_TOKEN_ADDRESS =
-  "0x0c8c7e67a3eccac31a00153678c30c5179f250c7302c2b9ee4c72dbd3b38f118"
-const DEFAULT_TOKEN = { address: DEFAULT_TOKEN_ADDRESS, symbol: "USDC", decimals: 6 }
-
 export interface SendPaymentOptions {
   tag: string
   recipient: string
-  amountAtomic: string
-  tokenAddress?: string
+  /** Human-readable amount, e.g. "10" for 10 USDC. Decimals OK. */
+  amount: string
   config: ResolvedConfig
 }
 
 export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
-  if (!/^[1-9][0-9]*$/.test(opts.amountAtomic)) {
-    throw new Error(`amountAtomic must be a positive integer, got "${opts.amountAtomic}"`)
+  if (!/^\d+(\.\d+)?$/.test(opts.amount) || Number(opts.amount) <= 0) {
+    throw new Error(`amount must be a positive number, got "${opts.amount}"`)
   }
 
-  // Single ens-gateway resolve now carries both the L2 and XMTP bindings
-  // (XMTP identity consolidation plan). Fail fast if either is missing.
   const recipient = await resolveTag({
     tag: opts.recipient,
     rollupId: opts.config.rollupId,
@@ -44,11 +38,6 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     home: opts.config.home,
   })
 
-  const amount = BigInt(opts.amountAtomic)
-
-  // 1. Aztec wallet bootstrap. Same path as the bridge-relayer: in-process PXE,
-  //    sponsor FPC resolved from the address registry, deterministic admin
-  //    Schnorr account derived from the CLI's secret.
   const wallet = await getOrCreateWallet({
     identity,
     nodeUrl: opts.config.aztecNodeUrl,
@@ -56,41 +45,33 @@ export async function runSendPayment(opts: SendPaymentOptions): Promise<void> {
     addressRegistryUrl: opts.config.addressRegistryUrl,
   })
 
-  // 2. Pick the token to transfer. Default to USDC from the address registry;
-  //    only fall back to the hardcoded fixture if the registry has no entry.
-  const tokenAddress =
-    opts.tokenAddress ?? wallet.defaultTokenAddress ?? DEFAULT_TOKEN_ADDRESS
-  const token = { address: tokenAddress, symbol: "USDC", decimals: 6 }
+  await ensureFunded({ wallet, amount: opts.amount })
 
-  // 3. Top up via the bridge faucet (same flow as the mobile wallet's useFaucet).
-  await ensureFunded({ wallet, amountAtomic: amount })
-
-  // 4. Real on-chain transfer. Strict ordering: XMTP send only fires after
-  //    the local tx is confirmed, so the metadata always references real state.
   log.info("performing tag-to-tag transfer", {
     from: identity.persisted.tag,
     to: opts.recipient,
     toL2Address: recipient.l2Address,
-    amountAtomic: amount.toString(),
-    token: token.address,
+    amount: opts.amount,
+    token: wallet.defaultTokenAddress,
   })
-  const { txHash } = await wallet.transferToTag({
+  const { txHash, amountAtomic } = await wallet.transferToTag({
     recipientL2Address: recipient.l2Address,
-    tokenAddress: token.address,
-    amountAtomic: amount,
+    amount: opts.amount,
   })
-  log.info("transfer confirmed", { txHash })
+  log.info("transfer confirmed", { txHash, amountAtomic: amountAtomic.toString() })
 
-  // 3. Build verifiable metadata referencing the real tx hash.
   const content = buildAztecFundTransfer({
     senderTag: identity.persisted.tag,
     noteHash: txHash,
-    token,
-    amountAtomic: opts.amountAtomic,
+    token: {
+      address: wallet.defaultTokenAddress,
+      symbol: wallet.tokenSymbol,
+      decimals: wallet.tokenDecimals,
+    },
+    amountAtomic: amountAtomic.toString(),
     networkId: `aztec-${opts.config.network}`,
   })
 
-  // 4. Send via XMTP custom content type.
   const client = await createXmtpClient({ identity, env: opts.config.xmtpEnv })
   const messageId = await sendPaymentMetadata(client, recipient.xmtpInboxId, content)
   log.info("payment metadata sent", { messageId, txHash })
