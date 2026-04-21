@@ -21,7 +21,7 @@ pub contract ObsidionAccountAlphaTest {
     };
 
     use aztec::macros::functions::initialization_utils::{
-        mark_as_initialized_private,
+        mark_as_initialized_from_private_initializer,
         assert_is_initialized_private,
     };
 
@@ -99,7 +99,7 @@ pub contract ObsidionAccountAlphaTest {
         pub_key_y: [u8; 32],
     ) {
         set_sender(self.address);
-        mark_as_initialized_private(self.context);
+        mark_as_initialized_from_private_initializer(self.context, false);
         assert(
             validate_setup(self.storage, app_payload.hash(), pub_key_x, pub_key_y),
             "entrypoint_setup validation failed",
@@ -118,7 +118,7 @@ pub contract ObsidionAccountAlphaTest {
         pub_key_y: [u8; 32],
     ) {
         set_sender(self.address);
-        mark_as_initialized_private(self.context);
+        mark_as_initialized_from_private_initializer(self.context, false);
         let outer_hash = compute_combined_payloads_and_intents_hash(app_payload, intent_hashes);
         assert(
             validate_setup(self.storage, outer_hash, pub_key_x, pub_key_y),
@@ -302,7 +302,7 @@ pub contract ObsidionAccountAlphaTest {
         new_pub_key_x: [u8; 32],
         new_pub_key_y: [u8; 32],
     ) {
-        mark_as_initialized_private(self.context);
+        mark_as_initialized_from_private_initializer(self.context, false);
         handle_recovery_fee(self.context, self.address, fee_method, fee_call);
         verify_master_key_ownership(self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo);
         _enable_key(self.storage, new_pub_key_x, new_pub_key_y);

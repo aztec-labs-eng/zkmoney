@@ -97,7 +97,7 @@ pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_
     debug_log_format("[INTENTS_FROM_INNER] computed intent_hash={0}", [intent_hash]);
 
     let capsule: [Field; COMBINED_PAYLOADS_AND_INTENTS_HASH_INPUT_LEN] = unsafe {
-        capsules::load(context.this_address(), CAPSULE_SLOT).unwrap()
+        capsules::load(context.this_address(), CAPSULE_SLOT, context.this_address()).unwrap()
     };
     let capsuled_intent_hashes: [Field; INTENT_HASHES_LEN] = [capsule[1], capsule[2], capsule[3], capsule[4]];
     debug_log_format("[INTENTS_FROM_INNER] capsule[0]={0}", [capsule[0]]);
@@ -150,8 +150,8 @@ pub fn verify_master_key_ownership(
     let public_keys = PublicKeys {
         npk_m: oracle_keys.npk_m,
         ivpk_m: oracle_keys.ivpk_m,
-        ovpk_m: OvpkM { inner: ovpk_m_point },
-        tpk_m: TpkM { inner: tpk_m_point },
+        ovpk_m: OvpkM { inner: ovpk_m_point.into() },
+        tpk_m: TpkM { inner: tpk_m_point.into() },
     };
 
     let computed_address = AztecAddress::compute(public_keys, partial_address);
