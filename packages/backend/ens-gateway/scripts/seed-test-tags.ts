@@ -61,7 +61,7 @@ async function seedOne(tag: string, secretHex: string) {
     signature: sigHex,
   }
 
-  console.log(`\nRegistering @${tag}.zkmoney...`)
+  console.log(`\nRegistering @${tag}.zk.money...`)
   console.log(`  l2Address: ${L2_ADDRESS}`)
   console.log(`  taggingPubKey: ${pubKeyHex.slice(0, 18)}...`)
 

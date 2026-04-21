@@ -4,7 +4,7 @@
  * GET /lookup/:tag — checks if a tag exists and returns its status.
  * Used by the mobile client to check tag availability and detect retired tags.
  *
- * The tag param is normalized (lowercased, @ prefix and .zkmoney suffix stripped)
+ * The tag param is normalized (lowercased, @ prefix and .zk.money suffix stripped)
  * and validated via Zod middleware before reaching the handler.
  *
  * TODO: Tag-based lookups are fragile because tags are mutable. See

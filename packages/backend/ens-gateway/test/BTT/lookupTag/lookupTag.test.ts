@@ -3,7 +3,7 @@
  *
  * Branch Tree Test covering every path through the lookup-tag route handler:
  *   - Invalid tag (Zod params validation after normalization)
- *   - Normalization (uppercase, @ prefix, .zkmoney suffix)
+ *   - Normalization (uppercase, @ prefix, .zk.money suffix)
  *   - Tag exists / does not exist
  *   - Unexpected error
  *
@@ -140,9 +140,9 @@ describe("createLookupTagRouter GET /:tag", () => {
       })
     })
 
-    describe("when tag has .zkmoney suffix", () => {
+    describe("when tag has .zk.money suffix", () => {
       it("should strip suffix and lookup normalized tag", async () => {
-        const res = await get("alice.zkmoney")
+        const res = await get("alice.zk.money")
         expect(res.status).toBe(200)
         expect(mockGetTagStatus).toHaveBeenCalledWith("alice")
       })
