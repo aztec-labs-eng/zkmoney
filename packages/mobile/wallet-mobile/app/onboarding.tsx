@@ -3,7 +3,11 @@ import { View, StyleSheet, TouchableOpacity, Text } from "react-native"
 import { useRouter } from "expo-router"
 import { useAccountContext, useAztecContext, TagService } from "@obsidion/front-core"
 import { AUTH_TYPE } from "@obsidion/sdk"
-import { NativeOnboardingView } from "../modules/native-ui"
+import {
+  NativeOnboardingView,
+  NativeOnboardingV2VerifyView,
+  NativeOnboardingV2WelcomeView,
+} from "../modules/native-ui"
 import { signTagRegistration, computeRegisterMessage } from "../src/utils/tagAuth"
 import { ENS_GATEWAY_URL, IS_SIMULATOR } from "../src/config"
 import { TagAttestService } from "../src/backend/TagAttestService"
@@ -17,7 +21,8 @@ import { computeRegistrationMessageHash, signWithSecp256k1 } from "@/utils/steal
 import { resetApp } from "../src/utils/resetApp"
 import assert from "assert"
 
-const STEPS = ["splash", "page1", "page2", "page3", "login", "createAccount", "claimTag"] as const
+const STEPS = ["splash", "verify", "claimTag", "welcome"] as const
+type Step = (typeof STEPS)[number]
 
 export default function OnboardingScreen() {
   const router = useRouter()
@@ -30,18 +35,16 @@ export default function OnboardingScreen() {
   const [tagInput, setTagInput] = useState("")
   const [tagError, setTagError] = useState("")
   const [isRegistering, setIsRegistering] = useState(false)
+  const [claimedTag, setClaimedTag] = useState("")
 
-  const currentStep = STEPS[stepIndex]
+  const currentStep: Step = STEPS[stepIndex]
+
+  const goTo = useCallback((step: Step) => {
+    setStepIndex(STEPS.indexOf(step))
+  }, [])
 
   const handleNext = useCallback(() => {
-    if (stepIndex < STEPS.length - 1) {
-      setStepIndex((i) => i + 1)
-    }
-  }, [stepIndex])
-
-  const handleSkip = useCallback(() => {
-    const createIdx = STEPS.indexOf("createAccount")
-    setStepIndex(createIdx)
+    setStepIndex((i) => Math.min(i + 1, STEPS.length - 1))
   }, [])
 
   const handleCreateAccount = useCallback(async () => {
@@ -57,7 +60,6 @@ export default function OnboardingScreen() {
         "Mobile Account",
       )
       if (account) {
-        // App Attest: generate key and attest during account creation
         try {
           const taggingPubKey = account
             .getCompleteAddress()
@@ -70,22 +72,20 @@ export default function OnboardingScreen() {
           )
         } catch (err) {
           console.warn("[TagAttest] attestation failed:", err)
-          // Non-fatal — app works without attestation
         }
-
-        const claimIdx = STEPS.indexOf("claimTag")
-        setStepIndex(claimIdx)
+        goTo("claimTag")
       }
     } catch (err) {
       setCreationError(err instanceof Error ? err.message : "Account creation failed")
     } finally {
       setIsCreating(false)
     }
-  }, [isCreating, createAccount])
+  }, [isCreating, createAccount, goTo])
 
   const handleMaybeLater = useCallback(async () => {
     setIsRegistering(true)
     setCreationStatus("Assigning your tag...")
+    let assignedTag = ""
     try {
       const secretKey = await getSecretKey()
       const l2Address = obsidionAccount?.getAddress().toString() ?? ""
@@ -109,7 +109,6 @@ export default function OnboardingScreen() {
             .generateTagAssertion(Buffer.from(msgHash))
             .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
 
-          // Derive stealth keys + refund base key + signature for L1 deposits
           const stealth = deriveStealthKeys(secretKey.toBigInt())
           const refundBase = deriveRefundBaseKeys(secretKey.toBigInt())
           const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
@@ -147,7 +146,7 @@ export default function OnboardingScreen() {
             attestKeyId,
             stealthKeys,
           )
-
+          assignedTag = randomTag
           break
         }
       }
@@ -157,8 +156,13 @@ export default function OnboardingScreen() {
       setIsRegistering(false)
       setCreationStatus("")
     }
-    router.replace("/(tabs)")
-  }, [router, getSecretKey, obsidionAccount, rollupAddress])
+    if (assignedTag) {
+      setClaimedTag(assignedTag)
+      goTo("welcome")
+    } else {
+      router.replace("/(tabs)")
+    }
+  }, [router, getSecretKey, obsidionAccount, rollupAddress, goTo])
 
   const handleTagInputChanged = useCallback((event: { nativeEvent: { text: string } }) => {
     setTagInput(event.nativeEvent.text)
@@ -191,7 +195,6 @@ export default function OnboardingScreen() {
           .generateTagAssertion(Buffer.from(msgHash))
           .catch(() => ({}) as { attestAssertion?: string; attestKeyId?: string })
 
-        // Derive stealth keys + refund base key + signature for L1 deposits
         const stealth = deriveStealthKeys(secretKey.toBigInt())
         const refundBase = deriveRefundBaseKeys(secretKey.toBigInt())
         const viewingKeyNode = extractViewingKeyNode(stealth.viewingPrivateKey)
@@ -227,40 +230,94 @@ export default function OnboardingScreen() {
           stealthKeys,
         )
 
-        router.replace("/(tabs)")
+        setClaimedTag(tag)
+        goTo("welcome")
       } catch (err) {
         setTagError(err instanceof Error ? err.message : "Registration failed")
       } finally {
         setIsRegistering(false)
       }
     },
-    [obsidionAccount, router, getSecretKey, rollupAddress],
+    [obsidionAccount, getSecretKey, rollupAddress, goTo],
   )
+
+  const handleEnterApp = useCallback(() => {
+    router.replace("/(tabs)")
+  }, [router])
 
   return (
     <View style={{ flex: 1 }}>
-      <NativeOnboardingView
-        style={StyleSheet.absoluteFill}
-        step={currentStep}
-        isCreating={isCreating}
-        creationStatus={creationStatus}
-        creationError={creationError}
-        tagInput={tagInput}
-        tagError={tagError}
-        isRegistering={isRegistering}
-        onNext={handleNext}
-        onSkip={handleSkip}
-        onCreateAccount={handleCreateAccount}
-        onClaimTag={handleClaimTag}
-        onTagInputChanged={handleTagInputChanged}
-        onMaybeLater={handleMaybeLater}
-      />
-      <TouchableOpacity
-        style={{ position: "absolute", top: 60, right: 20, padding: 8, zIndex: 999 }}
-        onPress={resetApp}
-      >
-        <Text style={{ color: "rgba(255,255,255,0.4)", fontSize: 12 }}>Reset</Text>
+      {currentStep === "splash" && (
+        <NativeOnboardingView
+          style={StyleSheet.absoluteFill}
+          step="splash"
+          isCreating={false}
+          creationStatus=""
+          creationError=""
+          onNext={handleNext}
+        />
+      )}
+
+      {currentStep === "verify" && (
+        <>
+          <NativeOnboardingV2VerifyView
+            style={StyleSheet.absoluteFill}
+            isLoading={isCreating}
+            onUsePasskey={handleCreateAccount}
+            onExit={handleEnterApp}
+          />
+          {!isCreating && !!creationError && (
+            <View style={styles.errorBanner} pointerEvents="none">
+              <Text style={styles.errorText}>{creationError}</Text>
+            </View>
+          )}
+        </>
+      )}
+
+      {currentStep === "claimTag" && (
+        <NativeOnboardingView
+          style={StyleSheet.absoluteFill}
+          step="claimTag"
+          isCreating={false}
+          creationStatus=""
+          creationError=""
+          tagInput={tagInput}
+          tagError={tagError}
+          isRegistering={isRegistering}
+          onClaimTag={handleClaimTag}
+          onTagInputChanged={handleTagInputChanged}
+          onMaybeLater={handleMaybeLater}
+        />
+      )}
+
+      {currentStep === "welcome" && (
+        <NativeOnboardingV2WelcomeView
+          style={StyleSheet.absoluteFill}
+          handle={claimedTag}
+          displayName={claimedTag}
+          onContinue={handleEnterApp}
+          onExit={handleEnterApp}
+        />
+      )}
+
+      <TouchableOpacity style={styles.resetButton} onPress={resetApp}>
+        <Text style={styles.resetText}>Reset</Text>
       </TouchableOpacity>
     </View>
   )
 }
+
+const styles = StyleSheet.create({
+  resetButton: { position: "absolute", top: 60, right: 20, padding: 8, zIndex: 999 },
+  resetText: { color: "rgba(255,255,255,0.4)", fontSize: 12 },
+  errorBanner: {
+    position: "absolute",
+    left: 24,
+    right: 24,
+    bottom: 120,
+    padding: 12,
+    borderRadius: 8,
+    backgroundColor: "rgba(255, 64, 64, 0.15)",
+  },
+  errorText: { color: "#ff8080", fontSize: 14, textAlign: "center" },
+})

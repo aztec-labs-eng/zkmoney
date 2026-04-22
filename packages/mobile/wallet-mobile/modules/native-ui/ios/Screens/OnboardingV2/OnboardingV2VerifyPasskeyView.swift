@@ -2,7 +2,12 @@ import SwiftUI
 
 // MARK: - Verify Waitlist Spot
 
+final class OnboardingV2VerifyViewModel: ObservableObject {
+    @Published var isLoading: Bool = false
+}
+
 struct OnboardingV2VerifyPasskeyView: View {
+    @ObservedObject var viewModel: OnboardingV2VerifyViewModel
     var onUsePasskey: (() -> Void)?
     var onExit: (() -> Void)?
 
@@ -49,8 +54,10 @@ struct OnboardingV2VerifyPasskeyView: View {
 
                 Spacer(minLength: 0)
 
-                PrimaryGradientButton(title: "Use passkey") { onUsePasskey?() }
-                    .frame(width: 354)
+                PrimaryGradientButton(title: "Use passkey", isLoading: viewModel.isLoading) {
+                    onUsePasskey?()
+                }
+                .frame(width: 354)
             }
             .padding(.horizontal, 24)
             .padding(.top, 64)
@@ -119,6 +126,7 @@ private struct BulletPanel: View {
 
 #Preview {
     OnboardingV2VerifyPasskeyView(
+        viewModel: OnboardingV2VerifyViewModel(),
         onUsePasskey: { print("use passkey") },
         onExit: { print("exit") }
     )

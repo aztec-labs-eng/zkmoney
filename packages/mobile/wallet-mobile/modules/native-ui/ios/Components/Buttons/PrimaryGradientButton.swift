@@ -15,18 +15,27 @@ struct PrimaryGradientButton: View {
     let title: String
     var style: Style = .gradient
     var trailingIcon: String? = nil
+    var isLoading: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Text(title)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.white)
-                if let trailingIcon {
-                    Image(systemName: trailingIcon)
-                        .font(.system(size: 16, weight: .semibold))
+            ZStack {
+                HStack(spacing: 4) {
+                    Text(title)
+                        .font(.system(size: 18, weight: .semibold))
                         .foregroundColor(.white)
+                    if let trailingIcon {
+                        Image(systemName: trailingIcon)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundColor(.white)
+                    }
+                }
+                .opacity(isLoading ? 0 : 1)
+
+                if isLoading {
+                    ProgressView()
+                        .progressViewStyle(CircularProgressViewStyle(tint: .white))
                 }
             }
             .frame(maxWidth: .infinity)
@@ -41,6 +50,7 @@ struct PrimaryGradientButton: View {
             .clipShape(Capsule())
         }
         .buttonStyle(ScaleButtonStyle())
+        .disabled(isLoading)
     }
 
     @ViewBuilder private var background: some View {

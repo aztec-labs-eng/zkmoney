@@ -155,6 +155,7 @@ export interface NativeOnboardingViewProps extends ViewProps {
 // ─── NativeOnboardingV2VerifyView ───────────────────────────────────────────
 
 export interface NativeOnboardingV2VerifyViewProps extends ViewProps {
+  isLoading?: boolean
   onUsePasskey?: () => void
   onExit?: () => void
 }

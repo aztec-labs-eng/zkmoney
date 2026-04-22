@@ -2,6 +2,7 @@ import ExpoModulesCore
 import SwiftUI
 
 public final class NativeOnboardingV2VerifyExpoView: ExpoView {
+    let viewModel = OnboardingV2VerifyViewModel()
     private var hostingController: UIHostingController<OnboardingV2VerifyPasskeyView>?
 
     let onUsePasskey = EventDispatcher()
@@ -11,6 +12,7 @@ public final class NativeOnboardingV2VerifyExpoView: ExpoView {
         super.didMoveToWindow()
         if window != nil && hostingController == nil {
             let contentView = OnboardingV2VerifyPasskeyView(
+                viewModel: viewModel,
                 onUsePasskey: { [weak self] in self?.onUsePasskey() },
                 onExit: { [weak self] in self?.onExit() }
             )
