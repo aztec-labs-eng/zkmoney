@@ -24,7 +24,6 @@ import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { ProvenTx } from "../obsidion/ProvenTx.js"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { TxEffect, TxHash, mergeExecutionPayloads } from "@aztec/stdlib/tx"
-import { MessageContext } from "@aztec/stdlib/logs"
 import assert from "assert"
 import { Aes128 } from "@aztec/foundation/crypto/aes128"
 import { randomBytes } from "@aztec/foundation/crypto/random"
@@ -557,19 +556,31 @@ export class PaylinkService extends ServiceBase {
     const indexTxEffect = await this.wallet.node.getTxEffect(txHash)
     assert(indexTxEffect, "No tx effect data found")
     this.txEffect = indexTxEffect.data
-    const firstNullifier = this.txEffect.nullifiers[0]
-    assert(firstNullifier, "TxEffect has no nullifiers")
-    const messageContext = new MessageContext(
-      this.txEffect.txHash,
-      this.txEffect.noteHashes,
-      firstNullifier,
-    )
 
-    assert(escrowContract.methods, "Contract methods not available")
-    await escrowContract.methods.process_message!(
-      ciphertext,
-      messageContext.toNoirStruct(),
-    ).simulate({ from: escrowContract.address })
+    // anchor_block_timestamp is the timestamp of the block the tx landed in —
+    // used by offchain.nr::sync_inbox for message TTL (MAX_MSG_TTL = MAX_TX_LIFETIME + 2h).
+    const blockHeader = await this.wallet.node.getBlockHeader(indexTxEffect.l2BlockNumber)
+    assert(blockHeader, `No block header at ${indexTxEffect.l2BlockNumber}`)
+    const anchorBlockTimestamp = blockHeader.globalVariables.timestamp
+
+    // Paylink notes are always delivered to the escrow contract itself; the
+    // escrow is both the "recipient" for offchain-message scoping AND the
+    // msg.sender for the offchain_receive call.
+    const recipient = escrowContract.address
+
+    assert(escrowContract.methods.offchain_receive, "Contract has no offchain_receive")
+    await escrowContract.methods
+      .offchain_receive!([
+        {
+          ciphertext,
+          recipient,
+          // eslint-disable-next-line camelcase
+          tx_hash: txHash.hash,
+          // eslint-disable-next-line camelcase
+          anchor_block_timestamp: anchorBlockTimestamp,
+        },
+      ])
+      .simulate({ from: recipient })
   }
 
   public async proveAndExtractCiphertext(

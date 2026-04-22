@@ -7,12 +7,7 @@ pub contract PaylinkEmail {
             functions::{external, initializer},
             storage::storage,
         },
-        messages::{
-            message_delivery::MessageDelivery,
-            discovery::{CustomMessageHandler, process_message::process_message_ciphertext},
-            encoding::MESSAGE_CIPHERTEXT_LEN,
-            processing::{MessageContext, validate_and_store_enqueued_notes_and_events},
-        },
+        messages::message_delivery::MessageDelivery,
         protocol::{
             address::AztecAddress,
             traits::{ToField, FromField},
@@ -153,32 +148,4 @@ pub contract PaylinkEmail {
         privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
     }
 
-    // =============================================
-    // OFFCHAIN MESSAGE PROCESSING
-    // =============================================
-
-    /// Manual port of the `process_message` utility that the `#[aztec]` macro
-    /// auto-generated prior to v4.2.0. Used by PaylinkService.consumeNote to
-    /// reconstruct a paylink note from an offchain ciphertext without going
-    /// through the full `offchain_receive` + `sync_state` flow.
-    ///
-    /// The note is always delivered to the contract itself (the escrow), so
-    /// `recipient = self.address`.
-    #[external("utility")]
-    unconstrained fn process_message(
-        message_ciphertext: BoundedVec<Field, MESSAGE_CIPHERTEXT_LEN>,
-        message_context: MessageContext,
-    ) {
-        let address = aztec::context::UtilityContext::new().this_address();
-        process_message_ciphertext(
-            address,
-            _compute_note_hash,
-            _compute_note_nullifier,
-            Option::<CustomMessageHandler<()>>::none(),
-            message_ciphertext,
-            message_context,
-            address,
-        );
-        validate_and_store_enqueued_notes_and_events(address);
-    }
 }

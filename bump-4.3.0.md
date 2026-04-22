@@ -116,7 +116,19 @@ Each retirement is a ~3-file edit. Order doesn't matter — they're independent 
 
 - **`paylink_zkp_name/src/utils.nr:30`** — `let index_bits: [u1; N] = index.to_le_bits()` → `let index_bits: [bool; N] = index.to_le_bits()` + dropped the `== 1` coercion in the loop body. `u1` was removed from Noir.
 
-- **`paylink/paylink_email/src/main.nr`** — ported the manual `process_message` utility (same pattern as `paylink_direct` / `paylink_zkp_name`). Added imports for `CustomMessageHandler`, `process_message_ciphertext`, `MESSAGE_CIPHERTEXT_LEN`, `MessageContext`, `validate_and_store_enqueued_notes_and_events`, and the `#[external("utility")] unconstrained fn process_message(...)` body that delivers notes to `self.address`. Without this the JS-side `escrowContract.methods.process_message` didn't exist after the v4.2→v4.3 `#[aztec]` macro dropped the auto-generated version.
+### Offchain message migration (`process_message` shim → `offchain_receive`)
+
+In v4.1.0-rc.4 the `#[aztec]` macro auto-injected a `process_message(ciphertext, context)` external utility on every contract. v4.3.0 dropped that auto-injection in favor of a two-step `offchain_receive` (writes to the contract's offchain inbox) + `sync_state` (PXE-only, processes the inbox into notes) flow. We initially manually ported the v4.1 `process_message` body onto the three paylink contracts as a back-compat shim. **The shim has now been removed and the TS side migrated to the upstream `offchain_receive` pattern.** Concrete changes:
+
+- **`packages/contracts/contracts/paylink/{paylink_direct,paylink_email,paylink_zkp_name}/src/main.nr`** — deleted the manual `process_message` utility + its imports (`CustomMessageHandler`, `process_message_ciphertext`, `MESSAGE_CIPHERTEXT_LEN`, `MessageContext`, `validate_and_store_enqueued_notes_and_events`). The macro-generated `offchain_receive` + `sync_state` (already present, automatic) provide the new entry points.
+
+- **`packages/sdk/src/services/PaylinkService.ts::consumeNote`** — rewritten. Old: `escrowContract.methods.process_message(ciphertext, MessageContext{...}).simulate({from: escrow})`. New: queries the deposit tx's block header for its `globalVariables.timestamp` (the OffchainMessage's `anchor_block_timestamp`), then calls `escrowContract.methods.offchain_receive([{ ciphertext, recipient: escrow.address, tx_hash: txHash.hash, anchor_block_timestamp }]).simulate({from: escrow})`. PXE's auto-sync picks up the inbox entry on the next contract interaction. Removed the `MessageContext` import from `@aztec/stdlib/logs`.
+
+- Pattern matches the upstream e2e flow at `aztec-packages/yarn-project/end-to-end/src/e2e_offchain_effect.test.ts:101-113` (offchain_receive + recipient + tx_hash + anchor_block_timestamp shape).
+
+- Sender side untouched in this pass — `proveAndExtractCiphertext` still extracts ciphertext from `provenTx.offchainEffects[0].data.slice(2, PRIVATE_LOG_CIPHERTEXT_LEN)` (the `OFFCHAIN_MESSAGE_IDENTIFIER` + recipient prefix). Could be further simplified to use `interaction.send().offchainMessages` directly (v4.3 wallet `sendTx` returns the full `{receipt, offchainMessages}` shape per `aztec.js/src/wallet/wallet.ts:574-582`), but that's a deeper refactor of the deposit flow and was deferred.
+
+Validation: `sdk/paylink/direct` 3/3 ✓ on the new path. `sdk/paylink/email` refund + non-claim tests pass; the 5 ZK-claim happy-path failures are unchanged from before — same stale-zkJWT-fixture root cause documented in blocker §6.
 
 ### Test infrastructure (sandbox clock drift + JWT fixtures)
 
@@ -175,11 +187,13 @@ Historical error groups observed when compiling `email_registry` (kept for refer
 | `` Comptime global `RATE` used in non-comptime code `` | `poseidon v0.1.1` (via stale `nodash v0.42.0`) | Same poseidon-version fix. |
 | `No method named 'set_body' found for type 'FunctionDefinition'` | `olehmisar/nodash v0.42.0` | Noir removed the comptime reflection method. Fixed by bumping nodash to `v0.45.0`. |
 
-### 2. `process_message` macro removal — resolved
+### 2. `process_message` macro removal — resolved (migrated to `offchain_receive`)
 
-In v4.1.0-rc.4 the `#[aztec]` macro auto-injected a `process_message(ciphertext, context)` external utility function on every contract. That's how `PaylinkService.consumeNote` reconstructs a paylink note from an offchain ciphertext. v4.3.0 dropped the auto-injection in favor of a two-step `offchain_receive` + `sync_state` flow (`sync_state` is explicitly reserved for PXE use only — "Forbidden `sync_state` invocation" in `contract_sync/helpers.ts:57`).
+In v4.1.0-rc.4 the `#[aztec]` macro auto-injected `process_message(ciphertext, context)` on every contract. v4.3.0 dropped that and split it into the new `offchain_receive` (writes to the contract's offchain inbox) + `sync_state` (PXE-internal, processes the inbox into notes) pair. We initially manually ported the v4.1 `process_message` body onto each paylink contract as a back-compat shim — that worked but kept paylink wired to a deprecated auto-generated entry point.
 
-Since the paylink flow is a one-shot "decrypt and discover inline" pattern that doesn't map cleanly onto the new inbox-based model, the fix was to **manually port the v4.1.0-rc.4 auto-generated function** onto the paylink contracts. Added to `paylink_direct/src/main.nr` and `paylink_zkp_name/src/main.nr`:
+The shim has now been **fully migrated to the upstream `offchain_receive` pattern**. See [Offchain message migration](#offchain-message-migration-process_message-shim--offchain_receive) under "Changes landed" for the concrete diff and call-site changes. Result: `sdk/paylink/direct` 3/3 ✓ on the new path. `sdk/paylink/email` refund + non-claim tests pass; remaining 5 ZK-claim happy-path failures are stale-fixture issues (blocker §6), unrelated to message delivery.
+
+The historical shim notes are kept here for reference in case the next aztec-nr bump regresses anything in the offchain message path. The paylink shim was structured as:
 
 ```noir
 #[external("utility")]
@@ -187,26 +201,20 @@ unconstrained fn process_message(
     message_ciphertext: BoundedVec<Field, MESSAGE_CIPHERTEXT_LEN>,
     message_context: MessageContext,
 ) {
-    let address = aztec::context::UtilityContext::new().this_address();
     process_message_ciphertext(
-        address,
-        _compute_note_hash,
-        _compute_note_nullifier,
+        this_address, _compute_note_hash, _compute_note_nullifier,
         Option::<CustomMessageHandler<()>>::none(),
-        message_ciphertext,
-        message_context,
-        address,  // recipient = contract itself (paylink escrow owns the note)
+        message_ciphertext, message_context,
+        this_address,  // recipient = contract itself
     );
-    validate_and_store_enqueued_notes_and_events(address);
+    validate_and_store_enqueued_notes_and_events(this_address);
 }
 ```
 
-Differences vs. the old auto-generated version:
-- `process_message_ciphertext` now takes 7 args (was 4): added `compute_note_hash` + `compute_note_nullifier` (the old single `_compute_note_hash_and_nullifier` was split in #21639), `process_custom_message: Option<CustomMessageHandler<_>>`, and `recipient: AztecAddress`.
+API drift observed during the shim work:
+- `process_message_ciphertext` now takes 7 args (was 4): added `compute_note_hash` + `compute_note_nullifier` (split in aztec-packages #21639 from the old single `_compute_note_hash_and_nullifier`), `process_custom_message: Option<CustomMessageHandler<_>>`, and `recipient: AztecAddress`.
 - `MessageContext` no longer has a `recipient` field (3 fields: `tx_hash`, `unique_note_hashes_in_tx`, `first_nullifier_in_tx`). TS side matches.
 - `_compute_note_hash` / `_compute_note_nullifier` are auto-generated as `#[contract_library_method]` functions (see `aztec-nr/aztec/src/macros/aztec/compute_note_hash_and_nullifier.nr`) and can be passed by name.
-
-Result: `sdk/paylink/direct` now 3/3. `sdk/paylink/zkpName` went from 0/13 → 9/13 — remaining 4 fail on the zkPassport **claim** flow (unrelated to `process_message`; refund flows pass). `paylink_email` still skipped because it depends on `email_registry`.
 
 ### 3. zkPassport proof fixtures are stale (orthogonal to aztec bump)
 
@@ -263,7 +271,7 @@ The SDK-level v4.3.0 API drift is fixed. Notes on what changed so the next bump 
 
 ### 6. `paylink/email` ZK-claim happy path — stale zkJWT fixture (open, needs owner)
 
-After the `vendor-noir-libs/` work + `process_message` port + chain-time `iat` helper, `test/paylink/email/` runs **9 passed / 5 failed**. All 5 failures are on the ZK-claim happy path; refund and negative-path claim tests pass.
+After the `vendor-noir-libs/` work + `offchain_receive` migration + chain-time `iat` helper, `test/paylink/email/` runs **9 passed / 5 failed**. All 5 failures are on the ZK-claim happy path; refund and negative-path claim tests pass.
 
 **Failing tests:**
 
@@ -312,7 +320,7 @@ After the `vendor-noir-libs/` work + `process_message` port + chain-time `iat` h
 **What's already committed that's useful for the owner:**
 
 - `packages/sdk/test/utils/email.ts::getChainTimestamp(node)` — reads `node.getBlockHeader('latest').globalVariables.timestamp`. Already used by `emailRegistry.test.ts`, `emailRegistryObsidionAccount.test.ts`, and all three `paylink/email/*.test.ts` files for `until_claimable` / `from_claimable` derivation.
-- `packages/contracts/contracts/paylink/paylink_email/src/main.nr` — now exports a `process_message` utility function (manual port matching `paylink_direct` / `paylink_zkp_name`). Without this the JS side errored with `escrowContract.methods.process_message is not a function` before even reaching the claim path.
+- `packages/contracts/contracts/paylink/paylink_email/src/main.nr` — uses the macro-generated `offchain_receive` for offchain note delivery (no custom port). The TS-side `PaylinkService.consumeNote` calls `offchain_receive([{ ciphertext, recipient, tx_hash, anchor_block_timestamp }]).simulate({from: escrow})`. See [Offchain message migration](#offchain-message-migration-process_message-shim--offchain_receive) for details.
 
 ## How to resume
 
