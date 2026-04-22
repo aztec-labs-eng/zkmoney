@@ -57,14 +57,24 @@ struct OnboardingContentView: View {
 
     private var splashView: some View {
         ZStack {
-            purpleCyanGradient
-                .ignoresSafeArea()
+            SplashBeamsBackground()
 
-            Text("zk.money")
-                .font(.system(size: 50, weight: .light))
-                .tracking(50 * 0.06)
-                .foregroundStyle(titleGradient)
+            VStack(spacing: 10) {
+                Text("zkMoney")
+                    .font(.system(size: 72, weight: .regular))
+                    .tracking(-1.8)
+                    .foregroundStyle(titleGradient)
+
+                Text("The waitlist is over. You're in.")
+                    .font(.system(size: 18))
+                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 274)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
+        .colorScheme(.dark)
+        .accessibilityHidden(true)
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 onNext?()

@@ -1,0 +1,52 @@
+import SwiftUI
+
+/// Full-width capsule primary CTA used across onboarding, account creation, and
+/// other high-emphasis flows. Two visual styles: `.gradient` (purple→cyan, the
+/// default) and `.dark` (`#1A1A1A` fill + `#2A2A2A` border). Optional SF Symbol
+/// trailing icon (e.g. "arrow.right"). Height is fixed at 56pt, label is 18pt
+/// semibold white. Caller controls outer width via `.frame(width:)` — default
+/// is full-available-width.
+struct PrimaryGradientButton: View {
+    enum Style {
+        case gradient
+        case dark
+    }
+
+    let title: String
+    var style: Style = .gradient
+    var trailingIcon: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(title)
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(.white)
+                if let trailingIcon {
+                    Image(systemName: trailingIcon)
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 56)
+            .background(background)
+            .overlay(
+                Capsule().strokeBorder(
+                    style == .dark ? Color(hex: "#2A2A2A") : Color.clear,
+                    lineWidth: 1
+                )
+            )
+            .clipShape(Capsule())
+        }
+        .buttonStyle(ScaleButtonStyle())
+    }
+
+    @ViewBuilder private var background: some View {
+        switch style {
+        case .gradient: AppTheme.purpleCyanGradient
+        case .dark:     Color(hex: "#1A1A1A")
+        }
+    }
+}

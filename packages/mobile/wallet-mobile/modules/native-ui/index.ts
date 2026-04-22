@@ -152,6 +152,22 @@ export interface NativeOnboardingViewProps extends ViewProps {
   onMaybeLater?: () => void
 }
 
+// ─── NativeOnboardingV2VerifyView ───────────────────────────────────────────
+
+export interface NativeOnboardingV2VerifyViewProps extends ViewProps {
+  onUsePasskey?: () => void
+  onExit?: () => void
+}
+
+// ─── NativeOnboardingV2WelcomeView ──────────────────────────────────────────
+
+export interface NativeOnboardingV2WelcomeViewProps extends ViewProps {
+  handle: string
+  displayName: string
+  onContinue?: () => void
+  onExit?: () => void
+}
+
 // ─── NativeContactPaymentHistoryView ────────────────────────────────────────
 
 export interface NativeContactPaymentHistoryViewProps extends ViewProps {
@@ -465,6 +481,27 @@ export interface NativeManualTransferViewProps extends ViewProps {
   onBack?: () => void
 }
 
+// ─── NativeErrorScreenView ──────────────────────────────────────────────────
+
+export interface NativeErrorScreenViewProps extends ViewProps {
+  /** Big gradient title shown under the shield icon. */
+  primaryText: string
+  /** Body copy under the title. Pass an empty string to hide. */
+  secondaryText: string
+  /** Label on the bottom pill action button. */
+  buttonLabel: string
+  /**
+   * When true, the top-right glass-circle close button is rendered and taps
+   * fire `onDismiss`. When false (or omitted), the close affordance is hidden
+   * and the only way out is the action button. Stand-in for the SwiftUI-side
+   * `onDismiss != nil` semantics, since Expo Modules can't introspect whether
+   * the JS callback prop is wired.
+   */
+  dismissable?: boolean
+  onAction?: (event: { nativeEvent: {} }) => void
+  onDismiss?: (event: { nativeEvent: {} }) => void
+}
+
 // ─── Platform-specific view resolution ───────────────────────────────────────
 
 const Fallback = (props: ViewProps) => React.createElement(View, props)
@@ -502,6 +539,12 @@ function resolveViews() {
       onboarding: requireNativeViewManager<NativeOnboardingViewProps>(
         "NativeOnboarding",
       ) as React.ComponentType<NativeOnboardingViewProps>,
+      onboardingV2Verify: requireNativeViewManager<NativeOnboardingV2VerifyViewProps>(
+        "NativeOnboardingV2Verify",
+      ) as React.ComponentType<NativeOnboardingV2VerifyViewProps>,
+      onboardingV2Welcome: requireNativeViewManager<NativeOnboardingV2WelcomeViewProps>(
+        "NativeOnboardingV2Welcome",
+      ) as React.ComponentType<NativeOnboardingV2WelcomeViewProps>,
       profileTab: requireNativeViewManager<NativeProfileTabViewProps>(
         "NativeProfileTab",
       ) as React.ComponentType<NativeProfileTabViewProps>,
@@ -535,6 +578,9 @@ function resolveViews() {
       manualTransfer: requireNativeViewManager<NativeManualTransferViewProps>(
         "NativeManualTransfer",
       ) as React.ComponentType<NativeManualTransferViewProps>,
+      errorScreen: requireNativeViewManager<NativeErrorScreenViewProps>(
+        "NativeErrorScreen",
+      ) as React.ComponentType<NativeErrorScreenViewProps>,
     }
   }
   return {
@@ -548,6 +594,8 @@ function resolveViews() {
     contactPaymentHistory: Fallback as React.ComponentType<NativeContactPaymentHistoryViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
+    onboardingV2Verify: Fallback as React.ComponentType<NativeOnboardingV2VerifyViewProps>,
+    onboardingV2Welcome: Fallback as React.ComponentType<NativeOnboardingV2WelcomeViewProps>,
     profileTab: Fallback as React.ComponentType<NativeProfileTabViewProps>,
     securityPrivacy: Fallback as React.ComponentType<NativeSecurityPrivacyViewProps>,
     accountPrivacy: Fallback as React.ComponentType<NativeAccountPrivacyViewProps>,
@@ -559,6 +607,7 @@ function resolveViews() {
     walletDetail: Fallback as React.ComponentType<NativeWalletDetailViewProps>,
     walletHistory: Fallback as React.ComponentType<NativeWalletHistoryViewProps>,
     manualTransfer: Fallback as React.ComponentType<NativeManualTransferViewProps>,
+    errorScreen: Fallback as React.ComponentType<NativeErrorScreenViewProps>,
   }
 }
 
@@ -574,6 +623,8 @@ export const NativeSendFundsContactView = views.sendFundsContact
 export const NativeContactPaymentHistoryView = views.contactPaymentHistory
 export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding
+export const NativeOnboardingV2VerifyView = views.onboardingV2Verify
+export const NativeOnboardingV2WelcomeView = views.onboardingV2Welcome
 export const NativeProfileTabView = views.profileTab
 export const NativeSecurityPrivacyView = views.securityPrivacy
 export const NativeAccountPrivacyView = views.accountPrivacy
@@ -585,3 +636,4 @@ export const NativeConnectWalletView = views.connectWallet
 export const NativeWalletDetailView = views.walletDetail
 export const NativeWalletHistoryView = views.walletHistory
 export const NativeManualTransferView = views.manualTransfer
+export const NativeErrorScreenView = views.errorScreen

@@ -10,6 +10,8 @@
       "NativeAccountCreationModule",
       "NativeActivityModule",
       "NativeOnboardingModule",
+      "NativeOnboardingV2VerifyModule",
+      "NativeOnboardingV2WelcomeModule",
       "NativeContactPaymentHistoryModule",
       "NativeProfileTabModule",
       "NativeSecurityPrivacyModule",
@@ -24,6 +26,7 @@
       "NativeManualTransferModule",
       "NativeAddressEntrySheetModule",
       "NativeWithdrawFundsModule",
+      "NativeErrorScreenModule",
       "AppAttestModule"
     ]
   }
