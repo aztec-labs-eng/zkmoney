@@ -36,7 +36,7 @@ import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/Sponsored
 import { FPCDeployer } from "../src/FPCDeployer.js"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { deployTestToken } from "../../../sdk/test/utils/helper.js"
-import { sendEmptyTxs } from "../../../sdk/src/utils/helper.js"
+import { sendEmptyTxs } from "@obsidion/sdk"
 
 const SANDBOX_URL = "http://localhost:8080"
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18 - sandbox has limited fee juice

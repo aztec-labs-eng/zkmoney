@@ -21,7 +21,7 @@ packages/contracts/**/codegenCache.json
 packages/contracts/src/artifacts/target/
 # patchAndCompilePaylink + deploy Step G back up .nr sources before in-place patching;
 # normally cleaned up by restorePatch() but linger after crashes/interrupts.
-packages/contracts/contracts/**/*.nr.bakgi
+packages/contracts/contracts/**/*.nr.bak
 packages/backend/email-registry/data/
 packages/backend/ens-gateway/data/
 packages/backend/paylinkStorage/data/
