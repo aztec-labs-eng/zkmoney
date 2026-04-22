@@ -401,35 +401,57 @@ async function patchAndCompilePaylinks(
   const { fileURLToPath } = await import("url")
   const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
+  // Patch a hardcoded address in a Noir source file. Fails loudly if the pattern
+  // doesn't match — a silent miss means the compiled artifact embeds a stale
+  // address and every call to the affected contract fails at runtime with
+  // "No contract instance found for address …".
+  const patchAddress = (args: {
+    label: string
+    filePath: string
+    pattern: RegExp
+    replacement: string
+    newAddress: string
+  }) => {
+    const source = readFs(args.filePath, "utf-8")
+    if (!args.pattern.test(source)) {
+      throw new Error(
+        `patchAndCompilePaylinks: could not find ${args.label} declaration in ${args.filePath}. ` +
+          `Expected pattern: ${args.pattern}. Did the Noir source format change?`,
+      )
+    }
+    writeFs(args.filePath, source.replace(args.pattern, args.replacement))
+    console.log(`   Patched ${args.label} → ${args.newAddress}`)
+  }
+
   // 1. Patch TOKEN_ADDRESS in paylink_note lib (affects all paylink contracts)
   if (usdcAddress) {
-    const libSrc = resolve(repoRoot, "packages/contracts/contracts/libs/paylink_note/src/lib.nr")
-    let libSource = readFs(libSrc, "utf-8")
-    const tokenPattern =
-      /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/
-    const tokenReplacement = `pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(${usdcAddress});`
-    if (tokenPattern.test(libSource)) {
-      libSource = libSource.replace(tokenPattern, tokenReplacement)
-      writeFs(libSrc, libSource)
-      console.log(`   Patched TOKEN_ADDRESS → ${usdcAddress}`)
-    }
+    patchAddress({
+      label: "TOKEN_ADDRESS",
+      filePath: resolve(repoRoot, "packages/contracts/contracts/libs/paylink_note/src/lib.nr"),
+      pattern:
+        /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/,
+      replacement: `pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(${usdcAddress});`,
+      newAddress: usdcAddress,
+    })
+  } else {
+    console.warn("   ⚠️  Skipping TOKEN_ADDRESS patch — no USDC address resolved")
   }
 
   // 2. Patch EMAIL_REGISTRY_ADDRESS in paylink_email (if address available)
   if (emailRegistryAddr) {
-    const emailSrc = resolve(
-      repoRoot,
-      "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
-    )
-    let emailSource = readFs(emailSrc, "utf-8")
-    const emailPattern =
-      /global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/
-    const emailReplacement = `global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(${emailRegistryAddr});`
-    if (emailPattern.test(emailSource)) {
-      emailSource = emailSource.replace(emailPattern, emailReplacement)
-      writeFs(emailSrc, emailSource)
-      console.log(`   Patched EMAIL_REGISTRY_ADDRESS → ${emailRegistryAddr}`)
-    }
+    patchAddress({
+      label: "EMAIL_REGISTRY_ADDRESS",
+      filePath: resolve(
+        repoRoot,
+        "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
+      ),
+      pattern:
+        /global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/,
+      replacement: `global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(${emailRegistryAddr});`,
+      newAddress: emailRegistryAddr,
+    })
+  } else {
+    console.warn("   ⚠️  Skipping EMAIL_REGISTRY_ADDRESS patch — no emailRegistry address resolved")
   }
 
   // 3. Compile contracts and collect class IDs
