@@ -49,6 +49,8 @@ jobs:
           sleep 3
 
       - name: Run ens-gateway tests
+        env:
+          ANVIL: "true"
         run: cd packages/backend/ens-gateway && pnpm test
 
   sender-discovery:

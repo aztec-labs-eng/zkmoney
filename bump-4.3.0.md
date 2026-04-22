@@ -25,8 +25,8 @@ All TypeScript packages (`contracts`, `sdk`, `front-core`, `backend`, plus their
 | `backend/sender-discovery` | 23/23 ✓ |
 | `backend/email-registry` (service) | 35/35 ✓ |
 | `l1-bridge` Solidity + TS | 63/63 ✓ |
-| `front-core` | 198/198 ✓ (+1 skipped) |
-| `backend/ens-gateway` | 273/281 ✓ (+8 skipped) |
+| `front-core` | 198/198 ✓ |
+| `backend/ens-gateway` | 281/281 ✓ (Anvil-gated CCIP/stealth blocks unskipped 2026-04-22 — test helper was missing `refundBasePublicKey` in its `/register-tag` body; CI now also exports `ANVIL=true` so the gated blocks actually run) |
 | `backend/bridge-relayer` | 131/131 ✓ |
 | `sdk/paylinkService` (unit) | 39/39 ✓ |
 | `sdk/token` | 16/16 ✓ |
