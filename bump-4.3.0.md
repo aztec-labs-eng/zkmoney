@@ -30,7 +30,7 @@ All TypeScript packages (`contracts`, `sdk`, `front-core`, `backend`, plus their
 | `backend/bridge-relayer` | 131/131 ✓ |
 | `sdk/paylinkService` (unit) | 39/39 ✓ |
 | `sdk/token` | 16/16 ✓ |
-| `sdk/alpha_account` | 15/16 ✓ (+1 skipped: PaylinkEmail integration) |
+| `sdk/alpha_account` | 16/16 ✓ (PaylinkEmail-deposit integration unskipped 2026-04-22 — the vendor-noir-libs unblock already covered it) |
 | `sdk/paylink/direct` | 3/3 ✓ |
 | `sdk/paylink/zkpName` | 9/13 (4 failing on zkPassport claim flow — stale fixtures, see blocker §3) |
 | `sdk/identityRegistry` | 5/12 (7 failing — stale zkPassport fixtures, see blocker §3) |
@@ -239,7 +239,7 @@ capsules::load(context.this_address(), CAPSULE_SLOT, context.this_address()).unw
 capsules::load(context.this_address(), CAPSULE_SLOT, AztecAddress::zero()).unwrap()
 ```
 
-Result: the two alpha_account tests that failed on `entrypoint_with_intent` (capsule/intent flow) now pass — `sdk/alpha_account` 13/16 → 15/16 (+ 1 skipped).
+Result: the two alpha_account tests that failed on `entrypoint_with_intent` (capsule/intent flow) now pass — `sdk/alpha_account` 13/16 → 15/16 (+ 1 skipped). Followup 2026-04-22: the remaining skipped test (`alpha_paylink_deposit`) was unskipped and passed on first run — the compile-dep blocker its skip comment referenced had already been resolved by the vendor-noir-libs work. Final count: **16/16**.
 
 ### 5. `packages/sdk` + `packages/front-core` + `packages/backend` — resolved
 
