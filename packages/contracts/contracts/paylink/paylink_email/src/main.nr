@@ -7,7 +7,12 @@ pub contract PaylinkEmail {
             functions::{external, initializer},
             storage::storage,
         },
-        messages::message_delivery::MessageDelivery,
+        messages::{
+            message_delivery::MessageDelivery,
+            discovery::{CustomMessageHandler, process_message::process_message_ciphertext},
+            encoding::MESSAGE_CIPHERTEXT_LEN,
+            processing::{MessageContext, validate_and_store_enqueued_notes_and_events},
+        },
         protocol::{
             address::AztecAddress,
             traits::{ToField, FromField},
@@ -16,7 +21,7 @@ pub contract PaylinkEmail {
         utils::comparison::Comparator,
     };
 
-    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x1baf11c062f5df8caef89960f3c5161a95b992f46b23a5889d8d90c78c0078b2);
+    global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(0x20686dcffcc97e9ea007313eb5543a0bb3ff16073703d808240db1c2f6262041);
     global VKEY_HASH: Field = 0x2812bd735948537ad215f1d3e49d3774064a44441e7773d72f21bb476f09de19;
 
     // Recursive proof constants (matching obsidion_fpc / paylink_zkp_name)
@@ -146,5 +151,34 @@ pub contract PaylinkEmail {
         let (from_claimable_val, _) = execute_refund(self.msg_sender(), self.address, storage_slot, self.context);
 
         privately_check_timestamp(Comparator.LT, from_claimable_val, self.context);
+    }
+
+    // =============================================
+    // OFFCHAIN MESSAGE PROCESSING
+    // =============================================
+
+    /// Manual port of the `process_message` utility that the `#[aztec]` macro
+    /// auto-generated prior to v4.2.0. Used by PaylinkService.consumeNote to
+    /// reconstruct a paylink note from an offchain ciphertext without going
+    /// through the full `offchain_receive` + `sync_state` flow.
+    ///
+    /// The note is always delivered to the contract itself (the escrow), so
+    /// `recipient = self.address`.
+    #[external("utility")]
+    unconstrained fn process_message(
+        message_ciphertext: BoundedVec<Field, MESSAGE_CIPHERTEXT_LEN>,
+        message_context: MessageContext,
+    ) {
+        let address = aztec::context::UtilityContext::new().this_address();
+        process_message_ciphertext(
+            address,
+            _compute_note_hash,
+            _compute_note_nullifier,
+            Option::<CustomMessageHandler<()>>::none(),
+            message_ciphertext,
+            message_context,
+            address,
+        );
+        validate_and_store_enqueued_notes_and_events(address);
     }
 }

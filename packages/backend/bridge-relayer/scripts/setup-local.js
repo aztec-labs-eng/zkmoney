@@ -1,0 +1,217 @@
+/**
+ * Local Setup Script
+ *
+ * Deploys all L1/L2 contracts, starts the relayer HTTP server, and writes
+ * a .env file with deployed addresses. Replicates the beforeAll from the
+ * e2e bridge test as a standalone runnable script.
+ *
+ * Prerequisites: `aztec start --local-network` must be running.
+ *
+ * Usage: pnpm setup-local
+ */
+import { createPublicClient, createWalletClient, http } from "viem";
+import { privateKeyToAccount } from "viem/accounts";
+import { rmSync, readdirSync } from "fs";
+import { foundry } from "viem/chains";
+import { join, dirname } from "path";
+import { fileURLToPath } from "url";
+import { AztecAddress } from "@aztec/aztec.js/addresses";
+import { createAztecNodeClient } from "@aztec/aztec.js/node";
+import { deployBridgeContracts, initializePortal, mintTestTokens } from "@obsidion/l1-bridge";
+import { createRelayerBackend } from "../src/createRelayerBackend.js";
+import { RelayerState } from "../src/RelayerState.js";
+import { createApp } from "../app.js";
+import { deployTestToken } from "../../../sdk/test/utils/helper.js";
+import { EmailRegistryService } from "@obsidion/sdk";
+// ── Constants ─────────────────────────────────────────────────────────────────
+const RELAYER_PRIVATE_KEY = "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80";
+const L1_RPC_URL = "http://localhost:8545";
+const AZTEC_NODE_URL = "http://localhost:8080";
+const L1_CHAIN_ID = 31337n;
+const PORT = 3457;
+// User wallet address to mint test tokens to
+const USER_ADDRESS = process.env.USER_ADDRESS;
+const MINT_AMOUNT = 1000n * 10n ** 6n; // 1000 tokens for testing (6 decimals, USDC-like)
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = dirname(__filename);
+// ── Infrastructure checks ─────────────────────────────────────────────────────
+async function checkAnvil() {
+    try {
+        await createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) }).getChainId();
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+async function checkAztec() {
+    try {
+        await createAztecNodeClient(AZTEC_NODE_URL).getNodeInfo();
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
+// ── Main ──────────────────────────────────────────────────────────────────────
+async function main() {
+    console.log("=".repeat(60));
+    console.log("Obsidion Local Setup");
+    console.log("=".repeat(60));
+    // ── Clean up stale PXE data ─────────────────────────────────────────────
+    const relayerDir = join(__dirname, "..");
+    const pxeDirs = readdirSync(relayerDir).filter((f) => f.startsWith("pxe-"));
+    for (const dir of pxeDirs) {
+        rmSync(join(relayerDir, dir), { recursive: true, force: true });
+    }
+    if (pxeDirs.length > 0) {
+        console.log(`\nCleaned up ${pxeDirs.length} stale PXE directories`);
+    }
+    // ── Check infrastructure ──────────────────────────────────────────────────
+    console.log("\nChecking infrastructure...");
+    const [anvilOk, aztecOk] = await Promise.all([checkAnvil(), checkAztec()]);
+    if (!anvilOk) {
+        console.error("Anvil is not running at " + L1_RPC_URL);
+        console.error("Start with: aztec start --local-network");
+        process.exit(1);
+    }
+    if (!aztecOk) {
+        console.error("Aztec node is not running at " + AZTEC_NODE_URL);
+        console.error("Start with: aztec start --local-network");
+        process.exit(1);
+    }
+    console.log("  Anvil: OK");
+    console.log("  Aztec: OK");
+    // ── L1 clients ────────────────────────────────────────────────────────────
+    const publicClient = createPublicClient({ chain: foundry, transport: http(L1_RPC_URL) });
+    const relayerAccount = privateKeyToAccount(RELAYER_PRIVATE_KEY);
+    const relayerL1Wallet = createWalletClient({
+        account: relayerAccount,
+        chain: foundry,
+        transport: http(L1_RPC_URL),
+    });
+    const aztecNode = createAztecNodeClient(AZTEC_NODE_URL);
+    const nodeInfo = await aztecNode.getNodeInfo();
+    const registryAddress = nodeInfo.l1ContractAddresses.registryAddress.toString();
+    // ── STEP 1: Deploy L1 contracts ─────────────────────────────────────────
+    console.log("\n" + "=".repeat(60));
+    console.log("STEP 1: Deploy L1 contracts");
+    console.log("=".repeat(60));
+    // Use `as any` to work around viem type strictness with EIP-7702 authorization
+    const l1Deployment = await deployBridgeContracts(relayerL1Wallet, publicClient, registryAddress);
+    const portalAddress = l1Deployment.tokenPortal;
+    const l1TokenAddress = l1Deployment.testToken;
+    console.log(`  TokenPortal:  ${portalAddress}`);
+    console.log(`  TestERC20:    ${l1TokenAddress}`);
+    // ── STEP 2: Create relayer backend ──────────────────────────────────────
+    console.log("\n" + "=".repeat(60));
+    console.log("STEP 2: Create relayer backend");
+    console.log("=".repeat(60));
+    const relayer = await createRelayerBackend({
+        aztecNodeUrl: AZTEC_NODE_URL,
+        relayerPrivateKey: RELAYER_PRIVATE_KEY,
+        l1RpcUrl: L1_RPC_URL,
+        l1ChainId: L1_CHAIN_ID,
+        l1Chain: foundry,
+        portalAddress,
+        tokenAddress: l1TokenAddress,
+        dataDirectory: "pxe-relayer-local",
+    }, new RelayerState());
+    const { adminAccount, bridgeService, sponsoredFeePaymentMethod } = relayer;
+    console.log("  Relayer backend created");
+    // ── STEP 3: Deploy L2 bridge ────────────────────────────────────────────
+    console.log("\n" + "=".repeat(60));
+    console.log("STEP 3: Deploy L2 bridge");
+    console.log("=".repeat(60));
+    const l2Bridge = await bridgeService.deployL2Bridge({ tokenAddress: AztecAddress.ZERO, portalAddress }, { from: adminAccount.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } });
+    const l2BridgeAddress = l2Bridge.address;
+    console.log(`  L2 Bridge: ${l2BridgeAddress.toString()}`);
+    // Explicitly register bridge artifact on PXE for public function simulation
+    const bridgeArtifact = await relayer.contractService.getArtifactForContract("obsidionTokenBridge");
+    const bridgeInstance = await aztecNode.getContract(l2BridgeAddress);
+    if (bridgeInstance) {
+        await relayer.backend.pxe.registerContract({
+            instance: bridgeInstance,
+            artifact: bridgeArtifact,
+        });
+        console.log("  Bridge artifact registered on PXE");
+    }
+    // ── STEP 4: Deploy L2 token (bridge as minter) ─────────────────────────
+    console.log("\n" + "=".repeat(60));
+    console.log("STEP 4: Deploy L2 token");
+    console.log("=".repeat(60));
+    const tokenDeploy = await deployTestToken(relayer.backend, adminAccount.getAddress(), l2BridgeAddress, adminAccount.getAddress(), 0n, undefined, "BridgeTestToken", "BTT", 6n, { from: adminAccount.getAddress(), fee: { paymentMethod: sponsoredFeePaymentMethod } });
+    const l2TokenAddress = tokenDeploy.contract.address;
+    console.log(`  L2 Token: ${l2TokenAddress.toString()}`);
+    // Explicitly register token artifact on PXE for cross-contract call simulation
+    const tokenInstance = await aztecNode.getContract(l2TokenAddress);
+    if (tokenInstance) {
+        await relayer.backend.pxe.registerContract({
+            instance: tokenInstance,
+            artifact: tokenDeploy.artifact,
+        });
+        console.log("  Token artifact registered on PXE");
+    }
+    // Deploy the email registry contract
+    const emailRegistryService = new EmailRegistryService(relayer.backend, adminAccount, "http://localhost:5010/email", ["608497417676-1jr8bn7tg7bjochd9glr9cmg1pj7ufq2.apps.googleusercontent.com"], "31337");
+    const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize({
+        sendOptions: {
+            from: adminAccount.getAddress(),
+            fee: { paymentMethod: sponsoredFeePaymentMethod },
+        },
+    });
+    const emailRegistryAddress = emailRegistry.address;
+    console.log(`  Email Registry: ${emailRegistryAddress.toString()}`);
+    // ── STEP 5: Set token + initialize L1 portal ───────────────────────────
+    console.log("\n" + "=".repeat(60));
+    console.log("STEP 5: Set token + initialize L1 portal");
+    console.log("=".repeat(60));
+    await bridgeService.setToken(l2TokenAddress, {
+        from: adminAccount.getAddress(),
+        fee: { paymentMethod: sponsoredFeePaymentMethod },
+    });
+    await initializePortal(relayerL1Wallet, publicClient, portalAddress, registryAddress, l1TokenAddress, l2BridgeAddress.toString());
+    console.log("  Portal initialized");
+    // ── STEP 6: Mint test tokens to user wallet ─────────────────────────────
+    console.log("\n" + "=".repeat(60));
+    console.log("STEP 6: Mint test tokens to user wallet");
+    console.log("=".repeat(60));
+    // Send ETH for gas
+    const ethAmount = 10n * 10n ** 18n; // 10 ETH
+    const ethTxHash = await relayerL1Wallet.sendTransaction({
+        to: USER_ADDRESS,
+        value: ethAmount,
+        chain: foundry,
+    });
+    await publicClient.waitForTransactionReceipt({ hash: ethTxHash });
+    console.log(`  Sent ${ethAmount / 10n ** 18n} ETH to ${USER_ADDRESS}`);
+    // Mint ERC20 test tokens
+    await mintTestTokens(relayerL1Wallet, publicClient, l1TokenAddress, USER_ADDRESS, MINT_AMOUNT);
+    console.log(`  Minted ${MINT_AMOUNT / 10n ** 6n} tokens to ${USER_ADDRESS}`);
+    // ── STEP 7: Start relayer HTTP server ───────────────────────────────────
+    console.log("\n" + "=".repeat(60));
+    console.log("STEP 7: Start relayer HTTP server");
+    console.log("=".repeat(60));
+    const app = createApp(bridgeService, relayer.store);
+    app.listen(PORT, () => {
+        console.log(`\n  Relayer listening on http://localhost:${PORT}`);
+        console.log("\n" + "=".repeat(60));
+        console.log("SETUP COMPLETE");
+        console.log("=".repeat(60));
+        console.log("\nEndpoints:");
+        console.log(`  GET  http://localhost:${PORT}/health`);
+        console.log(`  POST http://localhost:${PORT}/setup`);
+        console.log(`  GET  http://localhost:${PORT}/balance/:eoaAddress`);
+        console.log(`  POST http://localhost:${PORT}/sweep`);
+        console.log(`  GET  http://localhost:${PORT}/sweep/:jobId`);
+        console.log(`  POST http://localhost:${PORT}/twitter/request_token`);
+        console.log(`  POST http://localhost:${PORT}/twitter/access_token`);
+        console.log(`  POST http://localhost:${PORT}/twitter/callback`);
+        console.log("\nPress Ctrl+C to stop\n");
+    });
+}
+main().catch((err) => {
+    console.error("Setup failed:", err);
+    process.exit(1);
+});
+//# sourceMappingURL=setup-local.js.map

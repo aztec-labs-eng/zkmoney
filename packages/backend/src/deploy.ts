@@ -269,7 +269,7 @@ async function setupFeePaymentMethod(
         wallet.setOwnSponsorFPCAddress(existingOurFPC)
 
         // Use ObsidionFeeJuicePaymentMethod for our FPC (correct class!)
-        const gasSettings = GasSettings.default({
+        const gasSettings = GasSettings.fallback({
           maxFeesPerGas: await wallet.node.getCurrentMinFees(),
         })
         return new ObsidionFeeJuicePaymentMethod(existingOurFPC, gasSettings)
@@ -323,7 +323,7 @@ async function createSendOptions(
       from,
       fee: {
         paymentMethod: feePaymentMethod,
-        gasSettings: GasSettings.default({
+        gasSettings: GasSettings.fallback({
           maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(2),
         }),
       },
@@ -353,7 +353,7 @@ async function createDeployOptions(
       ...additionalOptions,
       fee: {
         paymentMethod: feePaymentMethod,
-        gasSettings: GasSettings.default({
+        gasSettings: GasSettings.fallback({
           maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(2),
         }),
       },
@@ -375,8 +375,6 @@ async function createDeployOptions(
 interface PaylinkCompileResult {
   /** Map of camelCase contract name → class ID (e.g. { paylinkEmail: "0x..." }) */
   classIds: Record<string, string>
-  /** Map of contract dir name → loaded artifact (e.g. { paylink_email: artifact }) */
-  artifacts: Record<string, ContractArtifact>
 }
 
 /**
@@ -434,9 +432,8 @@ async function patchAndCompilePaylinks(
     }
   }
 
-  // 3. Compile contracts and collect class IDs + artifacts
+  // 3. Compile contracts and collect class IDs
   const classIds: Record<string, string> = {}
-  const artifacts: Record<string, ContractArtifact> = {}
 
   for (const contractDir of contractDirs) {
     console.log(`   Compiling ${contractDir}...`)
@@ -459,7 +456,6 @@ async function patchAndCompilePaylinks(
     const contractClass = await getContractClassFromArtifact(artifact)
     const classId = contractClass.id.toString()
     classIds[contractName] = classId
-    artifacts[contractDir] = artifact
     console.log(`   ${contractDir} class ID: ${classId}`)
   }
 
@@ -494,7 +490,7 @@ async function patchAndCompilePaylinks(
     }
   }
 
-  return { classIds, artifacts }
+  return { classIds }
 }
 
 /**
@@ -965,7 +961,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           if (!obsidionFpcFeeMethod && ownFpcAddress) {
             obsidionFpcFeeMethod = new ObsidionFeeJuicePaymentMethod(
               ownFpcAddress,
-              GasSettings.default({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
+              GasSettings.fallback({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
             )
           }
 
@@ -1606,39 +1602,30 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // ─────────────────────────────────────────────────────────────
 
   const usdcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
-  const shouldBuildPaylink = emailRegistryAddress || usdcAddress
+
+  // Respect includes/excludes for paylink contracts (camelCase names in DEFAULT_CONTRACTS)
+  const contractDirs: string[] = ["paylink_email", "paylink_direct"].filter((dir) => {
+    const contractName = dir.replace(/_([a-z])/g, (_, c: string) =>
+      c.toUpperCase(),
+    ) as DeployableContract
+    return shouldDeploy(contractName, options)
+  })
+
+  const shouldBuildPaylink = contractDirs.length > 0 && (emailRegistryAddress || usdcAddress)
 
   if (shouldBuildPaylink) {
-    console.log("\n📦 Step G: Paylink deployment (patch + compile + register)...")
+    console.log("\n📦 Step G: Paylink compile + hardcoded ID update...")
     try {
-      const { publishContractClass } = await import("@aztec/aztec.js/deployment")
-      const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
-
-      const contractDirs = ["paylink_email", "paylink_direct"]
-      const { classIds, artifacts } = await patchAndCompilePaylinks(
+      const { classIds } = await patchAndCompilePaylinks(
         usdcAddress?.toString(),
         emailRegistryAddress?.toString(),
         contractDirs,
       )
 
-      // Register classes on-chain (skip if already registered)
       for (const contractDir of contractDirs) {
         const contractName = contractDir.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
         const classId = classIds[contractName]
-        const artifact = artifacts[contractDir]
-        if (!classId || !artifact) continue
-
-        const contractClass = await getContractClassFromArtifact(artifact)
-        const classMetadata = await wallet.node.getContractClass(contractClass.id)
-        if (classMetadata) {
-          console.log(`   Class ${classId} (${contractName}) already registered on-chain, skipping`)
-        } else {
-          console.log(`   Registering ${contractName} class on-chain...`)
-          const publishInteraction = await publishContractClass(wallet, artifact)
-          const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-          await publishInteraction.send(sendOptions)
-          console.log(`   ✅ ${contractName} class registered on-chain`)
-        }
+        if (!classId) continue
 
         results.push({
           contractName: contractName as DeployableContract,
@@ -1648,10 +1635,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         })
       }
 
-      console.log("   ✅ Paylink deployment complete")
+      console.log("   ✅ Paylink compile complete")
     } catch (error) {
       console.warn(
-        `   ⚠️  Paylink deployment failed: ${error instanceof Error ? error.message : error}`,
+        `   ⚠️  Paylink compile failed: ${error instanceof Error ? error.message : error}`,
       )
     }
   }

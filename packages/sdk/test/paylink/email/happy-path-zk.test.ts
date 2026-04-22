@@ -32,6 +32,7 @@ import {
   restoreFetch,
   GOOGLE_CLIENT_ID,
   APPLE_AUD,
+  getChainTimestamp,
 } from "../../utils"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
@@ -234,7 +235,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
         token: token,
         registry_address: emailRegistryAddress,
         from_claimable: 0n,
-        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
     )

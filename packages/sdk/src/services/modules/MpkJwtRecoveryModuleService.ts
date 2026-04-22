@@ -783,7 +783,7 @@ export class MpkJwtRecoveryModuleService extends ServiceContractBase {
     gasSettings: GasSettings
   }> {
     const nodeInfo = await this.wallet.node.getNodeInfo()
-    const gasSettings = GasSettings.default({
+    const gasSettings = GasSettings.fallback({
       maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
     })
     return {

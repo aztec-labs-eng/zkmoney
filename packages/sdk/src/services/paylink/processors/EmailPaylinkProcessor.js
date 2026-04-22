@@ -1,0 +1,61 @@
+import { BasePaylinkProcessor } from "./BasePaylinkProcessor.js";
+import { DEFAULT_CONTRACTS } from "@obsidion/contracts";
+import { isZkProofClaimInput, } from "../types.js";
+import { poseidon2Hash } from "@zkpassport/poseidon2";
+import { bytesToFields, EMAIL_LEN, stringToFixedByteArray } from "../../../email/utils.js";
+import assert from "assert";
+/**
+ * Processor for email-based paylinks
+ * Commits to the hash of the recipient's email address
+ */
+export class EmailPaylinkProcessor extends BasePaylinkProcessor {
+    /**
+     * Compute email hash using poseidon2
+     * @param input - Email string or EmailCommitmentInput
+     * @returns The email hash as Fr
+     */
+    async computeCommitmentHash(input) {
+        const email = typeof input === "string" ? input : input?.email;
+        assert(typeof email === "string", "Email must be a string");
+        assert(email.trim().length > 0, "Email must not be empty");
+        // Validate basic email format
+        assert(email.includes("@"), "Email must be valid");
+        assert(email.indexOf("@") > 0, "Email must have characters before @");
+        assert(email.indexOf("@") < email.length - 1, "Email must have characters after @");
+        // Check for truncation
+        const emailByteLength = new TextEncoder().encode(email).length;
+        assert(emailByteLength <= EMAIL_LEN, `Email exceeds ${EMAIL_LEN} byte limit`);
+        // Hash the email using poseidon
+        const emailBytes = stringToFixedByteArray(email, EMAIL_LEN);
+        const emailFields = bytesToFields(emailBytes);
+        const emailHash = poseidon2Hash(emailFields);
+        return emailHash;
+    }
+    /**
+     * Get the paylinkEmail contract name
+     */
+    getContractName() {
+        return DEFAULT_CONTRACTS.paylinkEmail;
+    }
+    /**
+     * Get constructor arguments for paylinkEmail contract
+     * Includes registry_address for email verification
+     */
+    getConstructorArgs(args) {
+        return [args.amount, args.hash, args.from_claimable, args.until_claimable];
+    }
+    /**
+     * Parse JWT and encode into EncodedJwtInput for the contract.
+     * Supports Google (plain string or provider: 'google') and Apple (provider: 'apple' with authorizationCode).
+     * @param proof - Raw JWT string (treated as Google), GoogleEmailClaimInput, or AppleEmailClaimInput
+     */
+    async prepareClaimInputs(proof) {
+        assert(isZkProofClaimInput(proof), "zkProof is required for email ZK claim");
+        const input = proof;
+        assert(input.zkProof.vkey?.length === 115, "vkey must have 115 fields");
+        assert(input.zkProof.proof?.length === 500, "proof must have 500 fields");
+        assert(input.zkProof.public_inputs?.length === 6, "public_inputs must have 6 entries");
+        return input;
+    }
+}
+//# sourceMappingURL=EmailPaylinkProcessor.js.map

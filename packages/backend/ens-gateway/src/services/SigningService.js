@@ -1,0 +1,40 @@
+/**
+ * SigningService — ECDSA signing for CCIP-Read gateway responses.
+ *
+ * Signs responses so the on-chain resolver can verify them.
+ * Signature covers: keccak256(resolverAddress || extraData || depositAddress || expires)
+ * with EIP-191 prefix ("\x19Ethereum Signed Message:\n32").
+ */
+import { privateKeyToAccount } from "viem/accounts";
+import { keccak256, encodePacked, hexToBytes } from "viem";
+export class SigningService {
+    account;
+    resolverAddress;
+    constructor(config) {
+        this.account = privateKeyToAccount(config.signerPrivateKey);
+        this.resolverAddress = config.resolverAddress;
+    }
+    /** The signer's address — must match what's set on the on-chain resolver */
+    get signerAddress() {
+        return this.account.address;
+    }
+    /**
+     * Sign a gateway response for resolveWithProof.
+     *
+     * @param extraData The original callData passed through from resolve()
+     * @param depositAddress The stealth deposit address
+     * @param expires Expiry timestamp (unix seconds)
+     * @returns ECDSA signature (65 bytes, r || s || v)
+     */
+    async sign(extraData, depositAddress, expires) {
+        // Match the on-chain verification:
+        // keccak256(abi.encodePacked(resolver_address, extraData, depositAddress, expires))
+        const messageHash = keccak256(encodePacked(["address", "bytes", "address", "uint64"], [this.resolverAddress, extraData, depositAddress, expires]));
+        // Sign with EIP-191 personal sign prefix (matches _toEthSignedMessageHash on-chain)
+        const signature = await this.account.signMessage({
+            message: { raw: hexToBytes(messageHash) },
+        });
+        return signature;
+    }
+}
+//# sourceMappingURL=SigningService.js.map

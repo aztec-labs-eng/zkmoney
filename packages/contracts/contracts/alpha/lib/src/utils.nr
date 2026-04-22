@@ -97,7 +97,9 @@ pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_
     debug_log_format("[INTENTS_FROM_INNER] computed intent_hash={0}", [intent_hash]);
 
     let capsule: [Field; COMBINED_PAYLOADS_AND_INTENTS_HASH_INPUT_LEN] = unsafe {
-        capsules::load(context.this_address(), CAPSULE_SLOT, context.this_address()).unwrap()
+        // Capsules from TS-side `new Capsule(addr, slot, data)` default to scope=ZERO
+        // (see @aztec/stdlib Capsule ctor -- `scope` is the optional 4th arg).
+        capsules::load(context.this_address(), CAPSULE_SLOT, AztecAddress::zero()).unwrap()
     };
     let capsuled_intent_hashes: [Field; INTENT_HASHES_LEN] = [capsule[1], capsule[2], capsule[3], capsule[4]];
     debug_log_format("[INTENTS_FROM_INNER] capsule[0]={0}", [capsule[0]]);

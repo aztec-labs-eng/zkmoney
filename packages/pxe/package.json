@@ -93,6 +93,7 @@
     "viem": "npm:@aztec/viem@2.38.2"
   },
   "devDependencies": {
+    "@aztec/bb.js": "v4.3.0-nightly.20260421",
     "@aztec/merkle-tree": "v4.3.0-nightly.20260421",
     "@aztec/noir-test-contracts.js": "v4.3.0-nightly.20260421",
     "@jest/globals": "^30.0.0",

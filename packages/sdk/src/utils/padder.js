@@ -1,0 +1,38 @@
+import { Fr } from "@aztec/aztec.js/fields";
+import { MAX_INSTALL_KEYS_LEN, MAX_WITNESS_LEN } from "./constants.js";
+import { assert } from "ts-essentials";
+export function padWitness(witness) {
+    if (witness.length < MAX_WITNESS_LEN) {
+        witness = [...witness, ...new Array(MAX_WITNESS_LEN - witness.length).fill(Fr.ZERO)];
+    }
+    return witness;
+}
+export function padDeploymentArgs(args) {
+    // console.log("padDeploymentArgs...")
+    if (!args) {
+        console.error("args is undefined or null");
+        return new Array(MAX_WITNESS_LEN).fill(Fr.ZERO);
+    }
+    let fieldArray;
+    if (Buffer.isBuffer(args) || args.type === "Buffer") {
+        const bufferData = Buffer.isBuffer(args) ? args : Buffer.from(args.data);
+        fieldArray = Array.from(bufferData).map((arg) => new Fr(BigInt(arg)));
+    }
+    else {
+        fieldArray = args;
+    }
+    if (!Array.isArray(fieldArray) || fieldArray.length === 0) {
+        return new Array(MAX_WITNESS_LEN).fill(Fr.ZERO);
+    }
+    const argsLength = fieldArray.length;
+    assert(argsLength <= MAX_INSTALL_KEYS_LEN, `Length ${argsLength} exceeds MAX_INSTALL_KEYS_LEN (${MAX_INSTALL_KEYS_LEN})`);
+    fieldArray = padFrArray(fieldArray, MAX_WITNESS_LEN);
+    return fieldArray;
+}
+export function padFrArray(array, len) {
+    return [...array, ...new Array(len - array.length).fill(Fr.ZERO)];
+}
+export function padArray(array, len, value) {
+    return [...array, ...new Array(len - array.length).fill(value)];
+}
+//# sourceMappingURL=padder.js.map

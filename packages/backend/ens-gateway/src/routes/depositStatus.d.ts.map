@@ -1,0 +1,1 @@
+{"version":3,"file":"depositStatus.d.ts","sourceRoot":"","sources":["depositStatus.ts"],"names":[],"mappings":"AAAA;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;GAiCG;AAEH,OAAO,EAAE,MAAM,EAA+B,MAAM,SAAS,CAAA;AAE7D,OAAO,KAAK,EAAE,oBAAoB,EAAE,MAAM,mCAAmC,CAAA;AAC7E,OAAO,KAAK,EAAE,aAAa,EAAE,MAAM,oBAAoB,CAAA;AAcvD,wBAAgB,yBAAyB,CAAC,MAAM,EAAE,aAAa,EAAE,YAAY,EAAE,oBAAoB,GAAG,MAAM,CA8H3G"}

@@ -1,0 +1,49 @@
+import { AztecAddress } from "@aztec/stdlib/aztec-address";
+import { Fr } from "@aztec/aztec.js/fields";
+import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas";
+import { PartialPrivateTailPublicInputsForPublic, PrivateKernelTailCircuitPublicInputs, PrivateToPublicAccumulatedDataBuilder, PublicCallRequest, } from "@aztec/stdlib/kernel";
+import { getVKTreeRoot } from "@aztec/noir-protocol-circuits-types/vk-tree";
+import { ChonkProof } from "@aztec/stdlib/proofs";
+import { HashedValues, Tx, TxConstantData, TxContext } from "@aztec/stdlib/tx";
+const MAX_INCLUDE_BY_TIMESTAMP_DURATION = 86400; // 1 day
+export async function createTxFromPublicCalls({ info, blockHeader }, calls) {
+    // Create hashed values for all calls (calldata = [selector, ...args])
+    const allHashedValues = await Promise.all(calls.map(async (call) => HashedValues.fromCalldata([call.selector.toField(), ...call.args])));
+    // Create public call requests with proper structure
+    // msgSender can be zero for simulation, contractAddress is the target
+    const publicCallRequests = calls.map((call, i) => {
+        return new PublicCallRequest(AztecAddress.zero(), // msgSender - zero for simulation
+        call.to, // contractAddress
+        call.isStatic, // isStaticCall
+        allHashedValues[i].hash);
+    });
+    // Use builder pattern like mockTx does
+    const nonRevertibleBuilder = new PrivateToPublicAccumulatedDataBuilder();
+    const revertibleBuilder = new PrivateToPublicAccumulatedDataBuilder();
+    // Add a first nullifier to nonRevertible (required for valid tx)
+    const firstNullifier = Fr.random();
+    nonRevertibleBuilder.pushNullifier(firstNullifier);
+    // For static/view calls, place them in revertible (app logic phase)
+    // Setup phase (nonRevertible) is for fee payment and can fail unrecoverably
+    revertibleBuilder.withPublicCallRequests(publicCallRequests);
+    const forPublic = new PartialPrivateTailPublicInputsForPublic(nonRevertibleBuilder.build(), revertibleBuilder.build(), PublicCallRequest.empty());
+    const constants = new TxConstantData(blockHeader, new TxContext(info.l1ChainId, info.rollupVersion, GasSettings.fallback({
+        maxFeesPerGas: GasFees.from({
+            feePerDaGas: Fr.MODULUS - 1n,
+            feePerL2Gas: Fr.MODULUS - 1n,
+        }),
+    })), getVKTreeRoot(), Fr.zero());
+    // Set includeByTimestamp to future (current time + max duration)
+    // This prevents the tx from being rejected as expired
+    const includeByTimestamp = BigInt(Math.floor(Date.now() / 1000) + MAX_INCLUDE_BY_TIMESTAMP_DURATION);
+    const privateKernelTailCircuitPublicInputs = new PrivateKernelTailCircuitPublicInputs(constants, 
+    /*gasUsed=*/ new Gas(0, 0), 
+    /*feePayer=*/ AztecAddress.zero(), includeByTimestamp, forPublic);
+    return Tx.create({
+        data: privateKernelTailCircuitPublicInputs,
+        chonkProof: ChonkProof.empty(),
+        contractClassLogFields: [],
+        publicFunctionCalldata: allHashedValues,
+    });
+}
+//# sourceMappingURL=simulatePublic.js.map

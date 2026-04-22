@@ -22,7 +22,7 @@ import { getSponsoredFeePaymentMethod } from "../feePaymentMethod/sponsored_fpc.
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
-import type { FeeOptions } from "@aztec/wallet-sdk/base-wallet"
+import type { CompleteFeeOptionsConfig, FeeOptions } from "@aztec/wallet-sdk/base-wallet"
 import type { FieldsOf } from "@aztec/foundation/types"
 import { inspect } from "util"
 import { SimulationError } from "@aztec/stdlib/errors"
@@ -173,16 +173,14 @@ export class ObsidionWalletTest extends ObsidionWallet {
    * without explicitly passing fee options - the sponsored fee will be used by default.
    */
   protected override async completeFeeOptions(
-    from: AztecAddress,
-    feePayer?: AztecAddress,
-    gasSettings?: Partial<FieldsOf<GasSettings>>,
+    config: CompleteFeeOptionsConfig,
   ): Promise<FeeOptions> {
     // If no fee payer is provided (i.e., no fee payment method was embedded),
     // inject the sponsored fee payment method automatically
-    if (!feePayer) {
+    if (!config.feePayer) {
       const sponsoredPaymentMethod = await getSponsoredFeePaymentMethod(this.pxe)
-      const maxFeesPerGas = gasSettings?.maxFeesPerGas ?? (await this.node.getCurrentMinFees())
-      const fullGasSettings = GasSettings.default({ ...gasSettings, maxFeesPerGas })
+      const maxFeesPerGas = config.gasSettings?.maxFeesPerGas ?? (await this.node.getCurrentMinFees())
+      const fullGasSettings = GasSettings.fallback({ ...config.gasSettings, maxFeesPerGas })
 
       return {
         gasSettings: fullGasSettings,
@@ -192,7 +190,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
     }
 
     // If fee payer is provided, use the default behavior from BaseWallet
-    return super.completeFeeOptions(from, feePayer, gasSettings)
+    return super.completeFeeOptions(config)
   }
 
   // -- Simulated Simulations Toggle --
@@ -235,7 +233,11 @@ export class ObsidionWalletTest extends ObsidionWallet {
    * @returns A proven transaction ready to be sent
    */
   async proveTx(exec: ExecutionPayload, opts: SendOptions): Promise<ProvenTx> {
-    const fee = await this.completeFeeOptions(opts.from, exec.feePayer, opts.fee?.gasSettings)
+    const fee = await this.completeFeeOptions({
+      from: opts.from,
+      feePayer: exec.feePayer,
+      gasSettings: opts.fee?.gasSettings,
+    })
     const txRequest = await this.createTxExecutionRequestFromPayloadAndFee(exec, opts.from, fee)
     const txProvingResult = await this.pxe.proveTx(txRequest, this.scopesFrom(opts.from))
     return new ProvenTx(

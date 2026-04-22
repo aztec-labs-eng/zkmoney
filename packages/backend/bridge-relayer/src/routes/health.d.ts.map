@@ -1,0 +1,1 @@
+{"version":3,"file":"health.d.ts","sourceRoot":"","sources":["health.ts"],"names":[],"mappings":"AAAA,OAAO,EAAE,MAAM,EAAE,MAAM,SAAS,CAAA;AAGhC,OAAO,KAAK,EAAE,aAAa,EAAE,MAAM,qBAAqB,CAAA;AAGxD,UAAU,gBAAgB;IACxB,aAAa,EAAE,aAAa,CAAA;CAC7B;AAED,wBAAgB,kBAAkB,CAAC,EAAE,aAAa,EAAE,EAAE,gBAAgB,GAAG,MAAM,CA0C9E"}

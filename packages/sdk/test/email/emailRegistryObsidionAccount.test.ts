@@ -13,6 +13,7 @@ import {
   APPLE_AUD,
   deployAndSetupEmailRegistry,
   simulateIsValidJwk,
+  getChainTimestamp,
 } from "../utils"
 import {
   ContractService,
@@ -123,10 +124,12 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
       obsidionAccount.getAddress().toBigInt(),
     )
 
-    // Create JWT payloads using shared utilities
+    // Create JWT payloads using shared utilities.
+    // Anchor `iat` to chain time (sandbox block clock runs faster than wall clock).
     // jwtPayload1: Initial email registration (johnny@obsidion.xyz)
     // jwtPayload3: For changeEmail test - same sub as payload1, different email (goober@gmail.com)
-    const jwtPayload1 = createJwtPayload(undefined, obsidionNonce1)
+    const iatForJwt = (await getChainTimestamp(node)) - 60
+    const jwtPayload1 = createJwtPayload(undefined, obsidionNonce1, { iat: iatForJwt })
     const jwtPayload3 = createThirdJwtPayload(jwtPayload1, obsidionNonce3)
 
     // Set up JWT mocking (loads keypairs, generates JWKS, intercepts Google certs)

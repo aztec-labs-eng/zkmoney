@@ -316,7 +316,7 @@ describe("ZK Sponsor Flow Integration", () => {
     const sigBytes = Array.from(signature.toBuffer())
 
     // Estimate gas
-    const gasSettings = GasSettings.default({
+    const gasSettings = GasSettings.fallback({
       maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(1.5),
     })
 

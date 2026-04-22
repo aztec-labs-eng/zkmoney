@@ -68,10 +68,10 @@ function fromBase64Url(b64url: string): string {
  * These must be updated whenever the paylink contracts are recompiled.
  */
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkEmail: "0x2c252d80a411b1bed2fb8793c27d44aa7a00d499a13e9cd0446e495a86cfd01c",
+  paylinkEmail: "0x0a4a8aefdfaf52b26a10bedc9ec9ad8c9beb71a8e7be6d81ff6a721cd1f935ce",
   paylinkTwitter: "0x19a39f9ed6760c228a90723c199ad39f453b73bdcf2d6a211381d1abdfded7f9",
   paylinkZKPName: "0x215b101231c306505eeadb07304f4622e49a35060a9fbeec71648c8a2a751931",
-  paylinkDirect: "0x2cfa7f573e0fc37dc74e3c6363049f3be180103c4bfc2e9144c811ae98e6ce73",
+  paylinkDirect: "0x1e21f272c4af62c230572a8419e590d259ead606d662c93f6cc8b0e05155977d",
 }
 
 export type PaylinkInitParams = {
@@ -557,9 +557,12 @@ export class PaylinkService extends ServiceBase {
     const indexTxEffect = await this.wallet.node.getTxEffect(txHash)
     assert(indexTxEffect, "No tx effect data found")
     this.txEffect = indexTxEffect.data
-    const messageContext = MessageContext.fromTxEffectAndRecipient(
-      this.txEffect,
-      escrowContract.address,
+    const firstNullifier = this.txEffect.nullifiers[0]
+    assert(firstNullifier, "TxEffect has no nullifiers")
+    const messageContext = new MessageContext(
+      this.txEffect.txHash,
+      this.txEffect.noteHashes,
+      firstNullifier,
     )
 
     assert(escrowContract.methods, "Contract methods not available")
@@ -582,7 +585,7 @@ export class PaylinkService extends ServiceBase {
     })
 
     // TODO: thought we made this part of the wallet?
-    const gasSettings = GasSettings.default({
+    const gasSettings = GasSettings.fallback({
       maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
     })
 

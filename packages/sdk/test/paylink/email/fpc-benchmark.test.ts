@@ -23,6 +23,7 @@ import {
   computeTpkMHash,
   buildZkPaymentMethod,
   ObsidionFPCFixture,
+  getChainTimestamp,
 } from "../../utils"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
@@ -264,7 +265,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
 
   async function getGasSettings(): Promise<GasSettings> {
     const minFees = await node.getCurrentMinFees()
-    return GasSettings.default({ maxFeesPerGas: minFees })
+    return GasSettings.fallback({ maxFeesPerGas: minFees })
   }
 
   // =============================================
@@ -298,7 +299,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           token: token,
           registry_address: emailRegistryAddress,
           from_claimable: 0n,
-          until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+          until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         },
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,
@@ -389,8 +390,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           hash: commitment,
           token: token,
           registry_address: emailRegistryAddress,
-          from_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
-          until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
+          from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+          until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
         },
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,
@@ -482,7 +483,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           token: token,
           registry_address: emailRegistryAddress,
           from_claimable: 0n,
-          until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+          until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         },
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,
@@ -577,8 +578,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           hash: commitment,
           token: token,
           registry_address: emailRegistryAddress,
-          from_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
-          until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
+          from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+          until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
         },
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,
@@ -668,7 +669,7 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           token: token,
           registry_address: emailRegistryAddress,
           from_claimable: 0n,
-          until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+          until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
         },
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,
@@ -768,8 +769,8 @@ describe("PaylinkEmail: FPC benchmark (ObsidionFPC)", () => {
           hash: commitment,
           token: token,
           registry_address: emailRegistryAddress,
-          from_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
-          until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
+          from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+          until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
         },
         DEFAULT_CONTRACTS.paylinkEmail,
         feeOptions,

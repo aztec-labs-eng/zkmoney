@@ -253,7 +253,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       updateStatus?.("Building recovery transaction...")
       const nodeInfo = await obsidionWallet.node.getNodeInfo()
       const minFees = await obsidionWallet.node.getCurrentMinFees()
-      const gasSettings = GasSettings.default({ maxFeesPerGas: minFees })
+      const gasSettings = GasSettings.fallback({ maxFeesPerGas: minFees })
 
       // Build fee call to our custom SponsorFPC (fee_entrypoint_private)
       const fpcAddress = await ContractService.getInstance().getContractAddress(

@@ -1,0 +1,142 @@
+/**
+ * L2 Claimer - Handles L2 claim operations for bridged tokens
+ *
+ * This module waits for L1→L2 messages to be consumable and then
+ * executes the claim on L2 to mint tokens to the recipient.
+ */
+import { EthAddress } from "@aztec/aztec.js/addresses";
+import { Fr } from "@aztec/aztec.js/fields";
+import { GasSettings, GasFees } from "@aztec/stdlib/gas";
+import { createLogger } from "@aztec/foundation/log";
+import { isL1ToL2MessageReady, L1ToL2Message, L1Actor, L2Actor } from "@aztec/aztec.js/messaging";
+import { computeClaimContentHash, CONSTANT_SECRET_HASH } from "@obsidion/l1-bridge";
+import { Network, ObsidionTokenBridgeContract } from "@obsidion/sdk";
+import { sendEmptyTxs } from "@obsidion/sdk";
+import { withTimeout } from "./utils.js";
+import { MAX_CLAIM_ATTEMPTS, PER_ATTEMPT_TIMEOUT_MS, MIN_FEE_FLOOR } from "./constants.js";
+import { classifyClaimError, NullifierConflictError, ClaimTimeoutError } from "./errors.js";
+/**
+ * L2 Claimer - Waits for L1→L2 messages and executes claims
+ */
+export class L2Claimer {
+    wallet;
+    adminAccount;
+    config;
+    logger;
+    bridgeContract;
+    constructor(wallet, adminAccount, config) {
+        this.wallet = wallet;
+        this.adminAccount = adminAccount;
+        this.config = {
+            ...config,
+            timeoutSeconds: config.timeoutSeconds ?? 300,
+            network: config.network,
+        };
+        this.logger = createLogger("L2Claimer");
+    }
+    async getBridgeContract() {
+        if (!this.bridgeContract) {
+            this.bridgeContract = ObsidionTokenBridgeContract.at(this.config.bridgeAddress, this.config.bridgeArtifact, this.wallet);
+        }
+        return this.bridgeContract;
+    }
+    async computeMessageHash(params) {
+        const nodeInfo = await this.wallet.node.getNodeInfo();
+        const contentHash = computeClaimContentHash(params.recipientHash, params.amount);
+        const sender = new L1Actor(EthAddress.fromString(this.config.portalAddress), Number(this.config.l1ChainId));
+        const recipient = new L2Actor(this.config.bridgeAddress, nodeInfo.rollupVersion);
+        const message = new L1ToL2Message(sender, recipient, new Fr(BigInt(contentHash)), new Fr(BigInt(CONSTANT_SECRET_HASH)), new Fr(params.messageLeafIndex));
+        return message.hash();
+    }
+    /**
+     * Wait for L1→L2 message to be consumable.
+     *
+     * In sandbox mode, interleaves block advancement with readiness checks.
+     */
+    async waitForMessageConsumable(params) {
+        const messageHash = await this.computeMessageHash(params);
+        this.logger.info(`Waiting for L1→L2 message hash: ${messageHash.toString()}`);
+        if (this.config.network === Network.SANDBOX) {
+            const deadline = Date.now() + this.config.timeoutSeconds * 1000;
+            while (Date.now() < deadline) {
+                this.logger.info("Sandbox mode: sending empty txs to advance blocks");
+                await sendEmptyTxs(this.wallet, this.adminAccount, 2, this.config.feePaymentMethod);
+                const ready = await isL1ToL2MessageReady(this.wallet.node, messageHash);
+                if (ready) {
+                    this.logger.info("L1→L2 message is now consumable");
+                    return;
+                }
+                this.logger.debug("Message not yet consumable, advancing more blocks...");
+            }
+            throw new Error(`Timed out waiting for L1→L2 message ${messageHash.toString()} to become consumable`);
+        }
+        // await waitForL1ToL2MessageReady(this.wallet.node, messageHash, {
+        //   timeoutSeconds: this.config.timeoutSeconds!,
+        // })
+        const deadline = Date.now() + this.config.timeoutSeconds * 1000;
+        let attempt = 0;
+        while (Date.now() < deadline) {
+            attempt++;
+            const ready = await isL1ToL2MessageReady(this.wallet.node, messageHash);
+            if (ready) {
+                this.logger.info(`L1→L2 message consumable after ${attempt} attempts`);
+                return;
+            }
+            this.logger.info(`Waiting for L1→L2 message... (attempt ${attempt}, ${Math.round((deadline - Date.now()) / 1000)}s remaining)`);
+            await new Promise((r) => setTimeout(r, 10000));
+        }
+        throw new Error(`Timed out waiting for L1→L2 message ${messageHash.toString()}`);
+    }
+    /**
+     * Claim bridged tokens to private balance via stealth claim.
+     *
+     * Retries up to MAX_CLAIM_ATTEMPTS times with exponential fee escalation
+     * on nullifier conflicts (mempool already has a competing tx) or timeouts
+     * (tx submitted but not included within PER_ATTEMPT_TIMEOUT_MS).
+     */
+    async claimPrivate(params, feePaymentMethod) {
+        await this.waitForMessageConsumable(params);
+        const bridge = await this.getBridgeContract();
+        // Convert secp256k1-derived values to BN254 field elements using fromBufferReduce
+        // (these 256-bit values may exceed the BN254 field modulus)
+        const sharedSecretBigInt = BigInt(params.sharedSecret);
+        const stealthTagBigInt = BigInt(params.stealthTag);
+        const sharedSecretFr = Fr.fromBufferReduce(Buffer.from(sharedSecretBigInt.toString(16).padStart(64, "0"), "hex"));
+        const stealthTagFr = Fr.fromBufferReduce(Buffer.from(stealthTagBigInt.toString(16).padStart(64, "0"), "hex"));
+        for (let attempt = 0; attempt < MAX_CLAIM_ATTEMPTS; attempt++) {
+            // Fetch fresh fees each attempt — they may have changed
+            const minFees = await this.wallet.node.getCurrentMinFees();
+            // Apply fee floor (never submit with fee=0) + exponential escalation per retry
+            const multiplier = 2 ** attempt;
+            const bumpedFees = new GasFees(BigInt(Math.max(Number(minFees.feePerDaGas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier), BigInt(Math.max(Number(minFees.feePerL2Gas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier));
+            const gasSettings = GasSettings.fallback({ maxFeesPerGas: bumpedFees });
+            const sendOptions = {
+                from: this.adminAccount.getAddress(),
+                fee: feePaymentMethod ? { paymentMethod: feePaymentMethod, gasSettings } : { gasSettings },
+            };
+            this.logger.info(`Claim attempt ${attempt + 1}/${MAX_CLAIM_ATTEMPTS} ` +
+                `(fee: DA=${bumpedFees.feePerDaGas}, L2=${bumpedFees.feePerL2Gas})`);
+            try {
+                const { receipt } = await withTimeout(bridge.methods
+                    .claim_private(params.recipient, params.amount, sharedSecretFr, stealthTagFr, params.nonce, new Fr(params.messageLeafIndex))
+                    .send(sendOptions), PER_ATTEMPT_TIMEOUT_MS, `claim_private attempt ${attempt + 1}`);
+                this.logger.info(`Claim successful: ${receipt.txHash.toString()}`);
+                return receipt;
+            }
+            catch (err) {
+                const classified = classifyClaimError(err, attempt + 1, PER_ATTEMPT_TIMEOUT_MS);
+                const isRetryable = classified instanceof NullifierConflictError || classified instanceof ClaimTimeoutError;
+                if (isRetryable && attempt < MAX_CLAIM_ATTEMPTS - 1) {
+                    this.logger.warn(`Claim attempt ${attempt + 1} failed: ${classified instanceof NullifierConflictError ? "nullifier conflict" : "timeout"}. ` + `Retrying with ${2 ** (attempt + 1)}x fee...`);
+                    continue;
+                }
+                const msg = err instanceof Error ? err.message : String(err);
+                this.logger.error(`Claim failed after ${attempt + 1} attempts: ${msg}`);
+                throw err;
+            }
+        }
+        // Unreachable, but satisfies TypeScript
+        throw new Error("Claim failed: exhausted all attempts");
+    }
+}
+//# sourceMappingURL=L2Claimer.js.map

@@ -225,7 +225,7 @@ describe("QuoteFPC Integration Test", () => {
   })
 
   it("gets quote from quote service", async () => {
-    const gasSettings = GasSettings.default({
+    const gasSettings = GasSettings.fallback({
       maxFeesPerGas: await wallet.node.getCurrentMinFees(),
     })
     const fjFeeLimitRaw = gasSettings.getFeeLimit()

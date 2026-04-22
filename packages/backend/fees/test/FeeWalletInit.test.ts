@@ -109,7 +109,7 @@ describe("Fee Wallet Initialization", () => {
   it("tops the sponsor FPC with fee juice", async () => {
     obsidionFeePaymentMethod = new ObsidionFeeJuicePaymentMethod(
       ourSponsoredFPCAddress,
-      GasSettings.default({
+      GasSettings.fallback({
         maxFeesPerGas: (await feeWallet.getWallet().node.getCurrentMinFees()).mul(1.5),
       }),
     )
@@ -133,7 +133,7 @@ describe("Fee Wallet Initialization", () => {
       fee: {
         paymentMethod: new ObsidionFeeJuicePaymentMethod(
           ourSponsoredFPCAddress,
-          GasSettings.default({
+          GasSettings.fallback({
             maxFeesPerGas: (await feeWallet.getWallet().node.getCurrentMinFees()).mul(1.5),
           }),
         ),

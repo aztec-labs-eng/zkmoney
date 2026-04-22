@@ -240,7 +240,7 @@ PODS:
   - hermes-engine (0.81.5):
     - hermes-engine/Pre-built (= 0.81.5)
   - hermes-engine/Pre-built (0.81.5)
-  - NitroModules (0.33.1):
+  - NitroModules (0.33.9):
     - hermes-engine
     - RCTRequired
     - RCTTypeSafety
@@ -1996,94 +1996,94 @@ PODS:
 
 DEPENDENCIES:
   - bb-rn (from `../../aztec/bb-rn.js`)
-  - "EXConstants (from `../../node_modules/.pnpm/expo-constants@18.0.13_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-comm_qdjasfxesvcncervjxp75nq7by/node_modules/expo-constants/ios`)"
+  - "EXConstants (from `../../node_modules/.pnpm/expo-constants@18.0.13_expo@54.0.33_react-native@0.81.5_@babel+core@7.29.0_@react-native-comm_egz4cjxrucmnxotpxivtckpzke/node_modules/expo-constants/ios`)"
   - "EXJSONUtils (from `../../node_modules/.pnpm/expo-json-utils@0.15.0/node_modules/expo-json-utils/ios`)"
   - "EXManifests (from `../../node_modules/.pnpm/expo-manifests@1.0.10_expo@54.0.33/node_modules/expo-manifests/ios`)"
-  - "Expo (from `../../node_modules/.pnpm/expo@54.0.33_@babel+core@7.28.6_@expo+metro-runtime@6.1.2_expo-router@6.0.23_react-native@0.8_tmlpzx3azarivlcs5a5tbnyzji/node_modules/expo`)"
+  - "Expo (from `../../node_modules/.pnpm/expo@54.0.33_@babel+core@7.29.0_@expo+metro-runtime@6.1.2_expo-router@6.0.23_react-native@0.8_jet2g5uvw7jd27jmp6ipjuvziy/node_modules/expo`)"
   - "expo-dev-client (from `../../node_modules/.pnpm/expo-dev-client@6.0.20_expo@54.0.33/node_modules/expo-dev-client/ios`)"
   - "expo-dev-launcher (from `../../node_modules/.pnpm/expo-dev-launcher@6.0.20_expo@54.0.33/node_modules/expo-dev-launcher`)"
   - "expo-dev-menu (from `../../node_modules/.pnpm/expo-dev-menu@7.0.18_expo@54.0.33/node_modules/expo-dev-menu`)"
   - "expo-dev-menu-interface (from `../../node_modules/.pnpm/expo-dev-menu-interface@2.0.0_expo@54.0.33/node_modules/expo-dev-menu-interface/ios`)"
-  - "ExpoAsset (from `../../node_modules/.pnpm/expo-asset@12.0.12_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-communit_ll5alutxjf3v4jxo35riv7fsqe/node_modules/expo-asset/ios`)"
-  - "ExpoFileSystem (from `../../node_modules/.pnpm/expo-file-system@19.0.21_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-co_tr3i4z7ooxbbtje5nmynmkazfe/node_modules/expo-file-system/ios`)"
-  - "ExpoFont (from `../../node_modules/.pnpm/expo-font@14.0.11_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-community_m4x7ecm54i7ok4fag3rmjxynku/node_modules/expo-font/ios`)"
+  - "ExpoAsset (from `../../node_modules/.pnpm/expo-asset@12.0.12_expo@54.0.33_react-native@0.81.5_@babel+core@7.29.0_@react-native-communit_t3zoxhysrhzs6ehgev63hynx6a/node_modules/expo-asset/ios`)"
+  - "ExpoFileSystem (from `../../node_modules/.pnpm/expo-file-system@19.0.21_expo@54.0.33_react-native@0.81.5_@babel+core@7.29.0_@react-native-co_eqqv44iug7bnb5w67tml7x2xbu/node_modules/expo-file-system/ios`)"
+  - "ExpoFont (from `../../node_modules/.pnpm/expo-font@14.0.11_expo@54.0.33_react-native@0.81.5_@babel+core@7.29.0_@react-native-community_izqzxuwowzbxfmn7gy4vldyccm/node_modules/expo-font/ios`)"
   - "ExpoKeepAwake (from `../../node_modules/.pnpm/expo-keep-awake@15.0.8_expo@54.0.33_react@19.1.0/node_modules/expo-keep-awake/ios`)"
-  - "ExpoModulesCore (from `../../node_modules/.pnpm/expo-modules-core@3.0.29_react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@2_xmfepkxe4ynmt6s6by4weyq22m/node_modules/expo-modules-core`)"
+  - "ExpoModulesCore (from `../../node_modules/.pnpm/expo-modules-core@3.0.29_react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@2_zjeviyhwhdx5iwl5rnjq3fs4ra/node_modules/expo-modules-core`)"
   - "EXUpdatesInterface (from `../../node_modules/.pnpm/expo-updates-interface@2.0.0_expo@54.0.33/node_modules/expo-updates-interface/ios`)"
-  - "FBLazyVector (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/FBLazyVector`)"
-  - "hermes-engine (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)"
-  - "NitroModules (from `../../node_modules/.pnpm/react-native-nitro-modules@0.33.1_react-native@0.81.5_@babel+core@7.28.6_@react-native-commun_2o45i3u76rweegmrwabqygypti/node_modules/react-native-nitro-modules`)"
-  - "RCTDeprecation (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation`)"
-  - "RCTRequired (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Required`)"
-  - "RCTTypeSafety (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/TypeSafety`)"
-  - "React (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/`)"
-  - "React-callinvoker (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/callinvoker`)"
-  - "React-Core (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/`)"
-  - "React-Core-prebuilt (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/React-Core-prebuilt.podspec`)"
-  - "React-Core/RCTWebSocket (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/`)"
-  - "React-CoreModules (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/React/CoreModules`)"
-  - "React-cxxreact (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/cxxreact`)"
-  - "React-debug (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/debug`)"
-  - "React-defaultsnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/nativemodule/defaults`)"
-  - "React-domnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/nativemodule/dom`)"
-  - "React-Fabric (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon`)"
-  - "React-FabricComponents (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon`)"
-  - "React-FabricImage (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon`)"
-  - "React-featureflags (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/featureflags`)"
-  - "React-featureflagsnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/nativemodule/featureflags`)"
-  - "React-graphics (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/renderer/graphics`)"
-  - "React-hermes (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/hermes`)"
-  - "React-idlecallbacksnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/nativemodule/idlecallbacks`)"
-  - "React-ImageManager (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/renderer/imagemanager/platform/ios`)"
-  - "React-jserrorhandler (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jserrorhandler`)"
-  - "React-jsi (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsi`)"
-  - "React-jsiexecutor (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsiexecutor`)"
-  - "React-jsinspector (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsinspector-modern`)"
-  - "React-jsinspectorcdp (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsinspector-modern/cdp`)"
-  - "React-jsinspectornetwork (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsinspector-modern/network`)"
-  - "React-jsinspectortracing (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsinspector-modern/tracing`)"
-  - "React-jsitooling (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsitooling`)"
-  - "React-jsitracing (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/hermes/executor/`)"
-  - "React-logger (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/logger`)"
-  - "React-Mapbuffer (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon`)"
-  - "React-microtasksnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/nativemodule/microtasks`)"
-  - "react-native-get-random-values (from `../../node_modules/.pnpm/react-native-get-random-values@1.11.0_react-native@0.81.5_@babel+core@7.28.6_@react-native-co_bi72uumo6nafo66o4llf5qdms4/node_modules/react-native-get-random-values`)"
-  - "react-native-quick-base64 (from `../../node_modules/.pnpm/react-native-quick-base64@2.2.2_react-native@0.81.5_@babel+core@7.28.6_@react-native-communit_pkfgvlifsq3guieu5vj67n5adu/node_modules/react-native-quick-base64`)"
-  - "react-native-quick-crypto (from `../../node_modules/.pnpm/react-native-quick-crypto@0.7.17_react-native@0.81.5_@babel+core@7.28.6_@react-native-communi_uhzcmtgkpdnevjqqofoctn3zui/node_modules/react-native-quick-crypto`)"
-  - "react-native-safe-area-context (from `../../node_modules/.pnpm/react-native-safe-area-context@5.6.2_react-native@0.81.5_@babel+core@7.28.6_@react-native-com_tlubufpblvc5qnpx6phojip6h4/node_modules/react-native-safe-area-context`)"
-  - "React-NativeModulesApple (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios`)"
-  - "React-oscompat (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/oscompat`)"
-  - "React-perflogger (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/reactperflogger`)"
-  - "React-performancetimeline (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/performance/timeline`)"
-  - "React-RCTActionSheet (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/ActionSheetIOS`)"
-  - "React-RCTAnimation (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/NativeAnimation`)"
-  - "React-RCTAppDelegate (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/AppDelegate`)"
-  - "React-RCTBlob (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Blob`)"
-  - "React-RCTFabric (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/React`)"
-  - "React-RCTFBReactNativeSpec (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/React`)"
-  - "React-RCTImage (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Image`)"
-  - "React-RCTLinking (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/LinkingIOS`)"
-  - "React-RCTNetwork (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Network`)"
-  - "React-RCTRuntime (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/React/Runtime`)"
-  - "React-RCTSettings (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Settings`)"
-  - "React-RCTText (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Text`)"
-  - "React-RCTVibration (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Vibration`)"
-  - "React-rendererconsistency (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/renderer/consistency`)"
-  - "React-renderercss (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/renderer/css`)"
-  - "React-rendererdebug (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/renderer/debug`)"
-  - "React-RuntimeApple (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/runtime/platform/ios`)"
-  - "React-RuntimeCore (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/runtime`)"
-  - "React-runtimeexecutor (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/runtimeexecutor`)"
-  - "React-RuntimeHermes (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/runtime`)"
-  - "React-runtimescheduler (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/renderer/runtimescheduler`)"
-  - "React-timing (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/timing`)"
-  - "React-utils (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/utils`)"
+  - "FBLazyVector (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/FBLazyVector`)"
+  - "hermes-engine (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec`)"
+  - "NitroModules (from `../../node_modules/.pnpm/react-native-nitro-modules@0.33.9_react-native@0.81.5_@babel+core@7.29.0_@react-native-commun_cnc2e7f6eckgezewvm5hglais4/node_modules/react-native-nitro-modules`)"
+  - "RCTDeprecation (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation`)"
+  - "RCTRequired (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Required`)"
+  - "RCTTypeSafety (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/TypeSafety`)"
+  - "React (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/`)"
+  - "React-callinvoker (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/callinvoker`)"
+  - "React-Core (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/`)"
+  - "React-Core-prebuilt (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/React-Core-prebuilt.podspec`)"
+  - "React-Core/RCTWebSocket (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/`)"
+  - "React-CoreModules (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/React/CoreModules`)"
+  - "React-cxxreact (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/cxxreact`)"
+  - "React-debug (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/debug`)"
+  - "React-defaultsnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/nativemodule/defaults`)"
+  - "React-domnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/nativemodule/dom`)"
+  - "React-Fabric (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon`)"
+  - "React-FabricComponents (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon`)"
+  - "React-FabricImage (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon`)"
+  - "React-featureflags (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/featureflags`)"
+  - "React-featureflagsnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/nativemodule/featureflags`)"
+  - "React-graphics (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/renderer/graphics`)"
+  - "React-hermes (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/hermes`)"
+  - "React-idlecallbacksnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/nativemodule/idlecallbacks`)"
+  - "React-ImageManager (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/renderer/imagemanager/platform/ios`)"
+  - "React-jserrorhandler (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jserrorhandler`)"
+  - "React-jsi (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsi`)"
+  - "React-jsiexecutor (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsiexecutor`)"
+  - "React-jsinspector (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsinspector-modern`)"
+  - "React-jsinspectorcdp (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsinspector-modern/cdp`)"
+  - "React-jsinspectornetwork (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsinspector-modern/network`)"
+  - "React-jsinspectortracing (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsinspector-modern/tracing`)"
+  - "React-jsitooling (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsitooling`)"
+  - "React-jsitracing (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/hermes/executor/`)"
+  - "React-logger (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/logger`)"
+  - "React-Mapbuffer (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon`)"
+  - "React-microtasksnativemodule (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/nativemodule/microtasks`)"
+  - "react-native-get-random-values (from `../../node_modules/.pnpm/react-native-get-random-values@1.11.0_react-native@0.81.5_@babel+core@7.29.0_@react-native-co_cbnyctb3fi4fmf5tx4uqfzogcy/node_modules/react-native-get-random-values`)"
+  - "react-native-quick-base64 (from `../../node_modules/.pnpm/react-native-quick-base64@2.2.2_react-native@0.81.5_@babel+core@7.29.0_@react-native-communit_jrdoja4oya5iyjetb4hvdbq6xi/node_modules/react-native-quick-base64`)"
+  - "react-native-quick-crypto (from `../../node_modules/.pnpm/react-native-quick-crypto@0.7.17_react-native@0.81.5_@babel+core@7.29.0_@react-native-communi_fs4i3kiiksu76pld37lfbbppem/node_modules/react-native-quick-crypto`)"
+  - "react-native-safe-area-context (from `../../node_modules/.pnpm/react-native-safe-area-context@5.6.2_react-native@0.81.5_@babel+core@7.29.0_@react-native-com_cfl7d5cjwtjhbfsrlejsmkp2um/node_modules/react-native-safe-area-context`)"
+  - "React-NativeModulesApple (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios`)"
+  - "React-oscompat (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/oscompat`)"
+  - "React-perflogger (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/reactperflogger`)"
+  - "React-performancetimeline (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/performance/timeline`)"
+  - "React-RCTActionSheet (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/ActionSheetIOS`)"
+  - "React-RCTAnimation (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/NativeAnimation`)"
+  - "React-RCTAppDelegate (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/AppDelegate`)"
+  - "React-RCTBlob (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Blob`)"
+  - "React-RCTFabric (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/React`)"
+  - "React-RCTFBReactNativeSpec (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/React`)"
+  - "React-RCTImage (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Image`)"
+  - "React-RCTLinking (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/LinkingIOS`)"
+  - "React-RCTNetwork (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Network`)"
+  - "React-RCTRuntime (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/React/Runtime`)"
+  - "React-RCTSettings (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Settings`)"
+  - "React-RCTText (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Text`)"
+  - "React-RCTVibration (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Vibration`)"
+  - "React-rendererconsistency (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/renderer/consistency`)"
+  - "React-renderercss (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/renderer/css`)"
+  - "React-rendererdebug (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/renderer/debug`)"
+  - "React-RuntimeApple (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/runtime/platform/ios`)"
+  - "React-RuntimeCore (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/runtime`)"
+  - "React-runtimeexecutor (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/runtimeexecutor`)"
+  - "React-RuntimeHermes (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/runtime`)"
+  - "React-runtimescheduler (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/renderer/runtimescheduler`)"
+  - "React-timing (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/timing`)"
+  - "React-utils (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/utils`)"
   - ReactAppDependencyProvider (from `build/generated/ios`)
   - ReactCodegen (from `build/generated/ios`)
-  - "ReactCommon/turbomodule/core (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon`)"
-  - "ReactNativeDependencies (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec`)"
-  - "RNFS (from `../../node_modules/.pnpm/react-native-fs@2.20.0_react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20._c5xo7owbkyxm26uq6oeydqzyzq/node_modules/react-native-fs`)"
-  - "Yoga (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/yoga`)"
+  - "ReactCommon/turbomodule/core (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon`)"
+  - "ReactNativeDependencies (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec`)"
+  - "RNFS (from `../../node_modules/.pnpm/react-native-fs@2.20.0_react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20._zxywmsrydeb7tawknszminiqcq/node_modules/react-native-fs`)"
+  - "Yoga (from `../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/yoga`)"
 
 SPEC REPOS:
   trunk:
@@ -2093,13 +2093,13 @@ EXTERNAL SOURCES:
   bb-rn:
     :path: "../../aztec/bb-rn.js"
   EXConstants:
-    :path: "../../node_modules/.pnpm/expo-constants@18.0.13_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-comm_qdjasfxesvcncervjxp75nq7by/node_modules/expo-constants/ios"
+    :path: "../../node_modules/.pnpm/expo-constants@18.0.13_expo@54.0.33_react-native@0.81.5_@babel+core@7.29.0_@react-native-comm_egz4cjxrucmnxotpxivtckpzke/node_modules/expo-constants/ios"
   EXJSONUtils:
     :path: "../../node_modules/.pnpm/expo-json-utils@0.15.0/node_modules/expo-json-utils/ios"
   EXManifests:
     :path: "../../node_modules/.pnpm/expo-manifests@1.0.10_expo@54.0.33/node_modules/expo-manifests/ios"
   Expo:
-    :path: "../../node_modules/.pnpm/expo@54.0.33_@babel+core@7.28.6_@expo+metro-runtime@6.1.2_expo-router@6.0.23_react-native@0.8_tmlpzx3azarivlcs5a5tbnyzji/node_modules/expo"
+    :path: "../../node_modules/.pnpm/expo@54.0.33_@babel+core@7.29.0_@expo+metro-runtime@6.1.2_expo-router@6.0.23_react-native@0.8_jet2g5uvw7jd27jmp6ipjuvziy/node_modules/expo"
   expo-dev-client:
     :path: "../../node_modules/.pnpm/expo-dev-client@6.0.20_expo@54.0.33/node_modules/expo-dev-client/ios"
   expo-dev-launcher:
@@ -2109,164 +2109,164 @@ EXTERNAL SOURCES:
   expo-dev-menu-interface:
     :path: "../../node_modules/.pnpm/expo-dev-menu-interface@2.0.0_expo@54.0.33/node_modules/expo-dev-menu-interface/ios"
   ExpoAsset:
-    :path: "../../node_modules/.pnpm/expo-asset@12.0.12_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-communit_ll5alutxjf3v4jxo35riv7fsqe/node_modules/expo-asset/ios"
+    :path: "../../node_modules/.pnpm/expo-asset@12.0.12_expo@54.0.33_react-native@0.81.5_@babel+core@7.29.0_@react-native-communit_t3zoxhysrhzs6ehgev63hynx6a/node_modules/expo-asset/ios"
   ExpoFileSystem:
-    :path: "../../node_modules/.pnpm/expo-file-system@19.0.21_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-co_tr3i4z7ooxbbtje5nmynmkazfe/node_modules/expo-file-system/ios"
+    :path: "../../node_modules/.pnpm/expo-file-system@19.0.21_expo@54.0.33_react-native@0.81.5_@babel+core@7.29.0_@react-native-co_eqqv44iug7bnb5w67tml7x2xbu/node_modules/expo-file-system/ios"
   ExpoFont:
-    :path: "../../node_modules/.pnpm/expo-font@14.0.11_expo@54.0.33_react-native@0.81.5_@babel+core@7.28.6_@react-native-community_m4x7ecm54i7ok4fag3rmjxynku/node_modules/expo-font/ios"
+    :path: "../../node_modules/.pnpm/expo-font@14.0.11_expo@54.0.33_react-native@0.81.5_@babel+core@7.29.0_@react-native-community_izqzxuwowzbxfmn7gy4vldyccm/node_modules/expo-font/ios"
   ExpoKeepAwake:
     :path: "../../node_modules/.pnpm/expo-keep-awake@15.0.8_expo@54.0.33_react@19.1.0/node_modules/expo-keep-awake/ios"
   ExpoModulesCore:
-    :path: "../../node_modules/.pnpm/expo-modules-core@3.0.29_react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@2_xmfepkxe4ynmt6s6by4weyq22m/node_modules/expo-modules-core"
+    :path: "../../node_modules/.pnpm/expo-modules-core@3.0.29_react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@2_zjeviyhwhdx5iwl5rnjq3fs4ra/node_modules/expo-modules-core"
   EXUpdatesInterface:
     :path: "../../node_modules/.pnpm/expo-updates-interface@2.0.0_expo@54.0.33/node_modules/expo-updates-interface/ios"
   FBLazyVector:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/FBLazyVector"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/FBLazyVector"
   hermes-engine:
-    :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec"
+    :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/sdks/hermes-engine/hermes-engine.podspec"
     :tag: hermes-2025-07-07-RNv0.81.0-e0fc67142ec0763c6b6153ca2bf96df815539782
   NitroModules:
-    :path: "../../node_modules/.pnpm/react-native-nitro-modules@0.33.1_react-native@0.81.5_@babel+core@7.28.6_@react-native-commun_2o45i3u76rweegmrwabqygypti/node_modules/react-native-nitro-modules"
+    :path: "../../node_modules/.pnpm/react-native-nitro-modules@0.33.9_react-native@0.81.5_@babel+core@7.29.0_@react-native-commun_cnc2e7f6eckgezewvm5hglais4/node_modules/react-native-nitro-modules"
   RCTDeprecation:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactApple/Libraries/RCTFoundation/RCTDeprecation"
   RCTRequired:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Required"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Required"
   RCTTypeSafety:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/TypeSafety"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/TypeSafety"
   React:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/"
   React-callinvoker:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/callinvoker"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/callinvoker"
   React-Core:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/"
   React-Core-prebuilt:
-    :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/React-Core-prebuilt.podspec"
+    :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/React-Core-prebuilt.podspec"
   React-CoreModules:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/React/CoreModules"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/React/CoreModules"
   React-cxxreact:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/cxxreact"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/cxxreact"
   React-debug:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/debug"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/debug"
   React-defaultsnativemodule:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/nativemodule/defaults"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/nativemodule/defaults"
   React-domnativemodule:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/nativemodule/dom"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/nativemodule/dom"
   React-Fabric:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon"
   React-FabricComponents:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon"
   React-FabricImage:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon"
   React-featureflags:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/featureflags"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/featureflags"
   React-featureflagsnativemodule:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/nativemodule/featureflags"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/nativemodule/featureflags"
   React-graphics:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/renderer/graphics"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/renderer/graphics"
   React-hermes:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/hermes"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/hermes"
   React-idlecallbacksnativemodule:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/nativemodule/idlecallbacks"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/nativemodule/idlecallbacks"
   React-ImageManager:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/renderer/imagemanager/platform/ios"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/renderer/imagemanager/platform/ios"
   React-jserrorhandler:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jserrorhandler"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jserrorhandler"
   React-jsi:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsi"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsi"
   React-jsiexecutor:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsiexecutor"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsiexecutor"
   React-jsinspector:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsinspector-modern"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsinspector-modern"
   React-jsinspectorcdp:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsinspector-modern/cdp"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsinspector-modern/cdp"
   React-jsinspectornetwork:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsinspector-modern/network"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsinspector-modern/network"
   React-jsinspectortracing:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsinspector-modern/tracing"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsinspector-modern/tracing"
   React-jsitooling:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/jsitooling"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/jsitooling"
   React-jsitracing:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/hermes/executor/"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/hermes/executor/"
   React-logger:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/logger"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/logger"
   React-Mapbuffer:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon"
   React-microtasksnativemodule:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/nativemodule/microtasks"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/nativemodule/microtasks"
   react-native-get-random-values:
-    :path: "../../node_modules/.pnpm/react-native-get-random-values@1.11.0_react-native@0.81.5_@babel+core@7.28.6_@react-native-co_bi72uumo6nafo66o4llf5qdms4/node_modules/react-native-get-random-values"
+    :path: "../../node_modules/.pnpm/react-native-get-random-values@1.11.0_react-native@0.81.5_@babel+core@7.29.0_@react-native-co_cbnyctb3fi4fmf5tx4uqfzogcy/node_modules/react-native-get-random-values"
   react-native-quick-base64:
-    :path: "../../node_modules/.pnpm/react-native-quick-base64@2.2.2_react-native@0.81.5_@babel+core@7.28.6_@react-native-communit_pkfgvlifsq3guieu5vj67n5adu/node_modules/react-native-quick-base64"
+    :path: "../../node_modules/.pnpm/react-native-quick-base64@2.2.2_react-native@0.81.5_@babel+core@7.29.0_@react-native-communit_jrdoja4oya5iyjetb4hvdbq6xi/node_modules/react-native-quick-base64"
   react-native-quick-crypto:
-    :path: "../../node_modules/.pnpm/react-native-quick-crypto@0.7.17_react-native@0.81.5_@babel+core@7.28.6_@react-native-communi_uhzcmtgkpdnevjqqofoctn3zui/node_modules/react-native-quick-crypto"
+    :path: "../../node_modules/.pnpm/react-native-quick-crypto@0.7.17_react-native@0.81.5_@babel+core@7.29.0_@react-native-communi_fs4i3kiiksu76pld37lfbbppem/node_modules/react-native-quick-crypto"
   react-native-safe-area-context:
-    :path: "../../node_modules/.pnpm/react-native-safe-area-context@5.6.2_react-native@0.81.5_@babel+core@7.28.6_@react-native-com_tlubufpblvc5qnpx6phojip6h4/node_modules/react-native-safe-area-context"
+    :path: "../../node_modules/.pnpm/react-native-safe-area-context@5.6.2_react-native@0.81.5_@babel+core@7.29.0_@react-native-com_cfl7d5cjwtjhbfsrlejsmkp2um/node_modules/react-native-safe-area-context"
   React-NativeModulesApple:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/nativemodule/core/platform/ios"
   React-oscompat:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/oscompat"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/oscompat"
   React-perflogger:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/reactperflogger"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/reactperflogger"
   React-performancetimeline:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/performance/timeline"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/performance/timeline"
   React-RCTActionSheet:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/ActionSheetIOS"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/ActionSheetIOS"
   React-RCTAnimation:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/NativeAnimation"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/NativeAnimation"
   React-RCTAppDelegate:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/AppDelegate"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/AppDelegate"
   React-RCTBlob:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Blob"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Blob"
   React-RCTFabric:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/React"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/React"
   React-RCTFBReactNativeSpec:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/React"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/React"
   React-RCTImage:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Image"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Image"
   React-RCTLinking:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/LinkingIOS"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/LinkingIOS"
   React-RCTNetwork:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Network"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Network"
   React-RCTRuntime:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/React/Runtime"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/React/Runtime"
   React-RCTSettings:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Settings"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Settings"
   React-RCTText:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Text"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Text"
   React-RCTVibration:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/Libraries/Vibration"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/Libraries/Vibration"
   React-rendererconsistency:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/renderer/consistency"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/renderer/consistency"
   React-renderercss:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/renderer/css"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/renderer/css"
   React-rendererdebug:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/renderer/debug"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/renderer/debug"
   React-RuntimeApple:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/runtime/platform/ios"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/runtime/platform/ios"
   React-RuntimeCore:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/runtime"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/runtime"
   React-runtimeexecutor:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/runtimeexecutor"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/runtimeexecutor"
   React-RuntimeHermes:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/runtime"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/runtime"
   React-runtimescheduler:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/renderer/runtimescheduler"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/renderer/runtimescheduler"
   React-timing:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/timing"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/timing"
   React-utils:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/react/utils"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/react/utils"
   ReactAppDependencyProvider:
     :path: build/generated/ios
   ReactCodegen:
     :path: build/generated/ios
   ReactCommon:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon"
   ReactNativeDependencies:
-    :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec"
+    :podspec: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/third-party-podspecs/ReactNativeDependencies.podspec"
   RNFS:
-    :path: "../../node_modules/.pnpm/react-native-fs@2.20.0_react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20._c5xo7owbkyxm26uq6oeydqzyzq/node_modules/react-native-fs"
+    :path: "../../node_modules/.pnpm/react-native-fs@2.20.0_react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20._zxywmsrydeb7tawknszminiqcq/node_modules/react-native-fs"
   Yoga:
-    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.28.6_@react-native-community+cli@20.1.3_typescript@5.7.3__@_cn2uadj3xhtiyjopxnmtdohsxq/node_modules/react-native/ReactCommon/yoga"
+    :path: "../../node_modules/.pnpm/react-native@0.81.5_@babel+core@7.29.0_@react-native-community+cli@20.1.3_typescript@5.7.3__@_xn3mrkgwwvjlf2chwsd65znq4a/node_modules/react-native/ReactCommon/yoga"
 
 SPEC CHECKSUMS:
   bb-rn: ce22571c179ae5056d25f2803cca739a5fc5cccd
@@ -2286,7 +2286,7 @@ SPEC CHECKSUMS:
   EXUpdatesInterface: 5adf50cb41e079c861da6d9b4b954c3db9a50734
   FBLazyVector: e95a291ad2dadb88e42b06e0c5fb8262de53ec12
   hermes-engine: 9f4dfe93326146a1c99eb535b1cb0b857a3cd172
-  NitroModules: 3edf9782ad0a290b604299e47d86ed6568f6d56f
+  NitroModules: 97978583f36f88f7a348d5bf986d94bc4b340d0a
   OpenSSL-Universal: 6082b0bf950e5636fe0d78def171184e2b3899c2
   RCTDeprecation: 943572d4be82d480a48f4884f670135ae30bf990
   RCTRequired: 8f3cfc90cc25cf6e420ddb3e7caaaabc57df6043
@@ -2353,7 +2353,7 @@ SPEC CHECKSUMS:
   React-timing: 6fa9883de2e41791e5dc4ec404e5e37f3f50e801
   React-utils: 6e2035b53d087927768649a11a26c4e092448e34
   ReactAppDependencyProvider: 1bcd3527ac0390a1c898c114f81ff954be35ed79
-  ReactCodegen: d8643cdc7a751d95cdef6fc35c5ce638f4a3ebee
+  ReactCodegen: 4a0f88595301d98a8341be4fb6630f08c0478b23
   ReactCommon: 08810150b1206cc44aecf5f6ae19af32f29151a8
   ReactNativeDependencies: 71ce9c28beb282aa720ea7b46980fff9669f428a
   RNFS: 89de7d7f4c0f6bafa05343c578f61118c8282ed8

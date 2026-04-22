@@ -26,7 +26,7 @@ dotenv.config({ path: [".env", "../.env"] })
 
 const app: Express = express()
 const PORT = process.env.PORT || 5020
-const NETWORK = process.env.NETWORK ?? Network.SANDBOX
+const NETWORK = (process.env.NETWORK ?? Network.SANDBOX) as Network
 const OPERATOR_KEY = process.env.OBSIDION_FPC_OPERATOR_KEY as string | undefined
 
 app.use(

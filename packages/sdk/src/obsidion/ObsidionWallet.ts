@@ -14,17 +14,17 @@ import {
   AlphaContractManagerOptions,
 } from "./alpha/account/ObsidionAccountContractManager.js"
 import { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
-import { ExecutionPayload, mergeExecutionPayloads, TxSimulationResult } from "@aztec/stdlib/tx"
+import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
-import { Aliased } from "@aztec/aztec.js/wallet"
-import { Account, SignerlessAccount } from "@aztec/aztec.js/account"
+import { Aliased, ContractInitializationStatus, TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
+import { Account, NO_FROM } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { SendInteractionOptions, SimulateInteractionOptions } from "@aztec/aztec.js/contracts"
 import { CompleteAddress } from "@aztec/aztec.js/addresses"
 import { ContractArtifact, FunctionCall } from "@aztec/stdlib/abi"
 import { createTxFromPublicCalls, FEE_MULTIPLIER } from "../utils/index.js"
-import type { DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
+import { AccountFeePaymentMethodOptions, type DefaultAccountEntrypointOptions } from "@aztec/entrypoints/account"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
 import {
@@ -116,7 +116,7 @@ export class ObsidionWallet extends BaseWallet {
   protected createInitializationChecker() {
     return async (address: AztecAddress) => {
       const metadata = await this.getContractMetadata(address)
-      return metadata.isContractInitialized
+      return metadata.initializationStatus === ContractInitializationStatus.INITIALIZED
     }
   }
 
@@ -266,17 +266,12 @@ export class ObsidionWallet extends BaseWallet {
   protected async getGasSettings(): Promise<GasSettings> {
     const minFees = await this.node.getCurrentMinFees()
     const maxFeesPerGas = minFees.mul(FEE_MULTIPLIER)
-    const settings = GasSettings.default({ maxFeesPerGas })
+    const settings = GasSettings.fallback({ maxFeesPerGas })
     return settings
   }
 
   public async getAccountFromAddress(address: AztecAddress): Promise<Account> {
-    let account: Account | undefined
-    if (address.equals(AztecAddress.ZERO)) {
-      account = new SignerlessAccount()
-    } else {
-      account = this.accounts.get(address?.toString() ?? "")
-    }
+    const account = this.accounts.get(address?.toString() ?? "")
     if (!account) {
       throw new Error(`Account not found in wallet for address: ${address}`)
     }
@@ -331,20 +326,23 @@ export class ObsidionWallet extends BaseWallet {
   override async simulateTx(
     executionPayload: ExecutionPayload,
     opts: SimulateInteractionOptions,
-  ): Promise<TxSimulationResult> {
-    const feeOptions = opts.fee?.estimateGas
-      ? await this.completeFeeOptionsForEstimation(
-          opts.from,
-          executionPayload.feePayer,
-          opts.fee?.gasSettings,
-        )
-      : await this.completeFeeOptions(opts.from, executionPayload.feePayer, opts.fee?.gasSettings)
+  ): Promise<TxSimulationResultWithAppOffset> {
+    if (opts.from === NO_FROM) {
+      throw new Error("ObsidionWallet.simulateTx does not support NO_FROM — use a concrete AztecAddress")
+    }
+    const feeOptions = await this.completeFeeOptions({
+      from: opts.from,
+      feePayer: executionPayload.feePayer,
+      gasSettings: opts.fee?.gasSettings,
+      forEstimation: !!opts.fee?.estimateGas,
+    })
 
     const feeExecutionPayload = await feeOptions.walletFeePaymentMethod?.getExecutionPayload()
     const executionOptions: DefaultAccountEntrypointOptions = {
       txNonce: Fr.random(),
       cancellable: this.cancellableTransactions,
-      feePaymentMethodOptions: feeOptions.accountFeePaymentMethodOptions,
+      feePaymentMethodOptions:
+        feeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
     }
 
     const finalPayload = feeExecutionPayload
@@ -359,12 +357,15 @@ export class ObsidionWallet extends BaseWallet {
       executionOptions,
     )
 
-    return this.pxe.simulateTx(txRequest, {
+    const result = await this.pxe.simulateTx(txRequest, {
       simulatePublic: true,
       skipTxValidation: true,
       skipFeeEnforcement: true,
       scopes: this.scopesFrom(opts.from),
     })
+
+    const appCallOffset = (feeExecutionPayload?.calls.length ?? 0) + 1
+    return TxSimulationResultWithAppOffset.fromResultAndOffset(result, appCallOffset)
   }
 
   private static readonly NODE_INFO_CACHE_TTL_MS = 30_000

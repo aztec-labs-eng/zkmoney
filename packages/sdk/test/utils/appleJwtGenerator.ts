@@ -32,9 +32,15 @@ export const STATIC_APPLE_JWKS = {
 // const STATIC_APPLE_NONCE = "69"
 
 /**
- * Generate a complete Apple Sign-In response fixture
+ * Generate a complete Apple Sign-In response fixture.
+ *
+ * `iat` defaults to wall-clock time, but callers running against the Aztec
+ * sandbox should pass the chain's current block timestamp instead — sandbox
+ * block time can drift hours ahead of `Date.now()` and the email_registry
+ * contract rejects JWTs whose `iat` is outside a 10000s window around the
+ * chain clock.
  */
-export function generateAppleSignInFixture(email: string, nonce: string) {
+export function generateAppleSignInFixture(email: string, nonce: string, iat?: number) {
   // Generate authorization code first
   const authorizationCode = crypto.randomBytes(32).toString("hex")
 
@@ -45,7 +51,7 @@ export function generateAppleSignInFixture(email: string, nonce: string) {
   const keyPair = STATIC_APPLE_KEY
 
   // Create Apple JWT payload structure with correct c_hash
-  const now = Math.floor(Date.now() / 1000)
+  const now = iat ?? Math.floor(Date.now() / 1000)
   const sub = `001157.${crypto.randomBytes(16).toString("hex")}.1137`
   const payload = {
     iss: "https://appleid.apple.com",

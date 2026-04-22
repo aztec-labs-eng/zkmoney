@@ -1,0 +1,16 @@
+export var AUTH_TYPE;
+(function (AUTH_TYPE) {
+    AUTH_TYPE[AUTH_TYPE["WEB_AUTHN"] = 1] = "WEB_AUTHN";
+    AUTH_TYPE[AUTH_TYPE["ECDSA_K256"] = 2] = "ECDSA_K256";
+    AUTH_TYPE[AUTH_TYPE["SCHNORR"] = 3] = "SCHNORR";
+    AUTH_TYPE[AUTH_TYPE["MULTISIG"] = 4] = "MULTISIG";
+    AUTH_TYPE[AUTH_TYPE["DEV"] = 5] = "DEV";
+    AUTH_TYPE[AUTH_TYPE["ECDSA_R256"] = 6] = "ECDSA_R256";
+})(AUTH_TYPE || (AUTH_TYPE = {}));
+export var MODULE_ID;
+(function (MODULE_ID) {
+    MODULE_ID[MODULE_ID["AUTH"] = 0] = "AUTH";
+    MODULE_ID[MODULE_ID["RECOVERY"] = 1] = "RECOVERY";
+    MODULE_ID[MODULE_ID["DELEGATE"] = 2] = "DELEGATE";
+})(MODULE_ID || (MODULE_ID = {}));
+//# sourceMappingURL=types.js.map

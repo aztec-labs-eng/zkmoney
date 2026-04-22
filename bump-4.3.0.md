@@ -4,9 +4,42 @@ Working notes and status for the in-progress upgrade. Excludes mobile and pxe wo
 
 ## TL;DR
 
-All alpha-branch contracts compile with the new toolchain (14 of 14 active contracts).
-Deprecated contracts (`account_modules/`, `account/`, `email_registry/`, `paylink/paylink_email/`) are excluded from the build.
-Backend TypeScript has residual v4.3.0 SDK API drift that still needs to be resolved before `pnpm build` is green.
+All active contracts compile with the new toolchain (17 of 17, including `email_registry`, `paylink_email`, and the `zkJWT` circuit). `account_modules/` and `account/` stay excluded as legacy contracts that the alpha branch deprecated.
+All TypeScript packages (`contracts`, `sdk`, `front-core`, `backend`, plus their transitive `l1-bridge`) build cleanly.
+`email_registry` / `paylink_email` / `zkJWT` were unblocked by consolidating the breaking Noir lib deps under `libs/vendor-noir-libs/` — see the [Vendored libs](#vendored-libs--libsvendor-noir-libs) section for the per-lib rationale and cleanup path.
+
+| Target | Status |
+|---|---|
+| `pnpm build-contracts` | ✓ green |
+| `packages/contracts` TS build | ✓ green |
+| `packages/pxe` TS build | ✓ green (fork re-synced with upstream v4.3.0-nightly) |
+| `packages/sdk` TS build | ✓ green |
+| `packages/front-core` TS build | ✓ green |
+| `packages/backend` TS build | ✓ green |
+
+### Test results (CI workflow subset)
+
+| Suite | Result |
+|---|---|
+| `backend/paylinkStorage` | 78/78 ✓ |
+| `backend/sender-discovery` | 23/23 ✓ |
+| `backend/email-registry` (service) | 35/35 ✓ |
+| `l1-bridge` Solidity + TS | 63/63 ✓ |
+| `front-core` | 198/198 ✓ (+1 skipped) |
+| `backend/ens-gateway` | 273/281 ✓ (+8 skipped) |
+| `backend/bridge-relayer` | 131/131 ✓ |
+| `sdk/paylinkService` (unit) | 39/39 ✓ |
+| `sdk/token` | 16/16 ✓ |
+| `sdk/alpha_account` | 15/16 ✓ (+1 skipped: PaylinkEmail integration) |
+| `sdk/paylink/direct` | 3/3 ✓ |
+| `sdk/paylink/zkpName` | 9/13 (4 failing on zkPassport claim flow — stale fixtures, see blocker §3) |
+| `sdk/identityRegistry` | 5/12 (7 failing — stale zkPassport fixtures, see blocker §3) |
+| `sdk/email/emailRegistry` | 15/15 ✓ (unblocked by `vendor-noir-libs/` + chain-time iat helper) |
+| `sdk/email/emailRegistryObsidionAccount` | 5/5 ✓ (same unblock) |
+| `sdk/paylink/email` | 9/14 (5 failing on ZK-claim happy path — stale zkJWT fixture, see blocker §6) |
+| `backend/fees` | 69/94 (mixed) |
+
+Remaining work is a few sandbox-level runtime failures around FPC + zkPassport claim + identityRegistry, the zkJWT fixture regen for paylink/email claim path (blocker §6, separate owner), plus the mobile workspace (deferred).
 
 ## Root cause of the initial failure
 
@@ -30,11 +63,39 @@ Running `pnpm bump` appeared to succeed but the next `pnpm build-contracts` blew
 - **`noir-lang/poseidon`** — bumped `v0.1.1` → `v0.3.0` in 8 Nargo.toml files (`libs/jwt`, `libs/paylink_note`, `libs/att_verifier_lib`, `fee_paying/obsidion_fpc`, `paylink/paylink_direct`, `paylink/paylink_email`, `paylink/paylink_twitter`, `paylink/paylink_zkp_name`). v0.1.1 used a `RATE` comptime global that the new nargo rejects in runtime contexts.
 - **`noir-lang/schnorr`** — bumped `v0.1.3` → `v0.2.0` in `libs/fpc/Nargo.toml`. v0.1.3 accesses `EmbeddedCurvePoint.is_infinite` as a struct field, which Noir dropped; v0.2.0 uses the `.is_infinite()` method instead.
 
-### Vendored lib
+### Vendored libs — `libs/vendor-noir-libs/`
 
-- **`libs/noir_base64_vendor/`** — vendored `noir-lang/noir_base64` at commit `a721075bc895da21cbbf02ae833c3dea698c9495` (post-v0.4.2, includes the `u1` → `bool` fix that isn't tagged upstream yet). Only `alpha/alpha_account/Nargo.toml` points at it via `path = "../../libs/noir_base64_vendor"`.
+All external Noir libs that don't have a clean upstream tag for current Noir are consolidated under `packages/contracts/contracts/libs/vendor-noir-libs/`. See `vendor-noir-libs/README.md` for the per-lib rationale. Contents:
 
-  **Why a vendor and not `rev = ...`:** confirmed empirically that when a Nargo.toml git dep specifies both `tag` and `rev`, nargo fetches the tag's commit and silently ignores `rev`. Verified by clearing the cache, pinning `tag = "v0.4.2", rev = "a721075..."`, running compile, then checking `~/nargo/github.com/noir-lang/noir_base64/v0.4.2`'s HEAD — it was `d5e0f35` (the v0.4.2 tag commit), not `a721075`. Same pattern already in `libs/jwt/Nargo.toml`'s rsa line: its `rev = "48761ae..."` resolves to "0.9.1", but the cached checkout is the v0.10.0 tag commit. That `rev` is effectively dead code and can be dropped on cleanup. So for a commit that isn't tagged upstream, the options are vendor (chosen) or fork-and-self-tag.
+| Dir | Upstream source | Patch |
+|---|---|---|
+| `noir_base64/` | `noir-lang/noir_base64` at commit `a721075...` (post-v0.4.2, unreleased) | `u1` → `u8` on `UseUrlTable` / `UseURLTable` / `Pad` / `HasPadding` generics. |
+| `noir_bignum/` | `noir-lang/noir-bignum v0.9.2` | Nargo.toml `poseidon` dep bumped `v0.2.6` → `v0.3.0` (old pin used the removed 2-arg `poseidon2_permutation`). |
+| `noir_rsa/` | `zkpassport/noir_rsa v0.10.0` (cached commit `42664c4`; no remote tag) | Nargo.toml `sha512` + `bignum` deps repointed to sibling vendor paths — v0.10.0 pinned `sha512 v0.1.1` (`u1` issue) and `bignum v0.9.2` (stale `poseidon`). |
+| `sha512/` | `zkpassport/sha512 v0.2.0` | None — v0.2.0 is clean upstream. Vendored only so `noir_rsa` has a local path to point at. |
+
+Also `nodash` was bumped **in place** (not vendored) from `v0.42.0` → `v0.45.0` in `libs/jwt/Nargo.toml` — v0.42.0 used the removed `FunctionDefinition::set_body` comptime reflection API, and v0.45.0 drops that plus bumps its own `poseidon` dep to `v0.3.0`.
+
+**Why a vendor and not `rev = ...`:** confirmed empirically that when a Nargo.toml git dep specifies both `tag` and `rev`, nargo fetches the tag's commit and silently ignores `rev`. Verified by clearing the cache, pinning `tag = "v0.4.2", rev = "a721075..."`, running compile, then checking `~/nargo/github.com/noir-lang/noir_base64/v0.4.2`'s HEAD — it was `d5e0f35` (the v0.4.2 tag commit), not `a721075`. So for a commit that isn't tagged upstream, the options are vendor (chosen) or fork-and-self-tag.
+
+**Consumers that now use `vendor-noir-libs/`:**
+
+- `libs/jwt/Nargo.toml` — `rsa`, `bignum`, `base64` via local paths (was all-git).
+- `alpha/alpha_account/Nargo.toml` — `base64` (path updated from the old `noir_base64_vendor/` location).
+- `account_modules/auth/webauthn/Nargo.toml` — `base64` (switched from git to vendor path).
+
+Anything that imports these transitively (e.g. `email_registry`, `paylink_email`) inherits the vendored versions.
+
+#### Cleanup path — how to retire these vendors later
+
+When upstream publishes fixes that obviate each workaround, drop the vendor dir and repoint consumers back at the git tag. Signals to watch for, per lib:
+
+- **`noir_base64`** — any `noir-lang/noir_base64` tag after `v0.4.2` will almost certainly include the `u1 → u8` fix. Check `git ls-remote --tags https://github.com/noir-lang/noir_base64`. When present: update `libs/jwt`, `alpha/alpha_account`, `account_modules/auth/webauthn` back to `{ tag = "vX.Y.Z", git = "..." }`, then delete `vendor-noir-libs/noir_base64/`.
+- **`noir_bignum`** — watch for any `noir-lang/noir-bignum` tag after `v0.9.2` that bumps its internal `poseidon` to `v0.3.0+`. Inspect with `git show vX.Y.Z:Nargo.toml` on the remote. When present: drop `vendor-noir-libs/noir_bignum/`, repoint `vendor-noir-libs/noir_rsa/Nargo.toml`'s `bignum` dep back to the git tag (or if `noir_rsa` is also retired, the whole chain dissolves).
+- **`noir_rsa`** — watch `zkpassport/noir_rsa` remote for a real `v0.10.0+` tag whose Nargo.toml pins `sha512 v0.2.0+` and `bignum v0.9.2+` (a tag that compiles against current Noir). When present: drop `vendor-noir-libs/noir_rsa/` and `vendor-noir-libs/sha512/`, repoint `libs/jwt/Nargo.toml`'s `rsa` dep back to `{ tag = "...", git = "..." }`.
+- **`nodash`** — nothing to retire; this one is already back on an upstream tag (`v0.45.0`). If a future Noir bump breaks it again, bump the tag in `libs/jwt/Nargo.toml` directly.
+
+Each retirement is a ~3-file edit. Order doesn't matter — they're independent except that retiring `noir_rsa` obsoletes `sha512` (the only `sha512` consumer is the vendored `noir_rsa`).
 
 ### Contract source migrations (v4.2→v4.3 aztec-nr API drift)
 
@@ -55,17 +116,29 @@ Running `pnpm bump` appeared to succeed but the next `pnpm build-contracts` blew
 
 - **`paylink_zkp_name/src/utils.nr:30`** — `let index_bits: [u1; N] = index.to_le_bits()` → `let index_bits: [bool; N] = index.to_le_bits()` + dropped the `== 1` coercion in the loop body. `u1` was removed from Noir.
 
+- **`paylink/paylink_email/src/main.nr`** — ported the manual `process_message` utility (same pattern as `paylink_direct` / `paylink_zkp_name`). Added imports for `CustomMessageHandler`, `process_message_ciphertext`, `MESSAGE_CIPHERTEXT_LEN`, `MessageContext`, `validate_and_store_enqueued_notes_and_events`, and the `#[external("utility")] unconstrained fn process_message(...)` body that delivers notes to `self.address`. Without this the JS-side `escrowContract.methods.process_message` didn't exist after the v4.2→v4.3 `#[aztec]` macro dropped the auto-generated version.
+
+### Test infrastructure (sandbox clock drift + JWT fixtures)
+
+- **`packages/sdk/test/utils/email.ts::getChainTimestamp(node)`** — new helper that reads `node.getBlockHeader('latest').globalVariables.timestamp` (returns `number`). The Aztec sandbox's slot-based block timestamps advance faster than wall-clock (measured ~5× on this rig); when the chain clock drifts past `iat + ALLOWED_DELAY` (10000s in `email_registry`), any JWT signed with `iat = Date.now()/1000` fails the contract's `iat < timestamp && timestamp <= iat + ALLOWED_DELAY` assertion. Helper replaces `Date.now()` at the test fixture layer.
+
+- **`packages/sdk/test/utils/appleJwtGenerator.ts::generateAppleSignInFixture(email, nonce, iat?)`** — accepts an optional `iat`; falls back to wall-clock for back-compat with any non-test caller.
+
+- **Consumers updated**: `emailRegistry.test.ts` + `emailRegistryObsidionAccount.test.ts` anchor `createJwtPayload({ iat: chainNow - 60 })`; the stale-iat negative test uses `chainNow - 1000000` instead of `Date.now() - 1000000`. All three `paylink/email/*.test.ts` files replaced `Math.floor(Date.now() / 1000)` in `until_claimable` / `from_claimable` computations with `(await getChainTimestamp(node))`. `malformedJwtGenerator.ts` left alone — no test suite imports it, only the offline `scripts/jwt/generate-malformed-jwt-fixtures.mjs`.
+
 ## Current state
 
 ### Compiling cleanly
 
-14 contracts (`pnpm build-contracts -e account_modules email_registry paylink_email account`):
+17 contracts (`pnpm build-contracts -e account_modules account`):
 
 - `wonderland_token`
 - `obsidion_token`
 - `deposit`
 - `token_bridge`
+- `email_registry`
 - `paylink_direct`
+- `paylink_email`
 - `paylink_twitter`
 - `paylink_zkp_name`
 - `identity_registry`
@@ -76,75 +149,170 @@ Running `pnpm bump` appeared to succeed but the next `pnpm build-contracts` blew
 - `sponsor_fpc`
 - `account_modules/interface` (when not excluded — trivial)
 
+Plus the `zkJWT` circuit (`packages/contracts/circuits/zkJWT`), consumed by `wallet-mobile`'s offline zkJWT proving.
+
 ### Excluded by design
 
 - `packages/contracts/contracts/account_modules/` — the module-based account system was replaced by `alpha/alpha_account` in the current alpha branch.
 - `packages/contracts/contracts/account/` — legacy account contract, same replacement.
-- `packages/contracts/contracts/email_registry/` — see blocker below.
-- `packages/contracts/contracts/paylink/paylink_email/` — depends on `email_registry`, blocked transitively.
 
 The `-e` flags in the build command encode these exclusions. They are not broken; they are intentionally dropped.
 
 ## Blockers for clean (unrestricted) compile
 
-### 1. `email_registry` + `paylink/paylink_email`
+### 1. `email_registry` + `paylink/paylink_email` — resolved
 
-Dep graph:
+Resolved by consolidating the breaking Noir dep chain under `libs/vendor-noir-libs/`. See the [Vendored libs](#vendored-libs--libsvendor-noir-libs) section for the vendored lib list, patches applied, and the per-lib cleanup path for when upstream ships fixes.
 
+The breakage was five independent upstream libraries all stuck on pre-Noir-current-semantics (either the `u1`-generic rejection, the `poseidon2_permutation` 2-arg-removal, or the `FunctionDefinition::set_body` comptime-API removal). Vendoring `noir_base64`, `noir_bignum`, `noir_rsa`, `sha512` and bumping `nodash v0.42.0 → v0.45.0` kills all 27 errors and gets `email_registry`, `paylink_email`, and the `zkJWT` circuit compiling.
+
+Historical error groups observed when compiling `email_registry` (kept for reference in case a future bump regresses):
+
+| Error | Source lib | Why |
+|---|---|---|
+| `` `u1` has been removed, use `bool` instead `` + numeric-generic type errors | `noir_base64 v0.4.2`, `zkpassport/sha512 v0.1.1` | Noir dropped `u1`. Fixed with `u8` in both vendors. |
+| `Function expects 1 parameter but 2 were given` | `noir-lang/poseidon v0.2.6` / `v0.1.1` (pulled transitively by `noir-bignum` and `nodash`) | `poseidon2_permutation` dropped its second arg. Fixed by pointing `noir_bignum` / `nodash` at `poseidon v0.3.0`. |
+| `` Comptime global `RATE` used in non-comptime code `` | `poseidon v0.1.1` (via stale `nodash v0.42.0`) | Same poseidon-version fix. |
+| `No method named 'set_body' found for type 'FunctionDefinition'` | `olehmisar/nodash v0.42.0` | Noir removed the comptime reflection method. Fixed by bumping nodash to `v0.45.0`. |
+
+### 2. `process_message` macro removal — resolved
+
+In v4.1.0-rc.4 the `#[aztec]` macro auto-injected a `process_message(ciphertext, context)` external utility function on every contract. That's how `PaylinkService.consumeNote` reconstructs a paylink note from an offchain ciphertext. v4.3.0 dropped the auto-injection in favor of a two-step `offchain_receive` + `sync_state` flow (`sync_state` is explicitly reserved for PXE use only — "Forbidden `sync_state` invocation" in `contract_sync/helpers.ts:57`).
+
+Since the paylink flow is a one-shot "decrypt and discover inline" pattern that doesn't map cleanly onto the new inbox-based model, the fix was to **manually port the v4.1.0-rc.4 auto-generated function** onto the paylink contracts. Added to `paylink_direct/src/main.nr` and `paylink_zkp_name/src/main.nr`:
+
+```noir
+#[external("utility")]
+unconstrained fn process_message(
+    message_ciphertext: BoundedVec<Field, MESSAGE_CIPHERTEXT_LEN>,
+    message_context: MessageContext,
+) {
+    let address = aztec::context::UtilityContext::new().this_address();
+    process_message_ciphertext(
+        address,
+        _compute_note_hash,
+        _compute_note_nullifier,
+        Option::<CustomMessageHandler<()>>::none(),
+        message_ciphertext,
+        message_context,
+        address,  // recipient = contract itself (paylink escrow owns the note)
+    );
+    validate_and_store_enqueued_notes_and_events(address);
+}
 ```
-email_registry  ──►  libs/jwt  ──►  noir_rsa v0.10.0
-                                 ├──  noir-bignum v0.9.2
-                                 ├──  noir_string_search v0.3.3
-                                 ├──  nodash v0.42.0
-                                 ├──  noir-lang/sha256 v0.2.1
-                                 ├──  poseidon v0.3.0          ← already bumped
-                                 └──  noir_base64 v0.4.2       ← u1 issue (same as alpha_account)
 
-paylink_email   ──►  email_registry   (blocked transitively)
+Differences vs. the old auto-generated version:
+- `process_message_ciphertext` now takes 7 args (was 4): added `compute_note_hash` + `compute_note_nullifier` (the old single `_compute_note_hash_and_nullifier` was split in #21639), `process_custom_message: Option<CustomMessageHandler<_>>`, and `recipient: AztecAddress`.
+- `MessageContext` no longer has a `recipient` field (3 fields: `tx_hash`, `unique_note_hashes_in_tx`, `first_nullifier_in_tx`). TS side matches.
+- `_compute_note_hash` / `_compute_note_nullifier` are auto-generated as `#[contract_library_method]` functions (see `aztec-nr/aztec/src/macros/aztec/compute_note_hash_and_nullifier.nr`) and can be passed by name.
+
+Result: `sdk/paylink/direct` now 3/3. `sdk/paylink/zkpName` went from 0/13 → 9/13 — remaining 4 fail on the zkPassport **claim** flow (unrelated to `process_message`; refund flows pass). `paylink_email` still skipped because it depends on `email_registry`.
+
+### 3. zkPassport proof fixtures are stale (orthogonal to aztec bump)
+
+4 tests in `sdk/paylink/zkpName` still fail, and 5 in `sdk/zkPassport/identityRegistry`. These are **not** v4.3.0 aztec issues — they're zkpassport circuit version drift.
+
+Each fixture JSON in `packages/sdk/test/fixtures/zkPassport/` carries a `"version"` field:
+
+| Fixture | `version` | Used by |
+|---|---|---|
+| `1/2/3/4_*.json` (root) | `0.8.1` | `zkPassport/identityRegistry.test.ts` |
+| `compressed_fixture.json` | `0.14.1` | `paylink/paylinkService.test.ts` (passes because it's a unit test that only checks serialization) |
+| `name/*.json` | `0.16.0` | `paylink/zkpName/{happy-path,fpc-benchmark}.test.ts` claim flow |
+
+Current `@zkpassport/utils` dep in `packages/sdk/package.json` is `0.32.0`. The recursive-verifier vkeys baked into these proofs date from versions 16+ releases behind the current library. `paylink_zkp_name/src/utils.nr::verify_subproofs` checks `Poseidon2::hash(proof.vkey, 115)` against the circuit registry root — the hashes no longer match.
+
+pnpm would have bumped `@zkpassport/utils` to `0.32.0` independently of the aztec bump, so these failures exist even if we hadn't touched `@aztec/*`. Fix is to regenerate fixtures with zkpassport's fixture-generation tooling at `0.32.0`, not a bump blocker.
+
+`sdk/paylink/zkpName` and `sdk/zkPassport/identityRegistry` stay commented out in `ci-sandbox.yml` until someone regenerates the fixtures.
+
+### 4. `capsules::load` scope argument — resolved
+
+v4.3.0's "scoped capsules" change (#21533, commit `cc10c2a09d7`) added a required `scope: AztecAddress` argument to `capsules::load(contract_address, slot, scope)`. I initially set scope to `context.this_address()` in `alpha/lib/src/utils.nr:100`, which caused `None` returns from `load()` and `unwrap` panics in `std::option::Option::_is_some`.
+
+Correct default: when the TS side constructs a `Capsule` via `new Capsule(addr, slot, data)` *without* passing the optional 4th `scope` argument, the PXE's capsule service defaults to `AztecAddress.ZERO` (`packages/pxe/src/storage/capsule_store/capsule_service.ts:36` — `(c.scope ?? AztecAddress.ZERO).equals(scope)`). So:
+
+```noir
+// before (wrong)
+capsules::load(context.this_address(), CAPSULE_SLOT, context.this_address()).unwrap()
+// after (matches TS default)
+capsules::load(context.this_address(), CAPSULE_SLOT, AztecAddress::zero()).unwrap()
 ```
 
-Error groups observed when compiling `email_registry` against the new nargo:
+Result: the two alpha_account tests that failed on `entrypoint_with_intent` (capsule/intent flow) now pass — `sdk/alpha_account` 13/16 → 15/16 (+ 1 skipped).
 
-| Error | Count | Source lib | Why |
-|---|---|---|---|
-| `` `u1` has been removed, use `bool` instead `` | 7 | `noir_base64 v0.4.2` | Noir dropped `u1`; `noir_base64` main has the fix at commit `a721075` but it is untagged upstream. |
-| `UseUrlTable/UseURLTable/Pad has a type of error...` | 5 | `noir_base64 v0.4.2` | Follow-on from the `u1` generic param becoming a type error. |
-| `Function expects 1 parameter but 2 were given` | 4 | `noir-bignum v0.9.2` (or `noir_rsa`) | An internal signature changed; call sites in the lib pass 2 args where the new signature wants 1. |
-| `` Comptime global `RATE` used in non-comptime code `` | 3 | Transitive stale `poseidon v0.1.1` | `libs/jwt` is on `poseidon v0.3.0` but one of `sha256` / `bignum` / `rsa` still pins `poseidon = "=0.1.1"` in its own Nargo.toml, and that dep resolves first. |
-| `No method named 'set_body' found for type 'FunctionDefinition'` | 1 | One of `bignum` / `string_search` / `nodash` | A Noir comptime reflection method was removed (matches the aztec-packages commit *"Remove Noir builtin comptime mutable methods from macros"* in the v4.1→v4.3 diff). Libraries that used it for macro code generation need rewrites. |
-| `` `u1` removed `` + `IS_SHA512 has a type of error` | 4 | `noir-lang/sha256 v0.2.1` | Same `u1` / `bool` generic problem as `noir_base64`, plus a generic param `IS_SHA512` typed as `u1` that is now rejected. |
+### 5. `packages/sdk` + `packages/front-core` + `packages/backend` — resolved
 
-**Fix order (cheapest first):**
+The SDK-level v4.3.0 API drift is fixed. Notes on what changed so the next bump doesn't re-discover it:
 
-1. Point `libs/jwt/Nargo.toml`'s `base64 = ...` line at the existing `libs/noir_base64_vendor` via `path = "../noir_base64_vendor"`. One line, no new code. Kills the `u1` / `UseUrlTable` errors.
-2. Bump `noir-lang/sha256` to the newest tag (currently v0.2.1 was the latest as of last check; if no new tag exists, vendor `main` the same way we did for base64).
-3. Bump `noir-lang/noir-bignum` to a post-v0.9.2 tag that restores the signature. The `set_body` error likely clears with this bump too since bignum's macro code is the most likely user of the removed reflection API.
-4. Bump `noir-lang/noir_string_search` and `olehmisar/nodash` to their latest tags.
-5. Run `./scripts/build_contracts.sh -c email_registry`, iterate on whatever API drift appears in `libs/jwt`'s own source (shouldn't be much — `libs/jwt` is small).
-6. Remove `email_registry` + `paylink_email` from the build-script exclusion list.
+- **`BaseWallet.simulateTx()` now returns `TxSimulationResultWithAppOffset`** (subclass of `TxSimulationResult`, adds `appCallOffset: number` + `getPrivateReturnValuesOfAppCall()`). Updated our `ObsidionWallet.simulateTx` and `_ObsidionWallet.simulateTx` overrides in `packages/sdk/src/obsidion/` to wrap the PXE result with `TxSimulationResultWithAppOffset.fromResultAndOffset(result, appCallOffset)`, where `appCallOffset = (feeExecutionPayload?.calls.length ?? 0) + 1` (same formula the upstream BaseWallet uses). Import moved from `@aztec/stdlib/tx` to `@aztec/aztec.js/wallet`.
 
-None of this is algorithmically hard; it's just N×(check-tag, bump, re-run) plus possibly N vendor operations. Expect 30–90 minutes depending on how many of the upstream libs already have tagged fixes.
+- **`BaseWallet.completeFeeOptions` signature changed from positional to config object**: was `completeFeeOptions(from, feePayer, gasSettings)`, now `completeFeeOptions(config: CompleteFeeOptionsConfig)` with `{ from, feePayer?, gasSettings?, forEstimation? }`. The old `completeFeeOptionsForEstimation` helper is gone — pass `forEstimation: true` in the config instead. Updated call sites in `ObsidionWallet.simulateTx`, `_ObsidionWallet.simulateTx`, `ObsidionWalletTest.completeFeeOptions` override, and `ObsidionWalletTest.proveTx`.
 
-### 2. Backend TypeScript typecheck
+- **`MessageContext.fromTxEffectAndRecipient` removed**, and the class no longer has a `recipient` field. Replaced with direct construction: `new MessageContext(txEffect.txHash, txEffect.noteHashes, txEffect.nullifiers[0])`. `txEffect.nullifiers[0]` is now typed as `Fr | undefined`, so asserted non-null with an explicit check.
 
-`cd packages/backend && pnpm build` fails with v4.3.0 SDK-level API drift:
+- **`GasSettings.default(...)` renamed to `GasSettings.fallback(...)`** — same signature. Fixed at four call sites: `packages/sdk/src/services/PaylinkService.ts:585`, `packages/sdk/src/utils/simulatePublic.ts:61`, `packages/sdk/src/obsidion/ObsidionWallet.ts:269`, `packages/sdk/src/obsidion/ObsidionWalletTest.ts:185`, and `packages/front-core/src/hooks/useAccount.ts:256`.
 
-- **`BaseWallet.simulateTx()` return type changed** from `TxSimulationResult` → `TxSimulationResultWithAppOffset` (adds `appCallOffset: number` + `getPrivateReturnValuesOfAppCall()`). Our custom `ObsidionWallet` in `src/obsidion/` still overrides `simulateTx` to return the old type. Affects roughly ten call sites across:
-  - `src/services/PaylinkService.ts:303,395`
-  - `src/services/ServiceBase.ts:556,560,601`
-  - `src/services/TokenBridgeService.ts:186`
-  - `src/services/TokenService.ts:291`
-  - `src/utils/helper.ts:107`
+- **`SignerlessAccount` removed from `@aztec/aztec.js/account`**. The pattern for signerless execution is now the `NO_FROM` sentinel (`import { NO_FROM } from "@aztec/aztec.js/account"`), handled by `DefaultEntrypoint` via `createTxExecutionRequestFromPayloadAndFee`. Dropped the `address.equals(AztecAddress.ZERO)` branch in `getAccountFromAddress` (both `ObsidionWallet` and `_ObsidionWallet`). Our custom `simulateTx` overrides now throw if given `NO_FROM` — callers with a zero address should route through `BaseWallet.simulateTx` / `BaseWallet.createTxExecutionRequestFromPayloadAndFee` directly rather than our override.
 
-  Fix is in one place: update `ObsidionWallet.simulateTx` to also return the new fields (forward `appCallOffset` from the underlying PXE result; implement `getPrivateReturnValuesOfAppCall` by slicing the private return values at `appCallOffset`).
+- **`wrapExecutionPayload` signature on `EntrypointInterface` / `Account` changed** from `(exec, options)` to `(exec, chainInfo, options?)`. Updated `alpha/account/ObsidionAccountEntrypoint.ts:170` to accept (and ignore) the new `_chainInfo` param, and forwarded it through `alpha/account/ObsidionAccount.wrapExecutionPayload`. The older non-alpha `ObsidionAccountEntrypoint` already had the right shape.
 
-- **`MessageContext.fromTxEffectAndRecipient` removed** — `src/services/PaylinkService.ts:560` needs a replacement. Likely renamed; check `@aztec/stdlib`'s `MessageContext` exports in the current version.
+- **`getContractMetadata().isContractInitialized` renamed** to `initializationStatus`, now an enum (`ContractInitializationStatus.INITIALIZED | UNINITIALIZED | UNKNOWN`). Fixed at `ObsidionWallet.ts:119` and `ObsidionWalletBackend.ts:155` via `metadata.initializationStatus === ContractInitializationStatus.INITIALIZED`.
 
-- **`GasSettings.default` removed** — `src/services/PaylinkService.ts:585`, `src/utils/simulatePublic.ts:61`. Check `@aztec/stdlib`'s `GasSettings` for the replacement constructor (probably `GasSettings.empty()` or similar).
+- **`DefaultAccountEntrypointOptions.feePaymentMethodOptions` is non-optional**, but `feeOptions.accountFeePaymentMethodOptions` is optional. Added `?? AccountFeePaymentMethodOptions.EXTERNAL` fallback in `ObsidionWallet.simulateTx`.
 
-- **`AztecAddress | "NO_FROM"` string-union mismatch** — `src/obsidion/ObsidionWalletTest.ts:238`. A call site passes the sentinel string `"NO_FROM"` where the callee now strictly requires `AztecAddress`. Either the sentinel needs to be replaced with `AztecAddress.zero()` + a boolean flag, or the callee's signature expanded to accept the union.
+### 6. `paylink/email` ZK-claim happy path — stale zkJWT fixture (open, needs owner)
 
-None of these block contract compilation; they block `pnpm build` from `packages/backend/` onwards.
+After the `vendor-noir-libs/` work + `process_message` port + chain-time `iat` helper, `test/paylink/email/` runs **9 passed / 5 failed**. All 5 failures are on the ZK-claim happy path; refund and negative-path claim tests pass.
+
+**Failing tests:**
+
+- `test/paylink/email/fpc-benchmark.test.ts` — `deposit → claim (Google JWT) with benchmark FPC`, `... benchmark_teardown FPC`, `... sponsor_zk FPC`
+- `test/paylink/email/failures.test.ts` — `double claim fails (nullifier prevents replay)` (depends on a prior successful claim)
+- `test/paylink/email/happy-path-zk.test.ts` — `deposit → claim_zk (pre-generated zkJWT proof)`
+
+**Root failure:** `Assertion failed: caller mismatch: proof bound to different address` at `paylink_email.claim`. The fixture at `packages/sdk/test/fixtures/zkjwt/fixture.json` has a caller address **baked into its public inputs at generation time** (`public_inputs[0]`, hardcoded also in `packages/contracts/circuits/zkJWT/Prover.toml` as `caller = "0x00cedf87a800bd88274762d77ffd93e97bc881d1fc99570d62ba97953597914d"`). Tests spin up fresh accounts via `setupTest()` every run, so the submitting account never matches what the proof was made for → the contract's `assert(caller == msg_sender())` fails.
+
+**Fixture metadata snapshot (as of 2026-04-22):**
+
+- `public_inputs[0]` = `0x00cedf87a8...` — bound caller, address not produced by `getInitialTestAccountsData()`, so nothing in `setupTest()` can reproduce it.
+- `public_inputs[4]` (`iat`) = `1776265403` → `2026-04-15 19:03` UTC. 7 days old. **Only the caller mismatch blocks currently**; `paylink_email/src/main.nr:112` has a `TODO` for the iat-vs-timestamp check, so the stale iat isn't asserted today. When that TODO lands, the iat will also need refreshing.
+- `vk_base64` — verified the circuit's current VK hash is still `0x2812bd735948537ad215f1d3e49d3774064a44441e7773d72f21bb476f09de19` (matches `VKEY_HASH` in `paylink_email/src/main.nr:25`), so the vendored-libs rebuild did **not** change the zkJWT circuit's VK. The existing `vk_base64` bytes would still be valid after a regen as long as Prover.toml stays structurally the same — but proof + public_inputs must be regenerated for each new caller.
+
+**What exists today for fixture regen:**
+
+- `packages/sdk/scripts/jwt/generate-zkjwt-proof.mjs` — wraps `nargo compile` + `nargo execute` + (with `--prove`) `bb write_vk` + `bb prove` + `bb verify`. Drives the `Prover.toml` that already sits in `packages/contracts/circuits/zkJWT/`. Outputs land in `target/proof/{proof,public_inputs}.json` and `target/vk/vk`.
+- Requires external `bb` binary (the aztec-bundled `bb.js` CLI lags behind); install via `bbup` and export `BB=/path/to/bb`. `NARGO` can be the default aztec-bundled nargo.
+
+**What's missing (what the fixture-owner needs to write):**
+
+1. A script that **populates `Prover.toml`** from a JWT chosen at generation time. Steps:
+   - Pick a deterministic caller. Easiest candidate: one of the addresses returned by `getInitialTestAccountsData()` (since `setupTest()` derives `_accounts[0..2]` from these). Hardcode `RECEIVER_ACCOUNT_INDEX` (or whichever account does the claim in each test) so tests and fixture stay aligned.
+   - Generate `nonce_preimage: Fr`, compute `nonce = poseidon2([nonce_preimage, caller])`.
+   - Build a JWT payload using the **existing test keypairs in `packages/sdk/test/fixtures/jwks.json`** (the same ones the runtime Google/Apple cert-fetch interceptor returns), including `iat` in-window of chain time, `aud = GOOGLE_CLIENT_ID`, `nonce` as a decimal string.
+   - Sign the JWT. Run `JwtInput` through `encodeJwtInput()` from `packages/sdk/src/email/utils.ts:50` — that already produces the field/BoundedVec shape the circuit expects.
+   - Write Prover.toml with `caller`, `nonce_preimage`, `signature_limbs`, `public_key_limbs`, `public_key_redc_limbs`, `public_key_e`, `base64_decode_offset`, and `[jwt.header_and_payload]` as a BoundedVec (`len = N, storage = [byte array padded to max]`). The current Prover.toml is a good template.
+
+2. A script that **packages `bb`'s outputs into `fixture.json`** (existing shape):
+   ```json
+   { "proof": string[], "public_inputs": string[], "vk_base64": string }
+   ```
+   From the three `bb` outputs: parse `proof.json` and `public_inputs.json` directly, read `target/vk/vk` as bytes and `Buffer.from(...).toString('base64')`. Write to `packages/sdk/test/fixtures/zkjwt/fixture.json`.
+
+3. (Optional) A one-shot wrapper script that runs 1 → `generate-zkjwt-proof.mjs --prove` → 2 so `pnpm regen-zkjwt-fixture` is a single command.
+
+**What will not change under the regen:** the circuit's VK hash (`VKEY_HASH` hardcoded at `paylink_email/src/main.nr:25`) — unless the zkJWT circuit itself is edited. The tests' `toZkProofClaimInput()` helper in `test/utils/zkJwtFixtureHelpers.ts` already handles the three-field shape, no changes needed there.
+
+**Gotchas:**
+
+- **Sandbox block-time drift.** When regenerating, pick the `iat` from the sandbox's chain timestamp (see `test/utils/email.ts::getChainTimestamp`), not `Date.now()`. Sandbox block time runs ~5× wall-clock and can land hours/days ahead of `Date.now()`. This is why `createJwtPayload` and `generateAppleSignInFixture` were patched to accept an explicit `iat` parameter.
+- **VKEY_HASH is computed with `Poseidon2::hash(vkey, 115)` (not 114 or 116).** That's the `VKEY_HASH_SEP` constant. If the zkJWT circuit is ever edited and its VK hash changes, `paylink_email.main.nr:25` needs updating manually **and** the hardcoded class id in `packages/sdk/src/services/PaylinkService.ts`'s `EXPECTED_PAYLINK_CLASS_IDS` must be regenerated (deploy script's Step G handles the class-id update automatically after a Noir recompile).
+- **`fixtureCaller()` helper is unused dead code.** The tests never check the fixture's caller against anything — claims always submit from whatever account `setupTest()` hands them. A more robust test design would either (a) derive the claiming account from `fixtureCaller()` (requires the fixture to also ship the secret key, which defeats the point), or (b) regen the fixture automatically against the test's chosen account in a `beforeAll`. Option (b) is the long-term fix but needs a bb binary available in CI.
+
+**What's already committed that's useful for the owner:**
+
+- `packages/sdk/test/utils/email.ts::getChainTimestamp(node)` — reads `node.getBlockHeader('latest').globalVariables.timestamp`. Already used by `emailRegistry.test.ts`, `emailRegistryObsidionAccount.test.ts`, and all three `paylink/email/*.test.ts` files for `until_claimable` / `from_claimable` derivation.
+- `packages/contracts/contracts/paylink/paylink_email/src/main.nr` — now exports a `process_message` utility function (manual port matching `paylink_direct` / `paylink_zkp_name`). Without this the JS side errored with `escrowContract.methods.process_message is not a function` before even reaching the claim path.
 
 ## How to resume
 
@@ -160,10 +328,13 @@ None of these block contract compilation; they block `pnpm build` from `packages
 ./scripts/build_contracts.sh -c email_registry
 # Iterate on remaining errors
 
-# 2b. (If tackling the backend TS drift)
-cd packages/backend && pnpm build
+# 2b. (If tackling the sdk / front-core TS drift)
+cd packages/sdk && pnpm build
 # Start with src/obsidion/ObsidionWallet.ts — fix simulateTx return type first,
-# the PaylinkService/ServiceBase/TokenService errors should follow as knock-on cleanups
+# the PaylinkService/ServiceBase/TokenService errors should follow as knock-on cleanups.
+# front-core has a single GasSettings.default line; fix alongside the sdk GasSettings sites.
+cd ../front-core && pnpm build
+cd ../backend && pnpm build   # inherits sdk fixes
 ```
 
 ## Reference: useful upstream sources
