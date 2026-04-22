@@ -32,6 +32,7 @@ struct SettingsRow<Trailing: View>: View {
                 Spacer()
                 trailing()
             }
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(PlainButtonStyle())

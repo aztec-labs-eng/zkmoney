@@ -87,7 +87,7 @@ struct WithdrawFundsContentView: View {
 
     private func amountView(animateOut: @escaping () -> Void) -> some View {
         VStack(spacing: 0) {
-            navBar(title: "Withdraw", animateOut: animateOut)
+            ScreenNavBar(title: "Withdraw", onLeading: dismissBack(animateOut: animateOut))
                 .padding(.horizontal, 16)
 
             Spacer().frame(height: 16)
@@ -201,7 +201,7 @@ struct WithdrawFundsContentView: View {
 
     private func confirmView(animateOut: @escaping () -> Void) -> some View {
         VStack(spacing: 0) {
-            navBar(title: "Confirm withdrawal", animateOut: animateOut)
+            ScreenNavBar(title: "Confirm withdrawal", onLeading: dismissBack(animateOut: animateOut))
                 .padding(.horizontal, 16)
 
             ScrollView(showsIndicators: false) {
@@ -476,34 +476,12 @@ struct WithdrawFundsContentView: View {
 
     // MARK: - Shared
 
-    private func navBar(title: String, animateOut: @escaping () -> Void) -> some View {
-        HStack {
-            Button(action: {
-                animateOut()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    onBack?()
-                }
-            }) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(width: 40, height: 40)
-                    .background(Color.white.opacity(0.08))
-                    .clipShape(Circle())
+    private func dismissBack(animateOut: @escaping () -> Void) -> () -> Void {
+        return {
+            animateOut()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                onBack?()
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Back")
-
-            Spacer()
-
-            Text(title)
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundColor(.white)
-
-            Spacer()
-
-            // Spacer to balance the back button width.
-            Color.clear.frame(width: 40, height: 40)
         }
     }
 

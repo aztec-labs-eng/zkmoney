@@ -62,36 +62,32 @@ struct AccountPrivacyContentView: View {
         TitledGlassRowCard(title: "Profile") {
             SettingsRow(
                 label: "zkmoney tag",
-                labelSize: 14,
                 onTap: viewModel.tag != nil ? { onEditTag?() } : nil
             ) {
                 HStack(spacing: 8) {
-                    Text(viewModel.tag.map { "@\($0)" } ?? "Not claimed")
-                        .font(.sen(14, weight: .medium))
-                        .foregroundColor(Color(hex: "#BFC2D7"))
-                    if viewModel.tag != nil { PencilIcon() }
+                    if let tag = viewModel.tag {
+                        Text("@\(tag)")
+                            .font(.sen(14, weight: .medium))
+                            .foregroundColor(Color(hex: "#BFC2D7"))
+                    }
+                    PencilIcon()
                 }
             }
             SettingsRow(
                 label: "Email",
-                labelSize: 14,
                 onTap: { onEditEmail?() }
             ) {
                 HStack(spacing: 8) {
-                    let hasEmail = viewModel.emailMasked?.isEmpty == false
-                    Text(hasEmail ? viewModel.emailMasked! : "Add email")
-                        .font(.sen(14, weight: .medium))
-                        .foregroundColor(hasEmail
-                            ? Color(hex: "#BFC2D7")
-                            : Color(hex: "#A000FF"))
-                    if hasEmail { PencilIcon() }
+                    if let email = viewModel.emailMasked, !email.isEmpty {
+                        Text(email)
+                            .font(.sen(14, weight: .medium))
+                            .foregroundColor(Color(hex: "#BFC2D7"))
+                    }
+                    PencilIcon()
                 }
             }
             SettingsRow(
-                label: viewModel.zkPassportState == "verified"
-                    ? "ZKPassport"
-                    : "ZKPassport Verification",
-                labelSize: 14,
+                label: "ZKPassport",
                 onTap: { onZkPassportTap?() }
             ) {
                 HStack(spacing: 4) {
@@ -176,7 +172,14 @@ struct AccountPrivacyContentView: View {
                 Text("ENG").font(.sen(14, weight: .medium)).foregroundColor(Color(hex: "#BFC2D7"))
             }
             SettingsRow(label: "Currency", labelSize: 14) {
-                Text("USD").font(.sen(14, weight: .medium)).foregroundColor(Color(hex: "#BFC2D7"))
+                HStack(spacing: 8) {
+                    Image("flag-us", bundle: NativeUIBundle.bundle)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 20, height: 20)
+                        .clipShape(Circle())
+                    Text("USD").font(.sen(14, weight: .medium)).foregroundColor(Color(hex: "#BFC2D7"))
+                }
             }
             SettingsRow(label: "Theme", labelSize: 14) {
                 Text("Dark").font(.sen(14, weight: .medium)).foregroundColor(Color(hex: "#BFC2D7"))
