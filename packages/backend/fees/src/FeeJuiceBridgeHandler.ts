@@ -15,9 +15,8 @@ import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { FeeJuicePaymentMethodWithClaim, FeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { SendInteractionOptions } from "@aztec/aztec.js/contracts"
-import { sendEmptyTxs } from "../../../sdk/src/utils/helper.js"
+import { sendEmptyTxs, ObsidionWallet } from "@obsidion/sdk"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
-import { ObsidionWallet } from "../../../sdk/src/obsidion/ObsidionWallet.js"
 
 /**
  * Result of bridging fee juice from L1 to L2
