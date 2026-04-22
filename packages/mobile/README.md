@@ -26,9 +26,10 @@ entirely.
 Our solution replaces WASM with **native Rust implementations exposed via JSI (JavaScript
 Interface)**. JSI enables zero-copy data transfer between JavaScript and native code, eliminating
 the serialization overhead that would otherwise bottleneck cryptographic operations. For `bb.js`, we
-created `bb-rn.js` which bridges to `bb_rs`—a Rust FFI layer that calls the C++ Barretenberg library
-directly. For the Noir packages, we leverage the existing Rust implementations from `noir-lang`
-(`acvm` and `noirc_abi`) and expose them through `acvm_rn_js` and `noirc_abi_rn`.
+created `bb-rn.js`, which bridges to a native Rust layer built on top of `barretenberg-rs` and its
+FFI backend for the underlying Barretenberg C++ library. For the Noir packages, we leverage the
+existing Rust implementations from `noir-lang` (`acvm` and `noirc_abi`) and expose them through
+`acvm_rn_js` and `noirc_abi_rn`.
 
 Beyond WASM replacement, we also developed a **mobile-compatible key-value store** implementing
 Aztec's `AztecAsyncKVStore` interface. The upstream PXE uses LMDB for persistence, which isn't
@@ -47,7 +48,7 @@ patterns.
                                        │
 ┌───────────────────────────────────────────────────────────────────────────────┐
 │                           PXE Service (On-Device)                             │
-│            createPXE(node, config, { prover, simulator, store })  ← injected  │
+│             Native prover, simulator, and store injected at runtime           │
 └───────────────────────────────────────────────────────────────────────────────┘
           │                    │                    │                    │
 ┌──────────────────┐  ┌──────────────────┐  ┌──────────────────┐  ┌─────────────┐
@@ -61,8 +62,8 @@ patterns.
 └──────────────────┘  └──────────────────┘  └──────────────────┘
           │                    │                    │
 ┌──────────────────┐  ┌────────────────────────────────────────┐
-│  bb_rs           │  │           noir-lang (Rust)             │
-│  (Rust FFI)      │  │         acvm    │    noirc_abi         │
+│ barretenberg-rs  │  │           noir-lang (Rust)             │
+│  (FFI backend)   │  │         acvm    │    noirc_abi         │
 └──────────────────┘  └────────────────────────────────────────┘
           │
 ┌──────────────────┐
@@ -77,12 +78,13 @@ patterns.
   communication between JavaScript and native code
 - **bb-rn.js**: TypeScript/Rust hybrid that handles msgpack parsing and data preparation before
   calling native code
-- **bb_rs**: Rust FFI layer that calls C++ Barretenberg via bindings (see
-  [zkpassport/aztec-packages](https://github.com/zkpassport/aztec-packages/tree/pr/obsidion-mobile-devnet/barretenberg/bb_rs))
+- **barretenberg-rs**: Rust crate that exposes Barretenberg's `bbapi` through the FFI backend used
+  by `bb-rn.js`
 - **acvm_rn_js / noirc_abi_rn**: Native JSI replacements for the upstream WASM packages, built on
   the same underlying Rust crates from noir-lang
 
-Note: `bb-rn.js` and `bb_rs` could potentially be merged into a single crate in the future.
+Note: `bb-rn.js` currently relies on a patched `barretenberg-rs` because upstream BN254 G2 msgpack
+serialization is still incomplete.
 
 ---
 
@@ -106,7 +108,7 @@ Not all packages require forking. We use these criteria to decide:
 | ---------------- | ----- | ---------------------------------------------- | ----------------------------------------- |
 | `foundation`     | Yes   | JSI async crypto, mobile logging               | [FOUNDATION.md](./docs/FOUNDATION.md)     |
 | `bb.js`          | Yes   | Not injectable, uses WASM                      | [BBJS.md](./docs/BBJS.md)                 |
-| `pxe`            | Yes   | Proving progress UX, perf logging, syncContractNotes | [PXE.md](./docs/PXE.md)             |
+| `pxe`            | Yes   | Proving progress UX, perf logging, config export tweaks | [PXE.md](./docs/PXE.md)         |
 | `simulator`      | No    | Implements `CircuitSimulator` interface        | [SIMULATOR.md](./docs/SIMULATOR.md)       |
 | `prover`         | No    | Implements `PrivateKernelProver` interface     | [PROVER.md](./docs/PROVER.md)             |
 | `kv-store`       | No    | Implements `AztecAsyncKVStore` interface       | [STORE.md](./docs/STORE.md)               |
@@ -144,32 +146,40 @@ These implement upstream interfaces without forking—injected into PXE at runti
 
 These bridge the main workspace and mobile workspace:
 
-| Package                                                       | Purpose                                            |
-| ------------------------------------------------------------- | -------------------------------------------------- |
-| [`front-core-mobile`](./obsidion/front-core-mobile)           | Re-exports `@obsidion/front-core` with mobile deps |
-| [`aztec-contracts-mobile`](./obsidion/aztec-contracts-mobile) | Re-exports `@obsidion/sdk` with mobile deps        |
+| Package                                                     | Purpose                                            |
+| ----------------------------------------------------------- | -------------------------------------------------- |
+| [`front-core-mobile`](./obsidion/front-core-mobile)         | Re-exports `@obsidion/front-core` with mobile deps |
+| [`sdk-mobile`](./obsidion/sdk-mobile)                       | Re-exports `@obsidion/sdk` with mobile deps        |
+| [`l1-bridge-mobile`](./obsidion/l1-bridge-mobile)           | Re-exports `@obsidion/l1-bridge` with mobile deps  |
 
 ---
 
 ## How It Works
 
-The mobile PXE accepts injectable prover and store implementations:
+The mobile PXE initialization wires in native prover, simulator, and store implementations:
 
 ```typescript
-// wallet-mobile/App.tsx
+// wallet-mobile/app/_layout.tsx
+import { createLogger } from "@aztec/foundation/log"
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
-import { ACVMRNSimulator } from "@aztec/simulator/client"
+import { ACVMRNSimulator } from "@obsidion/aztec-react-native-simulator"
 import { createStore } from "@obsidion/aztec-sqlite-store"
 
 const simulator = new ACVMRNSimulator()
 const prover = new BBRNPrivateKernelProver(simulator)
-const store = await createStore("pxe_data", config, logger)
+const storeLogger = createLogger("pxe:store:sqlite")
+const store = await createStore(
+  "pxe_data",
+  { dataDirectory: currentNetwork.name },
+  storeLogger,
+)
 
-await initializePXE(prover, store)
+await initializePXE(prover, store, simulator)
 ```
 
-This allows the PXE fork to remain minimal—it only needs to import `ACVMRNSimulator` for mobile
-compatibility. The prover and store are injected at runtime.
+The app constructs the native prover, simulator, and store, then injects them into the shared PXE
+initialization flow. This keeps the mobile `@aztec/pxe` wrapper thin while making the runtime
+components swappable.
 
 ---
 
@@ -196,13 +206,16 @@ packages/mobile/
 │   ├── aztec-react-native-prover/        # PrivateKernelProver impl
 │   ├── aztec-react-native-simulator/     # CircuitSimulator impl
 │   ├── aztec-sqlite-store/               # AztecAsyncKVStore impl
-│   ├── react-native-keys/               # Secure master key storage via JSI
+│   ├── react-native-keys/                # Secure master key storage via JSI
 │   ├── front-core-mobile/                # Wrapper for @obsidion/front-core
-│   └── aztec-contracts-mobile/           # Wrapper for @obsidion/sdk
+│   ├── sdk-mobile/                       # Wrapper for @obsidion/sdk
+│   └── l1-bridge-mobile/                 # Wrapper for @obsidion/l1-bridge
 │
-├── wallet-mobile/                        # React Native app
-│   ├── App.tsx
-│   ├── src/
+├── wallet-mobile/                        # Expo / React Native app
+│   ├── app/                              # Expo Router entrypoints
+│   ├── modules/                          # Native Expo modules
+│   ├── src/                              # App source, backend adapters, polyfills
+│   ├── maestro/                          # Maestro flows and screenshots
 │   └── ios/
 │
 ├── bb-rn-tester/                         # bb-rn.js parity test app
@@ -215,6 +228,7 @@ packages/mobile/
 │   ├── METRO_AND_POLYFILLS.md
 │   ├── BBJS.md
 │   ├── FOUNDATION.md
+│   ├── GOOGLE_SIGNIN_IOS.md
 │   ├── SIMULATOR.md
 │   ├── PXE.md
 │   ├── PROVER.md
@@ -227,7 +241,8 @@ packages/mobile/
     └── srs_downloader/
 ```
 
-The `pnpm.overrides` in `package.json` ensures all `@aztec/*` imports resolve to mobile forks:
+The `pnpm.overrides` in `package.json` ensure core `@aztec/*` imports resolve to mobile forks,
+while shared Obsidion packages resolve to mobile wrappers:
 
 ```json
 {
@@ -235,9 +250,12 @@ The `pnpm.overrides` in `package.json` ensures all `@aztec/*` imports resolve to
     "overrides": {
       "@aztec/foundation": "workspace:*",
       "@aztec/pxe": "workspace:*",
-      "@aztec/bb.js": "workspace:*",
       "@aztec/noir-acvm_js": "workspace:*",
-      "@aztec/noir-noirc_abi": "workspace:*"
+      "@aztec/noir-noirc_abi": "workspace:*",
+      "@aztec/bb.js": "workspace:*",
+      "@obsidion/front-core": "workspace:../obsidion/front-core-mobile",
+      "@obsidion/sdk": "workspace:../obsidion/sdk-mobile",
+      "@obsidion/l1-bridge": "workspace:../obsidion/l1-bridge-mobile"
     }
   }
 }
@@ -273,6 +291,7 @@ See [METRO_AND_POLYFILLS.md](./docs/METRO_AND_POLYFILLS.md) for detailed documen
 | [METRO_AND_POLYFILLS.md](./docs/METRO_AND_POLYFILLS.md) | Metro config, resolvers, and Node.js mocks |
 | [BBJS.md](./docs/BBJS.md)                               | bb-rn.js JSI module and upstream diff      |
 | [FOUNDATION.md](./docs/FOUNDATION.md)                   | Foundation fork details                    |
+| [GOOGLE_SIGNIN_IOS.md](./docs/GOOGLE_SIGNIN_IOS.md)     | Native Google Sign-In setup for iOS        |
 | [SIMULATOR.md](./docs/SIMULATOR.md)                     | Simulator fork and ACVMRNSimulator         |
 | [PXE.md](./docs/PXE.md)                                 | PXE fork details                           |
 | [PROVER.md](./docs/PROVER.md)                           | React Native prover implementation         |
@@ -291,8 +310,8 @@ to the upstream WASM `@aztec/bb.js`. Covers 40+ test vectors across pedersen, po
 AES, grumpkin, secp256k1, ECDSA, schnorr, and BN254 operations.
 
 ```bash
-cd bb-rn-tester/scripts && npm install && npm run generate
-cd .. && npx expo run:ios --device
+cd bb-rn-tester/scripts && pnpm install && pnpm generate
+cd .. && pnpm ios
 # Tap "Run Tests"
 ```
 

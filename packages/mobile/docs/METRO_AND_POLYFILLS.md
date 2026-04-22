@@ -55,11 +55,11 @@ config.resolver.alias = {
 
   // Redirect to mobile wrapper packages
   "@obsidion/front-core": path.resolve(__dirname, "../obsidion/front-core-mobile/src/index.ts"),
-  "@obsidion/sdk": path.resolve(__dirname, "../obsidion/aztec-contracts-mobile/src/index.ts"),
+  "@obsidion/sdk": path.resolve(__dirname, "../obsidion/sdk-mobile/src/index.ts"),
 
   // Point -impl packages to source (not dist)
   "@obsidion/front-core-impl": path.resolve(__dirname, "../../front-core/src/index.ts"),
-  "@obsidion/sdk-impl": path.resolve(__dirname, "../../aztec-contracts/src/index.ts"),
+  "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
 }
 ```
 
@@ -110,7 +110,7 @@ config.resolver.blockList = exclusionList([
 
   // Block node_modules in linked packages (prevents wrong @aztec/* resolution)
   "../../front-core/node_modules",
-  "../../aztec-contracts/node_modules/@aztec",
+  "../../sdk/node_modules/@aztec",
 
   // Block node_modules in mobile forks (Metro should use 'dest' folders only)
   "../aztec/foundation/node_modules",
@@ -134,9 +134,9 @@ config.watchFolders = [
   path.resolve(__dirname, "../aztec/bb-rn.js"),
   // ...etc
 
-  // Main workspace packages (for front-core, aztec-contracts)
+  // Main workspace packages (for front-core and sdk)
   path.resolve(__dirname, "../../front-core"),
-  path.resolve(__dirname, "../../aztec-contracts"),
+  path.resolve(__dirname, "../../sdk"),
 
   // pnpm stores (for SHA-1 computation)
   path.resolve(__dirname, "../node_modules/.pnpm"),
@@ -174,7 +174,7 @@ The custom resolver handles cases that `extraNodeModules` can't:
 3. **Node.js built-in subpaths** → `fs/promises`, `svelte/store` (early interception)
 4. **@aztec workspace subpaths** → Dynamic resolution to `dest/` folders
 5. **TypeScript ESM imports** → `.js` → `.ts` resolution
-6. **TypeScript path aliases** → `src/*` in front-core/aztec-contracts
+6. **TypeScript path aliases** → `src/*` in front-core/sdk
 7. **Default resolver** → With .pnpm store fallback
 
 ### Why Custom Resolver for Certain Modules?
