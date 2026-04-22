@@ -16,6 +16,7 @@ const TABS: TabConfig[] = [
   { name: "index", label: "Home", icon: "house.fill" },
   { name: "activity", label: "Activity", icon: "clock.fill" },
   { name: "settings", label: "Settings", icon: "gearshape.fill" },
+  { name: "profile", label: "Profile", icon: "person.crop.circle.fill" },
 ]
 
 function NativeTabBar({ state, navigation }: BottomTabBarProps) {
@@ -81,6 +82,7 @@ export default function TabLayout() {
         <Tabs.Screen name="index" />
         <Tabs.Screen name="activity" />
         <Tabs.Screen name="settings" />
+        <Tabs.Screen name="profile" />
       </Tabs>
       <AddFundsSheetNative />
     </BottomSheetProvider>
@@ -96,7 +98,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   tabBar: {
-    width: 280,
+    width: 340,
     height: 63,
   },
 })

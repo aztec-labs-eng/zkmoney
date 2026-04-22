@@ -14,7 +14,7 @@ Pod::Spec.new do |s|
   s.dependency 'ExpoModulesCore'
 
   s.resource_bundles = {
-    'NativeUI' => ['Assets.xcassets']
+    'NativeUI' => ['Assets.xcassets', 'Fonts/*.ttf']
   }
 
   s.pod_target_xcconfig = {

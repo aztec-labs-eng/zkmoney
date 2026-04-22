@@ -170,34 +170,7 @@ struct ActivityContentView: View {
     // MARK: - Header
 
     private var headerView: some View {
-        HStack {
-            Button(action: {
-                onBack?()
-            }) {
-                BackArrowShape()
-                    .fill(Color.white)
-                    .frame(width: 13, height: 11.25)
-            }
-            .frame(width: 40, height: 40)
-            .modifier(LiquidGlassCircleModifier(
-                fallbackColor: Color.white.opacity(0.03),
-                shadowColor: .black.opacity(0.1),
-                shadowRadius: 5.5
-            ))
-
-            Spacer()
-
-            Text("Transactions")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(.white)
-                .tracking(18 * 0.0167)
-
-            Spacer()
-
-            // Spacer to balance the back button
-            Color.clear
-                .frame(width: 40, height: 40)
-        }
+        ScreenNavBar(title: "Transactions", onLeading: { onBack?() })
     }
 
     // MARK: - Search Bar

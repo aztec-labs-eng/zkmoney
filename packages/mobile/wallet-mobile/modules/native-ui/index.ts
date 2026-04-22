@@ -30,7 +30,6 @@ export interface NativeHomeViewProps extends ViewProps {
   onSearchTap?: () => void
   onScanTap?: () => void
   onNotificationTap?: () => void
-  onProfileTap?: () => void
   onAddFundsTap?: () => void
   onSendFundsTap?: () => void
   onCardTap?: (event: { nativeEvent: { id: string } }) => void
@@ -166,19 +165,108 @@ export interface NativeContactPaymentHistoryViewProps extends ViewProps {
   onMoreTap?: () => void
 }
 
-// ─── NativeProfileView ──────────────────────────────────────────────────────
+// ─── NativeEditTagSheetView ─────────────────────────────────────────────────
 
-export interface NativeProfileViewProps extends ViewProps {
+export interface NativeEditTagSheetViewProps extends ViewProps {
   visible: boolean
-  tag: string
-  l2Address: string
-  isEditing?: boolean
-  editError?: string
-  isRecovering?: boolean
-  recoveryStatus?: string
+  /** Tag without leading `@`. Pre-fills the input. */
+  initialTag: string
+  isSubmitting: boolean
+  errorMessage: string
+  onDismiss?: () => void
+  onSubmit?: (event: { nativeEvent: { tag: string } }) => void
+}
+
+// ─── NativeEmailAuthSheetView ───────────────────────────────────────────────
+
+export interface NativeEmailAuthSheetViewProps extends ViewProps {
+  visible: boolean
+  initialEmail: string
+  isSubmitting: boolean
+  errorMessage: string
+  onDismiss?: () => void
+  onSubmit?: (event: { nativeEvent: { email: string } }) => void
+}
+
+// ─── NativeAccountPrivacyView ───────────────────────────────────────────────
+
+export type ZkPassportStateProp = "unverified" | "verified"
+export type XAccountStateProp = "unlinked" | "linked"
+
+export interface NativeAccountPrivacyViewProps extends ViewProps {
+  visible: boolean
+  tag?: string
+  emailMasked?: string
+  zkPassportState: ZkPassportStateProp
+  xAccountState: XAccountStateProp
+  xHandle?: string
+  discoverable: boolean
   onBack?: () => void
+  onEditAvatar?: () => void
   onEditTag?: () => void
-  onRecoverSigningKey?: () => void
+  onEditEmail?: () => void
+  onZkPassportTap?: () => void
+  onLinkXAccount?: () => void
+  onUnlinkXAccount?: () => void
+  onDiscoverabilityToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
+}
+
+// ─── NativeSecurityPrivacyView ──────────────────────────────────────────────
+
+export type SecurityLevelProp = "low" | "medium" | "high"
+export type SecurityItemKey =
+  | "passkey"
+  | "email"
+  | "biometrics"
+  | "secret-key"
+  | "signing-key"
+
+export interface NativeSecurityPrivacyViewProps extends ViewProps {
+  visible: boolean
+  level: SecurityLevelProp
+  /**
+   * JSON-encoded array of `{ key, needsAttention, toggleable?, toggleValue? }`.
+   * Passed as a string so the Expo Module Prop bridge can deserialize it once
+   * on the Swift side without wrestling with heterogeneous dictionaries.
+   */
+  authenticationItems: string
+  backupItems: string
+  isRecovering: boolean
+  recoveryStatus: string
+  onBack?: () => void
+  onItemTap?: (event: { nativeEvent: { key: SecurityItemKey } }) => void
+  onBiometricsToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
+  onBackupAccountTap?: () => void
+}
+
+// ─── NativeProfileTabView ───────────────────────────────────────────────────
+
+export type ProfileOpenExternalUrlKind =
+  | "twitter"
+  | "app-store"
+  | "support"
+  | "report-bug"
+  | "suggest-feature"
+  | "about"
+
+export interface NativeProfileTabViewProps extends ViewProps {
+  visible: boolean
+  /** Tag without leading `@`. Empty string / undefined renders the "Claim your @tag" CTA. */
+  tag?: string
+  referralEnabled: boolean
+  referralAmountLabel: string
+  referralPerInviteLabel: string
+  notificationsEnabled: boolean
+  appVersion: string
+  securityHasIssues: boolean
+  onShowTagQR?: () => void
+  onReferralTap?: () => void
+  onAccountPrivacyTap?: () => void
+  onSecurityPrivacyTap?: () => void
+  onNotificationsToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
+  onOpenExternalUrl?: (event: {
+    nativeEvent: { kind: ProfileOpenExternalUrlKind }
+  }) => void
 }
 
 // ─── NativeSendFundsLinkView ────────────────────────────────────────────────
@@ -414,9 +502,21 @@ function resolveViews() {
       onboarding: requireNativeViewManager<NativeOnboardingViewProps>(
         "NativeOnboarding",
       ) as React.ComponentType<NativeOnboardingViewProps>,
-      profile: requireNativeViewManager<NativeProfileViewProps>(
-        "NativeProfile",
-      ) as React.ComponentType<NativeProfileViewProps>,
+      profileTab: requireNativeViewManager<NativeProfileTabViewProps>(
+        "NativeProfileTab",
+      ) as React.ComponentType<NativeProfileTabViewProps>,
+      securityPrivacy: requireNativeViewManager<NativeSecurityPrivacyViewProps>(
+        "NativeSecurityPrivacy",
+      ) as React.ComponentType<NativeSecurityPrivacyViewProps>,
+      accountPrivacy: requireNativeViewManager<NativeAccountPrivacyViewProps>(
+        "NativeAccountPrivacy",
+      ) as React.ComponentType<NativeAccountPrivacyViewProps>,
+      editTagSheet: requireNativeViewManager<NativeEditTagSheetViewProps>(
+        "NativeEditTagSheet",
+      ) as React.ComponentType<NativeEditTagSheetViewProps>,
+      emailAuthSheet: requireNativeViewManager<NativeEmailAuthSheetViewProps>(
+        "NativeEmailAuthSheet",
+      ) as React.ComponentType<NativeEmailAuthSheetViewProps>,
       sendFundsLink: requireNativeViewManager<NativeSendFundsLinkViewProps>(
         "NativeSendFundsLink",
       ) as React.ComponentType<NativeSendFundsLinkViewProps>,
@@ -448,7 +548,11 @@ function resolveViews() {
     contactPaymentHistory: Fallback as React.ComponentType<NativeContactPaymentHistoryViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
-    profile: Fallback as React.ComponentType<NativeProfileViewProps>,
+    profileTab: Fallback as React.ComponentType<NativeProfileTabViewProps>,
+    securityPrivacy: Fallback as React.ComponentType<NativeSecurityPrivacyViewProps>,
+    accountPrivacy: Fallback as React.ComponentType<NativeAccountPrivacyViewProps>,
+    editTagSheet: Fallback as React.ComponentType<NativeEditTagSheetViewProps>,
+    emailAuthSheet: Fallback as React.ComponentType<NativeEmailAuthSheetViewProps>,
     sendFundsLink: Fallback as React.ComponentType<NativeSendFundsLinkViewProps>,
     claimPaylink: Fallback as React.ComponentType<NativeClaimPaylinkViewProps>,
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
@@ -470,7 +574,11 @@ export const NativeSendFundsContactView = views.sendFundsContact
 export const NativeContactPaymentHistoryView = views.contactPaymentHistory
 export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding
-export const NativeProfileView = views.profile
+export const NativeProfileTabView = views.profileTab
+export const NativeSecurityPrivacyView = views.securityPrivacy
+export const NativeAccountPrivacyView = views.accountPrivacy
+export const NativeEditTagSheetView = views.editTagSheet
+export const NativeEmailAuthSheetView = views.emailAuthSheet
 export const NativeSendFundsLinkView = views.sendFundsLink
 export const NativeClaimPaylinkView = views.claimPaylink
 export const NativeConnectWalletView = views.connectWallet
