@@ -37,7 +37,7 @@ All TypeScript packages (`contracts`, `sdk`, `front-core`, `backend`, plus their
 | `sdk/email/emailRegistry` | 15/15 ✓ (unblocked by `vendor-noir-libs/` + chain-time iat helper) |
 | `sdk/email/emailRegistryObsidionAccount` | 5/5 ✓ (same unblock) |
 | `sdk/paylink/email` | 9/14 (5 failing on ZK-claim happy path — stale zkJWT fixture, see blocker §6) |
-| `backend/fees` | 69/94 (mixed) |
+| `backend/fees` | 73/94 ✓ + 18 failing + 3 skipped (2026-04-22 session: removed committed `.js`/`.d.ts` twins in `test/` — vitest was double-running every suite; baked `USE_LOCAL_ARTIFACT=true` into `test` script since remote `registry.obsidion.xyz/download-artifacts` returns nginx 502 and every `fetchArtifact` by hash fed HTML into `JSON.parse`; cleaned reach-into-src imports in `FeeJuiceBridgeHandler.ts` + two test files that were breaking suite load under some resolution modes. Each `*.test.ts` file passes in isolation. Remaining 18 failures are cross-file contamination — several suites each try to `deploySponsoredFPC` during the same sandbox session and only one wins; root cause still TBD between L1 fee-juice mint exhaustion vs. duplicate class-id publish vs. something else. Followup tomorrow.) |
 
 Remaining work is a few sandbox-level runtime failures around FPC + zkPassport claim + identityRegistry, the zkJWT fixture regen for paylink/email claim path (blocker §6, separate owner), plus the mobile workspace (deferred).
 

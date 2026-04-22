@@ -11,8 +11,8 @@
     "start": "tsx app.ts",
     "dev": "tsx --watch app.ts",
     "typecheck": "tsc --noEmit",
-    "test": "rm -rf pxe-* && vitest run",
-    "test:watch": "vitest",
+    "test": "rm -rf pxe-* && USE_LOCAL_ARTIFACT=true vitest run",
+    "test:watch": "USE_LOCAL_ARTIFACT=true vitest",
     "deploy:fpc": "tsx scripts/deployFPC.ts",
     "deploy:sponsor-fpc": "tsx scripts/deploySponsorFPC.ts"
   },
