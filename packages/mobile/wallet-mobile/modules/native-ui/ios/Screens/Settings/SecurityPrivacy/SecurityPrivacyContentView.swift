@@ -73,7 +73,8 @@ struct SecurityPrivacyContentView: View {
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 32) {
-                    navBar
+                    ScreenNavBar(title: "Security & Privacy", onLeading: { onBack?() })
+                        .padding(.top, 8)
                     SecurityMeterView(level: viewModel.level, onTap: { onBackupAccountTap?() })
                     groupedCard(title: "Authentication methods", items: viewModel.authenticationItems)
                     groupedCard(title: "Backup methods", items: viewModel.backupItems)
@@ -83,29 +84,6 @@ struct SecurityPrivacyContentView: View {
                 .padding(.horizontal, 24)
             }
         }
-    }
-
-    private var navBar: some View {
-        HStack {
-            Button(action: { onBack?() }) {
-                Image(systemName: "arrow.left")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(Color.white.opacity(0.03)))
-                    .shadow(color: Color.black.opacity(0.10), radius: 3, x: 0, y: 0)
-            }
-            .buttonStyle(ScaleButtonStyle())
-            .accessibilityLabel("Back")
-
-            Spacer()
-            Text("Security & Privacy")
-                .font(.sen(18, weight: .semibold))
-                .foregroundColor(Color(hex: "#FDFDFD"))
-            Spacer()
-            Color.clear.frame(width: 40, height: 40)
-        }
-        .padding(.top, 8)
     }
 
     private func groupedCard(title: String, items: [SecurityItemData]) -> some View {

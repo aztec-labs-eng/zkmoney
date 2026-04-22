@@ -33,17 +33,18 @@ struct ProfileTabContentView: View {
             ProfileBackgroundView().ignoresSafeArea()
 
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 0) {
-                    Text("Profile")
-                        .font(.sen(18, weight: .semibold))
-                        .foregroundColor(Color(hex: "#FDFDFD"))
-                        .padding(.bottom, 20)
+                VStack(spacing: 32) {
+                    VStack(spacing: 16) {
+                        ScreenNavBar(title: "Profile", onLeading: nil)
+                            .padding(.top, 8)
 
-                    ProfileHeaderView(
-                        tag: viewModel.tag,
-                        onShowTagQR: { onShowTagQR?() }
-                    )
-                    .padding(.bottom, 32)
+                        AvatarHeaderView(
+                            tag: viewModel.tag,
+                            showNameAndTag: true,
+                            showEditButton: false,
+                            onTagAction: { onShowTagQR?() }
+                        )
+                    }
 
                     if viewModel.referralEnabled {
                         ReferralCardView(
@@ -51,19 +52,15 @@ struct ProfileTabContentView: View {
                             perInviteLabel: viewModel.referralPerInviteLabel,
                             onTap: { onReferralTap?() }
                         )
-                        .padding(.bottom, 16)
                     }
 
                     sectionsCard
-                        .padding(.bottom, 16)
                     socialLinksCard
-                        .padding(.bottom, 16)
                     supportCard
 
                     Color.clear.frame(height: 100)
                 }
                 .padding(.horizontal, 24)
-                .padding(.top, 8)
             }
         }
     }

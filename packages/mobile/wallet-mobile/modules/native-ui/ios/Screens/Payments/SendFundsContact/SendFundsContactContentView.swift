@@ -70,8 +70,18 @@ struct SendFundsContactContentView: View {
 
     private func amountView(animateOut: @escaping () -> Void) -> some View {
         VStack(spacing: 0) {
-            contactNavBar(animateOut: animateOut)
-                .padding(.horizontal, 16)
+            ScreenNavBar(
+                title: viewModel.contactName,
+                subtitle: viewModel.contactTag,
+                onLeading: dismissBack(animateOut: animateOut)
+            ) {
+                GlassCircleButton {
+                    Image(systemName: "person.crop.circle.fill")
+                        .font(.system(size: 28))
+                        .foregroundColor(.white.opacity(0.3))
+                }
+            }
+            .padding(.horizontal, 16)
 
             Spacer()
                 .frame(height: 24)
@@ -101,53 +111,13 @@ struct SendFundsContactContentView: View {
         }
     }
 
-    // MARK: - Contact Nav Bar
-
-    private func contactNavBar(animateOut: @escaping () -> Void) -> some View {
-        HStack {
-            Button(action: {
-                animateOut()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    onBack?()
-                }
-            }) {
-                BackArrowShape()
-                    .fill(Color.white)
-                    .frame(width: 13, height: 11.25)
+    private func dismissBack(animateOut: @escaping () -> Void) -> () -> Void {
+        return {
+            animateOut()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                onBack?()
             }
-            .frame(width: 40, height: 40)
-            .modifier(LiquidGlassCircleModifier(
-                fallbackColor: Color.white.opacity(0.03),
-                shadowColor: .black.opacity(0.1),
-                shadowRadius: 5.5
-            ))
-
-            Spacer()
-
-            VStack(spacing: 2) {
-                Text(viewModel.contactName)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.white)
-                    .tracking(0.3)
-
-                Text(viewModel.contactTag)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(AppTheme.secondaryText)
-            }
-
-            Spacer()
-
-            Image(systemName: "person.crop.circle.fill")
-                .font(.system(size: 28))
-                .foregroundColor(.white.opacity(0.3))
-                .frame(width: 40, height: 40)
-                .modifier(LiquidGlassCircleModifier(
-                    fallbackColor: Color.white.opacity(0.1),
-                    shadowColor: .black.opacity(0.1),
-                    shadowRadius: 5.5
-                ))
         }
-        .padding(.vertical, 13)
     }
 
     // MARK: - Amount Card
@@ -338,10 +308,8 @@ struct SendFundsContactContentView: View {
     private func confirmView(animateOut: @escaping () -> Void) -> some View {
         VStack(spacing: 0) {
             // Nav bar
-            ModalNavBar(title: "Confirm Send") {
-                onBack?()
-            }
-            .padding(.horizontal, 16)
+            ScreenNavBar(title: "Confirm Send", onLeading: { onBack?() })
+                .padding(.horizontal, 16)
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 16) {

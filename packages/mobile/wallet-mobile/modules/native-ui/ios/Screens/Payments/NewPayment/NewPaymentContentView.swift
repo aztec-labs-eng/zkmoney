@@ -33,12 +33,12 @@ struct NewPaymentContentView: View {
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             VStack(spacing: 0) {
-                ModalNavBar(title: "New Payment") {
+                ScreenNavBar(title: "New Payment", onLeading: {
                     animateOut()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                         onBack?()
                     }
-                }
+                })
                 .padding(.horizontal, 16)
 
                 ScrollView(.vertical, showsIndicators: false) {

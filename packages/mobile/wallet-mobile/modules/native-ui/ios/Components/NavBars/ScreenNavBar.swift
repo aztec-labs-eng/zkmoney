@@ -1,62 +1,104 @@
 import SwiftUI
 
-/// Standard nav bar used by full-screen and modal SwiftUI screens.
-/// Layout: leading glass-circle button (back arrow or close icon) + centered title
+/// Standard nav bar used by full-screen and modal SwiftUI screens, plus tab roots.
+/// Layout: optional leading glass-circle button (back arrow or close icon) + title
 /// (with optional subtitle) + optional trailing slot.
 ///
-/// The trailing slot defaults to a 40x40 spacer to keep the title visually centered.
+/// `titleAlignment` controls whether the title sits truly centered against the
+/// frame (default — uses a ZStack overlay so leading/trailing widths don't push
+/// the title off-center), or aligned next to the leading button.
+///
+/// Pass `onLeading: nil` (or use the no-leading initializer) for tab roots that
+/// don't need a back/close button — useful for the Profile tab header etc.
 struct ScreenNavBar<Trailing: View>: View {
     enum LeadingIcon {
         case back
         case close
     }
 
+    enum TitleAlignment {
+        case center
+        case leading
+    }
+
     let title: String
     let subtitle: String?
     let leadingIcon: LeadingIcon
-    let onLeading: () -> Void
+    let titleAlignment: TitleAlignment
+    let onLeading: (() -> Void)?
     @ViewBuilder let trailing: () -> Trailing
 
     init(
         title: String,
         subtitle: String? = nil,
         leadingIcon: LeadingIcon = .back,
-        onLeading: @escaping () -> Void,
+        titleAlignment: TitleAlignment = .center,
+        onLeading: (() -> Void)?,
         @ViewBuilder trailing: @escaping () -> Trailing
     ) {
         self.title = title
         self.subtitle = subtitle
         self.leadingIcon = leadingIcon
+        self.titleAlignment = titleAlignment
         self.onLeading = onLeading
         self.trailing = trailing
     }
 
     var body: some View {
-        HStack {
+        Group {
+            switch titleAlignment {
+            case .center:
+                ZStack {
+                    // Leading + trailing live in their own HStack so their widths
+                    // don't influence the title's position.
+                    HStack(spacing: 0) {
+                        leadingButton
+                        Spacer(minLength: 0)
+                        trailing()
+                    }
+
+                    // Title overlaid, centered against the full frame.
+                    titleStack
+                }
+                // Always reserve the leading-button slot height so the navbar
+                // (and the title's vertical position) stays constant whether or
+                // not a leading button is shown.
+                .frame(minHeight: 40)
+            case .leading:
+                HStack(spacing: 12) {
+                    leadingButton
+                    titleStack
+                    Spacer(minLength: 0)
+                    trailing()
+                }
+                .frame(minHeight: 40)
+            }
+        }
+        .padding(.vertical, 13)
+    }
+
+    @ViewBuilder
+    private var leadingButton: some View {
+        if let onLeading {
             GlassCircleButton(action: onLeading, accessibilityLabel: leadingAccessibilityLabel) {
                 leadingIconView
             }
-
-            Spacer()
-
-            VStack(spacing: 2) {
-                Text(title)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.white)
-                    .tracking(0.3)
-
-                if let subtitle {
-                    Text(subtitle)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(AppTheme.secondaryText)
-                }
-            }
-
-            Spacer()
-
-            trailing()
         }
-        .padding(.vertical, 13)
+    }
+
+    private var titleStack: some View {
+        VStack(alignment: titleAlignment == .leading ? .leading : .center, spacing: 2) {
+            Text(title)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundColor(.white)
+                .tracking(0.3)
+
+            if let subtitle {
+                Text(subtitle)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(AppTheme.secondaryText)
+            }
+        }
     }
 
     @ViewBuilder
@@ -81,21 +123,22 @@ struct ScreenNavBar<Trailing: View>: View {
     }
 }
 
-// Convenience initializer for the common case (no trailing slot — render a 40x40 spacer
-// to keep the title centered).
-extension ScreenNavBar where Trailing == Color {
+// Convenience initializer for the common case with no trailing slot.
+extension ScreenNavBar where Trailing == EmptyView {
     init(
         title: String,
         subtitle: String? = nil,
         leadingIcon: LeadingIcon = .back,
-        onLeading: @escaping () -> Void
+        titleAlignment: TitleAlignment = .center,
+        onLeading: (() -> Void)?
     ) {
         self.init(
             title: title,
             subtitle: subtitle,
             leadingIcon: leadingIcon,
+            titleAlignment: titleAlignment,
             onLeading: onLeading,
-            trailing: { Color.clear }
+            trailing: { EmptyView() }
         )
     }
 }

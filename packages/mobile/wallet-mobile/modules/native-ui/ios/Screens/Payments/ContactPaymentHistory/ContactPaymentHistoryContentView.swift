@@ -17,8 +17,6 @@ struct ContactPaymentHistoryContentView: View {
         VStack(spacing: 0) {
             headerView
                 .padding(.horizontal, 16)
-                .padding(.top, 13)
-                .padding(.bottom, 8)
 
             if viewModel.transactions.isEmpty {
                 Spacer()
@@ -51,33 +49,11 @@ struct ContactPaymentHistoryContentView: View {
     // MARK: - Header
 
     private var headerView: some View {
-        HStack {
-            Button(action: { onBack?() }) {
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: 40, height: 40)
-            .background(Color(hex: "#1A1A1A"))
-            .clipShape(Circle())
-            .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 1))
-
-            Spacer()
-
-            VStack(spacing: 2) {
-                Text(viewModel.contactName)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
-
-                Text(viewModel.contactTag)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(Color(hex: "#E1E1E1"))
-            }
-
-            Spacer()
-
-            Color.clear.frame(width: 40, height: 40)
-        }
+        ScreenNavBar(
+            title: viewModel.contactName,
+            subtitle: viewModel.contactTag,
+            onLeading: { onBack?() }
+        )
     }
 
     // MARK: - Empty State

@@ -11,7 +11,7 @@ struct ConnectWalletContentView: View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             VStack(spacing: 0) {
                 // Nav bar
-                navBar(animateOut: animateOut)
+                ScreenNavBar(title: "Connect a Wallet", onLeading: dismissBack(animateOut: animateOut))
                     .padding(.horizontal, 16)
 
                 // Content
@@ -70,40 +70,13 @@ struct ConnectWalletContentView: View {
         }
     }
 
-    // MARK: - Nav Bar
-
-    private func navBar(animateOut: @escaping () -> Void) -> some View {
-        HStack {
-            Button(action: {
-                animateOut()
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                    onBack?()
-                }
-            }) {
-                BackArrowShape()
-                    .fill(Color.white)
-                    .frame(width: 13, height: 11.25)
+    private func dismissBack(animateOut: @escaping () -> Void) -> () -> Void {
+        return {
+            animateOut()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                onBack?()
             }
-            .frame(width: 40, height: 40)
-            .modifier(LiquidGlassCircleModifier(
-                fallbackColor: Color.white.opacity(0.03),
-                shadowColor: .black.opacity(0.1),
-                shadowRadius: 5.5
-            ))
-
-            Spacer()
-
-            Text("Connect a Wallet")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(.white)
-                .tracking(0.3)
-
-            Spacer()
-
-            Color.clear
-                .frame(width: 40, height: 40)
         }
-        .padding(.vertical, 13)
     }
 
     // MARK: - Wallet Row

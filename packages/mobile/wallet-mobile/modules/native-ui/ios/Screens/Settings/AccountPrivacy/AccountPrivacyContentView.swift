@@ -35,8 +35,16 @@ struct AccountPrivacyContentView: View {
                 // Same pattern as Profile and Security screens:
                 // `VStack(spacing: 32)` + `.padding(.horizontal, 24)`.
                 VStack(spacing: 32) {
-                    navBar
-                    avatarHeader
+                    VStack(spacing: 16) {
+                        ScreenNavBar(title: "Account & Privacy", onLeading: { onBack?() })
+                            .padding(.top, 8)
+                        AvatarHeaderView(
+                            tag: viewModel.tag,
+                            showNameAndTag: false,
+                            showEditButton: true,
+                            onEditAvatarTap: { onEditAvatar?() }
+                        )
+                    }
                     profileSection
                     privacySection
                     socialsSection
@@ -45,72 +53,6 @@ struct AccountPrivacyContentView: View {
                 }
                 .padding(.horizontal, 24)
             }
-        }
-    }
-
-    // MARK: - Nav bar
-
-    private var navBar: some View {
-        HStack {
-            Button(action: { onBack?() }) {
-                Image(systemName: "arrow.left")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(.white)
-                    .frame(width: 40, height: 40)
-                    .background(Circle().fill(Color.white.opacity(0.03)))
-                    .shadow(color: Color.black.opacity(0.10), radius: 3, x: 0, y: 0)
-            }
-            .buttonStyle(ScaleButtonStyle())
-            .accessibilityLabel("Back")
-
-            Spacer()
-            Text("Account & Privacy")
-                .font(.sen(18, weight: .semibold))
-                .foregroundColor(Color(hex: "#FDFDFD"))
-            Spacer()
-            Color.clear.frame(width: 40, height: 40)
-        }
-        .padding(.top, 8)
-    }
-
-    // MARK: - Avatar header
-
-    private var avatarHeader: some View {
-        HStack {
-            ZStack(alignment: .bottomTrailing) {
-                Circle()
-                    .strokeBorder(Color.white, lineWidth: 2)
-                    .background(
-                        Circle().fill(LinearGradient(
-                            colors: [Color(hex: "#7B3FFF"), Color(hex: "#0099FF")],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ))
-                    )
-                    .frame(width: 100, height: 100)
-                    .overlay(
-                        Image(systemName: "person.fill")
-                            .font(.system(size: 42, weight: .medium))
-                            .foregroundColor(.white.opacity(0.9))
-                    )
-                    .clipShape(Circle())
-
-                Button(action: { onEditAvatar?() }) {
-                    Circle()
-                        .fill(Color.white)
-                        .frame(width: 32, height: 32)
-                        .overlay(
-                            Image(systemName: "photo")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundColor(Color(hex: "#181818"))
-                        )
-                        .shadow(color: Color.black.opacity(0.05), radius: 8, x: 0, y: 0)
-                }
-                .buttonStyle(ScaleButtonStyle())
-                .accessibilityLabel("Edit avatar")
-                .offset(x: 4, y: 4)
-            }
-            Spacer()
         }
     }
 

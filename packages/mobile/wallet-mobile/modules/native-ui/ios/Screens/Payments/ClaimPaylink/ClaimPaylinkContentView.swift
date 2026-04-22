@@ -19,12 +19,12 @@ struct ClaimPaylinkContentView: View {
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             VStack(spacing: 0) {
-                ModalNavBar(title: "Claim Payment Link") {
+                ScreenNavBar(title: "Claim Payment Link", onLeading: {
                     animateOut()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                         onBack?()
                     }
-                }
+                })
                 .padding(.horizontal, 16)
 
                 ScrollView(.vertical, showsIndicators: false) {

@@ -70,8 +70,13 @@ struct SendFundsLinkContentView: View {
 
     private func amountView(animateOut: @escaping () -> Void) -> some View {
         VStack(spacing: 0) {
-            navBar(title: "Send Funds Via Link", showBack: true, animateOut: animateOut)
-                .padding(.horizontal, 16)
+            ScreenNavBar(
+                title: "Send Funds Via Link",
+                onLeading: dismissBack(animateOut: animateOut)
+            ) {
+                infoTrailingButton
+            }
+            .padding(.horizontal, 16)
 
             ScrollView(.vertical, showsIndicators: false) {
                 VStack(spacing: 0) {
@@ -130,60 +135,30 @@ struct SendFundsLinkContentView: View {
         }
     }
 
-    // MARK: - Nav Bar
-
-    private func navBar(title: String, showBack: Bool, animateOut: @escaping () -> Void, showClose: Bool = false) -> some View {
-        HStack {
-            Button(action: {
-                if showClose {
-                    animateOut()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                        onDone?()
-                    }
-                } else {
-                    animateOut()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                        onBack?()
-                    }
-                }
-            }) {
-                if showClose {
-                    Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.white)
-                } else {
-                    BackArrowShape()
-                        .fill(Color.white)
-                        .frame(width: 13, height: 11.25)
-                }
-            }
-            .frame(width: 40, height: 40)
-            .modifier(LiquidGlassCircleModifier(
-                fallbackColor: Color.white.opacity(0.03),
-                shadowColor: .black.opacity(0.1),
-                shadowRadius: 5.5
-            ))
-
-            Spacer()
-
-            Text(title)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(.white)
-                .tracking(0.3)
-
-            Spacer()
-
+    private var infoTrailingButton: some View {
+        GlassCircleButton {
             Image(systemName: "info.circle")
                 .font(.system(size: 18, weight: .medium))
                 .foregroundColor(.white.opacity(0.6))
-                .frame(width: 40, height: 40)
-                .modifier(LiquidGlassCircleModifier(
-                    fallbackColor: Color.white.opacity(0.03),
-                    shadowColor: .black.opacity(0.1),
-                    shadowRadius: 5.5
-                ))
         }
-        .padding(.vertical, 13)
+    }
+
+    private func dismissBack(animateOut: @escaping () -> Void) -> () -> Void {
+        return {
+            animateOut()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                onBack?()
+            }
+        }
+    }
+
+    private func dismissDone(animateOut: @escaping () -> Void) -> () -> Void {
+        return {
+            animateOut()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                onDone?()
+            }
+        }
     }
 
     // MARK: - Amount Card
@@ -490,8 +465,14 @@ struct SendFundsLinkContentView: View {
     private func shareView(animateOut: @escaping () -> Void) -> some View {
         ZStack {
             VStack(spacing: 0) {
-                navBar(title: "Send Funds Via Link", showBack: false, animateOut: animateOut, showClose: true)
-                    .padding(.horizontal, 16)
+                ScreenNavBar(
+                    title: "Send Funds Via Link",
+                    leadingIcon: .close,
+                    onLeading: dismissDone(animateOut: animateOut)
+                ) {
+                    infoTrailingButton
+                }
+                .padding(.horizontal, 16)
 
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(spacing: 24) {
