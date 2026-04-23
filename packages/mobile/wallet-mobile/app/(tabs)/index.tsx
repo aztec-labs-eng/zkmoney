@@ -476,6 +476,7 @@ function HomeWithAccount() {
   const [showInviteCard, setShowInviteCard] = useState(true)
 
   const handleScanTap = useCallback(() => {
+    console.log("[Home] onScanTap fired -> opening QR overlay")
     dispatchTopOverlay({ type: "SHOW", overlay: "qr" })
   }, [])
 
