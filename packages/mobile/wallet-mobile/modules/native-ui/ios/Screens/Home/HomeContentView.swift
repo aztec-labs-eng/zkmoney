@@ -12,7 +12,6 @@ struct HomeContentView: View {
     var onSearchTap: (() -> Void)?
     var onScanTap: (() -> Void)?
     var onNotificationTap: (() -> Void)?
-    var onProfileTap: (() -> Void)?
     var onAddFundsTap: (() -> Void)?
     var onSendFundsTap: (() -> Void)?
     var onCardTap: ((String) -> Void)?
@@ -79,8 +78,7 @@ struct HomeContentView: View {
             NavBarView(
                 onSearchTap: { onSearchTap?() },
                 onScanTap: { onScanTap?() },
-                onNotificationTap: { onNotificationTap?() },
-                onProfileTap: { onProfileTap?() }
+                onNotificationTap: { onNotificationTap?() }
             )
             .padding(.horizontal, 16)
             .background(

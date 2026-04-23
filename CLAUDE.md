@@ -167,7 +167,14 @@ packages/mobile/
     app/                          # Expo Router pages (tabs: home, activity)
     modules/native-ui/            # SwiftUI native screens via Expo Modules
       ios/Bridge/                  # Module + ExpoView wrappers
-      ios/Screens/                 # SwiftUI ContentView files (per screen)
+      ios/Screens/                 # SwiftUI ContentViews, grouped by feature section
+                                   # (Home, Activity, Profile, Onboarding, Payments,
+                                   #  Deposits, Withdrawals, Settings, Wallets)
+      ios/Components/              # Shared SwiftUI widgets, grouped by kind
+                                   # (Rows, NavBars, Modal, Numpad, Transactions,
+                                   #  Effects, Buttons); TabBar lives under NavBars/
+      ios/Theme/                   # AppTheme, fonts, typography, button styles
+      ios/Shapes/                  # Icon shapes
       ios/Assets.xcassets/         # Image assets
       index.ts                    # TS exports for all native views
       expo-module.config.json     # Module registration
@@ -196,7 +203,9 @@ follows this pattern:
 
 1. **Module** (`ios/Bridge/Native[Name]Module.swift`) — defines props + events
 2. **ExpoView** (`ios/Bridge/Native[Name]ExpoView.swift`) — ViewModel + UIHostingController
-3. **ContentView** (`ios/Screens/[Name]/[Name]ContentView.swift`) — SwiftUI view
+3. **ContentView** (`ios/Screens/[Section]/[Name]/[Name]ContentView.swift`) — SwiftUI view.
+   Sections with a single screen (Home, Activity, Profile, Withdrawals) collapse the
+   inner folder, so the ContentView lives directly at `ios/Screens/[Section]/`.
 4. **TS export** (`index.ts`) — `requireNativeViewManager` + TypeScript interface
 
 Screens are layered with `StyleSheet.absoluteFill` in the tab pages (`app/(tabs)/index.tsx`),
