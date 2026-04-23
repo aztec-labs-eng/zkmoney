@@ -58,6 +58,50 @@ jobs:
         if: steps.cache-contracts.outputs.cache-hit != 'true'
         run: bash scripts/build_contracts.sh
 
+  contracts-unit:
+    name: Contracts Unit Tests
+    needs: [build-contracts]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Restore contract artifacts
+        # utils.ts top-level imports contract JSONs from src/artifacts/target/*;
+        # without these on disk, loading ContractService throws at module init.
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run ContractService unit tests
+        run: cd packages/contracts && pnpm test
+
   sdk-tests:
     name: SDK Integration Tests
     needs: [build-contracts]
