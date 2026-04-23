@@ -17,17 +17,14 @@ struct NativeActivityContentView: View {
         ActivityView(
             transactions: viewModel.transactions,
             recovery: nil,
-            activeFilter: Binding(
-                get: { viewModel.activeFilter },
-                set: { newValue in
-                    viewModel.activeFilter = newValue
-                    onFilterChange(newValue?.rawValue)
-                }
-            ),
+            activeFilter: $viewModel.activeFilter,
             onBack: onBack,
             onFilterTap: onFilterTap,
             onTransactionTap: onTransactionTap
         )
+        .onChange(of: viewModel.activeFilter) { newValue in
+            onFilterChange(newValue?.rawValue)
+        }
     }
 }
 
