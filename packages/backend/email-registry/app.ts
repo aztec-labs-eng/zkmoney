@@ -66,7 +66,7 @@ async function startJwkSyncCron() {
     const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
     const { EmailRegistryServer } = await import("./src/services/EmailRegistryServer.js")
     const { JWKSyncService } = await import("./src/services/JWKSyncService.js")
-    const { ContractService, NodeContractServiceStorage } = await import("@obsidion/sdk")
+    const { ContractService, NodeContractServiceStorage, CONTRACT_SERVICE_VERSION } = await import("@obsidion/sdk")
     const { Fr } = await import("@aztec/aztec.js/fields")
     const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
@@ -85,7 +85,7 @@ async function startJwkSyncCron() {
     const blockHash = await (await wallet.node.getBlock(BlockNumber(1)))?.hash()
     const networkId = blockHash ? BigInt(blockHash.toString()).toString() : ""
 
-    const storage = new NodeContractServiceStorage("0.9.0", NETWORK as Network)
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK as Network)
     const contractService = ContractService.getInstance(
       storage,
       wallet.node,
