@@ -67,7 +67,9 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     })
     const l1Contracts = await node.getL1ContractAddresses()
     const rollupAddress = l1Contracts.rollupAddress
-    pxeConfig.dataDirectory = `pxe-${rollupAddress}`
+    // Honor caller-provided dataDirectory (e.g. tests that want isolation);
+    // default to the rollup-keyed path so prod restarts reuse the cache.
+    pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
     const pxe = await createPXE(node, pxeConfig, options)
     return new ObsidionWalletBackend(pxe, node)

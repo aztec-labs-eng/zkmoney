@@ -226,8 +226,13 @@ describe("FPCDeployer Integration Test", () => {
     })
   })
 
-  // this will work with the classid of the fpc in the sequencer
   describe("Token transfers using FPC payments", () => {
+    // Skipped: fpc_contract calls `Token::at(asset).transfer_private_to_public(...)`
+    // (from ../../wonderland_token) but the test deploys ObsidionToken, which has
+    // no such function. Client-side sim fails with "Function artifact not found
+    // … selector 0xaf28c76f" on the FPC's private fee entrypoint. Fix requires
+    // either updating fpc_contract to Obsidion's token interface or deploying a
+    // Wonderland-compatible token here.
     it.skip("should make USDC transfer with private fee payment using USDC FPC", async () => {
       const balanceBefore = await usdcToken
         .withWallet(wallet)

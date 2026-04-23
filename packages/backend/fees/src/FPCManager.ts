@@ -76,6 +76,9 @@ export class FPCManager {
     adminSalt?: Fr
     adminSigningKey?: Fq
     sponsoredFpcAddress?: string
+    /** Override PXE dataDirectory. Tests pass a unique suffix to avoid sharing
+     * LMDB across test files. Prod leaves undefined so restarts reuse the cache. */
+    dataDirectory?: string
   }): Promise<FPCManager> {
     const SECRET_KEY = options?.adminSecretKey?.toString() || process.env.ADMIN_SECRET_KEY
     if (!SECRET_KEY) {
@@ -87,7 +90,10 @@ export class FPCManager {
     // 1. Create Aztec node and wallet
     const nodeUrl = options?.nodeUrl || SANDBOX_URL
     const node = createAztecNodeClient(nodeUrl)
-    const wallet = await ObsidionWalletBackend.create(node)
+    const wallet = await ObsidionWalletBackend.create(
+      node,
+      options?.dataDirectory ? { dataDirectory: options.dataDirectory } : undefined,
+    )
     logger.info("Connected to Aztec node")
 
     // 2. Initialize ContractService

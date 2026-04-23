@@ -217,8 +217,13 @@ describe("FeeJuiceBridgeHandler", () => {
       expect(balance).toBe(FEE_JUICE_AMOUNT)
     }, 180000)
 
-    // TODO: This works, we need to add the FPC to be allowed to pay for transactions,
-    // for this it needs to be on the allow list.
+    // Skipped: fpc_contract imports `Token` from ../../wonderland_token and calls
+    // `Token::at(accepted_asset).transfer_private_to_public(...)`, but the test
+    // deploys an ObsidionToken (via deployTestToken) which doesn't have
+    // `transfer_private_to_public`. The call fails client-side with
+    // "Function artifact not found for contract <token> and selector 0xaf28c76f".
+    // Fix requires either porting fpc_contract to the Obsidion token interface
+    // or deploying a Wonderland-compatible token in this test.
     it.skip("should verify FPC can pay for transactions", async () => {
       const balanceBefore = await bridgeHandler.getL2Balance(
         fpcAddress,
