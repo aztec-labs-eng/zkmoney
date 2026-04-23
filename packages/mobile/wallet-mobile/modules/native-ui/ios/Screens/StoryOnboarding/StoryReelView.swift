@@ -1,31 +1,8 @@
 import SwiftUI
 
-struct StorySlide: Identifiable {
-    let id = UUID()
-    let imageName: String
-    let title: String
-    let body: String
-}
-
-extension StorySlide {
-    static let onboardingReel: [StorySlide] = [
-        StorySlide(
-            imageName: "story-onboarding-1",
-            title: "The first private\nspending account",
-            body: "Balances and transactions visible only to you not the blockchain, not strangers, not anyone."
-        ),
-        StorySlide(
-            imageName: "story-onboarding-2",
-            title: "You own and\ncontrol your assets",
-            body: "Full ownership of your funds. No freezes, no limits, no permission needed."
-        ),
-        StorySlide(
-            imageName: "story-onboarding-3",
-            title: "Pay anyone\nprivately",
-            body: "Send funds to friends, receive salary, split bills, all without exposing your financial life."
-        ),
-    ]
-}
+// StorySlide + StorySlide.onboardingReel already live in
+// Screens/OnboardingV2/StoryOnboard.swift — reused here to avoid
+// duplicating the slide data across the module.
 
 struct StoryReelView: View {
     let slides: [StorySlide]
