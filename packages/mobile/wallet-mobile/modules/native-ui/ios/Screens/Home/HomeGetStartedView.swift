@@ -1,0 +1,108 @@
+import SwiftUI
+
+struct HomeGetStartedView: View {
+    let userName: String
+    let userHandle: String
+    var balanceAmount: String = "$0.00"
+    var transactions: [HomeTransaction] = []
+    var pendingTransactions: [HomeTransaction] = []
+    var userHasFunded: Bool = false
+    var hasUnviewedStory: Bool = true
+    var balanceError: String? = nil
+    var showInviteCard: Bool = true
+
+    var onScanTap: (() -> Void)?
+    var onNotificationTap: (() -> Void)?
+    var onAvatarTap: (() -> Void)?
+    var onDepositTap: (() -> Void)?
+    var onSendTap: (() -> Void)?
+    var onReceiveTap: (() -> Void)?
+    var onMoreTap: (() -> Void)?
+    var onInviteTap: (() -> Void)?
+    var onInviteDismiss: (() -> Void)?
+    var onBalanceErrorClose: (() -> Void)?
+    var onBalanceErrorReport: (() -> Void)?
+    var onTransactionTap: ((String) -> Void)?
+    var onSeeAllTap: (() -> Void)?
+
+    @State private var activeTransactionTab: Int = 0
+    @State private var balanceHidden: Bool = false
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            AuroraBackground()
+
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(spacing: 0) {
+                    HomeBalanceSection(
+                        label: "Available Balance",
+                        amount: balanceAmount,
+                        isHidden: balanceHidden,
+                        onToggleVisibility: { balanceHidden.toggle() }
+                    )
+                    .padding(.bottom, balanceError != nil ? 12 : (userHasFunded ? 24 : 12))
+
+                    if let balanceError {
+                        HomeBalanceErrorTab(
+                            message: balanceError,
+                            onClose: { onBalanceErrorClose?() },
+                            onReport: { onBalanceErrorReport?() }
+                        )
+                        .padding(.bottom, 24)
+                    }
+
+                    if userHasFunded {
+                        HomeQuickActionsRow(actions: [
+                            HomeQuickAction(title: "Deposit", assetName: "action-deposit", action: { onDepositTap?() }),
+                            HomeQuickAction(title: "Send", assetName: "action-send", action: { onSendTap?() }),
+                            HomeQuickAction(title: "Receive", assetName: "action-receive", action: { onReceiveTap?() }),
+                            HomeQuickAction(title: "More", assetName: "action-more", action: { onMoreTap?() }),
+                        ])
+                        .padding(.bottom, 12)
+                    }
+
+                    if showInviteCard {
+                        HomeInviteCard(
+                            pages: [
+                                InvitePage(message: "Invite friends and earn up to $50.", ctaTitle: "Invite friends"),
+                                InvitePage(message: "Verify your identity to unlock higher limits.", ctaTitle: "Verify now"),
+                                InvitePage(message: "Set up recovery to keep your account safe.", ctaTitle: "Set up recovery"),
+                            ],
+                            onInviteTap: { _ in onInviteTap?() },
+                            onDismiss: { onInviteDismiss?() }
+                        )
+                        .padding(.bottom, 24)
+                    }
+
+                    HomeTransactionsCard(
+                        tabs: ["Transactions", "Pending"],
+                        activeTab: $activeTransactionTab,
+                        transactions: transactions,
+                        pendingTransactions: pendingTransactions,
+                        showDepositOverlay: !userHasFunded,
+                        emptyTitle: "Deposit Funds",
+                        emptyDescription: "Add funds to get started with private payments",
+                        ctaTitle: "Deposit",
+                        onCTATap: { onDepositTap?() },
+                        onSeeAllTap: { onSeeAllTap?() },
+                        onTransactionTap: { id in onTransactionTap?(id) }
+                    )
+
+                    Color.clear.frame(height: 140)
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 100)
+            }
+
+            HomeTopBar(
+                userName: userName,
+                userHandle: userHandle,
+                hasUnviewedStory: hasUnviewedStory,
+                onAvatarTap: { onAvatarTap?() },
+                onScanTap: { onScanTap?() },
+                onNotificationTap: { onNotificationTap?() }
+            )
+        }
+        .colorScheme(.dark)
+    }
+}
