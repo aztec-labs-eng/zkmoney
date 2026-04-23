@@ -8,8 +8,6 @@ import {
 } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
-import { ContractInstanceWithAddress } from "@aztec/aztec.js/contracts"
-import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { GasSettings } from "@aztec/stdlib/gas"
 import dotenv from "dotenv"
 import { FeePaymentMethod } from "@aztec/aztec.js/fee"
@@ -26,9 +24,6 @@ describe("Fee Manager Initialization", () => {
   let ourSponsoredFPCAddress: AztecAddress
   let sponsoredFPCPaymentMethod: FeePaymentMethod
   let obsidionFeePaymentMethod: ObsidionFeeJuicePaymentMethod
-  let FPCInstance: ContractInstanceWithAddress
-  let FPCArtifact: ContractArtifact
-  let contractService: any // Using 'any' due to dist/src module type mismatch
 
   it(" initialize the fee manager", async () => {
     // Use custom SponsoredFPC address if set (sandbox may differ from deterministic address)
@@ -64,8 +59,6 @@ describe("Fee Manager Initialization", () => {
         paymentMethod: sponsoredFPCPaymentMethod,
       },
     })
-    FPCInstance = ourFPC.instance
-    FPCArtifact = ourFPC.artifact
     expect(ourFPC).toBeDefined()
 
     ourSponsoredFPCAddress = feeManager.getSponsoredFPCAddress()
