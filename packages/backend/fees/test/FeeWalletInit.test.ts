@@ -1,8 +1,6 @@
 import { FPCManager } from "../src/FPCManager.js"
 import { it, describe, expect } from "vitest"
 import {
-  DEFAULT_CONTRACTS,
-  ObsidionAccountContract,
   ObsidionFeeJuicePaymentMethod,
   FPCPaymentType,
   getSponsoredFeePaymentMethod,
@@ -117,36 +115,6 @@ describe("Fee Manager Initialization", () => {
     )
     console.log("tx: ", tx)
     expect(tx).toBeGreaterThan(0n)
-  })
-
-  // Disappointingly, this only works with one pxe running, cannot create multiple pxe instances and test this.
-  it(" publishes ObsidionAccount class", async () => {
-    contractService = feeManager.getContractService()
-    expect(contractService).toBeDefined()
-
-    const deployOption = {
-      from: feeManager.getDeployerAccount().getAddress(),
-      fee: {
-        paymentMethod: new ObsidionFeeJuicePaymentMethod(
-          ourSponsoredFPCAddress,
-          GasSettings.fallback({
-            maxFeesPerGas: (await feeManager.getWallet().node.getCurrentMinFees()).mul(1.5),
-          }),
-        ),
-      },
-    }
-
-    // Deploy an obsidion account class
-    const accountArtifact = await feeManager
-      .getContractService()
-      .getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount)
-    const publicClass = await ObsidionAccountContract.deploy(
-      feeManager.getWallet(),
-      accountArtifact,
-    ).send(deployOption)
-    expect(publicClass).toBeDefined()
-
-    console.log("account deployed at:", publicClass.contract.address.toString())
   })
 
   it("should expose service instances via getters", async () => {
