@@ -59,9 +59,10 @@ esac
 # export BB_DISABLE_WORLD_STATE=1  
 
 # Resolve BARRETENBERG_VERSION: env override > Nargo.toml tag > error
-# Path updated after the packages/sdk → packages/contracts split.
+# Reads from alpha_account's Nargo.toml (legacy contracts/account/ was removed in
+# the alpha cleanup; pick any alpha-branch contract that pins the aztec tag).
 if [ -z "$BARRETENBERG_VERSION" ]; then
-  NARGO_TOML="$(cd "$(dirname "$0")/../../../../.." && pwd)/contracts/contracts/account/Nargo.toml"
+  NARGO_TOML="$(cd "$(dirname "$0")/../../../../.." && pwd)/contracts/contracts/alpha/alpha_account/Nargo.toml"
   if [ -f "$NARGO_TOML" ]; then
     BARRETENBERG_VERSION=$(grep 'tag = ' "$NARGO_TOML" | head -1 | sed 's/.*tag = "v\{0,1\}\([^"]*\)".*/\1/')
   fi

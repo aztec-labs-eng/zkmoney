@@ -358,9 +358,7 @@ export class ContractService {
   private async loadContractsIfNeeded(): Promise<void> {
     const hasAnyContractAddress = (await this.storage.getContractAddressMap()).size > 0
     const hasContract = DEFAULT_CONTRACTS_NAME.filter(
-      (contract) =>
-        contract !== DEFAULT_CONTRACTS.obsidionAccount &&
-        contract !== DEFAULT_CONTRACTS.paylinkEmail,
+      (contract) => contract !== DEFAULT_CONTRACTS.paylinkEmail,
     ).every(async (contract) => await this.storage.getContractAddress(contract))
 
     if (!hasAnyContractAddress || !hasContract) {
@@ -752,7 +750,7 @@ export class ContractService {
 
       if (!existingInstance) {
         const artifact = await this.getArtifactForContract(
-          contractName ?? DEFAULT_CONTRACTS.obsidionAccount,
+          contractName ?? DEFAULT_CONTRACTS.obsidionAccountAlpha,
         )
 
         // Register the contract

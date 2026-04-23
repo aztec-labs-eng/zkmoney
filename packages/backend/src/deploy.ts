@@ -37,9 +37,6 @@ import {
   IdentityRegistryService,
   TokenService,
   TokenBridgeService,
-  WebauthnModuleContract,
-  DevModuleContract,
-  ObsidionAccountContract,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
   getAppAttestCertChainVkeyHash,
@@ -1094,34 +1091,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     }
   }
 
-  // // WebAuthn Module — disabled, not compiled for rc.4
-  // await deployIfNeeded(
-  //   DEFAULT_CONTRACTS.webauthnModule,
-  //   async () => {
-  //     const artifact = await contractService.getArtifactForContract(
-  //       DEFAULT_CONTRACTS.webauthnModule,
-  //     )
-  //     const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-  //     const result = await WebauthnModuleContract.deploy(wallet, artifact).send(sendOptions)
-  //     return { address: (result as any).receipt?.contract?.address ?? result.address }
-  //   },
-  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.webauthnModule),
-  // )
-
-  // // Dev Module
-  // await deployIfNeeded(
-  //   DEFAULT_CONTRACTS.devModule,
-  //   async () => {
-  //     const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.devModule)
-  //     const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-  //     const result = await DevModuleContract.deploy(wallet, artifact)
-  //       .send(sendOptions)
-  //       .wait({ timeout })
-  //     return { address: result.contract.address }
-  //   },
-  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.devModule),
-  // )
-
   // // Identity Registry
   // await deployIfNeeded(
   //   DEFAULT_CONTRACTS.identityRegistry,
@@ -1209,24 +1178,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   //   },
   //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.sendToEmail),
   // )
-
-  // Obsidion Account (class registration only)
-  await deployIfNeeded(
-    DEFAULT_CONTRACTS.obsidionAccount,
-    async () => {
-      const artifact = await contractService.getArtifactForContract(
-        DEFAULT_CONTRACTS.obsidionAccount,
-      )
-      const deployOptions = await createDeployOptions(wallet, adminAddress, feePaymentMethod, {
-        skipClassPublication: false,
-      })
-      const { contract } = await ObsidionAccountContract.deploy(wallet, artifact).send(
-        deployOptions,
-      )
-      return { address: contract.address }
-    },
-    () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount),
-  )
 
   // ─────────────────────────────────────────────────────────────
   // F0. Deploy L1 bridge infrastructure

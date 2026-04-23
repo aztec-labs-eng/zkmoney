@@ -56,8 +56,7 @@ jobs:
 
       - name: Build contracts
         if: steps.cache-contracts.outputs.cache-hit != 'true'
-        # account_modules + account are legacy (replaced by alpha/alpha_account). See bump-4.3.0.md.
-        run: bash scripts/build_contracts.sh -e account_modules account
+        run: bash scripts/build_contracts.sh
 
   sdk-tests:
     name: SDK Integration Tests

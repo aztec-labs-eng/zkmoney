@@ -4,12 +4,6 @@ export const CONTRACT_SERVICE_VERSION = "0.9.0"
 export const networks = [Network.TESTNET, Network.SANDBOX]
 
 export const DEFAULT_CONTRACTS = {
-  obsidionAccount: "obsidionAccount",
-  webauthnModule: "webauthnModule",
-  devModule: "devModule",
-  ecdsaK256Module: "ecdsaK256Module",
-  mpkJwtRecoveryModule: "mpkJwtRecoveryModule",
-  autoShielder: "autoShielder",
   obsidionTokenBridge: "obsidionTokenBridge",
   emailRegistry: "emailRegistry",
   identityRegistry: "identityRegistry",
@@ -30,12 +24,6 @@ export const DEFAULT_CONTRACTS = {
 } as const
 
 export const DEFAULT_CONTRACTS_NAME = [
-  DEFAULT_CONTRACTS.obsidionAccount,
-  DEFAULT_CONTRACTS.webauthnModule,
-  DEFAULT_CONTRACTS.devModule,
-  DEFAULT_CONTRACTS.ecdsaK256Module,
-  DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
-  DEFAULT_CONTRACTS.autoShielder,
   DEFAULT_CONTRACTS.obsidionTokenBridge,
   DEFAULT_CONTRACTS.emailRegistry,
   DEFAULT_CONTRACTS.identityRegistry,

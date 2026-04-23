@@ -131,7 +131,7 @@ jobs:
 
       - name: Build Noir contracts (if cache miss)
         if: steps.cache-contracts.outputs.cache-hit != 'true'
-        run: bash scripts/build_contracts.sh -e account_modules account
+        run: bash scripts/build_contracts.sh
 
       - name: Build @aztec/pxe workspace
         run: cd packages/pxe && pnpm build
