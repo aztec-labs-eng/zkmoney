@@ -53,10 +53,6 @@ export class MobileContractServiceStorage implements IContractServiceStorage {
     }
   }
 
-  public switchNetwork(network: NetworkType) {
-    this.network = network
-  }
-
   async getLocalVersion(): Promise<string> {
     await this.ensureInitialized()
 

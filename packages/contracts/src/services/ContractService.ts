@@ -19,7 +19,7 @@ import {
   Network,
   FetchFunction,
 } from "./types.js"
-import { DEFAULT_CONTRACTS, DEFAULT_CONTRACTS_NAME, networks } from "./constants.js"
+import { DEFAULT_CONTRACTS, DEFAULT_CONTRACTS_NAME } from "./constants.js"
 import { getHardcodedArtifact } from "./utils.js"
 import type { PXE } from "@aztec/pxe/client/lazy"
 
@@ -132,9 +132,6 @@ export class ContractService {
     this.node = node!
     this.pxe = pxe!
     this.network = network
-    if (storage) {
-      this.storage.switchNetwork(network)
-    }
     this.addressRegistryURL = addressRegistryURL
     this.artifactRegistryURL = artifactRegistryURL
     this.options = options || {
@@ -162,19 +159,6 @@ export class ContractService {
 
   public async getVersion(): Promise<string> {
     return await this.storage.getLocalVersion()
-  }
-
-  /**
-   * Set the active network
-   */
-  public async setActiveNetwork(node: AztecNode, pxe: PXE, network: Network): Promise<void> {
-    // TODO: network validation by fetching chain id from both node and pxe
-    this.node = node
-    this.pxe = pxe
-    this.network = network
-    if (this.storage) {
-      this.storage.switchNetwork(network)
-    }
   }
 
   public setAddressRegistryURL(url: string): void {
@@ -792,17 +776,6 @@ export class ContractService {
 
   public async removeContract(name: ContractName): Promise<void> {
     await this.storage.removeContract(name)
-    const currentNetwork = this.network
-
-    for (const network of networks) {
-      if (currentNetwork !== network) {
-        this.storage.switchNetwork(network as Network)
-        await this.storage.removeContract(name)
-      }
-    }
-
-    // switch back to the current network
-    this.storage.switchNetwork(currentNetwork)
   }
 
   public async clearCache(): Promise<void> {

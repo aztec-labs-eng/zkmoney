@@ -11,10 +11,6 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
 
   constructor(private version: string, private network: Network = Network.TESTNET) {}
 
-  public switchNetwork(network: Network) {
-    this.network = network
-  }
-
   async getLocalVersion(): Promise<string> {
     return this.version
   }

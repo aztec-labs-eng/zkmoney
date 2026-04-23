@@ -91,20 +91,8 @@ export const useContractService = (
       }
 
       if (existingInstance) {
-        // Network changed - update the existing instance
-        const currentActiveNetwork = existingInstance.getActiveNetwork()
-        console.log("currentActiveNetwork: ", currentActiveNetwork)
-        console.log("network.type: ", network.type)
-        if (currentActiveNetwork !== network.type) {
-          console.log(`Switching ContractService from ${currentActiveNetwork} to ${network.type}`)
-          await existingInstance.setActiveNetwork(
-            obsidionWallet.node,
-            obsidionWallet.pxe,
-            network.type as any,
-          )
-          // Re-init FPC for new network
-          await initFPC(obsidionWallet, existingInstance)
-        }
+        // Network is immutable per ContractService instance; if callers ever need
+        // a different network, they should construct a new instance (not mutate).
         if (!contractService) {
           setContractService(existingInstance)
         }

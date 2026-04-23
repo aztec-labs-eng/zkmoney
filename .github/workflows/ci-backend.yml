@@ -16,6 +16,7 @@ jobs:
           # - { name: "address-registry", dir: "packages/backend/address-registry" }
           # - { name: "artifact-registry", dir: "packages/backend/artifact-registry" }
           - { name: "paylink-storage", dir: "packages/backend/paylinkStorage" }
+          - { name: "contracts-unit", dir: "packages/contracts" }
 
     steps:
       - uses: actions/checkout@v4

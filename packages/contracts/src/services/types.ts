@@ -41,7 +41,6 @@ export type NetworkMap<T> = Record<Network, Record<string, T>>
 export interface IContractServiceStorage {
   getLocalVersion(): Promise<string>
   setLocalVersion(version: string): Promise<void>
-  switchNetwork(network: NetworkType): void
   getArtifactCache(): Map<ContractName, Promise<ContractArtifact>>
   setArtifactCache(contract: ContractName, artifactPromise: Promise<ContractArtifact>): void
   getContractAddressMap(): Promise<Map<ContractName, AztecAddress>>
