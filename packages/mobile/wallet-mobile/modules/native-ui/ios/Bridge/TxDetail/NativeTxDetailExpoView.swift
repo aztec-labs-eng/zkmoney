@@ -41,7 +41,7 @@ struct NativeTxDetailContentView: View {
                 onDelete: onDelete
             )
         } else {
-            Color(hex: "#0D0B17").ignoresSafeArea()
+            Color.clear
         }
     }
 }
