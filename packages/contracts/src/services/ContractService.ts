@@ -81,7 +81,7 @@ export class ContractService {
     pxe?: PXE,
     network?: Network,
     options?: ContractServiceOptions,
-    addressRegistryURL: string = ADDRESS_REGISTRY_URL,
+    addressRegistryURL?: string,
     artifactRegistryURL: string = ARTIFACT_REGISTRY_URL,
   ): ContractService {
     if (ContractService.instance) {
@@ -94,10 +94,16 @@ export class ContractService {
       throw new Error("First call to getInstance requires at least storage or network parameter")
     }
 
-    // Use local registry for sandbox, remote for other networks
+    // Distinguish "caller didn't pass" (undefined → fall back to defaults) from
+    // "caller explicitly passed empty" ("" → honor, disables remote registry
+    // auto-fetch in fetchAddressesForRegistry). The deploy script relies on the
+    // latter to avoid polluting local storage with stale remote addresses.
     const resolvedAddressRegistryURL =
-      addressRegistryURL ||
-      (network === Network.SANDBOX ? "http://localhost:8081/addresses" : ADDRESS_REGISTRY_URL)
+      addressRegistryURL !== undefined
+        ? addressRegistryURL
+        : network === Network.SANDBOX
+          ? "http://localhost:8081/addresses"
+          : ADDRESS_REGISTRY_URL
 
     ContractService.instance = new ContractService(
       storage,
@@ -229,11 +235,15 @@ export class ContractService {
    * Fetch registry data from the Obsidion registry or use hardcoded addresses
    */
   public async fetchAddressesForRegistry(): Promise<void> {
-    // Skip registry fetch if using local/hardcoded artifacts
-    // if (this.options.useHardcodedArtifact) {
-    //   console.log(`Skipping registry fetch - using local artifacts`)
-    //   return
-    // }
+    // When the caller explicitly sets addressRegistryURL to "" they're saying
+    // "the local storage is the source of truth — do not reach out to a remote
+    // registry." The deploy script needs this: auto-fetching from the canonical
+    // HTTPS registry during a fresh deploy pulls in stale addresses from a
+    // previous chain version and the deploy then "skips" contracts that aren't
+    // actually on-chain, leaving the registry inconsistent.
+    if (!this.addressRegistryURL) {
+      return
+    }
 
     if (this.fetchAddressPromise) {
       return await this.fetchAddressPromise

@@ -17,7 +17,8 @@ import { readFileSync, writeFileSync, existsSync } from "fs"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { Account, AccountWithSecretKey } from "@aztec/aztec.js/account"
-import { FeePaymentMethod } from "@aztec/aztec.js/fee"
+import { FeePaymentMethod, FeeJuicePaymentMethodWithClaim } from "@aztec/aztec.js/fee"
+import { ContractInitializationStatus } from "@aztec/aztec.js/wallet"
 import { GasSettings } from "@aztec/stdlib/gas"
 import {
   SendInteractionOptions,
@@ -296,6 +297,112 @@ async function setupFeePaymentMethod(
     }
     throw error
   }
+}
+
+// Amount of fee juice to bridge to the admin account on its first deploy.
+// Must cover: admin's own deploy tx + deploying sponsorFPC + bridging FJ to sponsorFPC
+// + a few more contract deploys before sponsorFPC takes over fee payment.
+const ADMIN_BOOTSTRAP_FEE_JUICE = 1000n * 10n ** 18n
+
+/**
+ * Bootstrap the admin account WITHOUT depending on Aztec's SponsoredFPC.
+ *
+ * The classic flow funds admin by routing its deploy tx through Aztec's canonical
+ * SponsoredFPC — which (a) doesn't exist on mainnet and (b) on testnet drifts
+ * between releases, requiring a matching artifact we often don't have. Both
+ * problems go away if admin pays for its own deployment by claiming a bridged
+ * L1→L2 fee-juice message in the same tx that deploys it.
+ *
+ * Flow:
+ *   1. Derive admin's deterministic future address from (secret, salt, signingKey).
+ *   2. If already initialized on-chain: load & return (idempotent).
+ *   3. Else: bridge `ADMIN_BOOTSTRAP_FEE_JUICE` from L1 to admin's future address.
+ *   4. Deploy admin with `FeeJuicePaymentMethodWithClaim` — the deploy tx both
+ *      claims the bridged message (crediting admin with fee juice) and pays its
+ *      own fee from that same balance.
+ *
+ * Sandbox specifics: `bridgeHandler.bridge(..., mint=true, account)` mints fee
+ * juice on L1 then sends empty L2 txs via `account` to advance blocks so the
+ * L1→L2 message becomes consumable. We use a pre-funded sandbox test account
+ * as that block-advancer. On testnet/mainnet block advancement is wall-clock
+ * (real sequencer), so no block-advancer account is needed.
+ */
+async function bootstrapAdminAccount(
+  wallet: ObsidionWalletBackend,
+  adminSecretKey: Fr,
+  adminSalt: Fr,
+  adminSigningKey: Fq | undefined,
+  bridgeHandler: FeeJuiceBridgeHandler,
+  isSandbox: boolean,
+): Promise<{ adminAccount: Account; adminAddress: AztecAddress }> {
+  // Register the admin instance on PXE first (idempotent). `run:deploy` starts
+  // each invocation with `rm -rf pxe-*`, so without this the subsequent
+  // `getContractMetadata` call has no local knowledge of the admin and returns
+  // not-initialized — even when admin is live on chain. `getAdminAccount`
+  // handles register + add-to-wallet in one shot and never deploys.
+  const adminAccount = await wallet.getAdminAccount(adminSecretKey, adminSalt, adminSigningKey)
+  const adminAddress = adminAccount.getAddress()
+  console.log(`   Admin future address: ${adminAddress.toString()}`)
+
+  // Now that PXE has the instance registered, `getContractMetadata` reflects
+  // on-chain state (queries the nullifier tree for the init-nullifier). Any
+  // genuinely-deployed admin reports INITIALIZED here.
+  const metadata = await wallet.getContractMetadata(adminAddress)
+  if (metadata.initializationStatus === ContractInitializationStatus.INITIALIZED) {
+    console.log(`   Admin already deployed, loaded from chain.`)
+    return { adminAccount, adminAddress }
+  }
+
+  console.log(`   Admin not deployed, self-bootstrapping via bridged fee juice...`)
+
+  // Sandbox needs a pre-funded account to send block-advancing empty txs
+  // between L1 bridge tx and admin deploy (Aztec sandbox only mines blocks when
+  // there are txs to include). Testnet/mainnet sequencers advance on wall-clock
+  // so no block-advancer is required (mint=false → bridgeHandler.bridge skips
+  // the sendEmptyTxs path entirely and just retries until the archiver syncs).
+  let blockAdvancer: Account | undefined
+  if (isSandbox) {
+    const { getInitialTestAccountsData } = await import("@aztec/accounts/testing")
+    const accountsData = await getInitialTestAccountsData()
+    // getAdminAccount loads an already-deployed Schnorr account (registers the
+    // instance on PXE, adds to wallet accounts). Sandbox pre-deploys these test
+    // accounts with fee juice, so this one is funded and can send empty txs.
+    blockAdvancer = await wallet.getAdminAccount(
+      accountsData[0].secret,
+      accountsData[0].salt,
+      accountsData[0].signingKey,
+    )
+  }
+
+  console.log(`   Bridging ${ADMIN_BOOTSTRAP_FEE_JUICE} fee juice to admin...`)
+  const bridgeResult = await bridgeHandler.bridge(
+    ADMIN_BOOTSTRAP_FEE_JUICE,
+    adminAddress,
+    isSandbox, // mint on L1 for sandbox only
+    300,
+    blockAdvancer,
+  )
+  console.log(`   Bridge message synced: ${bridgeResult.messageHash}`)
+
+  const claimPaymentMethod = new FeeJuicePaymentMethodWithClaim(adminAddress, {
+    claimAmount: bridgeResult.claimAmount,
+    claimSecret: bridgeResult.claimSecret,
+    messageLeafIndex: bridgeResult.messageLeafIndex,
+  })
+
+  // createAdminAccount is idempotent on PXE registration (our admin is already
+  // registered via the earlier getAdminAccount call), and will execute the
+  // deploy tx since metadata says not-initialized. Once it returns, the same
+  // adminAccount handle from the earlier load is valid to send txs with.
+  await wallet.createAdminAccount(
+    adminSecretKey,
+    adminSalt,
+    adminSigningKey,
+    claimPaymentMethod,
+  )
+  console.log(`   Admin deployed, fee juice claimed in same tx.`)
+
+  return { adminAccount, adminAddress }
 }
 
 /**
@@ -642,10 +749,18 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
   // Create ContractService with in-memory storage
   const storage = new NodeContractServiceStorage(version, network)
-  const contractService = ContractService.getInstance(storage, wallet.node, wallet.pxe, network, {
-    useHardcodedArtifact,
-    useLocalArtifactForToken,
-  })
+  // addressRegistryURL: "" — deploy's local registry file is the source of truth;
+  // the service must never auto-fetch from a remote registry mid-deploy (stale
+  // addresses from a prior chain version would get loaded and mistaken for
+  // "already deployed").
+  const contractService = ContractService.getInstance(
+    storage,
+    wallet.node,
+    wallet.pxe,
+    network,
+    { useHardcodedArtifact, useLocalArtifactForToken },
+    "",
+  )
 
   // Load existing addresses from registry
   await loadRegistryIntoContractService(contractService, registryPath, version, network)
@@ -654,52 +769,101 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const fpcDeployer = new FPCDeployer(wallet, contractService)
 
   // ─────────────────────────────────────────────────────────────
-  // C. Admin Account Setup
+  // B. L1 client + bridge handler
+  // ─────────────────────────────────────────────────────────────
+  //
+  // Hoisted above Step C so the admin self-bootstrap path can bridge fee juice
+  // to admin before its deploy tx. Step D / D2 reuse this same handler.
+
+  const l1PrivateKey = process.env.L1_PRIVATE_KEY
+  if (network !== Network.SANDBOX && !options.l1Clients && !options.l1Mnemonic && !l1PrivateKey) {
+    throw new Error(
+      "L1 configuration (l1Clients, l1Mnemonic, or L1_PRIVATE_KEY env) required for testnet/mainnet",
+    )
+  }
+  let l1Client = options.l1Clients
+  if (!l1Client) {
+    const useL1PrivateKey = network !== Network.SANDBOX && l1PrivateKey
+    if (useL1PrivateKey) {
+      const key = l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`
+      l1Client = FeeJuiceBridgeHandler.createL1ClientFromPrivateKey(
+        key as `0x${string}`,
+        l1RpcUrl,
+        l1ChainId,
+      )
+    } else {
+      l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
+        options.l1Mnemonic || "test test test test test test test test test test test junk",
+        options.l1HdIndex || 0,
+        l1RpcUrl,
+        l1ChainId,
+      )
+    }
+  }
+  const bridgeHandler = new FeeJuiceBridgeHandler(wallet, l1Client, l1RpcUrl, l1ChainId)
+
+  // ─────────────────────────────────────────────────────────────
+  // C. Admin Account Setup (self-bootstrap, no external FPC)
   // ─────────────────────────────────────────────────────────────
 
   console.log("\n👤 Step C: Setting up admin account...")
 
-  // Setup fee payment first (needed for admin deployment on testnet)
-  let feePaymentMethod = await setupFeePaymentMethod(wallet, fpcDeployer, contractService, options)
-
-  let adminAccount: Account
   const adminSalt = options.adminSalt ?? Fr.ONE
+  const adminSecretKey =
+    options.adminSecretKey ??
+    (process.env.ADMIN_SECRET_KEY ? Fr.fromString(process.env.ADMIN_SECRET_KEY) : Fr.random())
 
-  if (options.adminSecretKey) {
-    // Use existing admin account
-    console.log("   Loading existing admin account...")
-    adminAccount = await wallet.getAdminAccount(options.adminSecretKey, adminSalt)
-  } else {
-    // Create new admin account
-    const adminSecretKey = process.env.ADMIN_SECRET_KEY
-      ? Fr.fromString(process.env.ADMIN_SECRET_KEY)
-      : Fr.random()
-
-    console.log("   Creating new admin account...")
-    const { account } = await wallet.createAdminAccount(
-      adminSecretKey,
-      adminSalt,
-      options.adminSigningKey,
-      feePaymentMethod,
-    )
-    adminAccount = account
-
-    if (!process.env.ADMIN_SECRET_KEY) {
-      console.log(`   ⚠️  New admin secret key generated: ${adminSecretKey.toString()}`)
-      console.log(`   ⚠️  Save this key to ADMIN_SECRET_KEY env var for future deployments!`)
-    }
+  if (!options.adminSecretKey && !process.env.ADMIN_SECRET_KEY) {
+    console.log(`   ⚠️  New admin secret key generated: ${adminSecretKey.toString()}`)
+    console.log(`   ⚠️  Save this key to ADMIN_SECRET_KEY env var for future deployments!`)
   }
 
-  const adminAddress = adminAccount.getAddress()
+  const { adminAccount, adminAddress } = await bootstrapAdminAccount(
+    wallet,
+    adminSecretKey,
+    adminSalt,
+    options.adminSigningKey,
+    bridgeHandler,
+    network === Network.SANDBOX,
+  )
   console.log(`   Admin account: ${adminAddress.toString()}`)
 
   // Save admin account to registry
   const adminArtifactHash = (await computeArtifactHash(SchnorrAccountContractArtifact)).toString()
   saveDeploymentProgress("adminAccount", adminAddress.toString(), adminArtifactHash, options)
 
-  // Shared L1/FPC infrastructure (used by Step D and D2)
-  let l1Client = options.l1Clients
-  let bridgeHandler: FeeJuiceBridgeHandler | undefined
+  // If our sponsorFPC was previously deployed (registry has it), hydrate it on
+  // the wallet so downstream `getDefaultSendOptions` returns
+  // ObsidionFeeJuicePaymentMethod(sponsorFPC). Without this, partial re-deploys
+  // (e.g. `--includes USDC,emailRegistry`) that skip Step D would leave the
+  // wallet thinking it has no fee payer and throw on every downstream tx.
+  const existingSponsorFPC = await contractService.getContractAddress(
+    DEFAULT_CONTRACTS.sponsorFPC,
+  )
+  if (existingSponsorFPC) {
+    try {
+      const artifact = await contractService.getArtifactForContract(DEFAULT_CONTRACTS.sponsorFPC)
+      const instance = await wallet.node.getContract(existingSponsorFPC)
+      if (instance) {
+        await wallet.pxe.registerContract({ instance, artifact })
+        wallet.setOwnSponsorFPCAddress(existingSponsorFPC)
+        console.log(`   Using existing sponsorFPC at ${existingSponsorFPC.toString()}`)
+      }
+    } catch (err) {
+      console.warn(`   Could not hydrate existing sponsorFPC: ${err}`)
+    }
+  }
+
+  // If ownSponsorFPCAddress is set, subsequent txs default to
+  // ObsidionFeeJuicePaymentMethod(sponsorFPC) via `wallet.getDefaultSendOptions`.
+  // Otherwise (first-ever deploy), Step D below will deploy + fund sponsorFPC
+  // and set ownSponsorFPCAddress at its end. Between Step C and that point,
+  // leaving feePaymentMethod undefined means `{ from: adminAddress }` flows
+  // through to BaseWallet.completeFeeOptions, which defaults the account
+  // entrypoint to PREEXISTING_FEE_JUICE (admin pays from its own FJ balance).
+  let feePaymentMethod: FeePaymentMethod | undefined = undefined
+
+  // Shared FPC infrastructure (used by Step D and D2, reuses bridgeHandler above)
   let fpcManager: FPCManager | undefined
 
   // ─────────────────────────────────────────────────────────────
@@ -759,45 +923,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       }
 
       try {
-        // Validate L1 config for non-sandbox (need either l1Clients, l1Mnemonic, or L1_PRIVATE_KEY)
-        const l1PrivateKey = process.env.L1_PRIVATE_KEY
-        if (
-          network !== Network.SANDBOX &&
-          !options.l1Clients &&
-          !options.l1Mnemonic &&
-          !l1PrivateKey
-        ) {
-          throw new Error(
-            "L1 configuration (l1Clients, l1Mnemonic, or L1_PRIVATE_KEY env) required for testnet/mainnet",
-          )
-        }
-
-        // Create or use existing L1 client
-        if (!l1Client) {
-          // For sandbox, always use test mnemonic (pre-funded Anvil accounts)
-          // For testnet/mainnet, prefer L1_PRIVATE_KEY
-          const useL1PrivateKey = network !== Network.SANDBOX && l1PrivateKey
-
-          if (useL1PrivateKey) {
-            // Use L1_PRIVATE_KEY env var (testnet/mainnet only)
-            const key = l1PrivateKey.startsWith("0x") ? l1PrivateKey : `0x${l1PrivateKey}`
-            l1Client = FeeJuiceBridgeHandler.createL1ClientFromPrivateKey(
-              key as `0x${string}`,
-              l1RpcUrl,
-              l1ChainId,
-            )
-          } else {
-            // Use mnemonic (default for sandbox, fallback for others)
-            l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
-              options.l1Mnemonic || "test test test test test test test test test test test junk",
-              options.l1HdIndex || 0,
-              l1RpcUrl,
-              l1ChainId,
-            )
-          }
-        }
-
-        bridgeHandler = new FeeJuiceBridgeHandler(wallet, l1Client, l1RpcUrl, l1ChainId)
+        // l1Client + bridgeHandler were created in Step B (hoisted for admin bootstrap reuse)
         fpcManager = new FPCManager(
           wallet,
           fpcDeployer,
@@ -934,34 +1060,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
 
           const certChainVkeyHash = await getAppAttestCertChainVkeyHash()
 
-          // Ensure L1 infrastructure is available (create if Step D was skipped)
-          if (!l1Client) {
-            const l1PrivateKey = process.env.L1_PRIVATE_KEY
-            if (network !== Network.SANDBOX && !options.l1Mnemonic && !l1PrivateKey) {
-              throw new Error(
-                "L1 configuration (l1Mnemonic or L1_PRIVATE_KEY env) required for ObsidionFPC funding",
-              )
-            }
-            const useL1PrivateKey = network !== Network.SANDBOX && l1PrivateKey
-            if (useL1PrivateKey) {
-              const key = l1PrivateKey!.startsWith("0x") ? l1PrivateKey! : `0x${l1PrivateKey!}`
-              l1Client = FeeJuiceBridgeHandler.createL1ClientFromPrivateKey(
-                key as `0x${string}`,
-                l1RpcUrl,
-                l1ChainId,
-              )
-            } else {
-              l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
-                options.l1Mnemonic || "test test test test test test test test test test test junk",
-                options.l1HdIndex || 0,
-                l1RpcUrl,
-                l1ChainId,
-              )
-            }
-          }
-          if (!bridgeHandler) {
-            bridgeHandler = new FeeJuiceBridgeHandler(wallet, l1Client, l1RpcUrl, l1ChainId)
-          }
+          // l1Client + bridgeHandler created in Step B; reuse here.
           if (!fpcManager) {
             fpcManager = new FPCManager(
               wallet,
