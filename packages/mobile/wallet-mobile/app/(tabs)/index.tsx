@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
 import { View, StyleSheet, Alert } from "react-native"
 import { useRouter } from "expo-router"
 import {
@@ -17,7 +17,7 @@ import {
   normalizeTag,
   AddressBookStorage,
 } from "@obsidion/front-core"
-import { QueueStatus, ContractService, Network } from "@obsidion/sdk"
+import { QueueStatus, ContractService } from "@obsidion/sdk"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
 import {
   announceTransfer,
@@ -35,7 +35,12 @@ import {
   NativeWalletDetailView,
   NativeWalletHistoryView,
   NativeManualTransferView,
-  type CardData,
+  NativeNotificationsView,
+  NativeQRView,
+  NativeStoryView,
+  NativeTxDetailView,
+  type NativeTxDetailDTO,
+  type NativeHomeTransactionDTO,
 } from "../../modules/native-ui"
 import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
 import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
@@ -43,8 +48,17 @@ import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/component
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { resetApp } from "../../src/utils/resetApp"
-
-// ─── Home with Account ───────────────────────────────────────────────────────
+import {
+  transformDeposits,
+  transformTransactions,
+  transformWithdrawals,
+} from "./activity"
+import {
+  asyncStorageAdapter,
+  DepositStore,
+  type DepositRecord,
+} from "../../src/backend"
+import { WithdrawalStore, type WithdrawalRecord } from "../../src/backend/bridge"
 
 type SendStep = "amount" | "confirm" | "sending" | "success" | "failed"
 
@@ -53,6 +67,53 @@ interface SelectedContact {
   name: string
   tag: string
 }
+
+// ─── Top-overlay coordinator ─────────────────────────────────────────────────
+//
+// The 4 V2 sub-screens (Notifications / QR / Story / TxDetail) are mutually
+// exclusive — at most one is visible at a time. The reducer keeps
+// `active`, `hasUnviewedStory`, and `selectedTx` in lock-step so the
+// completion path for Story (flip active→null AND hasUnviewedStory→false)
+// lands in one render batch without the intermediate frame that separate
+// useState calls would produce.
+
+type TopOverlay = "notifications" | "qr" | "story" | "txDetail" | null
+
+interface TopOverlayState {
+  active: TopOverlay
+  hasUnviewedStory: boolean
+  selectedTx: NativeTxDetailDTO | null
+}
+
+type TopOverlayAction =
+  | { type: "SHOW"; overlay: Exclude<TopOverlay, null> }
+  | { type: "HIDE" }
+  | { type: "STORY_COMPLETE" }
+  | { type: "TX_DETAIL_SELECT"; tx: NativeTxDetailDTO }
+
+function topOverlayReducer(state: TopOverlayState, action: TopOverlayAction): TopOverlayState {
+  switch (action.type) {
+    case "SHOW":
+      return { ...state, active: action.overlay, selectedTx: null }
+    case "HIDE":
+      return { ...state, active: null, selectedTx: null }
+    case "STORY_COMPLETE":
+      return { ...state, active: null, hasUnviewedStory: false }
+    case "TX_DETAIL_SELECT":
+      return { ...state, active: "txDetail", selectedTx: action.tx }
+  }
+}
+
+const initialTopOverlay: TopOverlayState = {
+  active: null,
+  hasUnviewedStory: true,
+  selectedTx: null,
+}
+
+// Singletons — shared with the Activity tab; safe to re-fetch here because
+// `DepositStore.get()` / `WithdrawalStore.get()` return the same instances.
+const homeDepositStore = DepositStore.get(asyncStorageAdapter)
+const homeWithdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
 
 function HomeWithAccount() {
   const { obsidionAccount } = useAccountContext()
@@ -64,7 +125,6 @@ function HomeWithAccount() {
   const { setSheetVisible, setTabBarHidden, setWithdrawFlowStartForLinkedWalletHandler } =
     useBottomSheet()
 
-  // Contacts state for native UI
   const [contactsJson, setContactsJson] = useState("[]")
   const [addContactState, setAddContactState] = useState("idle")
   const [addContactError, setAddContactError] = useState("")
@@ -82,28 +142,12 @@ function HomeWithAccount() {
     setContactsJson(JSON.stringify(mapped))
   }, [])
 
-  // Seed test contacts into AddressBookStorage on mount
   useEffect(() => {
     const seedAndLoad = async () => {
       const addressBook = AddressBookStorage.get()
       await addressBook.initialize()
 
       const testContacts = [
-        {
-          name: "Maria Teixeira",
-          tag: "maria",
-          address: "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
-        },
-        {
-          name: "Theo",
-          tag: "theo",
-          address: "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12",
-        },
-        {
-          name: "Simply Jack",
-          tag: "simply-jack",
-          address: "0x2393af26aa7ac639592ba4464e41ee8d28e2f138d186380922a740206fb38b4d",
-        },
         {
           name: "Maria Teixeira",
           tag: "maria",
@@ -134,20 +178,17 @@ function HomeWithAccount() {
     seedAndLoad().catch(console.warn)
   }, [])
 
-  // Add contact by tag — called from SwiftUI
   const handleAddContact = useCallback(
     async (event: { nativeEvent: { tag: string; name: string } }) => {
       const tag = normalizeTag(event.nativeEvent.tag)
       if (!tag) return
 
-      // Use provided name, or fall back to tag
       const contactName = event.nativeEvent.name?.trim() || tag
 
       setAddContactState("resolving")
       setAddContactError("")
 
       try {
-        // Check if already in address book
         const addressBook = AddressBookStorage.get()
         const existing = await addressBook.findByTag(tag)
         if (existing) {
@@ -156,7 +197,6 @@ function HomeWithAccount() {
           return
         }
 
-        // Resolve tag to L2 address
         const tagService = new TagService(ENS_GATEWAY_URL)
         const result = await tagService.resolveL2(tag, rollupAddress ?? "")
 
@@ -166,7 +206,6 @@ function HomeWithAccount() {
           return
         }
 
-        // Save to address book with custom name
         await addressBook.addEntry({ name: contactName, tag, address: result.l2Address })
         await refreshContacts()
 
@@ -180,7 +219,6 @@ function HomeWithAccount() {
     [rollupAddress, refreshContacts],
   )
 
-  // Seed test tags on ens-gateway (wait for rollup address to be available)
   useEffect(() => {
     if (IS_TEST_ACCOUNT && rollupAddress) {
       seedTestTags(rollupAddress).catch((err) =>
@@ -189,7 +227,6 @@ function HomeWithAccount() {
     }
   }, [rollupAddress])
 
-  // Lazy sender-discovery device registration
   useEffect(() => {
     if (!obsidionAccount || !SENDER_DISCOVERY_URL) return
 
@@ -199,7 +236,6 @@ function HomeWithAccount() {
         if (registered) return
 
         const senderAddress = obsidionAccount.getAddress().toString()
-        // App Attest disabled for v1 — dummy attestation, server skips verification
         await registerDevice(
           senderAddress,
           "dGVzdA==",
@@ -213,10 +249,7 @@ function HomeWithAccount() {
     ensureRegistered()
   }, [obsidionAccount])
 
-  // User tag (used by deposit flow). Tag editing lives in the Profile tab now.
   const [userTag, setUserTag] = useState("")
-
-  // Fetch user's tag on mount
   useEffect(() => {
     if (!obsidionAccount) return
     const l2Address = obsidionAccount.getAddress().toString()
@@ -230,17 +263,14 @@ function HomeWithAccount() {
 
   const handleResetApp = useCallback(() => resetApp(), [])
 
-  // Modal visibility
+  // ─── Existing bottom-sheet overlays (preserved) ──────────────────────────
+
   const [newPaymentVisible, setNewPaymentVisibleRaw] = useState(false)
   const [contactHistoryVisible, setContactHistoryVisibleRaw] = useState(false)
   const [sendContactVisible, setSendContactVisibleRaw] = useState(false)
   const [sendLinkVisible, setSendLinkVisibleRaw] = useState(false)
   const [claimPaylinkVisible, setClaimPaylinkVisibleRaw] = useState(false)
 
-  // Deposit flow — all state, handlers, effects, and Native*View props live
-  // in the hook so this file stays focused on the home/send/profile flows.
-  // The hook registers its own BottomSheet handlers for cross-tab entry
-  // from the Activity tab.
   const handleDepositComplete = useCallback(async () => {
     const usdc = ASSET_CONSTANTS.USDC
     const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
@@ -261,13 +291,8 @@ function HomeWithAccount() {
 
   const depositFlow = useDepositFlow({ userTag, onDepositComplete: handleDepositComplete })
 
-  // All withdraw state, effects, and handlers live inside <WithdrawFlowNative />.
-  // Parent only needs the imperative ref + a balance number (for amount
-  // entry + the Withdraw button enable gate).
   const withdrawRef = useRef<WithdrawFlowHandle>(null)
 
-  // Expose withdraw-for-linked-wallet through BottomSheetContext so the
-  // Activity tab can trigger the flow without holding a direct ref.
   useEffect(() => {
     setWithdrawFlowStartForLinkedWalletHandler((params) => {
       withdrawRef.current?.openForLinkedWallet(params)
@@ -277,8 +302,6 @@ function HomeWithAccount() {
     }
   }, [setWithdrawFlowStartForLinkedWalletHandler])
 
-  // Current L2 balance in USDC units. Drives both the withdraw amount screen
-  // and the WalletHistory Withdraw button enable gate.
   const l2UsdcBalance = useMemo(() => {
     const parsed = parseFloat(totalBalanceUsd)
     return Number.isFinite(parsed) ? parsed : 0
@@ -297,7 +320,6 @@ function HomeWithAccount() {
       setContactHistoryVisibleRaw(visible)
       setTabBarHidden(visible)
     },
-
     [setTabBarHidden],
   )
 
@@ -325,7 +347,8 @@ function HomeWithAccount() {
     [setTabBarHidden],
   )
 
-  // Send flow state
+  // ─── Send flow state ─────────────────────────────────────────────────────
+
   const [sendStep, setSendStep] = useState<SendStep>("amount")
   const [selectedContact, setSelectedContact] = useState<SelectedContact | null>(null)
   const [enteredAmount, setEnteredAmount] = useState("")
@@ -335,7 +358,6 @@ function HomeWithAccount() {
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
-  // Listen to proving progress events
   useEffect(() => {
     const handleStageStart = ({ stage, startTime }: { stage: string; startTime: number }) => {
       setProvingStage(stage)
@@ -372,36 +394,136 @@ function HomeWithAccount() {
     }
   }, [])
 
-  const cards: CardData[] = useMemo(
-    () => [
-      {
-        id: "balance",
-        label: "USDC",
-        title: `$${parseFloat(totalBalanceUsd).toLocaleString("en-US", {
-          minimumFractionDigits: 2,
-          maximumFractionDigits: 2,
-        })}`,
-        description: "Available balance",
-        step: 1,
-        totalSteps: 2,
-        titleSize: 48,
-      },
-      {
-        id: "claim-tag",
-        label: "zk.money",
-        title: "Claim your\nfree @tag",
-        description: "Your unique handle for payments",
-        step: 2,
-        totalSteps: 2,
-        hasImage: true,
-        imageName: "onboarding-diamond",
-        hasGradientBackground: true,
-      },
-    ],
-    [totalBalanceUsd],
+  // ─── V2 Home props ──────────────────────────────────────────────────────
+
+  const [deposits, setDeposits] = useState<DepositRecord[]>(() => homeDepositStore.list())
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
+    homeWithdrawalStore.list(),
   )
 
-  // ─── Contact Transaction History ─────────────────────────────────────────
+  useEffect(() => {
+    let cancelled = false
+    void homeDepositStore.load().then(() => {
+      if (!cancelled) setDeposits(homeDepositStore.list())
+    })
+    const unsubscribe = homeDepositStore.onListChanged((records) => {
+      if (!cancelled) setDeposits(records)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void homeWithdrawalStore.load().then(() => {
+      if (!cancelled) setWithdrawals(homeWithdrawalStore.list())
+    })
+    const unsubscribe = homeWithdrawalStore.onListChanged((records) => {
+      if (!cancelled) setWithdrawals(records)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  const visibleDeposits = useMemo(
+    () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
+    [deposits],
+  )
+
+  const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
+    () => [
+      ...transformTransactions(transactions),
+      ...transformDeposits(visibleDeposits),
+      ...transformWithdrawals(withdrawals),
+    ],
+    [transactions, visibleDeposits, withdrawals],
+  )
+
+  const homeTransactionsJson = useMemo(
+    () =>
+      JSON.stringify(
+        [...mergedTransactions].sort((a, b) => b.timestampMs - a.timestampMs).slice(0, 5),
+      ),
+    [mergedTransactions],
+  )
+
+  const userHandle = useMemo(
+    () => (userTag ? `@${userTag}.zk.money` : "@"),
+    [userTag],
+  )
+  const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])
+  const balanceAmount = useMemo(() => {
+    const parsed = parseFloat(totalBalanceUsd)
+    if (!Number.isFinite(parsed)) return "$0.00"
+    return `$${parsed.toLocaleString("en-US", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`
+  }, [totalBalanceUsd])
+
+  const userHasFunded = useMemo(
+    () => l2UsdcBalance > 0 || mergedTransactions.length > 0,
+    [l2UsdcBalance, mergedTransactions.length],
+  )
+
+  // ─── Top-overlay coordinator ────────────────────────────────────────────
+
+  const [topOverlay, dispatchTopOverlay] = useReducer(topOverlayReducer, initialTopOverlay)
+  const [showInviteCard, setShowInviteCard] = useState(true)
+
+  const handleScanTap = useCallback(() => {
+    dispatchTopOverlay({ type: "SHOW", overlay: "qr" })
+  }, [])
+
+  const handleNotificationTap = useCallback(() => {
+    dispatchTopOverlay({ type: "SHOW", overlay: "notifications" })
+  }, [])
+
+  const handleAvatarTap = useCallback(() => {
+    if (!topOverlay.hasUnviewedStory) return
+    dispatchTopOverlay({ type: "SHOW", overlay: "story" })
+  }, [topOverlay.hasUnviewedStory])
+
+  const handleReceiveTap = useCallback(() => {
+    dispatchTopOverlay({ type: "SHOW", overlay: "qr" })
+  }, [])
+
+  const handleStubbedTap = useCallback((label: string) => {
+    console.warn(`[stubbed] ${label}`)
+  }, [])
+
+  const handleHomeTransactionTap = useCallback(
+    (event: { nativeEvent: { id: string } }) => {
+      const id = event.nativeEvent.id
+      const tx = mergedTransactions.find((t) => t.id === id)
+      if (!tx) return
+      dispatchTopOverlay({ type: "TX_DETAIL_SELECT", tx: buildTxDetailDTO(tx) })
+    },
+    [mergedTransactions],
+  )
+
+  const handleSeeAllTap = useCallback(() => {
+    handleStubbedTap("see-all transactions")
+  }, [handleStubbedTap])
+
+  const handleTopOverlayClose = useCallback(() => {
+    dispatchTopOverlay({ type: "HIDE" })
+  }, [])
+
+  const handleStoryComplete = useCallback(() => {
+    dispatchTopOverlay({ type: "STORY_COMPLETE" })
+  }, [])
+
+  const selectedTxJson = useMemo(
+    () => (topOverlay.selectedTx ? JSON.stringify(topOverlay.selectedTx) : ""),
+    [topOverlay.selectedTx],
+  )
+
+  // ─── Existing flows ──────────────────────────────────────────────────────
 
   const contactTransactionsJson = useMemo(() => {
     if (!selectedContact) return "[]"
@@ -431,19 +553,17 @@ function HomeWithAccount() {
     )
   }, [selectedContact, transactions])
 
-  // ─── Event Handlers ──────────────────────────────────────────────────────
-
   const handleAddFundsTap = useCallback(() => {
     setSheetVisible(true)
   }, [setSheetVisible])
 
   const handleSendFundsTap = useCallback(() => {
     setNewPaymentVisible(true)
-  }, [])
+  }, [setNewPaymentVisible])
 
   const handleNewPaymentBack = useCallback(() => {
     setNewPaymentVisible(false)
-  }, [])
+  }, [setNewPaymentVisible])
 
   const handleContactTap = useCallback(
     (event: { nativeEvent: { id: string; name: string; tag: string } }) => {
@@ -452,13 +572,13 @@ function HomeWithAccount() {
       setNewPaymentVisible(false)
       setContactHistoryVisible(true)
     },
-    [],
+    [setNewPaymentVisible, setContactHistoryVisible],
   )
 
   const handleContactHistoryBack = useCallback(() => {
     setContactHistoryVisible(false)
     setNewPaymentVisible(true)
-  }, [])
+  }, [setContactHistoryVisible, setNewPaymentVisible])
 
   const handleContactHistorySend = useCallback(() => {
     setContactHistoryVisible(false)
@@ -466,7 +586,7 @@ function HomeWithAccount() {
     setEnteredAmount("")
     setSendError("")
     setSendContactVisible(true)
-  }, [])
+  }, [setContactHistoryVisible, setSendContactVisible])
 
   const handleAmountEntered = useCallback((event: { nativeEvent: { amount: string } }) => {
     const { amount } = event.nativeEvent
@@ -478,11 +598,10 @@ function HomeWithAccount() {
     if (sendStep === "confirm") {
       setSendStep("amount")
     } else {
-      // Back from amount → return to contact payment history
       setSendContactVisible(false)
       setContactHistoryVisible(true)
     }
-  }, [sendStep])
+  }, [sendStep, setSendContactVisible, setContactHistoryVisible])
 
   const handleSendDone = useCallback(async () => {
     setSendContactVisible(false)
@@ -508,14 +627,12 @@ function HomeWithAccount() {
         ],
       })
     }
-  }, [refreshTransactions, loadAssets])
+  }, [refreshTransactions, loadAssets, setSendContactVisible, setNewPaymentVisible])
 
   const handleRetry = useCallback(() => {
     setSendStep("confirm")
     setSendError("")
   }, [])
-
-  // ─── Send Execution ──────────────────────────────────────────────────────
 
   const handleConfirmSend = useCallback(async () => {
     if (!usdcAsset || !obsidionAccount || !tokenService || !selectedContact) {
@@ -579,7 +696,6 @@ function HomeWithAccount() {
         await result.txPromise
         provingProgress.emitStageComplete("mining")
 
-        // Announce transfer for sender discovery (fire-and-forget)
         if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {
           const myAddress = obsidionAccount.getAddress().toString()
           announceTransfer(
@@ -630,20 +746,43 @@ function HomeWithAccount() {
     tokenService,
     selectedContact,
     enteredAmount,
+    rollupAddress,
     sendToken,
     handleSendDone,
   ])
 
-  // ─── Render ──────────────────────────────────────────────────────────────
+  // ─── QR props ────────────────────────────────────────────────────────────
+
+  const qrPayload = useMemo(() => {
+    const bareHandle = userTag || "me"
+    return `zkmoney/pay/me/${bareHandle}`
+  }, [userTag])
 
   return (
     <View style={styles.container}>
       <NativeHomeView
         style={StyleSheet.absoluteFill}
-        cards={cards}
-        onNotificationTap={handleResetApp}
-        onAddFundsTap={handleAddFundsTap}
-        onSendFundsTap={handleSendFundsTap}
+        userName={userName}
+        userHandle={userHandle}
+        balanceAmount={balanceAmount}
+        userHasFunded={userHasFunded}
+        hasUnviewedStory={topOverlay.hasUnviewedStory}
+        showInviteCard={showInviteCard}
+        transactions={homeTransactionsJson}
+        pendingTransactions="[]"
+        onScanTap={handleScanTap}
+        onNotificationTap={handleNotificationTap}
+        onAvatarTap={handleAvatarTap}
+        onDepositTap={handleAddFundsTap}
+        onSendTap={handleSendFundsTap}
+        onReceiveTap={handleReceiveTap}
+        onMoreTap={() => handleStubbedTap("more")}
+        onInviteTap={() => handleStubbedTap("invite")}
+        onInviteDismiss={() => setShowInviteCard(false)}
+        onBalanceErrorClose={() => handleStubbedTap("balance-error close")}
+        onBalanceErrorReport={() => handleStubbedTap("balance-error report")}
+        onTransactionTap={handleHomeTransactionTap}
+        onSeeAllTap={handleSeeAllTap}
       />
 
       <NativeNewPaymentView
@@ -764,8 +903,71 @@ function HomeWithAccount() {
       />
 
       <WithdrawFlowNative ref={withdrawRef} balance={l2UsdcBalance} />
+
+      {/* V2 top-overlays — exactly-one-visible invariant enforced by topOverlay reducer. */}
+
+      <NativeNotificationsView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={topOverlay.active === "notifications" ? "auto" : "none"}
+        notifications="[]"
+        onBack={handleTopOverlayClose}
+        onSettings={() => handleStubbedTap("notification-settings")}
+        onClearAll={() => handleStubbedTap("clear-all notifications")}
+        onNotificationTap={(e) => handleStubbedTap(`notification-tap ${e.nativeEvent.id}`)}
+      />
+
+      <NativeQRView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={topOverlay.active === "qr" ? "auto" : "none"}
+        userName={userName}
+        userHandle={userHandle}
+        payload={qrPayload}
+        displayLabel={qrPayload}
+        onBack={handleTopOverlayClose}
+        onHelp={() => handleStubbedTap("qr-help")}
+        onShare={() => handleStubbedTap("qr-share")}
+        onScan={() => handleStubbedTap("qr-scan")}
+      />
+
+      <NativeStoryView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={topOverlay.active === "story" ? "auto" : "none"}
+        isActive={topOverlay.active === "story"}
+        onExit={handleTopOverlayClose}
+        onComplete={handleStoryComplete}
+      />
+
+      <NativeTxDetailView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={topOverlay.active === "txDetail" ? "auto" : "none"}
+        detail={selectedTxJson}
+        onClose={handleTopOverlayClose}
+      />
     </View>
   )
+}
+
+function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
+  const kindMap: Record<NativeHomeTransactionDTO["kind"], NativeTxDetailDTO["kind"]> = {
+    deposit: "deposit",
+    withdraw: "withdrawal",
+    sent: "transferSent",
+    outgoingLink: "transferSent",
+    received: "transferReceived",
+    incomingRequest: "transferReceived",
+  }
+  return {
+    id: tx.id,
+    kind: kindMap[tx.kind],
+    counterparty: tx.counterparty,
+    amountFormatted: tx.amountFormatted,
+    createdOn: new Date(tx.timestampMs).toLocaleString(),
+    transactionId: tx.pending ? "Pending" : tx.id.slice(0, 12),
+    state: tx.pending
+      ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
+      : { kind: "completed" },
+    steps: [],
+  }
 }
 
 // ─── Root ────────────────────────────────────────────────────────────────────
