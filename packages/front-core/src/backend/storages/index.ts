@@ -1,6 +1,5 @@
 export * from "./constants"
 export * from "./adapter"
-export * from "./utils"
 export * from "./AccountStorage"
 export * from "./AddressBookStorage"
 export * from "./BalanceStorage"

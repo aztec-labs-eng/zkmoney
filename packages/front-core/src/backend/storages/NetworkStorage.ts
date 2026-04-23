@@ -19,12 +19,9 @@ export interface NetworkConfig {
   description: string
   id: string // first block hash
   type: Network
-  pxeUrl: string
   nodeUrl: string
   l1RpcUrl: string
-  fetchContracts: boolean
   current?: boolean
-  isInitialized?: boolean
 }
 
 export interface NetworkStorageConfig {
@@ -107,12 +104,9 @@ export class NetworkStorage {
         description: "Official Aztec Testnet",
         id: "",
         type: Network.TESTNET,
-        pxeUrl: "",
         nodeUrl: DEFAULT_TESTNET_NODE_URL,
         l1RpcUrl: DEFAULT_TESTNET_L1_RPC_URL,
-        fetchContracts: true,
         current: config.env === "production",
-        isInitialized: false,
       },
       {
         name: DEFAULT_SANDBOX_NAME,
@@ -120,12 +114,9 @@ export class NetworkStorage {
         description: "Localhost Sandbox. PXE is in browser by default.",
         id: "",
         type: Network.SANDBOX,
-        pxeUrl: "",
         nodeUrl: config.nodeUrl ?? "http://localhost:8080",
         l1RpcUrl: config.l1RpcUrl ?? "http://localhost:8545",
-        fetchContracts: false,
         current: config.env === "development",
-        isInitialized: false,
       },
     ]
   }
@@ -141,72 +132,6 @@ export class NetworkStorage {
     }
     // If no current network found, return the first one
     return currentNetwork
-  }
-
-  public async addNetwork(network: NetworkConfig) {
-    const networkConfigs = await this.getAllNetworkConfigs()
-
-    // Check for duplicate name
-    if (Object.values(networkConfigs).some((config) => config.name === network.name)) {
-      throw new Error(`Network with name "${network.name}" already exists`)
-    }
-
-    // Enforce default URLs for devnet networks
-    if (network.name === DEFAULT_TESTNET_NAME && network.nodeUrl !== DEFAULT_TESTNET_NODE_URL) {
-      network.nodeUrl = DEFAULT_TESTNET_NODE_URL
-    }
-
-    // if network id is not found, get the network id
-    if (!network.id) {
-      network.id = await this.getNetworkId(network.nodeUrl)
-    }
-
-    // Add the new network (not setting it as current)
-    network.current = false
-    networkConfigs[network.name] = network
-
-    // Save to localStorage
-    await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(networkConfigs))
-  }
-
-  public async updateNetwork(oldName: string, updatedNetwork: NetworkConfig) {
-    const networkConfigs = await this.getAllNetworkConfigs()
-
-    // Check if the network to update exists
-    if (!networkConfigs[oldName]) {
-      throw new Error(`Network with name "${oldName}" not found`)
-    }
-
-    // Network name cannot be changed ( display name can be changed )
-    if (oldName !== updatedNetwork.name) {
-      throw new Error("Network name cannot be changed")
-    }
-
-    // Update the network parameters
-    networkConfigs[updatedNetwork.name] = { ...networkConfigs[oldName], ...updatedNetwork }
-
-    // Save to localStorage
-    await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(networkConfigs))
-  }
-
-  public async switchNetwork(networkName: string) {
-    const networkConfigs = await this.getAllNetworkConfigs()
-
-    // Check if network exists
-    if (!networkConfigs[networkName]) {
-      throw new Error(`Network with name "${networkName}" not found`)
-    }
-
-    // Update all networks to set current to false
-    Object.keys(networkConfigs).forEach((key) => {
-      networkConfigs[key].current = false
-    })
-
-    // Set the selected network as current
-    networkConfigs[networkName].current = true
-
-    // Save to localStorage
-    await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(networkConfigs))
   }
 
   public async getAllNetworkConfigs(): Promise<Record<string, NetworkConfig>> {
@@ -252,19 +177,6 @@ export class NetworkStorage {
     }
 
     return configs
-  }
-
-  public async removeNetworkConfig(name: string) {
-    const configs = await this.getAllNetworkConfigs()
-    if (configs[name]) {
-      // Don't allow removing the current network
-      if (configs[name].current) {
-        throw new Error("Cannot remove the current network")
-      }
-
-      delete configs[name]
-      await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))
-    }
   }
 
   private createNetworkConfigsMap(networks: NetworkConfig[]): Record<string, NetworkConfig> {

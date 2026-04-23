@@ -101,9 +101,7 @@ export const AztecProvider = ({
       console.log("node created")
 
       let newPxe: PXE | undefined
-      if (network.pxeUrl !== "") {
-        throw new Error("PXE URL should be empty")
-      } else {
+      {
         // Create browser-compatible PXE using client/lazy (imported at top)
         // Workaround: Browser environments have proving issues, so we disable it
         // Mobile environments work fine, so we enable proving in production
