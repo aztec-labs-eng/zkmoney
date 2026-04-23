@@ -1,4 +1,5 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
+import path from "path"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
   restoreFetch,
@@ -14,6 +15,7 @@ import {
   deployAndSetupEmailRegistry,
   simulateIsValidJwk,
   getChainTimestamp,
+  writeZkJwtProverToml,
 } from "../utils"
 import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
@@ -228,6 +230,14 @@ describe("EmailRegistryContract", () => {
     subHash3 = processedJwt3Result.subHash
 
     calculatedSubHash1 = subHash1.toString()
+
+    // Opt-in: dump the happy-path JwtInput into the zkJWT circuit's Prover.toml
+    // so `pnpm prove:zkjwt --prove` can regenerate a matching proof.
+    if (process.env.DUMP_ZKJWT_PROVER_TOML) {
+      const dest = path.resolve(__dirname, "../../../contracts/circuits/zkJWT/Prover.toml")
+      writeZkJwtProverToml(dest, processedJwt, userAccount.getAddress().toString())
+      console.log(`Wrote zkJWT Prover.toml: ${dest}`)
+    }
   })
 
   // Restore the original fetch after all tests

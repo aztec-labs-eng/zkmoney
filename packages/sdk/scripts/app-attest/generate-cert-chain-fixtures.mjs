@@ -22,7 +22,7 @@ import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const root = join(__dirname, "..")
+const root = join(__dirname, "..", "..")
 const outputDir = join(root, "test", "cert-chain")
 mkdirSync(outputDir, { recursive: true })
 
