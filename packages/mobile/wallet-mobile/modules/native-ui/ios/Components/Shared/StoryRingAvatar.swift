@@ -1,0 +1,50 @@
+import SwiftUI
+
+struct StoryRingAvatar: View {
+    let name: String
+    var size: CGFloat = 48
+    var ringWidth: CGFloat = 2
+    var ringGap: CGFloat = 2
+    var hasUnviewedStory: Bool = true
+    var showNotificationDot: Bool = false
+    var notificationDotColor: Color = Color(hex: "#F1F332")
+
+    private var outerSize: CGFloat { size + (ringWidth + ringGap) * 2 }
+    private var ringColor: Color {
+        hasUnviewedStory ? Color(hex: "#EED04E") : .white
+    }
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            Circle()
+                .strokeBorder(ringColor, lineWidth: ringWidth)
+                .frame(width: outerSize, height: outerSize)
+                .animation(.easeInOut(duration: 0.25), value: hasUnviewedStory)
+                .overlay(
+                    Circle()
+                        .fill(
+                            LinearGradient(
+                                colors: [Color(hex: "#9907FF"), Color(hex: "#2E6DFE")],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: size, height: size)
+                        .overlay(
+                            Text(String(name.prefix(1)).uppercased())
+                                .font(.system(size: size * 0.42, weight: .semibold))
+                                .foregroundColor(.white)
+                        )
+                )
+
+            if showNotificationDot {
+                Circle()
+                    .fill(notificationDotColor)
+                    .frame(width: max(6, size * 0.18), height: max(6, size * 0.18))
+                    .overlay(Circle().stroke(Color(hex: "#070707"), lineWidth: 1.5))
+                    .offset(x: 2, y: -2)
+            }
+        }
+        .frame(width: outerSize, height: outerSize)
+    }
+}

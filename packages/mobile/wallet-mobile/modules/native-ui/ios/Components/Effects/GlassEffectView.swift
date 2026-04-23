@@ -42,9 +42,15 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
-            content
-                .glassEffect(.clear, in: .capsule)
-                .environment(\.colorScheme, .light)
+            if let tintColor {
+                content
+                    .glassEffect(.regular.tint(tintColor.opacity(tintOpacity)), in: .capsule)
+                    .environment(\.colorScheme, .light)
+            } else {
+                content
+                    .glassEffect(.clear, in: .capsule)
+                    .environment(\.colorScheme, .light)
+            }
         } else {
             let base = content
                 .background(fallbackColor)
