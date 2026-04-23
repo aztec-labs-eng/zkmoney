@@ -11,6 +11,7 @@ struct NativeNotificationDTO: Decodable {
 }
 
 final class NotificationsViewModel: ObservableObject {
+    @Published var visible: Bool = false
     @Published var notifications: [AppNotification] = []
 }
 
@@ -29,6 +30,8 @@ struct NativeNotificationsContentView: View {
             onClearAll: onClearAll,
             onNotificationTap: onNotificationTap
         )
+        .opacity(viewModel.visible ? 1 : 0)
+        .allowsHitTesting(viewModel.visible)
     }
 }
 

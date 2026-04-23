@@ -394,6 +394,7 @@ export interface NativeNotificationDTO {
 }
 
 export interface NativeNotificationsViewProps extends ViewProps {
+  visible: boolean
   /** JSON-encoded `NativeNotificationDTO[]`. */
   notifications: string
   onBack?: () => void
@@ -405,6 +406,7 @@ export interface NativeNotificationsViewProps extends ViewProps {
 // ─── NativeQRView ───────────────────────────────────────────────────────────
 
 export interface NativeQRViewProps extends ViewProps {
+  visible: boolean
   userName: string
   userHandle: string
   payload: string

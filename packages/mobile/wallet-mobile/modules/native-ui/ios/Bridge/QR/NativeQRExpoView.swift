@@ -2,6 +2,7 @@ import ExpoModulesCore
 import SwiftUI
 
 final class QRViewModel: ObservableObject {
+    @Published var visible: Bool = false
     @Published var userName: String = ""
     @Published var userHandle: String = ""
     @Published var payload: String = ""
@@ -26,6 +27,8 @@ struct NativeQRContentView: View {
             onShare: onShare,
             onScan: onScan
         )
+        .opacity(viewModel.visible ? 1 : 0)
+        .allowsHitTesting(viewModel.visible)
     }
 }
 

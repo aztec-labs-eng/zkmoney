@@ -909,6 +909,7 @@ function HomeWithAccount() {
       <NativeNotificationsView
         style={StyleSheet.absoluteFill}
         pointerEvents={topOverlay.active === "notifications" ? "auto" : "none"}
+        visible={topOverlay.active === "notifications"}
         notifications="[]"
         onBack={handleTopOverlayClose}
         onSettings={() => handleStubbedTap("notification-settings")}
@@ -919,6 +920,7 @@ function HomeWithAccount() {
       <NativeQRView
         style={StyleSheet.absoluteFill}
         pointerEvents={topOverlay.active === "qr" ? "auto" : "none"}
+        visible={topOverlay.active === "qr"}
         userName={userName}
         userHandle={userHandle}
         payload={qrPayload}

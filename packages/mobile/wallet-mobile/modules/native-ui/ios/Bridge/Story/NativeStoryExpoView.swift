@@ -17,6 +17,8 @@ struct NativeStoryContentView: View {
             onExit: onExit,
             onComplete: onComplete
         )
+        .opacity(viewModel.isActive ? 1 : 0)
+        .allowsHitTesting(viewModel.isActive)
     }
 }
 

@@ -12,6 +12,9 @@ public class NativeQRModule: Module {
                 "onScan"
             )
 
+            Prop("visible") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.visible = value ?? false }
+            }
             Prop("userName") { (view, value: String?) in
                 DispatchQueue.main.async { view.viewModel.userName = value ?? "" }
             }
