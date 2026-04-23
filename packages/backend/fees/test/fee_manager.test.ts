@@ -34,7 +34,7 @@ describe("Fee Manager Initialization", () => {
       sponsoredFpcAddress,
       // Isolate PXE LMDB per test file so another file's lifecycle (close,
       // resize, etc.) can't invalidate our env pointer mid-flight.
-      dataDirectory: `pxe-test-FeeWalletInit-${Date.now()}`,
+      dataDirectory: `pxe-test-fee_manager-${Date.now()}`,
     })
     expect(feeManager.isReady()).toBeTruthy()
 
