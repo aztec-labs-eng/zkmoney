@@ -1,0 +1,30 @@
+# activity-tx-detail.yaml — Open and close the Transaction Detail overlay
+# from an Activity row tap.
+#
+# Assumes: on home screen, account exists, at least one token transfer
+# transaction exists in history (seeded via `faucet.yaml` beforehand if
+# running against a fresh simulator).
+#
+# Usage:
+#   maestro test maestro/actions/activity-tx-detail.yaml
+
+appId: xyz.obsidion.mobile
+---
+
+- tapOn: "Activity"
+- waitForAnimationToEnd
+
+# Tap the first visible tx row. Activity row accessibilityIdentifiers use
+# the DTO id; for flow stability we tap by its position on the list.
+- tapOn:
+    point: "50%,45%"
+- waitForAnimationToEnd
+- assertVisible: "Transaction details"
+
+- tapOn:
+    id: "tx-detail-close"
+- waitForAnimationToEnd
+
+# Back on Activity, the search field is the stable tell-tale.
+- assertVisible:
+    id: "activity-search-input"

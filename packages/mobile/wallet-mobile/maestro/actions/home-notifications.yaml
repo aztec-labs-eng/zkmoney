@@ -1,0 +1,30 @@
+# home-notifications.yaml — Open and close the Notifications overlay from Home
+#
+# Assumes: on home screen, account exists
+#
+# Usage:
+#   maestro test maestro/actions/home-notifications.yaml
+
+appId: xyz.obsidion.mobile
+---
+
+- tapOn:
+    id: "home-notifications"
+- waitForAnimationToEnd
+- assertVisible: "Unread"
+- assertVisible: "Notifications"
+
+- tapOn:
+    id: "notifications-clear-all"
+- waitForAnimationToEnd
+
+# The scaffold keeps notifications rendered after "Clear All" (stubbed);
+# verifying the overlay is still the active one by checking its title.
+- assertVisible: "Notifications"
+
+# Close via the leading back button (TopNavIconButton arrow.left).
+- tapOn:
+    point: "8%,8%"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "home-balance"
