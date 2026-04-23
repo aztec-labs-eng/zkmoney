@@ -27,6 +27,10 @@
       "NativeAddressEntrySheetModule",
       "NativeWithdrawFundsModule",
       "NativeErrorScreenModule",
+      "NativeNotificationsModule",
+      "NativeQRModule",
+      "NativeStoryModule",
+      "NativeTxDetailModule",
       "AppAttestModule"
     ]
   }

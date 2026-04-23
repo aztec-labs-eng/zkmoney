@@ -4,35 +4,68 @@ import { Platform, View, type ViewProps } from "react-native"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
-export interface CardData {
-  id: string
-  label: string
-  title: string
-  description: string
-  step: number
-  totalSteps: number
-  hasImage?: boolean
-  titleSize?: number
-  imageName?: string
-  hasGradientBackground?: boolean
-}
-
 export interface TabConfig {
   name: string
   label: string
   icon: string // SF Symbol name
 }
 
+export type HomeTransactionKind =
+  | "received"
+  | "sent"
+  | "deposit"
+  | "withdraw"
+  | "incomingRequest"
+  | "outgoingLink"
+
+export type HomeTransactionAvatarType = "brandGradient" | "brandGradientIcon" | "image"
+
+export interface NativeHomeTransactionAvatar {
+  type: HomeTransactionAvatarType
+  /** SF Symbol name when type is `brandGradientIcon`; asset name when type is `image`. */
+  name?: string
+}
+
+export interface NativeHomeTransactionDTO {
+  id: string
+  counterparty: string
+  timestampMs: number
+  amountFormatted: string
+  kind: HomeTransactionKind
+  pending?: boolean
+  counterpartyBadge?: string
+  avatar?: NativeHomeTransactionAvatar
+}
+
+export type ActivityFilter = "pending" | "received" | "sent" | "deposit" | "withdrawal"
+
 // ─── NativeHomeView ──────────────────────────────────────────────────────────
 
 export interface NativeHomeViewProps extends ViewProps {
-  cards: CardData[]
-  onSearchTap?: () => void
+  userName: string
+  userHandle: string
+  balanceAmount: string
+  userHasFunded: boolean
+  hasUnviewedStory: boolean
+  showInviteCard?: boolean
+  balanceError?: string | null
+  /** JSON-encoded `NativeHomeTransactionDTO[]`. */
+  transactions: string
+  /** JSON-encoded `NativeHomeTransactionDTO[]`. */
+  pendingTransactions?: string
   onScanTap?: () => void
   onNotificationTap?: () => void
-  onAddFundsTap?: () => void
-  onSendFundsTap?: () => void
-  onCardTap?: (event: { nativeEvent: { id: string } }) => void
+  onAvatarTap?: () => void
+  onDepositTap?: () => void
+  onSendTap?: () => void
+  onReceiveTap?: () => void
+  onMoreTap?: () => void
+  onInviteTap?: () => void
+  onInviteDismiss?: () => void
+  onBalanceErrorClose?: () => void
+  onBalanceErrorReport?: () => void
+  onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
+  onSeeAllTap?: () => void
 }
 
 // ─── NativeTabBarView ────────────────────────────────────────────────────────
@@ -338,9 +371,93 @@ export interface NativeClaimPaylinkViewProps extends ViewProps {
 // ─── NativeActivityView ─────────────────────────────────────────────────────
 
 export interface NativeActivityViewProps extends ViewProps {
+  /** JSON-encoded `NativeHomeTransactionDTO[]`. */
   transactions: string
+  /** `null` this PR — recovery card is stubbed until the front-core primitive lands. */
+  activeFilter?: ActivityFilter | null
   onBack?: () => void
+  onFilterChange?: (event: { nativeEvent: { filter: ActivityFilter | null } }) => void
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
+  onRecoveryTap?: () => void
+}
+
+// ─── NativeNotificationsView ────────────────────────────────────────────────
+
+export interface NativeNotificationDTO {
+  id: string
+  title: string
+  description: string
+  timestampMs: number
+  /** SF Symbol name used as the row's bubble icon. */
+  systemIcon: string
+  isUnread?: boolean
+}
+
+export interface NativeNotificationsViewProps extends ViewProps {
+  /** JSON-encoded `NativeNotificationDTO[]`. */
+  notifications: string
+  onBack?: () => void
+  onSettings?: () => void
+  onClearAll?: () => void
+  onNotificationTap?: (event: { nativeEvent: { id: string } }) => void
+}
+
+// ─── NativeQRView ───────────────────────────────────────────────────────────
+
+export interface NativeQRViewProps extends ViewProps {
+  userName: string
+  userHandle: string
+  payload: string
+  displayLabel?: string
+  onBack?: () => void
+  onHelp?: () => void
+  onShare?: () => void
+  onScan?: () => void
+}
+
+// ─── NativeStoryView ────────────────────────────────────────────────────────
+
+export interface NativeStoryViewProps extends ViewProps {
+  /**
+   * When false, the story timer pauses and resets. Driving this from the
+   * React side (typically tied to the overlay's `visible` flag) lets the
+   * timer pause across overlay show/hide without leaking.
+   */
+  isActive: boolean
+  onExit?: () => void
+  onComplete?: () => void
+}
+
+// ─── NativeTxDetailView ─────────────────────────────────────────────────────
+
+export interface NativeTxDetailStateDTO {
+  kind: "pending" | "completed"
+  progress?: number
+  timeRemaining?: string
+}
+
+export interface NativeTxDetailStepDTO {
+  label: string
+  status: "done" | "active" | "upcoming"
+  trailing?: string
+}
+
+export interface NativeTxDetailDTO {
+  id: string
+  kind: "deposit" | "withdrawal" | "transferSent" | "transferReceived"
+  counterparty: string
+  amountFormatted: string
+  createdOn: string
+  transactionId: string
+  state: NativeTxDetailStateDTO
+  steps?: NativeTxDetailStepDTO[]
+}
+
+export interface NativeTxDetailViewProps extends ViewProps {
+  /** JSON-encoded `NativeTxDetailDTO`, or empty string when no detail is selected. */
+  detail: string
+  onClose?: () => void
+  onDelete?: () => void
 }
 
 // ─── NativeConnectWalletView ────────────────────────────────────────────────
@@ -582,6 +699,18 @@ function resolveViews() {
       errorScreen: requireNativeViewManager<NativeErrorScreenViewProps>(
         "NativeErrorScreen",
       ) as React.ComponentType<NativeErrorScreenViewProps>,
+      notifications: requireNativeViewManager<NativeNotificationsViewProps>(
+        "NativeNotifications",
+      ) as React.ComponentType<NativeNotificationsViewProps>,
+      qr: requireNativeViewManager<NativeQRViewProps>(
+        "NativeQR",
+      ) as React.ComponentType<NativeQRViewProps>,
+      story: requireNativeViewManager<NativeStoryViewProps>(
+        "NativeStory",
+      ) as React.ComponentType<NativeStoryViewProps>,
+      txDetail: requireNativeViewManager<NativeTxDetailViewProps>(
+        "NativeTxDetail",
+      ) as React.ComponentType<NativeTxDetailViewProps>,
     }
   }
   return {
@@ -609,6 +738,10 @@ function resolveViews() {
     walletHistory: Fallback as React.ComponentType<NativeWalletHistoryViewProps>,
     manualTransfer: Fallback as React.ComponentType<NativeManualTransferViewProps>,
     errorScreen: Fallback as React.ComponentType<NativeErrorScreenViewProps>,
+    notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
+    qr: Fallback as React.ComponentType<NativeQRViewProps>,
+    story: Fallback as React.ComponentType<NativeStoryViewProps>,
+    txDetail: Fallback as React.ComponentType<NativeTxDetailViewProps>,
   }
 }
 
@@ -638,3 +771,7 @@ export const NativeWalletDetailView = views.walletDetail
 export const NativeWalletHistoryView = views.walletHistory
 export const NativeManualTransferView = views.manualTransfer
 export const NativeErrorScreenView = views.errorScreen
+export const NativeNotificationsView = views.notifications
+export const NativeQRView = views.qr
+export const NativeStoryView = views.story
+export const NativeTxDetailView = views.txDetail
