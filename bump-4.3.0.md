@@ -322,6 +322,46 @@ After the `vendor-noir-libs/` work + `offchain_receive` migration + chain-time `
 - `packages/sdk/test/utils/email.ts::getChainTimestamp(node)` — reads `node.getBlockHeader('latest').globalVariables.timestamp`. Already used by `emailRegistry.test.ts`, `emailRegistryObsidionAccount.test.ts`, and all three `paylink/email/*.test.ts` files for `until_claimable` / `from_claimable` derivation.
 - `packages/contracts/contracts/paylink/paylink_email/src/main.nr` — uses the macro-generated `offchain_receive` for offchain note delivery (no custom port). The TS-side `PaylinkService.consumeNote` calls `offchain_receive([{ ciphertext, recipient, tx_hash, anchor_block_timestamp }]).simulate({from: escrow})`. See [Offchain message migration](#offchain-message-migration-process_message-shim--offchain_receive) for details.
 
+### 7. `@obsidion/contracts` barrel is too heavy — CI pays for it (open, follow-up)
+
+After splitting `@obsidion/contracts` out of `@obsidion/sdk` earlier this session, any consumer that imports from the package name (not a relative path) pulls in the full barrel: `src/services/utils.ts` static-imports 16 Noir JSON artifacts (`../artifacts/target/<contract>/<name>.json`), and `src/services/ContractService.ts` imports `@aztec/pxe/client/lazy`. So even a one-line `import { Network } from "@obsidion/contracts"` drags the whole runtime surface into the dependency graph at build time.
+
+**Where this hurts:** `.github/workflows/ci-postgres.yml`'s `sender-discovery` job only needs the `Network` enum (a 7-line `enum` in `src/services/types.ts`) but to make `pnpm --filter @obsidion/contracts build` succeed in CI, we had to add: Aztec CLI install, Foundry install, `bash scripts/build_contracts.sh` (Noir compile), `pnpm --filter @aztec/pxe build`, then finally the contracts tsc. That's ~5–7 min on a cold branch, ~30s on a branch where `ci-sandbox.yml` has already populated the shared cache keys.
+
+**Fix — add `@obsidion/contracts/types` subpath export:**
+
+Add to `packages/contracts/package.json`:
+
+```jsonc
+"exports": {
+  ".": { "import": "./dist/index.js", "require": "./dist/index.js" },
+  "./types": { "import": "./dist/services/types.js", "require": "./dist/services/types.js" }
+}
+```
+
+Consumers that only need `Network` / `NetworkType` / `NetworkMap` / `ContractName` etc. then do:
+
+```ts
+import { Network } from "@obsidion/contracts/types"
+```
+
+**Required scope — migrate existing call sites:** grep for `Network` imports from `@obsidion/contracts` (and the sibling types it re-exports) and flip them to the `/types` subpath. Known consumers to audit:
+
+- `packages/backend/sender-discovery/app.ts` — the one that triggered this.
+- `packages/backend/src/deploy.types.ts` — imports `ContractName`, `Network` from `@obsidion/sdk` which re-exports from contracts.
+- `packages/backend/src/deploy.ts` — same.
+- `packages/sdk/src/**` — dozens of call sites; many legitimately use the full runtime surface, but any that only touch types should move.
+- `packages/front-core/src/**` — similar.
+- `packages/mobile/obsidion/aztec-contracts-mobile/` + `sdk-mobile/` wrappers — would pass through the subpath export via `exports` re-mapping.
+
+Each migrated site is a 1-line import change. The package-level change is 3 lines in package.json.
+
+**Caveat — subpath alone does NOT fix the build.** `tsc -b` still compiles the whole project (including `utils.ts` with its 16 JSON imports). So `pnpm --filter @obsidion/contracts build` still requires the Noir artifacts present on disk. The subpath export only helps consumers skip the heavy graph at their own build/bundle time — but the contracts package itself still needs Noir in CI to produce the `dist/` tree. The subpath alone changes CI cost from "rebuild contracts from scratch" to "restore artifacts from cache + cheap tsc". For the deeper fix see the next bullet.
+
+**Deeper fix (optional) — kill static JSON imports in `utils.ts`:** rewrite `getHardcodedArtifact` to `readFileSync` the artifact JSON from disk at runtime (resolving the path via `fileURLToPath(import.meta.url) + '../../artifacts/target/...'`). After this, `tsc -b` doesn't need the JSONs to succeed, so CI can build contracts without ever installing Aztec or running nargo. The tradeoff is losing bundler-level tree-shaking on the artifacts, but that's already broken because everything imports all 16. ~30 min of focused work; would let the postgres workflow drop the Aztec install + Noir compile steps entirely.
+
+**Priority:** low-urgency, high-value. Current CI works (uses shared cache). The debt shows up any time a new backend service wants to import from `@obsidion/contracts` — that service's workflow either copies the Aztec/pxe/contracts build chain or reaches in via relative path. Both are wrong answers to "I just need a type."
+
 ## How to resume
 
 ```shell

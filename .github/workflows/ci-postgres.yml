@@ -4,6 +4,9 @@ on:
   push:
   pull_request:
 
+env:
+  AZTEC_VERSION: 4.3.0-nightly.20260421
+
 jobs:
   ens-gateway:
     name: ENS Gateway
@@ -79,13 +82,60 @@ jobs:
           key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
           restore-keys: pnpm-store-
 
+      # sender-discovery/app.ts imports `Network` from `@obsidion/contracts`,
+      # whose package.json points main/exports at ./dist/index.js. The
+      # package's barrel transitively static-imports 16 Noir JSON artifacts
+      # (from src/artifacts/target, gitignored) and @aztec/pxe/client/lazy
+      # (from the pxe workspace's dest/). So a green sender-discovery test
+      # requires: Aztec CLI + Noir compile + pxe build + contracts build,
+      # before anything runs.
+      #
+      # Cache keys are aligned with ci-sandbox.yml's build-contracts job, so
+      # on branches where sandbox CI has already run there's a hit and this
+      # job skips the Aztec install + Noir compile.
+      - name: Cache Aztec installation
+        id: cache-aztec
+        uses: actions/cache@v4
+        with:
+          path: ~/.aztec
+          key: aztec-installation-${{ env.AZTEC_VERSION }}
+
+      - name: Install Foundry (needed by Aztec installer)
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        uses: foundry-rs/foundry-toolchain@v1
+
+      - name: Install Aztec
+        if: steps.cache-aztec.outputs.cache-hit != 'true'
+        run:
+          VERSION=${{ env.AZTEC_VERSION }} bash -i <(curl -sL https://install.aztec.network/${{
+          env.AZTEC_VERSION }})
+
+      - name: Add Aztec binaries to PATH
+        run: |
+          echo "/home/runner/.aztec/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/bin" >> $GITHUB_PATH
+          echo "/home/runner/.aztec/current/node_modules/.bin" >> $GITHUB_PATH
+
+      - name: Cache contract artifacts
+        id: cache-contracts
+        uses: actions/cache@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # sender-discovery imports `@obsidion/contracts`, whose package.json points
-      # main/exports at ./dist/index.js. pnpm install doesn't build workspace
-      # packages, so without this step vitest fails with
-      # "Failed to resolve entry for package \"@obsidion/contracts\"".
+      - name: Build Noir contracts (if cache miss)
+        if: steps.cache-contracts.outputs.cache-hit != 'true'
+        run: bash scripts/build_contracts.sh -e account_modules account
+
+      - name: Build @aztec/pxe workspace
+        run: cd packages/pxe && pnpm build
+
       - name: Build @obsidion/contracts
         run: cd packages/contracts && pnpm build
 
