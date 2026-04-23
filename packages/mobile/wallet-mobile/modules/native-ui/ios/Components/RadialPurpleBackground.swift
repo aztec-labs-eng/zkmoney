@@ -19,7 +19,7 @@ struct RadialPurpleBackground: View {
                 ]),
                 center: UnitPoint(x: 0.5, y: -0.2),
                 startRadius: 0,
-                endRadius: UIScreen.main.bounds.height * 0.6
+                endRadius: UIScreen.main.bounds.height * 0.8
             )
             .ignoresSafeArea()
         }
