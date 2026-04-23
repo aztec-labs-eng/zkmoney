@@ -162,7 +162,7 @@ jobs:
           sleep 5
 
       - name: Run Alpha Account Tests
-        run: cd packages/sdk && pnpm test -- /alpha_account/
+        run: cd packages/sdk && pnpm test -- alpha_account/
 
       - name: Run Email Registry Tests
         run: cd packages/sdk && pnpm test -- --allowOnly emailRegistry.test.ts
@@ -173,28 +173,22 @@ jobs:
       - name: Run Identity Registry Tests
         run: cd packages/sdk && pnpm test -- identityRegistry.test.ts
 
-      - name: Run Obsidion Test
-        run: cd packages/sdk && pnpm test -- /alpha_account/alpha_account.test.ts
-
-      # - name: Run Webauthn Module Tests
-      #   run: cd packages/sdk && pnpm test -- webauthn.test.ts
-
       - name: Run Token Service Tests
         run: cd packages/sdk && pnpm test -- token/
 
       - name: Run Paylink Email Tests
         run: cd packages/sdk && pnpm test -- paylink/email
 
-      # paylink_zkpName stays disabled — zkPassport claim flow has independent v4.3.0 drift
-      # unrelated to the process_message fix (refund flows pass). Revisit separately.
-      # - name: Run Paylink ZKP Name Tests
-      #   run: cd packages/sdk && pnpm test -- paylink/zkpName
-
       - name: Run Paylink Direct Tests
         run: cd packages/sdk && pnpm test -- paylink/direct
 
       - name: Run Paylink Service Tests
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts
+
+      # paylink_zkpName stays disabled — zkPassport claim flow has independent v4.3.0 drift
+      # unrelated to the process_message fix (refund flows pass). Revisit separately.
+      # - name: Run Paylink ZKP Name Tests
+      #   run: cd packages/sdk && pnpm test -- paylink/zkpName
 
       # - name: Run Paylink Twitter Tests
       #   run: cd packages/sdk && pnpm test -- paylink/twitter
