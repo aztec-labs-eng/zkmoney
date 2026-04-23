@@ -6,7 +6,7 @@ import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
 import type { AztecNode } from "@aztec/aztec.js/node"
 import { ObsidionWallet } from "./ObsidionWallet.js"
-import type { ObsidionAuthenticatorInterface } from "./authenticators/interfaces.js"
+import type { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { ObsidionFeeJuicePaymentMethod } from "../feePaymentMethod/obsidion_feepayment_method.js"
 import {
@@ -221,7 +221,7 @@ export class ObsidionWalletBackend extends ObsidionWallet {
    */
   override async createObsidionAccount(
     _secretKey: Fr,
-    _authenticator: ObsidionAuthenticatorInterface,
+    _authProvider: AlphaAuthProvider,
   ): Promise<never> {
     throw new Error(
       "createObsidionAccount is not implemented in backend wallet. " +

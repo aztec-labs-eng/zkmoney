@@ -40,8 +40,6 @@ import {
   WebauthnModuleContract,
   DevModuleContract,
   ObsidionAccountContract,
-  // MpkJwtRecoveryModuleService,
-  // AutoShielderService,
   ContractName,
   ObsidionFeeJuicePaymentMethod,
   getAppAttestCertChainVkeyHash,
@@ -1229,53 +1227,6 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
     },
     () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.obsidionAccount),
   )
-
-  // // MpkJwt Recovery Module (requires email registry)
-  // await deployIfNeeded(
-  //   DEFAULT_CONTRACTS.mpkJwtRecoveryModule,
-  //   async () => {
-  //     // Get email registry address - required for recovery module
-  //     let emailRegAddr: AztecAddress | undefined = emailRegistryAddress ?? undefined
-  //     if (!emailRegAddr) {
-  //       emailRegAddr = await contractService.getContractAddress(DEFAULT_CONTRACTS.emailRegistry)
-  //     }
-  //     if (!emailRegAddr) {
-  //       throw new Error("Email registry address required for mpkJwtRecoveryModule")
-  //     }
-
-  //     // Recovery module parameters
-  //     const minimumDelay = 60n * 60n * 24n // 1 day in seconds
-  //     const maximumDelay = 60n * 60n * 24n * 30n // 30 days in seconds
-  //     const minimumExpiry = 60n * 60n * 24n * 7n // 7 days in seconds
-  //     const maximumExpiry = 60n * 60n * 24n * 365n // 365 days in seconds
-
-  //     const service = new MpkJwtRecoveryModuleService(wallet, adminAccount)
-  //     const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-  //     const contract = await service.deployModule(
-  //       adminAddress,
-  //       emailRegAddr,
-  //       minimumDelay,
-  //       maximumDelay,
-  //       minimumExpiry,
-  //       maximumExpiry,
-  //       sendOptions,
-  //     )
-  //     return { address: contract.address }
-  //   },
-  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.mpkJwtRecoveryModule),
-  // )
-
-  // // AutoShielder Module
-  // await deployIfNeeded(
-  //   DEFAULT_CONTRACTS.autoShielder,
-  //   async () => {
-  //     const service = new AutoShielderService(wallet, adminAccount)
-  //     const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-  //     const contract = await service.deployModule(sendOptions)
-  //     return { address: contract.address }
-  //   },
-  //   () => contractService.getArtifactForContract(DEFAULT_CONTRACTS.autoShielder),
-  // )
 
   // ─────────────────────────────────────────────────────────────
   // F0. Deploy L1 bridge infrastructure

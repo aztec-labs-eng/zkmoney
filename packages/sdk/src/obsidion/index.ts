@@ -16,10 +16,3 @@ export * from "./ObsidionAlphaTestWallet.js"
 // ObsidionWalletBackend is NOT barrel-exported for the same reason (imports @aztec/pxe/server).
 // Backend services should import directly:
 //   import { ObsidionWalletBackend } from "@obsidion/sdk/obsidion/ObsidionWalletBackend.js"
-
-// Old modular account classes (moved to ./account/, commented out to avoid cascading changes)
-// export * from "./account/ObsidionAccount.js"
-// export * from "./account/ObsidionAccountContractManager.js"
-// export * from "./account/ObsidionAccountEntrypoint.js"
-// export * from "./authenticators/index.js"
-// export * from "./recovery/index.js"

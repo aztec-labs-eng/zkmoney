@@ -13,9 +13,9 @@ import type {
 const PASSKEY_RP_ID = "obsidion.xyz"
 const PASSKEY_RP_NAME = "Obsidion Wallet"
 
-// from @obsidion/sdk/services/modules/auth/interfaces.ts
-// TODO: move back to obsidion/sdk
-// temporarily here as modules are currently disabled.
+// Local IWebAuthnAPI shape — the sdk's legacy services/modules/auth/interfaces.ts
+// was deleted in the alpha cleanup; keep this here until the alpha auth flow
+// needs a shared interface.
 export interface IWebAuthnAPI {
   createNewWebauthnCredential(
     secretKey: string,
