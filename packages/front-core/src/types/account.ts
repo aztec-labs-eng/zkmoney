@@ -7,18 +7,9 @@ export type WebAuthnData = {
   secretKey?: string
 }
 
-export type EcdsaR256Data = {
-  publicKeyX: string
-  publicKeyY: string
-}
-
 export type SignKeyConfig = {
   type: AUTH_TYPE
   webauthnData: WebAuthnData
-  ecdsaK256Key: string
-  ecdsaR256Data: EcdsaR256Data
-  schnorrKey: string
-  devKey: string
 }
 
 export type AccountState = {

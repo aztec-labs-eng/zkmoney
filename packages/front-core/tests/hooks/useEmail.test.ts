@@ -296,8 +296,6 @@ describe("useEmail", () => {
         obsidionAccount: { getAddress: vi.fn() } as any,
         setObsidionAccount: vi.fn(),
         createAccount: vi.fn(),
-        removeAccount: vi.fn(),
-        switchAccount: vi.fn(),
       } as any)
       vi.mocked(useAztecContext).mockReturnValue({
         obsidionWallet: { node: { getBlockNumber: vi.fn().mockResolvedValue(1) } } as any,
@@ -449,8 +447,6 @@ describe("useEmail", () => {
         obsidionAccount: { getAddress: vi.fn() },
         setObsidionAccount: vi.fn(),
         createAccount: vi.fn(),
-        removeAccount: vi.fn(),
-        switchAccount: vi.fn(),
       } as any)
       vi.mocked(useAztecContext).mockReturnValue({
         obsidionWallet: { node: { getBlockNumber: vi.fn().mockResolvedValue(1) } } as any,

@@ -75,7 +75,7 @@ export class TokenStorage {
 
   public async getAccountBalancesFromLocalStorage() {
     console.log("[tokenService.getBalancesFromLocalStorage]...")
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
+    const currentAccount = await AccountStorage.get().getAccount()
     assert(currentAccount, "No account selected")
     const balances: { [address: string]: bigint } = {}
 
@@ -136,7 +136,7 @@ export class TokenStorage {
   }
 
   public async getCurrentAccountTokens(): Promise<Token[]> {
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
+    const currentAccount = await AccountStorage.get().getAccount()
     assert(currentAccount, "No account selected")
 
     // Get all tokens

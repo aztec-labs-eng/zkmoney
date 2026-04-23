@@ -77,7 +77,7 @@ export const usePaylinkEmail = () => {
   const markTransactionAsClaimed = useCallback(
     async (payToEmailSecret: string, obsidionAccountAddress: string): Promise<boolean> => {
       try {
-        const currentAccount = await AccountStorage.get().getCurrentAccount()
+        const currentAccount = await AccountStorage.get().getAccount()
         if (!currentAccount) return false
 
         const originalTxIndex = currentAccount.transactions.findIndex(
@@ -94,7 +94,7 @@ export const usePaylinkEmail = () => {
           const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction
           emailTx.isClaimed = true
           emailTx.paylink = undefined
-          await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
+          await AccountStorage.get().updateAccount(currentAccount)
           globalEventEmitter.emitAccountUpdated()
           return true
         }
@@ -111,7 +111,7 @@ export const usePaylinkEmail = () => {
   const markTransactionAsRefunded = useCallback(
     async (payToEmailSecret: string, obsidionAccountAddress: string): Promise<boolean> => {
       try {
-        const currentAccount = await AccountStorage.get().getCurrentAccount()
+        const currentAccount = await AccountStorage.get().getAccount()
         if (!currentAccount) return false
 
         const originalTxIndex = currentAccount.transactions.findIndex(
@@ -128,7 +128,7 @@ export const usePaylinkEmail = () => {
           const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction
           emailTx.isRefunded = true
           emailTx.paylink = undefined
-          await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
+          await AccountStorage.get().updateAccount(currentAccount)
           return true
         }
         return false

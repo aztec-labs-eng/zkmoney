@@ -1,4 +1,4 @@
-import { AUTH_TYPE, EMAIL_REGISTRY_URL, DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/sdk"
+import { EMAIL_REGISTRY_URL, DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/sdk"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo, walletLogo } from "src/assets"
 
 export const MNEMONIC = "test test test test test test test test test test test junk"
@@ -8,17 +8,6 @@ export const EXPLORER_URL = "https://devnet.aztecscan.xyz/tx-effects/"
 export const AUTO_COLLAPSE_TIME = 5000 // 5 seconds
 export const AUTO_CLOSE_TIME = 15000 // 15 seconds
 export const ANIMATION_TIMEOUT = 1000 // 1 second safety timeout
-
-export const getAuthTypeIdToName = (authTypeId: AUTH_TYPE) => {
-  switch (authTypeId) {
-    case AUTH_TYPE.WEB_AUTHN:
-      return "Passkey"
-    case AUTH_TYPE.DEV:
-      return "Dev"
-    default:
-      return "Unknown"
-  }
-}
 
 export const ASSET_CONSTANTS = {
   WETH: {

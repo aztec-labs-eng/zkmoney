@@ -1,18 +1,20 @@
-import { AccountState, WebAuthnData, EcdsaR256Data } from "src/types"
+import { AccountState, WebAuthnData } from "src/types"
 import { assert } from "ts-essentials"
 import { NetworkStorage } from "./NetworkStorage"
-import { AUTH_TYPE } from "@obsidion/sdk"
 import { ACCOUNT_STORAGE_KEY } from "./constants"
 import { IStorageAdapter } from "./adapter"
 import { globalEventEmitter } from "../services"
+import { AUTH_TYPE } from "@obsidion/sdk"
 
-interface NetworkWalletData {
-  accounts: [number, AccountState][]
-  currentIndex?: number
-}
-interface WalletData {
-  [network: string]: NetworkWalletData
-}
+/**
+ * Single-account wallet storage keyed per network.
+ *
+ * wallet-mobile targets one account per network. The old tuple-map shape
+ * (`[index, AccountState][] + currentIndex`) was collapsed to a direct
+ * `AccountState | null` after multi-account support and the
+ * switch/remove/rename flows were retired.
+ */
+type WalletData = Record<string, AccountState | null>
 
 export class AccountStorage {
   private static instance: AccountStorage | null = null
@@ -33,259 +35,77 @@ export class AccountStorage {
     return AccountStorage.instance
   }
 
-  private async getNetworkWalletData(): Promise<WalletData> {
+  private async readAll(): Promise<WalletData> {
     const data = await this.storage.getItem(ACCOUNT_STORAGE_KEY)
-    if (!data) {
-      return {}
-    }
+    if (!data) return {}
     return JSON.parse(data)
   }
 
-  private async saveNetworkWalletData(walletData: WalletData) {
+  private async writeAll(walletData: WalletData): Promise<void> {
     await this.storage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(walletData))
   }
 
-  private async getCurrentNetworkData(): Promise<NetworkWalletData> {
-    const network = (await NetworkStorage.get().getNetwork()).name
-    const walletData = await this.getNetworkWalletData()
-    if (!walletData[network]) {
-      walletData[network] = {
-        accounts: [],
-        currentIndex: undefined,
-      }
-      await this.saveNetworkWalletData(walletData)
-    }
-    return walletData[network]
+  private async networkKey(): Promise<string> {
+    return (await NetworkStorage.get().getNetwork()).name
   }
 
-  private async saveAccounts(accounts: Map<number, AccountState>) {
-    const accountsArray = Array.from(accounts.entries())
-    const walletData = await this.getNetworkWalletData()
-    const network = (await NetworkStorage.get().getNetwork()).name
-    walletData[network] = {
-      ...walletData[network],
-      accounts: accountsArray,
-    }
-    await this.saveNetworkWalletData(walletData)
+  /** Returns the account for the active network, or `undefined` if none exists yet. */
+  public async getAccount(): Promise<AccountState | undefined> {
+    const data = await this.readAll()
+    const network = await this.networkKey()
+    return data[network] ?? undefined
   }
 
-  public async refreshAccounts() {
-    const accountsMap = await this.getAccountMap()
-    this.saveAccounts(accountsMap)
+  /** Returns whether an account is currently stored for the active network. */
+  public async hasAccount(): Promise<boolean> {
+    return (await this.getAccount()) !== undefined
   }
 
-  public async updateAccount(completeAddress: string, accountState: AccountState) {
-    const accounts = await this.getAccounts()
-    const accountIndex = accounts.findIndex(
-      (account) => account.completeAddress === completeAddress,
+  /** Overwrite the stored account for the active network. */
+  public async setAccount(accountState: AccountState): Promise<void> {
+    const data = await this.readAll()
+    const network = await this.networkKey()
+    data[network] = accountState
+    await this.writeAll(data)
+  }
+
+  /** Persist an update to the current account. Emits `emitAccountUpdated`. */
+  public async updateAccount(accountState: AccountState): Promise<void> {
+    const existing = await this.getAccount()
+    assert(existing, "No account to update")
+    assert(
+      existing.completeAddress === accountState.completeAddress,
+      "updateAccount cannot change completeAddress",
     )
-    assert(accountIndex !== -1, "Account not found")
-
-    accounts[accountIndex] = accountState
-    await this.saveAccounts(new Map(accounts.map((account, index) => [index, account])))
-
-    // Broadcast an event that the account was updated
-    // This can help components react to changes
-    globalEventEmitter.emitAccountUpdated({ accountId: completeAddress })
+    await this.setAccount(accountState)
+    globalEventEmitter.emitAccountUpdated({ accountId: accountState.completeAddress })
   }
 
+  /** Convenience: add a WebAuthn-backed account (also used by the test path — see TestAlphaAuthService). */
   public async addWebauthnAccount(
     name: string,
     completeAddress: string,
     webauthnData: WebAuthnData,
-  ) {
-    const accountState: AccountState = {
+  ): Promise<void> {
+    await this.setAccount({
       name,
       completeAddress,
       signKeyConfig: {
         type: AUTH_TYPE.WEB_AUTHN,
         webauthnData,
-        ecdsaK256Key: "",
-        ecdsaR256Data: { publicKeyX: "", publicKeyY: "" },
-        schnorrKey: "",
-        devKey: "",
       },
       transactions: [],
-    }
-
-    await this.addAccount(accountState)
-  }
-
-  public async addDevAccount(name: string, completeAddress: string, devKey: string) {
-    const accountState: AccountState = {
-      name,
-      completeAddress,
-      signKeyConfig: {
-        type: AUTH_TYPE.DEV,
-        webauthnData: {
-          credentialId: "",
-          pubkey: "",
-        },
-        ecdsaK256Key: "",
-        ecdsaR256Data: { publicKeyX: "", publicKeyY: "" },
-        schnorrKey: "",
-        devKey,
-      },
-      transactions: [],
-    }
-    await this.addAccount(accountState)
-  }
-
-  public async addEcdsaR256Account(
-    name: string,
-    completeAddress: string,
-    ecdsaR256Data: EcdsaR256Data,
-  ) {
-    const accountState: AccountState = {
-      name,
-      completeAddress,
-      signKeyConfig: {
-        type: AUTH_TYPE.ECDSA_R256,
-        webauthnData: {
-          credentialId: "",
-          pubkey: "",
-        },
-        ecdsaK256Key: "",
-        ecdsaR256Data,
-        schnorrKey: "",
-        devKey: "",
-      },
-      transactions: [],
-    }
-    await this.addAccount(accountState)
-  }
-
-  public async addAccount(accountState: AccountState) {
-    const accountsLen = await this.getTotalAccountLen()
-    const newIndex = accountsLen
-    const accountsMap = await this.getAccountMap()
-    accountsMap.set(newIndex, accountState)
-    if (newIndex === 0 && (await this.getCurrentIndex()) === undefined) {
-      await this.setCurrentIndex(newIndex)
-    }
-    await this.saveAccounts(accountsMap)
-  }
-
-  public async removeAccount(index: number) {
-    const accountsMap = await this.getAccountMap()
-    if (!accountsMap.has(index)) {
-      console.error("Account index does not exist")
-      return
-    }
-    // Delete the account
-    accountsMap.delete(index)
-
-    const accountsLen = await this.getTotalAccountLen()
-    let newIndex: number | undefined = undefined
-    if ((await this.getCurrentIndex()) === index) {
-      newIndex = 0
-    }
-    const currentIndex = await this.getCurrentIndex()
-    if (currentIndex === index) {
-      newIndex = accountsLen > 0 ? 0 : undefined
-    } else if (currentIndex !== undefined && currentIndex > index) {
-      newIndex = currentIndex - 1
-    }
-    await this.setCurrentIndex(newIndex)
-    // Use the array to get rid of the index gap
-    await this.saveAccounts(
-      new Map<number, AccountState>(
-        Array.from(accountsMap.values()).map((account, i) => [i, account]),
-      ),
-    )
-    return newIndex
-  }
-
-  public async clearAllAccountsForCurrentNetwork(networkName: string) {
-    const walletData = await this.getNetworkWalletData()
-    walletData[networkName] = {
-      accounts: [],
-      currentIndex: undefined,
-    }
-
-    await this.saveNetworkWalletData(walletData)
-  }
-
-  public async setAccountName(index: number, name: string) {
-    const accountsMap = await this.getAccountMap()
-    const account = await this.getAccount(index)
-    if (account) {
-      account.name = name
-      accountsMap.set(index, account)
-      await this.saveAccounts(accountsMap)
-    }
-  }
-
-  public async getCurrentIndex(): Promise<number | undefined> {
-    return (await this.getCurrentNetworkData()).currentIndex
-  }
-
-  public async setCurrentIndex(index: number | undefined) {
-    const walletData = await this.getNetworkWalletData()
-    const network = (await NetworkStorage.get().getNetwork()).name
-    walletData[network] = {
-      ...walletData[network],
-      currentIndex: index,
-    }
-    await this.saveNetworkWalletData(walletData)
-  }
-
-  public async getAccountMap(): Promise<Map<number, AccountState>> {
-    const networkData = await this.getCurrentNetworkData()
-    return new Map<number, AccountState>(networkData.accounts || [])
-  }
-
-  public async getAccounts(): Promise<AccountState[]> {
-    const accountMap = await this.getAccountMap()
-    return Array.from(accountMap.values())
-  }
-
-  public async getAccount(index: number): Promise<AccountState | undefined> {
-    const accountMap = await this.getAccountMap()
-    return accountMap.get(index)
-  }
-
-  public async getCurrentAccount(): Promise<AccountState | undefined> {
-    const currentIndex = await this.getCurrentIndex()
-    if (currentIndex === undefined) {
-      return undefined
-    }
-    const accountMap = await this.getAccountMap()
-    return accountMap.get(currentIndex)
-  }
-
-  public async getTotalAccountLen(): Promise<number> {
-    const accountMap = await this.getAccountMap()
-    return accountMap.size
-  }
-
-  public async getSignKeyTypeForCurrentAccount(): Promise<AUTH_TYPE> {
-    const currentAccount = await this.getCurrentAccount()
-    assert(currentAccount, "No account selected")
-    return currentAccount.signKeyConfig.type
-  }
-
-  public async getAccountName(): Promise<string> {
-    const currentAccount = await this.getCurrentAccount()
-    assert(currentAccount, "No account selected")
-    return currentAccount.name
+    })
   }
 
   public async getWebAuthnDataForCurrentAccount(): Promise<WebAuthnData | undefined> {
-    const currentAccount = await this.getCurrentAccount()
-    if (!currentAccount) return undefined
-    return currentAccount.signKeyConfig.webauthnData
+    const account = await this.getAccount()
+    return account?.signKeyConfig.webauthnData
   }
 
-  public async getDevKeyForCurrentAccount(): Promise<string | undefined> {
-    const currentAccount = await this.getCurrentAccount()
-    if (!currentAccount) return undefined
-    return currentAccount.signKeyConfig.devKey
-  }
-
-  public async getEcdsaR256DataForCurrentAccount(): Promise<EcdsaR256Data | undefined> {
-    const currentAccount = await this.getCurrentAccount()
-    if (!currentAccount) return undefined
-    return currentAccount.signKeyConfig.ecdsaR256Data
+  public async getAccountName(): Promise<string> {
+    const account = await this.getAccount()
+    assert(account, "No account selected")
+    return account.name
   }
 }

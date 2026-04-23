@@ -28,9 +28,8 @@ vi.mock("../../src/utils/faucet", () => ({
 
 // Mock modules
 const mockAccountStorageInstance = {
-  getCurrentAccount: vi.fn(),
-  updateAccount: vi.fn(),
   getAccount: vi.fn(),
+  updateAccount: vi.fn(),
 }
 const mockNetworkStorageInstance = {
   getNetwork: vi.fn(),
@@ -178,8 +177,6 @@ describe("TransactionStore", () => {
         type: "dev",
         webauthnData: { credentialId: "", pubkey: "" },
         ecdsaKey: "",
-        schnorrKey: "",
-        devKey: "test-key",
       },
       transactions: [],
     }
@@ -204,9 +201,8 @@ describe("TransactionStore", () => {
     }
 
     // Configure mock implementations
-    mockAccountStorageInstance.getCurrentAccount.mockReturnValue(mockAccountState)
-    mockAccountStorageInstance.updateAccount.mockImplementation(() => {})
     mockAccountStorageInstance.getAccount.mockReturnValue(mockAccountState)
+    mockAccountStorageInstance.updateAccount.mockImplementation(() => {})
     mockNetworkStorageInstance.getNetwork.mockReturnValue(mockNetworkConfig)
 
     // Mock TransactionQueueManager
@@ -237,11 +233,11 @@ describe("TransactionStore", () => {
       const result = await TransactionStore.getTransactions()
 
       expect(result).toEqual(mockTransactions)
-      expect(mockAccountStorageInstance.getCurrentAccount).toHaveBeenCalled()
+      expect(mockAccountStorageInstance.getAccount).toHaveBeenCalled()
     })
 
     it("should return empty array when no account is selected", async () => {
-      mockAccountStorageInstance.getCurrentAccount.mockReturnValue(undefined)
+      mockAccountStorageInstance.getAccount.mockReturnValue(undefined)
 
       const result = await TransactionStore.getTransactions()
       expect(result).toEqual([])
@@ -271,7 +267,6 @@ describe("TransactionStore", () => {
       )
 
       expect(AccountStorage.get().updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
         expect.objectContaining({
           transactions: expect.arrayContaining([
             expect.objectContaining({
@@ -315,7 +310,6 @@ describe("TransactionStore", () => {
       )
 
       expect(AccountStorage.get().updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
         expect.objectContaining({
           transactions: expect.arrayContaining([
             expect.objectContaining({
@@ -368,7 +362,6 @@ describe("TransactionStore", () => {
       await TransactionStore.addFaucetTransaction(token, "success", "0xtxhash123", "queue123")
 
       expect(AccountStorage.get().updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
         expect.objectContaining({
           transactions: expect.arrayContaining([
             expect.objectContaining({
@@ -411,7 +404,6 @@ describe("TransactionStore", () => {
       await TransactionStore.addFaucetTransaction(token, "pending", "0xtxhash123", "queue123")
 
       expect(AccountStorage.get().updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
         expect.objectContaining({
           transactions: expect.arrayContaining([
             expect.objectContaining({
@@ -441,7 +433,6 @@ describe("TransactionStore", () => {
       )
 
       expect(AccountStorage.get().updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
         expect.objectContaining({
           transactions: expect.arrayContaining([
             expect.objectContaining({
@@ -471,7 +462,6 @@ describe("TransactionStore", () => {
       )
 
       expect(AccountStorage.get().updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
         expect.objectContaining({
           transactions: expect.arrayContaining([
             expect.objectContaining({
@@ -494,7 +484,6 @@ describe("TransactionStore", () => {
       await TransactionStore.clearTransactions()
 
       expect(AccountStorage.get().updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
         expect.objectContaining({
           transactions: [],
         }),
@@ -560,7 +549,6 @@ describe("TransactionStore", () => {
       // Now verify that updateAccount was called with the updated state
       expect(AccountStorage.get().updateAccount).toHaveBeenCalledTimes(1)
       expect(AccountStorage.get().updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
         mockAccountState, // The entire updated account state
       )
     })
@@ -613,7 +601,6 @@ describe("TransactionStore", () => {
 
       expect(mockNode.getTxReceipt).toHaveBeenCalled()
       expect(AccountStorage.get().updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
         expect.objectContaining({
           transactions: expect.arrayContaining([
             expect.objectContaining({
@@ -646,7 +633,6 @@ describe("TransactionStore", () => {
       await TransactionStore.getTransactions()
 
       expect(AccountStorage.get().updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
         expect.objectContaining({
           transactions: expect.arrayContaining([
             expect.objectContaining({
@@ -713,7 +699,6 @@ describe("TransactionStore", () => {
       )
 
       expect(AccountStorage.get().updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
         expect.objectContaining({
           transactions: expect.arrayContaining([
             expect.objectContaining({
@@ -751,7 +736,6 @@ describe("TransactionStore", () => {
       )
 
       expect(AccountStorage.get().updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
         expect.objectContaining({
           transactions: expect.arrayContaining([
             expect.objectContaining({
@@ -763,57 +747,6 @@ describe("TransactionStore", () => {
           ]),
         }),
       )
-    })
-  })
-
-  describe("updateTransactionCompletionForAccount", () => {
-    it("should update transaction completion for specific account", async () => {
-      const completionTime = Date.now()
-      const accountIndex = 2
-      mockAccountState.transactions = [
-        {
-          action: "send",
-          status: "pending",
-          queueId: "queue123",
-        },
-      ]
-
-      vi.mocked(AccountStorage.get().getAccount).mockReturnValue(mockAccountState)
-
-      await TransactionStore.updateTransactionCompletionForAccount(
-        accountIndex,
-        "queue123",
-        QueueStatus.FAILED,
-        completionTime,
-      )
-
-      expect(AccountStorage.get().getAccount).toHaveBeenCalledWith(accountIndex)
-      expect(AccountStorage.get().updateAccount).toHaveBeenCalledWith(
-        mockAccountState.completeAddress,
-        expect.objectContaining({
-          transactions: expect.arrayContaining([
-            expect.objectContaining({
-              status: "failed",
-              queueId: undefined,
-            }),
-          ]),
-        }),
-      )
-    })
-
-    it("should handle missing account gracefully", async () => {
-      vi.mocked(AccountStorage.get().getAccount).mockReturnValue(Promise.resolve(undefined))
-
-      // Should not throw
-      await expect(async () => {
-        await TransactionStore.updateTransactionCompletionForAccount(
-          999,
-          "queue123",
-          QueueStatus.SUCCESS,
-        )
-      }).not.toThrow()
-
-      expect(AccountStorage.get().updateAccount).not.toHaveBeenCalled()
     })
   })
 
@@ -833,7 +766,7 @@ describe("TransactionStore", () => {
       }).not.toThrow()
     })
     it("should skip update when no current account", async () => {
-      vi.mocked(AccountStorage.get().getCurrentAccount).mockReturnValue(Promise.resolve(undefined))
+      vi.mocked(AccountStorage.get().getAccount).mockReturnValue(Promise.resolve(undefined))
 
       await expect(async () => {
         await TransactionStore.updateActiveTransactionsFromQueue([

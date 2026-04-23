@@ -35,7 +35,7 @@ import { TxHash, TxStatus } from "@aztec/stdlib/tx"
 
 export class TransactionStore {
   public static async getTransactions() {
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
+    const currentAccount = await AccountStorage.get().getAccount()
 
     if (!currentAccount) {
       return []
@@ -76,7 +76,7 @@ export class TransactionStore {
       | AccountCreationTransaction
     >,
   ) {
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
+    const currentAccount = await AccountStorage.get().getAccount()
     assert(currentAccount, "No account selected")
 
     try {
@@ -86,7 +86,7 @@ export class TransactionStore {
       const transaction = this._createTransactionObject(params)
       if (transaction) {
         currentAccount.transactions.push(transaction)
-        await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
+        await AccountStorage.get().updateAccount(currentAccount)
       }
     } catch (error) {
       console.error(`${LOG_PREFIX} Failed to create transaction:`, error)
@@ -102,7 +102,7 @@ export class TransactionStore {
       return
     }
 
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
+    const currentAccount = await AccountStorage.get().getAccount()
     if (!currentAccount) {
       console.log(`${LOG_PREFIX} No current account, skipping update`)
       return
@@ -177,7 +177,7 @@ export class TransactionStore {
 
     if (hasUpdates) {
       console.log(`${LOG_PREFIX} Active transactions updated:`, activeTransactions)
-      await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
+      await AccountStorage.get().updateAccount(currentAccount)
     }
   }
 
@@ -280,10 +280,10 @@ export class TransactionStore {
   }
 
   public static async clearTransactions() {
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
+    const currentAccount = await AccountStorage.get().getAccount()
     assert(currentAccount, "No account selected")
     currentAccount.transactions = []
-    await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
+    await AccountStorage.get().updateAccount(currentAccount)
   }
 
   public static createEmailPaymentTransaction(
@@ -401,7 +401,7 @@ export class TransactionStore {
         queueId: undefined, // Remove queueId to mark as no longer active
       }
 
-      await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
+      await AccountStorage.get().updateAccount(currentAccount)
 
       // Dispatch account update event to trigger UI refresh
       globalEventEmitter.emitAccountUpdated()
@@ -481,7 +481,7 @@ export class TransactionStore {
     status: QueueStatus.SUCCESS | QueueStatus.FAILED = QueueStatus.SUCCESS,
     completionTime: number = Date.now(),
   ) {
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
+    const currentAccount = await AccountStorage.get().getAccount()
     if (!currentAccount) return
 
     const txIndex = currentAccount.transactions.findIndex((tx) => tx.queueId === queueId)
@@ -490,41 +490,10 @@ export class TransactionStore {
       currentAccount.transactions[txIndex].endTime = completionTime
       currentAccount.transactions[txIndex].status = status
       currentAccount.transactions[txIndex].queueId = undefined // Remove queueId to mark as no longer active
-      await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
+      await AccountStorage.get().updateAccount(currentAccount)
     }
   }
 
-  //deprecated
-  static async updateTransactionCompletionForAccount(
-    accountIndex: number,
-    queueId: string,
-    status: QueueStatus.SUCCESS | QueueStatus.FAILED = QueueStatus.SUCCESS,
-    completionTime: number = Date.now(),
-  ) {
-    // Get the account by its index
-    const account = await AccountStorage.get().getAccount(accountIndex)
-    if (!account) {
-      console.error(
-        `${LOG_PREFIX} Could not find account with index ${accountIndex} to update transaction completion`,
-      )
-      return
-    }
-
-    // Find the transaction by queue ID
-    const txIndex = account.transactions.findIndex((tx) => tx.queueId === queueId)
-    if (txIndex >= 0) {
-      account.transactions[txIndex].timestamp = completionTime
-      account.transactions[txIndex].endTime = completionTime
-      account.transactions[txIndex].status = status
-      account.transactions[txIndex].queueId = undefined // Remove queueId to mark as no longer active
-      await AccountStorage.get().updateAccount(account.completeAddress, account)
-      console.log(
-        `${LOG_PREFIX} Transaction ${queueId} marked as ${status} in account ${accountIndex}`,
-      )
-    } else {
-      console.error(`${LOG_PREFIX} Transaction ${queueId} not found in account ${accountIndex}`)
-    }
-  }
 
   //deprecated
   public static addAccountCreationTransaction(

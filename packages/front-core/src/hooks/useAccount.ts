@@ -35,7 +35,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
   useEffect(() => {
     const _getAccountContract = async () => {
-      const accountExists = (await AccountStorage.get().getTotalAccountLen()) > 0 ? true : false
+      const accountExists = await AccountStorage.get().hasAccount()
       setAccountExists(accountExists)
 
       if (
@@ -63,7 +63,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     }
 
     console.log("getAccountContract...")
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
+    const currentAccount = await AccountStorage.get().getAccount()
 
     service = service || authService
 
@@ -109,29 +109,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     }
   }
 
-  const switchAccount = async (_index: number): Promise<void> => {
-    console.log("switchAccount...")
-
-    const currentIndex = await AccountStorage.get().getCurrentIndex()
-
-    if (currentIndex === undefined || currentIndex === _index) {
-      console.log("currentIndex is undefined or the same as _index")
-      return
-    }
-
-    await AccountStorage.get().setCurrentIndex(_index)
-    await new Promise((resolve) => setTimeout(resolve, 100))
-
-    assert(authService, "authService not found")
-    assert(obsidionWallet, "obsidionWallet not found")
-
-    authService.clear()
-
-    const newObsidionAccount = await getAccountContract(authService)
-    if (!isDefined(newObsidionAccount, "newObsidionAccount")) return
-    setObsidionAccount(newObsidionAccount)
-  }
-
   const createAccount = async (
     isImport: boolean,
     _authType: AUTH_TYPE,
@@ -141,12 +118,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     updateStatus(`${isImport ? "Recovering" : "Creating"} passkey...`)
 
     console.log("createAccount...")
-    const latestIndex = await AccountStorage.get().getTotalAccountLen()
-    console.log("latestIndex in createAccount: ", latestIndex)
-
-    if (!accountName) {
-      accountName = latestIndex === 0 ? "Account 1" : "Account " + (latestIndex + 1)
-    }
+    if (!accountName) accountName = "Account 1"
 
     assert(obsidionWallet, "wallet not found")
     assert(authService, "authService not found")
@@ -161,7 +133,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
         register: true,
       })
 
-      await storeAccount(obsidionAccount, accountName, credentialId, pubkey, latestIndex)
+      await storeAccount(obsidionAccount, accountName, credentialId, pubkey)
       setObsidionAccount(obsidionAccount)
       return obsidionAccount
     } else {
@@ -182,7 +154,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
         console.log("Account created at:", obsidionAccount.getAddress().toString())
 
-        await storeAccount(obsidionAccount, accountName, credentialId, pubkey, latestIndex)
+        await storeAccount(obsidionAccount, accountName, credentialId, pubkey)
         setObsidionAccount(obsidionAccount)
         return obsidionAccount
       } catch (error) {
@@ -197,7 +169,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     accountName: string,
     credentialId: string,
     pubkey: string,
-    latestIndex: number,
   ) => {
     console.log("addWebauthnAccount...")
     await AccountStorage.get().addWebauthnAccount(
@@ -205,13 +176,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       obsidionAccount.getCompleteAddress().toString(),
       { credentialId, pubkey },
     )
-
-    await AccountStorage.get().setCurrentIndex(latestIndex)
-  }
-
-  const removeAccount = async () => {
-    console.log("removeAccount...")
-    setObsidionAccount(undefined)
   }
 
   const getSecretKey = async (): Promise<Fr | undefined> => {
@@ -238,7 +202,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
       // 2. Create a new passkey (generates fresh WebAuthn credential)
       updateStatus?.("Creating new passkey...")
-      const currentAccount = await AccountStorage.get().getCurrentAccount()
+      const currentAccount = await AccountStorage.get().getAccount()
       const accountName = currentAccount?.name ?? "Recovered Account"
       const { authProvider, credentialId, pubkey } = await authService.createPasskey(
         secretKey.toString(),
@@ -305,13 +269,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       // 7. Update stored credentials
       if (currentAccount) {
         currentAccount.signKeyConfig.webauthnData = { credentialId, pubkey }
-        const currentIndex = await AccountStorage.get().getCurrentIndex()
-        if (currentIndex !== undefined) {
-          await AccountStorage.get().updateAccount(
-            obsidionAccount.getCompleteAddress().toString(),
-            currentAccount,
-          )
-        }
+        await AccountStorage.get().updateAccount(currentAccount)
       }
 
       updateStatus?.("Recovery complete!")
@@ -329,8 +287,6 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
     obsidionAccount,
     setObsidionAccount,
     createAccount,
-    removeAccount,
-    switchAccount,
     getSecretKey,
     recoverSigningKey,
   }

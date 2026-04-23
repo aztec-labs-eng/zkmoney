@@ -196,7 +196,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     if (_tokenService) {
       accountCompAddress = _tokenService.account.getCompleteAddress().toString()
     } else if (!_tokenService && onlyLocal) {
-      const accountFromStorage = await AccountStorage.get().getCurrentAccount()
+      const accountFromStorage = await AccountStorage.get().getAccount()
       if (!accountFromStorage) {
         setAssetsLoading(false)
         return
@@ -405,7 +405,7 @@ export const useAsset = (options?: UseAssetOptions) => {
 
   const checkIsSameAccount = async (accountAddressFromState: AztecAddress) => {
     if (!accountAddressFromState) return false
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
+    const currentAccount = await AccountStorage.get().getAccount()
     if (!currentAccount) {
       console.log("No current account found in checkIsSameAccount: ", currentAccount)
       return false
