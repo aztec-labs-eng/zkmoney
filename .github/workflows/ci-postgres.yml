@@ -82,6 +82,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      # sender-discovery imports `@obsidion/contracts`, whose package.json points
+      # main/exports at ./dist/index.js. pnpm install doesn't build workspace
+      # packages, so without this step vitest fails with
+      # "Failed to resolve entry for package \"@obsidion/contracts\"".
+      - name: Build @obsidion/contracts
+        run: cd packages/contracts && pnpm build
+
       - name: Run sender-discovery tests
         run: cd packages/backend/sender-discovery && pnpm test
 
