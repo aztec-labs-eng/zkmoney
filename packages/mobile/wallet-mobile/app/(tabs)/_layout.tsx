@@ -15,7 +15,7 @@ import { Alert } from "react-native"
 const TABS: TabConfig[] = [
   { name: "index", label: "Home", icon: "house.fill" },
   { name: "activity", label: "Activity", icon: "clock.fill" },
-  { name: "settings", label: "Settings", icon: "gearshape.fill" },
+  { name: "payments", label: "Payments", icon: "arrow.up.arrow.down" },
   { name: "profile", label: "Profile", icon: "person.crop.circle.fill" },
 ]
 
@@ -81,8 +81,11 @@ export default function TabLayout() {
       <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <NativeTabBar {...props} />}>
         <Tabs.Screen name="index" />
         <Tabs.Screen name="activity" />
-        <Tabs.Screen name="settings" />
+        <Tabs.Screen name="payments" />
         <Tabs.Screen name="profile" />
+        {/* Settings retained as a route file for direct dev navigation (`/settings`),
+            but no longer surfaced in the bottom bar. */}
+        <Tabs.Screen name="settings" options={{ href: null }} />
       </Tabs>
       <AddFundsSheetNative />
     </BottomSheetProvider>

@@ -137,15 +137,67 @@ export interface NativeAddressEntrySheetViewProps extends ViewProps {
 
 export interface NativeNewPaymentViewProps extends ViewProps {
   visible: boolean
+  /** When false, hide the leading back arrow. Defaults to true. Pass `false`
+   *  when rendering as a tab root (Payments tab) so there's no dead back
+   *  affordance. */
+  showBack?: boolean
   contacts?: string
   onBack?: () => void
   onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
-  addContactState?: string
-  addContactError?: string
-  onNewContactTap?: (event: { nativeEvent: { tag: string; name: string } }) => void
+  /** Carries the current search-bar text so the AddContactSheet can pre-fill
+   *  `initialTag`. Empty string when the user tapped "+ New Contact" without
+   *  typing. */
+  onAddContactTap?: (event: { nativeEvent: { tag: string } }) => void
   onGoToContactsTap?: () => void
   onPaymentMethodTap?: (event: { nativeEvent: { id: string } }) => void
   onDepositTap?: () => void
+}
+
+// ─── NativeAddContactSheetView ───────────────────────────────────────────────
+
+export interface NativeAddContactSheetViewProps extends ViewProps {
+  visible: boolean
+  /** Pre-fills the search field — used when the parent's "Add @theo as new
+   *  contact" CTA pipes the typed query through. */
+  initialTag?: string
+  /** True while `tagService.resolveL2` is in flight on the TS side. The sheet
+   *  disables the manual-add CTA and shows a spinner. */
+  isResolving?: boolean
+  /** Surfaced inside the manual-add CTA when the resolve fails. */
+  errorMessage?: string
+  /** JSON-encoded `ContactOption[]` — the user's saved address book. */
+  savedContacts?: string
+  /** JSON-encoded `ContactOption[]` — pre-resolved sample/directory contacts
+   *  the user can tap to add without going through TagService. */
+  directoryContacts?: string
+  onDismiss?: () => void
+  /** User tapped a saved contact in the sheet. Same payload as
+   *  `NativeNewPaymentView`'s `onContactTap` so the same handler wires. */
+  onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  /** User tapped a directory entry. Carries `id` (= bare tag), `name`, and
+   *  `tag` (`@x.zk.money`). The TS side adds it to AddressBookStorage
+   *  directly using the address from its directory map — no resolveL2. */
+  onDirectoryTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  /** User tapped the scan icon in the search row. */
+  onScanTap?: () => void
+  /** User tapped the manual-add CTA in the no-results state. Carries the
+   *  typed query as `tag`; TS resolves via TagService.resolveL2. */
+  onSubmit?: (event: { nativeEvent: { tag: string; name: string } }) => void
+  /** User tapped "Payment link" in the no-results state. */
+  onPaymentLinkTap?: () => void
+  /** User tapped "Onchain transfer" in the no-results state. */
+  onOnchainTransferTap?: () => void
+}
+
+// ─── NativeContactsView ──────────────────────────────────────────────────────
+
+export interface NativeContactsViewProps extends ViewProps {
+  visible: boolean
+  /** JSON-encoded `ContactOption[]` — same shape as NewPayment uses today. */
+  contacts: string
+  onBack?: () => void
+  onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  onAddContactTap?: () => void
 }
 
 // ─── NativeSendFundsContactView ─────────────────────────────────────────────
@@ -648,6 +700,12 @@ function resolveViews() {
       newPayment: requireNativeViewManager<NativeNewPaymentViewProps>(
         "NativeNewPayment",
       ) as React.ComponentType<NativeNewPaymentViewProps>,
+      addContactSheet: requireNativeViewManager<NativeAddContactSheetViewProps>(
+        "NativeAddContactSheet",
+      ) as React.ComponentType<NativeAddContactSheetViewProps>,
+      contacts: requireNativeViewManager<NativeContactsViewProps>(
+        "NativeContacts",
+      ) as React.ComponentType<NativeContactsViewProps>,
       sendFundsContact: requireNativeViewManager<NativeSendFundsContactViewProps>(
         "NativeSendFundsContact",
       ) as React.ComponentType<NativeSendFundsContactViewProps>,
@@ -723,6 +781,8 @@ function resolveViews() {
     addressEntrySheet: Fallback as React.ComponentType<NativeAddressEntrySheetViewProps>,
     withdrawFunds: Fallback as React.ComponentType<NativeWithdrawFundsViewProps>,
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
+    addContactSheet: Fallback as React.ComponentType<NativeAddContactSheetViewProps>,
+    contacts: Fallback as React.ComponentType<NativeContactsViewProps>,
     sendFundsContact: Fallback as React.ComponentType<NativeSendFundsContactViewProps>,
     contactPaymentHistory: Fallback as React.ComponentType<NativeContactPaymentHistoryViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
@@ -756,6 +816,8 @@ export const NativeAddFundsSheetView = views.addFundsSheet
 export const NativeAddressEntrySheetView = views.addressEntrySheet
 export const NativeWithdrawFundsView = views.withdrawFunds
 export const NativeNewPaymentView = views.newPayment
+export const NativeAddContactSheetView = views.addContactSheet
+export const NativeContactsView = views.contacts
 export const NativeSendFundsContactView = views.sendFundsContact
 export const NativeContactPaymentHistoryView = views.contactPaymentHistory
 export const NativeActivityView = views.activity

@@ -6,6 +6,8 @@
       "NativeTabBarModule",
       "NativeAddFundsSheetModule",
       "NativeNewPaymentModule",
+      "NativeAddContactSheetModule",
+      "NativeContactsModule",
       "NativeSendFundsContactModule",
       "NativeAccountCreationModule",
       "NativeActivityModule",
