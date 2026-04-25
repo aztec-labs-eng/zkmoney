@@ -5,15 +5,23 @@ struct ActivityTransactionDetailSheet: View {
     var onClose: () -> Void = {}
     var onDelete: () -> Void = {}
 
+    @State private var dragOffset: CGFloat = 0
+    @State private var isDismissing: Bool = false
+
+    private let dismissThreshold: CGFloat = 120
+    private let dismissDuration: Double = 0.25
+
     var body: some View {
         VStack(spacing: 0) {
             Capsule()
                 .fill(Color.white.opacity(0.3))
                 .frame(width: 36, height: 4)
-                .padding(.top, 12)
-                .padding(.bottom, 12)
+                .padding(.vertical, 16)
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+                .gesture(dragToDismiss)
 
-            ActivityTxDetailHeader(onClose: onClose)
+            ActivityTxDetailHeader(onClose: dismiss)
                 .padding(.bottom, 32)
 
             ScrollView(.vertical, showsIndicators: false) {
@@ -35,8 +43,51 @@ struct ActivityTransactionDetailSheet: View {
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(sheetBackground.ignoresSafeArea())
+        .background(
+            sheetBackground
+                .clipShape(RoundedCornersShape(radius: 24, corners: [.topLeft, .topRight]))
+                .ignoresSafeArea(edges: .bottom)
+        )
+        .offset(y: dragOffset)
         .colorScheme(.dark)
+    }
+
+    private var dragToDismiss: some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { value in
+                guard !isDismissing else { return }
+                setDragOffsetImmediately(max(0, value.translation.height))
+            }
+            .onEnded { value in
+                guard !isDismissing else { return }
+                let predicted = value.predictedEndTranslation.height
+                if value.translation.height > dismissThreshold || predicted > dismissThreshold * 2 {
+                    dismiss()
+                } else {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                        dragOffset = 0
+                    }
+                }
+            }
+    }
+
+    private func setDragOffsetImmediately(_ offset: CGFloat) {
+        var transaction = Transaction()
+        transaction.disablesAnimations = true
+        withTransaction(transaction) {
+            dragOffset = offset
+        }
+    }
+
+    private func dismiss() {
+        guard !isDismissing else { return }
+        isDismissing = true
+        withAnimation(.easeOut(duration: dismissDuration)) {
+            dragOffset = UIScreen.main.bounds.height
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + dismissDuration) {
+            onClose()
+        }
     }
 
     private var hero: some View {

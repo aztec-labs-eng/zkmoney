@@ -81,7 +81,7 @@ export function transformTransactions(transactions: Transaction[]): NativeHomeTr
       timestampMs: tx.timestamp,
       amountFormatted: formatFiat(tx.token.amount, tx.token.price, isSend ? "-" : "+"),
       kind,
-      pending: tx.status !== "confirmed",
+      pending: tx.status === "pending",
     }
   })
 }

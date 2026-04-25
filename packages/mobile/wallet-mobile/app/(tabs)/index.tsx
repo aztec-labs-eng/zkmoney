@@ -116,6 +116,7 @@ function HomeWithAccount() {
   const { transactions, refresh: refreshTransactions } = useTransactions(obsidionAccount)
   const { setSheetVisible, setTabBarHidden, setWithdrawFlowStartForLinkedWalletHandler } =
     useBottomSheet()
+  const router = useRouter()
 
   const [contactsJson, setContactsJson] = useState("[]")
   const [addContactState, setAddContactState] = useState("idle")
@@ -497,8 +498,8 @@ function HomeWithAccount() {
   )
 
   const handleSeeAllTap = useCallback(() => {
-    handleStubbedTap("see-all transactions")
-  }, [handleStubbedTap])
+    router.navigate("/activity")
+  }, [router])
 
   const handleTopOverlayClose = useCallback(() => {
     dispatchTopOverlay({ type: "HIDE" })
