@@ -17,8 +17,6 @@ struct NativeStoryContentView: View {
             onExit: onExit,
             onComplete: onComplete
         )
-        .opacity(viewModel.isActive ? 1 : 0)
-        .allowsHitTesting(viewModel.isActive)
     }
 }
 
@@ -39,6 +37,7 @@ public final class NativeStoryExpoView: ExpoView {
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
+            hc.view.isUserInteractionEnabled = true
             addSubview(hc.view)
             hc.view.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([

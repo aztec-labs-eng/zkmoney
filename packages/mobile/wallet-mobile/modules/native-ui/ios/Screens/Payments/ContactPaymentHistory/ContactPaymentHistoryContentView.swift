@@ -43,7 +43,6 @@ struct ContactPaymentHistoryContentView: View {
             .ignoresSafeArea()
         )
         .opacity(viewModel.visible ? 1 : 0)
-        .allowsHitTesting(viewModel.visible)
     }
 
     // MARK: - Header

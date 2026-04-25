@@ -203,7 +203,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
 
   return (
     <NativeSendFundsLinkView
-      style={StyleSheet.absoluteFill}
+      style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
       pointerEvents={visible ? "auto" : "none"}
       visible={visible}
       step={linkStep}

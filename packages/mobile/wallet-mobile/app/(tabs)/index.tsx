@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
-import { View, StyleSheet, Alert } from "react-native"
+import { View, StyleSheet, Alert, Share, TouchableOpacity, Text } from "react-native"
 import { useRouter } from "expo-router"
 import {
   useAccountContext,
@@ -48,16 +48,8 @@ import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/component
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { resetApp } from "../../src/utils/resetApp"
-import {
-  transformDeposits,
-  transformTransactions,
-  transformWithdrawals,
-} from "./activity"
-import {
-  asyncStorageAdapter,
-  DepositStore,
-  type DepositRecord,
-} from "../../src/backend"
+import { transformDeposits, transformTransactions, transformWithdrawals } from "./activity"
+import { asyncStorageAdapter, DepositStore, type DepositRecord } from "../../src/backend"
 import { WithdrawalStore, type WithdrawalRecord } from "../../src/backend/bridge"
 
 type SendStep = "amount" | "confirm" | "sending" | "success" | "failed"
@@ -451,10 +443,7 @@ function HomeWithAccount() {
     [mergedTransactions],
   )
 
-  const userHandle = useMemo(
-    () => (userTag ? `@${userTag}.zk.money` : "@"),
-    [userTag],
-  )
+  const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])
   const balanceAmount = useMemo(() => {
     const parsed = parseFloat(totalBalanceUsd)
@@ -759,10 +748,18 @@ function HomeWithAccount() {
     return `zkmoney/pay/me/${bareHandle}`
   }, [userTag])
 
+  const handleQrShare = useCallback(async () => {
+    try {
+      await Share.share({ message: qrPayload })
+    } catch (error) {
+      console.warn("[Home] qr-share failed", error)
+    }
+  }, [qrPayload])
+
   return (
     <View style={styles.container}>
       <NativeHomeView
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, { zIndex: 0 }]}
         userName={userName}
         userHandle={userHandle}
         balanceAmount={balanceAmount}
@@ -787,7 +784,7 @@ function HomeWithAccount() {
       />
 
       <NativeNewPaymentView
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
         pointerEvents={newPaymentVisible ? "auto" : "none"}
         visible={newPaymentVisible}
         contacts={contactsJson}
@@ -814,7 +811,7 @@ function HomeWithAccount() {
       />
 
       <NativeContactPaymentHistoryView
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
         pointerEvents={contactHistoryVisible ? "auto" : "none"}
         visible={contactHistoryVisible}
         contactName={selectedContact?.name ?? ""}
@@ -827,7 +824,7 @@ function HomeWithAccount() {
       />
 
       <NativeSendFundsContactView
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
         pointerEvents={sendContactVisible ? "auto" : "none"}
         visible={sendContactVisible}
         contactName={selectedContact?.name ?? ""}
@@ -858,7 +855,7 @@ function HomeWithAccount() {
       />
 
       <NativeConnectWalletView
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
         pointerEvents={
           depositFlow.depositFlowVisible && depositFlow.depositStep === "connect" ? "auto" : "none"
         }
@@ -867,7 +864,7 @@ function HomeWithAccount() {
       />
 
       <NativeWalletDetailView
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
         pointerEvents={
           depositFlow.depositFlowVisible && depositFlow.depositStep === "detail" ? "auto" : "none"
         }
@@ -876,7 +873,7 @@ function HomeWithAccount() {
       />
 
       <NativeWalletHistoryView
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
         pointerEvents={
           depositFlow.depositFlowVisible && depositFlow.depositStep === "history" ? "auto" : "none"
         }
@@ -895,7 +892,7 @@ function HomeWithAccount() {
       />
 
       <NativeManualTransferView
-        style={StyleSheet.absoluteFill}
+        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
         pointerEvents={
           depositFlow.depositFlowVisible && depositFlow.depositStep === "manual" ? "auto" : "none"
         }
@@ -905,47 +902,70 @@ function HomeWithAccount() {
 
       <WithdrawFlowNative ref={withdrawRef} balance={l2UsdcBalance} />
 
-      {/* V2 top-overlays — exactly-one-visible invariant enforced by topOverlay reducer. */}
+      {!newPaymentVisible &&
+        !contactHistoryVisible &&
+        !sendContactVisible &&
+        !sendLinkVisible &&
+        !claimPaylinkVisible &&
+        !depositFlow.depositFlowVisible &&
+        topOverlay.active === null && (
+          <TouchableOpacity
+            style={styles.resetButton}
+            onPress={handleResetApp}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Text style={styles.resetText}>Reset</Text>
+          </TouchableOpacity>
+        )}
 
-      <NativeNotificationsView
-        style={StyleSheet.absoluteFill}
-        pointerEvents={topOverlay.active === "notifications" ? "auto" : "none"}
-        visible={topOverlay.active === "notifications"}
-        notifications="[]"
-        onBack={handleTopOverlayClose}
-        onSettings={() => handleStubbedTap("notification-settings")}
-        onClearAll={() => handleStubbedTap("clear-all notifications")}
-        onNotificationTap={(e) => handleStubbedTap(`notification-tap ${e.nativeEvent.id}`)}
-      />
+      {/* V2 top-overlays */}
+      {topOverlay.active === "notifications" && (
+        <NativeNotificationsView
+          style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
+          visible
+          notifications="[]"
+          onBack={handleTopOverlayClose}
+          onSettings={() => handleStubbedTap("notification-settings")}
+          onClearAll={() => handleStubbedTap("clear-all notifications")}
+          onNotificationTap={(e) => handleStubbedTap(`notification-tap ${e.nativeEvent.id}`)}
+        />
+      )}
 
-      <NativeQRView
-        style={StyleSheet.absoluteFill}
-        pointerEvents={topOverlay.active === "qr" ? "auto" : "none"}
-        visible={topOverlay.active === "qr"}
-        userName={userName}
-        userHandle={userHandle}
-        payload={qrPayload}
-        displayLabel={qrPayload}
-        onBack={handleTopOverlayClose}
-        onHelp={() => handleStubbedTap("qr-help")}
-        onShare={() => handleStubbedTap("qr-share")}
-        onScan={() => handleStubbedTap("qr-scan")}
-      />
+      {topOverlay.active === "qr" && (
+        <NativeQRView
+          style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
+          visible
+          userName={userName}
+          userHandle={userHandle}
+          payload={qrPayload}
+          displayLabel={qrPayload}
+          onBack={handleTopOverlayClose}
+          onHelp={() => handleStubbedTap("qr-help")}
+          onShare={handleQrShare}
+          onScan={() => console.log("[Home] qr-scan button tapped")}
+          onScanResult={(e) => {
+            console.log("[Home] qr-scan result:", e.nativeEvent.payload)
+            handleTopOverlayClose()
+          }}
+        />
+      )}
 
-      <NativeStoryView
-        style={StyleSheet.absoluteFill}
-        pointerEvents={topOverlay.active === "story" ? "auto" : "none"}
-        isActive={topOverlay.active === "story"}
-        onExit={handleTopOverlayClose}
-        onComplete={handleStoryComplete}
-      />
+      {topOverlay.active === "story" && (
+        <NativeStoryView
+          style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
+          isActive
+          onExit={handleTopOverlayClose}
+          onComplete={handleStoryComplete}
+        />
+      )}
 
-      <NativeTxDetailView
-        style={StyleSheet.absoluteFill}
-        pointerEvents={topOverlay.active === "txDetail" ? "auto" : "none"}
-        detail={selectedTxJson}
-        onClose={handleTopOverlayClose}
-      />
+      {topOverlay.active === "txDetail" && topOverlay.selectedTx && (
+        <NativeTxDetailView
+          style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
+          detail={selectedTxJson}
+          onClose={handleTopOverlayClose}
+        />
+      )}
     </View>
   )
 }
@@ -996,5 +1016,17 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: "#070908",
+  },
+  resetButton: {
+    position: "absolute",
+    top: 60,
+    alignSelf: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    zIndex: 100,
+  },
+  resetText: {
+    color: "rgba(255,255,255,0.4)",
+    fontSize: 12,
   },
 })

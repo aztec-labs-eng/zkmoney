@@ -4,6 +4,8 @@
   <dict>
     <key>CADisableMinimumFrameDurationOnPhone</key>
     <true/>
+    <key>CFBundleAllowMixedLocalizations</key>
+    <true/>
     <key>CFBundleDevelopmentRegion</key>
     <string>$(DEVELOPMENT_LANGUAGE)</string>
     <key>CFBundleDisplayName</key>
@@ -37,12 +39,6 @@
           <string>exp+wallet-mobile</string>
         </array>
       </dict>
-      <dict>
-        <key>CFBundleURLSchemes</key>
-        <array>
-          <string>com.googleusercontent.apps.989379677244-4vac2mlgg40l0pjgihoktb2mlq1uu429</string>
-        </array>
-      </dict>
     </array>
     <key>CFBundleVersion</key>
     <string>1</string>
@@ -60,6 +56,8 @@
       <key>NSAllowsLocalNetworking</key>
       <true/>
     </dict>
+    <key>NSCameraUsageDescription</key>
+    <string>zkMoney uses your camera to scan QR codes for payments and contacts.</string>
     <key>NSFaceIDUsageDescription</key>
     <string>Authenticate to securely access your wallet keys</string>
     <key>RCTNewArchEnabled</key>

@@ -9,6 +9,7 @@ struct QRCodeView: View {
     var onHelp: () -> Void = {}
     var onShare: () -> Void = {}
     var onScan: () -> Void = {}
+    var onScanResult: (String) -> Void = { _ in }
 
     @State private var showingScanner: Bool = false
 
@@ -45,8 +46,8 @@ struct QRCodeView: View {
                 QRCodeCard(payload: payload, displayLabel: displayLabel)
 
                 HomeQuickActionsRow(actions: [
-                    HomeQuickAction(title: "Share", systemIcon: "person.crop.circle.badge.plus", action: onShare),
-                    HomeQuickAction(title: "Scan", systemIcon: "qrcode.viewfinder", action: {
+                    HomeQuickAction(title: "Share", assetName: "qr-action-share", action: onShare),
+                    HomeQuickAction(title: "Scan", assetName: "qr-action-scan", action: {
                         showingScanner = true
                         onScan()
                     }),
@@ -60,7 +61,13 @@ struct QRCodeView: View {
         }
         .colorScheme(.dark)
         .fullScreenCover(isPresented: $showingScanner) {
-            QRScannerView(onClose: { showingScanner = false })
+            QRScannerView(
+                onClose: { showingScanner = false },
+                onScanResult: { payload in
+                    onScanResult(payload)
+                    showingScanner = false
+                }
+            )
         }
     }
 

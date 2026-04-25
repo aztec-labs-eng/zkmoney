@@ -14,51 +14,51 @@ struct QRCodeCard: View {
     )
 
     var body: some View {
-        VStack(spacing: 24) {
-            Group {
-                if let image = Self.makeQRImage(from: payload) {
-                    LinearGradient(
-                        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                    .mask(
-                        Image(uiImage: image)
-                            .interpolation(.none)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .luminanceToAlpha()
-                    )
-                } else {
-                    Rectangle().fill(Color(hex: "#F0F0F0"))
-                }
-            }
-            .frame(width: 227, height: 227)
+        VStack(spacing: 4) {
+            RoundedRectangle(cornerRadius: 12)
+                .fill(.white)
+                .aspectRatio(1, contentMode: .fit)
+                .overlay(
+                    Group {
+                        if let image = Self.makeQRImage(from: payload) {
+                            LinearGradient(
+                                colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                            .mask(
+                                Image(uiImage: image)
+                                    .interpolation(.none)
+                                    .resizable()
+                                    .aspectRatio(contentMode: .fit)
+                                    .luminanceToAlpha()
+                            )
+                        }
+                    }
+                    .padding(38)
+                )
 
             HStack(spacing: 4) {
                 Image(systemName: "link")
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(.white)
                 Text(displayLabel ?? payload)
-                    .font(.system(size: 10, weight: .medium))
-                    .tracking(-0.11)
+                    .font(.system(size: 12, weight: .medium))
+                    .tracking(-0.13)
                     .foregroundColor(Color(hex: "#FDFDFD"))
                     .lineLimit(1)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 2)
-            .background(Capsule().fill(brandGradient))
-            .shadow(color: .black.opacity(0.1), radius: 5.5, x: 0, y: 0)
+            .padding(.horizontal, 18)
+            .padding(.top, 4)
+            .padding(.bottom, 6)
         }
-        .padding(31)
-        .frame(width: 289)
+        .padding(1)
+        .frame(maxWidth: 354)
         .background(
-            RoundedRectangle(cornerRadius: 10)
-                .fill(.white)
+            RoundedRectangle(cornerRadius: 12)
+                .fill(brandGradient)
         )
         .shadow(color: .black.opacity(0.05), radius: 22, x: 0, y: 0)
-        .accessibilityLabel("QR payment code for \(displayLabel ?? payload)")
-        .accessibilityIdentifier("qr-code-card")
     }
 
     private static func makeQRImage(from string: String) -> UIImage? {

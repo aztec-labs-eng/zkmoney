@@ -63,6 +63,7 @@ public final class NativeTxDetailExpoView: ExpoView {
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
+            hc.view.isUserInteractionEnabled = true
             addSubview(hc.view)
             hc.view.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([

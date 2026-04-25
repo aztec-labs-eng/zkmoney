@@ -415,6 +415,7 @@ export interface NativeQRViewProps extends ViewProps {
   onHelp?: () => void
   onShare?: () => void
   onScan?: () => void
+  onScanResult?: (event: { nativeEvent: { payload: string } }) => void
 }
 
 // ─── NativeStoryView ────────────────────────────────────────────────────────

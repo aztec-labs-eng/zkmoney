@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 // StorySlide + StorySlide.onboardingReel already live in
 // Screens/OnboardingV2/StoryOnboard.swift — reused here to avoid
@@ -13,11 +14,11 @@ struct StoryReelView: View {
     @State private var index: Int = 0
     @State private var progress: Double = 0
     @State private var isPaused: Bool = false
+    @State private var timerCancellable: AnyCancellable?
     @Environment(\.scenePhase) private var scenePhase
 
     private let slideDuration: Double = 5.0
     private let tickInterval: Double = 1.0 / 60.0
-    private let timer = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common).autoconnect()
 
     private let titleGradient = LinearGradient(
         colors: [.white, Color(hex: "#DEDEDE")],
@@ -66,16 +67,34 @@ struct StoryReelView: View {
             .padding(.top, 13)
         }
         .colorScheme(.dark)
-        .onReceive(timer) { _ in tick() }
+        .onAppear {
+            if isActive { startTimer() }
+        }
+        .onDisappear { stopTimer() }
         .onChange(of: isActive) { newValue in
             if newValue {
                 index = 0
                 progress = 0
+                startTimer()
+            } else {
+                stopTimer()
             }
         }
         .onChange(of: scenePhase) { _ in
             // Timer pause is implicit in tick() guard; no reset on background.
         }
+    }
+
+    private func startTimer() {
+        guard timerCancellable == nil else { return }
+        timerCancellable = Timer.publish(every: tickInterval, on: .main, in: .common)
+            .autoconnect()
+            .sink { _ in tick() }
+    }
+
+    private func stopTimer() {
+        timerCancellable?.cancel()
+        timerCancellable = nil
     }
 
     private var progressBars: some View {

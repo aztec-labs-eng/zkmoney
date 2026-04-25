@@ -38,7 +38,7 @@ struct StoryOnboardingView: View {
 
     private let slideDuration: Double = 5.0
     private let tickInterval: Double = 1.0 / 60.0
-    private let timer = Timer.publish(every: 1.0 / 60.0, on: .main, in: .common).autoconnect()
+    private let timer = Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()
 
     private let titleGradient = LinearGradient(
         colors: [.white, Color(hex: "#DEDEDE")],

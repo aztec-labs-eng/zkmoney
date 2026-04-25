@@ -30,8 +30,6 @@ struct NativeNotificationsContentView: View {
             onClearAll: onClearAll,
             onNotificationTap: onNotificationTap
         )
-        .opacity(viewModel.visible ? 1 : 0)
-        .allowsHitTesting(viewModel.visible)
     }
 }
 
@@ -56,6 +54,7 @@ public final class NativeNotificationsExpoView: ExpoView {
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
+            hc.view.isUserInteractionEnabled = true
             addSubview(hc.view)
             hc.view.translatesAutoresizingMaskIntoConstraints = false
             NSLayoutConstraint.activate([

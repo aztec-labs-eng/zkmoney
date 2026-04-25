@@ -104,5 +104,6 @@ struct HomeGetStartedView: View {
             )
         }
         .colorScheme(.dark)
+        .disableScrollViewTouchDelay()
     }
 }

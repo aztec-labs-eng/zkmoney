@@ -59,6 +59,7 @@ struct NotificationsView: View {
             topBar
         }
         .colorScheme(.dark)
+        .disableScrollViewTouchDelay()
     }
 
     private var unreadHeader: some View {

@@ -9,7 +9,8 @@ public class NativeQRModule: Module {
                 "onBack",
                 "onHelp",
                 "onShare",
-                "onScan"
+                "onScan",
+                "onScanResult"
             )
 
             Prop("visible") { (view, value: Bool?) in
