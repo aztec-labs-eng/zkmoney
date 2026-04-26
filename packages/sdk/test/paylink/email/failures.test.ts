@@ -28,11 +28,11 @@ import {
 } from "../../utils"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
-  loadZkJwtFixture,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
 } from "../../utils/zkJwtFixtureHelpers"
+import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
@@ -79,8 +79,6 @@ describe("PaylinkEmail: failure cases", () => {
   const wrongEmail = "wrong@evil.com"
 
   beforeAll(async () => {
-    fixture = loadZkJwtFixture()
-
     const {
       wallet: _wallet,
       accounts: _accounts,
@@ -95,6 +93,9 @@ describe("PaylinkEmail: failure cases", () => {
     recipientAccount = _accounts[SENDER_ACCOUNT_INDEX]
     contractService = _contractService
     node = _wallet.node
+
+    // Bind the fixture to this recipient; regenerates if the on-disk one is stale.
+    fixture = await ensureZkJwtFixtureForCaller(recipientAccount.getAddress().toString())
 
     tokenService = await TokenService.create(wallet, senderAccount, "USDC")
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)

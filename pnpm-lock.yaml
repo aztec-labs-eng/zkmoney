@@ -1135,6 +1135,9 @@ importers:
         specifier: ^3.23.8
         version: 3.25.76
     devDependencies:
+      '@aztec/bb.js':
+        specifier: v4.3.0-nightly.20260421
+        version: 4.3.0-nightly.20260421
       '@obsidion/bridge-relayer':
         specifier: workspace:*
         version: link:../backend/bridge-relayer
