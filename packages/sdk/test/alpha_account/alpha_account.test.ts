@@ -20,13 +20,27 @@ import { TxStatus } from "@aztec/stdlib/tx"
 import { computeAuthWitMessageHash } from "@aztec/aztec.js/authorization"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 
+import { loadContractArtifact } from "@aztec/stdlib/abi"
+import { NoirCompiledContract } from "@aztec/stdlib/noir"
+
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
 import { TokenContract, DepositContract } from "@obsidion/contracts"
 import { TIMEOUT, deployTestToken, profile, shouldProfile } from "../utils/index.js"
 import { setupTest } from "../utils/helper.js"
-import { deployDepositContract } from "../account/utils.js"
 import { EcdsaK256AlphaAuthProvider } from "../../src/obsidion/alpha/auth/EcdsaK256AlphaAuthProvider.js"
 import { ObsidionAccount } from "../../src/obsidion/alpha/account/ObsidionAccount.js"
+
+async function deployDepositContract(
+  wallet: ObsidionWalletTest,
+  from: AztecAddress,
+): Promise<DepositContract> {
+  const pre_artifact = await import(
+    "../../../contracts/src/artifacts/target/deposit/deposit_contract-Deposit.json"
+  )
+  const artifact = loadContractArtifact(pre_artifact as unknown as NoirCompiledContract)
+  const result = await DepositContract.deploy(wallet, artifact).send({ from })
+  return ((result as any).contract ?? result) as DepositContract
+}
 
 let obsidionWallet: ObsidionWalletTest
 let deployer: BaseAccount
@@ -240,11 +254,7 @@ describe("Alpha Account: entrypoint_setup_with_intent", () => {
       authProvider = result.authProvider
 
       tokenContract = await deployAndFundToken(alphaAccount.getAddress())
-      depositContract = await deployDepositContract(
-        // @ts-ignore
-        obsidionWallet,
-        deployer.getAddress(),
-      )
+      depositContract = await deployDepositContract(obsidionWallet, deployer.getAddress())
     },
     TIMEOUT,
   )
@@ -319,11 +329,7 @@ describe("Alpha Account: entrypoint_with_intent", () => {
         )
         .send({ from: alphaAccount.getAddress() })
 
-      depositContract = await deployDepositContract(
-        // @ts-ignore
-        obsidionWallet,
-        deployer.getAddress(),
-      )
+      depositContract = await deployDepositContract(obsidionWallet, deployer.getAddress())
     },
     TIMEOUT,
   )
