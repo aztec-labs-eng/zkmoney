@@ -81,7 +81,7 @@ struct TopNavBarStackedTitle: View {
                 .foregroundColor(.white)
             Text(handle)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
         }
     }
 }

@@ -11,7 +11,7 @@ struct AmountChip: View {
         Button(action: action) {
             Text("$\(value)")
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
                 .background(
@@ -38,7 +38,7 @@ struct AmountChipRow: View {
 
 #Preview {
     ZStack {
-        Color(hex: "#181818").ignoresSafeArea()
+        AppTheme.background.ignoresSafeArea()
         AmountChipRow(values: [10, 25, 50, 250], onSelect: { _ in })
             .padding(24)
     }

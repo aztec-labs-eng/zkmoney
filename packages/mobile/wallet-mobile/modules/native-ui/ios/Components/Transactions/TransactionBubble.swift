@@ -372,7 +372,7 @@ struct TransactionBubble: View {
         VStack(alignment: direction == .deposit ? .leading : .trailing, spacing: 4) {
             Text(amount)
                 .font(.system(size: 24, weight: .medium))
-                .foregroundColor(Color(hex: "#FDFDFD"))
+                .foregroundColor(AppTheme.primaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
 

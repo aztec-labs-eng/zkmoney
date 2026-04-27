@@ -39,7 +39,7 @@ struct ListRow<Leading: View, Trailing: View>: View {
 
                 Text(subtitle)
                     .font(.system(size: 12))
-                    .foregroundColor(disabled ? Color(hex: "#565656") : Color(hex: "#BFC2D7"))
+                    .foregroundColor(disabled ? Color(hex: "#565656") : AppTheme.secondaryText)
             }
 
             Spacer(minLength: 8)

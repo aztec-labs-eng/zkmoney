@@ -62,10 +62,10 @@ struct TwoPartyAmountCard<Amount: View>: View {
                     Text(person.name)
                         .font(.system(size: 16, weight: .semibold))
                         .tracking(0.3)
-                        .foregroundColor(Color(hex: "#FDFDFD"))
+                        .foregroundColor(AppTheme.primaryText)
                     Text(person.handle)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(Color(hex: "#BFC2D7"))
+                        .foregroundColor(AppTheme.secondaryText)
                 }
                 Spacer(minLength: 0)
                 amount()
@@ -94,7 +94,7 @@ struct TwoPartyAmountCard<Amount: View>: View {
                         .tracking(-0.132)
                 }
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
             }
         }
     }

@@ -14,16 +14,16 @@ struct DestructiveActionButton: View {
             HStack {
                 Text(title)
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(Color(hex: "#FE708B"))
+                    .foregroundColor(AppTheme.accentPink)
                 Spacer()
                 Image(systemName: icon)
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(Color(hex: "#FE708B"))
+                    .foregroundColor(AppTheme.accentPink)
             }
             .padding(16)
             .background(
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(hex: "#E6657E").opacity(0.1))
+                    .fill(AppTheme.pinkSurface)
             )
         }
         .buttonStyle(ScaleButtonStyle())

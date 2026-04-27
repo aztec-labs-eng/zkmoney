@@ -28,7 +28,7 @@ struct SettingsRow<Trailing: View>: View {
                 }
                 Text(label)
                     .font(.sen(labelSize, weight: .medium))
-                    .foregroundColor(disabled ? .white.opacity(0.4) : Color(hex: "#FDFDFD"))
+                    .foregroundColor(disabled ? .white.opacity(0.4) : AppTheme.primaryText)
                 Spacer()
                 trailing()
             }
@@ -48,7 +48,7 @@ struct PencilIcon: View {
     var body: some View {
         Image(systemName: "pencil")
             .font(.system(size: 13, weight: .semibold))
-            .foregroundColor(Color(hex: "#BFC2D7"))
+            .foregroundColor(AppTheme.secondaryText)
     }
 }
 
@@ -66,7 +66,7 @@ struct ExternalLinkIcon: View {
 struct WarningDot: View {
     var body: some View {
         Circle()
-            .fill(Color(hex: "#E6657E"))
+            .fill(AppTheme.accentPink)
             .frame(width: 18, height: 18)
             .overlay(
                 Image(systemName: "exclamationmark")

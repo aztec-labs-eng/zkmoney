@@ -3,11 +3,7 @@ import SwiftUI
 struct ActivityListRow: View {
     let transaction: HomeTransaction
 
-    private static let brandGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private static let brandGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
         VStack(spacing: 12) {
@@ -36,7 +32,7 @@ struct ActivityListRow: View {
                 HStack(spacing: 8) {
                     Text(transaction.counterparty)
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(Color(hex: "#FDFDFD"))
+                        .foregroundColor(AppTheme.primaryText)
 
                     if let badge = transaction.counterpartyBadge {
                         Text(badge)
@@ -46,7 +42,7 @@ struct ActivityListRow: View {
                 }
                 Text(TimestampDisplay.rowLabel(for: transaction.timestamp))
                     .font(.system(size: 12))
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .foregroundColor(AppTheme.secondaryText)
             }
 
             Spacer(minLength: 12)
@@ -85,9 +81,9 @@ struct ActivityListRow: View {
 
     private var amountColor: Color {
         switch transaction.kind {
-        case .received, .deposit: return Color(hex: "#56E79D")
+        case .received, .deposit: return AppTheme.accentGreen
         case .sent, .withdraw, .incomingRequest, .outgoingLink:
-            return Color(hex: "#FDFDFD")
+            return AppTheme.primaryText
         }
     }
 

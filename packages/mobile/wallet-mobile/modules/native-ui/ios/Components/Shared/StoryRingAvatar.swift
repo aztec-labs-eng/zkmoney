@@ -11,7 +11,7 @@ struct StoryRingAvatar: View {
 
     private var outerSize: CGFloat { size + (ringWidth + ringGap) * 2 }
     private var ringColor: Color {
-        hasUnviewedStory ? Color(hex: "#EED04E") : .white
+        hasUnviewedStory ? AppTheme.accentGold : .white
     }
 
     var body: some View {
@@ -41,7 +41,7 @@ struct StoryRingAvatar: View {
                 Circle()
                     .fill(notificationDotColor)
                     .frame(width: max(6, size * 0.18), height: max(6, size * 0.18))
-                    .overlay(Circle().stroke(Color(hex: "#070707"), lineWidth: 1.5))
+                    .overlay(Circle().stroke(AppTheme.surfaceDark, lineWidth: 1.5))
                     .offset(x: 2, y: -2)
             }
         }
