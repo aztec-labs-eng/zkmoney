@@ -21,9 +21,7 @@ struct ActivityTransactionDetailSheet: View {
     var body: some View {
         ZStack {
             VStack(spacing: 0) {
-                Capsule()
-                    .fill(Color.white.opacity(0.3))
-                    .frame(width: 36, height: 4)
+                SheetDragHandle(opacity: 0.3)
                     .padding(.vertical, 16)
                     .frame(maxWidth: .infinity)
                     .contentShape(Rectangle())

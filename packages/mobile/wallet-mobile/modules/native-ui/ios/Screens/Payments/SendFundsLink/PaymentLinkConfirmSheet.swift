@@ -42,9 +42,7 @@ struct PaymentLinkConfirmSheet: View {
     }
 
     private var dragIndicator: some View {
-        Capsule()
-            .fill(Color.white.opacity(0.3))
-            .frame(width: 36, height: 4)
+        SheetDragHandle(opacity: 0.3)
     }
 
     // MARK: - From card
