@@ -69,8 +69,10 @@ function transformTransactions(transactions: Transaction[]): NativeTransaction[]
     .map((tx) => {
       const isSend = tx.action === "send"
       const isFaucet = tx.action === "faucet"
-      const toAddress = isSend && "to" in tx && tx.to ? tx.to : undefined
-      const fromAddress = !isSend && "from" in tx && tx.from ? tx.from : undefined
+      const toAddress: string | undefined =
+        isSend && "to" in tx && typeof tx.to === "string" ? tx.to : undefined
+      const fromAddress: string | undefined =
+        !isSend && "from" in tx && typeof tx.from === "string" ? tx.from : undefined
 
       return {
         id: tx.txHash || tx.queueId || String(tx.timestamp),

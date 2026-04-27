@@ -110,6 +110,7 @@ Uint8Array.prototype.toString = function (encoding?: string, start?: number, end
 // Returns: number of bytes copied.
 if (typeof (Uint8Array.prototype as any).copy !== "function") {
   ;(Uint8Array.prototype as any).copy = function (
+    this: Uint8Array,
     target: Uint8Array,
     targetStart: number = 0,
     sourceStart: number = 0,

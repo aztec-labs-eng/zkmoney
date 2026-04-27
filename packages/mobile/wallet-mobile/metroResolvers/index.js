@@ -206,6 +206,56 @@ const createCustomResolver = (defaultResolver) => {
       return { type: "sourceFile", filePath: mockPath }
     }
 
+    // Strict-exports bypass: some upstream packages publish an `exports` map
+    // that omits subpaths their own compiled CJS still requires (e.g. noble/hashes
+    // self-importing "@noble/hashes/crypto", multiformats internals reaching
+    // into "multiformats/cjs/src/basics"). Metro's strict exports check rejects
+    // these requests and falls back to file resolution while emitting a noisy
+    // WARN. Resolve the file directly here so the exports lookup is skipped.
+    const strictExportsBypass = {
+      "@noble/hashes/crypto": { pkg: "@noble/hashes", file: "crypto.js" },
+      "@noble/hashes/crypto.js": { pkg: "@noble/hashes", file: "crypto.js" },
+      // multiformats: uint8arrays does `require("multiformats/basics")`. Metro
+      // resolves it via the exports map, then runs a post-resolution check
+      // that flags the resolved file path because `./cjs/src/basics.js` isn't
+      // itself a key in the exports map. Resolve to the file directly so the
+      // post-resolution check never runs.
+      "multiformats/basics": { pkg: "multiformats", file: "cjs/src/basics.js" },
+      "multiformats/cjs/src/basics": { pkg: "multiformats", file: "cjs/src/basics.js" },
+      "multiformats/cjs/src/basics.js": { pkg: "multiformats", file: "cjs/src/basics.js" },
+    }
+    const bypass = strictExportsBypass[moduleName]
+    if (bypass) {
+      const fs = require("fs")
+      const searchPaths = [
+        path.resolve(__dirname, "../node_modules"),
+        path.resolve(__dirname, "../../node_modules"),
+      ]
+      const pnpmDirs = [
+        path.resolve(__dirname, "../../node_modules/.pnpm"),
+        path.resolve(__dirname, "../../../../node_modules/.pnpm"),
+      ]
+      for (const pnpmDir of pnpmDirs) {
+        if (fs.existsSync(pnpmDir)) {
+          try {
+            const pattern = bypass.pkg.replace("/", "+") + "@"
+            for (const dir of fs.readdirSync(pnpmDir)) {
+              if (dir.startsWith(pattern)) {
+                searchPaths.push(path.join(pnpmDir, dir, "node_modules"))
+              }
+            }
+          } catch {}
+        }
+      }
+      for (const sp of searchPaths) {
+        const candidate = path.join(sp, bypass.pkg, bypass.file)
+        if (fs.existsSync(candidate)) {
+          if (DEBUG) console.log(`[resolver:strict-exports-bypass] ${moduleName} -> ${candidate}`)
+          return { type: "sourceFile", filePath: candidate }
+        }
+      }
+    }
+
     // Handle mobile workspace @aztec packages with subpaths (dynamic resolution)
     // These are our forked packages in packages/mobile/aztec/*
     // Example: @aztec/foundation/fields -> ../aztec/foundation/dest/fields/index.js
