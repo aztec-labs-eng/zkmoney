@@ -1,20 +1,23 @@
 # zkMoney Wallet
 
-Aztec-based privacy wallet — mobile (primary), web (archived), backend services, and smart contracts.
+Aztec-based privacy wallet — mobile (primary), backend services, and smart contracts.
 
-Aztec SDK: **v4.1.0-rc.4** | Testnet: `rpc.testnet.aztec-labs.com`
+Aztec SDK: **v4.3.0-nightly.20260421** | Testnet: `rpc.testnet.aztec-labs.com`
 
 ## Packages
 
 ```
 packages/
-  aztec-contracts/   — Noir contracts + TS SDK (@obsidion/sdk)
+  core/              — Leaf shared types + constants (@obsidion/core; ./types and ./constants subpaths)
+  contracts/         — Noir contracts + TS service layer (@obsidion/contracts)
+  sdk/               — Wallet SDK on top of contracts (@obsidion/sdk)
   front-core/        — Shared React hooks & services (@obsidion/front-core)
-  backend/           — Express API services (fees, bridge-relayer, ens-gateway, email-registry)
+  backend/           — Express API services
+                       (address-registry, fees, bridge-relayer, ens-gateway, email-registry,
+                        paylinkStorage, sender-discovery)
   l1-bridge/         — Solidity L1 bridge (Forge)
-  mobile/            — React Native + Expo mobile app (nested pnpm workspace)
-  wallet-web/        — React web app (archived)
   pxe/               — Private Execution Environment server (fork)
+  mobile/            — React Native + Expo mobile app (nested pnpm workspace)
 ```
 
 ## Quick Start
@@ -56,7 +59,7 @@ pnpm build-contracts -c alpha_account  # Compile specific contract
 ### Test Contracts
 
 ```shell
-cd packages/aztec-contracts
+cd packages/sdk
 pnpm test                                          # All tests
 pnpm test test/alpha_account/alpha_account.test.ts  # Specific test
 pnpm test test/alpha_account/recovery.test.ts       # Recovery entrypoint
@@ -79,7 +82,8 @@ pnpm setup                 # Full setup: deps + CRS + native modules + TS + pods
 
 ```shell
 cd packages/mobile/wallet-mobile
-pnpm build:all             # Build all TS packages (foundation → simulator → pxe → sdk → core)
+pnpm build:all             # Build chain: bb-rn.js → foundation → pxe → @obsidion/sdk → @obsidion/front-core → react-native-keys
+                           # (build:core here targets @obsidion/front-core, not the leaf @obsidion/core package)
 pnpm start --reset-cache   # Start Metro dev server
 npx expo run:ios --device  # Build + install via Expo CLI
 ```
@@ -126,17 +130,26 @@ Recovery proves master secret key knowledge via `ovsk`/`tsk` derivation — no s
 ## Backend Services
 
 ```shell
-cd packages/backend/ens-gateway && pnpm start      # Tag resolution + L1 stealth (localhost:5030)
-cd packages/backend/fees && pnpm start              # Fee payment service
-cd packages/backend/bridge-relayer && bun start     # L1 deposit sweeper
-cd packages/backend/email-registry && pnpm start    # Email verification
+cd packages/backend/address-registry && pnpm start   # Address registry (localhost:8082)
+cd packages/backend/paylinkStorage && pnpm start     # Paylink storage (localhost:5020)
+cd packages/backend/email-registry && pnpm start     # Email registry (localhost:5010)
+cd packages/backend/fees && pnpm start               # Fee payment service (localhost:5040)
+cd packages/backend/ens-gateway && pnpm start        # ENS CCIP-Read gateway + L2 tag resolver (localhost:5030)
+cd packages/backend/bridge-relayer && pnpm start     # L1 deposit sweeper (localhost:3457)
+cd packages/backend/sender-discovery && pnpm start   # Sender discovery (localhost:5050)
 ```
+
+For local testnet wiring of all services together, see
+`packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh`.
 
 ## Testnet Deployment
 
 ```shell
-cd packages/aztec-contracts
-pnpm deploy:testnet --sponsoredFpcAddress <addr>
+cd packages/backend
+pnpm run:deploy:testnet --sponsoredFpcAddress <addr>
 ```
 
-Deployed contracts: adminAccount, sponsorFPC, obsidionTokenBridge, USDC, obsidionAccount.
+Deployed contracts: adminAccount, sponsorFPC, obsidionFPC, obsidionTokenBridge, USDC, emailRegistry,
+identityRegistry, paylink* contracts, obsidionAccountAlpha. Addresses are committed to
+`packages/backend/address-registry/deployed-contracts.json` and served by the local
+address-registry on port 8082 (point services at `ADDRESS_REGISTRY_URL=http://localhost:8082`).

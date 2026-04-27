@@ -1,23 +1,22 @@
 # Obsidion Wallet
 
-Aztec-based privacy wallet monorepo — web, mobile, backend, and smart contracts. Aztec SDK version:
-v4.1.0-rc.4
+Aztec-based privacy wallet monorepo — mobile (primary), backend, and smart contracts. Aztec SDK
+version: `v4.3.0-nightly.20260421`.
 
 ## Tech Stack
 
-| Layer                | Tech                      | Version         |
-| -------------------- | ------------------------- | --------------- |
-| Package Manager      | pnpm                      | 9.14.4          |
-| Node.js              | required                  | >= 20.10.0      |
-| TypeScript           | strict, ES2022            | 5.7.3           |
-| Frontend (archived)  | React + Vite + Tailwind   | 19.1.0 / 6.0.11 |
-| Backend              | Express.js                | 4.21.2          |
-| Mobile               | React Native + Expo       | 0.81.5 / 54.0.33 |
-| L2 Contracts         | Noir (Aztec)              | —               |
-| L1 Contracts         | Solidity (Foundry/Forge)  | —               |
-| Testing              | Vitest (most), Jest (pxe) | —               |
-| iOS minimum          | iOS 15.1                  | Xcode 15+       |
-| Rust (mobile native) | required for JSI modules  | 1.89.0          |
+| Layer                | Tech                      | Version           |
+| -------------------- | ------------------------- | ----------------- |
+| Package Manager      | pnpm                      | 9.14.4            |
+| Node.js              | required                  | >= 20.10.0        |
+| TypeScript           | strict, ES2022            | 5.7.3             |
+| Backend              | Express.js                | 4.21.2            |
+| Mobile               | React Native + Expo       | 0.81.5 / 54.0.33  |
+| L2 Contracts         | Noir (Aztec)              | —                 |
+| L1 Contracts         | Solidity (Foundry/Forge)  | —                 |
+| Testing              | Vitest                    | —                 |
+| iOS minimum          | iOS 15.1                  | Xcode 15+         |
+| Rust (mobile native) | required for JSI modules  | 1.89.0            |
 
 ## Commands
 
@@ -25,11 +24,11 @@ v4.1.0-rc.4
 
 ```shell
 pnpm i                     # Install all dependencies
-pnpm build                 # Build wallet-web + backend
-pnpm build:wallet-web      # Build frontend only
-pnpm build:backend         # Build backend only
+pnpm build                 # Build backend (alias for build:backend)
+pnpm build:backend         # Build backend (typechecks contracts → l1-bridge → sdk → backend)
 pnpm bump                  # Update Aztec SDK versions + rebuild contracts
-pnpm build-contracts       # Compile Noir contracts and Generate TS artifacts
+pnpm build-contracts       # Compile Noir contracts and generate TS artifacts
+pnpm codegen               # Re-run codegen alone
 ```
 
 ### Mobile (primary focus)
@@ -42,7 +41,10 @@ pnpm build:crs             # Download BN254 + Grumpkin CRS files (~71MB)
 pnpm build:pods            # Install CocoaPods
 
 cd wallet-mobile
-pnpm build:all             # Build all TS packages (foundation → simulator → pxe → sdk → core)
+pnpm build:all             # Build chain: bb-rn.js → foundation → pxe → @obsidion/sdk → @obsidion/front-core → react-native-keys.
+                           # Note: build:core targets @obsidion/front-core (front-end shared lib),
+                           # NOT @obsidion/core (the leaf types/constants pkg). @obsidion/core is
+                           # built transitively via @obsidion/contracts (which is invoked by sdk's build chain).
 pnpm start --reset-cache   # Start Metro dev server (Debug mode only)
 pnpm ios                   # Run on iOS device
 npx expo run:ios --device  # Alternative: build + install via Expo CLI
@@ -51,12 +53,15 @@ npx expo run:ios --device  # Alternative: build + install via Expo CLI
 ### Per-package
 
 ```shell
-cd packages/aztec-contracts && pnpm build      # Build (rm -rf dist && tsc -b) — use this instead of raw tsc
-cd packages/aztec-contracts && pnpm test       # Contract tests (Vitest)
+cd packages/core && pnpm build                 # Build leaf types+constants (fast; no upstream)
+cd packages/contracts && pnpm build            # Build contracts (chains: core → contracts)
+cd packages/contracts && pnpm test             # Contract tests (Vitest)
+cd packages/sdk && pnpm build                  # Build SDK (chains: core → contracts → l1-bridge → sdk)
+cd packages/sdk && pnpm test                   # SDK integration tests (Vitest, real PXE)
 cd packages/l1-bridge && pnpm test             # Forge tests (Solidity)
 cd packages/l1-bridge && pnpm test:ts          # Bridge TS tests (Vitest)
-cd packages/front-core && pnpm test            # Core lib tests (Vitest)
-cd packages/backend && pnpm test               # Backend tests (Vitest)
+cd packages/front-core && pnpm test            # Front-core tests (Vitest)
+cd packages/backend && pnpm typecheck          # Aggregate typecheck across all backend services
 ```
 
 > **NOTE**: Always use `pnpm build` (not raw `tsc` or `npx tsc`) to typecheck and build packages.
@@ -70,13 +75,17 @@ cd packages/backend && pnpm test               # Backend tests (Vitest)
 Always use `pnpm` (not `npm`) for all package operations in this project.
 
 ```shell
-cd packages/backend/paylinkStorage && pnpm start   # Paylink storage (localhost:5020)
-cd packages/backend/email-registry                  # Email registry service
-cd packages/backend/fees                            # Fee payment service
-cd packages/backend/bridge-relayer                  # L1 deposit sweeper (Bun runtime)
-cd packages/backend/auto-shielder                   # Auto-shielding service (Bun runtime)
+cd packages/backend/address-registry && pnpm start  # Address registry (localhost:8082)
+cd packages/backend/paylinkStorage && pnpm start    # Paylink storage (localhost:5020)
+cd packages/backend/email-registry && pnpm start    # Email registry (localhost:5010)
+cd packages/backend/fees && pnpm start              # Fee payment service (localhost:5040)
+cd packages/backend/ens-gateway && pnpm start       # ENS CCIP-Read gateway + L2 tag resolver (localhost:5030)
+cd packages/backend/bridge-relayer && pnpm start    # L1 deposit sweeper (localhost:3457)
 cd packages/backend/sender-discovery && pnpm start  # Sender discovery (localhost:5050)
 ```
+
+For local testnet wiring of all services together, see
+`packages/mobile/wallet-mobile/scripts/start-servers-testnet.sh`.
 
 ### Sandbox
 
@@ -114,7 +123,6 @@ packages/
   pxe/               — Private Execution Environment server
   l1-bridge/         — Solidity L1 bridge + TS utils (Forge)
   mobile/            — React Native app (NESTED monorepo, see below)
-  paylink-web/       — Paylink claim web app
   web-bench/         — Web benchmarking tool
 
 scripts/
@@ -162,7 +170,8 @@ packages/mobile/
     aztec-sqlite-store/           # Implements AztecAsyncKVStore via op-sqlite (replaces LMDB)
     react-native-keys/            # Secure master key storage via JSI
     front-core-mobile/            # Wrapper: re-exports @obsidion/front-core with mobile @aztec deps
-    aztec-contracts-mobile/       # Wrapper: re-exports @obsidion/sdk with mobile @aztec deps
+    sdk-mobile/                   # Wrapper: re-exports @obsidion/sdk with mobile @aztec deps
+    l1-bridge-mobile/             # Wrapper: re-exports @obsidion/l1-bridge with mobile @aztec deps
 
   wallet-mobile/                  # The React Native Expo app
     app/                          # Expo Router pages (tabs: home, activity)
@@ -235,7 +244,12 @@ signing, enabling Maestro automation without biometric prompts.
 ### pnpm.overrides (in mobile/package.json)
 
 Forces all `@aztec/*` imports to resolve to mobile forks at install time. Also overrides
-`@obsidion/front-core` and `@obsidion/sdk` to mobile wrapper packages.
+`@obsidion/front-core` → `front-core-mobile`, `@obsidion/sdk` → `sdk-mobile`, and
+`@obsidion/l1-bridge` → `l1-bridge-mobile`. `@obsidion/core` and `@obsidion/contracts` are NOT
+overridden — they have no mobile-specific runtime and resolve through hoisting from the root
+workspace. `@obsidion/core/types` and `@obsidion/core/constants` are additionally aliased to
+source files in `metro.config.js` and `metroResolvers/index.js` so Metro doesn't fall through
+to compiled `dist/` paths.
 
 ### Metro config key points
 
