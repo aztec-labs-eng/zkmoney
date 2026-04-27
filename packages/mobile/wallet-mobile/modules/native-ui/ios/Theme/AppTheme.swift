@@ -7,7 +7,7 @@ enum AppTheme {
     static let cardGradientStart = Color(hex: "#A000FF")
     static let cardGradientEnd = Color(hex: "#0099FF")
     static let cardGradientOpacity: Double = 0.1
-    static let secondaryText = Color(hex: "#C2BFBF")
+    static let secondaryText = Color(hex: "#BFC2D7")
     static let tabBarActiveBackground = Color.white.opacity(0.2)
     static let inactiveTabText = Color(hex: "#C7CDEA")
     static let progressTrackBackground = Color(hex: "#0F100F")
@@ -19,6 +19,29 @@ enum AppTheme {
     // Action button backgrounds from Figma
     static let addFundsButtonBackground = Color.white.opacity(0.2)
     static let sendFundsButtonBackground = Color.white.opacity(0.03)
+
+    // MARK: - Semantic colors (added 2026-04-27 — see docs/plans/2026-04-27-002-refactor-swift-theme-tokens-typography-plan.md)
+
+    /// Off-white used for primary text on dark surfaces.
+    static let primaryText = Color(hex: "#FDFDFD")
+
+    /// Warning / "awaiting" accent (e.g. awaiting-claim pill, you-owe pill).
+    static let accentGold = Color(hex: "#EED04E")
+
+    /// Success accent (e.g. successful-tx pill).
+    static let accentGreen = Color(hex: "#56E79D")
+
+    /// Destructive accent (e.g. delete / cancel buttons, error text).
+    static let accentPink = Color(hex: "#FE708B")
+
+    /// Translucent pink fill used as a destructive-button or error-banner background.
+    static let pinkSurface = Color(hex: "#E6657E").opacity(0.1)
+
+    /// Deep near-black used as a card / modal base. Aliases the radial-stop `#070908`.
+    static let surfaceDark = Color(hex: "#070707")
+
+    /// Hairline divider (1pt) on dark surfaces.
+    static let divider = Color.white.opacity(0.08)
 
     // White-to-gray gradient for icons (from Figma)
     static let iconGradient = LinearGradient(
@@ -74,8 +97,8 @@ enum AppTheme {
     // Radial gradient centered at bottom, purple glow fading to dark
 
     static let backgroundGradientStops: [Gradient.Stop] = [
-        .init(color: Color(hex: "#070908"), location: 0),
-        .init(color: Color(hex: "#070908"), location: 0.35),
+        .init(color: surfaceDark, location: 0),
+        .init(color: surfaceDark, location: 0.35),
         .init(color: Color(hex: "#0D0B17"), location: 0.55),
         .init(color: Color(hex: "#1A1046"), location: 0.75),
         .init(color: Color(hex: "#2E1865"), location: 0.9),
