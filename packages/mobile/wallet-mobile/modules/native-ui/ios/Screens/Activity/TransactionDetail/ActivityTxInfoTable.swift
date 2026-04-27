@@ -1,13 +1,24 @@
 import SwiftUI
 
 struct ActivityTxInfoTable: View {
-    let createdOn: String
-    let transactionId: String
+    let rows: [ActivityTxInfoRow]
+
+    init(rows: [ActivityTxInfoRow]) {
+        self.rows = rows
+    }
+
+    init(createdOn: String, transactionId: String) {
+        self.rows = [
+            ActivityTxInfoRow(label: "Created on", value: createdOn),
+            ActivityTxInfoRow(label: "Transaction ID", value: transactionId),
+        ]
+    }
 
     var body: some View {
         VStack(spacing: 20) {
-            row(label: "Created on", value: createdOn)
-            row(label: "Transaction ID", value: transactionId)
+            ForEach(rows) { row in
+                rowView(label: row.label, value: row.value)
+            }
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 12)
@@ -17,7 +28,7 @@ struct ActivityTxInfoTable: View {
         )
     }
 
-    private func row(label: String, value: String) -> some View {
+    private func rowView(label: String, value: String) -> some View {
         HStack {
             Text(label)
                 .font(.system(size: 12, weight: .medium))

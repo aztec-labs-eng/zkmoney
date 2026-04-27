@@ -1,0 +1,110 @@
+import SwiftUI
+
+// Shared building blocks used across payment-method picker screens
+// (PaymentLinkSheet, NewPayment overlays). Each row follows the same
+// `leading icon + title/subtitle + trailing` shape.
+
+struct ChevronRight: View {
+    var body: some View {
+        Image(systemName: "chevron.right")
+            .font(.system(size: 12, weight: .medium))
+            .foregroundColor(Color.white.opacity(0.5))
+    }
+}
+
+/// Generic title/subtitle row used across the payments + contacts screens.
+/// `disabled` dims the title/subtitle to match the "Coming soon" cards.
+struct ListRow<Leading: View, Trailing: View>: View {
+    let title: String
+    let subtitle: String
+    var disabled: Bool = false
+    @ViewBuilder let leading: () -> Leading
+    @ViewBuilder let trailing: () -> Trailing
+
+    var body: some View {
+        HStack(spacing: 12) {
+            leading()
+
+            VStack(alignment: .leading, spacing: 4) {
+                Group {
+                    if disabled {
+                        Text(title)
+                            .foregroundColor(Color(hex: "#565656"))
+                    } else {
+                        Text(title)
+                            .foregroundStyle(AppTheme.titleTextGradient)
+                    }
+                }
+                .font(.system(size: 16, weight: .medium))
+
+                Text(subtitle)
+                    .font(.system(size: 12))
+                    .foregroundColor(disabled ? Color(hex: "#565656") : Color(hex: "#BFC2D7"))
+            }
+
+            Spacer(minLength: 8)
+
+            trailing()
+        }
+    }
+}
+
+/// 44pt prominent icon used by active payment-method rows.
+struct MethodIcon<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        ZStack { content() }
+            .frame(width: 44, height: 44)
+            .background(
+                Circle()
+                    .fill(Color.white.opacity(0.2))
+                    .shadow(color: .black.opacity(0.1), radius: 8.6, x: 0, y: 0)
+            )
+    }
+}
+
+/// 44pt dim icon used by the "Coming soon" cards.
+struct DimMethodIcon: View {
+    let systemName: String
+    var size: CGFloat = 18
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: size, weight: .medium))
+            .foregroundColor(Color(hex: "#565656"))
+            .frame(width: 44, height: 44)
+            .background(
+                Circle()
+                    .fill(Color.white.opacity(0.03))
+                    .shadow(color: .black.opacity(0.1), radius: 8.6, x: 0, y: 0)
+            )
+    }
+}
+
+/// Purple→cyan gradient pill used as the trailing chip on "Coming soon" rows.
+struct ComingSoonPill: View {
+    var body: some View {
+        Text("Coming soon")
+            .font(.system(size: 12, weight: .medium))
+            .foregroundColor(.white)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(
+                Capsule().fill(AppTheme.purpleCyanGradient)
+            )
+    }
+}
+
+/// Wraps a row in the standard semi-transparent card chrome (white at 5%
+/// opacity, 12pt corner radius, 12pt padding, 4pt vertical inset).
+struct PaymentCard<Content: View>: View {
+    @ViewBuilder var content: () -> Content
+    var body: some View {
+        content()
+            .padding(.vertical, 4)
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(Color.white.opacity(0.05))
+            )
+    }
+}
