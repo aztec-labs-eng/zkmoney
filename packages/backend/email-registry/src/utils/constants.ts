@@ -1,8 +1,4 @@
-export enum Network {
-  TESTNET = "testnet",
-  SANDBOX = "sandbox",
-  MAINNET = "mainnet",
-}
+import { Network } from "@obsidion/core/constants"
 
 // Network toggle: Network.SANDBOX or Network.TESTNET (default: sandbox)
 export const NETWORK = process.env.NETWORK ?? Network.SANDBOX
