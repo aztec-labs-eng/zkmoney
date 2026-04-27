@@ -11,11 +11,11 @@ struct HomeBalanceSection: View {
             HStack(spacing: 8) {
                 Text(label)
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .foregroundColor(AppTheme.secondaryText)
 
                 Image(systemName: isHidden ? "eye.slash.fill" : "eye.fill")
                     .font(.system(size: 14))
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .foregroundColor(AppTheme.secondaryText)
             }
 
             Text(isHidden ? "****" : amount)
