@@ -1,0 +1,45 @@
+name: CI — Core Isolation
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  verify-core-isolation:
+    name: Verify @obsidion/core isolation
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @obsidion/core
+        run: pnpm --filter @obsidion/core build
+
+      - name: Verify @obsidion/core isolation (no transitive artifact pulls)
+        # The script walks @obsidion/core's compiled `dist/` and fails if
+        # resolution touches @obsidion/contracts/dist/, @obsidion/sdk/dist/,
+        # @obsidion/l1-bridge/dist/, or @aztec/*/dest/ runtime entry points.
+        # See scripts/verify-core-isolation.mjs.
+        run: node scripts/verify-core-isolation.mjs
