@@ -48,7 +48,7 @@ struct ActivityTransactionDetailSheet: View {
                             )
 
                             Rectangle()
-                                .fill(Color.white.opacity(0.08))
+                                .fill(AppTheme.divider)
                                 .frame(height: 1)
                         }
 
@@ -134,7 +134,7 @@ struct ActivityTransactionDetailSheet: View {
 
             Text(heroStatusLabel)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
 
             Text(detail.amount)
                 .font(.system(size: 50, weight: .semibold))
@@ -240,10 +240,10 @@ struct ActivityTransactionDetailSheet: View {
         HStack(spacing: 4) {
             Image(systemName: "checkmark.seal.fill")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(Color(hex: "#56E79D"))
+                .foregroundColor(AppTheme.accentGreen)
             Text("Successful")
                 .font(.system(size: 14, weight: .medium))
-                .foregroundColor(Color(hex: "#56E79D"))
+                .foregroundColor(AppTheme.accentGreen)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -257,10 +257,10 @@ struct ActivityTransactionDetailSheet: View {
         HStack(spacing: 4) {
             Image(systemName: "clock.fill")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(Color(hex: "#EED04E"))
+                .foregroundColor(AppTheme.accentGold)
             Text("Awaiting claim")
                 .font(.system(size: 14, weight: .medium))
-                .foregroundColor(Color(hex: "#EED04E"))
+                .foregroundColor(AppTheme.accentGold)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -274,10 +274,10 @@ struct ActivityTransactionDetailSheet: View {
         HStack(spacing: 4) {
             Image(systemName: "clock.fill")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(Color(hex: "#EED04E"))
+                .foregroundColor(AppTheme.accentGold)
             Text("You owe")
                 .font(.system(size: 14, weight: .medium))
-                .foregroundColor(Color(hex: "#EED04E"))
+                .foregroundColor(AppTheme.accentGold)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
@@ -369,7 +369,7 @@ struct ActivityTransactionDetailSheet: View {
                 gradient: Gradient(stops: [
                     .init(color: Color(hex: "#633AFF").opacity(0.3), location: 0.00),
                     .init(color: Color(hex: "#5228E0").opacity(0.2), location: 0.35),
-                    .init(color: Color(hex: "#070707").opacity(0.0), location: 0.9),
+                    .init(color: AppTheme.surfaceDark.opacity(0.0), location: 0.9),
                 ]),
                 center: UnitPoint(x: 0.5, y: 0.0),
                 startRadius: 0,

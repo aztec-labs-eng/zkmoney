@@ -36,7 +36,7 @@ struct ActivityTxInfoTable: View {
             Spacer()
             Text(value)
                 .font(.system(size: 12))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
         }
         .padding(.vertical, 6)
     }

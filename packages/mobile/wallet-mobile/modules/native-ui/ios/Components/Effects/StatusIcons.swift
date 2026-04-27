@@ -4,7 +4,7 @@ import SwiftUI
 /// confirmation marker on confirmed chat bubbles and similar transaction
 /// statuses.
 struct DoubleCheckIcon: View {
-    var color: Color = Color(hex: "#56E79D")
+    var color: Color = AppTheme.accentGreen
     var size: CGFloat = 9
 
     var body: some View {
@@ -25,7 +25,7 @@ struct DoubleCheckIcon: View {
 /// anywhere "in flight" needs to be telegraphed.
 struct RotatingSpinnerIcon: View {
     var size: CGFloat = 10
-    var color: Color = Color(hex: "#BFC2D7")
+    var color: Color = AppTheme.secondaryText
     var systemName: String = "arrow.trianglehead.2.clockwise.rotate.90"
     var period: Double = 1.4
 

@@ -27,7 +27,7 @@ struct ConfirmationSheetHeader: View {
                         .foregroundColor(.white)
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(Color.white.opacity(0.05)))
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                        .overlay(Circle().strokeBorder(AppTheme.divider, lineWidth: 1))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Close")
@@ -49,7 +49,7 @@ struct ConfirmationSheetSectionLabel: View {
     var body: some View {
         Text(text)
             .font(.system(size: 12, weight: .medium))
-            .foregroundColor(Color(hex: "#BFC2D7"))
+            .foregroundColor(AppTheme.secondaryText)
             .tracking(-0.132)
     }
 }
@@ -63,7 +63,7 @@ struct ConfirmationSheetPartyCard<Avatar: View>: View {
     let name: String
     let handle: String
     let trailingText: String
-    var trailingColor: Color = Color(hex: "#FDFDFD")
+    var trailingColor: Color = AppTheme.primaryText
     @ViewBuilder let avatar: () -> Avatar
 
     var body: some View {
@@ -77,7 +77,7 @@ struct ConfirmationSheetPartyCard<Avatar: View>: View {
                     .foregroundStyle(AppTheme.titleTextGradient)
                 Text(handle)
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .foregroundColor(AppTheme.secondaryText)
             }
 
             Spacer(minLength: 8)
@@ -110,7 +110,7 @@ struct ConfirmationSheetDetailRow: View {
         HStack {
             Text(label)
                 .font(.system(size: 14))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
             Spacer(minLength: 8)
             Text(value)
                 .font(.system(size: 14, weight: .medium))

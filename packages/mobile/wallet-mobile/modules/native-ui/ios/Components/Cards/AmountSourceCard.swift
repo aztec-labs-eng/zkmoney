@@ -16,7 +16,7 @@ struct AmountSourceCard<Amount: View>: View {
             HStack {
                 Text("From:")
                     .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .foregroundColor(AppTheme.secondaryText)
                     .tracking(-0.132)
                 Spacer(minLength: 0)
                 HStack(spacing: 2) {
@@ -26,7 +26,7 @@ struct AmountSourceCard<Amount: View>: View {
                         .tracking(-0.132)
                 }
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
             }
 
             HStack(spacing: 8) {
@@ -36,17 +36,17 @@ struct AmountSourceCard<Amount: View>: View {
                     Text(senderName)
                         .font(.system(size: 16, weight: .semibold))
                         .tracking(0.3)
-                        .foregroundColor(Color(hex: "#FDFDFD"))
+                        .foregroundColor(AppTheme.primaryText)
                     Text(senderHandle)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(Color(hex: "#BFC2D7"))
+                        .foregroundColor(AppTheme.secondaryText)
                 }
 
                 Spacer(minLength: 0)
 
                 amount()
                     .font(.system(size: 32, weight: .semibold))
-                    .foregroundColor(Color(hex: "#FDFDFD"))
+                    .foregroundColor(AppTheme.primaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
@@ -96,11 +96,11 @@ private struct AmountSourceAvatar: View {
 
 #Preview {
     ZStack {
-        Color(hex: "#181818").ignoresSafeArea()
+        AppTheme.background.ignoresSafeArea()
         AmountSourceCard(
             senderName: "Honk",
             senderHandle: "@honktheg00se",
-            senderAvatarColors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
+            senderAvatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent],
             balance: 200,
             amount: { Text("-$67.30") }
         )

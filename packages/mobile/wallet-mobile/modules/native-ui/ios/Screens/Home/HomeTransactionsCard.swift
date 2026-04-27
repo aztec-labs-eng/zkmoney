@@ -20,11 +20,7 @@ struct HomeTransactionsCard: View {
         return tabs[activeTab].lowercased() == "pending"
     }
 
-    private let brandGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private let brandGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -41,7 +37,7 @@ struct HomeTransactionsCard: View {
                     } label: {
                         Image(systemName: "arrow.right")
                             .font(.system(size: 16, weight: .medium))
-                            .foregroundColor(Color(hex: "#FDFDFD"))
+                            .foregroundColor(AppTheme.primaryText)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("See all transactions")
@@ -105,7 +101,7 @@ struct HomeTransactionsCard: View {
             HStack(spacing: 4) {
                 Text(text)
                     .font(.system(size: 16, weight: activeTab == index ? .semibold : .regular))
-                    .foregroundColor(activeTab == index ? Color(hex: "#FDFDFD") : Color(hex: "#BFC2D7"))
+                    .foregroundColor(activeTab == index ? AppTheme.primaryText : AppTheme.secondaryText)
 
                 if text.lowercased() == "pending", pendingCount > 0 {
                     Text("\(pendingCount)")
@@ -147,10 +143,10 @@ struct HomeTransactionsCard: View {
                 VStack(spacing: 4) {
                     Text(emptyTitle)
                         .font(.system(size: 16))
-                        .foregroundColor(Color(hex: "#FDFDFD"))
+                        .foregroundColor(AppTheme.primaryText)
                     Text(emptyDescription)
                         .font(.system(size: 12))
-                        .foregroundColor(Color(hex: "#BFC2D7"))
+                        .foregroundColor(AppTheme.secondaryText)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 211)
                 }

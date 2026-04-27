@@ -46,7 +46,7 @@ struct AvatarHeaderView: View {
                 .strokeBorder(Color.white, lineWidth: 2)
                 .background(
                     Circle().fill(LinearGradient(
-                        colors: [Color(hex: "#7B3FFF"), Color(hex: "#0099FF")],
+                        colors: [Color(hex: "#7B3FFF"), AppTheme.cyanAccent],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ))
@@ -74,7 +74,7 @@ struct AvatarHeaderView: View {
                 .overlay(
                     Image(systemName: "photo")
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(Color(hex: "#181818"))
+                        .foregroundColor(AppTheme.background)
                 )
                 .shadow(color: Color.black.opacity(0.05), radius: 8, x: 0, y: 0)
         }
@@ -104,7 +104,7 @@ struct AvatarHeaderView: View {
                     .foregroundColor(.white)
                 Image(systemName: "checkmark.seal.fill")
                     .font(.system(size: 20))
-                    .foregroundColor(Color(hex: "#EED04E"))
+                    .foregroundColor(AppTheme.accentGold)
             }
 
             HStack(spacing: 4) {

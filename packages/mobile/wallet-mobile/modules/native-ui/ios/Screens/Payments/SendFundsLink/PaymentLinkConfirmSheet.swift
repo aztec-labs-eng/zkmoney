@@ -21,7 +21,7 @@ struct PaymentLinkConfirmSheet: View {
 
                 VStack(alignment: .leading, spacing: 24) {
                     fromBlock
-                    Divider().background(Color.white.opacity(0.1))
+                    Divider().background(AppTheme.divider)
                     detailsBlock
                 }
 
@@ -32,7 +32,7 @@ struct PaymentLinkConfirmSheet: View {
             .padding(.top, 12)
             .padding(.bottom, 48)
             .background(
-                Color(hex: "#181818")
+                AppTheme.background
                     .clipShape(RoundedCornersShape(radius: 24, corners: [.topLeft, .topRight]))
                     .ignoresSafeArea(edges: .bottom)
             )
@@ -105,7 +105,7 @@ private struct ConfirmAvatar: View {
             Circle()
                 .strokeBorder(
                     LinearGradient(
-                        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
+                        colors: [AppTheme.purpleAccent, AppTheme.cyanAccent],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
@@ -116,7 +116,7 @@ private struct ConfirmAvatar: View {
             ZStack {
                 Circle().fill(
                     LinearGradient(
-                        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
+                        colors: [AppTheme.purpleAccent, AppTheme.cyanAccent],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )

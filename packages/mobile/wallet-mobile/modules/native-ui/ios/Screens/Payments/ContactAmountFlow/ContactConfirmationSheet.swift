@@ -23,7 +23,7 @@ struct ContactConfirmationSheet: View {
 
     var currentUserName: String = "You"
     var currentUserHandle: String = ""
-    var currentUserAvatarColors: [Color] = [Color(hex: "#A000FF"), Color(hex: "#0099FF")]
+    var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
 
     var onClose: () -> Void = {}
     var onConfirm: () -> Void = {}

@@ -136,11 +136,7 @@ struct ClaimPaylinkContentView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 52)
                         .background(
-                            LinearGradient(
-                                colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
+                            AppTheme.purpleCyanGradient
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
@@ -158,11 +154,7 @@ struct ClaimPaylinkContentView: View {
                         .frame(maxWidth: .infinity)
                         .frame(height: 52)
                         .background(
-                            LinearGradient(
-                                colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
+                            AppTheme.purpleCyanGradient
                         )
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                     }
@@ -181,11 +173,7 @@ struct ClaimPaylinkContentView: View {
                             .frame(maxWidth: .infinity)
                             .frame(height: 52)
                             .background(
-                                LinearGradient(
-                                    colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
+                                AppTheme.purpleCyanGradient
                             )
                             .clipShape(RoundedRectangle(cornerRadius: 14))
                         }
@@ -321,11 +309,7 @@ struct ClaimPaylinkContentView: View {
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
                     .background(
-                        LinearGradient(
-                            colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
+                        AppTheme.purpleCyanGradient
                     )
                     .clipShape(RoundedRectangle(cornerRadius: 14))
             }

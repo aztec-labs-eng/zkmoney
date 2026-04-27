@@ -83,7 +83,7 @@ struct WalletDetailContentView: View {
             HStack(spacing: 1) {
                 Text("Balance:")
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(Color(hex: "#FDFDFD"))
+                    .foregroundColor(AppTheme.primaryText)
 
                 if viewModel.balanceLoading {
                     ProgressView()
@@ -92,7 +92,7 @@ struct WalletDetailContentView: View {
                 } else {
                     Text(viewModel.balance)
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(Color(hex: "#FDFDFD"))
+                        .foregroundColor(AppTheme.primaryText)
                 }
             }
 

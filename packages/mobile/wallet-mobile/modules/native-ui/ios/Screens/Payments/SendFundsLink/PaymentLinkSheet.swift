@@ -23,7 +23,7 @@ struct PaymentLinkSheet: View {
             .padding(.top, 32)
             .padding(.bottom, 48)
             .background(
-                Color(hex: "#181818")
+                AppTheme.background
                     .clipShape(RoundedCornersShape(radius: 24, corners: [.topLeft, .topRight]))
                     .ignoresSafeArea(edges: .bottom)
             )
@@ -42,7 +42,7 @@ struct PaymentLinkSheet: View {
 
             Text("Generate a link to send or request a specific amount to share with anyone")
                 .font(.system(size: 14))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
                 .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

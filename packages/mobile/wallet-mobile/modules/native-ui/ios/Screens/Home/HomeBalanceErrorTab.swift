@@ -7,13 +7,9 @@ struct HomeBalanceErrorTab: View {
     var onClose: () -> Void
     var onReport: () -> Void
 
-    private static let errorColor = Color(hex: "#FE708B")
+    private static let errorColor = AppTheme.accentPink
 
-    private let brandGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private let brandGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

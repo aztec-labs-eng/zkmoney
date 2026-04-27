@@ -32,8 +32,8 @@ struct ReferralCardView: View {
                 LinearGradient(
                     stops: [
                         .init(color: Color(hex: "#5A00B5"), location: 0),
-                        .init(color: Color(hex: "#A000FF"), location: 0.18),
-                        .init(color: Color(hex: "#0099FF"), location: 0.82),
+                        .init(color: AppTheme.purpleAccent, location: 0.18),
+                        .init(color: AppTheme.cyanAccent, location: 0.82),
                         .init(color: Color(hex: "#004E99"), location: 1.0),
                     ],
                     startPoint: .leading,

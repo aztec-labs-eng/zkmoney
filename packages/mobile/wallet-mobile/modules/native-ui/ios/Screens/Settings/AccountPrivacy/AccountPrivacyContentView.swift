@@ -68,7 +68,7 @@ struct AccountPrivacyContentView: View {
                     if let tag = viewModel.tag {
                         Text("@\(tag)")
                             .font(.sen(14, weight: .medium))
-                            .foregroundColor(Color(hex: "#BFC2D7"))
+                            .foregroundColor(AppTheme.secondaryText)
                     }
                     PencilIcon()
                 }
@@ -81,7 +81,7 @@ struct AccountPrivacyContentView: View {
                     if let email = viewModel.emailMasked, !email.isEmpty {
                         Text(email)
                             .font(.sen(14, weight: .medium))
-                            .foregroundColor(Color(hex: "#BFC2D7"))
+                            .foregroundColor(AppTheme.secondaryText)
                     }
                     PencilIcon()
                 }
@@ -95,7 +95,7 @@ struct AccountPrivacyContentView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "checkmark.seal.fill")
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundColor(Color(hex: "#EED04E"))
+                                .foregroundColor(AppTheme.accentGold)
                             Text("Verified")
                                 .font(.sen(14, weight: .medium))
                                 .foregroundColor(.white)
@@ -107,7 +107,7 @@ struct AccountPrivacyContentView: View {
                     } else {
                         Text("Unverified")
                             .font(.sen(14, weight: .medium))
-                            .foregroundColor(Color(hex: "#E6657E"))
+                            .foregroundColor(AppTheme.accentPink)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(Color.white.opacity(0.1))
@@ -169,7 +169,7 @@ struct AccountPrivacyContentView: View {
     private var preferencesSection: some View {
         TitledGlassRowCard(title: "Preferences") {
             SettingsRow(label: "Language", labelSize: 14) {
-                Text("ENG").font(.sen(14, weight: .medium)).foregroundColor(Color(hex: "#BFC2D7"))
+                Text("ENG").font(.sen(14, weight: .medium)).foregroundColor(AppTheme.secondaryText)
             }
             SettingsRow(label: "Currency", labelSize: 14) {
                 HStack(spacing: 8) {
@@ -178,11 +178,11 @@ struct AccountPrivacyContentView: View {
                         .aspectRatio(contentMode: .fill)
                         .frame(width: 20, height: 20)
                         .clipShape(Circle())
-                    Text("USD").font(.sen(14, weight: .medium)).foregroundColor(Color(hex: "#BFC2D7"))
+                    Text("USD").font(.sen(14, weight: .medium)).foregroundColor(AppTheme.secondaryText)
                 }
             }
             SettingsRow(label: "Theme", labelSize: 14) {
-                Text("Dark").font(.sen(14, weight: .medium)).foregroundColor(Color(hex: "#BFC2D7"))
+                Text("Dark").font(.sen(14, weight: .medium)).foregroundColor(AppTheme.secondaryText)
             }
         }
         .opacity(0.5)

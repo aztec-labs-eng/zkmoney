@@ -9,7 +9,7 @@ struct ContactChatBubble: View {
     let message: ContactChatMessage
     let contact: PaymentContact
     var currentUserName: String = "You"
-    var currentUserAvatarColors: [Color] = [Color(hex: "#A000FF"), Color(hex: "#0099FF")]
+    var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
     var onTap: (() -> Void)? = nil
 
     var body: some View {
@@ -44,7 +44,7 @@ struct ContactChatBubble: View {
                 pill(label: "You receive", direction: .left, color: .white)
                 Text(message.amount)
                     .font(.system(size: 24, weight: .medium))
-                    .foregroundColor(Color(hex: "#FDFDFD"))
+                    .foregroundColor(AppTheme.primaryText)
                     .lineLimit(1)
                 footer(status: status, alignment: .leading)
             }
@@ -52,7 +52,7 @@ struct ContactChatBubble: View {
             .background(
                 bubbleBackground(
                     corners: .incomingShape,
-                    fill: Color(hex: "#FDFDFD").opacity(0.1)
+                    fill: AppTheme.primaryText.opacity(0.1)
                 )
             )
             .frame(minWidth: 150, maxWidth: 240, alignment: .leading)
@@ -69,7 +69,7 @@ struct ContactChatBubble: View {
                 pill(label: "You sent", direction: .right, color: .white)
                 Text(message.amount)
                     .font(.system(size: 24, weight: .medium))
-                    .foregroundColor(Color(hex: "#FDFDFD"))
+                    .foregroundColor(AppTheme.primaryText)
                     .lineLimit(1)
                 footer(status: status, alignment: .trailing)
             }
@@ -77,11 +77,7 @@ struct ContactChatBubble: View {
             .background(
                 bubbleBackground(
                     corners: .outgoingShape,
-                    fill: LinearGradient(
-                        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
+                    fill: AppTheme.purpleCyanGradient
                 )
             )
             .frame(minWidth: 150, maxWidth: 240, alignment: .trailing)
@@ -95,15 +91,15 @@ struct ContactChatBubble: View {
         HStack(alignment: .bottom, spacing: 4) {
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 8) {
-                pill(label: "You requested", direction: .right, color: Color(hex: "#EED04E"))
+                pill(label: "You requested", direction: .right, color: AppTheme.accentGold)
                 Text(message.amount)
                     .font(.system(size: 24, weight: .medium))
-                    .foregroundColor(Color(hex: "#FDFDFD"))
+                    .foregroundColor(AppTheme.primaryText)
                     .lineLimit(1)
                 Text(message.timeLabel)
                     .font(.system(size: 11, weight: .medium))
                     .tracking(-0.121)
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .foregroundColor(AppTheme.secondaryText)
                     .padding(.horizontal, 4)
 
                 Button(action: onCancel) {
@@ -113,7 +109,7 @@ struct ContactChatBubble: View {
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
                         .background(
-                            Capsule().fill(Color(hex: "#FDFDFD").opacity(0.05))
+                            Capsule().fill(AppTheme.primaryText.opacity(0.05))
                         )
                 }
                 .buttonStyle(ScaleButtonStyle())
@@ -122,7 +118,7 @@ struct ContactChatBubble: View {
             .background(
                 bubbleBackground(
                     corners: .outgoingShape,
-                    fill: Color(hex: "#EED04E").opacity(0.1)
+                    fill: AppTheme.accentGold.opacity(0.1)
                 )
             )
             .frame(minWidth: 180, maxWidth: 260, alignment: .trailing)
@@ -136,15 +132,15 @@ struct ContactChatBubble: View {
         HStack(alignment: .bottom, spacing: 4) {
             avatar(party: .contact)
             VStack(alignment: .leading, spacing: 8) {
-                pill(label: "Is requesting", direction: .right, color: Color(hex: "#EED04E"))
+                pill(label: "Is requesting", direction: .right, color: AppTheme.accentGold)
                 Text(message.amount)
                     .font(.system(size: 24, weight: .medium))
-                    .foregroundColor(Color(hex: "#FDFDFD"))
+                    .foregroundColor(AppTheme.primaryText)
                     .lineLimit(1)
                 Text(message.timeLabel)
                     .font(.system(size: 11, weight: .medium))
                     .tracking(-0.121)
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .foregroundColor(AppTheme.secondaryText)
                     .padding(.horizontal, 4)
 
                 Button(action: onView) {
@@ -155,11 +151,7 @@ struct ContactChatBubble: View {
                         .padding(.vertical, 8)
                         .background(
                             Capsule().fill(
-                                LinearGradient(
-                                    colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
+                                AppTheme.purpleCyanGradient
                             )
                         )
                 }
@@ -169,7 +161,7 @@ struct ContactChatBubble: View {
             .background(
                 bubbleBackground(
                     corners: .incomingShape,
-                    fill: Color(hex: "#EED04E").opacity(0.1)
+                    fill: AppTheme.accentGold.opacity(0.1)
                 )
             )
             .frame(minWidth: 180, maxWidth: 260, alignment: .leading)
@@ -205,14 +197,14 @@ struct ContactChatBubble: View {
                 Text(message.timeLabel)
                     .font(.system(size: 11, weight: .medium))
                     .tracking(-0.121)
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .foregroundColor(AppTheme.secondaryText)
                 DoubleCheckIcon()
                     .frame(width: 14, height: 10)
             case .pending:
                 Text(message.timeLabel)
                     .font(.system(size: 11, weight: .medium))
                     .tracking(-0.121)
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .foregroundColor(AppTheme.secondaryText)
                 RotatingSpinnerIcon()
                     .frame(width: 11, height: 11)
             }

@@ -19,11 +19,7 @@ struct SendFundsLinkContentView: View {
     @State private var linkCopied: Bool = false
     @State private var showQRCode: Bool = false
 
-    private let purpleCyanGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private let purpleCyanGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
@@ -294,7 +290,7 @@ struct SendFundsLinkContentView: View {
 
                         // Divider
                         Rectangle()
-                            .fill(Color.white.opacity(0.08))
+                            .fill(AppTheme.divider)
                             .frame(height: 1)
 
                         // Payment tracking
@@ -581,16 +577,16 @@ struct SendFundsLinkContentView: View {
             HStack {
                 Text("Cancel payment link")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(Color(hex: "#E6657E"))
+                    .foregroundColor(AppTheme.accentPink)
 
                 Spacer()
 
                 Image(systemName: "trash")
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(Color(hex: "#E6657E"))
+                    .foregroundColor(AppTheme.accentPink)
             }
             .padding(16)
-            .background(Color(hex: "#E6657E").opacity(0.1))
+            .background(AppTheme.pinkSurface)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(ScaleButtonStyle())

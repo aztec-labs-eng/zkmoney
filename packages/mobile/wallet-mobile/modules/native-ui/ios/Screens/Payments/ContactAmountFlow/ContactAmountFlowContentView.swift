@@ -161,8 +161,8 @@ struct ContactAmountFlowContentView: View {
         let role: TwoPartyAmountChipRole = (mode == .send) ? .receive : .youRequest
         let isCurrentUserReceiving = (mode == .request) && canSubmit
         let amountColor: Color = isCurrentUserReceiving
-            ? Color(hex: "#56E79D")
-            : Color(hex: "#FDFDFD")
+            ? AppTheme.accentGreen
+            : AppTheme.primaryText
         return TwoPartyAmountCard(
             role: role,
             person: receivingPerson,
@@ -218,8 +218,8 @@ struct ContactAmountFlowContentView: View {
                 .disabled(viewModel.step != "amount")
         }
         .font(.system(size: 32, weight: .semibold))
-        .foregroundColor(Color(hex: "#FDFDFD"))
-        .tint(Color(hex: "#A000FF"))
+        .foregroundColor(AppTheme.primaryText)
+        .tint(AppTheme.purpleAccent)
         .lineLimit(1)
         .minimumScaleFactor(0.6)
     }
@@ -246,7 +246,7 @@ struct ContactAmountFlowContentView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
-        .background(Color(hex: "#070707").opacity(0.95))
+        .background(AppTheme.surfaceDark.opacity(0.95))
     }
 
     private var ctaTitle: String {
@@ -259,12 +259,12 @@ struct ContactAmountFlowContentView: View {
     private var errorBanner: some View {
         Text(viewModel.errorMessage)
             .font(.system(size: 13))
-            .foregroundColor(Color(hex: "#FE708B"))
+            .foregroundColor(AppTheme.accentPink)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 10)
-                    .fill(Color(hex: "#E6657E").opacity(0.1))
+                    .fill(AppTheme.pinkSurface)
             )
     }
 
@@ -285,7 +285,7 @@ struct ContactAmountFlowContentView: View {
                     if viewModel.provingElapsed > 0 {
                         Text("\(viewModel.provingElapsed)s elapsed")
                             .font(.system(size: 13))
-                            .foregroundColor(Color(hex: "#BFC2D7"))
+                            .foregroundColor(AppTheme.secondaryText)
                     }
                 }
             }
@@ -300,7 +300,7 @@ private struct ConfirmSheetPresentationModifier: ViewModifier {
                 .presentationDetents([.height(500)])
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(24)
-                .presentationBackground(Color(hex: "#181818"))
+                .presentationBackground(AppTheme.background)
         } else if #available(iOS 16.0, *) {
             content
                 .presentationDetents([.height(500)])
@@ -319,11 +319,11 @@ class ContactAmountFlowViewModel: ObservableObject {
         id: "",
         name: "",
         tag: "",
-        avatarColors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")]
+        avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
     )
     @Published var currentUserName: String = "You"
     @Published var currentUserHandle: String = ""
-    @Published var currentUserAvatarColors: [Color] = [Color(hex: "#A000FF"), Color(hex: "#0099FF")]
+    @Published var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
     @Published var balance: Double = 0
     @Published var errorMessage: String = ""
     @Published var provingStage: String = ""

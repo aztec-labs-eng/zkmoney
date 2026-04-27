@@ -15,7 +15,7 @@ struct ActivityTxPaylinkShareSection: View {
             VStack(spacing: 4) {
                 Text("Share the QR code or link to get paid")
                     .font(.system(size: 12))
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .foregroundColor(AppTheme.secondaryText)
                     .multilineTextAlignment(.center)
 
                 Button(action: onShowQR) {
@@ -72,11 +72,7 @@ struct ActivityTxPaylinkShareSection: View {
                     .frame(height: 48)
                     .background(
                         Capsule()
-                            .fill(LinearGradient(
-                                colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            ))
+                            .fill(AppTheme.purpleCyanGradient)
                     )
                 }
                 .buttonStyle(ScaleButtonStyle())

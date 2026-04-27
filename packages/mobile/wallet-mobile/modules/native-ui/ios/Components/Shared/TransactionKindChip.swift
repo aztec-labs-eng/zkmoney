@@ -49,7 +49,7 @@ struct TransactionKindChip: View {
     }
 
     private static func config(for kind: HomeTransactionKind) -> ChipConfig {
-        let gold = Color(hex: "#EED04E")
+        let gold = AppTheme.accentGold
 
         switch kind {
         case .received:

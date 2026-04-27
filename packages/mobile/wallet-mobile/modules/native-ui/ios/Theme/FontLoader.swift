@@ -40,15 +40,39 @@ enum FontLoader {
 }
 
 extension Font {
-    /// Sen variable font. Used for card titles, row labels, and the meter banner.
+    /// Sen variable font, fixed size. Prefer `scaledSen` for new code so the
+    /// app respects the user's iOS Dynamic Type setting. Use this only when a
+    /// fixed metric is required (e.g. tabular numerics inside an amount layout).
     static func sen(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         FontLoader.register()
         return .custom("Sen-Regular", size: size).weight(weight)
     }
 
-    /// Inter variable font. Used for section labels and small auxiliary copy.
+    /// Inter variable font, fixed size. Prefer `scaledInter` for new code.
     static func inter(_ size: CGFloat, weight: Font.Weight = .regular) -> Font {
         FontLoader.register()
         return .custom("Inter-Regular", size: size).weight(weight)
+    }
+
+    /// Sen variable font, scaled with iOS Dynamic Type relative to the supplied
+    /// text style. Backs the `Font.app*` semantic vocabulary in `Typography.swift`.
+    static func scaledSen(
+        _ size: CGFloat,
+        weight: Font.Weight = .regular,
+        relativeTo style: Font.TextStyle = .body
+    ) -> Font {
+        FontLoader.register()
+        return .custom("Sen-Regular", size: size, relativeTo: style).weight(weight)
+    }
+
+    /// Inter variable font, scaled with iOS Dynamic Type relative to the supplied
+    /// text style. Backs the `Font.app*` semantic vocabulary in `Typography.swift`.
+    static func scaledInter(
+        _ size: CGFloat,
+        weight: Font.Weight = .regular,
+        relativeTo style: Font.TextStyle = .body
+    ) -> Font {
+        FontLoader.register()
+        return .custom("Inter-Regular", size: size, relativeTo: style).weight(weight)
     }
 }

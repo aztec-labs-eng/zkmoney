@@ -14,11 +14,7 @@ enum ActivityFilter: String, CaseIterable, Identifiable {
 struct ActivityFilterPills: View {
     @Binding var activeFilter: ActivityFilter?
 
-    private let brandGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private let brandGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
@@ -41,7 +37,7 @@ struct ActivityFilterPills: View {
         }) {
             Text(filter.displayLabel)
                 .font(.system(size: 14, weight: .medium))
-                .foregroundColor(isActive ? .white : Color(hex: "#BFC2D7"))
+                .foregroundColor(isActive ? .white : AppTheme.secondaryText)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 8)
                 .background(

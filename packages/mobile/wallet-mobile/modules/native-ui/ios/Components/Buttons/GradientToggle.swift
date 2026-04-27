@@ -13,7 +13,7 @@ struct GradientToggle: View {
                     .frame(width: 64, height: 28)
 
                 Circle()
-                    .fill(isOn ? Color.white : Color(hex: "#BFC2D7"))
+                    .fill(isOn ? Color.white : AppTheme.secondaryText)
                     .frame(width: 24, height: 24)
                     .padding(.horizontal, 2)
             }
@@ -24,11 +24,7 @@ struct GradientToggle: View {
 
     private var trackStyle: AnyShapeStyle {
         if isOn {
-            return AnyShapeStyle(LinearGradient(
-                colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                startPoint: .leading,
-                endPoint: .trailing
-            ))
+            return AnyShapeStyle(AppTheme.purpleCyanGradient)
         } else {
             return AnyShapeStyle(Color.white.opacity(0.1))
         }

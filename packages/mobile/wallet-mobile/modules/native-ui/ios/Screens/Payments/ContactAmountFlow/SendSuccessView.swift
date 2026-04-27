@@ -50,7 +50,7 @@ struct SendSuccessView: View {
 
                         Text(subtitle)
                             .font(.system(size: 16))
-                            .foregroundColor(Color(hex: "#C2BFBF"))
+                            .foregroundColor(AppTheme.secondaryText)
                             .multilineTextAlignment(.center)
                             .frame(maxWidth: 282)
                     }

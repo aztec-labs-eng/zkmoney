@@ -17,7 +17,7 @@ struct ContactChatDetailSheet: View {
     let date: String
     var currentUserName: String = "You"
     var currentUserHandle: String = ""
-    var currentUserAvatarColors: [Color] = [Color(hex: "#A000FF"), Color(hex: "#0099FF")]
+    var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
 
     var onClose: () -> Void = {}
     var onCancelRequest: () -> Void = {}
@@ -51,7 +51,7 @@ struct ContactChatDetailSheet: View {
         }
         .padding(.horizontal, 24)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(Color(hex: "#181818").ignoresSafeArea())
+        .background(AppTheme.background.ignoresSafeArea())
         .colorScheme(.dark)
     }
 
@@ -75,7 +75,7 @@ struct ContactChatDetailSheet: View {
     private var heroTint: Color {
         switch variant {
         case .transfer: return .white
-        case .outgoingRequest, .incomingRequest: return Color(hex: "#EED04E")
+        case .outgoingRequest, .incomingRequest: return AppTheme.accentGold
         }
     }
 
