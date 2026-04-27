@@ -148,7 +148,7 @@ struct TabBarContentView: View {
                     .frame(width: 24, height: 24)
 
                 Text(tab.label)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .foregroundColor(isFocused ? .white : AppTheme.inactiveTabText)
             }
             .background(
@@ -293,7 +293,7 @@ struct TabBarContentView: View {
                 .frame(width: 21, height: 21)
         default:
             Image(systemName: key)
-                .font(.system(size: 18, weight: .medium))
+                .font(.appSectionHeadMedium)
                 .foregroundColor(color)
         }
     }

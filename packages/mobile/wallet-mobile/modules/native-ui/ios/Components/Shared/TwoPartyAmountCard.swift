@@ -60,11 +60,11 @@ struct TwoPartyAmountCard<Amount: View>: View {
                 avatar
                 VStack(alignment: .leading, spacing: 0) {
                     Text(person.name)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.appCardTitle)
                         .tracking(0.3)
                         .foregroundColor(AppTheme.primaryText)
                     Text(person.handle)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(AppTheme.secondaryText)
                 }
                 Spacer(minLength: 0)
@@ -93,7 +93,7 @@ struct TwoPartyAmountCard<Amount: View>: View {
                     Text(Self.formatBalance(balance))
                         .tracking(-0.132)
                 }
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
             }
         }

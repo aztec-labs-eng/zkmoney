@@ -73,7 +73,7 @@ struct AvatarHeaderView: View {
                 .frame(width: 32, height: 32)
                 .overlay(
                     Image(systemName: "photo")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(AppTheme.background)
                 )
                 .shadow(color: Color.black.opacity(0.05), radius: 8, x: 0, y: 0)
@@ -103,13 +103,13 @@ struct AvatarHeaderView: View {
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundColor(.white)
                 Image(systemName: "checkmark.seal.fill")
-                    .font(.system(size: 20))
+                    .font(.appTitleSmall)
                     .foregroundColor(AppTheme.accentGold)
             }
 
             HStack(spacing: 4) {
                 Text("@\(tag)")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.appCardTitleMedium)
                     .foregroundColor(.white)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
@@ -119,7 +119,7 @@ struct AvatarHeaderView: View {
                 if onTagAction != nil {
                     Button(action: { onTagAction?() }) {
                         Image(systemName: "qrcode")
-                            .font(.system(size: 16, weight: .medium))
+                            .font(.appCardTitleMedium)
                             .foregroundColor(.white)
                             .padding(6)
                             .background(Color.white.opacity(0.1))
@@ -135,7 +135,7 @@ struct AvatarHeaderView: View {
     private var claimTagButton: some View {
         Button(action: { onTagAction?() }) {
             Text("Claim your @tag")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.appCardTitle)
                 .foregroundColor(.white)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)

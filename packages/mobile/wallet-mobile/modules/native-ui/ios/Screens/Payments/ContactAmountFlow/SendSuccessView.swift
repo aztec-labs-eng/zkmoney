@@ -37,7 +37,7 @@ struct SendSuccessView: View {
 
                     VStack(spacing: 12) {
                         Text(title)
-                            .font(.system(size: 32, weight: .semibold))
+                            .font(.appDisplay)
                             .tracking(0.3)
                             .multilineTextAlignment(.center)
                             .foregroundStyle(

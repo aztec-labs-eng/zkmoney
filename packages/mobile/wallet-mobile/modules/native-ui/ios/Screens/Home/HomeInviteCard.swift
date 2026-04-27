@@ -121,12 +121,12 @@ struct HomeInviteCard: View {
                         .fill(brandGradient)
                         .frame(width: 40, height: 40)
                     Image(systemName: "gift.fill")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.appSectionHead)
                         .foregroundColor(.white)
                 }
 
                 Text(page.message)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.appCardTitle)
                     .foregroundColor(AppTheme.primaryText)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
@@ -135,7 +135,7 @@ struct HomeInviteCard: View {
 
                 Button(action: onDismiss) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 20))
+                        .font(.appTitleSmall)
                         .foregroundColor(AppTheme.secondaryText)
                 }
                 .buttonStyle(.plain)
@@ -149,11 +149,11 @@ struct HomeInviteCard: View {
             Button { onInviteTap(index) } label: {
                 HStack {
                     Text(page.ctaTitle)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.appCardTitle)
                         .foregroundColor(AppTheme.primaryText)
                     Spacer()
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                 }
                 .padding(.horizontal, 16)

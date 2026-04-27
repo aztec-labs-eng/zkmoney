@@ -31,11 +31,11 @@ struct ActivityTxInfoTable: View {
     private func rowView(label: String, value: String) -> some View {
         HStack {
             Text(label)
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(.white)
             Spacer()
             Text(value)
-                .font(.system(size: 12))
+                .font(.appCaption)
                 .foregroundColor(AppTheme.secondaryText)
         }
         .padding(.vertical, 6)

@@ -77,7 +77,7 @@ struct NewPaymentContentView: View {
                     .frame(width: 18, height: 18)
 
                 TextField("Search tag or email", text: $searchText)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(.white)
                     .focused($isSearchFocused)
                     .submitLabel(.search)
@@ -89,7 +89,7 @@ struct NewPaymentContentView: View {
                         searchText = ""
                     }) {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 14))
+                            .font(.appBody)
                             .foregroundColor(.white.opacity(0.5))
                     }
                 }
@@ -132,7 +132,7 @@ struct NewPaymentContentView: View {
     private var recentContactsState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Recent contacts")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
             contactsCard(contacts)
@@ -142,7 +142,7 @@ struct NewPaymentContentView: View {
                 onGoToContactsTap?()
             }) {
                 Text("Go to contacts")
-                    .font(.system(size: 12))
+                    .font(.appCaption)
                     .foregroundColor(AppTheme.secondaryText)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
@@ -156,7 +156,7 @@ struct NewPaymentContentView: View {
     private var searchMatchesState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(filteredContacts.count == 1 ? "Contact" : "Contacts")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
             contactsCard(filteredContacts)
@@ -166,7 +166,7 @@ struct NewPaymentContentView: View {
     private var noMatchesState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Add")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
             Button(action: {
@@ -192,14 +192,14 @@ struct NewPaymentContentView: View {
                             font: .system(size: 16, weight: .medium)
                         )
                         Text("We'll resolve the tag for you")
-                            .font(.system(size: 12))
+                            .font(.appCaption)
                             .foregroundColor(AppTheme.secondaryText)
                     }
 
                     Spacer()
 
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(Color.white.opacity(0.5))
                 }
                 .padding(.vertical, 4)
@@ -256,14 +256,14 @@ struct NewPaymentContentView: View {
                     )
 
                     Text("@tag, email")
-                        .font(.system(size: 12))
+                        .font(.appCaption)
                         .foregroundColor(AppTheme.secondaryText)
                 }
 
                 Spacer()
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .foregroundColor(Color.white.opacity(0.5))
             }
             .padding(.vertical, 4)
@@ -280,7 +280,7 @@ struct NewPaymentContentView: View {
     private var otherPaymentMethodsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Other payment methods")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
             paymentMethodCard(
@@ -308,7 +308,7 @@ struct NewPaymentContentView: View {
                 id: "pay-to-x",
                 customIcon: {
                     Text("\u{1D54F}")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.appCardTitle)
                         .foregroundColor(.white)
                 },
                 title: "Pay to X handle",
@@ -334,7 +334,7 @@ struct NewPaymentContentView: View {
             id: id,
             customIcon: {
                 Image(systemName: systemIcon)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.appCardTitleMedium)
                     .foregroundColor(.white)
             },
             title: title,
@@ -369,14 +369,14 @@ struct NewPaymentContentView: View {
                     )
 
                     Text(description)
-                        .font(.system(size: 12))
+                        .font(.appCaption)
                         .foregroundColor(AppTheme.secondaryText)
                 }
 
                 Spacer()
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .foregroundColor(Color.white.opacity(0.5))
             }
             .padding(.vertical, 4)
@@ -392,7 +392,7 @@ struct NewPaymentContentView: View {
     private var depositFundsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Deposit funds")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
             Button(action: {
@@ -412,14 +412,14 @@ struct NewPaymentContentView: View {
                         )
 
                         Text("Transfer USDC from your wallet")
-                            .font(.system(size: 12))
+                            .font(.appCaption)
                             .foregroundColor(AppTheme.secondaryText)
                     }
 
                     Spacer()
 
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(Color.white.opacity(0.5))
                 }
                 .padding(.vertical, 4)

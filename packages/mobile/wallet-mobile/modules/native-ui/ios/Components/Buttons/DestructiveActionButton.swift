@@ -13,11 +13,11 @@ struct DestructiveActionButton: View {
         Button(action: action) {
             HStack {
                 Text(title)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.appCardTitle)
                     .foregroundColor(AppTheme.accentPink)
                 Spacer()
                 Image(systemName: icon)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(AppTheme.accentPink)
             }
             .padding(16)

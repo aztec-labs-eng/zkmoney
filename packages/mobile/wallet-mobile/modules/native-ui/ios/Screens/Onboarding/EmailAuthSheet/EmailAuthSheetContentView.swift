@@ -77,13 +77,13 @@ struct EmailAuthSheetContentView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Email")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.appBodySmall)
                     .foregroundColor(.white.opacity(0.6))
 
                 HStack(spacing: 6) {
                     TextField("", text: $viewModel.input, prompt: Text("No email address").foregroundColor(.white.opacity(0.4)))
                         .focused($isFocused)
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.appSectionHeadMedium)
                         .foregroundColor(.white)
                         .autocorrectionDisabled()
                         // .oneTimeCode so iOS doesn't persist the typed email in
@@ -107,7 +107,7 @@ struct EmailAuthSheetContentView: View {
 
             if !viewModel.errorMessage.isEmpty {
                 Text(viewModel.errorMessage)
-                    .font(.system(size: 13))
+                    .font(.appBodySmall)
                     .foregroundColor(Color(hex: "#FF6B6B"))
                     .accessibilityLabel(viewModel.errorMessage)
             }
@@ -124,7 +124,7 @@ struct EmailAuthSheetContentView: View {
             .frame(width: 18, height: 18)
             .overlay(
                 Image(systemName: "exclamationmark")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.appMicro)
                     .foregroundColor(.white)
             )
             .accessibilityLabel("No email connected")
@@ -138,7 +138,7 @@ struct EmailAuthSheetContentView: View {
                         .progressViewStyle(CircularProgressViewStyle(tint: .white))
                 }
                 Text(viewModel.isSubmitting ? "Connecting..." : "Connect email")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
             }
             .frame(maxWidth: .infinity)

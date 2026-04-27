@@ -8,10 +8,10 @@ struct ActivityTxDetailHeader: View {
         HStack(spacing: 8) {
             HStack(spacing: 4) {
                 Image(systemName: "clock.arrow.circlepath")
-                    .font(.system(size: 18, weight: .regular))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
                 Text(title)
-                    .font(.system(size: 18, weight: .regular))
+                    .font(.appSectionHead)
                     .tracking(0.3)
                     .foregroundStyle(
                         LinearGradient(
@@ -24,7 +24,7 @@ struct ActivityTxDetailHeader: View {
             Spacer()
             GlassCircleButton(action: onClose, accessibilityLabel: "Close") {
                 Image(systemName: "xmark")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.appCardTitle)
                     .foregroundColor(.white)
             }
             .accessibilityIdentifier("tx-detail-close")

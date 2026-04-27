@@ -146,7 +146,7 @@ struct SendFundsLinkContentView: View {
 
             if !viewModel.errorMessage.isEmpty {
                 Text(viewModel.errorMessage)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.appBodySmall)
                     .foregroundColor(Color(hex: "#FF6B6B"))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
@@ -167,7 +167,7 @@ struct SendFundsLinkContentView: View {
     private var infoTrailingButton: some View {
         GlassCircleButton {
             Image(systemName: "info.circle")
-                .font(.system(size: 18, weight: .medium))
+                .font(.appSectionHeadMedium)
                 .foregroundColor(.white.opacity(0.6))
         }
     }
@@ -202,7 +202,7 @@ struct SendFundsLinkContentView: View {
             HStack {
                 Spacer()
                 Text("Send Funds Via Link")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
                     .tracking(0.3)
                 Spacer()
@@ -230,7 +230,7 @@ struct SendFundsLinkContentView: View {
 
                     if !viewModel.provingStage.isEmpty {
                         Text(provingStageText)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.appBodyMedium)
                             .foregroundColor(AppTheme.secondaryText)
                     }
                 }
@@ -319,7 +319,7 @@ struct SendFundsLinkContentView: View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Text("You sent")
-                    .font(.system(size: 12, weight: .regular))
+                    .font(.appCaption)
                     .foregroundColor(.white.opacity(0.8))
 
                 Text("$\(viewModel.amount)")
@@ -334,7 +334,7 @@ struct SendFundsLinkContentView: View {
                         .clipShape(Circle())
 
                     Text("USD")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(.white)
                 }
                 .padding(.horizontal, 8)
@@ -369,12 +369,12 @@ struct SendFundsLinkContentView: View {
     private var shareSection: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Share the QR code or link to get paid")
-                .font(.system(size: 12, weight: .regular))
+                .font(.appCaption)
                 .foregroundColor(AppTheme.secondaryText)
 
             HStack(spacing: 10) {
                 Text(viewModel.paylinkUrl.isEmpty ? "claim.zk.money/..." : viewModel.paylinkUrl)
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.appBodySemibold)
                     .foregroundColor(.white)
                     .lineLimit(1)
 
@@ -401,9 +401,9 @@ struct SendFundsLinkContentView: View {
                 }) {
                     HStack(spacing: 6) {
                         Image(systemName: linkCopied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.appBodyMedium)
                         Text(linkCopied ? "Copied!" : "Copy link")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.appCardTitle)
                     }
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
@@ -421,9 +421,9 @@ struct SendFundsLinkContentView: View {
                 }) {
                     HStack(spacing: 6) {
                         Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.appBodyMedium)
                         Text("Share")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.appCardTitle)
                     }
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
@@ -441,7 +441,7 @@ struct SendFundsLinkContentView: View {
     private var trackingSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Payment tracking")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
             VStack(spacing: 0) {
@@ -452,13 +452,13 @@ struct SendFundsLinkContentView: View {
                         .frame(width: 8, height: 8)
 
                     Text("Link created")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(.white)
 
                     Spacer()
 
                     Text(viewModel.createdTimestamp.isEmpty ? formattedNow : viewModel.createdTimestamp)
-                        .font(.system(size: 12, weight: .regular))
+                        .font(.appCaption)
                         .foregroundColor(AppTheme.secondaryText)
                 }
                 .padding(.vertical, 12)
@@ -470,13 +470,13 @@ struct SendFundsLinkContentView: View {
                         .frame(width: 8, height: 8)
 
                     Text("Payment claimed")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(AppTheme.secondaryText)
 
                     Spacer()
 
                     Text("—")
-                        .font(.system(size: 12, weight: .regular))
+                        .font(.appCaption)
                         .foregroundColor(AppTheme.secondaryText)
                 }
                 .padding(.vertical, 12)
@@ -534,7 +534,7 @@ struct SendFundsLinkContentView: View {
 
             VStack(spacing: 24) {
                 Text("Scan to claim")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.appTitleSmall)
                     .foregroundColor(.white)
 
                 if let qrImage = generateQRCode(from: "https://\(viewModel.paylinkUrl)") {
@@ -549,16 +549,16 @@ struct SendFundsLinkContentView: View {
                 }
 
                 Text(viewModel.paylinkUrl)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(.white.opacity(0.7))
 
                 Text("$\(viewModel.amount) USD")
-                    .font(.system(size: 24, weight: .bold))
+                    .font(.appTitleMedium)
                     .foregroundColor(.white)
 
                 Button(action: { showQRCode = false }) {
                     Text("Close")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.appCardTitle)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
@@ -576,13 +576,13 @@ struct SendFundsLinkContentView: View {
         Button(action: { onCancelPaylink?() }) {
             HStack {
                 Text("Cancel payment link")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.appCardTitle)
                     .foregroundColor(AppTheme.accentPink)
 
                 Spacer()
 
                 Image(systemName: "trash")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.appCardTitleMedium)
                     .foregroundColor(AppTheme.accentPink)
             }
             .padding(16)

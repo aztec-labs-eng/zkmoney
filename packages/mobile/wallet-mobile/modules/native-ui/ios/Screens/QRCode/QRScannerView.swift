@@ -104,7 +104,7 @@ struct QRScannerView: View {
                     .accessibilityIdentifier("qr-scanner-success-check")
 
                 Text("Scanned")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
             }
             .transition(.opacity)
@@ -117,7 +117,7 @@ struct QRScannerView: View {
             HStack {
                 GlassCircleButton(action: onClose, accessibilityLabel: "Close") {
                     Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                 }
                 .accessibilityIdentifier("qr-scanner-close")
@@ -157,7 +157,7 @@ struct QRScannerView: View {
 
             Button(action: openSettings) {
                 Text("Open Settings")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.appCardTitle)
                     .foregroundColor(.white)
                     .padding(.horizontal, 28)
                     .padding(.vertical, 14)
@@ -287,7 +287,7 @@ private struct FlashToggleButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: isOn ? "bolt.fill" : "bolt.slash.fill")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.appCardTitle)
                 .foregroundColor(.white)
                 .frame(width: 40, height: 40)
                 .background(background)

@@ -10,16 +10,16 @@ struct HomeBalanceSection: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
                 Text(label)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.appCardTitleMedium)
                     .foregroundColor(AppTheme.secondaryText)
 
                 Image(systemName: isHidden ? "eye.slash.fill" : "eye.fill")
-                    .font(.system(size: 14))
+                    .font(.appBody)
                     .foregroundColor(AppTheme.secondaryText)
             }
 
             Text(isHidden ? "****" : amount)
-                .font(.system(size: 50, weight: .semibold))
+                .font(.appHero)
                 .foregroundColor(.white)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

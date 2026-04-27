@@ -7,7 +7,7 @@ import SwiftUI
 struct ChevronRight: View {
     var body: some View {
         Image(systemName: "chevron.right")
-            .font(.system(size: 12, weight: .medium))
+            .font(.appCaptionMedium)
             .foregroundColor(Color.white.opacity(0.5))
     }
 }
@@ -35,10 +35,10 @@ struct ListRow<Leading: View, Trailing: View>: View {
                             .foregroundStyle(AppTheme.titleTextGradient)
                     }
                 }
-                .font(.system(size: 16, weight: .medium))
+                .font(.appCardTitleMedium)
 
                 Text(subtitle)
-                    .font(.system(size: 12))
+                    .font(.appCaption)
                     .foregroundColor(disabled ? Color(hex: "#565656") : AppTheme.secondaryText)
             }
 
@@ -84,7 +84,7 @@ struct DimMethodIcon: View {
 struct ComingSoonPill: View {
     var body: some View {
         Text("Coming soon")
-            .font(.system(size: 12, weight: .medium))
+            .font(.appCaptionMedium)
             .foregroundColor(.white)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)

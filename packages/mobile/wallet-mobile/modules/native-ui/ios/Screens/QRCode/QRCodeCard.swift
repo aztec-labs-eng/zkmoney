@@ -39,7 +39,7 @@ struct QRCodeCard: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(.white)
                 Text(displayLabel ?? payload)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .tracking(-0.13)
                     .foregroundColor(AppTheme.primaryText)
                     .lineLimit(1)

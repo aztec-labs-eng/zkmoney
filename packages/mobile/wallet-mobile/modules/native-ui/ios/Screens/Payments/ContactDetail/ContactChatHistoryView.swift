@@ -60,7 +60,7 @@ struct ContactChatHistoryView: View {
                 switch item.kind {
                 case .dateSeparator(let label):
                     Text(label)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(AppTheme.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .id(item.id)

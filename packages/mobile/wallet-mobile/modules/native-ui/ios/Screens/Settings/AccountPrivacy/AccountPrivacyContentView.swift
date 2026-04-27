@@ -94,7 +94,7 @@ struct AccountPrivacyContentView: View {
                     if viewModel.zkPassportState == "verified" {
                         HStack(spacing: 4) {
                             Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.appCaptionMedium)
                                 .foregroundColor(AppTheme.accentGold)
                             Text("Verified")
                                 .font(.sen(14, weight: .medium))
@@ -145,7 +145,7 @@ struct AccountPrivacyContentView: View {
                                 .font(.sen(12, weight: .semibold))
                                 .foregroundColor(Color(hex: "#3DDC84"))
                             Image(systemName: "link")
-                                .font(.system(size: 12, weight: .semibold))
+                                .font(.appCaptionMedium)
                                 .foregroundColor(Color(hex: "#3DDC84"))
                         }
                     }

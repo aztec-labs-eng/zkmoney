@@ -15,7 +15,7 @@ struct AmountSourceCard<Amount: View>: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("From:")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .foregroundColor(AppTheme.secondaryText)
                     .tracking(-0.132)
                 Spacer(minLength: 0)
@@ -25,7 +25,7 @@ struct AmountSourceCard<Amount: View>: View {
                     Text(formatBalance(balance))
                         .tracking(-0.132)
                 }
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
             }
 
@@ -34,18 +34,18 @@ struct AmountSourceCard<Amount: View>: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     Text(senderName)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.appCardTitle)
                         .tracking(0.3)
                         .foregroundColor(AppTheme.primaryText)
                     Text(senderHandle)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(AppTheme.secondaryText)
                 }
 
                 Spacer(minLength: 0)
 
                 amount()
-                    .font(.system(size: 32, weight: .semibold))
+                    .font(.appDisplay)
                     .foregroundColor(AppTheme.primaryText)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)

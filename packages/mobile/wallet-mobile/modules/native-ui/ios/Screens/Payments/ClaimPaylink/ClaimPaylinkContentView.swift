@@ -55,16 +55,16 @@ struct ClaimPaylinkContentView: View {
             // URL input field
             VStack(alignment: .leading, spacing: 8) {
                 Text("Payment link")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .foregroundColor(AppTheme.secondaryText)
 
                 HStack(spacing: 8) {
                     Image(systemName: "link")
-                        .font(.system(size: 14))
+                        .font(.appBody)
                         .foregroundColor(AppTheme.secondaryText)
 
                     TextField("Paste payment link here", text: $urlText)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.appBodyMedium)
                         .foregroundColor(.white)
                         .focused($isUrlFocused)
                         .autocorrectionDisabled()
@@ -92,7 +92,7 @@ struct ClaimPaylinkContentView: View {
                     if !urlText.isEmpty {
                         Button(action: { urlText = "" }) {
                             Image(systemName: "xmark.circle.fill")
-                                .font(.system(size: 14))
+                                .font(.appBody)
                                 .foregroundColor(.white.opacity(0.5))
                         }
                     }
@@ -114,7 +114,7 @@ struct ClaimPaylinkContentView: View {
             // Parse error
             if !viewModel.errorMessage.isEmpty && viewModel.parsedAmount.isEmpty {
                 Text(viewModel.errorMessage)
-                    .font(.system(size: 13))
+                    .font(.appBodySmall)
                     .foregroundColor(.red.opacity(0.9))
                     .padding(.horizontal, 4)
             }
@@ -126,9 +126,9 @@ struct ClaimPaylinkContentView: View {
                     Button(action: { onClaimCached?() }) {
                         HStack(spacing: 8) {
                             Image(systemName: "bolt.fill")
-                                .font(.system(size: 16, weight: .medium))
+                                .font(.appCardTitleMedium)
                             Text("Claim as \(viewModel.cachedEmail)")
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.appCardTitle)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.7)
                         }
@@ -146,9 +146,9 @@ struct ClaimPaylinkContentView: View {
                     Button(action: { onClaimDirect?() }) {
                         HStack(spacing: 8) {
                             Image(systemName: "arrow.down.circle.fill")
-                                .font(.system(size: 16, weight: .medium))
+                                .font(.appCardTitleMedium)
                             Text("Claim")
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.appCardTitle)
                         }
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
@@ -165,9 +165,9 @@ struct ClaimPaylinkContentView: View {
                         Button(action: { onClaimWithApple?() }) {
                             HStack(spacing: 8) {
                                 Image(systemName: "apple.logo")
-                                    .font(.system(size: 16, weight: .medium))
+                                    .font(.appCardTitleMedium)
                                 Text("Claim with Apple")
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .font(.appCardTitle)
                             }
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
@@ -183,9 +183,9 @@ struct ClaimPaylinkContentView: View {
                         Button(action: { onClaimWithGoogle?() }) {
                             HStack(spacing: 8) {
                                 Image(systemName: "globe")
-                                    .font(.system(size: 14, weight: .medium))
+                                    .font(.appBodyMedium)
                                 Text("Claim with Google")
-                                    .font(.system(size: 14, weight: .medium))
+                                    .font(.appBodyMedium)
                             }
                             .foregroundColor(AppTheme.secondaryText)
                             .frame(maxWidth: .infinity)
@@ -206,11 +206,11 @@ struct ClaimPaylinkContentView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Payment Details")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .foregroundColor(AppTheme.secondaryText)
                 Spacer()
                 Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 14))
+                    .font(.appBody)
                     .foregroundColor(.green)
             }
 
@@ -218,10 +218,10 @@ struct ClaimPaylinkContentView: View {
                 // Amount
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Amount")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.appMicro)
                         .foregroundColor(AppTheme.secondaryText)
                     Text("\(viewModel.parsedAmount) USDC")
-                        .font(.system(size: 20, weight: .bold))
+                        .font(.appTitleSmall)
                         .foregroundColor(.white)
                 }
 
@@ -230,10 +230,10 @@ struct ClaimPaylinkContentView: View {
                 // Type
                 VStack(alignment: .trailing, spacing: 4) {
                     Text("Type")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.appMicro)
                         .foregroundColor(AppTheme.secondaryText)
                     Text(viewModel.parsedType)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.appBodyMedium)
                         .foregroundColor(.white)
                 }
             }
@@ -256,22 +256,22 @@ struct ClaimPaylinkContentView: View {
             VStack(spacing: 8) {
                 if !viewModel.provingStage.isEmpty {
                     Text(viewModel.provingStage.capitalized)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.appCardTitle)
                         .foregroundColor(.white)
 
                     Text("\(viewModel.provingElapsed)s elapsed")
-                        .font(.system(size: 13))
+                        .font(.appBodySmall)
                         .foregroundColor(AppTheme.secondaryText)
                 } else {
                     Text(viewModel.parsedType == "Direct" ? "Claiming..." : "Signing in...")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.appCardTitle)
                         .foregroundColor(.white)
                 }
             }
 
             if !viewModel.parsedAmount.isEmpty {
                 Text("Claiming \(viewModel.parsedAmount) USDC")
-                    .font(.system(size: 14))
+                    .font(.appBody)
                     .foregroundColor(AppTheme.secondaryText)
             }
 
@@ -292,19 +292,19 @@ struct ClaimPaylinkContentView: View {
 
             VStack(spacing: 8) {
                 Text("Claimed!")
-                    .font(.system(size: 24, weight: .bold))
+                    .font(.appTitleMedium)
                     .foregroundColor(.white)
 
                 if !viewModel.parsedAmount.isEmpty {
                     Text("\(viewModel.parsedAmount) USDC")
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.appSectionHeadMedium)
                         .foregroundColor(AppTheme.secondaryText)
                 }
             }
 
             Button(action: { onDone?() }) {
                 Text("Done")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.appCardTitle)
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)
@@ -333,11 +333,11 @@ struct ClaimPaylinkContentView: View {
 
             VStack(spacing: 8) {
                 Text("Claim Failed")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.appTitleSmall)
                     .foregroundColor(.white)
 
                 Text(viewModel.errorMessage)
-                    .font(.system(size: 14))
+                    .font(.appBody)
                     .foregroundColor(AppTheme.secondaryText)
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 16)
@@ -345,7 +345,7 @@ struct ClaimPaylinkContentView: View {
 
             Button(action: { onRetry?() }) {
                 Text("Retry")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.appCardTitle)
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 52)

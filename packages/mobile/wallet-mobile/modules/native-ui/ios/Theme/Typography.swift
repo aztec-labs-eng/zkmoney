@@ -34,6 +34,9 @@ extension Font {
     /// 18pt Sen semibold — section headers within a screen.
     static let appSectionHead = Font.scaledSen(18, weight: .semibold, relativeTo: .headline)
 
+    /// 18pt Sen medium — section headers when a softer weight reads better.
+    static let appSectionHeadMedium = Font.scaledSen(18, weight: .medium, relativeTo: .headline)
+
     /// 16pt Sen semibold — card titles, primary CTAs, button labels.
     static let appCardTitle = Font.scaledSen(16, weight: .semibold, relativeTo: .headline)
 

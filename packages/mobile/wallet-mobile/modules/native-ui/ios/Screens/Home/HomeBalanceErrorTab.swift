@@ -15,12 +15,12 @@ struct HomeBalanceErrorTab: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 14))
+                    .font(.appBody)
                     .foregroundColor(Self.errorColor)
                     .padding(.top, 1)
 
                 Text(message)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(Self.errorColor)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -28,7 +28,7 @@ struct HomeBalanceErrorTab: View {
             HStack(spacing: 12) {
                 Button(action: onClose) {
                     Text(closeTitle)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -43,7 +43,7 @@ struct HomeBalanceErrorTab: View {
 
                 Button(action: onReport) {
                     Text(reportTitle)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)

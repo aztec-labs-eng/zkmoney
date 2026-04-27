@@ -36,7 +36,7 @@ struct HomeTransactionsCard: View {
                         onSeeAllTap?()
                     } label: {
                         Image(systemName: "arrow.right")
-                            .font(.system(size: 16, weight: .medium))
+                            .font(.appCardTitleMedium)
                             .foregroundColor(AppTheme.primaryText)
                     }
                     .buttonStyle(.plain)
@@ -105,7 +105,7 @@ struct HomeTransactionsCard: View {
 
                 if text.lowercased() == "pending", pendingCount > 0 {
                     Text("\(pendingCount)")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(.white)
                         .frame(minWidth: 20, minHeight: 20)
                         .padding(.horizontal, 4)
@@ -145,7 +145,7 @@ struct HomeTransactionsCard: View {
                         .font(.system(size: 16))
                         .foregroundColor(AppTheme.primaryText)
                     Text(emptyDescription)
-                        .font(.system(size: 12))
+                        .font(.appCaption)
                         .foregroundColor(AppTheme.secondaryText)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 211)
@@ -154,7 +154,7 @@ struct HomeTransactionsCard: View {
 
             Button(action: onCTATap) {
                 Text(ctaTitle)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .frame(height: 56)

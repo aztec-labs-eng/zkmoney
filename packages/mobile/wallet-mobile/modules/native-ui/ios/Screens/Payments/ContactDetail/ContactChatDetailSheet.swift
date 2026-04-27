@@ -88,7 +88,7 @@ struct ContactChatDetailSheet: View {
                     .fill(Color.white.opacity(0.04))
                     .frame(width: 80, height: 80)
                 Image(systemName: heroIcon)
-                    .font(.system(size: 32, weight: .semibold))
+                    .font(.appDisplay)
                     .foregroundColor(heroTint)
             }
             Text(amount)

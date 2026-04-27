@@ -10,7 +10,7 @@ struct ReferralCardView: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Earn up to \(amountLabel)")
-                        .font(.system(size: 20, weight: .medium))
+                        .font(.appTitleSmall)
                         .foregroundColor(.white)
                     Text("Earn \(perInviteLabel) for each friend you invite.")
                         .font(.system(size: 15, weight: .regular))
@@ -18,7 +18,7 @@ struct ReferralCardView: View {
                 }
                 Spacer()
                 Image(systemName: "arrow.up.right.square")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.appCardTitleMedium)
                     .foregroundColor(.white)
             }
             .padding(.horizontal, 18)

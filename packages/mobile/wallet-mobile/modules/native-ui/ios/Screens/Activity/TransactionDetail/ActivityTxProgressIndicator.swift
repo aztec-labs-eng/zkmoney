@@ -29,7 +29,7 @@ struct ActivityTxProgressRing: View {
                 .padding(8)
 
             Image(systemName: icon)
-                .font(.system(size: 32, weight: .semibold))
+                .font(.appDisplay)
                 .foregroundColor(.white)
         }
         .onAppear { rotate = true }
@@ -43,7 +43,7 @@ struct ActivityTxLoadingBar: View {
     var body: some View {
         VStack(spacing: 12) {
             Text(timeRemaining)
-                .font(.system(size: 16, weight: .medium))
+                .font(.appCardTitleMedium)
                 .foregroundColor(AppTheme.primaryText)
             bar
         }
