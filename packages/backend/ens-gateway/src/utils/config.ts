@@ -1,8 +1,4 @@
-enum Network {
-  TESTNET = "testnet",
-  SANDBOX = "sandbox",
-  MAINNET = "mainnet",
-}
+import { Network, CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
 
 /**
  * ENS Gateway Configuration
@@ -92,11 +88,11 @@ export async function loadConfig(): Promise<GatewayConfig> {
   // The package id is held in a variable so vitest/vite cannot statically resolve it —
   // tests that never call loadConfig() never trigger @obsidion/contracts resolution, and
   // CI can skip building its dist/. Node's ESM resolver handles it at runtime in prod.
+  // Note: Network and CONTRACT_SERVICE_VERSION come from @obsidion/core (artifact-free)
+  // via static import — only ContractService and NodeContractServiceStorage stay deferred.
   const contractsPkg = "@obsidion/contracts"
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const { ContractService, NodeContractServiceStorage, CONTRACT_SERVICE_VERSION } = (await import(
-    contractsPkg
-  )) as any
+  const { ContractService, NodeContractServiceStorage } = (await import(contractsPkg)) as any
   const network = process.env.NETWORK ?? Network.SANDBOX
   const registryUrl = process.env.ADDRESS_REGISTRY_URL
   const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, network)

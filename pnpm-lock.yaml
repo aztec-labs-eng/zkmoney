@@ -47,6 +47,9 @@ importers:
       '@noble/hashes':
         specifier: ^1.6.0
         version: 1.8.0
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../core
       '@obsidion/l1-bridge':
         specifier: workspace:*
         version: link:../l1-bridge
@@ -351,6 +354,9 @@ importers:
       '@obsidion/contracts':
         specifier: workspace:*
         version: link:../../contracts
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../../core
       '@obsidion/l1-bridge':
         specifier: workspace:*
         version: link:../../l1-bridge
@@ -504,9 +510,9 @@ importers:
       '@noble/hashes':
         specifier: ^1.7.2
         version: 1.8.0
-      '@obsidion/contracts':
+      '@obsidion/core':
         specifier: workspace:*
-        version: link:../../contracts
+        version: link:../../core
       cbor-x:
         specifier: ^1.6.0
         version: 1.6.4

@@ -2,8 +2,8 @@
  * Type definitions for the unified deployment script
  */
 
-import { DEFAULT_CONTRACTS } from "@obsidion/sdk"
-import type { ContractName, Network } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import type { ContractName, Network } from "@obsidion/core/types"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 

@@ -8,7 +8,7 @@ import { transferEvents } from "./src/db/schema.js"
 import { createRegisterRouter } from "./src/routes/register.js"
 import { createTransfersRouter } from "./src/routes/transfers.js"
 import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
-import { Network } from "@obsidion/contracts"
+import { Network } from "@obsidion/core/constants"
 import { DeviceKeyStore } from "./src/stores/DeviceKeyStore.js"
 
 dotenv.config()

@@ -38,6 +38,7 @@
     "@noble/curves": "^1.9.0",
     "@noble/hashes": "^1.4.0",
     "@obsidion/contracts": "workspace:*",
+    "@obsidion/core": "workspace:*",
     "@obsidion/l1-bridge": "workspace:*",
     "@scure/bip32": "^1.7.0",
     "cbor-x": "^1.6.0",
