@@ -200,22 +200,92 @@ export interface NativeContactsViewProps extends ViewProps {
   onAddContactTap?: () => void
 }
 
-// ─── NativeSendFundsContactView ─────────────────────────────────────────────
+// ─── NativeContactDetailView ────────────────────────────────────────────────
 
-export interface NativeSendFundsContactViewProps extends ViewProps {
-  visible: boolean
-  contactName: string
-  contactTag: string
-  step: "amount" | "confirm" | "sending" | "success" | "failed"
+/**
+ * Wire shape for one contact-chat row. Roles encode both direction and status:
+ *   - "received-confirmed" / "received-pending" — incoming transfer from contact
+ *   - "sent-confirmed" / "sent-pending"          — outgoing transfer to contact
+ *   - "request-out"                              — outgoing request you created
+ *   - "request-in"                               — incoming request from contact
+ */
+export interface NativeContactChatMessageDTO {
+  id: string
+  /** Date label used as the section separator, e.g. "03 February". */
+  dateLabel: string
+  /** Time label inside the bubble, e.g. "11:15" or "Pending". */
+  timeLabel: string
+  /** Pre-formatted signed amount, e.g. "+$25.23" / "-$23.57". */
   amount: string
-  fee: string
-  errorMessage: string
-  provingStage: string
-  provingElapsed: number
+  role:
+    | "received-confirmed"
+    | "received-pending"
+    | "sent-confirmed"
+    | "sent-pending"
+    | "request-out"
+    | "request-in"
+}
+
+/** Identity shape for the contact rendered by ContactDetail / ContactAmountFlow. */
+export interface NativeContactPayload {
+  id: string
+  name: string
+  tag: string
+  /** Two hex colours for the gradient avatar (top-leading → bottom-trailing). */
+  avatarColorHex: [string, string]
+}
+
+export interface NativeContactDetailViewProps extends ViewProps {
+  visible: boolean
+  /** JSON-encoded `NativeContactPayload`. */
+  contact: string
+  /** JSON-encoded `NativeContactChatMessageDTO[]`. Sorted oldest-first. */
+  messages: string
+  currentUserName: string
+  currentUserHandle?: string
+  currentUserAvatarColorHex?: [string, string]
   onBack?: () => void
+  onSend?: () => void
+  onRequest?: () => void
+  /** Fires when user confirms cancellation of an outgoing request from the bubble detail sheet. */
+  onCancelRequest?: (event: { nativeEvent: { id: string } }) => void
+  /** Fires when user accepts an incoming request from the bubble detail sheet. */
+  onAcceptRequest?: (event: { nativeEvent: { id: string } }) => void
+  /** Fires when user declines an incoming request from the bubble detail sheet. */
+  onDeclineRequest?: (event: { nativeEvent: { id: string } }) => void
+}
+
+// ─── NativeContactAmountFlowView ────────────────────────────────────────────
+
+export interface NativeContactAmountFlowViewProps extends ViewProps {
+  visible: boolean
+  /** "send" | "request" — drives the chip labels, CTA copy, and confirmation sheet variant. */
+  mode: "send" | "request"
+  /** "amount" | "confirm" | "sending" | "success" | "failed". React-driven. */
+  step: "amount" | "confirm" | "sending" | "success" | "failed"
+  /** JSON-encoded `NativeContactPayload`. */
+  contact: string
+  currentUserName: string
+  currentUserHandle?: string
+  currentUserAvatarColorHex?: [string, string]
+  /** Used to render the "Balance: $X" line on the current-user card. */
+  balance?: number
+  errorMessage?: string
+  provingStage?: string
+  provingElapsed?: number
+  /** Override the success-screen copy when needed (e.g. "Request sent!"). */
+  successTitle?: string
+  successSubtitle?: string
+  onBack?: () => void
+  /** User submitted the amount-entry CTA. Carries the entered amount as a string. */
   onAmountEntered?: (event: { nativeEvent: { amount: string } }) => void
+  /** User tapped Confirm in the bottom sheet. */
   onConfirmTap?: () => void
+  /** User dismissed the confirmation sheet without confirming (drag-down or X). */
+  onCancelConfirm?: () => void
+  /** Success countdown elapsed or user tapped Done. */
   onDone?: () => void
+  /** User tapped "Try again" on the failed-step CTA. */
   onRetry?: () => void
 }
 
@@ -252,19 +322,6 @@ export interface NativeOnboardingV2WelcomeViewProps extends ViewProps {
   displayName: string
   onContinue?: () => void
   onExit?: () => void
-}
-
-// ─── NativeContactPaymentHistoryView ────────────────────────────────────────
-
-export interface NativeContactPaymentHistoryViewProps extends ViewProps {
-  visible: boolean
-  contactName: string
-  contactTag: string
-  transactions: string
-  onBack?: () => void
-  onSend?: () => void
-  onRequest?: () => void
-  onMoreTap?: () => void
 }
 
 // ─── NativeEditTagSheetView ─────────────────────────────────────────────────
@@ -373,15 +430,50 @@ export interface NativeProfileTabViewProps extends ViewProps {
 
 // ─── NativeSendFundsLinkView ────────────────────────────────────────────────
 
+/**
+ * Paylink-success detail bundle, populated by TS after `createDirectPaylink`
+ * / `createEmailPaylink` resolves. Consumed by the redesigned `success` step
+ * (the `ActivityTransactionDetailSheet` shown on top of the SendFundsLink
+ * overlay). The Swift bridge maps these fields onto a `PaylinkSuccessDetail`
+ * struct; defaults to empty strings when omitted.
+ */
+export interface NativeSendFundsLinkSuccessDetail {
+  claimURL: string
+  claimURLSuffix: string
+  claimMethod: string
+  claimableBy: string
+  amountFormatted: string
+  counterparty: string
+  createdOn: string
+  expirationStatus: string
+}
+
 export interface NativeSendFundsLinkViewProps extends ViewProps {
   visible: boolean
-  step: "amount" | "sending" | "share"
+  /**
+   * `intro` (default first show) → `amount` → `confirm` → `sending` → `success`.
+   * `share` is the legacy step kept for backward compatibility; it is no
+   * longer entered on the happy path.
+   */
+  step: "intro" | "amount" | "confirm" | "sending" | "success" | "share"
   amount: string
   provingStage: string
   provingElapsed: number
   paylinkUrl: string
   createdTimestamp: string
   errorMessage: string
+  /** Sender's display name, shown on the `amount` step's From card. */
+  senderName?: string
+  /** Sender's handle (with `@` prefix), shown on the `amount` step's From card. */
+  senderHandle?: string
+  /** Sender's USD-equivalent balance, shown on the `amount` step's From card. */
+  balance?: number
+  /**
+   * Populated when proving completes successfully. The `success` step renders
+   * the transaction-detail sheet using these values. Set this **before**
+   * flipping `step` to `"success"`.
+   */
+  successDetail?: NativeSendFundsLinkSuccessDetail
   onBack?: () => void
   onSendTap?: (event: {
     nativeEvent: {
@@ -706,12 +798,12 @@ function resolveViews() {
       contacts: requireNativeViewManager<NativeContactsViewProps>(
         "NativeContacts",
       ) as React.ComponentType<NativeContactsViewProps>,
-      sendFundsContact: requireNativeViewManager<NativeSendFundsContactViewProps>(
-        "NativeSendFundsContact",
-      ) as React.ComponentType<NativeSendFundsContactViewProps>,
-      contactPaymentHistory: requireNativeViewManager<NativeContactPaymentHistoryViewProps>(
-        "NativeContactPaymentHistory",
-      ) as React.ComponentType<NativeContactPaymentHistoryViewProps>,
+      contactDetail: requireNativeViewManager<NativeContactDetailViewProps>(
+        "NativeContactDetail",
+      ) as React.ComponentType<NativeContactDetailViewProps>,
+      contactAmountFlow: requireNativeViewManager<NativeContactAmountFlowViewProps>(
+        "NativeContactAmountFlow",
+      ) as React.ComponentType<NativeContactAmountFlowViewProps>,
       activity: requireNativeViewManager<NativeActivityViewProps>(
         "NativeActivity",
       ) as React.ComponentType<NativeActivityViewProps>,
@@ -783,8 +875,8 @@ function resolveViews() {
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
     addContactSheet: Fallback as React.ComponentType<NativeAddContactSheetViewProps>,
     contacts: Fallback as React.ComponentType<NativeContactsViewProps>,
-    sendFundsContact: Fallback as React.ComponentType<NativeSendFundsContactViewProps>,
-    contactPaymentHistory: Fallback as React.ComponentType<NativeContactPaymentHistoryViewProps>,
+    contactDetail: Fallback as React.ComponentType<NativeContactDetailViewProps>,
+    contactAmountFlow: Fallback as React.ComponentType<NativeContactAmountFlowViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
     onboardingV2Verify: Fallback as React.ComponentType<NativeOnboardingV2VerifyViewProps>,
@@ -818,8 +910,8 @@ export const NativeWithdrawFundsView = views.withdrawFunds
 export const NativeNewPaymentView = views.newPayment
 export const NativeAddContactSheetView = views.addContactSheet
 export const NativeContactsView = views.contacts
-export const NativeSendFundsContactView = views.sendFundsContact
-export const NativeContactPaymentHistoryView = views.contactPaymentHistory
+export const NativeContactDetailView = views.contactDetail
+export const NativeContactAmountFlowView = views.contactAmountFlow
 export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding
 export const NativeOnboardingV2VerifyView = views.onboardingV2Verify

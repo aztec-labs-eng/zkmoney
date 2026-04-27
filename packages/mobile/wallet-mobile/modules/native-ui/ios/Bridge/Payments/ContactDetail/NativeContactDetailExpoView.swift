@@ -1,31 +1,28 @@
 import ExpoModulesCore
 import SwiftUI
 
-class ContactPaymentHistoryViewModel: ObservableObject {
-    @Published var visible: Bool = false
-    @Published var contactName: String = ""
-    @Published var contactTag: String = ""
-    @Published var transactions: [NativeTransactionItem] = []
-}
-
-public final class NativeContactPaymentHistoryExpoView: ExpoView {
-    private var hostingController: UIHostingController<ContactPaymentHistoryContentView>?
-    let viewModel = ContactPaymentHistoryViewModel()
+public final class NativeContactDetailExpoView: ExpoView {
+    private var hostingController: UIHostingController<ContactDetailContentView>?
+    let viewModel = ContactDetailViewModel()
 
     let onBack = EventDispatcher()
     let onSend = EventDispatcher()
     let onRequest = EventDispatcher()
-    let onMoreTap = EventDispatcher()
+    let onCancelRequest = EventDispatcher()
+    let onAcceptRequest = EventDispatcher()
+    let onDeclineRequest = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil && hostingController == nil {
-            let contentView = ContactPaymentHistoryContentView(
+            let contentView = ContactDetailContentView(
                 viewModel: viewModel,
                 onBack: { [weak self] in self?.onBack() },
                 onSend: { [weak self] in self?.onSend() },
                 onRequest: { [weak self] in self?.onRequest() },
-                onMoreTap: { [weak self] in self?.onMoreTap() }
+                onCancelRequest: { [weak self] id in self?.onCancelRequest(["id": id]) },
+                onAcceptRequest: { [weak self] id in self?.onAcceptRequest(["id": id]) },
+                onDeclineRequest: { [weak self] id in self?.onDeclineRequest(["id": id]) }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
