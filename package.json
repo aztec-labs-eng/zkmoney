@@ -10,9 +10,6 @@
     "update-versions": "scripts/update_versions.sh --oldVersion v4.3.0-nightly.20260421 --newVersion v4.3.0-nightly.20260421",
     "codegen": "scripts/codegen.sh",
     "build-contracts": "scripts/build_contracts.sh",
-    "dev:paylink-web": "pnpm --filter ./packages/paylink-web dev",
-    "build:paylink-web": "pnpm --filter ./packages/paylink-web build",
-    "preview:paylink-web": "pnpm --filter ./packages/paylink-web preview",
     "preview:backend": "pnpm --filter ./packages/backend preview",
     "build:backend": "pnpm --filter ./packages/backend build",
     "build": "pnpm build:backend"
@@ -31,9 +28,6 @@
       "@aztec/pxe": "workspace:*",
       "react": "19.1.0",
       "react-dom": "19.1.0"
-    },
-    "patchedDependencies": {
-      "@primuslabs/zktls-page-core-sdk@0.2.1": "patches/@primuslabs__zktls-page-core-sdk@0.2.1.patch"
     }
   }
 }
