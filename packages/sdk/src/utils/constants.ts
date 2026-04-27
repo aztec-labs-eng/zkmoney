@@ -24,11 +24,3 @@ export const MAX_WITNESS_LEN = 500
  */
 export const CAPSULE_SLOT = 1234
 
-// ── Scheduled for deletion in U5 (alpha drops modules + recovery) ────
-
-export const MAX_INSTALL_KEYS_LEN = 500
-
-// Keep in sync with contracts/authenticators/recovery/src/recovery_authwit.nr
-export const MPK_JWT_CAPSULE_SLOT = 0x42f0dc5an // 1123986106 == keccak256("mpkJwtRecoveryCapsuleSlot")[0:4]
-export const MAX_RECOVERY_WITNESS_LEN = 3
-export const JWK_SERIALIZED_LEN = 1339

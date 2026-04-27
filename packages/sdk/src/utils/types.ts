@@ -21,19 +21,3 @@ export interface EmailParams {
   processedJwt: JwtInput
 }
 
-/**
- * MODULE_ID and RecoveryTransactionResult are scheduled for deletion in U5
- * (alpha drops the account-modules and recovery-authwit systems). They live
- * here temporarily so U3 can ship without breaking transitive consumers
- * before the deletion sweep lands.
- */
-export enum MODULE_ID {
-  AUTH = 0,
-  RECOVERY = 1,
-  DELEGATE = 2,
-}
-
-export type RecoveryTransactionResult = {
-  txPromise: Promise<import("@obsidion/core/types").BaseTransactionResult>
-  txHash: Promise<string>
-}

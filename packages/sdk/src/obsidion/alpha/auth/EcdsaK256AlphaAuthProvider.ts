@@ -2,8 +2,8 @@ import { Fr } from "@aztec/aztec.js/fields"
 import { AuthWitness } from "@aztec/stdlib/auth-witness"
 import { Ecdsa } from "@aztec/foundation/crypto/ecdsa"
 import { AlphaAuthProvider } from "./AlphaAuthProvider.js"
+import { MAX_WITNESS_LEN } from "../../../utils/constants.js"
 
-const MAX_WITNESS_LEN = 500
 const PUBKEY_X_INDEX = 0
 const PUBKEY_Y_INDEX = 32
 const SIGNATURE_INDEX = 64
