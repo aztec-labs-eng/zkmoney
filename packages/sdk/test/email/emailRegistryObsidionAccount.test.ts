@@ -99,21 +99,14 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
       obsidionAccount.getAddress().toBigInt(),
     )
 
-    // Create JWT payloads using shared utilities.
+    // Create JWT payload for the surviving "validate JWT ID" test.
     // Anchor `iat` to chain time (sandbox block clock runs faster than wall clock).
-    // jwtPayload1: Initial email registration (johnny@obsidion.xyz)
-    // jwtPayload3: For changeEmail test - same sub as payload1, different email (goober@gmail.com)
     const iatForJwt = (await getChainTimestamp(node)) - 60
     const jwtPayload1 = createJwtPayload(undefined, obsidionNonce1, { iat: iatForJwt })
-    const jwtPayload3 = createThirdJwtPayload(jwtPayload1, obsidionNonce3)
 
     // Set up JWT mocking (loads keypairs, generates JWKS, intercepts Google certs)
-    const { jwt: jwt1, keyPairs } = setupJwtMocking(jwtPayload1)
+    const { jwt: jwt1 } = setupJwtMocking(jwtPayload1)
     jwt = jwt1
-
-    // Generate jwt3 for changeEmail test (valid issuer, different email, same sub)
-    const [generatedJwt3] = generateMultipleJwts([jwtPayload3], keyPairs)
-    jwt3 = generatedJwt3
 
     const networkID = poseidon2Hash([BigInt(await node.getBlockNumber())])
 

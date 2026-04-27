@@ -2,9 +2,9 @@
  * AppAttestStorage — Centralized typed storage for App Attest enrollment data
  * and Sponsor ZK state.
  *
- * Follows the singleton + IStorageAdapter pattern used by EmailStorage,
- * AccountStorage, etc. Each concern is stored as a single JSON object,
- * strongly typed via interfaces.
+ * Follows the singleton + IStorageAdapter pattern used by AccountStorage
+ * and the per-network storages in @obsidion/sdk. Each concern is stored
+ * as a single JSON object, strongly typed via interfaces.
  */
 
 import type { IStorageAdapter } from "@obsidion/sdk"
