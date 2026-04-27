@@ -100,7 +100,7 @@ struct ActivityView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(section.dateLabel)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
 
             VStack(spacing: 8) {
                 ForEach(section.items) { tx in

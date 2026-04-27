@@ -9,13 +9,13 @@ struct ActivityTxProgressRing: View {
     var body: some View {
         ZStack {
             Circle()
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 3)
+                .strokeBorder(AppTheme.divider, lineWidth: 3)
 
             Circle()
                 .trim(from: 0, to: max(0.05, CGFloat(progress.clamped(to: 0...1))))
                 .stroke(
                     LinearGradient(
-                        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
+                        colors: [AppTheme.purpleAccent, AppTheme.cyanAccent],
                         startPoint: .top,
                         endPoint: .bottomTrailing
                     ),
@@ -44,7 +44,7 @@ struct ActivityTxLoadingBar: View {
         VStack(spacing: 12) {
             Text(timeRemaining)
                 .font(.system(size: 16, weight: .medium))
-                .foregroundColor(Color(hex: "#FDFDFD"))
+                .foregroundColor(AppTheme.primaryText)
             bar
         }
     }
@@ -55,7 +55,7 @@ struct ActivityTxLoadingBar: View {
                 .frame(width: 220, height: 6)
             Capsule()
                 .fill(LinearGradient(
-                    colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
+                    colors: [AppTheme.purpleAccent, AppTheme.cyanAccent],
                     startPoint: .leading,
                     endPoint: .trailing
                 ))

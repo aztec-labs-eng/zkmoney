@@ -8,19 +8,19 @@ struct ActivitySearchBar: View {
     var body: some View {
         HStack(spacing: 8) {
             SearchIconShape()
-                .fill(Color(hex: "#BFC2D7"))
+                .fill(AppTheme.secondaryText)
                 .frame(width: 18, height: 18)
 
             ZStack(alignment: .leading) {
                 if text.isEmpty {
                     Text(placeholder)
                         .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(Color(hex: "#BFC2D7"))
+                        .foregroundColor(AppTheme.secondaryText)
                 }
                 TextField("", text: $text)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.white)
-                    .tint(Color(hex: "#A000FF"))
+                    .tint(AppTheme.purpleAccent)
                     .focused($isFocused)
                     .submitLabel(.search)
                     .autocorrectionDisabled()
@@ -32,7 +32,7 @@ struct ActivitySearchBar: View {
                 Button(action: { text = "" }) {
                     Image(systemName: "xmark.circle.fill")
                         .font(.system(size: 14))
-                        .foregroundColor(Color(hex: "#BFC2D7"))
+                        .foregroundColor(AppTheme.secondaryText)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Clear search")

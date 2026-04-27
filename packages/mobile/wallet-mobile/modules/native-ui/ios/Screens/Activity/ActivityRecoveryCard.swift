@@ -21,13 +21,9 @@ struct ActivityRecoveryCard: View {
     var ctaTitle: String = "Recover funds"
     var onRecover: () -> Void = {}
 
-    private static let brandGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private static let brandGradient = AppTheme.purpleCyanGradient
 
-    private let errorPink = Color(hex: "#FE708B")
+    private let errorPink = AppTheme.accentPink
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -54,10 +50,10 @@ struct ActivityRecoveryCard: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(counterparty)
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(Color(hex: "#FDFDFD"))
+                    .foregroundColor(AppTheme.primaryText)
                 Text(TimestampDisplay.rowLabel(for: timestamp))
                     .font(.system(size: 12))
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .foregroundColor(AppTheme.secondaryText)
             }
 
             Spacer(minLength: 12)
@@ -65,7 +61,7 @@ struct ActivityRecoveryCard: View {
             VStack(alignment: .trailing, spacing: 4) {
                 Text(amount)
                     .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(Color(hex: "#FDFDFD"))
+                    .foregroundColor(AppTheme.primaryText)
 
                 TransactionKindChip(kind: kind)
             }
