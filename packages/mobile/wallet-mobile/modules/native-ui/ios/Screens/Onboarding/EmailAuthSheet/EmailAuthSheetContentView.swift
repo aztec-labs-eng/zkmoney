@@ -52,9 +52,7 @@ struct EmailAuthSheetContentView: View {
 
     private var sheet: some View {
         VStack(spacing: 0) {
-            Capsule()
-                .fill(Color.white.opacity(0.2))
-                .frame(width: 36, height: 4)
+            SheetDragHandle()
                 .padding(.top, 8)
                 .padding(.bottom, 16)
             content

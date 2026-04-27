@@ -67,9 +67,7 @@ struct EditTagSheetContentView: View {
     }
 
     private var dragHandle: some View {
-        Capsule()
-            .fill(Color.white.opacity(0.2))
-            .frame(width: 36, height: 4)
+        SheetDragHandle()
             .padding(.top, 8)
             .padding(.bottom, 16)
     }
