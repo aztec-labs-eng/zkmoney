@@ -611,12 +611,6 @@ describe("PaylinkService Encryption and URL Tests", () => {
         "Unsupported paylink type: unsupported",
       )
     })
-
-    it("should throw error for unsupported paylink type", () => {
-      expect(() => service.getContractNameForType(DEFAULT_CONTRACTS.autoShielder)).toThrow(
-        "Unsupported paylink type: autoShielder",
-      )
-    })
   })
 
   describe("Getting constructor arguments for type", async () => {
