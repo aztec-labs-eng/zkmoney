@@ -1,7 +1,6 @@
 export * from "./useAccount"
 export * from "./useTokenAction"
 export * from "./useAsset"
-export * from "./useEmail"
 export * from "./usePaylink"
 export * from "./usePaylinkEmail"
 export * from "./useFaucet"

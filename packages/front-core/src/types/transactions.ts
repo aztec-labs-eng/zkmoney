@@ -1,12 +1,7 @@
 import { QueueStatus } from "@obsidion/sdk"
-import {
-  TokenAction,
-  TokenInTxService,
-  EmailPaymentAction,
-  EmailRegistryAction,
-} from "./tokens"
+import { TokenAction, TokenInTxService, EmailPaymentAction } from "./tokens"
 
-export type TransactionType = "emailPayment" | "emailRegistry" | "token"
+export type TransactionType = "emailPayment" | "token"
 
 // Add a new action type for faucet transactions
 export type FaucetAction = "faucet"
@@ -72,12 +67,6 @@ export type EmailPaymentTransaction = BaseTransaction & {
   isClaimed?: boolean
 }
 
-// Email registry transaction
-export type EmailRegistryTransaction = BaseTransaction & {
-  emailRegistryAction: EmailRegistryAction
-  action: EmailRegistryAction
-}
-
 export type AccountCreationTransaction = BaseTransaction & {
   action: AccountCreationAction
   accountAddress?: string
@@ -90,6 +79,5 @@ export type Transaction =
   | TokenTransaction
   | FaucetTransaction
   | EmailPaymentTransaction
-  | EmailRegistryTransaction
   | AccountCreationTransaction
   | ContractCallTransaction

@@ -87,7 +87,6 @@ import {
 } from "@obsidion/sdk"
 import type { TokenInTxService, Transaction, FaucetActionEnum } from "../../src/types"
 import { TOKEN_ACTIONS } from "../../src/backend/services/transactions/constants"
-import { EmailAction } from "../../src/hooks"
 import EventEmitter from "eventemitter3"
 
 // Mock the services
@@ -143,7 +142,6 @@ describe("TransactionService", () => {
     mockTransactionService = {
       addTokenTransaction: vi.fn(),
       addFaucetTransaction: vi.fn(),
-      createEmailRegistryTransaction: vi.fn(),
       createEmailPaymentTransaction: vi.fn(),
       updateActiveTransactionsFromQueue: vi.fn(),
       updateTransactionCompletion: vi.fn(),
@@ -160,9 +158,6 @@ describe("TransactionService", () => {
     )
     vi.mocked(TransactionStore.addFaucetTransaction).mockImplementation(
       mockTransactionService.addFaucetTransaction,
-    )
-    vi.mocked(TransactionStore.createEmailRegistryTransaction).mockImplementation(
-      mockTransactionService.createEmailRegistryTransaction,
     )
     vi.mocked(TransactionStore.createEmailPaymentTransaction).mockImplementation(
       mockTransactionService.createEmailPaymentTransaction,
@@ -235,22 +230,6 @@ describe("TransactionService", () => {
       )
     })
 
-    it("should create email registry transaction", () => {
-      const queueId = "queue123"
-      const txHash = "0xtxhash123"
-      const action = EmailAction.Register
-      const email = "user@example.com"
-
-      manager.recordTransaction(queueId, txHash, action, { email })
-
-      expect(mockTransactionService.createEmailRegistryTransaction).toHaveBeenCalledWith(
-        queueId,
-        txHash,
-        action,
-        email,
-      )
-    })
-
     it("should create email payment transaction", () => {
       const queueId = "queue123"
       const txHash = "0xtxhash123"
@@ -315,25 +294,6 @@ describe("TransactionService", () => {
       )
     })
 
-    it("should handle missing email for email registry transaction gracefully", () => {
-      const queueId = "queue123"
-      const txHash = "0xtxhash123"
-      const action = EmailAction.Register
-
-      // Should not throw - errors are caught and logged
-      manager.recordTransaction(queueId, txHash, action)
-
-      // Email registry transaction should not be created
-      expect(mockTransactionService.createEmailRegistryTransaction).not.toHaveBeenCalled()
-      // Should still update transaction hash with error
-      expect(mockQueueService.updateStatus).toHaveBeenCalledWith(
-        queueId,
-        QueueStatus.MINING,
-        TransactionProgress.MINING,
-        "Unknown action type",
-        txHash,
-      )
-    })
   })
 
   describe("createQueueEntry", () => {
@@ -353,52 +313,6 @@ describe("TransactionService", () => {
       const queueId = await manager.createQueueEntry(description, customDuration)
 
       expect(mockQueueService.addToQueue).toHaveBeenCalledWith(description, customDuration)
-      expect(queueId).toBe("queue123")
-    })
-  })
-
-  describe("startOperation", () => {
-    it("should start register email operation", async () => {
-      const queueId = await manager.startTrackingTx(
-        EmailAction.Register,
-        240000,
-        new EventEmitter(),
-      )
-
-      expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Register Email in Registry", 240000)
-      expect(queueId).toBe("queue123")
-    })
-
-    it("should start change email operation", async () => {
-      const queueId = await manager.startTrackingTx(EmailAction.Change, 240000, new EventEmitter())
-
-      expect(mockQueueService.addToQueue).toHaveBeenCalledWith("Change Email in Registry", 240000)
-      expect(queueId).toBe("queue123")
-    })
-
-    it("should start remove email operation", async () => {
-      const queueId = await manager.startTrackingTx(EmailAction.Remove, 240000, new EventEmitter())
-
-      expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
-        "Removing Email from Registry",
-        240000,
-      )
-      expect(queueId).toBe("queue123")
-    })
-
-    it("should use custom duration for email operations", async () => {
-      const customDuration = 180000
-
-      const queueId = await manager.startTrackingTx(
-        EmailAction.Register,
-        customDuration,
-        new EventEmitter(),
-      )
-
-      expect(mockQueueService.addToQueue).toHaveBeenCalledWith(
-        "Register Email in Registry",
-        customDuration,
-      )
       expect(queueId).toBe("queue123")
     })
   })

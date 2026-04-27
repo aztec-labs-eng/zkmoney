@@ -7,14 +7,12 @@ import {
 import {
   type TokenInTxService,
   type Transaction,
-  type EmailRegistryAction,
   type EmailPaymentAction,
   type Action,
   type TransactionStatus,
   FaucetActionEnum,
 } from "../../../types"
 import { TransactionStore, TransactionQueueManager } from "./index"
-import { EmailAction } from "src/hooks"
 import { EventEmitter } from "eventemitter3"
 
 /**
@@ -58,9 +56,6 @@ export class TransactionService {
     service: EventEmitter,
   ): Promise<string> {
     const descriptions = {
-      [EmailAction.Register]: "Register Email in Registry",
-      [EmailAction.Change]: "Change Email in Registry",
-      [EmailAction.Remove]: "Removing Email from Registry",
       [TokenActionEnum.SEND]: "Sending Token",
       [TokenActionEnum.SHIELD]: "Shielding Token",
       [TokenActionEnum.UNSHIELD]: "Unshielding Token",
@@ -110,7 +105,6 @@ export class TransactionService {
     txHash: string,
     actionType: Action,
     params: {
-      email?: string
       token?: TokenInTxService
       recipient?: string
       payToEmailSecret?: string
@@ -123,7 +117,6 @@ export class TransactionService {
     } = {},
   ): void {
     const {
-      email,
       token,
       recipient,
       payToEmailSecret,
@@ -164,21 +157,6 @@ export class TransactionService {
           status as TransactionStatus,
           txHash as string,
           queueId,
-        )
-        this.updateTransactionHash(queueId, txHash)
-        return
-      }
-
-      // Email registry transactions
-      if (this.isEmailRegistryAction(actionType)) {
-        if (!email || !txHash) {
-          throw new Error("Email and txHash are required for email registry transactions")
-        }
-        TransactionStore.createEmailRegistryTransaction(
-          queueId,
-          txHash,
-          actionType as EmailRegistryAction,
-          email,
         )
         this.updateTransactionHash(queueId, txHash)
         return
@@ -227,14 +205,6 @@ export class TransactionService {
 
   private isFaucetAction(action: Action): boolean {
     return action === FaucetActionEnum.FAUCET
-  }
-
-  private isEmailRegistryAction(action: Action): boolean {
-    return (
-      action === EmailAction.Register ||
-      action === EmailAction.Change ||
-      action === EmailAction.Remove
-    )
   }
 
   private isEmailPaymentAction(action: Action): boolean {
