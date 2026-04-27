@@ -1,6 +1,7 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
-import { ContractName, IContractServiceStorage, Network } from "./types.js"
+import { Network } from "@obsidion/core/constants"
+import type { ContractName, IContractServiceStorage } from "@obsidion/core/types"
 
 // NodeContractServiceStorage.ts
 export class NodeContractServiceStorage implements IContractServiceStorage {

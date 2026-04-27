@@ -22,7 +22,8 @@
     "@aztec/foundation": "v4.3.0-nightly.20260421",
     "@aztec/pxe": "workspace:*",
     "@aztec/stdlib": "v4.3.0-nightly.20260421",
-    "@aztec/wallet-sdk": "v4.3.0-nightly.20260421"
+    "@aztec/wallet-sdk": "v4.3.0-nightly.20260421",
+    "@obsidion/core": "workspace:*"
   },
   "devDependencies": {
     "vitest": "^2.1.5"

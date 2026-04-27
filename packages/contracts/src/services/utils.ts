@@ -1,8 +1,8 @@
 import { ContractArtifact } from "@aztec/stdlib/abi"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
-import { ContractServiceOptions, ContractName } from "./types.js"
-import { DEFAULT_CONTRACTS } from "./constants.js"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import type { ContractServiceOptions, ContractName } from "@obsidion/core/types"
 
 import EmailRegistryContractArtifactJson from "../artifacts/target/email_registry/email_registry-EmailRegistry.json" with { type: "json" }
 import IdentityRegistryContractArtifactJson from "../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json" with { type: "json" }

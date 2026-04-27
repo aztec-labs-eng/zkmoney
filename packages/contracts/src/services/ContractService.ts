@@ -11,15 +11,19 @@ import {
   ContractInstanceWithAddress,
 } from "@aztec/stdlib/contract"
 import { ContractArtifact, ContractArtifactSchema } from "@aztec/stdlib/abi"
-import { ADDRESS_REGISTRY_URL, ARTIFACT_REGISTRY_URL } from "../utils/registryUrls.js"
 import {
+  ADDRESS_REGISTRY_URL,
+  ARTIFACT_REGISTRY_URL,
+  DEFAULT_CONTRACTS,
+  DEFAULT_CONTRACTS_NAME,
+  Network,
+} from "@obsidion/core/constants"
+import type {
   ContractServiceOptions,
   ContractName,
   IContractServiceStorage,
-  Network,
   FetchFunction,
-} from "./types.js"
-import { DEFAULT_CONTRACTS, DEFAULT_CONTRACTS_NAME } from "./constants.js"
+} from "@obsidion/core/types"
 import { getHardcodedArtifact } from "./utils.js"
 import type { PXE } from "@aztec/pxe/client/lazy"
 
