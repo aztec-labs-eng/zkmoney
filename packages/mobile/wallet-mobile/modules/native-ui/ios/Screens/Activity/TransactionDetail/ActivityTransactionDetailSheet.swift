@@ -189,13 +189,28 @@ struct ActivityTransactionDetailSheet: View {
     private var heroPill: some View {
         switch (detail.kind, detail.state) {
         case (.incomingRequest, _):
-            youOwePill
+            StatusPill(
+                label: "You owe",
+                icon: "clock.fill",
+                labelColor: AppTheme.accentGold,
+                iconColor: AppTheme.accentGold
+            )
         case (_, .pending(let progress, let timeRemaining)):
             ActivityTxLoadingBar(progress: progress, timeRemaining: timeRemaining)
         case (_, .completed):
-            successfulPill
+            StatusPill(
+                label: "Successful",
+                icon: "checkmark.seal.fill",
+                labelColor: AppTheme.accentGreen,
+                iconColor: AppTheme.accentGreen
+            )
         case (_, .awaitingClaim):
-            awaitingClaimPill
+            StatusPill(
+                label: "Awaiting claim",
+                icon: "clock.fill",
+                labelColor: AppTheme.accentGold,
+                iconColor: AppTheme.accentGold
+            )
         }
     }
 
@@ -234,57 +249,6 @@ struct ActivityTransactionDetailSheet: View {
         case (.paylink, _): return "Payment link"
         case (.incomingRequest, _): return "Requesting"
         }
-    }
-
-    private var successfulPill: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "checkmark.seal.fill")
-                .font(.appCaptionMedium)
-                .foregroundColor(AppTheme.accentGreen)
-            Text("Successful")
-                .font(.appBodyMedium)
-                .foregroundColor(AppTheme.accentGreen)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 4)
-                .fill(Color.white.opacity(0.1))
-        )
-    }
-
-    private var awaitingClaimPill: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "clock.fill")
-                .font(.appCaptionMedium)
-                .foregroundColor(AppTheme.accentGold)
-            Text("Awaiting claim")
-                .font(.appBodyMedium)
-                .foregroundColor(AppTheme.accentGold)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 4)
-                .fill(Color.white.opacity(0.1))
-        )
-    }
-
-    private var youOwePill: some View {
-        HStack(spacing: 4) {
-            Image(systemName: "clock.fill")
-                .font(.appCaptionMedium)
-                .foregroundColor(AppTheme.accentGold)
-            Text("You owe")
-                .font(.appBodyMedium)
-                .foregroundColor(AppTheme.accentGold)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 4)
-        .background(
-            RoundedRectangle(cornerRadius: 4)
-                .fill(Color.white.opacity(0.1))
-        )
     }
 
     // MARK: - Info table
