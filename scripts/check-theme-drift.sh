@@ -27,9 +27,13 @@ EXEMPT_FILE_REL="$THEME_REL/EXEMPT_FONT_SITES.md"
 # fine.
 HEX_RE='Color\(hex:[[:space:]]*"#(BFC2D7|C2BFBF|A000FF|0099FF|FDFDFD|EED04E|56E79D|FE708B|E6657E|070707|070908|181818)"'
 
-# Inline opacity — only the canonical migrated values (divider 0.08 and the two
-# sibling 0.1 sites). Other opacities (0.03, 0.2, etc.) are deliberate one-offs.
-OPACITY_RE='Color\.(white|black)\.opacity\(0\.(08|1)\)'
+# Inline opacity — only the canonical divider value 0.08. Other opacities
+# (0.03, 0.1, 0.2, etc.) are deliberate one-offs (e.g. submitting-button
+# backgrounds, glass overlays) that intentionally fall outside the token system.
+# The two `Color.white.opacity(0.1)` sites currently used as dividers in
+# ContactConfirmationSheet and PaymentLinkConfirmSheet are migrated to
+# AppTheme.divider manually as part of the Payments Phase-2 batch.
+OPACITY_RE='Color\.(white|black)\.opacity\(0\.08\)'
 
 FONT_RE='\.font\(\.system\('
 
