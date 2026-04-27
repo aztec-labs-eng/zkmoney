@@ -329,11 +329,11 @@ struct ActivityTransactionDetailSheet: View {
     private var bottomActionView: some View {
         switch resolvedBottomAction {
         case .delete:
-            destructiveButton(title: "Delete transaction", action: onDelete, identifier: "tx-detail-delete")
+            DestructiveActionButton(title: "Delete transaction", identifier: "tx-detail-delete", action: onDelete)
         case .cancelReclaim:
-            destructiveButton(title: "Cancel & reclaim funds", action: onCancelReclaim, identifier: "tx-detail-cancel-reclaim")
+            DestructiveActionButton(title: "Cancel & reclaim funds", identifier: "tx-detail-cancel-reclaim", action: onCancelReclaim)
         case .cancelRequest:
-            destructiveButton(title: "Cancel request", action: onCancelRequest, identifier: "tx-detail-cancel-request")
+            DestructiveActionButton(title: "Cancel request", identifier: "tx-detail-cancel-request", action: onCancelRequest)
         case .acceptDecline:
             HStack(spacing: 12) {
                 PrimaryGradientButton(title: "Decline", style: .dark, action: onDecline)
@@ -342,27 +342,6 @@ struct ActivityTransactionDetailSheet: View {
         case .none:
             EmptyView()
         }
-    }
-
-    private func destructiveButton(title: String, action: @escaping () -> Void, identifier: String) -> some View {
-        Button(action: action) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(Color(hex: "#FE708B"))
-                Spacer()
-                Image(systemName: "trash.fill")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(Color(hex: "#FE708B"))
-            }
-            .padding(16)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(hex: "#E6657E").opacity(0.1))
-            )
-        }
-        .buttonStyle(ScaleButtonStyle())
-        .accessibilityIdentifier(identifier)
     }
 
     // MARK: - QR overlay

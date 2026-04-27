@@ -182,32 +182,12 @@ struct ContactChatDetailSheet: View {
         case .transfer:
             EmptyView()
         case .outgoingRequest:
-            destructiveButton(title: "Cancel request", action: onCancelRequest)
+            DestructiveActionButton(title: "Cancel request", action: onCancelRequest)
         case .incomingRequest:
             HStack(spacing: 12) {
                 PrimaryGradientButton(title: "Decline", style: .dark, action: onDecline)
                 PrimaryGradientButton(title: "Accept", action: onAccept)
             }
         }
-    }
-
-    private func destructiveButton(title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(Color(hex: "#FE708B"))
-                Spacer()
-                Image(systemName: "trash.fill")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(Color(hex: "#FE708B"))
-            }
-            .padding(16)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color(hex: "#E6657E").opacity(0.1))
-            )
-        }
-        .buttonStyle(ScaleButtonStyle())
     }
 }
