@@ -1,5 +1,6 @@
 packages:
   - packages/pxe
+  - packages/core
   - packages/contracts
   - packages/sdk
   - packages/front-core
