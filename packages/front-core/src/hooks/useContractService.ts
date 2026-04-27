@@ -15,7 +15,6 @@ import {
 import {
   BalanceStorage,
   EmailStorage,
-  IdentityStorage,
   LastJwkIdUpdateStorage,
   NetworkStorage,
   TokenStorage,
@@ -111,7 +110,7 @@ export const useContractService = (
         options.artifactRegistryURL,
       )
 
-      console.log("contract service created: ", newContractService?.getActiveNetwork())
+      console.log("contract service created: ", newContractService?.getNetwork())
 
       setContractService(newContractService)
       await initFPC(obsidionWallet, newContractService)
@@ -183,7 +182,7 @@ export const useContractService = (
       for (const contract of DEFAULT_CONTRACTS_NAME) {
         const contractData = contractsData[contract]
         // address is a nested object in the registry
-        const rawAddress = contractData?.address?.[contractService.getActiveNetwork()]
+        const rawAddress = contractData?.address?.[contractService.getNetwork()]
         if (rawAddress && typeof rawAddress === "string") {
           const address = AztecAddress.fromString(rawAddress)
           const currentAddress = await contractService.getContractAddress(contract)
@@ -253,12 +252,6 @@ export const useContractService = (
       await EmailStorage.get().clear()
       await LastJwkIdUpdateStorage.get().clear()
       await contractService.removeContract(DEFAULT_CONTRACTS.emailRegistry)
-    }
-
-    // identity registry
-    if (contractsChanged.includes(DEFAULT_CONTRACTS.identityRegistry)) {
-      await IdentityStorage.get().clear()
-      await contractService.removeContract(DEFAULT_CONTRACTS.identityRegistry)
     }
 
     // token

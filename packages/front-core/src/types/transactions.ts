@@ -4,10 +4,9 @@ import {
   TokenInTxService,
   EmailPaymentAction,
   EmailRegistryAction,
-  IdentityRegistryAction,
 } from "./tokens"
 
-export type TransactionType = "emailPayment" | "emailRegistry" | "identityRegistry" | "token"
+export type TransactionType = "emailPayment" | "emailRegistry" | "token"
 
 // Add a new action type for faucet transactions
 export type FaucetAction = "faucet"
@@ -79,11 +78,6 @@ export type EmailRegistryTransaction = BaseTransaction & {
   action: EmailRegistryAction
 }
 
-// Identity registry transaction
-export type IdentityRegistryTransaction = BaseTransaction & {
-  identityRegistryAction: IdentityRegistryAction
-  action: IdentityRegistryAction
-}
 export type AccountCreationTransaction = BaseTransaction & {
   action: AccountCreationAction
   accountAddress?: string
@@ -97,6 +91,5 @@ export type Transaction =
   | FaucetTransaction
   | EmailPaymentTransaction
   | EmailRegistryTransaction
-  | IdentityRegistryTransaction
   | AccountCreationTransaction
   | ContractCallTransaction

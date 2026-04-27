@@ -55,15 +55,3 @@ global.console = {
   debug: vi.fn(),
 }
 
-// Mock @zkpassport/sdk before any imports
-vi.mock("@zkpassport/sdk", () => ({
-  ZKPassport: vi.fn(),
-  ProofResult: {},
-  QueryResult: {},
-  QueryResultErrors: {},
-}))
-
-// Mock buffer directory import that zkpassport is trying to do
-vi.mock("buffer/", () => ({
-  Buffer: (globalThis as any).Buffer || {},
-}))

@@ -2,7 +2,7 @@
  * AppAttestStorage — Centralized typed storage for App Attest enrollment data
  * and Sponsor ZK state.
  *
- * Follows the singleton + IStorageAdapter pattern used by IdentityStorage,
+ * Follows the singleton + IStorageAdapter pattern used by EmailStorage,
  * AccountStorage, etc. Each concern is stored as a single JSON object,
  * strongly typed via interfaces.
  */

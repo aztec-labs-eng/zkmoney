@@ -9,7 +9,6 @@ import {
   AssetProvider,
   UserPreferencesProvider,
   EmailProvider,
-  IdentityProvider,
   useContractServiceContext,
 } from "./"
 import { IStorageAdapter, NetworkStorageConfig } from "src/backend"
@@ -86,7 +85,6 @@ const ObsidionCoreProviderInner = ({
  * - AssetProvider: Manages token assets and balances
  * - UserPreferencesProvider: Manages user preferences and settings
  * - EmailProvider: Manages email-related functionality
- * - IdentityProvider: Manages identity and authentication
  */
 export const ObsidionAppProvider = ({
   children,
@@ -109,8 +107,7 @@ export const ObsidionAppProvider = ({
       <AssetProvider assetOptions={assetOptions}>
         <UserPreferencesProvider>
           <EmailProvider registryUrl={registryUrl} paylinkStorageUrl={paylinkStorageUrl}>
-            <IdentityProvider>{children}</IdentityProvider>
-            {/* {children} */}
+            {children}
           </EmailProvider>
         </UserPreferencesProvider>
       </AssetProvider>

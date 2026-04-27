@@ -44,15 +44,8 @@ export type EmailPaymentAction =
 
 export type EmailRegistryAction = "Register Email" | "Change Email" | "Remove Email"
 
-export type IdentityRegistryAction =
-  | "Add ZKID"
-  | "Remove ZKID"
-  | "Remove ZKID with Address"
-  | "Remove ZKID with Proof"
-
 export type Action =
   | EmailPaymentAction
   | EmailRegistryAction
-  | IdentityRegistryAction
   | TokenAction
   | FaucetAction

@@ -88,7 +88,6 @@ import {
 import type { TokenInTxService, Transaction, FaucetActionEnum } from "../../src/types"
 import { TOKEN_ACTIONS } from "../../src/backend/services/transactions/constants"
 import { EmailAction } from "../../src/hooks"
-import { IDAction } from "../../src/hooks/useIdentityRegistry"
 import EventEmitter from "eventemitter3"
 
 // Mock the services
@@ -145,7 +144,6 @@ describe("TransactionService", () => {
       addTokenTransaction: vi.fn(),
       addFaucetTransaction: vi.fn(),
       createEmailRegistryTransaction: vi.fn(),
-      createIdentityRegistryTransaction: vi.fn(),
       createEmailPaymentTransaction: vi.fn(),
       updateActiveTransactionsFromQueue: vi.fn(),
       updateTransactionCompletion: vi.fn(),
@@ -165,9 +163,6 @@ describe("TransactionService", () => {
     )
     vi.mocked(TransactionStore.createEmailRegistryTransaction).mockImplementation(
       mockTransactionService.createEmailRegistryTransaction,
-    )
-    vi.mocked(TransactionStore.createIdentityRegistryTransaction).mockImplementation(
-      mockTransactionService.createIdentityRegistryTransaction,
     )
     vi.mocked(TransactionStore.createEmailPaymentTransaction).mockImplementation(
       mockTransactionService.createEmailPaymentTransaction,
@@ -253,22 +248,6 @@ describe("TransactionService", () => {
         txHash,
         action,
         email,
-      )
-    })
-
-    it("should create identity registry transaction", () => {
-      const queueId = "queue123"
-      const txHash = "0xtxhash123"
-      const action = IDAction.ADD
-      const zkId = "123456789"
-
-      manager.recordTransaction(queueId, txHash, action, { zkId })
-
-      expect(mockTransactionService.createIdentityRegistryTransaction).toHaveBeenCalledWith(
-        queueId,
-        txHash,
-        action,
-        zkId,
       )
     })
 
@@ -720,18 +699,6 @@ describe("TransactionService", () => {
       // Missing token for faucet transaction - should not throw
       manager.recordTransaction(queueId, txHash, "faucet" as FaucetActionEnum)
       expect(mockTransactionService.addFaucetTransaction).not.toHaveBeenCalled()
-
-      // Clear mocks before next test
-      vi.clearAllMocks()
-
-      // Identity registry transaction with zkId should work
-      manager.recordTransaction(queueId, txHash, IDAction.ADD, { zkId: "123" })
-      expect(mockTransactionService.createIdentityRegistryTransaction).toHaveBeenCalledWith(
-        queueId,
-        txHash,
-        IDAction.ADD,
-        "123",
-      )
 
       // Clear mocks before next test
       vi.clearAllMocks()

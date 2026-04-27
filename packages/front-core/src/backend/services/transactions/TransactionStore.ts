@@ -6,12 +6,10 @@ import {
   TokenAction,
   EmailPaymentAction,
   EmailRegistryAction,
-  IdentityRegistryAction,
   TokenTransaction,
   FaucetTransaction,
   EmailPaymentTransaction,
   EmailRegistryTransaction,
-  IdentityRegistryTransaction,
   AccountCreationTransaction,
   AccountCreationAction,
   ContractCallTransaction,
@@ -57,7 +55,6 @@ export class TransactionStore {
       | FaucetTransaction
       | EmailPaymentTransaction
       | EmailRegistryTransaction
-      | IdentityRegistryTransaction
       | AccountCreationTransaction
     >,
   ): Transaction | undefined {
@@ -72,7 +69,6 @@ export class TransactionStore {
       | FaucetTransaction
       | EmailPaymentTransaction
       | EmailRegistryTransaction
-      | IdentityRegistryTransaction
       | AccountCreationTransaction
     >,
   ) {
@@ -430,37 +426,6 @@ export class TransactionStore {
       status: TRANSACTION_STATUS.PENDING as TransactionStatus,
       txHash: txHash || "",
       to: email, // Store the email address as recipient
-      queueId: queueId,
-      detailedStatus: queueItem.status as QueueStatus,
-      progress: queueItem.progress,
-      startTime: queueItem.startTime,
-      estimatedDuration: queueItem.estimatedDuration,
-      description: queueItem.description,
-    })
-  }
-
-  public static createIdentityRegistryTransaction(
-    queueId: string,
-    txHash: string,
-    identityRegistryAction: IdentityRegistryAction,
-    zkID: string,
-  ) {
-    console.log(`${LOG_PREFIX} Creating identity registry transaction:`, queueId)
-    const queueItem = TransactionQueueManager.getInstance()
-      .getQueue()
-      .find((item) => item.id === queueId)
-    if (!queueItem) {
-      console.log(`${LOG_PREFIX} Queue item not found:`, queueId)
-      return
-    }
-
-    // Create identity registry transaction object
-    this._addTransaction({
-      identityRegistryAction: identityRegistryAction, // Only include this field
-      timestamp: queueItem.startTime,
-      status: TRANSACTION_STATUS.PENDING as TransactionStatus,
-      txHash: txHash || "",
-      to: zkID, // Store the zkID as recipient
       queueId: queueId,
       detailedStatus: queueItem.status as QueueStatus,
       progress: queueItem.progress,

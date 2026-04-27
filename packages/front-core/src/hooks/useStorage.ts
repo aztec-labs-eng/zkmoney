@@ -4,7 +4,6 @@ import {
   AddressBookStorage,
   BalanceStorage,
   EmailStorage,
-  IdentityStorage,
   LastJwkIdUpdateStorage,
   NetworkStorage,
   NetworkStorageConfig,
@@ -36,7 +35,6 @@ export const useStorage = (
       EmailStorage.get(_storageAdapter)
       TokenStorage.get(_storageAdapter)
       AddressBookStorage.get(_storageAdapter)
-      IdentityStorage.get(_storageAdapter)
       UserPreferencesStorage.get(_storageAdapter)
       LastJwkIdUpdateStorage.get(_storageAdapter)
       TxServiceStorage.get(_storageAdapter)
