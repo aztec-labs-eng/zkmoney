@@ -13,11 +13,7 @@ struct OnboardingContentView: View {
 
     @FocusState private var isTagFieldFocused: Bool
 
-    private let purpleCyanGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private let purpleCyanGradient = AppTheme.purpleCyanGradient
 
     private let titleGradient = LinearGradient(
         colors: [Color.white, Color(hex: "#DEDEDE")],
@@ -67,7 +63,7 @@ struct OnboardingContentView: View {
 
                 Text("The waitlist is over. You're in.")
                     .font(.system(size: 18))
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .foregroundColor(AppTheme.secondaryText)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 274)
             }
@@ -150,7 +146,7 @@ struct OnboardingContentView: View {
 
                 Text(introPageDescription)
                     .font(.system(size: 14))
-                    .foregroundColor(Color(hex: "#C2BFBF"))
+                    .foregroundColor(AppTheme.secondaryText)
                     .lineSpacing(2)
                     .padding(.top, 4)
             }
@@ -320,7 +316,7 @@ struct OnboardingContentView: View {
 
                 Text("Create a private wallet powered by\nzero-knowledge proofs. No email,\nno phone number required.")
                     .font(.system(size: 14))
-                    .foregroundColor(Color(hex: "#C2BFBF"))
+                    .foregroundColor(AppTheme.secondaryText)
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
             }
@@ -336,7 +332,7 @@ struct OnboardingContentView: View {
                     if !viewModel.creationStatus.isEmpty {
                         Text(viewModel.creationStatus)
                             .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(Color(hex: "#C2BFBF"))
+                            .foregroundColor(AppTheme.secondaryText)
                             .multilineTextAlignment(.center)
                     }
                 }
@@ -500,7 +496,7 @@ struct OnboardingContentView: View {
 
     private var onboardingBackground: some View {
         ZStack {
-            Color(hex: "#070707")
+            AppTheme.surfaceDark
                 .ignoresSafeArea()
 
             Ellipse()
@@ -511,7 +507,7 @@ struct OnboardingContentView: View {
                             Color(hex: "#8718FF"),
                             Color(hex: "#7529FF"),
                             Color(hex: "#2E6DFE"),
-                            Color(hex: "#181818"),
+                            AppTheme.background,
                         ],
                         center: UnitPoint(x: 0.3, y: 0.36),
                         startRadius: 0,
