@@ -1,0 +1,9 @@
+{
+  "ignore_dirs": [
+    "native",
+    "nitrogen",
+    "ios",
+    "android",
+    "node_modules"
+  ]
+}

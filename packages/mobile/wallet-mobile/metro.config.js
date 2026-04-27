@@ -245,6 +245,18 @@ config.watcher = {
 // Watch folders - Metro watches these for file changes
 // With unstable_enableSymlinks = true, Metro needs to watch all directories
 // that symlinks point to, including their node_modules for SHA-1 computation.
+//
+// IMPORTANT: every directory listed here is crawled by Watchman on cold start
+// AND every file change inside it triggers a Metro graph invalidation. Heavy
+// non-JS subdirectories inside these roots (Rust target/, XCFrameworks/, iOS
+// build artifacts) are excluded by per-package .watchmanconfig files at the
+// package root (see ../aztec/bb-rn.js/.watchmanconfig and the noir/*
+// equivalents) — that's where the cold-start / RSS win comes from for the
+// native packages. We do NOT trim node_modules / .pnpm out of watchFolders:
+// with unstable_enableSymlinks=true, Metro follows pnpm symlinks during
+// resolution and then needs the resolved target reachable from a watched
+// root in order to compute SHA-1. Removing them produces:
+//   "Failed to get the SHA-1 for: .../expo-router/entry.js"
 config.watchFolders = [
   // Mobile workspace packages (source files)
   path.resolve(__dirname, "../aztec/foundation"),
@@ -267,11 +279,17 @@ config.watchFolders = [
   path.resolve(__dirname, "../../core"),
   path.resolve(__dirname, "../../sdk"),
   path.resolve(__dirname, "../../l1-bridge"),
-  // Parent node_modules for transitive dependencies
+  // Parent node_modules for transitive dependencies. Required because pnpm
+  // symlinks inside wallet-mobile/node_modules resolve into ../node_modules
+  // (and into .pnpm beneath it) — Metro needs those paths watchable to
+  // compute SHA-1 for symlinked packages.
   path.resolve(__dirname, "../node_modules"),
-  // pnpm store - Metro needs to watch this for SHA-1 computation of symlinked packages
-  path.resolve(__dirname, "../node_modules/.pnpm"), // mobile workspace .pnpm (has @aztec/constants)
-  path.resolve(__dirname, "../../../node_modules/.pnpm"), // ROOT workspace .pnpm (has @aztec/entrypoints)
+  // pnpm content-addressed stores. Same reason: workspace packages and
+  // transitive deps from front-core/sdk are symlinked here and Metro needs
+  // SHA-1 computation to succeed. Big crawl on cold start, but mandatory
+  // with unstable_enableSymlinks=true.
+  path.resolve(__dirname, "../node_modules/.pnpm"), // mobile workspace .pnpm
+  path.resolve(__dirname, "../../../node_modules/.pnpm"), // ROOT workspace .pnpm
 ]
 
 module.exports = config
