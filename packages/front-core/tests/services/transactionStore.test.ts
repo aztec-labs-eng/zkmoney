@@ -347,8 +347,8 @@ describe("TransactionStore", () => {
       }
 
       expect(() => {
-        TransactionStore.addTokenTransaction("" as TokenAction, token, "pending")
-      }).toThrow("Action must be token related")
+        TransactionStore.addTokenTransaction("" as unknown as TokenAction, token, "pending")
+      }).toThrow("Action must be a valid token action")
     })
   })
 
@@ -484,7 +484,7 @@ describe("TransactionStore", () => {
     it("should clear all transactions", async () => {
       mockAccountState.transactions = [
         { action: "send", timestamp: Date.now(), status: "success" },
-        { action: "shield", timestamp: Date.now(), status: "pending" },
+        { action: "send", timestamp: Date.now(), status: "pending" },
       ]
 
       await TransactionStore.clearTransactions()

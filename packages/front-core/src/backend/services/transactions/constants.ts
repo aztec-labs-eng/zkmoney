@@ -17,11 +17,6 @@ export const TRANSACTION_PROGRESS = {
 export const TOKEN_ACTIONS = {
   // Token actions
   SEND: TokenActionEnum.SEND,
-  SHIELD: TokenActionEnum.SHIELD,
-  UNSHIELD: TokenActionEnum.UNSHIELD,
-  REDEEM: TokenActionEnum.REDEEM,
-  MINT: TokenActionEnum.MINT,
-  BURN: TokenActionEnum.BURN,
 } as const
 
 export const TRANSACTION_ACTIONS = {

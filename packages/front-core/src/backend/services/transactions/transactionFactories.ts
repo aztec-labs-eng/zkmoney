@@ -52,20 +52,11 @@ function makeAccountCreation(
 }
 
 // Token Transaction
-const tokenActionsSet = new Set<string>([
-  TOKEN_ACTIONS.SEND,
-  TOKEN_ACTIONS.SHIELD,
-  TOKEN_ACTIONS.UNSHIELD,
-  TOKEN_ACTIONS.REDEEM,
-  TOKEN_ACTIONS.MINT,
-  TOKEN_ACTIONS.BURN,
-])
-
 const isTokenTx = (params: Partial<TxParams>): params is Partial<TokenTransaction> => {
   return (
     ACTION.action in params &&
     typeof params.action === "string" &&
-    tokenActionsSet.has(params.action)
+    params.action === TOKEN_ACTIONS.SEND
   )
 }
 
