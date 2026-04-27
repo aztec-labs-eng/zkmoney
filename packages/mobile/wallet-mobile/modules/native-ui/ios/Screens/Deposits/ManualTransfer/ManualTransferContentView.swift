@@ -142,7 +142,7 @@ struct ManualTransferContentView: View {
                     .font(.system(size: 16))
                     .foregroundColor(.white)
                     .frame(width: 24, height: 24)
-                    .background(Color.white.opacity(0.08))
+                    .background(AppTheme.divider)
                     .clipShape(Circle())
             }
 
@@ -230,13 +230,13 @@ struct ManualTransferContentView: View {
                 (
                     Text(prefix)
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(Color(hex: "#FDFDFD"))
+                        .foregroundColor(AppTheme.primaryText)
                     + Text(middle)
                         .font(.system(size: 14, weight: .regular))
                         .foregroundColor(Color(hex: "#B4B4B4"))
                     + Text(suffix)
                         .font(.system(size: 14, weight: .bold))
-                        .foregroundColor(Color(hex: "#FDFDFD"))
+                        .foregroundColor(AppTheme.primaryText)
                 )
                 .lineLimit(1)
                 .truncationMode(.middle)
@@ -339,13 +339,7 @@ struct ManualTransferContentView: View {
                 .padding(.bottom, 6)
         }
         .padding(1)
-        .background(
-            LinearGradient(
-                colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
-        )
+        .background(AppTheme.purpleCyanGradient)
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
