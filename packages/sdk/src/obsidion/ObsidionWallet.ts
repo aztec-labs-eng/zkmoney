@@ -32,7 +32,7 @@ import {
   PrivateFeePaymentMethod,
   PublicFeePaymentMethod,
 } from "../feePaymentMethod/index.js"
-import { Visibility } from "../utils/enums.js"
+import { Visibility } from "@obsidion/core/constants"
 import { ClientFeeService } from "../services/ClientFeeService.js"
 
 export type CreateObsidionAccountWalletOptions = {

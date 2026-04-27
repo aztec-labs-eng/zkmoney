@@ -1096,6 +1096,9 @@ importers:
       '@obsidion/contracts':
         specifier: workspace:*
         version: link:../contracts
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../core
       '@obsidion/l1-bridge':
         specifier: workspace:*
         version: link:../l1-bridge

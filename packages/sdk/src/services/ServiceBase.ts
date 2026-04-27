@@ -23,7 +23,7 @@ import {
 import { waitForTx } from "@aztec/aztec.js/node"
 import { FieldsOf } from "@aztec/foundation/types"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
-import { QueueStatus, TransactionProgress } from "../utils/enums.js"
+import { QueueStatus, TransactionProgress } from "@obsidion/core/constants"
 import { createAsyncTransaction } from "../utils/helper.js"
 import { Fr } from "@aztec/aztec.js/fields"
 

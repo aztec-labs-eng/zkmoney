@@ -91,6 +91,121 @@ export function getFPCContractName(paymentType: FPCPaymentType): ContractName {
   }
 }
 
+// ── Auth ─────────────────────────────────────────────────────────────
+
+export enum AUTH_TYPE {
+  WEB_AUTHN = 1,
+  ECDSA_K256 = 2,
+  SCHNORR = 3,
+  MULTISIG = 4,
+}
+
+// ── Cross-cutting transaction/UI enums ───────────────────────────────
+
+export enum TokenActionEnum {
+  SEND = "send",
+  SHIELD = "shield",
+  UNSHIELD = "unshield",
+  REDEEM = "redeem",
+  MINT = "mint",
+  BURN = "burn",
+  EMPTY = "",
+}
+
+export enum EmailPaymentActionEnum {
+  PAY = "Pay To Email",
+  CLAIM = "Claim With Email",
+  CLAIM_BACK = "Claim Back",
+  REFUNDED = "Refunded",
+  CLAIMED = "Claimed",
+}
+
+export enum TransactionStatusEnum {
+  PENDING = "pending",
+  SUCCESS = "success",
+  FAILED = "failed",
+}
+
+export enum QueueStatus {
+  PENDING = "pending",
+  INITIALIZING = "initializing",
+  SIGNING = "signing",
+  PROVING = "proving",
+  SIMULATING = "simulating",
+  PROVING_AND_SENDING = "proving and sending",
+  CONSTRUCTING = "constructing",
+  CHECKING = "checking",
+  MINING = "mining",
+  SENDING = "sending",
+  SUCCESS = "success",
+  FAILED = "failed",
+}
+
+export enum TransactionProgress {
+  PENDING = 0,
+  INITIALIZING = 10,
+  SIGNING = 15,
+  SIMULATING = 20,
+  CONSTRUCTING = 30,
+  PROVING_AND_SENDING = 40,
+  MINING = 80,
+  SUCCESS = 100,
+  FAILED = 100,
+}
+
+export enum OtherActionEnum {
+  FAUCET = "faucet",
+  CONTRACT_CALL = "contract_call",
+}
+
+export enum Visibility {
+  PUBLIC = "public",
+  PRIVATE = "private",
+}
+
+// ── Numeric constants ────────────────────────────────────────────────
+
+export const TESTNET_TIMEOUT = 300000
+export const FEE_MULTIPLIER = 2
+export const DEFAULT_DECIMALS = 18
+export const USDC_DECIMALS = 6
+export const FEE_JUICE_DECIMALS = 0
+
+// ── Chain ────────────────────────────────────────────────────────────
+
+export const L1_CHAIN_ID = {
+  LOCAL: 31337,
+  SEPOLIA: 11155111,
+  MAINNET: 1,
+}
+
+export const L1_RPC_URL = {
+  LOCAL: "http://localhost:8545",
+  SEPOLIA: "https://eth-sepolia.public.blastapi.io",
+  MAINNET: "https://eth-mainnet.public.blastapi.io",
+}
+
+// ── URLs ─────────────────────────────────────────────────────────────
+// Preserve the `process.env.X || "fallback"` pattern verbatim so consumers
+// that write to process.env at module-load time (notably mobile config.ts)
+// keep working. Do not memoize; do not lazy-getter; do not consolidate.
+
+export const WALLET_URL = "https://app.obsidion.xyz"
+
+export const EMAIL_REGISTRY_URL =
+  process.env.EMAIL_REGISTRY_URL || "https://registry.obsidion.xyz/email"
+
+export const PAYLINK_STORAGE_URL =
+  process.env.PAYLINK_STORAGE_URL || "https://registry.obsidion.xyz/paylink"
+
+export const GOOGLE_CLIENT_ID =
+  process.env.GOOGLE_CLIENT_ID ||
+  "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
+
+export const TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
+
+export const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL || "http://localhost:8080"
+
 // ── Registry URLs ────────────────────────────────────────────────────
 
 export const ADDRESS_REGISTRY_URL =
