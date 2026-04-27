@@ -6,15 +6,12 @@ import {
   bytesToFields,
   EMAIL_LEN,
   JwtInput,
-  encodeJwtInput,
 } from "../email/index.js"
-import { EmailTransactionResult, EmailRemoveTransactionResult } from "../utils/index.js"
-import { MethodOptions, ServiceContractBase } from "./ServiceBase.js"
+import { ServiceContractBase } from "./ServiceBase.js"
 import { assert } from "ts-essentials"
 import { ObsidionWallet } from "../obsidion/ObsidionWallet.js"
 import { Account } from "@aztec/aztec.js/account"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { TxExecutionRequest } from "@aztec/stdlib/tx"
 import { Fr } from "@aztec/aztec.js/fields"
 
 export class EmailRegistryService extends ServiceContractBase {
@@ -32,148 +29,6 @@ export class EmailRegistryService extends ServiceContractBase {
 
   public async getEmailRegistryContract(): Promise<EmailRegistryContract> {
     return (await this.getContract()) as EmailRegistryContract
-  }
-
-  public async registerEmail(
-    input: JwtInput,
-    preEmailHash: bigint,
-    subHash: bigint,
-    account: Account,
-    options?: MethodOptions<{
-      emailTxRequest?: TxExecutionRequest
-    }>,
-  ): Promise<EmailTransactionResult> {
-    const emailRegistry = await this.getEmailRegistryContract()
-
-    console.log("Email registry:", emailRegistry.address.toString())
-    assert(emailRegistry, "Email registry not found")
-
-    this.emitInit()
-
-    console.log("Starting email registration...")
-    const email = await this.decodeEmail(input)
-    const sendOptions = await this.getSendOptions(account.getAddress(), options)
-    console.log("sendOptions", sendOptions)
-
-    // Handle the case where we have a pre-built TxRequest (can't use sendAndWait pattern)
-    if (options?.emailTxRequest) {
-      this.emitProveAndSend()
-      const provenTx = await this.wallet.pxe.proveTx(options.emailTxRequest, [account.getAddress()])
-      const txObj = await provenTx.toTx()
-      const txHash = txObj.getTxHash()
-      this.emitMining()
-      await this.wallet.node.sendTx(txObj)
-      this.emitSuccess(txHash.toString())
-      await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
-      return {
-        txPromise: Promise.resolve({ txHash: txHash.toString(), email }),
-        txHash: Promise.resolve(txHash.toString()),
-      }
-    }
-
-    const initFn = async () => {
-      console.log("calling add_email...")
-      const interaction = emailRegistry.methods.add_email(encodeJwtInput(input))
-      const sim = await interaction.simulate({ from: account.getAddress() })
-      console.log("sim: ", sim)
-      return { interaction, email }
-    }
-
-    const buildResult = async ({ txHash, email }: Record<string, unknown>) => {
-      await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
-      return { txHash: txHash as string, email: email as string }
-    }
-
-    return this.sendAndWait(initFn, buildResult, {
-      sendOptions,
-      profile: options?.profile,
-    })
-  }
-
-  public async changeEmail(
-    currentEmail: string,
-    input: JwtInput,
-    preEmailHash: bigint,
-    subHash: bigint,
-    account: Account,
-    options?: MethodOptions,
-  ): Promise<EmailTransactionResult> {
-    const emailRegistry = await this.getEmailRegistryContract()
-
-    this.emitInit()
-
-    console.log("Starting email change...")
-    console.log("Account address:", account.getAddress().toString())
-
-    const oldEmailHash = await this.getEmailHash(currentEmail)
-    const email = await this.decodeEmail(input)
-
-    const sendOptions = await this.getSendOptions(account.getAddress(), options)
-
-    const initFn = async () => {
-      const interaction = emailRegistry.methods.change_email(oldEmailHash, encodeJwtInput(input))
-      return { interaction, email }
-    }
-
-    const buildResult = async ({ txHash, email }: Record<string, unknown>) => {
-      console.log("Updating email in registry...")
-      await this.emailRegistryStoreClient.sendSubHashToBackend(preEmailHash, subHash)
-      return { txHash: txHash as string, email: email as string }
-    }
-
-    return this.sendAndWait(initFn, buildResult, {
-      sendOptions,
-      profile: options?.profile,
-    })
-  }
-
-  public async removeEmail(
-    email: string,
-    account: Account,
-    options?: MethodOptions,
-  ): Promise<EmailRemoveTransactionResult> {
-    this.emitInit()
-
-    const emailRegistry = await this.getEmailRegistryContract()
-    const emailHash = await this.getEmailHash(email)
-    const sendOptions = await this.getSendOptions(account.getAddress(), options)
-
-    const initFn = async () => {
-      const interaction = emailRegistry.methods.remove_email(emailHash)
-      return { interaction }
-    }
-
-    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
-
-    return this.sendAndWait(initFn, buildResult, {
-      sendOptions,
-      profile: options?.profile,
-    })
-  }
-
-  public async removeEmailWithProof(
-    input: JwtInput,
-    account: Account,
-    options?: MethodOptions,
-  ): Promise<EmailRemoveTransactionResult> {
-    const emailRegistry = await this.getEmailRegistryContract()
-
-    this.emitInit()
-
-    const sendOptions = await this.getSendOptions(account.getAddress(), options)
-    console.log("sendOptions", sendOptions)
-
-    const initFn = async () => {
-      const interaction = emailRegistry.methods.remove_email_with_proof(encodeJwtInput(input))
-      return { interaction }
-    }
-
-    const buildResult = ({ txHash }: Record<string, unknown>) => ({ txHash: txHash as string })
-
-    return this.sendAndWait(initFn, buildResult, {
-      sendOptions,
-      profile: options?.profile,
-    })
   }
 
   /**
