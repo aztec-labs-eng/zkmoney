@@ -27,12 +27,13 @@ interface FormattedEntry extends AddressEntry {
 export function useAddressBook() {
   const { getEmailForAddress } = useEmailContext()
 
-  useEffect(() => {
-    const loadAddressBook = async () => {
-      await AddressBookStorage.get().initialize()
-    }
-    loadAddressBook()
+  const initialize = useCallback(async () => {
+    await AddressBookStorage.get().initialize()
   }, [])
+
+  useEffect(() => {
+    initialize().catch(console.error)
+  }, [initialize])
 
   const addContact = useCallback(
     async (
@@ -40,12 +41,13 @@ export function useAddressBook() {
       address: string,
       email?: string,
       verified?: boolean,
+      tag?: string,
     ): Promise<AddContactResponse> => {
       console.log("addContact...")
 
       try {
         // Validate inputs using Zod schema
-        const validatedData = addContactSchema.parse({ name, address, email, verified })
+        const validatedData = addContactSchema.parse({ name, address, email, verified, tag })
 
         // Use the provided email or fetch from registry if not provided
         const contactEmail = validatedData.email || (await getEmailForAddress(address))
@@ -57,6 +59,7 @@ export function useAddressBook() {
           address: validatedData.address,
           email: contactEmail || undefined,
           verified: validatedData.verified,
+          tag: validatedData.tag,
         }
 
         await AddressBookStorage.get().addEntry(newEntry)
@@ -167,6 +170,7 @@ export function useAddressBook() {
   )
 
   return {
+    initialize,
     addContact,
     getContacts,
     removeContact,

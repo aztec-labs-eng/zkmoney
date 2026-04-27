@@ -20,7 +20,6 @@ import type {
   SecurityItemKey,
 } from "../../modules/native-ui"
 import {
-  UserProfileProvider,
   useUserProfile,
   computeSecurityHasIssues,
 } from "../../src/profile/useUserProfile"
@@ -32,13 +31,12 @@ import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import type { UserProfile } from "../../src/profile/types"
 
 // ─── Route ──────────────────────────────────────────────────────────────────
+// `UserProfileProvider` is mounted at `(tabs)/_layout.tsx` so every tab
+// (Payments → SendFundsLinkNative → useSenderIdentity, etc.) can read profile
+// state without each route having to re-wrap.
 
 export default function ProfileTabRoute() {
-  return (
-    <UserProfileProvider>
-      <ProfileTabContent />
-    </UserProfileProvider>
-  )
+  return <ProfileTabContent />
 }
 
 function ProfileTabContent() {
