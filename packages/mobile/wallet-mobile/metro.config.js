@@ -79,6 +79,12 @@ config.resolver.alias = {
   "@obsidion/front-core-impl": path.resolve(__dirname, "../../front-core/src/index.ts"),
   "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
   "@obsidion/l1-bridge-impl": path.resolve(__dirname, "../../l1-bridge/src/index.ts"),
+  // @obsidion/core — leaf workspace package with two named subpath exports.
+  // Alias both to SOURCE so Metro doesn't fall through to dist/ via the
+  // package.json exports map (matches how the other @obsidion packages
+  // above are resolved here).
+  "@obsidion/core/types": path.resolve(__dirname, "../../core/src/types/index.ts"),
+  "@obsidion/core/constants": path.resolve(__dirname, "../../core/src/constants/index.ts"),
 }
 
 // Add ES module support
@@ -142,6 +148,9 @@ config.resolver.blockList = exclusionList([
 
   // Block node_modules and dist in contracts
   ...["../../contracts/node_modules", "../../contracts/dist"].map(createBlockRegex),
+
+  // Block node_modules and dist in core (use source via alias)
+  ...["../../core/node_modules", "../../core/dist"].map(createBlockRegex),
 
   // Block wrapper packages' node_modules
   ...["../obsidion/front-core-mobile/node_modules", "../obsidion/sdk-mobile/node_modules"].map(
@@ -255,6 +264,7 @@ config.watchFolders = [
   // Main workspace packages (linked via link: protocol from wrappers)
   path.resolve(__dirname, "../../front-core"),
   path.resolve(__dirname, "../../contracts"),
+  path.resolve(__dirname, "../../core"),
   path.resolve(__dirname, "../../sdk"),
   path.resolve(__dirname, "../../l1-bridge"),
   // Parent node_modules for transitive dependencies
