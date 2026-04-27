@@ -13,6 +13,13 @@ dest
 .eslintcache
 *.pem
 
+# Compound-engineering session artifacts (brainstorms, plans, solutions)
+# Produced by /ce-brainstorm, /ce-plan, /ce-compound, /ce-doc-review, etc.
+# Ignored by default; force-add (git add -f) when a doc is worth committing.
+docs/brainstorms/
+docs/plans/
+docs/solutions/
+
 # package-specific ignores
 packages/sdk/test/test.test.ts
 packages/sdk/test/**/debug-*.json

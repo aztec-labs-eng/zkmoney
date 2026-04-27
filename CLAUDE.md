@@ -99,22 +99,23 @@ A JSON response with `l1ContractAddresses` confirms it's up.
 
 ```
 packages/
-  aztec-contracts/   — Noir contracts + TS SDK (published as @obsidion/sdk)
-  front-core/        — Shared core library (published as @obsidion/front-core)
+  core/              — Leaf shared types + constants (./types and ./constants subpaths, no root export). Zero workspace deps; @aztec/* via peerDependencies. Imported by every other package; the lever that decouples backend typecheck from contract artifact builds.
+  contracts/         — Noir contracts + TS service layer (published as @obsidion/contracts). Re-exports types/constants from @obsidion/core for backward compatibility.
+  sdk/               — Wallet SDK on top of contracts (published as @obsidion/sdk). Re-exports from contracts (and therefore core) for backward compatibility.
+  front-core/        — Shared front-end library (published as @obsidion/front-core)
   backend/           — Express API server
     fees/            — Fee payment contract service
     bridge-relayer/  — L1 deposit sweeper (Bun runtime)
-    auto-shielder/   — Auto-shielding service (Bun runtime)
     sender-discovery/ — Note discovery hint service (App Attest + Ed25519)
     email-registry/  — Email verification (Mailgun)
     address-registry/ — Contract deployer registry
-    artifact-registry/ — Artifact storage
     paylinkStorage/  — Paylink storage (Zod validation)
+    ens-gateway/     — ENS CCIP-Read gateway + L2 tag resolver
   pxe/               — Private Execution Environment server
   l1-bridge/         — Solidity L1 bridge + TS utils (Forge)
   mobile/            — React Native app (NESTED monorepo, see below)
-  wallet-web/        — React web app (archived)
-  example-app/       — SDK usage example (archived)
+  paylink-web/       — Paylink claim web app
+  web-bench/         — Web benchmarking tool
 
 scripts/
   build_contracts.sh    — Compile Noir contracts (supports -contract/-exclude filters)
