@@ -190,8 +190,7 @@ struct ClaimPaylinkContentView: View {
                             .foregroundColor(AppTheme.secondaryText)
                             .frame(maxWidth: .infinity)
                             .frame(height: 44)
-                            .background(Color.white.opacity(0.05))
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
+                            .cardContainer()
                         }
                         .buttonStyle(ScaleButtonStyle())
                     }
@@ -239,8 +238,7 @@ struct ClaimPaylinkContentView: View {
             }
         }
         .padding(16)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 
     // MARK: - Claiming Step

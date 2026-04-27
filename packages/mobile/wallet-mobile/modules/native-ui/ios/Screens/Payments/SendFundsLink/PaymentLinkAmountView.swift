@@ -179,10 +179,7 @@ struct ProtectPaymentSection: View {
                 }
             }
             .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.white.opacity(0.05))
-            )
+            .cardContainer()
         }
     }
 
@@ -300,10 +297,7 @@ private struct BindingField: View {
         }
         .padding(.vertical, 4)
         .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color.white.opacity(0.05))
-        )
+        .cardContainer()
     }
 }
 
@@ -342,10 +336,7 @@ struct ExpirationDurationPicker: View {
             }
             .padding(.vertical, 4)
             .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.white.opacity(0.05))
-            )
+            .cardContainer()
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("expiry-dropdown")
@@ -376,9 +367,6 @@ struct ExpirationDurationPicker: View {
             }
         }
         .padding(12)
-        .background(
-            RoundedRectangle(cornerRadius: 12)
-                .fill(Color.white.opacity(0.05))
-        )
+        .cardContainer()
     }
 }

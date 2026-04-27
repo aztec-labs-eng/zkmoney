@@ -204,8 +204,7 @@ struct NewPaymentContentView: View {
                 }
                 .padding(.vertical, 4)
                 .padding(12)
-                .background(Color.white.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .cardContainer()
             }
             .buttonStyle(ScaleButtonStyle())
             .accessibilityLabel("Add @\(trimmedQuery) as a new contact")
@@ -225,8 +224,7 @@ struct NewPaymentContentView: View {
             }
         }
         .padding(12)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 
     // MARK: - Add Contact entry row (empty-search state)
@@ -268,8 +266,7 @@ struct NewPaymentContentView: View {
             }
             .padding(.vertical, 4)
             .padding(12)
-            .background(Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .cardContainer()
         }
         .buttonStyle(ScaleButtonStyle())
         .accessibilityLabel("Add new contact")
@@ -381,8 +378,7 @@ struct NewPaymentContentView: View {
             }
             .padding(.vertical, 4)
             .padding(12)
-            .background(Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .cardContainer()
         }
         .buttonStyle(ScaleButtonStyle())
     }
@@ -424,8 +420,7 @@ struct NewPaymentContentView: View {
                 }
                 .padding(.vertical, 4)
                 .padding(12)
-                .background(Color.white.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .cardContainer()
             }
             .buttonStyle(ScaleButtonStyle())
         }

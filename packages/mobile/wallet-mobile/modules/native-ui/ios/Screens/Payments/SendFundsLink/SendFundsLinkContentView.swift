@@ -482,8 +482,7 @@ struct SendFundsLinkContentView: View {
                 .padding(.vertical, 12)
             }
             .padding(.horizontal, 16)
-            .background(Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .cardContainer()
         }
     }
 

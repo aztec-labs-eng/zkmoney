@@ -102,9 +102,6 @@ struct PaymentCard<Content: View>: View {
         content()
             .padding(.vertical, 4)
             .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 12)
-                    .fill(Color.white.opacity(0.05))
-            )
+            .cardContainer()
     }
 }

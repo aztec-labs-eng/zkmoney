@@ -43,6 +43,11 @@ enum AppTheme {
     /// Hairline divider (1pt) on dark surfaces.
     static let divider = Color.white.opacity(0.08)
 
+    /// Translucent fill used as the resting surface for cards / row groups
+    /// over the dark background. Paired with a 12pt corner radius via
+    /// `.cardContainer()` (see `Components/Effects/CardContainer.swift`).
+    static let cardSurface = Color.white.opacity(0.05)
+
     // White-to-gray gradient for icons (from Figma)
     static let iconGradient = LinearGradient(
         stops: [

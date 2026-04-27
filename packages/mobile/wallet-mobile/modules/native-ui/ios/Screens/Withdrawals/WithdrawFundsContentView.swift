@@ -518,7 +518,6 @@ struct WithdrawFundsContentView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 }

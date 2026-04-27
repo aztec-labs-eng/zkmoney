@@ -429,16 +429,14 @@ struct AddContactSheetView: View {
             }
         }
         .padding(12)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 
     private func paymentCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
             .padding(.vertical, 4)
             .padding(12)
-            .background(Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .cardContainer()
     }
 
     private func paymentMethodCard(

@@ -49,8 +49,7 @@ struct ConnectWalletContentView: View {
                                     Spacer()
                                 }
                                 .padding(12)
-                                .background(Color.white.opacity(0.05))
-                                .clipShape(RoundedRectangle(cornerRadius: 12))
+                                .cardContainer()
                             }
                             .buttonStyle(ScaleButtonStyle())
                         }
@@ -137,8 +136,7 @@ struct ConnectWalletContentView: View {
                 }
             }
             .padding(12)
-            .background(Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .cardContainer()
         }
         .buttonStyle(ScaleButtonStyle())
     }

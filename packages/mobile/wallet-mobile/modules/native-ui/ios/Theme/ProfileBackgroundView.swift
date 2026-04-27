@@ -41,30 +41,10 @@ struct ProfileBackgroundView: View {
     }
 }
 
-/// Rounded translucent panel used for row cards on profile/security screens.
-/// Matches the style used in `NewPaymentContentView.recentContactsSection` —
-/// flat white @ 0.05 fill + 12pt corner radius. Kept deliberately simple so
-/// the liquid-glass effect is carried by the icon circles inside the card,
-/// not the card itself.
-struct ProfileGlassCard: ViewModifier {
-    var cornerRadius: CGFloat = 12
-
-    func body(content: Content) -> some View {
-        content
-            .background(Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
-    }
-}
-
-extension View {
-    func profileGlassCard(cornerRadius: CGFloat = 12) -> some View {
-        modifier(ProfileGlassCard(cornerRadius: cornerRadius))
-    }
-}
-
-/// Reusable card wrapper: a `ProfileGlassCard` containing a VStack of rows.
-/// Defaults mirror the Figma spec — `px-[16px] py-[12px]` interior padding
-/// and `gap-[16px]` between rows. Pass any number of row views as children.
+/// Reusable card wrapper: a `cardContainer()`-styled VStack of rows used on
+/// profile/security screens. Defaults mirror the Figma spec —
+/// `px-[16px] py-[12px]` interior padding and `gap-[16px]` between rows.
+/// Pass any number of row views as children.
 ///
 /// Usage:
 /// ```
@@ -86,7 +66,7 @@ struct GlassRowCard<Content: View>: View {
         }
         .padding(.horizontal, horizontalPadding)
         .padding(.vertical, verticalPadding)
-        .profileGlassCard(cornerRadius: cornerRadius)
+        .cardContainer(cornerRadius: cornerRadius)
     }
 }
 

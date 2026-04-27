@@ -123,8 +123,7 @@ struct ContactsView: View {
             }
             .padding(.vertical, 4)
             .padding(12)
-            .background(Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .cardContainer()
         }
         .buttonStyle(ScaleButtonStyle())
         .accessibilityLabel("Add new contact")
@@ -157,8 +156,7 @@ struct ContactsView: View {
             }
         }
         .padding(12)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 
     private var emptyState: some View {

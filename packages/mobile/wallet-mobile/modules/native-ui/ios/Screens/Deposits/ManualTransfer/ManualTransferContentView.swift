@@ -180,8 +180,7 @@ struct ManualTransferContentView: View {
             trailing()
         }
         .padding(12)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 
     private var destinationAddressCard: some View {
@@ -210,8 +209,7 @@ struct ManualTransferContentView: View {
             .disabled(viewModel.isGenerating)
         }
         .padding(12)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 
     /// Renders the deposit address with bold first-6 and last-4 hex chars and

@@ -193,8 +193,7 @@ struct AddFundsSheetContentView: View {
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 12)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 
     // MARK: - Bank Deposit Row (disabled)
@@ -233,8 +232,7 @@ struct AddFundsSheetContentView: View {
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 12)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 
     // MARK: - Dev Faucet Row
@@ -269,7 +267,6 @@ struct AddFundsSheetContentView: View {
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 12)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 }
