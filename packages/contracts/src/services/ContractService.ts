@@ -148,10 +148,7 @@ export class ContractService {
     this.fetch = this.options.fetchFunction || globalThis.fetch?.bind(globalThis) || fetch
   }
 
-  /**
-   * Get the currently active network
-   */
-  public getActiveNetwork(): Network {
+  public getNetwork(): Network {
     return this.network
   }
 

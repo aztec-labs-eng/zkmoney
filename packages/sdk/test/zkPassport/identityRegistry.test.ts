@@ -56,7 +56,7 @@ describe("ZkPassport Proof Verification", () => {
 
   it("should deploy the contract", async () => {
     // Check the network is sandbox
-    const network = contractService.getActiveNetwork()
+    const network = contractService.getNetwork()
     expect(network).toBe(Network.SANDBOX)
 
     console.log("deployer address: ", deployerAccount.getAddress())
