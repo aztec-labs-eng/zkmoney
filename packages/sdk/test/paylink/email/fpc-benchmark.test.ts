@@ -58,7 +58,7 @@ import {
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { BenchmarkFeePaymentMethod } from "../../../src/feePaymentMethod/benchmark_fee_payment_method.js"
-import { BenchmarkTeardownFeePaymentMethod } from "../../../src/feePaymentMethod/benchmark_teardown_fee_payment_method.js"
+import { BenchmarkTeardownFeePaymentMethod } from "../benchmark_teardown_fee_payment_method.js"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 
 const profile = shouldProfile()
