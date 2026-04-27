@@ -23,11 +23,11 @@ struct PrimaryGradientButton: View {
             ZStack {
                 HStack(spacing: 4) {
                     Text(title)
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.appSectionHead)
                         .foregroundColor(.white)
                     if let trailingIcon {
                         Image(systemName: trailingIcon)
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.appCardTitle)
                             .foregroundColor(.white)
                     }
                 }

@@ -15,7 +15,7 @@ struct ConfirmationSheetHeader: View {
     var body: some View {
         ZStack {
             Text(title)
-                .font(.system(size: 20, weight: .semibold))
+                .font(.appTitleSmall)
                 .tracking(0.3)
                 .foregroundColor(.white)
 
@@ -23,7 +23,7 @@ struct ConfirmationSheetHeader: View {
                 Spacer()
                 Button(action: onClose) {
                     Image(systemName: "xmark")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.appCaptionMedium)
                         .foregroundColor(.white)
                         .frame(width: 32, height: 32)
                         .background(Circle().fill(Color.white.opacity(0.05)))
@@ -48,7 +48,7 @@ struct ConfirmationSheetSectionLabel: View {
 
     var body: some View {
         Text(text)
-            .font(.system(size: 12, weight: .medium))
+            .font(.appCaptionMedium)
             .foregroundColor(AppTheme.secondaryText)
             .tracking(-0.132)
     }
@@ -72,18 +72,18 @@ struct ConfirmationSheetPartyCard<Avatar: View>: View {
 
             VStack(alignment: .leading, spacing: 0) {
                 Text(name)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.appCardTitle)
                     .tracking(0.3)
                     .foregroundStyle(AppTheme.titleTextGradient)
                 Text(handle)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .foregroundColor(AppTheme.secondaryText)
             }
 
             Spacer(minLength: 8)
 
             Text(trailingText)
-                .font(.system(size: 18, weight: .medium))
+                .font(.appSectionHeadMedium)
                 .foregroundColor(trailingColor)
         }
         .padding(12)
@@ -109,11 +109,11 @@ struct ConfirmationSheetDetailRow: View {
     var body: some View {
         HStack {
             Text(label)
-                .font(.system(size: 14))
+                .font(.appBody)
                 .foregroundColor(AppTheme.secondaryText)
             Spacer(minLength: 8)
             Text(value)
-                .font(.system(size: 14, weight: .medium))
+                .font(.appBodyMedium)
                 .foregroundColor(.white)
                 .multilineTextAlignment(.trailing)
         }

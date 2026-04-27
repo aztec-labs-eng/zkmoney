@@ -99,7 +99,7 @@ struct ActivityView: View {
     private func dateGroupSection(_ section: DateGroupedSection<HomeTransaction>) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(section.dateLabel)
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
             VStack(spacing: 8) {
@@ -127,7 +127,7 @@ struct ActivityView: View {
                 .foregroundColor(.white.opacity(0.2))
 
             Text(emptyStateCopy)
-                .font(.system(size: 16, weight: .medium))
+                .font(.appCardTitleMedium)
                 .foregroundStyle(
                     LinearGradient(
                         colors: [.white, Color(hex: "#DEDEDE")],

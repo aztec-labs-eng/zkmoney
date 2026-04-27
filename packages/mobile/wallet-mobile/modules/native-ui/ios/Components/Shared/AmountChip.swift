@@ -10,7 +10,7 @@ struct AmountChip: View {
     var body: some View {
         Button(action: action) {
             Text("$\(value)")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.appBodySemibold)
                 .foregroundColor(AppTheme.secondaryText)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)

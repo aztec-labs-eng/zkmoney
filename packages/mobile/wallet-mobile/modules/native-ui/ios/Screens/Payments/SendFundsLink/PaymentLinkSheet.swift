@@ -35,13 +35,13 @@ struct PaymentLinkSheet: View {
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Payment link")
-                .font(.system(size: 32, weight: .semibold))
+                .font(.appDisplay)
                 .tracking(0.3)
                 .foregroundStyle(AppTheme.titleTextGradient)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Text("Generate a link to send or request a specific amount to share with anyone")
-                .font(.system(size: 14))
+                .font(.appBody)
                 .foregroundColor(AppTheme.secondaryText)
                 .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -57,7 +57,7 @@ struct PaymentLinkSheet: View {
                     leading: {
                         MethodIcon {
                             Image(systemName: "arrow.up.right")
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.appCardTitle)
                                 .foregroundColor(.white)
                         }
                     },

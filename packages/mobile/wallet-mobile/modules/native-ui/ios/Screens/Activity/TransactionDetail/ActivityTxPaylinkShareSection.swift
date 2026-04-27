@@ -14,7 +14,7 @@ struct ActivityTxPaylinkShareSection: View {
         VStack(spacing: 24) {
             VStack(spacing: 4) {
                 Text("Share the QR code or link to get paid")
-                    .font(.system(size: 12))
+                    .font(.appCaption)
                     .foregroundColor(AppTheme.secondaryText)
                     .multilineTextAlignment(.center)
 
@@ -22,14 +22,14 @@ struct ActivityTxPaylinkShareSection: View {
                     HStack(spacing: 10) {
                         HStack(spacing: 0) {
                             Text(claimURL)
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.appBodySemibold)
                                 .foregroundColor(.white)
                             Text(claimURLSuffix)
-                                .font(.system(size: 14, weight: .bold))
+                                .font(.appBodySemibold)
                                 .foregroundColor(.white)
                         }
                         Image(systemName: "qrcode")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.appBodyMedium)
                             .foregroundColor(.white)
                     }
                 }
@@ -42,9 +42,9 @@ struct ActivityTxPaylinkShareSection: View {
                 Button(action: onCopy) {
                     HStack(spacing: 6) {
                         Image(systemName: "doc.on.doc")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.appBodyMedium)
                         Text("Copy link")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.appCardTitle)
                     }
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
@@ -63,9 +63,9 @@ struct ActivityTxPaylinkShareSection: View {
                 Button(action: onShare) {
                     HStack(spacing: 6) {
                         Text("Share")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.appCardTitle)
                         Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.appBodyMedium)
                     }
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)

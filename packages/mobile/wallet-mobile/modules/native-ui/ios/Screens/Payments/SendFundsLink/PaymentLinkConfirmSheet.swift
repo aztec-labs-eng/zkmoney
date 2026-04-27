@@ -122,7 +122,7 @@ private struct ConfirmAvatar: View {
                     )
                 )
                 Text(initial)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.appCardTitle)
                     .foregroundColor(.white)
             }
             .frame(width: 38, height: 38)

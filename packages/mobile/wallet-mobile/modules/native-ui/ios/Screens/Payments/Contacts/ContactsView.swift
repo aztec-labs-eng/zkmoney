@@ -59,7 +59,7 @@ struct ContactsView: View {
                 .frame(width: 18, height: 18)
 
             TextField("Search tag or name", text: $searchText)
-                .font(.system(size: 14, weight: .medium))
+                .font(.appBodyMedium)
                 .foregroundColor(.white)
                 .focused($isSearchFocused)
                 .submitLabel(.search)
@@ -69,7 +69,7 @@ struct ContactsView: View {
             if !searchText.isEmpty {
                 Button(action: { searchText = "" }) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
+                        .font(.appBody)
                         .foregroundColor(.white.opacity(0.5))
                 }
                 .buttonStyle(.plain)
@@ -111,14 +111,14 @@ struct ContactsView: View {
                         font: .system(size: 16, weight: .medium)
                     )
                     Text("@tag, email")
-                        .font(.system(size: 12))
+                        .font(.appCaption)
                         .foregroundColor(AppTheme.secondaryText)
                 }
 
                 Spacer()
 
                 Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .foregroundColor(Color.white.opacity(0.5))
             }
             .padding(.vertical, 4)
@@ -163,7 +163,7 @@ struct ContactsView: View {
 
     private var emptyState: some View {
         Text("You have no contacts yet")
-            .font(.system(size: 14, weight: .medium))
+            .font(.appBodyMedium)
             .foregroundColor(AppTheme.secondaryText)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.vertical, 24)
@@ -171,7 +171,7 @@ struct ContactsView: View {
 
     private var noMatchState: some View {
         Text("No contacts match")
-            .font(.system(size: 14, weight: .medium))
+            .font(.appBodyMedium)
             .foregroundColor(AppTheme.secondaryText)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.vertical, 24)

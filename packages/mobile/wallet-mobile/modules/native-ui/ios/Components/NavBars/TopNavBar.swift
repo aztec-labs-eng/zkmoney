@@ -33,7 +33,7 @@ struct TopNavBarTitle: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.system(size: 18, weight: .semibold))
+            .font(.appSectionHead)
             .tracking(0.3)
             .foregroundColor(.white)
     }
@@ -76,11 +76,11 @@ struct TopNavBarStackedTitle: View {
     var body: some View {
         VStack(spacing: 0) {
             Text(name)
-                .font(.system(size: 18, weight: .semibold))
+                .font(.appSectionHead)
                 .tracking(0.3)
                 .foregroundColor(.white)
             Text(handle)
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
         }
     }
@@ -96,7 +96,7 @@ struct TopNavIconButton: View {
     var body: some View {
         GlassCircleButton(action: action, accessibilityLabel: accessibilityLabel) {
             Image(systemName: systemName)
-                .font(.system(size: 16, weight: .semibold))
+                .font(.appCardTitle)
                 .foregroundColor(.white)
         }
     }

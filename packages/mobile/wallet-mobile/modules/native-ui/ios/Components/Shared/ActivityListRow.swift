@@ -31,17 +31,17 @@ struct ActivityListRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Text(transaction.counterparty)
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.appCardTitleMedium)
                         .foregroundColor(AppTheme.primaryText)
 
                     if let badge = transaction.counterpartyBadge {
                         Text(badge)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.appCaptionMedium)
                             .foregroundColor(Color(hex: "#72C3FF"))
                     }
                 }
                 Text(TimestampDisplay.rowLabel(for: transaction.timestamp))
-                    .font(.system(size: 12))
+                    .font(.appCaption)
                     .foregroundColor(AppTheme.secondaryText)
             }
 
@@ -49,7 +49,7 @@ struct ActivityListRow: View {
 
             VStack(alignment: .trailing, spacing: 4) {
                 Text(transaction.amount)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.appCardTitleMedium)
                     .foregroundColor(amountColor)
 
                 TransactionKindChip(kind: transaction.kind)
@@ -67,7 +67,7 @@ struct ActivityListRow: View {
             ZStack {
                 Circle().fill(Self.brandGradient)
                 Image(systemName: systemName)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
             }
 
@@ -98,7 +98,7 @@ struct ActivityListRow: View {
     private func actionButton(_ action: TransactionRowAction) -> some View {
         Button(action: action.onTap) {
             Text(action.title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.appBodySemibold)
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 36)

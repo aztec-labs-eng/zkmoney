@@ -43,7 +43,7 @@ struct ContactChatBubble: View {
             VStack(alignment: .leading, spacing: 8) {
                 pill(label: "You receive", direction: .left, color: .white)
                 Text(message.amount)
-                    .font(.system(size: 24, weight: .medium))
+                    .font(.appTitleMedium)
                     .foregroundColor(AppTheme.primaryText)
                     .lineLimit(1)
                 footer(status: status, alignment: .leading)
@@ -68,7 +68,7 @@ struct ContactChatBubble: View {
             VStack(alignment: .trailing, spacing: 8) {
                 pill(label: "You sent", direction: .right, color: .white)
                 Text(message.amount)
-                    .font(.system(size: 24, weight: .medium))
+                    .font(.appTitleMedium)
                     .foregroundColor(AppTheme.primaryText)
                     .lineLimit(1)
                 footer(status: status, alignment: .trailing)
@@ -93,18 +93,18 @@ struct ContactChatBubble: View {
             VStack(alignment: .trailing, spacing: 8) {
                 pill(label: "You requested", direction: .right, color: AppTheme.accentGold)
                 Text(message.amount)
-                    .font(.system(size: 24, weight: .medium))
+                    .font(.appTitleMedium)
                     .foregroundColor(AppTheme.primaryText)
                     .lineLimit(1)
                 Text(message.timeLabel)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.appMicro)
                     .tracking(-0.121)
                     .foregroundColor(AppTheme.secondaryText)
                     .padding(.horizontal, 4)
 
                 Button(action: onCancel) {
                     Text("Cancel request")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -134,18 +134,18 @@ struct ContactChatBubble: View {
             VStack(alignment: .leading, spacing: 8) {
                 pill(label: "Is requesting", direction: .right, color: AppTheme.accentGold)
                 Text(message.amount)
-                    .font(.system(size: 24, weight: .medium))
+                    .font(.appTitleMedium)
                     .foregroundColor(AppTheme.primaryText)
                     .lineLimit(1)
                 Text(message.timeLabel)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.appMicro)
                     .tracking(-0.121)
                     .foregroundColor(AppTheme.secondaryText)
                     .padding(.horizontal, 4)
 
                 Button(action: onView) {
                     Text("View request")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -195,14 +195,14 @@ struct ContactChatBubble: View {
             switch status {
             case .confirmed:
                 Text(message.timeLabel)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.appMicro)
                     .tracking(-0.121)
                     .foregroundColor(AppTheme.secondaryText)
                 DoubleCheckIcon()
                     .frame(width: 14, height: 10)
             case .pending:
                 Text(message.timeLabel)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.appMicro)
                     .tracking(-0.121)
                     .foregroundColor(AppTheme.secondaryText)
                 RotatingSpinnerIcon()

@@ -6,7 +6,7 @@ struct ActivityTxPaymentTracking: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Payment tracking")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
             VStack(spacing: 0) {
@@ -40,12 +40,12 @@ struct ActivityTxPaymentTrackingStep: View {
                 .padding(.vertical, 6)
             HStack {
                 Text(step.label)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .foregroundColor(labelColor)
                 Spacer()
                 if let trailing = step.trailing {
                     Text(trailing)
-                        .font(.system(size: 12))
+                        .font(.appCaption)
                         .foregroundColor(AppTheme.secondaryText)
                 } else {
                     statusIcon
@@ -78,7 +78,7 @@ struct ActivityTxPaymentTrackingStep: View {
         switch step.status {
         case .done:
             Image(systemName: "checkmark")
-                .font(.system(size: 11, weight: .semibold))
+                .font(.appMicro)
                 .foregroundColor(AppTheme.accentGreen)
         case .active:
             StepSpinnerIcon()
@@ -103,7 +103,7 @@ private struct StepSpinnerIcon: View {
 
     var body: some View {
         Image(systemName: "arrow.trianglehead.2.clockwise.rotate.90")
-            .font(.system(size: 11, weight: .medium))
+            .font(.appMicro)
             .foregroundColor(AppTheme.secondaryText)
             .rotationEffect(.degrees(rotate ? 360 : 0))
             .animation(.linear(duration: 1.4).repeatForever(autoreverses: false), value: rotate)

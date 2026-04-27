@@ -26,17 +26,17 @@ struct WalletNavBar: View {
 
             VStack(spacing: 2) {
                 Text(walletName)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
                     .tracking(0.3)
 
                 HStack(spacing: 4) {
                     Text(walletAddress)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(Color(hex: "#E1E1E1"))
 
                     Image(systemName: "link")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.appMicro)
                         .foregroundColor(Color(hex: "#E1E1E1").opacity(0.6))
                 }
             }
@@ -53,7 +53,7 @@ struct WalletNavBar: View {
                             .aspectRatio(contentMode: .fill)
                     default:
                         Image(systemName: "wallet.pass")
-                            .font(.system(size: 20))
+                            .font(.appTitleSmall)
                             .foregroundColor(.white.opacity(0.3))
                     }
                 }
@@ -61,7 +61,7 @@ struct WalletNavBar: View {
                 .clipShape(Circle())
             } else {
                 Image(systemName: "wallet.pass")
-                    .font(.system(size: 20))
+                    .font(.appTitleSmall)
                     .foregroundColor(.white.opacity(0.3))
                     .frame(width: 40, height: 40)
             }

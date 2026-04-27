@@ -139,7 +139,7 @@ struct WithdrawFundsContentView: View {
 
             HStack(spacing: 8) {
                 Text("Balance: \(viewModel.balanceDisplay)")
-                    .font(.system(size: 12))
+                    .font(.appCaption)
                     .foregroundColor(AppTheme.secondaryText)
 
                 if viewModel.balanceRaw > 0 {
@@ -153,7 +153,7 @@ struct WithdrawFundsContentView: View {
                         }
                     }) {
                         Text("Max")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.appMicro)
                             .foregroundColor(.white)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 2)
@@ -182,7 +182,7 @@ struct WithdrawFundsContentView: View {
             onAmountEntered?(amountText)
         }) {
             Text("Continue")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.appSectionHead)
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 16)
@@ -211,7 +211,7 @@ struct WithdrawFundsContentView: View {
                             provenanceBadge
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(displayLabel)
-                                    .font(.system(size: 16, weight: .semibold))
+                                    .font(.appCardTitle)
                                     .foregroundColor(.white)
                                 Text(displayRecipient)
                                     .font(.system(size: 12, weight: .regular, design: .monospaced))
@@ -223,17 +223,17 @@ struct WithdrawFundsContentView: View {
 
                     confirmDetailCard(label: "Amount") {
                         Text("\(viewModel.amount) \(viewModel.tokenSymbol)")
-                            .font(.system(size: 20, weight: .semibold))
+                            .font(.appTitleSmall)
                             .foregroundColor(.white)
                     }
 
                     confirmDetailCard(label: "Network fee") {
                         HStack(spacing: 6) {
                             Image(systemName: "sparkles")
-                                .font(.system(size: 11))
+                                .font(.appMicro)
                                 .foregroundColor(Color(hex: "#22C55E"))
                             Text("No fee (sponsored)")
-                                .font(.system(size: 14, weight: .medium))
+                                .font(.appBodyMedium)
                                 .foregroundColor(.white)
                         }
                     }
@@ -241,7 +241,7 @@ struct WithdrawFundsContentView: View {
                     if !viewModel.etaText.isEmpty {
                         confirmDetailCard(label: "Estimated time") {
                             Text(viewModel.etaText)
-                                .font(.system(size: 14))
+                                .font(.appBody)
                                 .foregroundColor(.white)
                         }
                     }
@@ -266,11 +266,11 @@ struct WithdrawFundsContentView: View {
     private var irreversibilityCallout: some View {
         HStack(alignment: .top, spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 14))
+                .font(.appBody)
                 .foregroundColor(Color(hex: "#F59E0B"))
 
             Text("Once you confirm, your L2 balance is burned. Only the L1 delivery step can be retried if it fails.")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(Color.white.opacity(0.85))
                 .lineLimit(nil)
                 .fixedSize(horizontal: false, vertical: true)
@@ -306,7 +306,7 @@ struct WithdrawFundsContentView: View {
                         .scaleEffect(0.8)
                 }
                 Text(isSubmitting ? "Submitting…" : "Confirm withdrawal")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
             }
             .frame(maxWidth: .infinity)
@@ -346,7 +346,7 @@ struct WithdrawFundsContentView: View {
                 .progressViewStyle(CircularProgressViewStyle(tint: Color(hex: "#6366f1")))
                 .scaleEffect(0.7)
             Text(provingStageText)
-                .font(.system(size: 13, weight: .medium))
+                .font(.appBodySmall)
                 .foregroundColor(.white.opacity(0.85))
         }
         .padding(.vertical, 10)
@@ -391,11 +391,11 @@ struct WithdrawFundsContentView: View {
 
             VStack(spacing: 8) {
                 Text("Withdrawal submitted")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.appTitleMedium)
                     .foregroundColor(.white)
 
                 Text("Your L2 tokens have been burned. Finalization on L1 will take \(viewModel.etaText.isEmpty ? "a while" : viewModel.etaText). You can close this screen — we'll keep tracking it in Activity.")
-                    .font(.system(size: 14))
+                    .font(.appBody)
                     .foregroundColor(AppTheme.secondaryText)
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
@@ -406,7 +406,7 @@ struct WithdrawFundsContentView: View {
 
             Button(action: { onDone?() }) {
                 Text("Done")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 16)
@@ -435,12 +435,12 @@ struct WithdrawFundsContentView: View {
 
             VStack(spacing: 8) {
                 Text("Withdrawal failed")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.appTitleMedium)
                     .foregroundColor(.white)
 
                 if !viewModel.errorMessage.isEmpty {
                     Text(viewModel.errorMessage)
-                        .font(.system(size: 14))
+                        .font(.appBody)
                         .foregroundColor(AppTheme.secondaryText)
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
@@ -453,7 +453,7 @@ struct WithdrawFundsContentView: View {
             VStack(spacing: 10) {
                 Button(action: { onRetry?() }) {
                     Text("Try again")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.appSectionHead)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 16)
@@ -464,7 +464,7 @@ struct WithdrawFundsContentView: View {
 
                 Button(action: { onDone?() }) {
                     Text("Close")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.appBodyMedium)
                         .foregroundColor(AppTheme.secondaryText)
                 }
                 .buttonStyle(.plain)
@@ -511,7 +511,7 @@ struct WithdrawFundsContentView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(label)
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
             content()

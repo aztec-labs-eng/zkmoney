@@ -14,11 +14,11 @@ struct ActivitySearchBar: View {
             ZStack(alignment: .leading) {
                 if text.isEmpty {
                     Text(placeholder)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.appBodyMedium)
                         .foregroundColor(AppTheme.secondaryText)
                 }
                 TextField("", text: $text)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(.white)
                     .tint(AppTheme.purpleAccent)
                     .focused($isFocused)
@@ -31,7 +31,7 @@ struct ActivitySearchBar: View {
             if !text.isEmpty {
                 Button(action: { text = "" }) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
+                        .font(.appBody)
                         .foregroundColor(AppTheme.secondaryText)
                 }
                 .buttonStyle(.plain)

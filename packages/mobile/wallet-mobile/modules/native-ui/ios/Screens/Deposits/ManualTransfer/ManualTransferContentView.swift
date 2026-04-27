@@ -92,7 +92,7 @@ struct ManualTransferContentView: View {
                 .padding(.top, 4)
 
             Text("Send \(viewModel.tokenSymbol) on Ethereum to this address to activate your link.")
-                .font(.system(size: 13, weight: .regular))
+                .font(.appBodySmall)
                 .foregroundColor(Color(hex: "#B4B4B4"))
                 .multilineTextAlignment(.center)
                 .lineSpacing(4)
@@ -117,12 +117,12 @@ struct ManualTransferContentView: View {
     private var warningBanner: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 14))
+                .font(.appBody)
                 .foregroundColor(Color(hex: "#F8E083"))
                 .padding(.top, 2)
 
             Text("The current address only supports depositing \(viewModel.tokenSymbol) on Ethereum (ERC20), depositing other assets will result in loss.")
-                .font(.system(size: 12, weight: .regular))
+                .font(.appCaption)
                 .foregroundColor(Color(hex: "#B4B4B4"))
                 .lineSpacing(4)
 
@@ -152,7 +152,7 @@ struct ManualTransferContentView: View {
                     Circle()
                         .fill(Color(hex: "#2775CA"))
                     Text("$")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.appCaptionMedium)
                         .foregroundColor(.white)
                 }
                 .frame(width: 24, height: 24)
@@ -170,10 +170,10 @@ struct ManualTransferContentView: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 12) {
                 Text(label)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .foregroundColor(Color(hex: "#B4B4B4"))
                 Text(value)
-                    .font(.system(size: 14, weight: .semibold))
+                    .font(.appBodySemibold)
                     .foregroundColor(.white)
             }
             Spacer(minLength: 0)
@@ -188,7 +188,7 @@ struct ManualTransferContentView: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("Destination Address")
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .foregroundColor(Color(hex: "#B4B4B4"))
                 addressText
             }
@@ -201,7 +201,7 @@ struct ManualTransferContentView: View {
                         .frame(width: 24, height: 24)
                 } else {
                     Image(systemName: "arrow.triangle.2.circlepath")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.appCardTitle)
                         .foregroundColor(.white)
                         .frame(width: 24, height: 24)
                 }
@@ -229,20 +229,20 @@ struct ManualTransferContentView: View {
                 let middle = String(address.dropFirst(prefixLen).dropLast(suffixLen))
                 (
                     Text(prefix)
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.appBodySemibold)
                         .foregroundColor(AppTheme.primaryText)
                     + Text(middle)
-                        .font(.system(size: 14, weight: .regular))
+                        .font(.appBody)
                         .foregroundColor(Color(hex: "#B4B4B4"))
                     + Text(suffix)
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.appBodySemibold)
                         .foregroundColor(AppTheme.primaryText)
                 )
                 .lineLimit(1)
                 .truncationMode(.middle)
             } else {
                 Text(address.isEmpty ? "Generating…" : address)
-                    .font(.system(size: 14, weight: .regular))
+                    .font(.appBody)
                     .foregroundColor(Color(hex: "#B4B4B4"))
                     .lineLimit(1)
             }
@@ -254,7 +254,7 @@ struct ManualTransferContentView: View {
     private var qrToggleSection: some View {
         VStack(spacing: 4) {
             Text("Copy the address or scan the QR code")
-                .font(.system(size: 12, weight: .regular))
+                .font(.appCaption)
                 .foregroundColor(Color(hex: "#B4B4B4"))
 
             Button(action: {
@@ -265,10 +265,10 @@ struct ManualTransferContentView: View {
             }) {
                 HStack(spacing: 10) {
                     Text("Show QR code")
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                     Image(systemName: "qrcode")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.appCardTitle)
                         .foregroundColor(.white)
                 }
             }
@@ -332,7 +332,7 @@ struct ManualTransferContentView: View {
             .clipShape(RoundedRectangle(cornerRadius: 12))
 
             Text("Share your address through QR code")
-                .font(.system(size: 12, weight: .bold))
+                .font(.appCaptionMedium)
                 .foregroundColor(.white)
                 .padding(.horizontal, 18)
                 .padding(.top, 4)
@@ -398,10 +398,10 @@ struct ManualTransferContentView: View {
             }) {
                 HStack(spacing: 8) {
                     Image(systemName: copiedFeedback ? "checkmark" : "square.on.square")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.appSectionHead)
                         .foregroundColor(.white)
                     Text(copiedFeedback ? "Copied" : "Copy address")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.appCardTitle)
                         .foregroundColor(.white)
                 }
                 .frame(maxWidth: .infinity)
@@ -416,10 +416,10 @@ struct ManualTransferContentView: View {
             Button(action: { onShareTap?() }) {
                 HStack(spacing: 4) {
                     Text("Share address")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.appBodyMedium)
                         .foregroundColor(.white)
                     Image(systemName: "arrow.up.right")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                 }
             }

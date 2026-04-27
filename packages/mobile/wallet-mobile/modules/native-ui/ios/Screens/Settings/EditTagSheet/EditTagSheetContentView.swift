@@ -83,16 +83,16 @@ struct EditTagSheetContentView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Tag")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.appBodySmall)
                     .foregroundColor(.white.opacity(0.6))
 
                 HStack(spacing: 6) {
                     Text("@")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.appSectionHead)
                         .foregroundColor(.white.opacity(0.6))
                     TextField("", text: $viewModel.input)
                         .focused($isFocused)
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.appSectionHeadMedium)
                         .foregroundColor(.white)
                         .autocorrectionDisabled()
                         .textInputAutocapitalization(.never)
@@ -107,7 +107,7 @@ struct EditTagSheetContentView: View {
 
             if !viewModel.errorMessage.isEmpty {
                 Text(viewModel.errorMessage)
-                    .font(.system(size: 13))
+                    .font(.appBodySmall)
                     .foregroundColor(Color(hex: "#FF6B6B"))
                     .accessibilityLabel(viewModel.errorMessage)
             }
@@ -126,7 +126,7 @@ struct EditTagSheetContentView: View {
                         .progressViewStyle(CircularProgressViewStyle(tint: .white))
                 }
                 Text(viewModel.isSubmitting ? "Updating..." : "Confirm")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
             }
             .frame(maxWidth: .infinity)

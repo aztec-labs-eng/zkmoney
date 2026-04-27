@@ -21,7 +21,7 @@ struct ConnectWalletContentView: View {
                         VStack(alignment: .leading, spacing: 12) {
                             // "Select a wallet" label
                             Text("Select a wallet")
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.appCaptionMedium)
                                 .foregroundStyle(AppTheme.titleTextGradient)
 
                             // Wallet rows
@@ -34,7 +34,7 @@ struct ConnectWalletContentView: View {
                                 HStack(spacing: 12) {
                                     ZStack {
                                         Text("...")
-                                            .font(.system(size: 18, weight: .semibold))
+                                            .font(.appSectionHead)
                                             .foregroundColor(AppTheme.secondaryText)
                                             .offset(y: -2)
                                     }
@@ -43,7 +43,7 @@ struct ConnectWalletContentView: View {
                                     .clipShape(Circle())
 
                                     Text("Wallet Connect")
-                                        .font(.system(size: 16, weight: .bold))
+                                        .font(.appCardTitle)
                                         .foregroundStyle(AppTheme.titleTextGradient)
 
                                     Spacer()
@@ -58,7 +58,7 @@ struct ConnectWalletContentView: View {
                         // Transfer manually link
                         Button(action: { onTransferManuallyTap?() }) {
                             Text("Transfer manually")
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.appCaptionMedium)
                                 .foregroundColor(Color(hex: "#E1E1E1"))
                                 .underline()
                         }
@@ -108,7 +108,7 @@ struct ConnectWalletContentView: View {
 
                 // Wallet name
                 Text(wallet.name)
-                    .font(.system(size: 16, weight: .bold))
+                    .font(.appCardTitle)
                     .foregroundStyle(AppTheme.titleTextGradient)
 
                 Spacer()
@@ -116,7 +116,7 @@ struct ConnectWalletContentView: View {
                 // Badges
                 if wallet.isConnected {
                     Text("Connected")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(.white)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)
@@ -124,7 +124,7 @@ struct ConnectWalletContentView: View {
                         .clipShape(Capsule())
                 } else if wallet.isRecent {
                     Text("Recent")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(.white)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 2)

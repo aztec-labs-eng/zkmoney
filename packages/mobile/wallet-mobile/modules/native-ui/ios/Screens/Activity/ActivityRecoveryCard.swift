@@ -49,10 +49,10 @@ struct ActivityRecoveryCard: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(counterparty)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.appCardTitleMedium)
                     .foregroundColor(AppTheme.primaryText)
                 Text(TimestampDisplay.rowLabel(for: timestamp))
-                    .font(.system(size: 12))
+                    .font(.appCaption)
                     .foregroundColor(AppTheme.secondaryText)
             }
 
@@ -60,7 +60,7 @@ struct ActivityRecoveryCard: View {
 
             VStack(alignment: .trailing, spacing: 4) {
                 Text(amount)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.appCardTitleMedium)
                     .foregroundColor(AppTheme.primaryText)
 
                 TransactionKindChip(kind: kind)
@@ -71,13 +71,13 @@ struct ActivityRecoveryCard: View {
     private var messageRow: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.appBodySemibold)
                 .foregroundColor(errorPink)
                 .frame(width: 16, height: 16)
                 .padding(.top, 1)
 
             Text(message)
-                .font(.system(size: 14, weight: .medium))
+                .font(.appBodyMedium)
                 .foregroundColor(errorPink)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -87,7 +87,7 @@ struct ActivityRecoveryCard: View {
     private var recoverButton: some View {
         Button(action: onRecover) {
             Text(ctaTitle)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.appBodySemibold)
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 8)
@@ -110,7 +110,7 @@ struct ActivityRecoveryCard: View {
             ZStack {
                 Circle().fill(Self.brandGradient)
                 Image(systemName: systemName)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
             }
 

@@ -170,7 +170,7 @@ struct ContactAmountFlowContentView: View {
             cornerStyle: .roundedBottom,
             amount: {
                 Text("+$\(displayedAmount)")
-                    .font(.system(size: 32, weight: .semibold))
+                    .font(.appDisplay)
                     .foregroundColor(amountColor)
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
@@ -217,7 +217,7 @@ struct ContactAmountFlowContentView: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .disabled(viewModel.step != "amount")
         }
-        .font(.system(size: 32, weight: .semibold))
+        .font(.appDisplay)
         .foregroundColor(AppTheme.primaryText)
         .tint(AppTheme.purpleAccent)
         .lineLimit(1)
@@ -258,7 +258,7 @@ struct ContactAmountFlowContentView: View {
 
     private var errorBanner: some View {
         Text(viewModel.errorMessage)
-            .font(.system(size: 13))
+            .font(.appBodySmall)
             .foregroundColor(AppTheme.accentPink)
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -280,11 +280,11 @@ struct ContactAmountFlowContentView: View {
 
                 VStack(spacing: 8) {
                     Text(viewModel.provingStage.isEmpty ? "Sending..." : viewModel.provingStage)
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.appSectionHead)
                         .foregroundColor(.white)
                     if viewModel.provingElapsed > 0 {
                         Text("\(viewModel.provingElapsed)s elapsed")
-                            .font(.system(size: 13))
+                            .font(.appBodySmall)
                             .foregroundColor(AppTheme.secondaryText)
                     }
                 }

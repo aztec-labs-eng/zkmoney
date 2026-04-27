@@ -11,7 +11,7 @@ struct ContactDetailEmptyState: View {
                 .frame(width: 118, height: 121)
 
             Text("No transactions yet")
-                .font(.system(size: 16, weight: .medium))
+                .font(.appCardTitleMedium)
                 .foregroundStyle(
                     LinearGradient(
                         colors: [.white, Color(hex: "#DEDEDE")],

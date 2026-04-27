@@ -35,7 +35,7 @@ struct NotificationsView: View {
                     ForEach(sections) { section in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(section.dateLabel)
-                                .font(.system(size: 12, weight: .medium))
+                                .font(.appCaptionMedium)
                                 .foregroundColor(AppTheme.secondaryText)
 
                             ForEach(section.items) { notification in
@@ -66,12 +66,12 @@ struct NotificationsView: View {
         HStack {
             HStack(spacing: 8) {
                 Text("Unread")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.appTitleMedium)
                     .foregroundColor(.white)
 
                 if unreadCount > 0 {
                     Text("\(unreadCount)")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(.white)
                         .frame(minWidth: 20, minHeight: 20)
                         .padding(.horizontal, 4)
@@ -83,7 +83,7 @@ struct NotificationsView: View {
 
             Button(action: onClearAll) {
                 Text("Clear All")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(.white)
             }
             .buttonStyle(.plain)
@@ -121,17 +121,17 @@ private struct NotificationRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(notification.title)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.appCardTitleMedium)
                     .foregroundColor(AppTheme.primaryText)
                 Text(notification.description)
-                    .font(.system(size: 12))
+                    .font(.appCaption)
                     .foregroundColor(AppTheme.secondaryText)
             }
 
             Spacer(minLength: 12)
 
             Text(TimestampDisplay.relativeShort(notification.timestamp))
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.primaryText)
         }
         .padding(12)
@@ -145,7 +145,7 @@ private struct NotificationRow: View {
                 .shadow(color: .black.opacity(0.1), radius: 4, x: 0, y: 0)
 
             Image(systemName: notification.systemIcon)
-                .font(.system(size: 16, weight: .medium))
+                .font(.appCardTitleMedium)
                 .foregroundColor(.white)
         }
         .frame(width: 40, height: 40)

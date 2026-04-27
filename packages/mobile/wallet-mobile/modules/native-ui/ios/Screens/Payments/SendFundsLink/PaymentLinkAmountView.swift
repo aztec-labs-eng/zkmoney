@@ -165,7 +165,7 @@ struct ProtectPaymentSection: View {
             VStack(spacing: 24) {
                 HStack {
                     Text("Require validation to claim")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.appBodyMedium)
                         .foregroundColor(.white)
                     Spacer(minLength: 8)
                     GradientToggle(isOn: $isOn)
@@ -189,7 +189,7 @@ struct ProtectPaymentSection: View {
     private var bindToBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Bind payment to")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
             HStack(spacing: 12) {
@@ -213,7 +213,7 @@ struct ProtectPaymentSection: View {
     private var valueBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(bindingType.fieldLabel)
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
             BindingField(
@@ -234,10 +234,10 @@ struct SectionHeaderWithInfo: View {
     var body: some View {
         HStack(spacing: 4) {
             Text(text)
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
             Image(systemName: "info.circle")
-                .font(.system(size: 11, weight: .medium))
+                .font(.appMicro)
                 .foregroundColor(AppTheme.secondaryText)
         }
     }
@@ -254,7 +254,7 @@ private struct BindingChip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.appBodySemibold)
                 .foregroundColor(.white)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 8)
@@ -286,11 +286,11 @@ private struct BindingField: View {
         ZStack(alignment: .leading) {
             if text.isEmpty {
                 Text(placeholder)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(AppTheme.secondaryText)
             }
             TextField("", text: $text)
-                .font(.system(size: 14, weight: .medium))
+                .font(.appBodyMedium)
                 .foregroundColor(.white)
                 .keyboardType(keyboardType)
                 .autocorrectionDisabled()
@@ -333,11 +333,11 @@ struct ExpirationDurationPicker: View {
         }) {
             HStack {
                 Text(selection.label)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(.white)
                 Spacer(minLength: 8)
                 Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(.white)
             }
             .padding(.vertical, 4)
@@ -360,7 +360,7 @@ struct ExpirationDurationPicker: View {
                 }) {
                     HStack {
                         Text(option.label)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.appBodyMedium)
                             .foregroundColor(option == selection ? AppTheme.primaryText : AppTheme.secondaryText)
                         Spacer(minLength: 0)
                     }

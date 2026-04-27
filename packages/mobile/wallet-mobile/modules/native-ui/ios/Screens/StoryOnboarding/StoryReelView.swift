@@ -58,7 +58,7 @@ struct StoryReelView: View {
                 Spacer()
                 GlassCircleButton(action: { onExit?() }, accessibilityLabel: "Close") {
                     Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                 }
                 .accessibilityIdentifier("story-close")
@@ -126,7 +126,7 @@ struct StoryReelView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             Text(slides[index].body)
-                .font(.system(size: 18))
+                .font(.appSectionHead)
                 .foregroundColor(AppTheme.secondaryText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)

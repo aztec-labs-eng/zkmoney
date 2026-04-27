@@ -70,7 +70,7 @@ struct WarningDot: View {
             .frame(width: 18, height: 18)
             .overlay(
                 Image(systemName: "exclamationmark")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.appMicro)
                     .foregroundColor(.white)
             )
             .accessibilityLabel("Needs attention")

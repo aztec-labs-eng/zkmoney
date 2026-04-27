@@ -133,11 +133,11 @@ struct ActivityTransactionDetailSheet: View {
             heroIcon
 
             Text(heroStatusLabel)
-                .font(.system(size: 14, weight: .medium))
+                .font(.appBodyMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
             Text(detail.amount)
-                .font(.system(size: 50, weight: .semibold))
+                .font(.appHero)
                 .foregroundColor(.white)
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
@@ -179,7 +179,7 @@ struct ActivityTransactionDetailSheet: View {
                 )
             )
             Text(String(avatar.name.first.map(String.init) ?? "?").uppercased())
-                .font(.system(size: 32, weight: .semibold))
+                .font(.appDisplay)
                 .foregroundColor(.white)
         }
         .frame(width: 80, height: 80)
@@ -239,10 +239,10 @@ struct ActivityTransactionDetailSheet: View {
     private var successfulPill: some View {
         HStack(spacing: 4) {
             Image(systemName: "checkmark.seal.fill")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.accentGreen)
             Text("Successful")
-                .font(.system(size: 14, weight: .medium))
+                .font(.appBodyMedium)
                 .foregroundColor(AppTheme.accentGreen)
         }
         .padding(.horizontal, 8)
@@ -256,10 +256,10 @@ struct ActivityTransactionDetailSheet: View {
     private var awaitingClaimPill: some View {
         HStack(spacing: 4) {
             Image(systemName: "clock.fill")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.accentGold)
             Text("Awaiting claim")
-                .font(.system(size: 14, weight: .medium))
+                .font(.appBodyMedium)
                 .foregroundColor(AppTheme.accentGold)
         }
         .padding(.horizontal, 8)
@@ -273,10 +273,10 @@ struct ActivityTransactionDetailSheet: View {
     private var youOwePill: some View {
         HStack(spacing: 4) {
             Image(systemName: "clock.fill")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.accentGold)
             Text("You owe")
-                .font(.system(size: 14, weight: .medium))
+                .font(.appBodyMedium)
                 .foregroundColor(AppTheme.accentGold)
         }
         .padding(.horizontal, 8)

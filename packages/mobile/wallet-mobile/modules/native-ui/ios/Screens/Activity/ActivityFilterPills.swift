@@ -36,7 +36,7 @@ struct ActivityFilterPills: View {
             }
         }) {
             Text(filter.displayLabel)
-                .font(.system(size: 14, weight: .medium))
+                .font(.appBodyMedium)
                 .foregroundColor(isActive ? .white : AppTheme.secondaryText)
                 .padding(.horizontal, 24)
                 .padding(.vertical, 8)
