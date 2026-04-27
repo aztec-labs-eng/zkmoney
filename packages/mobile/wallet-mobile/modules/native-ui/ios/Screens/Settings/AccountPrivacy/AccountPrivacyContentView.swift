@@ -92,26 +92,13 @@ struct AccountPrivacyContentView: View {
             ) {
                 HStack(spacing: 4) {
                     if viewModel.zkPassportState == "verified" {
-                        HStack(spacing: 4) {
-                            Image(systemName: "checkmark.seal.fill")
-                                .font(.appCaptionMedium)
-                                .foregroundColor(AppTheme.accentGold)
-                            Text("Verified")
-                                .font(.sen(14, weight: .medium))
-                                .foregroundColor(.white)
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(Color.white.opacity(0.1))
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        StatusPill(
+                            label: "Verified",
+                            icon: "checkmark.seal.fill",
+                            iconColor: AppTheme.accentGold
+                        )
                     } else {
-                        Text("Unverified")
-                            .font(.sen(14, weight: .medium))
-                            .foregroundColor(AppTheme.accentPink)
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 4)
-                            .background(Color.white.opacity(0.1))
-                            .clipShape(RoundedRectangle(cornerRadius: 4))
+                        StatusPill(label: "Unverified", labelColor: AppTheme.accentPink)
                         RowChevron()
                     }
                 }
