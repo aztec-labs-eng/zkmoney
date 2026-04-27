@@ -104,12 +104,6 @@ export enum AUTH_TYPE {
 
 export enum TokenActionEnum {
   SEND = "send",
-  SHIELD = "shield",
-  UNSHIELD = "unshield",
-  REDEEM = "redeem",
-  MINT = "mint",
-  BURN = "burn",
-  EMPTY = "",
 }
 
 export enum EmailPaymentActionEnum {

@@ -500,7 +500,7 @@ describe("TransactionService", () => {
           timestamp: Date.now(),
         },
         {
-          action: TOKEN_ACTIONS.SHIELD,
+          action: TOKEN_ACTIONS.SEND,
           token: mockToken,
           status: "pending",
           txHash: "0xtx2",
@@ -528,14 +528,14 @@ describe("TransactionService", () => {
           timestamp: Date.now(),
         },
         {
-          action: TOKEN_ACTIONS.SHIELD,
+          action: TOKEN_ACTIONS.SEND,
           token: mockToken,
           status: "pending",
           txHash: "0xtx2",
           timestamp: Date.now(),
         },
         {
-          action: TOKEN_ACTIONS.UNSHIELD,
+          action: TOKEN_ACTIONS.SEND,
           token: mockToken,
           status: "failed",
           txHash: "0xtx3",

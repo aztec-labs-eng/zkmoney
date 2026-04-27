@@ -33,7 +33,7 @@ export type TokenInTxService = {
   hasUnknownAmount?: boolean
 }
 
-export type TokenAction = "send" | "shield" | "unshield" | "redeem" | "mint" | "burn" | ""
+export type TokenAction = "send"
 
 export type EmailPaymentAction =
   | "Pay To Email"

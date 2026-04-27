@@ -1,4 +1,4 @@
-import { QueueStatus } from "@obsidion/sdk"
+import { QueueStatus, TokenActionEnum } from "@obsidion/sdk"
 import {
   Transaction,
   TokenInTxService,
@@ -184,7 +184,7 @@ export class TransactionStore {
     hasUnknownAmount?: boolean,
   ) {
     assert(token, "Token must be provided")
-    assert(action !== "", "Action must be token related")
+    assert(action === TokenActionEnum.SEND, "Action must be a valid token action")
 
     console.log(`${LOG_PREFIX} Adding token transaction:`, {
       action,

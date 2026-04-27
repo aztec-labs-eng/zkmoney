@@ -57,11 +57,6 @@ export class TransactionService {
   ): Promise<string> {
     const descriptions = {
       [TokenActionEnum.SEND]: "Sending Token",
-      [TokenActionEnum.SHIELD]: "Shielding Token",
-      [TokenActionEnum.UNSHIELD]: "Unshielding Token",
-      [TokenActionEnum.REDEEM]: "Redeeming Token",
-      [TokenActionEnum.MINT]: "Minting Token",
-      [TokenActionEnum.BURN]: "Burning Token",
       [FaucetActionEnum.FAUCET]: "Receiving from Faucet",
       [EmailPaymentActionEnum.PAY]: "Paying to Email",
       [EmailPaymentActionEnum.CLAIM]: "Claiming from Email",
@@ -193,14 +188,7 @@ export class TransactionService {
    * Helper function to check if an action is a token action
    */
   private isTokenAction(action: Action): boolean {
-    return (
-      action === TokenActionEnum.SEND ||
-      action === TokenActionEnum.SHIELD ||
-      action === TokenActionEnum.UNSHIELD ||
-      action === TokenActionEnum.REDEEM ||
-      action === TokenActionEnum.MINT ||
-      action === TokenActionEnum.BURN
-    )
+    return action === TokenActionEnum.SEND
   }
 
   private isFaucetAction(action: Action): boolean {
