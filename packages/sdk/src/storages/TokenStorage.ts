@@ -1,7 +1,8 @@
-import { Token } from "@obsidion/sdk"
 import { assert } from "ts-essentials"
-import { AccountStorage, BalanceStorage, NetworkStorage, TOKENS_LOCAL_STORAGE_KEY } from "./"
-import { IStorageAdapter } from "./adapter"
+import { Token } from "../services/TokenService.js"
+import { NetworkStorage } from "./NetworkStorage.js"
+import { TOKENS_LOCAL_STORAGE_KEY } from "./constants.js"
+import { IStorageAdapter } from "./adapter.js"
 
 interface NetworkTokenData {
   [network: string]: [string, Token][] // Array of [address, Token] pairs
@@ -16,11 +17,10 @@ export class TokenStorage {
   }
 
   static get(storage?: IStorageAdapter): TokenStorage {
+    if (!storage) {
+      throw new Error("First call to getInstance requires parameter")
+    }
     if (!TokenStorage.instance) {
-      if (!storage) {
-        throw new Error("First call to getInstance requires parameter")
-      }
-
       TokenStorage.instance = new TokenStorage(storage)
     }
     return TokenStorage.instance
@@ -43,7 +43,6 @@ export class TokenStorage {
     const allTokens = await this.getAllNetworkTokens()
 
     if (tokens) {
-      // Ensure no duplicate tokens
       const uniqueTokens = Array.from(tokens.values())
 
       if (uniqueTokens.length !== tokens.size) {
@@ -73,58 +72,14 @@ export class TokenStorage {
     }
   }
 
-  public async getAccountBalancesFromLocalStorage() {
-    console.log("[tokenService.getBalancesFromLocalStorage]...")
-    const currentAccount = await AccountStorage.get().getAccount()
-    assert(currentAccount, "No account selected")
-    const balances: { [address: string]: bigint } = {}
-
-    // Get all tokens instead of account tokens
-    const allTokens = await this.getTokens()
-
-    // Loop through all tokens and get balances
-    for (const token of allTokens) {
-      const balance = await BalanceStorage.get().getBalance(
-        currentAccount.completeAddress,
-        token.address,
-      )
-      if (balance) {
-        balances[token.address] = balance
-      }
-    }
-
-    console.log("[tokenService.getBalancesFromLocalStorage] balances: ", balances)
-
-    return balances
-  }
-
-  public async addTokenToAccount(token: Token) {
-    console.log("[tokenService.addTokenToAccount]...")
-    // Just add the token globally now
-    await this.addToken(token)
-  }
-
-  public async removeTokenFromAccount(tokenAddress: string): Promise<void> {
-    console.log("[tokenService.removeTokenFromAccount]...")
-    // Just remove the token globally now
-    await this.removeToken(tokenAddress)
-  }
-
   public async addToken(token: Token) {
-    // console.log("[tokenService.addToken]...")
     const tokens = (await this.loadTokensFromLocalStorage()) ?? new Map<string, Token>()
     assert(token.name, "Token name is required")
     assert(token.symbol, "Token symbol is required")
     assert(token.decimals, "Token decimals are required")
     assert(token.address, "Token address is required")
 
-    const existingTokenIndex = tokens.has(token.address)
-    if (!existingTokenIndex) {
-      tokens.set(token.address, token)
-    } else {
-      // Update the existing token if needed
-      tokens.set(token.address, token)
-    }
+    tokens.set(token.address, token)
     await this.saveTokensToLocalStorage(tokens)
   }
 
@@ -133,29 +88,6 @@ export class TokenStorage {
     assert(tokens, "No tokens found")
     tokens.delete(tokenAddress)
     await this.saveTokensToLocalStorage(tokens)
-  }
-
-  public async getCurrentAccountTokens(): Promise<Token[]> {
-    const currentAccount = await AccountStorage.get().getAccount()
-    assert(currentAccount, "No account selected")
-
-    // Get all tokens
-    const allTokens = await this.getTokens()
-
-    // Filter tokens that have non-zero balances for the current account
-    const tokensWithBalance = []
-    for (const token of allTokens) {
-      const balance = await BalanceStorage.get().getBalance(
-        currentAccount.completeAddress,
-        token.address,
-      )
-      // Only include tokens with non-zero balances
-      if (balance && balance > 0n) {
-        tokensWithBalance.push(token)
-      }
-    }
-
-    return tokensWithBalance
   }
 
   public async getTokens(): Promise<Token[]> {

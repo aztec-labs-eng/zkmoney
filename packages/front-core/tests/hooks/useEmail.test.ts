@@ -7,36 +7,6 @@ import type { CredentialResponse } from "@react-oauth/google"
 const VALID_ADDRESS = "0x2b9d7dc8dea863ae525610940367c386cdbad3e4c693802e0d9cb5c0509e5380"
 const VALID_EMAIL = "test@example.com"
 
-// Mock all storage dependencies
-vi.mock("../../src/backend/storages/EmailStorage", () => ({
-  EmailStorage: {
-    get: vi.fn(() => ({
-      saveEmailToCache: vi.fn(),
-      getRegisteredEmail: vi.fn(),
-      removeEmailFromRegistry: vi.fn(),
-    })),
-  },
-}))
-
-vi.mock("../../src/backend/storages/NetworkStorage", () => ({
-  NetworkStorage: {
-    get: vi.fn(() => ({
-      getNetwork: vi.fn().mockResolvedValue({ id: "test-network" }),
-    })),
-  },
-}))
-
-vi.mock("../../src/backend/storages/AddressBookStorage", () => ({
-  AddressBookStorage: {
-    get: vi.fn(() => ({
-      addAutoEntry: vi.fn(),
-      getEntries: vi.fn(),
-      removeEntry: vi.fn(),
-      modifyEntryFromRegistry: vi.fn(),
-    })),
-  },
-}))
-
 // Mock TransactionService
 vi.mock("../../src/backend/services/transactions/TransactionService", () => ({
   TransactionService: {
@@ -48,32 +18,12 @@ vi.mock("../../src/backend/services/transactions/TransactionService", () => ({
   },
 }))
 
-// Mock backend exports
+// Mock backend exports (front-core-only services)
 vi.mock("../../src/backend", async () => {
   const actual = await vi.importActual<typeof import("../../src/backend")>("../../src/backend")
   return {
     ...actual,
     getEstTime: vi.fn((ms: number) => Promise.resolve(ms)),
-    EmailStorage: {
-      get: vi.fn(() => ({
-        saveEmailToCache: vi.fn(),
-        getRegisteredEmail: vi.fn(),
-        removeEmailFromRegistry: vi.fn(),
-      })),
-    },
-    NetworkStorage: {
-      get: vi.fn(() => ({
-        getNetwork: vi.fn().mockResolvedValue({ id: "test-network" }),
-      })),
-    },
-    AddressBookStorage: {
-      get: vi.fn(() => ({
-        addAutoEntry: vi.fn(),
-        getEntries: vi.fn(),
-        removeEntry: vi.fn(),
-        modifyEntryFromRegistry: vi.fn(),
-      })),
-    },
     TransactionService: {
       getInstance: vi.fn(() => ({
         startTrackingTx: vi.fn(),
@@ -103,7 +53,7 @@ vi.mock("../../src/contexts/useAztecContext", () => ({
   })),
 }))
 
-// Mock SDK exports
+// Mock SDK exports (storages now live in sdk after U2)
 vi.mock("@obsidion/sdk", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@obsidion/sdk")>()
   return {
@@ -118,6 +68,26 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
     },
     PublicKeyRegistry: vi.fn(),
     prepareJwtFromProvider: vi.fn(),
+    EmailStorage: {
+      get: vi.fn(() => ({
+        saveEmailToCache: vi.fn(),
+        getRegisteredEmail: vi.fn(),
+        removeEmailFromRegistry: vi.fn(),
+      })),
+    },
+    NetworkStorage: {
+      get: vi.fn(() => ({
+        getNetwork: vi.fn().mockResolvedValue({ id: "test-network" }),
+      })),
+    },
+    AddressBookStorage: {
+      get: vi.fn(() => ({
+        addAutoEntry: vi.fn(),
+        getEntries: vi.fn(),
+        removeEntry: vi.fn(),
+        modifyEntryFromRegistry: vi.fn(),
+      })),
+    },
   }
 })
 
@@ -180,7 +150,7 @@ describe("useEmail", () => {
   describe("getEmailForAddress", () => {
     it("should return email for valid address", async () => {
       const mockGetRegisteredEmail = vi.fn().mockResolvedValue(VALID_EMAIL)
-      const { EmailStorage } = await import("../../src/backend")
+      const { EmailStorage } = await import("@obsidion/sdk")
       vi.mocked(EmailStorage.get).mockReturnValue({
         getRegisteredEmail: mockGetRegisteredEmail,
         saveEmailToCache: vi.fn(),
@@ -202,7 +172,7 @@ describe("useEmail", () => {
 
     it("should return null when email not found", async () => {
       const mockGetRegisteredEmail = vi.fn().mockResolvedValue(null)
-      const { EmailStorage } = await import("../../src/backend")
+      const { EmailStorage } = await import("@obsidion/sdk")
       vi.mocked(EmailStorage.get).mockReturnValue({
         getRegisteredEmail: mockGetRegisteredEmail,
         saveEmailToCache: vi.fn(),
@@ -223,7 +193,7 @@ describe("useEmail", () => {
 
     it("should handle errors gracefully", async () => {
       const mockGetRegisteredEmail = vi.fn().mockRejectedValue(new Error("Storage error"))
-      const { EmailStorage } = await import("../../src/backend")
+      const { EmailStorage } = await import("@obsidion/sdk")
       vi.mocked(EmailStorage.get).mockReturnValue({
         getRegisteredEmail: mockGetRegisteredEmail,
         saveEmailToCache: vi.fn(),
@@ -525,7 +495,7 @@ describe("useEmail", () => {
   describe("autoAddEmailRecipient", () => {
     it("should always add email recipient to the address book", async () => {
       const mockAddAutoEntry = vi.fn()
-      const { AddressBookStorage } = await import("../../src/backend")
+      const { AddressBookStorage } = await import("@obsidion/sdk")
       vi.mocked(AddressBookStorage.get).mockReturnValue({
         addAutoEntry: mockAddAutoEntry,
         getEntries: vi.fn(),

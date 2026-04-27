@@ -1,13 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react"
 import { debounce } from "lodash-es"
 import { CredentialResponse } from "@react-oauth/google"
-import {
-  EmailStorage,
-  NetworkStorage,
-  TransactionService,
-  getEstTime,
-  AddressBookStorage,
-} from "src/backend"
+import { TransactionService, getEstTime } from "src/backend"
+import { EmailStorage, NetworkStorage, AddressBookStorage } from "@obsidion/sdk"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import {
   JwtInput,

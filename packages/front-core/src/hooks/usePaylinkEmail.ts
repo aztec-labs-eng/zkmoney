@@ -9,7 +9,8 @@ import {
   Network,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
-import { AccountStorage, NetworkStorage, TransactionService, globalEventEmitter } from "src/backend"
+import { AccountStorage, TransactionService, globalEventEmitter } from "src/backend"
+import { NetworkStorage } from "@obsidion/sdk"
 import { useAccountContext, useAssetContext, useAztecContext, useEmailContext } from "src/contexts"
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"

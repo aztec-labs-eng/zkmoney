@@ -1,5 +1,5 @@
-import { EMAIL_STORAGE_KEY } from "src/backend"
-import { IStorageAdapter } from "./adapter"
+import { EMAIL_STORAGE_KEY } from "./constants.js"
+import { IStorageAdapter } from "./adapter.js"
 
 interface EmailEntry {
   email: string

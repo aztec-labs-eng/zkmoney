@@ -5,8 +5,8 @@ import {
   QueueStatus,
   OtherActionEnum,
   Network,
+  NetworkStorage,
 } from "@obsidion/sdk"
-import { NetworkStorage } from "src/backend/storages"
 
 // Progress values
 export const TRANSACTION_PROGRESS = {

@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage"
-import { IStorageAdapter } from "@obsidion/front-core"
+import { IStorageAdapter } from "@obsidion/sdk"
 
 /**
  * Like `AsyncStorageAdapter` but propagates storage errors to callers instead

@@ -16,7 +16,7 @@
  * those invariants.
  */
 
-import type { IStorageAdapter } from "@obsidion/front-core"
+import type { IStorageAdapter } from "@obsidion/sdk"
 import type { Address, Hash } from "viem"
 import { RecordStore } from "../bridge/RecordStore"
 

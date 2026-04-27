@@ -16,7 +16,7 @@
  * BridgeActivityFeed.
  */
 
-import type { IStorageAdapter } from "@obsidion/front-core"
+import type { IStorageAdapter } from "@obsidion/sdk"
 import { isHash } from "viem"
 import { RecordStore } from "./RecordStore"
 import {

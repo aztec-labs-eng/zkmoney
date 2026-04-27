@@ -39,10 +39,17 @@ vi.mock("../../src/backend/storages", () => ({
   AccountStorage: {
     get: vi.fn(() => mockAccountStorageInstance),
   },
-  NetworkStorage: {
-    get: vi.fn(() => mockNetworkStorageInstance),
-  },
 }))
+
+vi.mock("@obsidion/sdk", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@obsidion/sdk")>()
+  return {
+    ...actual,
+    NetworkStorage: {
+      get: vi.fn(() => mockNetworkStorageInstance),
+    },
+  }
+})
 
 vi.mock("../../src/backend/services/transactions/TransactionQueueManager", () => ({
   TransactionQueueManager: vi.fn(),
@@ -124,7 +131,6 @@ vi.mock("../../src/backend", async () => {
 
 import {
   AccountStorage,
-  NetworkStorage,
   TransactionStore,
   TransactionQueueManager,
   TransactionQueueItem,
@@ -135,7 +141,7 @@ import {
   ContractCallTransaction,
   AccountActions,
 } from "../../src/types"
-import { Network, QueueStatus } from "@obsidion/sdk"
+import { Network, NetworkStorage, QueueStatus } from "@obsidion/sdk"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { TxStatus } from "@aztec/stdlib/tx"
 

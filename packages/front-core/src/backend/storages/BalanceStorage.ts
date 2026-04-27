@@ -1,4 +1,4 @@
-import { IStorageAdapter } from "./adapter"
+import { IStorageAdapter } from "@obsidion/sdk"
 import { BALANCE_STORAGE_KEY } from "./constants"
 
 export class BalanceStorage {

@@ -7,15 +7,6 @@ import type { TokenBridgeService, Token } from "@obsidion/sdk"
 const MOCK_TOKEN_ADDRESS = "0x1234567890123456789012345678901234567890123456789012345678901234"
 const MOCK_TX_HASH = "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
 
-// Mock TokenStorage
-vi.mock("../../src/backend/storages/TokenStorage", () => ({
-  TokenStorage: {
-    get: vi.fn(() => ({
-      addToken: vi.fn(),
-    })),
-  },
-}))
-
 // Mock TransactionService
 vi.mock("../../src/backend/services/transactions/TransactionService", () => ({
   TransactionService: {
@@ -33,11 +24,6 @@ vi.mock("../../src/backend", async () => {
   return {
     ...actual,
     getEstTime: vi.fn((ms: number) => Promise.resolve(ms)),
-    TokenStorage: {
-      get: vi.fn(() => ({
-        addToken: vi.fn(),
-      })),
-    },
     TransactionService: {
       getInstance: vi.fn(() => ({
         startTrackingTx: vi.fn().mockResolvedValue("queue-id-123"),
@@ -62,6 +48,11 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
       SUCCESS: "SUCCESS",
       FAILED: "FAILED",
       PENDING: "PENDING",
+    },
+    TokenStorage: {
+      get: vi.fn(() => ({
+        addToken: vi.fn(),
+      })),
     },
   }
 })
@@ -128,7 +119,7 @@ describe("useFaucet", () => {
         completeTransaction: mockCompleteTransaction,
       } as any)
 
-      const { TokenStorage } = await import("../../src/backend")
+      const { TokenStorage } = await import("@obsidion/sdk")
       const mockAddToken = vi.fn()
       vi.mocked(TokenStorage.get).mockReturnValue({
         addToken: mockAddToken,
@@ -294,7 +285,7 @@ describe("useFaucet", () => {
         completeTransaction: vi.fn(),
       } as any)
 
-      const { TokenStorage } = await import("../../src/backend")
+      const { TokenStorage } = await import("@obsidion/sdk")
       vi.mocked(TokenStorage.get).mockReturnValue({
         addToken: vi.fn(),
       } as any)

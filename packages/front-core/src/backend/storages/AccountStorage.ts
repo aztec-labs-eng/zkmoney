@@ -1,10 +1,8 @@
 import { AccountState, WebAuthnData } from "src/types"
 import { assert } from "ts-essentials"
-import { NetworkStorage } from "./NetworkStorage"
 import { ACCOUNT_STORAGE_KEY } from "./constants"
-import { IStorageAdapter } from "./adapter"
 import { globalEventEmitter } from "../services"
-import { AUTH_TYPE } from "@obsidion/sdk"
+import { AUTH_TYPE, IStorageAdapter, NetworkStorage } from "@obsidion/sdk"
 
 /**
  * Single-account wallet storage keyed per network.

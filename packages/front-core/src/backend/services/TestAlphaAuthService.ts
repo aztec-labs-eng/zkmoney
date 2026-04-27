@@ -3,8 +3,8 @@ import {
   AlphaAuthProvider,
   AlphaAuthService,
   EcdsaK256AlphaAuthProvider,
+  IStorageAdapter,
 } from "@obsidion/sdk"
-import { IStorageAdapter } from "../storages/adapter.js"
 
 const TEST_K256_KEY = "test_k256_private_key"
 const TEST_MSK_KEY = "test_master_secret_key"

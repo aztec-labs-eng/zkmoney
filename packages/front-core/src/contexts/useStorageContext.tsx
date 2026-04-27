@@ -1,7 +1,7 @@
 import { createContext, useContext, ReactNode } from "react"
 import { useStorage } from "../hooks"
 import { assert } from "ts-essentials"
-import { IStorageAdapter, NetworkStorageConfig } from "src/backend"
+import { IStorageAdapter, NetworkStorageConfig } from "@obsidion/sdk"
 
 type StorageContextProps = ReturnType<typeof useStorage>
 

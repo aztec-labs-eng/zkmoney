@@ -1,4 +1,4 @@
-import type { IStorageAdapter } from "@obsidion/front-core"
+import type { IStorageAdapter } from "@obsidion/sdk"
 
 /**
  * IStorageAdapter for tests that need observable ordering of concurrent setItem calls.

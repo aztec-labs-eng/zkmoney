@@ -1,15 +1,13 @@
 import { useEffect, useState } from "react"
+import { AccountStorage, BalanceStorage, TokenPriceStorage } from "src/backend"
 import {
-  AccountStorage,
   AddressBookStorage,
-  BalanceStorage,
   EmailStorage,
+  IStorageAdapter,
   NetworkStorage,
   NetworkStorageConfig,
   TokenStorage,
-  IStorageAdapter,
-  TokenPriceStorage,
-} from "src/backend"
+} from "@obsidion/sdk"
 
 export const useStorage = (
   networkConfig: NetworkStorageConfig,

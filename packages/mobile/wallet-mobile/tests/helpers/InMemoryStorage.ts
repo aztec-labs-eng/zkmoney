@@ -1,4 +1,4 @@
-import type { IStorageAdapter } from "@obsidion/front-core"
+import type { IStorageAdapter } from "@obsidion/sdk"
 
 export class InMemoryStorage implements IStorageAdapter {
   private store = new Map<string, string>()

@@ -1,6 +1,5 @@
 import { useState, useCallback, useEffect } from "react"
-import { AddressBookStorage } from "src/backend"
-import { AddressEntry } from "src/types"
+import { AddressBookStorage, AddressEntry } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { useEmailContext } from "src/contexts"
 import { addContactSchema } from "src/utils"

@@ -1,9 +1,15 @@
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
-import { L1_CHAIN_ID, ObsidionWallet, ObsidionAlphaTestWallet, Network } from "@obsidion/sdk"
+import {
+  L1_CHAIN_ID,
+  ObsidionWallet,
+  ObsidionAlphaTestWallet,
+  Network,
+  NetworkConfig,
+  NetworkStorage,
+} from "@obsidion/sdk"
 import { assert } from "ts-essentials"
-import { NetworkConfig, NetworkStorage } from "src/backend"
 import { PXE } from "@aztec/pxe/client/lazy"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { getPXEConfig } from "@aztec/pxe/config"

@@ -1,7 +1,7 @@
-import { AddressEntry } from "src/types"
-import { NetworkStorage } from "./NetworkStorage"
-import { ADDRESS_BOOK_STORAGE_KEY, GLOBAL_ADDRESS_BOOK_STORAGE_KEY } from "./constants"
-import { IStorageAdapter } from "./adapter"
+import { AddressEntry } from "./types.js"
+import { NetworkStorage } from "./NetworkStorage.js"
+import { ADDRESS_BOOK_STORAGE_KEY, GLOBAL_ADDRESS_BOOK_STORAGE_KEY } from "./constants.js"
+import { IStorageAdapter } from "./adapter.js"
 
 export class AddressBookStorage {
   private static instance: AddressBookStorage | null = null
@@ -56,12 +56,12 @@ export class AddressBookStorage {
 
     // For each network in the old structure
     Object.keys(this.networkAddressMap).forEach((network) => {
-      const networkMap = this.networkAddressMap[network]
+      const networkMap = this.networkAddressMap[network]!
       const allEntries: AddressEntry[] = []
 
       // For each wallet address in this network
       Object.keys(networkMap).forEach((walletAddress) => {
-        const entries = networkMap[walletAddress]
+        const entries = networkMap[walletAddress]!
 
         // Add all entries, avoiding duplicates
         entries.forEach((entry) => {
@@ -360,7 +360,7 @@ export class AddressBookStorage {
     }
 
     const autoEntry: AddressEntry = {
-      name: email.split("@")[0], // Use only the part before @ as the name
+      name: email.split("@")[0]!, // Use only the part before @ as the name
       address: address,
       email: email,
       verified: false, // Auto-added entries are not verified by default
@@ -397,7 +397,7 @@ export class AddressBookStorage {
     }
 
     // Check if the verification status is actually changing
-    const currentEntry = networkEntries[entryIndex]
+    const currentEntry = networkEntries[entryIndex]!
     if (currentEntry.verified === verified) {
       // No change needed
       return false

@@ -7,7 +7,7 @@
  * strongly typed via interfaces.
  */
 
-import type { IStorageAdapter } from "@obsidion/front-core"
+import type { IStorageAdapter } from "@obsidion/sdk"
 import { getUtcDateInt } from "../fees/dateUtils"
 import type { SponsorZkState } from "../fees/SponsorZkService"
 

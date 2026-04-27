@@ -15,9 +15,13 @@ import {
   Transaction,
   TagService,
   normalizeTag,
-  AddressBookStorage,
 } from "@obsidion/front-core"
-import { QueueStatus, ContractService, Network } from "@obsidion/sdk"
+import {
+  QueueStatus,
+  ContractService,
+  Network,
+  AddressBookStorage,
+} from "@obsidion/sdk"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
 import {
   announceTransfer,

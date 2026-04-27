@@ -1,7 +1,7 @@
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { Network } from "@obsidion/sdk"
-import { NETWORK_STORAGE_KEY } from "./constants"
-import { IStorageAdapter } from "./adapter"
+import { Network } from "@obsidion/contracts"
+import { NETWORK_STORAGE_KEY } from "./constants.js"
+import { IStorageAdapter } from "./adapter.js"
 import { BlockNumber } from "@aztec/foundation/branded-types"
 
 // this is the old testnet node url. shouldn't be used anymore

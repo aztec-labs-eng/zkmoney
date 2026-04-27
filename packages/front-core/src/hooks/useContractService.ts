@@ -12,12 +12,8 @@ import {
   IContractServiceStorage,
   ObsidionWallet,
 } from "@obsidion/sdk"
-import {
-  BalanceStorage,
-  EmailStorage,
-  NetworkStorage,
-  TokenStorage,
-} from "src/backend"
+import { BalanceStorage } from "src/backend"
+import { EmailStorage, NetworkStorage, TokenStorage } from "@obsidion/sdk"
 
 type VersionBump = "major" | "minor" | "patch" | "downgrade" | "none" | undefined
 

@@ -1,4 +1,4 @@
-import type { IStorageAdapter } from "../../../../src/backend/storages/adapter"
+import type { IStorageAdapter } from "@obsidion/sdk"
 import type {
   ProofBundle,
   ZkJwtCacheMetadata,

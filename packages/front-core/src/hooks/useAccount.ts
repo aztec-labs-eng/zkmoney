@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react"
-import { AccountStorage, NetworkStorage } from "src/backend"
+import { AccountStorage } from "src/backend"
+import { NetworkStorage } from "@obsidion/sdk"
 import {
   TESTNET_TIMEOUT,
   ObsidionAccount,

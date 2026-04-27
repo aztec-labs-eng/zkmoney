@@ -1,4 +1,4 @@
-import type { IStorageAdapter } from "../../storages/adapter"
+import type { IStorageAdapter } from "@obsidion/sdk"
 
 const KEY_STATE = "@obsidion/zkjwt/state"
 const KEY_PROOF_CACHE = "@obsidion/zkjwt/proof-cache"

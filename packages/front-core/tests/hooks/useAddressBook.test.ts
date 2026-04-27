@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 import React from "react"
 import { render, act, waitFor } from "@testing-library/react"
 import { useAddressBook, useAddressBookSuggestions } from "../../src/hooks/useAddressBook"
-import { AddressEntry } from "../../src/types"
+import { AddressEntry } from "@obsidion/sdk"
 
 const VALID_ADDRESS = "0x2b9d7dc8dea863ae525610940367c386cdbad3e4c693802e0d9cb5c0509e5380"
 const VALID_ADDRESS_2 = "0x1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a6b7c8d9e0f1a2b"
@@ -14,27 +14,23 @@ const VALID_CONTACT = {
   verified: true,
 }
 
-// Mock NetworkStorage first to prevent it from loading dependencies like simulateTransaction
-vi.mock("../../src/backend/storages/NetworkStorage", () => ({
-  NetworkStorage: {
-    get: vi.fn(() => ({
-      getNetwork: vi.fn(),
-      updateNetwork: vi.fn(),
-    })),
-  },
-}))
-
-// Mock AddressBookStorage directly to avoid loading entire backend
-// This prevents importing the real module which would pull in NetworkStorage and other dependencies
-vi.mock("../../src/backend/storages/AddressBookStorage", () => {
+// Mock storages from @obsidion/sdk to avoid loading their real dependencies
+vi.mock("@obsidion/sdk", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@obsidion/sdk")>()
   const mockStorageInstance = {
     initialize: vi.fn(),
     addEntry: vi.fn(),
     getEntries: vi.fn(),
     removeEntry: vi.fn(),
   }
-
   return {
+    ...actual,
+    NetworkStorage: {
+      get: vi.fn(() => ({
+        getNetwork: vi.fn(),
+        updateNetwork: vi.fn(),
+      })),
+    },
     AddressBookStorage: {
       get: vi.fn(() => mockStorageInstance),
     },
@@ -94,7 +90,7 @@ describe("useAddressBook", () => {
 
     // Access the mocked module directly - no dynamic import needed
     // The mock at the top prevents loading the real module and its dependencies
-    const { AddressBookStorage } = await import("../../src/backend/storages/AddressBookStorage")
+    const { AddressBookStorage } = await import("@obsidion/sdk")
     vi.mocked(AddressBookStorage.get).mockReturnValue(mockStorage)
 
     mockGetEmailForAddress = vi.fn().mockResolvedValue(null)
@@ -475,7 +471,7 @@ describe("useAddressBookSuggestions", () => {
       removeEntry: vi.fn().mockResolvedValue(undefined),
     }
 
-    const { AddressBookStorage } = await import("../../src/backend/storages/AddressBookStorage")
+    const { AddressBookStorage } = await import("@obsidion/sdk")
     vi.mocked(AddressBookStorage.get).mockReturnValue(mockStorage)
 
     mockGetEmailForAddress = vi.fn().mockResolvedValue(null)
