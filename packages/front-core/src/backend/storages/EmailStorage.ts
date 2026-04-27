@@ -1,4 +1,4 @@
-import { EMAIL_STORAGE_KEY, LAST_JWK_ID_UPDATE_CHECK_KEY, NetworkStorage } from "src/backend"
+import { EMAIL_STORAGE_KEY } from "src/backend"
 import { IStorageAdapter } from "./adapter"
 
 interface EmailEntry {
@@ -91,61 +91,5 @@ export class EmailStorage {
 
   public async clear() {
     await this.storage.removeItem(EMAIL_STORAGE_KEY)
-  }
-}
-
-export class LastJwkIdUpdateStorage {
-  private static instance: LastJwkIdUpdateStorage | null = null
-  private storage: IStorageAdapter
-
-  private constructor(storage: IStorageAdapter) {
-    this.storage = storage
-  }
-
-  static get(storage?: IStorageAdapter): LastJwkIdUpdateStorage {
-    if (!LastJwkIdUpdateStorage.instance) {
-      if (!storage) {
-        throw new Error("First call to getInstance requires parameter")
-      }
-
-      LastJwkIdUpdateStorage.instance = new LastJwkIdUpdateStorage(storage)
-    }
-    return LastJwkIdUpdateStorage.instance
-  }
-
-  public async getLastJwkIdUpdateCheck(): Promise<number | null> {
-    const network = await NetworkStorage.get().getNetwork()
-    const stored = await this.storage.getItem(LAST_JWK_ID_UPDATE_CHECK_KEY)
-    if (!stored) return null
-
-    const updateMap = JSON.parse(stored)
-    return updateMap[network.id] || null
-  }
-
-  public async setLastJwkIdUpdateCheck(timestamp: number) {
-    const network = await NetworkStorage.get().getNetwork()
-    const stored = await this.storage.getItem(LAST_JWK_ID_UPDATE_CHECK_KEY)
-
-    let updateMap: Record<string, number> = {}
-    if (stored) {
-      updateMap = JSON.parse(stored)
-    }
-
-    updateMap[network.id] = timestamp
-    await this.storage.setItem(LAST_JWK_ID_UPDATE_CHECK_KEY, JSON.stringify(updateMap))
-  }
-
-  public async clearForCurrentNetwork() {
-    const network = await NetworkStorage.get().getNetwork()
-    const stored = await this.storage.getItem(LAST_JWK_ID_UPDATE_CHECK_KEY)
-    if (!stored) return
-
-    const updateMap = JSON.parse(stored)
-    delete updateMap[network.id]
-    await this.storage.setItem(LAST_JWK_ID_UPDATE_CHECK_KEY, JSON.stringify(updateMap))
-  }
-
-  public async clear() {
-    await this.storage.removeItem(LAST_JWK_ID_UPDATE_CHECK_KEY)
   }
 }

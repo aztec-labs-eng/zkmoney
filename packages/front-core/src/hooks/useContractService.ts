@@ -15,7 +15,6 @@ import {
 import {
   BalanceStorage,
   EmailStorage,
-  LastJwkIdUpdateStorage,
   NetworkStorage,
   TokenStorage,
 } from "src/backend"
@@ -250,7 +249,6 @@ export const useContractService = (
     // email registry
     if (contractsChanged.includes(DEFAULT_CONTRACTS.emailRegistry)) {
       await EmailStorage.get().clear()
-      await LastJwkIdUpdateStorage.get().clear()
       await contractService.removeContract(DEFAULT_CONTRACTS.emailRegistry)
     }
 

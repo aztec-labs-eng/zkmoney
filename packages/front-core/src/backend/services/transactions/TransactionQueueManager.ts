@@ -1,6 +1,5 @@
 import { QueueStatus } from "@obsidion/sdk"
 import { EventEmitter } from "eventemitter3"
-import { TxServiceStorage } from "src/backend/storages"
 import { TransactionType } from "src/types"
 import { v4 as uuidv4 } from "uuid"
 
@@ -21,7 +20,6 @@ const QUEUE_UPDATE_EVENT = "queueUpdated"
 const TRANSACTION_COMPLETE = "transactionComplete"
 
 export class TransactionQueueManager extends EventEmitter {
-  private storage = TxServiceStorage.get()
   private queue: TransactionQueueItem[] = []
   private static instance: TransactionQueueManager
 
@@ -51,7 +49,6 @@ export class TransactionQueueManager extends EventEmitter {
     }
 
     this.queue.push(item)
-    await this.storage.setIsAnythingInQueue(true)
     this.emit(QUEUE_UPDATE_EVENT, this.queue)
     return id
   }
@@ -88,7 +85,6 @@ export class TransactionQueueManager extends EventEmitter {
   public async removeFromQueue(id: string) {
     this.queue = this.queue.filter((item) => item.id !== id)
     this.emit(QUEUE_UPDATE_EVENT, this.queue)
-    await this.storage.setIsAnythingInQueue(false)
   }
 
   // Method to remove specific listeners for our events and optionally all events

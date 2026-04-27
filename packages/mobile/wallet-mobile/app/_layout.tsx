@@ -59,9 +59,6 @@ const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
 
-const useWindowDimensions = () => ({ width: 375, height: 812 })
-const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
-
 const contractServiceOptions = {
   useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
   useLocalArtifactForToken: USE_LOCAL_ARTIFACT_FOR_TOKEN,
@@ -220,8 +217,6 @@ export default function RootLayout() {
         storageAdapter={asyncStorageAdapter}
         contractServiceStorage={contractServiceStorage}
         contractServiceOptions={contractServiceOptions}
-        useWindowDimensions={useWindowDimensions}
-        useThemeSystem={useThemeSystem}
         isTestAccount={IS_TEST_ACCOUNT}
       >
         <PXEInitializer>

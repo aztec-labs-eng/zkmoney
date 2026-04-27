@@ -1,13 +1,9 @@
 import { ReactNode } from "react"
 import {
-  UIConfigProvider,
-  UseWindowDimensions,
-  UseThemeSystem,
   AztecProvider,
   ContractServiceProvider,
   AccountProvider,
   AssetProvider,
-  UserPreferencesProvider,
   EmailProvider,
   useContractServiceContext,
 } from "./"
@@ -18,7 +14,6 @@ import { StorageProvider, useStorageContext } from "./useStorageContext"
 
 /**
  * ObsidionCoreProvider wraps the core infrastructure providers needed for the Obsidion application:
- * - UIConfigProvider: Manages UI state, theme, and configuration
  * - AztecProvider: Manages PXE, Aztec node, and network connections
  * - ContractServiceProvider: Manages contract services and interactions
  */
@@ -28,8 +23,6 @@ export const ObsidionCoreProvider = ({
   storageAdapter,
   contractServiceStorage,
   contractServiceOptions,
-  useWindowDimensions,
-  useThemeSystem,
   isTestAccount,
 }: {
   children: ReactNode
@@ -37,22 +30,18 @@ export const ObsidionCoreProvider = ({
   storageAdapter: IStorageAdapter
   contractServiceStorage: IContractServiceStorage
   contractServiceOptions: ContractServiceOptions
-  useWindowDimensions: UseWindowDimensions
-  useThemeSystem: UseThemeSystem
   isTestAccount?: boolean
 }) => {
   return (
-    <UIConfigProvider useWindowDimensions={useWindowDimensions} useThemeSystem={useThemeSystem}>
-      <StorageProvider networkConfig={networkConfig} storageAdapter={storageAdapter}>
-        <ObsidionCoreProviderInner
-          contractServiceStorage={contractServiceStorage}
-          contractServiceOptions={contractServiceOptions}
-          isTestAccount={isTestAccount}
-        >
-          {children}
-        </ObsidionCoreProviderInner>
-      </StorageProvider>
-    </UIConfigProvider>
+    <StorageProvider networkConfig={networkConfig} storageAdapter={storageAdapter}>
+      <ObsidionCoreProviderInner
+        contractServiceStorage={contractServiceStorage}
+        contractServiceOptions={contractServiceOptions}
+        isTestAccount={isTestAccount}
+      >
+        {children}
+      </ObsidionCoreProviderInner>
+    </StorageProvider>
   )
 }
 
@@ -80,10 +69,8 @@ const ObsidionCoreProviderInner = ({
 
 /**
  * ObsidionAppProvider wraps all the application-level providers:
- * - GoogleOAuthProvider: Google OAuth integration
  * - AccountProvider: Manages user accounts and wallet state
  * - AssetProvider: Manages token assets and balances
- * - UserPreferencesProvider: Manages user preferences and settings
  * - EmailProvider: Manages email-related functionality
  */
 export const ObsidionAppProvider = ({
@@ -105,11 +92,9 @@ export const ObsidionAppProvider = ({
   return (
     <AccountProvider useAuthenticator={useAuthenticator}>
       <AssetProvider assetOptions={assetOptions}>
-        <UserPreferencesProvider>
-          <EmailProvider registryUrl={registryUrl} paylinkStorageUrl={paylinkStorageUrl}>
-            {children}
-          </EmailProvider>
-        </UserPreferencesProvider>
+        <EmailProvider registryUrl={registryUrl} paylinkStorageUrl={paylinkStorageUrl}>
+          {children}
+        </EmailProvider>
       </AssetProvider>
     </AccountProvider>
   )

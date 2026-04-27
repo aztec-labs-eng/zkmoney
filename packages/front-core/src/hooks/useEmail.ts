@@ -8,7 +8,7 @@ import {
   getEstTime,
   AddressBookStorage,
 } from "src/backend"
-import { useAccountContext, useUserPreferencesContext, useAztecContext } from "src/contexts"
+import { useAccountContext, useAztecContext } from "src/contexts"
 import {
   JwtInput,
   EmailRegistryService,
@@ -54,7 +54,6 @@ export const useEmail = (registryUrl: string) => {
   const [isProcessing, setIsProcessing] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [success, setSuccess] = useState(false)
-  const { autoAddEmailRecipients } = useUserPreferencesContext()
   const [emailRegistryAddress, setEmailRegistryAddress] = useState<AztecAddress | null>(null)
 
   // Use TransactionService
@@ -520,13 +519,11 @@ export const useEmail = (registryUrl: string) => {
   )
 
   const autoAddEmailRecipient = async (email: string, address: string) => {
-    if (autoAddEmailRecipients) {
-      try {
-        console.log("Auto-adding email recipient to address book:", email, "->", address)
-        await AddressBookStorage.get().addAutoEntry(email, address)
-      } catch (error) {
-        console.warn("Failed to auto-add email recipient to address book:", error)
-      }
+    try {
+      console.log("Auto-adding email recipient to address book:", email, "->", address)
+      await AddressBookStorage.get().addAutoEntry(email, address)
+    } catch (error) {
+      console.warn("Failed to auto-add email recipient to address book:", error)
     }
   }
 

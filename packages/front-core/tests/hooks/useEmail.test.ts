@@ -8,15 +8,6 @@ const VALID_ADDRESS = "0x2b9d7dc8dea863ae525610940367c386cdbad3e4c693802e0d9cb5c
 const VALID_EMAIL = "test@example.com"
 
 // Mock all storage dependencies
-vi.mock("../../src/backend/storages/LastJwkIdUpdateStorage", () => ({
-  LastJwkIdUpdateStorage: {
-    get: vi.fn(() => ({
-      getLastJwkIdUpdateCheck: vi.fn(),
-      setLastJwkIdUpdateCheck: vi.fn(),
-    })),
-  },
-}))
-
 vi.mock("../../src/backend/storages/EmailStorage", () => ({
   EmailStorage: {
     get: vi.fn(() => ({
@@ -63,12 +54,6 @@ vi.mock("../../src/backend", async () => {
   return {
     ...actual,
     getEstTime: vi.fn((ms: number) => Promise.resolve(ms)),
-    LastJwkIdUpdateStorage: {
-      get: vi.fn(() => ({
-        getLastJwkIdUpdateCheck: vi.fn(),
-        setLastJwkIdUpdateCheck: vi.fn(),
-      })),
-    },
     EmailStorage: {
       get: vi.fn(() => ({
         saveEmailToCache: vi.fn(),
@@ -109,12 +94,6 @@ vi.mock("../../src/contexts/useAccountContext", () => ({
 vi.mock("../../src/contexts/useContractServiceContext", () => ({
   useContractServiceContext: vi.fn(() => ({
     obsidionDeployer: null,
-  })),
-}))
-
-vi.mock("../../src/contexts/useUserPreferencesContext", () => ({
-  useUserPreferencesContext: vi.fn(() => ({
-    autoAddEmailRecipients: false,
   })),
 }))
 
@@ -544,7 +523,7 @@ describe("useEmail", () => {
   })
 
   describe("autoAddEmailRecipient", () => {
-    it("should add email recipient when autoAddEmailRecipients is true", async () => {
+    it("should always add email recipient to the address book", async () => {
       const mockAddAutoEntry = vi.fn()
       const { AddressBookStorage } = await import("../../src/backend")
       vi.mocked(AddressBookStorage.get).mockReturnValue({
@@ -552,13 +531,6 @@ describe("useEmail", () => {
         getEntries: vi.fn(),
         removeEntry: vi.fn(),
         modifyEntryFromRegistry: vi.fn(),
-      } as any)
-
-      const { useUserPreferencesContext } = await import(
-        "../../src/contexts/useUserPreferencesContext"
-      )
-      vi.mocked(useUserPreferencesContext).mockReturnValue({
-        autoAddEmailRecipients: true,
       } as any)
 
       const { result, unmount } = await renderUseEmailHook(registryUrl)
@@ -568,34 +540,6 @@ describe("useEmail", () => {
       })
 
       expect(mockAddAutoEntry).toHaveBeenCalledWith(VALID_EMAIL, VALID_ADDRESS)
-
-      unmount()
-    })
-
-    it("should not add email recipient when autoAddEmailRecipients is false", async () => {
-      const mockAddAutoEntry = vi.fn()
-      const { AddressBookStorage } = await import("../../src/backend")
-      vi.mocked(AddressBookStorage.get).mockReturnValue({
-        addAutoEntry: mockAddAutoEntry,
-        getEntries: vi.fn(),
-        removeEntry: vi.fn(),
-        modifyEntryFromRegistry: vi.fn(),
-      } as any)
-
-      const { useUserPreferencesContext } = await import(
-        "../../src/contexts/useUserPreferencesContext"
-      )
-      vi.mocked(useUserPreferencesContext).mockReturnValue({
-        autoAddEmailRecipients: false,
-      } as any)
-
-      const { result, unmount } = await renderUseEmailHook(registryUrl)
-
-      await act(async () => {
-        await result.current.autoAddEmailRecipient(VALID_EMAIL, VALID_ADDRESS)
-      })
-
-      expect(mockAddAutoEntry).not.toHaveBeenCalled()
 
       unmount()
     })
