@@ -17,10 +17,10 @@ export class TokenStorage {
   }
 
   static get(storage?: IStorageAdapter): TokenStorage {
-    if (!storage) {
-      throw new Error("First call to getInstance requires parameter")
-    }
     if (!TokenStorage.instance) {
+      if (!storage) {
+        throw new Error("First call to getInstance requires parameter")
+      }
       TokenStorage.instance = new TokenStorage(storage)
     }
     return TokenStorage.instance
