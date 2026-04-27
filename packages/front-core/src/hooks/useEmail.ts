@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef } from "react"
 import { debounce } from "lodash-es"
 import { CredentialResponse } from "@react-oauth/google"
 import { TransactionService, getEstTime } from "src/backend"
-import { EmailStorage, NetworkStorage, AddressBookStorage } from "@obsidion/sdk"
+import { EmailStorage, NetworkStorage } from "@obsidion/sdk"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import {
   JwtInput,
@@ -513,13 +513,9 @@ export const useEmail = (registryUrl: string) => {
     [emailRegistryService, obsidionAccount, obsidionWallet],
   )
 
-  const autoAddEmailRecipient = async (email: string, address: string) => {
-    try {
-      console.log("Auto-adding email recipient to address book:", email, "->", address)
-      await AddressBookStorage.get().addAutoEntry(email, address)
-    } catch (error) {
-      console.warn("Failed to auto-add email recipient to address book:", error)
-    }
+  const autoAddEmailRecipient = async (_email: string, _address: string) => {
+    // No-op: address book no longer tracks email-keyed contacts. Whole hook
+    // (and this function) is being removed in U2 of the email-binding nuke plan.
   }
 
   const decodeEmail = async (processedJwt: JwtInput) => {
@@ -613,7 +609,11 @@ export const useEmail = (registryUrl: string) => {
     [performEmailLookup],
   )
 
-  // Validate and update email contact address if needed
+  // Validate and update email contact address if needed.
+  // Trimmed in U1: address book no longer carries email-keyed entries, so the
+  // "lookup existing contact by email then reconcile address" path collapses to
+  // a plain registry lookup. Whole hook (and this function) is being removed in
+  // U2 of the email-binding nuke plan.
   const validateAndUpdateEmailContact = useCallback(
     async (
       email: string,
@@ -627,81 +627,10 @@ export const useEmail = (registryUrl: string) => {
       }
 
       try {
-        // Get current address book entry for this email
-        const currentEntries = await AddressBookStorage.get().getEntries()
-        const existingEntry = currentEntries.find((entry) => entry.email === email)
-
-        if (!existingEntry) {
-          // No existing entry, just lookup and return
-          const lookupResult = await lookupEmailAdressRaw(email)
-          return {
-            success: lookupResult.success,
-            address: lookupResult.address,
-            wasUpdated: false,
-          }
-        }
-
-        // Check if the registry has updated information for this email
         const lookupResult = await lookupEmailAdressRaw(email)
-
-        if (!lookupResult.success) {
-          // Email not found in registry anymore
-          if (existingEntry.address) {
-            // Clear the address but keep the email entry
-            try {
-              const updatedEntry = { ...existingEntry, address: "" }
-              await AddressBookStorage.get().modifyEntryFromRegistry(
-                updatedEntry,
-                existingEntry.address,
-              )
-              return { success: false, wasUpdated: true }
-            } catch (error) {
-              console.error("Failed to update address book entry:", error)
-              return { success: false, wasUpdated: false }
-            }
-          }
-          return { success: false, wasUpdated: false }
-        }
-
-        // Registry lookup successful
-        if (lookupResult.address && lookupResult.address !== existingEntry.address) {
-          // Address has changed in registry - update the address book
-          try {
-            // Check if another entry already has this new address
-            const conflictingEntry = currentEntries.find(
-              (e) => e.address === lookupResult.address && e !== existingEntry,
-            )
-
-            if (conflictingEntry) {
-              await AddressBookStorage.get().removeEntry(conflictingEntry.address)
-            }
-
-            // Update the existing entry with new address
-            const updatedEntry = { ...existingEntry, address: lookupResult.address }
-            await AddressBookStorage.get().modifyEntryFromRegistry(
-              updatedEntry,
-              existingEntry.address,
-            )
-
-            return {
-              success: true,
-              address: lookupResult.address,
-              wasUpdated: true,
-            }
-          } catch (error) {
-            console.error("Failed to update address book entry:", error)
-            return {
-              success: true,
-              address: lookupResult.address,
-              wasUpdated: false,
-            }
-          }
-        }
-
-        // Address matches, no update needed
         return {
-          success: true,
-          address: existingEntry.address,
+          success: lookupResult.success,
+          address: lookupResult.address,
           wasUpdated: false,
         }
       } catch (error) {

@@ -493,23 +493,18 @@ describe("useEmail", () => {
   })
 
   describe("autoAddEmailRecipient", () => {
-    it("should always add email recipient to the address book", async () => {
-      const mockAddAutoEntry = vi.fn()
-      const { AddressBookStorage } = await import("@obsidion/sdk")
-      vi.mocked(AddressBookStorage.get).mockReturnValue({
-        addAutoEntry: mockAddAutoEntry,
-        getEntries: vi.fn(),
-        removeEntry: vi.fn(),
-        modifyEntryFromRegistry: vi.fn(),
-      } as any)
-
+    // U1 stripped email/verified/autoAdded from AddressEntry. The address-book
+    // auto-add-by-email path is gone. The hook's autoAddEmailRecipient is
+    // currently a no-op stub; the whole hook (and this test file) is being
+    // deleted in U2 of the email-binding nuke plan.
+    it("is a no-op (address book no longer keys entries by email)", async () => {
       const { result, unmount } = await renderUseEmailHook(registryUrl)
 
-      await act(async () => {
-        await result.current.autoAddEmailRecipient(VALID_EMAIL, VALID_ADDRESS)
-      })
-
-      expect(mockAddAutoEntry).toHaveBeenCalledWith(VALID_EMAIL, VALID_ADDRESS)
+      await expect(
+        act(async () => {
+          await result.current.autoAddEmailRecipient(VALID_EMAIL, VALID_ADDRESS)
+        }),
+      ).resolves.not.toThrow()
 
       unmount()
     })
