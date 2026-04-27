@@ -186,28 +186,38 @@ export const L1_RPC_URL = {
 }
 
 // ── URLs ─────────────────────────────────────────────────────────────
-// Preserve the `process.env.X || "fallback"` pattern verbatim so consumers
+// Preserve eager `process.env || fallback` evaluation timing so consumers
 // that write to process.env at module-load time (notably mobile config.ts)
 // keep working. Do not memoize; do not lazy-getter; do not consolidate.
+//
+// The `typeof process` guard makes pure-enum imports (Visibility,
+// TransactionStatusEnum, etc.) safe in browser/worker contexts that lack a
+// `process` polyfill — without it, importing any symbol from this module
+// would throw `ReferenceError: process is not defined` at module evaluation.
+// `_env(name)` returns undefined when no process global exists, which falls
+// through to the literal fallback exactly as the old code path did on Node.
+const _env = (name: string): string | undefined =>
+  typeof process !== "undefined" ? process.env[name] : undefined
 
 export const WALLET_URL = "https://app.obsidion.xyz"
 
 export const EMAIL_REGISTRY_URL =
-  process.env.EMAIL_REGISTRY_URL || "https://registry.obsidion.xyz/email"
+  _env("EMAIL_REGISTRY_URL") || "https://registry.obsidion.xyz/email"
 
 export const PAYLINK_STORAGE_URL =
-  process.env.PAYLINK_STORAGE_URL || "https://registry.obsidion.xyz/paylink"
+  _env("PAYLINK_STORAGE_URL") || "https://registry.obsidion.xyz/paylink"
 
 export const GOOGLE_CLIENT_ID =
-  process.env.GOOGLE_CLIENT_ID ||
+  _env("GOOGLE_CLIENT_ID") ||
   "1034085538051-hlu3dd6l0gguos52pjjkns2h0rjothqi.apps.googleusercontent.com"
 
 export const TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
 
-export const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL || "http://localhost:8080"
+export const AZTEC_NODE_URL = _env("AZTEC_NODE_URL") || "http://localhost:8080"
 
 // ── Registry URLs ────────────────────────────────────────────────────
 
 export const ADDRESS_REGISTRY_URL =
-  process.env.ADDRESS_REGISTRY_URL || "https://registry.obsidion.xyz/addresses"
+  _env("ADDRESS_REGISTRY_URL") || "https://registry.obsidion.xyz/addresses"
 export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
+

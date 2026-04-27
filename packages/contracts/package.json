@@ -12,7 +12,7 @@
     }
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -b",
+    "build": "pnpm --filter @obsidion/core build && rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "test": "vitest run"
   },
