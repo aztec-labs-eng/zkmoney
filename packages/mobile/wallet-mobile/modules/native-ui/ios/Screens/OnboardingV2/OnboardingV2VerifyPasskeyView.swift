@@ -40,7 +40,7 @@ struct OnboardingV2VerifyPasskeyView: View {
 
                         Text("Use the passkey you saved when you claimed your @tag confirm it's you and create an account.")
                             .font(.system(size: 18))
-                            .foregroundColor(Color(hex: "#C2BFBF"))
+                            .foregroundColor(AppTheme.secondaryText)
                             .multilineTextAlignment(.center)
                             .lineLimit(nil)
                             .fixedSize(horizontal: false, vertical: true)
@@ -106,7 +106,7 @@ private struct BulletPanel: View {
 
                     Text(bullet.copy)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(Color(hex: "#FDFDFD"))
+                        .foregroundColor(AppTheme.primaryText)
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -117,7 +117,7 @@ private struct BulletPanel: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .background(Color(hex: "#181818"))
+        .background(AppTheme.background)
         .clipShape(RoundedRectangle(cornerRadius: 24))
     }
 }

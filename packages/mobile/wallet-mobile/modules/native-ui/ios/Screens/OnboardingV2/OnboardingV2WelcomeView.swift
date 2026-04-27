@@ -23,7 +23,7 @@ struct OnboardingV2WelcomeView: View {
                     VStack(spacing: 10) {
                         Text("Waitlist · Early Access")
                             .font(.system(size: 14))
-                            .foregroundColor(Color(hex: "#BFC2D7"))
+                            .foregroundColor(AppTheme.secondaryText)
 
                         Text("Welcome\nto zkMoney!")
                             .font(.system(size: 40, weight: .regular))
@@ -80,7 +80,7 @@ struct OnboardingV2WelcomeView: View {
     private var avatar: some View {
         ZStack {
             Circle()
-                .strokeBorder(Color(hex: "#EED04E"), lineWidth: 4)
+                .strokeBorder(AppTheme.accentGold, lineWidth: 4)
                 .frame(width: 180, height: 180)
 
             Image(systemName: "person.crop.circle.fill")

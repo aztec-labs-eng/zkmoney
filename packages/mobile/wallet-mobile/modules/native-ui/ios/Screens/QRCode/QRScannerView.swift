@@ -16,11 +16,7 @@ struct QRScannerView: View {
     private let bracketCornerRadius: CGFloat = 8
 
     private var bracketGradient: LinearGradient {
-        LinearGradient(
-            colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
+        AppTheme.purpleCyanGradient
     }
 
     var body: some View {
@@ -167,11 +163,7 @@ struct QRScannerView: View {
                     .padding(.vertical, 14)
                     .background(
                         Capsule().fill(
-                            LinearGradient(
-                                colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
+                            AppTheme.purpleCyanGradient
                         )
                     )
             }
@@ -290,11 +282,7 @@ private struct FlashToggleButton: View {
     let isOn: Bool
     let action: () -> Void
 
-    private let brandGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private let brandGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
         Button(action: action) {
@@ -319,8 +307,8 @@ private struct FlashToggleButton: View {
             Circle().fill(
                 LinearGradient(
                     colors: [
-                        Color(hex: "#A000FF").opacity(0.15),
-                        Color(hex: "#0099FF").opacity(0.15),
+                        AppTheme.purpleAccent.opacity(0.15),
+                        AppTheme.cyanAccent.opacity(0.15),
                     ],
                     startPoint: .leading,
                     endPoint: .trailing

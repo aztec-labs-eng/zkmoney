@@ -10,7 +10,7 @@ struct ProfileBackgroundView: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                Color(hex: "#070707")
+                AppTheme.surfaceDark
 
                 // Cyan — lower band
                 Ellipse()
@@ -105,7 +105,7 @@ struct TitledGlassRowCard<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
                 .font(.inter(12, weight: .medium))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
                 .padding(.leading, 4)
             GlassRowCard(
                 rowSpacing: rowSpacing,
