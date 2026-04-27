@@ -7,7 +7,7 @@ import SwiftUI
 struct PaymentLinkAmountView: View {
     var senderName: String
     var senderHandle: String
-    var senderAvatarColors: [Color] = [Color(hex: "#A000FF"), Color(hex: "#0099FF")]
+    var senderAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
     var balance: Double = 0
 
     var onBack: () -> Void = {}
@@ -93,7 +93,7 @@ struct PaymentLinkAmountView: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .accessibilityIdentifier("paylink-amount-input")
         }
-        .tint(Color(hex: "#A000FF"))
+        .tint(AppTheme.purpleAccent)
     }
 
     // MARK: - Protect Payment
@@ -134,7 +134,7 @@ struct PaymentLinkAmountView: View {
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 12)
-        .background(Color(hex: "#070707").opacity(0.95))
+        .background(AppTheme.surfaceDark.opacity(0.95))
     }
 
     private var currentDraft: PaymentLinkDraft {
@@ -190,7 +190,7 @@ struct ProtectPaymentSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Bind payment to")
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
 
             HStack(spacing: 12) {
                 BindingChip(
@@ -214,7 +214,7 @@ struct ProtectPaymentSection: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(bindingType.fieldLabel)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
 
             BindingField(
                 text: $bindingValue,
@@ -235,10 +235,10 @@ struct SectionHeaderWithInfo: View {
         HStack(spacing: 4) {
             Text(text)
                 .font(.system(size: 12, weight: .medium))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
             Image(systemName: "info.circle")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .foregroundColor(AppTheme.secondaryText)
         }
     }
 }
@@ -268,11 +268,7 @@ private struct BindingChip: View {
     @ViewBuilder
     private var background: some View {
         if isSelected {
-            LinearGradient(
-                colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                startPoint: .leading,
-                endPoint: .trailing
-            )
+            AppTheme.purpleCyanGradient
         } else {
             Color.white.opacity(0.05)
         }
@@ -291,7 +287,7 @@ private struct BindingField: View {
             if text.isEmpty {
                 Text(placeholder)
                     .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .foregroundColor(AppTheme.secondaryText)
             }
             TextField("", text: $text)
                 .font(.system(size: 14, weight: .medium))
@@ -299,7 +295,7 @@ private struct BindingField: View {
                 .keyboardType(keyboardType)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)
-                .tint(Color(hex: "#A000FF"))
+                .tint(AppTheme.purpleAccent)
                 .accessibilityIdentifier("validation-input")
         }
         .padding(.vertical, 4)
@@ -365,7 +361,7 @@ struct ExpirationDurationPicker: View {
                     HStack {
                         Text(option.label)
                             .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(option == selection ? Color(hex: "#FDFDFD") : Color(hex: "#BFC2D7"))
+                            .foregroundColor(option == selection ? AppTheme.primaryText : AppTheme.secondaryText)
                         Spacer(minLength: 0)
                     }
                     .padding(.vertical, 12)

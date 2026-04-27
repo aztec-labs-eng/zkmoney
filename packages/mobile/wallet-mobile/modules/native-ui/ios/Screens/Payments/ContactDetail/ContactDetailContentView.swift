@@ -157,7 +157,7 @@ private struct SheetPresentationModifier: ViewModifier {
             content
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
-                .presentationBackground(Color(hex: "#181818"))
+                .presentationBackground(AppTheme.background)
         } else if #available(iOS 16.0, *) {
             content
                 .presentationDetents([.large])
@@ -174,10 +174,10 @@ class ContactDetailViewModel: ObservableObject {
         id: "",
         name: "",
         tag: "",
-        avatarColors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")]
+        avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
     )
     @Published var messages: [ContactChatMessage] = []
     @Published var currentUserName: String = "You"
     @Published var currentUserHandle: String = ""
-    @Published var currentUserAvatarColors: [Color] = [Color(hex: "#A000FF"), Color(hex: "#0099FF")]
+    @Published var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
 }

@@ -8,7 +8,7 @@ struct ContactChatHistoryView: View {
     let messages: [ContactChatMessage]
     let contact: PaymentContact
     var currentUserName: String = "You"
-    var currentUserAvatarColors: [Color] = [Color(hex: "#A000FF"), Color(hex: "#0099FF")]
+    var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
     var onMessageTap: ((ContactChatMessage) -> Void)? = nil
 
     var body: some View {
@@ -61,7 +61,7 @@ struct ContactChatHistoryView: View {
                 case .dateSeparator(let label):
                     Text(label)
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(Color(hex: "#BFC2D7"))
+                        .foregroundColor(AppTheme.secondaryText)
                         .frame(maxWidth: .infinity, alignment: .center)
                         .id(item.id)
                 case .message(let message):
