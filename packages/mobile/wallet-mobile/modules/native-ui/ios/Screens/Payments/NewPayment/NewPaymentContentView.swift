@@ -66,7 +66,7 @@ struct NewPaymentContentView: View {
                     .fill(AppTheme.secondaryText)
                     .frame(width: 18, height: 18)
 
-                TextField("Search tag or email", text: $searchText)
+                TextField("Search tag", text: $searchText)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundColor(.white)
                     .focused($isSearchFocused)
@@ -183,7 +183,7 @@ struct NewPaymentContentView: View {
                                 font: .system(size: 16, weight: .medium)
                             )
 
-                            Text("@tag, email")
+                            Text("@tag")
                                 .font(.system(size: 12))
                                 .foregroundColor(AppTheme.secondaryText)
                         }
@@ -334,13 +334,6 @@ struct NewPaymentContentView: View {
                 systemIcon: "arrow.down.circle",
                 title: "Claim payment link",
                 description: "Paste a link to claim funds"
-            )
-
-            paymentMethodCard(
-                id: "pay-to-email",
-                systemIcon: "envelope",
-                title: "Pay to email",
-                description: "Send or request link to someone's inbox"
             )
 
             paymentMethodCard(
