@@ -9,7 +9,6 @@
     "noUncheckedIndexedAccess": true,
     "paths": {
       "@zkpassport/*": ["./node_modules/@zkpassport/*"],
-      "@defi-wonderland/aztec-standards/*": ["./node_modules/@defi-wonderland/aztec-standards/*"],
       "@aztec/pxe/server": ["../pxe/dest/entrypoints/server/index.d.ts"],
       "@aztec/pxe/client/lazy": ["../pxe/dest/entrypoints/client/lazy/index.d.ts"],
       "@aztec/pxe/client/bundle": ["../pxe/dest/entrypoints/client/bundle/index.d.ts"],
