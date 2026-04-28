@@ -17,7 +17,6 @@ import {
   getChainTimestamp,
   writeZkJwtProverToml,
 } from "../utils"
-import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { Account, BaseAccount } from "@aztec/aztec.js/account"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
@@ -41,7 +40,7 @@ process.on("unhandledRejection", (reason, promise) => {
 // Define the return type for our safe registration helper
 type SafeRegistrationResult =
   | { success: false; error: any }
-  | { success: true; result: EmailTransactionResult }
+  | { success: true; result: any }
 
 /**
  * Special test helper for safely making email registration calls that are expected to fail.
@@ -61,10 +60,9 @@ const expectEmailRegistrationToFail = async (
 ): Promise<SafeRegistrationResult> => {
   try {
     const emailRegistry = await emailRegistryService.getEmailRegistryContract()
-    const sent = await emailRegistry.methods
+    const { receipt: result } = await emailRegistry.methods
       .add_email(encodeJwtInput(input))
       .send({ from: account.getAddress() })
-    const result = await sent.wait()
     console.log("result: ", result)
     return { success: true, result }
   } catch (error: any) {
@@ -278,15 +276,23 @@ describe("EmailRegistryContract", () => {
     // Invoke add_email directly (the SDK's registerEmail wrapper was removed
     // when the account ↔ email binding feature was nuked). The validation
     // path under test is the contract's, not the wrapper's.
-    const sent = await emailRegistryContract.methods
+    await emailRegistryContract.methods
       .add_email(encodeJwtInput(processedAppleJwt.input))
       .send({ from: appleAccount.getAddress() })
-    await sent.wait()
 
-    const address = await emailRegistryService.getRegisteredAddress(
-      processedAppleJwt.email,
-      appleAccount,
-    )
+    // Look up the registration directly via the contract using the storage key
+    // it actually uses: email_hash = poseidon2(sub_hash, pre_email_hash).
+    // `processedAppleJwt.emailHash` is the pre-email hash (a misnomer in
+    // prepareJwtFromProvider). The deleted registerEmail wrapper used to push
+    // subHash -> backend so EmailRegistryService.getRegisteredAddress could
+    // recover this composition; that backend write is out of scope here.
+    const fullEmailHash = poseidon2Hash([
+      processedAppleJwt.subHash,
+      processedAppleJwt.emailHash,
+    ])
+    const { result: address } = await emailRegistryContract.methods
+      .get_associated_address(new Fr(fullEmailHash))
+      .simulate({ from: appleAccount.getAddress() })
     console.log("address", address?.toString())
     expect(address?.toString()).toBe(appleAccount.getAddress().toString())
   })
@@ -380,20 +386,23 @@ describe("EmailRegistryContract", () => {
   it("rejects a JWT with a stale iat", async () => {
     // processedJwtStaleIat has iat = now - 1000000, which exceeds ALLOWED_DELAY.
     // The _add_email_pub public function checks: iat < timestamp <= iat + ALLOWED_DELAY.
-    const result = await expectEmailRegistrationToFail(
-      emailRegistryService,
-      userAccount,
-      processedJwtStaleIat,
-      preEmailHash1,
-      subHash1,
-    )
-
-    console.log("result: ", result)
-
-    expect(result.success).toBe(false)
-    if (!result.success) {
-      expect(result.error.message).toContain("Timestamp mismatch")
+    // This assertion fires in public execution, not the private side, so we simulate
+    // (rather than send) — public revert reasons are intentionally opaque on receipts
+    // for privacy, but the simulator surfaces the assertion message.
+    const emailRegistry = await emailRegistryService.getEmailRegistryContract()
+    let error: any
+    try {
+      await emailRegistry.methods
+        .add_email(encodeJwtInput(processedJwtStaleIat))
+        .simulate({ from: userAccount.getAddress() })
+    } catch (e) {
+      error = e
     }
+
+    console.log("stale-iat simulate error: ", error)
+
+    expect(error).toBeDefined()
+    expect(error.message).toContain("Timestamp mismatch")
   })
 
   it("uses a different payload", async () => {
