@@ -21,7 +21,7 @@
     }
   },
   "scripts": {
-    "build": "pnpm --filter @obsidion/contracts build && pnpm --filter @obsidion/l1-bridge build && rm -rf dist && tsc -b",
+    "build": "pnpm --filter @obsidion/proving-progress build && pnpm --filter @obsidion/contracts build && pnpm --filter @obsidion/l1-bridge build && rm -rf dist && tsc -b",
     "clean": "rm -rf ./dist .tsbuildinfo",
     "generate:malformed-jwt": "tsx scripts/generate-malformed-jwt-fixtures.mjs",
     "sync:malformed-jwt": "tsx scripts/sync-malformed-jwt-to-noir.mjs",
