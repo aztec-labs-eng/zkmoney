@@ -42,6 +42,7 @@ import {
   ObsidionFeeJuicePaymentMethod,
   getAppAttestCertChainVkeyHash,
   Network,
+  L1_RPC_URL,
 } from "@obsidion/sdk"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
@@ -77,7 +78,7 @@ const NETWORK_DEFAULTS = {
   },
   testnet: {
     nodeUrl: "https://rpc.testnet.aztec-labs.com",
-    l1RpcUrl: "https://eth-sepolia.g.alchemy.com/v2/k41VVkjEmsaCzjgz37tyI",
+    l1RpcUrl: process.env.ALCHEMY_SEPOLIA_RPC_URL || L1_RPC_URL.SEPOLIA,
     l1ChainId: 11155111, // Sepolia
   },
   mainnet: {

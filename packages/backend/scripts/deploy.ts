@@ -27,10 +27,11 @@
  *   -h, --help            Show help
  *
  * Environment Variables:
- *   ADMIN_SECRET_KEY      Secret key for admin account (will generate new if not set)
- *   GOOGLE_CLIENT_ID      Google OAuth client ID for email registry
- *   BACKEND_URL           Backend URL for email registry
- *   L1_MNEMONIC           L1 wallet mnemonic for fee bridging
+ *   ADMIN_SECRET_KEY        Secret key for admin account (will generate new if not set)
+ *   GOOGLE_CLIENT_ID        Google OAuth client ID for email registry
+ *   BACKEND_URL             Backend URL for email registry
+ *   L1_MNEMONIC             L1 wallet mnemonic for fee bridging
+ *   ALCHEMY_SEPOLIA_RPC_URL Override testnet L1 RPC (falls back to public BlastAPI)
  *
  * Examples:
  *   # Full sandbox deployment
@@ -112,9 +113,10 @@ Available Contracts:
   obsidionAccount, USDC, DAI, WETH, paylinkEmail, paylinkDirect
 
 Environment Variables:
-  ADMIN_SECRET_KEY      Secret key for admin account
-  GOOGLE_CLIENT_ID      Google OAuth client ID
-  BACKEND_URL           Backend URL for email registry
+  ADMIN_SECRET_KEY        Secret key for admin account
+  GOOGLE_CLIENT_ID        Google OAuth client ID
+  BACKEND_URL             Backend URL for email registry
+  ALCHEMY_SEPOLIA_RPC_URL Override testnet L1 RPC (falls back to public BlastAPI)
 
 Examples:
   # Full sandbox deployment
