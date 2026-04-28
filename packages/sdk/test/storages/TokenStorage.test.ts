@@ -108,6 +108,22 @@ describe("TokenStorage (flat per-network-removed shape)", () => {
       const { tokens } = setup()
       expect(await tokens.getTokens()).toEqual([])
     })
+
+    it("addToken accepts a 0-decimals token", async () => {
+      const { tokens } = setup()
+      await tokens.addToken({ ...tokenA, decimals: 0 })
+      expect((await tokens.getTokens())[0]?.decimals).toBe(0)
+    })
+
+    it("addToken rejects fractional decimals", async () => {
+      const { tokens } = setup()
+      await expect(tokens.addToken({ ...tokenA, decimals: 1.5 })).rejects.toThrow()
+    })
+
+    it("addToken rejects negative decimals", async () => {
+      const { tokens } = setup()
+      await expect(tokens.addToken({ ...tokenA, decimals: -1 })).rejects.toThrow()
+    })
   })
 
   describe("clear", () => {

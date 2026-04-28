@@ -84,7 +84,10 @@ export class TokenStorage {
   public async addToken(token: Token) {
     assert(token.name, "Token name is required")
     assert(token.symbol, "Token symbol is required")
-    assert(token.decimals, "Token decimals are required")
+    assert(
+      Number.isInteger(token.decimals) && token.decimals >= 0,
+      "Token decimals must be a non-negative integer",
+    )
     assert(token.address, "Token address is required")
 
     const entries = await this.loadEntries()
@@ -106,7 +109,10 @@ export class TokenStorage {
 
   public async getTokens(): Promise<Token[]> {
     const entries = await this.loadEntries()
-    return entries.map(([, token]) => token)
+    // Dedup by tuple key in case persisted data has duplicate keys; the
+    // tuple-key === token.address invariant is enforced at load time, so
+    // dedup-by-key implies dedup-by-address.
+    return Array.from(new Map(entries).values())
   }
 
   public async clear() {
