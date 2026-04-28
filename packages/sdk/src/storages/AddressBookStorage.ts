@@ -2,8 +2,6 @@ import { AddressEntry } from "./types.js"
 import { ADDRESS_BOOK_STORAGE_KEY } from "./constants.js"
 import { IStorageAdapter } from "./adapter.js"
 
-const ORPHAN_GLOBAL_KEY = "obsidion_global_addressbook"
-
 export class AddressBookStorage {
   private static instance: AddressBookStorage | null = null
   private storage: IStorageAdapter
@@ -46,11 +44,6 @@ export class AddressBookStorage {
   }
 
   private async doLoad(): Promise<void> {
-    // Opportunistic delete of the legacy global key. The post-merge code wrote
-    // real user data under this key; we don't migrate it (no backwards-compat
-    // line per the brainstorm), but we wipe it so it doesn't linger on disk.
-    await this.storage.removeItem(ORPHAN_GLOBAL_KEY)
-
     const raw = await this.storage.getItem(ADDRESS_BOOK_STORAGE_KEY)
     if (raw === null) {
       this.entries = []
@@ -254,7 +247,6 @@ export class AddressBookStorage {
     // doLoad could resume after the clear and re-persist stale data.
     await this.ensureLoaded()
     await this.storage.removeItem(ADDRESS_BOOK_STORAGE_KEY)
-    await this.storage.removeItem(ORPHAN_GLOBAL_KEY)
     this.entries = []
     this.loadPromise = null
   }

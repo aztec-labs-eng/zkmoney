@@ -6,8 +6,6 @@ import {
   type IStorageAdapter,
 } from "../../src/index.js"
 
-const GLOBAL_LEGACY_KEY = "obsidion_global_addressbook"
-
 class InMemoryStorage implements IStorageAdapter {
   private store = new Map<string, string>()
 
@@ -138,9 +136,8 @@ describe("AddressBookStorage (flat single-network shape)", () => {
   })
 
   describe("clear", () => {
-    it("removes both ADDRESS_BOOK_STORAGE_KEY and the legacy obsidion_global_addressbook key", async () => {
+    it("removes ADDRESS_BOOK_STORAGE_KEY", async () => {
       const { adapter, book } = setup()
-      adapter.seed(GLOBAL_LEGACY_KEY, JSON.stringify({ stale: "data" }))
       await book.addEntry({ name: "Alice", address: ADDR_A })
       await book.addEntry({ name: "Bob", address: ADDR_B })
 
@@ -148,7 +145,6 @@ describe("AddressBookStorage (flat single-network shape)", () => {
 
       expect(await book.getEntries()).toEqual([])
       expect(adapter.raw(ADDRESS_BOOK_STORAGE_KEY)).toBeUndefined()
-      expect(adapter.raw(GLOBAL_LEGACY_KEY)).toBeUndefined()
     })
   })
 
@@ -238,36 +234,6 @@ describe("AddressBookStorage (flat single-network shape)", () => {
     })
   })
 
-  describe("orphan global key cleanup", () => {
-    it("deletes obsidion_global_addressbook on first load (does not migrate)", async () => {
-      const { adapter, book } = setup()
-      adapter.seed(GLOBAL_LEGACY_KEY, JSON.stringify({ testnet: [{ name: "X", address: ADDR_A }] }))
-      await book.initialize()
-      // Orphan deleted — no migration: entries stays empty.
-      expect(await book.getEntries()).toEqual([])
-      expect(adapter.raw(GLOBAL_LEGACY_KEY)).toBeUndefined()
-    })
-
-    it("awaits the orphan removeItem (does not fire-and-forget)", async () => {
-      // Use a custom adapter that records every removeItem call and lets the
-      // test observe ordering. The orphan delete must complete before
-      // ensureLoaded resolves.
-      const order: string[] = []
-      class TrackingAdapter extends InMemoryStorage {
-        async removeItem(key: string): Promise<void> {
-          order.push(`remove:${key}`)
-          await super.removeItem(key)
-        }
-      }
-      resetSingletons()
-      const adapter = new TrackingAdapter()
-      adapter.seed(GLOBAL_LEGACY_KEY, JSON.stringify({ stale: "data" }))
-      const book = AddressBookStorage.get(adapter)
-      await book.initialize()
-      expect(order).toContain(`remove:${GLOBAL_LEGACY_KEY}`)
-    })
-  })
-
   describe("concurrency (single-flight load gate)", () => {
     it("deduplicates concurrent loads — getItem called once across many simultaneous reads", async () => {
       let getItemCalls = 0
@@ -324,7 +290,6 @@ describe("AddressBookStorage (flat single-network shape)", () => {
 
       expect(await book.getEntries()).toEqual([])
       expect(adapter.raw(ADDRESS_BOOK_STORAGE_KEY)).toBeUndefined()
-      expect(adapter.raw(GLOBAL_LEGACY_KEY)).toBeUndefined()
     })
   })
 
