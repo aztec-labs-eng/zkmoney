@@ -7,10 +7,7 @@
     "outDir": "./dist",
     "forceConsistentCasingInFileNames": true,
     "noUncheckedIndexedAccess": true,
-    "resolveJsonModule": true,
-    "paths": {
-      "@aztec/pxe/client/lazy": ["../pxe/dest/entrypoints/client/lazy/index.d.ts"]
-    }
+    "resolveJsonModule": true
   },
   "include": ["src/index.ts"],
   "exclude": ["node_modules", "dist", "src/**/*.test.ts"]

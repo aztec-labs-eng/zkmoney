@@ -3,7 +3,7 @@ import { StyleSheet } from "react-native"
 import * as AppleAuthentication from "expo-apple-authentication"
 import { authorize } from "react-native-app-auth"
 import { NativeClaimPaylinkView } from "../../modules/native-ui"
-import { provingProgress } from "@aztec/pxe/proving-progress"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
   usePaylinkEmail,
   usePaylink,
@@ -102,7 +102,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     }
 
     const handleStageComplete = ({ stage }: { stage: string }) => {
-      if (stage === "mining") {
+      if (stage === ProvingStage.Mining) {
         setProvingStage("")
         if (provingTimerRef.current) clearInterval(provingTimerRef.current)
       }

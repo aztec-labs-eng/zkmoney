@@ -160,7 +160,6 @@ config.resolver.blockList = exclusionList([
   // Block node_modules in mobile workspace packages (Metro should only use 'dest' folders)
   ...[
     "../aztec/foundation",
-    "../aztec/pxe",
     "../noir/acvm_rn_js",
     "../noir/noirc_abi_rn",
     "../aztec/bb-rn.js",
@@ -198,12 +197,12 @@ config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
  *
  * pnpm.overrides: {
  *   "@aztec/foundation": "workspace:*",
- *   "@aztec/pxe": "workspace:*",
  *   "@aztec/noir-acvm_js": "workspace:*",
  *   "@aztec/noir-noirc_abi": "workspace:*",
  *   "@aztec/bb.js": "workspace:*",
  *   "@obsidion/front-core-mobile": "workspace:*",
- *   "@obsidion/sdk-mobile": "workspace:*"
+ *   "@obsidion/sdk-mobile": "workspace:*",
+ *   "@obsidion/proving-progress-mobile": "workspace:*"
  * }
  *
  * NOTE: @aztec/bb-prover and @aztec/kv-store are NOT overridden.
@@ -261,14 +260,14 @@ config.watchFolders = [
   // Mobile workspace packages (source files)
   path.resolve(__dirname, "../aztec/foundation"),
   path.resolve(__dirname, "../aztec/bb-rn.js"),
-  path.resolve(__dirname, "../aztec/pxe"),
-  path.resolve(__dirname, "../../pxe/dest"), // symlink target for mobile pxe fork's dest/
   path.resolve(__dirname, "../noir/acvm_rn_js"),
   path.resolve(__dirname, "../noir/noirc_abi_rn"),
   // Mobile wrapper packages
   path.resolve(__dirname, "../obsidion/front-core-mobile"),
   path.resolve(__dirname, "../obsidion/sdk-mobile"),
   path.resolve(__dirname, "../obsidion/l1-bridge-mobile"),
+  path.resolve(__dirname, "../obsidion/proving-progress-mobile"),
+  path.resolve(__dirname, "../../proving-progress"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-simulator"),
   path.resolve(__dirname, "../obsidion/aztec-sqlite-store"),

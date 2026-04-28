@@ -51,7 +51,7 @@ import {
   convertPrivateKernelTailToPublicInputsToWitnessMapWithAbi,
 } from './noir-protocol-circuits-types/execution/client.js';
 import { foreignCallHandler, prepareStepsForNative, parseBigEndianU32Array } from './utils.js';
-import { provingProgress } from '@obsidion/proving-progress';
+import { ProvingStage, provingProgress } from '@obsidion/proving-progress';
 
 /**
  * React Native Private Kernel Prover
@@ -78,8 +78,8 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async generateInitOutput(
     inputs: PrivateKernelInitCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
-    provingProgress.emitStageComplete('simulating');
-    provingProgress.emitStageStart('witness-generation');
+    provingProgress.emitStageComplete(ProvingStage.Simulating);
+    provingProgress.emitStageStart(ProvingStage.Witgen);
     return await this.generateCircuitOutput(
       inputs,
       'PrivateKernelInitArtifact',
@@ -345,8 +345,8 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   // ============================================================================
 
   public async createChonkProof(executionSteps: PrivateExecutionStep[]): Promise<ChonkProofWithPublicInputs> {
-    provingProgress.emitStageComplete('witness-generation');
-    provingProgress.emitStageStart('proving');
+    provingProgress.emitStageComplete(ProvingStage.Witgen);
+    provingProgress.emitStageStart(ProvingStage.Proving);
 
     const t0 = Date.now();
 
@@ -381,7 +381,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
       `[Perf][Proof] createChonkProof: total=${tParse - t0}ms (crs=${tCrs - t0}, prep=${tPrepare - tCrs}, prove=${tProve - tPrepare}, parse=${tParse - tProve})`,
     );
 
-    provingProgress.emitStageComplete('proving');
+    provingProgress.emitStageComplete(ProvingStage.Proving);
 
     return ChonkProofWithPublicInputs.fromBufferArray(fields);
   }

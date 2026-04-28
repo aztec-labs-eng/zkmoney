@@ -1,6 +1,13 @@
 import { EventEmitter } from "eventemitter3"
 
-export type ProvingStage = "simulating" | "witness-generation" | "proving" | "mining"
+export const ProvingStage = {
+  Simulating: "simulating",
+  Witgen: "witgen",
+  Proving: "proving",
+  Mining: "mining",
+} as const
+
+export type ProvingStage = (typeof ProvingStage)[keyof typeof ProvingStage]
 
 export interface ProvingProgressEvent {
   stage: ProvingStage

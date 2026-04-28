@@ -34,7 +34,7 @@ import {
 } from "../feePaymentMethod/index.js"
 import { Visibility } from "@obsidion/core/constants"
 import { ClientFeeService } from "../services/ClientFeeService.js"
-import { provingProgress } from "@obsidion/proving-progress"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
   PerfBucketAccumulator,
   proveTxWithProgress,
@@ -391,11 +391,11 @@ export class ObsidionWallet extends BaseWallet {
    *
    * Emit positions (intentional):
    *   - emitReset() at entry — clears stale state from a prior tx.
-   *   - emitStageStart('simulating') immediately before pxe.proveTx (inside proveTxWithProgress).
-   *     `simulating` complete + 'witness-generation' / 'proving' fire from BBRNPrivateKernelProver
-   *     (mobile) or do not fire at all (backend/web — partial progression is intentional).
-   *   - emitStageStart('mining') AFTER provenTx.toTx() but BEFORE aztecNode.sendTx so the toast
-   *     only flips to 'mining' when the wallet is about to actually submit.
+   *   - emitStageStart(Simulating) immediately before pxe.proveTx (inside proveTxWithProgress).
+   *     Simulating complete + Witgen / Proving fire from BBRNPrivateKernelProver (mobile) or do
+   *     not fire at all (backend/web — partial progression is intentional).
+   *   - emitStageStart(Mining) AFTER provenTx.toTx() but BEFORE aztecNode.sendTx so the toast
+   *     only flips to Mining when the wallet is about to actually submit.
    *
    * Subscribe-before-emit + try/finally guarantees PerfBucketAccumulator unsubscribes on every
    * exit path. Stable handler refs (bound once in the accumulator's constructor) make off()
@@ -443,7 +443,7 @@ export class ObsidionWallet extends BaseWallet {
         throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
       }
 
-      provingProgress.emitStageStart("mining")
+      provingProgress.emitStageStart(ProvingStage.Mining)
       this.log.debug(`Sending transaction ${txHash}`)
       await this.aztecNode.sendTx(tx).catch((err) => {
         throw this.contextualizeError(err, inspect(tx))

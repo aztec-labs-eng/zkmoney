@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest"
 import {
+  ProvingStage,
   provingProgress,
   type ProvingProgressEvent,
-  type ProvingStage,
 } from "./index.js"
 
 afterEach(() => {
@@ -10,25 +10,27 @@ afterEach(() => {
 })
 
 describe("provingProgress singleton", () => {
-  it("accepts the four expected stage literals at compile time", () => {
-    const stages: ProvingStage[] = ["simulating", "witness-generation", "proving", "mining"]
-    expect(stages).toHaveLength(4)
+  it("ProvingStage const exposes the four named stages", () => {
+    expect(ProvingStage.Simulating).toBe("simulating")
+    expect(ProvingStage.Witgen).toBe("witgen")
+    expect(ProvingStage.Proving).toBe("proving")
+    expect(ProvingStage.Mining).toBe("mining")
   })
 
   it("emitStageStart fires stage-start with payload shape", () => {
     const events: ProvingProgressEvent[] = []
     provingProgress.on("stage-start", (e: ProvingProgressEvent) => events.push(e))
-    provingProgress.emitStageStart("simulating")
+    provingProgress.emitStageStart(ProvingStage.Simulating)
     expect(events).toHaveLength(1)
-    expect(events[0]?.stage).toBe("simulating")
+    expect(events[0]?.stage).toBe(ProvingStage.Simulating)
     expect(typeof events[0]?.startTime).toBe("number")
   })
 
   it("emitStageComplete fires stage-complete with stage payload", () => {
     const events: { stage: ProvingStage }[] = []
     provingProgress.on("stage-complete", (e: { stage: ProvingStage }) => events.push(e))
-    provingProgress.emitStageComplete("mining")
-    expect(events).toEqual([{ stage: "mining" }])
+    provingProgress.emitStageComplete(ProvingStage.Mining)
+    expect(events).toEqual([{ stage: ProvingStage.Mining }])
   })
 
   it("emitReset fires reset listener", () => {
@@ -43,7 +45,7 @@ describe("provingProgress singleton", () => {
     const handler = () => called++
     provingProgress.on("stage-start", handler)
     provingProgress.off("stage-start", handler)
-    provingProgress.emitStageStart("proving")
+    provingProgress.emitStageStart(ProvingStage.Proving)
     expect(called).toBe(0)
   })
 
@@ -53,14 +55,14 @@ describe("provingProgress singleton", () => {
     provingProgress.on("stage-start", () => a++)
     provingProgress.on("stage-complete", () => b++)
     provingProgress.removeAllListeners()
-    provingProgress.emitStageStart("simulating")
-    provingProgress.emitStageComplete("simulating")
+    provingProgress.emitStageStart(ProvingStage.Simulating)
+    provingProgress.emitStageComplete(ProvingStage.Simulating)
     expect(a).toBe(0)
     expect(b).toBe(0)
   })
 
   it("zero-listener emit is a no-op", () => {
-    expect(() => provingProgress.emitStageStart("witness-generation")).not.toThrow()
+    expect(() => provingProgress.emitStageStart(ProvingStage.Witgen)).not.toThrow()
     expect(() => provingProgress.emitReset()).not.toThrow()
   })
 })

@@ -29,7 +29,7 @@ import {
   isDeviceRegistered,
 } from "../../src/utils/senderDiscovery"
 import { seedTestTags, TEST_CONTACTS } from "../../src/utils/seedTestTags"
-import { provingProgress } from "@aztec/pxe/proving-progress"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
   NativeHomeView,
   NativeNewPaymentView,
@@ -352,7 +352,7 @@ function HomeWithAccount() {
     }
 
     const handleStageComplete = ({ stage }: { stage: string }) => {
-      if (stage === "mining") {
+      if (stage === ProvingStage.Mining) {
         setProvingStage("")
         if (provingTimerRef.current) clearInterval(provingTimerRef.current)
       }
@@ -581,7 +581,7 @@ function HomeWithAccount() {
         }
 
         await result.txPromise
-        provingProgress.emitStageComplete("mining")
+        provingProgress.emitStageComplete(ProvingStage.Mining)
 
         // Announce transfer for sender discovery (fire-and-forget)
         if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {

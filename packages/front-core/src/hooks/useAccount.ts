@@ -13,7 +13,7 @@ import {
   DEFAULT_CONTRACTS,
   proveTxWithProgress,
 } from "@obsidion/sdk"
-import { provingProgress } from "@obsidion/proving-progress"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { useAztecContext } from "src/contexts"
 import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
@@ -264,7 +264,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       const txHash = tx.getTxHash()
 
       updateStatus?.("Submitting recovery transaction...")
-      provingProgress.emitStageStart("mining")
+      provingProgress.emitStageStart(ProvingStage.Mining)
       await obsidionWallet.node.sendTx(tx)
       await waitForTx(obsidionWallet.node, txHash)
 

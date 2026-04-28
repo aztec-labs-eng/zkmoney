@@ -196,9 +196,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build PXE
-        run: cd packages/pxe && pnpm build
-
       - name: Build SDK
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
@@ -324,9 +321,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build PXE
-        run: cd packages/pxe && pnpm build
-
       - name: Build SDK
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
@@ -411,9 +405,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build PXE
-        run: cd packages/pxe && pnpm build
-
       - name: Init l1-bridge submodules
         run:
           git submodule update --init packages/l1-bridge/lib/forge-std
@@ -488,9 +479,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Build PXE
-        run: cd packages/pxe && pnpm build
 
       - name: Run front-core tests
         run: cd packages/front-core && pnpm test

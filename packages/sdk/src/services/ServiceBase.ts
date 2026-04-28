@@ -27,7 +27,7 @@ import { QueueStatus, TransactionProgress } from "@obsidion/core/constants"
 import { createAsyncTransaction } from "../utils/helper.js"
 import { Fr } from "@aztec/aztec.js/fields"
 import { proveTxWithProgress } from "../obsidion/proving-progress-helpers.js"
-import { provingProgress } from "@obsidion/proving-progress"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 
 /**
  * Base options for all service methods that interact with contracts
@@ -447,7 +447,7 @@ export class ServiceBase extends EventEmitter {
           const tx = provenTx.toTx()
 
           // Send the transaction (mining-stage emit lands here, before node.sendTx)
-          provingProgress.emitStageStart("mining")
+          provingProgress.emitStageStart(ProvingStage.Mining)
           await this.wallet.node.sendTx(await tx)
           const txHash = (await tx).getTxHash().toString()
 

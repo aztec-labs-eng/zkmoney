@@ -1,5 +1,4 @@
 packages:
-  - packages/pxe
   - packages/core
   - packages/contracts
   - packages/proving-progress

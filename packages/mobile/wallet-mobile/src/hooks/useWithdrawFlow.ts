@@ -33,7 +33,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { Address, Hex } from "viem"
 import { EthAddress } from "@aztec/aztec.js/addresses"
-import { provingProgress } from "@aztec/pxe/proving-progress"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { useAssetContext } from "@obsidion/front-core"
 
 import { asyncStorageAdapter } from "../backend/adapters"
@@ -191,7 +191,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
 
     const handleStageComplete = ({ stage }: { stage: string }) => {
       if (stepRef.current !== "sending") return
-      if (stage === "mining") {
+      if (stage === ProvingStage.Mining) {
         setProvingStage("")
         if (provingTimerRef.current) clearInterval(provingTimerRef.current)
       }
@@ -322,7 +322,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           )
         }
         txResult = { txHash: settled.txHash, blockNumber, rawAmount: settled.amount }
-        provingProgress.emitStageComplete("mining")
+        provingProgress.emitStageComplete(ProvingStage.Mining)
 
         // Post-await cancel check: user hit Back on the confirm screen
         // between taps. The L2 burn has landed so we can't "un-send" it —

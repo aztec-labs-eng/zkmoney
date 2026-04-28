@@ -2,7 +2,7 @@ import React, { useState, useCallback, useEffect, useRef } from "react"
 import { StyleSheet, Share } from "react-native"
 import * as Clipboard from "expo-clipboard"
 import { NativeSendFundsLinkView } from "../../modules/native-ui"
-import { provingProgress } from "@aztec/pxe/proving-progress"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { usePaylinkEmail, usePaylink, useAssetContext } from "@obsidion/front-core"
 import type { PaylinkParams } from "@obsidion/sdk"
 
@@ -62,7 +62,7 @@ export function SendFundsLinkNative({ visible, onBack, onDone }: SendFundsLinkNa
     }
 
     const handleStageComplete = ({ stage }: { stage: string }) => {
-      if (stage === "mining") {
+      if (stage === ProvingStage.Mining) {
         setProvingStage("")
         if (provingTimerRef.current) clearInterval(provingTimerRef.current)
       }

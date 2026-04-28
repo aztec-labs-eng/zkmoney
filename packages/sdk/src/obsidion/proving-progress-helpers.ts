@@ -2,9 +2,9 @@ import type { Logger } from "@aztec/foundation/log"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 import type { TxExecutionRequest, TxProvingResult } from "@aztec/stdlib/tx"
 import {
+  ProvingStage,
   provingProgress,
   type ProvingProgressEvent,
-  type ProvingStage,
 } from "@obsidion/proving-progress"
 
 type ProveTxFn = (
@@ -17,9 +17,9 @@ type ProveTxFn = (
  * rather than inside a forked PXE.
  *
  * Emits `simulating` start immediately before `pxe.proveTx`. The matching
- * `simulating` complete + `witness-generation` + `proving` events fire from
- * the injected prover (BBRNPrivateKernelProver on mobile). On non-mobile, the
- * upstream WASM prover does not emit, so progression is intentionally partial.
+ * `simulating` complete + `witgen` + `proving` events fire from the injected
+ * prover (BBRNPrivateKernelProver on mobile). On non-mobile, the upstream
+ * WASM prover does not emit, so progression is intentionally partial.
  */
 export async function proveTxWithProgress(
   pxe: { proveTx: ProveTxFn },
@@ -27,7 +27,7 @@ export async function proveTxWithProgress(
   scopes: AztecAddress[],
   _opts?: { perfLog?: boolean; logger?: Logger },
 ): Promise<TxProvingResult> {
-  provingProgress.emitStageStart("simulating")
+  provingProgress.emitStageStart(ProvingStage.Simulating)
   return await pxe.proveTx(txRequest, scopes)
 }
 
@@ -67,9 +67,9 @@ export class PerfBucketAccumulator {
 
   snapshot(): { sim: number; witgen: number; prove: number } {
     return {
-      sim: durationOf(this.starts["simulating"], this.ends["simulating"]),
-      witgen: durationOf(this.starts["witness-generation"], this.ends["witness-generation"]),
-      prove: durationOf(this.starts["proving"], this.ends["proving"]),
+      sim: durationOf(this.starts[ProvingStage.Simulating], this.ends[ProvingStage.Simulating]),
+      witgen: durationOf(this.starts[ProvingStage.Witgen], this.ends[ProvingStage.Witgen]),
+      prove: durationOf(this.starts[ProvingStage.Proving], this.ends[ProvingStage.Proving]),
     }
   }
 }

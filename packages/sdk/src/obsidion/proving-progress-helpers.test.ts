@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import { provingProgress, type ProvingProgressEvent } from "@obsidion/proving-progress"
+import { ProvingStage, provingProgress, type ProvingProgressEvent } from "@obsidion/proving-progress"
 import { PerfBucketAccumulator, proveTxWithProgress, readPerfLogFlag } from "./proving-progress-helpers.js"
 
 beforeEach(() => {
@@ -32,7 +32,7 @@ describe("proveTxWithProgress", () => {
     await proveTxWithProgress(stubPxe, {} as any, [])
     expect(proveTxCalled).toBe(true)
     expect(emitsAtProveTxEntry).toBe(1)
-    expect(events[0]?.stage).toBe("simulating")
+    expect(events[0]?.stage).toBe(ProvingStage.Simulating)
   })
 
   it("propagates errors from pxe.proveTx without swallowing", async () => {
@@ -50,12 +50,12 @@ describe("PerfBucketAccumulator", () => {
     const acc = new PerfBucketAccumulator()
     acc.subscribe()
 
-    provingProgress.emitStageStart("simulating")
-    provingProgress.emitStageComplete("simulating")
-    provingProgress.emitStageStart("witness-generation")
-    provingProgress.emitStageComplete("witness-generation")
-    provingProgress.emitStageStart("proving")
-    provingProgress.emitStageComplete("proving")
+    provingProgress.emitStageStart(ProvingStage.Simulating)
+    provingProgress.emitStageComplete(ProvingStage.Simulating)
+    provingProgress.emitStageStart(ProvingStage.Witgen)
+    provingProgress.emitStageComplete(ProvingStage.Witgen)
+    provingProgress.emitStageStart(ProvingStage.Proving)
+    provingProgress.emitStageComplete(ProvingStage.Proving)
 
     const { sim, witgen, prove } = acc.snapshot()
     expect(typeof sim).toBe("number")
@@ -71,7 +71,7 @@ describe("PerfBucketAccumulator", () => {
   it("returns 0 for stages that never completed", () => {
     const acc = new PerfBucketAccumulator()
     acc.subscribe()
-    provingProgress.emitStageStart("simulating")
+    provingProgress.emitStageStart(ProvingStage.Simulating)
     // no complete fires
     const { sim, witgen, prove } = acc.snapshot()
     expect(sim).toBe(0)
