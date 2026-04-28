@@ -131,7 +131,6 @@ config.resolver.blockList = exclusionList([
 
   // Block node_modules in mobile forks (Metro should use 'dest' folders only)
   "../aztec/foundation/node_modules",
-  "../aztec/pxe/node_modules",
   // ...etc
 
   // Block test files and helpers - vitest-only, must not land in the RN bundle
@@ -236,7 +235,7 @@ if (moduleName === "svelte/store") {
 
 ```javascript
 // @aztec/foundation/fields -> ../aztec/foundation/dest/fields/index.js
-const workspacePackages = ["@aztec/foundation", "@aztec/pxe", "@aztec/simulator"]
+const workspacePackages = ["@aztec/foundation", "@aztec/simulator"]
 
 for (const pkg of workspacePackages) {
   if (moduleName.startsWith(pkg + "/")) {

@@ -172,9 +172,10 @@ cd ../..
 
 **What this does** (in order):
 
+- Builds `@obsidion/proving-progress` (event-emitter package consumed by SDK + UI)
 - Builds `bb-rn.js` JS facade (Barretenberg JSI bindings)
 - Builds `@aztec/foundation` (mobile fork of crypto utilities)
-- Builds `@aztec/pxe` chain (root pxe + mobile pxe fork that accepts injectable prover/store)
+- Builds the React-Native stack (`noirc_abi_rn`, `acvm_rn_js`, simulator, sqlite-store, prover)
 - Builds root workspace `@obsidion/sdk` (chains transitively: `@obsidion/core` →
   `@obsidion/contracts` → `@obsidion/l1-bridge` → `@obsidion/sdk`)
 - Builds `@obsidion/front-core` (the front-core script in `wallet-mobile/package.json` is named
