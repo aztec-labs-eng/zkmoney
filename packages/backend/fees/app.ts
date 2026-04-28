@@ -26,7 +26,7 @@ import { SERVICE_PORTS } from "@obsidion/core/constants"
 dotenv.config({ path: [".env", "../.env"] })
 
 const app: Express = express()
-const PORT = process.env.PORT || SERVICE_PORTS.fees
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.fees
 const NETWORK = (process.env.NETWORK ?? Network.SANDBOX) as Network
 const OPERATOR_KEY = process.env.OBSIDION_FPC_OPERATOR_KEY as string | undefined
 

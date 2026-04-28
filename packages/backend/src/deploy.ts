@@ -91,7 +91,7 @@ const NETWORK_DEFAULTS = {
   mainnet: {
     nodeUrl: "", // TBD
     l1RpcUrl: "", // TBD
-    l1ChainId: 1,
+    l1ChainId: L1_CHAIN_ID.MAINNET,
   },
 } as const
 
@@ -565,6 +565,16 @@ async function patchAndCompilePaylinks(
   }
 
   // 3. Compile contracts and collect class IDs
+  // Map contract dir → the camelCase key used in EXPECTED_PAYLINK_CLASS_IDS.
+  // Naive `replace(/_([a-z])/g, c => c.toUpperCase())` mangled `paylink_zkp_name`
+  // to `paylinkZkpName`, but the source file uses `paylinkZKPName`, so the
+  // regex replace at step 4 silently skipped it on every recompile.
+  const CONTRACT_DIR_TO_NAME: Record<string, string> = {
+    paylink_email: "paylinkEmail",
+    paylink_direct: "paylinkDirect",
+    paylink_twitter: "paylinkTwitter",
+    paylink_zkp_name: "paylinkZKPName",
+  }
   const classIds: Record<string, string> = {}
 
   for (const contractDir of contractDirs) {
@@ -574,7 +584,13 @@ async function patchAndCompilePaylinks(
       stdio: "inherit",
     })
 
-    const contractName = contractDir.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
+    const contractName = CONTRACT_DIR_TO_NAME[contractDir]
+    if (!contractName) {
+      throw new Error(
+        `patchAndCompilePaylinks: unknown contract dir "${contractDir}". ` +
+          `Add it to CONTRACT_DIR_TO_NAME to map it to the EXPECTED_PAYLINK_CLASS_IDS key.`,
+      )
+    }
     const pascalName = contractDir
       .split("_")
       .map((s) => s[0].toUpperCase() + s.slice(1))

@@ -50,7 +50,11 @@ import { createApp } from "../../app.js"
 import type { GatewayConfig } from "../../src/utils/config.js"
 import { signRegistration } from "../../src/utils/register.js"
 import assert from "assert"
-import { L1_RPC_URL as CORE_L1_RPC_URL, SERVICE_PORTS } from "@obsidion/core/constants"
+import {
+  L1_CHAIN_ID as CORE_L1_CHAIN_ID,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+  SERVICE_PORTS,
+} from "@obsidion/core/constants"
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = dirname(__filename)
@@ -82,7 +86,7 @@ const GATEWAY_SIGNER_PRIVATE_KEY =
 // ── Configuration ────────────────────────────────────────────────────────────
 
 const L1_RPC_URL = process.env.L1_RPC_URL ?? CORE_L1_RPC_URL.LOCAL
-const L1_CHAIN_ID = 1n
+const L1_CHAIN_ID = BigInt(CORE_L1_CHAIN_ID.MAINNET)
 const GATEWAY_PORT = process.env.GATEWAY_PORT
   ? parseInt(process.env.GATEWAY_PORT, 10)
   : SERVICE_PORTS.ensGateway

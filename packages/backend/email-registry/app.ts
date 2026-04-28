@@ -15,7 +15,7 @@ dotenv.config()
 dotenv.config({ path: "../.env" }) // Load parent backend .env too
 
 const app: Express = express()
-const PORT = process.env.PORT || SERVICE_PORTS.emailRegistry
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.emailRegistry
 
 app.use(
   cors({

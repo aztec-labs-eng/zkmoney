@@ -7,7 +7,7 @@ import dotenv from "dotenv"
 dotenv.config()
 
 const app: Express = express()
-const PORT = process.env.PORT || SERVICE_PORTS.paylinkStorage
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.paylinkStorage
 
 app.use(
   cors({

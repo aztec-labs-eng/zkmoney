@@ -69,7 +69,7 @@ export function createApp(config: AppConfig = {}): {
 const isMainModule = process.argv[1]?.endsWith("app.ts") || process.argv[1]?.endsWith("app.js")
 
 if (isMainModule) {
-  const PORT = process.env.PORT || SERVICE_PORTS.senderDiscovery
+  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.senderDiscovery
   const NETWORK = process.env.NETWORK ?? "sandbox"
 
   const { app } = createApp()
