@@ -1,6 +1,8 @@
 import { IStorageAdapter } from "@obsidion/sdk"
 import { BALANCE_STORAGE_KEY } from "./constants"
 
+type StoredBalances = { [token: string]: string }
+
 export class BalanceStorage {
   private static instance: BalanceStorage | null = null
   private storage: IStorageAdapter
@@ -20,93 +22,63 @@ export class BalanceStorage {
     return BalanceStorage.instance
   }
 
-  private async loadAllAccounts(): Promise<{
-    [address: string]: { [token: string]: string }
-  }> {
-    const accounts = await this.storage.getItem(BALANCE_STORAGE_KEY)
-    return accounts ? JSON.parse(accounts) : {}
-  }
+  private async loadBalances(): Promise<StoredBalances> {
+    const raw = await this.storage.getItem(BALANCE_STORAGE_KEY)
+    if (raw === null) return {}
 
-  private async loadBalances(
-    accountCompleteAddress: string,
-  ): Promise<Map<string, bigint> | undefined> {
-    const accounts = await this.loadAllAccounts()
-    const balances = accounts[accountCompleteAddress]
-
-    if (balances) {
-      return new Map<string, bigint>(
-        Object.entries(balances).map(([token, serializedBalance]) => [
-          token,
-          BigInt(serializedBalance),
-        ]),
-      )
-    }
-  }
-
-  private async saveBalances(accountCompleteAddress: string, balances: Map<string, bigint>) {
-    const accounts = await this.loadAllAccounts()
-
-    accounts[accountCompleteAddress] = Object.fromEntries(
-      Array.from(balances.entries()).map(([token, balance]) => [token, balance.toString()]),
-    )
-
-    await this.storage.setItem(BALANCE_STORAGE_KEY, JSON.stringify(accounts))
-  }
-
-  public async updateBalance(accountCompleteAddress: string, token: string, balance: bigint) {
-    const balances =
-      (await this.loadBalances(accountCompleteAddress)) ?? new Map<string, bigint>()
-
-    balances.set(token, balance)
-
-    await this.saveBalances(accountCompleteAddress, balances)
-  }
-
-  public async removeBalance(accountCompleteAddress: string, token: string) {
-    const balances = await this.loadBalances(accountCompleteAddress)
-    if (!balances) {
-      throw new Error("No balances found")
-    }
-    balances.delete(token)
-    await this.saveBalances(accountCompleteAddress, balances)
-  }
-
-  // async and independent of other internal methods
-  public async removeAllBalances(accountCompleteAddress: string): Promise<void> {
+    let parsed: unknown
     try {
-      const accounts = await this.storage.getItem(BALANCE_STORAGE_KEY)
-      const allAccounts = accounts ? JSON.parse(accounts) : {}
-
-      if (!allAccounts[accountCompleteAddress]) {
-        console.log("No balances found for account", accountCompleteAddress.slice(0, 6) + "...")
-        return
-      }
-
-      // Delete the account's balances
-      delete allAccounts[accountCompleteAddress]
-
-      // Save the updated accounts back to storage
-      await new Promise<void>((resolve) => {
-        setTimeout(async () => {
-          await this.storage.setItem(BALANCE_STORAGE_KEY, JSON.stringify(allAccounts))
-          resolve()
-        }, 0)
-      })
-    } catch (error) {
-      throw error
+      parsed = JSON.parse(raw)
+    } catch {
+      await this.storage.removeItem(BALANCE_STORAGE_KEY)
+      return {}
     }
+
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      await this.storage.removeItem(BALANCE_STORAGE_KEY)
+      return {}
+    }
+
+    for (const value of Object.values(parsed as Record<string, unknown>)) {
+      if (typeof value !== "string") {
+        await this.storage.removeItem(BALANCE_STORAGE_KEY)
+        return {}
+      }
+      try {
+        BigInt(value)
+      } catch {
+        await this.storage.removeItem(BALANCE_STORAGE_KEY)
+        return {}
+      }
+    }
+
+    return parsed as StoredBalances
   }
 
-  public async getBalance(
-    accountCompleteAddress: string,
-    token: string,
-  ): Promise<bigint | undefined> {
-    const balances =
-      (await this.loadBalances(accountCompleteAddress)) ?? new Map<string, bigint>()
-    return balances.get(token)
+  private async saveBalances(balances: StoredBalances): Promise<void> {
+    await this.storage.setItem(BALANCE_STORAGE_KEY, JSON.stringify(balances))
   }
 
-  public async clear() {
+  public async getBalance(token: string): Promise<bigint | undefined> {
+    const balances = await this.loadBalances()
+    const value = balances[token]
+    return value === undefined ? undefined : BigInt(value)
+  }
+
+  public async updateBalance(token: string, balance: bigint): Promise<void> {
+    const balances = await this.loadBalances()
+    balances[token] = balance.toString()
+    await this.saveBalances(balances)
+  }
+
+  public async removeBalance(token: string): Promise<void> {
+    const balances = await this.loadBalances()
+    if (!(token in balances)) return
+    delete balances[token]
+    await this.saveBalances(balances)
+  }
+
+  public async clear(): Promise<void> {
     await this.storage.removeItem(BALANCE_STORAGE_KEY)
   }
 }

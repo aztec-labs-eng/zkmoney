@@ -243,7 +243,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       let balances: { [key: string]: bigint } | undefined = {}
       if (isLocal) {
         tokens.forEach(async (token) => {
-          const balance = await BalanceStorage.get().getBalance(accountCompAddress, token.address)
+          const balance = await BalanceStorage.get().getBalance(token.address)
           if (balances && balance !== undefined) {
             balances[token.address] = balance
           }
@@ -278,7 +278,7 @@ export const useAsset = (options?: UseAssetOptions) => {
           return
 
         for (const [token, balance] of Object.entries(balances)) {
-          await BalanceStorage.get().updateBalance(accountCompAddress, token, balance as bigint)
+          await BalanceStorage.get().updateBalance(token, balance as bigint)
         }
       }
 
