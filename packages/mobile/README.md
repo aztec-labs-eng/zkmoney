@@ -108,7 +108,7 @@ Not all packages require forking. We use these criteria to decide:
 | ---------------- | ----- | ---------------------------------------------- | ----------------------------------------- |
 | `foundation`     | Yes   | JSI async crypto, mobile logging               | [FOUNDATION.md](./docs/FOUNDATION.md)     |
 | `bb.js`          | Yes   | Not injectable, uses WASM                      | [BBJS.md](./docs/BBJS.md)                 |
-| `pxe`            | Yes   | Proving progress UX, perf logging, config export tweaks | [PXE.md](./docs/PXE.md)         |
+| `pxe`            | No    | Consumed straight from upstream npm; emits live in injected components | [PXE.md](./docs/PXE.md) |
 | `simulator`      | No    | Implements `CircuitSimulator` interface        | [SIMULATOR.md](./docs/SIMULATOR.md)       |
 | `prover`         | No    | Implements `PrivateKernelProver` interface     | [PROVER.md](./docs/PROVER.md)             |
 | `kv-store`       | No    | Implements `AztecAsyncKVStore` interface       | [STORE.md](./docs/STORE.md)               |
@@ -298,7 +298,7 @@ See [METRO_AND_POLYFILLS.md](./docs/METRO_AND_POLYFILLS.md) for detailed documen
 | [FOUNDATION.md](./docs/FOUNDATION.md)                   | Foundation fork details                    |
 | [GOOGLE_SIGNIN_IOS.md](./docs/GOOGLE_SIGNIN_IOS.md)     | Native Google Sign-In setup for iOS        |
 | [SIMULATOR.md](./docs/SIMULATOR.md)                     | Simulator fork and ACVMRNSimulator         |
-| [PXE.md](./docs/PXE.md)                                 | PXE fork details                           |
+| [PXE.md](./docs/PXE.md)                                 | Upstream PXE consumption + externalized proving-progress |
 | [PROVER.md](./docs/PROVER.md)                           | React Native prover implementation         |
 | [STORE.md](./docs/STORE.md)                             | SQLite store implementation                |
 | [ACVM_RN.md](./docs/ACVM_RN.md)                         | ACVM JSI native module                     |
