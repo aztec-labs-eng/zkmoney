@@ -1,10 +1,12 @@
 import SwiftUI
 
 enum ActivityTxKind {
-    case deposit
-    case withdrawal
-    case transferSent
-    case transferReceived
+    case deposit           // L1 → L2
+    case withdrawal        // L2 → L1
+    case transferSent      // L2 → L2, outgoing
+    case transferReceived  // L2 → L2, incoming
+    case paylink           // shared payment link awaiting/claimed
+    case incomingRequest   // contact asking the user to pay — hero shows their avatar
 }
 
 enum ActivityTxStepStatus {
@@ -23,6 +25,37 @@ struct ActivityTxStep: Identifiable {
 enum ActivityTxState {
     case pending(progress: Double, timeRemaining: String)
     case completed
+    case awaitingClaim
+}
+
+/// What the bottom of the detail sheet renders. `none` keeps the sheet bare
+/// (used for confirmed receives where there's nothing to do).
+enum ActivityTxBottomAction {
+    case delete            // "Delete transaction"
+    case cancelRequest     // "Cancel request"
+    case cancelReclaim     // "Cancel & reclaim funds" (paylink awaiting claim)
+    case acceptDecline     // dual Decline / Accept buttons
+    case none
+}
+
+struct ActivityTxAvatar {
+    let name: String
+    let colors: [Color]
+}
+
+struct ActivityTxInfoRow: Identifiable {
+    let id = UUID()
+    let label: String
+    let value: String
+}
+
+struct ActivityTxPaylinkInfo {
+    let claimURL: String       // e.g. "claim.zk.money/TqJhPA29zWKU5"
+    let claimURLSuffix: String // e.g. "(...)"
+    let claimMethod: String    // e.g. "X handle" / "Open link"
+    let claimableBy: String    // e.g. "@michaelliot"; empty when unprotected
+    let createdAt: String      // e.g. "25-02-2026 20:54:26"
+    let expirationStatus: String // e.g. "Expires in 3 days · 16 Feb, 16:42"
 }
 
 struct ActivityTxDetail: Identifiable {
@@ -34,6 +67,20 @@ struct ActivityTxDetail: Identifiable {
     let transactionId: String
     let state: ActivityTxState
     let steps: [ActivityTxStep]
+    var paylink: ActivityTxPaylinkInfo? = nil
+    /// Override the default "Created on / Transaction ID" rows. Used by
+    /// paylink + chat-tap flows to surface custom rows (From / Claim method / …).
+    var infoRowsOverride: [ActivityTxInfoRow]? = nil
+    /// Optional one-row "Status" table rendered below the info table — used
+    /// for pending requests ("Pending, expires in 3 days").
+    var pendingStatus: String? = nil
+    /// Avatar shown in the hero in place of the SF Symbol icon.
+    var heroAvatar: ActivityTxAvatar? = nil
+    /// Subtitle override for the hero (e.g. "Cypher Girl is requesting").
+    var heroSubtitleOverride: String? = nil
+    /// What the bottom of the sheet renders — defaults to `delete` for completed
+    /// transfers, `cancelReclaim` for paylinks awaiting claim, `none` otherwise.
+    var bottomAction: ActivityTxBottomAction? = nil
 }
 
 extension ActivityTxDetail {
@@ -42,7 +89,8 @@ extension ActivityTxDetail {
         switch tx.kind {
         case .deposit: kind = .deposit
         case .withdraw: kind = .withdrawal
-        case .sent, .outgoingLink: kind = .transferSent
+        case .sent: kind = .transferSent
+        case .outgoingLink: kind = .paylink
         case .received, .incomingRequest: kind = .transferReceived
         }
 
@@ -82,7 +130,7 @@ extension ActivityTxDetail {
                     ("L1 confirmed", "20:10:33"),
                     ("Completed", "20:12:04"),
                 ]
-            case .transferSent, .transferReceived:
+            case .transferSent, .transferReceived, .paylink, .incomingRequest:
                 return [
                     ("Submitted", "18:30:02"),
                     ("Mining on L2", "18:30:18"),

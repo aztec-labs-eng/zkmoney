@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
-import { View, StyleSheet, Alert, Share, TouchableOpacity, Text } from "react-native"
+import { View, StyleSheet, Share, TouchableOpacity, Text } from "react-native"
 import { useRouter } from "expo-router"
 import {
   useAccountContext,
@@ -7,30 +7,14 @@ import {
   useBalance,
   useTransactions,
   useAssetContext,
-  useTokenAction,
-  Token as TokenSDK,
-  TransactionService,
-  getEstTime,
-  ASSET_CONSTANTS,
-  Transaction,
-  TagService,
-  normalizeTag,
   AddressBookStorage,
 } from "@obsidion/front-core"
-import { QueueStatus, ContractService } from "@obsidion/sdk"
+import { ContractService } from "@obsidion/sdk"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
-import {
-  announceTransfer,
-  registerDevice,
-  isDeviceRegistered,
-} from "../../src/utils/senderDiscovery"
-import { seedTestTags, TEST_CONTACTS } from "../../src/utils/seedTestTags"
-import { provingProgress } from "@aztec/pxe/proving-progress"
+import { registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
+import { seedTestTags } from "../../src/utils/seedTestTags"
 import {
   NativeHomeView,
-  NativeNewPaymentView,
-  NativeContactPaymentHistoryView,
-  NativeSendFundsContactView,
   NativeConnectWalletView,
   NativeWalletDetailView,
   NativeWalletHistoryView,
@@ -42,8 +26,6 @@ import {
   type NativeTxDetailDTO,
   type NativeHomeTransactionDTO,
 } from "../../modules/native-ui"
-import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
-import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
@@ -51,14 +33,6 @@ import { resetApp } from "../../src/utils/resetApp"
 import { transformDeposits, transformTransactions, transformWithdrawals } from "./activity"
 import { asyncStorageAdapter, DepositStore, type DepositRecord } from "../../src/backend"
 import { WithdrawalStore, type WithdrawalRecord } from "../../src/backend/bridge"
-
-type SendStep = "amount" | "confirm" | "sending" | "success" | "failed"
-
-interface SelectedContact {
-  id: string
-  name: string
-  tag: string
-}
 
 // ─── Top-overlay coordinator ─────────────────────────────────────────────────
 //
@@ -110,33 +84,18 @@ const homeWithdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
 function HomeWithAccount() {
   const { obsidionAccount } = useAccountContext()
   const { rollupAddress } = useAztecContext()
-  const { totalBalanceUsd, usdcAsset } = useBalance()
-  const { tokenService, loadAssets } = useAssetContext()
-  const { sendToken } = useTokenAction(tokenService)
-  const { transactions, refresh: refreshTransactions } = useTransactions(obsidionAccount)
-  const { setSheetVisible, setTabBarHidden, setWithdrawFlowStartForLinkedWalletHandler } =
-    useBottomSheet()
+  const { totalBalanceUsd } = useBalance()
+  const { loadAssets } = useAssetContext()
+  const { transactions } = useTransactions(obsidionAccount)
+  const { setSheetVisible, setWithdrawFlowStartForLinkedWalletHandler } = useBottomSheet()
   const router = useRouter()
 
-  const [contactsJson, setContactsJson] = useState("[]")
-  const [addContactState, setAddContactState] = useState("idle")
-  const [addContactError, setAddContactError] = useState("")
-
-  const refreshContacts = useCallback(async () => {
-    const addressBook = AddressBookStorage.get()
-    const entries = await addressBook.getEntries()
-    const mapped = entries
-      .filter((e) => e.tag)
-      .map((e) => ({
-        id: e.tag!,
-        name: e.name,
-        tag: `@${e.tag}.zk.money`,
-      }))
-    setContactsJson(JSON.stringify(mapped))
-  }, [])
-
+  // Seed the address book at root-tab mount. The Payments tab also reads
+  // AddressBookStorage and benefits from this seed; keeping it on Home means
+  // it runs on cold start regardless of which tab is opened first since Home
+  // is the default route.
   useEffect(() => {
-    const seedAndLoad = async () => {
+    const seedAddressBook = async () => {
       const addressBook = AddressBookStorage.get()
       await addressBook.initialize()
 
@@ -165,52 +124,9 @@ function HomeWithAccount() {
           } catch {}
         }
       }
-
-      await refreshContacts()
     }
-    seedAndLoad().catch(console.warn)
+    seedAddressBook().catch(console.warn)
   }, [])
-
-  const handleAddContact = useCallback(
-    async (event: { nativeEvent: { tag: string; name: string } }) => {
-      const tag = normalizeTag(event.nativeEvent.tag)
-      if (!tag) return
-
-      const contactName = event.nativeEvent.name?.trim() || tag
-
-      setAddContactState("resolving")
-      setAddContactError("")
-
-      try {
-        const addressBook = AddressBookStorage.get()
-        const existing = await addressBook.findByTag(tag)
-        if (existing) {
-          setAddContactState("error")
-          setAddContactError(`@${tag}.zk.money is already in your contacts`)
-          return
-        }
-
-        const tagService = new TagService(ENS_GATEWAY_URL)
-        const result = await tagService.resolveL2(tag, rollupAddress ?? "")
-
-        if ("retired" in result) {
-          setAddContactState("error")
-          setAddContactError(`Tag retired — now @${result.successor}.zk.money`)
-          return
-        }
-
-        await addressBook.addEntry({ name: contactName, tag, address: result.l2Address })
-        await refreshContacts()
-
-        setAddContactState("success")
-        setTimeout(() => setAddContactState("idle"), 2000)
-      } catch (err) {
-        setAddContactState("error")
-        setAddContactError(err instanceof Error ? err.message : "Could not resolve tag")
-      }
-    },
-    [rollupAddress, refreshContacts],
-  )
 
   useEffect(() => {
     if (IS_TEST_ACCOUNT && rollupAddress) {
@@ -256,16 +172,11 @@ function HomeWithAccount() {
 
   const handleResetApp = useCallback(() => resetApp(), [])
 
-  // ─── Existing bottom-sheet overlays (preserved) ──────────────────────────
-
-  const [newPaymentVisible, setNewPaymentVisibleRaw] = useState(false)
-  const [contactHistoryVisible, setContactHistoryVisibleRaw] = useState(false)
-  const [sendContactVisible, setSendContactVisibleRaw] = useState(false)
-  const [sendLinkVisible, setSendLinkVisibleRaw] = useState(false)
-  const [claimPaylinkVisible, setClaimPaylinkVisibleRaw] = useState(false)
+  // ─── Deposit flow ────────────────────────────────────────────────────────
 
   const handleDepositComplete = useCallback(async () => {
-    const usdc = ASSET_CONSTANTS.USDC
+    // ASSET_CONSTANTS handled inside the deposit flow; here we just bump the
+    // wallet balance once the flow's done.
     const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
     if (usdcAddr) {
       loadAssets({
@@ -273,9 +184,9 @@ function HomeWithAccount() {
         tokensToUpdateBalance: [
           {
             address: usdcAddr.toString(),
-            symbol: usdc.symbol,
-            decimals: usdc.decimals,
-            name: usdc.name,
+            symbol: "USDC",
+            decimals: 6,
+            name: "USDC",
           },
         ],
       })
@@ -299,93 +210,6 @@ function HomeWithAccount() {
     const parsed = parseFloat(totalBalanceUsd)
     return Number.isFinite(parsed) ? parsed : 0
   }, [totalBalanceUsd])
-
-  const setNewPaymentVisible = useCallback(
-    (visible: boolean) => {
-      setNewPaymentVisibleRaw(visible)
-      setTabBarHidden(visible)
-    },
-    [setTabBarHidden],
-  )
-
-  const setContactHistoryVisible = useCallback(
-    (visible: boolean) => {
-      setContactHistoryVisibleRaw(visible)
-      setTabBarHidden(visible)
-    },
-    [setTabBarHidden],
-  )
-
-  const setSendContactVisible = useCallback(
-    (visible: boolean) => {
-      setSendContactVisibleRaw(visible)
-      setTabBarHidden(visible)
-    },
-    [setTabBarHidden],
-  )
-
-  const setSendLinkVisible = useCallback(
-    (visible: boolean) => {
-      setSendLinkVisibleRaw(visible)
-      setTabBarHidden(visible)
-    },
-    [setTabBarHidden],
-  )
-
-  const setClaimPaylinkVisible = useCallback(
-    (visible: boolean) => {
-      setClaimPaylinkVisibleRaw(visible)
-      setTabBarHidden(visible)
-    },
-    [setTabBarHidden],
-  )
-
-  // ─── Send flow state ─────────────────────────────────────────────────────
-
-  const [sendStep, setSendStep] = useState<SendStep>("amount")
-  const [selectedContact, setSelectedContact] = useState<SelectedContact | null>(null)
-  const [enteredAmount, setEnteredAmount] = useState("")
-  const [sendError, setSendError] = useState("")
-  const [provingStage, setProvingStage] = useState("")
-  const [provingElapsed, setProvingElapsed] = useState(0)
-  const provingStartRef = useRef<number>(0)
-  const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
-
-  useEffect(() => {
-    const handleStageStart = ({ stage, startTime }: { stage: string; startTime: number }) => {
-      setProvingStage(stage)
-      provingStartRef.current = startTime
-      setProvingElapsed(0)
-      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
-      provingTimerRef.current = setInterval(() => {
-        setProvingElapsed(Math.floor((Date.now() - provingStartRef.current) / 1000))
-      }, 1000)
-    }
-
-    const handleStageComplete = ({ stage }: { stage: string }) => {
-      if (stage === "mining") {
-        setProvingStage("")
-        if (provingTimerRef.current) clearInterval(provingTimerRef.current)
-      }
-    }
-
-    const handleReset = () => {
-      setProvingStage("")
-      setProvingElapsed(0)
-      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
-    }
-
-    provingProgress.on("stage-start", handleStageStart)
-    provingProgress.on("stage-complete", handleStageComplete)
-    provingProgress.on("reset", handleReset)
-
-    return () => {
-      provingProgress.off("stage-start", handleStageStart)
-      provingProgress.off("stage-complete", handleStageComplete)
-      provingProgress.off("reset", handleReset)
-      if (provingTimerRef.current) clearInterval(provingTimerRef.current)
-    }
-  }, [])
 
   // ─── V2 Home props ──────────────────────────────────────────────────────
 
@@ -514,233 +338,15 @@ function HomeWithAccount() {
     [topOverlay.selectedTx],
   )
 
-  // ─── Existing flows ──────────────────────────────────────────────────────
-
-  const contactTransactionsJson = useMemo(() => {
-    if (!selectedContact) return "[]"
-    const normalized = normalizeTag(selectedContact.tag)
-    const contactAddress = TEST_CONTACTS.find((c) => c.tag === normalized)?.l2Address
-    if (!contactAddress) return "[]"
-
-    const filtered = transactions.filter((tx: Transaction) => {
-      if (!("token" in tx) || !tx.token) return false
-      const isSend = tx.action === "send"
-      const toAddr = isSend && "to" in tx ? (tx as any).to : undefined
-      const fromAddr = !isSend && "from" in tx ? (tx as any).from : undefined
-      return toAddr === contactAddress || fromAddr === contactAddress
-    })
-
-    return JSON.stringify(
-      filtered.map((tx: Transaction) => ({
-        id: (tx as any).txHash || (tx as any).queueId || String(tx.timestamp),
-        type: tx.action === "send" ? "sent" : "received",
-        label: selectedContact.name,
-        amount: (tx as any).token?.amount ?? 0,
-        symbol: (tx as any).token?.symbol ?? "USDC",
-        price: (tx as any).token?.price ?? 1,
-        timestamp: tx.timestamp,
-        status: tx.status,
-      })),
-    )
-  }, [selectedContact, transactions])
+  // ─── Tap handlers ────────────────────────────────────────────────────────
 
   const handleAddFundsTap = useCallback(() => {
     setSheetVisible(true)
   }, [setSheetVisible])
 
   const handleSendFundsTap = useCallback(() => {
-    setNewPaymentVisible(true)
-  }, [setNewPaymentVisible])
-
-  const handleNewPaymentBack = useCallback(() => {
-    setNewPaymentVisible(false)
-  }, [setNewPaymentVisible])
-
-  const handleContactTap = useCallback(
-    (event: { nativeEvent: { id: string; name: string; tag: string } }) => {
-      const { id, name, tag } = event.nativeEvent
-      setSelectedContact({ id, name, tag })
-      setNewPaymentVisible(false)
-      setContactHistoryVisible(true)
-    },
-    [setNewPaymentVisible, setContactHistoryVisible],
-  )
-
-  const handleContactHistoryBack = useCallback(() => {
-    setContactHistoryVisible(false)
-    setNewPaymentVisible(true)
-  }, [setContactHistoryVisible, setNewPaymentVisible])
-
-  const handleContactHistorySend = useCallback(() => {
-    setContactHistoryVisible(false)
-    setSendStep("amount")
-    setEnteredAmount("")
-    setSendError("")
-    setSendContactVisible(true)
-  }, [setContactHistoryVisible, setSendContactVisible])
-
-  const handleAmountEntered = useCallback((event: { nativeEvent: { amount: string } }) => {
-    const { amount } = event.nativeEvent
-    setEnteredAmount(amount)
-    setSendStep("confirm")
-  }, [])
-
-  const handleSendBack = useCallback(() => {
-    if (sendStep === "confirm") {
-      setSendStep("amount")
-    } else {
-      setSendContactVisible(false)
-      setContactHistoryVisible(true)
-    }
-  }, [sendStep, setSendContactVisible, setContactHistoryVisible])
-
-  const handleSendDone = useCallback(async () => {
-    setSendContactVisible(false)
-    setNewPaymentVisible(false)
-    setSendStep("amount")
-    setSelectedContact(null)
-    setEnteredAmount("")
-    setSendError("")
-    refreshTransactions()
-
-    const usdc = ASSET_CONSTANTS.USDC
-    const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
-    if (usdcAddr) {
-      loadAssets({
-        bypassLoadingCheck: true,
-        tokensToUpdateBalance: [
-          {
-            address: usdcAddr.toString(),
-            symbol: usdc.symbol,
-            decimals: usdc.decimals,
-            name: usdc.name,
-          },
-        ],
-      })
-    }
-  }, [refreshTransactions, loadAssets, setSendContactVisible, setNewPaymentVisible])
-
-  const handleRetry = useCallback(() => {
-    setSendStep("confirm")
-    setSendError("")
-  }, [])
-
-  const handleConfirmSend = useCallback(async () => {
-    if (!usdcAsset || !obsidionAccount || !tokenService || !selectedContact) {
-      Alert.alert("Error", "Account, token, or token service not available")
-      return
-    }
-
-    setSendStep("sending")
-    setSendError("")
-
-    const transactionService = TransactionService.getInstance()
-    let queueId: string | undefined
-
-    try {
-      queueId = await transactionService.startTrackingTx(
-        "send",
-        await getEstTime(240000),
-        tokenService,
-      )
-
-      const token: TokenSDK = {
-        address: usdcAsset.address,
-        name: usdcAsset.name,
-        symbol: usdcAsset.symbol,
-        decimals: usdcAsset.decimals,
-      }
-
-      const tagService = new TagService(ENS_GATEWAY_URL)
-      const resolveResult = await tagService.resolveL2(selectedContact.tag, rollupAddress ?? "")
-      if ("retired" in resolveResult) {
-        Alert.alert(
-          "Tag Changed",
-          `@${selectedContact.tag}.zk.money has been changed to @${resolveResult.successor}.zk.money. Please update your contact.`,
-        )
-        setSendStep("failed")
-        setSendError("Recipient tag is no longer active")
-        return
-      }
-      const recipientAddress = resolveResult.l2Address
-
-      const result = await sendToken(token, recipientAddress, enteredAmount)
-
-      if (result) {
-        const txHash = await result.txHash
-
-        if (txHash && queueId) {
-          transactionService.recordTransaction(queueId, txHash, "send", {
-            token: {
-              address: usdcAsset.address,
-              name: usdcAsset.name,
-              symbol: usdcAsset.symbol,
-              decimals: usdcAsset.decimals,
-              logo: usdcAsset.logo,
-              amount: parseFloat(enteredAmount),
-              price: usdcAsset.price,
-            },
-            recipient: recipientAddress,
-          })
-        }
-
-        await result.txPromise
-        provingProgress.emitStageComplete("mining")
-
-        if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {
-          const myAddress = obsidionAccount.getAddress().toString()
-          announceTransfer(
-            myAddress,
-            recipientAddress,
-            resolveResult.taggingPublicKey,
-            SENDER_DISCOVERY_URL,
-          ).catch((err) => console.warn("[SenderDiscovery] Announcement failed:", err))
-        }
-
-        if (queueId) {
-          transactionService.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
-        }
-
-        setSendStep("success")
-        setTimeout(handleSendDone, 2000)
-      } else {
-        provingProgress.emitReset()
-        if (queueId) {
-          transactionService.completeTransaction(queueId, QueueStatus.FAILED, "Send returned null")
-        }
-        setSendError("Transaction returned no result")
-        setSendStep("failed")
-      }
-    } catch (error) {
-      console.error(
-        "Send transaction error:",
-        error instanceof Error ? error.message : error,
-        error instanceof Error ? error.stack : "",
-        (error as any)?.rawAssertionPayload
-          ? JSON.stringify((error as any).rawAssertionPayload)
-          : "",
-      )
-      provingProgress.emitReset()
-      if (queueId) {
-        transactionService.completeTransaction(
-          queueId,
-          QueueStatus.FAILED,
-          error instanceof Error ? error.message : "Unknown error",
-        )
-      }
-      setSendError(error instanceof Error ? error.message : "Unknown error")
-      setSendStep("failed")
-    }
-  }, [
-    usdcAsset,
-    obsidionAccount,
-    tokenService,
-    selectedContact,
-    enteredAmount,
-    rollupAddress,
-    sendToken,
-    handleSendDone,
-  ])
+    router.navigate("/(tabs)/payments")
+  }, [router])
 
   // ─── QR props ────────────────────────────────────────────────────────────
 
@@ -782,77 +388,6 @@ function HomeWithAccount() {
         onBalanceErrorReport={() => handleStubbedTap("balance-error report")}
         onTransactionTap={handleHomeTransactionTap}
         onSeeAllTap={handleSeeAllTap}
-      />
-
-      <NativeNewPaymentView
-        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
-        pointerEvents={newPaymentVisible ? "auto" : "none"}
-        visible={newPaymentVisible}
-        contacts={contactsJson}
-        addContactState={addContactState}
-        addContactError={addContactError}
-        onBack={handleNewPaymentBack}
-        onContactTap={handleContactTap}
-        onNewContactTap={handleAddContact}
-        onGoToContactsTap={() => {}}
-        onPaymentMethodTap={(event) => {
-          if (event.nativeEvent.id === "payment-link") {
-            setSendLinkVisible(true)
-          } else if (event.nativeEvent.id === "claim-paylink") {
-            setClaimPaylinkVisible(true)
-          } else if (event.nativeEvent.id === "send-to-l1") {
-            setNewPaymentVisible(false)
-            withdrawRef.current?.openSendToL1()
-          }
-        }}
-        onDepositTap={() => {
-          setNewPaymentVisible(false)
-          void depositFlow.openDepositFlow()
-        }}
-      />
-
-      <NativeContactPaymentHistoryView
-        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
-        pointerEvents={contactHistoryVisible ? "auto" : "none"}
-        visible={contactHistoryVisible}
-        contactName={selectedContact?.name ?? ""}
-        contactTag={selectedContact?.tag ?? ""}
-        transactions={contactTransactionsJson}
-        onBack={handleContactHistoryBack}
-        onSend={handleContactHistorySend}
-        onRequest={() => {}}
-        onMoreTap={() => {}}
-      />
-
-      <NativeSendFundsContactView
-        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
-        pointerEvents={sendContactVisible ? "auto" : "none"}
-        visible={sendContactVisible}
-        contactName={selectedContact?.name ?? ""}
-        contactTag={selectedContact?.tag ?? ""}
-        step={sendStep}
-        amount={enteredAmount}
-        fee="Free (sponsored)"
-        errorMessage={sendError}
-        provingStage={provingStage}
-        provingElapsed={provingElapsed}
-        onBack={handleSendBack}
-        onAmountEntered={handleAmountEntered}
-        onConfirmTap={handleConfirmSend}
-        onDone={handleSendDone}
-        onRetry={handleRetry}
-      />
-
-      <SendFundsLinkNative
-        visible={sendLinkVisible}
-        onBack={() => setSendLinkVisible(false)}
-        onDone={() => setSendLinkVisible(false)}
-      />
-
-      <ClaimPaylinkNative
-        visible={claimPaylinkVisible}
-        onBack={() => setClaimPaylinkVisible(false)}
-        onDone={() => setClaimPaylinkVisible(false)}
       />
 
       <NativeConnectWalletView
@@ -903,13 +438,7 @@ function HomeWithAccount() {
 
       <WithdrawFlowNative ref={withdrawRef} balance={l2UsdcBalance} />
 
-      {!newPaymentVisible &&
-        !contactHistoryVisible &&
-        !sendContactVisible &&
-        !sendLinkVisible &&
-        !claimPaylinkVisible &&
-        !depositFlow.depositFlowVisible &&
-        topOverlay.active === null && (
+      {!depositFlow.depositFlowVisible && topOverlay.active === null && (
           <TouchableOpacity
             style={styles.resetButton}
             onPress={handleResetApp}

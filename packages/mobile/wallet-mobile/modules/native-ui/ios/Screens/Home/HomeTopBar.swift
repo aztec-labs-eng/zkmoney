@@ -33,10 +33,10 @@ struct HomeTopBar: View {
 
                 VStack(alignment: .leading, spacing: 0) {
                     Text(userName)
-                        .font(.system(size: 20, weight: .semibold))
+                        .font(.appTitleSmall)
                         .foregroundStyle(nameGradient)
                     Text(userHandle)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.appBodyMedium)
                         .foregroundColor(Color(hex: "#BAB7C0"))
                 }
             }
@@ -46,13 +46,13 @@ struct HomeTopBar: View {
             HStack(spacing: 8) {
                 GlassCircleButton(action: onScanTap, accessibilityLabel: "Scan QR") {
                     Image(systemName: "qrcode.viewfinder")
-                        .font(.system(size: 18, weight: .medium))
+                        .font(.appSectionHeadMedium)
                         .foregroundColor(.white)
                 }
                 .accessibilityIdentifier("home-scan")
                 GlassCircleButton(action: onNotificationTap, accessibilityLabel: "Notifications") {
                     Image(systemName: "bell.fill")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.appCardTitleMedium)
                         .foregroundColor(.white)
                 }
                 .accessibilityIdentifier("home-notifications")

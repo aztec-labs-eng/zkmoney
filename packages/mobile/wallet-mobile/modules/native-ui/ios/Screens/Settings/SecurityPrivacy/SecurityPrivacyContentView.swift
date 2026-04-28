@@ -118,7 +118,7 @@ struct SecurityPrivacyContentView: View {
             let isFailed = viewModel.recoveryStatus.lowercased().contains("failed")
             let isComplete = viewModel.recoveryStatus.lowercased().contains("complete")
             Text(viewModel.recoveryStatus)
-                .font(.system(size: 13))
+                .font(.appBodySmall)
                 .foregroundColor(
                     isFailed ? Color(hex: "#FF6B6B")
                     : isComplete ? Color(hex: "#3DDC84")

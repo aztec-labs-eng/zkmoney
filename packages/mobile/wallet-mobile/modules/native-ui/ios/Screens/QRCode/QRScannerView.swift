@@ -16,11 +16,7 @@ struct QRScannerView: View {
     private let bracketCornerRadius: CGFloat = 8
 
     private var bracketGradient: LinearGradient {
-        LinearGradient(
-            colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
+        AppTheme.purpleCyanGradient
     }
 
     var body: some View {
@@ -108,7 +104,7 @@ struct QRScannerView: View {
                     .accessibilityIdentifier("qr-scanner-success-check")
 
                 Text("Scanned")
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
             }
             .transition(.opacity)
@@ -121,7 +117,7 @@ struct QRScannerView: View {
             HStack {
                 GlassCircleButton(action: onClose, accessibilityLabel: "Close") {
                     Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                 }
                 .accessibilityIdentifier("qr-scanner-close")
@@ -161,17 +157,13 @@ struct QRScannerView: View {
 
             Button(action: openSettings) {
                 Text("Open Settings")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.appCardTitle)
                     .foregroundColor(.white)
                     .padding(.horizontal, 28)
                     .padding(.vertical, 14)
                     .background(
                         Capsule().fill(
-                            LinearGradient(
-                                colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
+                            AppTheme.purpleCyanGradient
                         )
                     )
             }
@@ -290,16 +282,12 @@ private struct FlashToggleButton: View {
     let isOn: Bool
     let action: () -> Void
 
-    private let brandGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private let brandGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
         Button(action: action) {
             Image(systemName: isOn ? "bolt.fill" : "bolt.slash.fill")
-                .font(.system(size: 16, weight: .semibold))
+                .font(.appCardTitle)
                 .foregroundColor(.white)
                 .frame(width: 40, height: 40)
                 .background(background)
@@ -319,8 +307,8 @@ private struct FlashToggleButton: View {
             Circle().fill(
                 LinearGradient(
                     colors: [
-                        Color(hex: "#A000FF").opacity(0.15),
-                        Color(hex: "#0099FF").opacity(0.15),
+                        AppTheme.purpleAccent.opacity(0.15),
+                        AppTheme.cyanAccent.opacity(0.15),
                     ],
                     startPoint: .leading,
                     endPoint: .trailing

@@ -1,38 +1,29 @@
 import ExpoModulesCore
 import SwiftUI
 
-class SendFundsContactViewModel: ObservableObject {
+class ContactsViewModel: ObservableObject {
     @Published var visible: Bool = false
-    @Published var contactName: String = ""
-    @Published var contactTag: String = ""
-    @Published var step: String = "amount"
-    @Published var displayAmount: String = ""
-    @Published var fee: String = ""
-    @Published var errorMessage: String = ""
-    @Published var provingStage: String = ""
-    @Published var provingElapsed: Int = 0
+    @Published var contacts: [ContactOption] = []
 }
 
-public final class NativeSendFundsContactExpoView: ExpoView {
-    private var hostingController: UIHostingController<SendFundsContactContentView>?
-    let viewModel = SendFundsContactViewModel()
+public final class NativeContactsExpoView: ExpoView {
+    private var hostingController: UIHostingController<ContactsView>?
+    let viewModel = ContactsViewModel()
 
     let onBack = EventDispatcher()
-    let onAmountEntered = EventDispatcher()
-    let onConfirmTap = EventDispatcher()
-    let onDone = EventDispatcher()
-    let onRetry = EventDispatcher()
+    let onContactTap = EventDispatcher()
+    let onAddContactTap = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil && hostingController == nil {
-            let contentView = SendFundsContactContentView(
+            let contentView = ContactsView(
                 viewModel: viewModel,
                 onBack: { [weak self] in self?.onBack() },
-                onAmountEntered: { [weak self] amount in self?.onAmountEntered(["amount": amount]) },
-                onConfirmTap: { [weak self] in self?.onConfirmTap() },
-                onDone: { [weak self] in self?.onDone() },
-                onRetry: { [weak self] in self?.onRetry() }
+                onContactTap: { [weak self] id, name, tag in
+                    self?.onContactTap(["id": id, "name": name, "tag": tag])
+                },
+                onAddContactTap: { [weak self] in self?.onAddContactTap() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear

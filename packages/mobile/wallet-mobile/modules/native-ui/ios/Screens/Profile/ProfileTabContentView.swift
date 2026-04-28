@@ -112,7 +112,7 @@ struct ProfileTabContentView: View {
                 HStack(spacing: 8) {
                     if !viewModel.appVersion.isEmpty {
                         Text("V \(viewModel.appVersion)")
-                            .font(.system(size: 13, weight: .medium))
+                            .font(.appBodySmall)
                             .foregroundColor(.white.opacity(0.5))
                     }
                     RowChevron()

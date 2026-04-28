@@ -103,10 +103,10 @@ struct TransactionBubble: View {
         Button(action: { onOpenExplorer?(hash) }) {
             HStack(spacing: 4) {
                 Text("View on Etherscan")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.appMicro)
                     .foregroundColor(Color.white.opacity(0.85))
                 Image(systemName: "arrow.up.right.square")
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.appMicro)
                     .foregroundColor(Color.white.opacity(0.85))
             }
         }
@@ -134,14 +134,14 @@ struct TransactionBubble: View {
                         .scaleEffect(0.6)
                         .frame(width: 12, height: 12)
                     Text("Retrying…")
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.appMicro)
                         .foregroundColor(.white)
                 } else {
                     Image(systemName: "arrow.clockwise")
                         .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(.white)
                     Text("Retry finalization")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.appMicro)
                         .foregroundColor(.white)
                 }
             }
@@ -185,7 +185,7 @@ struct TransactionBubble: View {
                             .font(.system(size: 10))
                             .foregroundColor(AppTheme.secondaryText)
                         Text("Transactions")
-                            .font(.system(size: 11, weight: .medium))
+                            .font(.appMicro)
                             .foregroundColor(AppTheme.secondaryText)
                             .lineLimit(1)
                         Spacer(minLength: 0)
@@ -198,7 +198,7 @@ struct TransactionBubble: View {
                         dotRow(progress.steps)
                         HStack(spacing: 6) {
                             Text(progress.currentLabel)
-                                .font(.system(size: 11, weight: .medium))
+                                .font(.appMicro)
                                 .foregroundColor(AppTheme.secondaryText)
                                 .lineLimit(1)
                             Spacer(minLength: 0)
@@ -273,7 +273,7 @@ struct TransactionBubble: View {
                 HStack(spacing: 8) {
                     stepIcon(step.state)
                     Text(step.label)
-                        .font(.system(size: 11, weight: .medium))
+                        .font(.appMicro)
                         .foregroundColor(stepLabelColor(step.state))
                     Spacer(minLength: 0)
                     if step.explorerUrl != nil {
@@ -299,7 +299,7 @@ struct TransactionBubble: View {
         switch state {
         case "done":
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 12))
+                .font(.appCaption)
                 .foregroundColor(Color(hex: "#22C55E"))
         case "current":
             ProgressView()
@@ -308,15 +308,15 @@ struct TransactionBubble: View {
                 .frame(width: 12, height: 12)
         case "failed":
             Image(systemName: "xmark.circle.fill")
-                .font(.system(size: 12))
+                .font(.appCaption)
                 .foregroundColor(Color(hex: "#EF4444"))
         case "stalled":
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 12))
+                .font(.appCaption)
                 .foregroundColor(Color(hex: "#F59E0B"))
         default:  // pending
             Image(systemName: "circle")
-                .font(.system(size: 12))
+                .font(.appCaption)
                 .foregroundColor(Color.white.opacity(0.25))
         }
     }
@@ -342,18 +342,18 @@ struct TransactionBubble: View {
         HStack(spacing: 4) {
             if direction == .deposit {
                 Image(systemName: "arrow.down.to.line.compact")
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.appMicro)
                     .foregroundColor(.white)
             }
 
             Text(direction == .deposit ? "Deposit" : "Withdrawal")
-                .font(.system(size: 10, weight: .medium))
+                .font(.appMicro)
                 .foregroundColor(.white)
                 .tracking(-0.11)
 
             if direction == .withdrawal {
                 Image(systemName: "arrow.up.to.line.compact")
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.appMicro)
                     .foregroundColor(.white)
             }
         }
@@ -371,14 +371,14 @@ struct TransactionBubble: View {
     private var amountSection: some View {
         VStack(alignment: direction == .deposit ? .leading : .trailing, spacing: 4) {
             Text(amount)
-                .font(.system(size: 24, weight: .medium))
-                .foregroundColor(Color(hex: "#FDFDFD"))
+                .font(.appTitleMedium)
+                .foregroundColor(AppTheme.primaryText)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
 
             HStack(spacing: 8) {
                 Text(displayLabel)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.appMicro)
                     .foregroundColor(AppTheme.secondaryText)
                     .tracking(-0.121)
                     .lineLimit(1)
@@ -432,15 +432,15 @@ struct TransactionBubble: View {
                     .scaleEffect(0.55)
             case "stalled", "awaiting_proven_stalled":
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11))
+                    .font(.appMicro)
                     .foregroundColor(Color(hex: "#F59E0B"))
             case "done":
                 Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.appMicro)
                     .foregroundColor(Color(hex: "#22C55E"))
             case "failed":
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 11))
+                    .font(.appMicro)
                     .foregroundColor(Color(hex: "#EF4444"))
             default:
                 EmptyView()
@@ -453,11 +453,11 @@ struct TransactionBubble: View {
                     .scaleEffect(0.55)
             case "confirmed":
                 Image(systemName: "checkmark")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.appMicro)
                     .foregroundColor(Color(hex: "#22C55E"))
             case "failed":
                 Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 11))
+                    .font(.appMicro)
                     .foregroundColor(Color(hex: "#EF4444"))
             default:
                 EmptyView()

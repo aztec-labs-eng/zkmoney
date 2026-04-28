@@ -7,11 +7,7 @@ struct QRCodeCard: View {
     let payload: String
     var displayLabel: String? = nil
 
-    private let brandGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private let brandGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
         VStack(spacing: 4) {
@@ -22,7 +18,7 @@ struct QRCodeCard: View {
                     Group {
                         if let image = Self.makeQRImage(from: payload) {
                             LinearGradient(
-                                colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
+                                colors: [AppTheme.purpleAccent, AppTheme.cyanAccent],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             )
@@ -43,9 +39,9 @@ struct QRCodeCard: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundColor(.white)
                 Text(displayLabel ?? payload)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .tracking(-0.13)
-                    .foregroundColor(Color(hex: "#FDFDFD"))
+                    .foregroundColor(AppTheme.primaryText)
                     .lineLimit(1)
             }
             .padding(.horizontal, 18)

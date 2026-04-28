@@ -56,7 +56,7 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
                 .background(fallbackColor)
                 .overlay(
                     Capsule()
-                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                        .strokeBorder(AppTheme.divider, lineWidth: 1)
                 )
                 .clipShape(Capsule())
             if let sc = shadowColor, let sr = shadowRadius {
@@ -95,7 +95,7 @@ struct LiquidGlassCircleModifier: ViewModifier {
                     ZStack {
                         fallbackColor
                         if isProminent {
-                            Color.white.opacity(0.08)
+                            AppTheme.divider
                         }
                     }
                 )

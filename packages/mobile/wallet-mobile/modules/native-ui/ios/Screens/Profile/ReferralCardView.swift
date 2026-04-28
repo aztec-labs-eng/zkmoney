@@ -10,7 +10,7 @@ struct ReferralCardView: View {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Earn up to \(amountLabel)")
-                        .font(.system(size: 20, weight: .medium))
+                        .font(.appTitleSmall)
                         .foregroundColor(.white)
                     Text("Earn \(perInviteLabel) for each friend you invite.")
                         .font(.system(size: 15, weight: .regular))
@@ -18,7 +18,7 @@ struct ReferralCardView: View {
                 }
                 Spacer()
                 Image(systemName: "arrow.up.right.square")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.appCardTitleMedium)
                     .foregroundColor(.white)
             }
             .padding(.horizontal, 18)
@@ -32,8 +32,8 @@ struct ReferralCardView: View {
                 LinearGradient(
                     stops: [
                         .init(color: Color(hex: "#5A00B5"), location: 0),
-                        .init(color: Color(hex: "#A000FF"), location: 0.18),
-                        .init(color: Color(hex: "#0099FF"), location: 0.82),
+                        .init(color: AppTheme.purpleAccent, location: 0.18),
+                        .init(color: AppTheme.cyanAccent, location: 0.82),
                         .init(color: Color(hex: "#004E99"), location: 1.0),
                     ],
                     startPoint: .leading,

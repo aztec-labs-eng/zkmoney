@@ -146,7 +146,7 @@ struct AddressEntrySheetContentView: View {
                     )
                     if !viewModel.subtitle.isEmpty {
                         Text(viewModel.subtitle)
-                            .font(.system(size: 14))
+                            .font(.appBody)
                             .foregroundColor(AppTheme.secondaryText)
                             .lineLimit(nil)
                             .fixedSize(horizontal: false, vertical: true)
@@ -171,7 +171,7 @@ struct AddressEntrySheetContentView: View {
                               viewModel.alias.trimmingCharacters(in: .whitespaces))
                 }) {
                     Text("Continue")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.appSectionHead)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .frame(height: 52)
@@ -202,7 +202,7 @@ struct AddressEntrySheetContentView: View {
     private var addressField: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("L1 address")
-                .font(.system(size: 13, weight: .medium))
+                .font(.appBodySmall)
                 .foregroundColor(AppTheme.secondaryText)
 
             HStack(spacing: 8) {
@@ -236,7 +236,7 @@ struct AddressEntrySheetContentView: View {
 
                 Button(action: handlePaste) {
                     Text("Paste")
-                        .font(.system(size: 13, weight: .medium))
+                        .font(.appBodySmall)
                         .foregroundColor(.white)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 6)
@@ -269,12 +269,12 @@ struct AddressEntrySheetContentView: View {
 
             if let err = addressError {
                 Text(err)
-                    .font(.system(size: 12))
+                    .font(.appCaption)
                     .foregroundColor(Color(hex: "#FF6B6B"))
                     .accessibilityLabel("Error: \(err)")
             } else if let hint = pasteHint {
                 Text(hint)
-                    .font(.system(size: 12))
+                    .font(.appCaption)
                     .foregroundColor(AppTheme.secondaryText)
             }
         }
@@ -283,7 +283,7 @@ struct AddressEntrySheetContentView: View {
     private var aliasField: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Alias (optional)")
-                .font(.system(size: 13, weight: .medium))
+                .font(.appBodySmall)
                 .foregroundColor(AppTheme.secondaryText)
 
             TextField(
@@ -317,7 +317,7 @@ struct AddressEntrySheetContentView: View {
             )
 
             Text("Shown instead of the truncated address in your activity.")
-                .font(.system(size: 11))
+                .font(.appMicro)
                 .foregroundColor(AppTheme.secondaryText.opacity(0.8))
         }
     }

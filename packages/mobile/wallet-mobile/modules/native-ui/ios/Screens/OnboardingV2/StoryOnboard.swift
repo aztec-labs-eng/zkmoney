@@ -78,7 +78,7 @@ struct StoryOnboardingView: View {
                 Spacer()
                 GlassCircleButton(action: { onExit?() }, accessibilityLabel: "Close") {
                     Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                 }
             }
@@ -118,8 +118,8 @@ struct StoryOnboardingView: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             Text(slides[index].body)
-                .font(.system(size: 18))
-                .foregroundColor(Color(hex: "#C2BFBF"))
+                .font(.appSectionHead)
+                .foregroundColor(AppTheme.secondaryText)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 24)
@@ -180,9 +180,9 @@ private struct ProgressBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(Color(hex: "#FDFDFD").opacity(0.25))
+                Capsule().fill(AppTheme.primaryText.opacity(0.25))
                 Capsule()
-                    .fill(Color(hex: "#FDFDFD"))
+                    .fill(AppTheme.primaryText)
                     .frame(width: geo.size.width * max(0, min(1, fill)))
             }
         }
@@ -193,15 +193,15 @@ private struct ProgressBar: View {
 struct StoryOnboardingBackground: View {
     var body: some View {
         ZStack {
-            Color(hex: "#070707").ignoresSafeArea()
+            AppTheme.surfaceDark.ignoresSafeArea()
 
             RadialGradient(
                 gradient: Gradient(stops: [
                     .init(color: Color(hex: "#9907FF"), location: 0.0),
                     .init(color: Color(hex: "#7529FF"), location: 0.35),
                     .init(color: Color(hex: "#2E6DFE"), location: 0.6),
-                    .init(color: Color(hex: "#181818").opacity(0.7), location: 0.85),
-                    .init(color: Color(hex: "#070707"), location: 1.0),
+                    .init(color: AppTheme.background.opacity(0.7), location: 0.85),
+                    .init(color: AppTheme.surfaceDark, location: 1.0),
                 ]),
                 center: UnitPoint(x: 0.15, y: 0.05),
                 startRadius: 0,

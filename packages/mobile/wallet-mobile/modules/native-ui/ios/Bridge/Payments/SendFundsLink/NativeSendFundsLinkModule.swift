@@ -61,6 +61,30 @@ public class NativeSendFundsLinkModule: Module {
                     view.viewModel.errorMessage = errorMessage ?? ""
                 }
             }
+
+            Prop("senderName") { (view, senderName: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.senderName = senderName ?? ""
+                }
+            }
+
+            Prop("senderHandle") { (view, senderHandle: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.senderHandle = senderHandle ?? ""
+                }
+            }
+
+            Prop("balance") { (view, balance: Double?) in
+                DispatchQueue.main.async {
+                    view.viewModel.balance = balance ?? 0
+                }
+            }
+
+            Prop("successDetail") { (view, detail: [String: Any]?) in
+                DispatchQueue.main.async {
+                    view.viewModel.successDetail = NativeSendFundsLinkExpoView.parseSuccessDetail(detail)
+                }
+            }
         }
     }
 }
