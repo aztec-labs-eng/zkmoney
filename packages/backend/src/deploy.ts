@@ -44,6 +44,13 @@ import {
   Network,
   L1_RPC_URL,
 } from "@obsidion/sdk"
+import {
+  ANVIL_TEST_MNEMONIC,
+  AZTEC_NODE_URL,
+  EMAIL_REGISTRY_URL,
+  L1_CHAIN_ID,
+  TESTNET_NODE_URL,
+} from "@obsidion/core/constants"
 import { FPCDeployer } from "../fees/src/FPCDeployer.js"
 import { FeeJuiceBridgeHandler } from "../fees/src/FeeJuiceBridgeHandler.js"
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
@@ -72,14 +79,14 @@ const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
  */
 const NETWORK_DEFAULTS = {
   sandbox: {
-    nodeUrl: "http://localhost:8080",
-    l1RpcUrl: "http://localhost:8545",
-    l1ChainId: 31337,
+    nodeUrl: AZTEC_NODE_URL,
+    l1RpcUrl: L1_RPC_URL.LOCAL,
+    l1ChainId: L1_CHAIN_ID.LOCAL,
   },
   testnet: {
-    nodeUrl: "https://rpc.testnet.aztec-labs.com",
+    nodeUrl: TESTNET_NODE_URL,
     l1RpcUrl: process.env.ALCHEMY_SEPOLIA_RPC_URL || L1_RPC_URL.SEPOLIA,
-    l1ChainId: 11155111, // Sepolia
+    l1ChainId: L1_CHAIN_ID.SEPOLIA,
   },
   mainnet: {
     nodeUrl: "", // TBD
@@ -723,7 +730,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       ? process.env.BACKEND_URL_SANDBOX
       : process.env.BACKEND_URL_TESTNET) ??
     process.env.BACKEND_URL ??
-    "https://registry.obsidion.xyz/email"
+    EMAIL_REGISTRY_URL
 
   const useHardcodedArtifact = process.env.USE_HARDCODED_ARTIFACT === "true"
   const useLocalArtifactForToken = process.env.USE_LOCAL_ARTIFACT_FOR_TOKEN === "true"
@@ -794,7 +801,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
       )
     } else {
       l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
-        options.l1Mnemonic || "test test test test test test test test test test test junk",
+        options.l1Mnemonic || ANVIL_TEST_MNEMONIC,
         options.l1HdIndex || 0,
         l1RpcUrl,
         l1ChainId,

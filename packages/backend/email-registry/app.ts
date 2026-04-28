@@ -7,7 +7,7 @@ import emailRegistryRouter from "./src/routes/emailRegistry.js"
 import priceRouter from "./src/routes/priceRouter.js"
 import mailgunRouter from "./src/routes/mailgun.js"
 import { fetchPrices } from "./src/services/priceService.js"
-import { Network } from "@obsidion/core/constants"
+import { Network, SERVICE_PORTS } from "@obsidion/core/constants"
 import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
 import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
@@ -15,7 +15,7 @@ dotenv.config()
 dotenv.config({ path: "../.env" }) // Load parent backend .env too
 
 const app: Express = express()
-const PORT = process.env.PORT || 5010
+const PORT = process.env.PORT || SERVICE_PORTS.emailRegistry
 
 app.use(
   cors({

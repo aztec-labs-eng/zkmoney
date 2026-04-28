@@ -1,4 +1,11 @@
-import { Network, CONTRACT_SERVICE_VERSION } from "@obsidion/core/constants"
+import {
+  Network,
+  CONTRACT_SERVICE_VERSION,
+  AZTEC_NODE_URL,
+  L1_CHAIN_ID,
+  L1_RPC_URL,
+  SERVICE_PORTS,
+} from "@obsidion/core/constants"
 
 /**
  * ENS Gateway Configuration
@@ -69,7 +76,7 @@ export async function loadConfig(): Promise<GatewayConfig> {
       portalAddress: DUMMY_HEX,
       tokenAddress: DUMMY_HEX,
       relayerUrl: "",
-      port: parseInt(process.env.PORT ?? "5030", 10),
+      port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.ensGateway,
       responseTtl: 0,
       sweepPollInterval: 999_999_999,
       sweepStaleAfterMs: 999_999_999,
@@ -113,7 +120,7 @@ export async function loadConfig(): Promise<GatewayConfig> {
   // Fetch rollupId from Aztec node if not set via env
   let rollupId = process.env.ROLLUP_ID ?? ""
   if (!rollupId) {
-    const aztecNodeUrl = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
+    const aztecNodeUrl = process.env.AZTEC_NODE_URL ?? AZTEC_NODE_URL
     try {
       const nodeRes = await fetch(aztecNodeUrl, {
         method: "POST",
@@ -137,14 +144,16 @@ export async function loadConfig(): Promise<GatewayConfig> {
       (network === Network.SANDBOX
         ? process.env.L1_RPC_URL_SANDBOX
         : process.env.L1_RPC_URL_TESTNET) ??
-      "http://localhost:8545",
-    l1ChainId: BigInt(process.env.L1_CHAIN_ID ?? "31337"),
+      L1_RPC_URL.LOCAL,
+    l1ChainId: process.env.L1_CHAIN_ID
+      ? BigInt(process.env.L1_CHAIN_ID)
+      : BigInt(L1_CHAIN_ID.LOCAL),
     rollupId,
     factoryAddress: l1.factory as `0x${string}`,
     portalAddress: l1.portal as `0x${string}`,
     tokenAddress: l1.token as `0x${string}`,
-    relayerUrl: process.env.RELAYER_URL ?? "http://localhost:3457",
-    port: parseInt(process.env.PORT ?? "5030", 10),
+    relayerUrl: process.env.RELAYER_URL ?? `http://localhost:${SERVICE_PORTS.bridgeRelayer}`,
+    port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.ensGateway,
     responseTtl: parseInt(process.env.RESPONSE_TTL ?? "300", 10),
     sweepPollInterval: parseInt(process.env.SWEEP_POLL_INTERVAL ?? "15000", 10),
     sweepStaleAfterMs: parseInt(process.env.SWEEP_STALE_AFTER_MS ?? "600000", 10),
