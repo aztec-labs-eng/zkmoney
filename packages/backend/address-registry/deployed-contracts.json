@@ -34,7 +34,7 @@
     },
     "emailRegistry": {
       "address": {
-        "testnet": "0x1759605b55af88f8b340f3f9d80566e2e4e6987e95a44d551563211d2c7f9ac1",
+        "testnet": "0x09840289c2b2e7e917861b4c11cd67e1a1ff3ef3d876421c2aa8df55829eff3d",
         "mainnet": "",
         "sandbox": ""
       },
