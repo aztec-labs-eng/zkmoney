@@ -25,16 +25,22 @@ import { createApp } from "../app.js"
 import { deployTestToken } from "../../../sdk/test/utils/helper.js"
 import type { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { EmailRegistryService } from "@obsidion/sdk"
+import {
+  AZTEC_NODE_URL as CORE_AZTEC_NODE_URL,
+  L1_CHAIN_ID as CORE_L1_CHAIN_ID,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+  SERVICE_PORTS,
+} from "@obsidion/core/constants"
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
 const RELAYER_PRIVATE_KEY =
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as const
 
-const L1_RPC_URL = "http://localhost:8545"
-const AZTEC_NODE_URL = "http://localhost:8080"
-const L1_CHAIN_ID = 31337n
-const PORT = 3457
+const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
+const AZTEC_NODE_URL = CORE_AZTEC_NODE_URL
+const L1_CHAIN_ID = BigInt(CORE_L1_CHAIN_ID.LOCAL)
+const PORT = SERVICE_PORTS.bridgeRelayer
 
 // User wallet address to mint test tokens to
 const USER_ADDRESS = process.env.USER_ADDRESS as `0x${string}`
@@ -212,9 +218,9 @@ async function main() {
   const emailRegistryService = new EmailRegistryService(
     relayer.backend as unknown as import("@obsidion/sdk").ObsidionWallet,
     adminAccount,
-    "http://localhost:5010/email",
+    `http://localhost:${SERVICE_PORTS.emailRegistry}/email`,
     ["608497417676-1jr8bn7tg7bjochd9glr9cmg1pj7ufq2.apps.googleusercontent.com"],
-    "31337",
+    String(CORE_L1_CHAIN_ID.LOCAL),
   )
   const emailRegistry = await emailRegistryService.deployEmailRegistryAndInitialize({
     sendOptions: {

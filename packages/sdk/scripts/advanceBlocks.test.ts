@@ -3,8 +3,9 @@ import { ContractService } from "../src/services/index.js"
 import { createAztecNodeClient, createPXEClient } from "@aztec/aztec.js"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
 import { sendEmptyTx } from "../src/index.js"
+import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 
-const PXE_URL = "http://localhost:8080"
+const PXE_URL = AZTEC_NODE_URL
 // const PXE_URL = "https://pxe.obsidion.xyz"
 const pxe = createPXEClient(PXE_URL)
 

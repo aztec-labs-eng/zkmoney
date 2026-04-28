@@ -60,6 +60,11 @@ import {
 } from "@obsidion/sdk"
 
 import { ObsidionWalletBackend } from "@obsidion/sdk/backend"
+import {
+  AZTEC_NODE_URL as CORE_AZTEC_NODE_URL,
+  L1_CHAIN_ID as CORE_L1_CHAIN_ID,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+} from "@obsidion/core/constants"
 import { BridgeService, type BridgeServiceConfig } from "../src/BridgeService.js"
 import { createApp } from "../app.js"
 import { RelayerState } from "../src/RelayerState.js"
@@ -80,9 +85,9 @@ const FUNDER_PRIVATE_KEY =
 const GATEWAY_SIGNER_PRIVATE_KEY =
   "0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3fb9a804cdab365a" as const
 
-const L1_RPC_URL = "http://localhost:8545"
-const AZTEC_NODE_URL = "http://localhost:8080"
-const L1_CHAIN_ID = 31337n
+const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
+const AZTEC_NODE_URL = CORE_AZTEC_NODE_URL
+const L1_CHAIN_ID = BigInt(CORE_L1_CHAIN_ID.LOCAL)
 
 const DEPOSIT_AMOUNT = 100n * 10n ** 6n
 

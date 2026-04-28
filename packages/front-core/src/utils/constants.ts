@@ -1,7 +1,6 @@
 import { EMAIL_REGISTRY_URL, DEFAULT_DECIMALS, USDC_DECIMALS } from "@obsidion/sdk"
 import { daiLogo, ethLogo, unknownLogo, usdcLogo, walletLogo } from "src/assets"
 
-export const MNEMONIC = "test test test test test test test test test test test junk"
 export const EXPLORER_URL = "https://testnet.aztecscan.xyz/tx-effects/"
 
 // Transaction Toast Constants

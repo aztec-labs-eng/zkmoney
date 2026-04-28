@@ -1085,6 +1085,9 @@ importers:
       '@noble/curves':
         specifier: ^1.7.0
         version: 1.9.7
+      '@obsidion/core':
+        specifier: workspace:*
+        version: link:../core
       '@obsidion/sdk':
         specifier: workspace:*
         version: link:../sdk

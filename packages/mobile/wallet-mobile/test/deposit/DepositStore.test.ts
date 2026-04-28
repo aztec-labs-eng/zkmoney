@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Address, Hash } from "viem"
+import { L1_CHAIN_ID } from "@obsidion/sdk"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
 import { resetSingleton } from "../__test-helpers__/resetSingleton"
 import {
@@ -15,7 +16,7 @@ const WALLET_ADDR = "0x1111111111111111111111111111111111111111"
 function makeFallback(): Omit<DepositRecord, "depositAddress" | "phase"> {
   return {
     l1TxHash: L1_TX_HASH,
-    l1ChainId: 11155111,
+    l1ChainId: L1_CHAIN_ID.SEPOLIA,
     amount: "12.5",
     tokenSymbol: "USDC",
     walletAddress: WALLET_ADDR,

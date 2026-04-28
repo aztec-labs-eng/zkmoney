@@ -26,10 +26,16 @@ import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import dotenv from "dotenv"
 dotenv.config()
 
-const SANDBOX_URL = "http://localhost:8080"
+import {
+  ANVIL_TEST_MNEMONIC,
+  AZTEC_NODE_URL,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+} from "@obsidion/core/constants"
+
+const SANDBOX_URL = AZTEC_NODE_URL
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18 - sandbox has limited fee juice
-const MNEMONIC = "test test test test test test test test test test test junk"
-const L1_RPC_URL = "http://localhost:8545"
+const MNEMONIC = ANVIL_TEST_MNEMONIC
+const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 
 describe("FeeJuiceBridgeHandler", () => {
   let deployerAccount: BaseAccount

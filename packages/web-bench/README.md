@@ -46,7 +46,7 @@ pnpm run:deploy -n sandbox --version 0.9.0 --deployTokens --force
 #   Bridge + USDC deployment              --force works around stale address
 #   (mandatory the first time)            detection gaps in the deploy script
 
-# Terminal 3 — address registry (default port 8081; matches the hardcoded URL)
+# Terminal 3 — address registry (default port 8082; matches the hardcoded URL)
 cd packages/backend/address-registry
 npx tsx serve.ts
 
@@ -81,7 +81,7 @@ restart.
 | Constant | Value |
 |---|---|
 | `NODE_URL` | `http://localhost:8080` |
-| `REGISTRY_URL` | `http://localhost:8081/addresses` |
+| `REGISTRY_URL` | `http://localhost:8082/addresses` |
 | `TRANSFER_RECIPIENT` | `0x27ca251d6b…0cdb0` (throwaway) |
 | `TRANSFER_AMOUNT` | `1` (USDC) |
 | `FAUCET_AMOUNT` | `100` (USDC) |

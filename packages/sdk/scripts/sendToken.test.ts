@@ -2,8 +2,9 @@ import { describe, it } from "vitest"
 import { AztecAddress, createAztecNodeClient, createPXEClient } from "@aztec/aztec.js"
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
+import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 
-const PXE_URL = "http://localhost:8080"
+const PXE_URL = AZTEC_NODE_URL
 // const PXE_URL = "https://pxe.obsidion.xyz"
 const pxe = createPXEClient(PXE_URL)
 

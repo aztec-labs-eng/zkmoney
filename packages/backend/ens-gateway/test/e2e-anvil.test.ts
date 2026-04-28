@@ -41,13 +41,14 @@ import { PgStealthAddressStore } from "../src/stores/PgStealthAddressStore.js"
 import { deriveStealthKeys, extractViewingKeyNode, deriveRefundBaseKeys } from "@obsidion/l1-bridge"
 import { setupTestDb, truncateAll, teardownTestDb, getPool } from "./unit/pgTestHelper.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { L1_CHAIN_ID, L1_RPC_URL, SERVICE_PORTS } from "@obsidion/core/constants"
 
 // ── Anvil default account ────────────────────────────────────────────────────
 
 const ANVIL_PRIVATE_KEY =
   "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80" as Hex
 const ANVIL_ACCOUNT = privateKeyToAccount(ANVIL_PRIVATE_KEY)
-const ANVIL_RPC = "http://127.0.0.1:8545"
+const ANVIL_RPC = L1_RPC_URL.LOCAL
 
 // Per-user stealth key material — each user needs a unique secret to avoid
 // CREATE2 salt collisions (same viewing key node + same nonce → same salt).
@@ -83,7 +84,7 @@ const DUMMY_L2_ADDRESS = AztecAddress.fromString(
   "0x00000000000000000000000000000000000000000000000000000000deadbeef",
 )
 const DUMMY_RESOLVER = "0x1111111111111111111111111111111111111111" as Address
-const ROLLUP_ID = "31337"
+const ROLLUP_ID = String(L1_CHAIN_ID.LOCAL)
 
 /** Generate a unique dummy tagging public key per username. */
 const tpkMap: Record<string, string> = {
@@ -230,12 +231,12 @@ beforeAll(async () => {
   const config: GatewayConfig = {
     signerPrivateKey: ANVIL_PRIVATE_KEY,
     l1RpcUrl: ANVIL_RPC,
-    l1ChainId: 31337n,
+    l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
     rollupId: ROLLUP_ID,
     factoryAddress,
     portalAddress,
     tokenAddress,
-    relayerUrl: "http://localhost:3457", // not used in these tests
+    relayerUrl: `http://localhost:${SERVICE_PORTS.bridgeRelayer}`, // not used in these tests
     port: 0,
     responseTtl: 300,
     sweepPollInterval: 999_999_999, // disabled — we trigger manually

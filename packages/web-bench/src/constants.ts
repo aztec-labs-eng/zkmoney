@@ -1,6 +1,8 @@
-// Sandbox-only benchmarking app. All URLs hardcoded.
-export const NODE_URL = "http://localhost:8080"
-export const REGISTRY_URL = "http://localhost:8081/addresses"
+// Sandbox-only benchmarking app. URLs derive from @obsidion/core defaults.
+import { AZTEC_NODE_URL, SERVICE_PORTS } from "@obsidion/core/constants"
+
+export const NODE_URL = AZTEC_NODE_URL
+export const REGISTRY_URL = `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
 
 // Throwaway recipient for private→private transfers. Any on-chain address works
 // since transfer_private_to_private doesn't require the recipient to exist.

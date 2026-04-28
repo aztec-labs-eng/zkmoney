@@ -5,6 +5,7 @@
 import path from "path"
 import { loadKeyPairs, generateJwks, generateJwt, KeyPair } from "./jwt.js"
 import { setupFetchInterceptor } from "./customizableFetchInterceptor.js"
+import { SERVICE_PORTS } from "@obsidion/core/constants"
 
 // ============ Constants ============
 
@@ -12,7 +13,8 @@ export const GOOGLE_CLIENT_ID =
   process.env.GOOGLE_CLIENT_ID || "obsidion-wallet.apps.googleusercontent.com"
 export const APPLE_AUD = process.env.APPLE_AUD || "signin.obsidion.xyz"
 
-export const BACKEND_URL = process.env.BACKEND_URL || "http://localhost:5010/email"
+export const BACKEND_URL =
+  process.env.BACKEND_URL || `http://localhost:${SERVICE_PORTS.emailRegistry}/email`
 
 export const GOOGLE_CERTS_URL = "https://www.googleapis.com/oauth2/v3/certs"
 export const APPLE_CERTS_URL = "https://appleid.apple.com/auth/keys"

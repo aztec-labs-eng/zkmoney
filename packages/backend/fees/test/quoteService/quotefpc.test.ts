@@ -64,16 +64,21 @@ import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { ContractArtifact } from "@aztec/aztec.js/abi"
 import { ObsidionFPCService } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { ObsidionSigner } from "../../src/ObsidionFPC/ObsidionSigner.js"
+import {
+  ANVIL_TEST_MNEMONIC,
+  AZTEC_NODE_URL,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+} from "@obsidion/core/constants"
 
 dotenv.config()
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
-const SANDBOX_URL = "http://localhost:8080"
+const SANDBOX_URL = AZTEC_NODE_URL
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18
 const INITIAL_BALANCE = 100000000000000000000000000000n
-const MNEMONIC = "test test test test test test test test test test test junk"
-const L1_RPC_URL = "http://localhost:8545"
+const MNEMONIC = ANVIL_TEST_MNEMONIC
+const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 const MIN_BALANCE_THRESHOLD = 1000n
 const TRANSFER_AMOUNT = 10000n
 

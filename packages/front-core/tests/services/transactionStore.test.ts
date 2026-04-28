@@ -141,7 +141,13 @@ import {
   ContractCallTransaction,
   AccountActions,
 } from "../../src/types"
-import { Network, NetworkStorage, QueueStatus } from "@obsidion/sdk"
+import {
+  AZTEC_NODE_URL,
+  L1_RPC_URL,
+  Network,
+  NetworkStorage,
+  QueueStatus,
+} from "@obsidion/sdk"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { TxStatus } from "@aztec/stdlib/tx"
 
@@ -195,8 +201,8 @@ describe("TransactionStore", () => {
       id: "test-id",
       type: Network.TESTNET,
       pxeUrl: "",
-      nodeUrl: "http://localhost:8080",
-      l1RpcUrl: "http://localhost:8545",
+      nodeUrl: AZTEC_NODE_URL,
+      l1RpcUrl: L1_RPC_URL.LOCAL,
       fetchContracts: false,
       current: true,
     }
