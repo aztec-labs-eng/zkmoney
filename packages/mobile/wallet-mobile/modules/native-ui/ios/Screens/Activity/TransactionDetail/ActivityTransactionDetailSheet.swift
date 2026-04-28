@@ -159,7 +159,7 @@ struct ActivityTransactionDetailSheet: View {
                         .fill(Color.white.opacity(0.03))
                         .shadow(color: .black.opacity(0.1), radius: 10.9, x: 0, y: 0)
                     Image(systemName: heroSystemIcon)
-                        .font(.system(size: 36, weight: .semibold))
+                        .font(.appDisplay)
                         .foregroundColor(.white)
                 }
                 .frame(width: 80, height: 80)

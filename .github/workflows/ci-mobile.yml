@@ -38,10 +38,6 @@ jobs:
         working-directory: packages/mobile
         run: pnpm install --frozen-lockfile
 
-      - name: Build linked SDK and front-core
-        working-directory: packages/mobile/wallet-mobile
-        run: pnpm build:sdk && pnpm build:core
-
       - name: Run tests
         working-directory: packages/mobile/wallet-mobile
         run: pnpm test
