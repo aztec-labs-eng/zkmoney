@@ -84,7 +84,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
     return (
       <>
         <NativeAddressEntrySheetView
-          style={StyleSheet.absoluteFill}
+          style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
           pointerEvents={addressSheetVisible ? "auto" : "none"}
           visible={addressSheetVisible}
           title={addressSheetTitle}
@@ -94,7 +94,7 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
         />
 
         <NativeWithdrawFundsView
-          style={StyleSheet.absoluteFill}
+          style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
           pointerEvents={withdrawFundsVisible ? "auto" : "none"}
           visible={withdrawFundsVisible}
           recipientAddress={withdrawFlow.recipient ?? ""}

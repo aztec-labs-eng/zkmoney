@@ -1,0 +1,46 @@
+import ExpoModulesCore
+import SwiftUI
+
+public final class NativeContactDetailExpoView: ExpoView {
+    private var hostingController: UIHostingController<ContactDetailContentView>?
+    let viewModel = ContactDetailViewModel()
+
+    let onBack = EventDispatcher()
+    let onSend = EventDispatcher()
+    let onRequest = EventDispatcher()
+    let onCancelRequest = EventDispatcher()
+    let onAcceptRequest = EventDispatcher()
+    let onDeclineRequest = EventDispatcher()
+
+    public override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil && hostingController == nil {
+            let contentView = ContactDetailContentView(
+                viewModel: viewModel,
+                onBack: { [weak self] in self?.onBack() },
+                onSend: { [weak self] in self?.onSend() },
+                onRequest: { [weak self] in self?.onRequest() },
+                onCancelRequest: { [weak self] id in self?.onCancelRequest(["id": id]) },
+                onAcceptRequest: { [weak self] id in self?.onAcceptRequest(["id": id]) },
+                onDeclineRequest: { [weak self] id in self?.onDeclineRequest(["id": id]) }
+            )
+            let hc = UIHostingController(rootView: contentView)
+            hc.view.backgroundColor = .clear
+            hc.view.isUserInteractionEnabled = true
+            addSubview(hc.view)
+            hc.view.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                hc.view.topAnchor.constraint(equalTo: topAnchor),
+                hc.view.bottomAnchor.constraint(equalTo: bottomAnchor),
+                hc.view.leadingAnchor.constraint(equalTo: leadingAnchor),
+                hc.view.trailingAnchor.constraint(equalTo: trailingAnchor),
+            ])
+            hostingController = hc
+
+            if let parentVC = self.parentViewController {
+                parentVC.addChild(hc)
+                hc.didMove(toParent: parentVC)
+            }
+        }
+    }
+}

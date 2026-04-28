@@ -8,7 +8,7 @@ public class NativeNewPaymentModule: Module {
             Events(
                 "onBack",
                 "onContactTap",
-                "onNewContactTap",
+                "onAddContactTap",
                 "onGoToContactsTap",
                 "onPaymentMethodTap",
                 "onDepositTap"
@@ -17,6 +17,12 @@ public class NativeNewPaymentModule: Module {
             Prop("visible") { (view, visible: Bool?) in
                 DispatchQueue.main.async {
                     view.viewModel.visible = visible ?? false
+                }
+            }
+
+            Prop("showBack") { (view, showBack: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.showBack = showBack ?? true
                 }
             }
 
@@ -36,18 +42,6 @@ public class NativeNewPaymentModule: Module {
                 }
                 DispatchQueue.main.async {
                     view.viewModel.contacts = items.map { ContactOption(id: $0.id, name: $0.name, tag: $0.tag) }
-                }
-            }
-
-            Prop("addContactState") { (view, state: String?) in
-                DispatchQueue.main.async {
-                    view.viewModel.addContactState = state ?? "idle"
-                }
-            }
-
-            Prop("addContactError") { (view, error: String?) in
-                DispatchQueue.main.async {
-                    view.viewModel.addContactError = error ?? ""
                 }
             }
         }

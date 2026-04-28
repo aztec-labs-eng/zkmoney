@@ -22,10 +22,13 @@ struct GlassCircleButton<Content: View>: View {
             if let action {
                 Button(action: action) {
                     content()
+                        .frame(width: 40, height: 40)
+                        .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
             } else {
                 content()
+                    .frame(width: 40, height: 40)
             }
         }
         .frame(width: 40, height: 40)

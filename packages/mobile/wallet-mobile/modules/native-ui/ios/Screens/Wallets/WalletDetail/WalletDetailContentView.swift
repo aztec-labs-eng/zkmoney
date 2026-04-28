@@ -82,8 +82,8 @@ struct WalletDetailContentView: View {
         HStack {
             HStack(spacing: 1) {
                 Text("Balance:")
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(Color(hex: "#FDFDFD"))
+                    .font(.appBodyMedium)
+                    .foregroundColor(AppTheme.primaryText)
 
                 if viewModel.balanceLoading {
                     ProgressView()
@@ -91,8 +91,8 @@ struct WalletDetailContentView: View {
                         .scaleEffect(0.6)
                 } else {
                     Text(viewModel.balance)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(Color(hex: "#FDFDFD"))
+                        .font(.appBodyMedium)
+                        .foregroundColor(AppTheme.primaryText)
                 }
             }
 
@@ -107,7 +107,7 @@ struct WalletDetailContentView: View {
                     .clipShape(Circle())
 
                 Text(viewModel.currency)
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.appMicro)
                     .foregroundColor(.white)
             }
             .padding(.horizontal, 8)
@@ -125,7 +125,7 @@ struct WalletDetailContentView: View {
     private var depositCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("You deposit")
-                .font(.system(size: 11, weight: .medium))
+                .font(.appMicro)
                 .foregroundColor(.white)
 
             HStack(alignment: .center) {
@@ -138,7 +138,7 @@ struct WalletDetailContentView: View {
                         .clipShape(Circle())
 
                     Text(viewModel.currency)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.appBodyMedium)
                         .foregroundColor(.white)
                 }
                 .padding(.horizontal, 8)
@@ -175,12 +175,12 @@ struct WalletDetailContentView: View {
         }) {
             HStack(spacing: 4) {
                 Text(isAwaiting ? "Awaiting signature..." : "Add funds")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
 
                 if !isAwaiting {
                     Image(systemName: "arrow.right")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.appCardTitle)
                         .foregroundColor(.white)
                 }
             }
@@ -204,7 +204,7 @@ struct WalletDetailContentView: View {
                     onAmountChipTap?(amount)
                 }) {
                     Text("$\(amount)")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(Color(hex: "#E1E1E1"))
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 12)
@@ -246,7 +246,7 @@ struct WalletDetailContentView: View {
                 case .digit(let d):
                     VStack(spacing: 2) {
                         Text(d)
-                            .font(.system(size: 24, weight: .medium))
+                            .font(.appTitleMedium)
                             .foregroundColor(.white)
                         if let sub = numpadSubtitle(d) {
                             Text(sub)
@@ -257,11 +257,11 @@ struct WalletDetailContentView: View {
                     }
                 case .decimal:
                     Text(",")
-                        .font(.system(size: 24, weight: .medium))
+                        .font(.appTitleMedium)
                         .foregroundColor(.white)
                 case .backspace:
                     Image(systemName: "delete.left")
-                        .font(.system(size: 20, weight: .medium))
+                        .font(.appTitleSmall)
                         .foregroundColor(.white)
                 }
             }

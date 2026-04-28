@@ -477,7 +477,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
 
   return (
     <NativeClaimPaylinkView
-      style={StyleSheet.absoluteFill}
+      style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
       pointerEvents={visible ? "auto" : "none"}
       visible={visible}
       step={step}

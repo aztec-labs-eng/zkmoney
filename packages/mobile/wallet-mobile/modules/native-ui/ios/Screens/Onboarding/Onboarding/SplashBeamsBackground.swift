@@ -12,7 +12,7 @@ struct SplashBeamsBackground: View {
         Color(hex: "#20386E"),
         Color(hex: "#1E2D52"),
         Color(hex: "#1B2335"),
-        Color(hex: "#181818"),
+        AppTheme.background,
     ]
 
     private let profileA: [Double] = [0.26923, 0.39904, 0.52885, 0.65385, 0.77885, 0.83413, 0.88942, 0.91707, 0.94471, 0.97236, 1.0]
@@ -43,7 +43,7 @@ struct SplashBeamsBackground: View {
     var body: some View {
         GeometryReader { geo in
             ZStack {
-                Color(hex: "#181818")
+                AppTheme.background
                     .ignoresSafeArea()
 
                 ForEach(beams.indices, id: \.self) { i in

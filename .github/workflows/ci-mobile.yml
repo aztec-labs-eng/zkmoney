@@ -41,3 +41,22 @@ jobs:
       - name: Run tests
         working-directory: packages/mobile/wallet-mobile
         run: pnpm test
+
+  theme-drift:
+    name: Theme & typography drift
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request'
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Fetch base ref
+        run: git fetch origin "${{ github.base_ref }}" --depth 200
+
+      - name: Run theme drift check
+        env:
+          MODE: diff
+          BASE_REF: "origin/${{ github.base_ref }}"
+        run: bash scripts/check-theme-drift.sh

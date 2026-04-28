@@ -55,7 +55,7 @@ struct NumpadView: View {
                 case .digit(let d):
                     VStack(spacing: 2) {
                         Text(d)
-                            .font(.system(size: 24, weight: .medium))
+                            .font(.appTitleMedium)
                             .foregroundColor(.white)
                         if let sub = numpadSubtitle(d) {
                             Text(sub)
@@ -66,11 +66,11 @@ struct NumpadView: View {
                     }
                 case .decimal:
                     Text(",")
-                        .font(.system(size: 24, weight: .medium))
+                        .font(.appTitleMedium)
                         .foregroundColor(.white)
                 case .backspace:
                     Image(systemName: "delete.left")
-                        .font(.system(size: 20, weight: .medium))
+                        .font(.appTitleSmall)
                         .foregroundColor(.white)
                 }
             }

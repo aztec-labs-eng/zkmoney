@@ -1,0 +1,38 @@
+import SwiftUI
+
+/// Flat status tag — a small `[icon] [label]` pill with a translucent white
+/// background and a 4pt rounded-rectangle clip. Used for transaction status
+/// badges (Successful / Awaiting claim / You owe) and similar verification /
+/// state indicators.
+///
+/// Distinct from `LiquidGlassPill`, which is a Capsule with the iOS 26 glass
+/// effect — that primitive is for tiny accent badges (chat bubbles, transaction
+/// kind chips). `StatusPill` is for prominent state indication where the flat
+/// look reads better and labels are larger (14pt vs 10pt).
+///
+/// Pass `icon: nil` for label-only pills (e.g. an "Unverified" state).
+struct StatusPill: View {
+    let label: String
+    var icon: String? = nil
+    var labelColor: Color = .white
+    var iconColor: Color = .white
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if let icon {
+                Image(systemName: icon)
+                    .font(.appCaptionMedium)
+                    .foregroundColor(iconColor)
+            }
+            Text(label)
+                .font(.appBodyMedium)
+                .foregroundColor(labelColor)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 4)
+                .fill(Color.white.opacity(0.1))
+        )
+    }
+}

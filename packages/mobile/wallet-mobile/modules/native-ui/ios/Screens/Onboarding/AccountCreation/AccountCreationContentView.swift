@@ -44,7 +44,7 @@ struct AccountCreationContentView: View {
                             )
 
                         Text("Private by default")
-                            .font(.system(size: 16, weight: .medium))
+                            .font(.appCardTitleMedium)
                             .foregroundColor(AppTheme.secondaryText)
                     }
                 }
@@ -59,7 +59,7 @@ struct AccountCreationContentView: View {
                             .scaleEffect(1.5)
 
                         Text(viewModel.status)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.appBodyMedium)
                             .foregroundColor(AppTheme.secondaryText)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 32)
@@ -68,14 +68,14 @@ struct AccountCreationContentView: View {
                 } else if !viewModel.error.isEmpty {
                     VStack(spacing: 12) {
                         Text(viewModel.error)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.appBodyMedium)
                             .foregroundColor(.red)
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 32)
 
                         Button(action: { onCreateTap?() }) {
                             Text("Try Again")
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.appCardTitle)
                                 .foregroundColor(.white)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 16)
@@ -95,7 +95,7 @@ struct AccountCreationContentView: View {
                     // Create button
                     Button(action: { onCreateTap?() }) {
                         Text("Create Wallet")
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.appSectionHead)
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 18)

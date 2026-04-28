@@ -39,8 +39,8 @@ struct OnboardingV2VerifyPasskeyView: View {
                             .fixedSize(horizontal: false, vertical: true)
 
                         Text("Use the passkey you saved when you claimed your @tag confirm it's you and create an account.")
-                            .font(.system(size: 18))
-                            .foregroundColor(Color(hex: "#C2BFBF"))
+                            .font(.appSectionHead)
+                            .foregroundColor(AppTheme.secondaryText)
                             .multilineTextAlignment(.center)
                             .lineLimit(nil)
                             .fixedSize(horizontal: false, vertical: true)
@@ -68,7 +68,7 @@ struct OnboardingV2VerifyPasskeyView: View {
                 Spacer()
                 GlassCircleButton(action: { onExit?() }, accessibilityLabel: "Close") {
                     Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                 }
             }
@@ -105,8 +105,8 @@ private struct BulletPanel: View {
                         .frame(width: 24, height: 24)
 
                     Text(bullet.copy)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(Color(hex: "#FDFDFD"))
+                        .font(.appCaptionMedium)
+                        .foregroundColor(AppTheme.primaryText)
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
 
@@ -117,7 +117,7 @@ private struct BulletPanel: View {
         }
         .padding(24)
         .frame(maxWidth: .infinity)
-        .background(Color(hex: "#181818"))
+        .background(AppTheme.background)
         .clipShape(RoundedRectangle(cornerRadius: 24))
     }
 }

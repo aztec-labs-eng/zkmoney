@@ -3,19 +3,15 @@ import { Tabs } from "expo-router"
 import React, { useCallback } from "react"
 import { StyleSheet, View } from "react-native"
 
+import { AddFundsSheetNative } from "../../src/components/AddFundsSheetNative"
 import { BottomSheetProvider, useBottomSheet } from "../../src/contexts/BottomSheetContext"
-import {
-  NativeTabBarView,
-  NativeAddFundsSheetView,
-  type TabConfig,
-} from "../../modules/native-ui"
-import { useFaucetFlow } from "@obsidion/front-core"
-import { Alert } from "react-native"
+import { NativeTabBarView, type TabConfig } from "../../modules/native-ui"
+import { UserProfileProvider } from "../../src/profile/useUserProfile"
 
 const TABS: TabConfig[] = [
   { name: "index", label: "Home", icon: "house.fill" },
   { name: "activity", label: "Activity", icon: "clock.fill" },
-  { name: "settings", label: "Settings", icon: "gearshape.fill" },
+  { name: "payments", label: "Payments", icon: "arrow.up.arrow.down" },
   { name: "profile", label: "Profile", icon: "person.crop.circle.fill" },
 ]
 
@@ -40,52 +36,22 @@ function NativeTabBar({ state, navigation }: BottomTabBarProps) {
   )
 }
 
-function AddFundsSheetNative() {
-  const { sheetVisible, setSheetVisible, onDepositFlowStart } = useBottomSheet()
-  const { requestFaucet, isFauceting } = useFaucetFlow()
-
-  const handleDismiss = useCallback(() => {
-    setSheetVisible(false)
-  }, [setSheetVisible])
-
-  const handleConnectWalletTap = useCallback(() => {
-    setSheetVisible(false)
-    onDepositFlowStart()
-  }, [setSheetVisible, onDepositFlowStart])
-
-  const handleFaucetTap = useCallback(async () => {
-    const success = await requestFaucet()
-    if (success) {
-      setSheetVisible(false)
-      Alert.alert("Success", "USDC faucet tokens added")
-    } else {
-      Alert.alert("Failed", "Faucet request failed")
-    }
-  }, [requestFaucet, setSheetVisible])
-
-  return (
-    <NativeAddFundsSheetView
-      style={[StyleSheet.absoluteFill, { zIndex: sheetVisible ? 998 : -1 }]}
-      visible={sheetVisible}
-      onDismiss={handleDismiss}
-      onConnectWalletTap={handleConnectWalletTap}
-      onFaucetTap={handleFaucetTap}
-      pointerEvents={sheetVisible ? "auto" : "none"}
-    />
-  )
-}
-
 export default function TabLayout() {
   return (
-    <BottomSheetProvider>
-      <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <NativeTabBar {...props} />}>
-        <Tabs.Screen name="index" />
-        <Tabs.Screen name="activity" />
-        <Tabs.Screen name="settings" />
-        <Tabs.Screen name="profile" />
-      </Tabs>
-      <AddFundsSheetNative />
-    </BottomSheetProvider>
+    <UserProfileProvider>
+      <BottomSheetProvider>
+        <Tabs screenOptions={{ headerShown: false }} tabBar={(props) => <NativeTabBar {...props} />}>
+          <Tabs.Screen name="index" />
+          <Tabs.Screen name="activity" />
+          <Tabs.Screen name="payments" />
+          <Tabs.Screen name="profile" />
+          {/* Settings retained as a route file for direct dev navigation (`/settings`),
+              but no longer surfaced in the bottom bar. */}
+          <Tabs.Screen name="settings" options={{ href: null }} />
+        </Tabs>
+        <AddFundsSheetNative />
+      </BottomSheetProvider>
+    </UserProfileProvider>
   )
 }
 

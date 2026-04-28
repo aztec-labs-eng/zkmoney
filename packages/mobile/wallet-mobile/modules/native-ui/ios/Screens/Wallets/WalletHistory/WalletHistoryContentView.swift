@@ -91,7 +91,7 @@ struct WalletHistoryContentView: View {
             VStack(spacing: 16) {
                 ForEach(groupedSections, id: \.0) { (dateLabel, transactions) in
                     Text(dateLabel)
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(AppTheme.secondaryText)
                         .padding(.top, 8)
                         .frame(maxWidth: .infinity)
@@ -154,11 +154,11 @@ struct WalletHistoryContentView: View {
                 }) {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.up")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.appCardTitle)
                             .foregroundColor(.white)
 
                         Text("Withdraw")
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.appSectionHead)
                             .foregroundColor(.white)
                     }
                     .frame(maxWidth: .infinity)
@@ -181,11 +181,11 @@ struct WalletHistoryContentView: View {
                 Button(action: { onDepositAgainTap?() }) {
                     HStack(spacing: 4) {
                         Text("Deposit")
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.appSectionHead)
                             .foregroundColor(.white)
 
                         Image(systemName: "arrow.down")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.appCardTitle)
                             .foregroundColor(.white)
                     }
                     .frame(maxWidth: .infinity)
@@ -199,7 +199,7 @@ struct WalletHistoryContentView: View {
             if viewModel.withdrawEnabled {
                 Button(action: { onWithdrawToNewAddressTap?() }) {
                     Text("Withdraw to a different address")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(AppTheme.secondaryText)
                         .underline()
                 }
@@ -207,7 +207,7 @@ struct WalletHistoryContentView: View {
                 .accessibilityHint("Opens an address entry sheet")
             } else {
                 Text("No balance to withdraw")
-                    .font(.system(size: 11, weight: .medium))
+                    .font(.appMicro)
                     .foregroundColor(AppTheme.secondaryText)
             }
         }

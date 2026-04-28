@@ -129,7 +129,7 @@ struct AddFundsSheetContentView: View {
                     )
 
                     Text("Deposit USDC from your wallet to start sending privately")
-                        .font(.system(size: 14))
+                        .font(.appBody)
                         .foregroundColor(AppTheme.secondaryText)
                         .lineLimit(nil)
                         .fixedSize(horizontal: false, vertical: true)
@@ -181,20 +181,19 @@ struct AddFundsSheetContentView: View {
                     font: .system(size: 16, weight: .medium)
                 )
                 Text("Transfer USDC from your wallet")
-                    .font(.system(size: 12))
+                    .font(.appCaption)
                     .foregroundColor(AppTheme.secondaryText)
             }
 
             Spacer()
 
             Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(Color.white.opacity(0.5))
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 12)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 
     // MARK: - Bank Deposit Row (disabled)
@@ -203,7 +202,7 @@ struct AddFundsSheetContentView: View {
         HStack(alignment: .top, spacing: 12) {
             ZStack {
                 Image(systemName: "creditcard")
-                    .font(.system(size: 20, weight: .medium))
+                    .font(.appTitleSmall)
                     .foregroundStyle(AppTheme.iconGradient)
             }
             .frame(width: 44, height: 44)
@@ -213,18 +212,18 @@ struct AddFundsSheetContentView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Bank transfer")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.appCardTitleMedium)
                     .foregroundColor(Color(hex: "#565656"))
 
                 Text("Buy assets directly from your bank")
-                    .font(.system(size: 12))
+                    .font(.appCaption)
                     .foregroundColor(Color(hex: "#565656"))
             }
 
             Spacer()
 
             Text("Coming soon")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(.white)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
@@ -233,8 +232,7 @@ struct AddFundsSheetContentView: View {
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 12)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 
     // MARK: - Dev Faucet Row
@@ -243,7 +241,7 @@ struct AddFundsSheetContentView: View {
         HStack(spacing: 12) {
             ZStack {
                 Image(systemName: "drop.fill")
-                    .font(.system(size: 20, weight: .medium))
+                    .font(.appTitleSmall)
                     .foregroundStyle(AppTheme.iconGradient)
             }
             .frame(width: 44, height: 44)
@@ -257,19 +255,18 @@ struct AddFundsSheetContentView: View {
                     font: .system(size: 16, weight: .medium)
                 )
                 Text("Get test USDC tokens")
-                    .font(.system(size: 12))
+                    .font(.appCaption)
                     .foregroundColor(AppTheme.secondaryText)
             }
 
             Spacer()
 
             Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(Color.white.opacity(0.5))
         }
         .padding(.vertical, 16)
         .padding(.horizontal, 12)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 }
