@@ -17,6 +17,7 @@ import {
   DEFAULT_CONTRACTS,
   DEFAULT_CONTRACTS_NAME,
   Network,
+  SERVICE_PORTS,
 } from "@obsidion/core/constants"
 import type {
   ContractServiceOptions,
@@ -106,7 +107,7 @@ export class ContractService {
       addressRegistryURL !== undefined
         ? addressRegistryURL
         : network === Network.SANDBOX
-          ? "http://localhost:8081/addresses"
+          ? `http://localhost:${SERVICE_PORTS.addressRegistry}/addresses`
           : ADDRESS_REGISTRY_URL
 
     ContractService.instance = new ContractService(

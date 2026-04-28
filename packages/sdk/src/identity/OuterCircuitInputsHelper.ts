@@ -13,9 +13,10 @@ import {
 import { RegistryClient } from "@zkpassport/registry"
 import { computeMerkleProof } from "@zkpassport/utils"
 import { FieldLike } from "@aztec/aztec.js/abi"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
 
 const ZKPASSPORT_CONFIG = {
-  CHAIN_ID: 11155111,
+  CHAIN_ID: L1_CHAIN_ID.SEPOLIA,
 } as const
 
 /**

@@ -1,13 +1,18 @@
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Network } from "@obsidion/contracts"
+import {
+  AZTEC_NODE_URL,
+  L1_RPC_URL,
+  TESTNET_NODE_URL,
+} from "@obsidion/core/constants"
 import { NETWORK_STORAGE_KEY } from "./constants.js"
 import { IStorageAdapter } from "./adapter.js"
 import { BlockNumber } from "@aztec/foundation/branded-types"
 
 export const DEFAULT_TESTNET_NAME = Network.TESTNET
 export const DEFAULT_SANDBOX_NAME = Network.SANDBOX
-export const DEFAULT_TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
-export const DEFAULT_TESTNET_L1_RPC_URL = "https://eth-sepolia.public.blastapi.io"
+export const DEFAULT_TESTNET_NODE_URL = TESTNET_NODE_URL
+export const DEFAULT_TESTNET_L1_RPC_URL = L1_RPC_URL.SEPOLIA
 
 export interface NetworkConfig {
   name: string
@@ -110,8 +115,8 @@ export class NetworkStorage {
         description: "Localhost Sandbox. PXE is in browser by default.",
         id: "",
         type: Network.SANDBOX,
-        nodeUrl: config.nodeUrl ?? "http://localhost:8080",
-        l1RpcUrl: config.l1RpcUrl ?? "http://localhost:8545",
+        nodeUrl: config.nodeUrl ?? AZTEC_NODE_URL,
+        l1RpcUrl: config.l1RpcUrl ?? L1_RPC_URL.LOCAL,
         current: config.env === "development",
       },
     ]
