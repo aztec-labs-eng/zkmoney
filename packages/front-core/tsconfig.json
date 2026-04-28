@@ -5,9 +5,8 @@
     "outDir": "dist",
     "forceConsistentCasingInFileNames": true,
     "jsx": "react-jsx",
-    "baseUrl": ".",
     "paths": {
-      "src/*": ["src/*"],
+      "src/*": ["./src/*"],
       "@zkpassport/*": ["./node_modules/@zkpassport/*"],
       "@defi-wonderland/aztec-standards/*": ["./node_modules/@defi-wonderland/aztec-standards/*"]
     }
