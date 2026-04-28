@@ -267,6 +267,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       provingProgress.emitStageStart(ProvingStage.Mining)
       await obsidionWallet.node.sendTx(tx)
       await waitForTx(obsidionWallet.node, txHash)
+      provingProgress.emitStageComplete(ProvingStage.Mining)
 
       // 6. Switch to the new auth provider
       updateStatus?.("Updating account...")

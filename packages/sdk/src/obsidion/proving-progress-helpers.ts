@@ -36,9 +36,11 @@ export async function proveTxWithProgress(
  * provingProgress singleton's stage events. Stable handler refs are bound
  * once in the constructor so off()-by-reference works correctly.
  *
- * Concurrent perf-log behavior is undefined: if two sendTx calls run with
- * perfLog=true at the same time, both accumulators see each other's events.
- * Production paths do not issue concurrent sendTx (UI modal blocks).
+ * Single-tx-in-flight assumption: the wallet UI gates sendTx behind a modal,
+ * so only one tx is ever proving at a time. The accumulator does not
+ * disambiguate events across concurrent txs — running two sendTx calls in
+ * parallel will cross-contaminate timestamps. This is intentional; relax it
+ * only if the UI ever permits concurrent proving.
  */
 export class PerfBucketAccumulator {
   private starts: Partial<Record<ProvingStage, number>> = {}
@@ -80,12 +82,11 @@ function durationOf(start: number | undefined, end: number | undefined): number 
 }
 
 /**
- * Reads the `proveTxPerfLogs` flag from any of the supported sources:
+ * Reads the `proveTxPerfLogs` flag from environment variables:
  *   1. process.env.OBSIDION_PROVE_TX_PERF_LOGS  (Node / backend)
  *   2. process.env.EXPO_PUBLIC_OBSIDION_PROVE_TX_PERF_LOGS  (Expo public env, inlined at build time)
- *   3. Constants.expoConfig.extra.proveTxPerfLogs  (app-config fallback, RN only)
  *
- * Default: false. Mobile users opt in via EXPO_PUBLIC_* or expo-config.extra.
+ * Default: false. Mobile users opt in via EXPO_PUBLIC_*.
  */
 export function readPerfLogFlag(): boolean {
   if (typeof process !== "undefined" && process.env) {

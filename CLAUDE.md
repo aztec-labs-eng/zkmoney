@@ -120,7 +120,7 @@ packages/
     address-registry/ — Contract deployer registry
     paylinkStorage/  — Paylink storage (Zod validation)
     ens-gateway/     — ENS CCIP-Read gateway + L2 tag resolver
-  pxe/               — Private Execution Environment server
+  proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   l1-bridge/         — Solidity L1 bridge + TS utils (Forge)
   mobile/            — React Native app (NESTED monorepo, see below)
   web-bench/         — Web benchmarking tool

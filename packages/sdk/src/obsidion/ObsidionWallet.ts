@@ -464,6 +464,7 @@ export class ObsidionWallet extends BaseWallet {
 
       const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
       const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
+      provingProgress.emitStageComplete(ProvingStage.Mining)
 
       if (receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))

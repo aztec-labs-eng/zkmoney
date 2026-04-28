@@ -258,6 +258,7 @@ export class ServiceBase extends EventEmitter {
           const receipt = await waitForTx(this.wallet.node, TxHash.fromString(init.txHash), {
             timeout: TESTNET_TIMEOUT,
           })
+          provingProgress.emitStageComplete(ProvingStage.Mining)
           this.emitSuccess(init.txHash)
           const { interaction, ...rest } = init
           return await buildResult({ ...rest, receipt } as Omit<TInit, "interaction"> & {
@@ -464,6 +465,7 @@ export class ServiceBase extends EventEmitter {
           const receipt = await waitForTx(this.wallet.node, TxHash.fromString(init.txHash), {
             timeout: TESTNET_TIMEOUT,
           })
+          provingProgress.emitStageComplete(ProvingStage.Mining)
           this.emitSuccess(init.txHash)
           const { txRequest, ...rest } = init
           return await buildResult({ ...rest, receipt } as Omit<TInit, "txRequest"> & {

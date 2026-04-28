@@ -364,7 +364,7 @@ struct WithdrawFundsContentView: View {
         switch viewModel.provingStage {
         case "simulating":
             return "Simulating transaction… \(elapsed)s"
-        case "witness-generation":
+        case "witgen":
             return "Generating witnesses… \(elapsed)s"
         case "proving":
             return "Generating proof… \(elapsed)s"

@@ -48,7 +48,9 @@ export class ProvenTx extends Tx {
     }
 
     const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
-    return await waitForTx(this.node, txHash, waitOpts)
+    const receipt = await waitForTx(this.node, txHash, waitOpts)
+    provingProgress.emitStageComplete(ProvingStage.Mining)
+    return receipt
   }
 
   private contextualizeError(err: Error, ...context: string[]): Error {
