@@ -2,6 +2,7 @@ packages:
   - packages/pxe
   - packages/core
   - packages/contracts
+  - packages/proving-progress
   - packages/sdk
   - packages/front-core
   - packages/backend
