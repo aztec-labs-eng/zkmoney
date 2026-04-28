@@ -4,11 +4,9 @@ import {
   TokenAction,
   FaucetAction,
   EmailPaymentAction,
-  EmailRegistryAction,
   TokenTransaction,
   FaucetTransaction,
   EmailPaymentTransaction,
-  EmailRegistryTransaction,
   AccountCreationTransaction,
   AccountCreationAction,
   AccountActions,
@@ -17,7 +15,6 @@ import { TOKEN_ACTIONS, TRANSACTION_ACTIONS, LOG_PREFIX } from "./constants"
 
 export enum ACTION {
   action = "action",
-  email = "emailRegistryAction",
   emailPayment = "emailPaymentAction",
 }
 
@@ -27,7 +24,6 @@ type TxParams =
   | ({ action: TokenAction } & Partial<TokenTransaction>)
   | ({ action: FaucetAction } & Partial<FaucetTransaction>)
   | ({ emailPaymentAction: EmailPaymentAction } & Partial<EmailPaymentTransaction>)
-  | ({ emailRegistryAction: EmailRegistryAction } & Partial<EmailRegistryTransaction>)
 
 // Type guards and factories for each transaction type
 
@@ -102,20 +98,6 @@ function makeEmailPayment(params: Partial<EmailPaymentTransaction>): EmailPaymen
   } as EmailPaymentTransaction
 }
 
-// Email Registry Transaction
-const isEmailRegistry = (
-  params: Partial<TxParams>,
-): params is Partial<EmailRegistryTransaction> => {
-  return ACTION.email in params
-}
-
-function makeEmailRegistry(params: Partial<EmailRegistryTransaction>): EmailRegistryTransaction {
-  return {
-    ...params,
-    emailRegistryAction: params.emailRegistryAction,
-  } as EmailRegistryTransaction
-}
-
 // Factory interface
 interface TransactionFactory {
   guard: (params: Partial<TxParams>) => boolean
@@ -128,7 +110,6 @@ export const transactionFactories: TransactionFactory[] = [
   { guard: isTokenTx, maker: makeTokenTx },
   { guard: isFaucetTx, maker: makeFaucetTx },
   { guard: isEmailPayment, maker: makeEmailPayment },
-  { guard: isEmailRegistry, maker: makeEmailRegistry },
 ]
 
 // Main factory function

@@ -24,8 +24,8 @@ describe("profileReducer", () => {
   })
 
   it("OPEN_SHEET sets activeSheet; DISMISS_SHEET clears it", () => {
-    const s1 = apply(INITIAL_PROFILE_STATE, { type: "OPEN_SHEET", kind: "emailAuth" })
-    expect(s1.activeSheet).toBe("emailAuth")
+    const s1 = apply(INITIAL_PROFILE_STATE, { type: "OPEN_SHEET", kind: "editTag" })
+    expect(s1.activeSheet).toBe("editTag")
     const s2 = apply(s1, { type: "DISMISS_SHEET" })
     expect(s2.activeSheet).toBe("none")
   })
@@ -44,16 +44,6 @@ describe("profileReducer", () => {
     const s2 = apply(s1, { type: "TAG_SUBMIT_ERROR", message: "That tag is taken" })
     expect(s2.editTagState.isSubmitting).toBe(false)
     expect(s2.editTagState.errorMessage).toBe("That tag is taken")
-  })
-
-  it("EMAIL_SUBMIT_* parallels tag submit transitions", () => {
-    const s1 = apply(INITIAL_PROFILE_STATE, { type: "EMAIL_SUBMIT_START" })
-    expect(s1.emailAuthState.isSubmitting).toBe(true)
-    const s2 = apply(s1, { type: "EMAIL_SUBMIT_ERROR", message: "bad" })
-    expect(s2.emailAuthState.errorMessage).toBe("bad")
-    const s3 = apply(s2, { type: "EMAIL_SUBMIT_SUCCESS" })
-    expect(s3.emailAuthState.isSubmitting).toBe(false)
-    expect(s3.activeSheet).toBe("none")
   })
 
   it("RECOVER_KEY_START sets inflight; second START while inflight is a no-op", () => {

@@ -13,7 +13,6 @@ import {
   NativeSecurityPrivacyView,
   NativeAccountPrivacyView,
   NativeEditTagSheetView,
-  NativeEmailAuthSheetView,
 } from "../../modules/native-ui"
 import type {
   ProfileOpenExternalUrlKind,
@@ -137,7 +136,7 @@ function ProfileTabContent() {
           if (!state.recoveringSigningKey) void handleRecoverSigningKey()
           return
         case "email":
-          dispatch({ type: "OPEN_SHEET", kind: "emailAuth" })
+          Alert.alert("Coming soon", "Email verification isn't available yet")
           return
         case "passkey":
           Alert.alert("Coming soon", "Passkey management isn't available yet")
@@ -175,7 +174,7 @@ function ProfileTabContent() {
   }, [])
 
   const handleEditEmail = useCallback(() => {
-    dispatch({ type: "OPEN_SHEET", kind: "emailAuth" })
+    Alert.alert("Coming soon", "Email verification isn't available yet")
   }, [])
 
   const handleZkPassportTap = useCallback(() => {
@@ -290,20 +289,6 @@ function ProfileTabContent() {
     [save],
   )
 
-  const handleEmailAuthSubmit = useCallback(
-    (event: { nativeEvent: { email: string } }) => {
-      const email = event.nativeEvent.email.trim()
-      // Minimal RFC-5322-ish check; full verification lives in the backend session.
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        dispatch({ type: "EMAIL_SUBMIT_ERROR", message: "Please enter a valid email" })
-        return
-      }
-      dispatch({ type: "EMAIL_SUBMIT_SUCCESS" })
-      Alert.alert("Coming soon", "Email verification isn't available yet")
-    },
-    [],
-  )
-
   // Until the UserProfile loads, we show the native view with safe defaults so
   // the tab is visually present immediately. The header renders a "Claim"
   // CTA when tag is absent — the same visual we'd show during loading.
@@ -390,18 +375,6 @@ function ProfileTabContent() {
         onDismiss={handleDismissSheet}
         onSubmit={handleEditTagSubmit}
       />
-
-      <NativeEmailAuthSheetView
-        style={[styles.layer, { zIndex: 99 }]}
-        visible={state.activeSheet === "emailAuth"}
-        pointerEvents={state.activeSheet === "emailAuth" ? "auto" : "none"}
-        initialEmail={profile?.identity.email ?? ""}
-        isSubmitting={state.emailAuthState.isSubmitting}
-        errorMessage={state.emailAuthState.errorMessage ?? ""}
-        onDismiss={handleDismissSheet}
-        onSubmit={handleEmailAuthSubmit}
-      />
-
 
       {/* `loading` state is reserved — visual loading treatment lands in Unit 3. */}
       {!loading && null}

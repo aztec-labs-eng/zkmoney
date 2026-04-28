@@ -10,7 +10,6 @@ import {
   DEFAULT_CONTRACTS_NAME,
   IContractServiceStorage,
   ObsidionWallet,
-  EmailStorage,
   NetworkStorage,
   TokenStorage,
 } from "@obsidion/sdk"
@@ -217,7 +216,6 @@ export const ContractServiceProvider = ({
     contractsChanged: ContractName[],
   ) => {
     if (contractsChanged.includes(DEFAULT_CONTRACTS.emailRegistry)) {
-      await EmailStorage.get().clear()
       await contractService.removeContract(DEFAULT_CONTRACTS.emailRegistry)
     }
 

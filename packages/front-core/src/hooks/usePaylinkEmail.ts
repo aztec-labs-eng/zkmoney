@@ -11,7 +11,12 @@ import {
 import type { PaylinkInitParams } from "@obsidion/sdk"
 import { AccountStorage, TransactionService, globalEventEmitter } from "src/backend"
 import { NetworkStorage } from "@obsidion/sdk"
-import { useAccountContext, useAssetContext, useAztecContext, useEmailContext } from "src/contexts"
+import {
+  useAccountContext,
+  useAssetContext,
+  useAztecContext,
+  usePaylinkRegistryContext,
+} from "src/contexts"
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -43,7 +48,7 @@ export const usePaylinkEmail = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
-  const { registryUrl, emailRegistryAddress, paylinkStorageUrl } = useEmailContext()
+  const { registryUrl, emailRegistryAddress, paylinkStorageUrl } = usePaylinkRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)

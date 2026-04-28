@@ -177,17 +177,6 @@ export interface NativeEditTagSheetViewProps extends ViewProps {
   onSubmit?: (event: { nativeEvent: { tag: string } }) => void
 }
 
-// ─── NativeEmailAuthSheetView ───────────────────────────────────────────────
-
-export interface NativeEmailAuthSheetViewProps extends ViewProps {
-  visible: boolean
-  initialEmail: string
-  isSubmitting: boolean
-  errorMessage: string
-  onDismiss?: () => void
-  onSubmit?: (event: { nativeEvent: { email: string } }) => void
-}
-
 // ─── NativeAccountPrivacyView ───────────────────────────────────────────────
 
 export type ZkPassportStateProp = "unverified" | "verified"
@@ -514,9 +503,6 @@ function resolveViews() {
       editTagSheet: requireNativeViewManager<NativeEditTagSheetViewProps>(
         "NativeEditTagSheet",
       ) as React.ComponentType<NativeEditTagSheetViewProps>,
-      emailAuthSheet: requireNativeViewManager<NativeEmailAuthSheetViewProps>(
-        "NativeEmailAuthSheet",
-      ) as React.ComponentType<NativeEmailAuthSheetViewProps>,
       sendFundsLink: requireNativeViewManager<NativeSendFundsLinkViewProps>(
         "NativeSendFundsLink",
       ) as React.ComponentType<NativeSendFundsLinkViewProps>,
@@ -552,7 +538,6 @@ function resolveViews() {
     securityPrivacy: Fallback as React.ComponentType<NativeSecurityPrivacyViewProps>,
     accountPrivacy: Fallback as React.ComponentType<NativeAccountPrivacyViewProps>,
     editTagSheet: Fallback as React.ComponentType<NativeEditTagSheetViewProps>,
-    emailAuthSheet: Fallback as React.ComponentType<NativeEmailAuthSheetViewProps>,
     sendFundsLink: Fallback as React.ComponentType<NativeSendFundsLinkViewProps>,
     claimPaylink: Fallback as React.ComponentType<NativeClaimPaylinkViewProps>,
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
@@ -578,7 +563,6 @@ export const NativeProfileTabView = views.profileTab
 export const NativeSecurityPrivacyView = views.securityPrivacy
 export const NativeAccountPrivacyView = views.accountPrivacy
 export const NativeEditTagSheetView = views.editTagSheet
-export const NativeEmailAuthSheetView = views.emailAuthSheet
 export const NativeSendFundsLinkView = views.sendFundsLink
 export const NativeClaimPaylinkView = views.claimPaylink
 export const NativeConnectWalletView = views.connectWallet

@@ -9,12 +9,12 @@ import {
   usePaylink,
   useAccountContext,
   useAssetContext,
-  useEmail,
+  usePaylinkRegistryContext,
 } from "@obsidion/front-core"
 import { PaylinkService } from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
-import { GOOGLE_IOS_CLIENT_ID, EMAIL_REGISTRY_URL } from "@/config"
+import { GOOGLE_IOS_CLIENT_ID } from "@/config"
 import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/backend"
 
 type ClaimStep = "input" | "claiming" | "success" | "error"
@@ -51,7 +51,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   const { assets } = useAssetContext()
   const { claimPayment, claimZkPayment } = usePaylinkEmail()
   const { claimDirectPaylink } = usePaylink()
-  const { emailRegistryService } = useEmail(EMAIL_REGISTRY_URL)
+  const { emailRegistryService } = usePaylinkRegistryContext()
 
   const zkJwtService = useMemo(() => {
     if (!emailRegistryService || !obsidionAccount) {

@@ -5,11 +5,9 @@ import {
   TransactionStatus,
   TokenAction,
   EmailPaymentAction,
-  EmailRegistryAction,
   TokenTransaction,
   FaucetTransaction,
   EmailPaymentTransaction,
-  EmailRegistryTransaction,
   AccountCreationTransaction,
   AccountCreationAction,
   ContractCallTransaction,
@@ -55,7 +53,6 @@ export class TransactionStore {
       | TokenTransaction
       | FaucetTransaction
       | EmailPaymentTransaction
-      | EmailRegistryTransaction
       | AccountCreationTransaction
     >,
   ): Transaction | undefined {
@@ -69,7 +66,6 @@ export class TransactionStore {
       | TokenTransaction
       | FaucetTransaction
       | EmailPaymentTransaction
-      | EmailRegistryTransaction
       | AccountCreationTransaction
     >,
   ) {
@@ -403,37 +399,6 @@ export class TransactionStore {
       // Dispatch account update event to trigger UI refresh
       globalEventEmitter.emitAccountUpdated()
     }
-  }
-
-  public static createEmailRegistryTransaction(
-    queueId: string,
-    txHash: string,
-    emailAction: EmailRegistryAction,
-    email: string,
-  ) {
-    console.log(`${LOG_PREFIX} Creating email registry transaction:`, queueId)
-    const queueItem = TransactionQueueManager.getInstance()
-      .getQueue()
-      .find((item) => item.id === queueId)
-    if (!queueItem) {
-      console.log(`${LOG_PREFIX} Queue item not found:`, queueId)
-      return
-    }
-
-    // Create email registry transaction object
-    this._addTransaction({
-      emailRegistryAction: emailAction, // Only include this field
-      timestamp: queueItem.startTime,
-      status: TRANSACTION_STATUS.PENDING as TransactionStatus,
-      txHash: txHash || "",
-      to: email, // Store the email address as recipient
-      queueId: queueId,
-      detailedStatus: queueItem.status as QueueStatus,
-      progress: queueItem.progress,
-      startTime: queueItem.startTime,
-      estimatedDuration: queueItem.estimatedDuration,
-      description: queueItem.description,
-    })
   }
 
   /**

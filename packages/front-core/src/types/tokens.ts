@@ -42,10 +42,4 @@ export type EmailPaymentAction =
   | "Refunded"
   | "Claimed"
 
-export type EmailRegistryAction = "Register Email" | "Change Email" | "Remove Email"
-
-export type Action =
-  | EmailPaymentAction
-  | EmailRegistryAction
-  | TokenAction
-  | FaucetAction
+export type Action = EmailPaymentAction | TokenAction | FaucetAction

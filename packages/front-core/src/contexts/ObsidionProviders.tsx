@@ -4,7 +4,7 @@ import {
   ContractServiceProvider,
   AccountProvider,
   AssetProvider,
-  EmailProvider,
+  PaylinkRegistryProvider,
   useContractServiceContext,
 } from "./"
 import {
@@ -75,7 +75,11 @@ const ObsidionCoreProviderInner = ({
  * ObsidionAppProvider wraps all the application-level providers:
  * - AccountProvider: Manages user accounts and wallet state
  * - AssetProvider: Manages token assets and balances
- * - EmailProvider: Manages email-related functionality
+ * - PaylinkRegistryProvider: Exposes the on-chain EmailRegistry surface that
+ *   paylink-by-email claim depends on (JWK / aud validation, address
+ *   resolution by email hash). The account ↔ email binding feature was
+ *   removed; this provider is the residual paylink-registry slice that
+ *   survived.
  */
 export const ObsidionAppProvider = ({
   children,
@@ -96,9 +100,9 @@ export const ObsidionAppProvider = ({
   return (
     <AccountProvider useAuthenticator={useAuthenticator}>
       <AssetProvider assetOptions={assetOptions}>
-        <EmailProvider registryUrl={registryUrl} paylinkStorageUrl={paylinkStorageUrl}>
+        <PaylinkRegistryProvider registryUrl={registryUrl} paylinkStorageUrl={paylinkStorageUrl}>
           {children}
-        </EmailProvider>
+        </PaylinkRegistryProvider>
       </AssetProvider>
     </AccountProvider>
   )
