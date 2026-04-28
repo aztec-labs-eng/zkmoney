@@ -2,18 +2,16 @@ import { AccountState, WebAuthnData } from "src/types"
 import { assert } from "ts-essentials"
 import { ACCOUNT_STORAGE_KEY } from "./constants"
 import { globalEventEmitter } from "../services"
-import { AUTH_TYPE, IStorageAdapter, NetworkStorage } from "@obsidion/sdk"
+import { AUTH_TYPE, IStorageAdapter } from "@obsidion/sdk"
 
 /**
- * Single-account wallet storage keyed per network.
+ * Single-account wallet storage.
  *
- * wallet-mobile targets one account per network. The old tuple-map shape
- * (`[index, AccountState][] + currentIndex`) was collapsed to a direct
- * `AccountState | null` after multi-account support and the
- * switch/remove/rename flows were retired.
+ * The wallet runs against a single account on a single network. The persisted
+ * value is the raw `AccountState` JSON (or absent). Both prior layers — a
+ * tuple-map of multi-account state and a per-network outer map — were
+ * collapsed once the corresponding switch flows were retired.
  */
-type WalletData = Record<string, AccountState | null>
-
 export class AccountStorage {
   private static instance: AccountStorage | null = null
   private storage: IStorageAdapter
@@ -33,38 +31,74 @@ export class AccountStorage {
     return AccountStorage.instance
   }
 
-  private async readAll(): Promise<WalletData> {
-    const data = await this.storage.getItem(ACCOUNT_STORAGE_KEY)
-    if (!data) return {}
-    return JSON.parse(data)
+  private async loadAccount(): Promise<AccountState | undefined> {
+    const raw = await this.storage.getItem(ACCOUNT_STORAGE_KEY)
+    if (raw === null) return undefined
+
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      await this.storage.removeItem(ACCOUNT_STORAGE_KEY)
+      return undefined
+    }
+
+    if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+      await this.storage.removeItem(ACCOUNT_STORAGE_KEY)
+      return undefined
+    }
+
+    const candidate = parsed as Record<string, unknown>
+    if (
+      typeof candidate.completeAddress !== "string" ||
+      typeof candidate.name !== "string" ||
+      !Array.isArray(candidate.transactions)
+    ) {
+      await this.storage.removeItem(ACCOUNT_STORAGE_KEY)
+      return undefined
+    }
+
+    const skc = candidate.signKeyConfig
+    if (
+      skc === null ||
+      typeof skc !== "object" ||
+      typeof (skc as Record<string, unknown>).type !== "number" ||
+      !Object.values(AUTH_TYPE).includes((skc as Record<string, unknown>).type as AUTH_TYPE)
+    ) {
+      await this.storage.removeItem(ACCOUNT_STORAGE_KEY)
+      return undefined
+    }
+
+    const skcType = (skc as Record<string, unknown>).type as AUTH_TYPE
+    if (skcType === AUTH_TYPE.WEB_AUTHN) {
+      const wd = (skc as Record<string, unknown>).webauthnData
+      if (
+        wd === null ||
+        typeof wd !== "object" ||
+        typeof (wd as Record<string, unknown>).credentialId !== "string" ||
+        typeof (wd as Record<string, unknown>).pubkey !== "string"
+      ) {
+        await this.storage.removeItem(ACCOUNT_STORAGE_KEY)
+        return undefined
+      }
+    }
+
+    return parsed as AccountState
   }
 
-  private async writeAll(walletData: WalletData): Promise<void> {
-    await this.storage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(walletData))
-  }
-
-  private async networkKey(): Promise<string> {
-    return (await NetworkStorage.get().getNetwork()).name
-  }
-
-  /** Returns the account for the active network, or `undefined` if none exists yet. */
+  /** Returns the stored account, or `undefined` if none exists yet. */
   public async getAccount(): Promise<AccountState | undefined> {
-    const data = await this.readAll()
-    const network = await this.networkKey()
-    return data[network] ?? undefined
+    return this.loadAccount()
   }
 
-  /** Returns whether an account is currently stored for the active network. */
+  /** Returns whether an account is currently stored. */
   public async hasAccount(): Promise<boolean> {
     return (await this.getAccount()) !== undefined
   }
 
-  /** Overwrite the stored account for the active network. */
+  /** Overwrite the stored account. */
   public async setAccount(accountState: AccountState): Promise<void> {
-    const data = await this.readAll()
-    const network = await this.networkKey()
-    data[network] = accountState
-    await this.writeAll(data)
+    await this.storage.setItem(ACCOUNT_STORAGE_KEY, JSON.stringify(accountState))
   }
 
   /** Persist an update to the current account. Emits `emitAccountUpdated`. */
