@@ -23,7 +23,7 @@ import {
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
 import { Account, BaseAccount } from "@aztec/aztec.js/account"
-import { computeNonce, JwtInput, prepareJwtFromProvider, PublicKeyRegistry } from "../../src/email"
+import { computeNonce, prepareJwtFromProvider, PublicKeyRegistry } from "../../src/email"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -44,24 +44,13 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
   let emailRegistryContract: EmailRegistryContract
   let deployerAccount: BaseAccount
   let jwt: string
-  let jwt3: string
   let publicKeyRegistry: PublicKeyRegistry
   let emailRegistryService: EmailRegistryService
-  let processedJwt: JwtInput
-  let processedJwt3: JwtInput
-  let preEmailHash1: bigint
-  let preEmailHash3: bigint
-  let subHash: bigint
-  let subHash3: bigint
-  let subHashBigInt: bigint
   let contractService: ContractService
   let obsidionAccount: Account
   let sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-  let email1: string
-  let email2: string
   let jwkId1: `0x${string}`
   let obsidionJwt1Preimage: bigint
-  let obsidionJwt3Preimage: bigint
 
   beforeAll(async () => {
     // Set up test infrastructure first so we have the obsidion account address for nonce binding
@@ -87,15 +76,10 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
     obsidionAccount = await wallet.createObsidionAccount(secretKey, ecdsaAuthWitnessProvider)
     console.log("Obsidion account created at:", obsidionAccount.getAddress().toString())
 
-    // Generate nonce preimages and compute nonces bound to the obsidion account address
+    // Generate nonce preimage and compute nonce bound to the obsidion account address
     obsidionJwt1Preimage = Fr.random().toBigInt()
-    obsidionJwt3Preimage = Fr.random().toBigInt()
     const obsidionNonce1 = computeNonce(
       obsidionJwt1Preimage,
-      obsidionAccount.getAddress().toBigInt(),
-    )
-    const obsidionNonce3 = computeNonce(
-      obsidionJwt3Preimage,
       obsidionAccount.getAddress().toBigInt(),
     )
 
@@ -127,7 +111,7 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
       emailRegistryContract.address,
     )
 
-    // Process JWT tokens
+    // Process JWT and capture the JWK id used by the surviving test
     publicKeyRegistry = new PublicKeyRegistry()
     const processedJwt1 = await prepareJwtFromProvider(
       jwt,
@@ -135,21 +119,6 @@ describe("EmailRegistryContract with ObsidionAccount", () => {
       publicKeyRegistry,
       "google",
     )
-    const processedJwt3Result = await prepareJwtFromProvider(
-      jwt3,
-      obsidionJwt3Preimage,
-      publicKeyRegistry,
-      "google",
-    )
-
-    // Store processed JWT data
-    processedJwt = processedJwt1.input
-    processedJwt3 = processedJwt3Result.input
-    preEmailHash1 = processedJwt1.emailHash
-    preEmailHash3 = processedJwt3Result.emailHash
-    subHash = processedJwt1.subHash
-    subHash3 = processedJwt3Result.subHash
-    subHashBigInt = BigInt(subHash)
     jwkId1 = processedJwt1.jwk_id
 
     console.log("Current block:", await node.getBlockNumber())
