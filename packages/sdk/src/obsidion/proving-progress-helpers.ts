@@ -28,7 +28,12 @@ export async function proveTxWithProgress(
   _opts?: { perfLog?: boolean; logger?: Logger },
 ): Promise<TxProvingResult> {
   provingProgress.emitStageStart(ProvingStage.Simulating)
-  return await pxe.proveTx(txRequest, scopes)
+  try {
+    return await pxe.proveTx(txRequest, scopes)
+  } catch (err) {
+    provingProgress.emitReset()
+    throw err
+  }
 }
 
 /**

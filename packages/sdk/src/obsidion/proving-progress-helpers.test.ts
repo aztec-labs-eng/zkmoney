@@ -43,6 +43,19 @@ describe("proveTxWithProgress", () => {
     }
     await expect(proveTxWithProgress(stubPxe, {} as any, [])).rejects.toThrow("simulation reverted")
   })
+
+  it("emits reset when pxe.proveTx fails so UI clears stranded stage state", async () => {
+    let resetCount = 0
+    provingProgress.on("reset", () => resetCount++)
+
+    const stubPxe = {
+      async proveTx() {
+        throw new Error("circuit failed")
+      },
+    }
+    await expect(proveTxWithProgress(stubPxe, {} as any, [])).rejects.toThrow("circuit failed")
+    expect(resetCount).toBe(1)
+  })
 })
 
 describe("PerfBucketAccumulator", () => {
