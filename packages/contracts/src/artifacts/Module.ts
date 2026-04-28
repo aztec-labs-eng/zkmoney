@@ -109,8 +109,8 @@ export class ModuleContract extends ContractBase {
     /** is_recovery_executable(recovery_index: field) */
     is_recovery_executable: ((recovery_index: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** process_message(message_ciphertext: struct, message_context: struct) */
-    process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** offchain_receive(messages: struct) */
+    offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** propose_recovery(outer_hash: field) */
     propose_recovery: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -118,8 +118,8 @@ export class ModuleContract extends ContractBase {
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** sync_state() */
-    sync_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** sync_state(scope: struct) */
+    sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** validate(outer_hash: field) */
     validate: ((outer_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

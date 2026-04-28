@@ -128,8 +128,8 @@ intents_hashes: {
     /** get_key_status(key_id: field) */
     get_key_status: ((key_id: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** process_message(message_ciphertext: struct, message_context: struct) */
-    process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** offchain_receive(messages: struct) */
+    offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -140,8 +140,8 @@ intents_hashes: {
     /** recover_account_setup(fee_method: integer, fee_call: struct, ovsk_m_hi: field, ovsk_m_lo: field, tsk_m_hi: field, tsk_m_lo: field, new_pub_key_x: array, new_pub_key_y: array) */
     recover_account_setup: ((fee_method: (bigint | number), fee_call: { args_hash: FieldLike, function_selector: FunctionSelectorLike, target_address: AztecAddressLike, is_public: boolean, hide_msg_sender: boolean, is_static: boolean }, ovsk_m_hi: FieldLike, ovsk_m_lo: FieldLike, tsk_m_hi: FieldLike, tsk_m_lo: FieldLike, new_pub_key_x: (bigint | number)[], new_pub_key_y: (bigint | number)[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** sync_state() */
-    sync_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** sync_state(scope: struct) */
+    sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** verify_private_authwit(inner_hash: field) */
     verify_private_authwit: ((inner_hash: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

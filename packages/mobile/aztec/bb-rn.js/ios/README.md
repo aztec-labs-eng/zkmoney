@@ -10,8 +10,8 @@ JavaScript (React Native)
 Objective-C++ (BBRN.mm)
     ↓ C ABI (extern "C" functions)
 Rust (libbbrn.a via BBRN.xcframework)
-    ↓ FFI
-C++ Barretenberg (bb-rs)
+    ↓ barretenberg-rs FFI backend
+C++ Barretenberg
 ```
 
 ## Files
@@ -30,7 +30,7 @@ C++ Barretenberg (bb-rs)
 
 ### ✅ Native Rust Implementation
 
-- All heavy computation happens in Rust via `libbbrn.a`
+- All heavy computation happens in native Rust/Barretenberg code via `libbbrn.a`
 - Bundled as `BBRN.xcframework` for iOS (arm64 + simulator)
 - Optimized witness processing in native code (V2 API)
 

@@ -762,31 +762,31 @@
       "address": {
         "testnet": "0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff",
         "mainnet": "",
-        "sandbox": "0x0827e1c11d75d31bcc3bd290573a496516a527a1ca8313f05c32340f9a64d2ff"
+        "sandbox": "0x0a4738d18e4b8fc4736e8cb952eda343115a1e185e5945afbdfcbcf444604ba9"
       },
-      "artifactHash": "0x0c28c4b1417384c2105dffdfb10cf75ad26da72f39922d6de261851cdb937521"
+      "artifactHash": "0x13458e5c54ee1fa2102b3fa65d65f22a5c3737afda624866703f3baec8cff205"
     },
     "obsidionTokenBridge": {
       "address": {
         "testnet": "0x0f27250e842a0db61cb1a13980315be0388b9340dce0abdd7a0cc0ee10259e4c",
         "mainnet": "",
-        "sandbox": "0x1d26dd15fa42128886423014b053556b9c2d1723a95bed5f887bbe93bb7cda23"
+        "sandbox": "0x21a3d1ed603920ef93c35a72a9a599fa06d60344cd44134c331c3ae7283ee753"
       },
-      "artifactHash": "0x0bf5c7fcb52ad02efc2e03b579eea31a3831c38b5e17ef95e3e1d0974a4c0ac6"
+      "artifactHash": "0x02c49f5badb26c42ff0f0403bb5ba2fdd338bb2fe0ccba9edfce1745024606b0"
     },
     "USDC": {
       "address": {
         "testnet": "0x0f1a4d79f645a2451b96319b95853450b5cca6439364eeaaa86975f876170fea",
         "mainnet": "",
-        "sandbox": "0x0bdd5b0451b488a50335f55c3258593317e8c7616d666e43c31dc4523744c1e9"
+        "sandbox": "0x0c5bc8fd7b6fcf899c3f22ce812e8f81eaab543f42cbcfb7bad6b2b06fa460ed"
       },
-      "artifactHash": "0x2b87558d010721d1657caf8a7cfe30b05b462169d2a71a6808817f9a7422a2ac"
+      "artifactHash": "0x03b303e9b918d6e7465da530536bf1167866e9178b037d3d663abd61a60a9e3f"
     },
     "obsidionAccount": {
       "address": {
         "testnet": "0x1bc009686da3f47b91bbdd53a8669e0743d8726b097998a3b6296bd27c60a9f5",
         "mainnet": "",
-        "sandbox": "0x14e6c7b31288293528de489c5a94148088444fb6a911b686629512d28de88c1d"
+        "sandbox": "0x254b62c3ee22dddbb41630e3e9b156fb7e308b9a870222913d778894ca33dc09"
       },
       "artifactHash": "0x262db0effe74b05aec619678c13b4c543c2b98327bb23692d32982df1322097d"
     },
@@ -794,25 +794,25 @@
       "address": {
         "testnet": "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138",
         "mainnet": "",
-        "sandbox": "0x097197e8eea4d0acc5697b0ca938469b42fc48385891f1d0b2ddb83e319f5fdb"
+        "sandbox": "0x18b5f514d66947189c0c36ff6d85d9eca3ecdb6c37a385fa9bed407d240fc53a"
       },
-      "artifactHash": "0x1f4d3fccdbdbbd415c712d2e1262911c3bcd19c189ada035972db152c0219574"
+      "artifactHash": "0x0f47abeb268f5b344c927b4ade5883fab08773bf8334e2ff81d9a6ac216b8604"
     },
     "obsidionFPC": {
       "address": {
         "testnet": "0x09b43c29ed68c026976b2f9fe14ec7995262039a470e8b1ed77f03bbacec2484",
         "mainnet": "",
-        "sandbox": "0x12db6c44801ac2159f1dc57b8773640403a3efef89421b886ae37d4f2647f442"
+        "sandbox": "0x2a7498b1166f1c71d98313def3319b8cd72f5e7d705739a916c032dffb173c3b"
       },
-      "artifactHash": "0x136baa75c4796d2197128d0c37d28b70ceb43458d701fdb7715e8525313adc00"
+      "artifactHash": "0x08a0d031b424fe9b5aebc50ea125427aae88bf3f98f5ed18d440c0f4205941ec"
     },
     "emailRegistry": {
       "address": {
         "testnet": "0x2068a4d56b228ad7591cf380a5d98f177564de23000ce89b68fd90a84bcd00d6",
         "mainnet": "",
-        "sandbox": "0x20686dcffcc97e9ea007313eb5543a0bb3ff16073703d808240db1c2f6262041"
+        "sandbox": "0x2d8acd74e666a8599fdd24d49a642bf03cac140310aeb33b6e264e8d5c8939cf"
       },
-      "artifactHash": "0x07f1a8ff797d8ff9dd21fa51bfd21ca33702284e44c3c371edc96be3d541bc2f"
+      "artifactHash": "0x2595707759a374bda95164a871d95f6b83b6adcc893e730259dc8e9ac00f9c72"
     }
   },
   "l1Addresses": {
@@ -822,9 +822,9 @@
       "factory": "0x756777afffdfde7f3cdc6cead5139067f37199d1"
     },
     "sandbox": {
-      "token": "0xdbc43ba45381e02825b14322cddd15ec4b3164e6",
-      "portal": "0x04c89607413713ec9775e14b954286519d836fef",
-      "factory": "0x4c4a2f8c81640e47606d3fd77b353e87ba015584"
+      "token": "0x31403b1e52051883f2ce1b1b4c89f36034e1221d",
+      "portal": "0x4278c5d322ab92f1d876dd7bd9b44d1748b88af2",
+      "factory": "0x0d92d35d311e54ab8eea0394d7e773fc5144491a"
     }
   }
 }

@@ -2,7 +2,7 @@
 
 Mobile fork of `@aztec/pxe` (Private Execution Environment).
 
-Last synced: v4.1.0-rc.4
+Last synced: v4.3.0-nightly.20260421
 
 ---
 
@@ -15,7 +15,6 @@ This fork is based on upstream `@aztec/pxe` but includes a handful of Obsidion-s
 
 - UX hooks for proving progress (`provingProgress` stages)
 - Optional `proveTx` performance logging via `PXEConfig.proveTxPerfLogs`
-- `syncContractNotes()` method for on-demand note discovery (used by `PxeDataSource`)
 - A small config export tweak to avoid bundler-unfriendly metadata (`getPackageInfo`)
 
 In practice, mobile apps typically inject:
@@ -30,50 +29,34 @@ In practice, mobile apps typically inject:
 
 Upstream reference: `aztec-packages/yarn-project/pxe/src/`
 
-| File                                                | Obsidion change                                                                                                        |
-| --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `config/index.ts`                                   | `getPackageInfo` export commented out; `proveTxPerfLogs` config field added for opt-in prove timing logs               |
-| `pxe.ts`                                            | `syncContractNotes()` public method added; emits `provingProgress` stage events; logs prove timings when enabled       |
-| `private_kernel/private_kernel_execution_prover.ts` | Emits `provingProgress` transitions for `witness-generation` -> `proving` and completion                                |
-| `proving-progress/index.ts`                         | **New file** (not in upstream). `ProvingProgressEmitter` singleton for proving UI feedback. Exported as `@aztec/pxe/proving-progress` subpath. |
-| `entrypoints/client/lazy/utils.ts`                  | Duck-type check for injected prover (`'createChonkProof' in proverOrOptions`) before `instanceof BBPrivateKernelProver`. Without this, mobile's `BBRNPrivateKernelProver` falls through to WASM-based `BBLazyPrivateKernelProver`. |
+| File | Obsidion change |
+| --- | --- |
+| `config/index.ts` | `getPackageInfo` export commented out; `proveTxPerfLogs` config field added (`KernelProverConfig.proveTxPerfLogs?: boolean`) with a config mapping defaulting to `false`. |
+| `pxe.ts` | Adds `proveTxPerfLogs: boolean` as the last ctor param (wired in `PXE.create` via `config.proveTxPerfLogs ?? false`); adds `#logProveTxPerf()` helper; wraps `proveTx()` with `provingProgress.emitStageStart/Complete` for `simulating`, `witness-generation`, and `mining` stages plus `#logProveTxPerf` timestamps using the upstream `Timer` class. |
+| `private_kernel/private_kernel_execution_prover.ts` | Imports `provingProgress` and emits `emitStageComplete('witness-generation')` + `emitStageStart/Complete('proving')` around the `createChonkProof` call. |
+| `proving-progress/index.ts` | **New file** (not in upstream). `ProvingProgressEmitter` singleton for proving UI feedback. Exported as `@aztec/pxe/proving-progress` subpath via `package.json` exports. |
+| `package.json` | Extra subpath exports (`./config`, `./storage/note_store`, `./proving-progress`), pnpm-flavored build scripts, and version-pinned `@aztec/*` deps (upstream uses workspace/portal). Added `@aztec/bb.js` devDep for `private_kernel_execution_prover.test.ts`. |
 
-### syncContractNotes
+### What *no longer* needs patching (as of v4.3.0-nightly)
 
-This is an Obsidion-custom method on the PXE class that runs block sync + contract note discovery
-without executing a user function. It's used by `PxeDataSource` (in `@obsidion/sdk`) to ensure
-recently created notes are discoverable before querying the NoteStore directly.
-
-```typescript
-public async syncContractNotes(
-  contractAddress: AztecAddress,
-  scopes: AztecAddress[],
-): Promise<void>
-```
+- **`entrypoints/client/lazy/utils.ts`** (and `client/bundle/utils.ts`, `server/utils.ts`) — upstream now exports `isPrivateKernelProver(value)` from `entrypoints/pxe_creation_options.ts`, which does the same duck-typed check we used to patch in (`typeof value.createChonkProof === 'function'`). All three client entrypoints call it consistently, so our native `BBRNPrivateKernelProver` is detected correctly without any local modification.
+- **`syncContractNotes()`** on `PXE` — removed during this bump. There are no callers anywhere in the monorepo (confirmed via `grep -r "syncContractNotes"` — only self-referenced in pxe.ts). If this is needed again later, reintroduce on the class rather than keeping a vestigial unused method.
 
 ---
 
 ## Upgrade Procedure
 
-1. Rename `packages/pxe/src` to `packages/pxe/_src`
-2. Copy upstream `yarn-project/pxe/src/` into `packages/pxe/src/`
-3. Copy back `proving-progress/index.ts` from `_src/` (mobile-only, not in upstream)
+1. Rename `packages/pxe/src` to `packages/pxe/_src`.
+2. Copy upstream `yarn-project/pxe/src/` into `packages/pxe/src/`.
+3. Copy back `proving-progress/index.ts` from `_src/` (mobile-only, not in upstream).
 4. Re-apply Obsidion patches to these files (reference `_src/` for exact changes):
-   - `config/index.ts` — comment out `getPackageInfo`, add `proveTxPerfLogs` config field
-   - `pxe.ts` — add `provingProgress` import, `proveTxPerfLogs` constructor field,
-     `#logProveTxPerf()` method, perf timestamps + `provingProgress.emit*()` calls in `proveTx()`,
-     and the `syncContractNotes()` method
-   - `private_kernel/private_kernel_execution_prover.ts` — add `provingProgress` import and
-     emit calls in the proving phase
-   - `entrypoints/client/lazy/utils.ts` — add duck-type check for injected prover before
-     `instanceof BBPrivateKernelProver` (checks `'createChonkProof' in proverOrOptions`).
-     Without this, mobile's native prover is ignored and WASM prover is used instead.
-5. Update `package.json` if upstream added new dependencies
-6. Run `pnpm build` and fix compilation errors
-7. Delete `_src/`
-
-**Important**: When upstream renames methods (e.g. `#simulateUtility` -> `#executeUtility` in v4.1.0),
-update `syncContractNotes` to call the new name.
+   - `config/index.ts` — comment out `getPackageInfo`, add `proveTxPerfLogs` config field and its mapping.
+   - `pxe.ts` — add `provingProgress` import; append `proveTxPerfLogs: boolean` as the last ctor param; wire `config.proveTxPerfLogs ?? false` in `create()` and pass it through to the `new PXE(...)` call; add `#logProveTxPerf()` helper; wrap `proveTx()` with perf timings + `provingProgress.emit*` stage transitions (`simulating`, `witness-generation`, `mining`). Do **not** re-introduce `syncContractNotes` — removed as of v4.3.0-nightly.20260421.
+   - `private_kernel/private_kernel_execution_prover.ts` — add `provingProgress` import and emit calls around `createChonkProof` in the proving phase.
+5. Verify the three entrypoint `utils.ts` files (`server/`, `client/lazy/`, `client/bundle/`) all call `isPrivateKernelProver(options.proverOrOptions)` — if upstream keeps this helper, no patch is needed. If a future version goes back to `instanceof BBPrivateKernelProver` only, you'll need to re-add a duck-type check so injected native provers are recognized.
+6. Update `package.json` if upstream added new deps, and preserve our subpath exports + version pins. Always keep the `./proving-progress` export.
+7. Run `pnpm build` from `packages/pxe/`, fix compilation errors.
+8. Delete `_src/`.
 
 ---
 

@@ -128,8 +128,8 @@ addressToZKPassportID: {
     /** is_valid_zkID(zkID: field) */
     is_valid_zkID: ((zkID: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** process_message(message_ciphertext: struct, message_context: struct) */
-    process_message: ((message_ciphertext: FieldLike[], message_context: { tx_hash: FieldLike, unique_note_hashes_in_tx: FieldLike[], first_nullifier_in_tx: FieldLike, recipient: AztecAddressLike }) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** offchain_receive(messages: struct) */
+    offchain_receive: ((messages: { ciphertext: FieldLike[], recipient: AztecAddressLike, tx_hash: OptionLike<FieldLike>, anchor_block_timestamp: (bigint | number) }[]) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** public_dispatch(selector: field) */
     public_dispatch: ((selector: FieldLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
@@ -137,8 +137,8 @@ addressToZKPassportID: {
     /** remove_zkID_with_address() */
     remove_zkID_with_address: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
-    /** sync_state() */
-    sync_state: (() => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
+    /** sync_state(scope: struct) */
+    sync_state: ((scope: AztecAddressLike) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;
 
     /** verify_zkID(circuitInputs: struct, zk_id: field, add_zkID: boolean, remove_zkID: boolean) */
     verify_zkID: ((circuitInputs: { vkey: FieldLike[], vkey_hash: FieldLike, proof: FieldLike[], public_inputs: FieldLike[] }, zk_id: FieldLike, add_zkID: boolean, remove_zkID: boolean) => ContractFunctionInteraction) & Pick<ContractMethod, "selector">;

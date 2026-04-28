@@ -34,8 +34,8 @@
     "typescript": "5.7.3"
   },
   "dependencies": {
-    "@aztec/aztec.js": "v4.1.0-rc.4",
-    "@aztec/stdlib": "v4.1.0-rc.4",
+    "@aztec/aztec.js": "v4.3.0-nightly.20260421",
+    "@aztec/stdlib": "v4.3.0-nightly.20260421",
     "@zkpassport/poseidon2": "0.6.2",
     "@obsidion/sdk": "workspace:*",
     "cors": "^2.8.5",

@@ -1,4 +1,5 @@
 import { beforeAll, it, describe, expect, afterAll } from "vitest"
+import path from "path"
 import { poseidon2Hash } from "@zkpassport/poseidon2"
 import {
   restoreFetch,
@@ -13,6 +14,8 @@ import {
   shouldProfile,
   deployAndSetupEmailRegistry,
   simulateIsValidJwk,
+  getChainTimestamp,
+  writeZkJwtProverToml,
 } from "../utils"
 import { EmailTransactionResult } from "../../src/utils"
 import { EmailRegistryService } from "../../src/services/EmailRegistryService"
@@ -130,21 +133,28 @@ describe("EmailRegistryContract", () => {
     const userNonce3 = computeNonce(userJwt3Preimage, userAccount.getAddress().toBigInt())
     appleNonce = computeNonce(appleNoncePreimage, appleAccount.getAddress().toBigInt())
 
-    const jwtPayload1 = createJwtPayload(undefined, userNonce1)
+    // Anchor JWT `iat` to chain clock, not wall clock. The sandbox's block
+    // timestamps advance faster than real time, so Date.now() can fall
+    // outside the contract's iat / context.timestamp() window.
+    const chainNow = await getChainTimestamp(node)
+    const iatForJwt = chainNow - 60
+
+    const jwtPayload1 = createJwtPayload(undefined, userNonce1, { iat: iatForJwt })
     const jwtPayload2 = createSecondJwtPayload(jwtPayload1)
     // jwtPayload2 needs additional overrides for the specific test case (different issuer/iat)
-    const now = Math.floor(Date.now() / 1000)
     const jwtPayload2WithOverrides = {
       ...jwtPayload2,
-      iat: now - 1000000,
+      iat: iatForJwt - 1000000,
       iss: "https://accounts.googles.com",
     }
     const jwtPayload3 = createThirdJwtPayload(jwtPayload1, userNonce3)
     // Correct iss and nonce for userAccount, but iat far in the past — triggers Timestamp mismatch
-    const jwtPayloadStaleIat = createJwtPayload(undefined, userNonce1, { iat: now - 1000000 })
+    const jwtPayloadStaleIat = createJwtPayload(undefined, userNonce1, {
+      iat: iatForJwt - 1000000,
+    })
 
     // Generate mock Apple JWT and keys
-    mockApple = generateAppleSignInFixture("test@apple.com", appleNonce)
+    mockApple = generateAppleSignInFixture("test@apple.com", appleNonce, iatForJwt)
 
     console.log("mockApple aud", mockApple.aud)
 
@@ -220,6 +230,14 @@ describe("EmailRegistryContract", () => {
     subHash3 = processedJwt3Result.subHash
 
     calculatedSubHash1 = subHash1.toString()
+
+    // Opt-in: dump the happy-path JwtInput into the zkJWT circuit's Prover.toml
+    // so `pnpm prove:zkjwt --prove` can regenerate a matching proof.
+    if (process.env.DUMP_ZKJWT_PROVER_TOML) {
+      const dest = path.resolve(__dirname, "../../../contracts/circuits/zkJWT/Prover.toml")
+      writeZkJwtProverToml(dest, processedJwt, userAccount.getAddress().toString())
+      console.log(`Wrote zkJWT Prover.toml: ${dest}`)
+    }
   })
 
   // Restore the original fetch after all tests

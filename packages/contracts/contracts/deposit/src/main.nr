@@ -18,7 +18,6 @@ pub contract Deposit {
     };
 
     use token::Token;
-    use field_note::FieldNote;
 
     // #[storage]
     // struct Storage<Context> {

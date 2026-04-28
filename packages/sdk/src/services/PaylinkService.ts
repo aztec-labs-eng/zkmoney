@@ -24,7 +24,6 @@ import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { ProvenTx } from "../obsidion/ProvenTx.js"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { TxEffect, TxHash, mergeExecutionPayloads } from "@aztec/stdlib/tx"
-import { MessageContext } from "@aztec/stdlib/logs"
 import assert from "assert"
 import { Aes128 } from "@aztec/foundation/crypto/aes128"
 import { randomBytes } from "@aztec/foundation/crypto/random"
@@ -68,10 +67,10 @@ function fromBase64Url(b64url: string): string {
  * These must be updated whenever the paylink contracts are recompiled.
  */
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkEmail: "0x1ba3c3b55029fc11075680d9de53ffd865421d6dd90b8480c9df625ea1e2f8cc",
-  paylinkTwitter: "0x19a39f9ed6760c228a90723c199ad39f453b73bdcf2d6a211381d1abdfded7f9",
+  paylinkEmail: "0x1ed9a979ea28e6df183ca82f25cab02e80320ac01ef75939db4ac60cf6fe61ec",
+  paylinkTwitter: "0x0835741939465cfe0661a310032dedfb2dc07b3ad567fb4f3f40ffd6cbffd4eb",
   paylinkZKPName: "0x215b101231c306505eeadb07304f4622e49a35060a9fbeec71648c8a2a751931",
-  paylinkDirect: "0x201708d4e8e3502767e2fb2dcdb169c6ca076186249ae8a09337f0479abd271f",
+  paylinkDirect: "0x086331cd25c9378060b288277d1e718b24dc176ff6557ce0623b7166550de49b",
 }
 
 export type PaylinkInitParams = {
@@ -557,16 +556,29 @@ export class PaylinkService extends ServiceBase {
     const indexTxEffect = await this.wallet.node.getTxEffect(txHash)
     assert(indexTxEffect, "No tx effect data found")
     this.txEffect = indexTxEffect.data
-    const messageContext = MessageContext.fromTxEffectAndRecipient(
-      this.txEffect,
-      escrowContract.address,
-    )
 
-    assert(escrowContract.methods, "Contract methods not available")
-    await escrowContract.methods.process_message!(
-      ciphertext,
-      messageContext.toNoirStruct(),
-    ).simulate({ from: escrowContract.address })
+    // anchor_block_timestamp is the timestamp of the block the tx landed in —
+    // used by offchain.nr::sync_inbox for message TTL (MAX_MSG_TTL = MAX_TX_LIFETIME + 2h).
+    const blockHeader = await this.wallet.node.getBlockHeader(indexTxEffect.l2BlockNumber)
+    assert(blockHeader, `No block header at ${indexTxEffect.l2BlockNumber}`)
+    const anchorBlockTimestamp = blockHeader.globalVariables.timestamp
+
+    // Paylink notes are always delivered to the escrow contract itself; the
+    // escrow is both the "recipient" for offchain-message scoping AND the
+    // msg.sender for the offchain_receive call.
+    const recipient = escrowContract.address
+
+    assert(escrowContract.methods.offchain_receive, "Contract has no offchain_receive")
+    await escrowContract.methods.offchain_receive!([
+      {
+        ciphertext,
+        recipient,
+        // eslint-disable-next-line camelcase
+        tx_hash: txHash.hash,
+        // eslint-disable-next-line camelcase
+        anchor_block_timestamp: anchorBlockTimestamp,
+      },
+    ]).simulate({ from: recipient })
   }
 
   public async proveAndExtractCiphertext(
@@ -582,7 +594,7 @@ export class PaylinkService extends ServiceBase {
     })
 
     // TODO: thought we made this part of the wallet?
-    const gasSettings = GasSettings.default({
+    const gasSettings = GasSettings.fallback({
       maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
     })
 

@@ -63,7 +63,7 @@ let feeSetupCall: FunctionCall
 
 async function getGasSettings(): Promise<GasSettings> {
   const fees = await node.getCurrentMinFees()
-  return GasSettings.default({ maxFeesPerGas: fees })
+  return GasSettings.fallback({ maxFeesPerGas: fees })
 }
 
 async function submitRecoveryTx(txRequest: TxExecutionRequest) {

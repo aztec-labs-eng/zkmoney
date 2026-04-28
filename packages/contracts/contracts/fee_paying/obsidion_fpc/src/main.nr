@@ -102,7 +102,6 @@ pub contract ObsidionFPC {
         let operator_pubkey = std::embedded_curve_ops::EmbeddedCurvePoint {
             x: config.operator_pubkey_x,
             y: config.operator_pubkey_y,
-            is_infinite: false,
         };
 
         // Verify the backend's Schnorr approval using the function selector as domain separator
@@ -189,7 +188,6 @@ pub contract ObsidionFPC {
         let derived_pubkey = EmbeddedCurvePoint {
             x: grumpkin_pk_x,
             y: grumpkin_pk_y,
-            is_infinite: false,
         };
 
         // 4. Get user tpkM hash
@@ -247,7 +245,6 @@ pub contract ObsidionFPC {
         let operator_pubkey = std::embedded_curve_ops::EmbeddedCurvePoint {
             x: config.operator_pubkey_x,
             y: config.operator_pubkey_y,
-            is_infinite: false,
         };
 
         // Verify quote signature using the function selector as domain separator

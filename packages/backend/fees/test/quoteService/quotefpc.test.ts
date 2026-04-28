@@ -225,7 +225,7 @@ describe("QuoteFPC Integration Test", () => {
   })
 
   it("gets quote from quote service", async () => {
-    const gasSettings = GasSettings.default({
+    const gasSettings = GasSettings.fallback({
       maxFeesPerGas: await wallet.node.getCurrentMinFees(),
     })
     const fjFeeLimitRaw = gasSettings.getFeeLimit()
@@ -354,8 +354,7 @@ describe("QuoteFPC Integration Test", () => {
     // expect(otherBalance.result).toBeGreaterThan(1000)
   })
 
-  // spinning up a fresh pxe to query the balances, with single note, the new pxe cannot find the notes.
-  it.skip("creates another pxe and queries the balance of the usdc token", async () => {
+  it("creates another pxe and queries the balance of the usdc token", async () => {
     const wallet2 = await ObsidionWalletTest.create(node, {
       dataDirectory: `pxe-${Date.now()}`,
     })

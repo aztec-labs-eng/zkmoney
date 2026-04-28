@@ -59,8 +59,9 @@ esac
 # export BB_DISABLE_WORLD_STATE=1  
 
 # Resolve BARRETENBERG_VERSION: env override > Nargo.toml tag > error
+# Path updated after the packages/sdk → packages/contracts split.
 if [ -z "$BARRETENBERG_VERSION" ]; then
-  NARGO_TOML="$(cd "$(dirname "$0")/../../../../.." && pwd)/sdk/contracts/account/Nargo.toml"
+  NARGO_TOML="$(cd "$(dirname "$0")/../../../../.." && pwd)/contracts/contracts/account/Nargo.toml"
   if [ -f "$NARGO_TOML" ]; then
     BARRETENBERG_VERSION=$(grep 'tag = ' "$NARGO_TOML" | head -1 | sed 's/.*tag = "v\{0,1\}\([^"]*\)".*/\1/')
   fi

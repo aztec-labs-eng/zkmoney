@@ -1,40 +1,104 @@
 #!/usr/bin/env node
 /**
- * zkJWT standalone circuit: compile, witness, and (optionally) UltraHonk proof + VK via bb.
+ * zkJWT standalone circuit: compile, witness, and (optionally) UltraHonk proof + VK.
  *
  * Inputs: uses existing Prover.toml in packages/contracts/circuits/zkJWT/
  *         (populate from tests / JSON.stringify(encodeJwtInput(...)) + BoundedVec layout).
  *
  * Usage (from repo root or packages/sdk):
- *   node packages/sdk/scripts/generate-zkjwt-proof.mjs
- *   node packages/sdk/scripts/generate-zkjwt-proof.mjs --prove
+ *   node packages/sdk/scripts/jwt/generate-zkjwt-proof.mjs
+ *   node packages/sdk/scripts/jwt/generate-zkjwt-proof.mjs --prove
  *
  * Outputs:
- *   target/zkJWT.json     — compiled bytecode (nargo compile)
- *   target/zkJWT.gz       — witness (nargo execute)
- *   target/vk/vk          — verification key (bb write_vk)
- *   target/proof/proof.json
- *   target/proof/public_inputs.json
+ *   target/zkJWT.json              — compiled bytecode (nargo compile)
+ *   target/zkJWT.gz                — witness (nargo execute)
+ *   target/vk/vk                   — verification key (binary, N × 32 bytes)
+ *   target/proof/proof.json        — { proof: string[] hex }
+ *   target/proof/public_inputs.json — { public_inputs: string[] hex }
  *
- * Requires: nargo, bb (barretenberg) on PATH — same as generate-cert-chain-proof.mjs.
+ * Proving goes through @aztec/bb.js UltraHonkBackend (same msgpack FFI that
+ * mobile's bb-rn.js uses). The `bb` CLI's on-disk proof serializer in
+ * 4.3.0-nightly.20260421 trips `field_conversion.hpp` bigfield-limb asserts
+ * for these circuits; the direct bbapi path returns raw field bytes and works.
  */
 
-import { existsSync, mkdirSync } from "fs"
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { execSync } from "child_process"
+import { Barretenberg, UltraHonkBackend } from "@aztec/bb.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const CIRCUIT_DIR = join(__dirname, "../../../contracts/circuits/zkJWT")
 const PACKAGE_NAME = "zkJWT"
 
-// Allow overriding the bb binary (the aztec-bundled bb.js CLI under
-// ~/.aztec/versions/... lags behind recent nargo ACIR format; install via
-// `bbup` and export BB=/path/to/bb to use a matching standalone build).
-const BB = process.env.BB ?? "bb"
 const NARGO = process.env.NARGO ?? "nargo"
 
-function main() {
+function uint8ToHex(arr) {
+  let hex = "0x"
+  for (let i = 0; i < arr.length; i++) {
+    hex += arr[i].toString(16).padStart(2, "0")
+  }
+  return hex
+}
+
+async function proveViaBbjs(circuitName, targetDir) {
+  const bytecodeFile = join(targetDir, `${circuitName}.json`)
+  const witnessFile = join(targetDir, `${circuitName}.gz`)
+  const vkDir = join(targetDir, "vk")
+  const proofDir = join(targetDir, "proof")
+  mkdirSync(vkDir, { recursive: true })
+  mkdirSync(proofDir, { recursive: true })
+
+  const acir = JSON.parse(readFileSync(bytecodeFile, "utf-8"))
+  const bytecode = acir.bytecode
+  const compressedWitness = readFileSync(witnessFile)
+
+  // Match mobile's ultra_honk_settings: poseidon2 + ZK + no IPA.
+  const api = await Barretenberg.new({})
+  const backend = new UltraHonkBackend(bytecode, api)
+  try {
+    console.log(`Computing VK via bb.js UltraHonkBackend...`)
+    const vkBytes = await backend.getVerificationKey({ verifierTarget: "noir-recursive" })
+    writeFileSync(join(vkDir, "vk"), Buffer.from(vkBytes))
+    console.log(`VK written: ${join(vkDir, "vk")} (${vkBytes.length} bytes)`)
+
+    console.log(`Proving via bb.js UltraHonkBackend...`)
+    const { proof, publicInputs } = await backend.generateProof(compressedWitness, {
+      verifierTarget: "noir-recursive",
+    })
+
+    const proofHex = []
+    for (let i = 0; i < proof.length; i += 32) {
+      proofHex.push(uint8ToHex(proof.subarray(i, i + 32)))
+    }
+    writeFileSync(
+      join(proofDir, "proof.json"),
+      JSON.stringify({ proof: proofHex }, null, 2),
+    )
+    writeFileSync(
+      join(proofDir, "public_inputs.json"),
+      JSON.stringify({ public_inputs: publicInputs }, null, 2),
+    )
+    console.log(
+      `Proof written: ${proofDir}/proof.json (${proofHex.length} fields, ${publicInputs.length} public inputs)`,
+    )
+
+    console.log(`Verifying proof via bb.js UltraHonkBackend...`)
+    const verified = await backend.verifyProof(
+      { proof, publicInputs },
+      { verifierTarget: "noir-recursive" },
+    )
+    if (!verified) throw new Error("Proof did not verify")
+    console.log(`Proof verified.`)
+
+    return { vkDir, proofDir }
+  } finally {
+    await api.destroy().catch(() => {})
+  }
+}
+
+async function main() {
   const prove = process.argv.includes("--prove")
 
   if (!existsSync(CIRCUIT_DIR)) {
@@ -52,7 +116,7 @@ function main() {
   mkdirSync(targetDir, { recursive: true })
 
   console.log(`Circuit: ${CIRCUIT_DIR}`)
-  console.log(`Mode: compile + execute${prove ? " + bb write_vk + prove + verify" : ""}\n`)
+  console.log(`Mode: compile + execute${prove ? " + prove + verify (bb.js)" : ""}\n`)
 
   console.log(`nargo compile… (${NARGO})`)
   execSync(`${NARGO} compile`, { cwd: CIRCUIT_DIR, stdio: "inherit", timeout: 600_000 })
@@ -66,41 +130,16 @@ function main() {
     return
   }
 
-  const bytecodeFile = join(targetDir, `${PACKAGE_NAME}.json`)
-  const witnessFile = join(targetDir, `${PACKAGE_NAME}.gz`)
-  const proofDir = join(targetDir, "proof")
-  const vkDir = join(targetDir, "vk")
-
-  mkdirSync(proofDir, { recursive: true })
-  mkdirSync(vkDir, { recursive: true })
-
-  console.log(`\nbb write_vk… (${BB})`)
-  execSync(`${BB} write_vk -b "${bytecodeFile}" -o "${vkDir}"`, {
-    cwd: CIRCUIT_DIR,
-    stdio: "inherit",
-    timeout: 600_000,
-  })
-
-  console.log(`\nbb prove… (${BB})`)
-  execSync(
-    `${BB} prove -b "${bytecodeFile}" -w "${witnessFile}" -k "${vkDir}" -o "${proofDir}" --output_format json`,
-    { cwd: CIRCUIT_DIR, stdio: "inherit", timeout: 600_000 },
-  )
-
-  console.log(`\nbb verify… (${BB})`)
-  execSync(
-    `${BB} verify -k "${vkDir}/vk" -p "${proofDir}/proof.json" -i "${proofDir}/public_inputs.json"`,
-    { cwd: CIRCUIT_DIR, stdio: "inherit", timeout: 600_000 },
-  )
+  const { vkDir, proofDir } = await proveViaBbjs(PACKAGE_NAME, targetDir)
 
   console.log("\nDone.")
-  console.log(`  VK:           ${vkDir}/vk`)
-  console.log(`  Proof:        ${proofDir}/proof.json`)
+  console.log(`  VK:            ${vkDir}/vk`)
+  console.log(`  Proof:         ${proofDir}/proof.json`)
   console.log(`  Public inputs: ${proofDir}/public_inputs.json`)
 }
 
 try {
-  main()
+  await main()
 } catch (e) {
   console.error(e)
   process.exit(1)

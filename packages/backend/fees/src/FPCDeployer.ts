@@ -355,7 +355,7 @@ export class FPCDeployer {
         console.warn(`   WARNING: Could not fetch contract instance for ${address} from node`)
       }
 
-      const gasSettings = GasSettings.default({
+      const gasSettings = GasSettings.fallback({
         maxFeesPerGas: await this.wallet.node.getCurrentMinFees(),
       })
       return new ObsidionFeeJuicePaymentMethod(address, gasSettings)

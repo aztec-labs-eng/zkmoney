@@ -269,7 +269,7 @@ async function setupFeePaymentMethod(
         wallet.setOwnSponsorFPCAddress(existingOurFPC)
 
         // Use ObsidionFeeJuicePaymentMethod for our FPC (correct class!)
-        const gasSettings = GasSettings.default({
+        const gasSettings = GasSettings.fallback({
           maxFeesPerGas: await wallet.node.getCurrentMinFees(),
         })
         return new ObsidionFeeJuicePaymentMethod(existingOurFPC, gasSettings)
@@ -323,7 +323,7 @@ async function createSendOptions(
       from,
       fee: {
         paymentMethod: feePaymentMethod,
-        gasSettings: GasSettings.default({
+        gasSettings: GasSettings.fallback({
           maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(2),
         }),
       },
@@ -353,7 +353,7 @@ async function createDeployOptions(
       ...additionalOptions,
       fee: {
         paymentMethod: feePaymentMethod,
-        gasSettings: GasSettings.default({
+        gasSettings: GasSettings.fallback({
           maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(2),
         }),
       },
@@ -375,8 +375,6 @@ async function createDeployOptions(
 interface PaylinkCompileResult {
   /** Map of camelCase contract name → class ID (e.g. { paylinkEmail: "0x..." }) */
   classIds: Record<string, string>
-  /** Map of contract dir name → loaded artifact (e.g. { paylink_email: artifact }) */
-  artifacts: Record<string, ContractArtifact>
 }
 
 /**
@@ -403,40 +401,61 @@ async function patchAndCompilePaylinks(
   const { fileURLToPath } = await import("url")
   const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
+  // Patch a hardcoded address in a Noir source file. Fails loudly if the pattern
+  // doesn't match — a silent miss means the compiled artifact embeds a stale
+  // address and every call to the affected contract fails at runtime with
+  // "No contract instance found for address …".
+  const patchAddress = (args: {
+    label: string
+    filePath: string
+    pattern: RegExp
+    replacement: string
+    newAddress: string
+  }) => {
+    const source = readFs(args.filePath, "utf-8")
+    if (!args.pattern.test(source)) {
+      throw new Error(
+        `patchAndCompilePaylinks: could not find ${args.label} declaration in ${args.filePath}. ` +
+          `Expected pattern: ${args.pattern}. Did the Noir source format change?`,
+      )
+    }
+    writeFs(args.filePath, source.replace(args.pattern, args.replacement))
+    console.log(`   Patched ${args.label} → ${args.newAddress}`)
+  }
+
   // 1. Patch TOKEN_ADDRESS in paylink_note lib (affects all paylink contracts)
   if (usdcAddress) {
-    const libSrc = resolve(repoRoot, "packages/contracts/contracts/libs/paylink_note/src/lib.nr")
-    let libSource = readFs(libSrc, "utf-8")
-    const tokenPattern =
-      /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/
-    const tokenReplacement = `pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(${usdcAddress});`
-    if (tokenPattern.test(libSource)) {
-      libSource = libSource.replace(tokenPattern, tokenReplacement)
-      writeFs(libSrc, libSource)
-      console.log(`   Patched TOKEN_ADDRESS → ${usdcAddress}`)
-    }
+    patchAddress({
+      label: "TOKEN_ADDRESS",
+      filePath: resolve(repoRoot, "packages/contracts/contracts/libs/paylink_note/src/lib.nr"),
+      pattern:
+        /pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/,
+      replacement: `pub global TOKEN_ADDRESS: AztecAddress = AztecAddress::from_field(${usdcAddress});`,
+      newAddress: usdcAddress,
+    })
+  } else {
+    console.warn("   ⚠️  Skipping TOKEN_ADDRESS patch — no USDC address resolved")
   }
 
   // 2. Patch EMAIL_REGISTRY_ADDRESS in paylink_email (if address available)
   if (emailRegistryAddr) {
-    const emailSrc = resolve(
-      repoRoot,
-      "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
-    )
-    let emailSource = readFs(emailSrc, "utf-8")
-    const emailPattern =
-      /global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/
-    const emailReplacement = `global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(${emailRegistryAddr});`
-    if (emailPattern.test(emailSource)) {
-      emailSource = emailSource.replace(emailPattern, emailReplacement)
-      writeFs(emailSrc, emailSource)
-      console.log(`   Patched EMAIL_REGISTRY_ADDRESS → ${emailRegistryAddr}`)
-    }
+    patchAddress({
+      label: "EMAIL_REGISTRY_ADDRESS",
+      filePath: resolve(
+        repoRoot,
+        "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
+      ),
+      pattern:
+        /global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field\([0-9a-fA-Fx]+\);/,
+      replacement: `global EMAIL_REGISTRY_ADDRESS: AztecAddress = AztecAddress::from_field(${emailRegistryAddr});`,
+      newAddress: emailRegistryAddr,
+    })
+  } else {
+    console.warn("   ⚠️  Skipping EMAIL_REGISTRY_ADDRESS patch — no emailRegistry address resolved")
   }
 
-  // 3. Compile contracts and collect class IDs + artifacts
+  // 3. Compile contracts and collect class IDs
   const classIds: Record<string, string> = {}
-  const artifacts: Record<string, ContractArtifact> = {}
 
   for (const contractDir of contractDirs) {
     console.log(`   Compiling ${contractDir}...`)
@@ -459,7 +478,6 @@ async function patchAndCompilePaylinks(
     const contractClass = await getContractClassFromArtifact(artifact)
     const classId = contractClass.id.toString()
     classIds[contractName] = classId
-    artifacts[contractDir] = artifact
     console.log(`   ${contractDir} class ID: ${classId}`)
   }
 
@@ -494,7 +512,7 @@ async function patchAndCompilePaylinks(
     }
   }
 
-  return { classIds, artifacts }
+  return { classIds }
 }
 
 /**
@@ -965,7 +983,7 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
           if (!obsidionFpcFeeMethod && ownFpcAddress) {
             obsidionFpcFeeMethod = new ObsidionFeeJuicePaymentMethod(
               ownFpcAddress,
-              GasSettings.default({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
+              GasSettings.fallback({ maxFeesPerGas: await wallet.node.getCurrentMinFees() }),
             )
           }
 
@@ -1606,39 +1624,30 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   // ─────────────────────────────────────────────────────────────
 
   const usdcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
-  const shouldBuildPaylink = emailRegistryAddress || usdcAddress
+
+  // Respect includes/excludes for paylink contracts (camelCase names in DEFAULT_CONTRACTS)
+  const contractDirs: string[] = ["paylink_email", "paylink_direct"].filter((dir) => {
+    const contractName = dir.replace(/_([a-z])/g, (_, c: string) =>
+      c.toUpperCase(),
+    ) as DeployableContract
+    return shouldDeploy(contractName, options)
+  })
+
+  const shouldBuildPaylink = contractDirs.length > 0 && (emailRegistryAddress || usdcAddress)
 
   if (shouldBuildPaylink) {
-    console.log("\n📦 Step G: Paylink deployment (patch + compile + register)...")
+    console.log("\n📦 Step G: Paylink compile + hardcoded ID update...")
     try {
-      const { publishContractClass } = await import("@aztec/aztec.js/deployment")
-      const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
-
-      const contractDirs = ["paylink_email", "paylink_direct"]
-      const { classIds, artifacts } = await patchAndCompilePaylinks(
+      const { classIds } = await patchAndCompilePaylinks(
         usdcAddress?.toString(),
         emailRegistryAddress?.toString(),
         contractDirs,
       )
 
-      // Register classes on-chain (skip if already registered)
       for (const contractDir of contractDirs) {
         const contractName = contractDir.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase())
         const classId = classIds[contractName]
-        const artifact = artifacts[contractDir]
-        if (!classId || !artifact) continue
-
-        const contractClass = await getContractClassFromArtifact(artifact)
-        const classMetadata = await wallet.node.getContractClass(contractClass.id)
-        if (classMetadata) {
-          console.log(`   Class ${classId} (${contractName}) already registered on-chain, skipping`)
-        } else {
-          console.log(`   Registering ${contractName} class on-chain...`)
-          const publishInteraction = await publishContractClass(wallet, artifact)
-          const sendOptions = await createSendOptions(wallet, adminAddress, feePaymentMethod)
-          await publishInteraction.send(sendOptions)
-          console.log(`   ✅ ${contractName} class registered on-chain`)
-        }
+        if (!classId) continue
 
         results.push({
           contractName: contractName as DeployableContract,
@@ -1648,10 +1657,10 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         })
       }
 
-      console.log("   ✅ Paylink deployment complete")
+      console.log("   ✅ Paylink compile complete")
     } catch (error) {
       console.warn(
-        `   ⚠️  Paylink deployment failed: ${error instanceof Error ? error.message : error}`,
+        `   ⚠️  Paylink compile failed: ${error instanceof Error ? error.message : error}`,
       )
     }
   }
