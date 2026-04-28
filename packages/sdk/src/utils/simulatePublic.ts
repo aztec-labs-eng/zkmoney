@@ -58,7 +58,7 @@ export async function createTxFromPublicCalls(
     new TxContext(
       info.l1ChainId,
       info.rollupVersion,
-      GasSettings.default({
+      GasSettings.fallback({
         maxFeesPerGas: GasFees.from({
           feePerDaGas: Fr.MODULUS - 1n,
           feePerL2Gas: Fr.MODULUS - 1n,

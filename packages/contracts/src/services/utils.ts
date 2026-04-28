@@ -4,14 +4,12 @@ import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { ContractServiceOptions, ContractName } from "./types.js"
 import { DEFAULT_CONTRACTS } from "./constants.js"
 
-// import ObsidionAccountContractArtifactJson from '../artifacts/target/account/obsidion_account-ObsidionAccount.json' with { type: 'json' };
-// @ts-ignore
-import ObsidionAccountContractArtifactJson from '../artifacts/target/account/obsidion_account-ObsidionAccount.json' with { type: 'json' };
-import WebauthnModuleContractArtifactJson from '../artifacts/target/webauthn/webauthn_authenticator-WebauthnModule.json' with { type: 'json' };
-import DevModuleContractArtifactJson from '../artifacts/target/dev/dev_authenticator-DevModule.json' with { type: 'json' };
-import MpkJwtRecoveryModuleContractArtifactJson from '../artifacts/target/mpkjwt/mpk_jwt_recovery_module-MpkJwtRecoveryModule.json' with { type: 'json' };
-import AutoShielderContractArtifactJson from '../artifacts/target/auto_shielder/auto_shielder-AutoShielder.json' with { type: 'json' };
-import EcdsaK256ModuleContractArtifactJson from '../artifacts/target/ecdsa-k256/ecdsa_k256_authenticator-EcdsaK256Module.json' with { type: 'json' };
+// NOTE: account/ and account_modules/* are excluded from the build
+// (`scripts/build_contracts.sh -e account_modules account`), so those artifact
+// JSONs never exist in CI. Their imports are removed here; callers that ask
+// for webauthnModule / devModule / ecdsaK256Module / mpkJwtRecoveryModule /
+// autoShielder / obsidionAccount will fall through `getHardcodedArtifact` and
+// get an artifact from the PXE cache or the remote artifact registry instead.
 import EmailRegistryContractArtifactJson from '../artifacts/target/email_registry/email_registry-EmailRegistry.json' with { type: 'json' };
 import IdentityRegistryContractArtifactJson from '../artifacts/target/identity_registry/identity_registry-IdentityRegistry.json' with { type: 'json' };
 import ObsidionTokenContractArtifactJson from '../artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json' with { type: 'json' };
@@ -111,24 +109,11 @@ export const getHardcodedArtifact = async (contract: ContractName, options?: Con
   const dirPath = options?.dirPath || "../../../src/artifacts/target"
   let artifactJson = null
 
-  if (contract === DEFAULT_CONTRACTS.obsidionAccount) {
-    artifactJson = ObsidionAccountContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.webauthnModule) {
-    artifactJson = WebauthnModuleContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.devModule) {
-    artifactJson = DevModuleContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.ecdsaK256Module) {
-    artifactJson = EcdsaK256ModuleContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.mpkJwtRecoveryModule) {
-    artifactJson = MpkJwtRecoveryModuleContractArtifactJson
-  }
-  if (contract === DEFAULT_CONTRACTS.autoShielder) {
-    artifactJson = AutoShielderContractArtifactJson
-  }
+  // obsidionAccount / webauthnModule / devModule / ecdsaK256Module /
+  // mpkJwtRecoveryModule / autoShielder — their source dirs are in the
+  // build-contracts exclusion list and their JSON artifacts are not shipped.
+  // Callers that request these contract names must source the artifact from
+  // another channel (PXE cache / artifact registry).
   if (contract === DEFAULT_CONTRACTS.emailRegistry) {
       artifactJson = EmailRegistryContractArtifactJson
   }

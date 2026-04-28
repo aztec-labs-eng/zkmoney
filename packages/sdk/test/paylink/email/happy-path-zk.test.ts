@@ -4,11 +4,11 @@
  * Uses PaylinkService.createPaylinkContract + claimPaylink to exercise the
  * full service flow (same as happy-path.test.ts for paylink_email).
  *
- * Loads a pre-generated proof from test/fixtures/zkjwt/fixture.json. The
- * fixture's public_inputs[0] (caller) is bound to a fixed address in
- * Prover.toml — if the test's recipient differs, claim_zk reverts with
- * "caller mismatch". A fresh-proof generator (generateZkJwtFixture.ts) is
- * staged but disabled until the local nargo/bb toolchain versions line up.
+ * Fixture lives at test/fixtures/zkjwt/fixture.json. `ensureZkJwtFixtureForCaller`
+ * checks that `public_inputs[0]` matches the recipient's account address and
+ * regenerates it (build JWT → nargo compile/execute → bb.js UltraHonkBackend prove)
+ * if not. First run or after a sandbox reset pays the ~30-60s prove cost once;
+ * subsequent runs are cache hits.
  *
  * Prerequisites: aztec start (sandbox)
  */
@@ -32,14 +32,15 @@ import {
   restoreFetch,
   GOOGLE_CLIENT_ID,
   APPLE_AUD,
+  getChainTimestamp,
 } from "../../utils"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
-  loadZkJwtFixture,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
 } from "../../utils/zkJwtFixtureHelpers"
+import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
 import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
 import { PaylinkService } from "../../../src/services/PaylinkService"
 import { EmailRegistryService } from "../../../src/services/EmailRegistryService"
@@ -73,11 +74,6 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
   let emailRegistryService: EmailRegistryService
 
   beforeAll(async () => {
-    fixture = loadZkJwtFixture()
-    console.log(
-      `[zkJWT test] fixture loaded: proof=${fixture.proof.length}, public_inputs=${fixture.public_inputs.length}`,
-    )
-
     const {
       wallet: _wallet,
       accounts: _accounts,
@@ -90,6 +86,13 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
     recipientAccount = _accounts[SENDER_ACCOUNT_INDEX]
     contractService = _contractService
     node = _wallet.node
+
+    // Bind the fixture to this recipient; regenerates via nargo + bb.js if the
+    // on-disk fixture is stale (different caller than _accounts[SENDER_ACCOUNT_INDEX]).
+    fixture = await ensureZkJwtFixtureForCaller(recipientAccount.getAddress().toString())
+    console.log(
+      `[zkJWT test] fixture caller=${fixture.public_inputs[0]} proof=${fixture.proof.length} public_inputs=${fixture.public_inputs.length}`,
+    )
 
     tokenService = await TokenService.create(wallet, senderAccount, "USDC")
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
@@ -234,7 +237,7 @@ describe("PaylinkEmailZk: deposit → claim_zk", () => {
         token: token,
         registry_address: emailRegistryAddress,
         from_claimable: 0n,
-        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
     )

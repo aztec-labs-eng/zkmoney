@@ -1,5 +1,6 @@
 import { SchnorrAccountContract, SchnorrAccountContractArtifact } from "@aztec/accounts/schnorr"
-import { AccountManager } from "@aztec/aztec.js/wallet"
+import { AccountManager, ContractInitializationStatus } from "@aztec/aztec.js/wallet"
+import { NO_FROM } from "@aztec/aztec.js/account"
 import { Account, BaseAccount, type AccountWithSecretKey, type Salt } from "@aztec/aztec.js/account"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import { deriveMasterIncomingViewingSecretKey } from "@aztec/stdlib/keys"
@@ -66,7 +67,9 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     })
     const l1Contracts = await node.getL1ContractAddresses()
     const rollupAddress = l1Contracts.rollupAddress
-    pxeConfig.dataDirectory = `pxe-${rollupAddress}`
+    // Honor caller-provided dataDirectory (e.g. tests that want isolation);
+    // default to the rollup-keyed path so prod restarts reuse the cache.
+    pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
     const pxe = await createPXE(node, pxeConfig, options)
     return new ObsidionWalletBackend(pxe, node)
@@ -152,13 +155,16 @@ export class ObsidionWalletBackend extends ObsidionWallet {
     // Check if the contract is already initialized on-chain by checking the nullifier tree
     const contractMetadata = await this.getContractMetadata(account.getAddress())
 
-    if (!contractMetadata.isContractInitialized) {
+    if (contractMetadata.initializationStatus !== ContractInitializationStatus.INITIALIZED) {
       console.log("Deploying admin account...")
       const deployMethod = await accountManager.getDeployMethod()
 
       // Build send options with optional fee payment method
       const sendOptions = {
-        from: AztecAddress.ZERO,
+        // v4.3.0: signerless deployment uses the NO_FROM sentinel (routes through
+        // DefaultEntrypoint inside BaseWallet). Passing AztecAddress.ZERO would fail
+        // because the wallet no longer creates a SignerlessAccount for ZERO.
+        from: NO_FROM,
         universalDeploy: true,
         contractAddressSalt: new Fr(accountSalt),
         fee: {

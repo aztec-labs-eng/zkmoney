@@ -125,10 +125,14 @@ for NARGO_FILE in $(find packages/contracts/contracts -type f -name "Nargo.toml"
     continue
   fi
 
-  # Skip if we're excluding contracts and this matches any exclude pattern
+  # Skip if we're excluding contracts and this matches any exclude pattern.
+  # Patterns are matched against path *components* (slash-bounded) to avoid
+  # accidental collisions (e.g. excluding "account" should not skip "alpha_account").
   should_exclude=false
   for exclude_pattern in "${EXCLUDE_CONTRACTS[@]}"; do
-    if [[ "$CONTRACT_DIR" == *"$exclude_pattern"* ]]; then
+    # strip trailing slash for consistency
+    pat="${exclude_pattern%/}"
+    if [[ "/$CONTRACT_DIR/" == *"/$pat/"* ]]; then
       echo "Skipping excluded contract: $CONTRACT_DIR (matches pattern: $exclude_pattern)"
       should_exclude=true
       break

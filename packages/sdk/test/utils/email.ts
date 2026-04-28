@@ -40,6 +40,24 @@ export interface JwtPayload {
   nonce: string
 }
 
+// ============ Chain Time Helpers ============
+
+/**
+ * Read the latest block's header timestamp (chain clock, not wall clock).
+ *
+ * Needed because the Aztec sandbox's slot-based block timestamps advance
+ * faster than wall-clock: block time can drift hours ahead of `Date.now()`.
+ * Contracts that assert `iat < context.timestamp() <= iat + ALLOWED_DELAY`
+ * reject test JWTs whose `iat` was set from `Date.now()`. Derive `iat` from
+ * this helper instead to keep JWT timestamps inside the chain's window.
+ */
+export const getChainTimestamp = async (node: {
+  getBlockHeader: (n: "latest" | number) => Promise<{ globalVariables: { timestamp: unknown } }>
+}): Promise<number> => {
+  const header = await node.getBlockHeader("latest")
+  return Number(header.globalVariables.timestamp)
+}
+
 // ============ JWT Helpers ============
 
 /**

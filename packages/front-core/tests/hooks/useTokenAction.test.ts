@@ -4,7 +4,6 @@ import { render, act, waitFor } from "@testing-library/react"
 import { useTokenAction } from "../../src/hooks/useTokenAction"
 import { TokenStorage } from "../../src/backend"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { Visibility } from "@obsidion/sdk"
 
 const VALID_ADDRESS = "0x2b9d7dc8dea863ae525610940367c386cdbad3e4c693802e0d9cb5c0509e5380"
 const mockToken = {
@@ -343,35 +342,6 @@ describe("useTokenAction", () => {
       unmount()
     })
 
-    it.skip("should support both PRIVATE and PUBLIC visibility combinations", async () => {
-      mockTokenService.sendToken.mockResolvedValue({
-        txHash: { toString: () => "0xtxhash" },
-      })
-
-      const { result, unmount } = await renderUseTokenActionHook(mockTokenService)
-
-      const visibilityCombinations = [
-        [Visibility.PRIVATE, Visibility.PRIVATE],
-        [Visibility.PRIVATE, Visibility.PUBLIC],
-        [Visibility.PUBLIC, Visibility.PRIVATE],
-        [Visibility.PUBLIC, Visibility.PUBLIC],
-      ] as const
-
-      for (const [source, destination] of visibilityCombinations) {
-        mockTokenService.sendToken.mockClear()
-
-        await act(async () => {
-          await result.current.sendToken(mockToken, VALID_ADDRESS, "10")
-        })
-
-        expect(mockTokenService.sendToken).toHaveBeenCalledWith(
-          AztecAddress.fromString(VALID_ADDRESS),
-          "10",
-        )
-      }
-
-      unmount()
-    })
   })
 
   describe("State setters", () => {

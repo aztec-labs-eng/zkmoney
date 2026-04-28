@@ -32,8 +32,8 @@
     "typescript": "5.7.3"
   },
   "dependencies": {
-    "@aztec/foundation": "4.1.0-rc.4",
-    "@aztec/stdlib": "4.1.0-rc.4",
+    "@aztec/foundation": "v4.3.0-nightly.20260421",
+    "@aztec/stdlib": "v4.3.0-nightly.20260421",
     "@ensdomains/ens-contracts": "^1.7.0",
     "@noble/curves": "^1.9.0",
     "@noble/hashes": "^1.4.0",

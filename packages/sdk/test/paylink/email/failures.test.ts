@@ -24,14 +24,15 @@ import {
   restoreFetch,
   GOOGLE_CLIENT_ID,
   APPLE_AUD,
+  getChainTimestamp,
 } from "../../utils"
 import { patchAndCompilePaylinkEmailZk } from "../../utils/patchPaylinkEmailZk"
 import {
-  loadZkJwtFixture,
   registerFixtureRegistryEntries,
   toZkProofClaimInput,
   type ZkJwtFixture,
 } from "../../utils/zkJwtFixtureHelpers"
+import { ensureZkJwtFixtureForCaller } from "../../utils/generateZkJwtFixture"
 import { BaseAccount } from "@aztec/aztec.js/account"
 import { ContractService, DEFAULT_CONTRACTS, TokenService, TokenBridgeService } from "../../../src"
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
@@ -78,8 +79,6 @@ describe("PaylinkEmail: failure cases", () => {
   const wrongEmail = "wrong@evil.com"
 
   beforeAll(async () => {
-    fixture = loadZkJwtFixture()
-
     const {
       wallet: _wallet,
       accounts: _accounts,
@@ -94,6 +93,9 @@ describe("PaylinkEmail: failure cases", () => {
     recipientAccount = _accounts[SENDER_ACCOUNT_INDEX]
     contractService = _contractService
     node = _wallet.node
+
+    // Bind the fixture to this recipient; regenerates if the on-disk one is stale.
+    fixture = await ensureZkJwtFixtureForCaller(recipientAccount.getAddress().toString())
 
     tokenService = await TokenService.create(wallet, senderAccount, "USDC")
     const bridgeService = await TokenBridgeService.create(wallet, senderAccount, tokenService)
@@ -221,8 +223,8 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: emailRegistryAddress,
-        from_claimable: BigInt(Math.floor(Date.now() / 1000)),
-        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+        from_claimable: BigInt((await getChainTimestamp(node))),
+        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
       { profile },
@@ -252,8 +254,8 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: emailRegistryAddress,
-        from_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
-        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 172800),
+        from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+        until_claimable: BigInt((await getChainTimestamp(node)) + 172800),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
       { profile },
@@ -315,7 +317,7 @@ describe("PaylinkEmail: failure cases", () => {
         token: token,
         registry_address: emailRegistryAddress,
         from_claimable: 0n,
-        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
       { profile },
@@ -367,8 +369,8 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: emailRegistryAddress,
-        from_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
-        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86500),
+        from_claimable: BigInt((await getChainTimestamp(node)) + 86400),
+        until_claimable: BigInt((await getChainTimestamp(node)) + 86500),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
       { profile },
@@ -402,7 +404,7 @@ describe("PaylinkEmail: failure cases", () => {
         token: token,
         registry_address: emailRegistryAddress,
         from_claimable: 0n,
-        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
       { profile },
@@ -431,8 +433,8 @@ describe("PaylinkEmail: failure cases", () => {
         hash: commitment,
         token: token,
         registry_address: emailRegistryAddress,
-        from_claimable: BigInt(Math.floor(Date.now() / 1000)),
-        until_claimable: BigInt(Math.floor(Date.now() / 1000) + 86400),
+        from_claimable: BigInt((await getChainTimestamp(node))),
+        until_claimable: BigInt((await getChainTimestamp(node)) + 86400),
       },
       DEFAULT_CONTRACTS.paylinkEmail,
       { profile },

@@ -7,7 +7,8 @@ import { db, pool } from "./src/db/index.js"
 import { transferEvents } from "./src/db/schema.js"
 import { createRegisterRouter } from "./src/routes/register.js"
 import { createTransfersRouter } from "./src/routes/transfers.js"
-import { AppAttestVerifier, Network } from "./src/services/AppAttestVerifier.js"
+import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
+import { Network } from "@obsidion/contracts"
 import { DeviceKeyStore } from "./src/stores/DeviceKeyStore.js"
 
 dotenv.config()

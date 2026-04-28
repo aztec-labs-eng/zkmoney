@@ -199,7 +199,7 @@ export class L2Claimer {
         BigInt(Math.max(Number(minFees.feePerDaGas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier),
         BigInt(Math.max(Number(minFees.feePerL2Gas), Number(MIN_FEE_FLOOR))) * BigInt(multiplier),
       )
-      const gasSettings = GasSettings.default({ maxFeesPerGas: bumpedFees })
+      const gasSettings = GasSettings.fallback({ maxFeesPerGas: bumpedFees })
 
       const sendOptions = {
         from: this.adminAccount.getAddress(),

@@ -109,7 +109,7 @@ Options:
 
 Available Contracts:
   sponsorFPC, obsidionFPC, webauthnModule, devModule, emailRegistry, identityRegistry,
-  obsidionAccount, USDC, DAI, WETH
+  obsidionAccount, USDC, DAI, WETH, paylinkEmail, paylinkDirect
 
 Environment Variables:
   ADMIN_SECRET_KEY      Secret key for admin account
@@ -128,6 +128,9 @@ Examples:
 
   # Deploy all except tokens
   pnpm run:deploy -n sandbox --version 0.6.0 --excludes USDC,DAI,WETH
+
+  # Skip paylink compile + class registration (useful when zkPassport deps drift)
+  pnpm run:deploy -n sandbox --version 0.9.0 --excludes emailRegistry,paylinkEmail,paylinkDirect
 `)
   process.exit(0)
 }

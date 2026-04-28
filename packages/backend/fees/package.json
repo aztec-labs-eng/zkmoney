@@ -11,14 +11,14 @@
     "start": "tsx app.ts",
     "dev": "tsx --watch app.ts",
     "typecheck": "tsc --noEmit",
-    "test": "rm -rf pxe-* && vitest run",
-    "test:watch": "vitest",
+    "test": "rm -rf pxe-* && USE_LOCAL_ARTIFACT=true vitest run",
+    "test:watch": "USE_LOCAL_ARTIFACT=true vitest",
     "deploy:fpc": "tsx scripts/deployFPC.ts",
     "deploy:sponsor-fpc": "tsx scripts/deploySponsorFPC.ts"
   },
   "dependencies": {
-    "@aztec/aztec.js": "v4.1.0-rc.4",
-    "@aztec/entrypoints": "v4.1.0-rc.4",
+    "@aztec/aztec.js": "v4.3.0-nightly.20260421",
+    "@aztec/entrypoints": "v4.3.0-nightly.20260421",
     "@aztec/pxe": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "cors": "^2.8.5",

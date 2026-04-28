@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from "react"
+import React, { useState, useCallback, useEffect } from "react"
 import {
   View,
   Text,
@@ -20,16 +20,46 @@ export default function App() {
   const handleRun = useCallback(async () => {
     setState("running")
     setResults([])
+    let last: TestResult[] = []
     try {
-      await runAllTests((partial) => setResults(partial))
+      await runAllTests((partial) => {
+        last = partial
+        setResults(partial)
+      })
     } catch (err: any) {
-      setResults((prev) => [
-        ...prev,
-        { name: "FATAL", category: "runner", status: "fail", error: err.message },
-      ])
+      const fatal: TestResult = {
+        name: "FATAL",
+        category: "runner",
+        status: "fail",
+        error: err.message,
+      }
+      last = [...last, fatal]
+      setResults((prev) => [...prev, fatal])
     }
     setState("done")
+    // Machine-scrapable summary for automated simulator log tailing.
+    const pass = last.filter((r) => r.status === "pass").length
+    const fail = last.filter((r) => r.status === "fail").length
+    console.log(
+      `[BBRN_TESTER] ALL_TESTS_DONE pass=${pass} fail=${fail} total=${last.length}`,
+    )
+    for (const r of last) {
+      if (r.status === "fail") {
+        console.log(
+          `[BBRN_TESTER] FAIL ${r.category}/${r.name} error=${r.error ?? ""}`,
+        )
+      }
+    }
   }, [])
+
+  // Auto-run on mount so the parity check can be driven by the simulator
+  // without a manual tap.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      handleRun()
+    }, 1000)
+    return () => clearTimeout(t)
+  }, [handleRun])
 
   const passCount = results.filter((r) => r.status === "pass").length
   const failCount = results.filter((r) => r.status === "fail").length

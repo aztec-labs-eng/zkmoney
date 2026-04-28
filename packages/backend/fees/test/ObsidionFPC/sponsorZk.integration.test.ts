@@ -38,11 +38,10 @@ import { createHash } from "crypto"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { ObsidionFPCContract } from "../../../../contracts/src/artifacts/ObsidionFPC.js"
 import { ZKAppAttestFeePaymentMethod } from "../../../../sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
-import { sendEmptyTxs } from "../../../../sdk/src/utils/helper.js"
+import { sendEmptyTxs, ObsidionWallet } from "@obsidion/sdk"
 import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
 import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { profileInteraction } from "../utils.js"
-import { ObsidionWallet } from "../../../../sdk/src/obsidion/ObsidionWallet.js"
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 
@@ -316,7 +315,7 @@ describe("ZK Sponsor Flow Integration", () => {
     const sigBytes = Array.from(signature.toBuffer())
 
     // Estimate gas
-    const gasSettings = GasSettings.default({
+    const gasSettings = GasSettings.fallback({
       maxFeesPerGas: (await wallet.node.getCurrentMinFees()).mul(1.5),
     })
 

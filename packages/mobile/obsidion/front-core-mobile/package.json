@@ -12,7 +12,7 @@
   "dependencies": {
     "@aztec/pxe": "workspace:*",
     "@aztec/foundation": "workspace:*",
-    "@aztec/simulator": "4.1.0-rc.4",
+    "@aztec/simulator": "v4.3.0-nightly.20260421",
     "@aztec/bb.js": "workspace:*",
     "@obsidion/front-core-impl": "link:../../../front-core",
     "ts-node": "^10.9.1",

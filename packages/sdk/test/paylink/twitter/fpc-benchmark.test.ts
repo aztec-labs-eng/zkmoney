@@ -202,7 +202,7 @@ describe("PaylinkTwitter: FPC benchmark (ObsidionFPC)", () => {
 
   async function getGasSettings(): Promise<GasSettings> {
     const minFees = await node.getCurrentMinFees()
-    return GasSettings.default({ maxFeesPerGas: minFees })
+    return GasSettings.fallback({ maxFeesPerGas: minFees })
   }
 
   // =============================================

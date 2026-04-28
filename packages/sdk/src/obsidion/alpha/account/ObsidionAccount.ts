@@ -73,8 +73,12 @@ export class ObsidionAccount implements Account {
     return this.completeAddress.address
   }
 
-  wrapExecutionPayload(exec: ExecutionPayload, options?: any): Promise<ExecutionPayload> {
-    return this.entrypoint.wrapExecutionPayload(exec, options)
+  wrapExecutionPayload(
+    exec: ExecutionPayload,
+    chainInfo: ChainInfo,
+    options?: any,
+  ): Promise<ExecutionPayload> {
+    return this.entrypoint.wrapExecutionPayload(exec, chainInfo, options)
   }
 
   public async getIsInitialized(): Promise<boolean> {
