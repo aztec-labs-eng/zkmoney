@@ -124,6 +124,30 @@ describe("TokenStorage (flat per-network-removed shape)", () => {
       const { tokens } = setup()
       await expect(tokens.addToken({ ...tokenA, decimals: -1 })).rejects.toThrow()
     })
+
+    it("addToken normalizes away duplicate persisted entries for the same address", async () => {
+      // Seed two valid entries for the same tuple key (this can't happen via
+      // addToken, but a manually persisted/migrated state could). After
+      // addToken, getTokens() must return only the freshly added value, not
+      // a stale later duplicate.
+      const { tokens, adapter } = setup()
+      const stale = { ...tokenA, name: "Stale" }
+      const olderStale = { ...tokenA, name: "Older Stale" }
+      adapter.seed(
+        TOKENS_LOCAL_STORAGE_KEY,
+        JSON.stringify([
+          [ADDR_A, olderStale],
+          [ADDR_A, stale],
+        ]),
+      )
+
+      const fresh = { ...tokenA, name: "Fresh" }
+      await tokens.addToken(fresh)
+
+      const result = await tokens.getTokens()
+      expect(result).toHaveLength(1)
+      expect(result[0]?.name).toBe("Fresh")
+    })
   })
 
   describe("clear", () => {

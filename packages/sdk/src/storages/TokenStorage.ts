@@ -91,13 +91,13 @@ export class TokenStorage {
     assert(token.address, "Token address is required")
 
     const entries = await this.loadEntries()
-    const existingIndex = entries.findIndex(([key]) => key === token.address)
-    if (existingIndex >= 0) {
-      entries[existingIndex] = [token.address, token]
-    } else {
-      entries.push([token.address, token])
-    }
-    await this.saveEntries(entries)
+    // Strip every existing tuple for this address before pushing the new one,
+    // so that any duplicate-key persisted state can't shadow the update on a
+    // subsequent getTokens() (which dedups via Map and would otherwise return
+    // a later stale duplicate).
+    const filtered = entries.filter(([key]) => key !== token.address)
+    filtered.push([token.address, token])
+    await this.saveEntries(filtered)
   }
 
   public async removeToken(tokenAddress: string) {
