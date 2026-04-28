@@ -1,7 +1,10 @@
-import { AddressEntry } from "./types.js"
 import { ADDRESS_BOOK_STORAGE_KEY } from "./constants.js"
 import { IStorageAdapter } from "./adapter.js"
-
+export interface AddressEntry {
+  name: string
+  address: string
+  tag?: string
+}
 export class AddressBookStorage {
   private static instance: AddressBookStorage | null = null
   private storage: IStorageAdapter
@@ -198,17 +201,12 @@ export class AddressBookStorage {
 
   private validateDuplicateName(name: string): void {
     const normalized = name.trim().replace(/\s+/g, "").toLowerCase()
-    if (
-      this.entries.some((e) => e.name.trim().replace(/\s+/g, "").toLowerCase() === normalized)
-    ) {
+    if (this.entries.some((e) => e.name.trim().replace(/\s+/g, "").toLowerCase() === normalized)) {
       throw new Error("Duplicate entry - name")
     }
   }
 
-  private validateDuplicateEntryExcluding(
-    entry: AddressEntry,
-    excludeEntry: AddressEntry,
-  ): void {
+  private validateDuplicateEntryExcluding(entry: AddressEntry, excludeEntry: AddressEntry): void {
     if (this.entries.some((e) => e.address === entry.address && e !== excludeEntry)) {
       throw new Error("Duplicate entry - address")
     }
@@ -222,8 +220,7 @@ export class AddressBookStorage {
     const normalized = name.trim().replace(/\s+/g, "").toLowerCase()
     if (
       this.entries.some(
-        (e) =>
-          e.name.trim().replace(/\s+/g, "").toLowerCase() === normalized && e !== excludeEntry,
+        (e) => e.name.trim().replace(/\s+/g, "").toLowerCase() === normalized && e !== excludeEntry,
       )
     ) {
       throw new Error("Duplicate entry - name")
