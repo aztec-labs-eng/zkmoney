@@ -471,6 +471,9 @@ export class ObsidionWallet extends BaseWallet {
       }
 
       return { receipt, ...offchainOutput } as SendReturn<W>
+    } catch (err) {
+      provingProgress.emitReset()
+      throw err
     } finally {
       buckets?.unsubscribe()
     }

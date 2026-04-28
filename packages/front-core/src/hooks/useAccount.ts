@@ -282,6 +282,7 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
       updateStatus?.("Recovery complete!")
       return true
     } catch (error) {
+      provingProgress.emitReset()
       console.error("recoverSigningKey failed:", error)
       updateStatus?.(`Recovery failed: ${error instanceof Error ? error.message : "Unknown error"}`)
       return false

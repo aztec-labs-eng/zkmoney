@@ -322,7 +322,6 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           )
         }
         txResult = { txHash: settled.txHash, blockNumber, rawAmount: settled.amount }
-        provingProgress.emitStageComplete(ProvingStage.Mining)
 
         // Post-await cancel check: user hit Back on the confirm screen
         // between taps. The L2 burn has landed so we can't "un-send" it —

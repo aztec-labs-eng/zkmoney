@@ -16,7 +16,7 @@ packages/
                        (address-registry, fees, bridge-relayer, ens-gateway, email-registry,
                         paylinkStorage, sender-discovery)
   l1-bridge/         — Solidity L1 bridge (Forge)
-  pxe/               — Private Execution Environment server (fork)
+  proving-progress/  — Standalone proving-progress event emitter (consumed by SDK + mobile UI)
   mobile/            — React Native + Expo mobile app (nested pnpm workspace)
 ```
 

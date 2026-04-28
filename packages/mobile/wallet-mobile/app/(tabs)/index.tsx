@@ -581,7 +581,6 @@ function HomeWithAccount() {
         }
 
         await result.txPromise
-        provingProgress.emitStageComplete(ProvingStage.Mining)
 
         // Announce transfer for sender discovery (fire-and-forget)
         if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {

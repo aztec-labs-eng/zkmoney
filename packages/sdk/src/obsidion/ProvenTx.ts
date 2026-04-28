@@ -39,18 +39,23 @@ export class ProvenTx extends Tx {
   async send(options?: ProvenTxSendOpts): Promise<TxHash | TxReceipt> {
     const txHash = this.getTxHash()
     provingProgress.emitStageStart(ProvingStage.Mining)
-    await this.node.sendTx(this).catch((err) => {
-      throw this.contextualizeError(err, inspect(this))
-    })
+    try {
+      await this.node.sendTx(this).catch((err) => {
+        throw this.contextualizeError(err, inspect(this))
+      })
 
-    if (options?.wait === NO_WAIT) {
-      return txHash
+      if (options?.wait === NO_WAIT) {
+        return txHash
+      }
+
+      const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
+      const receipt = await waitForTx(this.node, txHash, waitOpts)
+      provingProgress.emitStageComplete(ProvingStage.Mining)
+      return receipt
+    } catch (err) {
+      provingProgress.emitReset()
+      throw err
     }
-
-    const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
-    const receipt = await waitForTx(this.node, txHash, waitOpts)
-    provingProgress.emitStageComplete(ProvingStage.Mining)
-    return receipt
   }
 
   private contextualizeError(err: Error, ...context: string[]): Error {

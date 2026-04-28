@@ -247,6 +247,7 @@ export class ServiceBase extends EventEmitter {
 
           return { ...init, txHash: txHash.toString() }
         } catch (error) {
+          provingProgress.emitReset()
           this.emitFailed(undefined)
           throw error
         }
@@ -266,6 +267,7 @@ export class ServiceBase extends EventEmitter {
             receipt: TxReceipt
           })
         } catch (error) {
+          provingProgress.emitReset()
           this.emitFailed(init.txHash)
           throw error
         }
@@ -454,6 +456,7 @@ export class ServiceBase extends EventEmitter {
 
           return { ...init, txHash }
         } catch (error) {
+          provingProgress.emitReset()
           this.emitFailed(undefined)
           throw error
         }
@@ -473,6 +476,7 @@ export class ServiceBase extends EventEmitter {
             receipt: TxReceipt
           })
         } catch (error) {
+          provingProgress.emitReset()
           this.emitFailed(init.txHash)
           throw error
         }
