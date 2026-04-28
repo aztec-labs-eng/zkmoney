@@ -2,6 +2,7 @@ import { OffchainEffect, ProvingStats, Tx, TxHash, TxReceipt } from "@aztec/stdl
 import { AztecNode, waitForTx } from "@aztec/aztec.js/node"
 import { NO_WAIT, NoWait, WaitOpts } from "@aztec/aztec.js/contracts"
 import { SimulationError } from "@aztec/stdlib/errors"
+import { provingProgress } from "@obsidion/proving-progress"
 import { inspect } from "util"
 
 export type ProvenTxSendOpts = {
@@ -37,6 +38,7 @@ export class ProvenTx extends Tx {
   ): Promise<ProvenTxSendReturn<W>>
   async send(options?: ProvenTxSendOpts): Promise<TxHash | TxReceipt> {
     const txHash = this.getTxHash()
+    provingProgress.emitStageStart("mining")
     await this.node.sendTx(this).catch((err) => {
       throw this.contextualizeError(err, inspect(this))
     })

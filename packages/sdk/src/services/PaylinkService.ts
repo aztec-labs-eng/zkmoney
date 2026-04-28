@@ -22,6 +22,7 @@ import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { ProvenTx } from "../obsidion/ProvenTx.js"
+import { proveTxWithProgress } from "../obsidion/proving-progress-helpers.js"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { TxEffect, TxHash, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import assert from "assert"
@@ -622,10 +623,11 @@ export class PaylinkService extends ServiceBase {
       },
     )
 
-    const txProvingResult = await this.wallet.pxe.proveTx(txRequest, [
-      this.sender.getAddress(),
-      contractAddress!,
-    ])
+    const txProvingResult = await proveTxWithProgress(
+      this.wallet.pxe,
+      txRequest,
+      [this.sender.getAddress(), contractAddress!],
+    )
     const provenTx = new ProvenTx(
       this.wallet.node,
       await txProvingResult.toTx(),

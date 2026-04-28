@@ -26,6 +26,8 @@ import { TESTNET_TIMEOUT } from "../utils/constants.js"
 import { QueueStatus, TransactionProgress } from "@obsidion/core/constants"
 import { createAsyncTransaction } from "../utils/helper.js"
 import { Fr } from "@aztec/aztec.js/fields"
+import { proveTxWithProgress } from "../obsidion/proving-progress-helpers.js"
+import { provingProgress } from "@obsidion/proving-progress"
 
 /**
  * Base options for all service methods that interact with contracts
@@ -438,11 +440,14 @@ export class ServiceBase extends EventEmitter {
             )
           }
 
-          // Prove the transaction
-          const provenTx = await this.wallet.pxe.proveTx(init.txRequest, [init.txRequest.origin])
+          // Prove the transaction (instrumented with simulating-stage emit)
+          const provenTx = await proveTxWithProgress(this.wallet.pxe, init.txRequest, [
+            init.txRequest.origin,
+          ])
           const tx = provenTx.toTx()
 
-          // Send the transaction
+          // Send the transaction (mining-stage emit lands here, before node.sendTx)
+          provingProgress.emitStageStart("mining")
           await this.wallet.node.sendTx(await tx)
           const txHash = (await tx).getTxHash().toString()
 

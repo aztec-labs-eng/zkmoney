@@ -24,6 +24,7 @@
     "@aztec/stdlib": "v4.3.0-nightly.20260421",
     "@aztec/simulator": "v4.3.0-nightly.20260421",
     "@noble/curves": "^1.7.0",
+    "@obsidion/proving-progress": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@react-oauth/google": "^0.12.1",
     "@testing-library/react": "^16.3.0",

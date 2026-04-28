@@ -11,7 +11,9 @@ import {
   buildRecoveryTxRequest,
   ContractService,
   DEFAULT_CONTRACTS,
+  proveTxWithProgress,
 } from "@obsidion/sdk"
+import { provingProgress } from "@obsidion/proving-progress"
 import { useAztecContext } from "src/contexts"
 import { isDefined } from "src/utils"
 import { assert } from "ts-essentials"
@@ -255,11 +257,14 @@ export const useAccount = (useAuthenticator: UseAuthenticator) => {
 
       // 5. Submit directly to PXE (no signing key needed)
       updateStatus?.("Proving recovery transaction...")
-      const provenTx = await obsidionWallet.pxe.proveTx(txRequest, [txRequest.origin])
+      const provenTx = await proveTxWithProgress(obsidionWallet.pxe, txRequest, [
+        txRequest.origin,
+      ])
       const tx = await provenTx.toTx()
       const txHash = tx.getTxHash()
 
       updateStatus?.("Submitting recovery transaction...")
+      provingProgress.emitStageStart("mining")
       await obsidionWallet.node.sendTx(tx)
       await waitForTx(obsidionWallet.node, txHash)
 
