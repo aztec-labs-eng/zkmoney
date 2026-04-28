@@ -1,13 +1,14 @@
 import { AddressEntry } from "./types.js"
-import { NetworkStorage } from "./NetworkStorage.js"
-import { ADDRESS_BOOK_STORAGE_KEY, GLOBAL_ADDRESS_BOOK_STORAGE_KEY } from "./constants.js"
+import { ADDRESS_BOOK_STORAGE_KEY } from "./constants.js"
 import { IStorageAdapter } from "./adapter.js"
+
+const ORPHAN_GLOBAL_KEY = "obsidion_global_addressbook"
 
 export class AddressBookStorage {
   private static instance: AddressBookStorage | null = null
   private storage: IStorageAdapter
-  private networkEntriesMap: Record<string, AddressEntry[]> = {}
-  private networkAddressMap: Record<string, Record<string, AddressEntry[]>> = {}
+  private entries: AddressEntry[] = []
+  private loadPromise: Promise<void> | null = null
 
   private constructor(storage: IStorageAdapter) {
     this.storage = storage
@@ -24,119 +25,126 @@ export class AddressBookStorage {
     return AddressBookStorage.instance
   }
 
-  public async initialize(): Promise<void> {
-    await this.loadFromStorage()
+  /**
+   * Single-flight load. Subsequent callers share the in-flight promise.
+   * Rejected loads clear the cached promise so a transient adapter failure
+   * doesn't permanently lock the singleton — the next public call retries.
+   */
+  private ensureLoaded(): Promise<void> {
+    if (this.loadPromise === null) {
+      this.loadPromise = this.doLoad().catch((error) => {
+        this.loadPromise = null
+        throw error
+      })
+    }
+    return this.loadPromise
   }
 
-  private async loadFromStorage(): Promise<void> {
-    const globalStored = await this.storage.getItem(GLOBAL_ADDRESS_BOOK_STORAGE_KEY)
+  /** Public initializer kept for caller compatibility (mobile calls this on mount). */
+  public async initialize(): Promise<void> {
+    await this.ensureLoaded()
+  }
 
-    if (globalStored) {
-      this.networkEntriesMap = JSON.parse(globalStored)
-    } else {
-      const legacyStored = await this.storage.getItem(ADDRESS_BOOK_STORAGE_KEY)
+  private async doLoad(): Promise<void> {
+    // Opportunistic delete of the legacy global key. The post-merge code wrote
+    // real user data under this key; we don't migrate it (no backwards-compat
+    // line per the brainstorm), but we wipe it so it doesn't linger on disk.
+    await this.storage.removeItem(ORPHAN_GLOBAL_KEY)
 
-      if (legacyStored) {
-        this.networkAddressMap = JSON.parse(legacyStored)
-        await this.migrateFromLegacyFormat()
+    const raw = await this.storage.getItem(ADDRESS_BOOK_STORAGE_KEY)
+    if (raw === null) {
+      this.entries = []
+      return
+    }
+
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      await this.storage.removeItem(ADDRESS_BOOK_STORAGE_KEY)
+      this.entries = []
+      return
+    }
+
+    if (!Array.isArray(parsed)) {
+      // Old per-network or per-network+per-wallet shape. Wipe and treat as empty.
+      await this.storage.removeItem(ADDRESS_BOOK_STORAGE_KEY)
+      this.entries = []
+      return
+    }
+
+    const cleaned: AddressEntry[] = []
+    let droppedAny = false
+    for (const candidate of parsed) {
+      if (this.isValidEntry(candidate)) {
+        cleaned.push(candidate)
       } else {
-        this.networkEntriesMap = {}
+        droppedAny = true
       }
+    }
+
+    this.entries = cleaned
+    if (droppedAny) {
+      // Persist the cleaned array so the same dirty data isn't re-filtered next launch.
+      await this.saveToStorage()
     }
   }
 
-  private async migrateFromLegacyFormat(): Promise<void> {
-    this.networkEntriesMap = {}
-
-    Object.keys(this.networkAddressMap).forEach((network) => {
-      const networkMap = this.networkAddressMap[network]!
-      const allEntries: AddressEntry[] = []
-
-      Object.keys(networkMap).forEach((walletAddress) => {
-        const entries = networkMap[walletAddress]!
-
-        entries.forEach((entry) => {
-          const isDuplicate = allEntries.some(
-            (existing) =>
-              existing.address === entry.address ||
-              existing.name.trim().replace(/\s+/g, "").toLowerCase() ===
-                entry.name.trim().replace(/\s+/g, "").toLowerCase(),
-          )
-
-          if (!isDuplicate) {
-            allEntries.push(entry)
-          }
-        })
-      })
-
-      this.networkEntriesMap[network] = allEntries
-    })
-
-    await this.saveToStorage()
-
-    this.networkAddressMap = {}
-    await this.storage.removeItem(ADDRESS_BOOK_STORAGE_KEY)
+  private isValidEntry(value: unknown): value is AddressEntry {
+    if (value === null || typeof value !== "object") return false
+    const v = value as Record<string, unknown>
+    if (typeof v.name !== "string" || typeof v.address !== "string") return false
+    if (v.tag !== undefined && typeof v.tag !== "string") return false
+    return true
   }
 
   private async saveToStorage(): Promise<void> {
-    await this.storage.setItem(
-      GLOBAL_ADDRESS_BOOK_STORAGE_KEY,
-      JSON.stringify(this.networkEntriesMap),
-    )
-  }
-
-  private async getCurrentNetworkEntries(): Promise<AddressEntry[]> {
-    const network = (await NetworkStorage.get().getNetwork()).name
-    if (!this.networkEntriesMap[network]) {
-      this.networkEntriesMap[network] = []
-    }
-    return this.networkEntriesMap[network]
+    await this.storage.setItem(ADDRESS_BOOK_STORAGE_KEY, JSON.stringify(this.entries))
   }
 
   public async getEntries(): Promise<AddressEntry[]> {
-    return await this.getCurrentNetworkEntries()
+    await this.ensureLoaded()
+    return this.entries
   }
 
   public async findByTag(tag: string): Promise<AddressEntry | undefined> {
-    const entries = await this.getCurrentNetworkEntries()
-    return entries.find((entry) => entry.tag === tag)
+    await this.ensureLoaded()
+    return this.entries.find((entry) => entry.tag === tag)
   }
 
   public async addEntry(entry: AddressEntry): Promise<void> {
-    const networkEntries = await this.getCurrentNetworkEntries()
-    await this.validateDuplicateEntry(entry)
-    networkEntries.push(entry)
+    await this.ensureLoaded()
+    this.validateDuplicateEntry(entry)
+    this.entries.push(entry)
     await this.saveToStorage()
   }
 
   public async addEntries(entries: AddressEntry[]): Promise<void> {
-    const networkEntries = await this.getCurrentNetworkEntries()
-
+    await this.ensureLoaded()
     for (const entry of entries) {
-      await this.validateDuplicateEntry(entry)
+      this.validateDuplicateEntry(entry)
     }
-
-    networkEntries.push(...entries)
+    this.entries.push(...entries)
     await this.saveToStorage()
   }
 
   public async modifyEntry(entry: AddressEntry, originalAddress: string): Promise<void> {
-    const networkEntries = await this.getCurrentNetworkEntries()
+    await this.ensureLoaded()
 
-    const originalEntry = networkEntries.find((e) => e.address === originalAddress)
+    const originalEntry = this.entries.find((e) => e.address === originalAddress)
     if (!originalEntry) {
       throw new Error("Original entry not found")
     }
 
     if (originalAddress !== entry.address) {
-      await this.validateDuplicateEntryExcluding(entry, originalEntry)
+      this.validateDuplicateEntryExcluding(entry, originalEntry)
     } else {
-      await this.validateDuplicateNameExcluding(entry.name, originalEntry)
+      this.validateDuplicateNameExcluding(entry.name, originalEntry)
     }
 
-    const index = networkEntries.findIndex((e) => e.address === originalAddress)
+    const index = this.entries.findIndex((e) => e.address === originalAddress)
     if (index !== -1) {
-      networkEntries[index] = entry
+      this.entries[index] = entry
       await this.saveToStorage()
     }
   }
@@ -145,106 +153,84 @@ export class AddressBookStorage {
     entry: AddressEntry,
     originalAddress: string,
   ): Promise<void> {
-    const networkEntries = await this.getCurrentNetworkEntries()
+    await this.ensureLoaded()
 
-    const entryIndex = networkEntries.findIndex((e) => e.address === originalAddress)
+    const entryIndex = this.entries.findIndex((e) => e.address === originalAddress)
     if (entryIndex === -1) {
-      const targetIndex = networkEntries.findIndex((e) => e.address === entry.address)
+      const targetIndex = this.entries.findIndex((e) => e.address === entry.address)
       if (targetIndex !== -1) {
-        networkEntries[targetIndex] = entry
+        this.entries[targetIndex] = entry
         await this.saveToStorage()
         return
       }
 
-      console.log(`Original entry with address ${originalAddress} not found, adding as new entry`)
-      networkEntries.push(entry)
+      this.entries.push(entry)
       await this.saveToStorage()
       return
     }
 
     if (originalAddress !== entry.address) {
-      const conflictingEntry = networkEntries.find(
+      const conflictingEntry = this.entries.find(
         (e) => e.address === entry.address && e.address !== originalAddress,
       )
 
       if (conflictingEntry) {
-        const updatedEntries = networkEntries.filter((e) => e.address !== conflictingEntry.address)
-        this.networkEntriesMap[(await NetworkStorage.get().getNetwork()).name] = updatedEntries
-
-        const newEntryIndex = updatedEntries.findIndex((e) => e.address === originalAddress)
+        this.entries = this.entries.filter((e) => e.address !== conflictingEntry.address)
+        const newEntryIndex = this.entries.findIndex((e) => e.address === originalAddress)
         if (newEntryIndex !== -1) {
-          updatedEntries[newEntryIndex] = entry
+          this.entries[newEntryIndex] = entry
           await this.saveToStorage()
         } else {
           console.error(`Original entry lost after removing conflict`)
         }
       } else {
-        networkEntries[entryIndex] = entry
+        this.entries[entryIndex] = entry
         await this.saveToStorage()
-        console.log(
-          `Successfully updated entry for ${entry.address} from ${originalAddress} to ${entry.address}`,
-        )
       }
     } else {
-      networkEntries[entryIndex] = entry
+      this.entries[entryIndex] = entry
       await this.saveToStorage()
-      console.log(`Successfully updated entry for ${entry.address} (address unchanged)`)
     }
   }
 
-  private async validateDuplicateEntry(entry: AddressEntry): Promise<void> {
-    const networkEntries = await this.getCurrentNetworkEntries()
-
-    if (networkEntries.some((e) => e.address === entry.address)) {
+  private validateDuplicateEntry(entry: AddressEntry): void {
+    if (this.entries.some((e) => e.address === entry.address)) {
       throw new Error("Duplicate entry - address")
     }
-
-    if (entry.tag && networkEntries.some((e) => e.tag === entry.tag)) {
+    if (entry.tag && this.entries.some((e) => e.tag === entry.tag)) {
       throw new Error("Duplicate entry - tag")
     }
-
-    await this.validateDuplicateName(entry.name)
+    this.validateDuplicateName(entry.name)
   }
 
-  private async validateDuplicateName(name: string): Promise<void> {
-    const networkEntries = await this.getCurrentNetworkEntries()
-    const normalizedName = name.trim().replace(/\s+/g, "").toLowerCase()
-
+  private validateDuplicateName(name: string): void {
+    const normalized = name.trim().replace(/\s+/g, "").toLowerCase()
     if (
-      networkEntries.some((e) => e.name.trim().replace(/\s+/g, "").toLowerCase() === normalizedName)
+      this.entries.some((e) => e.name.trim().replace(/\s+/g, "").toLowerCase() === normalized)
     ) {
       throw new Error("Duplicate entry - name")
     }
   }
 
-  private async validateDuplicateEntryExcluding(
+  private validateDuplicateEntryExcluding(
     entry: AddressEntry,
     excludeEntry: AddressEntry,
-  ): Promise<void> {
-    const networkEntries = await this.getCurrentNetworkEntries()
-
-    if (networkEntries.some((e) => e.address === entry.address && e !== excludeEntry)) {
+  ): void {
+    if (this.entries.some((e) => e.address === entry.address && e !== excludeEntry)) {
       throw new Error("Duplicate entry - address")
     }
-
-    if (entry.tag && networkEntries.some((e) => e.tag === entry.tag && e !== excludeEntry)) {
+    if (entry.tag && this.entries.some((e) => e.tag === entry.tag && e !== excludeEntry)) {
       throw new Error("Duplicate entry - tag")
     }
-
-    await this.validateDuplicateNameExcluding(entry.name, excludeEntry)
+    this.validateDuplicateNameExcluding(entry.name, excludeEntry)
   }
 
-  private async validateDuplicateNameExcluding(
-    name: string,
-    excludeEntry: AddressEntry,
-  ): Promise<void> {
-    const networkEntries = await this.getCurrentNetworkEntries()
-    const normalizedName = name.trim().replace(/\s+/g, "").toLowerCase()
-
+  private validateDuplicateNameExcluding(name: string, excludeEntry: AddressEntry): void {
+    const normalized = name.trim().replace(/\s+/g, "").toLowerCase()
     if (
-      networkEntries.some(
+      this.entries.some(
         (e) =>
-          e.name.trim().replace(/\s+/g, "").toLowerCase() === normalizedName && e !== excludeEntry,
+          e.name.trim().replace(/\s+/g, "").toLowerCase() === normalized && e !== excludeEntry,
       )
     ) {
       throw new Error("Duplicate entry - name")
@@ -252,21 +238,24 @@ export class AddressBookStorage {
   }
 
   public async removeEntry(address: string): Promise<void> {
-    const networkEntries = await this.getCurrentNetworkEntries()
-    this.networkEntriesMap[(await NetworkStorage.get().getNetwork()).name] = networkEntries.filter(
-      (entry) => entry.address !== address,
-    )
+    await this.ensureLoaded()
+    this.entries = this.entries.filter((entry) => entry.address !== address)
     await this.saveToStorage()
   }
 
   public async removeAllEntries(): Promise<void> {
-    this.networkEntriesMap[(await NetworkStorage.get().getNetwork()).name] = []
+    await this.ensureLoaded()
+    this.entries = []
     await this.saveToStorage()
   }
 
   public async clear(): Promise<void> {
-    await this.storage.removeItem(GLOBAL_ADDRESS_BOOK_STORAGE_KEY)
+    // Drain any in-flight load before tearing down state, otherwise a pending
+    // doLoad could resume after the clear and re-persist stale data.
+    await this.ensureLoaded()
     await this.storage.removeItem(ADDRESS_BOOK_STORAGE_KEY)
-    this.networkEntriesMap = {}
+    await this.storage.removeItem(ORPHAN_GLOBAL_KEY)
+    this.entries = []
+    this.loadPromise = null
   }
 }
