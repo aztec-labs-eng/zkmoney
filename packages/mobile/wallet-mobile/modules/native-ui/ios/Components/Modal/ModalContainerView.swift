@@ -35,6 +35,15 @@ struct ModalContainerView<Content: View>: View {
                 .offset(x: contentOffset)
         }
         .allowsHitTesting(backgroundOpacity > 0)
+        .onAppear {
+            // Tab-root use: when this view is mounted with `isVisible` already
+            // true (e.g. the Payments tab renders NewPayment as its root),
+            // `.onChange` won't fire because there's no change. Drive the
+            // initial state directly so the content actually animates in.
+            if isVisible && backgroundOpacity == 0 {
+                animateIn()
+            }
+        }
         .onChange(of: isVisible) { newValue in
             if newValue {
                 animateIn()

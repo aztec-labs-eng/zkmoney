@@ -10,6 +10,20 @@ class SendFundsLinkViewModel: ObservableObject {
     @Published var paylinkUrl: String = ""
     @Published var createdTimestamp: String = ""
     @Published var errorMessage: String = ""
+
+    /// Sender identity for the From card on the `amount` step.
+    @Published var senderName: String = ""
+    @Published var senderHandle: String = ""
+    @Published var balance: Double = 0
+
+    /// Internal state — the draft built by `PaymentLinkAmountView` and
+    /// consumed by the `confirm` step. Not exposed via the bridge; lives
+    /// purely in Swift between the amount and confirm transitions.
+    @Published var pendingDraft: PaymentLinkDraft? = nil
+
+    /// Paylink-success detail bundle delivered from TS for the `success` step.
+    /// Set **before** transitioning to `step = "success"`.
+    @Published var successDetail: PaylinkSuccessDetail? = nil
 }
 
 public final class NativeSendFundsLinkExpoView: ExpoView {
@@ -61,5 +75,22 @@ public final class NativeSendFundsLinkExpoView: ExpoView {
                 hc.didMove(toParent: parentVC)
             }
         }
+    }
+
+    /// Maps the JS-side `successDetail` dictionary to a Swift struct. Returns
+    /// `nil` only when the dictionary itself is nil; missing fields default
+    /// to empty strings so the UI never crashes on an incomplete payload.
+    static func parseSuccessDetail(_ dict: [String: Any]?) -> PaylinkSuccessDetail? {
+        guard let dict else { return nil }
+        return PaylinkSuccessDetail(
+            claimURL: dict["claimURL"] as? String ?? "",
+            claimURLSuffix: dict["claimURLSuffix"] as? String ?? "",
+            claimMethod: dict["claimMethod"] as? String ?? "",
+            claimableBy: dict["claimableBy"] as? String ?? "",
+            amountFormatted: dict["amountFormatted"] as? String ?? "",
+            counterparty: dict["counterparty"] as? String ?? "",
+            createdOn: dict["createdOn"] as? String ?? "",
+            expirationStatus: dict["expirationStatus"] as? String ?? ""
+        )
     }
 }

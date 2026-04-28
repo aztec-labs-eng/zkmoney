@@ -12,36 +12,46 @@ struct SendFundsLinkContentView: View {
     var onCancelPaylink: (() -> Void)?
     var onDone: (() -> Void)?
 
-    @State private var amountText: String = "0"
-    @State private var selectedExpiration: Int = 7
-    @State private var showExpirationPicker: Bool = false
-    @State private var protectionEnabled: Bool = false
-    @State private var selectedValidationType: String = "email"
-    @State private var validationInputText: String = ""
+    // Amount-step state lives in PaymentLinkAmountView. The two below are
+    // only consumed by the legacy `shareView` (now unreachable on the happy
+    // path; kept for follow-up cleanup per plan
+    // 2026-04-25-003-feat-mobile-paylink-create-redesign-plan.md).
     @State private var linkCopied: Bool = false
     @State private var showQRCode: Bool = false
-    @FocusState private var validationFieldFocused: Bool
 
-    private let purpleCyanGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
-
-    private var amountIsValid: Bool {
-        guard let val = Double(amountText.replacingOccurrences(of: ",", with: ".")) else { return false }
-        return val > 0
-    }
+    private let purpleCyanGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             VStack(spacing: 0) {
                 ZStack {
                     switch viewModel.step {
+                    case "intro":
+                        PaymentLinkSheet(onSendPayment: {
+                            viewModel.step = "amount"
+                        })
+                        .transition(.asymmetric(
+                            insertion: .opacity,
+                            removal: .move(edge: .leading).combined(with: .opacity)
+                        ))
+                    case "confirm":
+                        confirmView()
+                            .transition(.asymmetric(
+                                insertion: .move(edge: .bottom).combined(with: .opacity),
+                                removal: .move(edge: .bottom).combined(with: .opacity)
+                            ))
                     case "sending":
                         sendingView
                             .transition(.opacity)
+                    case "success":
+                        successView()
+                            .transition(.asymmetric(
+                                insertion: .move(edge: .trailing).combined(with: .opacity),
+                                removal: .opacity
+                            ))
                     case "share":
+                        // Legacy share screen — unreachable on the happy path
+                        // (replaced by `success`). Kept for follow-up cleanup.
                         shareView(animateOut: animateOut)
                             .transition(.asymmetric(
                                 insertion: .move(edge: .trailing).combined(with: .opacity),
@@ -58,73 +68,92 @@ struct SendFundsLinkContentView: View {
                 .animation(.spring(response: 0.35, dampingFraction: 0.88), value: viewModel.step)
             }
         }
-        .onChange(of: viewModel.step) { newStep in
-            if newStep == "amount" {
-                amountText = "0"
-                showExpirationPicker = false
-            }
+    }
+
+    // MARK: - Confirm Step
+
+    @ViewBuilder
+    private func confirmView() -> some View {
+        if let draft = viewModel.pendingDraft {
+            PaymentLinkConfirmSheet(
+                draft: draft,
+                onClose: {
+                    viewModel.pendingDraft = nil
+                    viewModel.step = "amount"
+                },
+                onCreateAndCopy: {
+                    onSendTap?(
+                        formatDraftAmount(draft.amount),
+                        draft.expiration.days,
+                        draft.isProtected,
+                        draft.bindingType.bridgeString,
+                        draft.bindingValue
+                    )
+                }
+            )
+        } else {
+            // Defensive: should never happen — pendingDraft is set before
+            // step = "confirm". Fall back to amount step.
+            Color.clear.onAppear { viewModel.step = "amount" }
+        }
+    }
+
+    private func formatDraftAmount(_ amount: Double) -> String {
+        // Bridge expects a parseable decimal string (TS calls
+        // createDirectPaylink/createEmailPaylink with this). Strip trailing
+        // zeros for whole numbers but always emit a parseable decimal.
+        if amount.truncatingRemainder(dividingBy: 1) == 0 {
+            return String(Int(amount))
+        }
+        return String(format: "%.2f", amount)
+    }
+
+    // MARK: - Success Step
+
+    @ViewBuilder
+    private func successView() -> some View {
+        if let detail = viewModel.successDetail {
+            PaymentLinkSuccessStep(
+                detail: detail,
+                onDone: { onDone?() },
+                onCopyLink: { onCopyLink?() },
+                onShareLink: { onShareLink?() },
+                onCancelReclaim: { onCancelPaylink?() }
+            )
+        } else {
+            // Defensive placeholder while TS populates successDetail. The
+            // bridge sets it before step = "success", so this is a frame
+            // or two at most.
+            Color.clear
         }
     }
 
     // MARK: - Amount Step
 
     private func amountView(animateOut: @escaping () -> Void) -> some View {
-        VStack(spacing: 0) {
-            ScreenNavBar(
-                title: "Send Funds Via Link",
-                onLeading: dismissBack(animateOut: animateOut)
-            ) {
-                infoTrailingButton
-            }
-            .padding(.horizontal, 16)
-
-            ScrollView(.vertical, showsIndicators: false) {
-                VStack(spacing: 0) {
-                    amountCard
-                        .padding(.horizontal, 24)
-                        .padding(.top, 24)
-
-                    GradientText(
-                        text: "zk.money",
-                        font: .system(size: 12, weight: .medium)
-                    )
-                    .padding(.top, 8)
-
-                    expirationSection
-                        .padding(.horizontal, 24)
-                        .padding(.top, 16)
-
-                    protectionSection
-                        .padding(.horizontal, 24)
-                        .padding(.top, 16)
+        ZStack(alignment: .bottom) {
+            PaymentLinkAmountView(
+                senderName: viewModel.senderName,
+                senderHandle: viewModel.senderHandle,
+                balance: viewModel.balance,
+                onBack: dismissBack(animateOut: animateOut),
+                onHelp: {},
+                onLinkCreated: { draft in
+                    viewModel.pendingDraft = draft
+                    viewModel.step = "confirm"
                 }
-            }
-            .modifier(ScrollDismissesKeyboardModifier())
+            )
 
-            Spacer()
-
-            // Error message
             if !viewModel.errorMessage.isEmpty {
                 Text(viewModel.errorMessage)
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.appBodySmall)
                     .foregroundColor(Color(hex: "#FF6B6B"))
                     .multilineTextAlignment(.center)
                     .padding(.horizontal, 24)
-                    .padding(.bottom, 8)
-            }
-
-            sendButton
-                .padding(.horizontal, 24)
-                .padding(.bottom, 16)
-
-            if !validationFieldFocused {
-                NumpadView(amountText: $amountText)
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 24)
+                    .padding(.bottom, 96)
             }
         }
         .onChange(of: viewModel.errorMessage) { newValue in
-            // Auto-clear error after 4 seconds
             if !newValue.isEmpty {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
                     if viewModel.errorMessage == newValue {
@@ -138,7 +167,7 @@ struct SendFundsLinkContentView: View {
     private var infoTrailingButton: some View {
         GlassCircleButton {
             Image(systemName: "info.circle")
-                .font(.system(size: 18, weight: .medium))
+                .font(.appSectionHeadMedium)
                 .foregroundColor(.white.opacity(0.6))
         }
     }
@@ -161,243 +190,10 @@ struct SendFundsLinkContentView: View {
         }
     }
 
-    // MARK: - Amount Card
-
-    private var amountCard: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("You send")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.white.opacity(0.8))
-
-                HStack(alignment: .center) {
-                    HStack(spacing: 4) {
-                        Image("usdc-logo", bundle: NativeUIBundle.bundle)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(width: 20, height: 20)
-                            .clipShape(Circle())
-
-                        Text("USD")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.white)
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(Color.white.opacity(0.15))
-                    .clipShape(Capsule())
-
-                    Spacer()
-
-                    Text(formatDisplayAmount(amountText))
-                        .font(.system(size: 48, weight: .bold))
-                        .foregroundColor(.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.5)
-                }
-            }
-            .padding(20)
-            .background(purpleCyanGradient)
-            .clipShape(RoundedRectangle(cornerRadius: 16))
-        }
-    }
-
-    // MARK: - Expiration Section
-
-    private var expirationSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 4) {
-                Text("Expiration Duration")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(AppTheme.secondaryText)
-
-                Image(systemName: "info.circle")
-                    .font(.system(size: 12))
-                    .foregroundColor(AppTheme.secondaryText)
-            }
-
-            Button(action: {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                    showExpirationPicker.toggle()
-                }
-            }) {
-                HStack {
-                    Text("Expire in \(selectedExpiration) days")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.white)
-
-                    Spacer()
-
-                    Image(systemName: showExpirationPicker ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.white.opacity(0.6))
-                }
-                .padding(16)
-                .background(Color.white.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-            }
-            .accessibilityIdentifier("expiry-dropdown")
-
-            if showExpirationPicker {
-                VStack(spacing: 0) {
-                    ForEach([7, 15, 30, 60], id: \.self) { days in
-                        Button(action: {
-                            selectedExpiration = days
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                                showExpirationPicker = false
-                            }
-                        }) {
-                            Text("Expire in \(days) days")
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundColor(.white)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .background(selectedExpiration == days ? Color.white.opacity(0.08) : Color.clear)
-                        }
-                        .accessibilityIdentifier("expiry-option-\(days)")
-                    }
-                }
-                .background(Color.white.opacity(0.05))
-                .clipShape(RoundedRectangle(cornerRadius: 12))
-                .transition(.opacity.combined(with: .scale(scale: 0.95, anchor: .top)))
-            }
-        }
-    }
-
-    // MARK: - Protection Section
-
-    private var protectionSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 4) {
-                Text("Protect Payment")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(AppTheme.secondaryText)
-
-                Image(systemName: "info.circle")
-                    .font(.system(size: 12))
-                    .foregroundColor(AppTheme.secondaryText)
-            }
-
-            VStack(spacing: 16) {
-                // Toggle row — entire row is tappable
-                Button(action: {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                        protectionEnabled.toggle()
-                    }
-                }) {
-                    HStack {
-                        Text("Require validation to claim")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(.white)
-
-                        Spacer()
-
-                        ZStack(alignment: protectionEnabled ? .trailing : .leading) {
-                            Capsule()
-                                .fill(protectionEnabled ? purpleCyanGradient : LinearGradient(colors: [Color.white.opacity(0.15)], startPoint: .leading, endPoint: .trailing))
-                                .frame(width: 56, height: 28)
-
-                            Circle()
-                                .fill(Color.white)
-                                .frame(width: 22, height: 22)
-                                .padding(3)
-                        }
-                    }
-                }
-                .accessibilityIdentifier("protection-toggle")
-
-                if protectionEnabled {
-                    VStack(alignment: .leading, spacing: 12) {
-                        // Bind payment to label
-                        Text("Bind payment to")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(AppTheme.secondaryText)
-
-                        // Pill selector
-                        HStack(spacing: 8) {
-                            pillButton(label: "X username", value: "x")
-                            pillButton(label: "Email address", value: "email")
-                        }
-
-                        // Input label
-                        Text(selectedValidationType == "x" ? "X Username" : "Email Address")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(AppTheme.secondaryText)
-
-                        // Input field
-                        TextField(
-                            selectedValidationType == "x" ? "@username" : "email@example.com",
-                            text: $validationInputText
-                        )
-                        .focused($validationFieldFocused)
-                        .keyboardType(selectedValidationType == "email" ? .emailAddress : .default)
-                        .textInputAutocapitalization(.never)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundColor(.white)
-                        .padding(16)
-                        .background(Color.white.opacity(0.05))
-                        .clipShape(RoundedRectangle(cornerRadius: 12))
-                        .autocapitalization(.none)
-                        .disableAutocorrection(true)
-                        .accessibilityIdentifier("validation-input")
-                    }
-                    .transition(.opacity.combined(with: .move(edge: .top)))
-                }
-            }
-            .padding(16)
-            .background(Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-        }
-    }
-
-    private func pillButton(label: String, value: String) -> some View {
-        Button(action: {
-            selectedValidationType = value
-            validationInputText = ""
-        }) {
-            Text(label)
-                .font(.system(size: 14, weight: selectedValidationType == value ? .bold : .semibold))
-                .foregroundColor(.white)
-                .padding(.horizontal, 24)
-                .padding(.vertical, 12)
-                .background(
-                    Group {
-                        if selectedValidationType == value {
-                            purpleCyanGradient
-                        } else {
-                            Color.clear
-                        }
-                    }
-                )
-                .clipShape(Capsule())
-                .overlay(
-                    Capsule()
-                        .strokeBorder(selectedValidationType == value ? Color.clear : Color.white.opacity(0.2), lineWidth: 1)
-                )
-        }
-        .accessibilityIdentifier("pill-\(value)")
-    }
-
-    // MARK: - Send Button
-
-    private var sendButton: some View {
-        Button(action: {
-            guard amountIsValid else { return }
-            let normalized = amountText.replacingOccurrences(of: ",", with: ".")
-            onSendTap?(normalized, selectedExpiration, protectionEnabled, selectedValidationType, validationInputText)
-        }) {
-            Text("Send funds")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundColor(.white)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 16)
-                .background(purpleCyanGradient)
-                .clipShape(Capsule())
-        }
-        .opacity(amountIsValid ? 1.0 : 0.3)
-        .disabled(!amountIsValid)
-        .buttonStyle(ScaleButtonStyle())
-    }
+    // (Amount-step subviews — amountCard, expirationSection, protectionSection,
+    // pillButton, sendButton — were removed when the redesigned amount UI moved
+    // into PaymentLinkAmountView. See plan
+    // 2026-04-25-003-feat-mobile-paylink-create-redesign-plan.md.)
 
     // MARK: - Sending Step (Proving)
 
@@ -406,7 +202,7 @@ struct SendFundsLinkContentView: View {
             HStack {
                 Spacer()
                 Text("Send Funds Via Link")
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
                     .tracking(0.3)
                 Spacer()
@@ -434,7 +230,7 @@ struct SendFundsLinkContentView: View {
 
                     if !viewModel.provingStage.isEmpty {
                         Text(provingStageText)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.appBodyMedium)
                             .foregroundColor(AppTheme.secondaryText)
                     }
                 }
@@ -485,17 +281,16 @@ struct SendFundsLinkContentView: View {
                             font: .system(size: 12, weight: .medium)
                         )
 
-                        // Protection info
-                        if protectionEnabled && !validationInputText.isEmpty {
-                            protectionInfoCard
-                        }
+                        // Protection info — disabled in the unreachable
+                        // legacy share view (state lives in PaymentLinkAmountView now).
+                        EmptyView()
 
                         // Share section
                         shareSection
 
                         // Divider
                         Rectangle()
-                            .fill(Color.white.opacity(0.08))
+                            .fill(AppTheme.divider)
                             .frame(height: 1)
 
                         // Payment tracking
@@ -524,7 +319,7 @@ struct SendFundsLinkContentView: View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Text("You sent")
-                    .font(.system(size: 12, weight: .regular))
+                    .font(.appCaption)
                     .foregroundColor(.white.opacity(0.8))
 
                 Text("$\(viewModel.amount)")
@@ -539,7 +334,7 @@ struct SendFundsLinkContentView: View {
                         .clipShape(Circle())
 
                     Text("USD")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(.white)
                 }
                 .padding(.horizontal, 8)
@@ -564,26 +359,9 @@ struct SendFundsLinkContentView: View {
     // MARK: - Protection Info Card
 
     private var protectionInfoCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Protected Payment")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(AppTheme.secondaryText)
-
-            HStack {
-                Text(selectedValidationType == "x" ? "X Username" : "Email")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundColor(.white)
-
-                Spacer()
-
-                Text(validationInputText)
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundColor(AppTheme.secondaryText)
-            }
-            .padding(16)
-            .background(Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
-        }
+        // Unreachable in the redesigned flow. Kept as a stub so the legacy
+        // share view still compiles for follow-up cleanup.
+        EmptyView()
     }
 
     // MARK: - Share Section
@@ -591,12 +369,12 @@ struct SendFundsLinkContentView: View {
     private var shareSection: some View {
         VStack(alignment: .leading, spacing: 16) {
             Text("Share the QR code or link to get paid")
-                .font(.system(size: 12, weight: .regular))
+                .font(.appCaption)
                 .foregroundColor(AppTheme.secondaryText)
 
             HStack(spacing: 10) {
                 Text(viewModel.paylinkUrl.isEmpty ? "claim.zk.money/..." : viewModel.paylinkUrl)
-                    .font(.system(size: 14, weight: .bold))
+                    .font(.appBodySemibold)
                     .foregroundColor(.white)
                     .lineLimit(1)
 
@@ -623,9 +401,9 @@ struct SendFundsLinkContentView: View {
                 }) {
                     HStack(spacing: 6) {
                         Image(systemName: linkCopied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.appBodyMedium)
                         Text(linkCopied ? "Copied!" : "Copy link")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.appCardTitle)
                     }
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
@@ -643,9 +421,9 @@ struct SendFundsLinkContentView: View {
                 }) {
                     HStack(spacing: 6) {
                         Image(systemName: "square.and.arrow.up")
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.appBodyMedium)
                         Text("Share")
-                            .font(.system(size: 16, weight: .semibold))
+                            .font(.appCardTitle)
                     }
                     .foregroundColor(.white)
                     .frame(maxWidth: .infinity)
@@ -663,7 +441,7 @@ struct SendFundsLinkContentView: View {
     private var trackingSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Payment tracking")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
             VStack(spacing: 0) {
@@ -674,13 +452,13 @@ struct SendFundsLinkContentView: View {
                         .frame(width: 8, height: 8)
 
                     Text("Link created")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(.white)
 
                     Spacer()
 
                     Text(viewModel.createdTimestamp.isEmpty ? formattedNow : viewModel.createdTimestamp)
-                        .font(.system(size: 12, weight: .regular))
+                        .font(.appCaption)
                         .foregroundColor(AppTheme.secondaryText)
                 }
                 .padding(.vertical, 12)
@@ -692,20 +470,19 @@ struct SendFundsLinkContentView: View {
                         .frame(width: 8, height: 8)
 
                     Text("Payment claimed")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(AppTheme.secondaryText)
 
                     Spacer()
 
-                    Text("\(selectedExpiration) days remaining")
-                        .font(.system(size: 12, weight: .regular))
+                    Text("—")
+                        .font(.appCaption)
                         .foregroundColor(AppTheme.secondaryText)
                 }
                 .padding(.vertical, 12)
             }
             .padding(.horizontal, 16)
-            .background(Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .cardContainer()
         }
     }
 
@@ -756,7 +533,7 @@ struct SendFundsLinkContentView: View {
 
             VStack(spacing: 24) {
                 Text("Scan to claim")
-                    .font(.system(size: 20, weight: .bold))
+                    .font(.appTitleSmall)
                     .foregroundColor(.white)
 
                 if let qrImage = generateQRCode(from: "https://\(viewModel.paylinkUrl)") {
@@ -771,16 +548,16 @@ struct SendFundsLinkContentView: View {
                 }
 
                 Text(viewModel.paylinkUrl)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(.white.opacity(0.7))
 
                 Text("$\(viewModel.amount) USD")
-                    .font(.system(size: 24, weight: .bold))
+                    .font(.appTitleMedium)
                     .foregroundColor(.white)
 
                 Button(action: { showQRCode = false }) {
                     Text("Close")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.appCardTitle)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 14)
@@ -798,17 +575,17 @@ struct SendFundsLinkContentView: View {
         Button(action: { onCancelPaylink?() }) {
             HStack {
                 Text("Cancel payment link")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(Color(hex: "#E6657E"))
+                    .font(.appCardTitle)
+                    .foregroundColor(AppTheme.accentPink)
 
                 Spacer()
 
                 Image(systemName: "trash")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(Color(hex: "#E6657E"))
+                    .font(.appCardTitleMedium)
+                    .foregroundColor(AppTheme.accentPink)
             }
             .padding(16)
-            .background(Color(hex: "#E6657E").opacity(0.1))
+            .background(AppTheme.pinkSurface)
             .clipShape(RoundedRectangle(cornerRadius: 8))
         }
         .buttonStyle(ScaleButtonStyle())

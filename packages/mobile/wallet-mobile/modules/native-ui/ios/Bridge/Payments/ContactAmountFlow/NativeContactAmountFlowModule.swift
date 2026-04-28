@@ -1,0 +1,104 @@
+import ExpoModulesCore
+import SwiftUI
+
+public class NativeContactAmountFlowModule: Module {
+    public func definition() -> ModuleDefinition {
+        Name("NativeContactAmountFlow")
+
+        View(NativeContactAmountFlowExpoView.self) {
+            Events(
+                "onBack",
+                "onAmountEntered",
+                "onConfirmTap",
+                "onCancelConfirm",
+                "onDone",
+                "onRetry"
+            )
+
+            Prop("visible") { (view, visible: Bool?) in
+                DispatchQueue.main.async {
+                    view.viewModel.visible = visible ?? false
+                }
+            }
+
+            Prop("mode") { (view, mode: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.modeKey = mode ?? "send"
+                }
+            }
+
+            Prop("step") { (view, step: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.step = step ?? "amount"
+                }
+            }
+
+            Prop("contact") { (view, json: String?) in
+                guard let json = json,
+                      let data = json.data(using: .utf8),
+                      let dto = try? JSONDecoder().decode(ContactPayloadDTO.self, from: data) else {
+                    return
+                }
+                DispatchQueue.main.async {
+                    view.viewModel.contact = dto.resolved
+                }
+            }
+
+            Prop("currentUserName") { (view, name: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.currentUserName = name ?? "You"
+                }
+            }
+
+            Prop("currentUserHandle") { (view, handle: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.currentUserHandle = handle ?? ""
+                }
+            }
+
+            Prop("currentUserAvatarColorHex") { (view, hex: [String]?) in
+                let colors = (hex ?? ["#A000FF", "#0099FF"]).map { Color(hex: $0) }
+                DispatchQueue.main.async {
+                    view.viewModel.currentUserAvatarColors = colors
+                }
+            }
+
+            Prop("balance") { (view, balance: Double?) in
+                DispatchQueue.main.async {
+                    view.viewModel.balance = balance ?? 0
+                }
+            }
+
+            Prop("errorMessage") { (view, message: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.errorMessage = message ?? ""
+                }
+            }
+
+            Prop("provingStage") { (view, stage: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.provingStage = stage ?? ""
+                }
+            }
+
+            Prop("provingElapsed") { (view, elapsed: Int?) in
+                DispatchQueue.main.async {
+                    view.viewModel.provingElapsed = elapsed ?? 0
+                }
+            }
+
+            Prop("successTitle") { (view, title: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.successTitle = title ?? "Funds sent!"
+                }
+            }
+
+            Prop("successSubtitle") { (view, subtitle: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.successSubtitle =
+                        subtitle ?? "Transaction complete, the funds should arrive in seconds"
+                }
+            }
+        }
+    }
+}

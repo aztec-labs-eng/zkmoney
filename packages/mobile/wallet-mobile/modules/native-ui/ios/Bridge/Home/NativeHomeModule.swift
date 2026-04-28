@@ -5,28 +5,58 @@ public class NativeHomeModule: Module {
         Name("NativeHome")
 
         View(NativeHomeExpoView.self) {
-            Events("onSearchTap", "onScanTap", "onNotificationTap", "onAddFundsTap", "onSendFundsTap", "onCardTap")
+            Events(
+                "onScanTap",
+                "onNotificationTap",
+                "onAvatarTap",
+                "onDepositTap",
+                "onSendTap",
+                "onReceiveTap",
+                "onMoreTap",
+                "onInviteTap",
+                "onInviteDismiss",
+                "onBalanceErrorClose",
+                "onBalanceErrorReport",
+                "onTransactionTap",
+                "onSeeAllTap"
+            )
 
-            Prop("cards") { (view, cards: [[String: Any]]?) in
-                guard let cards = cards else { return }
-                let decoded: [CardData] = cards.compactMap { dict in
-                    guard let id = dict["id"] as? String,
-                          let label = dict["label"] as? String,
-                          let title = dict["title"] as? String,
-                          let description = dict["description"] as? String,
-                          let step = dict["step"] as? Int,
-                          let totalSteps = dict["totalSteps"] as? Int else {
-                        return nil
-                    }
-                    let hasImage = dict["hasImage"] as? Bool
-                    let titleSize = dict["titleSize"] as? Int
-                    let imageName = dict["imageName"] as? String
-                    let hasGradientBackground = dict["hasGradientBackground"] as? Bool
-                    return CardData(id: id, label: label, title: title, description: description, step: step, totalSteps: totalSteps, hasImage: hasImage, titleSize: titleSize, imageName: imageName, hasGradientBackground: hasGradientBackground)
-                }
-                DispatchQueue.main.async {
-                    view.viewModel.cards = decoded
-                }
+            Prop("userName") { (view, value: String?) in
+                DispatchQueue.main.async { view.viewModel.userName = value ?? "" }
+            }
+
+            Prop("userHandle") { (view, value: String?) in
+                DispatchQueue.main.async { view.viewModel.userHandle = value ?? "" }
+            }
+
+            Prop("balanceAmount") { (view, value: String?) in
+                DispatchQueue.main.async { view.viewModel.balanceAmount = value ?? "$0.00" }
+            }
+
+            Prop("userHasFunded") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.userHasFunded = value ?? false }
+            }
+
+            Prop("hasUnviewedStory") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.hasUnviewedStory = value ?? false }
+            }
+
+            Prop("showInviteCard") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.showInviteCard = value ?? true }
+            }
+
+            Prop("balanceError") { (view, value: String?) in
+                DispatchQueue.main.async { view.viewModel.balanceError = value }
+            }
+
+            Prop("transactions") { (view, json: String?) in
+                let parsed = NativeHomeTransactionMapper.decode(json)
+                DispatchQueue.main.async { view.viewModel.transactions = parsed }
+            }
+
+            Prop("pendingTransactions") { (view, json: String?) in
+                let parsed = NativeHomeTransactionMapper.decode(json)
+                DispatchQueue.main.async { view.viewModel.pendingTransactions = parsed }
             }
         }
     }

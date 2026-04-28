@@ -569,18 +569,16 @@ export class PaylinkService extends ServiceBase {
     const recipient = escrowContract.address
 
     assert(escrowContract.methods.offchain_receive, "Contract has no offchain_receive")
-    await escrowContract.methods
-      .offchain_receive!([
-        {
-          ciphertext,
-          recipient,
-          // eslint-disable-next-line camelcase
-          tx_hash: txHash.hash,
-          // eslint-disable-next-line camelcase
-          anchor_block_timestamp: anchorBlockTimestamp,
-        },
-      ])
-      .simulate({ from: recipient })
+    await escrowContract.methods.offchain_receive!([
+      {
+        ciphertext,
+        recipient,
+        // eslint-disable-next-line camelcase
+        tx_hash: txHash.hash,
+        // eslint-disable-next-line camelcase
+        anchor_block_timestamp: anchorBlockTimestamp,
+      },
+    ]).simulate({ from: recipient })
   }
 
   public async proveAndExtractCiphertext(
