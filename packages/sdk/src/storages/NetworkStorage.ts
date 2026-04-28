@@ -4,10 +4,6 @@ import { NETWORK_STORAGE_KEY } from "./constants.js"
 import { IStorageAdapter } from "./adapter.js"
 import { BlockNumber } from "@aztec/foundation/branded-types"
 
-// this is the old testnet node url. shouldn't be used anymore
-const OLD_TESTNET_NODE_URL1 = "https://registry.obsidion.xyz/node"
-const OLD_TESTNET_NODE_URL2 = "https://full-node.alpha-testnet.aztec.network"
-
 export const DEFAULT_TESTNET_NAME = Network.TESTNET
 export const DEFAULT_SANDBOX_NAME = Network.SANDBOX
 export const DEFAULT_TESTNET_NODE_URL = "https://rpc.testnet.aztec-labs.com"
@@ -155,24 +151,9 @@ export class NetworkStorage {
       return configs
     }
 
-    let configs = JSON.parse(configsJson) as Record<string, NetworkConfig>
-    let patched = false
-    // patch: replace the nodeUrl with the new one
-    Object.values(configs).forEach((network) => {
-      if (
-        network.type === Network.TESTNET &&
-        (network.nodeUrl === OLD_TESTNET_NODE_URL1 || network.nodeUrl === OLD_TESTNET_NODE_URL2)
-      ) {
-        network.nodeUrl = DEFAULT_TESTNET_NODE_URL
-        patched = true
-      }
-    })
+    const configs = JSON.parse(configsJson) as Record<string, NetworkConfig>
 
     if (this.syncStoredConfigsWithRuntime(configs)) {
-      patched = true
-    }
-
-    if (patched) {
       await this.storage.setItem(NETWORK_STORAGE_KEY, JSON.stringify(configs))
     }
 
