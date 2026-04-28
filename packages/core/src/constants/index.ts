@@ -215,3 +215,27 @@ export const ADDRESS_REGISTRY_URL =
   _env("ADDRESS_REGISTRY_URL") || "https://registry.obsidion.xyz/addresses"
 export const ARTIFACT_REGISTRY_URL = "https://registry.obsidion.xyz/download-artifacts"
 
+// ── Service ports ────────────────────────────────────────────────────
+// Default ports for backend services. Each service composes
+// `process.env.PORT || SERVICE_PORTS.<service>` at use site; the env
+// override stays authoritative. `as const` gives consumers literal
+// types (e.g. `5040` not `number`).
+
+export const SERVICE_PORTS = {
+  emailRegistry: 5010,
+  paylinkStorage: 5020,
+  ensGateway: 5030,
+  fees: 5040,
+  senderDiscovery: 5050,
+  addressRegistry: 8082,
+  bridgeRelayer: 3457,
+} as const
+
+// ── Test fixtures ────────────────────────────────────────────────────
+// Industry-standard Anvil/Hardhat dev seed. Used by both backend
+// (fees, deploy) and wallet (front-core, sdk fixtures) streams as the
+// canonical test mnemonic. Centralizing eliminates 9 duplicate copies.
+
+export const ANVIL_TEST_MNEMONIC =
+  "test test test test test test test test test test test junk"
+
