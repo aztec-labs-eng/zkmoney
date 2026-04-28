@@ -14,8 +14,7 @@
  *         "@aztec/noir-noirc_abi": "workspace:*",
  *         "@aztec/bb.js": "workspace:*",
  *         "@obsidion/front-core": "workspace:*",
- *         "@obsidion/sdk": "workspace:*",
- *         "@obsidion/proving-progress": "workspace:*"
+ *         "@obsidion/sdk": "workspace:*"
  *       }
  *     }
  *   }

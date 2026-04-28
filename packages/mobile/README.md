@@ -154,7 +154,10 @@ These bridge the main workspace and mobile workspace:
 | [`front-core-mobile`](./obsidion/front-core-mobile)         | Re-exports `@obsidion/front-core` with mobile deps |
 | [`sdk-mobile`](./obsidion/sdk-mobile)                       | Re-exports `@obsidion/sdk` with mobile deps        |
 | [`l1-bridge-mobile`](./obsidion/l1-bridge-mobile)           | Re-exports `@obsidion/l1-bridge` with mobile deps  |
-| [`proving-progress-mobile`](./obsidion/proving-progress-mobile) | Re-exports `@obsidion/proving-progress` (root pkg) |
+
+`@obsidion/proving-progress` (the root-workspace package) is consumed via `link:`
+directly from `wallet-mobile` and `aztec-react-native-prover`. It has no
+environment-specific transitive deps, so a mobile wrapper isn't needed.
 
 ---
 
@@ -212,8 +215,7 @@ packages/mobile/
 │   ├── react-native-keys/                # Secure master key storage via JSI
 │   ├── front-core-mobile/                # Wrapper for @obsidion/front-core
 │   ├── sdk-mobile/                       # Wrapper for @obsidion/sdk
-│   ├── l1-bridge-mobile/                 # Wrapper for @obsidion/l1-bridge
-│   └── proving-progress-mobile/          # Wrapper for @obsidion/proving-progress
+│   └── l1-bridge-mobile/                 # Wrapper for @obsidion/l1-bridge
 │
 ├── wallet-mobile/                        # Expo / React Native app
 │   ├── app/                              # Expo Router entrypoints
@@ -258,8 +260,7 @@ while shared Obsidion packages resolve to mobile wrappers:
       "@aztec/bb.js": "workspace:*",
       "@obsidion/front-core": "workspace:../obsidion/front-core-mobile",
       "@obsidion/sdk": "workspace:../obsidion/sdk-mobile",
-      "@obsidion/l1-bridge": "workspace:../obsidion/l1-bridge-mobile",
-      "@obsidion/proving-progress": "workspace:../obsidion/proving-progress-mobile"
+      "@obsidion/l1-bridge": "workspace:../obsidion/l1-bridge-mobile"
     }
   }
 }

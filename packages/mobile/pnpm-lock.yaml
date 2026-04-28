@@ -12,7 +12,6 @@ overrides:
   '@obsidion/front-core': workspace:../obsidion/front-core-mobile
   '@obsidion/sdk': workspace:../obsidion/sdk-mobile
   '@obsidion/l1-bridge': workspace:../obsidion/l1-bridge-mobile
-  '@obsidion/proving-progress': workspace:../obsidion/proving-progress-mobile
   zod: ^3.23.8
   valtio: 2.1.8
 
@@ -391,8 +390,8 @@ importers:
         specifier: v4.3.0-nightly.20260421
         version: 4.3.0-nightly.20260421(typescript@5.7.3)
       '@obsidion/proving-progress':
-        specifier: workspace:../obsidion/proving-progress-mobile
-        version: link:../obsidion/proving-progress-mobile
+        specifier: link:../../../proving-progress
+        version: link:../../../proving-progress
       msgpackr:
         specifier: ^1.10.2
         version: 1.11.9
@@ -495,15 +494,6 @@ importers:
       '@obsidion/l1-bridge-impl':
         specifier: link:../../../l1-bridge
         version: link:../../../l1-bridge
-      typescript:
-        specifier: ^5.3.3
-        version: 5.7.3
-
-  obsidion/proving-progress-mobile:
-    dependencies:
-      '@obsidion/proving-progress-impl':
-        specifier: link:../../../proving-progress
-        version: link:../../../proving-progress
       typescript:
         specifier: ^5.3.3
         version: 5.7.3
@@ -614,8 +604,8 @@ importers:
         specifier: workspace:../obsidion/l1-bridge-mobile
         version: link:../obsidion/l1-bridge-mobile
       '@obsidion/proving-progress':
-        specifier: workspace:../obsidion/proving-progress-mobile
-        version: link:../obsidion/proving-progress-mobile
+        specifier: link:../../proving-progress
+        version: link:../../proving-progress
       '@obsidion/react-native-keys':
         specifier: workspace:*
         version: link:../obsidion/react-native-keys

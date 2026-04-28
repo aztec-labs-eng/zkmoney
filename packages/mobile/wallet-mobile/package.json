@@ -51,7 +51,7 @@
     "@obsidion/aztec-sqlite-store": "workspace:*",
     "@obsidion/front-core": "workspace:*",
     "@obsidion/l1-bridge": "workspace:*",
-    "@obsidion/proving-progress": "workspace:*",
+    "@obsidion/proving-progress": "link:../../proving-progress",
     "@obsidion/react-native-keys": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "@op-engineering/op-sqlite": "^10.1.0",

@@ -171,7 +171,6 @@ packages/mobile/
     front-core-mobile/            # Wrapper: re-exports @obsidion/front-core with mobile @aztec deps
     sdk-mobile/                   # Wrapper: re-exports @obsidion/sdk with mobile @aztec deps
     l1-bridge-mobile/             # Wrapper: re-exports @obsidion/l1-bridge with mobile @aztec deps
-    proving-progress-mobile/      # Wrapper: re-exports @obsidion/proving-progress (root pkg)
 
   wallet-mobile/                  # The React Native Expo app
     app/                          # Expo Router pages (tabs: home, activity)
@@ -244,9 +243,10 @@ signing, enabling Maestro automation without biometric prompts.
 ### pnpm.overrides (in mobile/package.json)
 
 Forces all `@aztec/*` imports to resolve to mobile forks at install time. Also overrides
-`@obsidion/front-core` → `front-core-mobile`, `@obsidion/sdk` → `sdk-mobile`,
-`@obsidion/l1-bridge` → `l1-bridge-mobile`, and `@obsidion/proving-progress` →
-`proving-progress-mobile`. `@obsidion/core` and `@obsidion/contracts` are NOT
+`@obsidion/front-core` → `front-core-mobile`, `@obsidion/sdk` → `sdk-mobile`, and
+`@obsidion/l1-bridge` → `l1-bridge-mobile`. `@obsidion/proving-progress` is consumed
+via `link:` directly from the root-workspace package (no env-specific deps, so a wrapper
+isn't needed). `@obsidion/core` and `@obsidion/contracts` are NOT
 overridden — they have no mobile-specific runtime and resolve through hoisting from the root
 workspace. `@obsidion/core/types` and `@obsidion/core/constants` are additionally aliased to
 source files in `metro.config.js` and `metroResolvers/index.js` so Metro doesn't fall through

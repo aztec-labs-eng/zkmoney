@@ -70,11 +70,10 @@ narrow patch on a per-symbol basis.
 ## proving-progress package layout
 
 - `packages/proving-progress/` — root-workspace package `@obsidion/proving-progress` (event
-  emitter + `ProvingStage` const).
-- `packages/mobile/obsidion/proving-progress-mobile/` — mobile workspace wrapper that re-exports
-  the root package via a `link:`-aliased `@obsidion/proving-progress-impl` (matches the
-  `sdk-mobile` / `front-core-mobile` pattern). `pnpm.overrides` remaps
-  `@obsidion/proving-progress` to this wrapper inside the mobile workspace.
+  emitter + `ProvingStage` const). Mobile consumers (`wallet-mobile`,
+  `aztec-react-native-prover`) depend on it via `link:` because the package has no
+  environment-specific transitive deps; a wrapper would only complicate symlink
+  resolution under nested workspace topology without buying anything.
 
 UI components (`ProvingProgressToast`, `TransactionCompletionModal`, `ClaimPaylinkNative`,
 `SendFundsLinkNative`, `useWithdrawFlow`, `index.tsx`) all import from `@obsidion/proving-progress`.

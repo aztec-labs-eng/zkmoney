@@ -201,8 +201,7 @@ config.resolver.unstable_conditionNames = ["react-native", "browser", "require"]
  *   "@aztec/noir-noirc_abi": "workspace:*",
  *   "@aztec/bb.js": "workspace:*",
  *   "@obsidion/front-core-mobile": "workspace:*",
- *   "@obsidion/sdk-mobile": "workspace:*",
- *   "@obsidion/proving-progress-mobile": "workspace:*"
+ *   "@obsidion/sdk-mobile": "workspace:*"
  * }
  *
  * NOTE: @aztec/bb-prover and @aztec/kv-store are NOT overridden.
@@ -266,7 +265,6 @@ config.watchFolders = [
   path.resolve(__dirname, "../obsidion/front-core-mobile"),
   path.resolve(__dirname, "../obsidion/sdk-mobile"),
   path.resolve(__dirname, "../obsidion/l1-bridge-mobile"),
-  path.resolve(__dirname, "../obsidion/proving-progress-mobile"),
   path.resolve(__dirname, "../../proving-progress"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-prover"),
   path.resolve(__dirname, "../obsidion/aztec-react-native-simulator"),
