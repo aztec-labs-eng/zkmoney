@@ -89,13 +89,13 @@ struct ScreenNavBar<Trailing: View>: View {
     private var titleStack: some View {
         VStack(alignment: titleAlignment == .leading ? .leading : .center, spacing: 2) {
             Text(title)
-                .font(.system(size: 18, weight: .semibold))
+                .font(.appSectionHead)
                 .foregroundColor(.white)
                 .tracking(0.3)
 
             if let subtitle {
                 Text(subtitle)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .foregroundColor(AppTheme.secondaryText)
             }
         }
@@ -110,7 +110,7 @@ struct ScreenNavBar<Trailing: View>: View {
                 .frame(width: 13, height: 11.25)
         case .close:
             Image(systemName: "xmark")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.appBodySemibold)
                 .foregroundColor(.white)
         }
     }

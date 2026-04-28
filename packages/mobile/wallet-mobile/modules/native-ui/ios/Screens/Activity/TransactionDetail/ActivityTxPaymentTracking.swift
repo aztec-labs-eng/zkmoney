@@ -6,8 +6,8 @@ struct ActivityTxPaymentTracking: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Payment tracking")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(Color(hex: "#BFC2D7"))
+                .font(.appCaptionMedium)
+                .foregroundColor(AppTheme.secondaryText)
 
             VStack(spacing: 0) {
                 ForEach(Array(steps.enumerated()), id: \.element.id) { index, step in
@@ -40,13 +40,13 @@ struct ActivityTxPaymentTrackingStep: View {
                 .padding(.vertical, 6)
             HStack {
                 Text(step.label)
-                    .font(.system(size: 12, weight: .medium))
+                    .font(.appCaptionMedium)
                     .foregroundColor(labelColor)
                 Spacer()
                 if let trailing = step.trailing {
                     Text(trailing)
-                        .font(.system(size: 12))
-                        .foregroundColor(Color(hex: "#BFC2D7"))
+                        .font(.appCaption)
+                        .foregroundColor(AppTheme.secondaryText)
                 } else {
                     statusIcon
                 }
@@ -62,13 +62,13 @@ struct ActivityTxPaymentTrackingStep: View {
         case .done, .active:
             Capsule()
                 .fill(LinearGradient(
-                    colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
+                    colors: [AppTheme.purpleAccent, AppTheme.cyanAccent],
                     startPoint: .top,
                     endPoint: .bottom
                 ))
         case .upcoming:
             DottedVerticalLine()
-                .stroke(Color(hex: "#BFC2D7").opacity(0.35),
+                .stroke(AppTheme.secondaryText.opacity(0.35),
                         style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [2, 3]))
         }
     }
@@ -78,14 +78,14 @@ struct ActivityTxPaymentTrackingStep: View {
         switch step.status {
         case .done:
             Image(systemName: "checkmark")
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(Color(hex: "#56E79D"))
+                .font(.appMicro)
+                .foregroundColor(AppTheme.accentGreen)
         case .active:
             StepSpinnerIcon()
                 .frame(width: 12, height: 12)
         case .upcoming:
             Circle()
-                .strokeBorder(Color(hex: "#BFC2D7").opacity(0.5), lineWidth: 1.5)
+                .strokeBorder(AppTheme.secondaryText.opacity(0.5), lineWidth: 1.5)
                 .frame(width: 11, height: 11)
         }
     }
@@ -93,7 +93,7 @@ struct ActivityTxPaymentTrackingStep: View {
     private var labelColor: Color {
         switch step.status {
         case .done, .active: return .white
-        case .upcoming: return Color(hex: "#BFC2D7")
+        case .upcoming: return AppTheme.secondaryText
         }
     }
 }
@@ -103,8 +103,8 @@ private struct StepSpinnerIcon: View {
 
     var body: some View {
         Image(systemName: "arrow.trianglehead.2.clockwise.rotate.90")
-            .font(.system(size: 11, weight: .medium))
-            .foregroundColor(Color(hex: "#BFC2D7"))
+            .font(.appMicro)
+            .foregroundColor(AppTheme.secondaryText)
             .rotationEffect(.degrees(rotate ? 360 : 0))
             .animation(.linear(duration: 1.4).repeatForever(autoreverses: false), value: rotate)
             .onAppear { rotate = true }

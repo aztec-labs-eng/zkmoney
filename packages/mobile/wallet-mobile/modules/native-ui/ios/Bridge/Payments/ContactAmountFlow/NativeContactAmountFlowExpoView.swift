@@ -1,36 +1,28 @@
 import ExpoModulesCore
 import SwiftUI
 
-class SendFundsContactViewModel: ObservableObject {
-    @Published var visible: Bool = false
-    @Published var contactName: String = ""
-    @Published var contactTag: String = ""
-    @Published var step: String = "amount"
-    @Published var displayAmount: String = ""
-    @Published var fee: String = ""
-    @Published var errorMessage: String = ""
-    @Published var provingStage: String = ""
-    @Published var provingElapsed: Int = 0
-}
-
-public final class NativeSendFundsContactExpoView: ExpoView {
-    private var hostingController: UIHostingController<SendFundsContactContentView>?
-    let viewModel = SendFundsContactViewModel()
+public final class NativeContactAmountFlowExpoView: ExpoView {
+    private var hostingController: UIHostingController<ContactAmountFlowContentView>?
+    let viewModel = ContactAmountFlowViewModel()
 
     let onBack = EventDispatcher()
     let onAmountEntered = EventDispatcher()
     let onConfirmTap = EventDispatcher()
+    let onCancelConfirm = EventDispatcher()
     let onDone = EventDispatcher()
     let onRetry = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
         if window != nil && hostingController == nil {
-            let contentView = SendFundsContactContentView(
+            let contentView = ContactAmountFlowContentView(
                 viewModel: viewModel,
                 onBack: { [weak self] in self?.onBack() },
-                onAmountEntered: { [weak self] amount in self?.onAmountEntered(["amount": amount]) },
+                onAmountEntered: { [weak self] amount in
+                    self?.onAmountEntered(["amount": String(amount)])
+                },
                 onConfirmTap: { [weak self] in self?.onConfirmTap() },
+                onCancelConfirm: { [weak self] in self?.onCancelConfirm() },
                 onDone: { [weak self] in self?.onDone() },
                 onRetry: { [weak self] in self?.onRetry() }
             )

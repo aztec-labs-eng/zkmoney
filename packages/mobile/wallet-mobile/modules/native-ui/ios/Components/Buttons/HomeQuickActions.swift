@@ -47,8 +47,8 @@ struct HomeQuickActionsRow: View {
                         .shadow(color: .black.opacity(0.05), radius: 22, x: 0, y: 0)
 
                         Text(action.title)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(Color(hex: "#BFC2D7"))
+                            .font(.appBodyMedium)
+                            .foregroundColor(AppTheme.secondaryText)
                     }
                     .frame(maxWidth: .infinity)
                 }

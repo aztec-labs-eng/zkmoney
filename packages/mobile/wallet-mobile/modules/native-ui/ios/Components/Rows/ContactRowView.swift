@@ -24,14 +24,14 @@ struct ContactRowView: View {
                 )
 
                 Text(tag)
-                    .font(.system(size: 12))
+                    .font(.appCaption)
                     .foregroundColor(AppTheme.secondaryText)
             }
 
             Spacer()
 
             Image(systemName: "chevron.right")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(Color.white.opacity(0.5))
         }
         .padding(.vertical, 4)

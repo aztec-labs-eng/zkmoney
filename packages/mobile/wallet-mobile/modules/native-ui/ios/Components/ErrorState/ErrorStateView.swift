@@ -57,7 +57,7 @@ struct ErrorStateView: View {
             if let onDismiss {
                 GlassCircleButton(action: onDismiss, accessibilityLabel: "Dismiss") {
                     Image(systemName: "xmark")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                 }
                 .padding(.top, 16)

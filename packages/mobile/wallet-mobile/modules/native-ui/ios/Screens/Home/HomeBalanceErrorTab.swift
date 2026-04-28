@@ -7,24 +7,20 @@ struct HomeBalanceErrorTab: View {
     var onClose: () -> Void
     var onReport: () -> Void
 
-    private static let errorColor = Color(hex: "#FE708B")
+    private static let errorColor = AppTheme.accentPink
 
-    private let brandGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private let brandGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 14))
+                    .font(.appBody)
                     .foregroundColor(Self.errorColor)
                     .padding(.top, 1)
 
                 Text(message)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(Self.errorColor)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -32,7 +28,7 @@ struct HomeBalanceErrorTab: View {
             HStack(spacing: 12) {
                 Button(action: onClose) {
                     Text(closeTitle)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)
@@ -47,7 +43,7 @@ struct HomeBalanceErrorTab: View {
 
                 Button(action: onReport) {
                     Text(reportTitle)
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 8)

@@ -6,7 +6,7 @@ import SwiftUI
 struct RadialPurpleBackground: View {
     var body: some View {
         ZStack {
-            Color(hex: "#070707")
+            AppTheme.surfaceDark
                 .ignoresSafeArea()
 
             RadialGradient(
@@ -14,8 +14,8 @@ struct RadialPurpleBackground: View {
                     .init(color: AppTheme.cardGradientStart, location: 0.0),
                     .init(color: AppTheme.cardGradientStart, location: 0.4),
                     .init(color: AppTheme.cardGradientEnd, location: 0.65),
-                    .init(color: Color(hex: "#070707").opacity(0.5), location: 0.85),
-                    .init(color: Color(hex: "#070707"), location: 1.0),
+                    .init(color: AppTheme.surfaceDark.opacity(0.5), location: 0.85),
+                    .init(color: AppTheme.surfaceDark, location: 1.0),
                 ]),
                 center: UnitPoint(x: 0.5, y: -0.2),
                 startRadius: 0,

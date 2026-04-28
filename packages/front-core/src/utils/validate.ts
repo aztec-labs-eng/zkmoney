@@ -20,4 +20,5 @@ export const addContactSchema = z.object({
   address: z.string().refine((addr) => validateAddress(addr), { message: "Invalid Aztec Address" }),
   email: z.string().email("Invalid email format").optional(),
   verified: z.boolean().optional(),
+  tag: z.string().optional(),
 })

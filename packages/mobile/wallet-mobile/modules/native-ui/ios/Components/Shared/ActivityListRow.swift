@@ -3,11 +3,7 @@ import SwiftUI
 struct ActivityListRow: View {
     let transaction: HomeTransaction
 
-    private static let brandGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private static let brandGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
         VStack(spacing: 12) {
@@ -35,25 +31,25 @@ struct ActivityListRow: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 8) {
                     Text(transaction.counterparty)
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundColor(Color(hex: "#FDFDFD"))
+                        .font(.appCardTitleMedium)
+                        .foregroundColor(AppTheme.primaryText)
 
                     if let badge = transaction.counterpartyBadge {
                         Text(badge)
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.appCaptionMedium)
                             .foregroundColor(Color(hex: "#72C3FF"))
                     }
                 }
                 Text(TimestampDisplay.rowLabel(for: transaction.timestamp))
-                    .font(.system(size: 12))
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .font(.appCaption)
+                    .foregroundColor(AppTheme.secondaryText)
             }
 
             Spacer(minLength: 12)
 
             VStack(alignment: .trailing, spacing: 4) {
                 Text(transaction.amount)
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.appCardTitleMedium)
                     .foregroundColor(amountColor)
 
                 TransactionKindChip(kind: transaction.kind)
@@ -71,7 +67,7 @@ struct ActivityListRow: View {
             ZStack {
                 Circle().fill(Self.brandGradient)
                 Image(systemName: systemName)
-                    .font(.system(size: 18, weight: .semibold))
+                    .font(.appSectionHead)
                     .foregroundColor(.white)
             }
 
@@ -85,9 +81,9 @@ struct ActivityListRow: View {
 
     private var amountColor: Color {
         switch transaction.kind {
-        case .received, .deposit: return Color(hex: "#56E79D")
+        case .received, .deposit: return AppTheme.accentGreen
         case .sent, .withdraw, .incomingRequest, .outgoingLink:
-            return Color(hex: "#FDFDFD")
+            return AppTheme.primaryText
         }
     }
 
@@ -102,7 +98,7 @@ struct ActivityListRow: View {
     private func actionButton(_ action: TransactionRowAction) -> some View {
         Button(action: action.onTap) {
             Text(action.title)
-                .font(.system(size: 14, weight: .semibold))
+                .font(.appBodySemibold)
                 .foregroundColor(.white)
                 .frame(maxWidth: .infinity)
                 .frame(height: 36)

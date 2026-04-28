@@ -38,7 +38,7 @@ struct QRCodeView: View {
                             .font(.system(size: 26, weight: .semibold))
                             .foregroundStyle(nameGradient)
                         Text(userHandle)
-                            .font(.system(size: 14, weight: .medium))
+                            .font(.appBodyMedium)
                             .foregroundColor(Color(hex: "#BAB7C0"))
                     }
                 }
@@ -75,7 +75,7 @@ struct QRCodeView: View {
         HStack {
             GlassCircleButton(action: onBack, accessibilityLabel: "Back") {
                 Image(systemName: "arrow.left")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.appCardTitle)
                     .foregroundColor(.white)
             }
             .accessibilityIdentifier("qr-back")
@@ -84,7 +84,7 @@ struct QRCodeView: View {
 
             Button(action: onHelp) {
                 Image(systemName: "questionmark")
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.appCardTitle)
                     .foregroundColor(.white)
                     .frame(width: 40, height: 40)
                     .background(
@@ -92,8 +92,8 @@ struct QRCodeView: View {
                             .fill(
                                 LinearGradient(
                                     colors: [
-                                        Color(hex: "#A000FF").opacity(0.15),
-                                        Color(hex: "#0099FF").opacity(0.15),
+                                        AppTheme.purpleAccent.opacity(0.15),
+                                        AppTheme.cyanAccent.opacity(0.15),
                                     ],
                                     startPoint: .leading,
                                     endPoint: .trailing

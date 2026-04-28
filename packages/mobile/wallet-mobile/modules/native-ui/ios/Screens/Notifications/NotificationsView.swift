@@ -35,8 +35,8 @@ struct NotificationsView: View {
                     ForEach(sections) { section in
                         VStack(alignment: .leading, spacing: 8) {
                             Text(section.dateLabel)
-                                .font(.system(size: 12, weight: .medium))
-                                .foregroundColor(Color(hex: "#BFC2D7"))
+                                .font(.appCaptionMedium)
+                                .foregroundColor(AppTheme.secondaryText)
 
                             ForEach(section.items) { notification in
                                 Button {
@@ -66,24 +66,16 @@ struct NotificationsView: View {
         HStack {
             HStack(spacing: 8) {
                 Text("Unread")
-                    .font(.system(size: 24, weight: .semibold))
+                    .font(.appTitleMedium)
                     .foregroundColor(.white)
 
                 if unreadCount > 0 {
                     Text("\(unreadCount)")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(.white)
                         .frame(minWidth: 20, minHeight: 20)
                         .padding(.horizontal, 4)
-                        .background(
-                            Capsule().fill(
-                                LinearGradient(
-                                    colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-                                    startPoint: .leading,
-                                    endPoint: .trailing
-                                )
-                            )
-                        )
+                        .background(Capsule().fill(AppTheme.purpleCyanGradient))
                 }
             }
 
@@ -91,7 +83,7 @@ struct NotificationsView: View {
 
             Button(action: onClearAll) {
                 Text("Clear All")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(.white)
             }
             .buttonStyle(.plain)
@@ -121,7 +113,7 @@ private struct NotificationRow: View {
                 .overlay(alignment: .topTrailing) {
                     if notification.isUnread {
                         Circle()
-                            .fill(Color(hex: "#FE708B"))
+                            .fill(AppTheme.accentPink)
                             .frame(width: 8, height: 8)
                             .offset(x: 1, y: -1)
                     }
@@ -129,18 +121,18 @@ private struct NotificationRow: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(notification.title)
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundColor(Color(hex: "#FDFDFD"))
+                    .font(.appCardTitleMedium)
+                    .foregroundColor(AppTheme.primaryText)
                 Text(notification.description)
-                    .font(.system(size: 12))
-                    .foregroundColor(Color(hex: "#BFC2D7"))
+                    .font(.appCaption)
+                    .foregroundColor(AppTheme.secondaryText)
             }
 
             Spacer(minLength: 12)
 
             Text(TimestampDisplay.relativeShort(notification.timestamp))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundColor(Color(hex: "#FDFDFD"))
+                .font(.appCaptionMedium)
+                .foregroundColor(AppTheme.primaryText)
         }
         .padding(12)
         .background(rowBackground)
@@ -153,7 +145,7 @@ private struct NotificationRow: View {
                 .shadow(color: .black.opacity(0.1), radius: 4, x: 0, y: 0)
 
             Image(systemName: notification.systemIcon)
-                .font(.system(size: 16, weight: .medium))
+                .font(.appCardTitleMedium)
                 .foregroundColor(.white)
         }
         .frame(width: 40, height: 40)
@@ -166,8 +158,8 @@ private struct NotificationRow: View {
                 .fill(
                     LinearGradient(
                         colors: [
-                            Color(hex: "#A000FF").opacity(0.25),
-                            Color(hex: "#0099FF").opacity(0.25)
+                            AppTheme.purpleAccent.opacity(0.25),
+                            AppTheme.cyanAccent.opacity(0.25)
                         ],
                         startPoint: .leading,
                         endPoint: .trailing
@@ -175,7 +167,7 @@ private struct NotificationRow: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Color(hex: "#A000FF"), lineWidth: 1)
+                        .strokeBorder(AppTheme.purpleAccent, lineWidth: 1)
                 )
         } else {
             RoundedRectangle(cornerRadius: 12)

@@ -145,9 +145,7 @@ struct AddContactSheetView: View {
     }
 
     private var dragHandle: some View {
-        Capsule()
-            .fill(Color.white.opacity(0.2))
-            .frame(width: 36, height: 4)
+        SheetDragHandle()
             .padding(.top, 8)
             .padding(.bottom, 16)
     }
@@ -157,13 +155,13 @@ struct AddContactSheetView: View {
     private var titleBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Add new contact")
-                .font(.system(size: 32, weight: .semibold))
+                .font(.appDisplay)
                 .tracking(0.3)
                 .foregroundStyle(AppTheme.titleTextGradient)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
             Text(subtitleAttributed)
-                .font(.system(size: 14))
+                .font(.appBody)
                 .foregroundColor(AppTheme.secondaryText)
                 .padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -192,7 +190,7 @@ struct AddContactSheetView: View {
                     .frame(width: 18, height: 18)
 
                 TextField("@tag or X handle", text: $viewModel.searchText)
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(.white)
                     .focused($isSearchFocused)
                     .submitLabel(.search)
@@ -202,7 +200,7 @@ struct AddContactSheetView: View {
                 if !viewModel.searchText.isEmpty {
                     Button(action: { viewModel.searchText = "" }) {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.system(size: 14))
+                            .font(.appBody)
                             .foregroundColor(.white.opacity(0.5))
                     }
                     .buttonStyle(.plain)
@@ -252,7 +250,7 @@ struct AddContactSheetView: View {
 
     private var emptyState: some View {
         Text("You have no contacts yet")
-            .font(.system(size: 12, weight: .medium))
+            .font(.appCaptionMedium)
             .foregroundColor(AppTheme.secondaryText)
             .frame(maxWidth: .infinity, alignment: .center)
             .padding(.top, 8)
@@ -305,7 +303,7 @@ struct AddContactSheetView: View {
                 HStack(spacing: 12) {
                     ZStack {
                         Image(systemName: "xmark")
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.appBodySemibold)
                             .foregroundColor(.white)
                     }
                     .frame(width: 44, height: 44)
@@ -316,7 +314,7 @@ struct AddContactSheetView: View {
                     ))
 
                     Text("No results found")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.appCardTitleMedium)
                         .foregroundStyle(AppTheme.titleTextGradient)
 
                     Spacer(minLength: 0)
@@ -358,11 +356,11 @@ struct AddContactSheetView: View {
                             )
                             if !viewModel.errorMessage.isEmpty {
                                 Text(viewModel.errorMessage)
-                                    .font(.system(size: 12))
+                                    .font(.appCaption)
                                     .foregroundColor(Color(hex: "#FF6B6B"))
                             } else {
                                 Text("We'll resolve the tag for you")
-                                    .font(.system(size: 12))
+                                    .font(.appCaption)
                                     .foregroundColor(AppTheme.secondaryText)
                             }
                         }
@@ -370,7 +368,7 @@ struct AddContactSheetView: View {
                         Spacer(minLength: 0)
 
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 12, weight: .medium))
+                            .font(.appCaptionMedium)
                             .foregroundColor(Color.white.opacity(0.5))
                     }
                 }
@@ -409,7 +407,7 @@ struct AddContactSheetView: View {
 
     private func sectionLabel(_ text: String) -> some View {
         Text(text)
-            .font(.system(size: 12, weight: .medium))
+            .font(.appCaptionMedium)
             .foregroundColor(AppTheme.secondaryText)
     }
 
@@ -431,16 +429,14 @@ struct AddContactSheetView: View {
             }
         }
         .padding(12)
-        .background(Color.white.opacity(0.05))
-        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .cardContainer()
     }
 
     private func paymentCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
         content()
             .padding(.vertical, 4)
             .padding(12)
-            .background(Color.white.opacity(0.05))
-            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .cardContainer()
     }
 
     private func paymentMethodCard(
@@ -454,7 +450,7 @@ struct AddContactSheetView: View {
                 HStack(spacing: 12) {
                     ZStack {
                         Image(systemName: systemIcon)
-                            .font(.system(size: 16, weight: .medium))
+                            .font(.appCardTitleMedium)
                             .foregroundColor(.white)
                     }
                     .frame(width: 44, height: 44)
@@ -470,14 +466,14 @@ struct AddContactSheetView: View {
                             font: .system(size: 16, weight: .medium)
                         )
                         Text(description)
-                            .font(.system(size: 12))
+                            .font(.appCaption)
                             .foregroundColor(AppTheme.secondaryText)
                     }
 
                     Spacer(minLength: 0)
 
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(Color.white.opacity(0.5))
                 }
             }

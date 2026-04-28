@@ -16,11 +16,7 @@ struct HomeInviteCard: View {
     private let cardHeight: CGFloat = 130
     private let swipeThreshold: CGFloat = 100
 
-    private let brandGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private let brandGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
         VStack(spacing: 0) {
@@ -125,13 +121,13 @@ struct HomeInviteCard: View {
                         .fill(brandGradient)
                         .frame(width: 40, height: 40)
                     Image(systemName: "gift.fill")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.appSectionHead)
                         .foregroundColor(.white)
                 }
 
                 Text(page.message)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundColor(Color(hex: "#FDFDFD"))
+                    .font(.appCardTitle)
+                    .foregroundColor(AppTheme.primaryText)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
 
@@ -139,8 +135,8 @@ struct HomeInviteCard: View {
 
                 Button(action: onDismiss) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 20))
-                        .foregroundColor(Color(hex: "#BFC2D7"))
+                        .font(.appTitleSmall)
+                        .foregroundColor(AppTheme.secondaryText)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss invite card")
@@ -153,11 +149,11 @@ struct HomeInviteCard: View {
             Button { onInviteTap(index) } label: {
                 HStack {
                     Text(page.ctaTitle)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(Color(hex: "#FDFDFD"))
+                        .font(.appCardTitle)
+                        .foregroundColor(AppTheme.primaryText)
                     Spacer()
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 14, weight: .semibold))
+                        .font(.appBodySemibold)
                         .foregroundColor(.white)
                 }
                 .padding(.horizontal, 16)
@@ -198,11 +194,7 @@ private struct DotIndicator: View {
     let count: Int
     let activeIndex: Int
 
-    private let activeGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private let activeGradient = AppTheme.purpleCyanGradient
 
     var body: some View {
         HStack(spacing: 5) {

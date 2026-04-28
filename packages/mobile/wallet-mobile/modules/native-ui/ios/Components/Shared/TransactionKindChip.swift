@@ -34,7 +34,7 @@ struct TransactionKindChip: View {
 
     private func label(_ config: ChipConfig) -> some View {
         Text(config.label)
-            .font(.system(size: 10, weight: .medium))
+            .font(.appMicro)
             .foregroundColor(config.foreground)
     }
 
@@ -49,7 +49,7 @@ struct TransactionKindChip: View {
     }
 
     private static func config(for kind: HomeTransactionKind) -> ChipConfig {
-        let gold = Color(hex: "#EED04E")
+        let gold = AppTheme.accentGold
 
         switch kind {
         case .received:

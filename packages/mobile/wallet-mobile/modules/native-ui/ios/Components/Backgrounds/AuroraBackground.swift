@@ -3,7 +3,7 @@ import SwiftUI
 struct AuroraBackground: View {
     var body: some View {
         ZStack {
-            Color(hex: "#070707").ignoresSafeArea()
+            AppTheme.surfaceDark.ignoresSafeArea()
 
             RadialGradient(
                 gradient: Gradient(stops: [
@@ -15,7 +15,7 @@ struct AuroraBackground: View {
                     .init(color: Color(hex: "#2E1865").opacity(0.8), location: 0.60),
                     .init(color: Color(hex: "#1A1046").opacity(0.7), location: 0.72),
                     .init(color: Color(hex: "#0D0B17").opacity(0.85), location: 0.86),
-                    .init(color: Color(hex: "#070707"), location: 1.00),
+                    .init(color: AppTheme.surfaceDark, location: 1.00),
                 ]),
                 center: UnitPoint(x: 0.25, y: 0.0),
                 startRadius: 0,

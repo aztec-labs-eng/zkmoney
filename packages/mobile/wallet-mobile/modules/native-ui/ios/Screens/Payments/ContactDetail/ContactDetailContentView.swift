@@ -1,0 +1,183 @@
+import SwiftUI
+
+/// Per-contact P2P history screen. Renders the contact's chat-style history,
+/// the Request/Send CTAs, and a tap-detail sheet for individual messages.
+/// Owns its own sheet-presentation state so the React side only sees high-level
+/// events (back, send, request, cancel-request, accept-request, decline-request).
+struct ContactDetailContentView: View {
+    @ObservedObject var viewModel: ContactDetailViewModel
+
+    var onBack: () -> Void = {}
+    var onSend: () -> Void = {}
+    var onRequest: () -> Void = {}
+    var onCancelRequest: (String) -> Void = { _ in }
+    var onAcceptRequest: (String) -> Void = { _ in }
+    var onDeclineRequest: (String) -> Void = { _ in }
+
+    @State private var selectedMessage: ContactChatMessage? = nil
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            AuroraBackground()
+
+            VStack(spacing: 0) {
+                if viewModel.messages.isEmpty {
+                    Spacer(minLength: 0)
+                    ContactDetailEmptyState()
+                    Spacer(minLength: 0)
+                } else {
+                    ContactChatHistoryView(
+                        messages: viewModel.messages,
+                        contact: viewModel.contact,
+                        currentUserName: viewModel.currentUserName,
+                        currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                        onMessageTap: { message in
+                            selectedMessage = message
+                        }
+                    )
+                    .padding(.horizontal, 24)
+                }
+
+                actionButtons
+                    .padding(.horizontal, 24)
+                    .padding(.bottom, 24)
+                    .padding(.top, 24)
+            }
+            .padding(.top, 100)
+
+            topBar
+        }
+        .colorScheme(.dark)
+        .opacity(viewModel.visible ? 1 : 0)
+        .sheet(item: $selectedMessage) { message in
+            detailSheet(for: message)
+                .modifier(SheetPresentationModifier())
+        }
+    }
+
+    // MARK: - Top bar
+
+    private var topBar: some View {
+        TopNavBar(
+            title: { TopNavBarStackedTitle(name: viewModel.contact.name, handle: viewModel.contact.tag) },
+            leading: {
+                TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: onBack)
+            },
+            trailing: {
+                GradientInitialAvatar(
+                    name: viewModel.contact.name,
+                    colors: viewModel.contact.avatarColors,
+                    size: 40
+                )
+            }
+        )
+    }
+
+    // MARK: - Actions
+
+    private var actionButtons: some View {
+        HStack(spacing: 12) {
+            PrimaryGradientButton(title: "Request", style: .dark, action: onRequest)
+            PrimaryGradientButton(title: "Send", action: onSend)
+        }
+    }
+
+    // MARK: - Detail sheet
+
+    @ViewBuilder
+    private func detailSheet(for message: ContactChatMessage) -> some View {
+        let dateString = "\(message.dateLabel), \(message.timeLabel)"
+        switch message.role {
+        case .incomingReceive:
+            ContactChatDetailSheet(
+                variant: .transfer(isSent: false),
+                amount: message.amount.replacingOccurrences(of: "-", with: "+"),
+                contact: viewModel.contact,
+                date: dateString,
+                currentUserName: viewModel.currentUserName,
+                currentUserHandle: viewModel.currentUserHandle,
+                currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                onClose: { selectedMessage = nil }
+            )
+        case .outgoingSend:
+            ContactChatDetailSheet(
+                variant: .transfer(isSent: true),
+                amount: message.amount,
+                contact: viewModel.contact,
+                date: dateString,
+                currentUserName: viewModel.currentUserName,
+                currentUserHandle: viewModel.currentUserHandle,
+                currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                onClose: { selectedMessage = nil }
+            )
+        case .outgoingRequest:
+            ContactChatDetailSheet(
+                variant: .outgoingRequest,
+                amount: message.amount,
+                contact: viewModel.contact,
+                date: dateString,
+                currentUserName: viewModel.currentUserName,
+                currentUserHandle: viewModel.currentUserHandle,
+                currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                onClose: { selectedMessage = nil },
+                onCancelRequest: {
+                    onCancelRequest(message.id)
+                    selectedMessage = nil
+                }
+            )
+        case .incomingRequest:
+            ContactChatDetailSheet(
+                variant: .incomingRequest,
+                amount: message.amount,
+                contact: viewModel.contact,
+                date: dateString,
+                currentUserName: viewModel.currentUserName,
+                currentUserHandle: viewModel.currentUserHandle,
+                currentUserAvatarColors: viewModel.currentUserAvatarColors,
+                onClose: { selectedMessage = nil },
+                onAccept: {
+                    onAcceptRequest(message.id)
+                    selectedMessage = nil
+                },
+                onDecline: {
+                    onDeclineRequest(message.id)
+                    selectedMessage = nil
+                }
+            )
+        }
+    }
+}
+
+/// Applies iOS 16+ presentation niceties (height detent, custom background)
+/// while staying compatible with iOS 15 — the system default sheet height is
+/// fine on older OSes.
+private struct SheetPresentationModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+                .presentationBackground(AppTheme.background)
+        } else if #available(iOS 16.0, *) {
+            content
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        } else {
+            content
+        }
+    }
+}
+
+class ContactDetailViewModel: ObservableObject {
+    @Published var visible: Bool = false
+    @Published var contact: PaymentContact = PaymentContact(
+        id: "",
+        name: "",
+        tag: "",
+        avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
+    )
+    @Published var messages: [ContactChatMessage] = []
+    @Published var currentUserName: String = "You"
+    @Published var currentUserHandle: String = ""
+    @Published var currentUserAvatarColors: [Color] = [AppTheme.purpleAccent, AppTheme.cyanAccent]
+}
