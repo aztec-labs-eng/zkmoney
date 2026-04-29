@@ -45,8 +45,9 @@ import {
 } from "../wallet/config"
 import { DepositAddressService } from "../backend/DepositAddressService"
 import { asyncStorageAdapter, DepositStore, DepositTrackingService } from "../backend"
+import { upsertDepositL1WalletContact } from "../backend/bridge"
 import { ENS_GATEWAY_URL, NETWORK } from "../config"
-import { WALLETS } from "../wallet/wallets"
+import { WALLETS, walletProviderSlug } from "../wallet/wallets"
 import { Network } from "@obsidion/sdk"
 
 // Lazily-instantiated singletons. We initialize them at import time so the
@@ -232,14 +233,11 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   const [state, dispatch] = useReducer(reducer, initialState)
   const publicClient = usePublicClient()
 
-  // useAppKit/useProvider require AppKitProvider ancestor — skip on sandbox
-  const { open: openModal } = NETWORK !== Network.SANDBOX ? useAppKit() : { open: () => {} }
-  const { provider: walletProvider } =
-    NETWORK !== Network.SANDBOX ? useProvider() : { provider: null }
+  const { open: openModal } = useAppKit()
+  const { provider: walletProvider } = useProvider()
 
   // Read AppKit connection state reactively via valtio snapshot
   // (matches reference app pattern — bypasses broken useAccount hook)
-  // On sandbox, ConnectionsController.state is a valtio proxy stub.
   const {
     isConnected: appKitConnected,
     activeNamespace,
@@ -534,6 +532,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
             const walletImageUrl = state.connectedWalletId
               ? WALLETS.find((w) => w.id === state.connectedWalletId)?.image_url
               : undefined
+            const walletProviderValue = walletProviderSlug(state.connectedWalletId)
             await depositStore.upsert(
               state.depositAddress.address,
               { phase: "l1_pending" },
@@ -549,8 +548,19 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
                 // required string and groupDeposits keys on it).
                 walletAddress: state.connectedAddress ?? "unknown",
                 walletImageUrl,
+                walletProvider: walletProviderValue,
               },
             )
+            if (state.connectedAddress) {
+              await upsertDepositL1WalletContact({
+                address: state.connectedAddress,
+                walletId: state.connectedWalletId,
+                walletName: state.connectedWalletName,
+                walletImageUrl,
+                walletProvider: walletProviderValue,
+                lastUsedAt: Date.now(),
+              })
+            }
           } catch (err) {
             console.warn("[WalletConnect] Failed to persist l1_pending record:", err)
           }
@@ -563,7 +573,13 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         throw err
       }
     },
-    [walletProvider, state.depositAddress],
+    [
+      walletProvider,
+      state.connectedAddress,
+      state.connectedWalletId,
+      state.connectedWalletName,
+      state.depositAddress,
+    ],
   )
 
   // ---------------------------------------------------------------------------

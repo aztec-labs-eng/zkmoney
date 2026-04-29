@@ -20,6 +20,7 @@ import { formatUnits, type Address, type Hash } from "viem"
 
 import { ENS_GATEWAY_URL } from "../../config"
 import { TOKEN_DECIMALS } from "../../wallet/config"
+import { upsertDepositL1WalletContact } from "../bridge/l1WalletContacts"
 import { DepositStore, type DepositPhase, type DepositRecord } from "./DepositStore"
 
 const DEFAULT_POLL_INTERVAL_MS = 4000
@@ -426,6 +427,19 @@ export class DepositTrackingService {
 
     try {
       const updated = await this.store.upsert(depositAddress, patch)
+      if (
+        updated.fundingFromAddress &&
+        updated.phase !== "failed" &&
+        updated.phase !== "expired"
+      ) {
+        await upsertDepositL1WalletContact({
+          address: updated.fundingFromAddress,
+          walletName: updated.walletName,
+          walletImageUrl: updated.walletImageUrl,
+          walletProvider: updated.walletProvider,
+          lastUsedAt: updated.endTime ?? updated.startTime,
+        })
+      }
       console.log(
         `[DepositTracking] ${depositAddress} → ${updated.phase}`,
         updated.jobId ? `(jobId=${updated.jobId})` : "",
