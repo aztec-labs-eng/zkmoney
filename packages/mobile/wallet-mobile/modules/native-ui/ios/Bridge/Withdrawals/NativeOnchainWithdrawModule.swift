@@ -43,6 +43,24 @@ public class NativeOnchainWithdrawModule: Module {
                     view.viewModel.etaText = value ?? "~15 minutes"
                 }
             }
+
+            Prop("prefillAddress") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.prefillAddress = value ?? ""
+                }
+            }
+
+            Prop("prefillAlias") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.prefillAlias = value ?? ""
+                }
+            }
+
+            Prop("prefillProvenance") { (view, value: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.prefillProvenance = value ?? "deposit-attested"
+                }
+            }
         }
     }
 }

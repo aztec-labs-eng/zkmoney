@@ -114,6 +114,15 @@ export interface NativeOnchainWithdrawViewProps extends ViewProps {
   balanceRaw?: number
   tokenSymbol?: string
   etaText?: string
+  /**
+   * When non-empty, the screen lands directly in `.form` mode with the
+   * address pre-populated and the amount field focused — used for the
+   * chat-bubble Withdraw entry. Empty/undefined preserves the existing
+   * `.recent` landing for the `openSendToL1` entry path.
+   */
+  prefillAddress?: string
+  prefillAlias?: string
+  prefillProvenance?: NativeOnchainWithdrawProvenance
   onBack?: () => void
   onSubmit?: (event: {
     nativeEvent: {
@@ -631,6 +640,12 @@ export interface NativeTxDetailStepDTO {
   trailing?: string
 }
 
+export interface NativeTxDetailInfoRowDTO {
+  label: string
+  value: string
+  opensExplorer?: boolean
+}
+
 export interface NativeTxDetailDTO {
   id: string
   kind: "deposit" | "withdrawal" | "transferSent" | "transferReceived"
@@ -640,6 +655,9 @@ export interface NativeTxDetailDTO {
   transactionId: string
   state: NativeTxDetailStateDTO
   steps?: NativeTxDetailStepDTO[]
+  infoRows?: NativeTxDetailInfoRowDTO[]
+  bottomAction?: "delete" | "none" | "viewOnEtherscan"
+  explorerUrl?: string
 }
 
 export interface NativeTxDetailViewProps extends ViewProps {
@@ -647,6 +665,7 @@ export interface NativeTxDetailViewProps extends ViewProps {
   detail: string
   onClose?: () => void
   onDelete?: () => void
+  onOpenExplorer?: (event: { nativeEvent: { url: string } }) => void
 }
 
 // ─── NativeConnectWalletView ────────────────────────────────────────────────
@@ -754,8 +773,8 @@ export interface NativeWalletHistoryViewProps extends ViewProps {
   withdrawEnabled?: boolean
   onDepositAgainTap?: () => void
   onWithdrawTap?: () => void
-  /** User tapped the "Withdraw to a different address" text link. */
-  onWithdrawToNewAddressTap?: () => void
+  /** User tapped a transaction bubble in the linked-wallet thread. */
+  onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
   /** User tapped Retry finalization on a failed withdrawal bubble. */
   onRetryFinalizationTap?: (event: { nativeEvent: { handle: string } }) => void
   /** User tapped "View on Etherscan" on a done withdrawal bubble. */

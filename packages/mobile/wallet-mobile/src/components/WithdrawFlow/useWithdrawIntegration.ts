@@ -31,17 +31,34 @@ export interface UseWithdrawIntegrationOptions {
 export interface UseWithdrawIntegrationResult {
   // Imperative API (the ref surface).
   openForLinkedWallet: (params: { address: string; alias?: string }) => void
-  openToNewAddress: () => void
   openSendToL1: () => void
   retry: (handle: string) => void
   openExplorer: (hash: string) => void
 
   // Address-entry sheet props.
+  onchainWithdrawVisible: boolean
   addressSheetVisible: boolean
   addressSheetTitle: string
   addressSheetSubtitle: string
   handleAddressSheetDismiss: () => void
   handleAddressSheetSubmit: (event: { nativeEvent: { address: string; alias: string } }) => void
+  handleOnchainWithdrawBack: () => void
+  handleOnchainWithdrawSubmit: (event: {
+    nativeEvent: {
+      address: string
+      alias: string
+      amount: string
+      provenance: "deposit-attested" | "saved-recipient"
+    }
+  }) => void
+
+  // OnchainWithdraw prefill — non-empty address makes the screen land in
+  // `.form` mode with the recipient pre-populated. Driven by the chat-bubble
+  // Withdraw entry path (`openForLinkedWallet`); cleared when the screen
+  // closes so subsequent `openSendToL1` entries land in `.recent`.
+  prefillAddress: string
+  prefillAlias: string
+  prefillProvenance: "deposit-attested" | "saved-recipient"
 
   // Withdraw funds screen props (view spread).
   withdrawFundsVisible: boolean
@@ -60,15 +77,40 @@ export function useWithdrawIntegration(
   const withdrawFlow = useWithdrawFlow()
 
   const [addressSheetVisible, setAddressSheetVisible] = useState(false)
-  const [addressSheetTitle, setAddressSheetTitle] = useState("Withdraw to L1")
-  const [addressSheetSubtitle, setAddressSheetSubtitle] = useState("")
+  const [onchainWithdrawVisible, setOnchainWithdrawVisibleRaw] = useState(false)
+  const [addressSheetTitle] = useState("Withdraw to L1")
+  const [addressSheetSubtitle] = useState("")
   const [withdrawFundsVisible, setWithdrawFundsVisibleRaw] = useState(false)
+
+  // Prefill state for the OnchainWithdraw screen. Set by `openForLinkedWallet`
+  // so the screen lands in `.form` mode with the linked wallet's address
+  // already populated; cleared on every exit (back/submit) so `openSendToL1`
+  // continues to land in `.recent`.
+  const [prefillAddress, setPrefillAddress] = useState("")
+  const [prefillAlias, setPrefillAlias] = useState("")
+  const [prefillProvenance, setPrefillProvenance] = useState<
+    "deposit-attested" | "saved-recipient"
+  >("deposit-attested")
+
+  const clearPrefill = useCallback(() => {
+    setPrefillAddress("")
+    setPrefillAlias("")
+    setPrefillProvenance("deposit-attested")
+  }, [])
 
   // Hide the tab bar whenever the full-screen withdraw flow is up. Mirrors
   // the pattern the parent uses for its other modal views.
   const setWithdrawFundsVisible = useCallback(
     (visible: boolean) => {
       setWithdrawFundsVisibleRaw(visible)
+      setTabBarHidden(visible)
+    },
+    [setTabBarHidden],
+  )
+
+  const setOnchainWithdrawVisible = useCallback(
+    (visible: boolean) => {
+      setOnchainWithdrawVisibleRaw(visible)
       setTabBarHidden(visible)
     },
     [setTabBarHidden],
@@ -87,29 +129,30 @@ export function useWithdrawIntegration(
         Alert.alert("Invalid recipient", "This linked wallet has no valid L1 address.")
         return
       }
-      withdrawFlow.initiate({
-        recipient: getAddress(address),
-        recipientAlias: alias,
-        recipientProvenance: "deposit-attested",
-        tokenSymbol: "USDC",
-      })
+      // Reset any in-flight withdraw state first so the OnchainWithdraw form
+      // starts clean. The actual `withdrawFlow.initiate(...)` call happens on
+      // submit (inside `handleOnchainWithdrawSubmit`) once the user enters an
+      // amount — the linked wallet's address travels via prefill props, not
+      // via withdrawFlow state. This keeps the OnchainWithdraw form path
+      // identical for chat-bubble vs `openSendToL1` entries.
+      withdrawFlow.reset()
+      setPrefillAddress(getAddress(address))
+      setPrefillAlias(alias ?? "")
+      setPrefillProvenance("deposit-attested")
       setAddressSheetVisible(false)
-      setWithdrawFundsVisible(true)
+      setWithdrawFundsVisible(false)
+      setOnchainWithdrawVisible(true)
     },
-    [withdrawFlow, setWithdrawFundsVisible],
+    [setOnchainWithdrawVisible, setWithdrawFundsVisible, withdrawFlow],
   )
 
-  const openToNewAddress = useCallback(() => {
-    setAddressSheetTitle("Withdraw to a different L1 address")
-    setAddressSheetSubtitle("")
-    setAddressSheetVisible(true)
-  }, [])
-
   const openSendToL1 = useCallback(() => {
-    setAddressSheetTitle("Send to L1 address")
-    setAddressSheetSubtitle("Withdraw to an Ethereum address")
-    setAddressSheetVisible(true)
-  }, [])
+    setAddressSheetVisible(false)
+    setWithdrawFundsVisible(false)
+    withdrawFlow.reset()
+    clearPrefill()
+    setOnchainWithdrawVisible(true)
+  }, [clearPrefill, setOnchainWithdrawVisible, setWithdrawFundsVisible, withdrawFlow])
 
   const retry = useCallback(async (handle: string) => {
     try {
@@ -162,6 +205,53 @@ export function useWithdrawIntegration(
     [withdrawFlow, setWithdrawFundsVisible],
   )
 
+  const handleOnchainWithdrawBack = useCallback(() => {
+    setOnchainWithdrawVisible(false)
+    withdrawFlow.reset()
+    clearPrefill()
+  }, [clearPrefill, setOnchainWithdrawVisible, withdrawFlow])
+
+  const handleOnchainWithdrawSubmit = useCallback(
+    (event: {
+      nativeEvent: {
+        address: string
+        alias: string
+        amount: string
+        provenance: "deposit-attested" | "saved-recipient"
+      }
+    }) => {
+      const raw = event.nativeEvent.address.trim()
+      if (!isAddress(raw)) {
+        Alert.alert("Invalid address", "Enter a valid L1 address to continue.")
+        return
+      }
+      const amount = event.nativeEvent.amount.trim()
+      const parsed = Number(amount)
+      if (!Number.isFinite(parsed) || parsed <= 0 || parsed > options.balance) {
+        Alert.alert("Invalid amount", "Enter an amount within your available balance.")
+        return
+      }
+      const alias = event.nativeEvent.alias.trim()
+      withdrawFlow.initiate({
+        recipient: getAddress(raw),
+        recipientAlias: alias || undefined,
+        recipientProvenance: event.nativeEvent.provenance,
+        tokenSymbol: "USDC",
+      })
+      withdrawFlow.goToConfirm(amount)
+      setOnchainWithdrawVisible(false)
+      setWithdrawFundsVisible(true)
+      clearPrefill()
+    },
+    [
+      clearPrefill,
+      options.balance,
+      setOnchainWithdrawVisible,
+      setWithdrawFundsVisible,
+      withdrawFlow,
+    ],
+  )
+
   // ── WithdrawFunds screen handlers ────────────────────────────────────────
 
   const handleWithdrawBack = useCallback(() => {
@@ -191,16 +281,22 @@ export function useWithdrawIntegration(
 
   return {
     openForLinkedWallet,
-    openToNewAddress,
     openSendToL1,
     retry,
     openExplorer,
 
+    onchainWithdrawVisible,
     addressSheetVisible,
     addressSheetTitle,
     addressSheetSubtitle,
     handleAddressSheetDismiss,
     handleAddressSheetSubmit,
+    handleOnchainWithdrawBack,
+    handleOnchainWithdrawSubmit,
+
+    prefillAddress,
+    prefillAlias,
+    prefillProvenance,
 
     withdrawFundsVisible,
     withdrawFlow,

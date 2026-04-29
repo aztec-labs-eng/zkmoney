@@ -52,7 +52,11 @@ struct OnchainWithdrawContentView: View {
                     ScreenNavBar(
                         title: "Onchain Withdraw",
                         onLeading: {
-                            if mode == .form {
+                            // When the screen was entered with a prefill (chat-
+                            // bubble Withdraw), the recent-wallets picker isn't
+                            // part of the user's mental flow — back should pop
+                            // straight out, not surface an unrelated picker.
+                            if mode == .form && viewModel.prefillAddress.isEmpty {
                                 withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
                                     mode = .recent
                                     focusedField = nil
@@ -83,7 +87,20 @@ struct OnchainWithdrawContentView: View {
         }
         .onChange(of: viewModel.visible) { visible in
             if visible {
-                resetToRecent()
+                // Chat-bubble Withdraw entry passes a non-empty prefillAddress
+                // and expects the screen to land directly on `.form` with the
+                // address pre-populated, skipping the recent-wallets picker.
+                // Other entries (openSendToL1) leave prefillAddress empty and
+                // get the existing `.recent` landing.
+                if !viewModel.prefillAddress.isEmpty {
+                    applyPrefill(
+                        address: viewModel.prefillAddress,
+                        alias: viewModel.prefillAlias,
+                        provenance: viewModel.prefillProvenance
+                    )
+                } else {
+                    resetToRecent()
+                }
             }
         }
     }
@@ -319,9 +336,16 @@ struct OnchainWithdrawContentView: View {
     }
 
     private func select(_ wallet: OnchainWithdrawRecentWallet) {
-        addressText = wallet.address
-        aliasText = wallet.alias
-        provenance = wallet.provenance
+        applyPrefill(address: wallet.address, alias: wallet.alias, provenance: wallet.provenance)
+    }
+
+    /// Pre-populate the form fields and switch to `.form` mode. Shared by
+    /// the recent-wallet `select(_:)` path and the chat-bubble entry path
+    /// (driven via `viewModel.prefillAddress`).
+    private func applyPrefill(address: String, alias: String, provenance prefillProvenance: String) {
+        addressText = address
+        aliasText = alias
+        provenance = prefillProvenance.isEmpty ? "deposit-attested" : prefillProvenance
         amountText = ""
         withAnimation(.spring(response: 0.35, dampingFraction: 0.9)) {
             mode = .form

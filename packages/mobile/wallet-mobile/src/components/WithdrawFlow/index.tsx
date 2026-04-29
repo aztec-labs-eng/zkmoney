@@ -71,7 +71,6 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
       ref,
       () => ({
         openForLinkedWallet: integration.openForLinkedWallet,
-        openToNewAddress: integration.openToNewAddress,
         openSendToL1: integration.openSendToL1,
         retry: integration.retry,
         openExplorer: integration.openExplorer,
@@ -89,6 +88,9 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
       handleAddressSheetSubmit,
       handleOnchainWithdrawBack,
       handleOnchainWithdrawSubmit,
+      prefillAddress,
+      prefillAlias,
+      prefillProvenance,
       withdrawFundsVisible,
       handleWithdrawBack,
       handleWithdrawAmountEntered,
@@ -111,6 +113,9 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
           balanceRaw={balance}
           tokenSymbol="USDC"
           etaText={etaText}
+          prefillAddress={prefillAddress}
+          prefillAlias={prefillAlias}
+          prefillProvenance={prefillProvenance}
           onBack={handleOnchainWithdrawBack}
           onSubmit={handleOnchainWithdrawSubmit}
         />
