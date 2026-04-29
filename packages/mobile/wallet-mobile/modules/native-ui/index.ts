@@ -194,7 +194,7 @@ export interface NativeNewPaymentViewProps extends ViewProps {
   showBack?: boolean
   contacts?: string
   onBack?: () => void
-  onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
   /** Carries the current search-bar text so the AddContactSheet can pre-fill
    *  `initialTag`. Empty string when the user tapped "+ New Contact" without
    *  typing. */
@@ -224,7 +224,7 @@ export interface NativeAddContactSheetViewProps extends ViewProps {
   onDismiss?: () => void
   /** User tapped a saved contact in the sheet. Same payload as
    *  `NativeNewPaymentView`'s `onContactTap` so the same handler wires. */
-  onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
   /** User tapped a directory entry. Carries `id` (= bare tag), `name`, and
    *  `tag` (`@x.zk.money`). The TS side adds it to AddressBookStorage
    *  directly using the address from its directory map — no resolveL2. */
@@ -247,8 +247,16 @@ export interface NativeContactsViewProps extends ViewProps {
   /** JSON-encoded `ContactOption[]` — same shape as NewPayment uses today. */
   contacts: string
   onBack?: () => void
-  onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
   onAddContactTap?: () => void
+}
+
+export interface NativeContactTapPayload {
+  id: string
+  name: string
+  tag: string
+  address?: string
+  addressKind?: "aztec-l2" | "ethereum-l1"
 }
 
 // ─── NativeContactDetailView ────────────────────────────────────────────────
@@ -282,6 +290,9 @@ export interface NativeContactPayload {
   id: string
   name: string
   tag: string
+  address?: string
+  addressKind?: "aztec-l2" | "ethereum-l1"
+  provenance?: NativeOnchainWithdrawProvenance
   /** Two hex colours for the gradient avatar (top-leading → bottom-trailing). */
   avatarColorHex: [string, string]
 }
@@ -298,6 +309,8 @@ export interface NativeContactDetailViewProps extends ViewProps {
   onBack?: () => void
   onSend?: () => void
   onRequest?: () => void
+  onDeposit?: () => void
+  onWithdraw?: () => void
   /** Fires when user confirms cancellation of an outgoing request from the bubble detail sheet. */
   onCancelRequest?: (event: { nativeEvent: { id: string } }) => void
   /** Fires when user accepts an incoming request from the bubble detail sheet. */

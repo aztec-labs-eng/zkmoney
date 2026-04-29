@@ -3,10 +3,13 @@ import type { Transaction } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/sdk"
 import {
   buildChatMessages,
+  buildNativeContactPayload,
   formatDateLabel,
   formatTimeLabel,
   type SelectedContact,
 } from "../../src/utils/paymentsChat"
+import type { DepositRecord } from "../../src/backend"
+import type { WithdrawalRecord } from "../../src/backend/bridge"
 import type { PaymentRequest } from "../../src/utils/requestStorage"
 
 const MARIA_ADDRESS = "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138"
@@ -17,6 +20,15 @@ const maria: SelectedContact = {
   name: "Maria Teixeira",
   tag: "maria",
   address: MARIA_ADDRESS,
+  addressKind: "aztec-l2",
+}
+
+const l1Wallet: SelectedContact = {
+  id: `l1:${MARIA_ADDRESS.toLowerCase()}`,
+  name: "Maria Wallet",
+  tag: "0x15b7...b4138",
+  address: MARIA_ADDRESS,
+  addressKind: "ethereum-l1",
 }
 
 function tokenTx(overrides: {
@@ -50,6 +62,33 @@ function request(overrides: Partial<PaymentRequest>): PaymentRequest {
     createdAt: 1_700_000_000_000,
     ...overrides,
   }
+}
+
+function deposit(overrides: Partial<DepositRecord>): DepositRecord {
+  return {
+    depositAddress: "0x0000000000000000000000000000000000000001",
+    l1TxHash: "0x0000000000000000000000000000000000000000000000000000000000000002",
+    l1ChainId: 1,
+    amount: "10",
+    tokenSymbol: "USDC",
+    walletAddress: MARIA_ADDRESS,
+    phase: "done",
+    startTime: 1_700_000_000_000,
+    ...overrides,
+  } as DepositRecord
+}
+
+function withdrawal(overrides: Partial<WithdrawalRecord>): WithdrawalRecord {
+  return {
+    localId: "withdraw-local",
+    recipient: MARIA_ADDRESS,
+    recipientProvenance: "deposit-attested",
+    amount: "4",
+    tokenSymbol: "USDC",
+    phase: "done",
+    startTime: 1_700_000_001_000,
+    ...overrides,
+  } as WithdrawalRecord
 }
 
 describe("buildChatMessages", () => {
@@ -159,6 +198,80 @@ describe("buildChatMessages", () => {
     const noHashOrQueue = tokenTx({ action: "send", to: MARIA_ADDRESS, txHash: "", timestamp: 3000 })
     const result = buildChatMessages(maria, [withHash, withQueue, noHashOrQueue], [])
     expect(result.map((m) => m.id)).toEqual(["0xhash", "queue-1", "3000"])
+  })
+
+  it("maps L1 deposits and withdrawals into the shared contact chat", () => {
+    const result = buildChatMessages(l1Wallet, [], [], {
+      deposits: [deposit({ amount: "12.5", startTime: 1000 })],
+      withdrawals: [withdrawal({ amount: "3.25", startTime: 2000, l2TxHash: "0xwithdraw" })],
+    })
+
+    expect(result.map((m) => m.role)).toEqual(["received-confirmed", "sent-confirmed"])
+    expect(result.map((m) => m.amount)).toEqual(["+$12.50", "-$3.25"])
+    expect(result.map((m) => m.id)).toEqual([
+      "0x0000000000000000000000000000000000000001",
+      "0xwithdraw",
+    ])
+  })
+
+  it("marks in-flight L1 bridge records as pending", () => {
+    const result = buildChatMessages(l1Wallet, [], [], {
+      deposits: [deposit({ phase: "sweeping" })],
+      withdrawals: [withdrawal({ phase: "awaiting_proven" })],
+    })
+
+    expect(result.map((m) => m.role)).toEqual(["received-pending", "sent-pending"])
+    expect(result.map((m) => m.timeLabel)).toEqual(["Pending", "Pending"])
+  })
+
+  it("filters L1 bridge chat by address and ignores payment requests", () => {
+    const result = buildChatMessages(
+      l1Wallet,
+      [],
+      [request({ id: "l1-request", contactTag: l1Wallet.tag })],
+      {
+        deposits: [
+          deposit({ depositAddress: "0x0000000000000000000000000000000000000001" }),
+          deposit({
+            depositAddress: "0x0000000000000000000000000000000000000002",
+            walletAddress: THEO_ADDRESS,
+          }),
+        ],
+        withdrawals: [
+          withdrawal({ localId: "for-maria" }),
+          withdrawal({ localId: "for-theo", recipient: THEO_ADDRESS }),
+        ],
+      },
+    )
+
+    expect(result.map((m) => m.id)).toEqual([
+      "0x0000000000000000000000000000000000000001",
+      "for-maria",
+    ])
+  })
+})
+
+describe("buildNativeContactPayload", () => {
+  const colors = (): [string, string] => ["#111111", "#222222"]
+
+  it("formats L2 contact handles as zk.money tags", () => {
+    expect(buildNativeContactPayload(maria, colors)).toMatchObject({
+      id: "maria",
+      name: "Maria Teixeira",
+      tag: "@maria.zk.money",
+      address: MARIA_ADDRESS,
+      addressKind: "aztec-l2",
+    })
+  })
+
+  it("formats L1 contact handles as raw addresses", () => {
+    expect(buildNativeContactPayload(l1Wallet, colors)).toMatchObject({
+      id: `l1:${MARIA_ADDRESS.toLowerCase()}`,
+      name: "Maria Wallet",
+      tag: MARIA_ADDRESS,
+      address: MARIA_ADDRESS,
+      addressKind: "ethereum-l1",
+    })
   })
 })
 

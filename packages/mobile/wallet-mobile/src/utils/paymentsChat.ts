@@ -1,6 +1,8 @@
 import type { Transaction } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/sdk"
-import type { NativeContactChatMessageDTO } from "../../modules/native-ui"
+import type { NativeContactChatMessageDTO, NativeContactPayload } from "../../modules/native-ui"
+import type { DepositRecord } from "../backend"
+import type { WithdrawalRecord } from "../backend/bridge"
 import type { PaymentRequest } from "./requestStorage"
 
 export interface SelectedContact {
@@ -8,17 +10,75 @@ export interface SelectedContact {
   name: string
   tag: string
   address?: string
+  addressKind?: "aztec-l2" | "ethereum-l1"
+  provenance?: "deposit-attested" | "saved-recipient"
+}
+
+export function buildNativeContactPayload(
+  selectedContact: SelectedContact | null,
+  avatarColorsForKey: (key: string) => [string, string],
+): NativeContactPayload | null {
+  if (!selectedContact) return null
+
+  const isL1 = selectedContact.addressKind === "ethereum-l1"
+  return {
+    id: selectedContact.id,
+    name: selectedContact.name,
+    tag: isL1 ? selectedContact.address ?? selectedContact.tag : `@${selectedContact.tag}.zk.money`,
+    address: selectedContact.address,
+    addressKind: selectedContact.addressKind ?? "aztec-l2",
+    provenance: selectedContact.provenance,
+    avatarColorHex: avatarColorsForKey(isL1 ? selectedContact.id : selectedContact.tag),
+  }
 }
 
 export function buildChatMessages(
   selectedContact: SelectedContact | null,
   transactions: Transaction[],
   requests: PaymentRequest[],
+  bridgeHistory: {
+    deposits?: DepositRecord[]
+    withdrawals?: WithdrawalRecord[]
+  } = {},
 ): NativeContactChatMessageDTO[] {
   if (!selectedContact) return []
 
   const contactAddress = selectedContact.address
   const messages: Array<NativeContactChatMessageDTO & { _ts: number }> = []
+
+  if (selectedContact.addressKind === "ethereum-l1") {
+    if (!contactAddress) return []
+    const contactAddressLower = contactAddress.toLowerCase()
+
+    for (const deposit of bridgeHistory.deposits ?? []) {
+      if (deposit.walletAddress?.toLowerCase() !== contactAddressLower) continue
+      const status = isDepositPending(deposit) ? "pending" : "confirmed"
+      messages.push({
+        id: deposit.depositAddress,
+        dateLabel: formatDateLabel(deposit.startTime),
+        timeLabel: status === "pending" ? "Pending" : formatTimeLabel(deposit.startTime),
+        amount: `+$${formatAmount(deposit.amount)}`,
+        role: status === "pending" ? "received-pending" : "received-confirmed",
+        _ts: deposit.startTime,
+      })
+    }
+
+    for (const withdrawal of bridgeHistory.withdrawals ?? []) {
+      if (withdrawal.recipient?.toLowerCase() !== contactAddressLower) continue
+      const status = isWithdrawalPending(withdrawal) ? "pending" : "confirmed"
+      messages.push({
+        id: withdrawal.l2TxHash ?? withdrawal.localId,
+        dateLabel: formatDateLabel(withdrawal.startTime),
+        timeLabel: status === "pending" ? "Pending" : formatTimeLabel(withdrawal.startTime),
+        amount: `-$${formatAmount(withdrawal.amount)}`,
+        role: status === "pending" ? "sent-pending" : "sent-confirmed",
+        _ts: withdrawal.startTime,
+      })
+    }
+
+    messages.sort((a, b) => a._ts - b._ts)
+    return messages.map(({ _ts: _, ...rest }) => rest)
+  }
 
   if (contactAddress) {
     const filtered = transactions.filter((tx: Transaction) => {
@@ -70,6 +130,19 @@ export function buildChatMessages(
 
   messages.sort((a, b) => a._ts - b._ts)
   return messages.map(({ _ts: _, ...rest }) => rest)
+}
+
+function isDepositPending(record: DepositRecord): boolean {
+  return record.phase !== "done" && record.phase !== "failed" && record.phase !== "expired"
+}
+
+function isWithdrawalPending(record: WithdrawalRecord): boolean {
+  return record.phase !== "done" && record.phase !== "failed"
+}
+
+function formatAmount(value: string): string {
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed.toFixed(2) : "0.00"
 }
 
 export function formatDateLabel(timestamp: number): string {
