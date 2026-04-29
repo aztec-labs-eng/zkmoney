@@ -141,6 +141,29 @@ function withdrawalExplorerUrl(record: WithdrawalRecord): string | undefined {
   return undefined
 }
 
+function depositStatusDetailLabel(record: DepositRecord): string {
+  switch (record.phase) {
+    case "awaiting_funds":
+      return "Awaiting funds"
+    case "l1_pending":
+      return "L1 pending"
+    case "detecting":
+      return "Waiting for relayer"
+    case "sweeping":
+      return "Sweeping"
+    case "claiming":
+      return "Claiming"
+    case "stalled":
+      return "Bridge stalled"
+    case "expired":
+      return "Expired"
+    case "done":
+      return "Completed"
+    case "failed":
+      return record.error ?? "Failed"
+  }
+}
+
 function buildDepositDetail(record: DepositRecord): NativeTxDetailDTO {
   const isPending = record.phase !== "done" && record.phase !== "failed"
   const timeRemaining = "3 minutes remaining..."
@@ -160,6 +183,7 @@ function buildDepositDetail(record: DepositRecord): NativeTxDetailDTO {
       ? { kind: "pending", progress: depositActiveIndex(record.phase) / 5, timeRemaining }
       : { kind: "completed" },
     infoRows: [
+      { label: "Status", value: depositStatusDetailLabel(record) },
       {
         label: "Provider",
         value: providerLabel(record.walletProvider, record.walletName),
