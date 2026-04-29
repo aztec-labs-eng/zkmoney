@@ -144,49 +144,96 @@ for new code by what *kind* of code it is, not by who happens to import it
 first. The rules below are load-bearing — past merges that put the wrong
 thing in the wrong package cost real time to undo.
 
-### The four layers
+### The six layers
 
-**`@obsidion/contracts`** — Noir contract artifacts, contract codegen, and
-the TS service layer that loads them. If it touches a `.nr` file, a
-generated artifact, or the runtime that wires those into PXE, it lives
-here.
+Listed bottom-up; each layer may import from any layer below it, never
+from a layer above. The numbering is a strict ordering — `core` is the
+deepest, `wallet-mobile` is the shallowest, and the dependency arrows
+only point downward.
 
-**`@obsidion/sdk`** — Direct contract interaction. Anything that calls
-`contract.methods.doFunc()`, models types around on-chain values, drives
-account-contract interaction, or deploys contracts. **Calling an Aztec
-NODE (`createAztecNodeClient` + `node.getBlockNumber()`) IS NOT contract
-interaction and does NOT by itself justify sdk placement.** The
-distinction is: do you call a contract method, or do you query the node
-RPC? Only the former earns you sdk.
+**1. `@obsidion/core`** — The leaf. Shared types and constants
+(`./types` and `./constants` subpaths, no root export). Zero workspace
+dependencies; pulls `@aztec/*` only via `peerDependencies`. Imported by
+every other package in the monorepo. This is the lever that lets the
+backend typecheck without first building the contract artifacts.
+Anything tangibly free of runtime logic — pure type aliases, enums,
+numeric constants, default config values — belongs here. If it imports
+anything besides `@aztec/*` types, it does not belong in core.
 
-**`@obsidion/front-core`** — Persistence (storage classes, `IStorageAdapter`),
-non-contract business logic, HTTP services (relayer, gateway,
-sender-discovery), in-memory aggregators, pure data transforms, domain
-services that don't call contracts, and React contexts/hooks built on
-those. Anything you'd want to share with a hypothetical web build of the
-wallet belongs here.
+**2. `@obsidion/contracts`** — Noir contract artifacts, contract
+codegen output, and the TS service layer that loads compiled artifacts
+into PXE. If it touches a `.nr` file, a generated artifact, or the
+runtime that wires those into a service base class (`ContractService`,
+`ServiceContractBase`, etc.), it lives here. Re-exports types and
+constants from `@obsidion/core` for backward compatibility. Depends on
+`core` only; never on sdk / front-core / wallet-mobile.
 
-**`wallet-mobile/src/`** — React Native, Expo, JSI, SwiftUI bridge prop
-builders, and any other iOS-only / native-only glue. The
+**3. `@obsidion/sdk`** — Direct contract interaction. Anything that
+calls `contract.methods.doFunc()`, models types around on-chain values,
+drives account-contract interaction, or deploys contracts.
+**Calling an Aztec NODE (`createAztecNodeClient` + `node.getBlockNumber()`)
+IS NOT contract interaction and does NOT by itself justify sdk
+placement.** The distinction is: do you call a contract method, or do
+you query the node RPC? Only the former earns you sdk. Depends on
+contracts (and therefore core).
+
+**4. `@obsidion/front-core`** — Persistence (storage classes,
+`IStorageAdapter`), non-contract business logic, HTTP services
+(relayer, gateway, sender-discovery), in-memory aggregators, pure data
+transforms, domain services that don't call contracts, and React
+contexts/hooks built on those. Anything you'd want to share with a
+hypothetical web build of the wallet belongs here. Depends on sdk for
+on-chain types and a few utility entry points; never originates a
+contract method call of its own.
+
+**5. `wallet-mobile/src/`** — React Native, Expo, JSI, SwiftUI bridge
+prop builders, and any other iOS-only / native-only glue. The
 `wallet-mobile/src/platform/` subtree specifically holds the mobile
 runtime adapters (AsyncStorage, App Attest, secure keys, native fee
-providers); the rest of `src/` is React/TS app surface.
+providers); the rest of `src/` is React/TS app surface that composes
+front-core services with platform adapters and the SwiftUI views in
+`modules/native-ui/`. Top of the stack — nothing imports from here.
 
 ### Decision tree
 
 ```
-new code touches .nr / Noir / contract artifacts          → contracts
-calls contract.methods.X() or models on-chain types        → sdk
+new code is a pure type alias, enum, or constant with no runtime logic
+  beyond @aztec/* type imports                              → core
+new code touches .nr / Noir / contract codegen / artifact loader
+  (ContractService, ServiceContractBase)                    → contracts
+calls contract.methods.X() or models on-chain types         → sdk
 persists state, talks to an HTTP backend, or transforms
-  data without contract calls                              → front-core
+  data without contract calls                               → front-core
 imports react-native, expo*, @obsidion/aztec-react-native-*,
-  CryptoKit, JSI bindings, or mounts SwiftUI views         → wallet-mobile
+  CryptoKit, JSI bindings, or mounts SwiftUI views          → wallet-mobile
 ```
 
-If two rules match, prefer the higher-up one — the lower layers can
-import from the higher ones, never the reverse.
+If two rules match, prefer the deepest one — the shallower layers can
+import from the deeper ones, never the reverse.
 
 ### Examples
+
+**Belongs in `core`:**
+- `Network` enum, `L1_CHAIN_ID`, `QueueStatus`, `NETWORK_STORAGE_KEY`
+  and friends — small, runtime-free constants and enums imported by
+  every other package.
+- DTO type aliases that don't carry behavior (e.g. shared shape types
+  that contracts, sdk, front-core, and wallet-mobile all need to agree
+  on).
+- Anything that, if it landed here by mistake, would force core to
+  pull a workspace dependency (`@obsidion/contracts`, anything @aztec/*
+  via dependencies instead of peerDependencies, viem, lodash, etc.) —
+  that's the signal it doesn't belong in core, it belongs one layer up.
+
+**Belongs in `contracts`:**
+- The `.nr` source under `contracts/` and the codegen pipeline that
+  produces TS artifacts from it.
+- `ContractService` / `ServiceContractBase` and the artifact-loading
+  runtime that wires compiled artifacts into PXE.
+- The transformed-injectable artifact format (the `transform-artifact.js`
+  output shape and the loader on the consumer side).
+- Re-exports of `@obsidion/core` types/constants for backward compat
+  with consumers that pull them from `@obsidion/contracts`.
 
 **Belongs in `front-core`:**
 - `DepositStorage` — persists deposit records via `IStorageAdapter`. No

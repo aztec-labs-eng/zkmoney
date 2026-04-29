@@ -2,20 +2,34 @@
 
 ## What belongs here
 
-Noir contract artifacts, contract codegen output, and the TS service
-layer that loads compiled artifacts into PXE. If it touches a `.nr`
-file, the codegen pipeline, or the runtime that wires those into a
-service base class, it belongs in this package. Re-exports types and
-constants from `@obsidion/core` for backward compatibility.
+Noir contract artifacts, codegen output, and the TS service layer that
+loads compiled artifacts into PXE. Specifically:
+
+- The `.nr` source under `contracts/` and the codegen pipeline that
+  produces TS artifacts from it.
+- `ContractService` and `ServiceContractBase` — the artifact loader
+  and the base class every per-contract service inherits from.
+- The transformed-injectable artifact format produced by
+  `scripts/transform-artifact.js` and the loader on the consumer side.
+- Backward-compat re-exports of `@obsidion/core` types/constants so
+  consumers that pull them from `@obsidion/contracts` keep working.
+
+This package depends only on `@obsidion/core` (its leaf). It never
+depends on sdk / front-core / wallet-mobile.
 
 What does NOT belong here:
 
 - Anything that calls `contract.methods.X()` against a deployed instance
-  → `@obsidion/sdk`.
+  → `@obsidion/sdk`. Per-contract services like `PaylinkService`,
+  `TokenService`, `IdentityRegistryService`, `TokenBridgeService` extend
+  `ServiceContractBase` (defined here) but live in sdk because they
+  drive contract methods, not artifact loading.
 - Storage classes, HTTP services, or business logic that doesn't load
   artifacts → `@obsidion/front-core`.
 - Mobile-only runtime adapters (RN/Expo/JSI/SwiftUI) →
   `wallet-mobile/src/`.
+- Pure type aliases or runtime-free constants used by 2+ packages →
+  `@obsidion/core` (the leaf).
 
 See the root `CLAUDE.md` "Package Layering" section for the full rule
 set, decision tree, and gotchas.

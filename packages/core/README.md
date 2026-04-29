@@ -2,6 +2,16 @@
 
 Leaf-level workspace package for shared types and runtime constants used across the obsidion monorepo.
 
+## What belongs here
+
+Pure type aliases, enums, and runtime constants with no dependencies
+beyond `@aztec/*` types pulled via `peerDependencies`. If a symbol
+imports anything else (a workspace package, viem, lodash, anything
+runtime from `@aztec/*`), it belongs one layer up — see the root
+`CLAUDE.md` "Package Layering" section for the full layered ruleset.
+The "Adding a new symbol" section below is the practical guide for
+deciding whether something is leaf-eligible.
+
 ## Why
 
 Other obsidion packages (`@obsidion/contracts`, `@obsidion/sdk`, `@obsidion/front-core`) include heavy artifact JSON, `@aztec/pxe` runtime entry points, and Noir circuit data through their barrel exports. Backend services that only need a handful of primitives (`Network`, `ContractName`, `FPCPaymentType`, `L1_CHAIN_ID`, registry URLs, transaction-result types, …) used to either pay the full artifact-build cost at typecheck time or build CI workarounds around it.
