@@ -487,6 +487,128 @@ interface PaylinkCompileResult {
   classIds: Record<string, string>
 }
 
+interface ZkJwtVkeyHashRefreshResult {
+  oldHash: string
+  newHash: string
+  changed: boolean
+}
+
+/**
+ * Recompile the zkJWT circuit, derive its verification key, compute
+ * `Poseidon2::hash(vk, VKEY_HASH_SEP=115)`, and patch the `VKEY_HASH`
+ * constant in `paylink_email/main.nr` if it has drifted.
+ *
+ * This MUST run before any paylink_email recompile — paylink_email's
+ * bytecode embeds VKEY_HASH, so a stale constant produces an artifact
+ * whose class id disagrees with deployed proofs.
+ *
+ * Idempotent at the source-diff level: when the recomputed hash equals
+ * the current source value, no source rewrite happens. `nargo compile`
+ * still runs (artifact mtime moves) and `bb write_vk` writes a tempdir
+ * which is then cleaned up.
+ *
+ * Throws on any failure (toolchain missing, compile failure, vk length
+ * mismatch). Callers decide whether to catch (Step G best-effort) or
+ * propagate (default-deploy auto-refresh, fail-fast).
+ */
+async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
+  const { readFileSync: readFs, writeFileSync: writeFs, renameSync, unlinkSync, rmSync, mkdtempSync } =
+    await import("fs")
+  const { resolve, join } = await import("path")
+  const { execSync } = await import("child_process")
+  const { tmpdir } = await import("os")
+  const { fileURLToPath } = await import("url")
+  const { poseidon2HashWithSeparator } = await import("@aztec/foundation/crypto/poseidon")
+  const { Fr } = await import("@aztec/aztec.js/fields")
+  const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
+
+  // 0. Toolchain preflight — opaque ENOENT errors from execSync are hard to diagnose.
+  const requireTool = (tool: string) => {
+    try {
+      execSync(`command -v ${tool}`, { stdio: "ignore" })
+    } catch {
+      throw new Error(
+        `refreshZkJwtVkeyHash: ${tool} not found on PATH; install via aztec-up or check $PATH`,
+      )
+    }
+  }
+  requireTool("nargo")
+  requireTool("bb")
+
+  const zkJwtDir = resolve(repoRoot, "packages/contracts/circuits/zkJWT")
+  const zkJwtArtifactPath = resolve(zkJwtDir, "target/zkJWT.json")
+  const paylinkEmailMainNr = resolve(
+    repoRoot,
+    "packages/contracts/contracts/paylink/paylink_email/src/main.nr",
+  )
+
+  // 1. Compile zkJWT. Brillig soundness warnings on sha256/jwt_lib are pre-existing
+  //    dependency warnings, not failures.
+  console.log("   Compiling zkJWT circuit...")
+  execSync("nargo compile", { cwd: zkJwtDir, stdio: "inherit" })
+
+  // 2. Derive the VK via bb write_vk. Use noir-recursive target (Poseidon2-compatible, ZK).
+  const vkOutDir = mkdtempSync(join(tmpdir(), "zkjwt-vk-"))
+  try {
+    console.log("   Deriving zkJWT verification key...")
+    execSync(
+      `bb write_vk -b ${zkJwtArtifactPath} -o ${vkOutDir} -t noir-recursive --output_format json`,
+      { stdio: "inherit" },
+    )
+
+    // 3. Compute Poseidon2 hash. Separator is the JS `number` 115, NOT bigint 115n
+    //    — upstream signature: poseidon2HashWithSeparator(input: Fieldable[], separator: number).
+    const vkJson = JSON.parse(readFs(join(vkOutDir, "vk.json"), "utf-8")) as { vk: string[] }
+    if (!Array.isArray(vkJson.vk)) {
+      throw new Error("refreshZkJwtVkeyHash: bb write_vk output missing 'vk' array")
+    }
+    const VKEY_HASH_SEP = 115
+    if (vkJson.vk.length !== VKEY_HASH_SEP) {
+      throw new Error(
+        `refreshZkJwtVkeyHash: expected vk array length ${VKEY_HASH_SEP}, got ${vkJson.vk.length}; ` +
+          `zkJWT circuit shape may have changed and VKEY_HASH_SEP needs review`,
+      )
+    }
+    const vkFields = vkJson.vk.map((hex) => Fr.fromString(hex))
+    const newHashFr = await poseidon2HashWithSeparator(vkFields, VKEY_HASH_SEP)
+    const newHash = newHashFr.toString()
+
+    // 4. Patch paylink_email/main.nr VKEY_HASH if drifted. Whitespace-tolerant regex
+    //    that preserves the original line's indentation.
+    const source = readFs(paylinkEmailMainNr, "utf-8")
+    const pattern = /^([ \t]*)global[ \t]+VKEY_HASH:[ \t]*Field[ \t]*=[ \t]*0x([0-9a-fA-F]+);[ \t]*$/m
+    const match = source.match(pattern)
+    if (!match) {
+      throw new Error(
+        `refreshZkJwtVkeyHash: could not find VKEY_HASH declaration in ${paylinkEmailMainNr}. ` +
+          `Did the Noir source format change?`,
+      )
+    }
+    const oldHash = `0x${match[2]}`
+    if (oldHash === newHash) {
+      console.log(`   VKEY_HASH unchanged (${newHash}); skipping source patch.`)
+      return { oldHash, newHash, changed: false }
+    }
+
+    // Atomic write: tempfile in same directory, then renameSync.
+    const newSource = source.replace(pattern, `$1global VKEY_HASH: Field = ${newHash};`)
+    const tmpPath = `${paylinkEmailMainNr}.tmp-${process.pid}`
+    try {
+      writeFs(tmpPath, newSource)
+      renameSync(tmpPath, paylinkEmailMainNr)
+    } catch (err) {
+      try {
+        unlinkSync(tmpPath)
+      } catch {}
+      throw err
+    }
+    console.log(`   Patched VKEY_HASH ${oldHash} → ${newHash}`)
+    return { oldHash, newHash, changed: true }
+  } finally {
+    rmSync(vkOutDir, { recursive: true, force: true })
+  }
+}
+
 /**
  * Patch Noir sources with the given addresses, compile all paylink contracts,
  * and update class IDs in PaylinkService.ts + email-registry constants.
@@ -671,6 +793,12 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
   if (emailRegistryAddr) {
     console.log(`   Email registry address: ${emailRegistryAddr}`)
   }
+
+  // Step 1 of the refresh chain: refresh zkJWT VKEY_HASH first so paylink_email's
+  // recompile picks up the current verification-key hash. Without this, every
+  // paylink_email recompile under a drifted toolchain produces a class id derived
+  // from a stale VKEY_HASH and live proofs against fresh zkJWT fail at verify time.
+  await refreshZkJwtVkeyHash()
 
   const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
   const { classIds } = await patchAndCompilePaylinks(usdcAddress, emailRegistryAddr, allPaylinks)
