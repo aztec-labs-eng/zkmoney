@@ -5,7 +5,7 @@ import SwiftUI
 struct NewPaymentContentView: View {
     @ObservedObject var viewModel: NewPaymentViewModel
     var onBack: (() -> Void)?
-    var onContactTap: ((String, String, String) -> Void)?
+    var onContactTap: ((ContactOption) -> Void)?
     /// Fires when the user taps "+ New Contact" or the "Add @&lt;tag&gt; as a new
     /// contact" CTA. Carries the current `searchText` so the sheet can pre-fill
     /// `initialTag`.
@@ -28,10 +28,12 @@ struct NewPaymentContentView: View {
         return contacts.filter {
             let name = $0.name.lowercased()
             let tag = $0.tag.lowercased()
+            let address = ($0.address ?? "").lowercased()
             let tagNoAt = tag.hasPrefix("@") ? String(tag.dropFirst()) : tag
             return name.contains(trimmedQuery)
                 || tag.contains(trimmedQuery)
                 || tagNoAt.contains(trimmedQuery)
+                || address.contains(trimmedQuery)
         }
     }
 
@@ -216,7 +218,7 @@ struct NewPaymentContentView: View {
             ForEach(list) { contact in
                 Button(action: {
                     isSearchFocused = false
-                    onContactTap?(contact.id, contact.name, contact.tag)
+                    onContactTap?(contact)
                 }) {
                     ContactRowView(name: contact.name, tag: contact.tag)
                 }

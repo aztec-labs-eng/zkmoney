@@ -20,8 +20,14 @@ public final class NativeContactsExpoView: ExpoView {
             let contentView = ContactsView(
                 viewModel: viewModel,
                 onBack: { [weak self] in self?.onBack() },
-                onContactTap: { [weak self] id, name, tag in
-                    self?.onContactTap(["id": id, "name": name, "tag": tag])
+                onContactTap: { [weak self] contact in
+                    self?.onContactTap([
+                        "id": contact.id,
+                        "name": contact.name,
+                        "tag": contact.tag,
+                        "address": contact.address ?? "",
+                        "addressKind": contact.addressKind ?? "aztec-l2"
+                    ])
                 },
                 onAddContactTap: { [weak self] in self?.onAddContactTap() }
             )

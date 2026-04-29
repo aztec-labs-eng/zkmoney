@@ -79,10 +79,15 @@ struct TopNavBarStackedTitle: View {
                 .font(.appSectionHead)
                 .tracking(0.3)
                 .foregroundColor(.white)
+                .lineLimit(1)
+                .truncationMode(.tail)
             Text(handle)
                 .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
+                .lineLimit(1)
+                .truncationMode(.middle)
         }
+        .frame(maxWidth: 220)
     }
 }
 

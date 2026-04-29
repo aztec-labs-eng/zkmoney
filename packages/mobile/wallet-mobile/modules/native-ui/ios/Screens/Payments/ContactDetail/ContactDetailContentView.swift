@@ -10,6 +10,8 @@ struct ContactDetailContentView: View {
     var onBack: () -> Void = {}
     var onSend: () -> Void = {}
     var onRequest: () -> Void = {}
+    var onDeposit: () -> Void = {}
+    var onWithdraw: () -> Void = {}
     var onCancelRequest: (String) -> Void = { _ in }
     var onAcceptRequest: (String) -> Void = { _ in }
     var onDeclineRequest: (String) -> Void = { _ in }
@@ -59,7 +61,7 @@ struct ContactDetailContentView: View {
 
     private var topBar: some View {
         TopNavBar(
-            title: { TopNavBarStackedTitle(name: viewModel.contact.name, handle: viewModel.contact.tag) },
+            title: { TopNavBarStackedTitle(name: viewModel.contact.name, handle: viewModel.contact.displayHandle) },
             leading: {
                 TopNavIconButton(systemName: "arrow.left", accessibilityLabel: "Back", action: onBack)
             },
@@ -77,8 +79,13 @@ struct ContactDetailContentView: View {
 
     private var actionButtons: some View {
         HStack(spacing: 12) {
-            PrimaryGradientButton(title: "Request", style: .dark, action: onRequest)
-            PrimaryGradientButton(title: "Send", action: onSend)
+            if viewModel.contact.isL1Address {
+                PrimaryGradientButton(title: "Deposit", style: .dark, action: onDeposit)
+                PrimaryGradientButton(title: "Withdraw", action: onWithdraw)
+            } else {
+                PrimaryGradientButton(title: "Request", style: .dark, action: onRequest)
+                PrimaryGradientButton(title: "Send", action: onSend)
+            }
         }
     }
 
@@ -174,6 +181,9 @@ class ContactDetailViewModel: ObservableObject {
         id: "",
         name: "",
         tag: "",
+        address: nil,
+        addressKind: "aztec-l2",
+        provenance: nil,
         avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
     )
     @Published var messages: [ContactChatMessage] = []

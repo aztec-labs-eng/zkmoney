@@ -278,6 +278,13 @@ export default function ActivityTab() {
     walletConnect.connectedWalletId,
   ])
 
+  const showWalletHistory = viewingWalletAddress !== null && walletHistoryProps !== null
+
+  useEffect(() => {
+    setTabBarHidden(showWalletHistory)
+    return () => setTabBarHidden(false)
+  }, [showWalletHistory, setTabBarHidden])
+
   // ── Manual transfer overlay ───────────────────────────────────────────
 
   const [showManualTransfer, setShowManualTransfer] = useState(false)
@@ -476,7 +483,6 @@ export default function ActivityTab() {
     }
   }, [walletConnect, userTag])
 
-  const showWalletHistory = viewingWalletAddress !== null && walletHistoryProps !== null
   const showTxDetail = selectedTx !== null
 
   return (

@@ -21,18 +21,28 @@ import {
   NativeContactDetailView,
   NativeContactAmountFlowView,
   type NativeContactPayload,
+  type NativeContactTapPayload,
 } from "../../modules/native-ui"
 import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
 import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useSenderIdentity } from "../../src/profile/useSenderIdentity"
 import { avatarColorsForTag } from "../../src/utils/avatarColors"
-import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
+import {
+  buildChatMessages,
+  buildNativeContactPayload,
+  type SelectedContact,
+} from "../../src/utils/paymentsChat"
 import { useOverlayVisibility, useTabBarFocusReset } from "../../src/hooks/useOverlayVisibility"
 import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import { useAddContactSheet } from "../../src/hooks/useAddContactSheet"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { usePaymentFlow } from "../../src/hooks/usePaymentFlow"
+import { asyncStorageAdapter, DepositStore, type DepositRecord } from "../../src/backend"
+import { WithdrawalStore, type WithdrawalRecord } from "../../src/backend/bridge"
+
+const paymentsDepositStore = DepositStore.get(asyncStorageAdapter)
+const paymentsWithdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
 
 export default function PaymentsTab() {
   const { obsidionAccount } = useAccountContext()
@@ -41,7 +51,12 @@ export default function PaymentsTab() {
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
-  const { onDepositFlowStart, onWithdrawFlowStart, setTabBarHidden } = useBottomSheet()
+  const {
+    onDepositFlowStart,
+    onWithdrawFlowStart,
+    onWithdrawFlowStartForLinkedWallet,
+    setTabBarHidden,
+  } = useBottomSheet()
   const {
     addContact: addAddressBookContact,
     getContacts,
@@ -78,6 +93,10 @@ export default function PaymentsTab() {
   const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
   const [claimPaylinkVisible, setClaimPaylinkVisible] = useOverlayVisibility()
   const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
+  const [deposits, setDeposits] = useState<DepositRecord[]>(() => paymentsDepositStore.list())
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
+    paymentsWithdrawalStore.list(),
+  )
   const onchainTransferHandoffRef = useRef(false)
 
   useTabBarFocusReset(
@@ -103,15 +122,36 @@ export default function PaymentsTab() {
   const paymentRequests = usePaymentRequests()
   const { requests } = paymentRequests
 
-  const selectedContactPayload: NativeContactPayload | null = useMemo(() => {
-    if (!selectedContact) return null
-    const colors = avatarColorsForTag(selectedContact.tag)
-    return {
-      id: selectedContact.id,
-      name: selectedContact.name,
-      tag: `@${selectedContact.tag}.zk.money`,
-      avatarColorHex: colors,
+  useEffect(() => {
+    let cancelled = false
+    void paymentsDepositStore.load().then(() => {
+      if (!cancelled) setDeposits(paymentsDepositStore.list())
+    })
+    const unsubscribe = paymentsDepositStore.onListChanged((records) => {
+      if (!cancelled) setDeposits(records)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
     }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void paymentsWithdrawalStore.load().then(() => {
+      if (!cancelled) setWithdrawals(paymentsWithdrawalStore.list())
+    })
+    const unsubscribe = paymentsWithdrawalStore.onListChanged((records) => {
+      if (!cancelled) setWithdrawals(records)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  const selectedContactPayload: NativeContactPayload | null = useMemo(() => {
+    return buildNativeContactPayload(selectedContact, avatarColorsForTag)
   }, [selectedContact])
 
   const selectedContactPayloadJson = useMemo(
@@ -120,8 +160,11 @@ export default function PaymentsTab() {
   )
 
   const chatMessagesJson = useMemo(
-    () => JSON.stringify(buildChatMessages(selectedContact, transactions, requests)),
-    [selectedContact, transactions, requests],
+    () =>
+      JSON.stringify(
+        buildChatMessages(selectedContact, transactions, requests, { deposits, withdrawals }),
+      ),
+    [selectedContact, transactions, requests, deposits, withdrawals],
   )
 
   // ─── Send / Request flow ────────────────────────────────────────────────
@@ -154,11 +197,36 @@ export default function PaymentsTab() {
   // ─── Cross-hook glue handlers ────────────────────────────────────────────
 
   const handleContactTap = useCallback(
-    (event: { nativeEvent: { id: string; name: string; tag: string } }) => {
-      const { id, name, tag } = event.nativeEvent
+    (event: { nativeEvent: NativeContactTapPayload }) => {
+      const { id, name, tag, address, addressKind } = event.nativeEvent
+      if (addressKind === "ethereum-l1") {
+        const stored = contactsDirectory.lookup(id)
+        const targetAddress = address || stored?.address
+        if (!targetAddress) return
+
+        const l1Tag = stored?.tag ?? tag
+        setContactsViewVisible(false)
+        setSelectedContact({
+          id,
+          name,
+          tag: l1Tag,
+          address: targetAddress,
+          addressKind: "ethereum-l1",
+          provenance: stored?.provenance,
+        })
+        setContactDetailVisible(true)
+        return
+      }
+
       const bare = normalizeTag(tag) || id
       const stored = contactsDirectory.lookup(bare)
-      setSelectedContact({ id, name, tag: bare, address: stored?.address })
+      setSelectedContact({
+        id,
+        name,
+        tag: bare,
+        address: stored?.address,
+        addressKind: "aztec-l2",
+      })
       setContactsViewVisible(false)
       setContactDetailVisible(true)
     },
@@ -230,6 +298,37 @@ export default function PaymentsTab() {
     requestAnimationFrame(() => onWithdrawFlowStart())
   }, [onWithdrawFlowStart, router, setTabBarHidden])
 
+  const handleContactDeposit = useCallback(() => {
+    if (selectedContact?.addressKind !== "ethereum-l1") return
+    setContactDetailVisible(false)
+    setSelectedContact(null)
+    setTabBarHidden(false)
+    router.navigate("/(tabs)/")
+    requestAnimationFrame(() => onDepositFlowStart())
+  }, [onDepositFlowStart, router, selectedContact, setContactDetailVisible, setTabBarHidden])
+
+  const handleContactWithdraw = useCallback(() => {
+    if (selectedContact?.addressKind !== "ethereum-l1" || !selectedContact.address) return
+    const targetAddress = selectedContact.address
+    const alias = selectedContact.name
+    setContactDetailVisible(false)
+    setSelectedContact(null)
+    setTabBarHidden(false)
+    router.navigate("/(tabs)/")
+    requestAnimationFrame(() =>
+      onWithdrawFlowStartForLinkedWallet({
+        address: targetAddress,
+        alias,
+      }),
+    )
+  }, [
+    onWithdrawFlowStartForLinkedWallet,
+    router,
+    selectedContact,
+    setContactDetailVisible,
+    setTabBarHidden,
+  ])
+
   // ─── Render ──────────────────────────────────────────────────────────────
 
   return (
@@ -297,6 +396,8 @@ export default function PaymentsTab() {
         }}
         onSend={() => handleStartFlow("send")}
         onRequest={() => handleStartFlow("request")}
+        onDeposit={handleContactDeposit}
+        onWithdraw={handleContactWithdraw}
         onCancelRequest={paymentRequests.cancel}
         onAcceptRequest={handleAcceptRequest}
         onDeclineRequest={paymentRequests.decline}

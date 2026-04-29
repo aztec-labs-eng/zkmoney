@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { useAddressBook } from "@obsidion/front-core"
+import { useAddressBook, type AddressEntry } from "@obsidion/front-core"
 import { useFocusEffect } from "expo-router"
 
 export interface ContactRow {
@@ -7,6 +7,9 @@ export interface ContactRow {
   name: string
   tag: string
   address: string
+  addressKind: "aztec-l2" | "ethereum-l1"
+  provider?: string
+  provenance?: "deposit-attested" | "saved-recipient"
 }
 
 const SEED_CONTACTS = [
@@ -26,6 +29,46 @@ const SEED_CONTACTS = [
     address: "0x2393af26aa7ac639592ba4464e41ee8d28e2f138d186380922a740206fb38b4d",
   },
 ] as const
+
+export function isPaymentContactEntry(entry: AddressEntry): boolean {
+  const addressKind = entry.addressKind ?? "aztec-l2"
+  if (!entry.address) return false
+  return addressKind === "ethereum-l1" || !!entry.tag
+}
+
+function truncateAddress(address: string): string {
+  if (address.length <= 12) return address
+  return `${address.slice(0, 6)}...${address.slice(-4)}`
+}
+
+export function contactRowFromEntry(entry: AddressEntry): ContactRow {
+  const addressKind = entry.addressKind ?? "aztec-l2"
+  const tag = addressKind === "ethereum-l1" ? truncateAddress(entry.address) : entry.tag!
+
+  return {
+    id: addressKind === "ethereum-l1" ? `l1:${entry.address.toLowerCase()}` : entry.tag!,
+    name: entry.name,
+    tag,
+    address: entry.address,
+    addressKind,
+    provider: entry.l1Wallet?.provider,
+    provenance: entry.l1Wallet?.provenance,
+  }
+}
+
+export function contactsToNativeJson(contacts: ContactRow[]): string {
+  return JSON.stringify(
+    contacts.map((c) => ({
+      id: c.id,
+      name: c.name,
+      tag: c.addressKind === "ethereum-l1" ? c.tag : `@${c.tag}.zk.money`,
+      address: c.address,
+      addressKind: c.addressKind,
+      provider: c.provider,
+      provenance: c.provenance,
+    })),
+  )
+}
 
 /**
  * Mobile-side contacts directory built on top of `useAddressBook` from
@@ -50,14 +93,7 @@ export function useContactsDirectory() {
 
   const refresh = useCallback(async () => {
     const entries = await getContacts()
-    const rows: ContactRow[] = entries
-      .filter((e) => e.tag && e.address)
-      .map((e) => ({
-        id: e.tag!,
-        name: e.name,
-        tag: e.tag!,
-        address: e.address!,
-      }))
+    const rows: ContactRow[] = entries.filter(isPaymentContactEntry).map(contactRowFromEntry)
     setContacts(rows)
   }, [getContacts])
 
@@ -91,19 +127,13 @@ export function useContactsDirectory() {
   )
 
   const contactsJson = useMemo(
-    () =>
-      JSON.stringify(
-        contacts.map((c) => ({
-          id: c.id,
-          name: c.name,
-          tag: `@${c.tag}.zk.money`,
-        })),
-      ),
+    () => contactsToNativeJson(contacts),
     [contacts],
   )
 
   const lookup = useCallback(
-    (tag: string): ContactRow | undefined => contacts.find((c) => c.tag === tag),
+    (idOrTag: string): ContactRow | undefined =>
+      contacts.find((c) => c.id === idOrTag || c.tag === idOrTag),
     [contacts],
   )
 

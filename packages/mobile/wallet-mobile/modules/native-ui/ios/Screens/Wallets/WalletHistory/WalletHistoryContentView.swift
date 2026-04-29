@@ -76,6 +76,11 @@ struct WalletHistoryContentView: View {
                     .padding(.horizontal, 24)
 
                 Spacer(minLength: 0)
+
+                bottomActionRow
+                    .padding(.horizontal, 24)
+                    .padding(.top, 12)
+                    .padding(.bottom, 24)
             }
         }
     }
@@ -114,6 +119,61 @@ struct WalletHistoryContentView: View {
             }
             .padding(.vertical, 8)
         }
+    }
+
+    private var bottomActionRow: some View {
+        HStack(spacing: 16) {
+            walletActionButton(
+                title: "Deposit",
+                systemIcon: "arrow.down.to.line",
+                disabled: false,
+                action: { onDepositAgainTap?() }
+            )
+
+            walletActionButton(
+                title: "Withdraw",
+                systemIcon: "arrow.up.to.line",
+                disabled: !viewModel.withdrawEnabled,
+                action: {
+                    guard viewModel.withdrawEnabled else { return }
+                    onWithdrawTap?()
+                }
+            )
+        }
+    }
+
+    private func walletActionButton(
+        title: String,
+        systemIcon: String,
+        disabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16)
+                        .fill(Color.white.opacity(disabled ? 0.02 : 0.04))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 16)
+                                .strokeBorder(Color.white.opacity(disabled ? 0.04 : 0.08), lineWidth: 1)
+                        )
+
+                    Image(systemName: systemIcon)
+                        .font(.system(size: 24, weight: .medium))
+                        .foregroundColor(.white.opacity(disabled ? 0.35 : 1))
+                }
+                .frame(maxWidth: .infinity)
+                .frame(height: 62)
+
+                Text(title)
+                    .font(.appBodyMedium)
+                    .foregroundColor(AppTheme.secondaryText.opacity(disabled ? 0.5 : 1))
+            }
+            .frame(maxWidth: .infinity)
+        }
+        .buttonStyle(ScaleButtonStyle())
+        .disabled(disabled)
+        .accessibilityIdentifier("wallet-history-action-\(title.lowercased())")
     }
 
     /// Group transactions by date label, preserving insertion order.

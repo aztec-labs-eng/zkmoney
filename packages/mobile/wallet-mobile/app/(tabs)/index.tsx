@@ -8,6 +8,7 @@ import {
   useTransactions,
   useAssetContext,
   AddressBookStorage,
+  type AddressEntry,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
@@ -237,6 +238,16 @@ function HomeWithAccount() {
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
     homeWithdrawalStore.list(),
   )
+  const [l1WalletContacts, setL1WalletContacts] = useState<AddressEntry[]>([])
+
+  const refreshL1WalletContacts = useCallback(async () => {
+    const addressBook = AddressBookStorage.get()
+    await addressBook.initialize()
+    const entries = await addressBook.getEntries()
+    setL1WalletContacts(
+      entries.filter((entry) => (entry.addressKind ?? "aztec-l2") === "ethereum-l1"),
+    )
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -251,6 +262,10 @@ function HomeWithAccount() {
       unsubscribe()
     }
   }, [])
+
+  useEffect(() => {
+    refreshL1WalletContacts().catch(console.warn)
+  }, [deposits, refreshL1WalletContacts])
 
   useEffect(() => {
     let cancelled = false
@@ -273,9 +288,25 @@ function HomeWithAccount() {
 
   const recentWithdrawWallets = useMemo<NativeOnchainWithdrawRecentWallet[]>(() => {
     const byAddress = new Map<string, NativeOnchainWithdrawRecentWallet & { startTime: number }>()
+
+    for (const contact of l1WalletContacts) {
+      if (!contact.address) continue
+      const provider = contact.l1Wallet?.provider ?? "unknown"
+      const key = `${provider}:${contact.address.toLowerCase()}`
+      byAddress.set(key, {
+        id: key,
+        address: contact.address,
+        alias: contact.name || contact.l1Wallet?.walletName || "",
+        imageUrl: contact.avatar?.url ?? contact.l1Wallet?.imageUrl,
+        provenance: contact.l1Wallet?.provenance ?? "saved-recipient",
+        startTime: contact.l1Wallet?.lastUsedAt ?? 0,
+      })
+    }
+
     for (const deposit of visibleDeposits) {
       if (!deposit.walletAddress) continue
-      const key = deposit.walletAddress.toLowerCase()
+      const provider = deposit.walletProvider ?? "unknown"
+      const key = `${provider}:${deposit.walletAddress.toLowerCase()}`
       const existing = byAddress.get(key)
       if (existing && existing.startTime >= deposit.startTime) continue
       byAddress.set(key, {
@@ -297,7 +328,7 @@ function HomeWithAccount() {
         imageUrl: wallet.imageUrl,
         provenance: wallet.provenance,
       }))
-  }, [visibleDeposits])
+  }, [l1WalletContacts, visibleDeposits])
 
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
     () => [
@@ -539,14 +570,14 @@ function HomeWithAccount() {
       />
 
       {!depositFlow.depositFlowVisible && topOverlay.active === null && (
-          <TouchableOpacity
-            style={styles.resetButton}
-            onPress={handleResetApp}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            <Text style={styles.resetText}>Reset</Text>
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity
+          style={styles.resetButton}
+          onPress={handleResetApp}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          <Text style={styles.resetText}>Reset</Text>
+        </TouchableOpacity>
+      )}
 
       {/* V2 top-overlays */}
       {topOverlay.active === "notifications" && (
