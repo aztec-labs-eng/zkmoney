@@ -9,12 +9,7 @@ import {
   Network,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
-import {
-  AccountStorage,
-  TransactionService,
-  globalEventEmitter,
-  NetworkStorage,
-} from "src/core"
+import { AccountStorage, TransactionService, globalEventEmitter, NetworkStorage } from "src/core"
 import {
   useAccountContext,
   useAssetContext,
@@ -506,25 +501,26 @@ export const usePaylinkEmail = () => {
         return false
       }
 
-      try {
-        const response = await fetch(`${registryUrl}/api/mailgun/send-paylink`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ email, paylink, txHash, networkId }),
-        })
+      // TODO: mailgun is not supported for alpha
+      // try {
+      //   const response = await fetch(`${registryUrl}/api/mailgun/send-paylink`, {
+      //     method: "POST",
+      //     headers: {
+      //       "Content-Type": "application/json",
+      //     },
+      //     body: JSON.stringify({ email, paylink, txHash, networkId }),
+      //   })
 
-        if (!response.ok) {
-          const errorText = await response.text()
-          console.error("Error response:", errorText)
-          throw new Error(`Failed to send email: ${response.status} - ${errorText}`)
-        }
-        return true
-      } catch (error) {
-        console.error("Failed to send paylink email:", error)
-        return false
-      }
+      //   if (!response.ok) {
+      //     const errorText = await response.text()
+      //     console.error("Error response:", errorText)
+      //     throw new Error(`Failed to send email: ${response.status} - ${errorText}`)
+      //   }
+      return true
+      // } catch (error) {
+      //   console.error("Failed to send paylink email:", error)
+      //   return false
+      // }
     },
     [registryUrl],
   )
