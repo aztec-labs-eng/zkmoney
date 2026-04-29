@@ -512,9 +512,17 @@ interface ZkJwtVkeyHashRefreshResult {
  * propagate (default-deploy auto-refresh, fail-fast).
  */
 async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
-  const { readFileSync: readFs, writeFileSync: writeFs, renameSync, unlinkSync, rmSync, mkdtempSync } =
-    await import("fs")
-  const { resolve, join } = await import("path")
+  const {
+    readFileSync: readFs,
+    writeFileSync: writeFs,
+    copyFileSync,
+    renameSync,
+    unlinkSync,
+    rmSync,
+    mkdtempSync,
+    mkdirSync,
+  } = await import("fs")
+  const { resolve, join, dirname } = await import("path")
   const { execSync } = await import("child_process")
   const { tmpdir } = await import("os")
   const { fileURLToPath } = await import("url")
@@ -546,6 +554,21 @@ async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
   //    dependency warnings, not failures.
   console.log("   Compiling zkJWT circuit...")
   execSync("nargo compile", { cwd: zkJwtDir, stdio: "inherit" })
+
+  // 1a. Sync the freshly-compiled zkJWT artifact into src/artifacts/target/zkJWT/.
+  //     `nargo compile` only writes to circuits/zkJWT/target/, but every consumer
+  //     (mobile bb-rn, sdk, contracts service) loads from src/artifacts/target/.
+  //     Without this copy the two diverge: paylink_email gets compiled against the
+  //     fresh VKEY_HASH while mobile generates proofs against the stale artifact,
+  //     causing `Recursive Ultra Verifier: VK Hash Mismatch` at claim time.
+  //     `bash scripts/build_contracts.sh` does an equivalent copy for paylinks
+  //     ("Copying compiled outputs … to src/artifacts/target/paylink_*"); this
+  //     mirrors that behavior for the zkJWT circuit.
+  const zkJwtCanonicalDir = resolve(repoRoot, "packages/contracts/src/artifacts/target/zkJWT")
+  const zkJwtCanonicalPath = resolve(zkJwtCanonicalDir, "zkJWT.json")
+  mkdirSync(zkJwtCanonicalDir, { recursive: true })
+  copyFileSync(zkJwtArtifactPath, zkJwtCanonicalPath)
+  console.log(`   Synced zkJWT artifact → ${zkJwtCanonicalPath}`)
 
   // 2. Derive the VK via bb write_vk. Use noir-recursive target (Poseidon2-compatible, ZK).
   const vkOutDir = mkdtempSync(join(tmpdir(), "zkjwt-vk-"))
