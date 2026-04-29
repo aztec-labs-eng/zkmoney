@@ -5,9 +5,9 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
-    environmentMatchGlobs: [["tests/contexts/**", "jsdom"]],
-    setupFiles: ["./tests/setup.ts"],
-    include: ["tests/**/*.test.ts", "tests/**/*.test.tsx"],
+    environmentMatchGlobs: [["test/contexts/**", "jsdom"]],
+    setupFiles: ["./test/setup.ts"],
+    include: ["test/**/*.test.ts", "test/**/*.test.tsx"],
   },
   resolve: {
     alias: {

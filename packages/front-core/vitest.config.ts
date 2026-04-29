@@ -5,7 +5,7 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "jsdom",
-    setupFiles: ["./tests/setup.ts"],
+    setupFiles: ["./test/setup.ts"],
     // Run tests sequentially to prevent React concurrent rendering issues
     pool: "forks",
     poolOptions: {
@@ -25,7 +25,7 @@ export default defineConfig({
       reporter: ["text", "json", "html"],
       exclude: [
         "node_modules/",
-        "tests/",
+        "test/",
         "**/*.d.ts",
         "**/*.config.ts",
         "**/*.config.js",
