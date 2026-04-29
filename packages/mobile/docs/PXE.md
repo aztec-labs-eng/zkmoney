@@ -13,20 +13,21 @@ The fork used to wrap `proveTx()` and the kernel prover with `provingProgress.em
 `[Perf][ProveTx]` timestamps. After the OBS-608 refactor those emits live in the components we
 already inject around PXE, so PXE itself stays untouched.
 
-| Stage | Emitter |
-| --- | --- |
-| `simulating` | `proveTxWithProgress` (called from `ObsidionWallet.sendTx`, `ServiceBase`, `PaylinkService`, `useAccount`) emits `start`. The matching `complete` fires from the prover when `generateInitOutput` is entered. |
-| `witgen` | `BBRNPrivateKernelProver.generateInitOutput` emits `start`; `BBRNPrivateKernelProver.createChonkProof` emits `complete` at entry. |
-| `proving` | `BBRNPrivateKernelProver.createChonkProof` emits `start` at entry and `complete` at return (one pair per kernel iteration). |
-| `mining` | `ObsidionWallet.sendTx`, `ProvenTx.send`, `ServiceBase` (each second-stage helper), and `useAccount` emit `start` immediately before `aztecNode.sendTx` and the matching `complete` after their own `waitForTx`. UI consumers no longer need to emit `mining` complete themselves. Error paths emit `provingProgress.emitReset()` so a failed send doesn't strand mining state. |
+| Stage        | Emitter                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `simulating` | `proveTxWithProgress` (called from `ObsidionWallet.sendTx`, `ServiceBase`, `PaylinkService`, `useAccount`) emits `start`. The matching `complete` fires from the prover when `generateInitOutput` is entered.                                                                                                                                                                   |
+| `witgen`     | `BBRNPrivateKernelProver.generateInitOutput` emits `start`; `BBRNPrivateKernelProver.createChonkProof` emits `complete` at entry.                                                                                                                                                                                                                                               |
+| `proving`    | `BBRNPrivateKernelProver.createChonkProof` emits `start` at entry and `complete` at return (one pair per kernel iteration).                                                                                                                                                                                                                                                     |
+| `mining`     | `ObsidionWallet.sendTx`, `ProvenTx.send`, `ServiceBase` (each second-stage helper), and `useAccount` emit `start` immediately before `aztecNode.sendTx` and the matching `complete` after their own `waitForTx`. UI consumers no longer need to emit `mining` complete themselves. Error paths emit `provingProgress.emitReset()` so a failed send doesn't strand mining state. |
 
 The `ProvingStage` const + type union is exposed from `@obsidion/proving-progress` so consumers
 reference `ProvingStage.Simulating | Witgen | Proving | Mining` instead of bare strings.
 
 `proveTxPerfLogs` is implemented as a wallet-level option (`PerfBucketAccumulator` in
-`packages/sdk/src/obsidion/proving-progress-helpers.ts`) gated by an env flag (`OBSIDION_PROVE_TX_PERF_LOGS`
-or `EXPO_PUBLIC_OBSIDION_PROVE_TX_PERF_LOGS`). The `ObsidionWallet.sendTx` override subscribes when
-the flag is on and snapshots durations after the tx is mined.
+`packages/sdk/src/obsidion/proving-progress-helpers.ts`) gated by an env flag
+(`OBSIDION_PROVE_TX_PERF_LOGS` or `EXPO_PUBLIC_OBSIDION_PROVE_TX_PERF_LOGS`). The
+`ObsidionWallet.sendTx` override subscribes when the flag is on and snapshots durations after the tx
+is mined.
 
 ---
 
@@ -56,24 +57,24 @@ mobile-specific implementations.
 
 1. Bump the `@aztec/pxe` version pin everywhere (`pnpm bump` runs the script that does this).
 2. Run `pnpm install` and rebuild the SDK and front-core.
-3. Smoke test the mobile app — the proving-progress toast should still display the same stages
-   in the same order. If a stage regresses, the cause is almost certainly a change inside the
-   injected component (`@obsidion/aztec-react-native-prover` or `ObsidionWallet.sendTx`), not PXE.
+3. Smoke test the mobile app — the proving-progress toast should still display the same stages in
+   the same order. If a stage regresses, the cause is almost certainly a change inside the injected
+   component (`@obsidion/aztec-react-native-prover` or `ObsidionWallet.sendTx`), not PXE.
 
 If upstream introduces an internal phase that does not flow through the injected
 prover/simulator/wallet, that phase will not be observable from outside PXE. In that case the only
-options are: live with reduced granularity, ask upstream to expose a hook, or reintroduce a
-narrow patch on a per-symbol basis.
+options are: live with reduced granularity, ask upstream to expose a hook, or reintroduce a narrow
+patch on a per-symbol basis.
 
 ---
 
 ## proving-progress package layout
 
 - `packages/proving-progress/` — root-workspace package `@obsidion/proving-progress` (event
-  emitter + `ProvingStage` const). Mobile consumers (`wallet-mobile`,
-  `aztec-react-native-prover`) depend on it via `link:` because the package has no
-  environment-specific transitive deps; a wrapper would only complicate symlink
-  resolution under nested workspace topology without buying anything.
+  emitter + `ProvingStage` const). Mobile consumers (`wallet-mobile`, `aztec-react-native-prover`)
+  depend on it via `link:` because the package has no environment-specific transitive deps; a
+  wrapper would only complicate symlink resolution under nested workspace topology without buying
+  anything.
 
 UI components (`ProvingProgressToast`, `TransactionCompletionModal`, `ClaimPaylinkNative`,
 `SendFundsLinkNative`, `useWithdrawFlow`, `index.tsx`) all import from `@obsidion/proving-progress`.
