@@ -94,6 +94,37 @@ export interface NativeOnchainTransferSheetViewProps extends ViewProps {
   onWithdrawTap?: () => void
 }
 
+// ─── NativeOnchainWithdrawView ────────────────────────────────────────────────
+
+export type NativeOnchainWithdrawProvenance = "deposit-attested" | "saved-recipient"
+
+export interface NativeOnchainWithdrawRecentWallet {
+  id: string
+  address: string
+  alias?: string
+  imageUrl?: string
+  provenance?: NativeOnchainWithdrawProvenance
+}
+
+export interface NativeOnchainWithdrawViewProps extends ViewProps {
+  visible: boolean
+  /** JSON-encoded `NativeOnchainWithdrawRecentWallet[]`. */
+  recentWallets: string
+  balance?: string
+  balanceRaw?: number
+  tokenSymbol?: string
+  etaText?: string
+  onBack?: () => void
+  onSubmit?: (event: {
+    nativeEvent: {
+      address: string
+      alias: string
+      amount: string
+      provenance: NativeOnchainWithdrawProvenance
+    }
+  }) => void
+}
+
 // ─── NativeWithdrawFundsView ─────────────────────────────────────────────────
 
 export interface NativeWithdrawFundsViewProps extends ViewProps {
@@ -114,6 +145,8 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
   provingStage?: string
   provingElapsed?: number
   l1TxHash?: string
+  currentUserName?: string
+  currentUserHandle?: string
   onBack?: () => void
   onAmountEntered?: (event: { nativeEvent: { amount: string } }) => void
   onConfirmTap?: () => void
@@ -797,6 +830,9 @@ function resolveViews() {
       onchainTransferSheet: requireNativeViewManager<NativeOnchainTransferSheetViewProps>(
         "NativeOnchainTransferSheet",
       ) as React.ComponentType<NativeOnchainTransferSheetViewProps>,
+      onchainWithdraw: requireNativeViewManager<NativeOnchainWithdrawViewProps>(
+        "NativeOnchainWithdraw",
+      ) as React.ComponentType<NativeOnchainWithdrawViewProps>,
       addressEntrySheet: requireNativeViewManager<NativeAddressEntrySheetViewProps>(
         "NativeAddressEntrySheet",
       ) as React.ComponentType<NativeAddressEntrySheetViewProps>,
@@ -884,7 +920,8 @@ function resolveViews() {
     home: Fallback as React.ComponentType<NativeHomeViewProps>,
     tabBar: Fallback as React.ComponentType<NativeTabBarViewProps>,
     addFundsSheet: Fallback as React.ComponentType<NativeAddFundsSheetViewProps>,
-      onchainTransferSheet: Fallback as React.ComponentType<NativeOnchainTransferSheetViewProps>,
+    onchainTransferSheet: Fallback as React.ComponentType<NativeOnchainTransferSheetViewProps>,
+    onchainWithdraw: Fallback as React.ComponentType<NativeOnchainWithdrawViewProps>,
     addressEntrySheet: Fallback as React.ComponentType<NativeAddressEntrySheetViewProps>,
     withdrawFunds: Fallback as React.ComponentType<NativeWithdrawFundsViewProps>,
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
@@ -921,6 +958,7 @@ export const NativeHomeView = views.home
 export const NativeTabBarView = views.tabBar
 export const NativeAddFundsSheetView = views.addFundsSheet
 export const NativeOnchainTransferSheetView = views.onchainTransferSheet
+export const NativeOnchainWithdrawView = views.onchainWithdraw
 export const NativeAddressEntrySheetView = views.addressEntrySheet
 export const NativeWithdrawFundsView = views.withdrawFunds
 export const NativeNewPaymentView = views.newPayment

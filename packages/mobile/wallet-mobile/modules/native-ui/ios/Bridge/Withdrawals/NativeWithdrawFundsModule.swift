@@ -68,6 +68,14 @@ public class NativeWithdrawFundsModule: Module {
             Prop("l1TxHash") { (view, value: String?) in
                 DispatchQueue.main.async { view.viewModel.l1TxHash = value ?? "" }
             }
+
+            Prop("currentUserName") { (view, value: String?) in
+                DispatchQueue.main.async { view.viewModel.currentUserName = value ?? "You" }
+            }
+
+            Prop("currentUserHandle") { (view, value: String?) in
+                DispatchQueue.main.async { view.viewModel.currentUserHandle = value ?? "@" }
+            }
         }
     }
 }
