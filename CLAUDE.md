@@ -191,6 +191,10 @@ import from the higher ones, never the reverse.
 **Belongs in `front-core`:**
 - `DepositStorage` — persists deposit records via `IStorageAdapter`. No
   contract calls.
+- `NetworkStorage` — persists the active L2 network (sandbox / testnet /
+  mainnet). Lives here even though the value it stores is consumed by
+  sdk-side network constructors — the storage class itself is pure
+  persistence.
 - `WithdrawalTrackingService` — polls a relayer HTTP endpoint, patches
   storage, fires listeners. No node RPC, no contract calls.
 - `BridgeActivityFeed` — in-memory aggregator merging two stores into a
@@ -199,10 +203,6 @@ import from the higher ones, never the reverse.
   storage class is in front-core; the hook lives next to it.
 
 **Belongs in `sdk`:**
-- `NetworkStorage` — *technically* persistence, but the network constructor
-  takes a configured `createAztecNodeClient`-style payload that carries
-  contract-version assumptions. Lives here as the only legitimate sdk
-  storage class.
 - `ObsidionAccountEntrypoint` — drives `entrypoint_contract.methods.execute`
   for tx submission. Direct contract interaction.
 - `ContractService` — wraps contract artifact loading + deploy.
@@ -225,12 +225,14 @@ import from the higher ones, never the reverse.
    calls justify sdk placement.
 
 2. **A storage class belongs where the data lives, not where the consumer
-   lives.** If a storage's keys + values are a pure data DTO with no
-   on-chain typing, it's front-core. Network/account-contract storage
-   shapes that carry on-chain types stay in sdk.
+   lives.** All current storage classes are pure-DTO persistence and live
+   in front-core, including `NetworkStorage` — even though it persists a
+   value that sdk-side network constructors then consume.
 
 3. **HTTP services are front-core.** Relayer, gateway, sender-discovery
    clients, etc. are pure HTTP wrappers. They don't call contracts.
+   (See "Pending follow-ups" below for SDK-side HTTP clients that
+   pre-date this rule and haven't migrated yet.)
 
 4. **A React hook is colocated with its source of truth.** A hook over
    `front-core` storage lives in front-core. A hook over a mobile-only
@@ -244,6 +246,26 @@ import from the higher ones, never the reverse.
    not the root one. See `pnpm.overrides` in `packages/mobile/package.json`
    for how `@aztec/*` and several `@obsidion/*` packages are remapped to
    mobile-fork wrappers at install time.
+
+### Pending follow-ups
+
+The rules above describe the *target* layering. A handful of pieces
+pre-date the rules and haven't migrated yet — they're called out here so
+new code doesn't follow them as precedent:
+
+- **`SenderDiscoveryService`, `PaylinkStorageClient`, `EmailRegistryStoreClient`
+  in `@obsidion/sdk`** — pure HTTP clients that should logically live in
+  `@obsidion/front-core`. Migrating them is a separate workstream; for
+  now they stay in sdk because their consumers also live there.
+- **`DepositAddressService` and `fees/dateUtils.ts` in
+  `wallet-mobile/src/platform/`** — `DepositAddressService` is a pure
+  HTTP client to the ENS gateway, and `dateUtils` is a pure-TS leaf
+  helper. Both could move to `@obsidion/front-core`. They're left in
+  the mobile workspace for now because their callers all live there
+  and the move would balloon scope on the next refactor.
+
+When adding new code, follow the rules — don't follow these
+exceptions.
 
 ## Mobile Architecture (packages/mobile/)
 

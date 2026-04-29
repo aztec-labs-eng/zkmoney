@@ -31,9 +31,13 @@ What does NOT belong here:
   CryptoKit, JSI bindings, SwiftUI bridge prop builders) →
   `wallet-mobile/src/`.
 
-This package depends on `@obsidion/sdk` for its on-chain type imports
-(account/wallet types, network constants), but consumes them as types,
-not as call sites — front-core never originates a contract method call.
+This package depends on `@obsidion/sdk` for shared types (account /
+wallet / address / network shapes) and for a small number of utility
+helpers and service entry points that hooks like `useFaucet`,
+`usePaylink`, and the asset/account flows compose against at runtime.
+What it does NOT do is originate contract method calls of its own —
+no `contract.methods.X()` lives in this package. If a future PR adds
+one, that code belongs in `@obsidion/sdk`, not here.
 
 See the root `CLAUDE.md` "Package Layering" section for the full rule
 set, decision tree, and gotchas.

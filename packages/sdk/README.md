@@ -18,14 +18,20 @@ sdk; node RPC alone does not.
 What does NOT belong here:
 
 - Storage classes, HTTP services, in-memory aggregators, or any
-  persistence-/orchestration-layer code → `@obsidion/front-core`.
+  persistence-/orchestration-layer code → `@obsidion/front-core`. All
+  current storage classes including `NetworkStorage` live in front-core;
+  this package no longer hosts persistence.
 - Mobile-only runtime adapters → `wallet-mobile/src/`.
 - Noir source or codegen pipeline → `@obsidion/contracts`.
 
-`NetworkStorage` is the one legitimate storage class in this package —
-it's coupled to `createAztecNodeClient` and carries contract-version
-assumptions in its config shape, so the placement is principled, not
-historical drift.
+### Pending follow-ups
+
+A few HTTP service clients still live in this package but should
+logically be in `@obsidion/front-core` under the current rules:
+`SenderDiscoveryService`, `PaylinkStorageClient`, and
+`EmailRegistryStoreClient`. They predate the layering rewrite and haven't
+been migrated yet — don't treat them as precedent for new code. See the
+root `CLAUDE.md` "Pending follow-ups" subsection for the broader list.
 
 See the root `CLAUDE.md` "Package Layering" section for the full rule
 set, decision tree, and gotchas.

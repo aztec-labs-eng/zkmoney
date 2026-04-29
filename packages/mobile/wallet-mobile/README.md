@@ -2,17 +2,20 @@
 
 ## What belongs here
 
-React Native / Expo / JSI / SwiftUI bridge prop builders, and any other
-iOS-only / native-only glue. The two distinct buckets:
+React Native / Expo / JSI / SwiftUI bridge prop builders, and the
+iOS-only / mobile-flavored glue that composes `@obsidion/front-core`
+services into a working app. The three buckets:
 
-- **`src/platform/`** — Mobile runtime adapters: `AsyncStorageAdapter` and
-  `MobileContractServiceStorage` (RN AsyncStorage), App Attest service
-  + circuit (CryptoKit + JSI), passkey + zkJWT prover wrappers,
-  `QuoteFeeProvider` / `SponsorZkFeeProvider` (mobile fee sourcing),
-  `DepositAddressService` (CREATE2 stealth-address derivation against
-  the local L1 client), `TagAttestService`. Anything whose import graph
-  touches `react-native`, `expo*`, `@obsidion/aztec-react-native-*`, or
-  CryptoKit lives here.
+- **`src/platform/`** — Mobile-flavored adapters and services that aren't
+  part of the React/TS app surface. Most of this is RN/Expo/CryptoKit-
+  coupled: `AsyncStorageAdapter` and `MobileContractServiceStorage` (RN
+  AsyncStorage / Expo SecureStore), App Attest service + circuit
+  (CryptoKit + JSI), passkey + zkJWT prover wrappers, `QuoteFeeProvider`
+  / `SponsorZkFeeProvider` (mobile fee sourcing), `TagAttestService`.
+  A few entries here are pure-TS or HTTP-only (`DepositAddressService`
+  is an ENS-gateway HTTP client, `fees/dateUtils.ts` is a leaf helper)
+  and are noted in the root `CLAUDE.md` "Pending follow-ups" as
+  candidates to migrate to `@obsidion/front-core` later.
 - **`src/`** — React/TS app surface: hooks, contexts, components,
   navigation, deep-link handling, screen state machines. These compose
   `@obsidion/front-core` services with `src/platform/` adapters and
