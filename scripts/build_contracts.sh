@@ -1,8 +1,7 @@
+#!/usr/bin/env bash
 #Will compile all the contracts, generate the artifacts, and copy them to the contracts folder.
 
 # pnpm run build:contracts
-
-#!/usr/bin/env bash
 set -e
 
 #make it usable
