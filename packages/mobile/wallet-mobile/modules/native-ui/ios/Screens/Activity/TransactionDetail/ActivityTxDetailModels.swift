@@ -35,6 +35,7 @@ enum ActivityTxBottomAction {
     case cancelRequest     // "Cancel request"
     case cancelReclaim     // "Cancel & reclaim funds" (paylink awaiting claim)
     case acceptDecline     // dual Decline / Accept buttons
+    case viewOnEtherscan   // Explorer CTA for bridge deposit/withdraw detail sheets
     case none
 }
 
@@ -47,6 +48,7 @@ struct ActivityTxInfoRow: Identifiable {
     let id = UUID()
     let label: String
     let value: String
+    var opensExplorer: Bool = false
 }
 
 struct ActivityTxPaylinkInfo {
@@ -81,6 +83,8 @@ struct ActivityTxDetail: Identifiable {
     /// What the bottom of the sheet renders — defaults to `delete` for completed
     /// transfers, `cancelReclaim` for paylinks awaiting claim, `none` otherwise.
     var bottomAction: ActivityTxBottomAction? = nil
+    /// Optional explorer URL for bridge transaction detail CTAs.
+    var explorerUrl: String? = nil
 }
 
 extension ActivityTxDetail {

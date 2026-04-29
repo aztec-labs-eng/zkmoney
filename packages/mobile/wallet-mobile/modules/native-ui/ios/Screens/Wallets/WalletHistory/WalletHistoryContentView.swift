@@ -51,7 +51,7 @@ struct WalletHistoryContentView: View {
     @ObservedObject var viewModel: WalletHistoryViewModel
     var onDepositAgainTap: (() -> Void)?
     var onWithdrawTap: (() -> Void)?
-    var onWithdrawToNewAddressTap: (() -> Void)?
+    var onTransactionTap: ((String) -> Void)?
     var onRetryFinalizationTap: ((String) -> Void)?
     var onOpenExplorer: ((String) -> Void)?
     var onBack: (() -> Void)?
@@ -110,7 +110,8 @@ struct WalletHistoryContentView: View {
                             l1TxHash: tx.l1TxHash,
                             onOpenExplorer: { hash in onOpenExplorer?(hash) },
                             onRetryTap: { handle in onRetryFinalizationTap?(handle) },
-                            retryHandle: tx.retryHandle
+                            retryHandle: tx.retryHandle,
+                            onTap: { onTransactionTap?(tx.id) }
                         )
                     }
                 }
@@ -196,16 +197,7 @@ struct WalletHistoryContentView: View {
                 .buttonStyle(ScaleButtonStyle())
             }
 
-            if viewModel.withdrawEnabled {
-                Button(action: { onWithdrawToNewAddressTap?() }) {
-                    Text("Withdraw to a different address")
-                        .font(.appCaptionMedium)
-                        .foregroundColor(AppTheme.secondaryText)
-                        .underline()
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("Opens an address entry sheet")
-            } else {
+            if !viewModel.withdrawEnabled {
                 Text("No balance to withdraw")
                     .font(.appMicro)
                     .foregroundColor(AppTheme.secondaryText)

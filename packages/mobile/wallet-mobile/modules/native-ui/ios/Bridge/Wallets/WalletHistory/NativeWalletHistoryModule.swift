@@ -8,7 +8,7 @@ public class NativeWalletHistoryModule: Module {
             Events(
                 "onDepositAgainTap",
                 "onWithdrawTap",
-                "onWithdrawToNewAddressTap",
+                "onTransactionTap",
                 "onRetryFinalizationTap",
                 "onOpenExplorer",
                 "onBack"

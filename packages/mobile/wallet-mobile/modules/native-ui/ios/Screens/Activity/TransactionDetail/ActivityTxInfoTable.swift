@@ -17,7 +17,7 @@ struct ActivityTxInfoTable: View {
     var body: some View {
         VStack(spacing: 20) {
             ForEach(rows) { row in
-                rowView(label: row.label, value: row.value)
+                rowView(row)
             }
         }
         .padding(.vertical, 16)
@@ -28,15 +28,22 @@ struct ActivityTxInfoTable: View {
         )
     }
 
-    private func rowView(label: String, value: String) -> some View {
+    private func rowView(_ row: ActivityTxInfoRow) -> some View {
         HStack {
-            Text(label)
+            Text(row.label)
                 .font(.appCaptionMedium)
                 .foregroundColor(.white)
             Spacer()
-            Text(value)
-                .font(.appCaption)
-                .foregroundColor(AppTheme.secondaryText)
+            HStack(spacing: 4) {
+                Text(row.value)
+                    .font(.appCaption)
+                    .foregroundColor(AppTheme.secondaryText)
+                if row.opensExplorer {
+                    Image(systemName: "link")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundColor(AppTheme.secondaryText)
+                }
+            }
         }
         .padding(.vertical, 6)
     }

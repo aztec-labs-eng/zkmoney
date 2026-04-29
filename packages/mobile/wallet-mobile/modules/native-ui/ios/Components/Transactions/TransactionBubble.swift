@@ -46,6 +46,8 @@ struct TransactionBubble: View {
     /// Transaction identifier used by retry callbacks. For withdrawals this is
     /// typically the `l2TxHash` (authoritative key in WithdrawalStore).
     var retryHandle: String? = nil
+    /// Invoked when the chat bubble itself is tapped.
+    var onTap: (() -> Void)? = nil
 
     @State private var didInitializeExpansion: Bool = false
     @State private var isExpanded: Bool = false
@@ -94,6 +96,10 @@ struct TransactionBubble: View {
         .frame(minWidth: 150, idealWidth: 200, maxWidth: 240, alignment: direction == .deposit ? .leading : .trailing)
         .background(bubbleBackground)
         .clipShape(BubbleShape(direction: direction))
+        .contentShape(BubbleShape(direction: direction))
+        .onTapGesture {
+            onTap?()
+        }
     }
 
     // MARK: - Withdrawal-specific rows

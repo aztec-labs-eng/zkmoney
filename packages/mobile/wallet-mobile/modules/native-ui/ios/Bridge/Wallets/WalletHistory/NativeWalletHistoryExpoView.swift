@@ -18,7 +18,7 @@ public final class NativeWalletHistoryExpoView: ExpoView {
 
     let onDepositAgainTap = EventDispatcher()
     let onWithdrawTap = EventDispatcher()
-    let onWithdrawToNewAddressTap = EventDispatcher()
+    let onTransactionTap = EventDispatcher()
     let onRetryFinalizationTap = EventDispatcher()
     let onOpenExplorer = EventDispatcher()
     let onBack = EventDispatcher()
@@ -30,7 +30,7 @@ public final class NativeWalletHistoryExpoView: ExpoView {
                 viewModel: viewModel,
                 onDepositAgainTap: { [weak self] in self?.onDepositAgainTap() },
                 onWithdrawTap: { [weak self] in self?.onWithdrawTap() },
-                onWithdrawToNewAddressTap: { [weak self] in self?.onWithdrawToNewAddressTap() },
+                onTransactionTap: { [weak self] id in self?.onTransactionTap(["id": id]) },
                 onRetryFinalizationTap: { [weak self] handle in
                     self?.onRetryFinalizationTap(["handle": handle])
                 },

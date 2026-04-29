@@ -1,0 +1,236 @@
+import type { NativeTxDetailDTO, NativeTxDetailStepDTO } from "../../../modules/native-ui"
+import type { DepositRecord } from "../deposits/DepositStore"
+import type { WithdrawalRecord } from "./types"
+import { l1ExplorerTxUrl, l2ExplorerTxEffectsBase } from "../../utils/explorer"
+
+type BridgeDetailSource =
+  | { kind: "deposit"; record: DepositRecord }
+  | { kind: "withdrawal"; record: WithdrawalRecord }
+
+const L2_EXPLORER = l2ExplorerTxEffectsBase()
+
+function formatCurrency(amount: string, sign: "+" | "-" | ""): string {
+  const parsed = Number(amount)
+  const value = Number.isFinite(parsed) ? Math.abs(parsed).toFixed(2) : amount
+  return `${sign}$${value}`
+}
+
+function formatDateTime(ms: number): string {
+  return new Date(ms).toLocaleString(undefined, {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  })
+}
+
+function truncateMiddle(value: string, length = 12): string {
+  if (value.length <= length) return value
+  const keep = Math.max(4, Math.floor((length - 1) / 2))
+  return `${value.slice(0, keep)}...${value.slice(-keep)}`
+}
+
+function providerLabel(provider?: string, fallback?: string): string {
+  if (fallback && fallback.trim()) return fallback
+  if (!provider || provider === "unknown") return "External Wallet"
+  return provider
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ")
+}
+
+function terminalOrPendingId(isPending: boolean, id?: string): string {
+  if (isPending) return "Pending"
+  return id ? truncateMiddle(id, 12) : "Pending"
+}
+
+function stepStatus(
+  index: number,
+  activeIndex: number,
+  isDone: boolean,
+): NativeTxDetailStepDTO["status"] {
+  if (isDone || index < activeIndex) return "done"
+  if (index === activeIndex) return "active"
+  return "upcoming"
+}
+
+function stepTrailing(
+  index: number,
+  status: NativeTxDetailStepDTO["status"],
+  timeRemaining: string,
+  completedAt?: number,
+): string | undefined {
+  if (status === "active") return undefined
+  if (status === "upcoming" && index === 3) return timeRemaining
+  if (status === "done" && completedAt) {
+    return new Date(completedAt).toLocaleTimeString(undefined, {
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+    })
+  }
+  return undefined
+}
+
+function depositActiveIndex(phase: DepositRecord["phase"]): number {
+  switch (phase) {
+    case "l1_pending":
+      return 0
+    case "detecting":
+      return 1
+    case "sweeping":
+      return 2
+    case "claiming":
+      return 3
+    case "done":
+      return 5
+    case "failed":
+    case "stalled":
+      return 1
+    default:
+      return 0
+  }
+}
+
+function withdrawalActiveIndex(phase: WithdrawalRecord["phase"]): number {
+  switch (phase) {
+    case "submitting":
+      return 0
+    case "l2_mined":
+      return 1
+    case "awaiting_proven":
+      return 2
+    case "finalizing_l1":
+      return 3
+    case "done":
+      return 5
+    case "failed":
+      return 2
+  }
+}
+
+function buildSteps(
+  labels: string[],
+  activeIndex: number,
+  isDone: boolean,
+  timeRemaining: string,
+  completedAt?: number,
+): NativeTxDetailStepDTO[] {
+  return labels.map((label, index) => {
+    const status = stepStatus(index, activeIndex, isDone)
+    return {
+      label,
+      status,
+      trailing: stepTrailing(index, status, timeRemaining, completedAt),
+    }
+  })
+}
+
+function depositExplorerUrl(record: DepositRecord): string | undefined {
+  const hash = record.fundingTxHash || record.l1TxHash || record.sweepTxHash
+  return hash ? l1ExplorerTxUrl(hash) : undefined
+}
+
+function withdrawalExplorerUrl(record: WithdrawalRecord): string | undefined {
+  if (record.l1TxHash) return l1ExplorerTxUrl(record.l1TxHash)
+  if (record.l2TxHash) return `${L2_EXPLORER}${record.l2TxHash}`
+  return undefined
+}
+
+function buildDepositDetail(record: DepositRecord): NativeTxDetailDTO {
+  const isPending = record.phase !== "done" && record.phase !== "failed"
+  const timeRemaining = "3 minutes remaining..."
+  const explorerUrl = depositExplorerUrl(record)
+
+  return {
+    id: record.depositAddress,
+    kind: "deposit",
+    counterparty: providerLabel(record.walletProvider, record.walletName),
+    amountFormatted: formatCurrency(record.amount, "+"),
+    createdOn: formatDateTime(record.startTime),
+    transactionId: terminalOrPendingId(
+      isPending,
+      record.claimTxHash || record.sweepTxHash || record.l1TxHash,
+    ),
+    state: isPending
+      ? { kind: "pending", progress: depositActiveIndex(record.phase) / 5, timeRemaining }
+      : { kind: "completed" },
+    infoRows: [
+      {
+        label: "Provider",
+        value: providerLabel(record.walletProvider, record.walletName),
+        opensExplorer: true,
+      },
+      { label: "Account", value: record.walletName ?? "External Wallet" },
+      {
+        label: "Address",
+        value: truncateMiddle(record.walletAddress || record.depositAddress, 12),
+        opensExplorer: true,
+      },
+      { label: "Created on", value: formatDateTime(record.startTime) },
+      {
+        label: "Transaction ID",
+        value: terminalOrPendingId(
+          isPending,
+          record.claimTxHash || record.sweepTxHash || record.l1TxHash,
+        ),
+      },
+    ],
+    steps: buildSteps(
+      ["L1 confirmed", "Detected", "Swept", "Received", "Completed"],
+      depositActiveIndex(record.phase),
+      record.phase === "done",
+      timeRemaining,
+      record.endTime,
+    ),
+    bottomAction: explorerUrl ? "viewOnEtherscan" : "none",
+    explorerUrl,
+  }
+}
+
+function buildWithdrawalDetail(record: WithdrawalRecord): NativeTxDetailDTO {
+  const isPending = record.phase !== "done" && record.phase !== "failed"
+  const timeRemaining = "15 minutes remaining..."
+  const explorerUrl = withdrawalExplorerUrl(record)
+  const linkedWallet = providerLabel(record.walletProvider, record.recipientAlias)
+
+  return {
+    id: record.l2TxHash ?? record.localId,
+    kind: "withdrawal",
+    counterparty: linkedWallet,
+    amountFormatted: formatCurrency(record.amount, ""),
+    createdOn: formatDateTime(record.startTime),
+    transactionId: terminalOrPendingId(isPending, record.l1TxHash || record.l2TxHash),
+    state: isPending
+      ? { kind: "pending", progress: withdrawalActiveIndex(record.phase) / 5, timeRemaining }
+      : { kind: "completed" },
+    infoRows: [
+      { label: "Linked Wallet", value: linkedWallet, opensExplorer: true },
+      { label: "Address", value: truncateMiddle(record.recipient, 12), opensExplorer: true },
+      { label: "Created on", value: formatDateTime(record.startTime) },
+      {
+        label: "Transaction ID",
+        value: terminalOrPendingId(isPending, record.l1TxHash || record.l2TxHash),
+      },
+    ],
+    steps: buildSteps(
+      ["L2 submitted", "L2 confirmed", "Proven", "L1 finalized", "Completed"],
+      withdrawalActiveIndex(record.phase),
+      record.phase === "done",
+      timeRemaining,
+      record.endTime,
+    ),
+    bottomAction: explorerUrl ? "viewOnEtherscan" : "none",
+    explorerUrl,
+  }
+}
+
+export function buildBridgeTxDetailDTO(source: BridgeDetailSource): NativeTxDetailDTO {
+  return source.kind === "deposit"
+    ? buildDepositDetail(source.record)
+    : buildWithdrawalDetail(source.record)
+}

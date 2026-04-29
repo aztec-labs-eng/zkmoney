@@ -24,4 +24,6 @@ export type { BridgeItem } from "./BridgeActivityFeed"
 export { groupBridgeHistory, bridgeGroupKey } from "./groupBridgeHistory"
 export type { BridgeGroup, GroupProvenance } from "./groupBridgeHistory"
 
+export { buildBridgeTxDetailDTO } from "./txDetail"
+
 export { WithdrawalTrackingService } from "./WithdrawalTrackingService"

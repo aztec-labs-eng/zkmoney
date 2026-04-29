@@ -30,6 +30,9 @@ interface BottomSheetContextValue {
   setWithdrawFlowStartForLinkedWalletHandler: (
     handler: (params: WithdrawLinkedWalletParams) => void,
   ) => void
+  /** Open the top-level L2→L1 withdraw flow from the Payments onchain sheet. */
+  onWithdrawFlowStart: () => void
+  setWithdrawFlowStartHandler: (handler: () => void) => void
 }
 
 const BottomSheetContext = createContext<BottomSheetContextValue>({
@@ -45,6 +48,8 @@ const BottomSheetContext = createContext<BottomSheetContextValue>({
   setDepositFlowStartWithWalletHandler: () => {},
   onWithdrawFlowStartForLinkedWallet: () => {},
   setWithdrawFlowStartForLinkedWalletHandler: () => {},
+  onWithdrawFlowStart: () => {},
+  setWithdrawFlowStartHandler: () => {},
 })
 
 export function BottomSheetProvider({ children }: { children: React.ReactNode }) {
@@ -56,6 +61,7 @@ export function BottomSheetProvider({ children }: { children: React.ReactNode })
   const withdrawForLinkedWalletHandlerRef = useRef<
     (params: WithdrawLinkedWalletParams) => void
   >(() => {})
+  const withdrawFlowHandlerRef = useRef<() => void>(() => {})
 
   const setSheetVisible = useCallback((visible: boolean) => {
     setSheetVisibleRaw(visible)
@@ -109,6 +115,14 @@ export function BottomSheetProvider({ children }: { children: React.ReactNode })
     [],
   )
 
+  const onWithdrawFlowStart = useCallback(() => {
+    withdrawFlowHandlerRef.current()
+  }, [])
+
+  const setWithdrawFlowStartHandler = useCallback((handler: () => void) => {
+    withdrawFlowHandlerRef.current = handler
+  }, [])
+
   return (
     <BottomSheetContext.Provider
       value={{
@@ -124,6 +138,8 @@ export function BottomSheetProvider({ children }: { children: React.ReactNode })
         setDepositFlowStartWithWalletHandler,
         onWithdrawFlowStartForLinkedWallet,
         setWithdrawFlowStartForLinkedWalletHandler,
+        onWithdrawFlowStart,
+        setWithdrawFlowStartHandler,
       }}
     >
       {children}

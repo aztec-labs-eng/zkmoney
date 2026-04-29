@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
-import { View, StyleSheet, Share, TouchableOpacity, Text } from "react-native"
+import { View, StyleSheet, Share, TouchableOpacity, Text, Linking } from "react-native"
 import { useRouter } from "expo-router"
 import {
   useAccountContext,
@@ -25,6 +25,7 @@ import {
   NativeTxDetailView,
   type NativeTxDetailDTO,
   type NativeHomeTransactionDTO,
+  type NativeOnchainWithdrawRecentWallet,
 } from "../../modules/native-ui"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -32,7 +33,11 @@ import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { resetApp } from "../../src/utils/resetApp"
 import { transformDeposits, transformTransactions, transformWithdrawals } from "./activity"
 import { asyncStorageAdapter, DepositStore, type DepositRecord } from "../../src/backend"
-import { WithdrawalStore, type WithdrawalRecord } from "../../src/backend/bridge"
+import {
+  buildBridgeTxDetailDTO,
+  WithdrawalStore,
+  type WithdrawalRecord,
+} from "../../src/backend/bridge"
 
 // ─── Top-overlay coordinator ─────────────────────────────────────────────────
 //
@@ -87,7 +92,11 @@ function HomeWithAccount() {
   const { totalBalanceUsd } = useBalance()
   const { loadAssets } = useAssetContext()
   const { transactions } = useTransactions(obsidionAccount)
-  const { setSheetVisible, setWithdrawFlowStartForLinkedWalletHandler } = useBottomSheet()
+  const {
+    setSheetVisible,
+    setWithdrawFlowStartForLinkedWalletHandler,
+    setWithdrawFlowStartHandler,
+  } = useBottomSheet()
   const router = useRouter()
 
   // Seed the address book at root-tab mount. The Payments tab also reads
@@ -194,6 +203,8 @@ function HomeWithAccount() {
   }, [loadAssets])
 
   const depositFlow = useDepositFlow({ userTag, onDepositComplete: handleDepositComplete })
+  const connectWalletVisible =
+    depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"
 
   const withdrawRef = useRef<WithdrawFlowHandle>(null)
 
@@ -205,6 +216,15 @@ function HomeWithAccount() {
       setWithdrawFlowStartForLinkedWalletHandler(() => {})
     }
   }, [setWithdrawFlowStartForLinkedWalletHandler])
+
+  useEffect(() => {
+    setWithdrawFlowStartHandler(() => {
+      withdrawRef.current?.openSendToL1()
+    })
+    return () => {
+      setWithdrawFlowStartHandler(() => {})
+    }
+  }, [setWithdrawFlowStartHandler])
 
   const l2UsdcBalance = useMemo(() => {
     const parsed = parseFloat(totalBalanceUsd)
@@ -250,6 +270,34 @@ function HomeWithAccount() {
     () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
     [deposits],
   )
+
+  const recentWithdrawWallets = useMemo<NativeOnchainWithdrawRecentWallet[]>(() => {
+    const byAddress = new Map<string, NativeOnchainWithdrawRecentWallet & { startTime: number }>()
+    for (const deposit of visibleDeposits) {
+      if (!deposit.walletAddress) continue
+      const key = deposit.walletAddress.toLowerCase()
+      const existing = byAddress.get(key)
+      if (existing && existing.startTime >= deposit.startTime) continue
+      byAddress.set(key, {
+        id: key,
+        address: deposit.walletAddress,
+        alias: deposit.walletName || "",
+        imageUrl: deposit.walletImageUrl,
+        provenance: "deposit-attested",
+        startTime: deposit.startTime,
+      })
+    }
+    return Array.from(byAddress.values())
+      .sort((a, b) => b.startTime - a.startTime)
+      .slice(0, 5)
+      .map((wallet) => ({
+        id: wallet.id,
+        address: wallet.address,
+        alias: wallet.alias,
+        imageUrl: wallet.imageUrl,
+        provenance: wallet.provenance,
+      }))
+  }, [visibleDeposits])
 
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
     () => [
@@ -314,11 +362,53 @@ function HomeWithAccount() {
   const handleHomeTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
+      const deposit = visibleDeposits.find(
+        (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
+      )
+      if (deposit) {
+        dispatchTopOverlay({
+          type: "TX_DETAIL_SELECT",
+          tx: buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }),
+        })
+        return
+      }
+      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
+      if (withdrawal) {
+        dispatchTopOverlay({
+          type: "TX_DETAIL_SELECT",
+          tx: buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }),
+        })
+        return
+      }
       const tx = mergedTransactions.find((t) => t.id === id)
       if (!tx) return
       dispatchTopOverlay({ type: "TX_DETAIL_SELECT", tx: buildTxDetailDTO(tx) })
     },
-    [mergedTransactions],
+    [mergedTransactions, visibleDeposits, withdrawals],
+  )
+
+  const handleWalletHistoryTransactionTap = useCallback(
+    (event: { nativeEvent: { id: string } }) => {
+      const id = event.nativeEvent.id
+      const deposit = visibleDeposits.find(
+        (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
+      )
+      if (deposit) {
+        dispatchTopOverlay({
+          type: "TX_DETAIL_SELECT",
+          tx: buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }),
+        })
+        return
+      }
+      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
+      if (withdrawal) {
+        dispatchTopOverlay({
+          type: "TX_DETAIL_SELECT",
+          tx: buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }),
+        })
+      }
+    },
+    [visibleDeposits, withdrawals],
   )
 
   const handleSeeAllTap = useCallback(() => {
@@ -327,6 +417,12 @@ function HomeWithAccount() {
 
   const handleTopOverlayClose = useCallback(() => {
     dispatchTopOverlay({ type: "HIDE" })
+  }, [])
+
+  const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
+    void Linking.openURL(event.nativeEvent.url).catch((err) => {
+      console.warn("[Home] open explorer failed:", err)
+    })
   }, [])
 
   const handleStoryComplete = useCallback(() => {
@@ -392,10 +488,8 @@ function HomeWithAccount() {
 
       <NativeConnectWalletView
         style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
-        pointerEvents={
-          depositFlow.depositFlowVisible && depositFlow.depositStep === "connect" ? "auto" : "none"
-        }
-        visible={depositFlow.depositFlowVisible}
+        pointerEvents={connectWalletVisible ? "auto" : "none"}
+        visible={connectWalletVisible}
         {...depositFlow.connectWalletProps}
       />
 
@@ -421,9 +515,9 @@ function HomeWithAccount() {
             alias: depositFlow.walletHistoryViewProps.walletName,
           })
         }
-        onWithdrawToNewAddressTap={() => withdrawRef.current?.openToNewAddress()}
         onRetryFinalizationTap={(e) => withdrawRef.current?.retry(e.nativeEvent.handle)}
         onOpenExplorer={(e) => withdrawRef.current?.openExplorer(e.nativeEvent.hash)}
+        onTransactionTap={handleWalletHistoryTransactionTap}
         withdrawEnabled={l2UsdcBalance > 0}
       />
 
@@ -436,7 +530,13 @@ function HomeWithAccount() {
         {...depositFlow.manualTransferProps}
       />
 
-      <WithdrawFlowNative ref={withdrawRef} balance={l2UsdcBalance} />
+      <WithdrawFlowNative
+        ref={withdrawRef}
+        balance={l2UsdcBalance}
+        recentWallets={recentWithdrawWallets}
+        currentUserName={userName}
+        currentUserHandle={userHandle}
+      />
 
       {!depositFlow.depositFlowVisible && topOverlay.active === null && (
           <TouchableOpacity
@@ -494,6 +594,7 @@ function HomeWithAccount() {
           style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
           detail={selectedTxJson}
           onClose={handleTopOverlayClose}
+          onOpenExplorer={handleOpenExplorer}
         />
       )}
     </View>

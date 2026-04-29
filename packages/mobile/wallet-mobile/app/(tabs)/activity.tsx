@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
-import { View, StyleSheet, Alert, Share } from "react-native"
+import { View, StyleSheet, Alert, Share, Linking } from "react-native"
 import { useNavigation, useFocusEffect } from "expo-router"
 import * as Clipboard from "expo-clipboard"
 import type { Address } from "viem"
@@ -29,6 +29,7 @@ import {
 } from "../../src/backend"
 import {
   BridgeActivityFeed,
+  buildBridgeTxDetailDTO,
   type BridgeItem,
   WithdrawalStore,
   type WithdrawalRecord,
@@ -302,24 +303,16 @@ export default function ActivityTab() {
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
 
-      // Deposit + withdrawal rows continue to route to the WalletHistory
-      // chat-thread view so the grouped-by-wallet flow stays reachable.
-      // The thread key is `(provider, address)`; legacy records that haven't
-      // been backfilled fall back to provider="unknown".
       const deposit = deposits.find(
         (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
       )
-      if (deposit?.walletAddress) {
-        setViewingWalletAddress(deposit.walletAddress)
-        setViewingWalletProvider(deposit.walletProvider ?? "unknown")
-        setTabBarHidden(true)
+      if (deposit) {
+        setSelectedTx(buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }))
         return
       }
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
-      if (withdrawal?.recipient) {
-        setViewingWalletAddress(withdrawal.recipient)
-        setViewingWalletProvider(withdrawal.walletProvider ?? "unknown")
-        setTabBarHidden(true)
+      if (withdrawal) {
+        setSelectedTx(buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }))
         return
       }
 
@@ -329,7 +322,25 @@ export default function ActivityTab() {
         setSelectedTx(buildTxDetailDTO(tx))
       }
     },
-    [deposits, withdrawals, mergedTransactions, setTabBarHidden],
+    [deposits, withdrawals, mergedTransactions],
+  )
+
+  const handleWalletHistoryTransactionTap = useCallback(
+    (event: { nativeEvent: { id: string } }) => {
+      const id = event.nativeEvent.id
+      const deposit = deposits.find(
+        (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
+      )
+      if (deposit) {
+        setSelectedTx(buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }))
+        return
+      }
+      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
+      if (withdrawal) {
+        setSelectedTx(buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }))
+      }
+    },
+    [deposits, withdrawals],
   )
 
   const handleFilterChange = useCallback(
@@ -341,6 +352,12 @@ export default function ActivityTab() {
 
   const handleTxDetailClose = useCallback(() => {
     setSelectedTx(null)
+  }, [])
+
+  const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
+    void Linking.openURL(event.nativeEvent.url).catch((err) => {
+      console.warn("[Activity] open explorer failed:", err)
+    })
   }, [])
 
   useFocusEffect(
@@ -483,6 +500,7 @@ export default function ActivityTab() {
         transactions={walletHistoryProps?.transactions ?? []}
         onDepositAgainTap={handleDepositFromHistory}
         onWithdrawTap={handleWithdrawFromHistory}
+        onTransactionTap={handleWalletHistoryTransactionTap}
         onBack={handleWalletHistoryBack}
       />
 
@@ -506,6 +524,7 @@ export default function ActivityTab() {
         pointerEvents={showTxDetail ? "auto" : "none"}
         detail={selectedTxJson}
         onClose={handleTxDetailClose}
+        onOpenExplorer={handleOpenExplorer}
       />
     </View>
   )

@@ -13,6 +13,12 @@ struct NativeTxDetailStepDTO: Decodable {
     var trailing: String? = nil
 }
 
+struct NativeTxDetailInfoRowDTO: Decodable {
+    let label: String
+    let value: String
+    var opensExplorer: Bool? = nil
+}
+
 struct NativeTxDetailDTO: Decodable {
     let id: String
     let kind: String
@@ -22,6 +28,9 @@ struct NativeTxDetailDTO: Decodable {
     let transactionId: String
     let state: NativeTxDetailStateDTO
     var steps: [NativeTxDetailStepDTO] = []
+    var infoRows: [NativeTxDetailInfoRowDTO]? = nil
+    var bottomAction: String? = nil
+    var explorerUrl: String? = nil
 }
 
 final class TxDetailViewModel: ObservableObject {
@@ -32,13 +41,15 @@ struct NativeTxDetailContentView: View {
     @ObservedObject var viewModel: TxDetailViewModel
     var onClose: () -> Void
     var onDelete: () -> Void
+    var onOpenExplorer: (String) -> Void
 
     var body: some View {
         if let detail = viewModel.detail {
             ActivityTransactionDetailSheet(
                 detail: detail,
                 onClose: onClose,
-                onDelete: onDelete
+                onDelete: onDelete,
+                onOpenExplorer: onOpenExplorer
             )
         } else {
             Color.clear
@@ -52,6 +63,7 @@ public final class NativeTxDetailExpoView: ExpoView {
 
     let onClose = EventDispatcher()
     let onDelete = EventDispatcher()
+    let onOpenExplorer = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -59,7 +71,8 @@ public final class NativeTxDetailExpoView: ExpoView {
             let contentView = NativeTxDetailContentView(
                 viewModel: viewModel,
                 onClose: { [weak self] in self?.onClose() },
-                onDelete: { [weak self] in self?.onDelete() }
+                onDelete: { [weak self] in self?.onDelete() },
+                onOpenExplorer: { [weak self] url in self?.onOpenExplorer(["url": url]) }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
@@ -124,6 +137,23 @@ public final class NativeTxDetailExpoView: ExpoView {
             return ActivityTxStep(label: stepDTO.label, status: status, trailing: stepDTO.trailing)
         }
 
+        let infoRows = dto.infoRows?.map { rowDTO in
+            ActivityTxInfoRow(
+                label: rowDTO.label,
+                value: rowDTO.value,
+                opensExplorer: rowDTO.opensExplorer ?? false
+            )
+        }
+
+        let bottomAction: ActivityTxBottomAction? = {
+            switch dto.bottomAction {
+            case "delete": return .delete
+            case "none": return .none
+            case "viewOnEtherscan": return .viewOnEtherscan
+            default: return nil
+            }
+        }()
+
         return ActivityTxDetail(
             id: dto.id,
             kind: kind,
@@ -132,7 +162,10 @@ public final class NativeTxDetailExpoView: ExpoView {
             createdOn: dto.createdOn,
             transactionId: dto.transactionId,
             state: state,
-            steps: steps
+            steps: steps,
+            infoRowsOverride: infoRows,
+            bottomAction: bottomAction,
+            explorerUrl: dto.explorerUrl
         )
     }
 }

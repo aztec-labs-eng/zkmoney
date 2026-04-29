@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react"
+import React, { useCallback, useMemo, useRef, useState } from "react"
 import { StyleSheet, View } from "react-native"
 import {
   useAccountContext,
@@ -15,6 +15,7 @@ import { useRouter } from "expo-router"
 import { ENS_GATEWAY_URL } from "../../src/config"
 import {
   NativeNewPaymentView,
+  NativeOnchainTransferSheetView,
   NativeAddContactSheetView,
   NativeContactsView,
   NativeContactDetailView,
@@ -40,13 +41,12 @@ export default function PaymentsTab() {
   const { tokenService, loadAssets } = useAssetContext()
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
-  const { setSheetVisible } = useBottomSheet()
+  const { onDepositFlowStart, onWithdrawFlowStart, setTabBarHidden } = useBottomSheet()
   const {
     addContact: addAddressBookContact,
     getContacts,
   } = useAddressBook()
   const router = useRouter()
-
   const contactsDirectory = useContactsDirectory()
   const { contactsJson } = contactsDirectory
 
@@ -77,9 +77,14 @@ export default function PaymentsTab() {
   const [amountFlowVisible, setAmountFlowVisible] = useOverlayVisibility()
   const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
   const [claimPaylinkVisible, setClaimPaylinkVisible] = useOverlayVisibility()
+  const [onchainTransferVisible, setOnchainTransferVisible] = useState(false)
+  const onchainTransferHandoffRef = useRef(false)
 
   useTabBarFocusReset(
-    contactDetailVisible || amountFlowVisible || sendLinkVisible || claimPaylinkVisible,
+    contactDetailVisible
+      || amountFlowVisible
+      || sendLinkVisible
+      || claimPaylinkVisible,
   )
 
   const paymentRequests = usePaymentRequests()
@@ -182,6 +187,36 @@ export default function PaymentsTab() {
     setContactDetailVisible(true)
   }, [paymentFlow, setAmountFlowVisible, setContactDetailVisible])
 
+  const openOnchainTransferSheet = useCallback(() => {
+    setOnchainTransferVisible(true)
+    setTabBarHidden(true)
+  }, [setTabBarHidden])
+
+  const dismissOnchainTransferSheet = useCallback(() => {
+    setOnchainTransferVisible(false)
+    if (onchainTransferHandoffRef.current) {
+      onchainTransferHandoffRef.current = false
+      return
+    }
+    setTabBarHidden(false)
+  }, [setTabBarHidden])
+
+  const handleOnchainDeposit = useCallback(() => {
+    onchainTransferHandoffRef.current = true
+    setOnchainTransferVisible(false)
+    setTabBarHidden(false)
+    router.navigate("/(tabs)/")
+    requestAnimationFrame(() => onDepositFlowStart())
+  }, [onDepositFlowStart, router, setTabBarHidden])
+
+  const handleOnchainWithdraw = useCallback(() => {
+    onchainTransferHandoffRef.current = true
+    setOnchainTransferVisible(false)
+    setTabBarHidden(false)
+    router.navigate("/(tabs)/")
+    requestAnimationFrame(() => onWithdrawFlowStart())
+  }, [onWithdrawFlowStart, router, setTabBarHidden])
+
   // ─── Render ──────────────────────────────────────────────────────────────
 
   return (
@@ -198,15 +233,21 @@ export default function PaymentsTab() {
           const id = event.nativeEvent.id
           if (id === "payment-link") {
             setSendLinkVisible(true)
+          } else if (id === "onchain-transfer") {
+            openOnchainTransferSheet()
           } else if (id === "claim-paylink") {
             setClaimPaylinkVisible(true)
-          } else if (id === "send-to-l1") {
-            router.navigate("/(tabs)/")
           }
         }}
-        onDepositTap={() => {
-          setSheetVisible(true)
-        }}
+      />
+
+      <NativeOnchainTransferSheetView
+        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
+        pointerEvents={onchainTransferVisible ? "auto" : "none"}
+        visible={onchainTransferVisible}
+        onDismiss={dismissOnchainTransferSheet}
+        onDepositTap={handleOnchainDeposit}
+        onWithdrawTap={handleOnchainWithdraw}
       />
 
       <NativeContactsView
