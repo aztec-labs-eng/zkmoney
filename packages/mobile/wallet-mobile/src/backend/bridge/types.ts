@@ -88,6 +88,15 @@ export interface WithdrawalRecord {
    * than usual" subline. Unset on all other phases.
    */
   stallStartedAt?: number
+
+  /**
+   * Provider slug for the destination linked wallet (e.g. "rainbow",
+   * "metamask"). The provider scope on counterparty identity
+   * `wallet:<provider>:<addressLower>`. Optional for legacy records
+   * (pre-bridge.migration.v1); read sites default to "unknown". Withdrawals
+   * to user-pasted addresses (no counterparty context) write "unknown".
+   */
+  walletProvider?: string
 }
 
 /** Phases that stop polling and stamp `endTime`. */

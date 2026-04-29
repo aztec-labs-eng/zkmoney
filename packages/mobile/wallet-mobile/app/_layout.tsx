@@ -34,6 +34,7 @@ import {
   WithdrawalStore,
   WithdrawalTrackingService,
 } from "../src/backend/bridge"
+import { runBridgeMigrationV1 } from "../src/backend/bridge/migrations/v1-add-wallet-provider"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -99,7 +100,13 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // straight to the Activity tab still picks up stalled work. Each
           // call is lazy + idempotent so an earlier-mount screen that already
           // initialized the singletons is unaffected.
+          //
+          // bridge.migration.v1 runs BEFORE the stores are constructed so the
+          // raw JSON is mutated in storage and the stores hydrate the new
+          // shape. Skipping records that already have `walletProvider` makes
+          // the migration safe to re-run on a partial-failure relaunch.
           try {
+            await runBridgeMigrationV1(asyncStorageAdapter)
             const depositStore = DepositStore.get(asyncStorageAdapter)
             const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
             BridgeActivityFeed.get(depositStore, withdrawalStore)
@@ -190,16 +197,12 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     >
       <EnrollmentProvider>
         <FeeServiceProvider>
-          {NETWORK !== Network.SANDBOX && appKit ? (
-            <AppKitProvider instance={appKit}>
-              <WalletConnectProvider>
-                {children}
-                <AppKitModal />
-              </WalletConnectProvider>
-            </AppKitProvider>
-          ) : (
-            <WalletConnectProvider>{children}</WalletConnectProvider>
-          )}
+          <AppKitProvider instance={appKit}>
+            <WalletConnectProvider>
+              {children}
+              <AppKitModal />
+            </WalletConnectProvider>
+          </AppKitProvider>
         </FeeServiceProvider>
       </EnrollmentProvider>
     </ObsidionAppProvider>
