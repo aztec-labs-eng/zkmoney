@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react"
 import { View, StyleSheet, Alert, Share } from "react-native"
-import { useNavigation } from "expo-router"
+import { useNavigation, useFocusEffect } from "expo-router"
 import * as Clipboard from "expo-clipboard"
 import type { Address } from "viem"
 import {
@@ -14,6 +14,11 @@ import {
   NativeActivityView,
   NativeWalletHistoryView,
   NativeManualTransferView,
+  NativeTxDetailView,
+  type ActivityFilter,
+  type HomeTransactionKind,
+  type NativeHomeTransactionDTO,
+  type NativeTxDetailDTO,
 } from "../../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
 import {
@@ -35,18 +40,6 @@ import { WALLETS } from "../../src/wallet/wallets"
 import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
 import { ENS_GATEWAY_URL } from "../../src/config"
-import { COINBASE_WALLET_ID } from "../../src/utils/deposit/depositFlowHelpers"
-
-interface NativeTransaction {
-  id: string
-  type: string
-  label: string
-  amount: number
-  symbol: string
-  price: number
-  timestamp: number
-  status: string
-}
 
 const ADDRESS_TO_NAME: Record<string, string> = {
   "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138": "Maria Teixeira",
@@ -63,92 +56,97 @@ function isTokenOrFaucetTx(tx: Transaction): tx is TokenTransaction | FaucetTran
   return "token" in tx && tx.token != null
 }
 
-function transformTransactions(transactions: Transaction[]): NativeTransaction[] {
-  return transactions
-    .filter(isTokenOrFaucetTx)
-    .map((tx) => {
-      const isSend = tx.action === "send"
-      const isFaucet = tx.action === "faucet"
-      const toAddress: string | undefined =
-        isSend && "to" in tx && typeof tx.to === "string" ? tx.to : undefined
-      const fromAddress: string | undefined =
-        !isSend && "from" in tx && typeof tx.from === "string" ? tx.from : undefined
-
-      return {
-        id: tx.txHash || tx.queueId || String(tx.timestamp),
-        type: isFaucet ? "faucet" : isSend ? "sent" : "received",
-        label: isFaucet
-          ? "Faucet drip"
-          : isSend
-            ? resolveLabel(toAddress, "Unknown")
-            : resolveLabel(fromAddress, "Unknown"),
-        amount: tx.token.amount,
-        symbol: tx.token.symbol,
-        price: tx.token.price,
-        timestamp: tx.timestamp,
-        status: tx.status,
-      }
-    })
+function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
+  const fiat = Math.abs(amount * price)
+  return `${sign}$${fiat.toFixed(2)}`
 }
 
-/**
- * Map a DepositRecord onto the activity-tab transaction shape. Bridge phases
- * collapse to the three statuses the SwiftUI badge understands:
- *   - "pending": detecting | sweeping | claiming
- *   - "failed":  failed
- *   - (success): done
- *
- * The amount is parsed to a Number — DepositRecord stores it as a decimal
- * string ("12.5") so this is safe for display purposes.
- */
-function transformDeposits(deposits: DepositRecord[]): NativeTransaction[] {
-  return deposits.map((d) => {
-    const status =
-      d.phase === "failed" ? "failed" : d.phase === "done" ? "confirmed" : "pending"
-    const amountNumber = Number(d.amount)
+export function transformTransactions(transactions: Transaction[]): NativeHomeTransactionDTO[] {
+  return transactions.filter(isTokenOrFaucetTx).map((tx) => {
+    const isSend = tx.action === "send"
+    const isFaucet = tx.action === "faucet"
+    const toAddress: string | undefined =
+      isSend && "to" in tx && typeof tx.to === "string" ? tx.to : undefined
+    const fromAddress: string | undefined =
+      !isSend && "from" in tx && typeof tx.from === "string" ? tx.from : undefined
+
+    const kind: HomeTransactionKind = isSend ? "sent" : "received"
+    const counterparty = isFaucet
+      ? "Faucet drip"
+      : isSend
+        ? resolveLabel(toAddress, "Unknown")
+        : resolveLabel(fromAddress, "Unknown")
+
     return {
-      id: d.depositAddress,
-      type: "deposit",
-      label: "Stealth deposit",
-      amount: Number.isFinite(amountNumber) ? amountNumber : 0,
-      symbol: d.tokenSymbol,
-      price: 1, // No price feed for deposits — fiat row will read $X.XX of nominal
-      timestamp: d.startTime,
-      status,
+      id: tx.txHash || tx.queueId || String(tx.timestamp),
+      counterparty,
+      timestampMs: tx.timestamp,
+      amountFormatted: formatFiat(tx.token.amount, tx.token.price, isSend ? "-" : "+"),
+      kind,
+      pending: tx.status === "pending",
     }
   })
 }
 
-/**
- * Map a WithdrawalRecord onto the activity-tab transaction shape. Same
- * status bucketing as deposits so the SwiftUI badge renders consistently.
- *
- * The row id is the withdrawal's stable key (`l2TxHash` once mined, else
- * `localId`) — matches what `WalletHistoryTransaction.id` carries in the
- * chat-thread view and what `onRetryFinalizationTap` passes back.
- */
-function transformWithdrawals(withdrawals: WithdrawalRecord[]): NativeTransaction[] {
+export function transformDeposits(deposits: DepositRecord[]): NativeHomeTransactionDTO[] {
+  return deposits.map((d) => {
+    const isPending = d.phase !== "done" && d.phase !== "failed"
+    const amountNumber = Number(d.amount)
+    const amount = Number.isFinite(amountNumber) ? amountNumber : 0
+    return {
+      id: d.depositAddress,
+      counterparty: "Stealth deposit",
+      timestampMs: d.startTime,
+      amountFormatted: formatFiat(amount, 1, "+"),
+      kind: "deposit",
+      pending: isPending,
+    }
+  })
+}
+
+export function transformWithdrawals(
+  withdrawals: WithdrawalRecord[],
+): NativeHomeTransactionDTO[] {
   return withdrawals.map((w) => {
-    const status =
-      w.phase === "failed" ? "failed" : w.phase === "done" ? "confirmed" : "pending"
+    const isPending = w.phase !== "done" && w.phase !== "failed"
     const amountNumber = Number(w.amount)
+    const amount = Number.isFinite(amountNumber) ? amountNumber : 0
     const recipientLabel = w.recipientAlias ?? truncateMiddle(w.recipient, 15)
     return {
       id: w.l2TxHash ?? w.localId,
-      type: "withdrawal",
-      label: `Withdrawal to ${recipientLabel}`,
-      amount: Number.isFinite(amountNumber) ? amountNumber : 0,
-      symbol: w.tokenSymbol,
-      price: 1,
-      timestamp: w.startTime,
-      status,
+      counterparty: recipientLabel,
+      timestampMs: w.startTime,
+      amountFormatted: formatFiat(amount, 1, "-"),
+      kind: "withdraw",
+      pending: isPending,
+      avatar: { type: "brandGradientIcon", name: "arrow.up" },
     }
   })
 }
 
-// DepositStore + WithdrawalStore singletons — same instances are used elsewhere.
-// We instantiate them here too in case the user opens the activity tab before
-// the deposit/withdraw flows have been entered this session.
+function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
+  const kindMap: Record<HomeTransactionKind, NativeTxDetailDTO["kind"]> = {
+    deposit: "deposit",
+    withdraw: "withdrawal",
+    sent: "transferSent",
+    outgoingLink: "transferSent",
+    received: "transferReceived",
+    incomingRequest: "transferReceived",
+  }
+  return {
+    id: tx.id,
+    kind: kindMap[tx.kind],
+    counterparty: tx.counterparty,
+    amountFormatted: tx.amountFormatted,
+    createdOn: new Date(tx.timestampMs).toLocaleString(),
+    transactionId: tx.pending ? "Pending" : truncateMiddle(tx.id, 12),
+    state: tx.pending
+      ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
+      : { kind: "completed" },
+    steps: [],
+  }
+}
+
 const depositStore = DepositStore.get(asyncStorageAdapter)
 const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
 const bridgeFeed = BridgeActivityFeed.get(depositStore, withdrawalStore)
@@ -169,9 +167,9 @@ export default function ActivityTab() {
     withdrawalStore.list(),
   )
   const [feedItems, setFeedItems] = useState<BridgeItem[]>(() => bridgeFeed.list())
+  const [activeFilter, setActiveFilter] = useState<ActivityFilter | null>(null)
+  const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
 
-  // Subscribe to deposit store changes so the list updates as the bridge
-  // tracker advances each deposit through its phases.
   useEffect(() => {
     let cancelled = false
     void depositStore.load().then(() => {
@@ -186,11 +184,6 @@ export default function ActivityTab() {
     }
   }, [])
 
-  // Mirror for withdrawals. Await load() explicitly so a cold launch on the
-  // activity tab (before any write this session) still sees persisted
-  // records. RecordStore.load() emits listChanged once after parse, but the
-  // initial render runs `list()` synchronously — the then-callback backfills
-  // the real state.
   useEffect(() => {
     let cancelled = false
     void withdrawalStore.load().then(() => {
@@ -205,8 +198,6 @@ export default function ActivityTab() {
     }
   }, [])
 
-  // Merged feed — drives WalletHistory grouping by L1 address so deposits and
-  // withdrawals to the same wallet collapse into one chat thread.
   useEffect(() => {
     setFeedItems(bridgeFeed.list())
     const unsubscribe = bridgeFeed.onChanged((items) => setFeedItems(items))
@@ -215,7 +206,6 @@ export default function ActivityTab() {
     }
   }, [])
 
-  // Fetch user tag for stealth address generation (manual/Coinbase flows).
   const [userTag, setUserTag] = useState("")
   useEffect(() => {
     if (!obsidionAccount) return
@@ -228,27 +218,32 @@ export default function ActivityTab() {
       .catch(() => {})
   }, [obsidionAccount])
 
-  // Hide `awaiting_funds` and `expired` records.
   const visibleDeposits = useMemo(
     () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
     [deposits],
   )
 
-  const nativeTransactions = useMemo(
-    () =>
-      JSON.stringify([
-        ...transformTransactions(transactions),
-        ...transformDeposits(visibleDeposits),
-        ...transformWithdrawals(withdrawals),
-      ]),
+  const mergedTransactions = useMemo(
+    () => [
+      ...transformTransactions(transactions),
+      ...transformDeposits(visibleDeposits),
+      ...transformWithdrawals(withdrawals),
+    ],
     [transactions, visibleDeposits, withdrawals],
   )
 
-  // ── WalletHistory overlay ─────────────────────────────────────────────
+  const nativeTransactions = useMemo(
+    () => JSON.stringify(mergedTransactions),
+    [mergedTransactions],
+  )
 
-  // The overlay is now keyed by L1 wallet address (lowercased). Tapping a
-  // deposit row resolves its wallet; tapping a withdrawal row uses its
-  // recipient directly. Either one opens the merged thread.
+  const selectedTxJson = useMemo(
+    () => (selectedTx ? JSON.stringify(selectedTx) : ""),
+    [selectedTx],
+  )
+
+  // ── WalletHistory overlay (unchanged from pre-V2 routing) ─────────────
+
   const [viewingWalletAddress, setViewingWalletAddress] = useState<string | null>(null)
 
   const walletHistoryProps = useMemo(() => {
@@ -264,8 +259,6 @@ export default function ActivityTab() {
       },
     })
     if (!props) return null
-    // Swift side still uses `walletAddress` for the truncated display value;
-    // adapt here rather than rippling the rename through the native module.
     return {
       walletName: props.walletName,
       walletAddress: props.walletAddressDisplay,
@@ -305,9 +298,9 @@ export default function ActivityTab() {
   const handleTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
-      // Resolve the tapped row to an L1 wallet address:
-      //   - deposit row id is the deposit address → look up walletAddress
-      //   - withdrawal row id is l2TxHash || localId → look up recipient
+
+      // Deposit + withdrawal rows continue to route to the WalletHistory
+      // chat-thread view so the grouped-by-wallet flow stays reachable.
       const deposit = deposits.find(
         (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
       )
@@ -316,15 +309,39 @@ export default function ActivityTab() {
         setTabBarHidden(true)
         return
       }
-      const withdrawal = withdrawals.find(
-        (w) => (w.l2TxHash ?? w.localId) === id,
-      )
+      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
       if (withdrawal?.recipient) {
         setViewingWalletAddress(withdrawal.recipient)
         setTabBarHidden(true)
+        return
+      }
+
+      // Token/faucet transfer rows open the new TxDetail overlay.
+      const tx = mergedTransactions.find((t) => t.id === id)
+      if (tx) {
+        setSelectedTx(buildTxDetailDTO(tx))
       }
     },
-    [deposits, withdrawals, setTabBarHidden],
+    [deposits, withdrawals, mergedTransactions, setTabBarHidden],
+  )
+
+  const handleFilterChange = useCallback(
+    (event: { nativeEvent: { filter: ActivityFilter | null } }) => {
+      setActiveFilter(event.nativeEvent.filter)
+    },
+    [],
+  )
+
+  const handleTxDetailClose = useCallback(() => {
+    setSelectedTx(null)
+  }, [])
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        setSelectedTx(null)
+      }
+    }, []),
   )
 
   const handleWalletHistoryBack = useCallback(() => {
@@ -332,13 +349,6 @@ export default function ActivityTab() {
     setTabBarHidden(false)
   }, [setTabBarHidden])
 
-  /**
-   * Withdraw button handler for the WalletHistory overlay when it was opened
-   * from the Activity tab. `WithdrawFlowNative` is hosted by the Home tab
-   * (see app/(tabs)/index.tsx), so we navigate there first and then fire the
-   * cross-tab handler from BottomSheetContext, mirroring the deposit-flow
-   * handoff pattern below.
-   */
   const handleWithdrawFromHistory = useCallback(() => {
     if (!walletHistoryProps?.walletAddressFull) return
     const address = walletHistoryProps.walletAddressFull
@@ -354,20 +364,12 @@ export default function ActivityTab() {
     onWithdrawFlowStartForLinkedWallet,
   ])
 
-  /**
-   * Smart "Deposit" button routing from WalletHistory. Determines the
-   * wallet type from the deposit group metadata and routes accordingly:
-   *   - Coinbase → manual transfer page (QR + stealth address)
-   *   - External/manual → manual transfer page
-   *   - WC wallet → Home tab deposit flow, pre-connected to that wallet
-   */
   const handleDepositFromHistory = useCallback(async () => {
     const walletName = walletHistoryProps?.walletName ?? ""
     const isCoinbase = walletName.toLowerCase().includes("coinbase")
     const isManual = walletName === "External Wallet"
 
     if (isCoinbase || isManual) {
-      // Show manual transfer page with a fresh stealth address
       setManualIsGenerating(true)
       try {
         const deposit = await walletConnect.generateDepositAddress(userTag)
@@ -386,12 +388,11 @@ export default function ActivityTab() {
       return
     }
 
-    // WC wallet — look up by name and route to Home tab deposit flow.
-    // Defer the handler call until after the tab switch animation so the
-    // Home tab's useDepositFlow has re-rendered and the handler ref is live.
     const walletNameLower = walletName.toLowerCase()
     const wallet = WALLETS.find(
-      (w: any) => walletNameLower.includes(w.name?.toLowerCase()) || w.name?.toLowerCase().includes(walletNameLower),
+      (w: any) =>
+        walletNameLower.includes(w.name?.toLowerCase()) ||
+        w.name?.toLowerCase().includes(walletNameLower),
     )
     setViewingWalletAddress(null)
     setTabBarHidden(false)
@@ -399,7 +400,14 @@ export default function ActivityTab() {
     if (wallet) {
       requestAnimationFrame(() => onDepositFlowStartWithWallet(wallet as any))
     }
-  }, [walletHistoryProps, walletConnect, userTag, navigation, setTabBarHidden, onDepositFlowStartWithWallet])
+  }, [
+    walletHistoryProps,
+    walletConnect,
+    userTag,
+    navigation,
+    setTabBarHidden,
+    onDepositFlowStartWithWallet,
+  ])
 
   const handleManualBack = useCallback(() => {
     setShowManualTransfer(false)
@@ -442,13 +450,16 @@ export default function ActivityTab() {
   }, [walletConnect, userTag])
 
   const showWalletHistory = viewingWalletAddress !== null && walletHistoryProps !== null
+  const showTxDetail = selectedTx !== null
 
   return (
     <View style={{ flex: 1 }}>
       <NativeActivityView
         style={StyleSheet.absoluteFill}
         transactions={nativeTransactions}
+        activeFilter={activeFilter}
         onBack={handleBack}
+        onFilterChange={handleFilterChange}
         onTransactionTap={handleTransactionTap}
       />
 
@@ -478,6 +489,13 @@ export default function ActivityTab() {
         onShareTap={handleShareDepositAddress}
         onRefreshTap={handleRefreshDepositAddress}
         onBack={handleManualBack}
+      />
+
+      <NativeTxDetailView
+        style={StyleSheet.absoluteFill}
+        pointerEvents={showTxDetail ? "auto" : "none"}
+        detail={selectedTxJson}
+        onClose={handleTxDetailClose}
       />
     </View>
   )

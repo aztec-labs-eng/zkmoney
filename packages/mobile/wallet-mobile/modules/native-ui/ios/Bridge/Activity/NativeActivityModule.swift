@@ -7,12 +7,19 @@ public class NativeActivityModule: Module {
         View(NativeActivityExpoView.self) {
             Events(
                 "onBack",
-                "onTransactionTap"
+                "onFilterChange",
+                "onTransactionTap",
+                "onRecoveryTap"
             )
 
             Prop("transactions") { (view, json: String?) in
+                let parsed = NativeHomeTransactionMapper.decode(json)
+                DispatchQueue.main.async { view.viewModel.transactions = parsed }
+            }
+
+            Prop("activeFilter") { (view, value: String?) in
                 DispatchQueue.main.async {
-                    view.viewModel.updateTransactions(from: json ?? "[]")
+                    view.viewModel.activeFilter = value.flatMap { ActivityFilter(rawValue: $0) }
                 }
             }
         }

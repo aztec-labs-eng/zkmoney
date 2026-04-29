@@ -1,0 +1,22 @@
+# home-qr.yaml — Open and close the QR payment-code overlay from Home
+#
+# Assumes: on home screen, account exists
+#
+# Usage:
+#   maestro test maestro/actions/home-qr.yaml
+
+appId: xyz.obsidion.mobile
+---
+
+- tapOn:
+    id: "home-scan"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "qr-code-card"
+
+# Close the QR overlay via the back button.
+- tapOn:
+    id: "qr-back"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "home-balance"

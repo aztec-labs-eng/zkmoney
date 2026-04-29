@@ -1,0 +1,24 @@
+# home-story.yaml — Open and close the Story reel overlay from Home
+#
+# Assumes: on home screen, account exists, hasUnviewedStory is true (default
+# on cold launch — flips to false once Story completes).
+#
+# Usage:
+#   maestro test maestro/actions/home-story.yaml
+
+appId: xyz.obsidion.mobile
+---
+
+- tapOn:
+    id: "home-avatar"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "story-close"
+
+# Dismiss via the close button (bypasses the 5s-per-slide auto-advance so
+# the flow stays deterministic on slow CI simulators).
+- tapOn:
+    id: "story-close"
+- waitForAnimationToEnd
+- assertVisible:
+    id: "home-balance"

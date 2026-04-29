@@ -22,7 +22,7 @@ struct SearchResultRow: View {
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundColor(.white)
                     Text(subtitle)
-                        .font(.system(size: 13, weight: .regular))
+                        .font(.appBodySmall)
                         .foregroundColor(.white.opacity(0.6))
                 }
 

@@ -1,0 +1,299 @@
+import React, { useCallback, useMemo, useState } from "react"
+import { StyleSheet, View } from "react-native"
+import {
+  useAccountContext,
+  useAztecContext,
+  useBalance,
+  useTransactions,
+  useAssetContext,
+  useTokenAction,
+  TagService,
+  normalizeTag,
+} from "@obsidion/front-core"
+import { AddressBookStorage } from "@obsidion/sdk"
+import { useRouter } from "expo-router"
+import { ENS_GATEWAY_URL } from "../../src/config"
+import {
+  NativeNewPaymentView,
+  NativeAddContactSheetView,
+  NativeContactsView,
+  NativeContactDetailView,
+  NativeContactAmountFlowView,
+  type NativeContactPayload,
+} from "../../modules/native-ui"
+import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
+import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
+import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
+import { useSenderIdentity } from "../../src/profile/useSenderIdentity"
+import { avatarColorsForTag } from "../../src/utils/avatarColors"
+import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
+import { useOverlayVisibility, useTabBarFocusReset } from "../../src/hooks/useOverlayVisibility"
+import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
+import { useAddContactSheet } from "../../src/hooks/useAddContactSheet"
+import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
+import { usePaymentFlow } from "../../src/hooks/usePaymentFlow"
+
+export default function PaymentsTab() {
+  const { obsidionAccount } = useAccountContext()
+  const { rollupAddress } = useAztecContext()
+  const { usdcAsset } = useBalance()
+  const { tokenService, loadAssets } = useAssetContext()
+  const { sendToken } = useTokenAction(tokenService)
+  const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
+  const { setSheetVisible } = useBottomSheet()
+  const router = useRouter()
+
+  const contactsDirectory = useContactsDirectory()
+  const { contactsJson } = contactsDirectory
+
+  const tagService = useMemo(() => new TagService(ENS_GATEWAY_URL), [])
+
+  const addAddressBookContact = useCallback(
+    async (
+      name: string,
+      address: string,
+      _email?: string,
+      _verified?: boolean,
+      tag?: string,
+    ) => {
+      try {
+        await AddressBookStorage.get().addEntry({ name, address, tag })
+        return { success: true }
+      } catch (err) {
+        return { success: false, errors: err instanceof Error ? err.message : "Could not add" }
+      }
+    },
+    [],
+  )
+
+  const getContacts = useCallback(() => AddressBookStorage.get().getEntries(), [])
+
+  const addContactSheet = useAddContactSheet({
+    rollupAddress,
+    tagService,
+    addContact: addAddressBookContact,
+    getContacts,
+    refreshContacts: contactsDirectory.refresh,
+  })
+
+  // ─── Current user identity ──────────────────────────────────────────────
+
+  const { name: currentUserName, handle: currentUserHandle } = useSenderIdentity()
+  const currentUserTag = normalizeTag(currentUserHandle) || "you"
+  const currentUserAvatarColors = useMemo(
+    () => avatarColorsForTag(currentUserTag),
+    [currentUserTag],
+  )
+
+  // ─── Page-owned UI state (cross-hook) ───────────────────────────────────
+
+  const [selectedContact, setSelectedContact] = useState<SelectedContact | null>(null)
+  const [contactsViewVisible, setContactsViewVisible] = useState(false)
+  const [contactDetailVisible, setContactDetailVisible] = useOverlayVisibility()
+  const [amountFlowVisible, setAmountFlowVisible] = useOverlayVisibility()
+  const [sendLinkVisible, setSendLinkVisible] = useOverlayVisibility()
+  const [claimPaylinkVisible, setClaimPaylinkVisible] = useOverlayVisibility()
+
+  useTabBarFocusReset(
+    contactDetailVisible || amountFlowVisible || sendLinkVisible || claimPaylinkVisible,
+  )
+
+  const paymentRequests = usePaymentRequests()
+  const { requests } = paymentRequests
+
+  const selectedContactPayload: NativeContactPayload | null = useMemo(() => {
+    if (!selectedContact) return null
+    const colors = avatarColorsForTag(selectedContact.tag)
+    return {
+      id: selectedContact.id,
+      name: selectedContact.name,
+      tag: `@${selectedContact.tag}.zk.money`,
+      avatarColorHex: colors,
+    }
+  }, [selectedContact])
+
+  const selectedContactPayloadJson = useMemo(
+    () => (selectedContactPayload ? JSON.stringify(selectedContactPayload) : "null"),
+    [selectedContactPayload],
+  )
+
+  const chatMessagesJson = useMemo(
+    () => JSON.stringify(buildChatMessages(selectedContact, transactions, requests)),
+    [selectedContact, transactions, requests],
+  )
+
+  // ─── Send / Request flow ────────────────────────────────────────────────
+
+  const onSendComplete = useCallback(() => {
+    setSelectedContact(null)
+    setContactDetailVisible(false)
+    setAmountFlowVisible(false)
+  }, [setContactDetailVisible, setAmountFlowVisible])
+
+  const onRequestComplete = useCallback(() => {
+    setAmountFlowVisible(false)
+    setContactDetailVisible(true)
+  }, [setAmountFlowVisible, setContactDetailVisible])
+
+  const paymentFlow = usePaymentFlow({
+    obsidionAccount,
+    usdcAsset,
+    tokenService,
+    sendToken,
+    rollupAddress,
+    tagService,
+    refreshTransactions,
+    loadAssets,
+    addOutgoingRequest: paymentRequests.addOutgoing,
+    onSendComplete,
+    onRequestComplete,
+  })
+
+  // ─── Cross-hook glue handlers ────────────────────────────────────────────
+
+  const handleContactTap = useCallback(
+    (event: { nativeEvent: { id: string; name: string; tag: string } }) => {
+      const { id, name, tag } = event.nativeEvent
+      const bare = normalizeTag(tag) || id
+      const stored = contactsDirectory.lookup(bare)
+      setSelectedContact({ id, name, tag: bare, address: stored?.address })
+      setContactsViewVisible(false)
+      setContactDetailVisible(true)
+    },
+    [contactsDirectory, setContactDetailVisible],
+  )
+
+  const handleStartFlow = useCallback(
+    (mode: "send" | "request") => {
+      if (!selectedContact) return
+      paymentFlow.startAmount({ mode, contact: selectedContact })
+      setContactDetailVisible(false)
+      setAmountFlowVisible(true)
+    },
+    [paymentFlow, selectedContact, setContactDetailVisible, setAmountFlowVisible],
+  )
+
+  const handleAcceptRequest = useCallback(
+    async (event: { nativeEvent: { id: string } }) => {
+      const target = paymentRequests.findById(event.nativeEvent.id)
+      if (!target || !selectedContact) return
+      // Pre-fill the send flow with the requested amount and jump straight
+      // into the confirm step. The bubble's status stays `pending` until the
+      // send completes successfully (status update is wired in a follow-up
+      // when we know the tx-hash → request-id mapping).
+      paymentFlow.startConfirm({
+        mode: "send",
+        contact: selectedContact,
+        amount: target.amount.toString(),
+      })
+      setContactDetailVisible(false)
+      setAmountFlowVisible(true)
+    },
+    [paymentFlow, paymentRequests, selectedContact, setContactDetailVisible, setAmountFlowVisible],
+  )
+
+  const handleAmountFlowBack = useCallback(() => {
+    paymentFlow.cancel()
+    setAmountFlowVisible(false)
+    setContactDetailVisible(true)
+  }, [paymentFlow, setAmountFlowVisible, setContactDetailVisible])
+
+  // ─── Render ──────────────────────────────────────────────────────────────
+
+  return (
+    <View style={styles.container}>
+      <NativeNewPaymentView
+        style={[StyleSheet.absoluteFill, { zIndex: 0 }]}
+        visible={true}
+        showBack={false}
+        contacts={contactsJson}
+        onContactTap={handleContactTap}
+        onAddContactTap={(event) => addContactSheet.open(event.nativeEvent.tag)}
+        onGoToContactsTap={() => setContactsViewVisible(true)}
+        onPaymentMethodTap={(event) => {
+          const id = event.nativeEvent.id
+          if (id === "payment-link") {
+            setSendLinkVisible(true)
+          } else if (id === "claim-paylink") {
+            setClaimPaylinkVisible(true)
+          } else if (id === "send-to-l1") {
+            router.navigate("/(tabs)/")
+          }
+        }}
+        onDepositTap={() => {
+          setSheetVisible(true)
+        }}
+      />
+
+      <NativeContactsView
+        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
+        pointerEvents={contactsViewVisible ? "auto" : "none"}
+        visible={contactsViewVisible}
+        contacts={contactsJson}
+        onBack={() => setContactsViewVisible(false)}
+        onContactTap={(event) => {
+          setContactsViewVisible(false)
+          handleContactTap(event)
+        }}
+        onAddContactTap={() => addContactSheet.open()}
+      />
+
+      <NativeAddContactSheetView
+        style={[StyleSheet.absoluteFill, { zIndex: 2 }]}
+        pointerEvents={addContactSheet.sheetProps.visible ? "auto" : "none"}
+        {...addContactSheet.sheetProps}
+      />
+
+      <NativeContactDetailView
+        style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
+        pointerEvents={contactDetailVisible ? "auto" : "none"}
+        visible={contactDetailVisible}
+        contact={selectedContactPayloadJson}
+        messages={chatMessagesJson}
+        currentUserName={currentUserName}
+        currentUserHandle={currentUserHandle}
+        currentUserAvatarColorHex={currentUserAvatarColors}
+        onBack={() => {
+          setContactDetailVisible(false)
+          setSelectedContact(null)
+        }}
+        onSend={() => handleStartFlow("send")}
+        onRequest={() => handleStartFlow("request")}
+        onCancelRequest={paymentRequests.cancel}
+        onAcceptRequest={handleAcceptRequest}
+        onDeclineRequest={paymentRequests.decline}
+      />
+
+      <NativeContactAmountFlowView
+        style={[StyleSheet.absoluteFill, { zIndex: 2 }]}
+        pointerEvents={amountFlowVisible ? "auto" : "none"}
+        visible={amountFlowVisible}
+        contact={selectedContactPayloadJson}
+        currentUserName={currentUserName}
+        currentUserHandle={currentUserHandle}
+        currentUserAvatarColorHex={currentUserAvatarColors}
+        onBack={handleAmountFlowBack}
+        {...paymentFlow.amountFlowProps}
+      />
+
+      <SendFundsLinkNative
+        visible={sendLinkVisible}
+        onBack={() => setSendLinkVisible(false)}
+        onDone={() => setSendLinkVisible(false)}
+      />
+
+      <ClaimPaylinkNative
+        visible={claimPaylinkVisible}
+        onBack={() => setClaimPaylinkVisible(false)}
+        onDone={() => setClaimPaylinkVisible(false)}
+      />
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: "#0B0B0B",
+  },
+})

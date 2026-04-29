@@ -26,23 +26,23 @@ struct TransactionStatusBadge: View {
                         .tint(AppTheme.secondaryText)
                         .scaleEffect(0.7)
                     Text(status == "awaiting_signature" ? "Awaiting signature..." : "Pending...")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(AppTheme.secondaryText)
 
                 case "confirmed":
                     Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 14))
+                        .font(.appBody)
                         .foregroundColor(Color(hex: "#22C55E"))
                     Text("Confirmed")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(Color(hex: "#22C55E"))
 
                 case "failed":
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 14))
+                        .font(.appBody)
                         .foregroundColor(Color(hex: "#EF4444"))
                     Text(errorMessage ?? "Failed")
-                        .font(.system(size: 12, weight: .medium))
+                        .font(.appCaptionMedium)
                         .foregroundColor(Color(hex: "#EF4444"))
                         .lineLimit(2)
 
@@ -64,7 +64,7 @@ struct TransactionStatusBadge: View {
                 .tint(AppTheme.secondaryText)
                 .scaleEffect(0.7)
             Text("Waiting for relayer...")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
         case "sweeping":
@@ -72,7 +72,7 @@ struct TransactionStatusBadge: View {
                 .tint(AppTheme.secondaryText)
                 .scaleEffect(0.7)
             Text("Sweeping into Aztec...")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
         case "claiming":
@@ -80,7 +80,7 @@ struct TransactionStatusBadge: View {
                 .tint(AppTheme.secondaryText)
                 .scaleEffect(0.7)
             Text("Claiming on Aztec...")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(AppTheme.secondaryText)
 
         case "stalled":
@@ -88,27 +88,27 @@ struct TransactionStatusBadge: View {
             // gateway will recover within a couple of minutes — show a
             // warning rather than an error so the user knows it's not lost.
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 14))
+                .font(.appBody)
                 .foregroundColor(Color(hex: "#F59E0B"))
             Text(errorMessage ?? "Bridge stalled, retrying...")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(Color(hex: "#F59E0B"))
                 .lineLimit(2)
 
         case "done":
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 14))
+                .font(.appBody)
                 .foregroundColor(Color(hex: "#22C55E"))
             Text("Deposit complete")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(Color(hex: "#22C55E"))
 
         case "failed":
             Image(systemName: "xmark.circle.fill")
-                .font(.system(size: 14))
+                .font(.appBody)
                 .foregroundColor(Color(hex: "#EF4444"))
             Text(errorMessage ?? "Bridge failed")
-                .font(.system(size: 12, weight: .medium))
+                .font(.appCaptionMedium)
                 .foregroundColor(Color(hex: "#EF4444"))
                 .lineLimit(2)
 

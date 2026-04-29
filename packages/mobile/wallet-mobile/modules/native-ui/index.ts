@@ -4,35 +4,68 @@ import { Platform, View, type ViewProps } from "react-native"
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
-export interface CardData {
-  id: string
-  label: string
-  title: string
-  description: string
-  step: number
-  totalSteps: number
-  hasImage?: boolean
-  titleSize?: number
-  imageName?: string
-  hasGradientBackground?: boolean
-}
-
 export interface TabConfig {
   name: string
   label: string
   icon: string // SF Symbol name
 }
 
+export type HomeTransactionKind =
+  | "received"
+  | "sent"
+  | "deposit"
+  | "withdraw"
+  | "incomingRequest"
+  | "outgoingLink"
+
+export type HomeTransactionAvatarType = "brandGradient" | "brandGradientIcon" | "image"
+
+export interface NativeHomeTransactionAvatar {
+  type: HomeTransactionAvatarType
+  /** SF Symbol name when type is `brandGradientIcon`; asset name when type is `image`. */
+  name?: string
+}
+
+export interface NativeHomeTransactionDTO {
+  id: string
+  counterparty: string
+  timestampMs: number
+  amountFormatted: string
+  kind: HomeTransactionKind
+  pending?: boolean
+  counterpartyBadge?: string
+  avatar?: NativeHomeTransactionAvatar
+}
+
+export type ActivityFilter = "pending" | "received" | "sent" | "deposit" | "withdrawal"
+
 // ─── NativeHomeView ──────────────────────────────────────────────────────────
 
 export interface NativeHomeViewProps extends ViewProps {
-  cards: CardData[]
-  onSearchTap?: () => void
+  userName: string
+  userHandle: string
+  balanceAmount: string
+  userHasFunded: boolean
+  hasUnviewedStory: boolean
+  showInviteCard?: boolean
+  balanceError?: string | null
+  /** JSON-encoded `NativeHomeTransactionDTO[]`. */
+  transactions: string
+  /** JSON-encoded `NativeHomeTransactionDTO[]`. */
+  pendingTransactions?: string
   onScanTap?: () => void
   onNotificationTap?: () => void
-  onAddFundsTap?: () => void
-  onSendFundsTap?: () => void
-  onCardTap?: (event: { nativeEvent: { id: string } }) => void
+  onAvatarTap?: () => void
+  onDepositTap?: () => void
+  onSendTap?: () => void
+  onReceiveTap?: () => void
+  onMoreTap?: () => void
+  onInviteTap?: () => void
+  onInviteDismiss?: () => void
+  onBalanceErrorClose?: () => void
+  onBalanceErrorReport?: () => void
+  onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
+  onSeeAllTap?: () => void
 }
 
 // ─── NativeTabBarView ────────────────────────────────────────────────────────
@@ -104,33 +137,155 @@ export interface NativeAddressEntrySheetViewProps extends ViewProps {
 
 export interface NativeNewPaymentViewProps extends ViewProps {
   visible: boolean
+  /** When false, hide the leading back arrow. Defaults to true. Pass `false`
+   *  when rendering as a tab root (Payments tab) so there's no dead back
+   *  affordance. */
+  showBack?: boolean
   contacts?: string
   onBack?: () => void
   onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
-  addContactState?: string
-  addContactError?: string
-  onNewContactTap?: (event: { nativeEvent: { tag: string; name: string } }) => void
+  /** Carries the current search-bar text so the AddContactSheet can pre-fill
+   *  `initialTag`. Empty string when the user tapped "+ New Contact" without
+   *  typing. */
+  onAddContactTap?: (event: { nativeEvent: { tag: string } }) => void
   onGoToContactsTap?: () => void
   onPaymentMethodTap?: (event: { nativeEvent: { id: string } }) => void
   onDepositTap?: () => void
 }
 
-// ─── NativeSendFundsContactView ─────────────────────────────────────────────
+// ─── NativeAddContactSheetView ───────────────────────────────────────────────
 
-export interface NativeSendFundsContactViewProps extends ViewProps {
+export interface NativeAddContactSheetViewProps extends ViewProps {
   visible: boolean
-  contactName: string
-  contactTag: string
-  step: "amount" | "confirm" | "sending" | "success" | "failed"
-  amount: string
-  fee: string
-  errorMessage: string
-  provingStage: string
-  provingElapsed: number
+  /** Pre-fills the search field — used when the parent's "Add @theo as new
+   *  contact" CTA pipes the typed query through. */
+  initialTag?: string
+  /** True while `tagService.resolveL2` is in flight on the TS side. The sheet
+   *  disables the manual-add CTA and shows a spinner. */
+  isResolving?: boolean
+  /** Surfaced inside the manual-add CTA when the resolve fails. */
+  errorMessage?: string
+  /** JSON-encoded `ContactOption[]` — the user's saved address book. */
+  savedContacts?: string
+  /** JSON-encoded `ContactOption[]` — pre-resolved sample/directory contacts
+   *  the user can tap to add without going through TagService. */
+  directoryContacts?: string
+  onDismiss?: () => void
+  /** User tapped a saved contact in the sheet. Same payload as
+   *  `NativeNewPaymentView`'s `onContactTap` so the same handler wires. */
+  onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  /** User tapped a directory entry. Carries `id` (= bare tag), `name`, and
+   *  `tag` (`@x.zk.money`). The TS side adds it to AddressBookStorage
+   *  directly using the address from its directory map — no resolveL2. */
+  onDirectoryTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  /** User tapped the scan icon in the search row. */
+  onScanTap?: () => void
+  /** User tapped the manual-add CTA in the no-results state. Carries the
+   *  typed query as `tag`; TS resolves via TagService.resolveL2. */
+  onSubmit?: (event: { nativeEvent: { tag: string; name: string } }) => void
+  /** User tapped "Payment link" in the no-results state. */
+  onPaymentLinkTap?: () => void
+  /** User tapped "Onchain transfer" in the no-results state. */
+  onOnchainTransferTap?: () => void
+}
+
+// ─── NativeContactsView ──────────────────────────────────────────────────────
+
+export interface NativeContactsViewProps extends ViewProps {
+  visible: boolean
+  /** JSON-encoded `ContactOption[]` — same shape as NewPayment uses today. */
+  contacts: string
   onBack?: () => void
+  onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  onAddContactTap?: () => void
+}
+
+// ─── NativeContactDetailView ────────────────────────────────────────────────
+
+/**
+ * Wire shape for one contact-chat row. Roles encode both direction and status:
+ *   - "received-confirmed" / "received-pending" — incoming transfer from contact
+ *   - "sent-confirmed" / "sent-pending"          — outgoing transfer to contact
+ *   - "request-out"                              — outgoing request you created
+ *   - "request-in"                               — incoming request from contact
+ */
+export interface NativeContactChatMessageDTO {
+  id: string
+  /** Date label used as the section separator, e.g. "03 February". */
+  dateLabel: string
+  /** Time label inside the bubble, e.g. "11:15" or "Pending". */
+  timeLabel: string
+  /** Pre-formatted signed amount, e.g. "+$25.23" / "-$23.57". */
+  amount: string
+  role:
+    | "received-confirmed"
+    | "received-pending"
+    | "sent-confirmed"
+    | "sent-pending"
+    | "request-out"
+    | "request-in"
+}
+
+/** Identity shape for the contact rendered by ContactDetail / ContactAmountFlow. */
+export interface NativeContactPayload {
+  id: string
+  name: string
+  tag: string
+  /** Two hex colours for the gradient avatar (top-leading → bottom-trailing). */
+  avatarColorHex: [string, string]
+}
+
+export interface NativeContactDetailViewProps extends ViewProps {
+  visible: boolean
+  /** JSON-encoded `NativeContactPayload`. */
+  contact: string
+  /** JSON-encoded `NativeContactChatMessageDTO[]`. Sorted oldest-first. */
+  messages: string
+  currentUserName: string
+  currentUserHandle?: string
+  currentUserAvatarColorHex?: [string, string]
+  onBack?: () => void
+  onSend?: () => void
+  onRequest?: () => void
+  /** Fires when user confirms cancellation of an outgoing request from the bubble detail sheet. */
+  onCancelRequest?: (event: { nativeEvent: { id: string } }) => void
+  /** Fires when user accepts an incoming request from the bubble detail sheet. */
+  onAcceptRequest?: (event: { nativeEvent: { id: string } }) => void
+  /** Fires when user declines an incoming request from the bubble detail sheet. */
+  onDeclineRequest?: (event: { nativeEvent: { id: string } }) => void
+}
+
+// ─── NativeContactAmountFlowView ────────────────────────────────────────────
+
+export interface NativeContactAmountFlowViewProps extends ViewProps {
+  visible: boolean
+  /** "send" | "request" — drives the chip labels, CTA copy, and confirmation sheet variant. */
+  mode: "send" | "request"
+  /** "amount" | "confirm" | "sending" | "success" | "failed". React-driven. */
+  step: "amount" | "confirm" | "sending" | "success" | "failed"
+  /** JSON-encoded `NativeContactPayload`. */
+  contact: string
+  currentUserName: string
+  currentUserHandle?: string
+  currentUserAvatarColorHex?: [string, string]
+  /** Used to render the "Balance: $X" line on the current-user card. */
+  balance?: number
+  errorMessage?: string
+  provingStage?: string
+  provingElapsed?: number
+  /** Override the success-screen copy when needed (e.g. "Request sent!"). */
+  successTitle?: string
+  successSubtitle?: string
+  onBack?: () => void
+  /** User submitted the amount-entry CTA. Carries the entered amount as a string. */
   onAmountEntered?: (event: { nativeEvent: { amount: string } }) => void
+  /** User tapped Confirm in the bottom sheet. */
   onConfirmTap?: () => void
+  /** User dismissed the confirmation sheet without confirming (drag-down or X). */
+  onCancelConfirm?: () => void
+  /** Success countdown elapsed or user tapped Done. */
   onDone?: () => void
+  /** User tapped "Try again" on the failed-step CTA. */
   onRetry?: () => void
 }
 
@@ -152,17 +307,21 @@ export interface NativeOnboardingViewProps extends ViewProps {
   onMaybeLater?: () => void
 }
 
-// ─── NativeContactPaymentHistoryView ────────────────────────────────────────
+// ─── NativeOnboardingV2VerifyView ───────────────────────────────────────────
 
-export interface NativeContactPaymentHistoryViewProps extends ViewProps {
-  visible: boolean
-  contactName: string
-  contactTag: string
-  transactions: string
-  onBack?: () => void
-  onSend?: () => void
-  onRequest?: () => void
-  onMoreTap?: () => void
+export interface NativeOnboardingV2VerifyViewProps extends ViewProps {
+  isLoading?: boolean
+  onUsePasskey?: () => void
+  onExit?: () => void
+}
+
+// ─── NativeOnboardingV2WelcomeView ──────────────────────────────────────────
+
+export interface NativeOnboardingV2WelcomeViewProps extends ViewProps {
+  handle: string
+  displayName: string
+  onContinue?: () => void
+  onExit?: () => void
 }
 
 // ─── NativeEditTagSheetView ─────────────────────────────────────────────────
@@ -260,15 +419,50 @@ export interface NativeProfileTabViewProps extends ViewProps {
 
 // ─── NativeSendFundsLinkView ────────────────────────────────────────────────
 
+/**
+ * Paylink-success detail bundle, populated by TS after `createDirectPaylink`
+ * / `createEmailPaylink` resolves. Consumed by the redesigned `success` step
+ * (the `ActivityTransactionDetailSheet` shown on top of the SendFundsLink
+ * overlay). The Swift bridge maps these fields onto a `PaylinkSuccessDetail`
+ * struct; defaults to empty strings when omitted.
+ */
+export interface NativeSendFundsLinkSuccessDetail {
+  claimURL: string
+  claimURLSuffix: string
+  claimMethod: string
+  claimableBy: string
+  amountFormatted: string
+  counterparty: string
+  createdOn: string
+  expirationStatus: string
+}
+
 export interface NativeSendFundsLinkViewProps extends ViewProps {
   visible: boolean
-  step: "amount" | "sending" | "share"
+  /**
+   * `intro` (default first show) → `amount` → `confirm` → `sending` → `success`.
+   * `share` is the legacy step kept for backward compatibility; it is no
+   * longer entered on the happy path.
+   */
+  step: "intro" | "amount" | "confirm" | "sending" | "success" | "share"
   amount: string
   provingStage: string
   provingElapsed: number
   paylinkUrl: string
   createdTimestamp: string
   errorMessage: string
+  /** Sender's display name, shown on the `amount` step's From card. */
+  senderName?: string
+  /** Sender's handle (with `@` prefix), shown on the `amount` step's From card. */
+  senderHandle?: string
+  /** Sender's USD-equivalent balance, shown on the `amount` step's From card. */
+  balance?: number
+  /**
+   * Populated when proving completes successfully. The `success` step renders
+   * the transaction-detail sheet using these values. Set this **before**
+   * flipping `step` to `"success"`.
+   */
+  successDetail?: NativeSendFundsLinkSuccessDetail
   onBack?: () => void
   onSendTap?: (event: {
     nativeEvent: {
@@ -310,9 +504,96 @@ export interface NativeClaimPaylinkViewProps extends ViewProps {
 // ─── NativeActivityView ─────────────────────────────────────────────────────
 
 export interface NativeActivityViewProps extends ViewProps {
+  /** JSON-encoded `NativeHomeTransactionDTO[]`. */
   transactions: string
+  /** `null` this PR — recovery card is stubbed until the front-core primitive lands. */
+  activeFilter?: ActivityFilter | null
   onBack?: () => void
+  onFilterChange?: (event: { nativeEvent: { filter: ActivityFilter | null } }) => void
   onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
+  onRecoveryTap?: () => void
+}
+
+// ─── NativeNotificationsView ────────────────────────────────────────────────
+
+export interface NativeNotificationDTO {
+  id: string
+  title: string
+  description: string
+  timestampMs: number
+  /** SF Symbol name used as the row's bubble icon. */
+  systemIcon: string
+  isUnread?: boolean
+}
+
+export interface NativeNotificationsViewProps extends ViewProps {
+  visible: boolean
+  /** JSON-encoded `NativeNotificationDTO[]`. */
+  notifications: string
+  onBack?: () => void
+  onSettings?: () => void
+  onClearAll?: () => void
+  onNotificationTap?: (event: { nativeEvent: { id: string } }) => void
+}
+
+// ─── NativeQRView ───────────────────────────────────────────────────────────
+
+export interface NativeQRViewProps extends ViewProps {
+  visible: boolean
+  userName: string
+  userHandle: string
+  payload: string
+  displayLabel?: string
+  onBack?: () => void
+  onHelp?: () => void
+  onShare?: () => void
+  onScan?: () => void
+  onScanResult?: (event: { nativeEvent: { payload: string } }) => void
+}
+
+// ─── NativeStoryView ────────────────────────────────────────────────────────
+
+export interface NativeStoryViewProps extends ViewProps {
+  /**
+   * When false, the story timer pauses and resets. Driving this from the
+   * React side (typically tied to the overlay's `visible` flag) lets the
+   * timer pause across overlay show/hide without leaking.
+   */
+  isActive: boolean
+  onExit?: () => void
+  onComplete?: () => void
+}
+
+// ─── NativeTxDetailView ─────────────────────────────────────────────────────
+
+export interface NativeTxDetailStateDTO {
+  kind: "pending" | "completed"
+  progress?: number
+  timeRemaining?: string
+}
+
+export interface NativeTxDetailStepDTO {
+  label: string
+  status: "done" | "active" | "upcoming"
+  trailing?: string
+}
+
+export interface NativeTxDetailDTO {
+  id: string
+  kind: "deposit" | "withdrawal" | "transferSent" | "transferReceived"
+  counterparty: string
+  amountFormatted: string
+  createdOn: string
+  transactionId: string
+  state: NativeTxDetailStateDTO
+  steps?: NativeTxDetailStepDTO[]
+}
+
+export interface NativeTxDetailViewProps extends ViewProps {
+  /** JSON-encoded `NativeTxDetailDTO`, or empty string when no detail is selected. */
+  detail: string
+  onClose?: () => void
+  onDelete?: () => void
 }
 
 // ─── NativeConnectWalletView ────────────────────────────────────────────────
@@ -454,6 +735,27 @@ export interface NativeManualTransferViewProps extends ViewProps {
   onBack?: () => void
 }
 
+// ─── NativeErrorScreenView ──────────────────────────────────────────────────
+
+export interface NativeErrorScreenViewProps extends ViewProps {
+  /** Big gradient title shown under the shield icon. */
+  primaryText: string
+  /** Body copy under the title. Pass an empty string to hide. */
+  secondaryText: string
+  /** Label on the bottom pill action button. */
+  buttonLabel: string
+  /**
+   * When true, the top-right glass-circle close button is rendered and taps
+   * fire `onDismiss`. When false (or omitted), the close affordance is hidden
+   * and the only way out is the action button. Stand-in for the SwiftUI-side
+   * `onDismiss != nil` semantics, since Expo Modules can't introspect whether
+   * the JS callback prop is wired.
+   */
+  dismissable?: boolean
+  onAction?: (event: { nativeEvent: {} }) => void
+  onDismiss?: (event: { nativeEvent: {} }) => void
+}
+
 // ─── Platform-specific view resolution ───────────────────────────────────────
 
 const Fallback = (props: ViewProps) => React.createElement(View, props)
@@ -479,18 +781,30 @@ function resolveViews() {
       newPayment: requireNativeViewManager<NativeNewPaymentViewProps>(
         "NativeNewPayment",
       ) as React.ComponentType<NativeNewPaymentViewProps>,
-      sendFundsContact: requireNativeViewManager<NativeSendFundsContactViewProps>(
-        "NativeSendFundsContact",
-      ) as React.ComponentType<NativeSendFundsContactViewProps>,
-      contactPaymentHistory: requireNativeViewManager<NativeContactPaymentHistoryViewProps>(
-        "NativeContactPaymentHistory",
-      ) as React.ComponentType<NativeContactPaymentHistoryViewProps>,
+      addContactSheet: requireNativeViewManager<NativeAddContactSheetViewProps>(
+        "NativeAddContactSheet",
+      ) as React.ComponentType<NativeAddContactSheetViewProps>,
+      contacts: requireNativeViewManager<NativeContactsViewProps>(
+        "NativeContacts",
+      ) as React.ComponentType<NativeContactsViewProps>,
+      contactDetail: requireNativeViewManager<NativeContactDetailViewProps>(
+        "NativeContactDetail",
+      ) as React.ComponentType<NativeContactDetailViewProps>,
+      contactAmountFlow: requireNativeViewManager<NativeContactAmountFlowViewProps>(
+        "NativeContactAmountFlow",
+      ) as React.ComponentType<NativeContactAmountFlowViewProps>,
       activity: requireNativeViewManager<NativeActivityViewProps>(
         "NativeActivity",
       ) as React.ComponentType<NativeActivityViewProps>,
       onboarding: requireNativeViewManager<NativeOnboardingViewProps>(
         "NativeOnboarding",
       ) as React.ComponentType<NativeOnboardingViewProps>,
+      onboardingV2Verify: requireNativeViewManager<NativeOnboardingV2VerifyViewProps>(
+        "NativeOnboardingV2Verify",
+      ) as React.ComponentType<NativeOnboardingV2VerifyViewProps>,
+      onboardingV2Welcome: requireNativeViewManager<NativeOnboardingV2WelcomeViewProps>(
+        "NativeOnboardingV2Welcome",
+      ) as React.ComponentType<NativeOnboardingV2WelcomeViewProps>,
       profileTab: requireNativeViewManager<NativeProfileTabViewProps>(
         "NativeProfileTab",
       ) as React.ComponentType<NativeProfileTabViewProps>,
@@ -521,6 +835,21 @@ function resolveViews() {
       manualTransfer: requireNativeViewManager<NativeManualTransferViewProps>(
         "NativeManualTransfer",
       ) as React.ComponentType<NativeManualTransferViewProps>,
+      errorScreen: requireNativeViewManager<NativeErrorScreenViewProps>(
+        "NativeErrorScreen",
+      ) as React.ComponentType<NativeErrorScreenViewProps>,
+      notifications: requireNativeViewManager<NativeNotificationsViewProps>(
+        "NativeNotifications",
+      ) as React.ComponentType<NativeNotificationsViewProps>,
+      qr: requireNativeViewManager<NativeQRViewProps>(
+        "NativeQR",
+      ) as React.ComponentType<NativeQRViewProps>,
+      story: requireNativeViewManager<NativeStoryViewProps>(
+        "NativeStory",
+      ) as React.ComponentType<NativeStoryViewProps>,
+      txDetail: requireNativeViewManager<NativeTxDetailViewProps>(
+        "NativeTxDetail",
+      ) as React.ComponentType<NativeTxDetailViewProps>,
     }
   }
   return {
@@ -530,10 +859,14 @@ function resolveViews() {
     addressEntrySheet: Fallback as React.ComponentType<NativeAddressEntrySheetViewProps>,
     withdrawFunds: Fallback as React.ComponentType<NativeWithdrawFundsViewProps>,
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
-    sendFundsContact: Fallback as React.ComponentType<NativeSendFundsContactViewProps>,
-    contactPaymentHistory: Fallback as React.ComponentType<NativeContactPaymentHistoryViewProps>,
+    addContactSheet: Fallback as React.ComponentType<NativeAddContactSheetViewProps>,
+    contacts: Fallback as React.ComponentType<NativeContactsViewProps>,
+    contactDetail: Fallback as React.ComponentType<NativeContactDetailViewProps>,
+    contactAmountFlow: Fallback as React.ComponentType<NativeContactAmountFlowViewProps>,
     activity: Fallback as React.ComponentType<NativeActivityViewProps>,
     onboarding: Fallback as React.ComponentType<NativeOnboardingViewProps>,
+    onboardingV2Verify: Fallback as React.ComponentType<NativeOnboardingV2VerifyViewProps>,
+    onboardingV2Welcome: Fallback as React.ComponentType<NativeOnboardingV2WelcomeViewProps>,
     profileTab: Fallback as React.ComponentType<NativeProfileTabViewProps>,
     securityPrivacy: Fallback as React.ComponentType<NativeSecurityPrivacyViewProps>,
     accountPrivacy: Fallback as React.ComponentType<NativeAccountPrivacyViewProps>,
@@ -544,6 +877,11 @@ function resolveViews() {
     walletDetail: Fallback as React.ComponentType<NativeWalletDetailViewProps>,
     walletHistory: Fallback as React.ComponentType<NativeWalletHistoryViewProps>,
     manualTransfer: Fallback as React.ComponentType<NativeManualTransferViewProps>,
+    errorScreen: Fallback as React.ComponentType<NativeErrorScreenViewProps>,
+    notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
+    qr: Fallback as React.ComponentType<NativeQRViewProps>,
+    story: Fallback as React.ComponentType<NativeStoryViewProps>,
+    txDetail: Fallback as React.ComponentType<NativeTxDetailViewProps>,
   }
 }
 
@@ -555,10 +893,14 @@ export const NativeAddFundsSheetView = views.addFundsSheet
 export const NativeAddressEntrySheetView = views.addressEntrySheet
 export const NativeWithdrawFundsView = views.withdrawFunds
 export const NativeNewPaymentView = views.newPayment
-export const NativeSendFundsContactView = views.sendFundsContact
-export const NativeContactPaymentHistoryView = views.contactPaymentHistory
+export const NativeAddContactSheetView = views.addContactSheet
+export const NativeContactsView = views.contacts
+export const NativeContactDetailView = views.contactDetail
+export const NativeContactAmountFlowView = views.contactAmountFlow
 export const NativeActivityView = views.activity
 export const NativeOnboardingView = views.onboarding
+export const NativeOnboardingV2VerifyView = views.onboardingV2Verify
+export const NativeOnboardingV2WelcomeView = views.onboardingV2Welcome
 export const NativeProfileTabView = views.profileTab
 export const NativeSecurityPrivacyView = views.securityPrivacy
 export const NativeAccountPrivacyView = views.accountPrivacy
@@ -569,3 +911,8 @@ export const NativeConnectWalletView = views.connectWallet
 export const NativeWalletDetailView = views.walletDetail
 export const NativeWalletHistoryView = views.walletHistory
 export const NativeManualTransferView = views.manualTransfer
+export const NativeErrorScreenView = views.errorScreen
+export const NativeNotificationsView = views.notifications
+export const NativeQRView = views.qr
+export const NativeStoryView = views.story
+export const NativeTxDetailView = views.txDetail

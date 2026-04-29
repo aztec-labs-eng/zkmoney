@@ -42,15 +42,21 @@ struct LiquidGlassCapsuleModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
-            content
-                .glassEffect(.clear, in: .capsule)
-                .environment(\.colorScheme, .light)
+            if let tintColor {
+                content
+                    .glassEffect(.regular.tint(tintColor.opacity(tintOpacity)), in: .capsule)
+                    .environment(\.colorScheme, .light)
+            } else {
+                content
+                    .glassEffect(.clear, in: .capsule)
+                    .environment(\.colorScheme, .light)
+            }
         } else {
             let base = content
                 .background(fallbackColor)
                 .overlay(
                     Capsule()
-                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                        .strokeBorder(AppTheme.divider, lineWidth: 1)
                 )
                 .clipShape(Capsule())
             if let sc = shadowColor, let sr = shadowRadius {
@@ -89,7 +95,7 @@ struct LiquidGlassCircleModifier: ViewModifier {
                     ZStack {
                         fallbackColor
                         if isProminent {
-                            Color.white.opacity(0.08)
+                            AppTheme.divider
                         }
                     }
                 )

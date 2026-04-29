@@ -13,11 +13,7 @@ struct OnboardingContentView: View {
 
     @FocusState private var isTagFieldFocused: Bool
 
-    private let purpleCyanGradient = LinearGradient(
-        colors: [Color(hex: "#A000FF"), Color(hex: "#0099FF")],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
+    private let purpleCyanGradient = AppTheme.purpleCyanGradient
 
     private let titleGradient = LinearGradient(
         colors: [Color.white, Color(hex: "#DEDEDE")],
@@ -57,14 +53,24 @@ struct OnboardingContentView: View {
 
     private var splashView: some View {
         ZStack {
-            purpleCyanGradient
-                .ignoresSafeArea()
+            SplashBeamsBackground()
 
-            Text("zk.money")
-                .font(.system(size: 50, weight: .light))
-                .tracking(50 * 0.06)
-                .foregroundStyle(titleGradient)
+            VStack(spacing: 10) {
+                Text("zkMoney")
+                    .font(.system(size: 72, weight: .regular))
+                    .tracking(-1.8)
+                    .foregroundStyle(titleGradient)
+
+                Text("The waitlist is over. You're in.")
+                    .font(.appSectionHead)
+                    .foregroundColor(AppTheme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: 274)
+            }
+            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
         }
+        .colorScheme(.dark)
+        .accessibilityHidden(true)
         .onAppear {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 onNext?()
@@ -133,14 +139,14 @@ struct OnboardingContentView: View {
             // Title + Description
             VStack(alignment: .leading, spacing: 4) {
                 Text(introPageTitle)
-                    .font(.system(size: 32, weight: .semibold))
+                    .font(.appDisplay)
                     .tracking(32 * 0.0094)
                     .foregroundStyle(titleGradient)
                     .lineSpacing(4)
 
                 Text(introPageDescription)
-                    .font(.system(size: 14))
-                    .foregroundColor(Color(hex: "#C2BFBF"))
+                    .font(.appBody)
+                    .foregroundColor(AppTheme.secondaryText)
                     .lineSpacing(2)
                     .padding(.top, 4)
             }
@@ -167,11 +173,11 @@ struct OnboardingContentView: View {
                 Button(action: { onNext?() }) {
                     HStack(spacing: 4) {
                         Text(introPageButtonText)
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.appSectionHead)
                             .foregroundColor(.white)
                         if introPageShowArrow {
                             Image(systemName: "arrow.right")
-                                .font(.system(size: 16, weight: .semibold))
+                                .font(.appCardTitle)
                                 .foregroundColor(.white)
                         }
                     }
@@ -213,7 +219,7 @@ struct OnboardingContentView: View {
                     HStack(spacing: 24) {
                         Rectangle().fill(Color(hex: "#2A2A2A")).frame(height: 1)
                         Text("or")
-                            .font(.system(size: 14))
+                            .font(.appBody)
                             .foregroundColor(Color(hex: "#B3B3B3"))
                         Rectangle().fill(Color(hex: "#2A2A2A")).frame(height: 1)
                     }
@@ -232,7 +238,7 @@ struct OnboardingContentView: View {
                 // Skip button
                 Button(action: { onSkip?() }) {
                     Text("Skip")
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.appCardTitle)
                         .foregroundColor(.white)
                         .padding(.vertical, 12)
                         .padding(.horizontal, 32)
@@ -244,10 +250,10 @@ struct OnboardingContentView: View {
                 // Bottom text
                 HStack(spacing: 0) {
                     Text("I'll connect my email later. ")
-                        .font(.system(size: 12))
+                        .font(.appCaption)
                         .foregroundColor(Color(hex: "#B3B3B3"))
                     Text("Skip for now")
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.appCaptionMedium)
                         .foregroundColor(Color(hex: "#B3B3B3"))
                 }
                 .padding(.bottom, 40)
@@ -260,16 +266,16 @@ struct OnboardingContentView: View {
             HStack(spacing: 8) {
                 if icon == "" {
                     Image(systemName: "apple.logo")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.appSectionHead)
                         .foregroundColor(.white)
                 } else {
                     Text(icon)
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.appCardTitle)
                         .foregroundColor(.white)
                         .frame(width: 20)
                 }
                 Text(label)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.appCardTitle)
                     .foregroundColor(.white)
             }
             .frame(maxWidth: .infinity)
@@ -302,15 +308,15 @@ struct OnboardingContentView: View {
 
             VStack(spacing: 12) {
                 Text("Your wallet,\nyour rules")
-                    .font(.system(size: 32, weight: .semibold))
+                    .font(.appDisplay)
                     .tracking(32 * 0.0094)
                     .foregroundStyle(titleGradient)
                     .multilineTextAlignment(.center)
                     .lineSpacing(4)
 
                 Text("Create a private wallet powered by\nzero-knowledge proofs. No email,\nno phone number required.")
-                    .font(.system(size: 14))
-                    .foregroundColor(Color(hex: "#C2BFBF"))
+                    .font(.appBody)
+                    .foregroundColor(AppTheme.secondaryText)
                     .multilineTextAlignment(.center)
                     .lineSpacing(3)
             }
@@ -325,8 +331,8 @@ struct OnboardingContentView: View {
                         .progressViewStyle(CircularProgressViewStyle(tint: .white))
                     if !viewModel.creationStatus.isEmpty {
                         Text(viewModel.creationStatus)
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundColor(Color(hex: "#C2BFBF"))
+                            .font(.appBodyMedium)
+                            .foregroundColor(AppTheme.secondaryText)
                             .multilineTextAlignment(.center)
                     }
                 }
@@ -335,14 +341,14 @@ struct OnboardingContentView: View {
             } else if !viewModel.creationError.isEmpty {
                 VStack(spacing: 16) {
                     Text(viewModel.creationError)
-                        .font(.system(size: 14))
+                        .font(.appBody)
                         .foregroundColor(.red)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 24)
 
                     Button(action: { onCreateAccount?() }) {
                         Text("Try Again")
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.appSectionHead)
                             .foregroundColor(.white)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 16)
@@ -356,7 +362,7 @@ struct OnboardingContentView: View {
             } else {
                 Button(action: { onCreateAccount?() }) {
                     Text("Create Account")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.appSectionHead)
                         .foregroundColor(.white)
                         .padding(.vertical, 16)
                         .padding(.horizontal, 58)
@@ -387,7 +393,7 @@ struct OnboardingContentView: View {
                 .frame(height: 24)
 
             Text("Claim your free\nzk.money @tag")
-                .font(.system(size: 32, weight: .semibold))
+                .font(.appDisplay)
                 .tracking(32 * 0.0094)
                 .foregroundStyle(titleGradient)
                 .multilineTextAlignment(.center)
@@ -400,7 +406,7 @@ struct OnboardingContentView: View {
             // Tag input field
             HStack(spacing: 0) {
                 Text("@")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.appSectionHeadMedium)
                     .foregroundColor(Color(hex: "#B3B3B3"))
 
                 TextField("choose your tag", text: Binding(
@@ -410,7 +416,7 @@ struct OnboardingContentView: View {
                         onTagInputChanged?(lowered)
                     }
                 ))
-                .font(.system(size: 18, weight: .medium))
+                .font(.appSectionHeadMedium)
                 .foregroundColor(.white)
                 .autocapitalization(.none)
                 .disableAutocorrection(true)
@@ -418,7 +424,7 @@ struct OnboardingContentView: View {
                 .focused($isTagFieldFocused)
 
                 Text(".zk.money")
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.appSectionHeadMedium)
                     .foregroundColor(Color(hex: "#B3B3B3"))
             }
             .padding(.horizontal, 16)
@@ -437,7 +443,7 @@ struct OnboardingContentView: View {
             // Error text
             if !viewModel.tagError.isEmpty {
                 Text(viewModel.tagError)
-                    .font(.system(size: 13))
+                    .font(.appBodySmall)
                     .foregroundColor(.red)
                     .multilineTextAlignment(.leading)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -455,7 +461,7 @@ struct OnboardingContentView: View {
                                 .progressViewStyle(CircularProgressViewStyle(tint: .white))
                         }
                         Text(viewModel.isRegistering ? "Claiming..." : "Claim tag")
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.appSectionHead)
                             .foregroundColor(.white)
                     }
                     .frame(maxWidth: .infinity)
@@ -469,7 +475,7 @@ struct OnboardingContentView: View {
 
                 Button(action: { onMaybeLater?() }) {
                     Text("Maybe later")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.appCardTitleMedium)
                         .foregroundColor(Color(hex: "#B3B3B3"))
                 }
                 .buttonStyle(ScaleButtonStyle())
@@ -490,7 +496,7 @@ struct OnboardingContentView: View {
 
     private var onboardingBackground: some View {
         ZStack {
-            Color(hex: "#070707")
+            AppTheme.surfaceDark
                 .ignoresSafeArea()
 
             Ellipse()
@@ -501,7 +507,7 @@ struct OnboardingContentView: View {
                             Color(hex: "#8718FF"),
                             Color(hex: "#7529FF"),
                             Color(hex: "#2E6DFE"),
-                            Color(hex: "#181818"),
+                            AppTheme.background,
                         ],
                         center: UnitPoint(x: 0.3, y: 0.36),
                         startRadius: 0,
