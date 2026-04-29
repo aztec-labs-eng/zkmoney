@@ -32,7 +32,7 @@ export interface WithdrawFlowHandle {
   /**
    * Triggered by the Retry-finalization button on a failed withdrawal bubble.
    * `handle` is the WalletHistory bubble's `retryHandle` — the authoritative
-   * key into WithdrawalStore (l2TxHash when mined, else localId).
+   * key into WithdrawalStorage (l2TxHash when mined, else localId).
    */
   retry(handle: string): void
 

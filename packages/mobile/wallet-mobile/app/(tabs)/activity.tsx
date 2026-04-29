@@ -21,18 +21,17 @@ import {
   type NativeTxDetailDTO,
 } from "../../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
-import {
-  asyncStorageAdapter,
-  DepositStore,
-  type DepositRecord,
-  registerAwaitingFundsDeposit,
-} from "../../src/backend"
+import { asyncStorageAdapter } from "../../src/backend"
 import {
   BridgeActivityFeed,
   type BridgeItem,
-  WithdrawalStore,
+  DepositStorage,
+  type DepositRecord,
+  DepositTrackingService,
+  registerAwaitingFundsDeposit,
+  WithdrawalStorage,
   type WithdrawalRecord,
-} from "../../src/backend/bridge"
+} from "@obsidion/front-core"
 import { buildWalletHistoryProps } from "../../src/backend/bridge/walletHistoryProps"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -147,8 +146,8 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
   }
 }
 
-const depositStore = DepositStore.get(asyncStorageAdapter)
-const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
+const depositStore = DepositStorage.get(asyncStorageAdapter)
+const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
 const bridgeFeed = BridgeActivityFeed.get(depositStore, withdrawalStore)
 
 export default function ActivityTab() {
@@ -374,7 +373,12 @@ export default function ActivityTab() {
       try {
         const deposit = await walletConnect.generateDepositAddress(userTag)
         try {
-          await registerAwaitingFundsDeposit(deposit.address)
+          await registerAwaitingFundsDeposit({
+            stealthAddress: deposit.address,
+            l1ChainId: TARGET_CHAIN.id,
+            storage: DepositStorage.get(asyncStorageAdapter),
+            tracker: DepositTrackingService.get(),
+          })
         } catch (err) {
           console.warn("[Activity] registerAwaitingFundsDeposit failed:", err)
         }
@@ -437,7 +441,12 @@ export default function ActivityTab() {
     try {
       const deposit = await walletConnect.generateDepositAddress(userTag)
       try {
-        await registerAwaitingFundsDeposit(deposit.address)
+        await registerAwaitingFundsDeposit({
+          stealthAddress: deposit.address,
+          l1ChainId: TARGET_CHAIN.id,
+          storage: DepositStorage.get(asyncStorageAdapter),
+          tracker: DepositTrackingService.get(),
+        })
       } catch (err) {
         console.warn("[Activity] registerAwaitingFundsDeposit failed:", err)
       }

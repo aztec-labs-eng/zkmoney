@@ -1,13 +1,13 @@
 /**
- * WithdrawalStore — On-device tracking for L2→L1 withdrawals.
+ * WithdrawalStorage — On-device tracking for L2→L1 withdrawals.
  *
- * Mirror image of DepositStore: singleton backed by the shared RecordStore
+ * Mirror image of DepositStore: singleton backed by the shared RecordStorage
  * kernel, persisted as a single JSON blob under one storage key, per-record
  * and list-changed listeners, newest-first listing.
  *
  * Keying lifecycle — withdrawals are keyed by `localId` from the moment the
  * user taps Confirm, and rekey to `l2TxHash` once the L2 tx is mined. The
- * pre-mine window exists so a crash between `WithdrawalStore.upsert` and
+ * pre-mine window exists so a crash between `WithdrawalStorage.upsert` and
  * `bridgeService.exitToL1Private` returning is still recoverable on launch.
  *
  * This store does NOT extend DepositStore or share its DepositRecord shape
@@ -16,9 +16,9 @@
  * BridgeActivityFeed.
  */
 
-import type { IStorageAdapter } from "@obsidion/front-core"
+import type { IStorageAdapter } from "../../storages/adapter"
 import { isHash } from "viem"
-import { RecordStore } from "./RecordStore"
+import { RecordStorage } from "./RecordStorage"
 import {
   WITHDRAWAL_TERMINAL_PHASES,
   type WithdrawalPhase,
@@ -39,28 +39,28 @@ function keyForRecord(record: WithdrawalRecord): string {
   return (record.l2TxHash ?? record.localId).toLowerCase()
 }
 
-export class WithdrawalStore {
-  private static instance: WithdrawalStore | null = null
-  private store: RecordStore<WithdrawalRecord>
+export class WithdrawalStorage {
+  private static instance: WithdrawalStorage | null = null
+  private store: RecordStorage<WithdrawalRecord>
 
   private constructor(storage: IStorageAdapter) {
-    this.store = new RecordStore<WithdrawalRecord>({
+    this.store = new RecordStorage<WithdrawalRecord>({
       storage,
       storageKey: KEY_WITHDRAWALS,
       keyOf: keyForRecord,
       sortBy: (r) => r.startTime,
-      label: "WithdrawalStore",
+      label: "WithdrawalStorage",
     })
   }
 
-  static get(storage?: IStorageAdapter): WithdrawalStore {
-    if (!WithdrawalStore.instance) {
+  static get(storage?: IStorageAdapter): WithdrawalStorage {
+    if (!WithdrawalStorage.instance) {
       if (!storage) {
-        throw new Error("First call to WithdrawalStore.get() requires a storage adapter")
+        throw new Error("First call to WithdrawalStorage.get() requires a storage adapter")
       }
-      WithdrawalStore.instance = new WithdrawalStore(storage)
+      WithdrawalStorage.instance = new WithdrawalStorage(storage)
     }
-    return WithdrawalStore.instance
+    return WithdrawalStorage.instance
   }
 
   async load(): Promise<void> {
@@ -109,7 +109,7 @@ export class WithdrawalStore {
     const key = currentKey.toLowerCase()
     const existing = this.store.getByKey(key)
     if (!existing) {
-      throw new Error(`WithdrawalStore.patch: no record for key ${currentKey}`)
+      throw new Error(`WithdrawalStorage.patch: no record for key ${currentKey}`)
     }
     const next: WithdrawalRecord = { ...existing, ...patch }
     return this.store.setRecord(key, this.stampTerminal(next))
@@ -131,14 +131,14 @@ export class WithdrawalStore {
     // couldn't find the message" and mask the real root cause.
     if (!isHash(l2TxHash)) {
       throw new Error(
-        `WithdrawalStore.markMined: l2TxHash is not a valid 32-byte hex hash (${l2TxHash})`,
+        `WithdrawalStorage.markMined: l2TxHash is not a valid 32-byte hex hash (${l2TxHash})`,
       )
     }
     await this.store.load()
     const oldKey = localId.toLowerCase()
     const existing = this.store.getByKey(oldKey)
     if (!existing) {
-      throw new Error(`WithdrawalStore.markMined: no record for localId ${localId}`)
+      throw new Error(`WithdrawalStorage.markMined: no record for localId ${localId}`)
     }
     const next: WithdrawalRecord = {
       ...existing,

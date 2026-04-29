@@ -21,7 +21,12 @@ import { useCallback } from "react"
 import { Linking } from "react-native"
 import type { Address } from "viem"
 
-import { registerAwaitingFundsDeposit } from "../backend"
+import { asyncStorageAdapter } from "../backend"
+import {
+  DepositStorage,
+  DepositTrackingService,
+  registerAwaitingFundsDeposit,
+} from "@obsidion/front-core"
 import { useWalletConnect } from "../contexts/WalletConnectContext"
 import {
   getL1TokenAddress,
@@ -68,11 +73,17 @@ export function useDepositViaEip681() {
       // value is the gateway-reported `fundingAmount` on first successful
       // poll — wallets like Coinbase let the user edit the amount before
       // signing, so the EIP-681 uint256 is not binding.
-      await registerAwaitingFundsDeposit(stealthAddress, {
-        tokenSymbol: "USDC",
-        amount,
-        walletName: connectedWalletName ?? "Coinbase",
-        walletImageUrl,
+      await registerAwaitingFundsDeposit({
+        stealthAddress,
+        l1ChainId: TARGET_CHAIN.id,
+        storage: DepositStorage.get(asyncStorageAdapter),
+        tracker: DepositTrackingService.get(),
+        opts: {
+          tokenSymbol: "USDC",
+          amount,
+          walletName: connectedWalletName ?? "Coinbase",
+          walletImageUrl,
+        },
       })
 
       // Optimistic UI flag — we're handing off to the wallet now.
@@ -88,7 +99,7 @@ export function useDepositViaEip681() {
       await Linking.openURL(uri)
 
       // We don't await the user's signature — there's no callback. The
-      // deposit tracker reflects the eventual result via DepositStore
+      // deposit tracker reflects the eventual result via DepositStorage
       // subscriptions once the gateway sees funds arrive.
     },
     [depositAddress, connectedWalletId, connectedWalletName, beginAwaitingSignature, markTxFailed],

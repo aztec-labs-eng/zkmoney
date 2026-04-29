@@ -3,11 +3,11 @@
  *
  * Owns the UI state machine (amount → confirm → sending → success | failed),
  * wires the proving-progress emitter for the overlay, and stitches together
- * `TokenBridgeService.exitToL1Private`, `WithdrawalStore`, and
+ * `TokenBridgeService.exitToL1Private`, `WithdrawalStorage`, and
  * `WithdrawalTrackingService` so the view layer only sees getters + actions.
  *
  * Timing critical to remember:
- *   - Pre-POST persistence: the record is written to WithdrawalStore at phase
+ *   - Pre-POST persistence: the record is written to WithdrawalStorage at phase
  *     "submitting" BEFORE `exitToL1Private` is awaited. This covers an app
  *     kill between signing and the first relayer POST (resumeAll picks it up).
  *   - Split persist-then-rekey: once exitToL1Private resolves we FIRST patch
@@ -38,11 +38,12 @@ import { useAssetContext } from "@obsidion/front-core"
 
 import { asyncStorageAdapter } from "../backend/adapters"
 import {
-  WithdrawalStore,
+  WithdrawalStorage,
   WithdrawalTrackingService,
   type WithdrawalProvenance,
   type WithdrawalRecord,
-} from "../backend/bridge"
+} from "@obsidion/front-core"
+import { RELAYER_URL } from "../config"
 
 export type WithdrawStep = "idle" | "amount" | "confirm" | "sending" | "success" | "failed"
 
@@ -279,8 +280,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       setErrorMessage("")
       setStep("sending")
 
-      const store = WithdrawalStore.get(asyncStorageAdapter)
-      const tracker = WithdrawalTrackingService.get(store)
+      const store = WithdrawalStorage.get(asyncStorageAdapter)
+      const tracker = WithdrawalTrackingService.get({ store, relayerUrl: RELAYER_URL })
 
       // 1. Pre-POST persistence — record exists before the sign step so a crash
       //    between sign and first POST is recoverable by resumeAll on next launch.
@@ -298,7 +299,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       try {
         await store.create(seedRecord)
       } catch (err) {
-        console.warn("[useWithdrawFlow] failed to seed WithdrawalStore:", err)
+        console.warn("[useWithdrawFlow] failed to seed WithdrawalStorage:", err)
         setErrorMessage("Couldn't open a withdrawal slot — try again.")
         setStep("failed")
         pendingDraftRef.current = null
@@ -456,8 +457,8 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
       setErrorMessage("No in-flight withdrawal to retry.")
       return
     }
-    const store = WithdrawalStore.get(asyncStorageAdapter)
-    const tracker = WithdrawalTrackingService.get(store)
+    const store = WithdrawalStorage.get(asyncStorageAdapter)
+    const tracker = WithdrawalTrackingService.get({ store, relayerUrl: RELAYER_URL })
     const record = store.get(activeKey)
     if (!record?.l2TxHash) {
       // Pre-mine record — can't retry from the tracker's perspective.

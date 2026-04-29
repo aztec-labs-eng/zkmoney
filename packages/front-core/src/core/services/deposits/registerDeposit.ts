@@ -13,13 +13,18 @@
  * and wait for on-chain detection. The only reason this sat inside
  * WalletConnectContext historically was proximity to the WC `sendDeposit`
  * path; that coupling is accidental, not essential.
+ *
+ * Callers must pass the preconstructed `DepositStorage` and
+ * `DepositTrackingService` plus the L1 chain ID. The helper does not call
+ * `*.get()` itself — that lookup is the caller's responsibility, which
+ * keeps the singleton-first-call seeding under the app's control rather
+ * than this helper's.
  */
 
 import type { Address, Hash } from "viem"
 
-import { TARGET_CHAIN } from "../../wallet/config"
-import { DepositStore } from "./DepositStore"
-import { DepositTrackingService } from "./DepositTrackingService"
+import type { DepositStorage } from "./DepositStorage"
+import type { DepositTrackingService } from "./DepositTrackingService"
 
 /**
  * Placeholder L1 tx hash written when no real one is known yet (EIP-681
@@ -49,6 +54,19 @@ export interface RegisterDepositOptions {
   amount?: string
 }
 
+export interface RegisterDepositConfig {
+  /** Stealth deposit address the external wallet is being asked to fund. */
+  stealthAddress: Address
+  /** L1 chain ID of the funding network. */
+  l1ChainId: number
+  /** Caller-provided storage singleton. */
+  storage: DepositStorage
+  /** Caller-provided tracker singleton. */
+  tracker: DepositTrackingService
+  /** Optional display + amount metadata. */
+  opts?: RegisterDepositOptions
+}
+
 /**
  * Register a new `awaiting_funds` DepositRecord and start polling the
  * gateway's /deposit-status endpoint. The record is filtered out of the
@@ -60,20 +78,18 @@ export interface RegisterDepositOptions {
  * is preserved and the poll loop is not double-started).
  */
 export async function registerAwaitingFundsDeposit(
-  stealthAddress: Address,
-  opts: RegisterDepositOptions = {},
+  config: RegisterDepositConfig,
 ): Promise<void> {
-  const store = DepositStore.get()
-  const tracker = DepositTrackingService.get()
+  const { stealthAddress, l1ChainId, storage, tracker, opts = {} } = config
   const tokenSymbol = opts.tokenSymbol ?? "USDC"
   const amount = opts.amount ?? ""
 
-  await store.upsert(
+  await storage.upsert(
     stealthAddress,
     { phase: "awaiting_funds" },
     {
       l1TxHash: PLACEHOLDER_HASH,
-      l1ChainId: TARGET_CHAIN.id,
+      l1ChainId,
       amount,
       tokenSymbol,
       startTime: Date.now(),
@@ -85,7 +101,7 @@ export async function registerAwaitingFundsDeposit(
 
   void tracker.track(stealthAddress, {
     l1TxHash: PLACEHOLDER_HASH,
-    l1ChainId: TARGET_CHAIN.id,
+    l1ChainId,
     amount,
     tokenSymbol,
   })

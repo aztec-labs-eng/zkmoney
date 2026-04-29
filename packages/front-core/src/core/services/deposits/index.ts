@@ -1,3 +1,3 @@
-export * from "./DepositStore"
+export * from "./DepositStorage"
 export * from "./DepositTrackingService"
 export * from "./registerDeposit"

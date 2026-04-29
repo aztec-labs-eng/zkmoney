@@ -4,9 +4,9 @@
  * GET /withdraw/:jobId.
  *
  * Lifecycle mirror of DepositTrackingService, with two differences:
- *   1. We write pre-POST: `useWithdrawFlow` calls `WithdrawalStore.create` at
+ *   1. We write pre-POST: `useWithdrawFlow` calls `WithdrawalStorage.create` at
  *      phase "submitting" BEFORE the L2 tx is even signed. Once the L2 tx is
- *      mined, the hook calls `WithdrawalStore.markMined` (which rekeys
+ *      mined, the hook calls `WithdrawalStorage.markMined` (which rekeys
  *      localId → l2TxHash) and then `tracker.submit(record)` to start the
  *      relayer dance. A crash anywhere between "submitting" and the first
  *      successful POST is recoverable on the next app launch via `resumeAll`.
@@ -27,8 +27,7 @@
 import { isHex } from "viem"
 import type { Address, Hash, Hex } from "viem"
 
-import { RELAYER_URL } from "../../config"
-import { WithdrawalStore } from "./WithdrawalStore"
+import { WithdrawalStorage } from "./WithdrawalStorage"
 import type { WithdrawalPhase, WithdrawalRecord } from "./types"
 
 const DEFAULT_POLL_INTERVAL_MS = 4000
@@ -73,10 +72,15 @@ interface WithdrawSubmitResponse {
   status: "pending" | string
 }
 
+export interface WithdrawalTrackingServiceOptions {
+  store?: WithdrawalStorage
+  relayerUrl: string
+}
+
 export class WithdrawalTrackingService {
   private static instance: WithdrawalTrackingService | null = null
 
-  private store: WithdrawalStore
+  private store: WithdrawalStorage
   private relayerUrl: string
   /** Map from lowercased l2TxHash → timer handle for the NEXT scheduled tick. */
   private polls = new Map<string, ReturnType<typeof setTimeout>>()
@@ -89,7 +93,7 @@ export class WithdrawalTrackingService {
   /** Pending stall-patch in-flight, keyed by lowercased l2TxHash. */
   private pendingStallPatches = new Set<string>()
 
-  private constructor(store: WithdrawalStore, relayerUrl: string) {
+  private constructor(store: WithdrawalStorage, relayerUrl: string) {
     this.store = store
     this.relayerUrl = relayerUrl
   }
@@ -106,17 +110,22 @@ export class WithdrawalTrackingService {
     }
   }
 
-  static get(
-    store?: WithdrawalStore,
-    relayerUrl: string = RELAYER_URL,
-  ): WithdrawalTrackingService {
+  /**
+   * Singleton accessor. The first call must supply `{ store, relayerUrl }`
+   * (the seed); subsequent calls can pass nothing and will receive the same
+   * instance.
+   */
+  static get(options?: WithdrawalTrackingServiceOptions): WithdrawalTrackingService {
     if (!WithdrawalTrackingService.instance) {
-      if (!store) {
+      if (!options || !options.store) {
         throw new Error(
-          "First call to WithdrawalTrackingService.get() requires a WithdrawalStore",
+          "First call to WithdrawalTrackingService.get() requires { store, relayerUrl }",
         )
       }
-      WithdrawalTrackingService.instance = new WithdrawalTrackingService(store, relayerUrl)
+      WithdrawalTrackingService.instance = new WithdrawalTrackingService(
+        options.store,
+        options.relayerUrl,
+      )
     }
     return WithdrawalTrackingService.instance
   }
@@ -225,7 +234,7 @@ export class WithdrawalTrackingService {
 
   /**
    * Resume tracking for any non-terminal records. Call at app startup after
-   * WithdrawalStore has loaded.
+   * WithdrawalStorage has loaded.
    *
    * - Records in `submitting` phase with no `l2TxHash` yet are NOT re-submitted
    *   by this service — they represent a pre-mine state where the hook never

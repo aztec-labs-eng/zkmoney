@@ -5,22 +5,20 @@
  * Lifecycle:
  *   1. WalletConnectContext sees the L1 tx confirm.
  *   2. Calls track(depositAddress, { l1TxHash, amount, ... }) on this service.
- *   3. Service writes a "detecting" record to DepositStore and starts polling.
+ *   3. Service writes a "detecting" record to DepositStorage and starts polling.
  *   4. Each poll fetches /deposit-status/:depositAddress, maps the response
- *      onto a DepositPhase, and patches DepositStore via upsert().
+ *      onto a DepositPhase, and patches DepositStorage via upsert().
  *   5. On a terminal phase (done/failed) the poll loop stops automatically.
  *
  * Persistence:
- *   Active polls are recovered from DepositStore on startup — any record
+ *   Active polls are recovered from DepositStorage on startup — any record
  *   whose phase isn't terminal gets re-tracked. This means a hot-reload or
  *   app kill won't lose deposit visibility.
  */
 
 import { formatUnits, type Address, type Hash } from "viem"
 
-import { ENS_GATEWAY_URL } from "../../config"
-import { TOKEN_DECIMALS } from "../../wallet/config"
-import { DepositStore, type DepositPhase, type DepositRecord } from "./DepositStore"
+import { DepositStorage, type DepositPhase, type DepositRecord } from "./DepositStorage"
 
 const DEFAULT_POLL_INTERVAL_MS = 4000
 
@@ -59,23 +57,46 @@ export interface TrackOptions {
   pollIntervalMs?: number
 }
 
+export interface DepositTrackingServiceOptions {
+  /** Required on the first call; subsequent calls return the existing singleton regardless. */
+  store?: DepositStorage
+  /** ENS gateway base URL (e.g. "https://gateway.example.com"). */
+  gatewayUrl: string
+  /** Token decimal count, used to format raw on-chain funding amounts for the UI. */
+  tokenDecimals: number
+}
+
 export class DepositTrackingService {
   private static instance: DepositTrackingService | null = null
-  private store: DepositStore
+  private store: DepositStorage
   private gatewayUrl: string
+  private tokenDecimals: number
   private polls = new Map<string, ReturnType<typeof setInterval>>()
 
-  private constructor(store: DepositStore, gatewayUrl: string) {
+  private constructor(store: DepositStorage, gatewayUrl: string, tokenDecimals: number) {
     this.store = store
     this.gatewayUrl = gatewayUrl
+    this.tokenDecimals = tokenDecimals
   }
 
-  static get(store?: DepositStore, gatewayUrl: string = ENS_GATEWAY_URL): DepositTrackingService {
+  /**
+   * Singleton accessor. The first call must supply `{ store, gatewayUrl, tokenDecimals }`
+   * (the seed); subsequent calls can pass nothing and will receive the same
+   * instance. Pass `options` on later calls if it makes the call site read more
+   * naturally — the args are ignored once the singleton exists.
+   */
+  static get(options?: DepositTrackingServiceOptions): DepositTrackingService {
     if (!DepositTrackingService.instance) {
-      if (!store) {
-        throw new Error("First call to DepositTrackingService.get() requires a DepositStore")
+      if (!options || !options.store) {
+        throw new Error(
+          "First call to DepositTrackingService.get() requires { store, gatewayUrl, tokenDecimals }",
+        )
       }
-      DepositTrackingService.instance = new DepositTrackingService(store, gatewayUrl)
+      DepositTrackingService.instance = new DepositTrackingService(
+        options.store,
+        options.gatewayUrl,
+        options.tokenDecimals,
+      )
     }
     return DepositTrackingService.instance
   }
@@ -248,7 +269,7 @@ export class DepositTrackingService {
         if (status.fundingAmount) {
           revivalPatch.fundingAmount = status.fundingAmount
           try {
-            revivalPatch.amount = formatUnits(BigInt(status.fundingAmount), TOKEN_DECIMALS)
+            revivalPatch.amount = formatUnits(BigInt(status.fundingAmount), this.tokenDecimals)
           } catch (err) {
             console.warn(
               `[DepositTracking] revival formatUnits failed for fundingAmount=${status.fundingAmount}:`,
@@ -411,7 +432,7 @@ export class DepositTrackingService {
       // user's typed amount is just a hint — Coinbase Wallet lets them
       // change it before signing.
       try {
-        patch.amount = formatUnits(BigInt(status.fundingAmount), TOKEN_DECIMALS)
+        patch.amount = formatUnits(BigInt(status.fundingAmount), this.tokenDecimals)
       } catch (err) {
         console.warn(
           `[DepositTracking] formatUnits failed for fundingAmount=${status.fundingAmount}:`,

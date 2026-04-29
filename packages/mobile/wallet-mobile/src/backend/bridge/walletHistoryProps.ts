@@ -12,8 +12,11 @@
  * here lets each caller pass just what it has.
  */
 
-import { groupBridgeHistory, type BridgeGroup } from "./groupBridgeHistory"
-import type { BridgeItem } from "./BridgeActivityFeed"
+import {
+  groupBridgeHistory,
+  type BridgeGroup,
+  type BridgeItem,
+} from "@obsidion/front-core"
 import {
   depositRecordToTransaction,
   withdrawalRecordToTransaction,

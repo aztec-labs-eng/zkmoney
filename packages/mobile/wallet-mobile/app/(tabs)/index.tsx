@@ -31,8 +31,13 @@ import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { resetApp } from "../../src/utils/resetApp"
 import { transformDeposits, transformTransactions, transformWithdrawals } from "./activity"
-import { asyncStorageAdapter, DepositStore, type DepositRecord } from "../../src/backend"
-import { WithdrawalStore, type WithdrawalRecord } from "../../src/backend/bridge"
+import { asyncStorageAdapter } from "../../src/backend"
+import {
+  DepositStorage,
+  type DepositRecord,
+  WithdrawalStorage,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 
 // ─── Top-overlay coordinator ─────────────────────────────────────────────────
 //
@@ -77,9 +82,9 @@ const initialTopOverlay: TopOverlayState = {
 }
 
 // Singletons — shared with the Activity tab; safe to re-fetch here because
-// `DepositStore.get()` / `WithdrawalStore.get()` return the same instances.
-const homeDepositStore = DepositStore.get(asyncStorageAdapter)
-const homeWithdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
+// `DepositStorage.get()` / `WithdrawalStorage.get()` return the same instances.
+const homeDepositStore = DepositStorage.get(asyncStorageAdapter)
+const homeWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
 
 function HomeWithAccount() {
   const { obsidionAccount } = useAccountContext()

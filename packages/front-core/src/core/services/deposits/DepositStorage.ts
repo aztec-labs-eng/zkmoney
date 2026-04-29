@@ -1,5 +1,5 @@
 /**
- * DepositStore — Standalone storage for L1→L2 stealth deposit tracking.
+ * DepositStorage — Standalone storage for L1→L2 stealth deposit tracking.
  *
  * Deposits aren't bound to an Aztec account: they're keyed by the CREATE2
  * stealth address and live alongside the L1 sender's session. The activity
@@ -11,14 +11,14 @@
  * keyed by lowercased depositAddress. No backfill from gateway state —
  * deposits are session-forward only (only ones initiated in-app are tracked).
  *
- * Plumbing (load/persist/listeners) is delegated to the generic RecordStore
- * kernel so DepositStore and WithdrawalStore share one implementation of
+ * Plumbing (load/persist/listeners) is delegated to the generic RecordStorage
+ * kernel so DepositStorage and WithdrawalStore share one implementation of
  * those invariants.
  */
 
-import type { IStorageAdapter } from "@obsidion/front-core"
+import type { IStorageAdapter } from "../../storages/adapter"
 import type { Address, Hash } from "viem"
-import { RecordStore } from "../bridge/RecordStore"
+import { RecordStorage } from "../bridge/RecordStorage"
 
 export type DepositPhase =
   | "awaiting_funds" // EIP-681 deeplink fired, gateway hasn't seen funds yet. Hidden from UI.
@@ -89,28 +89,28 @@ const TERMINAL_ENDTIME_PHASES: ReadonlySet<DepositPhase> = new Set([
   "expired",
 ])
 
-export class DepositStore {
-  private static instance: DepositStore | null = null
-  private store: RecordStore<DepositRecord>
+export class DepositStorage {
+  private static instance: DepositStorage | null = null
+  private store: RecordStorage<DepositRecord>
 
   private constructor(storage: IStorageAdapter) {
-    this.store = new RecordStore<DepositRecord>({
+    this.store = new RecordStorage<DepositRecord>({
       storage,
       storageKey: KEY_DEPOSITS,
       keyOf: (r) => r.depositAddress.toLowerCase(),
       sortBy: (r) => r.startTime,
-      label: "DepositStore",
+      label: "DepositStorage",
     })
   }
 
-  static get(storage?: IStorageAdapter): DepositStore {
-    if (!DepositStore.instance) {
+  static get(storage?: IStorageAdapter): DepositStorage {
+    if (!DepositStorage.instance) {
       if (!storage) {
-        throw new Error("First call to DepositStore.get() requires a storage adapter")
+        throw new Error("First call to DepositStorage.get() requires a storage adapter")
       }
-      DepositStore.instance = new DepositStore(storage)
+      DepositStorage.instance = new DepositStorage(storage)
     }
-    return DepositStore.instance
+    return DepositStorage.instance
   }
 
   // ============================================================================
@@ -160,7 +160,7 @@ export class DepositStore {
     } else {
       if (!fallback) {
         throw new Error(
-          `DepositStore.upsert: no existing record for ${depositAddress} and no fallback supplied`,
+          `DepositStorage.upsert: no existing record for ${depositAddress} and no fallback supplied`,
         )
       }
       next = {

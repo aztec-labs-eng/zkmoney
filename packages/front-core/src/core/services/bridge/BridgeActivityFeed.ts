@@ -3,7 +3,7 @@
  *
  * The Activity tab and the linked-wallet (WalletHistory) detail screen both
  * want a single chronological feed that interleaves both flows. Rather than
- * each consumer subscribing to DepositStore and WithdrawalStore directly and
+ * each consumer subscribing to DepositStorage and WithdrawalStorage directly and
  * merging ad-hoc in the view layer, this aggregator centralizes the merge
  * and exposes the store-shaped subscription API (onChanged returns an
  * unsubscribe function).
@@ -14,9 +14,9 @@
  * by any current consumer.
  */
 
-import type { DepositRecord, DepositStore } from "../deposits/DepositStore"
+import type { DepositRecord, DepositStorage } from "../deposits/DepositStorage"
 import type { WithdrawalRecord } from "./types"
-import type { WithdrawalStore } from "./WithdrawalStore"
+import type { WithdrawalStorage } from "./WithdrawalStorage"
 
 export type BridgeItem =
   | { kind: "deposit"; record: DepositRecord }
@@ -26,13 +26,13 @@ type ChangedListener = (items: BridgeItem[]) => void
 
 export class BridgeActivityFeed {
   private static instance: BridgeActivityFeed | null = null
-  private deposits: DepositStore
-  private withdrawals: WithdrawalStore
+  private deposits: DepositStorage
+  private withdrawals: WithdrawalStorage
   private changedListeners = new Set<ChangedListener>()
   private unsubDeposits: (() => void) | null = null
   private unsubWithdrawals: (() => void) | null = null
 
-  private constructor(deposits: DepositStore, withdrawals: WithdrawalStore) {
+  private constructor(deposits: DepositStorage, withdrawals: WithdrawalStorage) {
     this.deposits = deposits
     this.withdrawals = withdrawals
   }
@@ -41,11 +41,11 @@ export class BridgeActivityFeed {
    * Singleton accessor. First call must supply both stores; subsequent calls
    * return the same instance regardless of arguments.
    */
-  static get(deposits?: DepositStore, withdrawals?: WithdrawalStore): BridgeActivityFeed {
+  static get(deposits?: DepositStorage, withdrawals?: WithdrawalStorage): BridgeActivityFeed {
     if (!BridgeActivityFeed.instance) {
       if (!deposits || !withdrawals) {
         throw new Error(
-          "First call to BridgeActivityFeed.get() requires both DepositStore and WithdrawalStore",
+          "First call to BridgeActivityFeed.get() requires both DepositStorage and WithdrawalStorage",
         )
       }
       BridgeActivityFeed.instance = new BridgeActivityFeed(deposits, withdrawals)

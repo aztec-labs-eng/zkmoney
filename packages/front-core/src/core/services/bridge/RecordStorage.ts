@@ -1,5 +1,5 @@
 /**
- * RecordStore — Generic persistence + subscription kernel for domain stores.
+ * RecordStorage — Generic persistence + subscription kernel for domain stores.
  *
  * Extracted from DepositStore so DepositStore and the forthcoming
  * WithdrawalStore share one implementation of:
@@ -18,23 +18,23 @@
  * the `keyOf` function caller supplies.
  */
 
-import type { IStorageAdapter } from "@obsidion/front-core"
+import type { IStorageAdapter } from "../../storages/adapter"
 
-export interface RecordStoreOptions<TRecord> {
+export interface RecordStorageOptions<TRecord> {
   storage: IStorageAdapter
   storageKey: string
   /** Derive the persistence key from a record. Caller normalizes (e.g. lowercase). */
   keyOf: (record: TRecord) => string
   /** Optional: compute a sort value (higher first) for `list()`. Default: insertion order. */
   sortBy?: (record: TRecord) => number
-  /** Label used in console warnings. Defaults to "RecordStore". */
+  /** Label used in console warnings. Defaults to "RecordStorage". */
   label?: string
 }
 
 type UpdatedListener<TRecord> = (record: TRecord) => void
 type ListChangedListener<TRecord> = (records: TRecord[]) => void
 
-export class RecordStore<TRecord> {
+export class RecordStorage<TRecord> {
   private storage: IStorageAdapter
   private storageKey: string
   private keyOf: (record: TRecord) => string
@@ -57,12 +57,12 @@ export class RecordStore<TRecord> {
   private updatedListeners = new Set<UpdatedListener<TRecord>>()
   private listChangedListeners = new Set<ListChangedListener<TRecord>>()
 
-  constructor(options: RecordStoreOptions<TRecord>) {
+  constructor(options: RecordStorageOptions<TRecord>) {
     this.storage = options.storage
     this.storageKey = options.storageKey
     this.keyOf = options.keyOf
     this.sortBy = options.sortBy
-    this.label = options.label ?? "RecordStore"
+    this.label = options.label ?? "RecordStorage"
   }
 
   // ============================================================================

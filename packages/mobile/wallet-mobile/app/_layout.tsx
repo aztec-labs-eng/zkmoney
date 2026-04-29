@@ -19,6 +19,10 @@ import {
   ObsidionAppProvider,
   useAztecContext,
   useStorageContext,
+  BridgeActivityFeed,
+  DepositStorage,
+  WithdrawalStorage,
+  WithdrawalTrackingService,
 } from "@obsidion/front-core"
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
@@ -28,12 +32,6 @@ import { createLogger } from "@aztec/foundation/log"
 import { Network } from "@obsidion/sdk"
 
 import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/backend"
-import { DepositStore } from "../src/backend/deposits"
-import {
-  BridgeActivityFeed,
-  WithdrawalStore,
-  WithdrawalTrackingService,
-} from "../src/backend/bridge"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -97,10 +95,13 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // call is lazy + idempotent so an earlier-mount screen that already
           // initialized the singletons is unaffected.
           try {
-            const depositStore = DepositStore.get(asyncStorageAdapter)
-            const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
+            const depositStore = DepositStorage.get(asyncStorageAdapter)
+            const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
             BridgeActivityFeed.get(depositStore, withdrawalStore)
-            const tracker = WithdrawalTrackingService.get(withdrawalStore)
+            const tracker = WithdrawalTrackingService.get({
+              store: withdrawalStore,
+              relayerUrl: RELAYER_URL,
+            })
             await tracker.resumeAll()
           } catch (err) {
             console.warn("[_layout.tsx] bridge resume failed:", err)
