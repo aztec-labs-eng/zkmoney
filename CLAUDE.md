@@ -192,9 +192,9 @@ import from the higher ones, never the reverse.
 - `DepositStorage` — persists deposit records via `IStorageAdapter`. No
   contract calls.
 - `NetworkStorage` — persists the active L2 network (sandbox / testnet /
-  mainnet). Lives here even though the value it stores is consumed by
-  sdk-side network constructors — the storage class itself is pure
-  persistence.
+  mainnet). Calls `createAztecNodeClient` against the configured node to
+  validate the URL via RPC, but that's node RPC, not contract
+  interaction — it stays in front-core.
 - `WithdrawalTrackingService` — polls a relayer HTTP endpoint, patches
   storage, fires listeners. No node RPC, no contract calls.
 - `BridgeActivityFeed` — in-memory aggregator merging two stores into a
@@ -205,7 +205,11 @@ import from the higher ones, never the reverse.
 **Belongs in `sdk`:**
 - `ObsidionAccountEntrypoint` — drives `entrypoint_contract.methods.execute`
   for tx submission. Direct contract interaction.
-- `ContractService` — wraps contract artifact loading + deploy.
+- `PaylinkService` / `TokenService` / `IdentityRegistryService` — call
+  contract methods on their respective deployed contracts. (`ContractService`
+  itself lives in `@obsidion/contracts` because it loads artifacts; sdk
+  only re-exports it.)
+- `TokenBridgeService` — drives the L1↔L2 bridge contract methods.
 
 **Belongs in `wallet-mobile`:**
 - `AsyncStorageAdapter` — `IStorageAdapter` impl backed by RN
@@ -225,9 +229,10 @@ import from the higher ones, never the reverse.
    calls justify sdk placement.
 
 2. **A storage class belongs where the data lives, not where the consumer
-   lives.** All current storage classes are pure-DTO persistence and live
-   in front-core, including `NetworkStorage` — even though it persists a
-   value that sdk-side network constructors then consume.
+   lives.** All current storage classes live in front-core. Most are
+   pure-DTO persistence; `NetworkStorage` additionally calls
+   `createAztecNodeClient` to validate a node URL via RPC, which is fine
+   under gotcha #1 — node RPC is not contract interaction.
 
 3. **HTTP services are front-core.** Relayer, gateway, sender-discovery
    clients, etc. are pure HTTP wrappers. They don't call contracts.
