@@ -3,7 +3,7 @@
  * copy. `TagService` collapses all non-2xx responses into
  * `throw new Error(body.error || "Update failed: <status>")`, so we classify
  * by the error message string. Matches the real backend response shapes at
- * `packages/backend/ens-gateway/src/routes/updateTag.ts`.
+ * `packages/platform/ens-gateway/src/routes/updateTag.ts`.
  *
  * Known error classes:
  * - 409 "tag already taken"

@@ -1,18 +1,21 @@
 import { createContext, useContext, ReactNode, useEffect, useState } from "react"
 
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
-import { L1_CHAIN_ID, ObsidionWallet, ObsidionAlphaTestWallet, Network } from "@obsidion/sdk"
+import {
+  L1_CHAIN_ID,
+  ObsidionWallet,
+  ObsidionAlphaTestWallet,
+  Network,
+} from "@obsidion/sdk"
+import { NetworkStorage, type NetworkConfig } from "src/core"
 import { assert } from "ts-essentials"
-import { NetworkConfig, NetworkStorage } from "src/backend"
 import { PXE } from "@aztec/pxe/client/lazy"
-import { AztecNode, createAztecNodeClient } from "@aztec/aztec.js/node"
-import { getPXEConfig, type PXEConfig } from "@aztec/pxe/config"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { getPXEConfig } from "@aztec/pxe/config"
 import { createLogger } from "@aztec/foundation/log"
-import { isBrowserEnvironment } from "src/utils"
 import type { PrivateKernelProver } from "@aztec/stdlib/interfaces/client"
 import type { AztecAsyncKVStore } from "@aztec/kv-store"
 import type { CircuitSimulator } from "@aztec/simulator/client"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 interface AztecContextProps {
   obsidionWallet: ObsidionWallet | undefined
@@ -21,7 +24,6 @@ interface AztecContextProps {
   l1Client: ExtendedViemWalletClient | null
   networkStatus: NetworkStatus | null
   currentNetwork: NetworkConfig | null
-  setCurrentNetwork: (network: NetworkConfig) => void
   networks: NetworkConfig[]
   setNetworks: (networks: NetworkConfig[]) => void
   rollupAddress: string
@@ -101,9 +103,7 @@ export const AztecProvider = ({
       console.log("node created")
 
       let newPxe: PXE | undefined
-      if (network.pxeUrl !== "") {
-        throw new Error("PXE URL should be empty")
-      } else {
+      {
         // Create browser-compatible PXE using client/lazy (imported at top)
         // Workaround: Browser environments have proving issues, so we disable it
         // Mobile environments work fine, so we enable proving in production
@@ -185,16 +185,12 @@ export const AztecProvider = ({
     <AztecContext.Provider
       value={{
         obsidionWallet,
-        // pxe,
-        // aztecNode,
         l1Client,
         networkStatus,
         currentNetwork,
-        setCurrentNetwork,
         networks,
         setNetworks,
         rollupAddress,
-        // setPXE,
         initializePXE,
       }}
     >

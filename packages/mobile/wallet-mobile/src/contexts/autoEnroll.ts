@@ -1,4 +1,4 @@
-import type { SponsorZkState } from "../backend/fees/SponsorZkService"
+import type { SponsorZkState } from "../platform/fees/SponsorZkService"
 
 export const BACKOFF_MS = [5_000, 15_000, 60_000, 300_000, 900_000] as const
 

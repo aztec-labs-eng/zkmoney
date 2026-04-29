@@ -16,8 +16,9 @@ import { encodeArguments, FunctionAbi, FunctionCall, FunctionSelector } from "@a
 import { AlphaAuthProvider } from "../auth/AlphaAuthProvider.js"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { DomainSeparator } from "@aztec/constants"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
 
-export const DEFAULT_CHAIN_ID = 31337
+export const DEFAULT_CHAIN_ID = L1_CHAIN_ID.LOCAL
 export const DEFAULT_VERSION = 1
 
 const INTENT_HASHES_LEN = 4

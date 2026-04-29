@@ -2,7 +2,7 @@
  * Mobile wrapper for @obsidion/sdk
  *
  * This package re-exports everything from @obsidion/sdk but ensures
- * that all Aztec dependencies (@aztec/pxe, @aztec/foundation, etc.) resolve
+ * that all Aztec dependencies (@aztec/foundation, @aztec/bb.js, etc.) resolve
  * to the mobile-specific forks in the mobile workspace.
  *
  * This is necessary because:

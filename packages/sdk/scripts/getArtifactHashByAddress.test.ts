@@ -5,9 +5,10 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { computeArtifactHash } from "@aztec/stdlib/contract"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { describe, it } from "vitest"
+import { TESTNET_NODE_URL } from "@obsidion/core/constants"
 
 // pnpm test scripts/getArtifactHashByAddress.test.ts
-const node = createAztecNodeClient("https://rpc.testnet.aztec-labs.com")
+const node = createAztecNodeClient(TESTNET_NODE_URL)
 
 export async function getArtifactHashByAddress() {
   const instance = await node.getContract(

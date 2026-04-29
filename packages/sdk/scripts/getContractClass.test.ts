@@ -3,9 +3,10 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { describe, it } from "vitest"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import { Fr } from "@aztec/foundation/curves/bn254"
+import { TESTNET_NODE_URL } from "@obsidion/core/constants"
 // pnpm test scripts/getContractClass.test.ts
 
-const node = createAztecNodeClient("https://rpc.testnet.aztec-labs.com")
+const node = createAztecNodeClient(TESTNET_NODE_URL)
 
 describe("Script", async () => {
   it("get webauthnModule on-chain class id", async () => {

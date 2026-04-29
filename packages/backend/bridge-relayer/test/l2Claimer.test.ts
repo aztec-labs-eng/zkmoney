@@ -12,6 +12,7 @@ import { GasFees } from "@aztec/stdlib/gas"
 
 import { L2Claimer, type L2ClaimerConfig, type ClaimParams } from "../src/L2Claimer.js"
 import { Network } from "@obsidion/sdk"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
 
 // ── Test Fixtures ──────────────────────────────────────────────────────────
 
@@ -76,7 +77,7 @@ const MOCK_CONFIG: L2ClaimerConfig = {
   bridgeArtifact: {} as any,
   tokenAddress: MOCK_ADDRESS,
   portalAddress: MOCK_PORTAL,
-  l1ChainId: 31337n,
+  l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
   timeoutSeconds: 10,
   network: Network.TESTNET,
 }

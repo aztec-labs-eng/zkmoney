@@ -9,7 +9,7 @@ import {
   useTokenAction,
   TagService,
   normalizeTag,
-  useAddressBook,
+  ContactStorage,
 } from "@obsidion/front-core"
 import { useRouter } from "expo-router"
 import { ENS_GATEWAY_URL } from "../../src/config"
@@ -41,10 +41,6 @@ export default function PaymentsTab() {
   const { sendToken } = useTokenAction(tokenService)
   const { refresh: refreshTransactions, transactions } = useTransactions(obsidionAccount)
   const { setSheetVisible } = useBottomSheet()
-  const {
-    addContact: addAddressBookContact,
-    getContacts,
-  } = useAddressBook()
   const router = useRouter()
 
   const contactsDirectory = useContactsDirectory()
@@ -52,10 +48,30 @@ export default function PaymentsTab() {
 
   const tagService = useMemo(() => new TagService(ENS_GATEWAY_URL), [])
 
+  const addContact = useCallback(
+    async (
+      name: string,
+      address: string,
+      _email?: string,
+      _verified?: boolean,
+      tag?: string,
+    ) => {
+      try {
+        await ContactStorage.get().addEntry({ name, address, tag })
+        return { success: true }
+      } catch (err) {
+        return { success: false, errors: err instanceof Error ? err.message : "Could not add" }
+      }
+    },
+    [],
+  )
+
+  const getContacts = useCallback(() => ContactStorage.get().getEntries(), [])
+
   const addContactSheet = useAddContactSheet({
     rollupAddress,
     tagService,
-    addContact: addAddressBookContact,
+    addContact,
     getContacts,
     refreshContacts: contactsDirectory.refresh,
   })

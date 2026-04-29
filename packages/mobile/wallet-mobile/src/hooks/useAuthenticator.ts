@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react"
 import { AlphaAuthService } from "@obsidion/sdk"
 import { useAztecContext, useContractServiceContext, TestAlphaAuthService } from "@obsidion/front-core"
-import { MobileAlphaAuthService, AsyncStorageAdapter } from "../backend"
+import { MobileAlphaAuthService, AsyncStorageAdapter } from "../platform"
 import { IS_TEST_ACCOUNT } from "../config"
 
 export const useAuthenticator = () => {

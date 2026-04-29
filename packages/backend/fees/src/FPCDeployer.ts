@@ -319,12 +319,15 @@ export class FPCDeployer {
    * Will be removed once Aztec stops deploying Sponsored FPC.
    * Can't be usable in mainnet.
    *
-   * @param overrideAddress - Explicit FPC address to register (typically testnet).
-   * @param options.useTestnetArtifact - Force which artifact registerContract sees.
-   *   Defaults to `true` when `overrideAddress` is set (testnet: the deployed
-   *   instance's class id matches the repo-pinned artifact) and `false`
-   *   otherwise (local sandbox: canonical `@aztec/noir-contracts.js` artifact).
-   * @returns SponsoredFeePaymentMethod for Aztec's existing Sponsored FPC
+   * @param overrideAddress - Explicit FPC address to register. In practice
+   *   this is an FPC we deployed ourselves (from the registry) whose class
+   *   id matches our repo-pinned `sponsor_fpc` artifact.
+   * @param options.useTestnetArtifact - Force registerContract to use our
+   *   repo-pinned sponsor_fpc artifact. Default `true` (i.e., treat override
+   *   as our own deployed FPC). Set to `false` only when bootstrapping against
+   *   Aztec team's canonical published FPC (no longer needed in our deploy
+   *   flow — admin self-bootstrap via bridged fee juice makes this obsolete).
+   * @returns SponsoredFeePaymentMethod for our deployed Sponsored FPC
    */
   async registerAndGetExistingSponsoredFPC(
     overrideAddress?: string,

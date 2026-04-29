@@ -5,6 +5,7 @@ import { getContractInstanceFromInstantiationParams } from "@aztec/stdlib/contra
 import { AztecAddress, EthAddress } from "@aztec/aztec.js/addresses"
 import { Fr } from "@aztec/aztec.js/fields"
 import { getInitialTestAccountsData } from "@aztec/accounts/testing"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
 
 // pnpm test scripts/computeBridgeAddress.test.ts
 
@@ -22,12 +23,12 @@ describe("computeBridgeAddress", () => {
     console.log("Admin address:", adminAddress.toString())
 
     // Constructor args: admin, token, portal, l1_chain_id
-    // Using ZERO for token and portal (set later), and 31337 for local chain ID
+    // Using ZERO for token and portal (set later), and L1_CHAIN_ID.LOCAL for local
     const constructorArgs = [
-      adminAddress,           // admin
-      AztecAddress.ZERO,      // token (set later via set_token)
-      EthAddress.ZERO,        // portal (set later)
-      new Fr(31337n),         // l1_chain_id
+      adminAddress,                         // admin
+      AztecAddress.ZERO,                    // token (set later via set_token)
+      EthAddress.ZERO,                      // portal (set later)
+      new Fr(BigInt(L1_CHAIN_ID.LOCAL)),    // l1_chain_id
     ]
 
     const instance = await getContractInstanceFromInstantiationParams(artifact, {

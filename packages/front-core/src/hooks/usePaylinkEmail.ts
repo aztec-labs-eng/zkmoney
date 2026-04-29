@@ -9,8 +9,13 @@ import {
   Network,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
-import { AccountStorage, NetworkStorage, TransactionService, globalEventEmitter } from "src/backend"
-import { useAccountContext, useAssetContext, useAztecContext, useEmailContext } from "src/contexts"
+import { AccountStorage, TransactionService, globalEventEmitter, NetworkStorage } from "src/core"
+import {
+  useAccountContext,
+  useAssetContext,
+  useAztecContext,
+  usePaylinkRegistryContext,
+} from "src/contexts"
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -42,7 +47,7 @@ export const usePaylinkEmail = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
-  const { registryUrl, emailRegistryAddress, paylinkStorageUrl } = useEmailContext()
+  const { registryUrl, emailRegistryAddress, paylinkStorageUrl } = usePaylinkRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
@@ -77,7 +82,7 @@ export const usePaylinkEmail = () => {
   const markTransactionAsClaimed = useCallback(
     async (payToEmailSecret: string, obsidionAccountAddress: string): Promise<boolean> => {
       try {
-        const currentAccount = await AccountStorage.get().getCurrentAccount()
+        const currentAccount = await AccountStorage.get().getAccount()
         if (!currentAccount) return false
 
         const originalTxIndex = currentAccount.transactions.findIndex(
@@ -94,7 +99,7 @@ export const usePaylinkEmail = () => {
           const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction
           emailTx.isClaimed = true
           emailTx.paylink = undefined
-          await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
+          await AccountStorage.get().updateAccount(currentAccount)
           globalEventEmitter.emitAccountUpdated()
           return true
         }
@@ -111,7 +116,7 @@ export const usePaylinkEmail = () => {
   const markTransactionAsRefunded = useCallback(
     async (payToEmailSecret: string, obsidionAccountAddress: string): Promise<boolean> => {
       try {
-        const currentAccount = await AccountStorage.get().getCurrentAccount()
+        const currentAccount = await AccountStorage.get().getAccount()
         if (!currentAccount) return false
 
         const originalTxIndex = currentAccount.transactions.findIndex(
@@ -128,7 +133,7 @@ export const usePaylinkEmail = () => {
           const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction
           emailTx.isRefunded = true
           emailTx.paylink = undefined
-          await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
+          await AccountStorage.get().updateAccount(currentAccount)
           return true
         }
         return false
@@ -496,25 +501,26 @@ export const usePaylinkEmail = () => {
         return false
       }
 
-      try {
-        const response = await fetch(`${registryUrl}/api/mailgun/send-paylink`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({ email, paylink, txHash, networkId }),
-        })
+      // TODO: mailgun is not supported for alpha
+      // try {
+      //   const response = await fetch(`${registryUrl}/api/mailgun/send-paylink`, {
+      //     method: "POST",
+      //     headers: {
+      //       "Content-Type": "application/json",
+      //     },
+      //     body: JSON.stringify({ email, paylink, txHash, networkId }),
+      //   })
 
-        if (!response.ok) {
-          const errorText = await response.text()
-          console.error("Error response:", errorText)
-          throw new Error(`Failed to send email: ${response.status} - ${errorText}`)
-        }
-        return true
-      } catch (error) {
-        console.error("Failed to send paylink email:", error)
-        return false
-      }
+      //   if (!response.ok) {
+      //     const errorText = await response.text()
+      //     console.error("Error response:", errorText)
+      //     throw new Error(`Failed to send email: ${response.status} - ${errorText}`)
+      //   }
+      return true
+      // } catch (error) {
+      //   console.error("Failed to send paylink email:", error)
+      //   return false
+      // }
     },
     [registryUrl],
   )

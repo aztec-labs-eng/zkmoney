@@ -7,14 +7,15 @@ import emailRegistryRouter from "./src/routes/emailRegistry.js"
 import priceRouter from "./src/routes/priceRouter.js"
 import mailgunRouter from "./src/routes/mailgun.js"
 import { fetchPrices } from "./src/services/priceService.js"
-import { AZTEC_NODE_URL, Network, NETWORK } from "./src/utils/constants.js"
+import { Network, SERVICE_PORTS } from "@obsidion/core/constants"
+import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
 import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
 dotenv.config()
 dotenv.config({ path: "../.env" }) // Load parent backend .env too
 
 const app: Express = express()
-const PORT = process.env.PORT || 5010
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.emailRegistry
 
 app.use(
   cors({
@@ -66,7 +67,7 @@ async function startJwkSyncCron() {
     const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
     const { EmailRegistryServer } = await import("./src/services/EmailRegistryServer.js")
     const { JWKSyncService } = await import("./src/services/JWKSyncService.js")
-    const { ContractService, NodeContractServiceStorage } = await import("@obsidion/sdk")
+    const { ContractService, NodeContractServiceStorage, CONTRACT_SERVICE_VERSION } = await import("@obsidion/sdk")
     const { Fr } = await import("@aztec/aztec.js/fields")
     const { BlockNumber } = await import("@aztec/foundation/branded-types")
 
@@ -85,7 +86,7 @@ async function startJwkSyncCron() {
     const blockHash = await (await wallet.node.getBlock(BlockNumber(1)))?.hash()
     const networkId = blockHash ? BigInt(blockHash.toString()).toString() : ""
 
-    const storage = new NodeContractServiceStorage("0.9.0", NETWORK as Network)
+    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK as Network)
     const contractService = ContractService.getInstance(
       storage,
       wallet.node,

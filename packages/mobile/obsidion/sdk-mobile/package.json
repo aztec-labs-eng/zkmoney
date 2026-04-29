@@ -10,7 +10,7 @@
     "build": "tsc -b"
   },
   "dependencies": {
-    "@aztec/pxe": "workspace:*",
+    "@aztec/pxe": "v4.3.0-nightly.20260421",
     "@aztec/foundation": "workspace:*",
     "@aztec/simulator": "v4.3.0-nightly.20260421",
     "@aztec/bb.js": "workspace:*",

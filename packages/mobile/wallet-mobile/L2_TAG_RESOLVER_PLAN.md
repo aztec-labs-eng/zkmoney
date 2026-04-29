@@ -128,7 +128,7 @@ Methods:
 **Modify** `packages/front-core/src/types/account.ts`
 - Add `tag?: string` to `AddressEntry`
 
-**Modify** `packages/front-core/src/backend/storages/AddressBookStorage.ts`
+**Modify** `packages/front-core/src/core/storages/AddressBookStorage.ts`
 - Add `findByTag(tag: string): Promise<AddressEntry | undefined>` — scan network entries
 - Add tag uniqueness check in `validateDuplicateEntry`
 
@@ -275,7 +275,7 @@ beyond the three files listed above.
 
 ### 2E. TagService API Client
 
-**Create** `packages/front-core/src/backend/services/TagService.ts`
+**Create** `packages/front-core/src/core/services/TagService.ts`
 - Constructor takes `baseUrl: string`
 - **All tag inputs piped through `normalizeTag()` before sending to server**
 - `registerTag(tag, l2Address, grumpkinPubKey, schnorrSig, attestAssertion?) → Promise<{tag}>`
@@ -284,7 +284,7 @@ beyond the three files listed above.
   - On 410: return `{ retired: true, successor }` (caller decides UX)
 - `updateTag(oldTag, newTag, l2Address, schnorrSig) → Promise<{oldTag, newTag}>`
 - Uses `fetch()` (works in both web and React Native)
-- Export from `packages/front-core/src/backend/services/index.ts` and `src/index.ts`
+- Export from `packages/front-core/src/core/services/index.ts` and `src/index.ts`
 
 **Modify** `packages/mobile/wallet-mobile/src/config.ts`
 - Add `ENS_GATEWAY_URL = "http://localhost:5030"` (dev default)
@@ -484,7 +484,7 @@ capturing deferred hardening items:
 | `ens-gateway/src/stores/MutationQueue.ts` | CREATE | 1A |
 | `ens-gateway/test/unit/tagStore.test.ts` | CREATE | 1A |
 | `front-core/src/types/account.ts` | MODIFY | 1B |
-| `front-core/src/backend/storages/AddressBookStorage.ts` | MODIFY | 1B |
+| `front-core/src/core/storages/AddressBookStorage.ts` | MODIFY | 1B |
 | `ens-gateway/src/utils/schnorrAuth.ts` | CREATE | 2A |
 | `ens-gateway/test/unit/schnorrAuth.test.ts` | CREATE | 2A |
 | `ens-gateway/package.json` | MODIFY | 2A |
@@ -499,7 +499,7 @@ capturing deferred hardening items:
 | `wallet-mobile/modules/app-attest/ios/AppAttestModule.swift` | CREATE | 2D |
 | `wallet-mobile/modules/app-attest/index.ts` | CREATE | 2D |
 | `wallet-mobile/modules/app-attest/expo-module.config.json` | CREATE | 2D |
-| `front-core/src/backend/services/TagService.ts` | CREATE | 2E |
+| `front-core/src/core/services/TagService.ts` | CREATE | 2E |
 | `wallet-mobile/src/config.ts` | MODIFY | 2E |
 | `wallet-mobile/src/utils/tagAuth.ts` | CREATE | 3A |
 | `wallet-mobile/modules/native-ui/.../OnboardingContentView.swift` | MODIFY | 3B |

@@ -2,8 +2,8 @@
  * Type definitions for the unified deployment script
  */
 
-import { DEFAULT_CONTRACTS } from "@obsidion/sdk"
-import type { ContractName, Network } from "@obsidion/sdk"
+import { DEFAULT_CONTRACTS } from "@obsidion/core/constants"
+import type { ContractName, Network } from "@obsidion/core/types"
 import { Fr, Fq } from "@aztec/aztec.js/fields"
 import type { ExtendedViemWalletClient } from "@aztec/ethereum/types"
 
@@ -136,10 +136,20 @@ export interface DeployOptions {
   // ─────────────────────────────────────────────────────────────
   /**
    * Recompile paylink contracts with addresses from the registry for the target network,
-   * then update class IDs in TS source files. No wallet, PXE, or on-chain transactions needed.
+   * then regenerate the auto-gen class id snapshot in @obsidion/core/constants. Runs the
+   * full chain: refreshZkJwtVkeyHash → patchAndCompilePaylinks(allFour) →
+   * refreshPaylinkClassIdSnapshot. No wallet, PXE, or on-chain transactions needed.
    * Useful when switching networks where artifacts become stale due to hardcoded addresses.
    */
   recompilePaylinks?: boolean
+
+  /**
+   * Skip the post-deploy auto-refresh of paylink class ids that normally fires
+   * when USDC or emailRegistry is redeployed. Operator override only — leaving
+   * stale class ids in @obsidion/core/constants will break paylink-email
+   * assertions in mobile + email-registry until manually regenerated.
+   */
+  allowStalePaylinkClassIds?: boolean
 }
 
 /**

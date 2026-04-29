@@ -8,7 +8,7 @@ import { transferEvents } from "./src/db/schema.js"
 import { createRegisterRouter } from "./src/routes/register.js"
 import { createTransfersRouter } from "./src/routes/transfers.js"
 import { AppAttestVerifier } from "./src/services/AppAttestVerifier.js"
-import { Network } from "@obsidion/contracts"
+import { Network, SERVICE_PORTS } from "@obsidion/core/constants"
 import { DeviceKeyStore } from "./src/stores/DeviceKeyStore.js"
 
 dotenv.config()
@@ -69,7 +69,7 @@ export function createApp(config: AppConfig = {}): {
 const isMainModule = process.argv[1]?.endsWith("app.ts") || process.argv[1]?.endsWith("app.js")
 
 if (isMainModule) {
-  const PORT = process.env.PORT || 5050
+  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.senderDiscovery
   const NETWORK = process.env.NETWORK ?? "sandbox"
 
   const { app } = createApp()

@@ -18,6 +18,7 @@
     "@aztec/pxe": "v4.3.0-nightly.20260421",
     "@aztec/stdlib": "v4.3.0-nightly.20260421",
     "@noble/curves": "^1.7.0",
+    "@obsidion/core": "workspace:*",
     "@obsidion/sdk": "workspace:*",
     "react": "19.1.0",
     "react-dom": "19.1.0",

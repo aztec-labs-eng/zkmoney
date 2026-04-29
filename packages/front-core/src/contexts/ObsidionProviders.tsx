@@ -1,25 +1,19 @@
 import { ReactNode } from "react"
 import {
-  UIConfigProvider,
-  UseWindowDimensions,
-  UseThemeSystem,
   AztecProvider,
   ContractServiceProvider,
   AccountProvider,
   AssetProvider,
-  UserPreferencesProvider,
-  EmailProvider,
-  IdentityProvider,
+  PaylinkRegistryProvider,
   useContractServiceContext,
 } from "./"
-import { IStorageAdapter, NetworkStorageConfig } from "src/backend"
-import { IContractServiceStorage, ContractServiceOptions } from "@obsidion/sdk"
-import { UseAuthenticator, UseAssetOptions } from "src/hooks"
+import type { IContractServiceStorage, ContractServiceOptions } from "@obsidion/sdk"
+import type { IStorageAdapter, NetworkStorageConfig } from "src/core"
+import type { UseAuthenticator, UseAssetOptions } from "src/hooks"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
 
 /**
  * ObsidionCoreProvider wraps the core infrastructure providers needed for the Obsidion application:
- * - UIConfigProvider: Manages UI state, theme, and configuration
  * - AztecProvider: Manages PXE, Aztec node, and network connections
  * - ContractServiceProvider: Manages contract services and interactions
  */
@@ -29,8 +23,6 @@ export const ObsidionCoreProvider = ({
   storageAdapter,
   contractServiceStorage,
   contractServiceOptions,
-  useWindowDimensions,
-  useThemeSystem,
   isTestAccount,
 }: {
   children: ReactNode
@@ -38,22 +30,18 @@ export const ObsidionCoreProvider = ({
   storageAdapter: IStorageAdapter
   contractServiceStorage: IContractServiceStorage
   contractServiceOptions: ContractServiceOptions
-  useWindowDimensions: UseWindowDimensions
-  useThemeSystem: UseThemeSystem
   isTestAccount?: boolean
 }) => {
   return (
-    <UIConfigProvider useWindowDimensions={useWindowDimensions} useThemeSystem={useThemeSystem}>
-      <StorageProvider networkConfig={networkConfig} storageAdapter={storageAdapter}>
-        <ObsidionCoreProviderInner
-          contractServiceStorage={contractServiceStorage}
-          contractServiceOptions={contractServiceOptions}
-          isTestAccount={isTestAccount}
-        >
-          {children}
-        </ObsidionCoreProviderInner>
-      </StorageProvider>
-    </UIConfigProvider>
+    <StorageProvider networkConfig={networkConfig} storageAdapter={storageAdapter}>
+      <ObsidionCoreProviderInner
+        contractServiceStorage={contractServiceStorage}
+        contractServiceOptions={contractServiceOptions}
+        isTestAccount={isTestAccount}
+      >
+        {children}
+      </ObsidionCoreProviderInner>
+    </StorageProvider>
   )
 }
 
@@ -81,12 +69,13 @@ const ObsidionCoreProviderInner = ({
 
 /**
  * ObsidionAppProvider wraps all the application-level providers:
- * - GoogleOAuthProvider: Google OAuth integration
  * - AccountProvider: Manages user accounts and wallet state
  * - AssetProvider: Manages token assets and balances
- * - UserPreferencesProvider: Manages user preferences and settings
- * - EmailProvider: Manages email-related functionality
- * - IdentityProvider: Manages identity and authentication
+ * - PaylinkRegistryProvider: Exposes the on-chain EmailRegistry surface that
+ *   paylink-by-email claim depends on (JWK / aud validation, address
+ *   resolution by email hash). The account ↔ email binding feature was
+ *   removed; this provider is the residual paylink-registry slice that
+ *   survived.
  */
 export const ObsidionAppProvider = ({
   children,
@@ -107,12 +96,9 @@ export const ObsidionAppProvider = ({
   return (
     <AccountProvider useAuthenticator={useAuthenticator}>
       <AssetProvider assetOptions={assetOptions}>
-        <UserPreferencesProvider>
-          <EmailProvider registryUrl={registryUrl} paylinkStorageUrl={paylinkStorageUrl}>
-            <IdentityProvider>{children}</IdentityProvider>
-            {/* {children} */}
-          </EmailProvider>
-        </UserPreferencesProvider>
+        <PaylinkRegistryProvider registryUrl={registryUrl} paylinkStorageUrl={paylinkStorageUrl}>
+          {children}
+        </PaylinkRegistryProvider>
       </AssetProvider>
     </AccountProvider>
   )

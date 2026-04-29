@@ -19,6 +19,10 @@ import {
   ObsidionAppProvider,
   useAztecContext,
   useStorageContext,
+  BridgeActivityFeed,
+  DepositStorage,
+  WithdrawalStorage,
+  WithdrawalTrackingService,
 } from "@obsidion/front-core"
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
@@ -27,13 +31,7 @@ import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { Network } from "@obsidion/sdk"
 
-import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/backend"
-import { DepositStore } from "../src/backend/deposits"
-import {
-  BridgeActivityFeed,
-  WithdrawalStore,
-  WithdrawalTrackingService,
-} from "../src/backend/bridge"
+import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/platform"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -58,9 +56,6 @@ import { setL1Addresses } from "../src/wallet/config"
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
-
-const useWindowDimensions = () => ({ width: 375, height: 812 })
-const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
 
 const contractServiceOptions = {
   useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
@@ -100,10 +95,13 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // call is lazy + idempotent so an earlier-mount screen that already
           // initialized the singletons is unaffected.
           try {
-            const depositStore = DepositStore.get(asyncStorageAdapter)
-            const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
+            const depositStore = DepositStorage.get(asyncStorageAdapter)
+            const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
             BridgeActivityFeed.get(depositStore, withdrawalStore)
-            const tracker = WithdrawalTrackingService.get(withdrawalStore)
+            const tracker = WithdrawalTrackingService.get({
+              store: withdrawalStore,
+              relayerUrl: RELAYER_URL,
+            })
             await tracker.resumeAll()
           } catch (err) {
             console.warn("[_layout.tsx] bridge resume failed:", err)
@@ -220,8 +218,6 @@ export default function RootLayout() {
         storageAdapter={asyncStorageAdapter}
         contractServiceStorage={contractServiceStorage}
         contractServiceOptions={contractServiceOptions}
-        useWindowDimensions={useWindowDimensions}
-        useThemeSystem={useThemeSystem}
         isTestAccount={IS_TEST_ACCOUNT}
       >
         <PXEInitializer>

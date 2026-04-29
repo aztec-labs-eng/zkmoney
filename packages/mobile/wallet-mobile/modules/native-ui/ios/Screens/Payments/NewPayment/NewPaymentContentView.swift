@@ -295,13 +295,6 @@ struct NewPaymentContentView: View {
             )
 
             paymentMethodCard(
-                id: "pay-to-email",
-                systemIcon: "envelope",
-                title: "Pay to email",
-                description: "Send or request link to someone's inbox"
-            )
-
-            paymentMethodCard(
                 id: "pay-to-x",
                 customIcon: {
                     Text("\u{1D54F}")

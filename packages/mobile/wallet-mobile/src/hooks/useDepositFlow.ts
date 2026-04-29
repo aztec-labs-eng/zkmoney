@@ -3,7 +3,7 @@
  * `app/(tabs)/index.tsx`. Manages:
  *
  *   - Visibility / step state for the four Native*View deposit screens
- *   - DepositStore subscription so the WalletHistory screen stays in sync
+ *   - DepositStorage subscription so the WalletHistory screen stays in sync
  *   - Cross-tab handler registration via BottomSheetContext (the Activity
  *     tab calls `onDepositFlowStart` / `onWalletHistoryOpen` to re-open
  *     the flow for a specific historical deposit)
@@ -32,18 +32,17 @@ import { WALLETS, type ListedWallet } from "../wallet/wallets"
 import { getL1TokenAddress, TARGET_CHAIN } from "../wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { NETWORK } from "../config"
-import {
-  asyncStorageAdapter,
-  DepositStore,
-  type DepositRecord,
-  registerAwaitingFundsDeposit,
-} from "../backend"
+import { asyncStorageAdapter } from "../platform"
 import {
   BridgeActivityFeed,
   type BridgeItem,
+  DepositStorage,
+  type DepositRecord,
+  DepositTrackingService,
   groupBridgeHistory,
-  WithdrawalStore,
-} from "../backend/bridge"
+  registerAwaitingFundsDeposit,
+  WithdrawalStorage,
+} from "@obsidion/front-core"
 import type { WalletItemData, WalletHistoryTransaction } from "../../modules/native-ui"
 
 import {
@@ -92,7 +91,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
   const [depositAmount, setDepositAmount] = useState("")
   const [depositTxHash, setDepositTxHash] = useState<string | null>(null)
   const [depositTimestamp, setDepositTimestamp] = useState<number | null>(null)
-  /** When non-null, WalletHistory renders a historical deposit from DepositStore
+  /** When non-null, WalletHistory renders a historical deposit from DepositStorage
    *  rather than the active deposit state. */
   const [viewingDepositAddress, setViewingDepositAddress] = useState<string | null>(null)
   /** When the user picks a wallet that doesn't speak WalletConnect (Coinbase),
@@ -100,19 +99,19 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
    *  Drives the deposit-detail screen identity (name, image) and routes the
    *  Add-Funds button through the EIP-681 deeplink path instead of `sendDeposit`. */
   const [selectedExternalWallet, setSelectedExternalWallet] = useState<ListedWallet | null>(null)
-  /** Snapshot of all DepositStore records, kept in sync via subscription so
+  /** Snapshot of all DepositStorage records, kept in sync via subscription so
    *  the deposit-specific logic (active-record resolution, onDepositComplete
    *  bookkeeping) keeps working independently of the merged feed. */
   const [storeRecords, setStoreRecords] = useState<DepositRecord[]>(() =>
-    DepositStore.get(asyncStorageAdapter).list(),
+    DepositStorage.get(asyncStorageAdapter).list(),
   )
 
   /** Snapshot of the merged deposits+withdrawals feed. Drives WalletHistory
    *  rendering — grouped by L1 address via `groupBridgeHistory`. */
   const [feedItems, setFeedItems] = useState<BridgeItem[]>(() => {
     const feed = BridgeActivityFeed.get(
-      DepositStore.get(asyncStorageAdapter),
-      WithdrawalStore.get(asyncStorageAdapter),
+      DepositStorage.get(asyncStorageAdapter),
+      WithdrawalStorage.get(asyncStorageAdapter),
     )
     return feed.list()
   })
@@ -122,7 +121,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
   // ────────────────────────────────────────────────────────────────────────
 
   useEffect(() => {
-    const store = DepositStore.get(asyncStorageAdapter)
+    const store = DepositStorage.get(asyncStorageAdapter)
     let cancelled = false
     void store.load().then(() => {
       if (!cancelled) setStoreRecords(store.list())
@@ -138,8 +137,8 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
 
   useEffect(() => {
     const feed = BridgeActivityFeed.get(
-      DepositStore.get(asyncStorageAdapter),
-      WithdrawalStore.get(asyncStorageAdapter),
+      DepositStorage.get(asyncStorageAdapter),
+      WithdrawalStorage.get(asyncStorageAdapter),
     )
     setFeedItems(feed.list())
     const unsubscribe = feed.onChanged((items) => setFeedItems(items))
@@ -182,7 +181,12 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     try {
       const deposit = await walletConnect.generateDepositAddress(tag)
       try {
-        await registerAwaitingFundsDeposit(deposit.address)
+        await registerAwaitingFundsDeposit({
+          stealthAddress: deposit.address,
+          l1ChainId: TARGET_CHAIN.id,
+          storage: DepositStorage.get(asyncStorageAdapter),
+          tracker: DepositTrackingService.get(),
+        })
       } catch (trackErr) {
         console.warn("[Manual] registerAwaitingFundsDeposit failed:", trackErr)
       }
@@ -309,7 +313,12 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
       // generated address is left in awaiting_funds (still invisible, still
       // polled) in case the user already shared it with someone.
       try {
-        await registerAwaitingFundsDeposit(deposit.address)
+        await registerAwaitingFundsDeposit({
+          stealthAddress: deposit.address,
+          l1ChainId: TARGET_CHAIN.id,
+          storage: DepositStorage.get(asyncStorageAdapter),
+          tracker: DepositTrackingService.get(),
+        })
       } catch (trackErr) {
         console.warn("[Manual] registerAwaitingFundsDeposit failed:", trackErr)
       }

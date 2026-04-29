@@ -21,19 +21,18 @@ import {
   type NativeTxDetailDTO,
 } from "../../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
-import {
-  asyncStorageAdapter,
-  DepositStore,
-  type DepositRecord,
-  registerAwaitingFundsDeposit,
-} from "../../src/backend"
+import { asyncStorageAdapter } from "../../src/platform"
 import {
   BridgeActivityFeed,
   type BridgeItem,
-  WithdrawalStore,
+  DepositStorage,
+  type DepositRecord,
+  DepositTrackingService,
+  registerAwaitingFundsDeposit,
+  WithdrawalStorage,
   type WithdrawalRecord,
-} from "../../src/backend/bridge"
-import { buildWalletHistoryProps } from "../../src/backend/bridge/walletHistoryProps"
+} from "@obsidion/front-core"
+import { buildWalletHistoryProps } from "../../src/platform/bridge/walletHistoryProps"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WALLETS } from "../../src/wallet/wallets"
@@ -65,8 +64,10 @@ export function transformTransactions(transactions: Transaction[]): NativeHomeTr
   return transactions.filter(isTokenOrFaucetTx).map((tx) => {
     const isSend = tx.action === "send"
     const isFaucet = tx.action === "faucet"
-    const toAddress = isSend && "to" in tx && tx.to ? tx.to : undefined
-    const fromAddress = !isSend && "from" in tx && tx.from ? tx.from : undefined
+    const toAddress: string | undefined =
+      isSend && "to" in tx && typeof tx.to === "string" ? tx.to : undefined
+    const fromAddress: string | undefined =
+      !isSend && "from" in tx && typeof tx.from === "string" ? tx.from : undefined
 
     const kind: HomeTransactionKind = isSend ? "sent" : "received"
     const counterparty = isFaucet
@@ -145,8 +146,8 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
   }
 }
 
-const depositStore = DepositStore.get(asyncStorageAdapter)
-const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
+const depositStore = DepositStorage.get(asyncStorageAdapter)
+const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
 const bridgeFeed = BridgeActivityFeed.get(depositStore, withdrawalStore)
 
 export default function ActivityTab() {
@@ -372,7 +373,12 @@ export default function ActivityTab() {
       try {
         const deposit = await walletConnect.generateDepositAddress(userTag)
         try {
-          await registerAwaitingFundsDeposit(deposit.address)
+          await registerAwaitingFundsDeposit({
+            stealthAddress: deposit.address,
+            l1ChainId: TARGET_CHAIN.id,
+            storage: DepositStorage.get(asyncStorageAdapter),
+            tracker: DepositTrackingService.get(),
+          })
         } catch (err) {
           console.warn("[Activity] registerAwaitingFundsDeposit failed:", err)
         }
@@ -435,7 +441,12 @@ export default function ActivityTab() {
     try {
       const deposit = await walletConnect.generateDepositAddress(userTag)
       try {
-        await registerAwaitingFundsDeposit(deposit.address)
+        await registerAwaitingFundsDeposit({
+          stealthAddress: deposit.address,
+          l1ChainId: TARGET_CHAIN.id,
+          storage: DepositStorage.get(asyncStorageAdapter),
+          tracker: DepositTrackingService.get(),
+        })
       } catch (err) {
         console.warn("[Activity] registerAwaitingFundsDeposit failed:", err)
       }

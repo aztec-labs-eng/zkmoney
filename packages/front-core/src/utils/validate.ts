@@ -1,5 +1,5 @@
+import { z } from "zod"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import z from "zod"
 
 export const validateAddress = (address: string): boolean => {
   try {

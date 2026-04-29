@@ -165,7 +165,7 @@ export interface NativeAddContactSheetViewProps extends ViewProps {
   isResolving?: boolean
   /** Surfaced inside the manual-add CTA when the resolve fails. */
   errorMessage?: string
-  /** JSON-encoded `ContactOption[]` — the user's saved address book. */
+  /** JSON-encoded `ContactOption[]` — the user's saved contacts. */
   savedContacts?: string
   /** JSON-encoded `ContactOption[]` — pre-resolved sample/directory contacts
    *  the user can tap to add without going through TagService. */
@@ -175,7 +175,7 @@ export interface NativeAddContactSheetViewProps extends ViewProps {
    *  `NativeNewPaymentView`'s `onContactTap` so the same handler wires. */
   onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
   /** User tapped a directory entry. Carries `id` (= bare tag), `name`, and
-   *  `tag` (`@x.zk.money`). The TS side adds it to AddressBookStorage
+   *  `tag` (`@x.zk.money`). The TS side adds it to ContactStorage
    *  directly using the address from its directory map — no resolveL2. */
   onDirectoryTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
   /** User tapped the scan icon in the search row. */
@@ -334,17 +334,6 @@ export interface NativeEditTagSheetViewProps extends ViewProps {
   errorMessage: string
   onDismiss?: () => void
   onSubmit?: (event: { nativeEvent: { tag: string } }) => void
-}
-
-// ─── NativeEmailAuthSheetView ───────────────────────────────────────────────
-
-export interface NativeEmailAuthSheetViewProps extends ViewProps {
-  visible: boolean
-  initialEmail: string
-  isSubmitting: boolean
-  errorMessage: string
-  onDismiss?: () => void
-  onSubmit?: (event: { nativeEvent: { email: string } }) => void
 }
 
 // ─── NativeAccountPrivacyView ───────────────────────────────────────────────
@@ -828,9 +817,6 @@ function resolveViews() {
       editTagSheet: requireNativeViewManager<NativeEditTagSheetViewProps>(
         "NativeEditTagSheet",
       ) as React.ComponentType<NativeEditTagSheetViewProps>,
-      emailAuthSheet: requireNativeViewManager<NativeEmailAuthSheetViewProps>(
-        "NativeEmailAuthSheet",
-      ) as React.ComponentType<NativeEmailAuthSheetViewProps>,
       sendFundsLink: requireNativeViewManager<NativeSendFundsLinkViewProps>(
         "NativeSendFundsLink",
       ) as React.ComponentType<NativeSendFundsLinkViewProps>,
@@ -885,7 +871,6 @@ function resolveViews() {
     securityPrivacy: Fallback as React.ComponentType<NativeSecurityPrivacyViewProps>,
     accountPrivacy: Fallback as React.ComponentType<NativeAccountPrivacyViewProps>,
     editTagSheet: Fallback as React.ComponentType<NativeEditTagSheetViewProps>,
-    emailAuthSheet: Fallback as React.ComponentType<NativeEmailAuthSheetViewProps>,
     sendFundsLink: Fallback as React.ComponentType<NativeSendFundsLinkViewProps>,
     claimPaylink: Fallback as React.ComponentType<NativeClaimPaylinkViewProps>,
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
@@ -920,7 +905,6 @@ export const NativeProfileTabView = views.profileTab
 export const NativeSecurityPrivacyView = views.securityPrivacy
 export const NativeAccountPrivacyView = views.accountPrivacy
 export const NativeEditTagSheetView = views.editTagSheet
-export const NativeEmailAuthSheetView = views.emailAuthSheet
 export const NativeSendFundsLinkView = views.sendFundsLink
 export const NativeClaimPaylinkView = views.claimPaylink
 export const NativeConnectWalletView = views.connectWallet

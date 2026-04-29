@@ -39,6 +39,7 @@ import {
   CONTRACT_SERVICE_VERSION,
   Network,
 } from "@obsidion/contracts"
+import { L1_CHAIN_ID } from "@obsidion/core/constants"
 
 // Reuse from l1-bridge
 import { loadArtifact } from "../../../l1-bridge/src/index.js"
@@ -243,8 +244,10 @@ async function main() {
   })
 
   const chainId = await publicClient.getChainId()
-  if (chainId !== 11155111) {
-    console.error(`  ERROR: Expected Sepolia (chain 11155111), got chain ${chainId}`)
+  if (chainId !== L1_CHAIN_ID.SEPOLIA) {
+    console.error(
+      `  ERROR: Expected Sepolia (chain ${L1_CHAIN_ID.SEPOLIA}), got chain ${chainId}`,
+    )
     process.exit(1)
   }
   console.log(`  Chain ID:  ${chainId} (Sepolia)`)
@@ -545,7 +548,7 @@ async function main() {
 
   const output = {
     network: "sepolia",
-    chainId: 11155111,
+    chainId: L1_CHAIN_ID.SEPOLIA,
     deployer: deployerAccount.address,
     timestamp: new Date().toISOString(),
     contracts: {

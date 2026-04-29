@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { useAddressBook } from "@obsidion/front-core"
+import { ContactStorage } from "@obsidion/front-core"
 import { useFocusEffect } from "expo-router"
 
 export interface ContactRow {
@@ -28,9 +28,8 @@ const SEED_CONTACTS = [
 ] as const
 
 /**
- * Mobile-side contacts directory built on top of `useAddressBook` from
- * `@obsidion/front-core`. front-core exposes only async accessors; this hook
- * adds:
+ * Mobile-side contacts directory built on top of `ContactStorage` from
+ * `@obsidion/front-core`. The storage exposes async accessors; this hook adds:
  *
  *   - `useState<ContactRow[]>` cache so the UI re-renders on add/refresh
  *   - `contactsJson` derivation in the `@${tag}.zk.money` shape the SwiftUI
@@ -40,16 +39,10 @@ const SEED_CONTACTS = [
  *   - `lookup(tag)` accessor for resolving an address by bare tag
  */
 export function useContactsDirectory() {
-  const {
-    initialize: initializeAddressBook,
-    addContact: addAddressBookContact,
-    getContacts,
-  } = useAddressBook()
-
   const [contacts, setContacts] = useState<ContactRow[]>([])
 
   const refresh = useCallback(async () => {
-    const entries = await getContacts()
+    const entries = await ContactStorage.get().getEntries()
     const rows: ContactRow[] = entries
       .filter((e) => e.tag && e.address)
       .map((e) => ({
@@ -59,30 +52,31 @@ export function useContactsDirectory() {
         address: e.address!,
       }))
     setContacts(rows)
-  }, [getContacts])
+  }, [])
 
-  // Seed dev contacts into AddressBookStorage (idempotent). Critically the
+  // Seed dev contacts into ContactStorage (idempotent). Critically the
   // address fields are what makes the chat-history filter find a real contact.
   useEffect(() => {
     const seedAndLoad = async () => {
-      await initializeAddressBook()
-      const entries = await getContacts()
+      const contactStorage = ContactStorage.get()
+      await contactStorage.initialize()
+      const entries = await contactStorage.getEntries()
       for (const contact of SEED_CONTACTS) {
         const existing = entries.find((entry) => entry.tag === contact.tag)
         if (!existing) {
-          await addAddressBookContact(
-            contact.name,
-            contact.address,
-            undefined,
-            undefined,
-            contact.tag,
-          )
+          try {
+            await contactStorage.addEntry({
+              name: contact.name,
+              address: contact.address,
+              tag: contact.tag,
+            })
+          } catch {}
         }
       }
       await refresh()
     }
     seedAndLoad().catch(console.warn)
-  }, [addAddressBookContact, getContacts, initializeAddressBook, refresh])
+  }, [refresh])
 
   useFocusEffect(
     useCallback(() => {

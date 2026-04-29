@@ -1,0 +1,200 @@
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
+import type { Transaction } from "@obsidion/front-core"
+import { QueueStatus } from "@obsidion/core/constants"
+import {
+  buildChatMessages,
+  formatDateLabel,
+  formatTimeLabel,
+  type SelectedContact,
+} from "../../src/utils/paymentsChat"
+import type { PaymentRequest } from "../../src/utils/requestStorage"
+
+const MARIA_ADDRESS = "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138"
+const THEO_ADDRESS = "0x2cb424c9829710e462cbfe9b65e168be6d88eda507dd3e8a1b38b56f4df3cb12"
+
+const maria: SelectedContact = {
+  id: "maria",
+  name: "Maria Teixeira",
+  tag: "maria",
+  address: MARIA_ADDRESS,
+}
+
+function tokenTx(overrides: {
+  action: "send" | "receive"
+  status?: "pending" | "success"
+  to?: string
+  from?: string
+  amount?: number
+  timestamp?: number
+  txHash?: string
+}): Transaction {
+  return {
+    timestamp: overrides.timestamp ?? 1_700_000_000_000,
+    status: overrides.status ?? "success",
+    txHash: overrides.txHash ?? "0xtxhash",
+    action: overrides.action,
+    token: { amount: overrides.amount ?? 5 } as any,
+    to: overrides.to,
+    from: overrides.from,
+  } as unknown as Transaction
+}
+
+function request(overrides: Partial<PaymentRequest>): PaymentRequest {
+  return {
+    id: "req-1",
+    contactTag: "maria",
+    amount: 10,
+    asset: "USDC",
+    direction: "outgoing",
+    status: "pending",
+    createdAt: 1_700_000_000_000,
+    ...overrides,
+  }
+}
+
+describe("buildChatMessages", () => {
+  it("returns empty array when contact is null", () => {
+    expect(buildChatMessages(null, [], [])).toEqual([])
+  })
+
+  it("returns empty array when contact has no transactions or requests", () => {
+    expect(buildChatMessages(maria, [], [])).toEqual([])
+  })
+
+  it("maps an outgoing send (success) to sent-confirmed with negative amount", () => {
+    const tx = tokenTx({ action: "send", status: "success", to: MARIA_ADDRESS, amount: 5 })
+    const result = buildChatMessages(maria, [tx], [])
+    expect(result).toHaveLength(1)
+    expect(result[0].role).toBe("sent-confirmed")
+    expect(result[0].amount).toBe("-$5.00")
+  })
+
+  it("maps a pending outgoing send to sent-pending and timeLabel='Pending'", () => {
+    const tx = tokenTx({
+      action: "send",
+      status: QueueStatus.PENDING as unknown as "pending",
+      to: MARIA_ADDRESS,
+    })
+    const result = buildChatMessages(maria, [tx], [])
+    expect(result[0].role).toBe("sent-pending")
+    expect(result[0].timeLabel).toBe("Pending")
+  })
+
+  it("maps an incoming receive (success) to received-confirmed with positive amount", () => {
+    const tx = tokenTx({
+      action: "receive",
+      status: "success",
+      from: MARIA_ADDRESS,
+      amount: 3,
+    })
+    const result = buildChatMessages(maria, [tx], [])
+    expect(result[0].role).toBe("received-confirmed")
+    expect(result[0].amount).toBe("+$3.00")
+  })
+
+  it("maps an outgoing pending request to request-out with formatted timeLabel (not 'Pending')", () => {
+    const r = request({ direction: "outgoing", amount: 12.5, createdAt: Date.UTC(2026, 1, 3, 11, 15) })
+    const result = buildChatMessages(maria, [], [r])
+    expect(result).toHaveLength(1)
+    expect(result[0].role).toBe("request-out")
+    expect(result[0].timeLabel).toMatch(/^\d{2}:\d{2}$/)
+    expect(result[0].timeLabel).not.toBe("Pending")
+    expect(result[0].amount).toBe("-$12.50")
+  })
+
+  it("filters out requests with status !== 'pending'", () => {
+    const cancelled = request({ id: "r-cancelled", status: "cancelled" })
+    const declined = request({ id: "r-declined", status: "declined" })
+    const fulfilled = request({ id: "r-fulfilled", status: "fulfilled" })
+    const pending = request({ id: "r-pending", status: "pending" })
+    const result = buildChatMessages(maria, [], [cancelled, declined, fulfilled, pending])
+    expect(result).toHaveLength(1)
+    expect(result[0].id).toBe("r-pending")
+  })
+
+  it("filters out requests for a different contact tag (case-insensitive match)", () => {
+    const forMaria = request({ id: "r-maria", contactTag: "MARIA" })
+    const forTheo = request({ id: "r-theo", contactTag: "theo" })
+    const result = buildChatMessages(maria, [], [forMaria, forTheo])
+    expect(result).toHaveLength(1)
+    expect(result[0].id).toBe("r-maria")
+  })
+
+  it("filters out transactions without a token field", () => {
+    const noToken = { timestamp: 1, status: "success", txHash: "0x", action: "send", to: MARIA_ADDRESS } as unknown as Transaction
+    const withToken = tokenTx({ action: "send", to: MARIA_ADDRESS })
+    const result = buildChatMessages(maria, [noToken, withToken], [])
+    expect(result).toHaveLength(1)
+  })
+
+  it("filters out transactions whose to/from does not match the contact's address", () => {
+    const forMaria = tokenTx({ action: "send", to: MARIA_ADDRESS, txHash: "0xa" })
+    const forTheo = tokenTx({ action: "send", to: THEO_ADDRESS, txHash: "0xb" })
+    const result = buildChatMessages(maria, [forMaria, forTheo], [])
+    expect(result).toHaveLength(1)
+    expect(result[0].id).toBe("0xa")
+  })
+
+  it("returns empty array when the contact has no address", () => {
+    const tx = tokenTx({ action: "send", to: MARIA_ADDRESS })
+    const r = request({ status: "pending" })
+    const noAddress: SelectedContact = { ...maria, address: undefined }
+    // Requests still match by tag, but transactions are skipped without an address.
+    const result = buildChatMessages(noAddress, [tx], [r])
+    expect(result).toHaveLength(1)
+    expect(result[0].role).toBe("request-out")
+  })
+
+  it("merges and sorts transactions and requests by timestamp ascending", () => {
+    const oldTx = tokenTx({ action: "send", to: MARIA_ADDRESS, timestamp: 1000, txHash: "0xold" })
+    const midRequest = request({ id: "r-mid", createdAt: 2000 })
+    const newTx = tokenTx({ action: "send", to: MARIA_ADDRESS, timestamp: 3000, txHash: "0xnew" })
+    const result = buildChatMessages(maria, [newTx, oldTx], [midRequest])
+    expect(result.map((m) => m.id)).toEqual(["0xold", "r-mid", "0xnew"])
+  })
+
+  it("uses txHash, then queueId, then timestamp string as message id", () => {
+    const withHash = tokenTx({ action: "send", to: MARIA_ADDRESS, txHash: "0xhash", timestamp: 1000 })
+    const withQueue = { ...tokenTx({ action: "send", to: MARIA_ADDRESS, txHash: "", timestamp: 2000 }), queueId: "queue-1" } as Transaction
+    const noHashOrQueue = tokenTx({ action: "send", to: MARIA_ADDRESS, txHash: "", timestamp: 3000 })
+    const result = buildChatMessages(maria, [withHash, withQueue, noHashOrQueue], [])
+    expect(result.map((m) => m.id)).toEqual(["0xhash", "queue-1", "3000"])
+  })
+})
+
+describe("formatDateLabel", () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 3, 27, 12, 0, 0)) // 2026-04-27 12:00 local
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("returns 'Today' for a timestamp on today's date", () => {
+    const today = new Date(2026, 3, 27, 9, 30, 0).getTime()
+    expect(formatDateLabel(today)).toBe("Today")
+  })
+
+  it("returns 'Yesterday' for a timestamp 24h before now", () => {
+    const yesterday = new Date(2026, 3, 26, 9, 30, 0).getTime()
+    expect(formatDateLabel(yesterday)).toBe("Yesterday")
+  })
+
+  it("returns 'DD Month' for older timestamps", () => {
+    const older = new Date(2026, 1, 3, 9, 30, 0).getTime() // 2026-02-03
+    expect(formatDateLabel(older)).toBe("03 February")
+  })
+})
+
+describe("formatTimeLabel", () => {
+  it("zero-pads single-digit hours and minutes", () => {
+    const t = new Date(2026, 1, 3, 4, 7, 0).getTime() // 04:07 local
+    expect(formatTimeLabel(t)).toBe("04:07")
+  })
+
+  it("formats double-digit hours and minutes correctly", () => {
+    const t = new Date(2026, 1, 3, 23, 59, 0).getTime()
+    expect(formatTimeLabel(t)).toBe("23:59")
+  })
+})

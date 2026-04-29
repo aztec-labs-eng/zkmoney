@@ -47,12 +47,18 @@ import {
   CONTRACT_SERVICE_VERSION,
   Network,
 } from "@obsidion/sdk"
+import {
+  AZTEC_NODE_URL as CORE_AZTEC_NODE_URL,
+  L1_CHAIN_ID as CORE_L1_CHAIN_ID,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+  SERVICE_PORTS,
+} from "@obsidion/core/constants"
 
 dotenv.config({ path: [".env", "../.env"] })
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
-const PORT = parseInt(process.env.PORT ?? "3457", 10)
+const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.bridgeRelayer
 const NETWORK = (process.env.NETWORK ?? Network.SANDBOX) as Network
 const IS_SANDBOX = NETWORK === Network.SANDBOX
 const RELAYER_PRIVATE_KEY = (process.env.RELAYER_PRIVATE_KEY ??
@@ -62,9 +68,11 @@ const RELAYER_PRIVATE_KEY = (process.env.RELAYER_PRIVATE_KEY ??
 const L1_RPC_URL =
   process.env.L1_RPC_URL ??
   (IS_SANDBOX ? process.env.L1_RPC_URL_SANDBOX : process.env.L1_RPC_URL_TESTNET) ??
-  "http://localhost:8545"
-const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? "http://localhost:8080"
-const L1_CHAIN_ID = BigInt(process.env.L1_CHAIN_ID ?? "31337")
+  CORE_L1_RPC_URL.LOCAL
+const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? CORE_AZTEC_NODE_URL
+const L1_CHAIN_ID = process.env.L1_CHAIN_ID
+  ? BigInt(process.env.L1_CHAIN_ID)
+  : BigInt(CORE_L1_CHAIN_ID.LOCAL)
 const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY as string
 const RELAYER_SECRET_KEY = process.env.RELAYER_SECRET_KEY as string | undefined
 const LOG_SCAN_CHUNK_BLOCKS = process.env.LOG_SCAN_CHUNK_BLOCKS
@@ -178,7 +186,7 @@ async function main() {
       relayerPrivateKey: RELAYER_PRIVATE_KEY,
       l1RpcUrl: L1_RPC_URL,
       l1ChainId: L1_CHAIN_ID,
-      l1Chain: L1_CHAIN_ID === 11155111n ? sepolia : foundry,
+      l1Chain: L1_CHAIN_ID === BigInt(CORE_L1_CHAIN_ID.SEPOLIA) ? sepolia : foundry,
       portalAddress: PORTAL_ADDRESS,
       tokenAddress: L1_TOKEN_ADDRESS,
       l2BridgeAddress: L2_BRIDGE_ADDRESS,

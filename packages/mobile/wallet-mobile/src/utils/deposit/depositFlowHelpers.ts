@@ -14,8 +14,7 @@ import type {
   WalletHistoryTransaction,
 } from "../../../modules/native-ui"
 import { l1ExplorerTxBase, l2ExplorerTxEffectsBase } from "../explorer"
-import type { DepositRecord } from "../../backend"
-import type { WithdrawalRecord } from "../../backend/bridge"
+import type { DepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 
 // Fixed step pipeline for the L1→L2 stealth bridge. Order matters — the
 // SwiftUI dot row renders these left-to-right.
@@ -173,7 +172,7 @@ export function truncateAddress(addr: string): string {
  * can render in the chat-style linked-wallet history alongside deposits.
  *
  * - id: `l2TxHash` once mined, else `localId` — also used as the `retryHandle`
- *   fed back to `onRetryFinalizationTap` so `WithdrawalStore.get(handle)`
+ *   fed back to `onRetryFinalizationTap` so `WithdrawalStorage.get(handle)`
  *   resolves cleanly in either state.
  * - amount: rendered as `-$<value>` to distinguish outflows in the bubble.
  * - bridgePhase: pass through, with the `awaiting_proven_stalled` synthetic

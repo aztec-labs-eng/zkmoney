@@ -108,7 +108,7 @@ Not all packages require forking. We use these criteria to decide:
 | ---------------- | ----- | ---------------------------------------------- | ----------------------------------------- |
 | `foundation`     | Yes   | JSI async crypto, mobile logging               | [FOUNDATION.md](./docs/FOUNDATION.md)     |
 | `bb.js`          | Yes   | Not injectable, uses WASM                      | [BBJS.md](./docs/BBJS.md)                 |
-| `pxe`            | Yes   | Proving progress UX, perf logging, config export tweaks | [PXE.md](./docs/PXE.md)         |
+| `pxe`            | No    | Consumed straight from upstream npm; emits live in injected components | [PXE.md](./docs/PXE.md) |
 | `simulator`      | No    | Implements `CircuitSimulator` interface        | [SIMULATOR.md](./docs/SIMULATOR.md)       |
 | `prover`         | No    | Implements `PrivateKernelProver` interface     | [PROVER.md](./docs/PROVER.md)             |
 | `kv-store`       | No    | Implements `AztecAsyncKVStore` interface       | [STORE.md](./docs/STORE.md)               |
@@ -140,7 +140,10 @@ These implement upstream interfaces without forking—injected into PXE at runti
 | Package                            | Upstream            | Documentation                         |
 | ---------------------------------- | ------------------- | ------------------------------------- |
 | [`foundation`](./aztec/foundation) | `@aztec/foundation` | [FOUNDATION.md](./docs/FOUNDATION.md) |
-| [`pxe`](./aztec/pxe)               | `@aztec/pxe`        | [PXE.md](./docs/PXE.md)               |
+
+`@aztec/pxe` is consumed straight from upstream npm; proving-progress emits live in
+`@obsidion/aztec-react-native-prover`, `ObsidionWallet.sendTx`, and `ProvenTx.send`. See
+[PXE.md](./docs/PXE.md) for the externalization rationale.
 
 ### Wrapper Packages
 
@@ -151,6 +154,10 @@ These bridge the main workspace and mobile workspace:
 | [`front-core-mobile`](./obsidion/front-core-mobile)         | Re-exports `@obsidion/front-core` with mobile deps |
 | [`sdk-mobile`](./obsidion/sdk-mobile)                       | Re-exports `@obsidion/sdk` with mobile deps        |
 | [`l1-bridge-mobile`](./obsidion/l1-bridge-mobile)           | Re-exports `@obsidion/l1-bridge` with mobile deps  |
+
+`@obsidion/proving-progress` (the root-workspace package) is consumed via `link:`
+directly from `wallet-mobile` and `aztec-react-native-prover`. It has no
+environment-specific transitive deps, so a mobile wrapper isn't needed.
 
 ---
 
@@ -178,8 +185,8 @@ await initializePXE(prover, store, simulator)
 ```
 
 The app constructs the native prover, simulator, and store, then injects them into the shared PXE
-initialization flow. This keeps the mobile `@aztec/pxe` wrapper thin while making the runtime
-components swappable.
+initialization flow. PXE itself comes straight from upstream npm — only the components we inject
+need mobile-specific implementations.
 
 ---
 
@@ -195,8 +202,7 @@ packages/mobile/
 │
 ├── aztec/                                # Aztec package forks
 │   ├── bb-rn.js/                         # @aztec/bb.js fork (JSI native)
-│   ├── foundation/                       # @aztec/foundation fork
-│   └── pxe/                              # @aztec/pxe wrapper (re-exports packages/pxe)
+│   └── foundation/                       # @aztec/foundation fork
 │
 ├── noir/                                 # Noir native modules
 │   ├── acvm_rn_js/                       # @aztec/noir-acvm_js replacement
@@ -249,7 +255,6 @@ while shared Obsidion packages resolve to mobile wrappers:
   "pnpm": {
     "overrides": {
       "@aztec/foundation": "workspace:*",
-      "@aztec/pxe": "workspace:*",
       "@aztec/noir-acvm_js": "workspace:*",
       "@aztec/noir-noirc_abi": "workspace:*",
       "@aztec/bb.js": "workspace:*",
@@ -293,7 +298,7 @@ See [METRO_AND_POLYFILLS.md](./docs/METRO_AND_POLYFILLS.md) for detailed documen
 | [FOUNDATION.md](./docs/FOUNDATION.md)                   | Foundation fork details                    |
 | [GOOGLE_SIGNIN_IOS.md](./docs/GOOGLE_SIGNIN_IOS.md)     | Native Google Sign-In setup for iOS        |
 | [SIMULATOR.md](./docs/SIMULATOR.md)                     | Simulator fork and ACVMRNSimulator         |
-| [PXE.md](./docs/PXE.md)                                 | PXE fork details                           |
+| [PXE.md](./docs/PXE.md)                                 | Upstream PXE consumption + externalized proving-progress |
 | [PROVER.md](./docs/PROVER.md)                           | React Native prover implementation         |
 | [STORE.md](./docs/STORE.md)                             | SQLite store implementation                |
 | [ACVM_RN.md](./docs/ACVM_RN.md)                         | ACVM JSI native module                     |

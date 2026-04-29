@@ -1,4 +1,10 @@
-import { Network, TESTNET_NODE_URL } from "@obsidion/sdk"
+import {
+  AZTEC_NODE_URL,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+  Network,
+  SERVICE_PORTS,
+  TESTNET_NODE_URL,
+} from "@obsidion/sdk"
 import * as Device from "expo-device"
 import type { OpenExternalUrlKind, SecurityLevel } from "./profile/types"
 
@@ -26,17 +32,18 @@ export const ENS_GATEWAY_URL = toDeviceUrl(process.env.EXPO_PUBLIC_ENS_GATEWAY_U
 export const RELAYER_URL = toDeviceUrl(process.env.EXPO_PUBLIC_RELAYER_URL ?? "")
 export const QUOTE_BACKEND_URL = toDeviceUrl(process.env.EXPO_PUBLIC_QUOTE_BACKEND_URL ?? "")
 export const SENDER_DISCOVERY_URL = toDeviceUrl(
-  process.env.EXPO_PUBLIC_SENDER_DISCOVERY_URL ?? "http://localhost:5050",
+  process.env.EXPO_PUBLIC_SENDER_DISCOVERY_URL ??
+    `http://localhost:${SERVICE_PORTS.senderDiscovery}`,
 )
 
 export const NODE_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
-    ? process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? "http://localhost:8080"
+    ? process.env.EXPO_PUBLIC_NODE_URL_SANDBOX ?? AZTEC_NODE_URL
     : process.env.EXPO_PUBLIC_NODE_URL_TESTNET ?? TESTNET_NODE_URL,
 )
 export const L1_RPC_URL = toDeviceUrl(
   NETWORK === Network.SANDBOX
-    ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? "http://localhost:8545"
+    ? process.env.EXPO_PUBLIC_L1_RPC_URL_SANDBOX ?? CORE_L1_RPC_URL.LOCAL
     : process.env.EXPO_PUBLIC_L1_RPC_URL_TESTNET ?? "",
 )
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { TransactionStore, TransactionQueueManager, globalEventEmitter } from "src/backend"
+import { TransactionStore, TransactionQueueManager, globalEventEmitter } from "src/core"
 import type { Transaction } from "src/types"
 
 /**

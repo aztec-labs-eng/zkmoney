@@ -3,19 +3,19 @@ import { StyleSheet } from "react-native"
 import * as AppleAuthentication from "expo-apple-authentication"
 import { authorize } from "react-native-app-auth"
 import { NativeClaimPaylinkView } from "../../modules/native-ui"
-import { provingProgress } from "@aztec/pxe/proving-progress"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import {
   usePaylinkEmail,
   usePaylink,
   useAccountContext,
   useAssetContext,
-  useEmail,
+  usePaylinkRegistryContext,
 } from "@obsidion/front-core"
 import { PaylinkService } from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
-import { GOOGLE_IOS_CLIENT_ID, EMAIL_REGISTRY_URL } from "@/config"
-import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/backend"
+import { GOOGLE_IOS_CLIENT_ID } from "@/config"
+import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/platform"
 
 type ClaimStep = "input" | "claiming" | "success" | "error"
 
@@ -51,7 +51,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
   const { assets } = useAssetContext()
   const { claimPayment, claimZkPayment } = usePaylinkEmail()
   const { claimDirectPaylink } = usePaylink()
-  const { emailRegistryService } = useEmail(EMAIL_REGISTRY_URL)
+  const { emailRegistryService } = usePaylinkRegistryContext()
 
   const zkJwtService = useMemo(() => {
     if (!emailRegistryService || !obsidionAccount) {
@@ -102,7 +102,7 @@ export function ClaimPaylinkNative({ visible, onBack, onDone }: ClaimPaylinkNati
     }
 
     const handleStageComplete = ({ stage }: { stage: string }) => {
-      if (stage === "mining") {
+      if (stage === ProvingStage.Mining) {
         setProvingStage("")
         if (provingTimerRef.current) clearInterval(provingTimerRef.current)
       }

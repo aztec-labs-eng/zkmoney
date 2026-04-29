@@ -63,6 +63,7 @@ import { L1Withdrawer, AlreadyConsumedError } from "../src/L1Withdrawer.js"
 import type { L1WithdrawerConfig, WithdrawParams } from "../src/L1Withdrawer.js"
 import { Network } from "@obsidion/sdk"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
+import { L1_RPC_URL } from "@obsidion/core/constants"
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 
@@ -82,7 +83,7 @@ function makeConfig(overrides: Partial<L1WithdrawerConfig> = {}): L1WithdrawerCo
     tokenAddress: TOKEN_ADDRESS,
     outboxAddress: OUTBOX_ADDRESS,
     rollupAddress: ROLLUP_ADDRESS,
-    l1RpcUrl: "http://localhost:8545",
+    l1RpcUrl: L1_RPC_URL.LOCAL,
     relayerPrivateKey: RELAYER_PK,
     l1Chain: foundry as Chain,
     network: Network.TESTNET,

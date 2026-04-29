@@ -54,11 +54,13 @@ deployed.
 Skips the entire pipeline above. Instead:
 
 1. Reads USDC and emailRegistry addresses from the registry for the target network
-2. Patches `TOKEN_ADDRESS` in `paylink_note/src/lib.nr` (affects all paylink flavors)
-3. Patches `EMAIL_REGISTRY_ADDRESS` in `paylink_email/src/main.nr`
-4. Compiles all 4 paylink contracts (email, direct, twitter, zkp_name)
-5. Updates `EXPECTED_PAYLINK_CLASS_IDS` in `PaylinkService.ts`
-6. Updates `EXPECTED_ESCROW_CLASS_ID` in email-registry constants
+2. Refreshes `VKEY_HASH` in `paylink_email/main.nr` from the current zkJWT circuit
+3. Patches `TOKEN_ADDRESS` in `paylink_note/src/lib.nr` (affects all paylink flavors)
+4. Patches `EMAIL_REGISTRY_ADDRESS` in `paylink_email/src/main.nr`
+5. Compiles all 4 paylink contracts (email, direct, twitter, zkp_name)
+6. Regenerates the auto-gen section in `packages/core/src/constants/index.ts`
+   (`EXPECTED_PAYLINK_CLASS_IDS` + `EXPECTED_TOKEN_CLASS_ID`); consumers in SDK
+   and email-registry import from there
 
 No wallet, PXE, or node connection needed. Assumes classes are already registered on-chain.
 

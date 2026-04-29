@@ -4,8 +4,9 @@ import { AztecAddress, createAztecNodeClient, createPXEClient } from "@aztec/azt
 import { TokenContract } from "@aztec/noir-contracts.js/Token"
 import { getDeployedTestAccountsWallets } from "@aztec/accounts/testing"
 import { Network } from "@obsidion/sdk"
+import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 
-const PXE_URL = "http://localhost:8080"
+const PXE_URL = AZTEC_NODE_URL
 // const PXE_URL = "https://pxe.obsidion.xyz"
 const pxe = createPXEClient(PXE_URL)
 

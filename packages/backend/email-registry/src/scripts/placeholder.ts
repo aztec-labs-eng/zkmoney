@@ -8,6 +8,7 @@ import {
   CONTRACT_SERVICE_VERSION,
   Network,
 } from "@obsidion/sdk"
+import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 
 interface Placeholder {
   wallet: ObsidionWalletBackend
@@ -16,7 +17,7 @@ interface Placeholder {
 }
 
 export async function placeholder(): Promise<Placeholder> {
-  const nodeUrl = process.env.AZTEC_NODE_URL || "http://localhost:8080"
+  const nodeUrl = process.env.AZTEC_NODE_URL || AZTEC_NODE_URL
   const secretKey = process.env.ADMIN_SECRET_KEY
   if (!secretKey) {
     throw new Error("ADMIN_SECRET_KEY environment variable is required")

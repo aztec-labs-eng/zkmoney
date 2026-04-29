@@ -32,8 +32,24 @@ import {
   PrivateFeePaymentMethod,
   PublicFeePaymentMethod,
 } from "../feePaymentMethod/index.js"
-import { Visibility } from "../utils/enums.js"
+import { Visibility } from "@obsidion/core/constants"
 import { ClientFeeService } from "../services/ClientFeeService.js"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import {
+  PerfBucketAccumulator,
+  proveTxWithProgress,
+  readPerfLogFlag,
+} from "./proving-progress-helpers.js"
+import {
+  type InteractionWaitOptions,
+  NO_WAIT,
+  type SendReturn,
+  extractOffchainOutput,
+} from "@aztec/aztec.js/contracts"
+import type { SendOptions } from "@aztec/aztec.js/wallet"
+import { waitForTx } from "@aztec/aztec.js/node"
+import { displayDebugLogs } from "@aztec/pxe/client/lazy"
+import { inspect } from "util"
 
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
@@ -368,6 +384,99 @@ export class ObsidionWallet extends BaseWallet {
 
     const appCallOffset = (feeExecutionPayload?.calls.length ?? 0) + 1
     return TxSimulationResultWithAppOffset.fromResultAndOffset(result, appCallOffset)
+  }
+
+  /**
+   * Override sendTx to drive provingProgress events at the wallet boundary.
+   *
+   * Emit positions (intentional):
+   *   - emitReset() at entry — clears stale state from a prior tx.
+   *   - emitStageStart(Simulating) immediately before pxe.proveTx (inside proveTxWithProgress).
+   *     Simulating complete + Witgen / Proving fire from BBRNPrivateKernelProver (mobile) or do
+   *     not fire at all (backend/web — partial progression is intentional).
+   *   - emitStageStart(Mining) AFTER provenTx.toTx() but BEFORE aztecNode.sendTx so the toast
+   *     only flips to Mining when the wallet is about to actually submit.
+   *
+   * Subscribe-before-emit + try/finally guarantees PerfBucketAccumulator unsubscribes on every
+   * exit path. Stable handler refs (bound once in the accumulator's constructor) make off()
+   * identity comparison work.
+   */
+  override async sendTx<W extends InteractionWaitOptions = undefined>(
+    executionPayload: ExecutionPayload,
+    opts: SendOptions<W>,
+  ): Promise<SendReturn<W>> {
+    const proveTxPerfLogs = readPerfLogFlag()
+    provingProgress.emitReset()
+
+    const buckets = proveTxPerfLogs ? new PerfBucketAccumulator() : null
+    buckets?.subscribe()
+    const t_total_start = Date.now()
+
+    try {
+      const t_pre_prove_start = Date.now()
+      const feeOptions = await this.completeFeeOptions({
+        from: opts.from,
+        feePayer: executionPayload.feePayer,
+        gasSettings: opts.fee?.gasSettings,
+      })
+      const txRequest = await this.createTxExecutionRequestFromPayloadAndFee(
+        executionPayload,
+        opts.from,
+        feeOptions,
+      )
+      const pre_prove_ms = Date.now() - t_pre_prove_start
+
+      const provenTx = await proveTxWithProgress(
+        this.pxe,
+        txRequest,
+        this.scopesFrom(opts.from, opts.additionalScopes),
+        { perfLog: proveTxPerfLogs, logger: this.log },
+      )
+
+      const offchainOutput = extractOffchainOutput(
+        provenTx.getOffchainEffects(),
+        provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
+      )
+      const tx = await provenTx.toTx()
+      const txHash = tx.getTxHash()
+      if (await this.aztecNode.getTxEffect(txHash)) {
+        throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
+      }
+
+      provingProgress.emitStageStart(ProvingStage.Mining)
+      this.log.debug(`Sending transaction ${txHash}`)
+      await this.aztecNode.sendTx(tx).catch((err) => {
+        throw this.contextualizeError(err, inspect(tx))
+      })
+      this.log.info(`Sent transaction ${txHash}`)
+
+      if (proveTxPerfLogs && buckets) {
+        const { sim, witgen, prove } = buckets.snapshot()
+        const t_total_ms = Date.now() - t_total_start
+        this.log.info(
+          `[Perf][ProveTx] pre_prove=${pre_prove_ms}ms sim=${sim}ms witgen=${witgen}ms prove=${prove}ms total=${t_total_ms}ms`,
+        )
+      }
+
+      if (opts.wait === NO_WAIT) {
+        return { txHash, ...offchainOutput } as SendReturn<W>
+      }
+
+      const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
+      const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
+      provingProgress.emitStageComplete(ProvingStage.Mining)
+
+      if (receipt.debugLogs?.length) {
+        await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
+      }
+
+      return { receipt, ...offchainOutput } as SendReturn<W>
+    } catch (err) {
+      provingProgress.emitReset()
+      throw err
+    } finally {
+      buckets?.unsubscribe()
+    }
   }
 
   private static readonly NODE_INFO_CACHE_TTL_MS = 30_000

@@ -43,8 +43,9 @@ import {
   TX_CONFIRMATIONS,
   TX_POLL_INTERVAL_MS,
 } from "../wallet/config"
-import { DepositAddressService } from "../backend/DepositAddressService"
-import { asyncStorageAdapter, DepositStore, DepositTrackingService } from "../backend"
+import { DepositAddressService } from "../platform/DepositAddressService"
+import { asyncStorageAdapter } from "../platform"
+import { DepositStorage, DepositTrackingService } from "@obsidion/front-core"
 import { ENS_GATEWAY_URL, NETWORK } from "../config"
 import { WALLETS } from "../wallet/wallets"
 import { Network } from "@obsidion/sdk"
@@ -53,8 +54,12 @@ import { Network } from "@obsidion/sdk"
 // store/tracker exist before WalletConnectProvider mounts — that way the
 // activity tab can read existing deposits even if the user hasn't opened
 // the deposit flow yet this session.
-const depositStore = DepositStore.get(asyncStorageAdapter)
-const depositTracker = DepositTrackingService.get(depositStore, ENS_GATEWAY_URL)
+const depositStore = DepositStorage.get(asyncStorageAdapter)
+const depositTracker = DepositTrackingService.get({
+  store: depositStore,
+  gatewayUrl: ENS_GATEWAY_URL,
+  tokenDecimals: TOKEN_DECIMALS,
+})
 // Resume polling for any non-terminal deposits left over from a previous
 // app session (e.g. user killed the app while a sweep was in flight), then
 // run the one-shot revival check for any records marked `expired` — either

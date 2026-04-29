@@ -9,7 +9,7 @@ import React, { useEffect } from "react"
 import { useAztecContext } from "@obsidion/front-core"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ClientFeeService, ContractService, DEFAULT_CONTRACTS } from "@obsidion/sdk"
-import { SponsorZkFeeProvider, QuoteFeeProvider, SimulatorFeeProvider } from "../backend"
+import { SponsorZkFeeProvider, QuoteFeeProvider, SimulatorFeeProvider } from "../platform"
 import { useEnrollment } from "./EnrollmentContext"
 import { IS_SIMULATOR, QUOTE_BACKEND_URL, ADDRESS_REGISTRY_URL, NETWORK } from "../config"
 

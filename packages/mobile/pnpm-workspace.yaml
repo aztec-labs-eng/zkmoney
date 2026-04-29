@@ -2,7 +2,6 @@ packages:
   # Shared repo package (root workspace); linked here so wallet-mobile can use workspace:*
   - aztec/foundation
   - aztec/bb-rn.js
-  - aztec/pxe
   - noir/acvm_rn_js
   - noir/noirc_abi_rn
   - obsidion/front-core-mobile

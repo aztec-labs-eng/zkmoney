@@ -1,3 +1,5 @@
+import { PAYLINK_STORAGE_URL } from "@obsidion/core/constants"
+
 /**
  * Client for interacting with the Paylink Storage Service backend
  * Handles HTTP communication for storing and retrieving encrypted paylink data
@@ -6,7 +8,7 @@ export class PaylinkStorageClient {
   private baseUrl: string
 
   constructor(baseUrl?: string) {
-    this.baseUrl = baseUrl || process.env.PAYLINK_STORAGE_URL || "http://localhost:5020"
+    this.baseUrl = baseUrl || process.env.PAYLINK_STORAGE_URL || PAYLINK_STORAGE_URL
   }
 
   /**
