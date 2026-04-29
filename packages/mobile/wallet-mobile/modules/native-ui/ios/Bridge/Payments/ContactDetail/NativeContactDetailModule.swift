@@ -14,7 +14,8 @@ public class NativeContactDetailModule: Module {
                 "onWithdraw",
                 "onCancelRequest",
                 "onAcceptRequest",
-                "onDeclineRequest"
+                "onDeclineRequest",
+                "onBridgeTxTap"
             )
 
             Prop("visible") { (view, visible: Bool?) in

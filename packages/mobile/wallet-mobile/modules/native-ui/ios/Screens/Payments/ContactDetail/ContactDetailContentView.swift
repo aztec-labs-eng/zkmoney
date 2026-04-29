@@ -15,6 +15,7 @@ struct ContactDetailContentView: View {
     var onCancelRequest: (String) -> Void = { _ in }
     var onAcceptRequest: (String) -> Void = { _ in }
     var onDeclineRequest: (String) -> Void = { _ in }
+    var onBridgeTxTap: (String) -> Void = { _ in }
 
     @State private var selectedMessage: ContactChatMessage? = nil
 
@@ -34,7 +35,11 @@ struct ContactDetailContentView: View {
                         currentUserName: viewModel.currentUserName,
                         currentUserAvatarColors: viewModel.currentUserAvatarColors,
                         onMessageTap: { message in
-                            selectedMessage = message
+                            if viewModel.contact.isL1Address {
+                                onBridgeTxTap(message.id)
+                            } else {
+                                selectedMessage = message
+                            }
                         }
                     )
                     .padding(.horizontal, 24)

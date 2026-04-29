@@ -317,6 +317,10 @@ export interface NativeContactDetailViewProps extends ViewProps {
   onAcceptRequest?: (event: { nativeEvent: { id: string } }) => void
   /** Fires when user declines an incoming request from the bubble detail sheet. */
   onDeclineRequest?: (event: { nativeEvent: { id: string } }) => void
+  /** Fires when the user taps a bridge bubble (deposit/withdrawal) in a wallet-mode
+   *  thread. Carries the underlying record id (depositAddress for deposits, l2TxHash
+   *  or localId for withdrawals). React resolves it and presents `NativeTxDetailView`. */
+  onBridgeTxTap?: (event: { nativeEvent: { id: string } }) => void
 }
 
 // ─── NativeContactAmountFlowView ────────────────────────────────────────────

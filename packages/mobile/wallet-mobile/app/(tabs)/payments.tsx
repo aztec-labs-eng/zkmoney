@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { StyleSheet, View } from "react-native"
+import { Linking, StyleSheet, View } from "react-native"
 import {
   useAccountContext,
   useAztecContext,
@@ -20,9 +20,12 @@ import {
   NativeContactsView,
   NativeContactDetailView,
   NativeContactAmountFlowView,
+  NativeTxDetailView,
   type NativeContactPayload,
   type NativeContactTapPayload,
+  type NativeTxDetailDTO,
 } from "../../modules/native-ui"
+import { buildBridgeTxDetailDTO } from "../../src/backend/bridge/txDetail"
 import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
 import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -97,6 +100,7 @@ export default function PaymentsTab() {
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
     paymentsWithdrawalStore.list(),
   )
+  const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
   const onchainTransferHandoffRef = useRef(false)
 
   useTabBarFocusReset(
@@ -329,6 +333,32 @@ export default function PaymentsTab() {
     setTabBarHidden,
   ])
 
+  const handleBridgeTxTap = useCallback(
+    (event: { nativeEvent: { id: string } }) => {
+      const id = event.nativeEvent.id
+      const deposit = deposits.find((d) => d.depositAddress === id)
+      if (deposit) {
+        setSelectedTx(buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }))
+        return
+      }
+      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
+      if (withdrawal) {
+        setSelectedTx(buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }))
+      }
+    },
+    [deposits, withdrawals],
+  )
+
+  const handleTxDetailClose = useCallback(() => {
+    setSelectedTx(null)
+  }, [])
+
+  const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
+    void Linking.openURL(event.nativeEvent.url).catch((err) => {
+      console.warn("[Payments] open explorer failed:", err)
+    })
+  }, [])
+
   // ─── Render ──────────────────────────────────────────────────────────────
 
   return (
@@ -401,6 +431,7 @@ export default function PaymentsTab() {
         onCancelRequest={paymentRequests.cancel}
         onAcceptRequest={handleAcceptRequest}
         onDeclineRequest={paymentRequests.decline}
+        onBridgeTxTap={handleBridgeTxTap}
       />
 
       <NativeContactAmountFlowView
@@ -425,6 +456,14 @@ export default function PaymentsTab() {
         visible={claimPaylinkVisible}
         onBack={() => setClaimPaylinkVisible(false)}
         onDone={() => setClaimPaylinkVisible(false)}
+      />
+
+      <NativeTxDetailView
+        style={[StyleSheet.absoluteFill, { zIndex: 3 }]}
+        pointerEvents={selectedTx !== null ? "auto" : "none"}
+        detail={selectedTx ? JSON.stringify(selectedTx) : ""}
+        onClose={handleTxDetailClose}
+        onOpenExplorer={handleOpenExplorer}
       />
     </View>
   )
