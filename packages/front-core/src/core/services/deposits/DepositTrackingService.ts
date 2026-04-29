@@ -58,7 +58,10 @@ export interface TrackOptions {
 }
 
 export interface DepositTrackingServiceOptions {
-  /** Required on the first call; subsequent calls return the existing singleton regardless. */
+  /**
+   * Required on the first call. Subsequent calls may omit options; if options
+   * ARE supplied on a later call they must match the seeded config (see `get`).
+   */
   store?: DepositStorage
   /** ENS gateway base URL (e.g. "https://gateway.example.com"). */
   gatewayUrl: string
@@ -125,14 +128,21 @@ export class DepositTrackingService {
       // gatewayUrl/tokenDecimals. A mismatched store is also caught so a
       // network-switch flow that forgets to call reset() blows up loudly.
       const inst = DepositTrackingService.instance
-      if (
-        (options.store !== undefined && options.store !== inst.store) ||
-        (options.gatewayUrl !== undefined && options.gatewayUrl !== inst.gatewayUrl) ||
-        (options.tokenDecimals !== undefined && options.tokenDecimals !== inst.tokenDecimals)
-      ) {
+      const mismatched: string[] = []
+      if (options.store !== undefined && options.store !== inst.store) {
+        mismatched.push("store")
+      }
+      if (options.gatewayUrl !== undefined && options.gatewayUrl !== inst.gatewayUrl) {
+        mismatched.push("gatewayUrl")
+      }
+      if (options.tokenDecimals !== undefined && options.tokenDecimals !== inst.tokenDecimals) {
+        mismatched.push("tokenDecimals")
+      }
+      if (mismatched.length > 0) {
         throw new Error(
-          "DepositTrackingService.get() called with options that do not match the existing singleton config. " +
-            "Use a dedicated reset/rebind path before re-seeding with new gatewayUrl/tokenDecimals.",
+          `DepositTrackingService.get() called with options that do not match the existing singleton config (mismatched: ${mismatched.join(
+            ", ",
+          )}). Call reset() first before re-seeding.`,
         )
       }
     }
@@ -378,11 +388,19 @@ export class DepositTrackingService {
    * Reset the singleton so the next `get()` rebinds with fresh config.
    * Stops all outstanding polls first so no tick runs against the old URL.
    * Mirrors `WithdrawalTrackingService.reset()`.
+   *
+   * The instance is cleared in a `finally` block so even if a future
+   * teardown step in `stopAll()` throws, the singleton slot is still
+   * released — caller's `reset() → get(newOptions)` sequence stays sound.
    */
   static reset(): void {
-    if (DepositTrackingService.instance) {
-      DepositTrackingService.instance.stopAll()
-      DepositTrackingService.instance = null
+    const inst = DepositTrackingService.instance
+    if (inst) {
+      try {
+        inst.stopAll()
+      } finally {
+        DepositTrackingService.instance = null
+      }
     }
   }
 

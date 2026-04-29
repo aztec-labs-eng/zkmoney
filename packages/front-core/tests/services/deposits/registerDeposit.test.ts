@@ -48,6 +48,43 @@ describe("registerAwaitingFundsDeposit", () => {
     expect(order).toEqual(["upsert", "track"])
   })
 
+  it("does not await tracker.track — registerAwaitingFundsDeposit resolves even if tracking is pending", async () => {
+    // If a future change accidentally turns `void tracker.track(...)` into
+    // `await tracker.track(...)`, this test fails because the awaited
+    // never-resolving promise would block registerAwaitingFundsDeposit
+    // from settling.
+    const adapter = new InMemoryStorageAdapter()
+    const storage = DepositStorage.get(adapter)
+    const tracker = DepositTrackingService.get({
+      store: storage,
+      gatewayUrl: "https://gateway.example.com",
+      tokenDecimals: 6,
+    })
+
+    vi.spyOn(storage, "upsert").mockResolvedValue({} as never)
+    // A promise that never resolves: an `await` on this would hang forever.
+    vi.spyOn(tracker, "track").mockReturnValue(new Promise<void>(() => {}))
+
+    let settled = false
+    const startedAt = Date.now()
+    await Promise.race([
+      registerAwaitingFundsDeposit({
+        stealthAddress: STEALTH,
+        l1ChainId: 11155111,
+        storage,
+        tracker,
+      }).then(() => {
+        settled = true
+      }),
+      // Hard-cap so a regression manifests as a test timeout failure
+      // rather than hanging the whole suite.
+      new Promise<void>((resolve) => setTimeout(resolve, 100)),
+    ])
+
+    expect(settled).toBe(true)
+    expect(Date.now() - startedAt).toBeLessThan(100)
+  })
+
   it("forwards opts.tokenSymbol and opts.amount to both the storage upsert and the tracker", async () => {
     const adapter = new InMemoryStorageAdapter()
     const storage = DepositStorage.get(adapter)

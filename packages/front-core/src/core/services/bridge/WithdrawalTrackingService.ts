@@ -102,11 +102,19 @@ export class WithdrawalTrackingService {
    * Reset the singleton so the next `get()` rebinds with fresh config.
    * Called from the network-switch / account-rotation handler. Stops all
    * outstanding polls first so no tick runs against the old URL.
+   *
+   * The instance is cleared in a `finally` block so even if a future
+   * teardown step in `stopAll()` throws, the singleton slot is still
+   * released — the caller's `reset() → get(newOptions)` sequence stays sound.
    */
   static reset(): void {
-    if (WithdrawalTrackingService.instance) {
-      WithdrawalTrackingService.instance.stopAll()
-      WithdrawalTrackingService.instance = null
+    const inst = WithdrawalTrackingService.instance
+    if (inst) {
+      try {
+        inst.stopAll()
+      } finally {
+        WithdrawalTrackingService.instance = null
+      }
     }
   }
 
@@ -144,13 +152,18 @@ export class WithdrawalTrackingService {
       )
     } else if (options) {
       const inst = WithdrawalTrackingService.instance
-      if (
-        (options.store !== undefined && options.store !== inst.store) ||
-        (options.relayerUrl !== undefined && options.relayerUrl !== inst.relayerUrl)
-      ) {
+      const mismatched: string[] = []
+      if (options.store !== undefined && options.store !== inst.store) {
+        mismatched.push("store")
+      }
+      if (options.relayerUrl !== undefined && options.relayerUrl !== inst.relayerUrl) {
+        mismatched.push("relayerUrl")
+      }
+      if (mismatched.length > 0) {
         throw new Error(
-          "WithdrawalTrackingService.get() called with options that do not match the existing singleton config. " +
-            "Call reset() first before re-seeding with a new store/relayerUrl.",
+          `WithdrawalTrackingService.get() called with options that do not match the existing singleton config (mismatched: ${mismatched.join(
+            ", ",
+          )}). Call reset() first before re-seeding.`,
         )
       }
     }
