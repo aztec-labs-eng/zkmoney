@@ -635,6 +635,8 @@ export interface NativeWalletDetailViewProps extends ViewProps {
   walletName: string
   walletAddress: string
   walletImageUrl?: string
+  recipientName?: string
+  recipientHandle?: string
   balance: string
   balanceLoading?: boolean
   currency: string

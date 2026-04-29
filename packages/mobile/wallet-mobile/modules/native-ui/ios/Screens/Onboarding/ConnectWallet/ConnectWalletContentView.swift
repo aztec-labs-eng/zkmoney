@@ -53,18 +53,19 @@ struct ConnectWalletContentView: View {
                             }
                             .buttonStyle(ScaleButtonStyle())
                         }
-
-                        // Transfer manually link
-                        Button(action: { onTransferManuallyTap?() }) {
-                            Text("Transfer manually")
-                                .font(.appCaptionMedium)
-                                .foregroundColor(Color(hex: "#E1E1E1"))
-                                .underline()
-                        }
                     }
                     .padding(.horizontal, 24)
                     .padding(.top, 8)
+                    .padding(.bottom, 16)
                 }
+
+                PrimaryGradientButton(
+                    title: "Transfer manually",
+                    style: .dark,
+                    action: { onTransferManuallyTap?() }
+                )
+                .padding(.horizontal, 24)
+                .padding(.bottom, 24)
             }
         }
     }
