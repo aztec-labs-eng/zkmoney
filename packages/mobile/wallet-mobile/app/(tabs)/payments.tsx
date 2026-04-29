@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from "react"
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { StyleSheet, View } from "react-native"
 import {
   useAccountContext,
@@ -84,8 +84,21 @@ export default function PaymentsTab() {
     contactDetailVisible
       || amountFlowVisible
       || sendLinkVisible
-      || claimPaylinkVisible,
+      || claimPaylinkVisible
+      || onchainTransferVisible,
   )
+
+  const paymentsOverlayHidesTabBar =
+    contactDetailVisible ||
+    amountFlowVisible ||
+    sendLinkVisible ||
+    claimPaylinkVisible ||
+    onchainTransferVisible
+
+  useEffect(() => {
+    setTabBarHidden(paymentsOverlayHidesTabBar)
+    return () => setTabBarHidden(false)
+  }, [paymentsOverlayHidesTabBar, setTabBarHidden])
 
   const paymentRequests = usePaymentRequests()
   const { requests } = paymentRequests

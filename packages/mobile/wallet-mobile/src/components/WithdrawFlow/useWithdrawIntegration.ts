@@ -7,7 +7,7 @@
  * sees the imperative handle exposed via ref + the rendered component.
  */
 
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useState } from "react"
 import { Alert, Linking } from "react-native"
 import { isAddress, getAddress } from "viem"
 
@@ -274,6 +274,11 @@ export function useWithdrawIntegration(
     setWithdrawFundsVisible(false)
     withdrawFlow.reset()
   }, [setWithdrawFundsVisible, withdrawFlow])
+
+  useEffect(() => {
+    if (withdrawFlow.step !== "success") return
+    handleWithdrawDone()
+  }, [handleWithdrawDone, withdrawFlow.step])
 
   const handleWithdrawRetry = useCallback(() => {
     void withdrawFlow.retry()

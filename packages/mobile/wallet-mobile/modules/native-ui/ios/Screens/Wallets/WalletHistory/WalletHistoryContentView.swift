@@ -76,10 +76,6 @@ struct WalletHistoryContentView: View {
                     .padding(.horizontal, 24)
 
                 Spacer(minLength: 0)
-
-                bottomActionBar
-                    .padding(.horizontal, 24)
-                    .padding(.bottom, 16)
             }
         }
     }
@@ -144,64 +140,4 @@ struct WalletHistoryContentView: View {
             .id
     }
 
-    // MARK: - Bottom Actions
-
-    private var bottomActionBar: some View {
-        VStack(spacing: 10) {
-            HStack(spacing: 12) {
-                Button(action: {
-                    guard viewModel.withdrawEnabled else { return }
-                    onWithdrawTap?()
-                }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.up")
-                            .font(.appCardTitle)
-                            .foregroundColor(.white)
-
-                        Text("Withdraw")
-                            .font(.appSectionHead)
-                            .foregroundColor(.white)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(Color(hex: "#1A1A1A"))
-                    .overlay(
-                        Capsule().stroke(Color(hex: "#2A2A2A"), lineWidth: 1)
-                    )
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleButtonStyle())
-                .disabled(!viewModel.withdrawEnabled)
-                .opacity(viewModel.withdrawEnabled ? 1.0 : 0.5)
-                .accessibilityLabel(
-                    viewModel.withdrawEnabled
-                        ? "Withdraw to this wallet"
-                        : "Withdraw (disabled — no balance to withdraw)"
-                )
-
-                Button(action: { onDepositAgainTap?() }) {
-                    HStack(spacing: 4) {
-                        Text("Deposit")
-                            .font(.appSectionHead)
-                            .foregroundColor(.white)
-
-                        Image(systemName: "arrow.down")
-                            .font(.appCardTitle)
-                            .foregroundColor(.white)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(AppTheme.purpleCyanGradient)
-                    .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleButtonStyle())
-            }
-
-            if !viewModel.withdrawEnabled {
-                Text("No balance to withdraw")
-                    .font(.appMicro)
-                    .foregroundColor(AppTheme.secondaryText)
-            }
-        }
-    }
 }

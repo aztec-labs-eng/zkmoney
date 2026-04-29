@@ -159,7 +159,6 @@ export function depositRecordToTransaction(record: DepositRecord): WalletHistory
       record.phase === "failed" ? "failed" : record.phase === "done" ? "confirmed" : "pending",
     errorMessage: record.error,
     bridgePhase: record.phase === "l1_pending" ? "" : record.phase,
-    progress: recordToProgress(record),
   }
 }
 

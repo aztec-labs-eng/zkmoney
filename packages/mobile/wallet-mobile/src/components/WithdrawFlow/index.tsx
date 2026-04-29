@@ -43,9 +43,8 @@ export interface WithdrawFlowNativeProps {
    */
   balanceDisplay?: string
   /**
-   * ETA copy rendered on the confirm screen's "Estimated time" row and the
-   * success screen's reassurance subline. Will be replaced by a network-
-   * conditional string once the NETWORK enum is wired through.
+   * ETA copy rendered on the confirm screen's "Estimated time" row. Will be
+   * replaced by a network-conditional string once the NETWORK enum is wired through.
    */
   etaText?: string
   recentWallets?: NativeOnchainWithdrawRecentWallet[]
@@ -132,8 +131,10 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
 
         <NativeWithdrawFundsView
           style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
-          pointerEvents={withdrawFundsVisible ? "auto" : "none"}
-          visible={withdrawFundsVisible}
+          pointerEvents={
+            withdrawFundsVisible && withdrawFlow.step !== "success" ? "auto" : "none"
+          }
+          visible={withdrawFundsVisible && withdrawFlow.step !== "success"}
           recipientAddress={withdrawFlow.recipient ?? ""}
           recipientAlias={withdrawFlow.recipientAlias}
           recipientProvenance={withdrawFlow.recipientProvenance}

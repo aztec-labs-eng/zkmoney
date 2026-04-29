@@ -27,6 +27,7 @@
       "NativeWalletDetailModule",
       "NativeWalletHistoryModule",
       "NativeManualTransferModule",
+      "NativeOnchainWithdrawModule",
       "NativeAddressEntrySheetModule",
       "NativeWithdrawFundsModule",
       "NativeErrorScreenModule",

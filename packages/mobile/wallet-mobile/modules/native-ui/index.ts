@@ -746,8 +746,8 @@ export interface WalletHistoryTransaction {
    */
   bridgePhase?: string
   /**
-   * Per-step progress payload. Present for non-terminal deposits with phase
-   * info. Absent for `done` deposits and for all withdrawals.
+   * Optional inline bridge progress payload. Deposit bubbles intentionally keep
+   * this absent so bridge details are shown in the transaction detail sheet.
    */
   progress?: BridgeProgress
   /**

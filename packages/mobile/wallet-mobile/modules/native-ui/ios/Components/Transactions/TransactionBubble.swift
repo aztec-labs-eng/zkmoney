@@ -88,7 +88,7 @@ struct TransactionBubble: View {
                     retryRow
                 }
             }
-            if let progress = progress, progress.isExpandable {
+            if direction != .deposit, let progress = progress, progress.isExpandable {
                 progressSection(progress)
             }
         }
@@ -398,13 +398,12 @@ struct TransactionBubble: View {
     /// What text appears next to the status icon — when the bridge is active
     /// it overrides the time/status label with the current phase.
     private var displayLabel: String {
+        if direction == .deposit {
+            return depositDisplayLabel
+        }
+
         if !bridgePhase.isEmpty {
             switch bridgePhase {
-            // Deposit phases
-            case "detecting": return "Waiting for relayer"
-            case "sweeping":  return "Sweeping"
-            case "claiming":  return "Claiming"
-            case "stalled":   return "Bridge stalled"
             // Withdrawal phases (distinct strings so no collision with deposit)
             case "submitting":        return "Submitting"
             case "l2_mined":          return "Processing"
@@ -427,23 +426,61 @@ struct TransactionBubble: View {
         }
     }
 
-    @ViewBuilder
-    private var statusIcon: some View {
+    private var depositDisplayLabel: String {
         if !bridgePhase.isEmpty {
             switch bridgePhase {
-            case "detecting", "sweeping", "claiming",
-                 "submitting", "l2_mined", "awaiting_proven", "finalizing_l1":
+            case "detecting", "sweeping", "claiming":
+                return "Pending"
+            case "stalled":
+                return "Bridge stalled"
+            case "done":
+                return timeLabel
+            case "failed":
+                return errorMessage ?? "Failed"
+            default:
+                return timeLabel
+            }
+        }
+
+        switch status {
+        case "awaiting_signature":
+            return "Awaiting signature"
+        case "pending":
+            return "Pending"
+        case "confirmed":
+            return timeLabel
+        case "failed":
+            return "Failed"
+        default:
+            return timeLabel
+        }
+    }
+
+    @ViewBuilder
+    private var statusIcon: some View {
+        if direction == .deposit {
+            depositStatusIcon
+        } else if !bridgePhase.isEmpty {
+            withdrawalStatusIcon
+        } else {
+            defaultStatusIcon
+        }
+    }
+
+    @ViewBuilder
+    private var depositStatusIcon: some View {
+        if !bridgePhase.isEmpty {
+            switch bridgePhase {
+            case "detecting", "sweeping", "claiming":
                 ProgressView()
                     .tint(AppTheme.secondaryText)
                     .scaleEffect(0.55)
-            case "stalled", "awaiting_proven_stalled":
+            case "stalled":
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.appMicro)
                     .foregroundColor(Color(hex: "#F59E0B"))
             case "done":
-                Image(systemName: "checkmark")
-                    .font(.appMicro)
-                    .foregroundColor(Color(hex: "#22C55E"))
+                doubleCheckIcon
             case "failed":
                 Image(systemName: "xmark.circle.fill")
                     .font(.appMicro)
@@ -458,9 +495,7 @@ struct TransactionBubble: View {
                     .tint(AppTheme.secondaryText)
                     .scaleEffect(0.55)
             case "confirmed":
-                Image(systemName: "checkmark")
-                    .font(.appMicro)
-                    .foregroundColor(Color(hex: "#22C55E"))
+                doubleCheckIcon
             case "failed":
                 Image(systemName: "xmark.circle.fill")
                     .font(.appMicro)
@@ -469,6 +504,59 @@ struct TransactionBubble: View {
                 EmptyView()
             }
         }
+    }
+
+    @ViewBuilder
+    private var withdrawalStatusIcon: some View {
+        switch bridgePhase {
+        case "submitting", "l2_mined", "awaiting_proven", "finalizing_l1":
+            ProgressView()
+                .tint(AppTheme.secondaryText)
+                .scaleEffect(0.55)
+        case "awaiting_proven_stalled":
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.appMicro)
+                .foregroundColor(Color(hex: "#F59E0B"))
+        case "done":
+            Image(systemName: "checkmark")
+                .font(.appMicro)
+                .foregroundColor(Color(hex: "#22C55E"))
+        case "failed":
+            Image(systemName: "xmark.circle.fill")
+                .font(.appMicro)
+                .foregroundColor(Color(hex: "#EF4444"))
+        default:
+            EmptyView()
+        }
+    }
+
+    @ViewBuilder
+    private var defaultStatusIcon: some View {
+        switch status {
+        case "awaiting_signature", "pending":
+            ProgressView()
+                .tint(AppTheme.secondaryText)
+                .scaleEffect(0.55)
+        case "confirmed":
+            Image(systemName: "checkmark")
+                .font(.appMicro)
+                .foregroundColor(Color(hex: "#22C55E"))
+        case "failed":
+            Image(systemName: "xmark.circle.fill")
+                .font(.appMicro)
+                .foregroundColor(Color(hex: "#EF4444"))
+        default:
+            EmptyView()
+        }
+    }
+
+    private var doubleCheckIcon: some View {
+        HStack(spacing: -4) {
+            Image(systemName: "checkmark")
+            Image(systemName: "checkmark")
+        }
+        .font(.appMicro)
+        .foregroundColor(Color(hex: "#22C55E"))
     }
 
     // MARK: - Background

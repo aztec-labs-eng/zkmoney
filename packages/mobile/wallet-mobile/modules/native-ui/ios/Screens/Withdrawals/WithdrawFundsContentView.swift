@@ -2,8 +2,10 @@ import SwiftUI
 
 // MARK: - Withdraw Funds Content View
 //
-// Five-step screen that mirrors SendFundsContact's state machine but for the
-// L2→L1 withdraw flow. Steps: amount → confirm → sending → success | failed.
+// Screen that mirrors SendFundsContact's state machine but for the
+// L2→L1 withdraw flow. Steps: amount → confirm → sending → failed.
+// The React layer treats success as a transient cleanup state and returns to
+// the chat-style transaction history once the withdrawal record is persisted.
 // The confirm screen shows a destination row with alias + always-visible hex
 // + provenance badge, an amount row, a sponsored-fee line, an ETA, and an
 // irreversibility callout. The proving pill reuses the same copy shape as
@@ -58,8 +60,7 @@ struct WithdrawFundsContentView: View {
                                 removal: .move(edge: .leading).combined(with: .opacity)
                             ))
                     case "success":
-                        successView
-                            .transition(.opacity)
+                        EmptyView()
                     case "failed":
                         failedView
                             .transition(.opacity)
@@ -522,50 +523,6 @@ struct WithdrawFundsContentView: View {
             return "Submitting to network…"
         default:
             return ""
-        }
-    }
-
-    // MARK: - Success
-
-    private var successView: some View {
-        VStack(spacing: 24) {
-            Spacer()
-            ZStack {
-                Circle()
-                    .fill(AppTheme.purpleCyanGradient)
-                    .frame(width: 80, height: 80)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 36, weight: .bold))
-                    .foregroundColor(.white)
-            }
-
-            VStack(spacing: 8) {
-                Text("Withdrawal submitted")
-                    .font(.appTitleMedium)
-                    .foregroundColor(.white)
-
-                Text("Your L2 tokens have been burned. Finalization on L1 will take \(viewModel.etaText.isEmpty ? "a while" : viewModel.etaText). You can close this screen — we'll keep tracking it in Activity.")
-                    .font(.appBody)
-                    .foregroundColor(AppTheme.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 24)
-            }
-
-            Spacer()
-
-            Button(action: { onDone?() }) {
-                Text("Done")
-                    .font(.appSectionHead)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(AppTheme.purpleCyanGradient)
-                    .clipShape(Capsule())
-            }
-            .buttonStyle(ScaleButtonStyle())
-            .padding(.horizontal, 24)
-            .padding(.bottom, 40)
         }
     }
 
