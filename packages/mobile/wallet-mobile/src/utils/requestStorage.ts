@@ -19,7 +19,7 @@ export type RequestStatus = "pending" | "cancelled" | "declined" | "fulfilled"
 
 export interface PaymentRequest {
   id: string
-  /** Bare tag (no leading `@`, no `.zk.money`). Matches AddressBookStorage. */
+  /** Bare tag (no leading `@`, no `.zk.money`). Matches ContactStorage. */
   contactTag: string
   /** USD amount as a number. */
   amount: number

@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react"
-import { normalizeTag, type TagService, type AddressEntry } from "@obsidion/front-core"
+import { normalizeTag, type TagService, type Contact } from "@obsidion/front-core"
 
 type AddContactState = "idle" | "resolving" | "success" | "error"
 
@@ -18,7 +18,7 @@ interface UseAddContactSheetArgs {
     verified?: boolean,
     tag?: string,
   ) => Promise<AddContactResponse>
-  getContacts: () => Promise<AddressEntry[]>
+  getContacts: () => Promise<Contact[]>
   refreshContacts: () => Promise<void>
 }
 

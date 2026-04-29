@@ -3,7 +3,7 @@ import {
   AccountStorage,
   BalanceStorage,
   TokenPriceStorage,
-  AddressBookStorage,
+  ContactStorage,
   NetworkStorage,
   TokenStorage,
   type IStorageAdapter,
@@ -25,7 +25,7 @@ export const useStorage = (
       AccountStorage.get(_storageAdapter)
       BalanceStorage.get(_storageAdapter)
       TokenStorage.get(_storageAdapter)
-      AddressBookStorage.get(_storageAdapter)
+      ContactStorage.get(_storageAdapter)
       TokenPriceStorage.get(_storageAdapter)
       setStorageAdapter(_storageAdapter)
     }

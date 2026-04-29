@@ -11,7 +11,7 @@ hypothetical web build of the wallet belongs here.
 
 Concrete examples already in this package:
 
-- `AddressBookStorage`, `TokenStorage`, `BalanceStorage`,
+- `ContactStorage`, `TokenStorage`, `BalanceStorage`,
   `AccountStorage` — JSON-DTO persistence classes.
 - `DepositStorage`, `WithdrawalStorage`, `RecordStorage` — bridge state
   with subscription kernel.

@@ -1,29 +1,29 @@
-import { ADDRESS_BOOK_STORAGE_KEY } from "./storage-constants.js"
+import { CONTACT_STORAGE_KEY } from "./storage-constants.js"
 import type { IStorageAdapter } from "./adapter.js"
-export interface AddressEntry {
+export interface Contact {
   name: string
   address: string
   tag?: string
 }
-export class AddressBookStorage {
-  private static instance: AddressBookStorage | null = null
+export class ContactStorage {
+  private static instance: ContactStorage | null = null
   private storage: IStorageAdapter
-  private entries: AddressEntry[] = []
+  private entries: Contact[] = []
   private loadPromise: Promise<void> | null = null
 
   private constructor(storage: IStorageAdapter) {
     this.storage = storage
   }
 
-  static get(storage?: IStorageAdapter): AddressBookStorage {
-    if (!AddressBookStorage.instance) {
+  static get(storage?: IStorageAdapter): ContactStorage {
+    if (!ContactStorage.instance) {
       if (!storage) {
         throw new Error("First call to getInstance requires parameter")
       }
 
-      AddressBookStorage.instance = new AddressBookStorage(storage)
+      ContactStorage.instance = new ContactStorage(storage)
     }
-    return AddressBookStorage.instance
+    return ContactStorage.instance
   }
 
   /**
@@ -47,7 +47,7 @@ export class AddressBookStorage {
   }
 
   private async doLoad(): Promise<void> {
-    const raw = await this.storage.getItem(ADDRESS_BOOK_STORAGE_KEY)
+    const raw = await this.storage.getItem(CONTACT_STORAGE_KEY)
     if (raw === null) {
       this.entries = []
       return
@@ -57,19 +57,19 @@ export class AddressBookStorage {
     try {
       parsed = JSON.parse(raw)
     } catch {
-      await this.storage.removeItem(ADDRESS_BOOK_STORAGE_KEY)
+      await this.storage.removeItem(CONTACT_STORAGE_KEY)
       this.entries = []
       return
     }
 
     if (!Array.isArray(parsed)) {
       // Old per-network or per-network+per-wallet shape. Wipe and treat as empty.
-      await this.storage.removeItem(ADDRESS_BOOK_STORAGE_KEY)
+      await this.storage.removeItem(CONTACT_STORAGE_KEY)
       this.entries = []
       return
     }
 
-    const cleaned: AddressEntry[] = []
+    const cleaned: Contact[] = []
     let droppedAny = false
     for (const candidate of parsed) {
       if (this.isValidEntry(candidate)) {
@@ -86,7 +86,7 @@ export class AddressBookStorage {
     }
   }
 
-  private isValidEntry(value: unknown): value is AddressEntry {
+  private isValidEntry(value: unknown): value is Contact {
     if (value === null || typeof value !== "object") return false
     const v = value as Record<string, unknown>
     if (typeof v.name !== "string" || typeof v.address !== "string") return false
@@ -95,27 +95,27 @@ export class AddressBookStorage {
   }
 
   private async saveToStorage(): Promise<void> {
-    await this.storage.setItem(ADDRESS_BOOK_STORAGE_KEY, JSON.stringify(this.entries))
+    await this.storage.setItem(CONTACT_STORAGE_KEY, JSON.stringify(this.entries))
   }
 
-  public async getEntries(): Promise<AddressEntry[]> {
+  public async getEntries(): Promise<Contact[]> {
     await this.ensureLoaded()
     return this.entries
   }
 
-  public async findByTag(tag: string): Promise<AddressEntry | undefined> {
+  public async findByTag(tag: string): Promise<Contact | undefined> {
     await this.ensureLoaded()
     return this.entries.find((entry) => entry.tag === tag)
   }
 
-  public async addEntry(entry: AddressEntry): Promise<void> {
+  public async addEntry(entry: Contact): Promise<void> {
     await this.ensureLoaded()
     this.validateDuplicateEntry(entry)
     this.entries.push(entry)
     await this.saveToStorage()
   }
 
-  public async addEntries(entries: AddressEntry[]): Promise<void> {
+  public async addEntries(entries: Contact[]): Promise<void> {
     await this.ensureLoaded()
     for (const entry of entries) {
       this.validateDuplicateEntry(entry)
@@ -124,7 +124,7 @@ export class AddressBookStorage {
     await this.saveToStorage()
   }
 
-  public async modifyEntry(entry: AddressEntry, originalAddress: string): Promise<void> {
+  public async modifyEntry(entry: Contact, originalAddress: string): Promise<void> {
     await this.ensureLoaded()
 
     const originalEntry = this.entries.find((e) => e.address === originalAddress)
@@ -146,7 +146,7 @@ export class AddressBookStorage {
   }
 
   public async modifyEntryFromRegistry(
-    entry: AddressEntry,
+    entry: Contact,
     originalAddress: string,
   ): Promise<void> {
     await this.ensureLoaded()
@@ -189,7 +189,7 @@ export class AddressBookStorage {
     }
   }
 
-  private validateDuplicateEntry(entry: AddressEntry): void {
+  private validateDuplicateEntry(entry: Contact): void {
     if (this.entries.some((e) => e.address === entry.address)) {
       throw new Error("Duplicate entry - address")
     }
@@ -206,7 +206,7 @@ export class AddressBookStorage {
     }
   }
 
-  private validateDuplicateEntryExcluding(entry: AddressEntry, excludeEntry: AddressEntry): void {
+  private validateDuplicateEntryExcluding(entry: Contact, excludeEntry: Contact): void {
     if (this.entries.some((e) => e.address === entry.address && e !== excludeEntry)) {
       throw new Error("Duplicate entry - address")
     }
@@ -216,7 +216,7 @@ export class AddressBookStorage {
     this.validateDuplicateNameExcluding(entry.name, excludeEntry)
   }
 
-  private validateDuplicateNameExcluding(name: string, excludeEntry: AddressEntry): void {
+  private validateDuplicateNameExcluding(name: string, excludeEntry: Contact): void {
     const normalized = name.trim().replace(/\s+/g, "").toLowerCase()
     if (
       this.entries.some(
@@ -243,7 +243,7 @@ export class AddressBookStorage {
     // Drain any in-flight load before tearing down state, otherwise a pending
     // doLoad could resume after the clear and re-persist stale data.
     await this.ensureLoaded()
-    await this.storage.removeItem(ADDRESS_BOOK_STORAGE_KEY)
+    await this.storage.removeItem(CONTACT_STORAGE_KEY)
     this.entries = []
     this.loadPromise = null
   }

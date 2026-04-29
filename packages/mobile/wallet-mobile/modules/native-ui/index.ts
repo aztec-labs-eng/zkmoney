@@ -165,7 +165,7 @@ export interface NativeAddContactSheetViewProps extends ViewProps {
   isResolving?: boolean
   /** Surfaced inside the manual-add CTA when the resolve fails. */
   errorMessage?: string
-  /** JSON-encoded `ContactOption[]` — the user's saved address book. */
+  /** JSON-encoded `ContactOption[]` — the user's saved contacts. */
   savedContacts?: string
   /** JSON-encoded `ContactOption[]` — pre-resolved sample/directory contacts
    *  the user can tap to add without going through TagService. */
@@ -175,7 +175,7 @@ export interface NativeAddContactSheetViewProps extends ViewProps {
    *  `NativeNewPaymentView`'s `onContactTap` so the same handler wires. */
   onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
   /** User tapped a directory entry. Carries `id` (= bare tag), `name`, and
-   *  `tag` (`@x.zk.money`). The TS side adds it to AddressBookStorage
+   *  `tag` (`@x.zk.money`). The TS side adds it to ContactStorage
    *  directly using the address from its directory map — no resolveL2. */
   onDirectoryTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
   /** User tapped the scan icon in the search row. */

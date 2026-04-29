@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { AddressBookStorage } from "@obsidion/front-core"
+import { ContactStorage } from "@obsidion/front-core"
 import { useFocusEffect } from "expo-router"
 
 export interface ContactRow {
@@ -28,8 +28,8 @@ const SEED_CONTACTS = [
 ] as const
 
 /**
- * Mobile-side contacts directory built on top of `AddressBookStorage` from
- * `@obsidion/sdk`. The storage exposes async accessors; this hook adds:
+ * Mobile-side contacts directory built on top of `ContactStorage` from
+ * `@obsidion/front-core`. The storage exposes async accessors; this hook adds:
  *
  *   - `useState<ContactRow[]>` cache so the UI re-renders on add/refresh
  *   - `contactsJson` derivation in the `@${tag}.zk.money` shape the SwiftUI
@@ -42,7 +42,7 @@ export function useContactsDirectory() {
   const [contacts, setContacts] = useState<ContactRow[]>([])
 
   const refresh = useCallback(async () => {
-    const entries = await AddressBookStorage.get().getEntries()
+    const entries = await ContactStorage.get().getEntries()
     const rows: ContactRow[] = entries
       .filter((e) => e.tag && e.address)
       .map((e) => ({
@@ -54,18 +54,18 @@ export function useContactsDirectory() {
     setContacts(rows)
   }, [])
 
-  // Seed dev contacts into AddressBookStorage (idempotent). Critically the
+  // Seed dev contacts into ContactStorage (idempotent). Critically the
   // address fields are what makes the chat-history filter find a real contact.
   useEffect(() => {
     const seedAndLoad = async () => {
-      const addressBook = AddressBookStorage.get()
-      await addressBook.initialize()
-      const entries = await addressBook.getEntries()
+      const contactStorage = ContactStorage.get()
+      await contactStorage.initialize()
+      const entries = await contactStorage.getEntries()
       for (const contact of SEED_CONTACTS) {
         const existing = entries.find((entry) => entry.tag === contact.tag)
         if (!existing) {
           try {
-            await addressBook.addEntry({
+            await contactStorage.addEntry({
               name: contact.name,
               address: contact.address,
               tag: contact.tag,

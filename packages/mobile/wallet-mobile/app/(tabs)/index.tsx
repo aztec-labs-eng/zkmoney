@@ -9,7 +9,7 @@ import {
   useAssetContext,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
-import { AddressBookStorage } from "@obsidion/front-core"
+import { ContactStorage } from "@obsidion/front-core"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
 import { registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
 import { seedTestTags } from "../../src/utils/seedTestTags"
@@ -95,14 +95,14 @@ function HomeWithAccount() {
   const { setSheetVisible, setWithdrawFlowStartForLinkedWalletHandler } = useBottomSheet()
   const router = useRouter()
 
-  // Seed the address book at root-tab mount. The Payments tab also reads
-  // AddressBookStorage and benefits from this seed; keeping it on Home means
+  // Seed the contacts at root-tab mount. The Payments tab also reads
+  // ContactStorage and benefits from this seed; keeping it on Home means
   // it runs on cold start regardless of which tab is opened first since Home
   // is the default route.
   useEffect(() => {
-    const seedAddressBook = async () => {
-      const addressBook = AddressBookStorage.get()
-      await addressBook.initialize()
+    const seedContacts = async () => {
+      const contactStorage = ContactStorage.get()
+      await contactStorage.initialize()
 
       const testContacts = [
         {
@@ -122,15 +122,15 @@ function HomeWithAccount() {
         },
       ]
       for (const contact of testContacts) {
-        const existing = await addressBook.findByTag(contact.tag)
+        const existing = await contactStorage.findByTag(contact.tag)
         if (!existing) {
           try {
-            await addressBook.addEntry(contact)
+            await contactStorage.addEntry(contact)
           } catch {}
         }
       }
     }
-    seedAddressBook().catch(console.warn)
+    seedContacts().catch(console.warn)
   }, [])
 
   useEffect(() => {

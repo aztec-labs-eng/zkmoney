@@ -246,8 +246,6 @@ import from the deeper ones, never the reverse.
   storage, fires listeners. No node RPC, no contract calls.
 - `BridgeActivityFeed` — in-memory aggregator merging two stores into a
   unified subscribe-able list. Pure orchestration over storage.
-- `useAddressBook` hook — React hook over `AddressBookStorage`. The
-  storage class is in front-core; the hook lives next to it.
 
 **Belongs in `sdk`:**
 - `ObsidionAccountEntrypoint` — drives `entrypoint_contract.methods.execute`
