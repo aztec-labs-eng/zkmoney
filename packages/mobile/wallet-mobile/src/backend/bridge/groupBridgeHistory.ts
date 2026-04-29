@@ -1,12 +1,13 @@
 /**
- * groupBridgeHistory — Address-keyed grouping for the merged deposit +
- * withdrawal feed.
+ * groupBridgeHistory — `(provider, address)`-keyed grouping for the merged
+ * deposit + withdrawal feed.
  *
- * Keys strictly by lowercased L1 address (no provider discriminator). A
- * deposit from Rainbow to 0xABC and a withdrawal to 0xABC collapse into one
- * group — which is the shape the Figma's per-linked-wallet detail screen
- * expects. Contrast with `groupDeposits.ts` which keys on
- * `(walletName, walletAddress)` and is kept for legacy deposit-only callers.
+ * Keys by `${provider}:${addressLower}` so that the same L1 address linked
+ * from two providers (e.g. Rainbow and MetaMask) produces two distinct
+ * threads, matching the wallet-counterparty identity model. Records whose
+ * `walletProvider` is missing (pre-bridge.migration.v1) or `"unknown"`
+ * group together under the `unknown:<addressLower>` key, which the
+ * thread-upgrade rule on WC handshake later promotes to the real provider.
  *
  * Group label / provenance precedence (strongest wins):
  *   1. Deposit-attested walletName — the user proved control of this L1 address
@@ -17,13 +18,15 @@
  */
 
 import type { BridgeItem } from "./BridgeActivityFeed"
-import { itemWalletAddress } from "./BridgeActivityFeed"
+import { itemWalletAddress, itemWalletProvider } from "./BridgeActivityFeed"
 
 export type GroupProvenance = "deposit-attested" | "saved-recipient"
 
 export interface BridgeGroup {
-  /** Stable key: lowercased L1 address. */
+  /** Stable key: `${provider}:${addressLower}`. */
   key: string
+  /** Provider slug (e.g. "rainbow", "metamask", "unknown"). */
+  provider: string
   /** Checksum-preserved address as present on the strongest-provenance record. */
   walletAddress: string
   /** Preferred display label (deposit walletName → alias → truncated hex). */
@@ -38,17 +41,27 @@ export interface BridgeGroup {
   startTime: number
 }
 
-const UNKNOWN_KEY = "unknown"
+const UNKNOWN_ADDRESS_KEY = "unknown"
+
+/** Build the composite group key the way `groupBridgeHistory` does, so callers
+ *  doing `groups.find((g) => g.key === bridgeGroupKey(provider, address))`
+ *  share one normalisation. */
+export function bridgeGroupKey(provider: string, address: string): string {
+  return `${provider || "unknown"}:${address.toLowerCase() || UNKNOWN_ADDRESS_KEY}`
+}
 
 export function groupBridgeHistory(items: BridgeItem[]): BridgeGroup[] {
   const groups = new Map<string, BridgeGroup>()
 
   for (const item of items) {
-    const key = itemWalletAddress(item) || UNKNOWN_KEY
+    const provider = itemWalletProvider(item)
+    const address = itemWalletAddress(item) || UNKNOWN_ADDRESS_KEY
+    const key = bridgeGroupKey(provider, address)
     let group = groups.get(key)
     if (!group) {
       group = {
         key,
+        provider,
         walletAddress: primaryAddress(item),
         label: truncate(primaryAddress(item)),
         provenance: "saved-recipient",

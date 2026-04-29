@@ -12,7 +12,7 @@
  * here lets each caller pass just what it has.
  */
 
-import { groupBridgeHistory, type BridgeGroup } from "./groupBridgeHistory"
+import { bridgeGroupKey, groupBridgeHistory, type BridgeGroup } from "./groupBridgeHistory"
 import type { BridgeItem } from "./BridgeActivityFeed"
 import {
   depositRecordToTransaction,
@@ -33,6 +33,10 @@ export interface WalletContext {
 export interface WalletHistoryPropsInput {
   /** Lowercased L1 address the user tapped through to. */
   targetAddressLower: string
+  /** Provider slug for the wallet the user tapped. Defaults to "unknown" when
+   *  the entry path doesn't carry a provider (e.g. activity-tab tap on a
+   *  legacy row). The composite group key is `${provider}:${addressLower}`. */
+  targetProvider: string
   /** Latest merged feed snapshot. */
   feedItems: BridgeItem[]
   /**
@@ -63,10 +67,12 @@ function memberToTransaction(item: BridgeItem): WalletHistoryTransaction {
 
 function resolveGroup(
   feedItems: BridgeItem[],
+  targetProvider: string,
   targetAddressLower: string,
 ): BridgeGroup | undefined {
   const groups = groupBridgeHistory(feedItems)
-  return groups.find((g) => g.key === targetAddressLower)
+  const key = bridgeGroupKey(targetProvider, targetAddressLower)
+  return groups.find((g) => g.key === key)
 }
 
 /**
@@ -77,8 +83,8 @@ function resolveGroup(
 export function buildWalletHistoryProps(
   input: WalletHistoryPropsInput,
 ): WalletHistoryProps | null {
-  const { targetAddressLower, feedItems, fallbackMembers, walletContext } = input
-  const group = resolveGroup(feedItems, targetAddressLower)
+  const { targetAddressLower, targetProvider, feedItems, fallbackMembers, walletContext } = input
+  const group = resolveGroup(feedItems, targetProvider, targetAddressLower)
 
   // Newest-first from the aggregator → reverse for oldest-first chat display.
   const members: BridgeItem[] = group

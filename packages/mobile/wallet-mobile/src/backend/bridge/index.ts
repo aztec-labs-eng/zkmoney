@@ -17,10 +17,11 @@ export {
   itemStartTime,
   itemEndTime,
   itemWalletAddress,
+  itemWalletProvider,
 } from "./BridgeActivityFeed"
 export type { BridgeItem } from "./BridgeActivityFeed"
 
-export { groupBridgeHistory } from "./groupBridgeHistory"
+export { groupBridgeHistory, bridgeGroupKey } from "./groupBridgeHistory"
 export type { BridgeGroup, GroupProvenance } from "./groupBridgeHistory"
 
 export { WithdrawalTrackingService } from "./WithdrawalTrackingService"

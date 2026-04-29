@@ -114,3 +114,13 @@ export function itemWalletAddress(item: BridgeItem): string {
     item.kind === "deposit" ? item.record.walletAddress : item.record.recipient
   return raw?.toLowerCase() ?? ""
 }
+
+/**
+ * Provider slug for the BridgeItem. Reads `record.walletProvider` and
+ * defaults to `"unknown"` for legacy records that haven't been backfilled
+ * yet (the migration is best-effort and per-record skips already-set
+ * fields). Pair with `itemWalletAddress` to build the composite group key.
+ */
+export function itemWalletProvider(item: BridgeItem): string {
+  return item.record.walletProvider ?? "unknown"
+}

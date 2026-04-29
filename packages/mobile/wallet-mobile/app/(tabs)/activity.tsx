@@ -242,12 +242,16 @@ export default function ActivityTab() {
 
   // ── WalletHistory overlay (unchanged from pre-V2 routing) ─────────────
 
+  // The thread the user tapped through to is keyed by `(provider, address)`
+  // — same address linked from two providers produces two threads.
   const [viewingWalletAddress, setViewingWalletAddress] = useState<string | null>(null)
+  const [viewingWalletProvider, setViewingWalletProvider] = useState<string | null>(null)
 
   const walletHistoryProps = useMemo(() => {
     if (!viewingWalletAddress) return null
     const props = buildWalletHistoryProps({
       targetAddressLower: viewingWalletAddress.toLowerCase(),
+      targetProvider: viewingWalletProvider ?? "unknown",
       feedItems,
       walletContext: {
         walletAddress: walletConnect.connectedAddress ?? undefined,
@@ -266,6 +270,7 @@ export default function ActivityTab() {
     }
   }, [
     viewingWalletAddress,
+    viewingWalletProvider,
     feedItems,
     walletConnect.connectedAddress,
     walletConnect.connectedWalletIcon,
@@ -299,17 +304,21 @@ export default function ActivityTab() {
 
       // Deposit + withdrawal rows continue to route to the WalletHistory
       // chat-thread view so the grouped-by-wallet flow stays reachable.
+      // The thread key is `(provider, address)`; legacy records that haven't
+      // been backfilled fall back to provider="unknown".
       const deposit = deposits.find(
         (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
       )
       if (deposit?.walletAddress) {
         setViewingWalletAddress(deposit.walletAddress)
+        setViewingWalletProvider(deposit.walletProvider ?? "unknown")
         setTabBarHidden(true)
         return
       }
       const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
       if (withdrawal?.recipient) {
         setViewingWalletAddress(withdrawal.recipient)
+        setViewingWalletProvider(withdrawal.walletProvider ?? "unknown")
         setTabBarHidden(true)
         return
       }
@@ -344,6 +353,7 @@ export default function ActivityTab() {
 
   const handleWalletHistoryBack = useCallback(() => {
     setViewingWalletAddress(null)
+    setViewingWalletProvider(null)
     setTabBarHidden(false)
   }, [setTabBarHidden])
 
@@ -352,6 +362,7 @@ export default function ActivityTab() {
     const address = walletHistoryProps.walletAddressFull
     const alias = walletHistoryProps.walletName
     setViewingWalletAddress(null)
+    setViewingWalletProvider(null)
     setTabBarHidden(false)
     navigation.navigate("index" as never)
     requestAnimationFrame(() => onWithdrawFlowStartForLinkedWallet({ address, alias }))
@@ -393,6 +404,7 @@ export default function ActivityTab() {
         w.name?.toLowerCase().includes(walletNameLower),
     )
     setViewingWalletAddress(null)
+    setViewingWalletProvider(null)
     setTabBarHidden(false)
     navigation.navigate("index" as never)
     if (wallet) {
