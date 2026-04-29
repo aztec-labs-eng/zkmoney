@@ -1,3 +1,35 @@
+# @obsidion/sdk
+
+## What belongs here
+
+Direct contract interaction. Anything that calls
+`contract.methods.doFunc()` against a deployed instance, models types
+around on-chain values, drives account-contract interaction (entrypoints,
+nullifiers, witness derivation), or deploys contracts. Re-exports from
+`@obsidion/contracts` (and therefore `@obsidion/core`) for backward
+compatibility.
+
+**Calling an Aztec NODE is NOT contract interaction.** A `createAztecNodeClient`
++ `node.getBlockNumber()` call hits the node's RPC, not a contract. Code
+that does only that and then runs business logic belongs in
+`@obsidion/front-core`. The line is: contract method calls earn you
+sdk; node RPC alone does not.
+
+What does NOT belong here:
+
+- Storage classes, HTTP services, in-memory aggregators, or any
+  persistence-/orchestration-layer code → `@obsidion/front-core`.
+- Mobile-only runtime adapters → `wallet-mobile/src/`.
+- Noir source or codegen pipeline → `@obsidion/contracts`.
+
+`NetworkStorage` is the one legitimate storage class in this package —
+it's coupled to `createAztecNodeClient` and carries contract-version
+assumptions in its config shape, so the placement is principled, not
+historical drift.
+
+See the root `CLAUDE.md` "Package Layering" section for the full rule
+set, decision tree, and gotchas.
+
 ## Testing
 
 ### Run All Tests

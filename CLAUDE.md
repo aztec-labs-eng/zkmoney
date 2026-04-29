@@ -137,6 +137,114 @@ docs/
   state-migration/   — State migration proposals + Obsidion Portal design
 ```
 
+## Package Layering
+
+This monorepo enforces a strict dependency layering. Pick the right package
+for new code by what *kind* of code it is, not by who happens to import it
+first. The rules below are load-bearing — past merges that put the wrong
+thing in the wrong package cost real time to undo.
+
+### The four layers
+
+**`@obsidion/contracts`** — Noir contract artifacts, contract codegen, and
+the TS service layer that loads them. If it touches a `.nr` file, a
+generated artifact, or the runtime that wires those into PXE, it lives
+here.
+
+**`@obsidion/sdk`** — Direct contract interaction. Anything that calls
+`contract.methods.doFunc()`, models types around on-chain values, drives
+account-contract interaction, or deploys contracts. **Calling an Aztec
+NODE (`createAztecNodeClient` + `node.getBlockNumber()`) IS NOT contract
+interaction and does NOT by itself justify sdk placement.** The
+distinction is: do you call a contract method, or do you query the node
+RPC? Only the former earns you sdk.
+
+**`@obsidion/front-core`** — Persistence (storage classes, `IStorageAdapter`),
+non-contract business logic, HTTP services (relayer, gateway,
+sender-discovery), in-memory aggregators, pure data transforms, domain
+services that don't call contracts, and React contexts/hooks built on
+those. Anything you'd want to share with a hypothetical web build of the
+wallet belongs here.
+
+**`wallet-mobile/src/`** — React Native, Expo, JSI, SwiftUI bridge prop
+builders, and any other iOS-only / native-only glue. The
+`wallet-mobile/src/platform/` subtree specifically holds the mobile
+runtime adapters (AsyncStorage, App Attest, secure keys, native fee
+providers); the rest of `src/` is React/TS app surface.
+
+### Decision tree
+
+```
+new code touches .nr / Noir / contract artifacts          → contracts
+calls contract.methods.X() or models on-chain types        → sdk
+persists state, talks to an HTTP backend, or transforms
+  data without contract calls                              → front-core
+imports react-native, expo*, @obsidion/aztec-react-native-*,
+  CryptoKit, JSI bindings, or mounts SwiftUI views         → wallet-mobile
+```
+
+If two rules match, prefer the higher-up one — the lower layers can
+import from the higher ones, never the reverse.
+
+### Examples
+
+**Belongs in `front-core`:**
+- `DepositStorage` — persists deposit records via `IStorageAdapter`. No
+  contract calls.
+- `WithdrawalTrackingService` — polls a relayer HTTP endpoint, patches
+  storage, fires listeners. No node RPC, no contract calls.
+- `BridgeActivityFeed` — in-memory aggregator merging two stores into a
+  unified subscribe-able list. Pure orchestration over storage.
+- `useAddressBook` hook — React hook over `AddressBookStorage`. The
+  storage class is in front-core; the hook lives next to it.
+
+**Belongs in `sdk`:**
+- `NetworkStorage` — *technically* persistence, but the network constructor
+  takes a configured `createAztecNodeClient`-style payload that carries
+  contract-version assumptions. Lives here as the only legitimate sdk
+  storage class.
+- `ObsidionAccountEntrypoint` — drives `entrypoint_contract.methods.execute`
+  for tx submission. Direct contract interaction.
+- `ContractService` — wraps contract artifact loading + deploy.
+
+**Belongs in `wallet-mobile`:**
+- `AsyncStorageAdapter` — `IStorageAdapter` impl backed by RN
+  `@react-native-async-storage/async-storage`. The adapter interface is
+  in front-core; the mobile-specific implementation isn't.
+- `MobileContractServiceStorage` — uses `expo-secure-store`. Mobile-only
+  by import.
+- `App Attest` flow — CryptoKit + JSI app-attest bindings.
+- Anything under `modules/native-ui/` — SwiftUI screens hosted via Expo
+  Modules.
+
+### Common gotchas
+
+1. **"Calling a node ≠ contract interaction."** A pile of code that
+   reads `node.getBlockNumber()` or hits the gateway HTTP endpoint and
+   then runs business logic is front-core, not sdk. Only contract method
+   calls justify sdk placement.
+
+2. **A storage class belongs where the data lives, not where the consumer
+   lives.** If a storage's keys + values are a pure data DTO with no
+   on-chain typing, it's front-core. Network/account-contract storage
+   shapes that carry on-chain types stay in sdk.
+
+3. **HTTP services are front-core.** Relayer, gateway, sender-discovery
+   clients, etc. are pure HTTP wrappers. They don't call contracts.
+
+4. **A React hook is colocated with its source of truth.** A hook over
+   `front-core` storage lives in front-core. A hook over a mobile-only
+   adapter lives in `wallet-mobile/src/`.
+
+5. **Tests live in the package that owns the code under test**, not in
+   the consumer. When code moves layers, its tests move with it.
+
+6. **The `wallet-mobile` workspace is nested.** Adding a workspace dep
+   that needs `link:` requires editing `packages/mobile/wallet-mobile/package.json`,
+   not the root one. See `pnpm.overrides` in `packages/mobile/package.json`
+   for how `@aztec/*` and several `@obsidion/*` packages are remapped to
+   mobile-fork wrappers at install time.
+
 ## Mobile Architecture (packages/mobile/)
 
 > **For mobile UI development**, read `packages/mobile/wallet-mobile/maestro/MAESTRO.md` first.
