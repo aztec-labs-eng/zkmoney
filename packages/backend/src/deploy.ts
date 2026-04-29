@@ -2020,6 +2020,34 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   console.log(`   Registry: ${registryPath}`)
   console.log("=".repeat(60))
 
+  // ─────────────────────────────────────────────────────────────
+  // Post-deploy: auto-refresh paylink class ids when USDC or
+  // emailRegistry was redeployed. Both bake into paylink bytecode
+  // (TOKEN_ADDRESS in paylink_note lib, EMAIL_REGISTRY_ADDRESS in
+  // paylink_email/main.nr), so a redeploy of either changes every
+  // paylink class id. Skipping this leaves @obsidion/core/constants
+  // out of sync and breaks the mobile/email-registry assertions.
+  // ─────────────────────────────────────────────────────────────
+  const triggerNames = [DEFAULT_CONTRACTS.USDC, DEFAULT_CONTRACTS.emailRegistry] as string[]
+  const trigger = results.some(
+    (r) => !r.skipped && triggerNames.includes(r.contractName as string),
+  )
+  if (trigger && !options.allowStalePaylinkClassIds) {
+    console.log("\n🔁 Auto-refresh: USDC/emailRegistry was redeployed; refreshing paylink class ids...")
+    await refreshZkJwtVkeyHash()
+    const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
+    await patchAndCompilePaylinks(usdcAddress?.toString(), emailRegistryAddress?.toString(), allPaylinks)
+    await refreshPaylinkClassIdSnapshot()
+    console.log("   ✅ Paylink class ids refreshed in @obsidion/core/constants")
+  } else if (trigger && options.allowStalePaylinkClassIds) {
+    console.log(
+      "\n⚠️  USDC/emailRegistry redeployed but --allowStalePaylinkClassIds set; skipping refresh.",
+    )
+    console.log(
+      "   @obsidion/core/constants is now stale — assertions in mobile + email-registry will fail.",
+    )
+  }
+
   return {
     network,
     version,

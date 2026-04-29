@@ -140,6 +140,14 @@ export interface DeployOptions {
    * Useful when switching networks where artifacts become stale due to hardcoded addresses.
    */
   recompilePaylinks?: boolean
+
+  /**
+   * Skip the post-deploy auto-refresh of paylink class ids that normally fires
+   * when USDC or emailRegistry is redeployed. Operator override only — leaving
+   * stale class ids in @obsidion/core/constants will break paylink-email
+   * assertions in mobile + email-registry until manually regenerated.
+   */
+  allowStalePaylinkClassIds?: boolean
 }
 
 /**
