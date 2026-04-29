@@ -85,6 +85,15 @@ export interface NativeAddFundsSheetViewProps extends ViewProps {
   onFaucetTap?: () => void
 }
 
+// ─── NativeOnchainTransferSheetView ───────────────────────────────────────────
+
+export interface NativeOnchainTransferSheetViewProps extends ViewProps {
+  visible: boolean
+  onDismiss?: () => void
+  onDepositTap?: () => void
+  onWithdrawTap?: () => void
+}
+
 // ─── NativeWithdrawFundsView ─────────────────────────────────────────────────
 
 export interface NativeWithdrawFundsViewProps extends ViewProps {
@@ -785,6 +794,9 @@ function resolveViews() {
       addFundsSheet: requireNativeViewManager<NativeAddFundsSheetViewProps>(
         "NativeAddFundsSheet",
       ) as React.ComponentType<NativeAddFundsSheetViewProps>,
+      onchainTransferSheet: requireNativeViewManager<NativeOnchainTransferSheetViewProps>(
+        "NativeOnchainTransferSheet",
+      ) as React.ComponentType<NativeOnchainTransferSheetViewProps>,
       addressEntrySheet: requireNativeViewManager<NativeAddressEntrySheetViewProps>(
         "NativeAddressEntrySheet",
       ) as React.ComponentType<NativeAddressEntrySheetViewProps>,
@@ -872,6 +884,7 @@ function resolveViews() {
     home: Fallback as React.ComponentType<NativeHomeViewProps>,
     tabBar: Fallback as React.ComponentType<NativeTabBarViewProps>,
     addFundsSheet: Fallback as React.ComponentType<NativeAddFundsSheetViewProps>,
+      onchainTransferSheet: Fallback as React.ComponentType<NativeOnchainTransferSheetViewProps>,
     addressEntrySheet: Fallback as React.ComponentType<NativeAddressEntrySheetViewProps>,
     withdrawFunds: Fallback as React.ComponentType<NativeWithdrawFundsViewProps>,
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
@@ -907,6 +920,7 @@ const views = resolveViews()
 export const NativeHomeView = views.home
 export const NativeTabBarView = views.tabBar
 export const NativeAddFundsSheetView = views.addFundsSheet
+export const NativeOnchainTransferSheetView = views.onchainTransferSheet
 export const NativeAddressEntrySheetView = views.addressEntrySheet
 export const NativeWithdrawFundsView = views.withdrawFunds
 export const NativeNewPaymentView = views.newPayment
