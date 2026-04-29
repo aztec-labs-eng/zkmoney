@@ -1,7 +1,12 @@
 import { useEffect, useState } from "react"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { AccountStorage, BalanceStorage, TokenPriceStorage } from "src/backend"
-import { TokenStorage, NetworkStorage } from "@obsidion/sdk"
+import {
+  AccountStorage,
+  BalanceStorage,
+  TokenPriceStorage,
+  TokenStorage,
+  NetworkStorage,
+} from "src/core"
 import {
   TokenService,
   TokenBridgeService,

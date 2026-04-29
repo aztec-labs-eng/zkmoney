@@ -13,13 +13,13 @@ vi.mock("@obsidion/sdk", () => ({
   PublicKeyRegistry: vi.fn(),
 }))
 
-import { ZkJwtService } from "../../../src/backend/services/zkJwt/ZkJwtService"
-import { ZkJwtStorage } from "../../../src/backend/services/zkJwt/ZkJwtStorage"
+import { ZkJwtService } from "../../../src/core/services/zkJwt/ZkJwtService"
+import { ZkJwtStorage } from "../../../src/core/services/zkJwt/ZkJwtStorage"
 import type {
   IZkJwtProver,
   ZkJwtProofResult,
-} from "../../../src/backend/services/zkJwt/IZkJwtProver"
-import type { IZkJwtRegistryCheck } from "../../../src/backend/services/zkJwt/IZkJwtRegistryCheck"
+} from "../../../src/core/services/zkJwt/IZkJwtProver"
+import type { IZkJwtRegistryCheck } from "../../../src/core/services/zkJwt/IZkJwtRegistryCheck"
 import {
   InMemoryStorageAdapter,
   DEFAULTS,

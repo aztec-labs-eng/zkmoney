@@ -1,5 +1,5 @@
 import { TOKEN_PRICE_STORAGE_KEY } from "./constants"
-import { IStorageAdapter } from "@obsidion/sdk"
+import type { IStorageAdapter } from "./adapter"
 
 export interface TokenPriceData {
   usd: number

@@ -6,9 +6,8 @@ import {
   ObsidionWallet,
   ObsidionAlphaTestWallet,
   Network,
-  NetworkConfig,
-  NetworkStorage,
 } from "@obsidion/sdk"
+import { NetworkStorage, NetworkConfig } from "src/core"
 import { assert } from "ts-essentials"
 import { PXE } from "@aztec/pxe/client/lazy"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"

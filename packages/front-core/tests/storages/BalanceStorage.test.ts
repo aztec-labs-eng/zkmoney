@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { IStorageAdapter } from "@obsidion/sdk"
-import { BalanceStorage, BALANCE_STORAGE_KEY } from "../../src/backend/storages/index"
+import { BalanceStorage, BALANCE_STORAGE_KEY, IStorageAdapter } from "../../src/core/storages/index"
 
 class InMemoryStorage implements IStorageAdapter {
   private store = new Map<string, string>()

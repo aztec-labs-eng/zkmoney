@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { AddressBookStorage } from "@obsidion/sdk"
+import { AddressBookStorage } from "@obsidion/front-core"
 import { useFocusEffect } from "expo-router"
 
 export interface ContactRow {

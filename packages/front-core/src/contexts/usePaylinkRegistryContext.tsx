@@ -1,12 +1,8 @@
 import { createContext, ReactNode, useContext, useEffect, useState } from "react"
 import { assert } from "ts-essentials"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import {
-  ContractService,
-  DEFAULT_CONTRACTS,
-  EmailRegistryService,
-  NetworkStorage,
-} from "@obsidion/sdk"
+import { ContractService, DEFAULT_CONTRACTS, EmailRegistryService } from "@obsidion/sdk"
+import { NetworkStorage } from "src/core"
 import { useAccountContext } from "./useAccountContext"
 import { useAztecContext } from "./useAztecContext"
 

@@ -2,7 +2,8 @@ import { AccountState, WebAuthnData } from "src/types"
 import { assert } from "ts-essentials"
 import { ACCOUNT_STORAGE_KEY } from "./constants"
 import { globalEventEmitter } from "../services"
-import { AUTH_TYPE, IStorageAdapter } from "@obsidion/sdk"
+import { AUTH_TYPE } from "@obsidion/sdk"
+import type { IStorageAdapter } from "./adapter"
 
 /**
  * Single-account wallet storage.

@@ -1,4 +1,4 @@
-import type { IStorageAdapter } from "@obsidion/sdk"
+import type { IStorageAdapter } from "@obsidion/front-core"
 
 /**
  * Minimal in-memory IStorageAdapter for unit tests. Map-backed, fully synchronous

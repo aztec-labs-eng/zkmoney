@@ -1,5 +1,5 @@
-import { ADDRESS_BOOK_STORAGE_KEY } from "./constants.js"
-import { IStorageAdapter } from "./adapter.js"
+import { ADDRESS_BOOK_STORAGE_KEY } from "./storage-constants.js"
+import type { IStorageAdapter } from "./adapter.js"
 export interface AddressEntry {
   name: string
   address: string

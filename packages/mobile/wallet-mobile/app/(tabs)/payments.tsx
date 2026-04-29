@@ -10,7 +10,7 @@ import {
   TagService,
   normalizeTag,
 } from "@obsidion/front-core"
-import { AddressBookStorage } from "@obsidion/sdk"
+import { AddressBookStorage } from "@obsidion/front-core"
 import { useRouter } from "expo-router"
 import { ENS_GATEWAY_URL } from "../../src/config"
 import {

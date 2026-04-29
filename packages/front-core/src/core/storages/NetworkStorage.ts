@@ -1,12 +1,12 @@
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
-import { Network } from "@obsidion/contracts"
+import { Network } from "@obsidion/core/constants"
 import {
   AZTEC_NODE_URL,
   L1_RPC_URL,
   TESTNET_NODE_URL,
 } from "@obsidion/core/constants"
-import { NETWORK_STORAGE_KEY } from "./constants.js"
-import { IStorageAdapter } from "./adapter.js"
+import { NETWORK_STORAGE_KEY } from "./storage-constants.js"
+import type { IStorageAdapter } from "./adapter.js"
 import { BlockNumber } from "@aztec/foundation/branded-types"
 
 export const DEFAULT_TESTNET_NAME = Network.TESTNET

@@ -18,7 +18,7 @@
  * the `keyOf` function caller supplies.
  */
 
-import type { IStorageAdapter } from "@obsidion/sdk"
+import type { IStorageAdapter } from "@obsidion/front-core"
 
 export interface RecordStoreOptions<TRecord> {
   storage: IStorageAdapter

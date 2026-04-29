@@ -27,8 +27,8 @@ vi.mock("../../src/utils/faucet", () => ({
 }))
 
 // Mock backend
-vi.mock("../../src/backend", async () => {
-  const actual = await vi.importActual("../../src/backend")
+vi.mock("../../src/core", async () => {
+  const actual = await vi.importActual("../../src/core")
   return {
     ...actual,
     ASSET_CONSTANTS: {
@@ -78,7 +78,7 @@ vi.mock("../../src/backend", async () => {
   }
 })
 
-import { TransactionService, TransactionStore, TransactionQueueManager } from "../../src/backend"
+import { TransactionService, TransactionStore, TransactionQueueManager } from "../../src/core"
 import {
   QueueStatus,
   TransactionProgress,
@@ -86,12 +86,12 @@ import {
   TokenActionEnum,
 } from "@obsidion/sdk"
 import type { TokenInTxService, Transaction, FaucetActionEnum } from "../../src/types"
-import { TOKEN_ACTIONS } from "../../src/backend/services/transactions/constants"
+import { TOKEN_ACTIONS } from "../../src/core/services/transactions/constants"
 import EventEmitter from "eventemitter3"
 
 // Mock the services
-vi.mock("../../src/backend/services/transactions/TransactionStore")
-vi.mock("../../src/backend/services/transactions/TransactionQueueManager")
+vi.mock("../../src/core/services/transactions/TransactionStore")
+vi.mock("../../src/core/services/transactions/TransactionQueueManager")
 
 describe("TransactionService", () => {
   let manager: TransactionService

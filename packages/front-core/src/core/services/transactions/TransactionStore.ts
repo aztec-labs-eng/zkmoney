@@ -15,8 +15,7 @@ import {
   AccountActions,
   AccountState,
 } from "src/types"
-import { AccountStorage } from "../../storages"
-import { NetworkStorage } from "@obsidion/sdk"
+import { AccountStorage, NetworkStorage } from "../../storages"
 import { assert } from "ts-essentials"
 import { TransactionQueueManager, TransactionQueueItem, createTransactionObject } from "./index"
 import {

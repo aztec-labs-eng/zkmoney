@@ -2,11 +2,11 @@ import type { IStorageAdapter } from "@obsidion/sdk"
 import type {
   ProofBundle,
   ZkJwtCacheMetadata,
-} from "../../../../src/backend/services/zkJwt/ZkJwtStorage"
+} from "../../../../src/core/services/zkJwt/ZkJwtStorage"
 import type {
   IZkJwtProver,
   ZkJwtProofResult,
-} from "../../../../src/backend/services/zkJwt/IZkJwtProver"
+} from "../../../../src/core/services/zkJwt/IZkJwtProver"
 
 export class InMemoryStorageAdapter implements IStorageAdapter {
   private store = new Map<string, string>()

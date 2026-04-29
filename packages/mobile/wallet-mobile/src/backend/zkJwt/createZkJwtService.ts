@@ -1,5 +1,9 @@
-import { ZkJwtService, ZkJwtStorage, type IZkJwtRegistryCheck } from "@obsidion/front-core"
-import type { IStorageAdapter } from "@obsidion/sdk"
+import {
+  ZkJwtService,
+  ZkJwtStorage,
+  type IZkJwtRegistryCheck,
+  type IStorageAdapter,
+} from "@obsidion/front-core"
 
 import { asyncStorageAdapter } from "../adapters/AsyncStorageAdapter"
 import { MobileZkJwtProver } from "./MobileZkJwtProver"

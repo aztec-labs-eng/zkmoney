@@ -7,7 +7,7 @@
  * as a single JSON object, strongly typed via interfaces.
  */
 
-import type { IStorageAdapter } from "@obsidion/sdk"
+import type { IStorageAdapter } from "@obsidion/front-core"
 import { getUtcDateInt } from "../fees/dateUtils"
 import type { SponsorZkState } from "../fees/SponsorZkService"
 

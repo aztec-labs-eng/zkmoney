@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { AUTH_TYPE, IStorageAdapter } from "@obsidion/sdk"
-import { AccountStorage, ACCOUNT_STORAGE_KEY } from "../../src/backend/storages/index"
+import { AUTH_TYPE } from "@obsidion/sdk"
+import {
+  AccountStorage,
+  ACCOUNT_STORAGE_KEY,
+  IStorageAdapter,
+} from "../../src/core/storages/index"
 import type { AccountState } from "../../src/types/account"
 
 class InMemoryStorage implements IStorageAdapter {

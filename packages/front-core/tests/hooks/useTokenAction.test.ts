@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest"
 import React from "react"
 import { render, act, waitFor } from "@testing-library/react"
 import { useTokenAction } from "../../src/hooks/useTokenAction"
-import { TokenStorage } from "@obsidion/sdk"
+import { TokenStorage } from "../../src/core"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 const VALID_ADDRESS = "0x2b9d7dc8dea863ae525610940367c386cdbad3e4c693802e0d9cb5c0509e5380"
@@ -14,8 +14,8 @@ const mockToken = {
 }
 
 // Mock TokenStorage
-vi.mock("@obsidion/sdk", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@obsidion/sdk")>()
+vi.mock("../../src/core", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/core")>()
   return {
     ...actual,
     TokenStorage: {

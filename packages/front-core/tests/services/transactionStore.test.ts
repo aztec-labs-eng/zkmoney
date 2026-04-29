@@ -35,29 +35,26 @@ const mockNetworkStorageInstance = {
   getNetwork: vi.fn(),
 }
 
-vi.mock("../../src/backend/storages", () => ({
-  AccountStorage: {
-    get: vi.fn(() => mockAccountStorageInstance),
-  },
-}))
-
-vi.mock("@obsidion/sdk", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@obsidion/sdk")>()
+vi.mock("../../src/core/storages", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../src/core/storages")>()
   return {
     ...actual,
+    AccountStorage: {
+      get: vi.fn(() => mockAccountStorageInstance),
+    },
     NetworkStorage: {
       get: vi.fn(() => mockNetworkStorageInstance),
     },
   }
 })
 
-vi.mock("../../src/backend/services/transactions/TransactionQueueManager", () => ({
+vi.mock("../../src/core/services/transactions/TransactionQueueManager", () => ({
   TransactionQueueManager: vi.fn(),
 }))
 
 // Mock backend
-vi.mock("../../src/backend", async () => {
-  const actual = await vi.importActual("../../src/backend")
+vi.mock("../../src/core", async () => {
+  const actual = await vi.importActual("../../src/core")
   return {
     ...actual,
     faucetAssets: [
@@ -134,7 +131,7 @@ import {
   TransactionStore,
   TransactionQueueManager,
   TransactionQueueItem,
-} from "../../src/backend"
+} from "../../src/core"
 import {
   TokenInTxService,
   TokenAction,

@@ -1,5 +1,5 @@
 export * from "./assets"
-export * from "./backend"
+export * from "./core"
 export * from "./contexts"
 export * from "./hooks"
 export * from "./utils"

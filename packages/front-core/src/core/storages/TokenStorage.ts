@@ -1,7 +1,7 @@
 import { assert } from "ts-essentials"
-import { Token } from "../services/TokenService.js"
-import { TOKENS_LOCAL_STORAGE_KEY } from "./constants.js"
-import { IStorageAdapter } from "./adapter.js"
+import type { Token } from "@obsidion/sdk"
+import { TOKENS_LOCAL_STORAGE_KEY } from "./storage-constants.js"
+import type { IStorageAdapter } from "./adapter.js"
 
 type StoredEntries = [string, Token][]
 

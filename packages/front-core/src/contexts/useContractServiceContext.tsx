@@ -10,10 +10,8 @@ import {
   DEFAULT_CONTRACTS_NAME,
   IContractServiceStorage,
   ObsidionWallet,
-  NetworkStorage,
-  TokenStorage,
 } from "@obsidion/sdk"
-import { BalanceStorage } from "src/backend"
+import { BalanceStorage, NetworkStorage, TokenStorage } from "src/core"
 import { useAztecContext } from "./useAztecContext"
 import { useStorageContext } from "./useStorageContext"
 

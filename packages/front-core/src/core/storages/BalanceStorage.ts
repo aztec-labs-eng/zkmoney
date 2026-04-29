@@ -1,4 +1,4 @@
-import { IStorageAdapter } from "@obsidion/sdk"
+import type { IStorageAdapter } from "./adapter"
 import { BALANCE_STORAGE_KEY } from "./constants"
 
 type StoredBalances = { [token: string]: string }

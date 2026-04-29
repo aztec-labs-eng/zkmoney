@@ -12,7 +12,7 @@ import {
   AccountStorage,
   TransactionService,
   globalEventEmitter,
-} from "src/backend"
+} from "src/core"
 import {
   useAccountContext,
   useAssetContext,

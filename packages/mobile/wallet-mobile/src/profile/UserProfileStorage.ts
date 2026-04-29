@@ -1,4 +1,4 @@
-import { IStorageAdapter } from "@obsidion/sdk"
+import { IStorageAdapter } from "@obsidion/front-core"
 import { strictAsyncStorageAdapter } from "../backend/adapters/StrictAsyncStorageAdapter"
 import { DEFAULT_PERSISTED_USER_PROFILE, PersistedUserProfile } from "./types"
 

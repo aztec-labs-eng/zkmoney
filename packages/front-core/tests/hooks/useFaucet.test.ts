@@ -8,7 +8,7 @@ const MOCK_TOKEN_ADDRESS = "0x12345678901234567890123456789012345678901234567890
 const MOCK_TX_HASH = "0xabcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890"
 
 // Mock TransactionService
-vi.mock("../../src/backend/services/transactions/TransactionService", () => ({
+vi.mock("../../src/core/services/transactions/TransactionService", () => ({
   TransactionService: {
     getInstance: vi.fn(() => ({
       startTrackingTx: vi.fn().mockResolvedValue("queue-id-123"),
@@ -19,8 +19,8 @@ vi.mock("../../src/backend/services/transactions/TransactionService", () => ({
 }))
 
 // Mock backend exports
-vi.mock("../../src/backend", async () => {
-  const actual = await vi.importActual<typeof import("../../src/backend")>("../../src/backend")
+vi.mock("../../src/core", async () => {
+  const actual = await vi.importActual<typeof import("../../src/core")>("../../src/core")
   return {
     ...actual,
     getEstTime: vi.fn((ms: number) => Promise.resolve(ms)),
@@ -29,6 +29,17 @@ vi.mock("../../src/backend", async () => {
         startTrackingTx: vi.fn().mockResolvedValue("queue-id-123"),
         recordTransaction: vi.fn(),
         completeTransaction: vi.fn(),
+      })),
+    },
+    TokenStorage: {
+      get: vi.fn(() => ({
+        addToken: vi.fn(),
+      })),
+    },
+    NetworkStorage: {
+      get: vi.fn(() => ({
+        getNetwork: vi.fn().mockResolvedValue({ type: "testnet", id: "testnet" }),
+        isProd: vi.fn().mockResolvedValue(false),
       })),
     },
   }
@@ -48,11 +59,6 @@ vi.mock("@obsidion/sdk", async (importOriginal) => {
       SUCCESS: "SUCCESS",
       FAILED: "FAILED",
       PENDING: "PENDING",
-    },
-    TokenStorage: {
-      get: vi.fn(() => ({
-        addToken: vi.fn(),
-      })),
     },
   }
 })
@@ -108,7 +114,7 @@ describe("useFaucet", () => {
         getContractAddress: vi.fn().mockResolvedValue({ toString: () => MOCK_TOKEN_ADDRESS }),
       } as any)
 
-      const { TransactionService } = await import("../../src/backend")
+      const { TransactionService } = await import("../../src/core")
       const mockStartTrackingTx = vi.fn().mockResolvedValue("queue-id-123")
       const mockRecordTransaction = vi.fn()
       const mockCompleteTransaction = vi.fn()
@@ -119,7 +125,7 @@ describe("useFaucet", () => {
         completeTransaction: mockCompleteTransaction,
       } as any)
 
-      const { TokenStorage } = await import("@obsidion/sdk")
+      const { TokenStorage } = await import("../../src/core")
       const mockAddToken = vi.fn()
       vi.mocked(TokenStorage.get).mockReturnValue({
         addToken: mockAddToken,
@@ -169,7 +175,7 @@ describe("useFaucet", () => {
         dripToken: vi.fn(),
       } as unknown as TokenBridgeService
 
-      const { TransactionService } = await import("../../src/backend")
+      const { TransactionService } = await import("../../src/core")
       const mockCompleteTransaction = vi.fn()
 
       vi.mocked(TransactionService.getInstance).mockReturnValue({
@@ -205,7 +211,7 @@ describe("useFaucet", () => {
         getContractAddress: vi.fn().mockResolvedValue(null),
       } as any)
 
-      const { TransactionService } = await import("../../src/backend")
+      const { TransactionService } = await import("../../src/core")
       const mockCompleteTransaction = vi.fn()
 
       vi.mocked(TransactionService.getInstance).mockReturnValue({
@@ -241,7 +247,7 @@ describe("useFaucet", () => {
         getContractAddress: vi.fn().mockResolvedValue({ toString: () => MOCK_TOKEN_ADDRESS }),
       } as any)
 
-      const { TransactionService } = await import("../../src/backend")
+      const { TransactionService } = await import("../../src/core")
       const mockCompleteTransaction = vi.fn()
 
       vi.mocked(TransactionService.getInstance).mockReturnValue({
@@ -278,14 +284,14 @@ describe("useFaucet", () => {
         getContractAddress: vi.fn().mockResolvedValue({ toString: () => MOCK_TOKEN_ADDRESS }),
       } as any)
 
-      const { TransactionService } = await import("../../src/backend")
+      const { TransactionService } = await import("../../src/core")
       vi.mocked(TransactionService.getInstance).mockReturnValue({
         startTrackingTx: vi.fn().mockResolvedValue("queue-id-123"),
         recordTransaction: vi.fn(),
         completeTransaction: vi.fn(),
       } as any)
 
-      const { TokenStorage } = await import("@obsidion/sdk")
+      const { TokenStorage } = await import("../../src/core")
       vi.mocked(TokenStorage.get).mockReturnValue({
         addToken: vi.fn(),
       } as any)

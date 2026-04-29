@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from "vitest"
 
-import { ZkJwtStorage } from "../../../src/backend/services/zkJwt/ZkJwtStorage"
+import { ZkJwtStorage } from "../../../src/core/services/zkJwt/ZkJwtStorage"
 import { InMemoryStorageAdapter, makeMetadata } from "./fixtures/proofBundles"
 
 const KEY_STATE = "@obsidion/zkjwt/state"

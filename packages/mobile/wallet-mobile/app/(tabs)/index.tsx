@@ -8,7 +8,8 @@ import {
   useTransactions,
   useAssetContext,
 } from "@obsidion/front-core"
-import { AddressBookStorage, ContractService } from "@obsidion/sdk"
+import { ContractService } from "@obsidion/sdk"
+import { AddressBookStorage } from "@obsidion/front-core"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
 import { registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
 import { seedTestTags } from "../../src/utils/seedTestTags"

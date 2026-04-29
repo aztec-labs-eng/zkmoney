@@ -9,8 +9,12 @@ import {
   Network,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams } from "@obsidion/sdk"
-import { AccountStorage, TransactionService, globalEventEmitter } from "src/backend"
-import { NetworkStorage } from "@obsidion/sdk"
+import {
+  AccountStorage,
+  TransactionService,
+  globalEventEmitter,
+  NetworkStorage,
+} from "src/core"
 import {
   useAccountContext,
   useAssetContext,
