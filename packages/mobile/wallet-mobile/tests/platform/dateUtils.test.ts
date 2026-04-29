@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { getUtcDateInt } from "../../src/backend/fees/dateUtils"
+import { getUtcDateInt } from "../../src/platform/fees/dateUtils"
 
 describe("getUtcDateInt", () => {
   beforeEach(() => {

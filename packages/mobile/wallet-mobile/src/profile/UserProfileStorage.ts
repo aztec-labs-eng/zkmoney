@@ -1,5 +1,5 @@
 import type { IStorageAdapter } from "@obsidion/front-core"
-import { strictAsyncStorageAdapter } from "../backend/adapters/StrictAsyncStorageAdapter"
+import { strictAsyncStorageAdapter } from "../platform/adapters/StrictAsyncStorageAdapter"
 import { DEFAULT_PERSISTED_USER_PROFILE, PersistedUserProfile } from "./types"
 
 type Listener = (profile: PersistedUserProfile) => void

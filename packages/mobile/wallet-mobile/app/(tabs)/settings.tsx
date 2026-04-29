@@ -7,13 +7,13 @@ import { computeFeePayerBalanceStorageSlot } from "@aztec/protocol-contracts/fee
 import { ContractService, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 
 import { useEnrollment } from "../../src/contexts/EnrollmentContext"
-import { AppAttestStorage } from "../../src/backend/appAttest/AppAttestStorage"
+import { AppAttestStorage } from "../../src/platform/appAttest/AppAttestStorage"
 import { poseidon2Hash } from "@aztec/foundation/crypto/poseidon"
 import {
   getAppAttestCircuitManifest,
   getAppAttestVkBase64,
   getAppAttestVkey,
-} from "../../src/backend/appAttest/appAttestCircuit"
+} from "../../src/platform/appAttest/appAttestCircuit"
 import { Fieldable } from "@aztec/foundation/serialize"
 
 export default function SettingsScreen() {

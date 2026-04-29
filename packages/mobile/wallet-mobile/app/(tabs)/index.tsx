@@ -31,7 +31,7 @@ import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { resetApp } from "../../src/utils/resetApp"
 import { transformDeposits, transformTransactions, transformWithdrawals } from "./activity"
-import { asyncStorageAdapter } from "../../src/backend"
+import { asyncStorageAdapter } from "../../src/platform"
 import {
   DepositStorage,
   type DepositRecord,

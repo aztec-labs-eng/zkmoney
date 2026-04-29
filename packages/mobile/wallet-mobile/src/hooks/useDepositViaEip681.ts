@@ -21,7 +21,7 @@ import { useCallback } from "react"
 import { Linking } from "react-native"
 import type { Address } from "viem"
 
-import { asyncStorageAdapter } from "../backend"
+import { asyncStorageAdapter } from "../platform"
 import {
   DepositStorage,
   DepositTrackingService,

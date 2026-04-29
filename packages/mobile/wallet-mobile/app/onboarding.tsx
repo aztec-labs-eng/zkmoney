@@ -10,7 +10,7 @@ import {
 } from "../modules/native-ui"
 import { signTagRegistration, computeRegisterMessage } from "../src/utils/tagAuth"
 import { ENS_GATEWAY_URL, IS_SIMULATOR } from "../src/config"
-import { TagAttestService } from "../src/backend/TagAttestService"
+import { TagAttestService } from "../src/platform/TagAttestService"
 import { generate } from "random-words"
 import {
   deriveStealthKeys,

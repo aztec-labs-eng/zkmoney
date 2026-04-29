@@ -71,12 +71,12 @@ vi.mock("@obsidion/front-core", () => ({
 
 vi.mock("../../src/config", () => ({ IS_SIMULATOR: false }))
 
-vi.mock("../../src/backend/appAttest/appAttestCircuit", () => ({
+vi.mock("../../src/platform/appAttest/appAttestCircuit", () => ({
   getAppAttestCircuitManifest: () => ({ bytecode: "b", abi: {} }),
   getAppAttestVkBase64: () => "vk",
 }))
 
-vi.mock("../../src/backend", () => ({
+vi.mock("../../src/platform", () => ({
   SponsorZkService: class {
     constructor() {
       latestService = new FakeSponsorZkService()

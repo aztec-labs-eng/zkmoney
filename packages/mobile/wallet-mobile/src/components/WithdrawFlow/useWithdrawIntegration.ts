@@ -11,7 +11,7 @@ import { useCallback, useState } from "react"
 import { Alert, Linking } from "react-native"
 import { isAddress, getAddress } from "viem"
 
-import { asyncStorageAdapter } from "../../backend/adapters"
+import { asyncStorageAdapter } from "../../platform/adapters"
 import { WithdrawalStorage, WithdrawalTrackingService } from "@obsidion/front-core"
 import { RELAYER_URL } from "../../config"
 import { useBottomSheet } from "../../contexts/BottomSheetContext"

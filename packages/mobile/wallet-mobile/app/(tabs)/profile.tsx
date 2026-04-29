@@ -4,7 +4,7 @@ import { Buffer } from "buffer"
 import { useAccountContext, TagService, normalizeTag } from "@obsidion/front-core"
 
 import { signTagUpdate, computeUpdateMessage } from "../../src/utils/tagAuth"
-import { TagAttestService } from "../../src/backend/TagAttestService"
+import { TagAttestService } from "../../src/platform/TagAttestService"
 import { classifyTagError } from "../../src/profile/classifyTagError"
 import { ENS_GATEWAY_URL } from "../../src/config"
 

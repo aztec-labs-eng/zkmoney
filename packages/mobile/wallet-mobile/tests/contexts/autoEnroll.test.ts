@@ -4,7 +4,7 @@ import {
   backoffMs,
   decideAutoEnrollAction,
 } from "../../src/contexts/autoEnroll"
-import type { SponsorZkState } from "../../src/backend/fees/SponsorZkService"
+import type { SponsorZkState } from "../../src/platform/fees/SponsorZkService"
 
 describe("backoffMs", () => {
   it("returns the schedule for attempts 0..4", () => {

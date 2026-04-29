@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { AppAttestStorage } from "../../src/backend/appAttest/AppAttestStorage"
-import type { AppAttestEnrollment } from "../../src/backend/appAttest/AppAttestStorage"
-import { getUtcDateInt } from "../../src/backend/fees/dateUtils"
+import { AppAttestStorage } from "../../src/platform/appAttest/AppAttestStorage"
+import type { AppAttestEnrollment } from "../../src/platform/appAttest/AppAttestStorage"
+import { getUtcDateInt } from "../../src/platform/fees/dateUtils"
 import { InMemoryStorage } from "../helpers/InMemoryStorage"
 
 const KEY_ENROLLMENT = "@obsidion/app-attest/enrollment"

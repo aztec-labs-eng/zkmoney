@@ -34,7 +34,7 @@ vi.mock("@aztec/foundation/crypto/poseidon", () => ({
   }),
 }))
 
-vi.mock("../../src/backend/appAttest/appAttestCircuit", () => ({
+vi.mock("../../src/platform/appAttest/appAttestCircuit", () => ({
   getAppAttestVkey: () => [
     { toBuffer: () => Buffer.from("aaaa", "hex") },
     { toBuffer: () => Buffer.from("bbbb", "hex") },
@@ -44,7 +44,7 @@ vi.mock("../../src/backend/appAttest/appAttestCircuit", () => ({
   EXPECTED_APP_ATTEST_VKEY_HASH: "0xdeadbeef",
 }))
 
-vi.mock("../../src/backend/appAttest/AppAttestService", () => {
+vi.mock("../../src/platform/appAttest/AppAttestService", () => {
   class AppAttestService {
     enroll = vi.fn()
     createFeePaymentMethod = vi.fn()
@@ -54,8 +54,8 @@ vi.mock("../../src/backend/appAttest/AppAttestService", () => {
   return { AppAttestService }
 })
 
-import { SponsorZkService } from "../../src/backend/fees/SponsorZkService"
-import { AppAttestStorage } from "../../src/backend/appAttest/AppAttestStorage"
+import { SponsorZkService } from "../../src/platform/fees/SponsorZkService"
+import { AppAttestStorage } from "../../src/platform/appAttest/AppAttestStorage"
 import { InMemoryStorage } from "../helpers/InMemoryStorage"
 
 type MockedAppAttestService = {

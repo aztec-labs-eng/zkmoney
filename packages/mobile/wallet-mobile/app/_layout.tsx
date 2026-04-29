@@ -31,7 +31,7 @@ import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { Network } from "@obsidion/sdk"
 
-import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/backend"
+import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/platform"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,

@@ -15,7 +15,7 @@ import { PaylinkService } from "@obsidion/sdk"
 import type { PaylinkParams } from "@obsidion/sdk"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GOOGLE_IOS_CLIENT_ID } from "@/config"
-import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/backend"
+import { createZkJwtService, ZkJwtProgress, type CachedZkProof } from "@/platform"
 
 type ClaimStep = "input" | "claiming" | "success" | "error"
 

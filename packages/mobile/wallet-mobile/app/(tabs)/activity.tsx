@@ -21,7 +21,7 @@ import {
   type NativeTxDetailDTO,
 } from "../../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
-import { asyncStorageAdapter } from "../../src/backend"
+import { asyncStorageAdapter } from "../../src/platform"
 import {
   BridgeActivityFeed,
   type BridgeItem,
@@ -32,7 +32,7 @@ import {
   WithdrawalStorage,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
-import { buildWalletHistoryProps } from "../../src/backend/bridge/walletHistoryProps"
+import { buildWalletHistoryProps } from "../../src/platform/bridge/walletHistoryProps"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WALLETS } from "../../src/wallet/wallets"

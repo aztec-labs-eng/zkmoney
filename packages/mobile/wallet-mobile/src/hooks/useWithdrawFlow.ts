@@ -36,7 +36,7 @@ import { EthAddress } from "@aztec/aztec.js/addresses"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { useAssetContext } from "@obsidion/front-core"
 
-import { asyncStorageAdapter } from "../backend/adapters"
+import { asyncStorageAdapter } from "../platform/adapters"
 import {
   WithdrawalStorage,
   WithdrawalTrackingService,

@@ -43,8 +43,8 @@ import {
   TX_CONFIRMATIONS,
   TX_POLL_INTERVAL_MS,
 } from "../wallet/config"
-import { DepositAddressService } from "../backend/DepositAddressService"
-import { asyncStorageAdapter } from "../backend"
+import { DepositAddressService } from "../platform/DepositAddressService"
+import { asyncStorageAdapter } from "../platform"
 import { DepositStorage, DepositTrackingService } from "@obsidion/front-core"
 import { ENS_GATEWAY_URL, NETWORK } from "../config"
 import { WALLETS } from "../wallet/wallets"

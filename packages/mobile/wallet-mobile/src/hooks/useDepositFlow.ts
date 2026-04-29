@@ -32,7 +32,7 @@ import { WALLETS, type ListedWallet } from "../wallet/wallets"
 import { getL1TokenAddress, TARGET_CHAIN } from "../wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { NETWORK } from "../config"
-import { asyncStorageAdapter } from "../backend"
+import { asyncStorageAdapter } from "../platform"
 import {
   BridgeActivityFeed,
   type BridgeItem,
