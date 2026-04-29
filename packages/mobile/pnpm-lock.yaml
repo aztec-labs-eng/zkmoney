@@ -597,6 +597,9 @@ importers:
       '@obsidion/aztec-sqlite-store':
         specifier: workspace:*
         version: link:../obsidion/aztec-sqlite-store
+      '@obsidion/core':
+        specifier: link:../../../packages/core
+        version: link:../../core
       '@obsidion/front-core':
         specifier: workspace:../obsidion/front-core-mobile
         version: link:../obsidion/front-core-mobile

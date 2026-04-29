@@ -38,11 +38,8 @@ jobs:
         working-directory: packages/mobile
         run: pnpm install --frozen-lockfile
 
-      - name: Build @obsidion/sdk
-        run: pnpm --filter @obsidion/sdk build
-
-      - name: Build @obsidion/front-core
-        run: pnpm --filter @obsidion/front-core build
+      - name: Build @obsidion/core
+        run: pnpm --filter @obsidion/core build
 
       - name: Run tests
         working-directory: packages/mobile/wallet-mobile

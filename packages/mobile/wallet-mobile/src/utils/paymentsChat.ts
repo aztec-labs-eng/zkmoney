@@ -1,5 +1,5 @@
 import type { Transaction } from "@obsidion/front-core"
-import { QueueStatus } from "@obsidion/sdk"
+import { QueueStatus } from "@obsidion/core/constants"
 import type { NativeContactChatMessageDTO } from "../../modules/native-ui"
 import type { PaymentRequest } from "./requestStorage"
 

@@ -49,6 +49,7 @@
     "@obsidion/aztec-react-native-prover": "workspace:*",
     "@obsidion/aztec-react-native-simulator": "workspace:*",
     "@obsidion/aztec-sqlite-store": "workspace:*",
+    "@obsidion/core": "link:../../../packages/core",
     "@obsidion/front-core": "workspace:*",
     "@obsidion/l1-bridge": "workspace:*",
     "@obsidion/proving-progress": "link:../../proving-progress",
