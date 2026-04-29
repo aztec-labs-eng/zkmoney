@@ -30,7 +30,7 @@ export {
   deriveRefundBaseKeys,
   generateStealthDeposit,
   identifyDeposit,
-  recoverSharedSecret,
+  recoverSalt,
   extractViewingKeyNode,
   generateDeterministicEphemeralKey,
   generateDeterministicRefundAddress,
@@ -47,7 +47,11 @@ export {
 export { bigIntToBytes, bigIntToBytes32 } from "./utils.js"
 
 // CREATE2 address computation
-export { computeSalt, computeDepositAddress, loadStealthDepositBytecode } from "./create2.js"
+export {
+  computeCreate2Salt,
+  computeDepositAddress,
+  loadStealthDepositBytecode,
+} from "./create2.js"
 
 // Contract ABIs
 export {

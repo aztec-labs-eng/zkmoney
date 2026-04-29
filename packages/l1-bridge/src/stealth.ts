@@ -6,9 +6,10 @@
  *
  * Privacy model:
  * - Each deposit uses a fresh ephemeral key
- * - ECDH shared secret is computed between ephemeral key and recipient's spending key
- * - stealthTag = sha256ToField(sharedSecret || recipient) — unique per deposit
- * - Only the recipient (with spending private key) can derive the shared secret
+ * - An ECDH shared point is computed between the ephemeral key and the
+ *   recipient's spending key; its x-coordinate is used as a per-deposit `salt`
+ * - stealthTag = sha256ToField(salt || recipient) — unique per deposit
+ * - Only the recipient (with spending private key) can derive the salt
  * - An L1 observer cannot link deposits to the same recipient
  */
 
@@ -67,7 +68,8 @@ export interface StealthKeys {
 export interface ScannedStealthDeposit {
   nonce: bigint
   ephemeralPublicKey: Hex
-  sharedSecret: bigint
+  /** Per-deposit salt (x-coordinate of the ECDH shared point) */
+  salt: bigint
   stealthTag: Hex
   recipientHash: Hex
 }
@@ -80,9 +82,9 @@ export interface StealthDepositParams {
   ephemeralPrivateKey: bigint
   /** Ephemeral public key (shared publicly for recipient scanning) */
   ephemeralPublicKey: Hex
-  /** ECDH shared secret */
-  sharedSecret: bigint
-  /** Stealth tag — sha256ToField(sharedSecret || recipient) */
+  /** Per-deposit salt (x-coordinate of the ECDH shared point) */
+  salt: bigint
+  /** Stealth tag — sha256ToField(salt || recipient) */
   stealthTag: Hex
   /** Recipient hash using stealth tag */
   recipientHash: Hex
@@ -284,8 +286,8 @@ export function deriveRefundPrivateKey(refundBasePrivateKey: bigint, nonce: bigi
  *
  * Called by the sender to produce an unlinkable deposit:
  * 1. Generate ephemeral keypair (deterministic if viewingKeyNode provided, random otherwise)
- * 2. Compute ECDH shared secret with recipient's spending public key
- * 3. Derive stealth tag from shared secret and recipient address
+ * 2. Compute ECDH-derived salt with recipient's spending public key
+ * 3. Derive stealth tag from salt and recipient address
  *
  * @param recipientSpendingPubKey Recipient's spending public key (compressed hex)
  * @param recipient The L2 recipient's Aztec address (hex)
@@ -310,11 +312,11 @@ export function generateStealthDeposit(
   const ephemeralPublicKey =
     `0x${bytesToHex(secp256k1.getPublicKey(ephemeralPrivateKey, true))}` as `0x${string}`
 
-  // Compute ECDH shared secret
-  const sharedSecret = computeSharedSecret(ephemeralPrivateKey, recipientSpendingPubKey)
+  // Compute per-deposit salt via ECDH
+  const salt = computeEcdhSalt(ephemeralPrivateKey, recipientSpendingPubKey)
 
   // Compute stealth tag
-  const stealthTag = computeStealthTag(sharedSecret, recipient)
+  const stealthTag = computeStealthTag(salt, recipient)
 
   // Compute recipient hash using stealth tag (replaces raw recipient)
   const recipientHash = computeStealthRecipientHash(portalAddress, stealthTag, nonce, chainId)
@@ -322,7 +324,7 @@ export function generateStealthDeposit(
   return {
     ephemeralPrivateKey,
     ephemeralPublicKey,
-    sharedSecret,
+    salt,
     stealthTag,
     recipientHash,
   }
@@ -369,7 +371,7 @@ export function scanStealthDeposits(
     results.push({
       nonce,
       ephemeralPublicKey: deposit.ephemeralPublicKey,
-      sharedSecret: deposit.sharedSecret,
+      salt: deposit.salt,
       stealthTag: deposit.stealthTag,
       recipientHash: deposit.recipientHash,
     })
@@ -381,7 +383,7 @@ export function scanStealthDeposits(
 /**
  * Check if a deposit is intended for a given recipient.
  *
- * The recipient derives the shared secret from their spending key and the
+ * The recipient derives the salt from their spending key and the
  * ephemeral public key, then checks if the resulting stealth tag matches.
  *
  * @param spendingPrivateKey Recipient's spending private key
@@ -396,32 +398,34 @@ export function identifyDeposit(
   ephemeralPubKey: Hex,
   stealthTag: Hex,
 ): boolean {
-  const sharedSecret = computeSharedSecret(spendingPrivateKey, ephemeralPubKey)
-  const expectedTag = computeStealthTag(sharedSecret, myAddress)
+  const salt = computeEcdhSalt(spendingPrivateKey, ephemeralPubKey)
+  const expectedTag = computeStealthTag(salt, myAddress)
   return expectedTag === stealthTag
 }
 
 /**
- * Recover the shared secret for an L2 claim.
+ * Recover the per-deposit salt for an L2 claim.
  *
  * @param spendingPrivateKey Recipient's spending private key
  * @param ephemeralPubKey Ephemeral public key from the deposit
- * @returns The shared secret (needed for L2 stealth claim)
+ * @returns The salt (needed for L2 stealth claim)
  */
-export function recoverSharedSecret(spendingPrivateKey: bigint, ephemeralPubKey: Hex): bigint {
-  return computeSharedSecret(spendingPrivateKey, ephemeralPubKey)
+export function recoverSalt(spendingPrivateKey: bigint, ephemeralPubKey: Hex): bigint {
+  return computeEcdhSalt(spendingPrivateKey, ephemeralPubKey)
 }
 
 // ── Internal Helpers ─────────────────────────────────────────────────────────
 
 /**
- * Compute ECDH shared secret between a private key and a public key.
- * Returns the x-coordinate of the shared point as a bigint.
+ * Compute the per-deposit salt via ECDH between a private key and a public key.
+ *
+ * Returns the x-coordinate of the shared ECDH point as a bigint; this value
+ * is the salt input to computeStealthTag.
  */
-function computeSharedSecret(privateKey: bigint, publicKey: Hex): bigint {
+function computeEcdhSalt(privateKey: bigint, publicKey: Hex): bigint {
   const pubKeyBytes = hexToBytes(publicKey.slice(2))
   const sharedPoint = secp256k1.getSharedSecret(privateKey, pubKeyBytes, true)
-  // shared secret = x-coordinate (bytes 1..33 of compressed point)
+  // x-coordinate (bytes 1..33 of compressed point) — used as the stealth tag salt
   return bytesToBigInt(sharedPoint.slice(1, 33))
 }
 

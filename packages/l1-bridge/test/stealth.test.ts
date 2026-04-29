@@ -4,7 +4,7 @@
  *
  * Verifies:
  * - Stealth key derivation is deterministic
- * - ECDH shared secret consistency (sender and recipient derive the same secret)
+ * - ECDH-derived salt consistency (sender and recipient derive the same salt)
  * - stealthTag computation matches across sender and recipient
  * - computeStealthRecipientHash produces consistent results
  * - identifyDeposit correctly identifies deposits for the right recipient
@@ -27,7 +27,7 @@ import {
   generateDeterministicRefundAddress,
   deriveRefundPrivateKey,
   identifyDeposit,
-  recoverSharedSecret,
+  recoverSalt,
   computeStealthTag,
   computeStealthRecipientHash,
   extractViewingKeyNode,
@@ -38,7 +38,7 @@ import {
   computeStealthTag as hashComputeStealthTag,
   computeStealthRecipientHash as hashComputeStealthRecipientHash,
 } from "../src/hash.js"
-import { computeSalt } from "../src/create2.js"
+import { computeCreate2Salt } from "../src/create2.js"
 
 const TEST_SECRET_KEY = 0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdefn
 const TEST_PORTAL = "0x1234567890abcdef1234567890abcdef12345678" as `0x${string}`
@@ -84,8 +84,8 @@ describe("Stealth Key Derivation", () => {
   })
 })
 
-describe("ECDH Shared Secret", () => {
-  it("sender and recipient derive the same shared secret", () => {
+describe("ECDH-derived Salt", () => {
+  it("sender and recipient derive the same salt", () => {
     const recipientKeys = deriveStealthKeys(TEST_SECRET_KEY)
 
     // Sender generates stealth deposit
@@ -97,16 +97,16 @@ describe("ECDH Shared Secret", () => {
       TEST_CHAIN_ID,
     )
 
-    // Recipient recovers the shared secret
-    const recoveredSecret = recoverSharedSecret(
+    // Recipient recovers the salt
+    const recoveredSalt = recoverSalt(
       recipientKeys.spendingPrivateKey,
       deposit.ephemeralPublicKey,
     )
 
-    expect(recoveredSecret).toBe(deposit.sharedSecret)
+    expect(recoveredSalt).toBe(deposit.salt)
   })
 
-  it("different ephemeral keys produce different shared secrets", () => {
+  it("different ephemeral keys produce different salts", () => {
     const recipientKeys = deriveStealthKeys(TEST_SECRET_KEY)
 
     const deposit1 = generateStealthDeposit(
@@ -125,9 +125,9 @@ describe("ECDH Shared Secret", () => {
       TEST_CHAIN_ID,
     )
 
-    // Different ephemeral keys → different shared secrets → different stealth tags
+    // Different ephemeral keys → different salts → different stealth tags
     expect(deposit1.ephemeralPublicKey).not.toBe(deposit2.ephemeralPublicKey)
-    expect(deposit1.sharedSecret).not.toBe(deposit2.sharedSecret)
+    expect(deposit1.salt).not.toBe(deposit2.salt)
     expect(deposit1.stealthTag).not.toBe(deposit2.stealthTag)
     expect(deposit1.recipientHash).not.toBe(deposit2.recipientHash)
   })
@@ -135,15 +135,15 @@ describe("ECDH Shared Secret", () => {
 
 describe("Stealth Tag Computation", () => {
   it("stealth.ts and hash.ts produce the same stealthTag", () => {
-    const sharedSecret = 0xdeadbeefcafebabedeadbeefcafebabedeadbeefcafebabedeadbeefcafebaben
+    const salt = 0xdeadbeefcafebabedeadbeefcafebabedeadbeefcafebabedeadbeefcafebaben
 
-    const tag1 = computeStealthTag(sharedSecret, TEST_RECIPIENT)
-    const tag2 = hashComputeStealthTag(sharedSecret, TEST_RECIPIENT)
+    const tag1 = computeStealthTag(salt, TEST_RECIPIENT)
+    const tag2 = hashComputeStealthTag(salt, TEST_RECIPIENT)
 
     expect(tag1).toBe(tag2)
   })
 
-  it("different shared secrets produce different tags", () => {
+  it("different salts produce different tags", () => {
     const tag1 = computeStealthTag(0x1111n, TEST_RECIPIENT)
     const tag2 = computeStealthTag(0x2222n, TEST_RECIPIENT)
 
@@ -151,9 +151,9 @@ describe("Stealth Tag Computation", () => {
   })
 
   it("different recipients produce different tags", () => {
-    const secret = 0xabcdefn
-    const tag1 = computeStealthTag(secret, TEST_RECIPIENT)
-    const tag2 = computeStealthTag(secret, "0x00000000000000000000000000000000000000000000000000000000aaaabbbb" as `0x${string}`)
+    const salt = 0xabcdefn
+    const tag1 = computeStealthTag(salt, TEST_RECIPIENT)
+    const tag2 = computeStealthTag(salt, "0x00000000000000000000000000000000000000000000000000000000aaaabbbb" as `0x${string}`)
 
     expect(tag1).not.toBe(tag2)
   })
@@ -222,7 +222,7 @@ describe("Deposit Identification", () => {
       TEST_CHAIN_ID,
     )
 
-    // Wrong spending key → wrong shared secret → wrong stealth tag
+    // Wrong spending key → wrong salt → wrong stealth tag
     const isForMe = identifyDeposit(
       wrongKeys.spendingPrivateKey,
       TEST_RECIPIENT,
@@ -235,30 +235,30 @@ describe("Deposit Identification", () => {
 })
 
 describe("CREATE2 Salt Computation", () => {
-  it("computeSalt is deterministic", () => {
+  it("computeCreate2Salt is deterministic", () => {
     const recipientHash = "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef" as `0x${string}`
     const refundAddress = "0x1234567890abcdef1234567890abcdef12345678" as `0x${string}`
     const tokenAddress = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as `0x${string}`
 
-    const salt1 = computeSalt(recipientHash, refundAddress, tokenAddress)
-    const salt2 = computeSalt(recipientHash, refundAddress, tokenAddress)
+    const salt1 = computeCreate2Salt(recipientHash, refundAddress, tokenAddress)
+    const salt2 = computeCreate2Salt(recipientHash, refundAddress, tokenAddress)
 
     expect(salt1).toBe(salt2)
   })
 
-  it("different recipientHash produces different salt", () => {
+  it("different recipientHash produces different CREATE2 salt", () => {
     const refundAddress = "0x1234567890abcdef1234567890abcdef12345678" as `0x${string}`
     const tokenAddress = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" as `0x${string}`
 
-    const salt1 = computeSalt("0x1111111111111111111111111111111111111111111111111111111111111111" as `0x${string}`, refundAddress, tokenAddress)
-    const salt2 = computeSalt("0x2222222222222222222222222222222222222222222222222222222222222222" as `0x${string}`, refundAddress, tokenAddress)
+    const salt1 = computeCreate2Salt("0x1111111111111111111111111111111111111111111111111111111111111111" as `0x${string}`, refundAddress, tokenAddress)
+    const salt2 = computeCreate2Salt("0x2222222222222222222222222222222222222222222222222222222222222222" as `0x${string}`, refundAddress, tokenAddress)
 
     expect(salt1).not.toBe(salt2)
   })
 })
 
 describe("Full Stealth Flow", () => {
-  it("end-to-end: generate deposit, identify, recover secret, compute hashes", () => {
+  it("end-to-end: generate deposit, identify, recover salt, compute hashes", () => {
     // Recipient derives stealth keys
     const recipientKeys = deriveStealthKeys(TEST_SECRET_KEY)
 
@@ -274,7 +274,7 @@ describe("Full Stealth Flow", () => {
     // Verify all params are populated
     expect(deposit.ephemeralPrivateKey).toBeGreaterThan(0n)
     expect(deposit.ephemeralPublicKey).toBeTruthy()
-    expect(deposit.sharedSecret).toBeGreaterThan(0n)
+    expect(deposit.salt).toBeGreaterThan(0n)
     expect(deposit.stealthTag).toBeTruthy()
     expect(deposit.recipientHash).toBeTruthy()
 
@@ -287,12 +287,12 @@ describe("Full Stealth Flow", () => {
     )
     expect(isForMe).toBe(true)
 
-    // Recipient recovers shared secret
-    const recovered = recoverSharedSecret(
+    // Recipient recovers the per-deposit salt
+    const recovered = recoverSalt(
       recipientKeys.spendingPrivateKey,
       deposit.ephemeralPublicKey,
     )
-    expect(recovered).toBe(deposit.sharedSecret)
+    expect(recovered).toBe(deposit.salt)
 
     // Verify tag matches
     const recomputedTag = computeStealthTag(recovered, TEST_RECIPIENT)
@@ -329,7 +329,7 @@ describe("Deterministic Ephemeral Keys", () => {
 
     expect(deposit1.ephemeralPrivateKey).toBe(deposit2.ephemeralPrivateKey)
     expect(deposit1.ephemeralPublicKey).toBe(deposit2.ephemeralPublicKey)
-    expect(deposit1.sharedSecret).toBe(deposit2.sharedSecret)
+    expect(deposit1.salt).toBe(deposit2.salt)
     expect(deposit1.stealthTag).toBe(deposit2.stealthTag)
     expect(deposit1.recipientHash).toBe(deposit2.recipientHash)
   })
@@ -461,7 +461,7 @@ describe("Stealth Deposit Recovery (scanStealthDeposits)", () => {
     for (let i = 0; i < 5; i++) {
       expect(scanned[i].nonce).toBe(BigInt(i))
       expect(scanned[i].ephemeralPublicKey).toBe(individualDeposits[i].ephemeralPublicKey)
-      expect(scanned[i].sharedSecret).toBe(individualDeposits[i].sharedSecret)
+      expect(scanned[i].salt).toBe(individualDeposits[i].salt)
       expect(scanned[i].stealthTag).toBe(individualDeposits[i].stealthTag)
       expect(scanned[i].recipientHash).toBe(individualDeposits[i].recipientHash)
     }

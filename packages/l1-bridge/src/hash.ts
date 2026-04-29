@@ -98,24 +98,28 @@ export function computeClaimContentHash(recipientHash: Hex, amount: bigint): Hex
 }
 
 /**
- * Compute stealth tag: sha256ToField(sharedSecret(32) || recipient(32))
+ * Compute stealth tag: sha256ToField(salt(32) || recipient(32))
  *
  * This is the core privacy primitive — the stealth tag replaces the raw
  * recipient address in the recipientHash, making deposits unlinkable.
  *
+ * The `salt` is derived from the ECDH shared point between the sender's
+ * ephemeral key and the recipient's spending public key; here it is used
+ * as a per-deposit salt that binds the tag to the recipient.
+ *
  * Must match Noir compute_stealth_tag and stealth.ts computeStealthTag.
  *
- * @param sharedSecret The ECDH shared secret
+ * @param salt The per-deposit salt (ECDH-derived)
  * @param recipient The Aztec recipient address (L2)
  * @returns The stealth tag as a hex string
  */
-export function computeStealthTag(sharedSecret: bigint, recipient: AztecAddress): Hex {
+export function computeStealthTag(salt: bigint, recipient: AztecAddress): Hex {
   const data = new Uint8Array(64)
 
-  // Reduce sharedSecret mod Fr to match Noir's Field semantics
-  const reducedSecret = sharedSecret % Fr.MODULUS
-  const secretBytes = bigIntToBytes(reducedSecret, 32)
-  data.set(secretBytes, 0)
+  // Reduce salt mod Fr to match Noir's Field semantics
+  const reducedSalt = salt % Fr.MODULUS
+  const saltBytes = bigIntToBytes(reducedSalt, 32)
+  data.set(saltBytes, 0)
 
   // recipient (32 bytes)
   const recipientBytes = hexToBytes(recipient.toString().slice(2).padStart(64, "0"))

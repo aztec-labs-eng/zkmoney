@@ -6,7 +6,7 @@
 import {
   generateStealthDeposit,
   generateDeterministicRefundAddress,
-  computeSalt,
+  computeCreate2Salt,
   computeDepositAddress,
   loadStealthDepositBytecode,
 } from "@obsidion/l1-bridge"
@@ -37,10 +37,11 @@ export interface ValidateStealthKeysInput {
 
 export interface GeneratedStealthAddress {
   depositAddress: Address
-  salt: Hex
+  create2Salt: Hex
   recipientHash: Hex
   ephemeralPublicKey: Hex
-  sharedSecret: bigint
+  /** Per-deposit salt (ECDH-derived) */
+  salt: bigint
   stealthTag: Hex
   nonce: bigint
 }
@@ -148,12 +149,16 @@ export class StealthAddressService {
     // Only the user (who holds the base private key) can spend from these addresses
     const refundAddress = generateDeterministicRefundAddress(refundBasePublicKey, nonce)
 
-    // Compute CREATE2 salt and address
-    const salt = computeSalt(stealthParams.recipientHash, refundAddress, this.config.tokenAddress)
+    // Compute CREATE2 deployment salt and address
+    const create2Salt = computeCreate2Salt(
+      stealthParams.recipientHash,
+      refundAddress,
+      this.config.tokenAddress,
+    )
 
     const depositAddress = computeDepositAddress(
       this.config.factoryAddress,
-      salt,
+      create2Salt,
       stealthParams.recipientHash,
       refundAddress,
       this.config.tokenAddress,
@@ -161,14 +166,15 @@ export class StealthAddressService {
       this.bytecode,
     )
 
-    // Store for sweep poller
+    // Store for sweep poller. stealthParams.salt is a bigint which pg
+    // serializes to a decimal TEXT value in the stealth_addresses.salt column.
     await this.store.addAddress({
       depositAddress,
-      salt,
+      create2Salt,
       recipientHash: stealthParams.recipientHash,
       refundAddress,
       ephemeralPublicKey: stealthParams.ephemeralPublicKey,
-      sharedSecret: stealthParams.sharedSecret,
+      salt: stealthParams.salt as unknown as Hex,
       stealthTag: stealthParams.stealthTag,
       nonce: nonce.toString(),
       recipient: l2Address.toString(),
@@ -181,10 +187,10 @@ export class StealthAddressService {
 
     return {
       depositAddress,
-      salt,
+      create2Salt,
       recipientHash: stealthParams.recipientHash,
       ephemeralPublicKey: stealthParams.ephemeralPublicKey,
-      sharedSecret: stealthParams.sharedSecret,
+      salt: stealthParams.salt,
       stealthTag: stealthParams.stealthTag,
       nonce,
     }

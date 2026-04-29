@@ -28,11 +28,11 @@ export class PgStealthAddressStore implements IStealthAddressStore {
   private mapRow(row: any): StealthAddressRecord {
     return {
       depositAddress: row.deposit_address as Address,
-      salt: row.salt as Hex,
+      create2Salt: row.create2_salt as Hex,
       recipientHash: row.recipient_hash as Hex,
       refundAddress: row.refund_address as Address,
       ephemeralPublicKey: row.ephemeral_public_key as Hex,
-      sharedSecret: row.shared_secret,
+      salt: row.salt,
       stealthTag: row.stealth_tag as Hex,
       nonce: row.nonce.toString(),
       recipient: row.recipient as Address,
@@ -68,11 +68,11 @@ export class PgStealthAddressStore implements IStealthAddressStore {
     await this.pool.query(
       `INSERT INTO stealth_addresses (
          deposit_address,
-         salt,
+         create2_salt,
          recipient_hash,
          refund_address,
          ephemeral_public_key,
-         shared_secret,
+         salt,
          stealth_tag,
          nonce,
          recipient,
@@ -82,11 +82,11 @@ export class PgStealthAddressStore implements IStealthAddressStore {
        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
       [
         record.depositAddress.toLowerCase(),
-        record.salt,
+        record.create2Salt,
         record.recipientHash,
         record.refundAddress,
         record.ephemeralPublicKey,
-        record.sharedSecret,
+        record.salt,
         record.stealthTag,
         record.nonce,
         record.recipient,

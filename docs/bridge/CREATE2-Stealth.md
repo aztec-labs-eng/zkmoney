@@ -63,8 +63,8 @@ viewingPublicKey  = viewingPrivateKey * G    (compressed)
 
 - **Spending key** — proves Alice's identity. She signs her ENS registration with it. The public key
   is stored on the gateway. Anyone who intercepts a deposit's ephemeral public key can compute a
-  shared secret with the spending public key, but only Alice (with the spending _private_ key) can
-  verify which deposits are hers.
+  per-deposit salt with the spending public key, but only Alice (with the spending _private_ key)
+  can verify which deposits are hers.
 - **Viewing key** — used to derive the HD node that the gateway needs for deterministic ephemeral
   key generation. The viewing private key is _not_ shared directly; instead, an HD child node is
   extracted and shared.
@@ -178,27 +178,27 @@ prevents the protocol from being a custodian of stuck funds.
 **File:** `packages/l1-bridge/src/stealth.ts` — `generateStealthDeposit()`, `computeSharedSecret()`
 **File:** `packages/l1-bridge/src/hash.ts` — `computeStealthTag()`, `computeStealthRecipientHash()`
 
-### Shared Secret (ECDH)
+### Per-Deposit Salt (ECDH)
 
 ```
-sharedSecret = ECDH(ephemeralPrivateKey, spendingPublicKey)
-             = (ephemeralPrivateKey * spendingPublicKey).x
+salt = ECDH(ephemeralPrivateKey, spendingPublicKey)
+     = (ephemeralPrivateKey * spendingPublicKey).x
 ```
 
 Specifically, `secp256k1.getSharedSecret(ephemeralPrivKey, spendingPubKeyBytes, true)` returns a
-compressed point. Bytes `[1..33]` are the x-coordinate — that's the shared secret.
+compressed point. Bytes `[1..33]` are the x-coordinate — that's the per-deposit `salt`.
 
-Alice can independently compute the same shared secret:
+Alice can independently compute the same salt:
 `ECDH(spendingPrivateKey, ephemeralPublicKey)` gives the same x-coordinate (ECDH commutativity).
 
 ### Stealth Tag
 
 ```
-stealthTag = sha256ToField(sharedSecret[32 bytes] || recipientL2Address[32 bytes])
+stealthTag = sha256ToField(salt[32 bytes] || recipientL2Address[32 bytes])
 ```
 
 `sha256ToField` computes SHA-256 and reduces the result into the BN254 scalar field (Aztec's native
-field). The shared secret is first reduced `mod Fr.MODULUS` to match Noir's `Field` semantics.
+field). The salt is first reduced `mod Fr.MODULUS` to match Noir's `Field` semantics.
 
 The stealth tag is unique per deposit (because the ephemeral key changes with each nonce). It
 replaces Alice's raw L2 address everywhere on-chain, so an L1 observer never sees Alice's actual
@@ -226,12 +226,12 @@ the L2 claim can verify it matches.
 
 ### Computing the Deposit Address (Off-Chain)
 
-**File:** `packages/l1-bridge/src/create2.ts` — `computeSalt()`, `computeDepositAddress()`
+**File:** `packages/l1-bridge/src/create2.ts` — `computeCreate2Salt()`, `computeDepositAddress()`
 
-The salt combines all the deposit parameters:
+The CREATE2 salt combines all the deposit parameters:
 
 ```
-salt = keccak256(recipientHash || refundAddress || tokenAddress)
+create2Salt = keccak256(recipientHash || refundAddress || tokenAddress)
 ```
 
 The deposit address uses the standard EIP-1014 CREATE2 formula:
@@ -244,14 +244,14 @@ initCode = StealthDeposit.creationBytecode ++ encodedArgs
 
 initCodeHash = keccak256(initCode)
 
-depositAddress = keccak256(0xFF || factoryAddress || salt || initCodeHash)[12:]
+depositAddress = keccak256(0xFF || factoryAddress || create2Salt || initCodeHash)[12:]
 ```
 
 The `stealthDepositBytecode` is loaded from the Foundry artifact
 (`out/StealthDeposit.sol/StealthDeposit.json`) at startup via `loadStealthDepositBytecode()`.
 
 **This is entirely off-chain.** No transaction is needed. The address is deterministic — if you know
-the factory address, the salt, and the bytecode, you can compute the address anyone can
+the factory address, the CREATE2 salt, and the bytecode, you can compute the address anyone can
 independently verify.
 
 ### The StealthDepositFactory Contract
@@ -261,10 +261,13 @@ independently verify.
 A minimal factory with three functions:
 
 - `deploy(salt, recipientHash, refundAddress, token, portal)` — deploys `StealthDeposit` via
-  CREATE2, emits `StealthDepositDeployed`
+  CREATE2, emits `StealthDepositDeployed`. The Solidity parameter is still named `salt` to match
+  the on-chain contract; off-chain it is called `create2Salt` to disambiguate it from the
+  per-deposit salt used in the stealth tag.
 - `computeAddress(...)` — pure CREATE2 address computation (on-chain equivalent of the TypeScript
   function)
-- `computeSalt(recipientHash, refundAddress, token)` — pure salt computation
+- `computeSalt(recipientHash, refundAddress, token)` — pure CREATE2 salt computation (Solidity).
+  The TypeScript equivalent is `computeCreate2Salt(...)`.
 
 ### The StealthDeposit Contract
 
@@ -413,8 +416,8 @@ generate(spendingPublicKey, l2Address, username, viewingKeyNodeXpriv) {
 
   // 3. Generate stealth deposit params (calls into l1-bridge/stealth.ts):
   //    - Derives ephemeral key at path m/.../0'/{nonce}'
-  //    - Computes ECDH shared secret with Alice's spending public key
-  //    - Computes stealth tag: sha256ToField(sharedSecret || l2Address)
+  //    - Computes per-deposit salt via ECDH with Alice's spending public key
+  //    - Computes stealth tag: sha256ToField(salt || l2Address)
   //    - Computes recipient hash: sha256ToField(DOMAIN || chainId || portal || stealthTag || nonce)
   const stealthParams = generateStealthDeposit(
     spendingPublicKey, l2Address, nonce,
@@ -424,21 +427,21 @@ generate(spendingPublicKey, l2Address, username, viewingKeyNodeXpriv) {
   // 4. Derive refund address at path m/.../1'/{nonce}'
   const refundAddress = generateDeterministicRefundAddress(viewingKeyNode, nonce, config.l1ChainId)
 
-  // 5. Compute CREATE2 salt and address
-  const salt = computeSalt(stealthParams.recipientHash, refundAddress, config.tokenAddress)
+  // 5. Compute CREATE2 deployment salt and address
+  const create2Salt = computeCreate2Salt(stealthParams.recipientHash, refundAddress, config.tokenAddress)
   const depositAddress = computeDepositAddress(
-    config.factoryAddress, salt, stealthParams.recipientHash,
+    config.factoryAddress, create2Salt, stealthParams.recipientHash,
     refundAddress, config.tokenAddress, config.portalAddress, this.bytecode
   )
 
   // 6. Persist all params for the sweep poller
   StealthAddressStore.addAddress({
-    depositAddress, salt, recipientHash, refundAddress,
-    ephemeralPublicKey, sharedSecret, stealthTag,
+    depositAddress, create2Salt, recipientHash, refundAddress,
+    ephemeralPublicKey, salt, stealthTag,
     nonce, recipient: l2Address, username, status: "pending"
   })
 
-  return { depositAddress, salt, recipientHash, ... }
+  return { depositAddress, create2Salt, recipientHash, ... }
 }
 ```
 
@@ -508,13 +511,13 @@ When a balance is detected:
    ```json
    {
      "depositAddress": "0x...",
-     "salt": "0x...",
+     "create2Salt": "0x...",
      "recipientHash": "0x...",
      "refundAddress": "0x...",
      "recipient": "0x...",
      "ephemeralPubKey": "0x...",
      "stealthTag": "0x...",
-     "sharedSecret": "0x...",
+     "salt": "0x...",
      "nonce": "0"
    }
    ```
@@ -537,11 +540,11 @@ UUID, and enqueues it in a `JobQueue` (concurrency 10):
 
 ```typescript
 const result = await bridgeService.processStealthDeposit(
-  salt,
+  create2Salt,
   recipientHash,
   refundAddress,
   AztecAddress.fromString(recipient),
-  sharedSecret,
+  salt,
   stealthTag,
   BigInt(nonce),
   undefined, // no paylink params
@@ -556,7 +559,7 @@ const result = await bridgeService.processStealthDeposit(
 **Step 1: Deploy the StealthDeposit contract (L1)**
 
 ```typescript
-const sweep = await this.getSweepManager().submitSweep(salt, recipientHash, refundAddress)
+const sweep = await this.getSweepManager().submitSweep(create2Salt, recipientHash, refundAddress)
 ```
 
 `SweepManager.submitSweep()` (`packages/l1-bridge/src/SweepManager.ts`) sends the transaction:
@@ -641,7 +644,7 @@ bridge.methods.claim_private_stealth_direct(
   Fr(chainId), // L1 chain ID
   aliceL2Address, // recipient's Aztec address
   amount, // amount to mint
-  Fr(sharedSecret), // ECDH shared secret (mod Fr)
+  Fr(salt), // per-deposit salt, ECDH-derived (mod Fr)
   Fr(stealthTag), // stealth tag (mod Fr)
   nonce, // deposit nonce
   Fr(messageLeafIndex), // position in inbox tree
@@ -652,7 +655,7 @@ The Noir contract (`ObsidionTokenBridge`) on L2:
 
 1. Recomputes `compute_stealth_recipient_hash(portal, stealthTag, nonce, chainId)` and verifies it
    matches the message's recipient hash
-2. Recomputes `compute_stealth_tag(sharedSecret, recipient)` and verifies it matches the provided
+2. Recomputes `compute_stealth_tag(salt, recipient)` and verifies it matches the provided
    stealth tag — this proves the stealth tag was correctly derived from Alice's L2 address
 3. Computes the `contentHash` the same way the L1 portal did
 4. Consumes the L1→L2 message from the inbox (marking it as spent)
@@ -686,8 +689,8 @@ permissionless, deterministic operations that any user could execute manually:
    `generateStealthDeposit(aliceSpendingPubKey, aliceL2Address, nonce, portal, chainId)` — this can
    use a random ephemeral key (no viewing key node needed)
 3. **Compute the refund address** — or use his own address
-4. **Compute the CREATE2 deposit address:** Call `computeSalt()` and `computeDepositAddress()` with
-   the StealthDeposit bytecode
+4. **Compute the CREATE2 deposit address:** Call `computeCreate2Salt()` and
+   `computeDepositAddress()` with the StealthDeposit bytecode
 5. **Send ERC20 tokens** to the computed address
 6. **Publish the ephemeral public key** so Alice can scan for it
 
@@ -697,7 +700,7 @@ permissionless, deterministic operations that any user could execute manually:
    permissionless, anyone can deploy the StealthDeposit contract
 2. The constructor auto-sweeps to the portal — no special access needed
 3. **Claim on L2** — the Noir contract verifies the math, not the caller's identity. Anyone can
-   submit the claim transaction as long as they have the correct shared secret and stealth tag
+   submit the claim transaction as long as they have the correct per-deposit salt and stealth tag
 
 ### What the gateway/resolver automates:
 
@@ -745,13 +748,13 @@ on-chain contracts are permissionless and the math is deterministic.
 │ Gateway:                                                        │
 │   nonce = nextNonce("alice")           // 0, 1, 2, ...          │
 │   ephemeralKey = derive(viewingKeyNode, nonce)                  │
-│   sharedSecret = ECDH(ephemeralKey, alice.spendingPubKey)       │
-│   stealthTag = sha256ToField(sharedSecret || alice.l2Address)   │
+│   salt = ECDH(ephemeralKey, alice.spendingPubKey)               │
+│   stealthTag = sha256ToField(salt || alice.l2Address)           │
 │   recipientHash = sha256ToField(DOMAIN || chain || portal       │
 │                                  || stealthTag || nonce)        │
 │   refundAddr = derive(viewingKeyNode, nonce, purpose=REFUND)    │
-│   salt = keccak256(recipientHash || refundAddr || token)        │
-│   depositAddr = CREATE2(factory, salt, initCode)                │
+│   create2Salt = keccak256(recipientHash || refundAddr || token) │
+│   depositAddr = CREATE2(factory, create2Salt, initCode)         │
 │   sig = sign(resolver || callData || depositAddr || expires)    │
 │   → return (depositAddr, expires, sig)                          │
 │                                                                 │
@@ -774,16 +777,16 @@ on-chain contracts are permissionless and the math is deterministic.
 │   for each pending address:                                     │
 │     balance = ERC20.balanceOf(depositAddr)                      │
 │     if balance > 0:                                             │
-│       POST /sweep-stealth { salt, recipientHash, refundAddr,    │
-│                              recipient, stealthTag,              │
-│                              sharedSecret, nonce }              │
+│       POST /sweep-stealth { create2Salt, recipientHash,         │
+│                              refundAddr, recipient, stealthTag, │
+│                              salt, nonce }                      │
 └─────────────────────────────────────────────────────────────────┘
                               │
                               ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │ L1 SWEEP + BRIDGE (single transaction)                          │
 │                                                                 │
-│ Relayer: factory.deploy(salt, recipientHash, refundAddr,        │
+│ Relayer: factory.deploy(create2Salt, recipientHash, refundAddr, │
 │                          token, portal)                         │
 │                                                                 │
 │   → CREATE2 deploys StealthDeposit at depositAddr               │
@@ -805,12 +808,12 @@ on-chain contracts are permissionless and the math is deterministic.
 │                                                                 │
 │ Relayer calls: bridge.claim_private_stealth_direct(             │
 │   token, portal, chainId, aliceL2Address, amount,               │
-│   sharedSecret, stealthTag, nonce, messageLeafIndex             │
+│   salt, stealthTag, nonce, messageLeafIndex                     │
 │ )                                                               │
 │                                                                 │
 │ Noir contract:                                                  │
 │   → Verifies stealth tag matches: compute_stealth_tag(          │
-│       sharedSecret, recipient) == stealthTag                    │
+│       salt, recipient) == stealthTag                            │
 │   → Verifies recipient hash matches the inbox message           │
 │   → Consumes the L1→L2 message (marks as spent)                 │
 │   → Mints private tokens to Alice's L2 address                  │

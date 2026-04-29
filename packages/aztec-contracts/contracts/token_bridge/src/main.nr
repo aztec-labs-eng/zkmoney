@@ -124,7 +124,7 @@ pub contract ObsidionTokenBridge {
     fn claim_private(
         recipient: AztecAddress,
         amount: u128,
-        shared_secret: Field,
+        salt: Field,
         stealth_tag: Field,
         nonce: u64,
         message_leaf_index: Field,
@@ -132,12 +132,12 @@ pub contract ObsidionTokenBridge {
         let config = self.storage.config.read();
         let token = self.storage.token.read();
 
-        // Verify claimer knows the shared secret that produced this stealth_tag
-        let expected_tag = compute_stealth_tag(shared_secret, recipient);
+        // Verify claimer knows the salt that produced this stealth_tag
+        let expected_tag = compute_stealth_tag(salt, recipient);
         assert(expected_tag == stealth_tag, "invalid stealth proof");
 
         let recipient_hash = compute_stealth_recipient_hash(
-            config.portal,
+            //config.portal,
             expected_tag,
             nonce,
             config.l1_chain_id,

@@ -13,22 +13,22 @@ import type { StealthAddressRecord } from "../../src/stores/IStealthAddressStore
 // ── Test constants ──────────────────────────────────────────────────────────
 
 const DEPOSIT_ADDR = "0xdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef" as `0x${string}`
-const SALT = `0x${"ab".repeat(32)}` as `0x${string}`
+const CREATE2_SALT = `0x${"ab".repeat(32)}` as `0x${string}`
 const RECIPIENT_HASH = `0x${"cd".repeat(32)}` as `0x${string}`
 const REFUND_ADDR = `0x${"ef".repeat(20)}` as `0x${string}`
 const EPH_KEY = `0x${"04".repeat(33)}` as `0x${string}`
-const SHARED_SECRET = `0x${"shared-secret-hex-value"}` as `0x${string}`
+const SALT = `0x${"salt-hex-value"}` as `0x${string}`
 const STEALTH_TAG = `0x${"aa".repeat(32)}` as `0x${string}`
 const RECIPIENT = `0x${"11".repeat(20)}` as `0x${string}`
 
 function makeRecord(overrides: Partial<StealthAddressRecord> = {}): StealthAddressRecord {
   return {
     depositAddress: DEPOSIT_ADDR,
-    salt: SALT,
+    create2Salt: CREATE2_SALT,
     recipientHash: RECIPIENT_HASH,
     refundAddress: REFUND_ADDR,
     ephemeralPublicKey: EPH_KEY,
-    sharedSecret: SHARED_SECRET,
+    salt: SALT,
     stealthTag: STEALTH_TAG,
     nonce: "0",
     recipient: RECIPIENT,
@@ -68,11 +68,11 @@ describe("PgStealthAddressStore", () => {
       const fetched = await store.getAddress(DEPOSIT_ADDR)
       expect(fetched).not.toBeNull()
       expect(fetched!.depositAddress).toBe(DEPOSIT_ADDR.toLowerCase())
-      expect(fetched!.salt).toBe(SALT)
+      expect(fetched!.create2Salt).toBe(CREATE2_SALT)
       expect(fetched!.recipientHash).toBe(RECIPIENT_HASH)
       expect(fetched!.refundAddress).toBe(REFUND_ADDR)
       expect(fetched!.ephemeralPublicKey).toBe(EPH_KEY)
-      expect(fetched!.sharedSecret).toBe(SHARED_SECRET)
+      expect(fetched!.salt).toBe(SALT)
       expect(fetched!.stealthTag).toBe(STEALTH_TAG)
       expect(fetched!.nonce).toBe("0")
       expect(fetched!.recipient).toBe(RECIPIENT)

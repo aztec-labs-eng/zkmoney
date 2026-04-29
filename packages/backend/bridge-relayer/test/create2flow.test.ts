@@ -45,7 +45,7 @@ import {
   deriveStealthKeys,
   deriveRefundBaseKeys,
   extractViewingKeyNode,
-  computeSalt,
+  computeCreate2Salt,
   computeDepositAddress,
   loadStealthDepositBytecode,
   ObsidionStealthResolverAbi,
@@ -567,14 +567,14 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     expect(stealthRecord).not.toBeNull()
 
     const bytecode = loadStealthDepositBytecode()
-    const salt = computeSalt(
+    const create2Salt = computeCreate2Salt(
       stealthRecord!.recipientHash,
       stealthRecord!.refundAddress,
       l1TokenAddress,
     )
     const expectedAddress = computeDepositAddress(
       factoryAddress,
-      salt,
+      create2Salt,
       stealthRecord!.recipientHash,
       stealthRecord!.refundAddress,
       l1TokenAddress,
@@ -623,20 +623,21 @@ describe("E2E: CREATE2 stealth ENS flow", () => {
     await bridgeService.registerBridgeContracts()
 
     // Step c: POST /sweep to the relayer
-    // sharedSecret comes from Postgres as a decimal string — convert to 0x-prefixed 32-byte hex
-    const sharedSecretBigInt = BigInt(stealthRecord!.sharedSecret)
-    const sharedSecretHex = ("0x" +
-      sharedSecretBigInt.toString(16).padStart(64, "0")) as `0x${string}`
+    // salt comes from Postgres as a decimal string — convert to 0x-prefixed 32-byte hex
+    const saltBigInt = BigInt(stealthRecord!.salt)
+    const saltHex = ("0x" + saltBigInt.toString(16).padStart(64, "0")) as `0x${string}`
     const sweepBody = {
-      salt: stealthRecord!.salt,
+      create2Salt: stealthRecord!.create2Salt,
       recipientHash: stealthRecord!.recipientHash,
       refundAddress: stealthRecord!.refundAddress,
       recipient: stealthRecord!.recipient,
       stealthTag: stealthRecord!.stealthTag,
-      sharedSecret: sharedSecretHex,
+      salt: saltHex,
       nonce: stealthRecord!.nonce,
     }
-    console.log(`   Sweep body: salt=${sweepBody.salt.slice(0, 10)}... nonce=${sweepBody.nonce}`)
+    console.log(
+      `   Sweep body: create2Salt=${sweepBody.create2Salt.slice(0, 10)}... nonce=${sweepBody.nonce}`,
+    )
 
     // TODO: we have the sweeper polling for resolved addresses, in this case we should not have to call the resolver.
 

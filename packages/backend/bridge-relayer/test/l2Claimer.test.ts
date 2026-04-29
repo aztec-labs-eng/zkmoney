@@ -22,7 +22,7 @@ function makeClaimParams(overrides?: Partial<ClaimParams>): ClaimParams {
   return {
     recipient: MOCK_ADDRESS,
     amount: 1000n,
-    sharedSecret: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
+    salt: "0x1234567890abcdef1234567890abcdef1234567890abcdef1234567890abcdef",
     stealthTag: "0x67890abcdef1234567890abcdef1234567890abcdef1234567890abcdef1234567890",
     nonce: 0n,
     messageLeafIndex: 100n,

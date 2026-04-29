@@ -79,20 +79,24 @@ pub fn get_withdraw_content_hash(recipient: EthAddress, amount: u128) -> Field {
     sha256_to_field(hash_bytes)
 }
 
-/// Compute stealth tag from shared secret and recipient address
+/// Compute stealth tag from per-deposit salt and recipient address
 ///
-/// Layout (64 bytes): sharedSecret(32) || recipient(32)
+/// Layout (64 bytes): salt(32) || recipient(32)
 ///
-/// @param shared_secret The ECDH shared secret
+/// The `salt` is derived from the ECDH shared point between the sender's
+/// ephemeral key and the recipient's spending public key; here it is used
+/// as a per-deposit salt that binds the tag to the recipient.
+///
+/// @param salt The per-deposit salt (ECDH-derived)
 /// @param recipient The L2 recipient address
 /// @return The stealth tag (Field-compatible, < 2^254)
-pub fn compute_stealth_tag(shared_secret: Field, recipient: AztecAddress) -> Field {
+pub fn compute_stealth_tag(salt: Field, recipient: AztecAddress) -> Field {
     let mut hash_bytes: [u8; 64] = [0; 64];
 
-    // shared_secret (32 bytes) at offset 0
-    let secret_bytes: [u8; 32] = shared_secret.to_be_bytes();
+    // salt (32 bytes) at offset 0
+    let salt_bytes: [u8; 32] = salt.to_be_bytes();
     for i in 0..32 {
-        hash_bytes[i] = secret_bytes[i];
+        hash_bytes[i] = salt_bytes[i];
     }
 
     // recipient (32 bytes) at offset 32

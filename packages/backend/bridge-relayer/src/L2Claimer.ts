@@ -52,8 +52,8 @@ export interface ClaimParams {
   recipient: AztecAddress
   /** Amount to claim */
   amount: bigint
-  /** ECDH shared secret for stealth verification */
-  sharedSecret: Hex
+  /** Per-deposit salt for stealth verification (ECDH-derived) */
+  salt: Hex
   /** Stealth tag */
   stealthTag: Hex
   /** Deposit nonce */
@@ -178,10 +178,10 @@ export class L2Claimer {
 
     // Convert secp256k1-derived values to BN254 field elements using fromBufferReduce
     // (these 256-bit values may exceed the BN254 field modulus)
-    const sharedSecretBigInt = BigInt(params.sharedSecret)
+    const saltBigInt = BigInt(params.salt)
     const stealthTagBigInt = BigInt(params.stealthTag)
-    const sharedSecretFr = Fr.fromBufferReduce(
-      Buffer.from(sharedSecretBigInt.toString(16).padStart(64, "0"), "hex"),
+    const saltFr = Fr.fromBufferReduce(
+      Buffer.from(saltBigInt.toString(16).padStart(64, "0"), "hex"),
     )
     const stealthTagFr = Fr.fromBufferReduce(
       Buffer.from(stealthTagBigInt.toString(16).padStart(64, "0"), "hex"),
@@ -215,7 +215,7 @@ export class L2Claimer {
             .claim_private(
               params.recipient,
               params.amount,
-              sharedSecretFr,
+              saltFr,
               stealthTagFr,
               params.nonce,
               new Fr(params.messageLeafIndex),

@@ -33,7 +33,7 @@ import {
   loadArtifact,
   computeRecipientHash,
   computeClaimContentHash,
-  computeSalt,
+  computeCreate2Salt,
   computeDepositAddress,
   loadStealthDepositBytecode,
   deriveRefundBaseKeys,
@@ -199,7 +199,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   // ── Helper: compute deposit address off-chain ─────────────────────────────
 
   function computeAddress(recipientHash: `0x${string}`): `0x${string}` {
-    const salt = computeSalt(recipientHash, refundAddress, tokenAddress)
+    const salt = computeCreate2Salt(recipientHash, refundAddress, tokenAddress)
     return computeDepositAddress(
       factoryAddress,
       salt,
@@ -214,7 +214,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
   // ── Helper: deploy via factory ────────────────────────────────────────────
 
   async function deployViaFactory(recipientHash: `0x${string}`): Promise<`0x${string}`> {
-    const salt = computeSalt(recipientHash, refundAddress, tokenAddress)
+    const salt = computeCreate2Salt(recipientHash, refundAddress, tokenAddress)
     const txHash = await relayerWallet.writeContract({
       address: factoryAddress,
       abi: StealthDepositFactoryAbi,
@@ -244,7 +244,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     if (!infraAvailable) return
 
     const recipientHash = computeRecipientHash(portalAddress, MOCK_RECIPIENT, 0n, L1_CHAIN_ID)
-    const salt = computeSalt(recipientHash, refundAddress, tokenAddress)
+    const salt = computeCreate2Salt(recipientHash, refundAddress, tokenAddress)
 
     // Off-chain
     const offChain = computeAddress(recipientHash)
@@ -531,7 +531,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     )
 
     // 4. Compute CREATE2 deposit address using stealth refund address
-    const salt = computeSalt(stealthDeposit.recipientHash, stealthRefundAddress, tokenAddress)
+    const salt = computeCreate2Salt(stealthDeposit.recipientHash, stealthRefundAddress, tokenAddress)
     const depositAddr = computeDepositAddress(
       factoryAddress,
       salt,
@@ -641,7 +641,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       nonce,
     )
 
-    const salt = computeSalt(stealthDeposit.recipientHash, stealthRefundAddress, tokenAddress)
+    const salt = computeCreate2Salt(stealthDeposit.recipientHash, stealthRefundAddress, tokenAddress)
     const depositAddr = computeDepositAddress(
       factoryAddress,
       salt,
@@ -742,7 +742,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
       nonce,
     )
 
-    const salt = computeSalt(stealthDeposit.recipientHash, stealthRefundAddress, tokenAddress)
+    const salt = computeCreate2Salt(stealthDeposit.recipientHash, stealthRefundAddress, tokenAddress)
     const depositAddr = computeDepositAddress(
       factoryAddress,
       salt,

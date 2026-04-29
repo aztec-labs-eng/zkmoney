@@ -23,7 +23,11 @@ import {
 } from "viem"
 import { Address, privateKeyToAccount } from "viem/accounts"
 
-import { computeSalt, computeDepositAddress, loadStealthDepositBytecode } from "./create2.js"
+import {
+  computeCreate2Salt,
+  computeDepositAddress,
+  loadStealthDepositBytecode,
+} from "./create2.js"
 import { StealthDepositFactoryAbi, ObsidionTokenPortalAbi } from "./contracts/index.js"
 import { BALANCE_OF_ABI, DEPOSIT_TO_AZTEC_EVENT } from "./constants.js"
 import { AztecAddress } from "@aztec/aztec.js/addresses"
@@ -151,11 +155,15 @@ export class SweepManager {
    */
   getStealthDepositAddress(recipientHash: Hex, refundAddress: Address): Address {
     const bytecode = this.getStealthDepositBytecode()
-    const salt = computeSalt(recipientHash, refundAddress, this.config.tokenAddress)
+    const create2Salt = computeCreate2Salt(
+      recipientHash,
+      refundAddress,
+      this.config.tokenAddress,
+    )
 
     return computeDepositAddress(
       this.config.factoryAddress,
-      salt,
+      create2Salt,
       recipientHash,
       refundAddress,
       this.config.tokenAddress,
@@ -168,13 +176,13 @@ export class SweepManager {
    * Deploy the StealthDeposit contract via factory, atomically sweeping
    * tokens to the portal.
    *
-   * @param salt The deterministic salt
+   * @param create2Salt The CREATE2 deployment salt
    * @param recipientHash The recipient hash for the L2 claim
    * @param refundAddress The sender's refund address
    * @returns Sweep result with messageLeafIndex for L2 claim
    */
   async submitSweep(
-    salt: Hex,
+    create2Salt: Hex,
     recipientHash: Hex,
     refundAddress: Address,
   ): Promise<StealthSweepResult> {
@@ -191,7 +199,7 @@ export class SweepManager {
         abi: StealthDepositFactoryAbi,
         functionName: "deploy",
         args: [
-          salt,
+          create2Salt,
           recipientHash,
           refundAddress,
           this.config.tokenAddress,

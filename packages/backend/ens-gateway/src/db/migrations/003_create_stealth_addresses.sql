@@ -10,11 +10,11 @@ BEGIN;
 
 CREATE TABLE stealth_addresses (
   deposit_address       TEXT        PRIMARY KEY,           -- lowercase 0x address (CREATE2)
-  salt                  TEXT        NOT NULL,              -- CREATE2 salt
+  create2_salt          TEXT        NOT NULL,              -- CREATE2 deployment salt
   recipient_hash        TEXT        NOT NULL,              -- stealth tag-based recipient hash
   refund_address        TEXT        NOT NULL,              -- protocol-owned refund address
-  ephemeral_public_key  TEXT        NOT NULL,              -- for recipient to derive shared secret
-  shared_secret         TEXT        NOT NULL,              -- ECDH shared secret (needed for L2 claim)
+  ephemeral_public_key  TEXT        NOT NULL,              -- for recipient to derive the per-deposit salt
+  salt                  TEXT        NOT NULL,              -- per-deposit salt (ECDH-derived; needed for L2 claim)
   stealth_tag           TEXT        NOT NULL,              -- stealth tag
   nonce                 BIGINT      NOT NULL,              -- deposit nonce
   recipient             TEXT        NOT NULL,              -- L2 recipient address

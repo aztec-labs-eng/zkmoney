@@ -276,7 +276,7 @@ export class BridgeService extends ServiceContractBase {
   // ===========================================================================
 
   async processDeposit(
-    salt: Hex,
+    create2Salt: Hex,
     recipientHash: Hex,
     refundAddress: Address,
     recipient: AztecAddress,
@@ -298,7 +298,7 @@ export class BridgeService extends ServiceContractBase {
     const sweepManager = this.getSweepManager()
     let sweep: Awaited<ReturnType<typeof sweepManager.submitSweep>>
     try {
-      sweep = await sweepManager.submitSweep(salt, recipientHash, refundAddress)
+      sweep = await sweepManager.submitSweep(create2Salt, recipientHash, refundAddress)
       this.serviceLogger.info(`Sweep complete: ${sweep.txHash}`)
       this.serviceLogger.info(`  Amount: ${sweep.amount}, Message leaf: ${sweep.messageLeafIndex}`)
     } catch (sweepErr) {

@@ -12,16 +12,20 @@ import { fileURLToPath } from "node:url"
 import { getAddress, encodeAbiParameters, keccak256, concat, Address, Hex } from "viem"
 
 /**
- * Compute the deterministic salt for a stealth deposit.
+ * Compute the deterministic CREATE2 salt for a stealth deposit.
  *
- * salt = keccak256(recipientHash || refundAddress || token)
+ * create2Salt = keccak256(recipientHash || refundAddress || token)
+ *
+ * NOTE: this is the CREATE2 deployment salt for the StealthDeposit contract,
+ * distinct from the per-deposit stealth-tag `salt` produced by ECDH (see
+ * stealth.ts).
  *
  * @param recipientHash The recipient hash (stealth tag-based)
  * @param refundAddress The sender's refund address
  * @param tokenAddress The ERC20 token address
- * @returns The salt as bytes32
+ * @returns The CREATE2 salt as bytes32
  */
-export function computeSalt(
+export function computeCreate2Salt(
   recipientHash: Hex,
   refundAddress: Address,
   tokenAddress: Address,
@@ -33,10 +37,10 @@ export function computeSalt(
  * Compute the CREATE2 address for a StealthDeposit deployment.
  *
  * Uses the standard CREATE2 formula:
- *   address = keccak256(0xff || factory || salt || keccak256(initCode))[12:]
+ *   address = keccak256(0xff || factory || create2Salt || keccak256(initCode))[12:]
  *
  * @param factoryAddress The StealthDepositFactory address
- * @param salt The deployment salt
+ * @param create2Salt The CREATE2 deployment salt (see computeCreate2Salt)
  * @param recipientHash The recipient hash for the constructor
  * @param refundAddress The refund address for the constructor
  * @param tokenAddress The token address for the constructor
@@ -46,7 +50,7 @@ export function computeSalt(
  */
 export function computeDepositAddress(
   factoryAddress: Address,
-  salt: Hex,
+  create2Salt: Hex,
   recipientHash: Hex,
   refundAddress: Address,
   tokenAddress: Address,
@@ -64,7 +68,7 @@ export function computeDepositAddress(
   const initCodeHash = keccak256(initCode)
 
   // CREATE2 formula
-  const hash = keccak256(concat(["0xff", factoryAddress, salt, initCodeHash]))
+  const hash = keccak256(concat(["0xff", factoryAddress, create2Salt, initCodeHash]))
 
   // Take last 20 bytes (preserve 0x prefix for viem)
   return getAddress(`0x${hash.slice(26)}` as Hex)

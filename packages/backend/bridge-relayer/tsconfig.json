@@ -11,6 +11,10 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
+    "paths": {
+      "@obsidion/sdk": ["../../aztec-contracts/src"],
+      "@obsidion/l1-bridge": ["../../l1-bridge/src/"]
+    },
 
     "strict": true,
     "skipLibCheck": true,

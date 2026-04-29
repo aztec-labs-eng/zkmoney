@@ -15,16 +15,16 @@ export type StealthAddressStatus = "pending" | "sweeping" | "swept" | "failed"
 export interface StealthAddressRecord {
   /** The CREATE2 deposit address */
   depositAddress: Address
-  /** CREATE2 salt */
-  salt: Hex
+  /** CREATE2 deployment salt */
+  create2Salt: Hex
   /** Recipient hash (stealth tag-based) */
   recipientHash: Hex
   /** Protocol-owned refund address */
   refundAddress: Address
-  /** Ephemeral public key (for recipient to derive shared secret) */
+  /** Ephemeral public key (for recipient to derive the per-deposit salt) */
   ephemeralPublicKey: Hex
-  /** ECDH shared secret (needed for L2 claim) */
-  sharedSecret: Hex
+  /** Per-deposit salt (ECDH-derived; needed for L2 claim) */
+  salt: Hex
   /** Stealth tag */
   stealthTag: Hex
   /** Deposit nonce */

@@ -12,11 +12,11 @@ import type { AztecAddress } from "@aztec/stdlib/aztec-address"
 
 function makeSweepJob(overrides: Partial<Job> = {}): Job {
   const params: SweepJobParams = {
-    salt: ("0x" + "aa".repeat(32)) as Hex,
+    create2Salt: ("0x" + "aa".repeat(32)) as Hex,
     recipientHash: ("0x" + "bb".repeat(32)) as Hex,
     refundAddress: ("0x" + "cc".repeat(20)) as Address,
     recipient: Fr.random().toString(),
-    sharedSecret: ("0x" + "ee".repeat(32)) as Hex,
+    salt: ("0x" + "ee".repeat(32)) as Hex,
     stealthTag: ("0x" + "ff".repeat(32)) as Hex,
     nonce: "42" as string,
   }

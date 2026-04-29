@@ -53,8 +53,8 @@ const bigintStringSchema = z
  * object parsing (strip mode).
  */
 export const sweepRequestSchema = z.object({
-  /** CREATE2 salt used to derive the stealth deposit address */
-  salt: bytes32HexSchema,
+  /** CREATE2 deployment salt used to derive the stealth deposit address */
+  create2Salt: bytes32HexSchema,
   /** Recipient hash from the stealth deposit scheme */
   recipientHash: bytes32HexSchema,
   /** L1 refund address for failed sweeps (Ethereum address) */
@@ -63,8 +63,8 @@ export const sweepRequestSchema = z.object({
   recipient: z
     .string()
     .regex(/^0x[0-9a-fA-F]{64}$/, "recipient must be a valid Aztec address (0x + 64 hex chars)"),
-  /** ECDH shared secret for stealth verification (0x-prefixed hex) */
-  sharedSecret: hexStringSchema,
+  /** Per-deposit salt for stealth verification (ECDH-derived, 0x-prefixed hex) */
+  salt: hexStringSchema,
   /** Stealth tag */
   stealthTag: bytes32HexSchema,
   /** Deposit nonce — string parseable to bigint (default "0" if omitted) */

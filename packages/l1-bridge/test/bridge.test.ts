@@ -7,7 +7,7 @@ import {
   deriveL1Address,
   computeRecipientHash,
   computeClaimContentHash,
-  computeSalt,
+  computeCreate2Salt,
   CONSTANT_SECRET_HASH,
 } from "../src/index.js"
 
@@ -123,8 +123,8 @@ describe("L1 Bridge", () => {
       const refundAddress = "0x1234567890123456789012345678901234567890" as `0x${string}`
       const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
 
-      const salt1 = computeSalt(recipientHash, refundAddress, tokenAddress)
-      const salt2 = computeSalt(recipientHash, refundAddress, tokenAddress)
+      const salt1 = computeCreate2Salt(recipientHash, refundAddress, tokenAddress)
+      const salt2 = computeCreate2Salt(recipientHash, refundAddress, tokenAddress)
 
       expect(salt1).toBe(salt2)
       expect(salt1).toMatch(/^0x[a-fA-F0-9]{64}$/)
@@ -134,8 +134,8 @@ describe("L1 Bridge", () => {
       const refundAddress = "0x1234567890123456789012345678901234567890" as `0x${string}`
       const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
 
-      const salt1 = computeSalt(("0x" + "aa".repeat(32)) as `0x${string}`, refundAddress, tokenAddress)
-      const salt2 = computeSalt(("0x" + "bb".repeat(32)) as `0x${string}`, refundAddress, tokenAddress)
+      const salt1 = computeCreate2Salt(("0x" + "aa".repeat(32)) as `0x${string}`, refundAddress, tokenAddress)
+      const salt2 = computeCreate2Salt(("0x" + "bb".repeat(32)) as `0x${string}`, refundAddress, tokenAddress)
 
       expect(salt1).not.toBe(salt2)
     })
@@ -144,8 +144,8 @@ describe("L1 Bridge", () => {
       const recipientHash = ("0x" + "ab".repeat(32)) as `0x${string}`
       const tokenAddress = "0xabcdefabcdefabcdefabcdefabcdefabcdefabcd" as `0x${string}`
 
-      const salt1 = computeSalt(recipientHash, "0x1111111111111111111111111111111111111111", tokenAddress)
-      const salt2 = computeSalt(recipientHash, "0x2222222222222222222222222222222222222222", tokenAddress)
+      const salt1 = computeCreate2Salt(recipientHash, "0x1111111111111111111111111111111111111111", tokenAddress)
+      const salt2 = computeCreate2Salt(recipientHash, "0x2222222222222222222222222222222222222222", tokenAddress)
 
       expect(salt1).not.toBe(salt2)
     })

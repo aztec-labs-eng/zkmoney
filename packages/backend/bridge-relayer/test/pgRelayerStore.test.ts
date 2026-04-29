@@ -99,11 +99,11 @@ function makeSweepJob(overrides?: Partial<Job>): Job {
     type: "sweep",
     status: "pending",
     params: {
-      salt: "0xaaaa" as `0x${string}`,
+      create2Salt: "0xaaaa" as `0x${string}`,
       recipientHash: "0xbbbb" as `0x${string}`,
       refundAddress: ALICE_EOA,
       recipient: ALICE_AZTEC.toString(),
-      sharedSecret: "0xcccc" as `0x${string}`,
+      salt: "0xcccc" as `0x${string}`,
       stealthTag: "0xdddd" as `0x${string}`,
       nonce: "12345",
     },

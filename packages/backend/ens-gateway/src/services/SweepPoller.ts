@@ -345,13 +345,13 @@ export class SweepPoller {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           depositAddress: record.depositAddress,
-          salt: record.salt,
+          create2Salt: record.create2Salt,
           recipientHash: record.recipientHash,
           refundAddress: record.refundAddress,
           recipient: record.recipient,
           ephemeralPubKey: record.ephemeralPublicKey,
           stealthTag: record.stealthTag,
-          sharedSecret: record.sharedSecret,
+          salt: record.salt,
           nonce: record.nonce,
           // No paylink params — this is a direct ENS deposit
         }),

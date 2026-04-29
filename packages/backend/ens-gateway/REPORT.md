@@ -27,7 +27,7 @@ The system has four layers:
 │  Deterministic addresses from hashed params, auto-sweep on deploy  │
 ├─────────────────────────────────────────────────────────────────────┤
 │  Layer 1: ECDH Stealth Keys (secp256k1 key derivation)            │
-│  Fresh ephemeral key per deposit → unlinkable shared secrets       │
+│  Fresh ephemeral key per deposit → unlinkable per-deposit salts    │
 └─────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -55,22 +55,22 @@ For each deposit, a fresh ephemeral keypair is generated:
 ```
 ephemeralPrivateKey  = random()
 ephemeralPublicKey   = ephemeralPrivateKey * G
-sharedSecret         = ECDH(ephemeralPrivateKey, recipientSpendingPublicKey).x
+salt                 = ECDH(ephemeralPrivateKey, recipientSpendingPublicKey).x
 ```
 
-The shared secret is the x-coordinate of the ECDH shared point. Only two parties can compute it:
+The per-deposit `salt` is the x-coordinate of the ECDH shared point. Only two parties can compute it:
 - **The sender/gateway** — knows `ephemeralPrivateKey` + `recipientSpendingPublicKey`
 - **The recipient** — knows `spendingPrivateKey` + `ephemeralPublicKey`
 
 ### Stealth Tag
 
-The stealth tag binds the shared secret to the specific L2 recipient:
+The stealth tag binds the per-deposit salt to the specific L2 recipient:
 
 ```
-stealthTag = sha256ToField(sharedSecret || recipientL2Address)
+stealthTag = sha256ToField(salt || recipientL2Address)
 ```
 
-This is a one-way hash. Knowing the `stealthTag` does NOT reveal the `recipientL2Address` (you'd need the `sharedSecret` to reverse it).
+This is a one-way hash. Knowing the `stealthTag` does NOT reveal the `recipientL2Address` (you'd need the `salt` to reverse it).
 
 ### Recipient Hash
 
@@ -84,7 +84,7 @@ This is doubly protected — an observer would need to reverse two layers of has
 
 ### Privacy Guarantee
 
-Since each deposit uses a **fresh ephemeral key**, every deposit produces a unique `sharedSecret → stealthTag → recipientHash`, even for the same recipient. Deposits are **unlinkable on-chain**.
+Since each deposit uses a **fresh ephemeral key**, every deposit produces a unique `salt → stealthTag → recipientHash`, even for the same recipient. Deposits are **unlinkable on-chain**.
 
 ---
 
@@ -97,16 +97,16 @@ Since each deposit uses a **fresh ephemeral key**, every deposit produces a uniq
 The deposit address is computed deterministically **off-chain** without any transaction:
 
 ```
-salt           = keccak256(recipientHash || refundAddress || tokenAddress)
+create2Salt    = keccak256(recipientHash || refundAddress || tokenAddress)
 initCode       = StealthDeposit.creationCode + abi.encode(recipientHash, refundAddress, token, portal)
-depositAddress = keccak256(0xff || factoryAddress || salt || keccak256(initCode))[12:]
+depositAddress = keccak256(0xff || factoryAddress || create2Salt || keccak256(initCode))[12:]
 ```
 
 The sender transfers ERC20 tokens to this `depositAddress` — which is just an empty address with no code yet.
 
 ### The Sweep (Deployment)
 
-When someone calls `StealthDepositFactory.deploy(salt, recipientHash, refundAddress, token, portal)`:
+When someone calls `StealthDepositFactory.deploy(create2Salt, recipientHash, refundAddress, token, portal)`:
 
 1. A `StealthDeposit` contract is deployed via CREATE2 at the predicted address
 2. The constructor **atomically** checks its own token balance and sweeps everything to the `ObsidionTokenPortal`
@@ -140,31 +140,31 @@ A background process that runs every 15 seconds:
 1. Iterates all `pending` stealth addresses from `StealthAddressStore`
 2. Calls `balanceOf(depositAddress)` on the ERC20 token contract
 3. When balance > 0, sends a `POST /sweep-stealth` to the bridge relayer with all the stored parameters
-4. The bridge relayer handles: factory deployment → L2 claim (using the `sharedSecret` and `stealthTag`)
+4. The bridge relayer handles: factory deployment → L2 claim (using the `salt` and `stealthTag`)
 
 ### What the Relayer Receives
 
 ```json
 {
-  "salt": "0x...",
+  "create2Salt": "0x...",
   "recipientHash": "0x...",
   "refundAddress": "0x...",
   "recipient": "0x...",
-  "sharedSecret": "123...",
+  "salt": "123...",
   "stealthTag": "0x...",
   "ephemeralPubKey": "0x...",
   "nonce": "42"
 }
 ```
 
-The relayer needs the raw L2 address and shared secret to construct the L2 claim. This is the trust trade-off — the relayer learns who receives what, but the on-chain data reveals nothing.
+The relayer needs the raw L2 address and per-deposit salt to construct the L2 claim. This is the trust trade-off — the relayer learns who receives what, but the on-chain data reveals nothing.
 
 ### Self-Sovereignty
 
 The relayer is a **convenience layer**, not a trust requirement. Without it, a user can:
-1. Derive the shared secret from their spending key + the ephemeral public key
+1. Derive the per-deposit salt from their spending key + the ephemeral public key
 2. Call `factory.deploy()` themselves to sweep
-3. Claim on L2 using the shared secret
+3. Claim on L2 using the salt
 
 The protocol is fully permissionless. The relayer automates what users could do manually.
 
@@ -253,8 +253,8 @@ The gateway stores `username → (spendingPublicKey, l2Address)` in a JSON file.
 
 ### What Different Parties Know
 
-| Party | Knows L2 address? | Knows shared secret? | Can link deposits? |
-|-------|-------------------|---------------------|-------------------|
+| Party | Knows L2 address? | Knows per-deposit salt? | Can link deposits? |
+|-------|-------------------|-------------------------|-------------------|
 | On-chain observer | No | No | No |
 | L1 sender | No | No | No |
 | ENS gateway | Yes | Yes | Yes (for names it serves) |
@@ -265,12 +265,12 @@ The gateway stores `username → (spendingPublicKey, l2Address)` in a JSON file.
 
 1. **Unlinkability**: Two deposits to "alice.obsidion.eth" produce completely different on-chain footprints. No shared addresses, no shared hashes.
 
-2. **Recipient hiding**: The L2 Aztec address is never on-chain. It's buried inside `stealthTag = sha256(sharedSecret || l2Address)`, which is itself inside `recipientHash = sha256(... || stealthTag || ...)`.
+2. **Recipient hiding**: The L2 Aztec address is never on-chain. It's buried inside `stealthTag = sha256(salt || l2Address)`, which is itself inside `recipientHash = sha256(... || stealthTag || ...)`.
 
 3. **Self-sovereignty**: The recipient can independently:
    - Scan for deposits using their spending key + published ephemeral public keys
    - Sweep deposits by calling `factory.deploy()` directly
-   - Claim on L2 using the derived shared secret
+   - Claim on L2 using the derived salt
    - No dependency on gateway or relayer being online
 
 4. **Relayer trust**: The relayer/gateway are trusted with privacy (they know the mapping) but NOT with custody (they cannot steal funds — the on-chain contracts are permissionless and deterministic).
@@ -311,7 +311,7 @@ The gateway stores `username → (spendingPublicKey, l2Address)` in a JSON file.
 | File | What it provides |
 |------|-----------------|
 | `packages/l1-bridge/src/stealth.ts` | `generateStealthDeposit()`, `deriveStealthKeys()`, ECDH |
-| `packages/l1-bridge/src/create2.ts` | `computeSalt()`, `computeDepositAddress()`, `loadStealthDepositBytecode()` |
+| `packages/l1-bridge/src/create2.ts` | `computeCreate2Salt()`, `computeDepositAddress()`, `loadStealthDepositBytecode()` |
 | `packages/l1-bridge/src/hash.ts` | `computeStealthTag()`, `computeStealthRecipientHash()` |
 | `packages/l1-bridge/contracts/StealthDeposit.sol` | Auto-sweeping CREATE2 deposit contract |
 | `packages/l1-bridge/contracts/StealthDepositFactory.sol` | Permissionless CREATE2 factory |
@@ -332,11 +332,11 @@ The gateway stores `username → (spendingPublicKey, l2Address)` in a JSON file.
 
 3. Gateway generates stealth address:
    → ephemeralKey = random()
-   → sharedSecret = ECDH(ephemeralKey, alice.spendingPublicKey)
-   → stealthTag = sha256(sharedSecret || alice.l2Address)
+   → salt = ECDH(ephemeralKey, alice.spendingPublicKey)
+   → stealthTag = sha256(salt || alice.l2Address)
    → recipientHash = sha256(DOMAIN_MAGIC || chainId || portal || stealthTag || nonce)
-   → salt = keccak256(recipientHash || refundAddress || token)
-   → depositAddress = CREATE2(factory, salt, initCode(recipientHash, ...))
+   → create2Salt = keccak256(recipientHash || refundAddress || token)
+   → depositAddress = CREATE2(factory, create2Salt, initCode(recipientHash, ...))
    → Signs response, stores all params for poller
 
 4. Bob sends 100 USDC to depositAddress (a plain ERC20 transfer)
@@ -345,10 +345,10 @@ The gateway stores `username → (spendingPublicKey, l2Address)` in a JSON file.
    → Calls bridge-relayer POST /sweep-stealth with all params
 
 6. Bridge relayer:
-   → Calls factory.deploy(salt, recipientHash, refundAddress, token, portal)
+   → Calls factory.deploy(create2Salt, recipientHash, refundAddress, token, portal)
    → StealthDeposit constructor sweeps 100 USDC to portal
    → Portal creates L1→L2 message with recipientHash
-   → Relayer claims on L2 using sharedSecret + stealthTag
+   → Relayer claims on L2 using salt + stealthTag
 
 7. Alice receives 100 USDC on Aztec L2.
    Bob never learned Alice's L2 address.

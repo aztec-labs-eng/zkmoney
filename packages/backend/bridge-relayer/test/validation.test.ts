@@ -15,18 +15,18 @@ import { validateRequest } from "../src/validation/middleware.js"
 // ── Fixtures ──────────────────────────────────────────────────────────────────
 
 const VALID_HEX = "0xdeadbeefcafebabe"
-/** salt, recipientHash, stealthTag: bytes32HexSchema (0x + 64 hex chars). */
+/** create2Salt, recipientHash, stealthTag: bytes32HexSchema (0x + 64 hex chars). */
 const VALID_BYTES32 = "0x" + "11".repeat(32)
 const VALID_ADDRESS = "0xAbCdEf1234567890AbCdEf1234567890AbCdEf12"
 const VALID_AZTEC_RECIPIENT = "0x" + "1a".repeat(32) // 32-byte Aztec address string
 
 const validSweep = {
-  salt: VALID_BYTES32,
+  create2Salt: VALID_BYTES32,
   recipientHash: VALID_BYTES32,
   refundAddress: VALID_ADDRESS,
   recipient: VALID_AZTEC_RECIPIENT,
   /** hexStringSchema: 0x-prefixed hex (not a decimal bigint string). */
-  sharedSecret: "0x" + "aa".repeat(32),
+  salt: "0x" + "aa".repeat(32),
   stealthTag: VALID_BYTES32,
   nonce: "42",
 }
@@ -65,22 +65,22 @@ describe("sweepRequestSchema", () => {
   })
 
   it("rejects when a required field is missing", () => {
-    const { salt: _omitted, ...missingSalt } = validSweep
-    const result = sweepRequestSchema.safeParse(missingSalt)
+    const { create2Salt: _omitted, ...missingCreate2Salt } = validSweep
+    const result = sweepRequestSchema.safeParse(missingCreate2Salt)
     expect(result.success).toBe(false)
     if (!result.success) {
       const fields = result.error.issues.map((i) => i.path[0])
-      expect(fields).toContain("salt")
+      expect(fields).toContain("create2Salt")
     }
   })
 
   it("rejects a hex string that is not 0x-prefixed", () => {
-    const result = sweepRequestSchema.safeParse({ ...validSweep, salt: "deadbeef" })
+    const result = sweepRequestSchema.safeParse({ ...validSweep, create2Salt: "deadbeef" })
     expect(result.success).toBe(false)
   })
 
   it("rejects a hex string containing non-hex characters", () => {
-    const result = sweepRequestSchema.safeParse({ ...validSweep, salt: "0xGHIJKL" })
+    const result = sweepRequestSchema.safeParse({ ...validSweep, create2Salt: "0xGHIJKL" })
     expect(result.success).toBe(false)
   })
 
@@ -228,13 +228,13 @@ describe("validateRequest middleware — /sweep", () => {
   })
 
   it("returns 400 with details when a required field is missing", async () => {
-    const { salt: _omitted, ...body } = validSweep
+    const { create2Salt: _omitted, ...body } = validSweep
     const res = await request(app).post("/sweep").send(body)
     expect(res.status).toBe(400)
     expect(res.body.error).toBe("Validation failed")
     expect(Array.isArray(res.body.details)).toBe(true)
     const fields = res.body.details.map((d: { field: string }) => d.field)
-    expect(fields).toContain("salt")
+    expect(fields).toContain("create2Salt")
   })
 
   it("returns 400 for malformed hex (no 0x prefix)", async () => {

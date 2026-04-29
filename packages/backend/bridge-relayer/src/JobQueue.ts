@@ -24,16 +24,16 @@ export type JobPhase = "sweeping" | "claiming" | "mining"
  * Typed parameters for a stealth CREATE2 sweep+claim job.
  */
 export interface SweepJobParams {
-  /** CREATE2 salt used to derive the stealth deposit address */
-  salt: Hex
+  /** CREATE2 deployment salt used to derive the stealth deposit address */
+  create2Salt: Hex
   /** Recipient hash from the stealth deposit scheme */
   recipientHash: Hex
   /** L1 refund address for failed sweeps */
   refundAddress: Address
   /** L2 recipient address (Aztec) as a string */
   recipient: string
-  /** ECDH shared secret for stealth verification */
-  sharedSecret: Hex
+  /** Per-deposit salt for stealth verification (ECDH-derived) */
+  salt: Hex
   /** Stealth tag */
   stealthTag: Hex
   /** Deposit nonce (as string to survive JSON round-trip) */

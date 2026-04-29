@@ -124,13 +124,15 @@ export async function pollSweepJob(
 
 export interface StealthSweepRequest {
   depositAddress: string
-  salt: string
+  /** CREATE2 deployment salt */
+  create2Salt: string
   recipientHash: string
   refundAddress: string
   recipient: string
   ephemeralPubKey: string
   stealthTag: string
-  sharedSecret: string
+  /** Per-deposit salt (ECDH-derived) for stealth verification */
+  salt: string
   nonce: string
   commitment?: string
   fromClaimable?: string
