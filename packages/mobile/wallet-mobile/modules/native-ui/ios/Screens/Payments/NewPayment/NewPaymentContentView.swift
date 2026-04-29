@@ -57,7 +57,7 @@ struct NewPaymentContentView: View {
                         searchBar
                         contactsSection
                         otherPaymentMethodsSection
-                        depositFundsSection
+                        comingSoonSection
                     }
                     .padding(.horizontal, 24)
                     .padding(.top, 24)
@@ -283,8 +283,21 @@ struct NewPaymentContentView: View {
             paymentMethodCard(
                 id: "payment-link",
                 systemIcon: "link",
-                title: "Create payment link",
+                title: "Payment link",
                 description: "Send or request a payment to anyone"
+            )
+
+            paymentMethodCard(
+                id: "onchain-transfer",
+                customIcon: {
+                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 44, height: 44)
+                        .clipShape(Circle())
+                },
+                title: "Onchain transfer",
+                description: "Deposit or withdraw USDC to any wallet"
             )
 
             paymentMethodCard(
@@ -293,32 +306,54 @@ struct NewPaymentContentView: View {
                 title: "Claim payment link",
                 description: "Paste a link to claim funds"
             )
+        }
+    }
 
-            paymentMethodCard(
-                id: "pay-to-email",
+    // MARK: - Coming Soon
+
+    private var comingSoonSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Coming soon")
+                .font(.appCaptionMedium)
+                .foregroundColor(AppTheme.secondaryText)
+
+            comingSoonMethodCard(
+                systemIcon: "building.columns",
+                iconSize: 18,
+                title: "Bank Transfer",
+                description: "Buy assets directly from your bank"
+            )
+
+            comingSoonMethodCard(
                 systemIcon: "envelope",
+                iconSize: 20,
                 title: "Pay to email",
                 description: "Send or request link to someone's inbox"
             )
+        }
+    }
 
-            paymentMethodCard(
-                id: "pay-to-x",
-                customIcon: {
-                    Text("\u{1D54F}")
-                        .font(.appCardTitle)
-                        .foregroundColor(.white)
+    private func comingSoonMethodCard(
+        systemIcon: String,
+        iconSize: CGFloat,
+        title: String,
+        description: String
+    ) -> some View {
+        PaymentCard {
+            ListRow(
+                title: title,
+                subtitle: description,
+                disabled: true,
+                leading: {
+                    DimMethodIcon(systemName: systemIcon, size: iconSize)
                 },
-                title: "Pay to X handle",
-                description: "Send or request link to someone's X"
-            )
-
-            paymentMethodCard(
-                id: "send-to-l1",
-                systemIcon: "arrow.up.right",
-                title: "Send to L1 address",
-                description: "Withdraw to an Ethereum address"
+                trailing: {
+                    ComingSoonPill()
+                }
             )
         }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title), coming soon")
     }
 
     private func paymentMethodCard(
@@ -383,46 +418,4 @@ struct NewPaymentContentView: View {
         .buttonStyle(ScaleButtonStyle())
     }
 
-    // MARK: - Deposit Funds
-
-    private var depositFundsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Deposit funds")
-                .font(.appCaptionMedium)
-                .foregroundColor(AppTheme.secondaryText)
-
-            Button(action: {
-                onDepositTap?()
-            }) {
-                HStack(spacing: 12) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 44, height: 44)
-                        .clipShape(Circle())
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        TitleGradientText(
-                            text: "Onchain deposit",
-                            font: .system(size: 16, weight: .medium)
-                        )
-
-                        Text("Transfer USDC from your wallet")
-                            .font(.appCaption)
-                            .foregroundColor(AppTheme.secondaryText)
-                    }
-
-                    Spacer()
-
-                    Image(systemName: "chevron.right")
-                        .font(.appCaptionMedium)
-                        .foregroundColor(Color.white.opacity(0.5))
-                }
-                .padding(.vertical, 4)
-                .padding(12)
-                .cardContainer()
-            }
-            .buttonStyle(ScaleButtonStyle())
-        }
-    }
 }
