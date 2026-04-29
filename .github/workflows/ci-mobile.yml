@@ -41,6 +41,12 @@ jobs:
       - name: Build @obsidion/core
         run: pnpm --filter @obsidion/core build
 
+      - name: Build @obsidion/front-core
+        run: pnpm --filter @obsidion/front-core build
+
+      - name: Build @obsidion/sdk
+        run: pnpm --filter @obsidion/sdk build
+
       - name: Run tests
         working-directory: packages/mobile/wallet-mobile
         run: pnpm test
