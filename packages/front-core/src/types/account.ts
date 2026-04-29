@@ -38,11 +38,34 @@ export enum AccountActions {
   IMPORT_ACCOUNT = "import_account",
 }
 
+export type AddressKind = "aztec-l2" | "ethereum-l1"
+
+export interface AddressEntryAvatar {
+  type: "image" | "gradient" | "initials"
+  url?: string
+  colorHex?: [string, string]
+}
+
+export type L1WalletContactProvenance = "deposit-attested" | "saved-recipient"
+
+export interface AddressEntryL1Wallet {
+  provider: string
+  walletId?: string
+  walletName?: string
+  imageUrl?: string
+  provenance: L1WalletContactProvenance
+  lastUsedAt?: number
+}
+
 export interface AddressEntry {
   name: string
   address: string
+  /** Missing means legacy Aztec L2 contact. */
+  addressKind?: AddressKind
   email?: string
   verified?: boolean
   autoAdded?: boolean
   tag?: string
+  avatar?: AddressEntryAvatar
+  l1Wallet?: AddressEntryL1Wallet
 }

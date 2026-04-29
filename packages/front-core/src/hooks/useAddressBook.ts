@@ -1,6 +1,6 @@
 import { useState, useCallback, useEffect } from "react"
 import { AddressBookStorage } from "src/backend"
-import { AddressEntry } from "src/types"
+import { AddressEntry, AddressEntryAvatar, AddressEntryL1Wallet, AddressKind } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { useEmailContext } from "src/contexts"
 import { addContactSchema } from "src/utils"
@@ -24,6 +24,12 @@ interface FormattedEntry extends AddressEntry {
   searchLabel: string
 }
 
+interface AddContactOptions {
+  addressKind?: AddressKind
+  avatar?: AddressEntryAvatar
+  l1Wallet?: AddressEntryL1Wallet
+}
+
 export function useAddressBook() {
   const { getEmailForAddress } = useEmailContext()
 
@@ -42,15 +48,26 @@ export function useAddressBook() {
       email?: string,
       verified?: boolean,
       tag?: string,
+      options: AddContactOptions = {},
     ): Promise<AddContactResponse> => {
       console.log("addContact...")
 
       try {
         // Validate inputs using Zod schema
-        const validatedData = addContactSchema.parse({ name, address, email, verified, tag })
+        const validatedData = addContactSchema.parse({
+          name,
+          address,
+          email,
+          verified,
+          tag,
+          ...options,
+        })
 
         // Use the provided email or fetch from registry if not provided
-        const contactEmail = validatedData.email || (await getEmailForAddress(address))
+        const contactEmail =
+          validatedData.addressKind === "ethereum-l1"
+            ? validatedData.email
+            : validatedData.email || (await getEmailForAddress(address))
         console.log("Using email for address:", contactEmail)
 
         // Create the new entry with the email and verification status
@@ -60,6 +77,9 @@ export function useAddressBook() {
           email: contactEmail || undefined,
           verified: validatedData.verified,
           tag: validatedData.tag,
+          ...(validatedData.addressKind ? { addressKind: validatedData.addressKind } : {}),
+          ...(validatedData.avatar ? { avatar: validatedData.avatar } : {}),
+          ...(validatedData.l1Wallet ? { l1Wallet: validatedData.l1Wallet } : {}),
         }
 
         await AddressBookStorage.get().addEntry(newEntry)
@@ -76,6 +96,7 @@ export function useAddressBook() {
             zodErrors.name?.[0] ||
             zodErrors.address?.[0] ||
             zodErrors.email?.[0] ||
+            zodErrors.l1Wallet?.[0] ||
             "Validation failed"
           return { success: false, errors: firstError }
         }

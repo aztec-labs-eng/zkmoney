@@ -1,7 +1,55 @@
-import { AddressEntry } from "src/types"
+import {
+  AddressEntry,
+  AddressEntryAvatar,
+  AddressEntryL1Wallet,
+  L1WalletContactProvenance,
+} from "src/types"
 import { NetworkStorage } from "./NetworkStorage"
 import { ADDRESS_BOOK_STORAGE_KEY, GLOBAL_ADDRESS_BOOK_STORAGE_KEY } from "./constants"
 import { IStorageAdapter } from "./adapter"
+
+export interface UpsertL1WalletContactInput {
+  name: string
+  address: string
+  provider: string
+  walletId?: string
+  walletName?: string
+  imageUrl?: string
+  provenance: L1WalletContactProvenance
+  avatar?: AddressEntryAvatar
+  lastUsedAt?: number
+}
+
+const normalizeName = (name: string): string => name.trim().replace(/\s+/g, "").toLowerCase()
+const addressKindOf = (entry: AddressEntry): "aztec-l2" | "ethereum-l1" =>
+  entry.addressKind ?? "aztec-l2"
+const normalizeAddress = (address: string): string => address.toLowerCase()
+
+const sameAddressIdentity = (a: AddressEntry, b: AddressEntry): boolean =>
+  addressKindOf(a) === "ethereum-l1" &&
+  addressKindOf(b) === "ethereum-l1" &&
+  a.l1Wallet?.provider &&
+  b.l1Wallet?.provider
+    ? sameL1WalletIdentity(a, b)
+    : addressKindOf(a) === addressKindOf(b) &&
+      normalizeAddress(a.address) === normalizeAddress(b.address)
+
+const sameL1WalletIdentity = (a: AddressEntry, b: AddressEntry): boolean => {
+  if (addressKindOf(a) !== "ethereum-l1" || addressKindOf(b) !== "ethereum-l1") return false
+  if (!a.l1Wallet?.provider || !b.l1Wallet?.provider) return false
+  return (
+    a.l1Wallet.provider === b.l1Wallet.provider &&
+    normalizeAddress(a.address) === normalizeAddress(b.address)
+  )
+}
+
+const strongerProvenance = (
+  current: L1WalletContactProvenance | undefined,
+  incoming: L1WalletContactProvenance,
+): L1WalletContactProvenance => {
+  if (current === "deposit-attested" || incoming === "deposit-attested") return "deposit-attested"
+  return incoming
+}
 
 export class AddressBookStorage {
   private static instance: AddressBookStorage | null = null
@@ -22,6 +70,10 @@ export class AddressBookStorage {
       AddressBookStorage.instance = new AddressBookStorage(storage)
     }
     return AddressBookStorage.instance
+  }
+
+  static resetForTests(): void {
+    AddressBookStorage.instance = null
   }
 
   public async initialize(): Promise<void> {
@@ -68,10 +120,9 @@ export class AddressBookStorage {
           // Check if this entry is already in allEntries (checking by address)
           const isDuplicate = allEntries.some(
             (existing) =>
-              existing.address === entry.address ||
+              sameAddressIdentity(existing, entry) ||
               existing.email === entry.email ||
-              existing.name.trim().replace(/\s+/g, "").toLowerCase() ===
-                entry.name.trim().replace(/\s+/g, "").toLowerCase(),
+              normalizeName(existing.name) === normalizeName(entry.name),
           )
 
           if (!isDuplicate) {
@@ -134,6 +185,66 @@ export class AddressBookStorage {
     await this.saveToStorage()
   }
 
+  public async upsertL1WalletContact(input: UpsertL1WalletContactInput): Promise<AddressEntry> {
+    const networkEntries = await this.getCurrentNetworkEntries()
+    const now = Date.now()
+    const incomingWallet: AddressEntryL1Wallet = {
+      provider: input.provider,
+      walletId: input.walletId,
+      walletName: input.walletName,
+      imageUrl: input.imageUrl,
+      provenance: input.provenance,
+      lastUsedAt: input.lastUsedAt ?? now,
+    }
+    const incoming: AddressEntry = {
+      name: input.name,
+      address: input.address,
+      addressKind: "ethereum-l1",
+      avatar:
+        input.avatar ??
+        (input.imageUrl
+          ? {
+              type: "image",
+              url: input.imageUrl,
+            }
+          : undefined),
+      l1Wallet: incomingWallet,
+    }
+
+    const existingIndex = networkEntries.findIndex(
+      (entry) => sameL1WalletIdentity(entry, incoming) || sameAddressIdentity(entry, incoming),
+    )
+
+    if (existingIndex === -1) {
+      networkEntries.push(incoming)
+      await this.saveToStorage()
+      return incoming
+    }
+
+    const existing = networkEntries[existingIndex]
+    const existingWallet = existing.l1Wallet
+    const nextWallet: AddressEntryL1Wallet = {
+      provider: incomingWallet.provider || existingWallet?.provider || "unknown",
+      walletId: incomingWallet.walletId ?? existingWallet?.walletId,
+      walletName: incomingWallet.walletName ?? existingWallet?.walletName,
+      imageUrl: incomingWallet.imageUrl ?? existingWallet?.imageUrl,
+      provenance: strongerProvenance(existingWallet?.provenance, incomingWallet.provenance),
+      lastUsedAt: Math.max(existingWallet?.lastUsedAt ?? 0, incomingWallet.lastUsedAt ?? now),
+    }
+    const next: AddressEntry = {
+      ...existing,
+      name: existing.name || incoming.name,
+      address: incoming.address,
+      addressKind: "ethereum-l1",
+      avatar: incoming.avatar ?? existing.avatar,
+      l1Wallet: nextWallet,
+    }
+
+    networkEntries[existingIndex] = next
+    await this.saveToStorage()
+    return next
+  }
+
   public async modifyEntry(entry: AddressEntry, originalAddress: string): Promise<void> {
     const networkEntries = await this.getCurrentNetworkEntries()
 
@@ -174,7 +285,7 @@ export class AddressBookStorage {
       // Entry not found - it might have been removed as a conflict
       // Check if there's already an entry with the target address and same email
       const existingWithTargetAddress = networkEntries.find(
-        (e) => e.address === entry.address && e.email === entry.email,
+        (e) => sameAddressIdentity(e, entry) && e.email === entry.email,
       )
 
       if (existingWithTargetAddress) {
@@ -205,7 +316,9 @@ export class AddressBookStorage {
 
       if (conflictingEntry) {
         // Remove by filtering out the conflicting entry directly
-        const updatedEntries = networkEntries.filter((e) => e.address !== conflictingEntry.address)
+        const updatedEntries = networkEntries.filter(
+          (e) => !sameAddressIdentity(e, conflictingEntry),
+        )
         this.networkEntriesMap[(await NetworkStorage.get().getNetwork()).name] = updatedEntries
 
         // Update our entry index since the array might have changed
@@ -236,8 +349,12 @@ export class AddressBookStorage {
     const networkEntries = await this.getCurrentNetworkEntries()
 
     // Validate address
-    if (networkEntries.some((e) => e.address === entry.address)) {
+    if (networkEntries.some((e) => sameAddressIdentity(e, entry))) {
       throw new Error("Duplicate entry - address")
+    }
+
+    if (networkEntries.some((e) => sameL1WalletIdentity(e, entry))) {
+      throw new Error("Duplicate entry - l1 wallet")
     }
 
     // Validate email if provided
@@ -256,11 +373,9 @@ export class AddressBookStorage {
 
   private async validateDuplicateName(name: string): Promise<void> {
     const networkEntries = await this.getCurrentNetworkEntries()
-    const normalizedName = name.trim().replace(/\s+/g, "").toLowerCase()
+    const normalizedName = normalizeName(name)
 
-    if (
-      networkEntries.some((e) => e.name.trim().replace(/\s+/g, "").toLowerCase() === normalizedName)
-    ) {
+    if (networkEntries.some((e) => normalizeName(e.name) === normalizedName)) {
       throw new Error("Duplicate entry - name")
     }
   }
@@ -281,8 +396,12 @@ export class AddressBookStorage {
     const networkEntries = await this.getCurrentNetworkEntries()
 
     // Validate address, excluding the specified entry
-    if (networkEntries.some((e) => e.address === entry.address && e !== excludeEntry)) {
+    if (networkEntries.some((e) => sameAddressIdentity(e, entry) && e !== excludeEntry)) {
       throw new Error("Duplicate entry - address")
+    }
+
+    if (networkEntries.some((e) => sameL1WalletIdentity(e, entry) && e !== excludeEntry)) {
+      throw new Error("Duplicate entry - l1 wallet")
     }
 
     // Validate email if provided, excluding the specified entry
@@ -304,13 +423,10 @@ export class AddressBookStorage {
     excludeEntry: AddressEntry,
   ): Promise<void> {
     const networkEntries = await this.getCurrentNetworkEntries()
-    const normalizedName = name.trim().replace(/\s+/g, "").toLowerCase()
+    const normalizedName = normalizeName(name)
 
     if (
-      networkEntries.some(
-        (e) =>
-          e.name.trim().replace(/\s+/g, "").toLowerCase() === normalizedName && e !== excludeEntry,
-      )
+      networkEntries.some((e) => normalizeName(e.name) === normalizedName && e !== excludeEntry)
     ) {
       throw new Error("Duplicate entry - name")
     }
@@ -348,7 +464,11 @@ export class AddressBookStorage {
 
     // Check if entry already exists by email or address
     const existingByEmail = networkEntries.find((e) => e.email === email)
-    const existingByAddress = networkEntries.find((e) => e.address === address)
+    const existingByAddress = networkEntries.find(
+      (e) =>
+        addressKindOf(e) === "aztec-l2" &&
+        normalizeAddress(e.address) === normalizeAddress(address),
+    )
 
     console.log("Existing by email:", existingByEmail)
     console.log("Existing by address:", existingByAddress)
@@ -362,6 +482,7 @@ export class AddressBookStorage {
     const autoEntry: AddressEntry = {
       name: email.split("@")[0], // Use only the part before @ as the name
       address: address,
+      addressKind: "aztec-l2",
       email: email,
       verified: false, // Auto-added entries are not verified by default
       autoAdded: true, // Mark as auto-added
