@@ -235,7 +235,7 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
      * @return key The message key
      * @return index The message leaf index
      */
-    function depositToAztec(bytes32 recipientHash, uint256 amount)
+    function depositToAztec(bytes32 recipientHash, uint256 amount, uint256 nonce)
         external
         override
         returns (bytes32 key, uint256 index)
@@ -245,7 +245,7 @@ contract ObsidionTokenPortal is IObsidionTokenPortal {
 
         // Compute content hash following PLAN spec
         bytes32 contentHash = _sha256ToField(
-            abi.encodeWithSignature("claim(bytes32,uint256)", recipientHash, amount)
+            abi.encodeWithSignature("claim(bytes32,uint256,uint256)", recipientHash, amount, nonce)
         );
 
         // Hold the tokens in the portal

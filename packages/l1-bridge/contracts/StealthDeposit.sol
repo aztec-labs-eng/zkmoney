@@ -6,7 +6,6 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 
 import {IObsidionTokenPortal} from "./interfaces/IObsidionTokenPortal.sol";
 
-
 /**
  * @title StealthDeposit
  * @notice Deployed via CREATE2 at a deterministic address. Constructor auto-sweeps
@@ -21,31 +20,39 @@ import {IObsidionTokenPortal} from "./interfaces/IObsidionTokenPortal.sol";
  *         Privacy: Each deposit uses a unique recipientHash derived from ECDH stealth
  *         keys, making deposits unlinkable even to the same L2 recipient.
  *
- *         Recovery: If tokens get stuck (e.g. wrong token sent), the refundAddress
+ *         Recovery: If tokens get stuck (e.g. wrong token sent), the recoveryAddress
  *         can call recover() to retrieve them.
  */
 contract StealthDeposit {
     using SafeERC20 for IERC20;
 
-    /// @notice Address that can recover stuck tokens
-    address public immutable refundAddress;
+    uint256 public nonce;
+    IERC20 public immutable token;
+    IObsidionTokenPortal public immutable portal;
+    bytes32 public immutable recipientHash;
+    address public immutable recoveryAddress;
 
     /**
      * @notice Deploy and atomically sweep tokens to the Aztec portal
      * @param _recipientHash The recipient hash for the L2 claim
-     * @param _refundAddress Address that can recover stuck tokens
+     * @param _recoveryAddress Address that can recover stuck tokens
      * @param _token The ERC20 token to sweep
      * @param _portal The ObsidionTokenPortal to deposit through
      */
-    constructor(bytes32 _recipientHash, address _refundAddress, address _token, address _portal) {
-        refundAddress = _refundAddress;
+    constructor(bytes32 _recipientHash, address _recoveryAddress, address _token, address _portal) {
+        recoveryAddress = _recoveryAddress;
+        recipientHash = _recipientHash;
+        token = IERC20(_token);
+        portal = IObsidionTokenPortal(_portal);
+        sweepToPortal();
+    }
 
-        IERC20 token = IERC20(_token);
+    function sweepToPortal() public {
         uint256 balance = token.balanceOf(address(this));
-
         if (balance > 0) {
-            token.forceApprove(_portal, balance);
-            IObsidionTokenPortal(_portal).depositToAztec(_recipientHash, balance);
+            nonce++;
+            token.forceApprove(address(portal), balance);
+            portal.depositToAztec(recipientHash, balance, nonce);
         }
     }
 
@@ -55,16 +62,16 @@ contract StealthDeposit {
      * @param _amount The amount to recover
      */
     function recover(address _token, uint256 _amount) external {
-        require(msg.sender == refundAddress, "only refundAddress");
-        IERC20(_token).safeTransfer(refundAddress, _amount);
+        require(msg.sender == recoveryAddress, "only recoveryAddress");
+        IERC20(_token).safeTransfer(recoveryAddress, _amount);
     }
 
     /**
      * @notice Recover ETH forced into the contract (e.g. via selfdestruct/coinbase)
      */
     function recoverETH() external {
-        require(msg.sender == refundAddress, "only refundAddress");
-        (bool ok,) = refundAddress.call{value: address(this).balance}("");
+        require(msg.sender == recoveryAddress, "only recoveryAddress");
+        (bool ok,) = recoveryAddress.call{value: address(this).balance}("");
         require(ok, "ETH transfer failed");
     }
 }

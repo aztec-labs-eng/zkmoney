@@ -15,7 +15,7 @@ interface IObsidionTokenPortal {
      * @return key The message key
      * @return index The message leaf index
      */
-    function depositToAztec(bytes32 recipientHash, uint256 amount) external returns (bytes32 key, uint256 index);
+    function depositToAztec(bytes32 recipientHash, uint256 amount, uint256 nonce) external returns (bytes32 key, uint256 index);
 
     /**
      * @notice Withdraw tokens from the portal to an L1 recipient
