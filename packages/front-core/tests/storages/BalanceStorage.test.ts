@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it } from "vitest"
-import { BalanceStorage, BALANCE_STORAGE_KEY, IStorageAdapter } from "../../src/core/storages/index"
+import {
+  BalanceStorage,
+  BALANCE_STORAGE_KEY,
+  type IStorageAdapter,
+} from "../../src/core/storages/index"
 
 class InMemoryStorage implements IStorageAdapter {
   private store = new Map<string, string>()

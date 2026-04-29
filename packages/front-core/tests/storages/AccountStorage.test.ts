@@ -3,7 +3,7 @@ import { AUTH_TYPE } from "@obsidion/sdk"
 import {
   AccountStorage,
   ACCOUNT_STORAGE_KEY,
-  IStorageAdapter,
+  type IStorageAdapter,
 } from "../../src/core/storages/index"
 import type { AccountState } from "../../src/types/account"
 

@@ -4,10 +4,10 @@ import {
   BalanceStorage,
   TokenPriceStorage,
   AddressBookStorage,
-  IStorageAdapter,
   NetworkStorage,
-  NetworkStorageConfig,
   TokenStorage,
+  type IStorageAdapter,
+  type NetworkStorageConfig,
 } from "src/core"
 
 export const useStorage = (
