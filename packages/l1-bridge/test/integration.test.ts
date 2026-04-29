@@ -27,7 +27,7 @@ import { foundry } from "viem/chains"
 import { readFileSync } from "fs"
 import { join, dirname } from "path"
 import { fileURLToPath } from "url"
-
+import { AztecAddress } from "@aztec/aztec.js/addresses"
 import {
   mintTestTokens,
   loadArtifact,
@@ -517,7 +517,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
     // 2. Generate stealth deposit (as the gateway would)
     const stealthDeposit = generateStealthDeposit(
       stealthKeys.spendingPublicKey,
-      MOCK_RECIPIENT,
+      AztecAddress.fromString(MOCK_RECIPIENT),
       nonce,
       portalAddress,
       L1_CHAIN_ID,
@@ -629,7 +629,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
 
     const stealthDeposit = generateStealthDeposit(
       stealthKeys.spendingPublicKey,
-      MOCK_RECIPIENT,
+      AztecAddress.fromString(MOCK_RECIPIENT),
       nonce,
       portalAddress,
       L1_CHAIN_ID,
@@ -730,7 +730,7 @@ describe("Integration: CREATE2 Stealth Deposit Flow", () => {
 
     const stealthDeposit = generateStealthDeposit(
       stealthKeys.spendingPublicKey,
-      MOCK_RECIPIENT,
+      AztecAddress.fromString(MOCK_RECIPIENT),
       nonce,
       portalAddress,
       L1_CHAIN_ID,
