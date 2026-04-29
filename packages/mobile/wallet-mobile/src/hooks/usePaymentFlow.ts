@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert } from "react-native"
 import {
-  TagService,
   TransactionService,
   getEstTime,
   ASSET_CONSTANTS,
-  Token as TokenSDK,
+  type TagService,
+  type Token as TokenSDK,
 } from "@obsidion/front-core"
 import { QueueStatus, ContractService } from "@obsidion/sdk"
 import { ProvingStage, provingProgress } from "@obsidion/proving-progress"

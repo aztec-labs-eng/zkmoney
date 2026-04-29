@@ -1,6 +1,5 @@
 import { useCallback, useState } from "react"
-import { TagService, normalizeTag } from "@obsidion/front-core"
-import type { AddressEntry } from "@obsidion/front-core"
+import { normalizeTag, type TagService, type AddressEntry } from "@obsidion/front-core"
 
 type AddContactState = "idle" | "resolving" | "success" | "error"
 

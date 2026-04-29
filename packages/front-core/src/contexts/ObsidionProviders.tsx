@@ -7,9 +7,9 @@ import {
   PaylinkRegistryProvider,
   useContractServiceContext,
 } from "./"
-import { IContractServiceStorage, ContractServiceOptions } from "@obsidion/sdk"
+import type { IContractServiceStorage, ContractServiceOptions } from "@obsidion/sdk"
 import type { IStorageAdapter, NetworkStorageConfig } from "src/core"
-import { UseAuthenticator, UseAssetOptions } from "src/hooks"
+import type { UseAuthenticator, UseAssetOptions } from "src/hooks"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
 
 /**
