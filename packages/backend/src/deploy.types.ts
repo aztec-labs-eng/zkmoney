@@ -136,7 +136,9 @@ export interface DeployOptions {
   // ─────────────────────────────────────────────────────────────
   /**
    * Recompile paylink contracts with addresses from the registry for the target network,
-   * then update class IDs in TS source files. No wallet, PXE, or on-chain transactions needed.
+   * then regenerate the auto-gen class id snapshot in @obsidion/core/constants. Runs the
+   * full chain: refreshZkJwtVkeyHash → patchAndCompilePaylinks(allFour) →
+   * refreshPaylinkClassIdSnapshot. No wallet, PXE, or on-chain transactions needed.
    * Useful when switching networks where artifacts become stale due to hardcoded addresses.
    */
   recompilePaylinks?: boolean

@@ -1935,7 +1935,11 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   }
 
   // ─────────────────────────────────────────────────────────────
-  // G. Paylink contracts: patch, compile, register class, update IDs
+  // G. Paylink contracts: refresh VKEY_HASH (if paylink_email),
+  //    compile selected paylinks, regenerate the @obsidion/core
+  //    auto-gen snapshot. The snapshot regen runs even when
+  //    only a subset is recompiled — refreshPaylinkClassIdSnapshot
+  //    preserves prior values for paylinks not in this set.
   // ─────────────────────────────────────────────────────────────
 
   const usdcAddress = await contractService.getContractAddress(DEFAULT_CONTRACTS.USDC)
@@ -1951,8 +1955,15 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const shouldBuildPaylink = contractDirs.length > 0 && (emailRegistryAddress || usdcAddress)
 
   if (shouldBuildPaylink) {
-    console.log("\n📦 Step G: Paylink compile + hardcoded ID update...")
+    console.log("\n📦 Step G: Paylink compile + class id snapshot refresh...")
     try {
+      // VKEY_HASH refresh MUST precede any paylink_email compile — paylink_email's
+      // bytecode embeds VKEY_HASH, so a stale value produces an artifact whose
+      // class id disagrees with deployed proofs.
+      if (contractDirs.includes("paylink_email")) {
+        await refreshZkJwtVkeyHash()
+      }
+
       const { classIds } = await patchAndCompilePaylinks(
         usdcAddress?.toString(),
         emailRegistryAddress?.toString(),
@@ -1972,7 +1983,12 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         })
       }
 
-      console.log("   ✅ Paylink compile complete")
+      // Keep @obsidion/core/constants in sync. Without this, partial deploys
+      // that compile paylinks but don't trigger the U3 USDC/emailRegistry
+      // auto-refresh hook leave the snapshot stale.
+      await refreshPaylinkClassIdSnapshot()
+
+      console.log("   ✅ Paylink compile + snapshot refresh complete")
     } catch (error) {
       console.warn(
         `   ⚠️  Paylink compile failed: ${error instanceof Error ? error.message : error}`,
