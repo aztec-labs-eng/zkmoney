@@ -12,7 +12,6 @@ import {
 } from "@obsidion/front-core"
 import {
   NativeActivityView,
-  NativeWalletHistoryView,
   NativeManualTransferView,
   NativeTxDetailView,
   type ActivityFilter,
@@ -34,10 +33,8 @@ import {
   WithdrawalStore,
   type WithdrawalRecord,
 } from "../../src/backend/bridge"
-import { buildWalletHistoryProps } from "../../src/backend/bridge/walletHistoryProps"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
-import { WALLETS } from "../../src/wallet/wallets"
 import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
 import { ENS_GATEWAY_URL } from "../../src/config"
@@ -155,11 +152,7 @@ export default function ActivityTab() {
   const { transactions } = useTransactions(obsidionAccount)
   const navigation = useNavigation()
   const walletConnect = useWalletConnect()
-  const {
-    setTabBarHidden,
-    onDepositFlowStartWithWallet,
-    onWithdrawFlowStartForLinkedWallet,
-  } = useBottomSheet()
+  useBottomSheet()
 
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
@@ -241,50 +234,6 @@ export default function ActivityTab() {
     [selectedTx],
   )
 
-  // ── WalletHistory overlay (unchanged from pre-V2 routing) ─────────────
-
-  // The thread the user tapped through to is keyed by `(provider, address)`
-  // — same address linked from two providers produces two threads.
-  const [viewingWalletAddress, setViewingWalletAddress] = useState<string | null>(null)
-  const [viewingWalletProvider, setViewingWalletProvider] = useState<string | null>(null)
-
-  const walletHistoryProps = useMemo(() => {
-    if (!viewingWalletAddress) return null
-    const props = buildWalletHistoryProps({
-      targetAddressLower: viewingWalletAddress.toLowerCase(),
-      targetProvider: viewingWalletProvider ?? "unknown",
-      feedItems,
-      walletContext: {
-        walletAddress: walletConnect.connectedAddress ?? undefined,
-        walletImageUrl:
-          walletConnect.connectedWalletIcon ??
-          WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
-      },
-    })
-    if (!props) return null
-    return {
-      walletName: props.walletName,
-      walletAddress: props.walletAddressDisplay,
-      walletAddressFull: props.walletAddressFull,
-      walletImageUrl: props.walletImageUrl,
-      transactions: props.transactions,
-    }
-  }, [
-    viewingWalletAddress,
-    viewingWalletProvider,
-    feedItems,
-    walletConnect.connectedAddress,
-    walletConnect.connectedWalletIcon,
-    walletConnect.connectedWalletId,
-  ])
-
-  const showWalletHistory = viewingWalletAddress !== null && walletHistoryProps !== null
-
-  useEffect(() => {
-    setTabBarHidden(showWalletHistory)
-    return () => setTabBarHidden(false)
-  }, [showWalletHistory, setTabBarHidden])
-
   // ── Manual transfer overlay ───────────────────────────────────────────
 
   const [showManualTransfer, setShowManualTransfer] = useState(false)
@@ -332,24 +281,6 @@ export default function ActivityTab() {
     [deposits, withdrawals, mergedTransactions],
   )
 
-  const handleWalletHistoryTransactionTap = useCallback(
-    (event: { nativeEvent: { id: string } }) => {
-      const id = event.nativeEvent.id
-      const deposit = deposits.find(
-        (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
-      )
-      if (deposit) {
-        setSelectedTx(buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }))
-        return
-      }
-      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
-      if (withdrawal) {
-        setSelectedTx(buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }))
-      }
-    },
-    [deposits, withdrawals],
-  )
-
   const handleFilterChange = useCallback(
     (event: { nativeEvent: { filter: ActivityFilter | null } }) => {
       setActiveFilter(event.nativeEvent.filter)
@@ -374,74 +305,6 @@ export default function ActivityTab() {
       }
     }, []),
   )
-
-  const handleWalletHistoryBack = useCallback(() => {
-    setViewingWalletAddress(null)
-    setViewingWalletProvider(null)
-    setTabBarHidden(false)
-  }, [setTabBarHidden])
-
-  const handleWithdrawFromHistory = useCallback(() => {
-    if (!walletHistoryProps?.walletAddressFull) return
-    const address = walletHistoryProps.walletAddressFull
-    const alias = walletHistoryProps.walletName
-    setViewingWalletAddress(null)
-    setViewingWalletProvider(null)
-    setTabBarHidden(false)
-    navigation.navigate("index" as never)
-    requestAnimationFrame(() => onWithdrawFlowStartForLinkedWallet({ address, alias }))
-  }, [
-    walletHistoryProps,
-    navigation,
-    setTabBarHidden,
-    onWithdrawFlowStartForLinkedWallet,
-  ])
-
-  const handleDepositFromHistory = useCallback(async () => {
-    const walletName = walletHistoryProps?.walletName ?? ""
-    const isCoinbase = walletName.toLowerCase().includes("coinbase")
-    const isManual = walletName === "External Wallet"
-
-    if (isCoinbase || isManual) {
-      setManualIsGenerating(true)
-      try {
-        const deposit = await walletConnect.generateDepositAddress(userTag)
-        try {
-          await registerAwaitingFundsDeposit(deposit.address)
-        } catch (err) {
-          console.warn("[Activity] registerAwaitingFundsDeposit failed:", err)
-        }
-        setShowManualTransfer(true)
-      } catch (err) {
-        console.error("[Activity] Failed to generate deposit address:", err)
-        Alert.alert("Error", "Failed to get deposit address.")
-      } finally {
-        setManualIsGenerating(false)
-      }
-      return
-    }
-
-    const walletNameLower = walletName.toLowerCase()
-    const wallet = WALLETS.find(
-      (w: any) =>
-        walletNameLower.includes(w.name?.toLowerCase()) ||
-        w.name?.toLowerCase().includes(walletNameLower),
-    )
-    setViewingWalletAddress(null)
-    setViewingWalletProvider(null)
-    setTabBarHidden(false)
-    navigation.navigate("index" as never)
-    if (wallet) {
-      requestAnimationFrame(() => onDepositFlowStartWithWallet(wallet as any))
-    }
-  }, [
-    walletHistoryProps,
-    walletConnect,
-    userTag,
-    navigation,
-    setTabBarHidden,
-    onDepositFlowStartWithWallet,
-  ])
 
   const handleManualBack = useCallback(() => {
     setShowManualTransfer(false)
@@ -494,20 +357,6 @@ export default function ActivityTab() {
         onBack={handleBack}
         onFilterChange={handleFilterChange}
         onTransactionTap={handleTransactionTap}
-      />
-
-      <NativeWalletHistoryView
-        style={StyleSheet.absoluteFill}
-        pointerEvents={showWalletHistory ? "auto" : "none"}
-        visible={showWalletHistory}
-        walletName={walletHistoryProps?.walletName ?? ""}
-        walletAddress={walletHistoryProps?.walletAddress ?? ""}
-        walletImageUrl={walletHistoryProps?.walletImageUrl}
-        transactions={walletHistoryProps?.transactions ?? []}
-        onDepositAgainTap={handleDepositFromHistory}
-        onWithdrawTap={handleWithdrawFromHistory}
-        onTransactionTap={handleWalletHistoryTransactionTap}
-        onBack={handleWalletHistoryBack}
       />
 
       <NativeManualTransferView
