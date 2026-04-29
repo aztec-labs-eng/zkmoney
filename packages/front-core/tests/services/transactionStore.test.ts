@@ -128,6 +128,7 @@ vi.mock("../../src/core", async () => {
 
 import {
   AccountStorage,
+  NetworkStorage,
   TransactionStore,
   TransactionQueueManager,
   TransactionQueueItem,
@@ -142,7 +143,6 @@ import {
   AZTEC_NODE_URL,
   L1_RPC_URL,
   Network,
-  NetworkStorage,
   QueueStatus,
 } from "@obsidion/sdk"
 import { createAztecNodeClient } from "@aztec/aztec.js/node"

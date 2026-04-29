@@ -8,7 +8,7 @@ import {
   useContractServiceContext,
 } from "./"
 import { IContractServiceStorage, ContractServiceOptions } from "@obsidion/sdk"
-import { IStorageAdapter, NetworkStorageConfig } from "src/core"
+import type { IStorageAdapter, NetworkStorageConfig } from "src/core"
 import { UseAuthenticator, UseAssetOptions } from "src/hooks"
 import { StorageProvider, useStorageContext } from "./useStorageContext"
 
