@@ -526,7 +526,7 @@ async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
   const { execSync } = await import("child_process")
   const { tmpdir } = await import("os")
   const { fileURLToPath } = await import("url")
-  const { poseidon2HashWithSeparator } = await import("@aztec/foundation/crypto/poseidon")
+  const { poseidon2Hash } = await import("@aztec/foundation/crypto/poseidon")
   const { Fr } = await import("@aztec/aztec.js/fields")
   const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
 
@@ -579,21 +579,26 @@ async function refreshZkJwtVkeyHash(): Promise<ZkJwtVkeyHashRefreshResult> {
       { stdio: "inherit" },
     )
 
-    // 3. Compute Poseidon2 hash. Separator is the JS `number` 115, NOT bigint 115n
-    //    — upstream signature: poseidon2HashWithSeparator(input: Fieldable[], separator: number).
+    // 3. Compute Poseidon2 hash matching bb's NativeVerificationKey::hash().
+    //    bb uses plain Poseidon2(vk_fields) with sponge IV = `len << 64` and no
+    //    domain separator. `poseidon2HashWithSeparator(vk, 115)` is WRONG here —
+    //    it prepends 115 as an extra input field (116 total), which produces a
+    //    totally different hash. The Noir-side `VKEY_HASH_SEP=115` global in
+    //    paylink_email/main.nr is unused legacy code; the actual hash check
+    //    lives inside `verify_proof_with_type` and uses bb's native VK hash.
     const vkJson = JSON.parse(readFs(join(vkOutDir, "vk.json"), "utf-8")) as { vk: string[] }
     if (!Array.isArray(vkJson.vk)) {
       throw new Error("refreshZkJwtVkeyHash: bb write_vk output missing 'vk' array")
     }
-    const VKEY_HASH_SEP = 115
-    if (vkJson.vk.length !== VKEY_HASH_SEP) {
+    const EXPECTED_VK_LENGTH = 115
+    if (vkJson.vk.length !== EXPECTED_VK_LENGTH) {
       throw new Error(
-        `refreshZkJwtVkeyHash: expected vk array length ${VKEY_HASH_SEP}, got ${vkJson.vk.length}; ` +
-          `zkJWT circuit shape may have changed and VKEY_HASH_SEP needs review`,
+        `refreshZkJwtVkeyHash: expected vk array length ${EXPECTED_VK_LENGTH}, got ${vkJson.vk.length}; ` +
+          `zkJWT circuit shape may have changed and the recursive-verifier ABI needs review`,
       )
     }
     const vkFields = vkJson.vk.map((hex) => Fr.fromString(hex))
-    const newHashFr = await poseidon2HashWithSeparator(vkFields, VKEY_HASH_SEP)
+    const newHashFr = await poseidon2Hash(vkFields)
     const newHash = newHashFr.toString()
 
     // 4. Patch paylink_email/main.nr VKEY_HASH if drifted. Whitespace-tolerant regex

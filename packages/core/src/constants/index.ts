@@ -242,7 +242,7 @@ export const SERVICE_PORTS = {
 
 export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
   paylinkDirect: "0x09b10c4e8c6f2b5f80033c1f1a78762b241a2deb38ec06387fc78e1330523497",
-  paylinkEmail: "0x0f689b033366ec4a02588a01c484701c47b2ab8c067319762b3ff065f4a3303d",
+  paylinkEmail: "0x017ab77c7f96b3eb7a71586736c9aa50d82cd076e5acb1c54d00fb4b3420d9e8",
   paylinkTwitter: "0x0fac90eaba35c04882ae40ee7a600529c5533122fa00c529634b8eb5d770b791",
   paylinkZKPName: "0x2b686c4d36495a16fee20229b9d7a7f46e45ae08c6be47ded57f07f2c61e0b6c",
 }
