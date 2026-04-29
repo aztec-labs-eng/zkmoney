@@ -13,7 +13,7 @@ import { resolve } from "path"
 import { loadContractArtifact } from "@aztec/stdlib/abi"
 import { NoirCompiledContract } from "@aztec/stdlib/noir"
 import { getContractClassFromArtifact } from "@aztec/stdlib/contract"
-import { EXPECTED_PAYLINK_CLASS_IDS } from "../../src/services/PaylinkService"
+import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import { ContractName } from "@obsidion/contracts"
 
 const REPO_ROOT = resolve(__dirname, "../../../../")

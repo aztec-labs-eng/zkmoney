@@ -8,6 +8,7 @@ import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
+import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import {
   computeContractAddressFromInstance,
   ContractInstance,
@@ -58,20 +59,6 @@ function fromBase64Url(b64url: string): string {
   let s = b64url.replace(/-/g, "+").replace(/_/g, "/")
   while (s.length % 4) s += "="
   return s
-}
-
-/**
- * Expected contract class IDs for each paylink flavor.
- * Computed from the hardcoded artifacts — any mismatch means an unsupported
- * or tampered contract is being instantiated.
- *
- * These must be updated whenever the paylink contracts are recompiled.
- */
-export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkEmail: "0x0cbec43b1bf18df6ce7e1985d9fae3495b417df265a6920fca6b9b86a513eb67",
-  paylinkTwitter: "0x0fac90eaba35c04882ae40ee7a600529c5533122fa00c529634b8eb5d770b791",
-  paylinkZKPName: "0x2b686c4d36495a16fee20229b9d7a7f46e45ae08c6be47ded57f07f2c61e0b6c",
-  paylinkDirect: "0x09b10c4e8c6f2b5f80033c1f1a78762b241a2deb38ec06387fc78e1330523497",
 }
 
 export type PaylinkInitParams = {

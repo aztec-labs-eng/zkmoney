@@ -729,38 +729,197 @@ async function patchAndCompilePaylinks(
     console.log(`   ${contractDir} class ID: ${classId}`)
   }
 
-  // 4. Update EXPECTED_PAYLINK_CLASS_IDS in PaylinkService.ts
-  const paylinkServicePath = resolve(repoRoot, "packages/sdk/src/services/PaylinkService.ts")
-  let paylinkSource = readFs(paylinkServicePath, "utf-8")
-
-  for (const [contractName, classId] of Object.entries(classIds)) {
-    const pattern = new RegExp(`${contractName}: "[0-9a-fA-Fx]*"`)
-    if (pattern.test(paylinkSource)) {
-      paylinkSource = paylinkSource.replace(pattern, `${contractName}: "${classId}"`)
-      console.log(`   Updated PaylinkService ${contractName} → ${classId}`)
-    }
-  }
-  writeFs(paylinkServicePath, paylinkSource)
-
-  // 5. Update EXPECTED_ESCROW_CLASS_ID in email-registry constants (paylinkEmail class ID)
-  if (classIds.paylinkEmail) {
-    const emailRegistryConstantsPath = resolve(
-      repoRoot,
-      "packages/backend/email-registry/src/utils/constants.ts",
-    )
-    let emailConstants = readFs(emailRegistryConstantsPath, "utf-8")
-    const escrowPattern = /EXPECTED_ESCROW_CLASS_ID\s*=\s*\n?\s*"0x[0-9a-fA-F]+"/
-    if (escrowPattern.test(emailConstants)) {
-      emailConstants = emailConstants.replace(
-        escrowPattern,
-        `EXPECTED_ESCROW_CLASS_ID =\n  "${classIds.paylinkEmail}"`,
-      )
-      writeFs(emailRegistryConstantsPath, emailConstants)
-      console.log(`   Updated email-registry EXPECTED_ESCROW_CLASS_ID → ${classIds.paylinkEmail}`)
-    }
-  }
-
   return { classIds }
+}
+
+const PAYLINK_CLASS_IDS_BEGIN = "// ── BEGIN AUTO-GEN: contract class ids ──"
+const PAYLINK_CLASS_IDS_END = "// ── END AUTO-GEN: contract class ids ──"
+
+/**
+ * Strict marker-based section splitter. Returns the substrings BEFORE the
+ * begin marker, the section content (markers included), and AFTER the end
+ * marker. Throws on:
+ *   - missing or duplicate begin marker
+ *   - missing or duplicate end marker
+ *   - end marker preceding begin marker
+ * — any of which means manual edits drifted the file out of the regenerator's
+ * contract and a section rewrite would silently corrupt the file.
+ */
+function splitAroundMarkedSection(
+  source: string,
+  beginMarker: string,
+  endMarker: string,
+): { before: string; section: string; after: string } {
+  const beginCount = source.split(beginMarker).length - 1
+  const endCount = source.split(endMarker).length - 1
+  if (beginCount !== 1) {
+    throw new Error(
+      `splitAroundMarkedSection: expected exactly one occurrence of "${beginMarker}", found ${beginCount}.`,
+    )
+  }
+  if (endCount !== 1) {
+    throw new Error(
+      `splitAroundMarkedSection: expected exactly one occurrence of "${endMarker}", found ${endCount}.`,
+    )
+  }
+  const beginIdx = source.indexOf(beginMarker)
+  const endIdx = source.indexOf(endMarker)
+  if (endIdx < beginIdx) {
+    throw new Error(
+      `splitAroundMarkedSection: "${endMarker}" precedes "${beginMarker}" in source.`,
+    )
+  }
+  const sectionEnd = endIdx + endMarker.length
+  return {
+    before: source.slice(0, beginIdx),
+    section: source.slice(beginIdx, sectionEnd),
+    after: source.slice(sectionEnd),
+  }
+}
+
+interface PaylinkClassIdSnapshot {
+  paylinks: Partial<Record<ContractName, string>>
+  token: string
+}
+
+/**
+ * Recompute the paylink + token class IDs from on-disk artifacts and rewrite
+ * the marker-bounded auto-gen section in `packages/core/src/constants/index.ts`.
+ *
+ * This is the sole writer of `EXPECTED_PAYLINK_CLASS_IDS` /
+ * `EXPECTED_TOKEN_CLASS_ID`. Consumers (PaylinkService.ts, email-registry,
+ * mobile) import from `@obsidion/core/constants`.
+ *
+ * Preservation rule: when a paylink artifact is missing on disk (e.g. the
+ * caller compiled only a subset), preserve the existing snapshot value from
+ * the current `index.ts`. Throw only when both the artifact AND the prior
+ * snapshot are missing — that combination means a fresh checkout has been
+ * left without a class id for that paylink, which would crash consumers at
+ * module load.
+ */
+async function refreshPaylinkClassIdSnapshot(): Promise<PaylinkClassIdSnapshot> {
+  const { readFileSync: readFs, writeFileSync: writeFs, renameSync, unlinkSync, existsSync } =
+    await import("fs")
+  const { resolve } = await import("path")
+  const { loadContractArtifact } = await import("@aztec/stdlib/abi")
+  const { getContractClassFromArtifact } = await import("@aztec/stdlib/contract")
+  const { fileURLToPath } = await import("url")
+  const repoRoot = resolve(fileURLToPath(import.meta.url), "../../../../")
+
+  const PAYLINK_DIRS: Array<{ dir: string; pascal: string; key: ContractName }> = [
+    { dir: "paylink_direct", pascal: "PaylinkDirect", key: "paylinkDirect" as ContractName },
+    { dir: "paylink_email", pascal: "PaylinkEmail", key: "paylinkEmail" as ContractName },
+    { dir: "paylink_twitter", pascal: "PaylinkTwitter", key: "paylinkTwitter" as ContractName },
+    { dir: "paylink_zkp_name", pascal: "PaylinkZkpName", key: "paylinkZKPName" as ContractName },
+  ]
+  const TOKEN_ARTIFACT = resolve(
+    repoRoot,
+    "packages/contracts/src/artifacts/target/obsidion_token/obsidion_token-ObsidionToken.json",
+  )
+  const constantsPath = resolve(repoRoot, "packages/core/src/constants/index.ts")
+
+  const currentSource = readFs(constantsPath, "utf-8")
+  const { before, section, after } = splitAroundMarkedSection(
+    currentSource,
+    PAYLINK_CLASS_IDS_BEGIN,
+    PAYLINK_CLASS_IDS_END,
+  )
+
+  // Prior snapshot, used as a fallback when an artifact is missing on disk.
+  // Use a permissive regex to extract values rather than parsing TS — the
+  // section is hand-written by deploy.ts, so the format is stable enough.
+  const extractFromSection = (key: string): string | undefined =>
+    section.match(new RegExp(`${key}\\s*:\\s*"(0x[0-9a-fA-F]+)"`))?.[1]
+  const extractTokenFromSection = (): string | undefined =>
+    section.match(/EXPECTED_TOKEN_CLASS_ID\s*=\s*\n?\s*"(0x[0-9a-fA-F]+)"/)?.[1]
+
+  // Compute per-paylink class IDs (preserving prior values where artifacts
+  // are missing on disk).
+  const paylinks: Partial<Record<ContractName, string>> = {}
+  for (const { dir, pascal, key } of PAYLINK_DIRS) {
+    const artifactPath = resolve(
+      repoRoot,
+      `packages/contracts/src/artifacts/target/${dir}/${dir}-${pascal}.json`,
+    )
+    if (existsSync(artifactPath)) {
+      const artifact = loadContractArtifact(JSON.parse(readFs(artifactPath, "utf-8")))
+      const classId = (await getContractClassFromArtifact(artifact)).id.toString()
+      paylinks[key] = classId
+    } else {
+      const prior = extractFromSection(key)
+      if (!prior) {
+        throw new Error(
+          `refreshPaylinkClassIdSnapshot: artifact for ${dir} not found at ${artifactPath} ` +
+            `and no prior snapshot value exists for ${key}. Run a full deploy or recompile.`,
+        )
+      }
+      console.log(`   ${dir}: artifact missing, preserving prior snapshot value`)
+      paylinks[key] = prior
+    }
+  }
+
+  // Compute token class ID (same preservation rule).
+  let token: string
+  if (existsSync(TOKEN_ARTIFACT)) {
+    const tokenArtifact = loadContractArtifact(JSON.parse(readFs(TOKEN_ARTIFACT, "utf-8")))
+    token = (await getContractClassFromArtifact(tokenArtifact)).id.toString()
+  } else {
+    const prior = extractTokenFromSection()
+    if (!prior) {
+      throw new Error(
+        `refreshPaylinkClassIdSnapshot: obsidion_token artifact not found at ${TOKEN_ARTIFACT} ` +
+          `and no prior EXPECTED_TOKEN_CLASS_ID exists. Run a full deploy or recompile.`,
+      )
+    }
+    console.log(`   obsidion_token: artifact missing, preserving prior snapshot value`)
+    token = prior
+  }
+
+  // Generate new section. Sort paylink keys alphabetically (matching the
+  // initial U1 layout) so reordering doesn't churn the diff.
+  const sortedKeys: ContractName[] = (
+    ["paylinkDirect", "paylinkEmail", "paylinkTwitter", "paylinkZKPName"] as ContractName[]
+  ).filter((k) => paylinks[k] !== undefined)
+  const paylinkLines = sortedKeys
+    .map((k) => `  ${k}: "${paylinks[k]}",`)
+    .join("\n")
+  const newSection =
+    PAYLINK_CLASS_IDS_BEGIN +
+    "\n" +
+    "// AUTO-GENERATED by packages/backend/src/deploy.ts (recompilePaylinks /\n" +
+    "// default-deploy auto-refresh). Do NOT add imports or runtime\n" +
+    "// computation inside this section — the regenerator rewrites it\n" +
+    "// verbatim and only inert literals survive. Edit values via\n" +
+    "// `pnpm tsx packages/backend/scripts/deploy.ts --network testnet\n" +
+    "// --version <v> --recompilePaylinks` (or by redeploying USDC /\n" +
+    "// emailRegistry, which auto-triggers the same refresh).\n" +
+    "\n" +
+    "export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {\n" +
+    paylinkLines +
+    "\n}\n" +
+    "\n" +
+    "export const EXPECTED_TOKEN_CLASS_ID =\n" +
+    `  "${token}"\n` +
+    PAYLINK_CLASS_IDS_END
+
+  const newSource = before + newSection + after
+  if (newSource === currentSource) {
+    console.log(`   Paylink class id snapshot unchanged; no rewrite needed.`)
+  } else {
+    const tmpPath = `${constantsPath}.tmp-${process.pid}`
+    try {
+      writeFs(tmpPath, newSource)
+      renameSync(tmpPath, constantsPath)
+    } catch (err) {
+      try {
+        unlinkSync(tmpPath)
+      } catch {}
+      throw err
+    }
+    console.log(`   Refreshed paylink class id snapshot in ${constantsPath}`)
+  }
+
+  return { paylinks, token }
 }
 
 /**
@@ -794,14 +953,17 @@ async function recompilePaylinksOffline(options: DeployOptions): Promise<Deploym
     console.log(`   Email registry address: ${emailRegistryAddr}`)
   }
 
-  // Step 1 of the refresh chain: refresh zkJWT VKEY_HASH first so paylink_email's
-  // recompile picks up the current verification-key hash. Without this, every
-  // paylink_email recompile under a drifted toolchain produces a class id derived
-  // from a stale VKEY_HASH and live proofs against fresh zkJWT fail at verify time.
+  // Three-step refresh chain. Order matters:
+  //   1. refreshZkJwtVkeyHash() — paylink_email embeds VKEY_HASH in bytecode.
+  //   2. patchAndCompilePaylinks(allFour) — patch addresses and compile.
+  //   3. refreshPaylinkClassIdSnapshot() — write the auto-gen section in core.
+  // Skipping step 1 produces an artifact whose class id disagrees with deployed
+  // proofs; skipping step 3 means consumers (mobile, email-registry) keep
+  // asserting against the prior snapshot.
   await refreshZkJwtVkeyHash()
-
   const allPaylinks = ["paylink_email", "paylink_direct", "paylink_twitter", "paylink_zkp_name"]
   const { classIds } = await patchAndCompilePaylinks(usdcAddress, emailRegistryAddr, allPaylinks)
+  await refreshPaylinkClassIdSnapshot()
 
   console.log(`\n✅ Paylink recompilation complete. No on-chain transactions sent.`)
   console.log(`   Classes are assumed to already be registered on-chain.`)

@@ -4,7 +4,24 @@ import {
   EMAIL_REGISTRY_URL,
   SERVICE_PORTS,
   TESTNET_NODE_URL,
+  EXPECTED_PAYLINK_CLASS_IDS,
+  EXPECTED_TOKEN_CLASS_ID as CORE_EXPECTED_TOKEN_CLASS_ID,
 } from "@obsidion/core/constants"
+
+// Module-load fail-fast: an undefined class id imported from the auto-gen
+// section means the deploy regenerator was never run on this checkout.
+// Better to crash here than to let downstream identity comparisons silently
+// pass `undefined === undefined` or always-fail against a real class id.
+function requireClassId(name: string, value: string | undefined): string {
+  if (!value) {
+    throw new Error(
+      `email-registry: ${name} is missing from @obsidion/core/constants ` +
+        `auto-gen section. Run \`pnpm tsx packages/backend/scripts/deploy.ts ` +
+        `--network <net> --version <v> --recompilePaylinks\` to regenerate.`,
+    )
+  }
+  return value
+}
 
 // Network toggle: Network.SANDBOX or Network.TESTNET (default: sandbox)
 export const NETWORK = process.env.NETWORK ?? Network.SANDBOX
@@ -21,13 +38,16 @@ export const BACKEND_URL =
     ? EMAIL_REGISTRY_URL
     : `http://localhost:${SERVICE_PORTS.emailRegistry}/email`)
 
-// Contract class IDs (for validation)
-export const EXPECTED_ESCROW_CLASS_ID =
-  "0x0cbec43b1bf18df6ce7e1985d9fae3495b417df265a6920fca6b9b86a513eb67"
-export const EXPECTED_ESCROW_ZK_CLASS_ID =
-  "0x2c252d80a411b1bed2fb8793c27d44aa7a00d499a13e9cd0446e495a86cfd01c"
-export const EXPECTED_TOKEN_CLASS_ID =
-  "0x0c718fe64a1ca57913f24656794e2fd3f9c0c70c513cb7dc861f64c52ced2b67"
+// Contract class IDs (for validation). Sourced from the @obsidion/core/constants
+// auto-gen section so deploy.ts is the sole writer.
+export const EXPECTED_ESCROW_CLASS_ID = requireClassId(
+  "EXPECTED_PAYLINK_CLASS_IDS.paylinkEmail",
+  EXPECTED_PAYLINK_CLASS_IDS.paylinkEmail,
+)
+export const EXPECTED_TOKEN_CLASS_ID = requireClassId(
+  "EXPECTED_TOKEN_CLASS_ID",
+  CORE_EXPECTED_TOKEN_CLASS_ID,
+)
 
 // Security Configuration
 export const RATE_LIMIT_WINDOW = 15 * 60 * 1000 // 15 minutes
