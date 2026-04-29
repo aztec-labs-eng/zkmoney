@@ -1,8 +1,8 @@
 /**
  * RecordStorage — Generic persistence + subscription kernel for domain stores.
  *
- * Extracted from DepositStore so DepositStore and the forthcoming
- * WithdrawalStore share one implementation of:
+ * Extracted from DepositStorage so DepositStorage and WithdrawalStorage
+ * share one implementation of:
  *   - lazy load-from-storage with shared promise to prevent double-load
  *   - single-key persistence as a JSON object keyed by the record's
  *     caller-chosen string key
@@ -159,7 +159,7 @@ export class RecordStorage<TRecord> {
   /**
    * Move a record from `oldKey` to `newKey` and replace its contents with
    * `record`. Used when the canonical key of a record changes over its
-   * lifecycle (e.g. WithdrawalStore transitions from a pre-mine `localId`
+   * lifecycle (e.g. WithdrawalStorage transitions from a pre-mine `localId`
    * to the `l2TxHash` once the L2 tx is mined). If `oldKey === newKey` this
    * behaves like `setRecord`.
    */

@@ -113,19 +113,46 @@ export class WithdrawalTrackingService {
   /**
    * Singleton accessor. The first call must supply `{ store, relayerUrl }`
    * (the seed); subsequent calls can pass nothing and will receive the same
-   * instance.
+   * instance. Subsequent calls that DO supply options must pass values that
+   * match the existing singleton — a mismatch throws. Use `reset()` first
+   * for explicit rebinding (e.g., on network switch).
    */
   static get(options?: WithdrawalTrackingServiceOptions): WithdrawalTrackingService {
     if (!WithdrawalTrackingService.instance) {
-      if (!options || !options.store) {
+      if (!options) {
         throw new Error(
           "First call to WithdrawalTrackingService.get() requires { store, relayerUrl }",
         )
       }
+      const invalid: string[] = []
+      if (!options.store) invalid.push("store (required)")
+      if (typeof options.relayerUrl !== "string" || options.relayerUrl.length === 0) {
+        invalid.push(
+          `relayerUrl (must be a non-empty string, got ${JSON.stringify(options.relayerUrl)})`,
+        )
+      }
+      if (invalid.length > 0) {
+        throw new Error(
+          `First call to WithdrawalTrackingService.get() received invalid options: ${invalid.join(
+            ", ",
+          )}`,
+        )
+      }
       WithdrawalTrackingService.instance = new WithdrawalTrackingService(
-        options.store,
+        options.store!,
         options.relayerUrl,
       )
+    } else if (options) {
+      const inst = WithdrawalTrackingService.instance
+      if (
+        (options.store !== undefined && options.store !== inst.store) ||
+        (options.relayerUrl !== undefined && options.relayerUrl !== inst.relayerUrl)
+      ) {
+        throw new Error(
+          "WithdrawalTrackingService.get() called with options that do not match the existing singleton config. " +
+            "Call reset() first before re-seeding with a new store/relayerUrl.",
+        )
+      }
     }
     return WithdrawalTrackingService.instance
   }

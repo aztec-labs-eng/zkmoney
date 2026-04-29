@@ -1,0 +1,243 @@
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { Address, Hash } from "viem"
+import { InMemoryStorageAdapter } from "../../__test-helpers__/InMemoryStorageAdapter"
+import { resetSingleton } from "../../__test-helpers__/resetSingleton"
+import type {
+  WithdrawalPhase,
+  WithdrawalRecord,
+} from "../../../src/core/services/bridge/types"
+import { WithdrawalStorage } from "../../../src/core/services/bridge/WithdrawalStorage"
+
+const VALID_RECIPIENT = "0x1234567890abcdef1234567890abcdef12345678" as Address
+// 0x + 64 hex chars = 66-char valid 32-byte hash (viem isHash requirement).
+const VALID_TX_MIXED = "0xAAbbCCdd" + "11".repeat(28)
+const VALID_TX = VALID_TX_MIXED.toLowerCase() as Hash
+const OTHER_TX = ("0x" + "ee".repeat(32)) as Hash
+
+type OverrideableFields = Partial<Omit<WithdrawalRecord, "phase">> & {
+  phase?: WithdrawalPhase
+}
+
+function makeRecord(overrides: OverrideableFields = {}): WithdrawalRecord {
+  return {
+    localId: "local-1",
+    recipient: VALID_RECIPIENT,
+    recipientProvenance: "saved-recipient",
+    amount: "1.0",
+    tokenSymbol: "USDC",
+    phase: "submitting",
+    startTime: 1_700_000_000_000,
+    ...overrides,
+  }
+}
+
+async function newStore(): Promise<WithdrawalStorage> {
+  resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
+  const adapter = new InMemoryStorageAdapter()
+  const store = WithdrawalStorage.get(adapter)
+  await store.load()
+  return store
+}
+
+describe("WithdrawalStorage", () => {
+  beforeEach(() => {
+    resetSingleton(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null })
+  })
+
+  describe("create", () => {
+    it("inserts a fresh submitting-phase record fetchable by localId with no endTime", async () => {
+      const store = await newStore()
+      const record = makeRecord()
+
+      await store.create(record)
+
+      const fetched = store.get("local-1")
+      expect(fetched).not.toBeNull()
+      expect(fetched?.phase).toBe("submitting")
+      expect(fetched?.endTime).toBeUndefined()
+      expect(store.list()).toEqual([fetched])
+    })
+
+    it("stamps endTime when the caller supplies a record already in a terminal phase", async () => {
+      const store = await newStore()
+      const before = Date.now()
+
+      await store.create(makeRecord({ phase: "failed", error: "nope" }))
+
+      const fetched = store.get("local-1")
+      expect(fetched?.endTime).toBeGreaterThanOrEqual(before)
+    })
+  })
+
+  describe("get / getByL2TxHash", () => {
+    it("resolves to the lowercased record when the caller passes the key in mixed case", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ localId: "Mixed-Case-Id" }))
+
+      expect(store.get("MIXED-case-id")).not.toBeNull()
+      expect(store.get("mixed-case-id")).not.toBeNull()
+    })
+
+    it("resolves to the rekeyed record when getByL2TxHash receives mixed case", async () => {
+      const store = await newStore()
+      await store.create(makeRecord())
+      await store.markMined("local-1", VALID_TX_MIXED, 100, "1000000")
+
+      const byLower = store.getByL2TxHash(VALID_TX)
+      const byMixed = store.getByL2TxHash(VALID_TX_MIXED)
+      const byUpper = store.getByL2TxHash(VALID_TX_MIXED.toUpperCase())
+
+      // All three lookups resolve to the same record (case-insensitive key normalization).
+      expect(byLower).not.toBeNull()
+      expect(byMixed).not.toBeNull()
+      expect(byUpper).not.toBeNull()
+      expect(byMixed).toBe(byLower)
+      expect(byUpper).toBe(byLower)
+    })
+
+    it("returns null when no record matches", async () => {
+      const store = await newStore()
+      expect(store.get("nope")).toBeNull()
+      expect(store.getByL2TxHash(OTHER_TX)).toBeNull()
+    })
+  })
+
+  describe("patch", () => {
+    it("shallow-merges an existing record and emits updated", async () => {
+      const store = await newStore()
+      await store.create(makeRecord())
+
+      const updated = vi.fn()
+      store.onUpdated(updated)
+
+      const next = await store.patch("local-1", { phase: "submitting", error: "network" })
+
+      expect(next.error).toBe("network")
+      expect(store.get("local-1")?.error).toBe("network")
+      expect(updated).toHaveBeenCalledWith(next)
+    })
+
+    it("throws with a descriptive message when the key is unknown", async () => {
+      const store = await newStore()
+
+      await expect(store.patch("missing", { phase: "submitting" })).rejects.toThrow(
+        /no record for key missing/,
+      )
+    })
+
+    it("stamps endTime when patching into a terminal phase", async () => {
+      const store = await newStore()
+      await store.create(makeRecord())
+
+      const before = Date.now()
+      const patched = await store.patch("local-1", { phase: "failed", error: "boom" })
+
+      expect(patched.endTime).toBeGreaterThanOrEqual(before)
+    })
+
+    it("preserves an existing endTime when patching into the same terminal phase (idempotence)", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "failed", endTime: 42 }))
+
+      const patched = await store.patch("local-1", { phase: "failed", error: "updated" })
+
+      expect(patched.endTime).toBe(42)
+    })
+  })
+
+  describe("markMined", () => {
+    it("rekeys localId to l2TxHash lowercased, populates fields, sets l2_mined phase", async () => {
+      const store = await newStore()
+      await store.create(makeRecord())
+
+      await store.markMined("local-1", VALID_TX_MIXED, 100, "1000000")
+
+      // Old key removed, new key (lowercased) resolves.
+      expect(store.get("local-1")).toBeNull()
+      const byHash = store.getByL2TxHash(VALID_TX)
+      expect(byHash).not.toBeNull()
+      expect(byHash?.phase).toBe("l2_mined")
+      // Stored field preserves the caller's original case — only the key is lowercased.
+      expect(byHash?.l2TxHash?.toLowerCase()).toBe(VALID_TX)
+      expect(byHash?.blockNumber).toBe(100)
+      expect(byHash?.rawAmount).toBe("1000000")
+    })
+
+    it("throws when called with an unknown localId, does not mutate storage", async () => {
+      const store = await newStore()
+      await store.create(makeRecord())
+
+      await expect(store.markMined("nope", VALID_TX, 100, "1000000")).rejects.toThrow(
+        /no record for localId nope/,
+      )
+
+      // Original record untouched.
+      expect(store.get("local-1")?.phase).toBe("submitting")
+    })
+
+    it("throws when the l2TxHash is not a valid 32-byte hex hash", async () => {
+      const store = await newStore()
+      await store.create(makeRecord())
+
+      await expect(store.markMined("local-1", "abc123", 100, "1000000")).rejects.toThrow(
+        /not a valid 32-byte hex hash/,
+      )
+
+      expect(store.get("local-1")?.phase).toBe("submitting")
+    })
+
+    it("persists under the lowercased key when l2TxHash is mixed case", async () => {
+      const store = await newStore()
+      await store.create(makeRecord())
+
+      await store.markMined("local-1", VALID_TX_MIXED, 100, "1000000")
+
+      expect(store.get(VALID_TX_MIXED)).not.toBeNull()
+      expect(store.get(VALID_TX_MIXED.toUpperCase())).not.toBeNull()
+      expect(store.get(VALID_TX)).not.toBeNull()
+    })
+  })
+
+  describe("stampTerminal idempotence", () => {
+    it("preserves existing endTime across subsequent terminal-phase patches", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ phase: "done", endTime: 1234, l2TxHash: VALID_TX }))
+
+      const after1 = await store.patch(VALID_TX, { phase: "done", l1TxHash: "0xabc" })
+      const after2 = await store.patch(VALID_TX, { phase: "done", error: undefined })
+
+      expect(after1.endTime).toBe(1234)
+      expect(after2.endTime).toBe(1234)
+    })
+
+    it("leaves endTime unset when writing a non-terminal phase", async () => {
+      const store = await newStore()
+      await store.create(makeRecord())
+      const patched = await store.patch("local-1", { phase: "awaiting_proven", jobId: "j-1" })
+
+      expect(patched.endTime).toBeUndefined()
+    })
+  })
+
+  describe("delegation smoke", () => {
+    it("remove deletes an existing record", async () => {
+      const store = await newStore()
+      await store.create(makeRecord())
+
+      await store.remove("local-1")
+
+      expect(store.get("local-1")).toBeNull()
+      expect(store.list()).toEqual([])
+    })
+
+    it("clearAll empties the store", async () => {
+      const store = await newStore()
+      await store.create(makeRecord({ localId: "a" }))
+      await store.create(makeRecord({ localId: "b" }))
+
+      await store.clearAll()
+
+      expect(store.list()).toEqual([])
+    })
+  })
+})

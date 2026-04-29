@@ -12,7 +12,7 @@
  * deposits are session-forward only (only ones initiated in-app are tracked).
  *
  * Plumbing (load/persist/listeners) is delegated to the generic RecordStorage
- * kernel so DepositStorage and WithdrawalStore share one implementation of
+ * kernel so DepositStorage and WithdrawalStorage share one implementation of
  * those invariants.
  */
 

@@ -1,7 +1,7 @@
 /**
  * WithdrawalStorage — On-device tracking for L2→L1 withdrawals.
  *
- * Mirror image of DepositStore: singleton backed by the shared RecordStorage
+ * Mirror image of DepositStorage: singleton backed by the shared RecordStorage
  * kernel, persisted as a single JSON blob under one storage key, per-record
  * and list-changed listeners, newest-first listing.
  *
@@ -10,7 +10,7 @@
  * pre-mine window exists so a crash between `WithdrawalStorage.upsert` and
  * `bridgeService.exitToL1Private` returning is still recoverable on launch.
  *
- * This store does NOT extend DepositStore or share its DepositRecord shape
+ * This store does NOT extend DepositStorage or share its DepositRecord shape
  * (see mobile-bridge-local-storage-architecture-requirements.md R1–R3). The
  * activity tab / linked-wallet detail merge both shapes via
  * BridgeActivityFeed.

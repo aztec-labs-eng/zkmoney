@@ -82,21 +82,59 @@ export class DepositTrackingService {
   /**
    * Singleton accessor. The first call must supply `{ store, gatewayUrl, tokenDecimals }`
    * (the seed); subsequent calls can pass nothing and will receive the same
-   * instance. Pass `options` on later calls if it makes the call site read more
-   * naturally — the args are ignored once the singleton exists.
+   * instance. Subsequent calls that DO supply options must pass values that
+   * match the existing singleton — a mismatch throws so a stale `gatewayUrl`
+   * or `tokenDecimals` from a network/account switch can't silently route
+   * calls against the old config. Call `reset()` first for explicit rebinding.
    */
   static get(options?: DepositTrackingServiceOptions): DepositTrackingService {
     if (!DepositTrackingService.instance) {
-      if (!options || !options.store) {
+      if (!options) {
         throw new Error(
           "First call to DepositTrackingService.get() requires { store, gatewayUrl, tokenDecimals }",
         )
       }
+      const invalid: string[] = []
+      if (!options.store) invalid.push("store (required)")
+      if (typeof options.gatewayUrl !== "string" || options.gatewayUrl.length === 0) {
+        invalid.push(`gatewayUrl (must be a non-empty string, got ${JSON.stringify(options.gatewayUrl)})`)
+      }
+      if (
+        typeof options.tokenDecimals !== "number" ||
+        !Number.isInteger(options.tokenDecimals) ||
+        options.tokenDecimals < 0
+      ) {
+        invalid.push(
+          `tokenDecimals (must be a non-negative integer, got ${JSON.stringify(options.tokenDecimals)})`,
+        )
+      }
+      if (invalid.length > 0) {
+        throw new Error(
+          `First call to DepositTrackingService.get() received invalid options: ${invalid.join(
+            ", ",
+          )}`,
+        )
+      }
       DepositTrackingService.instance = new DepositTrackingService(
-        options.store,
+        options.store!,
         options.gatewayUrl,
         options.tokenDecimals,
       )
+    } else if (options) {
+      // Singleton already seeded — refuse to silently ignore a different
+      // gatewayUrl/tokenDecimals. A mismatched store is also caught so a
+      // network-switch flow that forgets to call reset() blows up loudly.
+      const inst = DepositTrackingService.instance
+      if (
+        (options.store !== undefined && options.store !== inst.store) ||
+        (options.gatewayUrl !== undefined && options.gatewayUrl !== inst.gatewayUrl) ||
+        (options.tokenDecimals !== undefined && options.tokenDecimals !== inst.tokenDecimals)
+      ) {
+        throw new Error(
+          "DepositTrackingService.get() called with options that do not match the existing singleton config. " +
+            "Use a dedicated reset/rebind path before re-seeding with new gatewayUrl/tokenDecimals.",
+        )
+      }
     }
     return DepositTrackingService.instance
   }
@@ -334,6 +372,18 @@ export class DepositTrackingService {
       clearInterval(handle)
     }
     this.polls.clear()
+  }
+
+  /**
+   * Reset the singleton so the next `get()` rebinds with fresh config.
+   * Stops all outstanding polls first so no tick runs against the old URL.
+   * Mirrors `WithdrawalTrackingService.reset()`.
+   */
+  static reset(): void {
+    if (DepositTrackingService.instance) {
+      DepositTrackingService.instance.stopAll()
+      DepositTrackingService.instance = null
+    }
   }
 
   // ============================================================================
