@@ -28,7 +28,7 @@ import type { Address } from "viem"
 
 import { useBottomSheet } from "../contexts/BottomSheetContext"
 import { useWalletConnect } from "../contexts/WalletConnectContext"
-import { WALLETS, type ListedWallet } from "../wallet/wallets"
+import { WALLETS, walletProviderSlug, type ListedWallet } from "../wallet/wallets"
 import { getL1TokenAddress, TARGET_CHAIN } from "../wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import {
@@ -634,6 +634,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
           group?.label ?? record.walletName ?? walletConnect.connectedWalletName ?? "Wallet",
         walletAddress: walletAddressFull ? truncateAddress(walletAddressFull) : "",
         walletAddressFull,
+        walletProvider: provider,
         walletImageUrl:
           group?.walletImageUrl ??
           record.walletImageUrl ??
@@ -683,6 +684,10 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
       walletName: mockWallet?.name ?? walletConnect.connectedWalletName ?? "Wallet",
       walletAddress: truncateAddress(mockAddress || (walletConnect.connectedAddress ?? "")),
       walletAddressFull: mockAddress || (walletConnect.connectedAddress ?? ""),
+      walletProvider:
+        (mockWallet?.id ? walletProviderSlug(mockWallet.id) : null) ??
+        walletProviderSlug(walletConnect.connectedWalletId) ??
+        "unknown",
       walletImageUrl:
         mockWallet?.image_url ??
         walletConnect.connectedWalletIcon ??
@@ -789,6 +794,15 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
      *  Used by the withdraw flow — `walletHistoryViewProps.walletAddress` is
      *  truncated for display and isn't a valid address. */
     walletHistoryAddressFull: walletHistoryProps.walletAddressFull,
+    /** Provider slug of the wallet currently shown in history. Used by the
+     *  home-tab ContactDetail rendering to scope the bridge feed to a single
+     *  (provider, address) thread. Defaults to "unknown" when missing. */
+    walletHistoryProvider: walletHistoryProps.walletProvider,
     manualTransferProps,
+    /** Re-enter the active deposit detail step from a wallet-mode thread's
+     *  Deposit CTA. Wraps `handleDepositAgain`. */
+    handleDepositAgain,
+    /** Close the deposit flow entirely (back from the wallet-mode thread). */
+    handleDepositBack,
   }
 }

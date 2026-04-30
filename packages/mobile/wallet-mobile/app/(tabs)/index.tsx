@@ -18,16 +18,19 @@ import {
   NativeHomeView,
   NativeConnectWalletView,
   NativeWalletDetailView,
-  NativeWalletHistoryView,
+  NativeContactDetailView,
   NativeManualTransferView,
   NativeNotificationsView,
   NativeQRView,
   NativeStoryView,
   NativeTxDetailView,
+  type NativeContactPayload,
   type NativeTxDetailDTO,
   type NativeHomeTransactionDTO,
   type NativeOnchainWithdrawRecentWallet,
 } from "../../modules/native-ui"
+import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
+import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
@@ -465,6 +468,52 @@ function HomeWithAccount() {
     [topOverlay.selectedTx],
   )
 
+  // ─── Wallet-mode contact thread (post-deposit landing) ───────────────────
+  //
+  // Replaces the old NativeWalletHistoryView render. Builds a SelectedContact
+  // for the (provider, address) pair the deposit flow is currently focused on,
+  // then renders the same NativeContactDetailView the Payments tab uses.
+  const walletThreadContact = useMemo<SelectedContact | null>(() => {
+    const address = depositFlow.walletHistoryAddressFull
+    if (!address) return null
+    const provider = depositFlow.walletHistoryProvider ?? "unknown"
+    const name = depositFlow.walletHistoryViewProps.walletName
+    return {
+      id: `l1:${address.toLowerCase()}`,
+      name,
+      tag: address,
+      address,
+      addressKind: "ethereum-l1",
+      provenance: "deposit-attested",
+    } satisfies SelectedContact
+  }, [
+    depositFlow.walletHistoryAddressFull,
+    depositFlow.walletHistoryProvider,
+    depositFlow.walletHistoryViewProps.walletName,
+  ])
+
+  const walletThreadContactPayloadJson = useMemo(() => {
+    if (!walletThreadContact) return ""
+    const payload: NativeContactPayload = {
+      id: walletThreadContact.id,
+      name: walletThreadContact.name,
+      tag: walletThreadContact.address ?? walletThreadContact.tag,
+      address: walletThreadContact.address,
+      addressKind: walletThreadContact.addressKind,
+      provenance: walletThreadContact.provenance,
+      avatarColorHex: avatarColorsForTag(walletThreadContact.id),
+    }
+    return JSON.stringify(payload)
+  }, [walletThreadContact])
+
+  const walletThreadMessagesJson = useMemo(
+    () =>
+      JSON.stringify(
+        buildChatMessages(walletThreadContact, [], [], { deposits, withdrawals }),
+      ),
+    [walletThreadContact, deposits, withdrawals],
+  )
+
   // ─── Tap handlers ────────────────────────────────────────────────────────
 
   const handleAddFundsTap = useCallback(() => {
@@ -533,23 +582,28 @@ function HomeWithAccount() {
         {...depositFlow.walletDetailProps}
       />
 
-      <NativeWalletHistoryView
+      <NativeContactDetailView
         style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
         pointerEvents={
           depositFlow.depositFlowVisible && depositFlow.depositStep === "history" ? "auto" : "none"
         }
         visible={depositFlow.depositFlowVisible && depositFlow.depositStep === "history"}
-        {...depositFlow.walletHistoryViewProps}
-        onWithdrawTap={() =>
+        contact={walletThreadContactPayloadJson}
+        messages={walletThreadMessagesJson}
+        currentUserName={userName}
+        currentUserHandle={userHandle}
+        onBack={depositFlow.handleDepositBack}
+        onDeposit={() => {
+          void depositFlow.handleDepositAgain()
+        }}
+        onWithdraw={() => {
+          if (!depositFlow.walletHistoryAddressFull) return
           withdrawRef.current?.openForLinkedWallet({
             address: depositFlow.walletHistoryAddressFull,
             alias: depositFlow.walletHistoryViewProps.walletName,
           })
-        }
-        onRetryFinalizationTap={(e) => withdrawRef.current?.retry(e.nativeEvent.handle)}
-        onOpenExplorer={(e) => withdrawRef.current?.openExplorer(e.nativeEvent.hash)}
-        onTransactionTap={handleWalletHistoryTransactionTap}
-        withdrawEnabled={l2UsdcBalance > 0}
+        }}
+        onBridgeTxTap={handleWalletHistoryTransactionTap}
       />
 
       <NativeManualTransferView
