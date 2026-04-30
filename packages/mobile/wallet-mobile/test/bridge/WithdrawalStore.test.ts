@@ -75,7 +75,7 @@ describe("WithdrawalStore", () => {
       expect(store.get("mixed-case-id")).not.toBeNull()
     })
 
-    it("resolves to the rekeyed record when getByL2TxHash receives mixed case", async () => {
+    it("resolves to the mined record when getByL2TxHash receives mixed case", async () => {
       const store = await newStore()
       await store.create(makeRecord())
       await store.markMined("local-1", VALID_TX_MIXED, 100, "1000000")
@@ -84,7 +84,7 @@ describe("WithdrawalStore", () => {
       const byMixed = store.getByL2TxHash(VALID_TX_MIXED)
       const byUpper = store.getByL2TxHash(VALID_TX_MIXED.toUpperCase())
 
-      // All three lookups resolve to the same record (case-insensitive key normalization).
+      // All three lookups resolve to the same record (case-insensitive hash lookup).
       expect(byLower).not.toBeNull()
       expect(byMixed).not.toBeNull()
       expect(byUpper).not.toBeNull()
@@ -143,18 +143,18 @@ describe("WithdrawalStore", () => {
   })
 
   describe("markMined", () => {
-    it("rekeys localId to l2TxHash lowercased, populates fields, sets l2_mined phase", async () => {
+    it("keeps localId as the key, populates fields, sets l2_mined phase", async () => {
       const store = await newStore()
       await store.create(makeRecord())
 
       await store.markMined("local-1", VALID_TX_MIXED, 100, "1000000")
 
-      // Old key removed, new key (lowercased) resolves.
-      expect(store.get("local-1")).toBeNull()
+      expect(store.get("local-1")).not.toBeNull()
       const byHash = store.getByL2TxHash(VALID_TX)
       expect(byHash).not.toBeNull()
+      expect(byHash).toBe(store.get("local-1"))
       expect(byHash?.phase).toBe("l2_mined")
-      // Stored field preserves the caller's original case — only the key is lowercased.
+      // Stored field preserves the caller's original case; lookup is case-insensitive.
       expect(byHash?.l2TxHash?.toLowerCase()).toBe(VALID_TX)
       expect(byHash?.blockNumber).toBe(100)
       expect(byHash?.rawAmount).toBe("1000000")
@@ -183,7 +183,7 @@ describe("WithdrawalStore", () => {
       expect(store.get("local-1")?.phase).toBe("submitting")
     })
 
-    it("persists under the lowercased key when l2TxHash is mixed case", async () => {
+    it("resolves by l2TxHash in any case while preserving localId identity", async () => {
       const store = await newStore()
       await store.create(makeRecord())
 
@@ -192,6 +192,7 @@ describe("WithdrawalStore", () => {
       expect(store.get(VALID_TX_MIXED)).not.toBeNull()
       expect(store.get(VALID_TX_MIXED.toUpperCase())).not.toBeNull()
       expect(store.get(VALID_TX)).not.toBeNull()
+      expect(store.get("local-1")).not.toBeNull()
     })
   })
 

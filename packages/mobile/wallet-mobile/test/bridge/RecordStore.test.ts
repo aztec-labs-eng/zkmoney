@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DeferredSetItemAdapter } from "../__test-helpers__/DeferredSetItemAdapter"
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
-import { RecordStore } from "../../src/backend/bridge/RecordStore"
+import { RecordStore } from "../../src/backend/storage"
 
 type TRec = { id: string; value: number }
 

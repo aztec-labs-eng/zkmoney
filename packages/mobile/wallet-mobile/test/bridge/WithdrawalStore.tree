@@ -8,11 +8,11 @@ WithdrawalStore
 │   ├── when the caller passes the key in mixed case
 │   │   └── it should resolve to the lowercased record
 │   ├── when the l2TxHash is supplied in mixed case via getByL2TxHash
-│   │   └── it should resolve to the rekeyed record
+│   │   └── it should resolve to the mined record
 │   └── when no record matches
 │       └── it should return null
 ├── patch
-│   ├── when patching an existing record by its current key
+│   ├── when patching an existing record by localId or l2TxHash
 │   │   └── it should shallow merge and emit events
 │   ├── when patching a record whose key is unknown
 │   │   └── it should throw with a descriptive message
@@ -22,11 +22,11 @@ WithdrawalStore
 │       └── it should preserve the existing endTime for idempotence
 ├── markMined
 │   ├── when called with a valid localId
-│   │   └── it should rekey localId to l2TxHash lowercased set l2_mined phase and populate l2TxHash blockNumber rawAmount
+│   │   └── it should keep localId as the key and populate l2TxHash blockNumber rawAmount
 │   ├── when called with an unknown localId
 │   │   └── it should throw without mutating storage
 │   ├── when the l2TxHash is supplied in mixed case
-│   │   └── it should persist under the lowercased key and be fetchable via getByL2TxHash in any case
+│   │   └── it should be fetchable via getByL2TxHash in any case
 │   └── when the l2TxHash is not a valid 32 byte hex hash
 │       └── it should throw fail fast without mutating storage
 ├── stampTerminal idempotence
