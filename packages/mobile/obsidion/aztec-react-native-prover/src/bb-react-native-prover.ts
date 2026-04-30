@@ -54,6 +54,33 @@ import { foreignCallHandler, prepareStepsForNative, parseBigEndianU32Array } fro
 import { ProvingStage, provingProgress } from '@obsidion/proving-progress';
 
 /**
+ * Locally-defined `AbortError` factory + `checkAbort()` helper for U4 of the
+ * cancel/speed-up plan. Mirrors `makeAbortError()` from
+ * `@obsidion/sdk` (`packages/sdk/src/obsidion/cancel/abort.ts`); duplicated
+ * here because the SDK's cancel barrel is not yet re-exported and the
+ * mobile prover should not depend on `@obsidion/sdk`. The wallet's outer
+ * `sendTx` catch path recognizes this by `(err as Error).name === 'AbortError'`.
+ */
+function makeAbortError(): Error {
+  const e = new Error('AbortError');
+  e.name = 'AbortError';
+  return e;
+}
+
+/**
+ * Cooperative phase-boundary abort check (U4). Reads the wallet's registered
+ * `ProvingOperationContext.abortController.signal` from the proving-progress
+ * singleton and throws `AbortError` if it has fired. Defensive — does not rely
+ * on `AbortSignal.throwIfAborted` (unverified on Hermes / RN 0.81).
+ */
+function checkAbort(): void {
+  const ctx = provingProgress.getCurrentOperationContext();
+  if (ctx?.abortController.signal.aborted === true) {
+    throw makeAbortError();
+  }
+}
+
+/**
  * React Native Private Kernel Prover
  *
  * Implements PrivateKernelProver directly using native Barretenberg bindings
@@ -78,6 +105,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async generateInitOutput(
     inputs: PrivateKernelInitCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
     provingProgress.emitStageComplete(ProvingStage.Simulating);
     provingProgress.emitStageStart(ProvingStage.Witgen);
     return await this.generateCircuitOutput(
@@ -91,6 +119,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async simulateInit(
     inputs: PrivateKernelInitCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
     return await this.simulateCircuitOutput(
       inputs,
       'PrivateKernelInitArtifact',
@@ -102,6 +131,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async generateInnerOutput(
     inputs: PrivateKernelInnerCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
     return await this.generateCircuitOutput(
       inputs,
       'PrivateKernelInnerArtifact',
@@ -113,6 +143,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async simulateInner(
     inputs: PrivateKernelInnerCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
     return await this.simulateCircuitOutput(
       inputs,
       'PrivateKernelInnerArtifact',
@@ -124,6 +155,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async generateResetOutput(
     inputs: PrivateKernelResetCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
     const variantInputs = inputs.trimToSizes();
     const artifactName = getPrivateKernelResetArtifactName(inputs.dimensions);
     return await this.generateCircuitOutput(
@@ -137,6 +169,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async simulateReset(
     inputs: PrivateKernelResetCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
+    checkAbort();
     updateResetCircuitSampleInputs(inputs);
     const variantInputs = inputs.trimToSizes();
     const artifactName = getPrivateKernelResetArtifactName(inputs.dimensions);
@@ -151,6 +184,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async generateTailOutput(
     inputs: PrivateKernelTailCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>> {
+    checkAbort();
     if (!inputs.isForPublic()) {
       return await this.generateCircuitOutput(
         inputs,
@@ -170,6 +204,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async simulateTail(
     inputs: PrivateKernelTailCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>> {
+    checkAbort();
     if (!inputs.isForPublic()) {
       return await this.simulateCircuitOutput(
         inputs,
@@ -189,6 +224,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async generateHidingToRollupOutput(
     inputs: HidingKernelToRollupPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>> {
+    checkAbort();
     return await this.generateCircuitOutput(
       inputs,
       'HidingKernelToRollup',
@@ -200,6 +236,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   public async generateHidingToPublicOutput(
     inputs: HidingKernelToPublicPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelTailCircuitPublicInputs>> {
+    checkAbort();
     return await this.generateCircuitOutput(
       inputs,
       'HidingKernelToPublic',
@@ -345,6 +382,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
   // ============================================================================
 
   public async createChonkProof(executionSteps: PrivateExecutionStep[]): Promise<ChonkProofWithPublicInputs> {
+    checkAbort();
     provingProgress.emitStageComplete(ProvingStage.Witgen);
     provingProgress.emitStageStart(ProvingStage.Proving);
 
