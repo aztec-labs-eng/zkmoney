@@ -20,6 +20,7 @@ import { GasFees, GasSettings, Gas } from "@aztec/stdlib/gas"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
 import { TxHash } from "@aztec/stdlib/tx"
+import { FeeJuiceContract } from "@aztec/noir-contracts.js/FeeJuice"
 
 import { setupTestnet, skipUnlessTestnet } from "./setupTestnet.js"
 import type { TestnetSetupResult } from "./setupTestnet.js"
@@ -71,6 +72,56 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       expect(tsk.hi).toBeInstanceOf(Fr)
       expect(tsk.lo).toBeInstanceOf(Fr)
       console.log("[smoke] master-key derivation succeeded")
+
+      // 4. Probe sponsorFPC's L2 fee juice balance + the max fee our
+      // gasSettings would request — together they show whether the FPC
+      // can actually cover a single sponsored tx.
+      try {
+        const protocolAddrs = await setup.wallet.node.getProtocolContractAddresses()
+        const feeJuiceContract = await FeeJuiceContract.at(
+          protocolAddrs.feeJuice,
+          setup.wallet,
+        )
+        const { result } = await feeJuiceContract.methods
+          .balance_of_public(setup.sponsorFpcAddress)
+          .simulate({ from: setup.fromAddress })
+        const balance = BigInt(result.toString())
+        const balanceFj = balance / 10n ** 18n
+        console.log(
+          `[smoke] sponsorFPC L2 fee juice balance: ${balance.toString()} ` +
+            `(~${balanceFj.toString()} fee juice)`,
+        )
+      } catch (err) {
+        console.log(
+          `[smoke] sponsorFPC balance probe failed (non-fatal): ` +
+            (err instanceof Error ? err.message : String(err)),
+        )
+      }
+
+      // Show the per-tx max fee we'd request. GasFees stores feePerXxxGas
+      // as plain `bigint` UInt128 fields. We multiply by minFees * 2
+      // (FEE_MULTIPLIER) and assume worst-case 1M gas per tx — if the
+      // result exceeds the sponsorFPC balance, txs will reject with
+      // "Insufficient fee payer balance".
+      try {
+        const minFees = await setup.wallet.node.getCurrentMinFees()
+        const maxFeesPerGas = minFees.mul(2n)
+        const ASSUMED_GAS = 1_000_000n
+        const maxFeeWei =
+          maxFeesPerGas.feePerL2Gas * ASSUMED_GAS +
+          maxFeesPerGas.feePerDaGas * ASSUMED_GAS
+        console.log(
+          `[smoke] minFees: l2=${minFees.feePerL2Gas} da=${minFees.feePerDaGas}; ` +
+            `worst-case max fee per tx (1M gas, 2× multiplier) ≈ ` +
+            `${maxFeeWei.toString()} (~${(maxFeeWei / 10n ** 18n).toString()} ` +
+            `fee juice)`,
+        )
+      } catch (err) {
+        console.log(
+          `[smoke] minFees probe failed (non-fatal): ` +
+            (err instanceof Error ? err.message : String(err)),
+        )
+      }
     },
     FIVE_MINUTES,
   )
