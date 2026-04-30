@@ -35,7 +35,14 @@ import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/component
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
 import { resetApp } from "../../src/utils/resetApp"
-import { transformDeposits, transformTransactions, transformWithdrawals } from "./activity"
+import {
+  transformDeposits,
+  transformInFlightDeposits,
+  transformInFlightWithdrawals,
+  transformTransactions,
+  transformWithdrawals,
+  useBridgeTerminalFlashTick,
+} from "./activity"
 import { asyncStorageAdapter, DepositStore, type DepositRecord } from "../../src/backend"
 import {
   buildBridgeTxDetailDTO,
@@ -288,6 +295,7 @@ function HomeWithAccount() {
     () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
     [deposits],
   )
+  const terminalFlashTick = useBridgeTerminalFlashTick(visibleDeposits, withdrawals)
 
   const recentWithdrawWallets = useMemo<NativeOnchainWithdrawRecentWallet[]>(() => {
     const byAddress = new Map<string, NativeOnchainWithdrawRecentWallet & { startTime: number }>()
@@ -349,6 +357,15 @@ function HomeWithAccount() {
       ),
     [mergedTransactions],
   )
+
+  const pendingTransactionsJson = useMemo(() => {
+    const now = Date.now()
+    const pendingTransactions = [
+      ...transformInFlightDeposits(visibleDeposits, now),
+      ...transformInFlightWithdrawals(withdrawals, now),
+    ].sort((a, b) => b.timestampMs - a.timestampMs)
+    return JSON.stringify(pendingTransactions)
+  }, [visibleDeposits, withdrawals, terminalFlashTick])
 
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])
@@ -544,7 +561,7 @@ function HomeWithAccount() {
         hasUnviewedStory={topOverlay.hasUnviewedStory}
         showInviteCard={showInviteCard}
         transactions={homeTransactionsJson}
-        pendingTransactions="[]"
+        pendingTransactions={pendingTransactionsJson}
         onScanTap={handleScanTap}
         onNotificationTap={handleNotificationTap}
         onAvatarTap={handleAvatarTap}

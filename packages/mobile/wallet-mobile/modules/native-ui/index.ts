@@ -33,6 +33,7 @@ export interface NativeHomeTransactionDTO {
   amountFormatted: string
   kind: HomeTransactionKind
   pending?: boolean
+  phaseLabel?: string
   counterpartyBadge?: string
   avatar?: NativeHomeTransactionAvatar
 }

@@ -65,8 +65,13 @@ struct HomeTransactionsCard: View {
             } else {
                 VStack(spacing: 8) {
                     if isPendingTabActive {
-                        ForEach(pendingTransactions) { tx in
-                            row(for: tx)
+                        if pendingTransactions.isEmpty {
+                            pendingEmptyState
+                        } else {
+                            ForEach(pendingTransactions) { tx in
+                                row(for: tx)
+                                    .transition(.opacity.combined(with: .move(edge: .top)))
+                            }
                         }
                     } else {
                         ForEach(transactions) { tx in
@@ -74,6 +79,7 @@ struct HomeTransactionsCard: View {
                         }
                     }
                 }
+                .animation(.easeInOut(duration: 0.3), value: pendingTransactions.map(\.id))
             }
         }
         .padding(16)
@@ -92,6 +98,14 @@ struct HomeTransactionsCard: View {
         }
         .buttonStyle(ScaleButtonStyle())
         .accessibilityIdentifier("home-transaction-\(tx.id)")
+    }
+
+    private var pendingEmptyState: some View {
+        Text("No pending bridge transactions")
+            .font(.appCaption)
+            .foregroundColor(AppTheme.secondaryText)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 8)
     }
 
     private func tabLabel(_ text: String, index: Int) -> some View {
