@@ -126,6 +126,45 @@ struct ActivityTxDetail: Identifiable {
     /// Sibling cancel/speedup-leg rows to render under the original tx. Empty
     /// for a row that itself is a leg (no nested legs supported).
     var legs: [ActivityTxLegRow] = []
+    /// U12 remediation state: drives the activity-row Cancel/Speed Up
+    /// buttons + disclosure sheets + terminal pill. Nil for rows without
+    /// remediation eligibility (no pending record, terminal already
+    /// committed, etc.). Populated by the React-side
+    /// `useActivityRowRemediation` hook and threaded through the bridge.
+    var remediation: RowRemediationState? = nil
+}
+
+/// U12 remediation state. Mirrors the `useActivityRowRemediation` hook
+/// surface so SwiftUI binds directly without re-deriving state.
+struct RowRemediationState {
+    /// 'cancel' | 'speedup' | nil. Drives mutual-exclusion UI.
+    var inFlight: ActivityTxLegKind? = nil
+    /// Pre-submit interim state (R13). 'preparing' while the cancel/speedup
+    /// tx is locally proven; 'submitting' while node.sendTx is in flight;
+    /// 'racing' once on-chain; nil otherwise. Distinguishes the
+    /// "Preparing cancellation…" copy from "Cancelling…".
+    var provingPhase: ProvingPhase? = nil
+    /// Terminal classification once the race resolves. nil → buttons + pill
+    /// hidden; non-nil → pill rendered, buttons hidden.
+    var terminalKind: TxRaceTerminalKind? = nil
+    /// Transitional copy override during racing. Maps from
+    /// TxRaceTransitionalSignal.
+    var transitionalCopy: String? = nil
+    /// "$0.04" estimated fiat fee for the Cancel action (passed into
+    /// CancelConfirmSheet). Empty string falls back to "—" rendering.
+    var cancelFeeEstimate: String = "—"
+    /// Multiplier → fiat fee. Populated for {1.5, 2.0, 3.0}; missing keys
+    /// render an empty fee string in SpeedUpConfirmSheet.
+    var speedUpFeeEstimates: [Double: String] = [:]
+    /// Whether the original tx is still pending — gates the Retry button on
+    /// `submit-rejected-other` per plan line 1398.
+    var originalStillPending: Bool = false
+}
+
+enum ProvingPhase: String, Equatable {
+    case preparing
+    case submitting
+    case racing
 }
 
 extension ActivityTxDetail {

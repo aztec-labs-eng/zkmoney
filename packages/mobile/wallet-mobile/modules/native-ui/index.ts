@@ -664,6 +664,47 @@ export interface NativeTxDetailDTO {
    * U10: cancel/speedup-leg sibling rows to render under the original.
    */
   legs?: NativeTxDetailLegDTO[]
+  /**
+   * U12: remediation state. Drives Cancel/Speed Up button visibility,
+   * mutual exclusion, in-flight copy, and terminal pill rendering.
+   */
+  remediation?: NativeRowRemediationDTO
+}
+
+/**
+ * U12 wire shape — mirrors the `useActivityRowRemediation` hook output.
+ * All fields optional for partial states.
+ */
+export interface NativeRowRemediationDTO {
+  inFlight?: NativeTxDetailLegKind | null
+  provingPhase?: "preparing" | "submitting" | "racing" | null
+  terminal?: NativeRowTerminalDTO | null
+  transitionalCopy?: string | null
+  cancelFeeEstimate?: string
+  /**
+   * Multiplier-key → fee string. JSON object keys must be strings, so
+   * use "1.5" / "2" / "3". The native side parses back to Double.
+   */
+  speedUpFeeEstimates?: Record<string, string>
+  originalStillPending?: boolean
+}
+
+export interface NativeRowTerminalDTO {
+  state:
+    | "cancelledLocal"
+    | "minedAsReplacement"
+    | "minedAsOriginal"
+    | "alreadyMinedSkip"
+    | "bothFailed"
+    | "submitError"
+    | "stillPending"
+  leg?: NativeTxDetailLegKind
+  /**
+   * `submit-rejected-other` | `submit-rejected-duplicate-nullifier-unknown`
+   * | `original-tx-expired` for `state === 'submitError'`.
+   */
+  reason?: string
+  viewTxLink?: string
 }
 
 export interface NativeTxDetailViewProps extends ViewProps {
@@ -671,6 +712,16 @@ export interface NativeTxDetailViewProps extends ViewProps {
   detail: string
   onClose?: () => void
   onDelete?: () => void
+  /**
+   * U12: user confirmed Cancel in the disclosure sheet.
+   * Forwarded to `useActivityRowRemediation.requestCancel`.
+   */
+  onRequestRowCancel?: () => void
+  /**
+   * U12: user confirmed a Speed Up multiplier.
+   * Forwarded to `useActivityRowRemediation.requestSpeedUp(multiplier)`.
+   */
+  onRequestRowSpeedUp?: (event: { nativeEvent: { multiplier: number } }) => void
 }
 
 // ─── NativeConnectWalletView ────────────────────────────────────────────────

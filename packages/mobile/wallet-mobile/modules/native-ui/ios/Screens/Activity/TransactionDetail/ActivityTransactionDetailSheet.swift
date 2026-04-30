@@ -10,10 +10,18 @@ struct ActivityTransactionDetailSheet: View {
     var onCancelRequest: () -> Void = {}
     var onAccept: () -> Void = {}
     var onDecline: () -> Void = {}
+    /// U12: user confirmed Cancel in the disclosure sheet. Forwarded to the
+    /// React-side `useActivityRowRemediation.requestCancel`.
+    var onRequestRowCancel: () -> Void = {}
+    /// U12: user confirmed a Speed Up multiplier. Forwarded to
+    /// `useActivityRowRemediation.requestSpeedUp(multiplier)`.
+    var onRequestRowSpeedUp: (Double) -> Void = { _ in }
 
     @State private var dragOffset: CGFloat = 0
     @State private var isDismissing: Bool = false
     @State private var showQR: Bool = false
+    @State private var showCancelSheet: Bool = false
+    @State private var showSpeedUpSheet: Bool = false
 
     private let dismissThreshold: CGFloat = 120
     private let dismissDuration: Double = 0.25
@@ -65,6 +73,8 @@ struct ActivityTransactionDetailSheet: View {
                         if !detail.legs.isEmpty {
                             legsSection
                         }
+
+                        remediationSection
 
                         bottomActionView
                     }
@@ -372,6 +382,97 @@ struct ActivityTransactionDetailSheet: View {
         }
     }
 
+    // MARK: - U12 Remediation (Cancel + Speed Up)
+
+    @ViewBuilder
+    private var remediationSection: some View {
+        if let r = detail.remediation {
+            VStack(spacing: 12) {
+                if let terminal = r.terminalKind {
+                    TxRaceTerminalPill(
+                        kind: terminal,
+                        originalStillPending: r.originalStillPending
+                    )
+                } else if let phase = r.provingPhase, let leg = r.inFlight {
+                    inFlightStatusView(leg: leg, phase: phase, transitional: r.transitionalCopy)
+                } else {
+                    remediationButtons(state: r)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .sheet(isPresented: $showCancelSheet) {
+                CancelConfirmSheet(
+                    estimatedFee: r.cancelFeeEstimate,
+                    onConfirm: {
+                        showCancelSheet = false
+                        onRequestRowCancel()
+                    },
+                    onClose: { showCancelSheet = false }
+                )
+                .modifier(RemediationSheetPresentationModifier(detents: [.height(420)]))
+            }
+            .sheet(isPresented: $showSpeedUpSheet) {
+                SpeedUpConfirmSheet(
+                    feeEstimates: r.speedUpFeeEstimates,
+                    onConfirm: { multiplier in
+                        showSpeedUpSheet = false
+                        onRequestRowSpeedUp(multiplier)
+                    },
+                    onClose: { showSpeedUpSheet = false }
+                )
+                .modifier(RemediationSheetPresentationModifier(detents: [.height(540)]))
+            }
+        }
+    }
+
+    private func remediationButtons(state r: RowRemediationState) -> some View {
+        HStack(spacing: 12) {
+            if detail.canShowCancel {
+                PrimaryGradientButton(
+                    title: "Cancel",
+                    style: .dark,
+                    action: { showCancelSheet = true }
+                )
+                .accessibilityIdentifier("activity-row-cancel")
+            }
+            if detail.canShowSpeedUp {
+                PrimaryGradientButton(
+                    title: "Speed up",
+                    action: { showSpeedUpSheet = true }
+                )
+                .accessibilityIdentifier("activity-row-speedup")
+            }
+        }
+    }
+
+    private func inFlightStatusView(
+        leg: ActivityTxLegKind,
+        phase: ProvingPhase,
+        transitional: String?
+    ) -> some View {
+        let copy: String
+        if let transitional, !transitional.isEmpty {
+            copy = transitional
+        } else if leg == .cancel {
+            copy = phase == .preparing ? "Preparing cancellation…" : "Cancelling…"
+        } else {
+            copy = phase == .preparing ? "Preparing speed up…" : "Speeding up…"
+        }
+        return HStack(spacing: 10) {
+            RotatingSpinnerIcon(size: 16, color: AppTheme.primaryText)
+            Text(copy)
+                .font(.appBody)
+                .foregroundColor(AppTheme.primaryText)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12)
+                .fill(Color.white.opacity(0.05))
+        )
+    }
+
     @ViewBuilder
     private var bottomActionView: some View {
         switch resolvedBottomAction {
@@ -422,6 +523,29 @@ struct ActivityTransactionDetailSheet: View {
                 startRadius: 0,
                 endRadius: 480
             )
+        }
+    }
+}
+
+/// Presentation modifier shared by `CancelConfirmSheet` and
+/// `SpeedUpConfirmSheet`. Mirrors the `ConfirmSheetPresentationModifier`
+/// pattern from the send-screen ContactAmountFlow.
+private struct RemediationSheetPresentationModifier: ViewModifier {
+    let detents: [PresentationDetent]
+
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content
+                .presentationDetents(Set(detents))
+                .presentationDragIndicator(.visible)
+                .presentationCornerRadius(24)
+                .presentationBackground(AppTheme.background)
+        } else if #available(iOS 16.0, *) {
+            content
+                .presentationDetents(Set(detents))
+                .presentationDragIndicator(.visible)
+        } else {
+            content
         }
     }
 }

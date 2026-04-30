@@ -38,6 +38,38 @@ struct NativeTxDetailDTO: Decodable {
     var canShowSpeedUp: Bool? = nil
     /// U10: cancel/speedup-leg rows to render under the original.
     var legs: [NativeTxDetailLegDTO]? = nil
+    /// U12: remediation state. Drives the Cancel/Speed Up buttons +
+    /// disclosure sheets + terminal pill rendering.
+    var remediation: NativeRowRemediationDTO? = nil
+}
+
+/// U12 wire shape for `RowRemediationState`. Mirrors the
+/// `useActivityRowRemediation` hook output exactly. All fields optional
+/// for back-compat / partial states.
+struct NativeRowRemediationDTO: Decodable {
+    var inFlight: String? = nil  // 'cancel' | 'speedup' | nil
+    var provingPhase: String? = nil  // 'preparing' | 'submitting' | 'racing' | nil
+    var terminal: NativeRowTerminalDTO? = nil
+    var transitionalCopy: String? = nil
+    var cancelFeeEstimate: String? = nil
+    /// Stringified Double keys ("1.5", "2", "3") → fee strings. JSON
+    /// objects can't have non-string keys; we coerce on decode.
+    var speedUpFeeEstimates: [String: String]? = nil
+    var originalStillPending: Bool? = nil
+}
+
+/// Wire form for `TxRaceTerminalKind`. Decoded into the SwiftUI enum
+/// in `toActivityTxDetail`.
+struct NativeRowTerminalDTO: Decodable {
+    let state: String
+    /// 'send' | 'cancel' | 'speedup' for state ∈ {minedAsReplacement,
+    /// minedAsOriginal, alreadyMinedSkip}. Ignored otherwise.
+    var leg: String? = nil
+    /// `submit-rejected-other` | `submit-rejected-duplicate-nullifier-unknown`
+    /// | `original-tx-expired` for state == 'submitError'.
+    var reason: String? = nil
+    /// URL to "View tx" for state == 'minedAsOriginal'. Optional.
+    var viewTxLink: String? = nil
 }
 
 final class TxDetailViewModel: ObservableObject {
@@ -48,13 +80,17 @@ struct NativeTxDetailContentView: View {
     @ObservedObject var viewModel: TxDetailViewModel
     var onClose: () -> Void
     var onDelete: () -> Void
+    var onRequestRowCancel: () -> Void = {}
+    var onRequestRowSpeedUp: (Double) -> Void = { _ in }
 
     var body: some View {
         if let detail = viewModel.detail {
             ActivityTransactionDetailSheet(
                 detail: detail,
                 onClose: onClose,
-                onDelete: onDelete
+                onDelete: onDelete,
+                onRequestRowCancel: onRequestRowCancel,
+                onRequestRowSpeedUp: onRequestRowSpeedUp
             )
         } else {
             Color.clear
@@ -68,6 +104,8 @@ public final class NativeTxDetailExpoView: ExpoView {
 
     let onClose = EventDispatcher()
     let onDelete = EventDispatcher()
+    let onRequestRowCancel = EventDispatcher()
+    let onRequestRowSpeedUp = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -75,7 +113,11 @@ public final class NativeTxDetailExpoView: ExpoView {
             let contentView = NativeTxDetailContentView(
                 viewModel: viewModel,
                 onClose: { [weak self] in self?.onClose() },
-                onDelete: { [weak self] in self?.onDelete() }
+                onDelete: { [weak self] in self?.onDelete() },
+                onRequestRowCancel: { [weak self] in self?.onRequestRowCancel() },
+                onRequestRowSpeedUp: { [weak self] multiplier in
+                    self?.onRequestRowSpeedUp(["multiplier": multiplier])
+                }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
@@ -167,8 +209,61 @@ public final class NativeTxDetailExpoView: ExpoView {
             leg: leg,
             canShowCancel: dto.canShowCancel ?? false,
             canShowSpeedUp: dto.canShowSpeedUp ?? false,
-            legs: legs
+            legs: legs,
+            remediation: dto.remediation.flatMap(toRemediationState)
         )
+    }
+
+    private static func toRemediationState(_ dto: NativeRowRemediationDTO) -> RowRemediationState {
+        let inFlight: ActivityTxLegKind? = {
+            switch dto.inFlight {
+            case "cancel": return .cancel
+            case "speedup": return .speedup
+            default: return nil
+            }
+        }()
+        let phase: ProvingPhase? = dto.provingPhase.flatMap(ProvingPhase.init(rawValue:))
+        let speedUpEstimates: [Double: String] = (dto.speedUpFeeEstimates ?? [:])
+            .reduce(into: [:]) { acc, kv in
+                if let key = Double(kv.key) { acc[key] = kv.value }
+            }
+        return RowRemediationState(
+            inFlight: inFlight,
+            provingPhase: phase,
+            terminalKind: dto.terminal.flatMap(toTerminalKind),
+            transitionalCopy: dto.transitionalCopy,
+            cancelFeeEstimate: dto.cancelFeeEstimate ?? "—",
+            speedUpFeeEstimates: speedUpEstimates,
+            originalStillPending: dto.originalStillPending ?? false
+        )
+    }
+
+    private static func toTerminalKind(_ dto: NativeRowTerminalDTO) -> TxRaceTerminalKind? {
+        let leg: ActivityTxLegKind = {
+            switch dto.leg {
+            case "cancel": return .cancel
+            case "speedup": return .speedup
+            default: return .send
+            }
+        }()
+        switch dto.state {
+        case "cancelledLocal":
+            return .cancelledLocal
+        case "minedAsReplacement":
+            return .minedAsReplacement(kind: leg)
+        case "minedAsOriginal":
+            return .minedAsOriginal(kind: leg, viewTxLink: dto.viewTxLink.flatMap(URL.init(string:)))
+        case "alreadyMinedSkip":
+            return .alreadyMinedSkip(kind: leg)
+        case "bothFailed":
+            return .bothFailed
+        case "submitError":
+            return .submitError(reason: dto.reason.flatMap(TxRaceErrorReasonString.init(rawValue:)))
+        case "stillPending":
+            return .stillPending
+        default:
+            return nil
+        }
     }
 
     private static func decodeState(_ dto: NativeTxDetailStateDTO) -> ActivityTxState {
