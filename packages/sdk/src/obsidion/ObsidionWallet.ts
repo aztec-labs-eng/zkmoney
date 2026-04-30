@@ -1,4 +1,4 @@
-import { BaseWallet } from "@aztec/wallet-sdk/base-wallet"
+import { BaseWallet, type FeeOptions } from "@aztec/wallet-sdk/base-wallet"
 import {
   ContractService,
   DEFAULT_CONTRACTS,
@@ -14,7 +14,7 @@ import {
   AlphaContractManagerOptions,
 } from "./alpha/account/ObsidionAccountContractManager.js"
 import { AlphaAuthProvider } from "./alpha/auth/AlphaAuthProvider.js"
-import { ExecutionPayload, mergeExecutionPayloads } from "@aztec/stdlib/tx"
+import { ExecutionPayload, mergeExecutionPayloads, type TxExecutionRequest, type TxProvingResult } from "@aztec/stdlib/tx"
 import { AztecNode } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
 import { Aliased, ContractInitializationStatus, TxSimulationResultWithAppOffset } from "@aztec/aztec.js/wallet"
@@ -34,11 +34,19 @@ import {
 } from "../feePaymentMethod/index.js"
 import { Visibility } from "@obsidion/core/constants"
 import { ClientFeeService } from "../services/ClientFeeService.js"
-import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import {
+  ProvingStage,
+  provingProgress,
+  type ProvingOperationContext,
+  type TxKind,
+} from "@obsidion/proving-progress"
+import { sha256 } from "@aztec/foundation/crypto/sha256"
+import { jsonStringify } from "@aztec/foundation/json-rpc"
 import {
   PerfBucketAccumulator,
   proveTxWithProgress,
   readPerfLogFlag,
+  throwIfCancelled,
 } from "./proving-progress-helpers.js"
 import {
   type InteractionWaitOptions,
@@ -50,6 +58,11 @@ import type { SendOptions } from "@aztec/aztec.js/wallet"
 import { waitForTx } from "@aztec/aztec.js/node"
 import { displayDebugLogs } from "@aztec/pxe/client/lazy"
 import { inspect } from "util"
+import {
+  InMemoryPendingTxStore,
+  type IPendingTxStore,
+  type PendingTxRecord,
+} from "./pending/index.js"
 
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
@@ -68,6 +81,97 @@ export interface FeePaymentOptions {
 }
 
 /**
+ * Options accepted by `ObsidionWallet`'s constructor (U3, R18). Today this
+ * carries only the pending-tx store dependency; the wallet defaults to a
+ * fresh `InMemoryPendingTxStore` if none is injected, so existing tests and
+ * web/Node consumers Just Work.
+ */
+export interface ObsidionWalletOptions {
+  /** Persistent variant injected by mobile (`PendingTxStore` from front-core). */
+  pendingTxStore?: IPendingTxStore
+}
+
+/**
+ * Logical inputs used to compute the parked-prove `inputFingerprint` and to
+ * cheaply check whether the user's current input-screen state matches the
+ * parked prove on retap. Pure user-facing values — no `feeOptions` /
+ * `executionPayload` re-derivation.
+ */
+export interface ParkedProveInputs {
+  recipient: AztecAddress
+  amount: bigint
+  assetAddress: AztecAddress
+  note?: string
+  feeMethodKind: "zkapp-attest" | "sponsored" | "native"
+}
+
+/**
+ * Status surface returned by `wallet.parkedProveStatus()`. The hook computes
+ * `'mismatch'` externally via `matchesParkedProve` — the wallet itself never
+ * knows the user's current input-screen state.
+ */
+export type ParkedProveStatusValue = "none" | "pending" | "ready" | "failed"
+
+/** Suspend-current-prove return shape (R27). */
+export type SuspendCurrentProvePhase = "parked" | "too-late" | "no-active-prove"
+
+/** Request-local-cancel return shape (R8/R11/R26). */
+export type RequestLocalCancelPhase =
+  | "aborted-local"
+  | "too-late"
+  | "no-active-prove"
+  | "suspended-no-op"
+
+/**
+ * Internal parked-prove slot. Single-flight (R25) — at most one alive at a
+ * time. The fast-path in `sendTx` reads this; `withProvingScope`'s suspend
+ * intercept writes it.
+ */
+interface ParkedProveSlot {
+  /** sha256 over canonical(executionPayload ‖ feeOptions ‖ txNonce.toString()). */
+  key: string
+  /** sha256 over (recipient ‖ amount ‖ asset ‖ note ‖ feeMethodKind). */
+  inputFingerprint: string
+  /** The in-flight or settled prove. Mirrors what the scope was awaiting. */
+  promise: Promise<TxProvingResult>
+  payload: ExecutionPayload
+  feeOptions: FeeOptions
+  txNonce: Fr
+  /** Ties back to the registered ProvingOperationContext — used by the identity guard. */
+  operationId: string
+  /** Wall-clock at suspend — the AppState 'active' watchdog (U8) reads this. */
+  suspendedAt: number
+  status: ParkedProveStatusValue
+  provenTx?: TxProvingResult
+  error?: unknown
+}
+
+/**
+ * Sentinel used internally by `withProvingScope` to signal that the scope
+ * body returned because the user invoked `suspendCurrentProve` mid-prove
+ * (rather than completing the prove). The outer `sendTx` recognizes this
+ * by `instanceof ParkSentinel` and short-circuits to the parked return.
+ */
+class ParkSentinel {
+  constructor(public readonly parkedProveKey: string) {}
+}
+
+/**
+ * Discriminated branch added to `sendTx`'s public return shape ONLY when
+ * the caller has invoked `suspendCurrentProve` mid-prove. Upstream callers
+ * that never invoke suspend NEVER observe this branch, preserving the
+ * `BaseWallet.sendTx` upstream contract.
+ */
+export interface ParkedSendReturn {
+  status: "parked"
+  parkedProveKey: string
+}
+
+/** Monotonically increasing counter for `operationId`s — survives hot reload. */
+let _operationCounter = 0
+const _nextOperationId = (kind: TxKind) => `${kind}_${++_operationCounter}_${Date.now()}`
+
+/**
  * ObsidionWallet for the alpha (non-modular) account system.
  * No authenticator/recovery service registries -- auth is handled by AlphaAuthProvider.
  */
@@ -75,8 +179,37 @@ export class ObsidionWallet extends BaseWallet {
   public accounts: Map<string, Account> = new Map()
   public feeService: ClientFeeService | null = null
 
-  constructor(public pxe: PXE, public node: AztecNode) {
+  /**
+   * Override `BaseWallet.cancellableTransactions` to `true` (U3). The
+   * `ObsidionAccountEntrypoint` defensively forces `cancellable=false`
+   * for the `isSetup=true` branch independently — see U3 / round-13.
+   */
+  protected override cancellableTransactions = true
+
+  /**
+   * Persistent (or default in-memory) pending-tx store. R18: the wallet
+   * always has a working store and writes records adjacent to `node.sendTx`.
+   * Mobile injects the front-core `PendingTxStore` (encrypted on-disk) at
+   * construction; everyone else gets the in-memory default.
+   *
+   * `public readonly` rather than `private` so tests can introspect (e.g.
+   * `wallet.pendingTxStore instanceof InMemoryPendingTxStore`) without
+   * needing the wallet to expose a getter API. The store API itself is
+   * the only legitimate mutation path.
+   */
+  public readonly pendingTxStore: IPendingTxStore
+
+  /**
+   * Single parked-prove slot (R25/R27). Exactly one alive at a time —
+   * a second `suspendCurrentProve` while alive throws `ParkedProveExists`.
+   * The hook is responsible for `discardParkedProve` before parking a fresh
+   * prove.
+   */
+  private parkedProve: ParkedProveSlot | undefined
+
+  constructor(public pxe: PXE, public node: AztecNode, opts?: ObsidionWalletOptions) {
     super(pxe, node)
+    this.pendingTxStore = opts?.pendingTxStore ?? new InMemoryPendingTxStore()
   }
 
   /**
@@ -93,6 +226,7 @@ export class ObsidionWallet extends BaseWallet {
     node: AztecNode,
     overridePXEConfig?: Partial<PXEConfig>,
     options: PXECreationOptions = { loggers: {} },
+    walletOpts?: ObsidionWalletOptions,
   ): Promise<ObsidionWallet> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
@@ -105,11 +239,15 @@ export class ObsidionWallet extends BaseWallet {
     pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
     const pxe = await createPXELazy(node, pxeConfig, options)
-    return new ObsidionWallet(pxe, node)
+    return new ObsidionWallet(pxe, node, walletOpts)
   }
 
-  static async createWithPXE(pxe: PXE, node: AztecNode): Promise<ObsidionWallet> {
-    return new ObsidionWallet(pxe, node)
+  static async createWithPXE(
+    pxe: PXE,
+    node: AztecNode,
+    walletOpts?: ObsidionWalletOptions,
+  ): Promise<ObsidionWallet> {
+    return new ObsidionWallet(pxe, node, walletOpts)
   }
 
   protected addAccount(address: AztecAddress, account: Account): void {
@@ -387,7 +525,8 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * Override sendTx to drive provingProgress events at the wallet boundary.
+   * Override sendTx to drive provingProgress events at the wallet boundary
+   * AND to plumb the cancel/speed-up concurrency model (U3, R8/R11/R18/R25/R26/R27).
    *
    * Emit positions (intentional):
    *   - emitReset() at entry — clears stale state from a prior tx.
@@ -397,9 +536,16 @@ export class ObsidionWallet extends BaseWallet {
    *   - emitStageStart(Mining) AFTER provenTx.toTx() but BEFORE aztecNode.sendTx so the toast
    *     only flips to Mining when the wallet is about to actually submit.
    *
-   * Subscribe-before-emit + try/finally guarantees PerfBucketAccumulator unsubscribes on every
-   * exit path. Stable handler refs (bound once in the accumulator's constructor) make off()
-   * identity comparison work.
+   * Three top-level branches:
+   *   1. Parked-prove fast path (R27): if a parked prove exists and the canonical
+   *      submission key matches, reuse the parked promise — skip prove + scope.
+   *   2. Parked-prove mismatch: discard the parked slot and fall through to (3).
+   *   3. Normal path: open a `withProvingScope`, build/prove/submit, persist via
+   *      `pendingTxStore.create` adjacent to `node.sendTx` (R18 — submit-then-write).
+   *
+   * Submit-then-write ordering (R18 — locked in U3): `node.sendTx` first, then
+   * `pendingTxStore.create` on success. Submit-error path then has nothing to
+   * remove — fewer crash-window failure modes than write-then-submit.
    */
   override async sendTx<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
@@ -413,25 +559,108 @@ export class ObsidionWallet extends BaseWallet {
     const t_total_start = Date.now()
 
     try {
-      const t_pre_prove_start = Date.now()
+      // Always compute fee options first — both the parked-fast-path and the
+      // normal path need them (the fast-path uses them only to compute the
+      // candidate canonical key; the prove was done with the parked feeOptions).
       const feeOptions = await this.completeFeeOptions({
         from: opts.from,
         feePayer: executionPayload.feePayer,
         gasSettings: opts.fee?.gasSettings,
       })
-      const txRequest = await this.createTxExecutionRequestFromPayloadAndFee(
+
+      // ─── (1) Parked-prove fast path ─────────────────────────────────────
+      const parkedFastPath = await this.tryParkedFastPath(
+        executionPayload,
+        feeOptions,
+        opts,
+      )
+      if (parkedFastPath !== undefined) {
+        return parkedFastPath as SendReturn<W>
+      }
+
+      // ─── (3) Normal path ────────────────────────────────────────────────
+      const t_pre_prove_start = Date.now()
+      const txNonce = Fr.random()
+      const { txRequest, canonicalKey } = await this.buildSendRequest(
         executionPayload,
         opts.from,
         feeOptions,
+        txNonce,
       )
       const pre_prove_ms = Date.now() - t_pre_prove_start
 
-      const provenTx = await proveTxWithProgress(
-        this.pxe,
-        txRequest,
-        this.scopesFrom(opts.from, opts.additionalScopes),
-        { perfLog: proveTxPerfLogs, logger: this.log },
-      )
+      const scopeResult = await this.withProvingScope(async (ctx) => {
+        // Defensive abort check (U3 — top of scope body, after emitReset upstream).
+        throwIfCancelled()
+
+        // Kick off the prove WITHOUT awaiting — this gives `suspendCurrentProve`
+        // a window to grab the unawaited promise via the pending-suspend marker.
+        const provePromise = proveTxWithProgress(
+          this.pxe,
+          txRequest,
+          this.scopesFrom(opts.from, opts.additionalScopes),
+          { perfLog: proveTxPerfLogs, logger: this.log },
+        )
+        // Pre-attach a guarded rejection handler on the bare promise so a
+        // background failure after a discard cannot surface as
+        // `unhandledrejection`. The actual await below (or the parked-slot's
+        // own identity-guarded handler from `suspendCurrentProve`) is the
+        // primary consumer; this is just the safety net for the orphan case.
+        provePromise.catch(() => {})
+
+        // Suspend coordination uses a deferred resolution: the pending-suspend
+        // marker lets `suspendCurrentProve` (called from outside the scope)
+        // (a) grab `provePromise` for the parked slot, AND (b) settle this
+        // deferred so the scope returns a `ParkSentinel` immediately, without
+        // waiting for the prove to finish. Without this, the scope would
+        // block until the prove resolved before observing the suspend.
+        let onSuspend!: (key: string) => void
+        const suspendDeferred = new Promise<ParkSentinel>((resolve) => {
+          onSuspend = (key: string) => resolve(new ParkSentinel(key))
+        })
+        this._pendingSuspendMarker = {
+          operationId: ctx.operationId,
+          promise: provePromise,
+          payload: executionPayload,
+          feeOptions,
+          txNonce,
+          canonicalKey,
+          alreadySubmitted: false,
+          onSuspend,
+        }
+
+        try {
+          // Race: whichever happens first wins.
+          //   - prove resolves → return TxProvingResult
+          //   - prove rejects  → throw (caught by outer catch)
+          //   - suspend fires  → return ParkSentinel (and prove keeps running)
+          const winner = await Promise.race([provePromise, suspendDeferred])
+
+          // Belt-and-suspenders against a microtask race: the user's
+          // `suspendCurrentProve` may have set `this.parkedProve` after
+          // `Promise.race` already locked in `provenTx`. If a parked slot
+          // for OUR operationId now exists, honor it — return ParkSentinel
+          // and let the parked slot own the eventual submit on retap.
+          if (!(winner instanceof ParkSentinel)) {
+            const slot = this.parkedProve
+            if (slot && slot.operationId === ctx.operationId) {
+              return new ParkSentinel(slot.key)
+            }
+          }
+          return winner
+        } finally {
+          // Clear the marker; the scope outcome is decided.
+          if (this._pendingSuspendMarker?.operationId === ctx.operationId) {
+            this._pendingSuspendMarker = undefined
+          }
+        }
+      }, "send")
+
+      // If the scope returned a park sentinel, return the parked branch.
+      if (scopeResult instanceof ParkSentinel) {
+        return { status: "parked", parkedProveKey: scopeResult.parkedProveKey } as unknown as SendReturn<W>
+      }
+      const provenTx = scopeResult
 
       const offchainOutput = extractOffchainOutput(
         provenTx.getOffchainEffects(),
@@ -443,12 +672,39 @@ export class ObsidionWallet extends BaseWallet {
         throw new Error(`A settled tx with equal hash ${txHash.toString()} exists.`)
       }
 
+      // Final abort seam (U3). After this point, `requestLocalCancel` returns
+      // 'too-late' — we are committed to submitting.
+      throwIfCancelled()
+
       provingProgress.emitStageStart(ProvingStage.Mining)
       this.log.debug(`Sending transaction ${txHash}`)
-      await this.aztecNode.sendTx(tx).catch((err) => {
-        throw this.contextualizeError(err, inspect(tx))
-      })
+      this._submitStarted = true
+      try {
+        await this.aztecNode.sendTx(tx).catch((err) => {
+          throw this.contextualizeError(err, inspect(tx))
+        })
+      } finally {
+        // Re-arm for the next sendTx call. (The wallet is single-flight;
+        // a successful submit clears this immediately so a follow-up tx
+        // is not falsely "too-late".)
+        this._submitStarted = false
+      }
       this.log.info(`Sent transaction ${txHash}`)
+
+      // R18 (submit-then-write): persist the record adjacent to a successful
+      // submit. We do not expose the create-error to the rest of the pipeline
+      // by design — if the submit succeeded, the tx is on-chain and worth
+      // tracking; a storage failure here is a storage bug, not a tx bug, so
+      // we surface it to the caller via the same catch path as any other
+      // throw inside `sendTx`.
+      await this.persistPendingRecord({
+        txHash: txHash.toString(),
+        txNonce,
+        from: opts.from === NO_FROM ? AztecAddress.ZERO : opts.from,
+        executionPayload,
+        feeOptions,
+        kind: "send",
+      })
 
       if (proveTxPerfLogs && buckets) {
         const { sim, witgen, prove } = buckets.snapshot()
@@ -472,11 +728,492 @@ export class ObsidionWallet extends BaseWallet {
 
       return { receipt, ...offchainOutput } as SendReturn<W>
     } catch (err) {
-      provingProgress.emitReset()
+      // AbortError → emit `terminal-state: cancelled-local` for kind 'send'.
+      // Generic errors → emit reset and bubble.
+      if ((err as Error)?.name === "AbortError") {
+        provingProgress.emitTerminalState({ state: "cancelled-local", kind: "send" })
+      } else {
+        provingProgress.emitReset()
+      }
       throw err
     } finally {
       buckets?.unsubscribe()
     }
+  }
+
+  // ────────────────────────────────────────────────────────────────────────
+  // Cancel + suspend/resume primitives (U3)
+  // ────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Run `fn` inside a fresh `ProvingOperationContext` registered on the
+   * proving-progress singleton. Throws `LocalProvingInFlight` (re-thrown
+   * unchanged from the registry) if a context is already active — the
+   * single-flight invariant for local proves (R25).
+   *
+   * The `finally` clears the context UNLESS the scope ended via
+   * `suspendCurrentProve` — in that case the context stays registered for
+   * the parked-prove lifetime so cross-nonce activity-row Cancel/Speed Up
+   * (R23) is correctly disabled. The context is cleared in the parked
+   * fast-path's own `finally` or in `discardParkedProve`.
+   */
+  public async withProvingScope<T>(
+    fn: (ctx: ProvingOperationContext) => Promise<T>,
+    kind: TxKind,
+  ): Promise<T> {
+    const ctx: ProvingOperationContext = {
+      abortController: new AbortController(),
+      operationId: _nextOperationId(kind),
+      kind,
+      state: "active",
+    }
+    provingProgress.registerOperationContext(ctx)
+    try {
+      return await fn(ctx)
+    } finally {
+      // Suspend leaves `state === 'suspended'` and the parked slot owns the
+      // context for cleanup. Anything else (success, error, abort) clears.
+      const live = provingProgress.getCurrentOperationContext()
+      if (live && live.operationId === ctx.operationId && live.state !== "suspended") {
+        provingProgress.clearOperationContext()
+      }
+    }
+  }
+
+  /**
+   * Internal/escape-hatch hard-abort of the active local prove (R8/R11). Not
+   * the user-facing send-screen Cancel button under R26/R27 — that calls
+   * `suspendCurrentProve` instead. Survives for tests and for callers that
+   * explicitly want hard-abort semantics (e.g. paylink prove → send composition
+   * where suspend is not meaningful).
+   *
+   * Branches by `ctx.state`:
+   *   - `'active'`     → fire abort, return `'aborted-local'`
+   *   - `'suspended'`  → DO NOT abort (the user intentionally parked the
+   *                      prove; hard-abort would kill it). Returns `'suspended-no-op'`.
+   *   - no context     → `'no-active-prove'`
+   *
+   * The `'too-late'` phase is returned from the `sendTx` envelope after the
+   * final pre-`node.sendTx` check passes — the abort signal is no longer
+   * consulted past that point. Callers that want to detect that race are
+   * expected to sense it via the `terminal-state: cancelled-local` event
+   * NOT firing combined with sendTx resolving normally.
+   */
+  public requestLocalCancel(): { phase: RequestLocalCancelPhase } {
+    const ctx = provingProgress.getCurrentOperationContext()
+    if (!ctx) return { phase: "no-active-prove" }
+    if (ctx.state === "suspended") return { phase: "suspended-no-op" }
+    // 'active' — fire abort.
+    provingProgress.emitCancelRequested(ctx.operationId)
+    ctx.abortController.abort()
+    return { phase: "aborted-local" }
+  }
+
+  /**
+   * Suspend the in-flight prove without aborting it (R27). Returns immediately
+   * to the caller via a parked-prove return shape; the prove continues running
+   * in the background and lands on `this.parkedProve` for retap reuse.
+   *
+   * - `'parked'`         → success, prove parked
+   * - `'too-late'`       → we are past `node.sendTx` (no longer suspendable)
+   * - `'no-active-prove'`→ no scope is active
+   *
+   * Throws `Error('ParkedProveExists')` if a prior parked prove is still alive
+   * — callers must call `discardParkedProve` first.
+   */
+  public suspendCurrentProve(opts: { inputFingerprint: string }): {
+    phase: SuspendCurrentProvePhase
+  } {
+    const ctx = provingProgress.getCurrentOperationContext()
+    if (!ctx) return { phase: "no-active-prove" }
+
+    // The pending-suspension marker is keyed off the slot itself; if a slot
+    // already exists from a prior suspend, refuse the second.
+    if (this.parkedProve !== undefined) {
+      throw new Error("ParkedProveExists")
+    }
+
+    // The wallet's `sendTx` populates the slot's `promise`/`payload`/`feeOptions`/`txNonce`
+    // via the suspend-intercept seam in `withProvingScope` (the body checks
+    // `this.parkedProve` AFTER `proveTxWithProgress` returns). To enable that,
+    // the wallet stores a "pending suspend marker" here and the scope body
+    // promotes it to a full slot once the prove resolves.
+    //
+    // Implementation: we read back the current scope's invariants from the
+    // pending-marker slot the scope body wrote BEFORE calling `proveTx`.
+    // See `prepareParkedSlot` below.
+    if (this._submitStarted) {
+      // Past `node.sendTx` already — too late to suspend.
+      return { phase: "too-late" }
+    }
+
+    const pending = this._pendingSuspendMarker
+    if (!pending || pending.operationId !== ctx.operationId) {
+      // The scope hasn't reached the seam yet (e.g. we're still in the
+      // pre-prove fee/request build), or the scope already produced a result
+      // and cleared the marker. Suspend can't be honored from here because
+      // we don't yet have (or no longer have) a `Promise<TxProvingResult>` to
+      // capture. The scope body's `throwIfCancelled` at entry will still let
+      // a `requestLocalCancel` propagate; but suspend at this stage is a no-op.
+      return { phase: "no-active-prove" }
+    }
+
+    const owningOperationId = ctx.operationId
+    this.parkedProve = {
+      key: pending.canonicalKey,
+      inputFingerprint: opts.inputFingerprint,
+      promise: pending.promise,
+      payload: pending.payload,
+      feeOptions: pending.feeOptions,
+      txNonce: pending.txNonce,
+      operationId: owningOperationId,
+      suspendedAt: Date.now(),
+      status: "pending",
+    }
+    // Identity-guarded callbacks (round-13 MUST-FIX #3). Both branches must be
+    // attached so a rejecting orphaned promise does not surface as
+    // `unhandledrejection`. The guard checks the slot's identity by
+    // `operationId` — if the slot was discarded or replaced, the callback
+    // exits silently.
+    pending.promise.then(
+      (provenTx) => {
+        const slot = this.parkedProve
+        if (!slot || slot.operationId !== owningOperationId) return
+        slot.status = "ready"
+        slot.provenTx = provenTx
+        provingProgress.emitParkedProveStatus("ready")
+      },
+      (error) => {
+        const slot = this.parkedProve
+        if (!slot || slot.operationId !== owningOperationId) return
+        slot.status = "failed"
+        slot.error = error
+        provingProgress.emitParkedProveStatus("failed")
+      },
+    )
+    // Flip the registered context to 'suspended' so a stray `requestLocalCancel`
+    // returns `'suspended-no-op'` instead of hard-aborting the parked prove.
+    provingProgress.setOperationContextState("suspended")
+
+    // Settle the scope's deferred so the in-flight `sendTx` returns
+    // immediately with `{ status: 'parked', parkedProveKey }` — without
+    // waiting for the prove to finish. The prove keeps running and lands on
+    // the parked slot via the identity-guarded `.then` above.
+    pending.onSuspend(pending.canonicalKey)
+
+    return { phase: "parked" }
+  }
+
+  /**
+   * Walk-away cleanup (R26). Idempotent. Clears the parked slot AND the
+   * registered operation context, then emits `parked-prove-status: 'none'`.
+   *
+   * The orphaned in-flight prove (if still running) finishes silently — its
+   * `.then(...)` callbacks identity-check against the captured
+   * `owningOperationId`, see the slot is gone, and no-op. The captured
+   * rejection handler also no-ops, preventing `unhandledrejection`.
+   */
+  public discardParkedProve(): void {
+    if (this.parkedProve === undefined) return
+    this.parkedProve = undefined
+    provingProgress.clearOperationContext()
+    provingProgress.emitParkedProveStatus("none")
+  }
+
+  /**
+   * Synchronous getter — `'mismatch'` is NEVER returned by this method.
+   * The hook computes mismatch externally via `matchesParkedProve`.
+   */
+  public parkedProveStatus(): ParkedProveStatusValue {
+    return this.parkedProve?.status ?? "none"
+  }
+
+  /**
+   * Pure, allocation-free check (round-13 MUST-FIX #4). Hashes the user's
+   * logical inputs and compares against the parked slot's `inputFingerprint`.
+   * Does NOT recompute `feeOptions`, `executionPayload`, or any contract
+   * lookup. Safe to call on every render.
+   */
+  public matchesParkedProve(currentInputs: ParkedProveInputs): boolean {
+    if (this.parkedProve === undefined) return false
+    return ObsidionWallet.computeInputFingerprint(currentInputs) === this.parkedProve.inputFingerprint
+  }
+
+  /**
+   * Force the parked slot into 'failed' (round-13 SHOULD-FIX #4). Used by U8's
+   * resume watchdog when AppState 'active' AND the parked prove has been
+   * pending too long (iOS suspended the JS thread and silently killed it).
+   * No-op if no parked slot or already terminal.
+   */
+  public markParkedProveFailed(reason: string): void {
+    const slot = this.parkedProve
+    if (!slot) return
+    if (slot.status !== "pending") return
+    slot.status = "failed"
+    slot.error = new Error(reason)
+    provingProgress.emitParkedProveStatus("failed")
+  }
+
+  /**
+   * Pure helper for the input-screen UI to compute its candidate fingerprint
+   * the same way the wallet does. Exposed so a consumer can store an
+   * `inputFingerprint` on its own state at Confirm time and pass it to
+   * `suspendCurrentProve`.
+   */
+  public static computeInputFingerprint(inputs: ParkedProveInputs): string {
+    // Domain-tagged JSON is sufficient — these values are bounded and the
+    // SHA-256 cost is negligible. Address `.toString()` is the canonical
+    // hex form; bigint serialization via `String(amount)` is stable.
+    const tagged = {
+      _tag: "obsidion.cancel.inputFingerprint.v1",
+      recipient: inputs.recipient.toString(),
+      amount: String(inputs.amount),
+      asset: inputs.assetAddress.toString(),
+      note: inputs.note ?? "",
+      feeMethodKind: inputs.feeMethodKind,
+    }
+    return sha256(Buffer.from(JSON.stringify(tagged), "utf8")).toString("hex")
+  }
+
+  // ────────────────────────────────────────────────────────────────────────
+  // sendTx helpers (U3)
+  // ────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Pending-suspend marker the scope body writes BEFORE awaiting `proveTx`,
+   * so `suspendCurrentProve` (driven from outside the scope) has access to
+   * the in-flight `Promise<TxProvingResult>` plus the build inputs needed
+   * for the canonical key. Cleared in the scope body's `finally` after the
+   * scope's outcome is decided.
+   *
+   * Future contributor: this is NOT a parked-prove slot — it lives only for
+   * the lifetime of the scope. The actual parked slot is `this.parkedProve`,
+   * created from this marker by `suspendCurrentProve`.
+   */
+  /**
+   * Set to true once the wallet has called `node.sendTx` for the current
+   * scope's prove and has not yet returned. `suspendCurrentProve` consults
+   * this to decide between `'too-late'` (submit started) and `'no-active-prove'`
+   * (scope ended without ever submitting).
+   *
+   * Future contributor: this is intentionally a wallet-instance flag rather
+   * than a scope-local closure variable, because `suspendCurrentProve` is a
+   * public method called from outside the scope's closure.
+   */
+  private _submitStarted = false
+
+  private _pendingSuspendMarker:
+    | {
+        operationId: string
+        promise: Promise<TxProvingResult>
+        payload: ExecutionPayload
+        feeOptions: FeeOptions
+        txNonce: Fr
+        canonicalKey: string
+        alreadySubmitted: boolean
+        /**
+         * Settles the scope's deferred so the scope returns a `ParkSentinel`
+         * immediately on suspend, without waiting for the prove to finish.
+         */
+        onSuspend: (parkedKey: string) => void
+      }
+    | undefined
+
+  /**
+   * Top-of-`sendTx` parked-fast-path branch (R27). If a key match: drains
+   * the parked promise and submits via `node.sendTx` + persists. ALWAYS
+   * clears the parked slot AND operation context in `finally` (round-14
+   * MUST-FIX) — even on submit error. Returns the public send result on
+   * the success branch; returns `undefined` to signal the caller should
+   * fall through to the normal path (no parked OR mismatch).
+   */
+  private async tryParkedFastPath<W extends InteractionWaitOptions = undefined>(
+    executionPayload: ExecutionPayload,
+    feeOptions: FeeOptions,
+    opts: SendOptions<W>,
+  ): Promise<SendReturn<W> | undefined> {
+    if (this.parkedProve === undefined) return undefined
+
+    // A failed parked prove cannot be reused — discard it and fall through
+    // so the normal path starts a fresh prove. Test: "Suspend → background
+    // prove fails → re-tap should NOT silently re-await the failed promise."
+    if (this.parkedProve.status === "failed") {
+      this.discardParkedProve()
+      return undefined
+    }
+
+    // Compute the candidate canonical key using the parked txNonce so a
+    // match implies all other inputs also match.
+    const { canonicalKey: currentKey } = await this.buildSendRequest(
+      executionPayload,
+      opts.from,
+      feeOptions,
+      this.parkedProve.txNonce,
+    )
+
+    if (currentKey !== this.parkedProve.key) {
+      // Mismatch → discard parked, fall through to normal path.
+      this.discardParkedProve()
+      return undefined
+    }
+
+    // Key match → reuse the parked prove. Wrap the entire submit in
+    // try/finally so the parked slot AND operation context are ALWAYS
+    // cleared on every exit path (success, prove-promise rejection,
+    // pendingTxStore.create failure, node.sendTx failure).
+    const parked = this.parkedProve
+    provingProgress.setOperationContextState("active")
+    try {
+      const provenTx = await parked.promise
+      const offchainOutput = extractOffchainOutput(
+        provenTx.getOffchainEffects(),
+        provenTx.publicInputs.constants.anchorBlockHeader.globalVariables.timestamp,
+      )
+      const tx = await provenTx.toTx()
+      const txHash = tx.getTxHash()
+
+      provingProgress.emitStageStart(ProvingStage.Mining)
+      this._submitStarted = true
+      try {
+        await this.aztecNode.sendTx(tx).catch((err) => {
+          throw this.contextualizeError(err, inspect(tx))
+        })
+      } finally {
+        this._submitStarted = false
+      }
+
+      // R18: persist after successful submit.
+      await this.persistPendingRecord({
+        txHash: txHash.toString(),
+        txNonce: parked.txNonce,
+        from: opts.from === NO_FROM ? AztecAddress.ZERO : opts.from,
+        executionPayload: parked.payload,
+        feeOptions: parked.feeOptions,
+        kind: "send",
+      })
+
+      if (opts.wait === NO_WAIT) {
+        return { txHash, ...offchainOutput } as SendReturn<W>
+      }
+
+      const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
+      const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
+      provingProgress.emitStageComplete(ProvingStage.Mining)
+      if (receipt.debugLogs?.length) {
+        await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
+      }
+      return { receipt, ...offchainOutput } as SendReturn<W>
+    } finally {
+      // round-14 MUST-FIX: ALWAYS clear, success or failure. Without this,
+      // a failed parked-fast-path leaks the slot AND the operation context,
+      // and the next `wallet.sendTx` falsely sees `LocalProvingInFlight`.
+      this.parkedProve = undefined
+      provingProgress.clearOperationContext()
+    }
+  }
+
+  /**
+   * Single shared helper that BOTH the parked-fast-path canonical-key check
+   * AND the inside-scope normal-path tx build use (round-13 SHOULD-FIX #2/#3).
+   *
+   * Bypasses upstream `BaseWallet.createTxExecutionRequestFromPayloadAndFee`
+   * (which hard-codes `txNonce: Fr.random()` with no override parameter)
+   * and mirrors its internals. Accepting `txNonce` as an explicit parameter
+   * lets the parked-fast-path pass the parked nonce for the key check.
+   *
+   * Returns the canonical submission `key` so the parked-fast-path does not
+   * need to know the encoding — there's exactly ONE source of truth for the
+   * encoding (this method) and changing it here updates both the key match
+   * AND the actual `txRequest`.
+   *
+   * Future contributor: the canonical key uses `jsonStringify` (foundation's
+   * BigInt/Buffer-aware variant) over a domain-tagged envelope of
+   * (encodedExecutionPayload, encodedFeeOptions, txNonce.toString()). It is
+   * NOT consensus-critical — it's only used for parked-prove reuse — so
+   * encoding stability across SDK versions is sufficient. Do not migrate to
+   * a Zod schema-based encode without checking that all member types remain
+   * round-trippable through their `.schema`.
+   */
+  private async buildSendRequest(
+    executionPayload: ExecutionPayload,
+    from: AztecAddress | typeof NO_FROM,
+    feeOptions: FeeOptions,
+    txNonce: Fr,
+  ): Promise<{ txRequest: TxExecutionRequest; canonicalKey: string }> {
+    const feeExecutionPayload = await feeOptions.walletFeePaymentMethod?.getExecutionPayload()
+    const finalExecutionPayload = feeExecutionPayload
+      ? mergeExecutionPayloads([feeExecutionPayload, executionPayload])
+      : executionPayload
+    const chainInfo = await this.getChainInfo()
+
+    // Build the txRequest. `from` must be a concrete AztecAddress here
+    // (NO_FROM is handled by upstream's DefaultEntrypoint path which we
+    // do not exercise from sendTx for ObsidionWallet — alpha accounts are
+    // always concrete senders).
+    if (from === NO_FROM) {
+      // Mirrors upstream behavior — but ObsidionWallet does not support
+      // NO_FROM in sendTx today; we keep symmetry for parity.
+      throw new Error("ObsidionWallet.sendTx does not support NO_FROM")
+    }
+    const fromAccount = await this.getAccountFromAddress(from)
+    const executionOptions: DefaultAccountEntrypointOptions = {
+      txNonce,
+      cancellable: this.cancellableTransactions,
+      feePaymentMethodOptions:
+        feeOptions.accountFeePaymentMethodOptions ?? AccountFeePaymentMethodOptions.EXTERNAL,
+    }
+    const txRequest = await fromAccount.createTxExecutionRequest(
+      finalExecutionPayload,
+      feeOptions.gasSettings,
+      chainInfo,
+      executionOptions,
+    )
+
+    // Canonical key. Domain-tagged JSON of the encoded inputs is sufficient —
+    // see method docstring. Any future contributor changing the wire shape
+    // automatically updates both the parked-key match AND the `txRequest`
+    // construction because both flow through this one helper.
+    const canonicalEnvelope = {
+      _tag: "obsidion.cancel.canonicalKey.v1",
+      executionPayload: finalExecutionPayload,
+      feeOptions,
+      txNonce: txNonce.toString(),
+    }
+    const canonicalKey = sha256(
+      Buffer.from(jsonStringify(canonicalEnvelope), "utf8"),
+    ).toString("hex")
+
+    return { txRequest, canonicalKey }
+  }
+
+  /**
+   * R18 + per-tx expiry. `expiresAtMs` is bounded by a 24h ceiling; the
+   * actual kernel `expirationTimestamp` is configured via the txRequest's
+   * `txContext` upstream and is not surfaced to the wallet from
+   * `createTxExecutionRequest`. Use the ceiling here as the passive-eviction
+   * hard stop — `TxLifecycleService` (U7) can refresh on terminal evidence.
+   */
+  private async persistPendingRecord(params: {
+    txHash: string
+    txNonce: Fr
+    from: AztecAddress
+    executionPayload: ExecutionPayload
+    feeOptions: FeeOptions
+    kind: TxKind
+  }): Promise<void> {
+    const submittedAt = Date.now()
+    const MAX_TX_LIFETIME_MS = 24 * 60 * 60 * 1000
+    const record: PendingTxRecord = {
+      txHash: params.txHash,
+      txNonce: params.txNonce,
+      from: params.from,
+      executionPayload: params.executionPayload,
+      feeOptions: params.feeOptions,
+      expiresAtMs: submittedAt + MAX_TX_LIFETIME_MS,
+      submittedAt,
+      kind: params.kind,
+    }
+    await this.pendingTxStore.create(record)
   }
 
   private static readonly NODE_INFO_CACHE_TTL_MS = 30_000
