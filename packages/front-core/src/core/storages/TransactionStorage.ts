@@ -318,19 +318,57 @@ export class TransactionStorage {
   /**
    * Mark a tx complete by queueId. Strips `queueId` so the tracker no longer
    * considers the record active.
+   *
+   * Widened in U7 to accept `CANCELLED` and `REPLACED` so the cancel/speed-up
+   * race classifier can write the right terminal status. Adds a light-weight
+   * monotonicity guard: once the row has reached `CANCELLED` or `REPLACED`, a
+   * later `SUCCESS`/`FAILED` write from a stale polling-loop tick is a no-op
+   * (the eager hook write of CANCELLED is treated as the source of truth).
+   * Defensive — coexists with the eager `completeTransaction` calls from
+   * send-screen hooks (`usePaymentFlow.ts:251`) and the polling-driven writes
+   * from `TxLifecycleService`.
    */
   public async updateTransactionCompletion(
     queueId: string,
-    status: QueueStatus.SUCCESS | QueueStatus.FAILED = QueueStatus.SUCCESS,
+    status:
+      | QueueStatus.SUCCESS
+      | QueueStatus.FAILED
+      | QueueStatus.CANCELLED
+      | QueueStatus.REPLACED = QueueStatus.SUCCESS,
     completionTime: number = Date.now(),
   ): Promise<void> {
     const transactions = await this.loadTransactions()
     const txIndex = transactions.findIndex((tx) => tx.queueId === queueId)
     if (txIndex < 0) return
 
+    // Monotonicity: once CANCELLED/REPLACED is written, ignore subsequent
+    // SUCCESS/FAILED writes. The cancel/speed-up race terminal classification
+    // takes precedence over a stale polling-loop SUCCESS observation racing
+    // against it.
+    const existing = transactions[txIndex]
+    const existingDetailed = existing.detailedStatus as QueueStatus | undefined
+    if (
+      (existingDetailed === QueueStatus.CANCELLED ||
+        existingDetailed === QueueStatus.REPLACED) &&
+      (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED)
+    ) {
+      return
+    }
+
+    // Legacy `TransactionStatus` is the narrow `"pending" | "success" | "failed"`
+    // tri-state used by older UI rows. CANCELLED maps to "failed" (no-op
+    // outcome from the user's perspective); REPLACED maps to "success" (a
+    // successor tx took its place). The richer `detailedStatus` field carries
+    // the precise QueueStatus for screens that wire R6/R7 rendering (U10).
+    const legacyStatus: TransactionStatus =
+      status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED
+        ? "success"
+        : "failed"
+
     transactions[txIndex].timestamp = completionTime
     transactions[txIndex].endTime = completionTime
-    transactions[txIndex].status = status
+    transactions[txIndex].status = legacyStatus
+    transactions[txIndex].detailedStatus = status
     transactions[txIndex].queueId = undefined
     await this.saveTransactions(transactions)
   }

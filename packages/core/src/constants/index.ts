@@ -133,6 +133,8 @@ export enum QueueStatus {
   SENDING = "sending",
   SUCCESS = "success",
   FAILED = "failed",
+  CANCELLED = "cancelled",
+  REPLACED = "replaced",
 }
 
 export enum TransactionProgress {

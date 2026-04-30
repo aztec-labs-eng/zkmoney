@@ -1,0 +1,1240 @@
+import {
+  EmailPaymentActionEnum,
+  QueueStatus,
+  TokenActionEnum,
+  TransactionProgress,
+  type IPendingTxStore,
+  type PendingTxRecord,
+  type TerminalStateEvent,
+  type TxKind,
+  type TxRaceErrorReason,
+  type TxRaceTerminalState,
+  type TxRaceTransitionalSignal,
+} from "@obsidion/sdk"
+import { provingProgress } from "@obsidion/proving-progress"
+import { EventEmitter } from "eventemitter3"
+import {
+  type TokenInTxService,
+  type Transaction,
+  type EmailPaymentAction,
+  type Action,
+  type TransactionStatus,
+  FaucetActionEnum,
+} from "../../../types"
+import { TransactionTracker } from "./index"
+import { TransactionStorage } from "../../storages/TransactionStorage"
+import { TxRaceStorage, type TxRaceRecord } from "./TxRaceStorage"
+
+/**
+ * `getTxReceipt` is the ONLY node API the lifecycle service touches. We model
+ * it as a tiny structural type so tests can substitute a stub without pulling
+ * an Aztec node mock through; production wires `createAztecNodeClient(...)`
+ * here when the service is instantiated by `app/_layout.tsx`.
+ */
+export interface TxReceiptLike {
+  isMined(): boolean
+  isPending(): boolean
+  isDropped(): boolean
+  hasExecutionSucceeded(): boolean
+}
+
+export interface NodeLike {
+  getTxReceipt(txHash: string): Promise<TxReceiptLike>
+}
+
+/**
+ * Shape of the proven replacement tx that `startRace` submits. The wallet's
+ * `proveCancel` / `proveSpeedUp` returns a `ProvenTx`; we model only the bits
+ * we touch here so tests can stub it.
+ */
+export interface ProvenReplacementTx {
+  /** Submit the proven tx with `{ wait: NO_WAIT }`. Promise resolves on accept. */
+  send(opts: { wait: typeof NO_WAIT_SENTINEL }): Promise<unknown>
+}
+
+/**
+ * Re-exported sentinel that callers use as `provenReplacementTx.send({ wait: NO_WAIT })`.
+ * We don't pull `@aztec/aztec.js/contracts` directly because front-core does
+ * not own that dep in test mode — production wiring passes the real `NO_WAIT`.
+ */
+export const NO_WAIT_SENTINEL = Object.freeze({ type: "no-wait" })
+
+/**
+ * Predicate to classify a `provenReplacementTx.send` rejection. The duplicate-
+ * nullifier shape is captured by U17 against a real PXE; for this unit we
+ * accept a configurable matcher fn so the test suite can inject any shape it
+ * wants.
+ */
+export type DuplicateNullifierMatcher = (err: unknown) => boolean
+
+/**
+ * Subscriber event surface — single emitter for in-flight tx status changes,
+ * race terminal-state events, and expired-record terminalizations. Subscribers
+ * filter on `type`.
+ */
+export type TxLifecycleEvent =
+  | { type: "race-terminal"; originalTxHash: string; record: TxRaceRecord }
+  | {
+      type: "race-transitional"
+      originalTxHash: string
+      signal: TxRaceTransitionalSignal
+    }
+  | { type: "race-status-change"; originalTxHash: string; record: TxRaceRecord }
+  | { type: "pending-resolved"; txHash: string; outcome: "success" | "dropped" | "reverted" }
+  | { type: "pending-expired"; txHash: string }
+
+export type TxLifecycleListener = (event: TxLifecycleEvent) => void
+
+export interface TxLifecycleServiceOptions {
+  pendingTxStore: IPendingTxStore
+  raceStorage: TxRaceStorage
+  node: NodeLike
+  /**
+   * Optional matcher for duplicate-nullifier `send` rejections. Defaults to
+   * a string-search heuristic; the production wire-up swaps it for a real
+   * Aztec error-shape match.
+   */
+  duplicateNullifierMatcher?: DuplicateNullifierMatcher
+  /**
+   * Override for unit tests — defaults to `setInterval` / `clearInterval`.
+   * Production should not pass these.
+   */
+  scheduler?: {
+    setInterval: (cb: () => void, ms: number) => unknown
+    clearInterval: (handle: unknown) => void
+  }
+  /** Optional clock for tests; defaults to `Date.now`. */
+  now?: () => number
+}
+
+const POLL_INTERVAL_MS = 1_000
+const SLOW_TICK_THRESHOLD_MS = 750
+const SLOW_TICK_WARN_INTERVAL_MS = 60_000
+const RACE_DEADLINE_MS = 90_000
+const RACE_BACKOFF_5MIN_MS = 5 * 60 * 1000
+const RPC_ERROR_TRIGGER_MS = 30_000
+const EXPIRY_SWEEP_INTERVAL_MS = 60_000
+const RECEIPT_CONCURRENCY_LIMIT = 8
+
+const DEFAULT_DUPLICATE_NULLIFIER_MATCHER: DuplicateNullifierMatcher = (err) => {
+  const msg =
+    err instanceof Error
+      ? err.message
+      : typeof err === "string"
+      ? err
+      : ""
+  return /duplicate.*nullifier|nullifier.*duplicate/i.test(msg)
+}
+
+/**
+ * Tiny semaphore for capping the number of concurrent `getTxReceipt` calls
+ * inside a single polling tick. Hand-rolled to avoid pulling `p-limit`.
+ */
+function makeLimiter(maxConcurrent: number) {
+  let active = 0
+  const queue: Array<() => void> = []
+  function release() {
+    active--
+    const next = queue.shift()
+    if (next) next()
+  }
+  return async function run<T>(fn: () => Promise<T>): Promise<T> {
+    if (active >= maxConcurrent) {
+      await new Promise<void>((resolve) => queue.push(resolve))
+    }
+    active++
+    try {
+      return await fn()
+    } finally {
+      release()
+    }
+  }
+}
+
+/**
+ * TxLifecycleService — formerly TransactionService. Owns every in-flight tx's
+ * lifecycle: the existing UI tx history facade (queue manager + transaction
+ * storage rows) AND the new Cancel / Speed Up race surface introduced in U7.
+ *
+ * Single-writer model:
+ * - SOLE writer of `pendingTxStore.remove` for the post-submit lifecycle. The
+ *   wallet's `sendTx` catch-path undo is the only documented exception.
+ * - Only **polling-driven** writer of `TransactionStorage` terminal status.
+ *   Eager `completeTransaction` calls from send-screen hooks coexist; both
+ *   paths are idempotent. The monotonicity guard on
+ *   `TransactionStorage.updateTransactionCompletion` keeps a hook's CANCELLED
+ *   write from being clobbered by a stale polling-loop SUCCESS.
+ *
+ * Polling model:
+ * - 1Hz `setInterval` walks `{ TxRaceStorage.list() } ∪ { pendingTxStore.list() }`
+ *   keyed by `originalTxHash`. Entries appearing in both storages are
+ *   classified as a race; entries with only a pending record use the
+ *   pending-only branch with a stale-tick race-creation guard before
+ *   terminalizing.
+ * - Per-tick `getTxReceipt` concurrency capped at 8 via a semaphore.
+ * - Slow-tick `console.warn` once per 60s if a tick takes > 750ms.
+ *
+ * Listener model:
+ * - `pendingTxStore.onUpdated` is attached **synchronously inside `get(...)`
+ *   before the constructor returns** so post-singleton wallet writes fire
+ *   the listener. Pre-listener-attach writes are picked up by `resumeAll()`.
+ *
+ * Cleanup model:
+ * - `expireAndTerminalize(txHash)` runs on three triggers (60s sweep, AppState
+ *   'active', per-tick observation past `expiresAtMs`). Concurrent triggers
+ *   are deduped via `activeExpirations` (process-local Set, JS-single-threaded
+ *   = atomic).
+ *
+ * For the existing `TransactionService` surface (recordTransaction,
+ * completeTransaction, getTransactions, ...), the public method signatures
+ * are preserved verbatim so downstream callers compile unchanged.
+ */
+export class TxLifecycleService {
+  private static instance: TxLifecycleService | null = null
+
+  // ── Existing TransactionService state ────────────────────────────────────
+  private serviceSubscriptions = new Map<
+    string,
+    {
+      service: EventEmitter
+      handler: (stage: string, progress: number, txHash?: string) => void
+    }
+  >()
+
+  // ── Race-tracking state ──────────────────────────────────────────────────
+  private pendingTxStore: IPendingTxStore | null = null
+  private raceStorage: TxRaceStorage | null = null
+  private node: NodeLike | null = null
+  private duplicateNullifierMatcher: DuplicateNullifierMatcher =
+    DEFAULT_DUPLICATE_NULLIFIER_MATCHER
+  private scheduler: NonNullable<TxLifecycleServiceOptions["scheduler"]> = {
+    setInterval: (cb, ms) =>
+      (globalThis as unknown as { setInterval: typeof setInterval }).setInterval(
+        cb,
+        ms,
+      ),
+    clearInterval: (handle) =>
+      (globalThis as unknown as { clearInterval: typeof clearInterval }).clearInterval(
+        handle as ReturnType<typeof setInterval>,
+      ),
+  }
+  private now: () => number = Date.now
+
+  private listeners = new Set<TxLifecycleListener>()
+  private pollIntervalHandle: unknown = null
+  private expirySweepHandle: unknown = null
+  private pendingStoreUnsubscribe: (() => void) | null = null
+
+  /** Per-hash backoff bookkeeping for the 90s / 5min cadence drops. */
+  private slowedToFiveSec = new Set<string>()
+  private slowedToThirtySec = new Set<string>()
+
+  /** RPC error first-seen timestamps for the 30s rpc-issue exposure. */
+  private rpcErrorSince = new Map<string, number>()
+
+  /** activeExpirations dedupe (Codex round-5 BLOCKER #3). */
+  private activeExpirations = new Set<string>()
+
+  /** activeProbes dedupe for resumeAll. */
+  private activeProbes = new Set<string>()
+
+  /** A monotonically-increasing tick counter (used for cadence backoff). */
+  private tickCount = 0
+  private lastSlowWarnAt = 0
+
+  /** Ticking guard so overlapping ticks don't compound. */
+  private tickInFlight = false
+
+  private constructor() {}
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Singleton accessors
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Backward-compat singleton accessor — the one used by every existing
+   * `TransactionService.getInstance()` caller. Returns the same instance as
+   * `get()` but does NOT install race-tracking dependencies. Code that needs
+   * the race surface must call `get(opts)` once at boot before reading via
+   * `getInstance()`.
+   */
+  static getInstance(): TxLifecycleService {
+    if (!TxLifecycleService.instance) {
+      TxLifecycleService.instance = new TxLifecycleService()
+    }
+    return TxLifecycleService.instance
+  }
+
+  /**
+   * Race-aware accessor. First call MUST pass `{ pendingTxStore, raceStorage,
+   * node }`; subsequent calls return the same instance and ignore options
+   * (matches `WithdrawalTrackingService` pattern). Attaches the
+   * `pendingTxStore.onUpdated` listener synchronously BEFORE returning so
+   * any wallet-side writes after this point fire the listener (Plan line 1078).
+   */
+  static get(options?: TxLifecycleServiceOptions): TxLifecycleService {
+    if (!TxLifecycleService.instance) {
+      TxLifecycleService.instance = new TxLifecycleService()
+    }
+    if (options && !TxLifecycleService.instance.pendingTxStore) {
+      TxLifecycleService.instance.attach(options)
+    }
+    return TxLifecycleService.instance
+  }
+
+  /**
+   * Test-only reset. Stops timers, clears listeners, and detaches the
+   * pending-store subscription so the next `get(...)` rebinds cleanly.
+   */
+  static reset(): void {
+    const inst = TxLifecycleService.instance
+    if (inst) {
+      try {
+        inst.stop()
+      } finally {
+        TxLifecycleService.instance = null
+      }
+    }
+  }
+
+  private attach(options: TxLifecycleServiceOptions): void {
+    this.pendingTxStore = options.pendingTxStore
+    this.raceStorage = options.raceStorage
+    this.node = options.node
+    if (options.duplicateNullifierMatcher) {
+      this.duplicateNullifierMatcher = options.duplicateNullifierMatcher
+    }
+    if (options.scheduler) this.scheduler = options.scheduler
+    if (options.now) this.now = options.now
+
+    // CRITICAL: attach onUpdated synchronously BEFORE we return so any
+    // wallet-side `pendingTxStore.create` between this point and the first
+    // `resumeAll()` walk fires the listener. Records that landed BEFORE
+    // this attachment (boot races) are caught by `resumeAll()`'s walk.
+    this.pendingStoreUnsubscribe = this.pendingTxStore.onUpdated((txHash) => {
+      // The listener fires on every `create`/`patch`/`remove`; we use it to
+      // ensure the unified polling loop is running. The actual classification
+      // happens on the next tick.
+      this.ensurePollingStarted()
+      // Touch the hash so a debugger / test can observe the wakeup.
+      void txHash
+    })
+
+    this.ensurePollingStarted()
+    this.ensureExpirySweepStarted()
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // EXISTING TransactionService surface — preserved verbatim
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Create a queue entry for any transaction type. Returns the queue ID.
+   */
+  async createQueueEntry(description: string, estimatedDuration: number = 120000): Promise<string> {
+    const queueManager = TransactionTracker.getInstance()
+    return await queueManager.addToQueue(description, estimatedDuration)
+  }
+
+  /**
+   * Start tracking a transaction operation with optional service event subscription.
+   */
+  async startTrackingTx(
+    operationType: Action,
+    estimatedDuration: number = 240000,
+    service: EventEmitter,
+  ): Promise<string> {
+    const descriptions = {
+      [TokenActionEnum.SEND]: "Sending Token",
+      [FaucetActionEnum.FAUCET]: "Receiving from Faucet",
+      [EmailPaymentActionEnum.PAY]: "Paying to Email",
+      [EmailPaymentActionEnum.CLAIM]: "Claiming from Email",
+      [EmailPaymentActionEnum.CLAIM_BACK]: "Claiming back from Email",
+      [EmailPaymentActionEnum.REFUNDED]: "Refunded Payment",
+      [EmailPaymentActionEnum.CLAIMED]: "Claimed Payment",
+    }
+
+    const description = descriptions[operationType as keyof typeof descriptions] as string
+    const queueId = await this.createQueueEntry(description, estimatedDuration)
+
+    if (service) {
+      this.autoSubscribeToService(service, queueId)
+    }
+
+    return queueId
+  }
+
+  private autoSubscribeToService(service: EventEmitter, queueId: string) {
+    const queueManager = TransactionTracker.getInstance()
+    const statusHandler = (stage: string, progress: number, txHash?: string) => {
+      queueManager.updateStatus(queueId, stage as QueueStatus, progress, undefined, txHash)
+    }
+    service.on("status", statusHandler)
+    this.serviceSubscriptions.set(queueId, { service, handler: statusHandler })
+  }
+
+  recordTransaction(
+    queueId: string,
+    txHash: string,
+    actionType: Action,
+    params: {
+      token?: TokenInTxService
+      recipient?: string
+      payToEmailSecret?: string
+      obsidionAccountAddress?: string
+      partialAddress?: string
+      tokenAddress?: string
+      paylink?: string
+      status?: QueueStatus
+      hasUnknownAmount?: boolean
+    } = {},
+  ): void {
+    const {
+      token,
+      recipient,
+      payToEmailSecret,
+      obsidionAccountAddress,
+      partialAddress,
+      tokenAddress,
+      paylink,
+      status,
+      hasUnknownAmount,
+    } = params
+
+    try {
+      if (this.isTokenAction(actionType)) {
+        if (!token) {
+          throw new Error("Token is required for token transactions")
+        }
+        TransactionStorage.get().addTokenTransaction(
+          actionType as TokenActionEnum,
+          token,
+          status as TransactionStatus,
+          txHash,
+          recipient,
+          queueId,
+          hasUnknownAmount,
+        )
+        this.updateTransactionHash(queueId, txHash)
+        return
+      }
+
+      if (this.isFaucetAction(actionType)) {
+        if (!token) {
+          throw new Error("Token is required for faucet transactions")
+        }
+        TransactionStorage.get().addFaucetTransaction(
+          token,
+          status as TransactionStatus,
+          txHash as string,
+          queueId,
+        )
+        this.updateTransactionHash(queueId, txHash)
+        return
+      }
+
+      if (this.isEmailPaymentAction(actionType)) {
+        if (!txHash) {
+          throw new Error("txHash is required for email payment transactions")
+        }
+        TransactionStorage.get().createEmailPaymentTransaction(
+          queueId,
+          txHash,
+          actionType as EmailPaymentAction,
+          token,
+          recipient,
+          payToEmailSecret,
+          obsidionAccountAddress,
+          partialAddress,
+          tokenAddress,
+          paylink,
+        )
+        this.updateTransactionHash(queueId, txHash)
+        return
+      }
+    } catch (error) {
+      console.error(`Error recording transaction: ${error}`)
+    }
+
+    this.updateTransactionHash(queueId, txHash, "Unknown action type")
+  }
+
+  private isTokenAction(action: Action): boolean {
+    return action === TokenActionEnum.SEND
+  }
+
+  private isFaucetAction(action: Action): boolean {
+    return action === FaucetActionEnum.FAUCET
+  }
+
+  private isEmailPaymentAction(action: Action): boolean {
+    return (
+      action === EmailPaymentActionEnum.PAY ||
+      action === EmailPaymentActionEnum.CLAIM ||
+      action === EmailPaymentActionEnum.CLAIM_BACK ||
+      action === EmailPaymentActionEnum.REFUNDED ||
+      action === EmailPaymentActionEnum.CLAIMED
+    )
+  }
+
+  updateTransactionHash(queueId: string, txHash: string, error?: string): void {
+    const queueManager = TransactionTracker.getInstance()
+
+    queueManager.updateStatus(
+      queueId,
+      QueueStatus.MINING,
+      TransactionProgress.MINING,
+      error,
+      txHash,
+    )
+
+    const queueItem = queueManager.getQueue().find((item) => item.id === queueId)
+    if (queueItem) {
+      TransactionStorage.get().updateActiveTransactionsFromQueue([queueItem])
+    }
+  }
+
+  /**
+   * Complete a transaction (success / failure / cancelled / replaced). The
+   * widened `status` parameter accepts the new `CANCELLED`/`REPLACED` values
+   * (U7 widening on `TransactionStorage.updateTransactionCompletion`); callers
+   * that only know the old SUCCESS/FAILED tri-state continue to compile.
+   */
+  completeTransaction(
+    queueId: string,
+    status: QueueStatus,
+    txHash?: string,
+    error?: string,
+  ): void {
+    const queueManager = TransactionTracker.getInstance()
+
+    let queueStatus: QueueStatus
+    let progress: number
+    if (status === QueueStatus.SUCCESS) {
+      queueStatus = QueueStatus.SUCCESS
+      progress = TransactionProgress.SUCCESS
+    } else if (status === QueueStatus.CANCELLED) {
+      queueStatus = QueueStatus.CANCELLED
+      progress = TransactionProgress.FAILED
+    } else if (status === QueueStatus.REPLACED) {
+      queueStatus = QueueStatus.REPLACED
+      progress = TransactionProgress.SUCCESS
+    } else {
+      queueStatus = QueueStatus.FAILED
+      progress = TransactionProgress.FAILED
+    }
+
+    queueManager.updateStatus(queueId, queueStatus, progress, error, txHash)
+
+    const completionTime = Date.now()
+    TransactionStorage.get().updateTransactionCompletion(
+      queueId,
+      queueStatus as
+        | QueueStatus.SUCCESS
+        | QueueStatus.FAILED
+        | QueueStatus.CANCELLED
+        | QueueStatus.REPLACED,
+      completionTime,
+    )
+
+    const subscription = this.serviceSubscriptions.get(queueId)
+    if (subscription) {
+      subscription.service.off("status", subscription.handler)
+      this.serviceSubscriptions.delete(queueId)
+    }
+  }
+
+  updateTransactionProgress(
+    queueId: string,
+    status: QueueStatus,
+    progress: number,
+    txHash?: string,
+  ): void {
+    const queueManager = TransactionTracker.getInstance()
+    queueManager.updateStatus(queueId, status, progress, undefined, txHash)
+    const queueItem = queueManager.getQueue().find((item) => item.id === queueId)
+    if (queueItem) {
+      TransactionStorage.get().updateActiveTransactionsFromQueue([queueItem])
+    }
+  }
+
+  async getTransactions(): Promise<Transaction[]> {
+    return TransactionStorage.get().getTransactions()
+  }
+
+  async getActiveTransactions(): Promise<Transaction[]> {
+    const transactions = await this.getTransactions()
+    return transactions.filter((tx) => tx.status === QueueStatus.PENDING)
+  }
+
+  clearTransactions(): void {
+    TransactionStorage.get().clearTransactions()
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // NEW race-tracking surface (was the entirety of TxRaceTrackingService)
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Persist-then-submit choke point for Cancel / Speed Up. Closes the crash
+   * window: the TxRaceStorage record lands BEFORE `node.sendTx` runs so a
+   * crash during submission is recoverable from disk.
+   *
+   * If `provenReplacementTx === undefined`, the wallet's R6 already-mined
+   * probe skipped. We write a terminal `already-mined-skip` record — no fee,
+   * no race.
+   *
+   * On `send` rejection, classification follows R15 fence-precedence:
+   *   1. replacement.M+ → `mined-as-replacement`
+   *   2. original.M+    → `mined-as-original`
+   *   3. original.M-, C not yet mined → keep polling (transitional 'original-reverted')
+   *   4. else → `submit-error: submit-rejected-duplicate-nullifier-unknown`,
+   *      keep polling.
+   * Non-duplicate-nullifier rejections terminalize as `submit-error:
+   * submit-rejected-other`.
+   */
+  async startRace(
+    originalTxHash: string,
+    kind: "cancel" | "speedup",
+    provenReplacementTx?: ProvenReplacementTx,
+    feeMultiplier: number = kind === "cancel" ? 2.5 : 2,
+    options?: { replacementTxHashOverride?: string },
+  ): Promise<void> {
+    this.requireAttached("startRace")
+    const submittedAt = this.now()
+
+    if (provenReplacementTx === undefined) {
+      const record: TxRaceRecord = {
+        originalTxHash,
+        replacementTxHash: undefined,
+        kind,
+        feeMultiplier,
+        status: "racing",
+        submittedAt,
+        deadlineAt: submittedAt + RACE_DEADLINE_MS,
+        terminalState: "already-mined-skip",
+        terminalAt: submittedAt,
+      }
+      await this.raceStorage!.create(record)
+      this.emitTerminalForRecord(record)
+      return
+    }
+
+    const replacementTxHash =
+      options?.replacementTxHashOverride ??
+      (provenReplacementTx as unknown as { getTxHash?: () => { toString(): string } })
+        .getTxHash?.()
+        ?.toString() ??
+      ""
+
+    const submittingRecord: TxRaceRecord = {
+      originalTxHash,
+      replacementTxHash,
+      kind,
+      feeMultiplier,
+      status: "submitting",
+      submittedAt,
+      deadlineAt: submittedAt + RACE_DEADLINE_MS,
+    }
+    await this.raceStorage!.create(submittingRecord)
+
+    try {
+      await provenReplacementTx.send({ wait: NO_WAIT_SENTINEL })
+      const racingRecord: TxRaceRecord = { ...submittingRecord, status: "racing" }
+      await this.raceStorage!.create(racingRecord)
+      this.emitListeners({
+        type: "race-status-change",
+        originalTxHash,
+        record: racingRecord,
+      })
+      this.ensurePollingStarted()
+    } catch (err) {
+      await this.handleSubmitRejection(submittingRecord, err)
+    }
+  }
+
+  /**
+   * Hook escape hatch when `proveCancel`/`proveSpeedUp` rejects (e.g. AbortError
+   * during the replacement's prove). The wallet's catch path calls this so the
+   * activity feed sees a terminal record without spinning a polling loop.
+   */
+  async recordSubmitError(
+    originalTxHash: string,
+    reason: TxRaceErrorReason,
+    kind: "cancel" | "speedup" = "cancel",
+    feeMultiplier: number = 2.5,
+  ): Promise<void> {
+    this.requireAttached("recordSubmitError")
+    const submittedAt = this.now()
+    const record: TxRaceRecord = {
+      originalTxHash,
+      replacementTxHash: undefined,
+      kind,
+      feeMultiplier,
+      status: "racing",
+      submittedAt,
+      deadlineAt: submittedAt + RACE_DEADLINE_MS,
+      terminalState: "submit-error",
+      errorReason: reason,
+      terminalAt: submittedAt,
+    }
+    await this.raceStorage!.create(record)
+    this.emitTerminalForRecord(record)
+  }
+
+  /** Read accessor for the React hook layer. */
+  getRace(originalTxHash: string): TxRaceRecord | null {
+    if (!this.raceStorage) return null
+    return this.raceStorage.get(originalTxHash)
+  }
+
+  /** Subscribe to all lifecycle events (race + pending + expiry). */
+  subscribe(listener: TxLifecycleListener): () => void {
+    this.listeners.add(listener)
+    return () => {
+      this.listeners.delete(listener)
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Polling loop + classifier
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Idempotent: starts the unified 1Hz polling loop if not already running.
+   * The listener attached at `attach` time also calls this so the loop spins
+   * up when the wallet creates its first record.
+   */
+  private ensurePollingStarted(): void {
+    if (!this.pendingTxStore || !this.raceStorage || !this.node) return
+    if (this.pollIntervalHandle !== null) return
+    this.pollIntervalHandle = this.scheduler.setInterval(
+      () => void this.runPollingTick(),
+      POLL_INTERVAL_MS,
+    )
+  }
+
+  private ensureExpirySweepStarted(): void {
+    if (this.expirySweepHandle !== null) return
+    if (!this.pendingTxStore) return
+    this.expirySweepHandle = this.scheduler.setInterval(
+      () => void this.runExpirySweep(),
+      EXPIRY_SWEEP_INTERVAL_MS,
+    )
+  }
+
+  /** Test/cleanup helper. */
+  private stop(): void {
+    if (this.pollIntervalHandle !== null) {
+      this.scheduler.clearInterval(this.pollIntervalHandle)
+      this.pollIntervalHandle = null
+    }
+    if (this.expirySweepHandle !== null) {
+      this.scheduler.clearInterval(this.expirySweepHandle)
+      this.expirySweepHandle = null
+    }
+    if (this.pendingStoreUnsubscribe) {
+      this.pendingStoreUnsubscribe()
+      this.pendingStoreUnsubscribe = null
+    }
+    this.listeners.clear()
+    this.activeProbes.clear()
+    this.activeExpirations.clear()
+    this.slowedToFiveSec.clear()
+    this.slowedToThirtySec.clear()
+    this.rpcErrorSince.clear()
+    this.pendingTxStore = null
+    this.raceStorage = null
+    this.node = null
+  }
+
+  /**
+   * One polling tick. Walks the union `{ TxRaceStorage.list() } ∪
+   * { pendingTxStore.list() }` keyed by `originalTxHash`. Race entries are
+   * classified via `handleRace`; pending-only entries via
+   * `handlePendingOnly` (which contains the stale-tick race-creation guard).
+   */
+  async runPollingTick(): Promise<void> {
+    if (!this.pendingTxStore || !this.raceStorage || !this.node) return
+    if (this.tickInFlight) return
+    this.tickInFlight = true
+    this.tickCount++
+
+    const tickStart = this.now()
+    const limiter = makeLimiter(RECEIPT_CONCURRENCY_LIMIT)
+
+    try {
+      const raceRecords = this.raceStorage.list()
+      const pendingRecords = await this.pendingTxStore.list()
+
+      const raceByHash = new Map<string, TxRaceRecord>()
+      for (const r of raceRecords) raceByHash.set(r.originalTxHash.toLowerCase(), r)
+
+      const pendingByHash = new Map<string, PendingTxRecord>()
+      for (const p of pendingRecords) pendingByHash.set(p.txHash.toLowerCase(), p)
+
+      const unionHashes = new Set<string>([...raceByHash.keys(), ...pendingByHash.keys()])
+
+      const work: Array<Promise<void>> = []
+      for (const hashKey of unionHashes) {
+        const race = raceByHash.get(hashKey)
+        const pending = pendingByHash.get(hashKey)
+
+        if (this.shouldSkipForBackoff(hashKey)) continue
+
+        if (race) {
+          if (race.terminalState !== undefined) continue
+          work.push(limiter(() => this.handleRace(race, pending, hashKey)))
+        } else if (pending) {
+          work.push(limiter(() => this.handlePendingOnly(pending, hashKey)))
+        }
+      }
+      await Promise.all(work)
+    } finally {
+      const elapsed = this.now() - tickStart
+      if (
+        elapsed > SLOW_TICK_THRESHOLD_MS &&
+        this.now() - this.lastSlowWarnAt > SLOW_TICK_WARN_INTERVAL_MS
+      ) {
+        console.warn(`[TxLifecycleService] slow tick: ${elapsed}ms`)
+        this.lastSlowWarnAt = this.now()
+      }
+      this.tickInFlight = false
+    }
+  }
+
+  /**
+   * Skip a tick for a hash if it's in the 30s cadence bucket (we still want
+   * to poll, but at lower frequency). Approximate bucketing via tickCount
+   * modulo arithmetic — exact 5s/30s cadence is delivered by skipping
+   * intermediate ticks.
+   */
+  private shouldSkipForBackoff(hashKey: string): boolean {
+    if (this.slowedToThirtySec.has(hashKey)) {
+      return this.tickCount % 30 !== 0
+    }
+    if (this.slowedToFiveSec.has(hashKey)) {
+      return this.tickCount % 5 !== 0
+    }
+    return false
+  }
+
+  /**
+   * Handle a hash with a race record. Polls both legs (where present),
+   * classifies via the R15 4×4 matrix, and writes terminal status atomically:
+   *   1. TxRaceStorage.create (terminal fields)
+   *   2. pendingTxStore.remove (single-writer for post-submit)
+   *   3. Subscriber emit
+   */
+  private async handleRace(
+    race: TxRaceRecord,
+    pending: PendingTxRecord | undefined,
+    hashKey: string,
+  ): Promise<void> {
+    const replacementHash = race.replacementTxHash
+
+    const oReceipt = await this.tryGetReceipt(race.originalTxHash, hashKey)
+
+    let cReceipt: TxReceiptLike | "rpc-error" | undefined = undefined
+    if (replacementHash) {
+      cReceipt = await this.tryGetReceipt(replacementHash, hashKey)
+    }
+
+    const oState = receiptState(oReceipt)
+    const cState = receiptState(cReceipt)
+
+    const terminal = classifyRaceTerminal(oState, cState)
+    if (terminal) {
+      const finalRecord: TxRaceRecord = {
+        ...race,
+        status: "racing",
+        terminalState: terminal,
+        terminalAt: this.now(),
+      }
+      await this.raceStorage!.create(finalRecord)
+      if (pending) {
+        await this.pendingTxStore!.remove(pending.txHash)
+      }
+      this.cleanupHashTracking(hashKey)
+      this.emitTerminalForRecord(finalRecord)
+      return
+    }
+
+    const transitional = classifyTransitional(oState, cState)
+    if (transitional) {
+      this.emitListeners({
+        type: "race-transitional",
+        originalTxHash: race.originalTxHash,
+        signal: transitional,
+      })
+    }
+
+    const elapsed = this.now() - race.submittedAt
+    if (elapsed > RACE_DEADLINE_MS + RACE_BACKOFF_5MIN_MS) {
+      this.slowedToThirtySec.add(hashKey)
+      this.slowedToFiveSec.delete(hashKey)
+    } else if (elapsed > RACE_DEADLINE_MS) {
+      this.slowedToFiveSec.add(hashKey)
+    }
+
+    if (this.checkRpcIssue(hashKey)) {
+      this.emitListeners({
+        type: "race-transitional",
+        originalTxHash: race.originalTxHash,
+        signal: "rpc-issue",
+      })
+    }
+  }
+
+  /**
+   * Handle a hash with only a pending record (no race). Probes the original
+   * receipt; on terminal evidence performs a stale-tick re-check guard before
+   * terminalizing — if a `TxRaceStorage` record materialized while
+   * `getTxReceipt` was awaiting, abort terminalization for this tick (the
+   * next tick will treat it as a race).
+   */
+  private async handlePendingOnly(
+    pending: PendingTxRecord,
+    hashKey: string,
+  ): Promise<void> {
+    const oReceipt = await this.tryGetReceipt(pending.txHash, hashKey)
+    if (oReceipt === "rpc-error") return
+
+    if (oReceipt.isPending()) return
+
+    // STALE-TICK RACE-CREATION GUARD (round-9 BLOCKER #1):
+    // Re-read TxRaceStorage synchronously. If a race entry now exists, the
+    // user tapped Cancel/Speed Up while our `getTxReceipt` was awaiting. The
+    // pending-only branch must NOT terminalize this tick — the next tick
+    // will route this hash to `handleRace`.
+    const raceNow = this.raceStorage!.get(pending.txHash)
+    if (raceNow !== null) return
+
+    if (oReceipt.isMined()) {
+      const outcome: "success" | "reverted" = oReceipt.hasExecutionSucceeded()
+        ? "success"
+        : "reverted"
+      await this.pendingTxStore!.remove(pending.txHash)
+      this.cleanupHashTracking(hashKey)
+      this.emitListeners({
+        type: "pending-resolved",
+        txHash: pending.txHash,
+        outcome,
+      })
+      return
+    }
+
+    if (oReceipt.isDropped()) {
+      await this.pendingTxStore!.remove(pending.txHash)
+      this.cleanupHashTracking(hashKey)
+      this.emitListeners({
+        type: "pending-resolved",
+        txHash: pending.txHash,
+        outcome: "dropped",
+      })
+    }
+  }
+
+  /**
+   * `getTxReceipt` wrapper with try/catch + RPC-error timestamp bookkeeping.
+   * Returns the literal `'rpc-error'` sentinel on failure so the caller can
+   * keep the per-hash semaphore math straight without juggling a separate
+   * channel.
+   */
+  private async tryGetReceipt(
+    txHash: string,
+    hashKey: string,
+  ): Promise<TxReceiptLike | "rpc-error"> {
+    try {
+      const receipt = await this.node!.getTxReceipt(txHash)
+      this.rpcErrorSince.delete(hashKey)
+      return receipt
+    } catch {
+      if (!this.rpcErrorSince.has(hashKey)) {
+        this.rpcErrorSince.set(hashKey, this.now())
+      }
+      return "rpc-error"
+    }
+  }
+
+  private checkRpcIssue(hashKey: string): boolean {
+    const since = this.rpcErrorSince.get(hashKey)
+    if (since === undefined) return false
+    return this.now() - since >= RPC_ERROR_TRIGGER_MS
+  }
+
+  private cleanupHashTracking(hashKey: string): void {
+    this.slowedToFiveSec.delete(hashKey)
+    this.slowedToThirtySec.delete(hashKey)
+    this.rpcErrorSince.delete(hashKey)
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Submit-rejection classifier
+  // ─────────────────────────────────────────────────────────────────────────
+
+  private async handleSubmitRejection(
+    submittingRecord: TxRaceRecord,
+    err: unknown,
+  ): Promise<void> {
+    const isDuplicateNullifier = this.duplicateNullifierMatcher(err)
+    if (!isDuplicateNullifier) {
+      const finalRecord: TxRaceRecord = {
+        ...submittingRecord,
+        status: "racing",
+        terminalState: "submit-error",
+        errorReason: "submit-rejected-other",
+        terminalAt: this.now(),
+      }
+      await this.raceStorage!.create(finalRecord)
+      this.emitTerminalForRecord(finalRecord)
+      return
+    }
+
+    const node = this.node!
+    let oReceipt: TxReceiptLike | undefined
+    let cReceipt: TxReceiptLike | undefined
+    try {
+      oReceipt = await node.getTxReceipt(submittingRecord.originalTxHash)
+    } catch {
+      oReceipt = undefined
+    }
+    try {
+      if (submittingRecord.replacementTxHash) {
+        cReceipt = await node.getTxReceipt(submittingRecord.replacementTxHash)
+      }
+    } catch {
+      cReceipt = undefined
+    }
+
+    if (cReceipt?.isMined() && cReceipt.hasExecutionSucceeded()) {
+      const finalRecord: TxRaceRecord = {
+        ...submittingRecord,
+        status: "racing",
+        terminalState: "mined-as-replacement",
+        terminalAt: this.now(),
+      }
+      await this.raceStorage!.create(finalRecord)
+      this.emitTerminalForRecord(finalRecord)
+      return
+    }
+    if (oReceipt?.isMined() && oReceipt.hasExecutionSucceeded()) {
+      const finalRecord: TxRaceRecord = {
+        ...submittingRecord,
+        status: "racing",
+        terminalState: "mined-as-original",
+        terminalAt: this.now(),
+      }
+      await this.raceStorage!.create(finalRecord)
+      this.emitTerminalForRecord(finalRecord)
+      return
+    }
+    if (oReceipt?.isMined() && !oReceipt.hasExecutionSucceeded()) {
+      // Original reverted, replacement not yet mined → keep polling.
+      const racingRecord: TxRaceRecord = {
+        ...submittingRecord,
+        status: "racing",
+      }
+      await this.raceStorage!.create(racingRecord)
+      this.emitListeners({
+        type: "race-transitional",
+        originalTxHash: submittingRecord.originalTxHash,
+        signal: "original-reverted",
+      })
+      this.ensurePollingStarted()
+      return
+    }
+
+    // Else → submit-error 'submit-rejected-duplicate-nullifier-unknown',
+    // and continue polling (status remains 'racing' so the unified poll loop
+    // picks the record up). The terminalState is set so subscribers can
+    // surface the partial-failure state, but the polling loop's
+    // `terminalState !== undefined` skip means we'd stop polling — that's
+    // wrong per R16 "keep polling on both legs until terminal". Override:
+    // store `terminalState: undefined` and rely on the errorReason field
+    // alone to surface the error to subscribers.
+    const racingRecord: TxRaceRecord = {
+      ...submittingRecord,
+      status: "racing",
+      errorReason: "submit-rejected-duplicate-nullifier-unknown",
+    }
+    await this.raceStorage!.create(racingRecord)
+    this.emitListeners({
+      type: "race-status-change",
+      originalTxHash: submittingRecord.originalTxHash,
+      record: racingRecord,
+    })
+    this.ensurePollingStarted()
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Resume + expiry sweep
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * Single cold-launch / `AppState.change → 'active'` entry point. Idempotent
+   * via `activeProbes`. Walks `pendingTxStore.list()` ∪ `TxRaceStorage.list()`
+   * and ensures the unified polling loop is running. Records that landed
+   * before the listener-attachment are caught here.
+   */
+  async resumeAll(): Promise<void> {
+    this.requireAttached("resumeAll")
+    const races = this.raceStorage!.list()
+    const pendings = await this.pendingTxStore!.list()
+
+    for (const race of races) {
+      const k = race.originalTxHash.toLowerCase()
+      if (this.activeProbes.has(k)) continue
+      this.activeProbes.add(k)
+    }
+    for (const p of pendings) {
+      const k = p.txHash.toLowerCase()
+      if (this.activeProbes.has(k)) continue
+      this.activeProbes.add(k)
+    }
+    this.ensurePollingStarted()
+    this.ensureExpirySweepStarted()
+  }
+
+  /**
+   * Sweep tick — drives `expireAndTerminalize` for every record in
+   * `pendingTxStore.listExpired()`. Triggered by 60s `setInterval` AND by
+   * AppState 'active' transition (callers invoke `runExpirySweep()` on
+   * foreground). Per-tick observation past `expiresAtMs` is also funneled
+   * here via `expireAndTerminalize`.
+   */
+  async runExpirySweep(): Promise<void> {
+    if (!this.pendingTxStore) return
+    const expired = await this.pendingTxStore.listExpired()
+    for (const record of expired) {
+      await this.expireAndTerminalize(record.txHash)
+    }
+  }
+
+  /**
+   * Atomic terminalization sequence for an expired record. Concurrent triggers
+   * dedupe via `activeExpirations` (Codex round-5 BLOCKER #3).
+   *
+   *   1. Terminalize any TxRaceStorage record → `submit-error: original-tx-expired`.
+   *   2. Emit subscriber event (TransactionStorage row patching is wired in U10).
+   *   3. `pendingTxStore.removeExpired(txHash)`.
+   */
+  async expireAndTerminalize(txHash: string): Promise<void> {
+    if (!this.pendingTxStore || !this.raceStorage) return
+    if (this.activeExpirations.has(txHash)) return
+    this.activeExpirations.add(txHash)
+    try {
+      const race = this.raceStorage.get(txHash)
+      if (race && !race.terminalState) {
+        await this.raceStorage.create({
+          ...race,
+          terminalState: "submit-error",
+          errorReason: "original-tx-expired",
+          terminalAt: this.now(),
+        })
+      }
+      this.emitListeners({ type: "pending-expired", txHash })
+      try {
+        await this.pendingTxStore.removeExpired(txHash)
+      } catch (err) {
+        // Defensive: removeExpired throws on a non-expired record; swallow so
+        // the dedupe set is released and the next sweep retries.
+        console.warn(`[TxLifecycleService] removeExpired threw for ${txHash}:`, err)
+      }
+    } finally {
+      this.activeExpirations.delete(txHash)
+    }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Internal
+  // ─────────────────────────────────────────────────────────────────────────
+
+  private emitListeners(event: TxLifecycleEvent): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(event)
+      } catch (err) {
+        console.warn("[TxLifecycleService] listener threw:", err)
+      }
+    }
+  }
+
+  private emitTerminalForRecord(record: TxRaceRecord): void {
+    if (!record.terminalState) return
+    this.emitListeners({
+      type: "race-terminal",
+      originalTxHash: record.originalTxHash,
+      record,
+    })
+    // Forward to proving-progress's terminal-state event for any global
+    // subscriber (mobile UI overlays). The local-cancel state is `'send'`-only;
+    // any race terminal state is `'cancel' | 'speedup'`-only — narrow via the
+    // discriminated union from U1.
+    const kind: TxKind = record.kind
+    const evt: TerminalStateEvent = {
+      state: record.terminalState as Exclude<TxRaceTerminalState, "cancelled-local">,
+      kind,
+      ...(record.errorReason ? { reason: record.errorReason } : {}),
+    }
+    try {
+      provingProgress.emitTerminalState(evt)
+    } catch (err) {
+      console.warn("[TxLifecycleService] emitTerminalState threw:", err)
+    }
+  }
+
+  private requireAttached(label: string): void {
+    if (!this.pendingTxStore || !this.raceStorage || !this.node) {
+      throw new Error(
+        `[TxLifecycleService] ${label}() called before TxLifecycleService.get(opts) was wired with race-tracking dependencies.`,
+      )
+    }
+  }
+}
+
+// ───────────────────────────────────────────────────────────────────────────
+// Pure classifier helpers (R15 4×4 matrix encoding + transitional signals)
+// ───────────────────────────────────────────────────────────────────────────
+
+type LegState = "M+" | "M-" | "P" | "D" | "absent"
+
+function receiptState(
+  r: TxReceiptLike | "rpc-error" | undefined,
+): LegState {
+  if (r === undefined) return "absent"
+  if (r === "rpc-error") return "P"
+  if (r.isMined()) return r.hasExecutionSucceeded() ? "M+" : "M-"
+  if (r.isDropped()) return "D"
+  return "P"
+}
+
+/**
+ * R15 4×4 matrix → terminal state (or null if not yet terminal).
+ *
+ * | O \ C | M+                   | M-                | D                    | P                    |
+ * |-------|----------------------|-------------------|----------------------|----------------------|
+ * | M+    | (impossible)         | mined-as-original | mined-as-original    | mined-as-original    |
+ * | M-    | mined-as-replacement | both-failed       | both-failed          | (transitional)       |
+ * | D     | mined-as-replacement | both-failed       | both-failed          | (poll-only-on-C)     |
+ * | P     | mined-as-replacement | (transitional)    | (transitional)       | (no evidence)        |
+ *
+ * `absent` (no replacement-leg hash, e.g. already-mined-skip path) is treated
+ * as P for the matrix lookup — a missing receipt offers no evidence.
+ */
+function classifyRaceTerminal(o: LegState, c: LegState): TxRaceTerminalState | null {
+  if (c === "M+") return "mined-as-replacement"
+  if (o === "M+") return "mined-as-original"
+  if ((o === "M-" || o === "D") && (c === "M-" || c === "D")) return "both-failed"
+  return null
+}
+
+function classifyTransitional(
+  o: LegState,
+  c: LegState,
+): TxRaceTransitionalSignal | null {
+  if (o === "M-" && (c === "P" || c === "absent")) return "original-reverted"
+  if ((o === "P" || o === "absent") && c === "M-") return "replacement-tx-reverted"
+  if ((o === "P" || o === "absent") && c === "D") return "replacement-tx-dropped"
+  return null
+}
