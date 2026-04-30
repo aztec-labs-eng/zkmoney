@@ -63,6 +63,11 @@ import {
   type IPendingTxStore,
   type PendingTxRecord,
 } from "./pending/index.js"
+import {
+  buildCancelTxRequest,
+  type MasterKeyProvider,
+} from "./cancel/buildCancelTxRequest.js"
+import { ProvenTx } from "./ProvenTx.js"
 
 export type CreateObsidionAccountWalletOptions = {
   timeout?: number
@@ -81,14 +86,21 @@ export interface FeePaymentOptions {
 }
 
 /**
- * Options accepted by `ObsidionWallet`'s constructor (U3, R18). Today this
- * carries only the pending-tx store dependency; the wallet defaults to a
- * fresh `InMemoryPendingTxStore` if none is injected, so existing tests and
- * web/Node consumers Just Work.
+ * Options accepted by `ObsidionWallet`'s constructor (U3, R18, U5a).
+ *
+ * - `pendingTxStore` (R18): defaults to a fresh `InMemoryPendingTxStore` if
+ *   none is injected, so existing tests and web/Node consumers Just Work.
+ * - `masterKeyProvider` (U5a): required ONLY for `proveCancel`. Mobile injects
+ *   a concrete provider (e.g. `MobileAlphaAuthMasterKeyProvider`) that wraps
+ *   the auth service's secret-key load and the `recovery.ts` ovsk/tsk
+ *   derivations. Tests pass a fake provider with deterministic scalars.
+ *   `proveCancel` rejects with a clear error if no provider was injected.
  */
 export interface ObsidionWalletOptions {
   /** Persistent variant injected by mobile (`PendingTxStore` from front-core). */
   pendingTxStore?: IPendingTxStore
+  /** Master-key components for `entrypoint_cancel`'s on-chain auth check. */
+  masterKeyProvider?: MasterKeyProvider
 }
 
 /**
@@ -200,6 +212,13 @@ export class ObsidionWallet extends BaseWallet {
   public readonly pendingTxStore: IPendingTxStore
 
   /**
+   * Optional `MasterKeyProvider` (U5a). Required by `proveCancel`, unused
+   * elsewhere. Stored as `readonly` so tests and the eventual mobile
+   * runtime adapter can inject a concrete impl at construction.
+   */
+  public readonly masterKeyProvider: MasterKeyProvider | undefined
+
+  /**
    * Single parked-prove slot (R25/R27). Exactly one alive at a time —
    * a second `suspendCurrentProve` while alive throws `ParkedProveExists`.
    * The hook is responsible for `discardParkedProve` before parking a fresh
@@ -210,6 +229,7 @@ export class ObsidionWallet extends BaseWallet {
   constructor(public pxe: PXE, public node: AztecNode, opts?: ObsidionWalletOptions) {
     super(pxe, node)
     this.pendingTxStore = opts?.pendingTxStore ?? new InMemoryPendingTxStore()
+    this.masterKeyProvider = opts?.masterKeyProvider
   }
 
   /**
@@ -777,6 +797,128 @@ export class ObsidionWallet extends BaseWallet {
       if (live && live.operationId === ctx.operationId && live.state !== "suspended") {
         provingProgress.clearOperationContext()
       }
+    }
+  }
+
+  /**
+   * Build and prove a Cancel transaction for an in-flight original tx (U5a).
+   *
+   * Single-arg public surface: the SDK reads the persisted `PendingTxRecord`
+   * for `originalTxHash` from `this.pendingTxStore` internally. Callers do
+   * NOT pass encoded args — the wallet owns the read + decode + prove.
+   *
+   * Submission is the caller's responsibility (`TxLifecycleService.startRace`
+   * in U7). This method only reads, probes, and proves.
+   *
+   * Flow:
+   *  1. Read the record. Reject `Error('NoPendingTxRecord')` if missing —
+   *     UI surfaces "this payment is too old to cancel".
+   *  2. **R6 pre-mine probe (skip-only-on-positive-mined).** Wrap
+   *     `aztecNode.getTxReceipt` in try/catch. ONLY positive `isMined() === true`
+   *     evidence skips. RPC errors, undefined receipts, dropped status, and
+   *     unknown-tx shapes ALL proceed to prove (round-6 BLOCKER #1 fix).
+   *     The immediate-Cancel UX (`CANCEL_VISIBLE_THRESHOLD_MS = 0`) means
+   *     the node may not yet have observed the original — those tx-not-found
+   *     errors must NOT block the cancel.
+   *  3. Bump the original `feeOptions` by 2.5x (auto). Mirrors `recovery.ts`
+   *     and `ObsidionFeeJuicePaymentMethod` — clones gas + fees, scales,
+   *     ceiling-rounds via `GasFees.mul`.
+   *  4. Resolve ovsk + tsk via the injected `MasterKeyProvider`.
+   *  5. Build the `entrypoint_cancel` request via `buildCancelTxRequest`.
+   *  6. Run inside `withProvingScope(..., 'cancel')` — registers a fresh
+   *     `ProvingOperationContext` of kind `'cancel'`, throws
+   *     `LocalProvingInFlight` if a regular `sendTx` is mid-prove.
+   *  7. Return `{ provenCancelTx, cancelTxHash }`. The caller submits.
+   */
+  public async proveCancel(
+    originalTxHash: string,
+  ): Promise<
+    | { skipped: "already-mined" }
+    | { provenCancelTx: ProvenTx; cancelTxHash: string }
+  > {
+    // (1) Read the persisted record. The store's `get` returns `undefined`
+    // for both "never stored" and "TTL-expired" — both are user-visible as
+    // "too old to cancel".
+    const record = await this.pendingTxStore.get(originalTxHash)
+    if (!record) {
+      throw new Error("NoPendingTxRecord")
+    }
+
+    // (2) R6 pre-mine probe — skip-only-on-positive-mined.
+    try {
+      const receipt = await this.aztecNode.getTxReceipt(originalTxHash as any)
+      if (receipt?.isMined?.() === true) {
+        return { skipped: "already-mined" }
+      }
+      // Any other shape (undefined, DROPPED, PENDING, etc.) → fall through
+      // to prove-and-submit. The cancel race rules will sort out DROPPED
+      // via R15 polling owned by TxLifecycleService.
+    } catch {
+      // RPC error, transient network, "tx not found in mempool yet" / unknown-tx
+      // shapes — all proceed to prove. The error-shape catalog (U17) pins the
+      // exact strings; we treat ALL throws as "not mined yet, continue".
+    }
+
+    // (3) Bump fee 2.5x. Deep-clone gasSettings via `GasSettings.from` so
+    // the bumped instance carries the same gas-limits + teardown shape as
+    // the original — only the fee dimensions change. `GasFees.mul(2.5)`
+    // ceiling-rounds internally so we don't have to.
+    const CANCEL_FEE_MULTIPLIER = 2.5
+    const originalFee = record.feeOptions
+    const bumpedGasSettings = GasSettings.from({
+      gasLimits: originalFee.gasSettings.gasLimits,
+      teardownGasLimits: originalFee.gasSettings.teardownGasLimits,
+      maxFeesPerGas: originalFee.gasSettings.maxFeesPerGas.mul(CANCEL_FEE_MULTIPLIER),
+      maxPriorityFeesPerGas: originalFee.gasSettings.maxPriorityFeesPerGas.isEmpty()
+        ? originalFee.gasSettings.maxPriorityFeesPerGas
+        : originalFee.gasSettings.maxPriorityFeesPerGas.mul(CANCEL_FEE_MULTIPLIER),
+    })
+    const bumpedFee: FeeOptions = {
+      ...originalFee,
+      gasSettings: bumpedGasSettings,
+    }
+
+    // (4) Resolve ovsk + tsk. Without a provider, the cancel cannot
+    // authenticate. Mobile injects this; the in-memory default does not —
+    // tests inject a fake provider explicitly.
+    if (!this.masterKeyProvider) {
+      throw new Error("MasterKeyProviderRequired")
+    }
+    const ovsk = await this.masterKeyProvider.getOvsk()
+    const tsk = await this.masterKeyProvider.getTsk()
+
+    // (5) Build the `entrypoint_cancel` request.
+    const chainInfo = await this.getChainInfo()
+    const txRequest = await buildCancelTxRequest({
+      from: record.from,
+      txNonce: record.txNonce,
+      fee: bumpedFee,
+      masterKey: { ovsk, tsk },
+      chainInfo,
+    })
+
+    // (6) Prove inside a fresh kind:'cancel' scope. This is where
+    // `LocalProvingInFlight` surfaces if a regular send is mid-prove.
+    const txProvingResult = await this.withProvingScope(async () => {
+      return await proveTxWithProgress(
+        this.pxe,
+        txRequest,
+        this.scopesFrom(record.from),
+      )
+    }, "cancel")
+
+    // (7) Wrap into a ProvenTx and return. The caller (TxLifecycleService /
+    // activity-row hook) owns the actual `node.sendTx` submission.
+    const tx = await txProvingResult.toTx()
+    const provenCancelTx = new ProvenTx(
+      this.aztecNode,
+      tx,
+      txProvingResult.getOffchainEffects(),
+      txProvingResult.stats,
+    )
+    return {
+      provenCancelTx,
+      cancelTxHash: tx.getTxHash().toString(),
     }
   }
 
