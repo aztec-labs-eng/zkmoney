@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it } from "vitest"
 import {
+  type ParkedProveStatusEvent,
+  type ProvingOperationContext,
   ProvingStage,
   provingProgress,
   type ProvingProgressEvent,
+  type TerminalStateEvent,
 } from "./index.js"
 
 afterEach(() => {
   provingProgress.removeAllListeners()
+  provingProgress.clearOperationContext()
 })
 
 describe("provingProgress singleton", () => {
@@ -24,6 +28,13 @@ describe("provingProgress singleton", () => {
     expect(events).toHaveLength(1)
     expect(events[0]?.stage).toBe(ProvingStage.Simulating)
     expect(typeof events[0]?.startTime).toBe("number")
+  })
+
+  it("emitStageStart accepts an optional operationId correlator (U2)", () => {
+    const events: ProvingProgressEvent[] = []
+    provingProgress.on("stage-start", (e: ProvingProgressEvent) => events.push(e))
+    provingProgress.emitStageStart(ProvingStage.Witgen, "send_42")
+    expect(events[0]?.operationId).toBe("send_42")
   })
 
   it("emitStageComplete fires stage-complete with stage payload", () => {
@@ -64,5 +75,102 @@ describe("provingProgress singleton", () => {
   it("zero-listener emit is a no-op", () => {
     expect(() => provingProgress.emitStageStart(ProvingStage.Witgen)).not.toThrow()
     expect(() => provingProgress.emitReset()).not.toThrow()
+  })
+})
+
+// ─── U2 additions ───────────────────────────────────────────────────────────
+
+const newCtx = (
+  overrides: Partial<ProvingOperationContext> = {},
+): ProvingOperationContext => ({
+  abortController: new AbortController(),
+  operationId: "send_test",
+  kind: "send",
+  state: "active",
+  ...overrides,
+})
+
+describe("provingProgress operation-context registry (U2)", () => {
+  it("happy path: register / read / clear", () => {
+    const ctx = newCtx()
+    provingProgress.registerOperationContext(ctx)
+    expect(provingProgress.getCurrentOperationContext()).toBe(ctx)
+    expect(provingProgress.getCurrentOperationId()).toBe("send_test")
+    provingProgress.clearOperationContext()
+    expect(provingProgress.getCurrentOperationContext()).toBeUndefined()
+  })
+
+  it("single-flight: re-register throws LocalProvingInFlight; original survives", () => {
+    const original = newCtx({ operationId: "first" })
+    provingProgress.registerOperationContext(original)
+    expect(() =>
+      provingProgress.registerOperationContext(newCtx({ operationId: "second" })),
+    ).toThrow("LocalProvingInFlight")
+    expect(provingProgress.getCurrentOperationContext()).toBe(original)
+  })
+
+  it("setOperationContextState mutates the registered context", () => {
+    const ctx = newCtx()
+    provingProgress.registerOperationContext(ctx)
+    expect(ctx.state).toBe("active")
+    provingProgress.setOperationContextState("suspended")
+    expect(ctx.state).toBe("suspended")
+    provingProgress.setOperationContextState("active")
+    expect(ctx.state).toBe("active")
+  })
+
+  it("setOperationContextState is a no-op when no context registered", () => {
+    expect(() => provingProgress.setOperationContextState("suspended")).not.toThrow()
+    expect(provingProgress.getCurrentOperationContext()).toBeUndefined()
+  })
+})
+
+describe("provingProgress terminal-state event (U2)", () => {
+  it("accepts cancelled-local with kind 'send'", () => {
+    const events: TerminalStateEvent[] = []
+    provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
+    provingProgress.emitTerminalState({ state: "cancelled-local", kind: "send" })
+    expect(events).toEqual([{ state: "cancelled-local", kind: "send" }])
+  })
+
+  it("accepts non-cancelled-local terminal states across all kinds", () => {
+    const events: TerminalStateEvent[] = []
+    provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
+    provingProgress.emitTerminalState({ state: "mined-as-original", kind: "cancel" })
+    provingProgress.emitTerminalState({ state: "mined-as-replacement", kind: "speedup" })
+    provingProgress.emitTerminalState({ state: "both-failed", kind: "send" })
+    expect(events).toHaveLength(3)
+  })
+
+  it("runtime guard rejects cancelled-local with non-send kind (defense-in-depth)", () => {
+    expect(() =>
+      // Cast bypasses the TS narrowing — the wallet code can't construct this
+      // shape via the typed API, but JS callers / hand-rolled callers might.
+      provingProgress.emitTerminalState({
+        state: "cancelled-local",
+        kind: "speedup",
+      } as unknown as TerminalStateEvent),
+    ).toThrow(/cancelled-local is only valid for kind 'send'/)
+  })
+})
+
+describe("provingProgress parked-prove status (U2 / R27)", () => {
+  it("emitParkedProveStatus fires with the supplied status", () => {
+    const events: ParkedProveStatusEvent[] = []
+    provingProgress.on("parked-prove-status", (e: ParkedProveStatusEvent) => events.push(e))
+    provingProgress.emitParkedProveStatus("pending")
+    provingProgress.emitParkedProveStatus("ready")
+    provingProgress.emitParkedProveStatus("failed")
+    provingProgress.emitParkedProveStatus("none")
+    expect(events.map((e) => e.status)).toEqual(["pending", "ready", "failed", "none"])
+  })
+})
+
+describe("provingProgress hot-reload-safe singleton", () => {
+  it("re-importing the module via globalThis returns the same instance", async () => {
+    // Verify the singleton lives on globalThis.__obsidionProvingProgress.
+    const globalKey = "__obsidionProvingProgress"
+    const fromGlobal = (globalThis as unknown as Record<string, unknown>)[globalKey]
+    expect(fromGlobal).toBe(provingProgress)
   })
 })
