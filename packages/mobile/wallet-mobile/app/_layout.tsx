@@ -6,6 +6,8 @@ import {
   ActivityIndicator,
   TouchableOpacity,
   Alert,
+  AppState,
+  type AppStateStatus,
   DevSettings,
 } from "react-native"
 import AsyncStorage from "@react-native-async-storage/async-storage"
@@ -23,6 +25,10 @@ import {
   DepositStorage,
   WithdrawalStorage,
   WithdrawalTrackingService,
+  TxLifecycleService,
+  TxRaceStorage,
+  EncryptedStorageAdapter,
+  PendingTxStore,
 } from "@obsidion/front-core"
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
@@ -32,6 +38,8 @@ import { createLogger } from "@aztec/foundation/log"
 import { Network } from "@obsidion/sdk"
 
 import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/platform"
+import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
+import type { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -188,6 +196,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     >
       <EnrollmentProvider>
         <FeeServiceProvider>
+          <TxLifecycleBoot />
           {NETWORK !== Network.SANDBOX && appKit ? (
             <AppKitProvider instance={appKit}>
               <WalletConnectProvider>
@@ -202,6 +211,117 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       </EnrollmentProvider>
     </ObsidionAppProvider>
   )
+}
+
+/**
+ * Wires the U7 `TxLifecycleService` once the wallet and the unlocked
+ * `MobileAlphaAuthService` are both available. The encrypted `PendingTxStore`
+ * + `TxRaceStorage` require an `EncryptedStorageAdapter` keyed off the
+ * `MskDerivedCryptoProvider`, which only resolves once the user has
+ * authenticated and the MSK is cached.
+ *
+ * Boot ordering (R26/R27 / U8):
+ *   1. Wait for `obsidionWallet` AND a `MobileAlphaAuthService` authService.
+ *   2. Construct (or hydrate) the encrypted `PendingTxStore` + `TxRaceStorage`
+ *      via `EncryptedStorageAdapter(asyncStorageAdapter, MskDerivedCryptoProvider)`.
+ *   3. Call `TxLifecycleService.get({ pendingTxStore, raceStorage, node })`
+ *      which attaches `pendingTxStore.onUpdated` synchronously BEFORE
+ *      returning so any subsequent wallet write fires the listener.
+ *   4. Call `txLifecycleService.resumeAll()` to walk both storages and
+ *      reconcile any record that landed before the listener attached.
+ *   5. Re-invoke `resumeAll()` on `AppState.change → 'active'`.
+ *
+ * Note: the wallet is constructed inside `useAztecContext` BEFORE this
+ * component runs. Today `front-core` does not yet pass `pendingTxStore`
+ * to `WalletClass.create(...)`, so the wallet currently uses its
+ * `InMemoryPendingTxStore` default. Wiring the wallet to the persistent
+ * store is a separate workstream (front-core surface change). When that
+ * lands, this boot component is already the right place: the persistent
+ * store is constructed here BEFORE `resumeAll`, and the wallet's writes
+ * land on the same instance the lifecycle service is observing.
+ */
+function TxLifecycleBoot() {
+  const { obsidionWallet } = useAztecContext()
+  const { authService } = useAuthenticator()
+  const wiredRef = useRef(false)
+  const lifecycleRef = useRef<TxLifecycleService | null>(null)
+
+  useEffect(() => {
+    if (wiredRef.current) return
+    if (!obsidionWallet || !authService) return
+
+    // Only the mobile (non-test) auth service implements `getDerivedKey`
+    // for the `pending-store` domain. Skip wiring on the test path —
+    // tests don't require resumeAll, and the test harness has no MSK.
+    const maybeMobileAuth = authService as unknown as Partial<MobileAlphaAuthService>
+    if (typeof maybeMobileAuth.getDerivedKey !== "function") return
+
+    const cryptoProvider = new MskDerivedCryptoProvider(
+      authService as unknown as MobileAlphaAuthService,
+    )
+    const encryptedAdapter = new EncryptedStorageAdapter(asyncStorageAdapter, cryptoProvider)
+
+    let cancelled = false
+    ;(async () => {
+      try {
+        // 1+2. Construct the persistent stores (singletons).
+        const pendingTxStore = PendingTxStore.get(encryptedAdapter)
+        const raceStorage = TxRaceStorage.get(encryptedAdapter)
+
+        // 3. Construct the lifecycle service. `get(...)` attaches
+        //    `pendingTxStore.onUpdated` BEFORE returning — any subsequent
+        //    wallet write fires the listener. Records that landed before
+        //    are caught by `resumeAll()` in step 4.
+        //
+        // The `node` argument: `TxLifecycleService.NodeLike` accepts
+        // `getTxReceipt(txHash: string)`, while the wallet's `AztecNode`
+        // takes a `TxHash`. We adapt the call shape here — the lifecycle
+        // service only ever passes hash strings extracted from records.
+        const lifecycle = TxLifecycleService.get({
+          pendingTxStore,
+          raceStorage,
+          node: {
+            getTxReceipt: async (txHash: string) =>
+              obsidionWallet.node.getTxReceipt(txHash as unknown as Parameters<
+                typeof obsidionWallet.node.getTxReceipt
+              >[0]),
+          },
+        })
+        lifecycleRef.current = lifecycle
+
+        // 4. Walk both storages once to catch boot-race writes.
+        await lifecycle.resumeAll()
+
+        if (cancelled) return
+        wiredRef.current = true
+      } catch (err) {
+        console.warn("[_layout.tsx] TxLifecycleService boot failed:", err)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [obsidionWallet, authService])
+
+  // 5. Foreground re-invocation: every `AppState.change → 'active'` triggers
+  // another `resumeAll()` to pick up any record that arrived while the app
+  // was backgrounded. Idempotent — `resumeAll` dedupes via `activeProbes`.
+  useEffect(() => {
+    const subscription = AppState.addEventListener("change", (next: AppStateStatus) => {
+      if (next !== "active") return
+      const lifecycle = lifecycleRef.current
+      if (!lifecycle) return
+      lifecycle.resumeAll().catch((err) => {
+        console.warn("[_layout.tsx] TxLifecycleService.resumeAll failed:", err)
+      })
+    })
+    return () => {
+      subscription.remove()
+    }
+  }, [])
+
+  return null
 }
 
 export default function RootLayout() {

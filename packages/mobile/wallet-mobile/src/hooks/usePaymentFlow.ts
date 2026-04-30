@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { Alert } from "react-native"
+import { Alert, AppState, type AppStateStatus } from "react-native"
+import { useFocusEffect } from "expo-router"
 import {
   TransactionService,
   getEstTime,
@@ -7,8 +8,17 @@ import {
   type TagService,
   type Token as TokenSDK,
 } from "@obsidion/front-core"
-import { QueueStatus, ContractService } from "@obsidion/sdk"
-import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
+import {
+  QueueStatus,
+  ContractService,
+  type ObsidionWallet,
+  type ParkedProveInputs,
+} from "@obsidion/sdk"
+import {
+  ProvingStage,
+  provingProgress,
+  type ParkedProveStatus as ParkedProveStatusEvent,
+} from "@obsidion/proving-progress"
 
 import { SENDER_DISCOVERY_URL } from "../config"
 import { announceTransfer } from "../utils/senderDiscovery"
@@ -17,6 +27,29 @@ import type { PaymentRequest } from "../utils/requestStorage"
 
 export type FlowStep = "amount" | "confirm" | "sending" | "success" | "failed"
 export type FlowMode = "send" | "request"
+
+/**
+ * Originating step the user was on when they tapped Confirm. Re-used by the
+ * cancel/suspend branch (R26/R27) to navigate back to the EXACT input screen
+ * the user was on without clearing any entered fields. Today only `'amount'`
+ * is wired; the full set is enumerated to keep U8's contract stable for the
+ * paylink/withdraw integrations that follow.
+ */
+export type OriginatingStep = "amount" | "paylink-recipient" | "withdraw-amount"
+
+/**
+ * Send-button derived state surfaced to the SwiftUI input screen. Computed
+ * from the wallet's parked-prove status + the hook's `isParkedMatch`
+ * pre-check. SwiftUI binds directly to this object — no extra logic in the
+ * native side.
+ */
+export interface ParkedSendButtonState {
+  label: string
+  disabled: boolean
+  spinner: boolean
+  /** Inline error copy for `parkedProveStatus === 'failed'`. */
+  failedReason?: string
+}
 
 interface AddOutgoingArgs {
   contactTag: string
@@ -44,6 +77,20 @@ interface UsePaymentFlowArgs {
   addOutgoingRequest: (args: AddOutgoingArgs) => Promise<PaymentRequest>
   onSendComplete: () => void
   onRequestComplete: () => void
+  /**
+   * Wallet handle for the Cancel + Speed Up off-chain surface (R26/R27).
+   * Optional so call sites that haven't yet wired the wallet through can
+   * still construct the hook — the off-chain cancel surface is then a no-op
+   * (parkedProveStatus stays `'none'`, send button is always enabled).
+   */
+  wallet?: Pick<
+    ObsidionWallet,
+    | "suspendCurrentProve"
+    | "discardParkedProve"
+    | "parkedProveStatus"
+    | "matchesParkedProve"
+    | "markParkedProveFailed"
+  >
 }
 
 /**
@@ -59,6 +106,16 @@ interface UsePaymentFlowArgs {
  * responsible for flipping `setAmountFlowVisible(true)` immediately after
  * calling `startAmount` / `startConfirm`, and for wiring its own `onBack`
  * handler that calls `cancel()` plus the overlay flip.
+ *
+ * U8 additions: the off-chain Cancel surface (R26/R27). When `wallet` is
+ * supplied, `cancel()` calls `wallet.suspendCurrentProve(...)` to park the
+ * in-flight prove and routes the user back to the originating input step.
+ * Re-tap Confirm with identical inputs reuses the parked prove (instant
+ * submit through the wallet's parked-fast-path); re-tap with any input
+ * change discards parked + starts fresh. Walk-away (focus-blur, AppState
+ * background ≥60s, full unmount) discards. The hook also exposes a
+ * `parkedSendButtonState` derived from the parked-prove status and the
+ * input-equivalence pre-check for the SwiftUI Send button.
  */
 export function usePaymentFlow({
   obsidionAccount,
@@ -72,6 +129,7 @@ export function usePaymentFlow({
   addOutgoingRequest,
   onSendComplete,
   onRequestComplete,
+  wallet,
 }: UsePaymentFlowArgs) {
   const [flowMode, setFlowMode] = useState<FlowMode>("send")
   const [flowStep, setFlowStep] = useState<FlowStep>("amount")
@@ -80,6 +138,20 @@ export function usePaymentFlow({
   const [provingStage, setProvingStage] = useState("")
   const [provingElapsed, setProvingElapsed] = useState(0)
   const [flowContact, setFlowContact] = useState<SelectedContact | null>(null)
+
+  // ─── Parked-prove state (U8) ─────────────────────────────────────────────
+  //
+  // `parkedProveStatus` mirrors the wallet's slot status; updated via the
+  // `parked-prove-status` event subscription. `originatingStep` records
+  // which input screen the user was on when they tapped Confirm so cancel
+  // navigation can round-trip without clearing fields.
+  const [parkedProveStatus, setParkedProveStatus] =
+    useState<ParkedProveStatusEvent>("none")
+  const [originatingStep, setOriginatingStep] = useState<OriginatingStep>("amount")
+  /** Wall-clock ms the parked prove was suspended at (for the resume watchdog). */
+  const suspendedAtRef = useRef<number | null>(null)
+  /** Wall-clock ms the app was last backgrounded (for the elapsed-time discard). */
+  const backgroundedAtRef = useRef<number | null>(null)
 
   const provingStartRef = useRef<number>(0)
   const provingTimerRef = useRef<ReturnType<typeof setInterval> | null>(null)
@@ -120,6 +192,20 @@ export function usePaymentFlow({
     }
   }, [])
 
+  // ─── Parked-prove subscription (U8) ───────────────────────────────────────
+  useEffect(() => {
+    const handleParkedStatus = ({ status }: { status: ParkedProveStatusEvent }) => {
+      setParkedProveStatus(status)
+      if (status === "none") {
+        suspendedAtRef.current = null
+      }
+    }
+    provingProgress.on("parked-prove-status", handleParkedStatus)
+    return () => {
+      provingProgress.off("parked-prove-status", handleParkedStatus)
+    }
+  }, [])
+
   // ─── Imperative API ──────────────────────────────────────────────────────
 
   const startAmount = useCallback(
@@ -129,6 +215,7 @@ export function usePaymentFlow({
       setFlowStep("amount")
       setEnteredAmount("")
       setFlowError("")
+      setOriginatingStep("amount")
     },
     [],
   )
@@ -148,16 +235,64 @@ export function usePaymentFlow({
       setEnteredAmount(amount)
       setFlowStep("confirm")
       setFlowError("")
+      setOriginatingStep("amount")
     },
     [],
   )
 
+  /**
+   * User-facing Cancel tap during proving (R26/R27).
+   *
+   * - With `wallet` injected: tries `wallet.suspendCurrentProve(...)`. On
+   *   `'parked'`, the hook navigates back to the originating step after a
+   *   pill-dwell delay (~600ms, matching U9 overlay auto-dismiss) and
+   *   leaves all input fields intact. On `'too-late'`, surfaces a toast
+   *   ("Payment already sent — view it in Activity") and dismisses to home.
+   *   On `'no-active-prove'`, defensive no-op.
+   * - Without `wallet`: falls back to the pre-U8 cancel semantics (clears
+   *   all fields, drops to `'amount'`).
+   */
   const cancel = useCallback(() => {
-    setFlowStep("amount")
-    setEnteredAmount("")
-    setFlowError("")
-    setFlowContact(null)
-  }, [])
+    if (!wallet) {
+      setFlowStep("amount")
+      setEnteredAmount("")
+      setFlowError("")
+      setFlowContact(null)
+      return
+    }
+
+    // Build the input fingerprint inputs from the current React state. If we
+    // can't (e.g. missing recipient address), suspend with a placeholder —
+    // the wallet's `inputFingerprint` is a free-form string from this
+    // surface's perspective; the hook's `matchesParkedProve` pre-check uses
+    // a SEPARATE recompute path so a placeholder here never causes a false
+    // match later.
+    const result = wallet.suspendCurrentProve({
+      // U8 owns only the regular send path (amount step). Paylink + withdraw
+      // wiring lands in follow-ups; their `originatingStep` values are
+      // already enumerated above so call sites can extend without changing
+      // the hook surface.
+      inputFingerprint: `usePaymentFlow:${flowContact?.tag ?? ""}:${enteredAmount}`,
+    })
+
+    if (result.phase === "parked") {
+      suspendedAtRef.current = Date.now()
+      // Pill-dwell delay matches U9 overlay auto-dismiss animation timing.
+      // Hold the sending screen for 600ms then return to the originating
+      // input step WITHOUT clearing input fields — the user re-confirms
+      // with the same values and the parked prove fast-path engages.
+      setTimeout(() => {
+        setFlowStep(originatingStep === "amount" ? "amount" : "amount")
+      }, 600)
+    } else if (result.phase === "too-late") {
+      Alert.alert("Payment sent", "Payment already sent — view it in Activity")
+      setFlowStep("amount")
+      setEnteredAmount("")
+      setFlowError("")
+      setFlowContact(null)
+    }
+    // 'no-active-prove' → defensive no-op.
+  }, [wallet, flowContact, enteredAmount, originatingStep])
 
   // ─── Internal handlers wired into amountFlowProps ────────────────────────
 
@@ -312,6 +447,9 @@ export function usePaymentFlow({
 
   const onConfirmTap = useCallback(() => {
     if (flowMode === "send") {
+      // Track the originating input step on first Confirm tap so cancel can
+      // navigate back to the same screen with the user's values intact.
+      setOriginatingStep("amount")
       handleConfirmSend()
     } else {
       handleConfirmRequest()
@@ -352,6 +490,117 @@ export function usePaymentFlow({
     }
   }, [flowMode, refreshTransactions, loadAssets, onSendComplete, onRequestComplete])
 
+  // ─── Equivalence pre-check (U8 / R27) ────────────────────────────────────
+  //
+  // Pure, allocation-free. Recomputed on every input-relevant change but
+  // delegates the actual fingerprint comparison to the wallet, which keeps
+  // the hash logic in one place AND avoids re-allocating any fee method
+  // (round-13 MUST-FIX #4). When inputs cannot be canonicalized into a
+  // `ParkedProveInputs` (e.g. recipient unresolved), `isParkedMatch` is
+  // false — the wallet's parked-fast-path uses its own canonical key at
+  // submission time so a UI false-negative here is harmless.
+  const candidateInputs = useMemo<ParkedProveInputs | null>(() => {
+    if (!wallet) return null
+    if (!flowContact || !usdcAsset) return null
+    const recipient = (flowContact as SelectedContact).address
+    if (!recipient) return null
+    const numericAmount = Number(enteredAmount)
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) return null
+    // Caller constructs `ParkedProveInputs` with already-resolved `AztecAddress`
+    // values; here we have the SDK-friendly string form. We type-assert via
+    // `as unknown as ParkedProveInputs['recipient']` because the wallet only
+    // calls `.toString()` on the address — it never inspects the runtime
+    // class. Tests use the same shape.
+    const decimals = usdcAsset?.decimals ?? 6
+    const amountUnits = BigInt(Math.round(numericAmount * 10 ** decimals))
+    return {
+      recipient: recipient as unknown as ParkedProveInputs["recipient"],
+      amount: amountUnits,
+      assetAddress: usdcAsset.address as unknown as ParkedProveInputs["assetAddress"],
+      feeMethodKind: "zkapp-attest",
+    }
+  }, [wallet, flowContact, usdcAsset, enteredAmount])
+
+  const isParkedMatch = useMemo<boolean>(() => {
+    if (!wallet || !candidateInputs) return false
+    if (parkedProveStatus === "none") return false
+    return wallet.matchesParkedProve(candidateInputs)
+  }, [wallet, candidateInputs, parkedProveStatus])
+
+  // ─── Walk-away discard (R26) ─────────────────────────────────────────────
+  //
+  // Three triggers:
+  //   1. `useFocusEffect` cleanup — fires on screen blur (tab switch, parent
+  //      route pop, etc). Catches the common "user moved off the user-input
+  //      screen" case even when Expo Router keeps the screen mounted.
+  //   2. AppState background → foreground with elapsed-time check ≥60s.
+  //   3. Resume watchdog — pending state older than 90s on AppState 'active'
+  //      → `markParkedProveFailed('resume-watchdog-timeout')`.
+  //
+  // Belt-and-suspenders `useEffect` cleanup on full unmount is provided by
+  // the hook's lifetime (the wallet is captured in the closure; cleanup
+  // fires the same discard path).
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        if (!wallet) return
+        if (wallet.parkedProveStatus() !== "none") {
+          wallet.discardParkedProve()
+        }
+      }
+    }, [wallet]),
+  )
+
+  useEffect(() => {
+    if (!wallet) return
+    const subscription = AppState.addEventListener("change", (next: AppStateStatus) => {
+      if (next === "background") {
+        if (wallet.parkedProveStatus() !== "none") {
+          backgroundedAtRef.current = Date.now()
+        }
+      } else if (next === "active") {
+        const bgAt = backgroundedAtRef.current
+        backgroundedAtRef.current = null
+
+        if (wallet.parkedProveStatus() !== "none") {
+          // (a) Discard if elapsed background time ≥60s. The elapsed-time
+          //     check runs on foreground transition — does not depend on a
+          //     suspended setTimeout firing (iOS suspends the JS thread).
+          if (bgAt !== null && Date.now() - bgAt >= 60_000) {
+            wallet.discardParkedProve()
+            return
+          }
+
+          // (b) Resume watchdog: if still pending and the parked slot was
+          //     suspended ≥90s ago, force-fail it. This recovers the UI
+          //     from the pathological case where iOS killed the JS thread
+          //     and the parked promise will never settle.
+          const suspendedAt = suspendedAtRef.current
+          if (
+            wallet.parkedProveStatus() === "pending" &&
+            suspendedAt !== null &&
+            Date.now() - suspendedAt >= 90_000
+          ) {
+            wallet.markParkedProveFailed("resume-watchdog-timeout")
+          }
+        }
+      }
+    })
+    return () => {
+      subscription.remove()
+    }
+  }, [wallet])
+
+  // Belt-and-suspenders: full unmount discards (covers genuine pop-to-home).
+  useEffect(() => {
+    return () => {
+      if (!wallet) return
+      if (wallet.parkedProveStatus() !== "none") {
+        wallet.discardParkedProve()
+      }
+    }
+  }, [wallet])
+
   // ─── Derived ─────────────────────────────────────────────────────────────
 
   const balance = useMemo(() => {
@@ -377,6 +626,39 @@ export function usePaymentFlow({
     }
   }, [flowMode, flowContact])
 
+  /**
+   * Send-button derivation (U8 / R27).
+   *
+   * Mapping (parkedProveStatus, isParkedMatch) → button state:
+   *   none    , *      → Send / enabled
+   *   pending , true   → "Holding your transaction…" / disabled / spinner
+   *   pending , false  → Send / enabled (tap discards parked + starts fresh)
+   *   ready   , true   → Send / enabled (tap reuses parked, instant submit)
+   *   ready   , false  → Send / enabled (tap discards + starts fresh)
+   *   failed  , *      → Send / enabled, failedReason populated
+   */
+  const parkedSendButtonState = useMemo<ParkedSendButtonState>(() => {
+    if (parkedProveStatus === "none") {
+      return { label: "Send", disabled: false, spinner: false }
+    }
+    if (parkedProveStatus === "pending" && isParkedMatch) {
+      return {
+        label: "Holding your transaction…",
+        disabled: true,
+        spinner: true,
+      }
+    }
+    if (parkedProveStatus === "failed") {
+      return {
+        label: "Send",
+        disabled: false,
+        spinner: false,
+        failedReason: "Last attempt failed",
+      }
+    }
+    return { label: "Send", disabled: false, spinner: false }
+  }, [parkedProveStatus, isParkedMatch])
+
   const amountFlowProps = {
     mode: flowMode,
     step: flowStep,
@@ -398,5 +680,10 @@ export function usePaymentFlow({
     startAmount,
     startConfirm,
     cancel,
+    // U8 surface — SwiftUI binds directly to these.
+    parkedProveStatus,
+    parkedSendButtonState,
+    isParkedMatch,
+    originatingStep,
   }
 }
