@@ -48,7 +48,6 @@ const validAccount: AccountState = {
       pubkey: "pubkey-1",
     },
   },
-  transactions: [],
 }
 
 const resetSingletons = () => {
@@ -211,20 +210,60 @@ describe("AccountStorage (single-account flat shape)", () => {
       expect(adapter.raw(ACCOUNT_STORAGE_KEY)).toBeUndefined()
     })
 
-    it("clears the key when transactions is not an array", async () => {
-      const { accounts, adapter } = setup()
-      adapter.seed(
-        ACCOUNT_STORAGE_KEY,
-        JSON.stringify({ ...validAccount, transactions: "nope" }),
-      )
-      expect(await accounts.getAccount()).toBeUndefined()
-      expect(adapter.raw(ACCOUNT_STORAGE_KEY)).toBeUndefined()
-    })
-
     it("hydrates a valid persisted shape", async () => {
       const { accounts, adapter } = setup()
       adapter.seed(ACCOUNT_STORAGE_KEY, JSON.stringify(validAccount))
       expect(await accounts.getAccount()).toEqual(validAccount)
+    })
+
+    it("strips a legacy transactions field from the returned object", async () => {
+      const { accounts, adapter } = setup()
+      adapter.seed(
+        ACCOUNT_STORAGE_KEY,
+        JSON.stringify({ ...validAccount, transactions: [{ foo: 1 }] }),
+      )
+      const account = await accounts.getAccount()
+      expect(account).toEqual(validAccount)
+      expect(account && "transactions" in account).toBe(false)
+    })
+  })
+
+  describe("consumeLegacyTransactions migration", () => {
+    it("returns and strips a legacy transactions array", async () => {
+      const { accounts, adapter } = setup()
+      const legacy = [{ action: "send", status: "success" } as any]
+      adapter.seed(
+        ACCOUNT_STORAGE_KEY,
+        JSON.stringify({ ...validAccount, transactions: legacy }),
+      )
+
+      const consumed = await accounts.consumeLegacyTransactions()
+      expect(consumed).toEqual(legacy)
+
+      const persisted = JSON.parse(adapter.raw(ACCOUNT_STORAGE_KEY)!)
+      expect(persisted.transactions).toBeUndefined()
+      expect(persisted.completeAddress).toBe(validAccount.completeAddress)
+    })
+
+    it("returns undefined when no legacy field exists", async () => {
+      const { accounts, adapter } = setup()
+      adapter.seed(ACCOUNT_STORAGE_KEY, JSON.stringify(validAccount))
+      expect(await accounts.consumeLegacyTransactions()).toBeUndefined()
+    })
+
+    it("returns undefined when nothing is persisted", async () => {
+      const { accounts } = setup()
+      expect(await accounts.consumeLegacyTransactions()).toBeUndefined()
+    })
+
+    it("is idempotent on a second call", async () => {
+      const { accounts, adapter } = setup()
+      adapter.seed(
+        ACCOUNT_STORAGE_KEY,
+        JSON.stringify({ ...validAccount, transactions: [{ x: 1 } as any] }),
+      )
+      expect(await accounts.consumeLegacyTransactions()).toEqual([{ x: 1 }])
+      expect(await accounts.consumeLegacyTransactions()).toBeUndefined()
     })
   })
 })

@@ -1,0 +1,488 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { AUTH_TYPE, QueueStatus } from "@obsidion/sdk"
+import {
+  ACCOUNT_STORAGE_KEY,
+  AccountStorage,
+  NetworkStorage,
+  TRANSACTIONS_STORAGE_KEY,
+  TransactionStorage,
+  globalEventEmitter,
+} from "../../src/core"
+import { TransactionTracker } from "../../src/core/services/transactions/TransactionTracker"
+import type { Transaction, TokenInTxService, ContractCallTransaction } from "../../src/types"
+import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
+import { createAztecNodeClient } from "@aztec/aztec.js/node"
+import { TxStatus } from "@aztec/stdlib/tx"
+
+vi.mock("@aztec/aztec.js/node", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@aztec/aztec.js/node")>()
+  return {
+    ...actual,
+    createAztecNodeClient: vi.fn(),
+  }
+})
+
+vi.mock("@aztec/stdlib/tx", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@aztec/stdlib/tx")>()
+  return {
+    ...actual,
+    TxHash: {
+      ...actual.TxHash,
+      fromString: vi.fn((str: string) => ({ toString: () => str })),
+    },
+  }
+})
+
+const ADDR = "0x" + "a".repeat(64)
+
+const seedAccount = {
+  name: "Alice",
+  completeAddress: ADDR,
+  signKeyConfig: {
+    type: AUTH_TYPE.WEB_AUTHN,
+    webauthnData: { credentialId: "cred-1", pubkey: "pubkey-1" },
+  },
+}
+
+const resetSingletons = () => {
+  ;(AccountStorage as unknown as { instance: AccountStorage | null }).instance = null
+  ;(TransactionStorage as unknown as { instance: TransactionStorage | null }).instance = null
+  ;(NetworkStorage as unknown as { instance: NetworkStorage | null }).instance = null
+}
+
+const setup = () => {
+  resetSingletons()
+  const adapter = new InMemoryStorageAdapter()
+  const accounts = AccountStorage.get(adapter)
+  const transactions = TransactionStorage.get(adapter)
+  return { adapter, accounts, transactions }
+}
+
+const sampleToken = (overrides: Partial<TokenInTxService> = {}): TokenInTxService => ({
+  name: "ETH",
+  decimals: 18,
+  logo: "https://example.com/eth.png",
+  price: 1000,
+  symbol: "ETH",
+  address: "0xtoken",
+  amount: 1,
+  hasUnknownAmount: false,
+  ...overrides,
+})
+
+const stubTracker = (queue: any[] = []) => {
+  ;(TransactionTracker as unknown as { instance: any }).instance = null
+  const tracker = TransactionTracker.getInstance()
+  vi.spyOn(tracker, "getQueue").mockReturnValue(queue)
+  return tracker
+}
+
+describe("TransactionStorage", () => {
+  beforeEach(() => {
+    resetSingletons()
+    stubTracker()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  describe("happy path writes", () => {
+    it("addTokenTransaction persists under the new key (not on AccountState)", async () => {
+      const { transactions, adapter } = setup()
+      const token = sampleToken()
+
+      await transactions.addTokenTransaction(
+        "send",
+        token,
+        "pending",
+        "0xtxhash",
+        "0xrecipient",
+        undefined,
+      )
+
+      const raw = await adapter.getItem(TRANSACTIONS_STORAGE_KEY)
+      expect(raw).not.toBeNull()
+      const persisted = JSON.parse(raw!) as Transaction[]
+      expect(persisted).toHaveLength(1)
+      expect(persisted[0]).toMatchObject({
+        action: "send",
+        token: { symbol: "ETH", address: "0xtoken" },
+        status: "pending",
+        txHash: "0xtxhash",
+        to: "0xrecipient",
+      })
+
+      // Account blob is untouched
+      expect(await adapter.getItem(ACCOUNT_STORAGE_KEY)).toBeNull()
+    })
+
+    it("addFaucetTransaction persists with description", async () => {
+      const { transactions } = setup()
+
+      await transactions.addFaucetTransaction(
+        sampleToken({ symbol: "WETH" }),
+        "success",
+        "0xtxhash",
+        undefined,
+      )
+
+      const txs = await transactions.getTransactions()
+      expect(txs).toHaveLength(1)
+      expect(txs[0]).toMatchObject({
+        action: "faucet",
+        status: "success",
+        description: "Received tokens from faucet",
+      })
+    })
+
+    it("createEmailPaymentTransaction pulls queueItem details from the tracker", async () => {
+      const { transactions } = setup()
+      stubTracker([
+        {
+          id: "queue123",
+          status: QueueStatus.PENDING,
+          progress: 12,
+          startTime: 111,
+          estimatedDuration: 30000,
+          description: "Sending payment via email",
+        },
+      ])
+
+      await transactions.createEmailPaymentTransaction(
+        "queue123",
+        "0xtxhash",
+        "Pay To Email" as any,
+        sampleToken(),
+        "recipient@example.com",
+        "secret",
+        "0xobsidion",
+        "0xpartial",
+        "0xtoken",
+        "https://paylink.example",
+      )
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0]).toMatchObject({
+        emailPaymentAction: "Pay To Email",
+        payToEmailSecret: "secret",
+        obsidionAccountAddress: "0xobsidion",
+        partialAddress: "0xpartial",
+        tokenAddress: "0xtoken",
+        paylink: "https://paylink.example",
+      })
+    })
+  })
+
+  describe("queue sync", () => {
+    it("updateActiveTransactionsFromQueue updates an existing entry in place", async () => {
+      const { transactions } = setup()
+      await transactions.addTokenTransaction(
+        "send",
+        sampleToken(),
+        "pending",
+        undefined,
+        undefined,
+        "queue123",
+      )
+
+      await transactions.updateActiveTransactionsFromQueue([
+        {
+          id: "queue123",
+          status: QueueStatus.PROVING_AND_SENDING,
+          progress: 75,
+          txHash: "0xnewhash",
+          error: undefined,
+          endTime: undefined,
+          description: "Processing",
+          startTime: Date.now(),
+        },
+      ])
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0]).toMatchObject({
+        progress: 75,
+        txHash: "0xnewhash",
+        detailedStatus: "proving and sending",
+        status: "pending",
+      })
+    })
+
+    it("does nothing when the queue is empty", async () => {
+      const { transactions } = setup()
+      await transactions.addTokenTransaction(
+        "send",
+        sampleToken(),
+        "pending",
+        undefined,
+        undefined,
+        "queue123",
+      )
+
+      await expect(transactions.updateActiveTransactionsFromQueue([])).resolves.not.toThrow()
+    })
+  })
+
+  describe("updateTransactionCompletion", () => {
+    it("strips queueId on the persisted record", async () => {
+      const { transactions } = setup()
+      await transactions.addTokenTransaction(
+        "send",
+        sampleToken(),
+        "pending",
+        undefined,
+        undefined,
+        "queue123",
+      )
+
+      await transactions.updateTransactionCompletion("queue123", QueueStatus.SUCCESS, 999)
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0]).toMatchObject({
+        status: "success",
+        endTime: 999,
+        timestamp: 999,
+      })
+      expect(txs[0].queueId).toBeUndefined()
+    })
+  })
+
+  describe("updateTransaction (generic update)", () => {
+    it("returns true and persists when predicate matches", async () => {
+      const { transactions } = setup()
+      await transactions.addTokenTransaction(
+        "send",
+        sampleToken(),
+        "pending",
+        "0xfirst",
+        undefined,
+        undefined,
+      )
+
+      const ok = await transactions.updateTransaction(
+        (tx) => tx.txHash === "0xfirst",
+        (tx) => {
+          tx.status = "success"
+        },
+      )
+
+      expect(ok).toBe(true)
+      const txs = await transactions.getTransactions()
+      expect(txs[0].status).toBe("success")
+    })
+
+    it("returns false when no predicate matches", async () => {
+      const { transactions } = setup()
+      const ok = await transactions.updateTransaction(
+        () => false,
+        () => {},
+      )
+      expect(ok).toBe(false)
+    })
+  })
+
+  describe("clearTransactions", () => {
+    it("wipes the persisted list", async () => {
+      const { transactions } = setup()
+      await transactions.addTokenTransaction(
+        "send",
+        sampleToken(),
+        "pending",
+        undefined,
+        undefined,
+        undefined,
+      )
+
+      await transactions.clearTransactions()
+
+      expect(await transactions.getTransactions()).toEqual([])
+    })
+  })
+
+  describe("checkTxStatusFromNode", () => {
+    const networkConfig = {
+      name: "test",
+      displayName: "Test",
+      description: "Test",
+      id: "test",
+      type: "testnet" as any,
+      nodeUrl: "http://node",
+      l1RpcUrl: "http://rpc",
+      current: true,
+    }
+
+    beforeEach(() => {
+      // Stub NetworkStorage.get() to return an object whose getNetwork resolves
+      // to our test network config — bypasses the singleton-init requirement.
+      vi.spyOn(NetworkStorage, "get").mockReturnValue({
+        getNetwork: vi.fn().mockResolvedValue(networkConfig),
+      } as any)
+    })
+
+    it("upgrades a pending contract-call tx to success on CHECKPOINTED", async () => {
+      const { transactions, adapter } = setup()
+      adapter.setItem(
+        TRANSACTIONS_STORAGE_KEY,
+        JSON.stringify([
+          {
+            action: "contract_call",
+            status: "pending",
+            txHash: "0xtxhash",
+          } as ContractCallTransaction,
+        ]),
+      )
+
+      const fakeNode = { getTxReceipt: vi.fn().mockResolvedValue({ status: TxStatus.CHECKPOINTED }) }
+      vi.mocked(createAztecNodeClient).mockReturnValue(fakeNode as any)
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0].status).toBe("success")
+      expect(txs[0].progress).toBe(100)
+    })
+
+    it("marks contract-call tx as failed on DROPPED", async () => {
+      const { transactions, adapter } = setup()
+      adapter.setItem(
+        TRANSACTIONS_STORAGE_KEY,
+        JSON.stringify([
+          {
+            action: "contract_call",
+            status: "pending",
+            txHash: "0xtxhash",
+          } as ContractCallTransaction,
+        ]),
+      )
+
+      const fakeNode = { getTxReceipt: vi.fn().mockResolvedValue({ status: TxStatus.DROPPED }) }
+      vi.mocked(createAztecNodeClient).mockReturnValue(fakeNode as any)
+
+      const txs = await transactions.getTransactions()
+      expect(txs[0].status).toBe("failed")
+    })
+
+    it("swallows per-tx receipt errors", async () => {
+      const { transactions, adapter } = setup()
+      adapter.setItem(
+        TRANSACTIONS_STORAGE_KEY,
+        JSON.stringify([
+          {
+            action: "contract_call",
+            status: "pending",
+            txHash: "0xtxhash",
+          } as ContractCallTransaction,
+        ]),
+      )
+
+      const fakeNode = {
+        getTxReceipt: vi.fn().mockRejectedValue(new Error("Transaction not found")),
+      }
+      vi.mocked(createAztecNodeClient).mockReturnValue(fakeNode as any)
+
+      await expect(transactions.getTransactions()).resolves.not.toThrow()
+    })
+  })
+
+  describe("legacy migration", () => {
+    it("lifts AccountState.transactions[] into the new key on first load", async () => {
+      resetSingletons()
+      const adapter = new InMemoryStorageAdapter()
+      const legacyTxs = [
+        { action: "send", status: "success", txHash: "0xfirst" } as any,
+        { action: "faucet", status: "success", txHash: "0xsecond" } as any,
+      ]
+      await adapter.setItem(
+        ACCOUNT_STORAGE_KEY,
+        JSON.stringify({ ...seedAccount, transactions: legacyTxs }),
+      )
+
+      AccountStorage.get(adapter)
+      const transactions = TransactionStorage.get(adapter)
+      const txs = await transactions.getTransactions()
+
+      expect(txs).toEqual(legacyTxs)
+      const persistedAccount = JSON.parse((await adapter.getItem(ACCOUNT_STORAGE_KEY))!)
+      expect(persistedAccount.transactions).toBeUndefined()
+    })
+
+    it("ignores legacy data when the new key already has data", async () => {
+      resetSingletons()
+      const adapter = new InMemoryStorageAdapter()
+      const newTx = [{ action: "send", status: "success", txHash: "0xnew" } as any]
+      const legacyTx = [{ action: "send", status: "success", txHash: "0xlegacy" } as any]
+
+      await adapter.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(newTx))
+      await adapter.setItem(
+        ACCOUNT_STORAGE_KEY,
+        JSON.stringify({ ...seedAccount, transactions: legacyTx }),
+      )
+
+      AccountStorage.get(adapter)
+      const transactions = TransactionStorage.get(adapter)
+      const txs = await transactions.getTransactions()
+
+      expect(txs).toEqual(newTx)
+    })
+  })
+
+  describe("corrupt data handling", () => {
+    it("wipes and returns empty when JSON is corrupt", async () => {
+      const { transactions, adapter } = setup()
+      await adapter.setItem(TRANSACTIONS_STORAGE_KEY, "{not json")
+
+      expect(await transactions.getTransactions()).toEqual([])
+      expect(await adapter.getItem(TRANSACTIONS_STORAGE_KEY)).toBeNull()
+    })
+
+    it("wipes and returns empty when stored value is not an array", async () => {
+      const { transactions, adapter } = setup()
+      await adapter.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify({ not: "an array" }))
+
+      expect(await transactions.getTransactions()).toEqual([])
+      expect(await adapter.getItem(TRANSACTIONS_STORAGE_KEY)).toBeNull()
+    })
+  })
+
+  describe("event emission", () => {
+    it("emits transactionsUpdated on every write", async () => {
+      const { transactions } = setup()
+      const handler = vi.fn()
+      globalEventEmitter.onTransactionsUpdated(handler)
+
+      try {
+        await transactions.addTokenTransaction(
+          "send",
+          sampleToken(),
+          "pending",
+          undefined,
+          undefined,
+          undefined,
+        )
+        await transactions.clearTransactions()
+
+        expect(handler).toHaveBeenCalledTimes(2)
+      } finally {
+        globalEventEmitter.offTransactionsUpdated(handler)
+      }
+    })
+
+    it("does not emit accountUpdated on tx writes", async () => {
+      const { transactions } = setup()
+      const handler = vi.fn()
+      globalEventEmitter.onAccountUpdated(handler)
+
+      try {
+        await transactions.addTokenTransaction(
+          "send",
+          sampleToken(),
+          "pending",
+          undefined,
+          undefined,
+          undefined,
+        )
+        expect(handler).not.toHaveBeenCalled()
+      } finally {
+        globalEventEmitter.offAccountUpdated(handler)
+      }
+    })
+  })
+})

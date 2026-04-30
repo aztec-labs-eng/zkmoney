@@ -78,7 +78,7 @@ vi.mock("../../src/core", async () => {
   }
 })
 
-import { TransactionService, TransactionStore, TransactionTracker } from "../../src/core"
+import { TransactionService, TransactionStorage, TransactionTracker } from "../../src/core"
 import {
   QueueStatus,
   TransactionProgress,
@@ -90,7 +90,7 @@ import { TOKEN_ACTIONS } from "../../src/core/services/transactions/constants"
 import EventEmitter from "eventemitter3"
 
 // Mock the services
-vi.mock("../../src/core/services/transactions/TransactionStore")
+vi.mock("../../src/core/storages/TransactionStorage")
 vi.mock("../../src/core/services/transactions/TransactionTracker")
 
 describe("TransactionService", () => {
@@ -152,27 +152,9 @@ describe("TransactionService", () => {
       isMonitoring: vi.fn().mockReturnValue(false),
     }
 
-    // Mock TransactionStore static methods
-    vi.mocked(TransactionStore.addTokenTransaction).mockImplementation(
-      mockTransactionService.addTokenTransaction,
-    )
-    vi.mocked(TransactionStore.addFaucetTransaction).mockImplementation(
-      mockTransactionService.addFaucetTransaction,
-    )
-    vi.mocked(TransactionStore.createEmailPaymentTransaction).mockImplementation(
-      mockTransactionService.createEmailPaymentTransaction,
-    )
-    vi.mocked(TransactionStore.updateActiveTransactionsFromQueue).mockImplementation(
-      mockTransactionService.updateActiveTransactionsFromQueue,
-    )
-    vi.mocked(TransactionStore.updateTransactionCompletion).mockImplementation(
-      mockTransactionService.updateTransactionCompletion,
-    )
-    vi.mocked(TransactionStore.getTransactions).mockImplementation(
-      mockTransactionService.getTransactions,
-    )
-    vi.mocked(TransactionStore.clearTransactions).mockImplementation(
-      mockTransactionService.clearTransactions,
+    // Mock TransactionStorage instance methods via the singleton getter
+    vi.mocked(TransactionStorage.get).mockReturnValue(
+      mockTransactionService as unknown as TransactionStorage,
     )
   })
 

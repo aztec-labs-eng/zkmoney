@@ -12,12 +12,13 @@ import {
   type TransactionStatus,
   FaucetActionEnum,
 } from "../../../types"
-import { TransactionStore, TransactionTracker } from "./index"
+import { TransactionTracker } from "./index"
+import { TransactionStorage } from "../../storages/TransactionStorage"
 import { EventEmitter } from "eventemitter3"
 
 /**
  * TransactionService - A facade that provides a single interface for managing transactions
- * It coordinates between TransactionStore and TransactionTracker, reducing code duplication
+ * It coordinates between TransactionStorage and TransactionTracker, reducing code duplication
  *
  * This manager does NOT handle event subscriptions directly - that's handled by hooks like useServiceStatus
  */
@@ -129,7 +130,7 @@ export class TransactionService {
         if (!token) {
           throw new Error("Token is required for token transactions")
         }
-        TransactionStore.addTokenTransaction(
+        TransactionStorage.get().addTokenTransaction(
           actionType as TokenActionEnum,
           token,
           status as TransactionStatus,
@@ -147,7 +148,7 @@ export class TransactionService {
         if (!token) {
           throw new Error("Token is required for faucet transactions")
         }
-        TransactionStore.addFaucetTransaction(
+        TransactionStorage.get().addFaucetTransaction(
           token,
           status as TransactionStatus,
           txHash as string,
@@ -162,7 +163,7 @@ export class TransactionService {
         if (!txHash) {
           throw new Error("txHash is required for email payment transactions")
         }
-        TransactionStore.createEmailPaymentTransaction(
+        TransactionStorage.get().createEmailPaymentTransaction(
           queueId,
           txHash,
           actionType as EmailPaymentAction,
@@ -223,7 +224,7 @@ export class TransactionService {
     // The transaction will be updated automatically via updateActiveTransactionsFromQueue
     const queueItem = queueManager.getQueue().find((item) => item.id === queueId)
     if (queueItem) {
-      TransactionStore.updateActiveTransactionsFromQueue([queueItem])
+      TransactionStorage.get().updateActiveTransactionsFromQueue([queueItem])
     }
   }
 
@@ -241,7 +242,7 @@ export class TransactionService {
 
     // Update transaction
     const completionTime = Date.now()
-    TransactionStore.updateTransactionCompletion(queueId, queueStatus, completionTime)
+    TransactionStorage.get().updateTransactionCompletion(queueId, queueStatus, completionTime)
 
     // Auto-cleanup service subscription
     const subscription = this.serviceSubscriptions.get(queueId)
@@ -269,7 +270,7 @@ export class TransactionService {
     // Update transaction via queue sync
     const queueItem = queueManager.getQueue().find((item) => item.id === queueId)
     if (queueItem) {
-      TransactionStore.updateActiveTransactionsFromQueue([queueItem])
+      TransactionStorage.get().updateActiveTransactionsFromQueue([queueItem])
     }
   }
 
@@ -277,7 +278,7 @@ export class TransactionService {
    * Get all transactions
    */
   async getTransactions(): Promise<Transaction[]> {
-    return TransactionStore.getTransactions()
+    return TransactionStorage.get().getTransactions()
   }
 
   /**
@@ -292,6 +293,6 @@ export class TransactionService {
    * Clear all transactions
    */
   clearTransactions(): void {
-    TransactionStore.clearTransactions()
+    TransactionStorage.get().clearTransactions()
   }
 }

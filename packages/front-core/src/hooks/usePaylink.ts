@@ -8,11 +8,7 @@ import {
   DEFAULT_CONTRACTS,
 } from "@obsidion/sdk"
 import type { PaylinkInitParams, ClaimInput, ContractName } from "@obsidion/sdk"
-import {
-  AccountStorage,
-  TransactionService,
-  globalEventEmitter,
-} from "src/core"
+import { TransactionService, TransactionStorage } from "src/core"
 import {
   useAccountContext,
   useAssetContext,
@@ -85,31 +81,28 @@ export const usePaylink = () => {
     initService()
   }, [obsidionWallet, tokenService, obsidionAccount, paylinkRegistry.emailRegistryAddress])
 
+  const matchesEmailPayment = (
+    payToEmailSecret: string,
+    obsidionAccountAddress: string,
+  ) => (tx: any) =>
+    "emailPaymentAction" in tx &&
+    tx.emailPaymentAction === "Pay To Email" &&
+    "payToEmailSecret" in tx &&
+    tx.payToEmailSecret === payToEmailSecret &&
+    "obsidionAccountAddress" in tx &&
+    tx.obsidionAccountAddress === obsidionAccountAddress
+
   const markTransactionAsClaimed = useCallback(
     async (payToEmailSecret: string, obsidionAccountAddress: string): Promise<boolean> => {
       try {
-        const currentAccount = await AccountStorage.get().getAccount()
-        if (!currentAccount) return false
-
-        const originalTxIndex = currentAccount.transactions.findIndex(
-          (tx) =>
-            "emailPaymentAction" in tx &&
-            tx.emailPaymentAction === "Pay To Email" &&
-            "payToEmailSecret" in tx &&
-            tx.payToEmailSecret === payToEmailSecret &&
-            "obsidionAccountAddress" in tx &&
-            tx.obsidionAccountAddress === obsidionAccountAddress,
+        return await TransactionStorage.get().updateTransaction(
+          matchesEmailPayment(payToEmailSecret, obsidionAccountAddress),
+          (tx) => {
+            const emailTx = tx as EmailPaymentTransaction
+            emailTx.isClaimed = true
+            emailTx.paylink = undefined
+          },
         )
-
-        if (originalTxIndex >= 0) {
-          const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction
-          emailTx.isClaimed = true
-          emailTx.paylink = undefined
-          await AccountStorage.get().updateAccount(currentAccount)
-          globalEventEmitter.emitAccountUpdated()
-          return true
-        }
-        return false
       } catch (error) {
         console.error("[usePaylink] Error marking transaction as claimed:", error)
         return false
@@ -121,27 +114,14 @@ export const usePaylink = () => {
   const markTransactionAsRefunded = useCallback(
     async (payToEmailSecret: string, obsidionAccountAddress: string): Promise<boolean> => {
       try {
-        const currentAccount = await AccountStorage.get().getAccount()
-        if (!currentAccount) return false
-
-        const originalTxIndex = currentAccount.transactions.findIndex(
-          (tx) =>
-            "emailPaymentAction" in tx &&
-            tx.emailPaymentAction === "Pay To Email" &&
-            "payToEmailSecret" in tx &&
-            tx.payToEmailSecret === payToEmailSecret &&
-            "obsidionAccountAddress" in tx &&
-            tx.obsidionAccountAddress === obsidionAccountAddress,
+        return await TransactionStorage.get().updateTransaction(
+          matchesEmailPayment(payToEmailSecret, obsidionAccountAddress),
+          (tx) => {
+            const emailTx = tx as EmailPaymentTransaction
+            emailTx.isRefunded = true
+            emailTx.paylink = undefined
+          },
         )
-
-        if (originalTxIndex >= 0) {
-          const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction
-          emailTx.isRefunded = true
-          emailTx.paylink = undefined
-          await AccountStorage.get().updateAccount(currentAccount)
-          return true
-        }
-        return false
       } catch (error) {
         console.error("[usePaylink] Error marking transaction as refunded:", error)
         return false

@@ -1,5 +1,4 @@
 export * from "./TransactionService"
-export * from "./TransactionStore"
 export * from "./TransactionTracker"
 export * from "./transactionFactories"
 export * from "./constants"

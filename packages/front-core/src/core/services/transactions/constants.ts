@@ -38,7 +38,7 @@ export const QUEUE_STATUS = {
 } as const
 
 // Log prefixes
-export const LOG_PREFIX = "[TransactionStore]" as const
+export const LOG_PREFIX = "[TransactionStorage]" as const
 
 // util mtehod to get estimated time for a transaction
 export const getEstTime = async (time?: number) => {
