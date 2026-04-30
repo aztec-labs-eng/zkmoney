@@ -171,7 +171,7 @@ export interface NativeAddressEntrySheetViewProps extends ViewProps {
   title?: string
   /** Optional subline under the title. */
   subtitle?: string
-  /** Pre-fill the address field (used by the WalletHistory override flow). */
+  /** Pre-fill the address field (used by the wallet-mode ContactDetail Withdraw CTA). */
   initialAddress?: string
   /** Pre-fill the alias field. */
   initialAlias?: string
@@ -724,81 +724,6 @@ export interface NativeWalletDetailViewProps extends ViewProps {
   onBack?: () => void
 }
 
-// ─── NativeWalletHistoryView ────────────────────────────────────────────────
-
-export type ProgressStepKey = "l1" | "detect" | "sweep" | "claim" | "done"
-export type ProgressStepState = "done" | "current" | "pending" | "failed" | "stalled"
-
-export interface ProgressStep {
-  key: ProgressStepKey
-  /** Short label shown in the expanded timeline rows. */
-  label: string
-  state: ProgressStepState
-  /** When present, tapping the step row opens this URL in Safari (block explorer). */
-  explorerUrl?: string
-}
-
-export interface BridgeProgress {
-  /** Always 5 entries in fixed order: l1, detect, sweep, claim, done. */
-  steps: ProgressStep[]
-  /** Current short status, shown under the dot row when collapsed. */
-  currentLabel: string
-  /** False for terminal phases (done) — bubble should hide all progress UI. */
-  isExpandable: boolean
-}
-
-export interface WalletHistoryTransaction {
-  id: string
-  type: "deposit" | "withdrawal"
-  amount: string // formatted, e.g. "$25.23" or "-$37.25"
-  timeLabel: string // e.g. "16:42"
-  dateLabel: string // section header, e.g. "03 February"
-  status: string // "awaiting_signature" | "pending" | "confirmed" | "failed" | "idle"
-  errorMessage?: string
-  /**
-   * Flow phase. Empty for non-active transactions.
-   * Deposit phases: "" | "detecting" | "sweeping" | "claiming" | "stalled" | "done" | "failed"
-   * Withdrawal phases: "submitting" | "l2_mined" | "awaiting_proven"
-   *                  | "awaiting_proven_stalled" | "finalizing_l1" | "done" | "failed"
-   */
-  bridgePhase?: string
-  /**
-   * Optional inline bridge progress payload. Deposit bubbles intentionally keep
-   * this absent so bridge details are shown in the transaction detail sheet.
-   */
-  progress?: BridgeProgress
-  /**
-   * Withdrawal-only. L1 finalization tx hash, set at `done` phase. When
-   * present, the bubble renders a "View on Etherscan" link.
-   */
-  l1TxHash?: string
-  /**
-   * Withdrawal-only. Authoritative key into WithdrawalStore (l2TxHash when
-   * mined, else localId). Passed back by `onRetryFinalizationTap` so the
-   * consumer can identify the record to re-submit.
-   */
-  retryHandle?: string
-}
-
-export interface NativeWalletHistoryViewProps extends ViewProps {
-  visible: boolean
-  walletName: string
-  walletAddress: string
-  walletImageUrl?: string
-  transactions: WalletHistoryTransaction[]
-  /** Gates the bottom Withdraw button. Defaults to true in Swift. */
-  withdrawEnabled?: boolean
-  onDepositAgainTap?: () => void
-  onWithdrawTap?: () => void
-  /** User tapped a transaction bubble in the linked-wallet thread. */
-  onTransactionTap?: (event: { nativeEvent: { id: string } }) => void
-  /** User tapped Retry finalization on a failed withdrawal bubble. */
-  onRetryFinalizationTap?: (event: { nativeEvent: { handle: string } }) => void
-  /** User tapped "View on Etherscan" on a done withdrawal bubble. */
-  onOpenExplorer?: (event: { nativeEvent: { hash: string } }) => void
-  onBack?: () => void
-}
-
 // ─── NativeManualTransferView ───────────────────────────────────────────────
 
 export interface NativeManualTransferViewProps extends ViewProps {
@@ -929,9 +854,6 @@ function resolveViews() {
       walletDetail: requireNativeViewManager<NativeWalletDetailViewProps>(
         "NativeWalletDetail",
       ) as React.ComponentType<NativeWalletDetailViewProps>,
-      walletHistory: requireNativeViewManager<NativeWalletHistoryViewProps>(
-        "NativeWalletHistory",
-      ) as React.ComponentType<NativeWalletHistoryViewProps>,
       manualTransfer: requireNativeViewManager<NativeManualTransferViewProps>(
         "NativeManualTransfer",
       ) as React.ComponentType<NativeManualTransferViewProps>,
@@ -978,7 +900,6 @@ function resolveViews() {
     claimPaylink: Fallback as React.ComponentType<NativeClaimPaylinkViewProps>,
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
     walletDetail: Fallback as React.ComponentType<NativeWalletDetailViewProps>,
-    walletHistory: Fallback as React.ComponentType<NativeWalletHistoryViewProps>,
     manualTransfer: Fallback as React.ComponentType<NativeManualTransferViewProps>,
     errorScreen: Fallback as React.ComponentType<NativeErrorScreenViewProps>,
     notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
@@ -1015,7 +936,6 @@ export const NativeSendFundsLinkView = views.sendFundsLink
 export const NativeClaimPaylinkView = views.claimPaylink
 export const NativeConnectWalletView = views.connectWallet
 export const NativeWalletDetailView = views.walletDetail
-export const NativeWalletHistoryView = views.walletHistory
 export const NativeManualTransferView = views.manualTransfer
 export const NativeErrorScreenView = views.errorScreen
 export const NativeNotificationsView = views.notifications

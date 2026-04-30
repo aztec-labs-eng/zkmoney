@@ -421,7 +421,7 @@ function HomeWithAccount() {
     [mergedTransactions, visibleDeposits, withdrawals],
   )
 
-  const handleWalletHistoryTransactionTap = useCallback(
+  const handleBridgeBubbleTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
       const deposit = visibleDeposits.find(
@@ -470,27 +470,21 @@ function HomeWithAccount() {
 
   // ─── Wallet-mode contact thread (post-deposit landing) ───────────────────
   //
-  // Replaces the old NativeWalletHistoryView render. Builds a SelectedContact
-  // for the (provider, address) pair the deposit flow is currently focused on,
-  // then renders the same NativeContactDetailView the Payments tab uses.
+  // Builds a SelectedContact for the (provider, address) pair the deposit flow
+  // is currently focused on, then renders the same NativeContactDetailView the
+  // Payments tab uses for an L2 contact thread.
   const walletThreadContact = useMemo<SelectedContact | null>(() => {
-    const address = depositFlow.walletHistoryAddressFull
-    if (!address) return null
-    const provider = depositFlow.walletHistoryProvider ?? "unknown"
-    const name = depositFlow.walletHistoryViewProps.walletName
+    const { walletAddressFull, walletProvider, walletName } = depositFlow.walletThreadIdentity
+    if (!walletAddressFull) return null
     return {
-      id: `l1:${address.toLowerCase()}`,
-      name,
-      tag: address,
-      address,
+      id: `l1:${walletAddressFull.toLowerCase()}`,
+      name: walletName,
+      tag: walletAddressFull,
+      address: walletAddressFull,
       addressKind: "ethereum-l1",
       provenance: "deposit-attested",
     } satisfies SelectedContact
-  }, [
-    depositFlow.walletHistoryAddressFull,
-    depositFlow.walletHistoryProvider,
-    depositFlow.walletHistoryViewProps.walletName,
-  ])
+  }, [depositFlow.walletThreadIdentity])
 
   const walletThreadContactPayloadJson = useMemo(() => {
     if (!walletThreadContact) return ""
@@ -597,13 +591,14 @@ function HomeWithAccount() {
           void depositFlow.handleDepositAgain()
         }}
         onWithdraw={() => {
-          if (!depositFlow.walletHistoryAddressFull) return
+          const { walletAddressFull, walletName } = depositFlow.walletThreadIdentity
+          if (!walletAddressFull) return
           withdrawRef.current?.openForLinkedWallet({
-            address: depositFlow.walletHistoryAddressFull,
-            alias: depositFlow.walletHistoryViewProps.walletName,
+            address: walletAddressFull,
+            alias: walletName,
           })
         }}
-        onBridgeTxTap={handleWalletHistoryTransactionTap}
+        onBridgeTxTap={handleBridgeBubbleTap}
       />
 
       <NativeManualTransferView
