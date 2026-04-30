@@ -923,6 +923,157 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
+   * Build and prove a Speed Up transaction for an in-flight original tx (U5c).
+   *
+   * Two-arg public surface — the SDK reads the persisted `PendingTxRecord`
+   * for `originalTxHash` from `this.pendingTxStore` internally and rebuilds
+   * the request from the live `ExecutionPayload` + `FeeOptions` on the record.
+   *
+   * Speed Up uses the SAME existing `entrypoint` path with the SAME app
+   * payload as the original; only the fee multiplier and the resulting tx
+   * hash change. The `tx_nonce` is reused so on-chain Noir's
+   * `push_tx_nullifier_if_cancellable` produces the SAME nullifier — the
+   * node mempool collision keeps only the higher-fee tx.
+   *
+   * Submission is the caller's responsibility (`TxLifecycleService.startRace`
+   * in U7 / U11). This method only reads, probes, and proves.
+   *
+   * Flow:
+   *  1. Read the record. Reject `Error('NoPendingTxRecord')` if missing.
+   *  2. **R6 pre-mine probe (skip-only-on-positive-mined).** Same try/catch
+   *     semantics as `proveCancel`: only `receipt?.isMined() === true` skips.
+   *  3. Validate `multiplier ∈ {1.5, 2, 3}` at runtime.
+   *  4. Bump the original `feeOptions` by `multiplier`. Reuses the same
+   *     ceiling-rounded `GasFees.mul` as `proveCancel`.
+   *  5. Build the speed-up request via `buildSpeedUpTxRequest` — same
+   *     entrypoint path, same payload, original `tx_nonce`, `cancellable=true`.
+   *  6. Run inside `withProvingScope(..., 'speedup')` — registers a fresh
+   *     `ProvingOperationContext` of kind `'speedup'`, throws
+   *     `LocalProvingInFlight` if any other prove is in flight.
+   *  7. Return `{ provenSpeedUpTx, speedUpTxHash }`. The caller submits.
+   */
+  public async proveSpeedUp(
+    originalTxHash: string,
+    multiplier: 1.5 | 2 | 3,
+  ): Promise<
+    | { skipped: "already-mined" }
+    | { provenSpeedUpTx: ProvenTx; speedUpTxHash: string }
+  > {
+    // Runtime multiplier validation — TS narrowing is not load-bearing at
+    // runtime since callers may pass through `as any`.
+    if (multiplier !== 1.5 && multiplier !== 2 && multiplier !== 3) {
+      throw new Error(
+        `InvalidMultiplier: proveSpeedUp expects 1.5, 2, or 3; got ${String(multiplier)}`,
+      )
+    }
+
+    // (1) Read the persisted record.
+    const record = await this.pendingTxStore.get(originalTxHash)
+    if (!record) {
+      throw new Error("NoPendingTxRecord")
+    }
+
+    // (2) R6 pre-mine probe — skip-only-on-positive-mined.
+    try {
+      const receipt = await this.aztecNode.getTxReceipt(originalTxHash as any)
+      if (receipt?.isMined?.() === true) {
+        return { skipped: "already-mined" }
+      }
+    } catch {
+      // RPC error / unknown-tx / transient — proceed to prove.
+    }
+
+    // (3) Bump fee by user-picked multiplier. Mirrors `proveCancel`'s
+    // ceiling-rounded `GasFees.mul` semantics — fee must be monotonically
+    // larger to win the mempool race.
+    const originalFee = record.feeOptions
+    const bumpedGasSettings = GasSettings.from({
+      gasLimits: originalFee.gasSettings.gasLimits,
+      teardownGasLimits: originalFee.gasSettings.teardownGasLimits,
+      maxFeesPerGas: originalFee.gasSettings.maxFeesPerGas.mul(multiplier),
+      maxPriorityFeesPerGas: originalFee.gasSettings.maxPriorityFeesPerGas.isEmpty()
+        ? originalFee.gasSettings.maxPriorityFeesPerGas
+        : originalFee.gasSettings.maxPriorityFeesPerGas.mul(multiplier),
+    })
+    const bumpedFee: FeeOptions = {
+      ...originalFee,
+      gasSettings: bumpedGasSettings,
+    }
+
+    // (4) Build the speed-up request — same entrypoint, same payload,
+    // original tx_nonce.
+    const txRequest = await this.buildSpeedUpTxRequest(
+      record.from,
+      record.txNonce,
+      record.executionPayload,
+      bumpedFee,
+    )
+
+    // (5) Prove inside a fresh kind:'speedup' scope. `LocalProvingInFlight`
+    // surfaces if any other local prove is mid-flight.
+    const txProvingResult = await this.withProvingScope(async () => {
+      return await proveTxWithProgress(
+        this.pxe,
+        txRequest,
+        this.scopesFrom(record.from),
+      )
+    }, "speedup")
+
+    // (6) Wrap into a ProvenTx and return.
+    const tx = await txProvingResult.toTx()
+    const provenSpeedUpTx = new ProvenTx(
+      this.aztecNode,
+      tx,
+      txProvingResult.getOffchainEffects(),
+      txProvingResult.stats,
+    )
+    return {
+      provenSpeedUpTx,
+      speedUpTxHash: tx.getTxHash().toString(),
+    }
+  }
+
+  /**
+   * Private helper that mirrors upstream's
+   * `createTxExecutionRequestFromPayloadAndFee` internals but accepts an
+   * explicit `txNonce` (so we can reuse the original) and forces
+   * `cancellable: true` (so the on-chain nullifier path runs).
+   *
+   * Pure builder — no PXE/node IO of its own beyond `getChainInfo` and
+   * `getAccountFromAddress`. Takes LIVE `ExecutionPayload` + `FeeOptions`;
+   * the caller (`proveSpeedUp`) is responsible for any decode/rebuild from
+   * the persisted record.
+   */
+  private async buildSpeedUpTxRequest(
+    from: AztecAddress,
+    originalTxNonce: Fr,
+    originalExecutionPayload: ExecutionPayload,
+    bumpedFeeOptions: FeeOptions,
+    /* multiplier captured by caller; not used here — fee is already bumped */
+  ): Promise<TxExecutionRequest> {
+    const feeExecutionPayload =
+      await bumpedFeeOptions.walletFeePaymentMethod?.getExecutionPayload()
+    const finalExecutionPayload = feeExecutionPayload
+      ? mergeExecutionPayloads([feeExecutionPayload, originalExecutionPayload])
+      : originalExecutionPayload
+    const chainInfo = await this.getChainInfo()
+    const fromAccount = await this.getAccountFromAddress(from)
+    const executionOptions: DefaultAccountEntrypointOptions = {
+      txNonce: originalTxNonce,
+      cancellable: true,
+      feePaymentMethodOptions:
+        bumpedFeeOptions.accountFeePaymentMethodOptions ??
+        AccountFeePaymentMethodOptions.EXTERNAL,
+    }
+    return await fromAccount.createTxExecutionRequest(
+      finalExecutionPayload,
+      bumpedFeeOptions.gasSettings,
+      chainInfo,
+      executionOptions,
+    )
+  }
+
+  /**
    * Internal/escape-hatch hard-abort of the active local prove (R8/R11). Not
    * the user-facing send-screen Cancel button under R26/R27 — that calls
    * `suspendCurrentProve` instead. Survives for tests and for callers that
