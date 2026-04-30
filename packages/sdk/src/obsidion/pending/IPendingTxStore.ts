@@ -26,7 +26,21 @@ import type { PendingTxRecord } from "./types.js"
  */
 export type PendingTxStoreListener = (txHash: string) => void
 
+/**
+ * Listener fired with a fresh non-expired list snapshot on every change.
+ * Convenience for UI hooks that want a list view without re-querying via
+ * `list()` on every per-record event.
+ */
+export type PendingTxListListener = (records: readonly PendingTxRecord[]) => void
+
 export interface IPendingTxStore {
+  /**
+   * Lifecycle: load persisted state. In-memory implementations are no-ops;
+   * persistent implementations rehydrate from disk and silently drop records
+   * that fail to decode (key rotation, fresh install, format drift).
+   */
+  load(): Promise<void>
+
   /** Persist a fresh record. Called from inside `wallet.sendTx` adjacent to `node.sendTx`. */
   create(record: PendingTxRecord): Promise<void>
 
@@ -63,6 +77,12 @@ export interface IPendingTxStore {
    */
   removeExpired(txHash: string): Promise<void>
 
-  /** Subscribe to record updates. Returns the unsubscribe function. */
+  /** Wipe every record. Test/admin convenience; not part of the lifecycle. */
+  clearAll(): Promise<void>
+
+  /** Subscribe to per-record updates. Returns the unsubscribe function. */
   onUpdated(listener: PendingTxStoreListener): () => void
+
+  /** Subscribe to non-expired list changes. Returns the unsubscribe function. */
+  onListChanged(listener: PendingTxListListener): () => void
 }

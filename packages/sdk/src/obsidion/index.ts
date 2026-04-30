@@ -22,10 +22,13 @@ export type {
 } from "@obsidion/proving-progress"
 // Pending-tx store interface + in-memory default (U6.5).
 export {
+  CLOCK_SKEW_MARGIN_MS,
   InMemoryPendingTxStore,
+  MAX_TX_LIFETIME_MS,
   type EncodedExecutionPayload,
   type EncodedFeeOptions,
   type IPendingTxStore,
+  type PendingTxListListener,
   type PendingTxRecord,
   type PendingTxStoreListener,
 } from "./pending/index.js"

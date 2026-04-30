@@ -43,7 +43,7 @@ describe("InMemoryPendingTxStore", () => {
   it("list returns only non-expired records", async () => {
     const store = new InMemoryPendingTxStore()
     const fresh = sample({ txHash: "0xfresh", expiresAtMs: Date.now() + HOUR_MS })
-    const expired = sample({ txHash: "0xexpired", expiresAtMs: Date.now() - 1 })
+    const expired = sample({ txHash: "0xexpired", expiresAtMs: Date.now() - HOUR_MS })
     await store.create(fresh)
     await store.create(expired)
     const live = await store.list()
@@ -53,7 +53,7 @@ describe("InMemoryPendingTxStore", () => {
   it("listExpired returns only expired records", async () => {
     const store = new InMemoryPendingTxStore()
     const fresh = sample({ txHash: "0xfresh", expiresAtMs: Date.now() + HOUR_MS })
-    const expired = sample({ txHash: "0xexpired", expiresAtMs: Date.now() - 1 })
+    const expired = sample({ txHash: "0xexpired", expiresAtMs: Date.now() - HOUR_MS })
     await store.create(fresh)
     await store.create(expired)
     const dead = await store.listExpired()
@@ -62,7 +62,7 @@ describe("InMemoryPendingTxStore", () => {
 
   it("get returns undefined for an expired record (passive eviction)", async () => {
     const store = new InMemoryPendingTxStore()
-    const expired = sample({ txHash: "0xexpired", expiresAtMs: Date.now() - 1 })
+    const expired = sample({ txHash: "0xexpired", expiresAtMs: Date.now() - HOUR_MS })
     await store.create(expired)
     expect(await store.get("0xexpired")).toBeUndefined()
   })
@@ -134,7 +134,7 @@ describe("InMemoryPendingTxStore", () => {
     const store = new InMemoryPendingTxStore()
     const seen: string[] = []
     store.onUpdated((h) => seen.push(h))
-    const record = sample({ txHash: "0xtx-1", expiresAtMs: Date.now() - 1 })
+    const record = sample({ txHash: "0xtx-1", expiresAtMs: Date.now() - HOUR_MS })
     await store.create(record)
     await store.removeExpired("0xtx-1")
     // Listener fires for create + removeExpired

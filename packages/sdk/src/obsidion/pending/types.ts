@@ -79,3 +79,22 @@ export interface EncodedFeeOptions {
   readonly gasSettings: unknown
   readonly paymentMethodData?: unknown
 }
+
+/**
+ * TTL ceiling (R18). A record is considered expired when `Date.now()` is past
+ * `min(record.expiresAtMs, record.submittedAt + MAX_TX_LIFETIME_MS)` plus the
+ * `CLOCK_SKEW_MARGIN_MS` slop on the read side.
+ *
+ * The 24h ceiling matches the kernel's `MAX_TX_LIFETIME` and is a hard stop
+ * regardless of `expiresAtMs` (defends against a pathologically large
+ * `expirationTimestamp` written into the record).
+ *
+ * The clock-skew margin is on the read side so a record dipping briefly past
+ * its expiry doesn't get yanked out from under a coordinator that just
+ * observed it as live.
+ *
+ * Both stores (in-memory + encrypted) MUST use the same formula so behavior
+ * is identical regardless of backing store.
+ */
+export const MAX_TX_LIFETIME_MS = 86_400 * 1000
+export const CLOCK_SKEW_MARGIN_MS = 30_000
