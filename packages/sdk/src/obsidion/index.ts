@@ -11,6 +11,15 @@ export * from "./ObsidionWallet.js"
 export * from "./ObsidionAlphaTestWallet.js"
 // Public proving-progress helper (PerfBucketAccumulator stays internal).
 export { proveTxWithProgress } from "./proving-progress-helpers.js"
+// Cancel + Speed Up race types (U1) — re-exported from proving-progress
+// where the emit boundary owns them. See packages/proving-progress/src/race.ts.
+export type {
+  TxKind,
+  TxRaceTerminalState,
+  TxRaceErrorReason,
+  TxRaceTransitionalSignal,
+  TerminalStateEvent,
+} from "@obsidion/proving-progress"
 // ObsidionWalletTest is NOT barrel-exported: it imports @aztec/pxe/server (Node.js-only)
 // which pulls lmdb/native binaries into the mobile bundle. Import it directly where needed:
 //   import { ObsidionWalletTest } from "@obsidion/sdk/obsidion/ObsidionWalletTest.js"
