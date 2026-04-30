@@ -52,6 +52,11 @@ export function buildChatMessages(
 
     for (const deposit of bridgeHistory.deposits ?? []) {
       if (deposit.walletAddress?.toLowerCase() !== contactAddressLower) continue
+      // awaiting_funds: EIP-681 deposit whose funds haven't been observed yet —
+      // there's nothing to show in the thread until the gateway sees a Transfer.
+      // expired: user abandoned past the tracker TTL; revived only on next launch.
+      // Both are intentionally hidden in the wallet-history surface.
+      if (deposit.phase === "awaiting_funds" || deposit.phase === "expired") continue
       const status = isDepositPending(deposit) ? "pending" : "confirmed"
       messages.push({
         id: deposit.depositAddress,

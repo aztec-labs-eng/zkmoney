@@ -336,7 +336,8 @@ export default function PaymentsTab() {
   const handleBridgeTxTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
-      const deposit = deposits.find((d) => d.depositAddress === id)
+      const idLower = id.toLowerCase()
+      const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === idLower)
       if (deposit) {
         setSelectedTx(buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }))
         return

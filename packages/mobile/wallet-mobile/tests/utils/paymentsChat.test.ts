@@ -249,6 +249,20 @@ describe("buildChatMessages", () => {
       "for-maria",
     ])
   })
+
+  it("hides awaiting_funds and expired deposits from the L1 thread", () => {
+    const result = buildChatMessages(l1Wallet, [], [], {
+      deposits: [
+        deposit({ depositAddress: "0x0000000000000000000000000000000000000010", phase: "awaiting_funds" }),
+        deposit({ depositAddress: "0x0000000000000000000000000000000000000011", phase: "expired" }),
+        deposit({ depositAddress: "0x0000000000000000000000000000000000000012", phase: "sweeping" }),
+      ],
+    })
+
+    expect(result.map((m) => m.id)).toEqual([
+      "0x0000000000000000000000000000000000000012",
+    ])
+  })
 })
 
 describe("buildNativeContactPayload", () => {
