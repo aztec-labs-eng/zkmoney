@@ -24,6 +24,10 @@ import {
 import { TransactionTracker } from "./index"
 import { TransactionStorage } from "../../storages/TransactionStorage"
 import { TxRaceStorage, type TxRaceRecord } from "./TxRaceStorage"
+import {
+  DEFAULT_DUPLICATE_NULLIFIER_MATCHER,
+  type DuplicateNullifierMatcher as ErrorShapeMatcher,
+} from "./error-shapes"
 
 /**
  * `getTxReceipt` is the ONLY node API the lifecycle service touches. We model
@@ -65,7 +69,11 @@ export const NO_WAIT_SENTINEL = Object.freeze({ type: "no-wait" })
  * accept a configurable matcher fn so the test suite can inject any shape it
  * wants.
  */
-export type DuplicateNullifierMatcher = (err: unknown) => boolean
+/**
+ * Re-exported from `./error-shapes` for backward compatibility — the canonical
+ * declaration lives in `error-shapes.ts` so U17/U18 captures pin in one place.
+ */
+export type DuplicateNullifierMatcher = ErrorShapeMatcher
 
 /**
  * Subscriber event surface — single emitter for in-flight tx status changes,
@@ -115,16 +123,6 @@ const RACE_BACKOFF_5MIN_MS = 5 * 60 * 1000
 const RPC_ERROR_TRIGGER_MS = 30_000
 const EXPIRY_SWEEP_INTERVAL_MS = 60_000
 const RECEIPT_CONCURRENCY_LIMIT = 8
-
-const DEFAULT_DUPLICATE_NULLIFIER_MATCHER: DuplicateNullifierMatcher = (err) => {
-  const msg =
-    err instanceof Error
-      ? err.message
-      : typeof err === "string"
-      ? err
-      : ""
-  return /duplicate.*nullifier|nullifier.*duplicate/i.test(msg)
-}
 
 /**
  * Tiny semaphore for capping the number of concurrent `getTxReceipt` calls
