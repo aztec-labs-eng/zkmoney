@@ -1,5 +1,7 @@
 export * from "./adapter"
 export * from "./constants"
+export * from "./CryptoProvider"
+export * from "./EncryptedStorageAdapter"
 export * from "./storage-constants"
 export * from "./AccountStorage"
 export * from "./ContactStorage"
