@@ -6,9 +6,12 @@ import type { Address } from "viem"
 import {
   useAccountContext,
   useTransactions,
+  usePendingTxList,
   Transaction,
   TokenTransaction,
   FaucetTransaction,
+  CANCEL_VISIBLE_THRESHOLD_MS,
+  SPEEDUP_VISIBLE_THRESHOLD_MS,
 } from "@obsidion/front-core"
 import {
   NativeActivityView,
@@ -31,6 +34,7 @@ import {
   registerAwaitingFundsDeposit,
   WithdrawalStorage,
   type WithdrawalRecord,
+  PendingTxStore,
 } from "@obsidion/front-core"
 import { buildWalletHistoryProps } from "../../src/platform/bridge/walletHistoryProps"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
@@ -60,7 +64,40 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
   return `${sign}$${fiat.toFixed(2)}`
 }
 
-export function transformTransactions(transactions: Transaction[]): NativeHomeTransactionDTO[] {
+/**
+ * Compute the per-row threshold flags from `submittedAt`.
+ *
+ * `canShowCancel = !terminal && pendingTxStoreHasRecord && (now - submittedAt) >= CANCEL_VISIBLE_THRESHOLD_MS`
+ * `canShowSpeedUp = !terminal && pendingTxStoreHasRecord && (now - submittedAt) >= SPEEDUP_VISIBLE_THRESHOLD_MS`
+ *
+ * The `pendingTxStoreHasRecord` check naturally handles the TTL-eviction
+ * carve-out (plan line 1310) — once the encrypted pending record is gone,
+ * the row's construction inputs are unrecoverable so both Cancel and Speed
+ * Up must hide regardless of what `TransactionStorage` still shows.
+ */
+function computeRowVisibilityFlags(args: {
+  pending: boolean
+  submittedAtMs: number
+  hasPendingRecord: boolean
+  now: number
+}): { canShowCancel: boolean; canShowSpeedUp: boolean } {
+  if (!args.pending || !args.hasPendingRecord) {
+    return { canShowCancel: false, canShowSpeedUp: false }
+  }
+  const elapsed = args.now - args.submittedAtMs
+  return {
+    canShowCancel: elapsed >= CANCEL_VISIBLE_THRESHOLD_MS,
+    canShowSpeedUp: elapsed >= SPEEDUP_VISIBLE_THRESHOLD_MS,
+  }
+}
+
+export function transformTransactions(
+  transactions: Transaction[],
+  opts: { pendingTxHashes: ReadonlySet<string>; now: number } = {
+    pendingTxHashes: new Set(),
+    now: Date.now(),
+  },
+): NativeHomeTransactionDTO[] {
   return transactions.filter(isTokenOrFaucetTx).map((tx) => {
     const isSend = tx.action === "send"
     const isFaucet = tx.action === "faucet"
@@ -76,13 +113,28 @@ export function transformTransactions(transactions: Transaction[]): NativeHomeTr
         ? resolveLabel(toAddress, "Unknown")
         : resolveLabel(fromAddress, "Unknown")
 
+    const pending = tx.status === "pending"
+    const submittedAtMs = tx.startTime ?? tx.timestamp
+    const txHashKey = (tx.txHash ?? "").toLowerCase()
+    const hasPendingRecord =
+      txHashKey.length > 0 && opts.pendingTxHashes.has(txHashKey)
+    const flags = computeRowVisibilityFlags({
+      pending,
+      submittedAtMs,
+      hasPendingRecord,
+      now: opts.now,
+    })
+
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
       counterparty,
       timestampMs: tx.timestamp,
       amountFormatted: formatFiat(tx.token.amount, tx.token.price, isSend ? "-" : "+"),
       kind,
-      pending: tx.status === "pending",
+      pending,
+      legKind: tx.kind ?? "send",
+      canShowCancel: flags.canShowCancel,
+      canShowSpeedUp: flags.canShowSpeedUp,
     }
   })
 }
@@ -150,6 +202,20 @@ const depositStore = DepositStorage.get(asyncStorageAdapter)
 const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
 const bridgeFeed = BridgeActivityFeed.get(depositStore, withdrawalStore)
 
+/**
+ * Best-effort lookup of the wallet's already-constructed `PendingTxStore`
+ * singleton. The store is created in `app/_layout.tsx` during boot; if we
+ * reach activity before that completes (e.g. during a hot reload race) we
+ * return `undefined` and the row visibility flags fall back to `false`.
+ */
+function getPendingTxStoreSingletonOrUndefined() {
+  try {
+    return PendingTxStore.get()
+  } catch {
+    return undefined
+  }
+}
+
 export default function ActivityTab() {
   const { obsidionAccount } = useAccountContext()
   const { transactions } = useTransactions(obsidionAccount)
@@ -168,6 +234,17 @@ export default function ActivityTab() {
   const [feedItems, setFeedItems] = useState<BridgeItem[]>(() => bridgeFeed.list())
   const [activeFilter, setActiveFilter] = useState<ActivityFilter | null>(null)
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
+
+  // U10: subscribe to the wallet's persistent pending-tx store so threshold
+  // flags (`canShowCancel` / `canShowSpeedUp`) hide the moment a record is
+  // TTL-evicted or terminal-removed. The store is constructed in
+  // `app/_layout.tsx` — if it isn't ready yet, fall back to an empty list.
+  const pendingTxStore = useMemo(() => getPendingTxStoreSingletonOrUndefined(), [])
+  const pendingRecords = usePendingTxList(pendingTxStore)
+  const pendingTxHashes = useMemo<ReadonlySet<string>>(
+    () => new Set(pendingRecords.map((r) => r.txHash.toLowerCase())),
+    [pendingRecords],
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -224,11 +301,20 @@ export default function ActivityTab() {
 
   const mergedTransactions = useMemo(
     () => [
-      ...transformTransactions(transactions),
+      // U10: `Date.now()` is evaluated on every memo recompute. The driving
+      // tick comes from `useTransactions`' 3s refresh and the
+      // `pendingTxStore.onUpdated` subscription via `usePendingTxList` —
+      // both fire while a row is in-flight, so SPEEDUP_VISIBLE_THRESHOLD_MS
+      // (default 20s) is crossed within one refresh window of becoming
+      // eligible. No dedicated stuck-tx interval is needed.
+      ...transformTransactions(transactions, {
+        pendingTxHashes,
+        now: Date.now(),
+      }),
       ...transformDeposits(visibleDeposits),
       ...transformWithdrawals(withdrawals),
     ],
-    [transactions, visibleDeposits, withdrawals],
+    [transactions, visibleDeposits, withdrawals, pendingTxHashes],
   )
 
   const nativeTransactions = useMemo(

@@ -299,7 +299,12 @@ describe("TransactionStorage", () => {
     })
   })
 
-  describe("checkTxStatusFromNode", () => {
+  describe("checkTxStatusFromNode (deprecated opt-in helper)", () => {
+    // `getTransactions()` no longer triggers this code path post-U10 — it's
+    // a raw storage read. These cases now invoke `checkTxStatusFromNode`
+    // directly to keep coverage of the receipt-reconciliation logic until
+    // the helper is removed in Phase N+1.
+
     const networkConfig = {
       name: "test",
       displayName: "Test",
@@ -335,7 +340,8 @@ describe("TransactionStorage", () => {
       const fakeNode = { getTxReceipt: vi.fn().mockResolvedValue({ status: TxStatus.CHECKPOINTED }) }
       vi.mocked(createAztecNodeClient).mockReturnValue(fakeNode as any)
 
-      const txs = await transactions.getTransactions()
+      const seed = await transactions.getTransactions()
+      const txs = await transactions.checkTxStatusFromNode(seed)
       expect(txs[0].status).toBe("success")
       expect(txs[0].progress).toBe(100)
     })
@@ -356,7 +362,8 @@ describe("TransactionStorage", () => {
       const fakeNode = { getTxReceipt: vi.fn().mockResolvedValue({ status: TxStatus.DROPPED }) }
       vi.mocked(createAztecNodeClient).mockReturnValue(fakeNode as any)
 
-      const txs = await transactions.getTransactions()
+      const seed = await transactions.getTransactions()
+      const txs = await transactions.checkTxStatusFromNode(seed)
       expect(txs[0].status).toBe("failed")
     })
 
@@ -378,7 +385,8 @@ describe("TransactionStorage", () => {
       }
       vi.mocked(createAztecNodeClient).mockReturnValue(fakeNode as any)
 
-      await expect(transactions.getTransactions()).resolves.not.toThrow()
+      const seed = await transactions.getTransactions()
+      await expect(transactions.checkTxStatusFromNode(seed)).resolves.not.toThrow()
     })
   })
 
@@ -420,7 +428,9 @@ describe("TransactionStorage", () => {
       const transactions = TransactionStorage.get(adapter)
       const txs = await transactions.getTransactions()
 
-      expect(txs).toEqual(newTx)
+      // U10 back-compat: legacy records (no `kind` field) default to `kind: 'send'`
+      // on read, so the read-back shape is a superset of the seeded one.
+      expect(txs).toEqual(newTx.map((tx) => ({ ...tx, kind: "send" })))
     })
   })
 

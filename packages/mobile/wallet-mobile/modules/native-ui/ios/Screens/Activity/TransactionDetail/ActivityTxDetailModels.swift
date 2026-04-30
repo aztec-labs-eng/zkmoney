@@ -9,6 +9,18 @@ enum ActivityTxKind {
     case incomingRequest   // contact asking the user to pay — hero shows their avatar
 }
 
+/// Race-leg classification for an activity row (U10).
+///
+/// `'send'` is the original tx the user submitted; `'cancel'` and `'speedup'`
+/// are the race-leg rows the cancel / speed-up flows persist alongside the
+/// original. The detail sheet renders the legs paired under the original with
+/// a smaller, indented header (see `ActivityTransactionDetailSheet`).
+enum ActivityTxLegKind: String {
+    case send
+    case cancel
+    case speedup
+}
+
 enum ActivityTxStepStatus {
     case done
     case active
@@ -26,6 +38,14 @@ enum ActivityTxState {
     case pending(progress: Double, timeRemaining: String)
     case completed
     case awaitingClaim
+    /// User-initiated cancel race resolved — the tx didn't mine. Renders a
+    /// muted gray-red "Cancelled" pill (no-op outcome from the user's
+    /// perspective, mapped from `QueueStatus.CANCELLED`).
+    case cancelled
+    /// Cancel/speed-up race resolved with a successor mining the same effect.
+    /// Renders a green "Replaced" pill (the user's intended outcome was
+    /// satisfied, mapped from `QueueStatus.REPLACED`).
+    case replaced
 }
 
 /// What the bottom of the detail sheet renders. `none` keeps the sheet bare
@@ -58,6 +78,14 @@ struct ActivityTxPaylinkInfo {
     let expirationStatus: String // e.g. "Expires in 3 days · 16 Feb, 16:42"
 }
 
+/// Compact row model for a cancel-leg or speedup-leg sibling under the
+/// original tx. Rendered smaller and indented in the detail sheet.
+struct ActivityTxLegRow: Identifiable {
+    let id: String
+    let leg: ActivityTxLegKind
+    let state: ActivityTxState
+}
+
 struct ActivityTxDetail: Identifiable {
     let id: String
     let kind: ActivityTxKind
@@ -81,6 +109,23 @@ struct ActivityTxDetail: Identifiable {
     /// What the bottom of the sheet renders — defaults to `delete` for completed
     /// transfers, `cancelReclaim` for paylinks awaiting claim, `none` otherwise.
     var bottomAction: ActivityTxBottomAction? = nil
+    /// Race-leg classification for this row (U10). `'send'` for the original
+    /// tx, `'cancel'`/`'speedup'` for race legs persisted alongside it.
+    /// Defaults to `'send'` so existing callers compile unchanged.
+    var leg: ActivityTxLegKind = .send
+    /// Whether the row should expose the Cancel affordance. Computed React-side
+    /// from `submittedAt + CANCEL_VISIBLE_THRESHOLD_MS`, the row's terminal
+    /// status, and the wallet's `IPendingTxStore` (TTL-evicted records hide
+    /// the affordance).
+    var canShowCancel: Bool = false
+    /// Whether the row should expose the Speed Up affordance. Same inputs as
+    /// `canShowCancel` but with the `SPEEDUP_VISIBLE_THRESHOLD_MS` floor
+    /// (default 20s) — suppresses the "stuck" affordance for healthy txs
+    /// still mining within the typical L2 inclusion window.
+    var canShowSpeedUp: Bool = false
+    /// Sibling cancel/speedup-leg rows to render under the original tx. Empty
+    /// for a row that itself is a leg (no nested legs supported).
+    var legs: [ActivityTxLegRow] = []
 }
 
 extension ActivityTxDetail {

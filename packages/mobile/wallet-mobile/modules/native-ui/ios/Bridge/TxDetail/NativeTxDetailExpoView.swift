@@ -13,6 +13,13 @@ struct NativeTxDetailStepDTO: Decodable {
     var trailing: String? = nil
 }
 
+/// U10: sibling cancel/speedup-leg row attached to the original tx detail.
+struct NativeTxDetailLegDTO: Decodable {
+    let id: String
+    let leg: String
+    let state: NativeTxDetailStateDTO
+}
+
 struct NativeTxDetailDTO: Decodable {
     let id: String
     let kind: String
@@ -22,6 +29,15 @@ struct NativeTxDetailDTO: Decodable {
     let transactionId: String
     let state: NativeTxDetailStateDTO
     var steps: [NativeTxDetailStepDTO] = []
+    /// U10: race-leg classification of this row. `'send'` (default), `'cancel'`,
+    /// `'speedup'`. Optional for back-compat — older JSON omits the field.
+    var leg: String? = nil
+    /// U10: whether to expose the Cancel affordance for this row.
+    var canShowCancel: Bool? = nil
+    /// U10: whether to expose the Speed Up affordance for this row.
+    var canShowSpeedUp: Bool? = nil
+    /// U10: cancel/speedup-leg rows to render under the original.
+    var legs: [NativeTxDetailLegDTO]? = nil
 }
 
 final class TxDetailViewModel: ObservableObject {
@@ -103,15 +119,7 @@ public final class NativeTxDetailExpoView: ExpoView {
             }
         }()
 
-        let state: ActivityTxState = {
-            if dto.state.kind == "pending" {
-                return .pending(
-                    progress: dto.state.progress ?? 0,
-                    timeRemaining: dto.state.timeRemaining ?? ""
-                )
-            }
-            return .completed
-        }()
+        let state = decodeState(dto.state)
 
         let steps: [ActivityTxStep] = dto.steps.map { stepDTO in
             let status: ActivityTxStepStatus = {
@@ -124,6 +132,29 @@ public final class NativeTxDetailExpoView: ExpoView {
             return ActivityTxStep(label: stepDTO.label, status: status, trailing: stepDTO.trailing)
         }
 
+        let leg: ActivityTxLegKind = {
+            switch dto.leg {
+            case "cancel": return .cancel
+            case "speedup": return .speedup
+            default: return .send
+            }
+        }()
+
+        let legs: [ActivityTxLegRow] = (dto.legs ?? []).map { legDTO in
+            let legKind: ActivityTxLegKind = {
+                switch legDTO.leg {
+                case "cancel": return .cancel
+                case "speedup": return .speedup
+                default: return .send
+                }
+            }()
+            return ActivityTxLegRow(
+                id: legDTO.id,
+                leg: legKind,
+                state: decodeState(legDTO.state)
+            )
+        }
+
         return ActivityTxDetail(
             id: dto.id,
             kind: kind,
@@ -132,7 +163,29 @@ public final class NativeTxDetailExpoView: ExpoView {
             createdOn: dto.createdOn,
             transactionId: dto.transactionId,
             state: state,
-            steps: steps
+            steps: steps,
+            leg: leg,
+            canShowCancel: dto.canShowCancel ?? false,
+            canShowSpeedUp: dto.canShowSpeedUp ?? false,
+            legs: legs
         )
+    }
+
+    private static func decodeState(_ dto: NativeTxDetailStateDTO) -> ActivityTxState {
+        switch dto.kind {
+        case "pending":
+            return .pending(
+                progress: dto.progress ?? 0,
+                timeRemaining: dto.timeRemaining ?? ""
+            )
+        case "cancelled":
+            return .cancelled
+        case "replaced":
+            return .replaced
+        case "awaitingClaim":
+            return .awaitingClaim
+        default:
+            return .completed
+        }
     }
 }

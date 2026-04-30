@@ -62,6 +62,10 @@ struct ActivityTransactionDetailSheet: View {
                             ActivityTxPaymentTracking(steps: detail.steps)
                         }
 
+                        if !detail.legs.isEmpty {
+                            legsSection
+                        }
+
                         bottomActionView
                     }
                     .padding(.bottom, 32)
@@ -153,7 +157,7 @@ struct ActivityTransactionDetailSheet: View {
             case .pending(let progress, _):
                 ActivityTxProgressRing(progress: progress, icon: heroSystemIcon)
                     .frame(width: 80, height: 80)
-            case .completed, .awaitingClaim:
+            case .completed, .awaitingClaim, .cancelled, .replaced:
                 ZStack {
                     Circle()
                         .fill(Color.white.opacity(0.03))
@@ -209,6 +213,10 @@ struct ActivityTransactionDetailSheet: View {
                 labelColor: AppTheme.accentGold,
                 iconColor: AppTheme.accentGold
             )
+        case (_, .cancelled):
+            ActivityCancelledStatusPill()
+        case (_, .replaced):
+            ActivityReplacedStatusPill()
         }
     }
 
@@ -231,6 +239,8 @@ struct ActivityTransactionDetailSheet: View {
             break
         }
         switch (detail.kind, detail.state) {
+        case (_, .cancelled): return "Cancelled"
+        case (_, .replaced): return "Replaced"
         case (_, .completed):
             switch detail.kind {
             case .deposit: return "Deposited"
@@ -276,13 +286,88 @@ struct ActivityTransactionDetailSheet: View {
         return rows
     }
 
+    // MARK: - Cancel/Speed-up legs (U10)
+    //
+    // Render race-leg sibling rows under the original tx, visually paired:
+    // smaller font, indented, header "Cancel attempt" or "Speed-up attempt".
+    // Mirrors the deposit/withdrawal pairing precedent from BridgeActivityFeed.
+
+    private var legsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(detail.legs) { leg in
+                legRow(leg)
+            }
+        }
+        .padding(.leading, 16)
+    }
+
+    @ViewBuilder
+    private func legRow(_ leg: ActivityTxLegRow) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(legHeader(for: leg.leg))
+                .font(.appCaptionMedium)
+                .foregroundColor(AppTheme.secondaryText)
+
+            HStack(spacing: 8) {
+                legStatusPill(for: leg.state)
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.vertical, 8)
+        .padding(.horizontal, 12)
+        .background(
+            RoundedRectangle(cornerRadius: 8)
+                .fill(AppTheme.cardSurface)
+        )
+    }
+
+    private func legHeader(for leg: ActivityTxLegKind) -> String {
+        switch leg {
+        case .send: return "Original transaction"
+        case .cancel: return "Cancel attempt"
+        case .speedup: return "Speed-up attempt"
+        }
+    }
+
+    @ViewBuilder
+    private func legStatusPill(for state: ActivityTxState) -> some View {
+        switch state {
+        case .pending(_, let timeRemaining):
+            StatusPill(
+                label: timeRemaining.isEmpty ? "Pending" : timeRemaining,
+                icon: "clock.fill",
+                labelColor: AppTheme.accentGold,
+                iconColor: AppTheme.accentGold
+            )
+        case .completed:
+            StatusPill(
+                label: "Successful",
+                icon: "checkmark.seal.fill",
+                labelColor: AppTheme.accentGreen,
+                iconColor: AppTheme.accentGreen
+            )
+        case .awaitingClaim:
+            StatusPill(
+                label: "Awaiting claim",
+                icon: "clock.fill",
+                labelColor: AppTheme.accentGold,
+                iconColor: AppTheme.accentGold
+            )
+        case .cancelled:
+            ActivityCancelledStatusPill()
+        case .replaced:
+            ActivityReplacedStatusPill()
+        }
+    }
+
     // MARK: - Bottom action
 
     private var resolvedBottomAction: ActivityTxBottomAction {
         if let action = detail.bottomAction { return action }
         switch (detail.kind, detail.state) {
         case (.paylink, .awaitingClaim): return .cancelReclaim
-        case (_, .completed), (_, .awaitingClaim): return .delete
+        case (_, .completed), (_, .awaitingClaim), (_, .cancelled), (_, .replaced):
+            return .delete
         case (_, .pending): return .none
         }
     }

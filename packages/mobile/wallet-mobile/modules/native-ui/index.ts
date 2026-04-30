@@ -35,6 +35,25 @@ export interface NativeHomeTransactionDTO {
   pending?: boolean
   counterpartyBadge?: string
   avatar?: NativeHomeTransactionAvatar
+  /**
+   * U10: race-leg classification of this row. `'send'` (default) for the
+   * original tx, `'cancel'`/`'speedup'` for race legs persisted alongside it.
+   */
+  legKind?: "send" | "cancel" | "speedup"
+  /**
+   * U10: whether the row should expose the Cancel affordance. Computed in the
+   * activity feed React component from `submittedAt + CANCEL_VISIBLE_THRESHOLD_MS`,
+   * the row's terminal status, and the wallet's `IPendingTxStore` (TTL-evicted
+   * records hide the affordance).
+   */
+  canShowCancel?: boolean
+  /**
+   * U10: whether the row should expose the Speed Up affordance. Same inputs as
+   * `canShowCancel`, but with the `SPEEDUP_VISIBLE_THRESHOLD_MS` floor (default
+   * 20s) — suppresses the "stuck" affordance for healthy txs still mining
+   * within the typical L2 inclusion window.
+   */
+  canShowSpeedUp?: boolean
 }
 
 export type ActivityFilter = "pending" | "received" | "sent" | "deposit" | "withdrawal"
@@ -567,7 +586,7 @@ export interface NativeStoryViewProps extends ViewProps {
 // ─── NativeTxDetailView ─────────────────────────────────────────────────────
 
 export interface NativeTxDetailStateDTO {
-  kind: "pending" | "completed"
+  kind: "pending" | "completed" | "awaitingClaim" | "cancelled" | "replaced"
   progress?: number
   timeRemaining?: string
 }
@@ -576,6 +595,22 @@ export interface NativeTxDetailStepDTO {
   label: string
   status: "done" | "active" | "upcoming"
   trailing?: string
+}
+
+/**
+ * U10: race-leg classification for an activity row. `'send'` is the original
+ * tx; `'cancel'` and `'speedup'` are race-leg rows persisted alongside it.
+ */
+export type NativeTxDetailLegKind = "send" | "cancel" | "speedup"
+
+/**
+ * U10: cancel/speedup-leg sibling row attached to an `ActivityTxDetail`.
+ * Rendered smaller and indented under the original.
+ */
+export interface NativeTxDetailLegDTO {
+  id: string
+  leg: NativeTxDetailLegKind
+  state: NativeTxDetailStateDTO
 }
 
 export interface NativeTxDetailDTO {
@@ -587,6 +622,27 @@ export interface NativeTxDetailDTO {
   transactionId: string
   state: NativeTxDetailStateDTO
   steps?: NativeTxDetailStepDTO[]
+  /**
+   * U10: race-leg classification of this row. Defaults to `'send'` on the
+   * native side when omitted.
+   */
+  leg?: NativeTxDetailLegKind
+  /**
+   * U10: whether to expose the Cancel affordance. Computed React-side from
+   * `submittedAt + CANCEL_VISIBLE_THRESHOLD_MS`, the row's terminal status,
+   * and the wallet's `IPendingTxStore` (TTL-evicted records hide the flag).
+   */
+  canShowCancel?: boolean
+  /**
+   * U10: whether to expose the Speed Up affordance. Same inputs as
+   * `canShowCancel` but with the `SPEEDUP_VISIBLE_THRESHOLD_MS` floor
+   * (default 20s).
+   */
+  canShowSpeedUp?: boolean
+  /**
+   * U10: cancel/speedup-leg sibling rows to render under the original.
+   */
+  legs?: NativeTxDetailLegDTO[]
 }
 
 export interface NativeTxDetailViewProps extends ViewProps {

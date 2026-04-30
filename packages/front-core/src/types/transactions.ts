@@ -1,4 +1,5 @@
 import { QueueStatus } from "@obsidion/sdk"
+import type { TxKind } from "@obsidion/proving-progress"
 import { TokenAction, TokenInTxService, EmailPaymentAction } from "./tokens"
 
 export type TransactionType = "emailPayment" | "token"
@@ -28,6 +29,14 @@ export type BaseTransaction = {
   endTime?: number
   estimatedDuration?: number
   description?: string
+  /**
+   * Optional tx kind tag — distinguishes the original `'send'` from
+   * `'cancel'` / `'speedup'` race-leg rows so the activity feed can render
+   * them differently (paired under the original; smaller/indented). Default
+   * `'send'` on read for back-compat with legacy persisted records that
+   * pre-date U10.
+   */
+  kind?: TxKind
 }
 
 // Token-related transaction

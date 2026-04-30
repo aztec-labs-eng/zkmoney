@@ -95,7 +95,12 @@ export class TransactionStorage {
       return []
     }
 
-    return parsed as Transaction[]
+    // Back-compat (U10): legacy records pre-date the `kind` field. Default
+    // them to `'send'` on read so consumers can switch on `kind` without
+    // first checking for `undefined`.
+    return (parsed as Transaction[]).map((tx) =>
+      tx.kind === undefined ? ({ ...tx, kind: "send" } as Transaction) : tx,
+    )
   }
 
   private async saveTransactions(
@@ -108,9 +113,21 @@ export class TransactionStorage {
     }
   }
 
+  /**
+   * Raw read of the persisted transaction list.
+   *
+   * Pre-U10 this method also called `checkTxStatusFromNode` internally as a
+   * UI-read-path lazy poll. That bypass was removed (R20 + plan round-9
+   * BLOCKER #1 / round-11 MUST-FIX): every direct caller (`useTransactions`
+   * and friends) implicitly probed the Aztec node and patched terminal
+   * status without going through `TxLifecycleService`, undermining the
+   * `TxRaceStorage` canonicalization and the stale-tick race-creation
+   * guard. The unified 1Hz polling loop owned by `TxLifecycleService` is
+   * the sole authority for terminal-status writes from the polling path;
+   * UI reads do not touch the network.
+   */
   public async getTransactions(): Promise<Transaction[]> {
-    const transactions = await this.loadTransactions()
-    return await this.checkTxStatusFromNode(transactions)
+    return await this.loadTransactions()
   }
 
   public async clearTransactions(): Promise<void> {
@@ -377,6 +394,11 @@ export class TransactionStorage {
    * Reconcile pending contract-call transactions against the Aztec node.
    * Operates on the supplied list, persists if anything changed, and returns
    * the (possibly updated) list to the caller.
+   *
+   * @deprecated — use `TxLifecycleService`'s unified polling loop instead.
+   * This method has no callers in the merged-service design; it is retained
+   * as an opt-in helper to reduce churn during U10. Phase N+1 may remove it
+   * outright once we are confident no consumer needs it.
    */
   public async checkTxStatusFromNode(transactions: Transaction[]): Promise<Transaction[]> {
     const pendingTxs = transactions.filter(
