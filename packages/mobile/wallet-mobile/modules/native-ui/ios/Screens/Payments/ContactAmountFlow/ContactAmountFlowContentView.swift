@@ -19,6 +19,10 @@ struct ContactAmountFlowContentView: View {
     var onCancelConfirm: () -> Void = {}
     var onDone: () -> Void = {}
     var onRetry: () -> Void = {}
+    /// U9: user tapped Cancel on the local-prove overlay. The hook calls
+    /// `wallet.suspendCurrentProve()` and either parks the prove (returning
+    /// to the user-input step) or fires `'too-late'` / `'no-active-prove'`.
+    var onRequestLocalCancel: () -> Void = {}
 
     @State private var amountText: String = ""
     @FocusState private var isAmountFocused: Bool
@@ -228,17 +232,42 @@ struct ContactAmountFlowContentView: View {
 
     private var bottomBar: some View {
         VStack(spacing: 12) {
-            PrimaryGradientButton(title: ctaTitle) {
-                if viewModel.step == "failed" {
-                    onRetry()
-                    return
+            // U9: when the parked-prove hook has surfaced a button state
+            // (held / failed), it overrides the standard CTA. Otherwise
+            // we render the legacy Send / Try again button.
+            if let parkedState = viewModel.parkedSendButtonState {
+                if let reason = parkedState.failedReason, !reason.isEmpty {
+                    Text("Last attempt failed: \(reason)")
+                        .font(.appBodySmall)
+                        .foregroundColor(AppTheme.accentPink)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                guard canSubmit else { return }
-                isAmountFocused = false
-                onAmountEntered(amountValue)
+                PrimaryGradientButton(title: parkedState.label) {
+                    guard !parkedState.disabled else { return }
+                    guard canSubmit else { return }
+                    isAmountFocused = false
+                    onAmountEntered(amountValue)
+                }
+                .overlay {
+                    if parkedState.spinner {
+                        RotatingSpinnerIcon(size: 18, color: .white)
+                    }
+                }
+                .opacity(parkedState.disabled ? 0.6 : 1)
+                .disabled(parkedState.disabled || !canSubmit)
+            } else {
+                PrimaryGradientButton(title: ctaTitle) {
+                    if viewModel.step == "failed" {
+                        onRetry()
+                        return
+                    }
+                    guard canSubmit else { return }
+                    isAmountFocused = false
+                    onAmountEntered(amountValue)
+                }
+                .opacity(canSubmit || viewModel.step == "failed" ? 1 : 0.3)
+                .disabled(!(canSubmit || viewModel.step == "failed"))
             }
-            .opacity(canSubmit || viewModel.step == "failed" ? 1 : 0.3)
-            .disabled(!(canSubmit || viewModel.step == "failed"))
 
             AmountChipRow(values: [10, 25, 50, 250]) { value in
                 amountText = String(value)
@@ -275,21 +304,65 @@ struct ContactAmountFlowContentView: View {
             Color.black.opacity(0.85).ignoresSafeArea()
 
             VStack(spacing: 24) {
-                RotatingSpinnerIcon(size: 32, color: .white)
-                    .frame(width: 40, height: 40)
+                if viewModel.cancelTerminalState == "cancelled-local" {
+                    TxRaceTerminalPill(kind: .cancelledLocal)
+                        .transition(.opacity.combined(with: .scale(scale: 0.95)))
+                } else {
+                    RotatingSpinnerIcon(size: 32, color: .white)
+                        .frame(width: 40, height: 40)
 
-                VStack(spacing: 8) {
-                    Text(viewModel.provingStage.isEmpty ? "Sending..." : viewModel.provingStage)
-                        .font(.appSectionHead)
-                        .foregroundColor(.white)
-                    if viewModel.provingElapsed > 0 {
-                        Text("\(viewModel.provingElapsed)s elapsed")
-                            .font(.appBodySmall)
-                            .foregroundColor(AppTheme.secondaryText)
+                    VStack(spacing: 8) {
+                        Text(viewModel.provingStage.isEmpty ? "Sending..." : viewModel.provingStage)
+                            .font(.appSectionHead)
+                            .foregroundColor(.white)
+                        if viewModel.provingElapsed > 0 {
+                            Text("\(viewModel.provingElapsed)s elapsed")
+                                .font(.appBodySmall)
+                                .foregroundColor(AppTheme.secondaryText)
+                        }
+                    }
+
+                    // U9: off-chain cancel affordance. Visible while the
+                    // local prove is running and no terminal state has
+                    // been set; tapping suspends the prove and returns
+                    // the user to the input screen with all values kept.
+                    if showLocalCancelButton {
+                        Button(action: onRequestLocalCancel) {
+                            Text("Cancel")
+                                .font(.appBodyMedium)
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 24)
+                                .padding(.vertical, 10)
+                                .background(
+                                    Capsule().stroke(Color.white.opacity(0.4), lineWidth: 1)
+                                )
+                        }
+                        .padding(.top, 8)
                     }
                 }
             }
+            .animation(.easeOut(duration: 0.6), value: viewModel.cancelTerminalState)
         }
+        .onChange(of: viewModel.cancelTerminalState) { newState in
+            // After the cancelled-local pill animates in, dwell ~600ms
+            // then clear the overlay state. The underlying user-input
+            // ContentView is still mounted (parent React state never
+            // cleared) so the user sees their previous values
+            // immediately. React drives `step` back to "amount" in
+            // parallel via the U8 hook.
+            guard newState == "cancelled-local" else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                viewModel.cancelTerminalState = ""
+            }
+        }
+    }
+
+    /// Cancel button is visible during the active proving stages
+    /// (Simulating / Witgen / Proving) and hidden once the prove
+    /// completes (`provingStage === ""`) or a terminal state has fired.
+    private var showLocalCancelButton: Bool {
+        guard viewModel.cancelTerminalState.isEmpty else { return false }
+        return !viewModel.provingStage.isEmpty
     }
 }
 
@@ -311,6 +384,16 @@ private struct ConfirmSheetPresentationModifier: ViewModifier {
     }
 }
 
+/// U9: matches the U8 hook's `parkedSendButtonState` shape one-for-one.
+/// Optional `failedReason` carries the parked-prove failure message that
+/// renders above the Send button when a prior attempt failed.
+struct ParkedSendButtonState: Equatable {
+    let label: String
+    let disabled: Bool
+    let spinner: Bool
+    let failedReason: String?
+}
+
 class ContactAmountFlowViewModel: ObservableObject {
     @Published var visible: Bool = false
     @Published var modeKey: String = "send"  // "send" | "request"
@@ -330,4 +413,11 @@ class ContactAmountFlowViewModel: ObservableObject {
     @Published var provingElapsed: Int = 0
     @Published var successTitle: String = "Funds sent!"
     @Published var successSubtitle: String = "Transaction complete, the funds should arrive in seconds"
+    /// U9: "" or "cancelled-local". Drives the local-prove overlay's
+    /// auto-dismiss + cancelled-local pill.
+    @Published var cancelTerminalState: String = ""
+    /// U9: optional override for the Send-button rendering on the
+    /// user-input view. Nil → standard CTA; non-nil → parked-prove
+    /// rendering (held / failed states). Mirrors the U8 hook surface.
+    @Published var parkedSendButtonState: ParkedSendButtonState? = nil
 }

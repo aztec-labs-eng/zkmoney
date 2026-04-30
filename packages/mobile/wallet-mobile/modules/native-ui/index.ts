@@ -295,6 +295,21 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   /** Override the success-screen copy when needed (e.g. "Request sent!"). */
   successTitle?: string
   successSubtitle?: string
+  /**
+   * U9: terminal-state surface for the local-prove overlay. Only "cancelled-local"
+   * is rendered; other terminal states stay on the activity row (U10/U12).
+   */
+  cancelTerminalState?: "" | "cancelled-local"
+  /**
+   * U9: parked-prove Send button state. When set, overrides the standard
+   * Send / Try again CTA. Mirrors `usePaymentFlow.parkedSendButtonState`.
+   */
+  parkedSendButtonState?: {
+    label: string
+    disabled: boolean
+    spinner: boolean
+    failedReason?: string
+  }
   onBack?: () => void
   /** User submitted the amount-entry CTA. Carries the entered amount as a string. */
   onAmountEntered?: (event: { nativeEvent: { amount: string } }) => void
@@ -306,6 +321,12 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   onDone?: () => void
   /** User tapped "Try again" on the failed-step CTA. */
   onRetry?: () => void
+  /**
+   * U9: user tapped Cancel on the local-prove overlay. The hook calls
+   * `wallet.suspendCurrentProve()` and either parks the prove (returning
+   * to the user-input step) or fires `'too-late'` / `'no-active-prove'`.
+   */
+  onRequestLocalCancel?: () => void
 }
 
 // ─── NativeOnboardingView ───────────────────────────────────────────────────

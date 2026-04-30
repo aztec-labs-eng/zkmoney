@@ -12,7 +12,8 @@ public class NativeContactAmountFlowModule: Module {
                 "onConfirmTap",
                 "onCancelConfirm",
                 "onDone",
-                "onRetry"
+                "onRetry",
+                "onRequestLocalCancel"
             )
 
             Prop("visible") { (view, visible: Bool?) in
@@ -99,6 +100,41 @@ public class NativeContactAmountFlowModule: Module {
                         subtitle ?? "Transaction complete, the funds should arrive in seconds"
                 }
             }
+
+            // U9: terminal-state surface for the local-prove overlay. Only
+            // "cancelled-local" is rendered today; other states stay on the
+            // activity row (U12).
+            Prop("cancelTerminalState") { (view, state: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.cancelTerminalState = state ?? ""
+                }
+            }
+
+            // U9: parked-prove Send button state — { label, disabled, spinner, failedReason? }
+            // matches the U8 hook's `parkedSendButtonState` shape exactly.
+            Prop("parkedSendButtonState") { (view, state: ParkedSendButtonStateDTO?) in
+                DispatchQueue.main.async {
+                    view.viewModel.parkedSendButtonState = state?.resolved
+                }
+            }
         }
+    }
+}
+
+/// Wire shape for the `parkedSendButtonState` prop. Optional; when nil the
+/// view falls back to the standard "Send" / "Request" CTA.
+private struct ParkedSendButtonStateDTO: Record {
+    @Field var label: String = "Send"
+    @Field var disabled: Bool = false
+    @Field var spinner: Bool = false
+    @Field var failedReason: String? = nil
+
+    var resolved: ParkedSendButtonState {
+        ParkedSendButtonState(
+            label: label,
+            disabled: disabled,
+            spinner: spinner,
+            failedReason: failedReason
+        )
     }
 }
