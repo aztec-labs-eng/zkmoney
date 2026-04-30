@@ -1,86 +1,146 @@
 /**
  * Testnet harness for U18 SDK E2E gates.
  *
- * Mirrors the sandbox `setupTest` (../utils/helper.ts) but targets the
- * Aztec public testnet (URL pinned in `@obsidion/core/constants`) and
- * pays fees via the deployed `SponsoredFPC` so the test account does NOT
- * need pre-funded fee juice.
+ * Mirrors the sandbox `setupTest` but targets the Aztec public testnet
+ * (URL pinned in `@obsidion/core/constants`) and pays fees via the
+ * deployed `SponsoredFPC` so the test account does NOT need pre-funded
+ * fee juice.
  *
  * Default behavior:
  *   - Connects to `TESTNET_NODE_URL` from `@obsidion/core/constants`
  *     (https://rpc.testnet.aztec-labs.com).
  *   - Generates a fresh K256 signing key + secret key per process via
- *     `Fr.random()` — no operator setup. Deploys the test account via
- *     SponsoredFPC; the on-chain account contract lives only for the
- *     suite's lifetime.
- *   - Faucets / mints the test token via the standard testnet faucet
- *     flow (same as the mobile wallet).
+ *     `Fr.random()` — no operator setup. Returns the alpha
+ *     `ObsidionAccount` and a `MasterKeyProvider` ready for proveCancel.
+ *   - The account is auto-deployed via SponsoredFPC + entrypoint_setup
+ *     on its first tx.
  *
  * Optional env:
- *   TESTNET_NODE_URL_OVERRIDE  — point at a different testnet node
- *                                (forks, staging). Defaults to the
- *                                canonical URL from `@obsidion/core`.
- *   TESTNET_SKIP=1             — skip every testnet suite. Use in CI;
- *                                the suites are a manual / pre-merge
- *                                gate.
+ *   TESTNET_NODE_URL_OVERRIDE  — point at a fork / staging.
+ *   TESTNET_SKIP=1             — skip every testnet suite.
  */
 import { createAztecNodeClient } from "@aztec/aztec.js/node"
 import { Fr } from "@aztec/aztec.js/fields"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { type SponsoredFeePaymentMethod } from "@aztec/aztec.js/fee"
+import { type AztecAddress } from "@aztec/stdlib/aztec-address"
+import {
+  type SponsoredFeePaymentMethod,
+} from "@aztec/aztec.js/fee"
+import { SponsoredFPCContractArtifact } from "@aztec/noir-contracts.js/SponsoredFPC"
+import { deriveMasterOutgoingViewingSecretKey } from "@aztec/stdlib/keys"
+import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
+import { DomainSeparator } from "@aztec/constants"
 import { TESTNET_NODE_URL } from "@obsidion/core/constants"
 
+import {
+  CONTRACT_SERVICE_VERSION,
+  ContractService,
+  EcdsaK256AlphaAuthProvider,
+  Network,
+  NodeContractServiceStorage,
+  ObsidionAccount,
+  getSponsoredFPCInstance,
+  getSponsoredFeePaymentMethod,
+} from "../../src/index.js"
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest.js"
+import type { MasterKeyProvider } from "../../src/obsidion/cancel/buildCancelTxRequest.js"
 
 export interface TestnetSetupResult {
   wallet: ObsidionWalletTest
-  sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
-  /** Account address used for sending. Stable per process. */
+  account: ObsidionAccount
   fromAddress: AztecAddress
-  /** Resource cleanup at suite teardown — closes the node client / pxe. */
+  secretKey: Fr
+  authProvider: EcdsaK256AlphaAuthProvider
+  sponsoredFeePaymentMethod: SponsoredFeePaymentMethod
+  masterKeyProvider: MasterKeyProvider
   teardown: () => Promise<void>
+}
+
+/**
+ * Build a `MasterKeyProvider` from the alpha account's secret key.
+ * Mirrors the derivation in `buildRecoveryTxRequest` (see
+ * `packages/sdk/src/obsidion/alpha/account/recovery.ts:38-39`):
+ *   ovsk = deriveMasterOutgoingViewingSecretKey(secretKey)
+ *   tsk  = sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])
+ */
+function makeMasterKeyProviderFromSecret(secretKey: Fr): MasterKeyProvider {
+  const ovsk = deriveMasterOutgoingViewingSecretKey(secretKey)
+  const tsk = sha512ToGrumpkinScalar([secretKey, DomainSeparator.TSK_M])
+  return {
+    async getOvsk() {
+      return { hi: ovsk.hi, lo: ovsk.lo }
+    },
+    async getTsk() {
+      return { hi: tsk.hi, lo: tsk.lo }
+    },
+  }
 }
 
 export async function setupTestnet(): Promise<TestnetSetupResult> {
   const nodeUrl = process.env.TESTNET_NODE_URL_OVERRIDE ?? TESTNET_NODE_URL
+  console.log(`[setupTestnet] connecting to ${nodeUrl}`)
 
-  // Implementation sketch:
-  //
-  //   1. const node = createAztecNodeClient(nodeUrl)
-  //   2. const wallet = await ObsidionWalletTest.create(node)
-  //   3. const signingKey = Fr.random().toBuffer()
-  //      const secretKey = Fr.random()
-  //      Fresh keys per process — no env, no operator pre-setup. Account
-  //      lives only for the suite's lifetime; SponsoredFPC pays for the
-  //      deployment.
-  //   4. Wire SponsoredFPC: call `getSponsoredFPCInstance()`; if the
-  //      testnet PXE doesn't already know the artifact, register it:
-  //      `await wallet.pxe.registerContract({ instance, artifact: SponsoredFPCContractArtifact })`.
-  //      Build the fee method via `getSponsoredFeePaymentMethod(wallet.pxe)`.
-  //   5. Construct a `MasterKeyProvider` consistent with
-  //      `EcdsaK256AlphaAuthProvider` so `wallet.proveCancel` can derive
-  //      ovsk/tsk in-process from the freshly-generated `secretKey`.
-  //   6. Construct an `IPendingTxStore` (use `InMemoryPendingTxStore` —
-  //      testnet runs are single-process).
-  //   7. Faucet/mint the test token if a transfer scenario needs balance.
-  //   8. Hand back the wallet + fee method + fromAddress + teardown.
-  //
-  // Until that's filled in, throw — operator must finish wiring before
-  // running the testnet suite. README.md documents the operator runbook.
-  void nodeUrl
-  throw new Error(
-    "setupTestnet implementation pending — see README.md for the operator runbook",
+  const node = createAztecNodeClient(nodeUrl)
+  const wallet = await ObsidionWalletTest.create(node)
+
+  // ContractService must be initialized BEFORE createObsidionAccount
+  // (the wallet calls getAccountArtifact through the singleton). Mirror
+  // the sandbox helper but pin Network.TESTNET.
+  ContractService.resetInstance()
+  const storage = new NodeContractServiceStorage(
+    CONTRACT_SERVICE_VERSION,
+    Network.TESTNET,
   )
+  // useHardcodedArtifact: ObsidionWalletTest pulls ObsidionAccountAlphaTest
+  // (a TEST-only artifact) which is not deployed/registered on testnet.
+  // Use the bundled local artifact instead of going through the registry.
+  ContractService.getInstance(storage, wallet.node, wallet.pxe, Network.TESTNET, {
+    useHardcodedArtifact: true,
+    useLocalArtifactForToken: true,
+  })
+
+  // Register SponsoredFPC artifact so the PXE understands fee-method calls
+  // against it. The instance is the canonical sponsored.aztec.
+  const sponsoredFPCInstance = await getSponsoredFPCInstance()
+  console.log(
+    `[setupTestnet] registering SponsoredFPC at ${sponsoredFPCInstance.address}`,
+  )
+  await wallet.pxe.registerContract({
+    instance: sponsoredFPCInstance,
+    artifact: SponsoredFPCContractArtifact,
+  })
+  const sponsoredFeePaymentMethod = await getSponsoredFeePaymentMethod(wallet.pxe)
+
+  // Fresh K256 signing key + Aztec secret key. No env, no pre-funding.
+  const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
+  const secretKey = Fr.random()
+  const authProvider = new EcdsaK256AlphaAuthProvider(signingKey)
+  console.log("[setupTestnet] generated fresh keys")
+
+  const account = await wallet.createObsidionAccount(secretKey, authProvider)
+  const fromAddress = account.getAddress()
+  console.log(`[setupTestnet] alpha account address: ${fromAddress}`)
+
+  const masterKeyProvider = makeMasterKeyProviderFromSecret(secretKey)
+
+  return {
+    wallet,
+    account,
+    fromAddress,
+    secretKey,
+    authProvider,
+    sponsoredFeePaymentMethod,
+    masterKeyProvider,
+    teardown: async () => {
+      // ObsidionWalletTest doesn't expose an explicit close — leave for
+      // process exit. The PXE store lives in-memory.
+    },
+  }
 }
 
 /**
- * Skip-gate for the testnet suite. Used in `describe.skipIf(...)` so a
- * developer running `pnpm test` from a clean checkout doesn't see red.
- *
- * The testnet URL is pinned in `@obsidion/core/constants` so it does NOT
- * gate suite execution. The opt-out is the explicit `TESTNET_SKIP=1` flag
- * (intended for CI), or the absence of an `it`-body filling in (which
- * keeps every suite as `it.todo` until an operator runs them).
+ * Skip-gate for the testnet suite. The testnet URL is pinned in
+ * `@obsidion/core/constants`; the only opt-out is the explicit
+ * `TESTNET_SKIP=1` flag (intended for CI).
  */
 export function skipUnlessTestnet(): boolean {
   return process.env.TESTNET_SKIP === "1"

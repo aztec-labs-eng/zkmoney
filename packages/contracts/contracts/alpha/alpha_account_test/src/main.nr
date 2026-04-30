@@ -266,6 +266,37 @@ pub contract ObsidionAccountAlphaTest {
         _enable_key(self.storage, new_pub_key_x, new_pub_key_y);
     }
 
+    /// Cancel an in-flight cancellable tx by burning its `tx_nonce`.
+    ///
+    /// Mirrors `entrypoint_cancel` in the production `alpha_account` variant
+    /// (U5b) so the K256 test variant covers the same cancel flow as the
+    /// WebAuthn production variant. Authenticated by master-key knowledge
+    /// (same canonical check as recovery) -- lets a user cancel from any
+    /// client that holds the master secret keys without requiring the
+    /// original passkey.
+    ///
+    /// Emits the SAME nullifier as a regular `entrypoint{,_with_intent}` call
+    /// with `cancellable=true`: `poseidon2_hash_with_separator([tx_nonce],
+    /// DOM_SEP__TX_NULLIFIER)`. This collision is load-bearing -- if the
+    /// original tx mines first, this cancel reverts; if this cancel mines
+    /// first, the original can never mine.
+    #[external("private")]
+    #[allow_phase_change]
+    fn entrypoint_cancel(
+        fee_method: u8,
+        fee_call: FunctionCall,
+        tx_nonce: Field,
+        ovsk_m_hi: Field,
+        ovsk_m_lo: Field,
+        tsk_m_hi: Field,
+        tsk_m_lo: Field,
+    ) {
+        assert_is_initialized_private(self.context);
+        handle_recovery_fee(self.context, self.address, fee_method, fee_call);
+        verify_master_key_ownership(self.address, ovsk_m_hi, ovsk_m_lo, tsk_m_hi, tsk_m_lo);
+        push_tx_nullifier_if_cancellable(self.context, true, tx_nonce);
+    }
+
     ////////////////////////////////////////////////////////////////
     ///////////////////////// View methods /////////////////////////
     ////////////////////////////////////////////////////////////////
