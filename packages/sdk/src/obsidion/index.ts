@@ -20,6 +20,15 @@ export type {
   TxRaceTransitionalSignal,
   TerminalStateEvent,
 } from "@obsidion/proving-progress"
+// Pending-tx store interface + in-memory default (U6.5).
+export {
+  InMemoryPendingTxStore,
+  type EncodedExecutionPayload,
+  type EncodedFeeOptions,
+  type IPendingTxStore,
+  type PendingTxRecord,
+  type PendingTxStoreListener,
+} from "./pending/index.js"
 // ObsidionWalletTest is NOT barrel-exported: it imports @aztec/pxe/server (Node.js-only)
 // which pulls lmdb/native binaries into the mobile bundle. Import it directly where needed:
 //   import { ObsidionWalletTest } from "@obsidion/sdk/obsidion/ObsidionWalletTest.js"
