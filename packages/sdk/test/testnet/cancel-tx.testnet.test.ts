@@ -1,16 +1,25 @@
 /**
  * U18 testnet E2E: full Cancel flow against the public Aztec testnet.
  *
- * **Manual / pre-merge gate.** Skipped under `TESTNET_SKIP=1`. Funded
- * via SponsoredFPC — no L1 fee juice required, fresh keys per run.
+ * **Manual / pre-merge gate.** Skipped under `TESTNET_SKIP=1`. Funded via
+ * Obsidion's own `sponsorFPC` (resolved through the address-registry
+ * server) — fresh keys per run, no L1 fee juice required, no upstream
+ * Aztec SponsoredFPC.
  *
  * Run:
+ *   # 1. Start address-registry locally (serves sponsorFPC + others)
+ *   pnpm --prefix packages/backend/address-registry start
+ *   # 2. Run the suite
  *   pnpm --prefix packages/sdk vitest run test/testnet/cancel-tx.testnet.test.ts
- *   (or set TESTNET_SKIP=1 to disable in CI)
+ *   #    (TESTNET_SKIP=1 disables in CI; TESTNET_FULL_CANCEL=1 opts into the
+ *   #     long setup-then-cancel test that submits a real testnet tx.)
  */
 import { describe, it, beforeAll, afterAll, expect } from "vitest"
 import { Fr } from "@aztec/aztec.js/fields"
 import { GasFees, GasSettings, Gas } from "@aztec/stdlib/gas"
+import { ExecutionPayload } from "@aztec/stdlib/tx"
+import { NO_WAIT } from "@aztec/aztec.js/contracts"
+import { TxHash } from "@aztec/stdlib/tx"
 
 import { setupTestnet, skipUnlessTestnet } from "./setupTestnet.js"
 import type { TestnetSetupResult } from "./setupTestnet.js"
@@ -20,6 +29,13 @@ import type { PendingTxRecord } from "../../src/obsidion/pending/types.js"
 // Generous timeout — testnet blocks are 30-60s.
 const FIVE_MINUTES = 5 * 60_000
 const TWENTY_MINUTES = 20 * 60_000
+const THIRTY_MINUTES = 30 * 60_000
+
+// Skip the long setup-then-cancel test by default. Set
+// TESTNET_FULL_CANCEL=1 to opt in (≈5-10 min: one setup tx mine + cancel
+// proving). The harness + build-path tests run unconditionally.
+const skipFullCancel = (): boolean =>
+  skipUnlessTestnet() || process.env.TESTNET_FULL_CANCEL !== "1"
 
 describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
   let setup: TestnetSetupResult
@@ -158,6 +174,116 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       }
     },
     TWENTY_MINUTES,
+  )
+
+  it.skipIf(skipFullCancel())(
+    "full path: setup tx mines → account initialized → proveCancel for a separate fake hash resolves to provenCancelTx",
+    async () => {
+      // PRE-REQ: the testnet `sponsorFPC` at the address resolved from
+      // the registry must hold enough fee juice to pay for the setup tx
+      // submission. If it doesn't, expect:
+      //   `Invalid tx: Insufficient fee payer balance, Invalid proof`
+      // Operator step: bridge fee juice to the sponsorFPC's L1 portal
+      // and wait for the message to mine. See `bridgeTokensPublic` in
+      // packages/l1-bridge for the canonical flow (mint=false on
+      // testnet — the L1 fee-juice tokens must already exist).
+      //
+      // Step 1: send a setup tx. Wallet auto-routes the first tx of an
+      // alpha account through `entrypoint_setup`, which calls
+      // `mark_as_initialized_from_private_initializer` and writes the
+      // init-nullifier on chain. Empty payload is fine — `entrypoint_setup`
+      // doesn't require any inner calls.
+      const emptyPayload = new ExecutionPayload([], [], [], [])
+      const t_setup_start = Date.now()
+      const sendResult = await setup.wallet.sendTx(emptyPayload, {
+        from: setup.fromAddress,
+        fee: { paymentMethod: setup.sponsoredFeePaymentMethod },
+        wait: NO_WAIT,
+      })
+      // sendTx({ wait: NO_WAIT }) returns { txHash, ...offchainOutput }
+      // (or the parked-prove sentinel — we never park in this flow).
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const setupTxHash: TxHash = (sendResult as any).txHash
+      console.log(
+        `[smoke] setup tx submitted in ${Date.now() - t_setup_start}ms; ` +
+          `txHash: ${setupTxHash.toString()}`,
+      )
+
+      // Step 2: poll node.getTxReceipt at 5Hz until the setup tx mines.
+      // Testnet block time is 30-60s; allow up to 10 minutes total.
+      const POLL_INTERVAL_MS = 5_000
+      const POLL_TIMEOUT_MS = 10 * 60_000
+      const t_poll_start = Date.now()
+      let mined = false
+      while (Date.now() - t_poll_start < POLL_TIMEOUT_MS) {
+        const receipt = await setup.wallet.node.getTxReceipt(setupTxHash)
+        if (receipt && receipt.status === "success") {
+          mined = true
+          break
+        }
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
+      }
+      expect(mined).toBe(true)
+      console.log(
+        `[smoke] setup tx mined in ${Date.now() - t_poll_start}ms; ` +
+          `block ${await setup.wallet.node.getBlockNumber()}`,
+      )
+
+      // Step 3: now that the account is initialized, proveCancel for a
+      // SEPARATE fake hash (not the setup tx — its R6 probe would short-
+      // circuit). The fake hash has no on-chain receipt → R6 returns
+      // undefined → cancel build path runs end-to-end.
+      const store = new InMemoryPendingTxStore()
+      const fakeOriginalHash = "0x" + "cd".repeat(32)
+      const record: PendingTxRecord = {
+        txHash: fakeOriginalHash,
+        txNonce: Fr.random(),
+        from: setup.fromAddress,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        executionPayload: { calls: [], authWitnesses: [], capsules: [], extraHashedArgs: [] } as any,
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        feeOptions: {
+          paymentMethod: setup.sponsoredFeePaymentMethod,
+          gasSettings: new GasSettings(
+            Gas.empty(),
+            Gas.empty(),
+            new GasFees(new Fr(1n), new Fr(1n)),
+            GasFees.empty(),
+          ),
+        } as any,
+        expiresAtMs: Date.now() + 60 * 60 * 1000,
+        submittedAt: Date.now(),
+        kind: "send",
+      }
+      await store.create(record)
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ;(setup.wallet as any).pendingTxStore = store
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ;(setup.wallet as any).masterKeyProvider = setup.masterKeyProvider
+
+      const t_cancel_start = Date.now()
+      const cancelResult = await setup.wallet.proveCancel(fakeOriginalHash)
+      const cancelElapsedMs = Date.now() - t_cancel_start
+      console.log(
+        `[smoke] proveCancel resolved in ${cancelElapsedMs}ms; keys: ` +
+          Object.keys((cancelResult ?? {}) as Record<string, unknown>).join(", "),
+      )
+
+      // The fake hash isn't on chain → R6 short-circuit doesn't fire →
+      // we get the canonical { provenCancelTx, cancelTxHash } shape.
+      // This validates the entire cancel build path end-to-end:
+      //   1. R6 probe runs (returns undefined for the fake hash).
+      //   2. Master keys derive in-process from secretKey.
+      //   3. entrypoint_cancel ABI encoding succeeds.
+      //   4. PXE simulation passes assert_is_initialized_private (since
+      //      the setup tx mined the init-nullifier).
+      //   5. push_tx_nullifier_if_cancellable produces the correct
+      //      tx_nonce nullifier.
+      //   6. Full ProvenTx is returned with a cancelTxHash.
+      expect(cancelResult).toHaveProperty("provenCancelTx")
+      expect(cancelResult).toHaveProperty("cancelTxHash")
+    },
+    THIRTY_MINUTES,
   )
 
   it.todo(
