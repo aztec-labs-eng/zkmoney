@@ -12,12 +12,12 @@ import {
   type TransactionStatus,
   FaucetActionEnum,
 } from "../../../types"
-import { TransactionStore, TransactionQueueManager } from "./index"
+import { TransactionStore, TransactionTracker } from "./index"
 import { EventEmitter } from "eventemitter3"
 
 /**
  * TransactionService - A facade that provides a single interface for managing transactions
- * It coordinates between TransactionStore and TransactionQueueManager, reducing code duplication
+ * It coordinates between TransactionStore and TransactionTracker, reducing code duplication
  *
  * This manager does NOT handle event subscriptions directly - that's handled by hooks like useServiceStatus
  */
@@ -42,7 +42,7 @@ export class TransactionService {
    * Returns the queue ID
    */
   async createQueueEntry(description: string, estimatedDuration: number = 120000): Promise<string> {
-    const queueManager = TransactionQueueManager.getInstance()
+    const queueManager = TransactionTracker.getInstance()
     return await queueManager.addToQueue(description, estimatedDuration)
   }
 
@@ -80,7 +80,7 @@ export class TransactionService {
    * Auto-subscribe to service events for a specific queue item
    */
   private autoSubscribeToService(service: EventEmitter, queueId: string) {
-    const queueManager = TransactionQueueManager.getInstance()
+    const queueManager = TransactionTracker.getInstance()
 
     const statusHandler = (stage: string, progress: number, txHash?: string) => {
       queueManager.updateStatus(queueId, stage as any, progress, undefined, txHash)
@@ -209,7 +209,7 @@ export class TransactionService {
    * Update both queue and transaction when a transaction hash becomes available
    */
   updateTransactionHash(queueId: string, txHash: string, error?: string): void {
-    const queueManager = TransactionQueueManager.getInstance()
+    const queueManager = TransactionTracker.getInstance()
 
     // Update queue with tx hash
     queueManager.updateStatus(
@@ -231,7 +231,7 @@ export class TransactionService {
    * Complete a transaction (success or failure) with auto-cleanup of service subscriptions
    */
   completeTransaction(queueId: string, status: QueueStatus, txHash?: string, error?: string): void {
-    const queueManager = TransactionQueueManager.getInstance()
+    const queueManager = TransactionTracker.getInstance()
     const queueStatus = status === QueueStatus.SUCCESS ? QueueStatus.SUCCESS : QueueStatus.FAILED
     const progress =
       status === QueueStatus.SUCCESS ? TransactionProgress.SUCCESS : TransactionProgress.FAILED
@@ -261,7 +261,7 @@ export class TransactionService {
     progress: number,
     txHash?: string,
   ): void {
-    const queueManager = TransactionQueueManager.getInstance()
+    const queueManager = TransactionTracker.getInstance()
 
     // Update queue
     queueManager.updateStatus(queueId, status, progress, undefined, txHash)

@@ -17,7 +17,7 @@ import {
 } from "src/types"
 import { AccountStorage, NetworkStorage } from "../../storages"
 import { assert } from "ts-essentials"
-import { TransactionQueueManager, TransactionQueueItem, createTransactionObject } from "./index"
+import { TransactionTracker, TransactionQueueItem, createTransactionObject } from "./index"
 import {
   TRANSACTION_PROGRESS,
   TRANSACTION_STATUS,
@@ -197,7 +197,7 @@ export class TransactionStore {
     // If a queueId is provided, get the queue item to include its detailed information
     let queueItem: TransactionQueueItem | undefined
     if (queueId) {
-      queueItem = TransactionQueueManager.getInstance()
+      queueItem = TransactionTracker.getInstance()
         .getQueue()
         .find((item) => item.id === queueId)
     }
@@ -249,7 +249,7 @@ export class TransactionStore {
     // If a queueId is provided, get the queue item to include its detailed information
     let queueItem: TransactionQueueItem | undefined
     if (queueId) {
-      queueItem = TransactionQueueManager.getInstance()
+      queueItem = TransactionTracker.getInstance()
         .getQueue()
         .find((item) => item.id === queueId)
     }
@@ -290,7 +290,7 @@ export class TransactionStore {
     tokenAddress?: string,
     paylink?: string,
   ) {
-    const queueItem = TransactionQueueManager.getInstance()
+    const queueItem = TransactionTracker.getInstance()
       .getQueue()
       .find((item) => item.id === queueId)
     if (!queueItem) {
@@ -448,7 +448,7 @@ export class TransactionStore {
     // If a queueId is provided, get the queue item to include its detailed information
     let queueItem: TransactionQueueItem | undefined
     if (queueId) {
-      queueItem = TransactionQueueManager.getInstance()
+      queueItem = TransactionTracker.getInstance()
         .getQueue()
         .find((item) => item.id === queueId)
     }

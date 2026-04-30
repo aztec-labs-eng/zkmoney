@@ -48,8 +48,8 @@ vi.mock("../../src/core/storages", async (importOriginal) => {
   }
 })
 
-vi.mock("../../src/core/services/transactions/TransactionQueueManager", () => ({
-  TransactionQueueManager: vi.fn(),
+vi.mock("../../src/core/services/transactions/TransactionTracker", () => ({
+  TransactionTracker: vi.fn(),
 }))
 
 // Mock backend
@@ -130,7 +130,7 @@ import {
   AccountStorage,
   NetworkStorage,
   TransactionStore,
-  TransactionQueueManager,
+  TransactionTracker,
   TransactionQueueItem,
 } from "../../src/core"
 import {
@@ -214,7 +214,7 @@ describe("TransactionStore", () => {
     mockAccountStorageInstance.updateAccount.mockImplementation(() => {})
     mockNetworkStorageInstance.getNetwork.mockReturnValue(mockNetworkConfig)
 
-    // Mock TransactionQueueManager
+    // Mock TransactionTracker
     mockTransactionQueueService = {
       getInstance: vi.fn().mockReturnValue({
         getQueue: vi.fn().mockReturnValue([]),
@@ -223,8 +223,8 @@ describe("TransactionStore", () => {
         on: vi.fn(),
       }),
     }
-    vi.mocked(TransactionQueueManager).mockImplementation(() => mockTransactionQueueService)
-    TransactionQueueManager.getInstance = mockTransactionQueueService.getInstance
+    vi.mocked(TransactionTracker).mockImplementation(() => mockTransactionQueueService)
+    TransactionTracker.getInstance = mockTransactionQueueService.getInstance
 
     // Mock createAztecNodeClient
     vi.mocked(createAztecNodeClient).mockReturnValue(mockNode)

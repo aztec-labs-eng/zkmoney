@@ -19,22 +19,19 @@ export type TransactionQueueItem = {
 const QUEUE_UPDATE_EVENT = "queueUpdated"
 const TRANSACTION_COMPLETE = "transactionComplete"
 
-export class TransactionQueueManager extends EventEmitter {
+export class TransactionTracker extends EventEmitter {
   private queue: TransactionQueueItem[] = []
-  private static instance: TransactionQueueManager
+  private static instance: TransactionTracker
 
   constructor() {
     super()
   }
 
-  /**
-   * Get the global singleton instance of TransactionQueueManager
-   */
-  public static getInstance(): TransactionQueueManager {
-    if (!TransactionQueueManager.instance) {
-      TransactionQueueManager.instance = new TransactionQueueManager()
+  public static getInstance(): TransactionTracker {
+    if (!TransactionTracker.instance) {
+      TransactionTracker.instance = new TransactionTracker()
     }
-    return TransactionQueueManager.instance
+    return TransactionTracker.instance
   }
 
   public async addToQueue(description: string, estimatedDuration?: number): Promise<string> {

@@ -78,7 +78,7 @@ vi.mock("../../src/core", async () => {
   }
 })
 
-import { TransactionService, TransactionStore, TransactionQueueManager } from "../../src/core"
+import { TransactionService, TransactionStore, TransactionTracker } from "../../src/core"
 import {
   QueueStatus,
   TransactionProgress,
@@ -91,7 +91,7 @@ import EventEmitter from "eventemitter3"
 
 // Mock the services
 vi.mock("../../src/core/services/transactions/TransactionStore")
-vi.mock("../../src/core/services/transactions/TransactionQueueManager")
+vi.mock("../../src/core/services/transactions/TransactionTracker")
 
 describe("TransactionService", () => {
   let manager: TransactionService
@@ -136,7 +136,7 @@ describe("TransactionService", () => {
         },
       ]),
     }
-    vi.mocked(TransactionQueueManager.getInstance).mockReturnValue(mockQueueService)
+    vi.mocked(TransactionTracker.getInstance).mockReturnValue(mockQueueService)
 
     // Setup mock transaction service
     mockTransactionService = {

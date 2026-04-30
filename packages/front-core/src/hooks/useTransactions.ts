@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { TransactionStore, TransactionQueueManager, globalEventEmitter } from "src/core"
+import { TransactionStore, TransactionTracker, globalEventEmitter } from "src/core"
 import type { Transaction } from "src/types"
 
 /**
@@ -42,7 +42,7 @@ export function useTransactions(account: { getAddress: () => unknown } | null | 
       if (isActive.current) loadTransactions()
     }
 
-    const queueManager = TransactionQueueManager.getInstance()
+    const queueManager = TransactionTracker.getInstance()
     queueManager.on("queueUpdated", handleQueueUpdate)
     globalEventEmitter.onAccountUpdated(handleAccountUpdate)
 
