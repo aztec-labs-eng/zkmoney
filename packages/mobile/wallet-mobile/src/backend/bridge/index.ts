@@ -1,6 +1,3 @@
-export { RecordStore } from "./RecordStore"
-export type { RecordStoreOptions } from "./RecordStore"
-
 export { WithdrawalStore } from "./WithdrawalStore"
 
 export { WITHDRAWAL_TERMINAL_PHASES } from "./types"

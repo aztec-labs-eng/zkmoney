@@ -48,6 +48,7 @@ export interface NativeHomeViewProps extends ViewProps {
   balanceAmount: string
   userHasFunded: boolean
   hasUnviewedStory: boolean
+  hasUnreadNotifications?: boolean
   showInviteCard?: boolean
   balanceError?: string | null
   /** JSON-encoded `NativeHomeTransactionDTO[]`. */
@@ -442,12 +443,7 @@ export interface NativeAccountPrivacyViewProps extends ViewProps {
 // ─── NativeSecurityPrivacyView ──────────────────────────────────────────────
 
 export type SecurityLevelProp = "low" | "medium" | "high"
-export type SecurityItemKey =
-  | "passkey"
-  | "email"
-  | "biometrics"
-  | "secret-key"
-  | "signing-key"
+export type SecurityItemKey = "passkey" | "email" | "biometrics" | "secret-key" | "signing-key"
 
 export interface NativeSecurityPrivacyViewProps extends ViewProps {
   visible: boolean
@@ -492,9 +488,7 @@ export interface NativeProfileTabViewProps extends ViewProps {
   onAccountPrivacyTap?: () => void
   onSecurityPrivacyTap?: () => void
   onNotificationsToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
-  onOpenExternalUrl?: (event: {
-    nativeEvent: { kind: ProfileOpenExternalUrlKind }
-  }) => void
+  onOpenExternalUrl?: (event: { nativeEvent: { kind: ProfileOpenExternalUrlKind } }) => void
 }
 
 // ─── NativeSendFundsLinkView ────────────────────────────────────────────────
@@ -612,7 +606,7 @@ export interface NativeNotificationsViewProps extends ViewProps {
   notifications: string
   onBack?: () => void
   onSettings?: () => void
-  onClearAll?: () => void
+  onMarkAsRead?: () => void
   onNotificationTap?: (event: { nativeEvent: { id: string } }) => void
 }
 

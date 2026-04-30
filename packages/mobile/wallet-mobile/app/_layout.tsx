@@ -27,7 +27,14 @@ import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { Network } from "@obsidion/sdk"
 
-import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/backend"
+import {
+  AppNotificationStore,
+  AsyncStorageAdapter,
+  AppAttestStorage,
+  BridgeNotificationProducer,
+  DepositTrackingService,
+  MobileContractServiceStorage,
+} from "../src/backend"
 import { DepositStore } from "../src/backend/deposits"
 import {
   BridgeActivityFeed,
@@ -42,6 +49,7 @@ import {
   USE_HARDCODED_ARTIFACT,
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
   EMAIL_REGISTRY_URL,
+  ENS_GATEWAY_URL,
   PAYLINK_STORAGE_URL,
   ADDRESS_REGISTRY_URL,
   NODE_URL,
@@ -95,9 +103,8 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           await initializePXE(prover, store, simulator)
           console.log("[_layout.tsx] PXE initialized")
 
-          // Bridge bootstrap: initialize singletons + resume in-flight
-          // withdrawals here (not in useWithdrawIntegration) so cold-launching
-          // straight to the Activity tab still picks up stalled work. Each
+          // Bridge bootstrap: initialize singletons + start notification
+          // observation before any resume path can emit terminal writes. Each
           // call is lazy + idempotent so an earlier-mount screen that already
           // initialized the singletons is unaffected.
           //
@@ -109,9 +116,16 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             await runBridgeMigrationV1(asyncStorageAdapter)
             const depositStore = DepositStore.get(asyncStorageAdapter)
             const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
-            BridgeActivityFeed.get(depositStore, withdrawalStore)
-            const tracker = WithdrawalTrackingService.get(withdrawalStore)
-            await tracker.resumeAll()
+            const bridgeFeed = BridgeActivityFeed.get(depositStore, withdrawalStore)
+            const notificationStore = AppNotificationStore.get(asyncStorageAdapter)
+            BridgeNotificationProducer.get(bridgeFeed, notificationStore).start()
+
+            const depositTracker = DepositTrackingService.get(depositStore, ENS_GATEWAY_URL)
+            await depositTracker.resumeAll()
+            await depositTracker.reviveExpired()
+
+            const withdrawalTracker = WithdrawalTrackingService.get(withdrawalStore)
+            await withdrawalTracker.resumeAll()
           } catch (err) {
             console.warn("[_layout.tsx] bridge resume failed:", err)
           }

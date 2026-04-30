@@ -50,26 +50,11 @@ import { ENS_GATEWAY_URL, NETWORK } from "../config"
 import { WALLETS, walletProviderSlug } from "../wallet/wallets"
 import { Network } from "@obsidion/sdk"
 
-// Lazily-instantiated singletons. We initialize them at import time so the
-// store/tracker exist before WalletConnectProvider mounts — that way the
-// activity tab can read existing deposits even if the user hasn't opened
-// the deposit flow yet this session.
+// Lazily-instantiated singletons used by live WalletConnect deposit flows.
+// Cold-start resume/revival is owned by the root bridge bootstrap so app
+// notifications are observing before terminal writes can happen.
 const depositStore = DepositStore.get(asyncStorageAdapter)
 const depositTracker = DepositTrackingService.get(depositStore, ENS_GATEWAY_URL)
-// Resume polling for any non-terminal deposits left over from a previous
-// app session (e.g. user killed the app while a sweep was in flight), then
-// run the one-shot revival check for any records marked `expired` — either
-// by a previous session's TTL gate or by resumeAll() just now. Revival
-// must run AFTER resumeAll() so the freshly-expired records are in the
-// expired set when the check iterates them.
-void (async () => {
-  try {
-    await depositTracker.resumeAll()
-    await depositTracker.reviveExpired()
-  } catch (err) {
-    console.warn("[WalletConnect] deposit startup sequence failed:", err)
-  }
-})()
 
 // ---------------------------------------------------------------------------
 // State

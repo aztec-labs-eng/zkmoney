@@ -42,6 +42,38 @@ function providerLabel(provider?: string, fallback?: string): string {
     .join(" ")
 }
 
+export function bridgePhaseSubline(
+  phase: DepositRecord["phase"] | WithdrawalRecord["phase"],
+): string {
+  switch (phase) {
+    case "l1_pending":
+      return "Waiting for L1 confirmation..."
+    case "detecting":
+      return "Detecting funds..."
+    case "sweeping":
+      return "Sweeping into Aztec..."
+    case "claiming":
+      return "Claiming on Aztec..."
+    case "stalled":
+      return "Bridge stalled, retrying..."
+    case "submitting":
+      return "Submitting to Aztec..."
+    case "l2_mined":
+    case "awaiting_proven":
+      return "Awaiting proof..."
+    case "finalizing_l1":
+      return "Finalizing on L1..."
+    case "done":
+      return "Complete"
+    case "failed":
+      return "Failed"
+    case "awaiting_funds":
+      return "Awaiting funds..."
+    case "expired":
+      return "Expired"
+  }
+}
+
 function terminalOrPendingId(isPending: boolean, id?: string): string {
   if (isPending) return "Pending"
   return id ? truncateMiddle(id, 12) : "Pending"

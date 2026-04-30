@@ -18,7 +18,7 @@
 
 import type { IStorageAdapter } from "@obsidion/front-core"
 import type { Address, Hash } from "viem"
-import { RecordStore } from "../bridge/RecordStore"
+import { RecordStore } from "../storage"
 
 export type DepositPhase =
   | "awaiting_funds" // EIP-681 deeplink fired, gateway hasn't seen funds yet. Hidden from UI.

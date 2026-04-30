@@ -30,8 +30,7 @@ export type WithdrawalProvenance =
 export interface WithdrawalRecord {
   /**
    * Locally-generated stable ID, assigned at the moment the user taps Confirm.
-   * Used as the store key until `l2TxHash` is known, then the record rekeys
-   * to `l2TxHash` via RecordStore.rekey.
+   * Stable local identity and store key for the withdrawal record.
    */
   localId: string
 

@@ -5,10 +5,9 @@
  * kernel, persisted as a single JSON blob under one storage key, per-record
  * and list-changed listeners, newest-first listing.
  *
- * Keying lifecycle — withdrawals are keyed by `localId` from the moment the
- * user taps Confirm, and rekey to `l2TxHash` once the L2 tx is mined. The
- * pre-mine window exists so a crash between `WithdrawalStore.upsert` and
- * `bridgeService.exitToL1Private` returning is still recoverable on launch.
+ * Keying lifecycle — withdrawals are always keyed by `localId`, generated when
+ * the user taps Confirm. `l2TxHash` is stored on the record once the L2 burn is
+ * mined and is used as a secondary lookup for tracker/relayer flows.
  *
  * This store does NOT extend DepositStore or share its DepositRecord shape
  * (see mobile-bridge-local-storage-architecture-requirements.md R1–R3). The
@@ -18,7 +17,7 @@
 
 import type { IStorageAdapter } from "@obsidion/front-core"
 import { isHash } from "viem"
-import { RecordStore } from "./RecordStore"
+import { RecordStore } from "../storage"
 import {
   WITHDRAWAL_TERMINAL_PHASES,
   type WithdrawalPhase,
@@ -30,13 +29,48 @@ const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
 type UpdatedListener = (record: WithdrawalRecord) => void
 type ListChangedListener = (records: WithdrawalRecord[]) => void
 
-/**
- * Key derivation: prefer `l2TxHash` (lowercased) once known, fall back to
- * `localId` pre-mine. Both namespaces are disjoint in practice (localId is a
- * UUID; l2TxHash is 0x-prefixed hex), so the two-phase keying cannot collide.
- */
 function keyForRecord(record: WithdrawalRecord): string {
-  return (record.l2TxHash ?? record.localId).toLowerCase()
+  return record.localId.toLowerCase()
+}
+
+const PHASE_RANK: Record<WithdrawalPhase, number> = {
+  submitting: 0,
+  l2_mined: 1,
+  awaiting_proven: 2,
+  finalizing_l1: 3,
+  failed: 4,
+  done: 5,
+}
+
+function mergeWithdrawalRecords(
+  existing: WithdrawalRecord,
+  incoming: WithdrawalRecord,
+): WithdrawalRecord {
+  const phase =
+    PHASE_RANK[incoming.phase] >= PHASE_RANK[existing.phase]
+      ? incoming.phase
+      : existing.phase
+
+  return {
+    ...existing,
+    ...incoming,
+    localId: existing.localId,
+    phase,
+    l2TxHash: incoming.l2TxHash ?? existing.l2TxHash,
+    blockNumber: incoming.blockNumber ?? existing.blockNumber,
+    rawAmount: incoming.rawAmount ?? existing.rawAmount,
+    jobId: incoming.jobId ?? existing.jobId,
+    l1TxHash: incoming.l1TxHash ?? existing.l1TxHash,
+    error: incoming.error ?? existing.error,
+    endTime:
+      existing.endTime != null && incoming.endTime != null
+        ? Math.max(existing.endTime, incoming.endTime)
+        : (incoming.endTime ?? existing.endTime),
+    stallStartedAt:
+      existing.stallStartedAt != null && incoming.stallStartedAt != null
+        ? Math.max(existing.stallStartedAt, incoming.stallStartedAt)
+        : (incoming.stallStartedAt ?? existing.stallStartedAt),
+  }
 }
 
 export class WithdrawalStore {
@@ -64,21 +98,23 @@ export class WithdrawalStore {
   }
 
   async load(): Promise<void> {
-    return this.store.load()
+    await this.store.load()
+    await this.store.normalizeKeys(mergeWithdrawalRecords)
   }
 
   // ============================================================================
   // Reads
   // ============================================================================
 
-  /** Get by localId or l2TxHash (whichever is the record's current key). */
+  /** Get by stable localId, or by l2TxHash for compatibility with tracker/UI handles. */
   get(keyOrHash: string): WithdrawalRecord | null {
-    return this.store.getByKey(keyOrHash.toLowerCase())
+    const key = keyOrHash.toLowerCase()
+    return this.store.getByKey(key) ?? this.findByL2TxHash(key)
   }
 
   /** Convenience: look up by l2TxHash specifically (used by tracker dedupe). */
   getByL2TxHash(l2TxHash: string): WithdrawalRecord | null {
-    return this.store.getByKey(l2TxHash.toLowerCase())
+    return this.findByL2TxHash(l2TxHash.toLowerCase())
   }
 
   list(): WithdrawalRecord[] {
@@ -91,34 +127,32 @@ export class WithdrawalStore {
 
   /**
    * Create a fresh record (pre-mine). Caller supplies a full record including
-   * the generated `localId`. The key is the localId until `markMined` transitions.
+   * the generated `localId`, which remains the stable persistence key.
    */
   async create(record: WithdrawalRecord): Promise<WithdrawalRecord> {
+    await this.load()
     return this.store.setRecord(keyForRecord(record), this.stampTerminal(record))
   }
 
   /**
-   * Patch an existing record by its current key (either `localId` pre-mine
-   * or `l2TxHash` post-mine). Unknown key throws.
+   * Patch an existing record by stable `localId` or secondary `l2TxHash`.
+   * Unknown key throws.
    */
   async patch(
     currentKey: string,
     patch: Partial<WithdrawalRecord> & Pick<WithdrawalRecord, "phase">,
   ): Promise<WithdrawalRecord> {
-    await this.store.load()
-    const key = currentKey.toLowerCase()
-    const existing = this.store.getByKey(key)
+    await this.load()
+    const existing = this.get(currentKey)
     if (!existing) {
       throw new Error(`WithdrawalStore.patch: no record for key ${currentKey}`)
     }
-    const next: WithdrawalRecord = { ...existing, ...patch }
-    return this.store.setRecord(key, this.stampTerminal(next))
+    const next: WithdrawalRecord = { ...existing, ...patch, localId: existing.localId }
+    return this.store.setRecord(keyForRecord(next), this.stampTerminal(next))
   }
 
   /**
-   * Transition a record from its pre-mine `localId` key to the post-mine
-   * `l2TxHash` key. Atomic: the old key is removed and the new key is set
-   * in the same persistence write.
+   * Persist the mined L2 burn data while keeping the record keyed by localId.
    */
   async markMined(
     localId: string,
@@ -134,9 +168,8 @@ export class WithdrawalStore {
         `WithdrawalStore.markMined: l2TxHash is not a valid 32-byte hex hash (${l2TxHash})`,
       )
     }
-    await this.store.load()
-    const oldKey = localId.toLowerCase()
-    const existing = this.store.getByKey(oldKey)
+    await this.load()
+    const existing = this.store.getByKey(localId.toLowerCase())
     if (!existing) {
       throw new Error(`WithdrawalStore.markMined: no record for localId ${localId}`)
     }
@@ -147,12 +180,13 @@ export class WithdrawalStore {
       rawAmount,
       phase: "l2_mined",
     }
-    const newKey = l2TxHash.toLowerCase()
-    return this.store.rekey(oldKey, newKey, next)
+    return this.store.setRecord(keyForRecord(next), next)
   }
 
   async remove(currentKey: string): Promise<void> {
-    await this.store.removeByKey(currentKey.toLowerCase())
+    await this.load()
+    const existing = this.get(currentKey)
+    await this.store.removeByKey(existing ? keyForRecord(existing) : currentKey.toLowerCase())
   }
 
   async clearAll(): Promise<void> {
@@ -184,5 +218,14 @@ export class WithdrawalStore {
       return { ...record, endTime: Date.now() }
     }
     return record
+  }
+
+  private findByL2TxHash(l2TxHash: string): WithdrawalRecord | null {
+    const normalized = l2TxHash.toLowerCase()
+    return (
+      this.store
+        .list()
+        .find((record) => record.l2TxHash?.toLowerCase() === normalized) ?? null
+    )
   }
 }

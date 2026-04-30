@@ -19,7 +19,7 @@ struct NativeNotificationsContentView: View {
     @ObservedObject var viewModel: NotificationsViewModel
     var onBack: () -> Void
     var onSettings: () -> Void
-    var onClearAll: () -> Void
+    var onMarkAsRead: () -> Void
     var onNotificationTap: (String) -> Void
 
     var body: some View {
@@ -27,7 +27,7 @@ struct NativeNotificationsContentView: View {
             notifications: viewModel.notifications,
             onBack: onBack,
             onSettings: onSettings,
-            onClearAll: onClearAll,
+            onMarkAsRead: onMarkAsRead,
             onNotificationTap: onNotificationTap
         )
     }
@@ -39,7 +39,7 @@ public final class NativeNotificationsExpoView: ExpoView {
 
     let onBack = EventDispatcher()
     let onSettings = EventDispatcher()
-    let onClearAll = EventDispatcher()
+    let onMarkAsRead = EventDispatcher()
     let onNotificationTap = EventDispatcher()
 
     public override func didMoveToWindow() {
@@ -49,7 +49,7 @@ public final class NativeNotificationsExpoView: ExpoView {
                 viewModel: viewModel,
                 onBack: { [weak self] in self?.onBack() },
                 onSettings: { [weak self] in self?.onSettings() },
-                onClearAll: { [weak self] in self?.onClearAll() },
+                onMarkAsRead: { [weak self] in self?.onMarkAsRead() },
                 onNotificationTap: { [weak self] id in self?.onNotificationTap(["id": id]) }
             )
             let hc = UIHostingController(rootView: contentView)

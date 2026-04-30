@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react"
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { View, StyleSheet, Alert, Share, Linking } from "react-native"
 import { useNavigation, useFocusEffect } from "expo-router"
 import * as Clipboard from "expo-clipboard"
@@ -33,6 +33,7 @@ import {
   WithdrawalStore,
   type WithdrawalRecord,
 } from "../../src/backend/bridge"
+import { bridgePhaseSubline } from "../../src/backend/bridge/txDetail"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
@@ -57,6 +58,106 @@ function isTokenOrFaucetTx(tx: Transaction): tx is TokenTransaction | FaucetTran
 function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
   const fiat = Math.abs(amount * price)
   return `${sign}$${fiat.toFixed(2)}`
+}
+
+const BRIDGE_TERMINAL_FLASH_MS = 1500
+
+const IN_FLIGHT_DEPOSIT_PHASES = new Set<DepositRecord["phase"]>([
+  "l1_pending",
+  "detecting",
+  "sweeping",
+  "claiming",
+  "stalled",
+])
+
+const IN_FLIGHT_WITHDRAWAL_PHASES = new Set<WithdrawalRecord["phase"]>([
+  "submitting",
+  "l2_mined",
+  "awaiting_proven",
+  "finalizing_l1",
+])
+
+type BridgeRecord = DepositRecord | WithdrawalRecord
+
+function isTerminalBridgePhase(phase: BridgeRecord["phase"]): phase is "done" | "failed" {
+  return phase === "done" || phase === "failed"
+}
+
+function bridgeRecordId(record: BridgeRecord): string {
+  return "depositAddress" in record ? record.depositAddress : (record.l2TxHash ?? record.localId)
+}
+
+function terminalPhaseLabel(phase: "done" | "failed"): string {
+  return phase === "done" ? "Complete" : "Failed"
+}
+
+function isInFlightBridgeRecord(
+  record: BridgeRecord,
+  now: number,
+  inFlightPhases: ReadonlySet<BridgeRecord["phase"]>,
+): boolean {
+  if (inFlightPhases.has(record.phase)) return true
+  if (!isTerminalBridgePhase(record.phase)) return false
+  if (record.endTime == null) {
+    console.warn("[Bridge] Terminal bridge record missing endTime:", {
+      id: bridgeRecordId(record),
+      phase: record.phase,
+    })
+    return false
+  }
+  return now - record.endTime < BRIDGE_TERMINAL_FLASH_MS
+}
+
+function terminalFlashKey(record: BridgeRecord): string | null {
+  if (!isTerminalBridgePhase(record.phase) || record.endTime == null) return null
+  return `${"depositAddress" in record ? "deposit" : "withdrawal"}:${bridgeRecordId(record)}:${record.phase}:${record.endTime}`
+}
+
+export function useBridgeTerminalFlashTick(
+  deposits: DepositRecord[],
+  withdrawals: WithdrawalRecord[],
+): number {
+  const [tick, setTick] = useState(0)
+  const scheduledKeysRef = useRef<Set<string>>(new Set())
+  const timeoutsRef = useRef<ReturnType<typeof setTimeout>[]>([])
+
+  useEffect(() => {
+    const now = Date.now()
+    const scheduleRecord = (record: BridgeRecord) => {
+      const key = terminalFlashKey(record)
+      if (!key || scheduledKeysRef.current.has(key) || record.endTime == null) return
+
+      const remainingMs = BRIDGE_TERMINAL_FLASH_MS - (now - record.endTime)
+      if (remainingMs <= 0) return
+
+      scheduledKeysRef.current.add(key)
+      const timeout = setTimeout(() => {
+        setTick((value) => value + 1)
+      }, remainingMs)
+      timeoutsRef.current.push(timeout)
+    }
+
+    deposits.forEach(scheduleRecord)
+    withdrawals.forEach(scheduleRecord)
+  }, [deposits, withdrawals])
+
+  useEffect(() => {
+    return () => {
+      timeoutsRef.current.forEach((timeout) => clearTimeout(timeout))
+      timeoutsRef.current = []
+      scheduledKeysRef.current.clear()
+    }
+  }, [])
+
+  return tick
+}
+
+function applyBridgeInFlightState(
+  rows: NativeHomeTransactionDTO[],
+  inFlightRows: NativeHomeTransactionDTO[],
+): NativeHomeTransactionDTO[] {
+  const inFlightById = new Map(inFlightRows.map((row) => [row.id, row]))
+  return rows.map((row) => inFlightById.get(row.id) ?? row)
 }
 
 export function transformTransactions(transactions: Transaction[]): NativeHomeTransactionDTO[] {
@@ -84,6 +185,30 @@ export function transformTransactions(transactions: Transaction[]): NativeHomeTr
   })
 }
 
+export function transformInFlightDeposits(
+  deposits: DepositRecord[],
+  now: number,
+): NativeHomeTransactionDTO[] {
+  return deposits
+    .filter((d) => isInFlightBridgeRecord(d, now, IN_FLIGHT_DEPOSIT_PHASES))
+    .map((d) => {
+      const amountNumber = Number(d.amount)
+      const amount = Number.isFinite(amountNumber) ? amountNumber : 0
+      return {
+        id: d.depositAddress,
+        counterparty: "Stealth deposit",
+        timestampMs: d.startTime,
+        amountFormatted: formatFiat(amount, 1, "+"),
+        kind: "deposit" as const,
+        pending: true,
+        phaseLabel: isTerminalBridgePhase(d.phase)
+          ? terminalPhaseLabel(d.phase)
+          : bridgePhaseSubline(d.phase),
+      }
+    })
+    .sort((a, b) => b.timestampMs - a.timestampMs)
+}
+
 export function transformDeposits(deposits: DepositRecord[]): NativeHomeTransactionDTO[] {
   return deposits.map((d) => {
     const isPending = d.phase !== "done" && d.phase !== "failed"
@@ -98,6 +223,32 @@ export function transformDeposits(deposits: DepositRecord[]): NativeHomeTransact
       pending: isPending,
     }
   })
+}
+
+export function transformInFlightWithdrawals(
+  withdrawals: WithdrawalRecord[],
+  now: number,
+): NativeHomeTransactionDTO[] {
+  return withdrawals
+    .filter((w) => isInFlightBridgeRecord(w, now, IN_FLIGHT_WITHDRAWAL_PHASES))
+    .map((w) => {
+      const amountNumber = Number(w.amount)
+      const amount = Number.isFinite(amountNumber) ? amountNumber : 0
+      const recipientLabel = w.recipientAlias ?? truncateMiddle(w.recipient, 15)
+      return {
+        id: w.l2TxHash ?? w.localId,
+        counterparty: recipientLabel,
+        timestampMs: w.startTime,
+        amountFormatted: formatFiat(amount, 1, "-"),
+        kind: "withdraw" as const,
+        pending: true,
+        phaseLabel: isTerminalBridgePhase(w.phase)
+          ? terminalPhaseLabel(w.phase)
+          : bridgePhaseSubline(w.phase),
+        avatar: { type: "brandGradientIcon" as const, name: "arrow.up" },
+      }
+    })
+    .sort((a, b) => b.timestampMs - a.timestampMs)
 }
 
 export function transformWithdrawals(
@@ -214,14 +365,20 @@ export default function ActivityTab() {
     () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
     [deposits],
   )
+  const terminalFlashTick = useBridgeTerminalFlashTick(visibleDeposits, withdrawals)
 
   const mergedTransactions = useMemo(
-    () => [
-      ...transformTransactions(transactions),
-      ...transformDeposits(visibleDeposits),
-      ...transformWithdrawals(withdrawals),
-    ],
-    [transactions, visibleDeposits, withdrawals],
+    () => {
+      const now = Date.now()
+      const inFlightDeposits = transformInFlightDeposits(visibleDeposits, now)
+      const inFlightWithdrawals = transformInFlightWithdrawals(withdrawals, now)
+      return [
+        ...transformTransactions(transactions),
+        ...applyBridgeInFlightState(transformDeposits(visibleDeposits), inFlightDeposits),
+        ...applyBridgeInFlightState(transformWithdrawals(withdrawals), inFlightWithdrawals),
+      ]
+    },
+    [transactions, visibleDeposits, withdrawals, terminalFlashTick],
   )
 
   const nativeTransactions = useMemo(

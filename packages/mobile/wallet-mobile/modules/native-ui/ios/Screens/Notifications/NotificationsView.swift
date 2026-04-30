@@ -13,7 +13,7 @@ struct NotificationsView: View {
     let notifications: [AppNotification]
     var onBack: () -> Void = {}
     var onSettings: () -> Void = {}
-    var onClearAll: () -> Void = {}
+    var onMarkAsRead: () -> Void = {}
     var onNotificationTap: (String) -> Void = { _ in }
 
     private var unreadCount: Int {
@@ -81,13 +81,13 @@ struct NotificationsView: View {
 
             Spacer()
 
-            Button(action: onClearAll) {
-                Text("Clear All")
+            Button(action: onMarkAsRead) {
+                Text("Mark as read")
                     .font(.appBodyMedium)
                     .foregroundColor(.white)
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("notifications-clear-all")
+            .accessibilityIdentifier("notifications-mark-as-read")
         }
     }
 
