@@ -81,3 +81,4 @@ export const APP_METADATA = {
 
 export const TX_POLL_INTERVAL_MS = 4000
 export const TX_CONFIRMATIONS = 1
+export const TX_RECEIPT_TIMEOUT_MS = 180_000

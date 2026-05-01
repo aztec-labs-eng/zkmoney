@@ -40,12 +40,14 @@ import {
   L1_RPC_URL,
   TARGET_CHAIN,
   TOKEN_DECIMALS,
-  TX_CONFIRMATIONS,
-  TX_POLL_INTERVAL_MS,
 } from "../wallet/config"
 import { DepositAddressService } from "../backend/DepositAddressService"
 import { asyncStorageAdapter, DepositStore, DepositTrackingService } from "../backend"
 import { upsertDepositL1WalletContact } from "../backend/bridge"
+import {
+  stallL1PendingDepositAfterReceiptFailure,
+  waitForDepositL1Receipt,
+} from "../backend/deposits/l1ReceiptWatcher"
 import { ENS_GATEWAY_URL, NETWORK } from "../config"
 import { WALLETS, walletProviderSlug } from "../wallet/wallets"
 import { Network } from "@obsidion/sdk"
@@ -594,11 +596,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
       console.log("[WalletConnect] watchTransaction starting for", hash)
       ;(async () => {
         try {
-          const receipt = await publicClient.waitForTransactionReceipt({
-            hash,
-            confirmations: TX_CONFIRMATIONS,
-            pollingInterval: TX_POLL_INTERVAL_MS,
-          })
+          const receipt = await waitForDepositL1Receipt(publicClient, hash)
 
           if (cancelled) return
 
@@ -640,6 +638,25 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         } catch (err: any) {
           if (!cancelled) {
             console.warn("[WalletConnect] Receipt polling failed:", err)
+            try {
+              const stalled = await stallL1PendingDepositAfterReceiptFailure({
+                hash,
+                error: err,
+                depositStore,
+                depositTracker,
+              })
+              if (stalled) {
+                console.log(
+                  "[WalletConnect] Deposit stalled after receipt polling failure:",
+                  stalled.depositAddress,
+                )
+              }
+            } catch (recoveryErr) {
+              console.warn(
+                "[WalletConnect] Failed to recover l1_pending deposit after receipt polling failure:",
+                recoveryErr,
+              )
+            }
             dispatch({ type: "SET_TX_FAILED", error: err?.message ?? "Polling failed" })
             fetchBalance()
           }

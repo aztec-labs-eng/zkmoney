@@ -120,4 +120,29 @@ describe("AddressBookStorage L1 wallet contacts", () => {
 
     expect(await storage.getEntries()).toHaveLength(2)
   })
+
+  it("does not merge provider-scoped contacts into providerless legacy L1 entries", async () => {
+    const storage = fresh()
+    const address = "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01"
+
+    await storage.addEntry({
+      name: "Legacy Wallet",
+      address,
+      addressKind: "ethereum-l1",
+      l1Wallet: {
+        provider: "",
+        provenance: "saved-recipient",
+      },
+    })
+    await storage.upsertL1WalletContact({
+      name: "Rainbow",
+      address,
+      provider: "rainbow",
+      provenance: "deposit-attested",
+    })
+
+    const entries = await storage.getEntries()
+    expect(entries).toHaveLength(2)
+    expect(entries.map((entry) => entry.l1Wallet?.provider)).toEqual(["", "rainbow"])
+  })
 })

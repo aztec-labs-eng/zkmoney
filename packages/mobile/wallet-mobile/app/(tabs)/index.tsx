@@ -45,10 +45,20 @@ import {
 } from "./activity"
 import { asyncStorageAdapter, DepositStore, type DepositRecord } from "../../src/backend"
 import {
+  AppNotificationStore,
+  resolveNotificationTarget,
+  toNativeNotificationDTO,
+  type AppNotificationEntry,
+  type ResolvedNotificationTarget,
+} from "../../src/backend/notifications"
+import { registerBridgeNotificationTargets } from "../../src/backend/notifications/bridgeNotificationTarget"
+import {
   buildBridgeTxDetailDTO,
   WithdrawalStore,
   type WithdrawalRecord,
 } from "../../src/backend/bridge"
+
+registerBridgeNotificationTargets()
 
 // ─── Top-overlay coordinator ─────────────────────────────────────────────────
 //
@@ -65,6 +75,12 @@ interface TopOverlayState {
   active: TopOverlay
   hasUnviewedStory: boolean
   selectedTx: NativeTxDetailDTO | null
+}
+
+function isResolvedTxDetail(
+  target: ResolvedNotificationTarget,
+): target is { type: "txDetail"; detail: NativeTxDetailDTO } {
+  return target.type === "txDetail" && "detail" in target
 }
 
 type TopOverlayAction =
@@ -96,6 +112,7 @@ const initialTopOverlay: TopOverlayState = {
 // `DepositStore.get()` / `WithdrawalStore.get()` return the same instances.
 const homeDepositStore = DepositStore.get(asyncStorageAdapter)
 const homeWithdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
+const homeNotificationStore = AppNotificationStore.get(asyncStorageAdapter)
 
 function HomeWithAccount() {
   const { obsidionAccount } = useAccountContext()
@@ -248,6 +265,9 @@ function HomeWithAccount() {
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
     homeWithdrawalStore.list(),
   )
+  const [appNotifications, setAppNotifications] = useState<AppNotificationEntry[]>(() =>
+    homeNotificationStore.list(),
+  )
   const [l1WalletContacts, setL1WalletContacts] = useState<AddressEntry[]>([])
 
   const refreshL1WalletContacts = useCallback(async () => {
@@ -284,6 +304,20 @@ function HomeWithAccount() {
     })
     const unsubscribe = homeWithdrawalStore.onListChanged((records) => {
       if (!cancelled) setWithdrawals(records)
+    })
+    return () => {
+      cancelled = true
+      unsubscribe()
+    }
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void homeNotificationStore.load().then(() => {
+      if (!cancelled) setAppNotifications(homeNotificationStore.list())
+    })
+    const unsubscribe = homeNotificationStore.onListChanged((entries) => {
+      if (!cancelled) setAppNotifications(entries)
     })
     return () => {
       cancelled = true
@@ -367,6 +401,16 @@ function HomeWithAccount() {
     return JSON.stringify(pendingTransactions)
   }, [visibleDeposits, withdrawals, terminalFlashTick])
 
+  const notificationsJson = useMemo(
+    () => JSON.stringify(appNotifications.map(toNativeNotificationDTO)),
+    [appNotifications],
+  )
+
+  const hasUnreadNotifications = useMemo(
+    () => appNotifications.some((notification) => !notification.read),
+    [appNotifications],
+  )
+
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])
   const balanceAmount = useMemo(() => {
@@ -395,6 +439,53 @@ function HomeWithAccount() {
 
   const handleNotificationTap = useCallback(() => {
     dispatchTopOverlay({ type: "SHOW", overlay: "notifications" })
+  }, [])
+
+  const handleNotificationRowTap = useCallback(
+    (event: { nativeEvent: { id: string } }) => {
+      const id = event.nativeEvent.id
+      void (async () => {
+        const notification =
+          homeNotificationStore.get(id) ?? appNotifications.find((entry) => entry.id === id) ?? null
+        const marked = await homeNotificationStore.markRead(id)
+        const entry = notification ?? marked
+        if (!entry) {
+          console.warn("[Home] Notification tap missing entry:", id)
+          return
+        }
+
+        const resolved = resolveNotificationTarget(entry, {
+          deposits: visibleDeposits,
+          withdrawals,
+        })
+        if (!resolved) {
+          console.warn("[Home] Notification target could not be resolved:", {
+            id,
+            target: entry.target,
+          })
+          return
+        }
+        if (!isResolvedTxDetail(resolved)) {
+          console.warn("[Home] Notification target resolved to unsupported action:", {
+            id,
+            target: entry.target,
+            resolved,
+          })
+          return
+        }
+
+        dispatchTopOverlay({ type: "TX_DETAIL_SELECT", tx: resolved.detail })
+      })().catch((err) => {
+        console.warn("[Home] Notification tap failed:", err)
+      })
+    },
+    [appNotifications, visibleDeposits, withdrawals],
+  )
+
+  const handleMarkAsRead = useCallback(() => {
+    void homeNotificationStore.markAllRead().catch((err) => {
+      console.warn("[Home] Mark as read failed:", err)
+    })
   }, [])
 
   const handleAvatarTap = useCallback(() => {
@@ -520,7 +611,10 @@ function HomeWithAccount() {
   const walletThreadMessagesJson = useMemo(
     () =>
       JSON.stringify(
-        buildChatMessages(walletThreadContact, [], [], { deposits, withdrawals }),
+        buildChatMessages(walletThreadContact, {
+          bridge: { deposits, withdrawals },
+          paylinks: [],
+        }),
       ),
     [walletThreadContact, deposits, withdrawals],
   )
@@ -559,6 +653,7 @@ function HomeWithAccount() {
         balanceAmount={balanceAmount}
         userHasFunded={userHasFunded}
         hasUnviewedStory={topOverlay.hasUnviewedStory}
+        hasUnreadNotifications={hasUnreadNotifications}
         showInviteCard={showInviteCard}
         transactions={homeTransactionsJson}
         pendingTransactions={pendingTransactionsJson}
@@ -650,11 +745,11 @@ function HomeWithAccount() {
         <NativeNotificationsView
           style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
           visible
-          notifications="[]"
+          notifications={notificationsJson}
           onBack={handleTopOverlayClose}
           onSettings={() => handleStubbedTap("notification-settings")}
-          onClearAll={() => handleStubbedTap("clear-all notifications")}
-          onNotificationTap={(e) => handleStubbedTap(`notification-tap ${e.nativeEvent.id}`)}
+          onMarkAsRead={handleMarkAsRead}
+          onNotificationTap={handleNotificationRowTap}
         />
       )}
 

@@ -32,12 +32,13 @@ import {
   AsyncStorageAdapter,
   AppAttestStorage,
   BridgeNotificationProducer,
+  NotificationProducerRegistry,
   DepositTrackingService,
   MobileContractServiceStorage,
 } from "../src/backend"
 import { DepositStore } from "../src/backend/deposits"
 import {
-  BridgeActivityFeed,
+  ActivityFeed,
   WithdrawalStore,
   WithdrawalTrackingService,
 } from "../src/backend/bridge"
@@ -103,7 +104,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           await initializePXE(prover, store, simulator)
           console.log("[_layout.tsx] PXE initialized")
 
-          // Bridge bootstrap: initialize singletons + start notification
+          // Activity/bridge bootstrap: initialize singletons + start notification
           // observation before any resume path can emit terminal writes. Each
           // call is lazy + idempotent so an earlier-mount screen that already
           // initialized the singletons is unaffected.
@@ -116,9 +117,13 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             await runBridgeMigrationV1(asyncStorageAdapter)
             const depositStore = DepositStore.get(asyncStorageAdapter)
             const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
-            const bridgeFeed = BridgeActivityFeed.get(depositStore, withdrawalStore)
+            const activityFeed = ActivityFeed.get(depositStore, withdrawalStore)
             const notificationStore = AppNotificationStore.get(asyncStorageAdapter)
-            BridgeNotificationProducer.get(bridgeFeed, notificationStore).start()
+            const notificationProducers = NotificationProducerRegistry.get()
+            notificationProducers.register(
+              BridgeNotificationProducer.get(activityFeed, notificationStore),
+            )
+            notificationProducers.start()
 
             const depositTracker = DepositTrackingService.get(depositStore, ENS_GATEWAY_URL)
             await depositTracker.resumeAll()

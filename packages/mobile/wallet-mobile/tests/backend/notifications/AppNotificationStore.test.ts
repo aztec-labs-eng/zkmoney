@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { InMemoryStorage } from "../../helpers/InMemoryStorage"
 import {
+  APP_NOTIFICATION_LIMIT,
   APP_NOTIFICATION_STORAGE_KEY,
   AppNotificationStore,
   toNativeNotificationDTO,
@@ -128,6 +129,36 @@ describe("AppNotificationStore", () => {
     expect(list).toHaveLength(50)
     expect(list[0].id).toBe("entry-51")
     expect(list.at(-1)?.id).toBe("entry-2")
+  })
+
+  it("enforces the global cap when loading legacy oversized storage", async () => {
+    const legacyEntries: Record<string, CreateAppNotificationInput & { read: boolean }> = {}
+    for (let index = 0; index < APP_NOTIFICATION_LIMIT + 2; index++) {
+      const entry = notification({
+        id: `legacy-${index}`,
+        timestampMs: index,
+      })
+      legacyEntries[entry.id] = {
+        ...entry,
+        read: false,
+      }
+    }
+    await storage.setItem(APP_NOTIFICATION_STORAGE_KEY, JSON.stringify(legacyEntries))
+
+    await store.load()
+
+    const list = store.list()
+    expect(list).toHaveLength(APP_NOTIFICATION_LIMIT)
+    expect(list[0].id).toBe(`legacy-${APP_NOTIFICATION_LIMIT + 1}`)
+    expect(list.at(-1)?.id).toBe("legacy-2")
+
+    const persisted = JSON.parse(storage.raw(APP_NOTIFICATION_STORAGE_KEY) ?? "{}") as Record<
+      string,
+      unknown
+    >
+    expect(Object.keys(persisted)).toHaveLength(APP_NOTIFICATION_LIMIT)
+    expect(persisted["legacy-0"]).toBeUndefined()
+    expect(persisted["legacy-1"]).toBeUndefined()
   })
 
   it("preserves target metadata while keeping native DTOs presentation-only", async () => {

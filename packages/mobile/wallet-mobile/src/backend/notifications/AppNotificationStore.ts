@@ -105,7 +105,8 @@ export class AppNotificationStore {
   }
 
   async load(): Promise<void> {
-    return this.store.load()
+    await this.store.load()
+    await this.enforceLimit()
   }
 
   get(id: string): AppNotificationEntry | null {
@@ -127,7 +128,7 @@ export class AppNotificationStore {
   async createIfAbsent(
     input: CreateAppNotificationInput,
   ): Promise<CreateAppNotificationResult> {
-    await this.store.load()
+    await this.load()
     const existing = this.store.getByKey(input.id)
     if (existing) {
       return { entry: existing, created: false }
@@ -140,7 +141,7 @@ export class AppNotificationStore {
   }
 
   async markRead(id: string, readAt: number = Date.now()): Promise<AppNotificationEntry | null> {
-    await this.store.load()
+    await this.load()
     const existing = this.store.getByKey(id)
     if (!existing) return null
     if (existing.read) return existing
@@ -155,7 +156,7 @@ export class AppNotificationStore {
   }
 
   async markAllRead(readAt: number = Date.now()): Promise<AppNotificationEntry[]> {
-    await this.store.load()
+    await this.load()
     const entries = this.store.list()
     if (entries.every((entry) => entry.read)) return entries
 

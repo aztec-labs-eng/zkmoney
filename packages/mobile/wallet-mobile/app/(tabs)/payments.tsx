@@ -166,7 +166,12 @@ export default function PaymentsTab() {
   const chatMessagesJson = useMemo(
     () =>
       JSON.stringify(
-        buildChatMessages(selectedContact, transactions, requests, { deposits, withdrawals }),
+        buildChatMessages(selectedContact, {
+          transactions,
+          requests,
+          bridge: { deposits, withdrawals },
+          paylinks: [],
+        }),
       ),
     [selectedContact, transactions, requests, deposits, withdrawals],
   )

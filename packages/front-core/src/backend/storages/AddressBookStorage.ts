@@ -211,9 +211,7 @@ export class AddressBookStorage {
       l1Wallet: incomingWallet,
     }
 
-    const existingIndex = networkEntries.findIndex(
-      (entry) => sameL1WalletIdentity(entry, incoming) || sameAddressIdentity(entry, incoming),
-    )
+    const existingIndex = networkEntries.findIndex((entry) => sameL1WalletIdentity(entry, incoming))
 
     if (existingIndex === -1) {
       networkEntries.push(incoming)

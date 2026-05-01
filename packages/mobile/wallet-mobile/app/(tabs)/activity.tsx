@@ -27,9 +27,9 @@ import {
   registerAwaitingFundsDeposit,
 } from "../../src/backend"
 import {
-  BridgeActivityFeed,
+  ActivityFeed,
   buildBridgeTxDetailDTO,
-  type BridgeItem,
+  type ActivityItem,
   WithdrawalStore,
   type WithdrawalRecord,
 } from "../../src/backend/bridge"
@@ -296,7 +296,7 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
 
 const depositStore = DepositStore.get(asyncStorageAdapter)
 const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
-const bridgeFeed = BridgeActivityFeed.get(depositStore, withdrawalStore)
+const activityFeed = ActivityFeed.get(depositStore, withdrawalStore)
 
 export default function ActivityTab() {
   const { obsidionAccount } = useAccountContext()
@@ -309,7 +309,7 @@ export default function ActivityTab() {
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
     withdrawalStore.list(),
   )
-  const [feedItems, setFeedItems] = useState<BridgeItem[]>(() => bridgeFeed.list())
+  const [feedItems, setFeedItems] = useState<ActivityItem[]>(() => activityFeed.list())
   const [activeFilter, setActiveFilter] = useState<ActivityFilter | null>(null)
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
 
@@ -342,8 +342,8 @@ export default function ActivityTab() {
   }, [])
 
   useEffect(() => {
-    setFeedItems(bridgeFeed.list())
-    const unsubscribe = bridgeFeed.onChanged((items) => setFeedItems(items))
+    setFeedItems(activityFeed.list())
+    const unsubscribe = activityFeed.onChanged((items) => setFeedItems(items))
     return () => {
       unsubscribe()
     }
