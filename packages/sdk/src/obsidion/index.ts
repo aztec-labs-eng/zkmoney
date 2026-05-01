@@ -32,6 +32,9 @@ export {
   type PendingTxRecord,
   type PendingTxStoreListener,
 } from "./pending/index.js"
+// MasterKeyProvider DI surface (U5a) — needed by mobile boot to wire a
+// MobileAlphaAuthService-backed provider into the wallet.
+export { type MasterKeyProvider } from "./cancel/buildCancelTxRequest.js"
 // ObsidionWalletTest is NOT barrel-exported: it imports @aztec/pxe/server (Node.js-only)
 // which pulls lmdb/native binaries into the mobile bundle. Import it directly where needed:
 //   import { ObsidionWalletTest } from "@obsidion/sdk/obsidion/ObsidionWalletTest.js"

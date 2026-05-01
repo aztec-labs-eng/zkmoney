@@ -96,32 +96,23 @@ export function useActivityRowRemediation(
 
   // ─── Cross-nonce guard view ─────────────────────────────────────────────
   //
-  // `provingProgress.getCurrentOperationContext()` is a sync read. We mirror
-  // it into local state and refresh on any proving-progress event that
-  // signals lifecycle change. The proving-progress emitter doesn't broadcast
-  // a dedicated 'context-changed' event, so we listen on the lifecycle
-  // events that bracket context register/clear and re-read.
+  // H3 (cancel-tx review): `proving-progress` now emits a dedicated
+  // `operation-context-change` event whenever the registry's context is
+  // registered, state-changed (active ↔ suspended), or cleared. Subscribe
+  // to that one event — no need to scrape unrelated prove-stage events.
   const [opContext, setOpContext] = useState<
     ProvingOperationContext | undefined
   >(() => provingProgress.getCurrentOperationContext())
 
   useEffect(() => {
-    const refresh = () => {
-      setOpContext(provingProgress.getCurrentOperationContext())
+    const onChange = (ev: { context: ProvingOperationContext | undefined }) => {
+      setOpContext(ev.context)
     }
-    provingProgress.on("stage-start", refresh)
-    provingProgress.on("stage-complete", refresh)
-    provingProgress.on("reset", refresh)
-    provingProgress.on("terminal-state", refresh)
-    provingProgress.on("parked-prove-status", refresh)
+    provingProgress.on("operation-context-change", onChange)
     // Initial sync in case the context flipped between mount and effect.
-    refresh()
+    setOpContext(provingProgress.getCurrentOperationContext())
     return () => {
-      provingProgress.off("stage-start", refresh)
-      provingProgress.off("stage-complete", refresh)
-      provingProgress.off("reset", refresh)
-      provingProgress.off("terminal-state", refresh)
-      provingProgress.off("parked-prove-status", refresh)
+      provingProgress.off("operation-context-change", onChange)
     }
   }, [])
 

@@ -40,6 +40,7 @@ import { Network } from "@obsidion/sdk"
 import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/platform"
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
 import type { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
+import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -75,13 +76,20 @@ const contractServiceOptions = {
 function PXEInitializer({ children }: { children: React.ReactNode }) {
   const { storageAdapter } = useStorageContext()
   const { currentNetwork, initializePXE } = useAztecContext()
+  const { authService } = useAuthenticator()
   const [pxeReady, setPxeReady] = useState(false)
   const [pxeError, setPxeError] = useState<string | null>(null)
   const pxeInitRef = useRef(false)
 
   useEffect(() => {
     const initPXE = async () => {
-      if (currentNetwork !== null && !pxeInitRef.current) {
+      // C1 + C2 (cancel-tx review): wait for both `currentNetwork` AND a
+      // mobile `authService` so we can construct the encrypted
+      // `PendingTxStore` and the `MasterKeyProvider` adapter BEFORE
+      // `initializePXE`. The wallet's `pendingTxStore` and `masterKeyProvider`
+      // are passed in at construction time — wiring them post-construction
+      // would require re-creating the wallet.
+      if (currentNetwork !== null && authService !== undefined && !pxeInitRef.current) {
         pxeInitRef.current = true
         setPxeError(null)
         try {
@@ -94,7 +102,33 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             { dataDirectory: currentNetwork.name },
             storeLogger,
           )
-          await initializePXE(prover, store, simulator)
+
+          // C1 (cancel-tx review): construct the encrypted PendingTxStore +
+          // TxRaceStorage singletons BEFORE wallet construction so the
+          // wallet's `pendingTxStore` write path lands on the same instance
+          // the lifecycle service later observes. Test-account paths and
+          // pre-MSK boots get an undefined store and the wallet falls back
+          // to its `InMemoryPendingTxStore` default.
+          const maybeMobileAuth = authService as unknown as Partial<MobileAlphaAuthService>
+          let pendingTxStore: PendingTxStore | undefined
+          let masterKeyProvider: MobileMasterKeyProvider | undefined
+          if (typeof maybeMobileAuth.getDerivedKey === "function") {
+            const cryptoProvider = new MskDerivedCryptoProvider(
+              authService as unknown as MobileAlphaAuthService,
+            )
+            const encryptedAdapter = new EncryptedStorageAdapter(asyncStorageAdapter, cryptoProvider)
+            pendingTxStore = PendingTxStore.get(encryptedAdapter)
+            // Side effect: also construct the TxRaceStorage singleton so
+            // TxLifecycleBoot picks up the same instance.
+            TxRaceStorage.get(encryptedAdapter)
+            // C2: build a MasterKeyProvider that derives ovsk + tsk from the
+            // session-cached MSK via the same recovery helpers used by
+            // `recover_account`.
+            masterKeyProvider = new MobileMasterKeyProvider(
+              authService as unknown as MobileAlphaAuthService,
+            )
+          }
+          await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
           console.log("[_layout.tsx] PXE initialized")
 
           // Bridge bootstrap: initialize singletons + resume in-flight
@@ -124,7 +158,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       }
     }
     initPXE()
-  }, [currentNetwork])
+  }, [currentNetwork, authService])
 
   const handleResetFromInit = () => {
     Alert.alert("Reset App", "Clear all data and restart? This will delete your account.", [
@@ -215,30 +249,26 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
 
 /**
  * Wires the U7 `TxLifecycleService` once the wallet and the unlocked
- * `MobileAlphaAuthService` are both available. The encrypted `PendingTxStore`
- * + `TxRaceStorage` require an `EncryptedStorageAdapter` keyed off the
- * `MskDerivedCryptoProvider`, which only resolves once the user has
- * authenticated and the MSK is cached.
+ * `MobileAlphaAuthService` are both available.
+ *
+ * After C1 (cancel-tx review), the encrypted `PendingTxStore` and
+ * `TxRaceStorage` singletons are constructed during PXE init in
+ * `PXEInitializer` so the wallet is built with the same `pendingTxStore`
+ * instance this lifecycle service later observes. By the time
+ * `TxLifecycleBoot` runs, both singletons already exist — we just
+ * re-acquire them via the no-arg getter.
  *
  * Boot ordering (R26/R27 / U8):
- *   1. Wait for `obsidionWallet` AND a `MobileAlphaAuthService` authService.
- *   2. Construct (or hydrate) the encrypted `PendingTxStore` + `TxRaceStorage`
- *      via `EncryptedStorageAdapter(asyncStorageAdapter, MskDerivedCryptoProvider)`.
- *   3. Call `TxLifecycleService.get({ pendingTxStore, raceStorage, node })`
+ *   1. Wait for `obsidionWallet` (PXE init done) AND a
+ *      `MobileAlphaAuthService` authService.
+ *   2. Acquire the already-constructed encrypted `PendingTxStore` +
+ *      `TxRaceStorage` singletons.
+ *   3. Construct `TxLifecycleService.get({ pendingTxStore, raceStorage, node })`
  *      which attaches `pendingTxStore.onUpdated` synchronously BEFORE
  *      returning so any subsequent wallet write fires the listener.
  *   4. Call `txLifecycleService.resumeAll()` to walk both storages and
  *      reconcile any record that landed before the listener attached.
  *   5. Re-invoke `resumeAll()` on `AppState.change → 'active'`.
- *
- * Note: the wallet is constructed inside `useAztecContext` BEFORE this
- * component runs. Today `front-core` does not yet pass `pendingTxStore`
- * to `WalletClass.create(...)`, so the wallet currently uses its
- * `InMemoryPendingTxStore` default. Wiring the wallet to the persistent
- * store is a separate workstream (front-core surface change). When that
- * lands, this boot component is already the right place: the persistent
- * store is constructed here BEFORE `resumeAll`, and the wallet's writes
- * land on the same instance the lifecycle service is observing.
  */
 function TxLifecycleBoot() {
   const { obsidionWallet } = useAztecContext()
@@ -256,17 +286,26 @@ function TxLifecycleBoot() {
     const maybeMobileAuth = authService as unknown as Partial<MobileAlphaAuthService>
     if (typeof maybeMobileAuth.getDerivedKey !== "function") return
 
-    const cryptoProvider = new MskDerivedCryptoProvider(
-      authService as unknown as MobileAlphaAuthService,
-    )
-    const encryptedAdapter = new EncryptedStorageAdapter(asyncStorageAdapter, cryptoProvider)
-
     let cancelled = false
     ;(async () => {
       try {
-        // 1+2. Construct the persistent stores (singletons).
-        const pendingTxStore = PendingTxStore.get(encryptedAdapter)
-        const raceStorage = TxRaceStorage.get(encryptedAdapter)
+        // 1+2. Re-acquire the singletons constructed during PXE init.
+        // `get()` with no arg throws if the singleton isn't initialized;
+        // that should never happen here because PXEInitializer always runs
+        // ahead of TxLifecycleBoot (children of PXEInitializer can only
+        // mount after `pxeReady`).
+        let pendingTxStore: PendingTxStore
+        let raceStorage: TxRaceStorage
+        try {
+          pendingTxStore = PendingTxStore.get()
+          raceStorage = TxRaceStorage.get()
+        } catch (err) {
+          console.warn(
+            "[_layout.tsx] TxLifecycleBoot: encrypted store singletons not ready, skipping:",
+            err,
+          )
+          return
+        }
 
         // 3. Construct the lifecycle service. `get(...)` attaches
         //    `pendingTxStore.onUpdated` BEFORE returning — any subsequent

@@ -569,6 +569,55 @@ export class TxLifecycleService {
     TransactionStorage.get().clearTransactions()
   }
 
+  /**
+   * C4 (cancel-tx review): single fan-in for terminal `TransactionStorage`
+   * writes from the lifecycle service. Maps a race terminal state +
+   * replacement kind to the appropriate `QueueStatus`, then writes by
+   * `txHash`. Errors are logged + swallowed so a storage-layer failure does
+   * not derail the lifecycle loop.
+   *
+   * Writes are best-effort — the row may not yet exist (e.g. cold-launch
+   * reconciliation before the row is hydrated); `updateByTxHash` returns
+   * `false` in that case and we just move on. R20 retries will eventually
+   * see the row.
+   */
+  private async writeTerminalToTransactionStorage(args: {
+    txHash: string
+    terminalState: TxRaceTerminalState
+    kind: TxKind
+  }): Promise<void> {
+    const status = mapTerminalToQueueStatus(args.terminalState, args.kind)
+    if (status === undefined) return
+    try {
+      await TransactionStorage.get().updateByTxHash(args.txHash, status)
+    } catch (err) {
+      console.warn(
+        `[TxLifecycleService] writeTerminalToTransactionStorage failed for ${args.txHash}:`,
+        err,
+      )
+    }
+  }
+
+  /**
+   * C4: write the terminal-status writeback for a pending-only resolution
+   * (no race involved). Original tx receipt observed mined / dropped / reverted.
+   */
+  private async writePendingResolvedToTransactionStorage(
+    txHash: string,
+    outcome: "success" | "reverted" | "dropped",
+  ): Promise<void> {
+    const status =
+      outcome === "success" ? QueueStatus.SUCCESS : QueueStatus.FAILED
+    try {
+      await TransactionStorage.get().updateByTxHash(txHash, status)
+    } catch (err) {
+      console.warn(
+        `[TxLifecycleService] writePendingResolvedToTransactionStorage failed for ${txHash}:`,
+        err,
+      )
+    }
+  }
+
   // ─────────────────────────────────────────────────────────────────────────
   // NEW race-tracking surface (was the entirety of TxRaceTrackingService)
   // ─────────────────────────────────────────────────────────────────────────
@@ -614,6 +663,12 @@ export class TxLifecycleService {
         terminalAt: submittedAt,
       }
       await this.raceStorage!.create(record)
+      // C4: original tx already mined → mirror SUCCESS onto the row.
+      await this.writeTerminalToTransactionStorage({
+        txHash: originalTxHash,
+        terminalState: "already-mined-skip",
+        kind,
+      })
       this.emitTerminalForRecord(record)
       return
     }
@@ -843,16 +898,29 @@ export class TxLifecycleService {
 
     const terminal = classifyRaceTerminal(oState, cState)
     if (terminal) {
+      // H5 (cancel-tx review): clear `errorReason` on a clean terminal so a
+      // prior `submit-rejected-duplicate-nullifier-unknown` racing record
+      // doesn't bleed through as the terminal record's reason. Submit-error
+      // terminals own their own write paths and set `errorReason` explicitly
+      // — those paths bypass this block.
       const finalRecord: TxRaceRecord = {
         ...race,
         status: "racing",
         terminalState: terminal,
         terminalAt: this.now(),
+        errorReason: undefined,
       }
       await this.raceStorage!.create(finalRecord)
       if (pending) {
         await this.pendingTxStore!.remove(pending.txHash)
       }
+      // C4 (cancel-tx review): mirror the terminal state onto the original
+      // transaction's row so the activity feed flips out of PENDING.
+      await this.writeTerminalToTransactionStorage({
+        txHash: race.originalTxHash,
+        terminalState: terminal,
+        kind: race.kind,
+      })
       this.cleanupHashTracking(hashKey)
       this.emitTerminalForRecord(finalRecord)
       return
@@ -913,6 +981,8 @@ export class TxLifecycleService {
         ? "success"
         : "reverted"
       await this.pendingTxStore!.remove(pending.txHash)
+      // C4: mirror the terminal status onto the row so it flips out of PENDING.
+      await this.writePendingResolvedToTransactionStorage(pending.txHash, outcome)
       this.cleanupHashTracking(hashKey)
       this.emitListeners({
         type: "pending-resolved",
@@ -924,6 +994,7 @@ export class TxLifecycleService {
 
     if (oReceipt.isDropped()) {
       await this.pendingTxStore!.remove(pending.txHash)
+      await this.writePendingResolvedToTransactionStorage(pending.txHash, "dropped")
       this.cleanupHashTracking(hashKey)
       this.emitListeners({
         type: "pending-resolved",
@@ -1006,13 +1077,21 @@ export class TxLifecycleService {
     }
 
     if (cReceipt?.isMined() && cReceipt.hasExecutionSucceeded()) {
+      // H5: same invariant as handleRace — clean terminal carries no errorReason.
       const finalRecord: TxRaceRecord = {
         ...submittingRecord,
         status: "racing",
         terminalState: "mined-as-replacement",
         terminalAt: this.now(),
+        errorReason: undefined,
       }
       await this.raceStorage!.create(finalRecord)
+      // C4: writeback to TransactionStorage.
+      await this.writeTerminalToTransactionStorage({
+        txHash: submittingRecord.originalTxHash,
+        terminalState: "mined-as-replacement",
+        kind: submittingRecord.kind,
+      })
       this.emitTerminalForRecord(finalRecord)
       return
     }
@@ -1022,8 +1101,14 @@ export class TxLifecycleService {
         status: "racing",
         terminalState: "mined-as-original",
         terminalAt: this.now(),
+        errorReason: undefined,
       }
       await this.raceStorage!.create(finalRecord)
+      await this.writeTerminalToTransactionStorage({
+        txHash: submittingRecord.originalTxHash,
+        terminalState: "mined-as-original",
+        kind: submittingRecord.kind,
+      })
       this.emitTerminalForRecord(finalRecord)
       return
     }
@@ -1131,6 +1216,9 @@ export class TxLifecycleService {
           terminalAt: this.now(),
         })
       }
+      // C4: an expired pending record means the original tx is dead on chain
+      // (kernel `expirationTimestamp` lapsed). Mark the row FAILED.
+      await this.writePendingResolvedToTransactionStorage(txHash, "dropped")
       this.emitListeners({ type: "pending-expired", txHash })
       try {
         await this.pendingTxStore.removeExpired(txHash)
@@ -1220,6 +1308,44 @@ function receiptState(
  * `absent` (no replacement-leg hash, e.g. already-mined-skip path) is treated
  * as P for the matrix lookup — a missing receipt offers no evidence.
  */
+/**
+ * C4 helper: map a race terminal state + replacement kind to the matching
+ * `QueueStatus` for the ORIGINAL transaction's row.
+ *
+ *   - mined-as-original / already-mined-skip → SUCCESS (original mined)
+ *   - mined-as-replacement                   → CANCELLED (kind=cancel) /
+ *                                               REPLACED (kind=speedup)
+ *   - both-failed                            → FAILED
+ *   - submit-error / cancelled-local         → undefined (don't write — those
+ *                                               describe a replacement-leg
+ *                                               failure or a pre-submit
+ *                                               local-cancel; the original
+ *                                               row's outcome is decided by
+ *                                               its own pending-only path)
+ */
+function mapTerminalToQueueStatus(
+  terminal: TxRaceTerminalState,
+  kind: TxKind,
+):
+  | QueueStatus.SUCCESS
+  | QueueStatus.FAILED
+  | QueueStatus.CANCELLED
+  | QueueStatus.REPLACED
+  | undefined {
+  switch (terminal) {
+    case "mined-as-original":
+    case "already-mined-skip":
+      return QueueStatus.SUCCESS
+    case "mined-as-replacement":
+      return kind === "speedup" ? QueueStatus.REPLACED : QueueStatus.CANCELLED
+    case "both-failed":
+      return QueueStatus.FAILED
+    case "submit-error":
+    case "cancelled-local":
+      return undefined
+  }
+}
+
 function classifyRaceTerminal(o: LegState, c: LegState): TxRaceTerminalState | null {
   if (c === "M+") return "mined-as-replacement"
   if (o === "M+") return "mined-as-original"

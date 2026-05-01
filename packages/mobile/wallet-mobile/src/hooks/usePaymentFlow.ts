@@ -11,7 +11,7 @@ import {
 import {
   QueueStatus,
   ContractService,
-  type ObsidionWallet,
+  ObsidionWallet,
   type ParkedProveInputs,
 } from "@obsidion/sdk"
 import {
@@ -55,6 +55,39 @@ interface AddOutgoingArgs {
   contactTag: string
   amount: number
   asset: string
+}
+
+/**
+ * H2 (cancel-tx review): pure helper used by both `cancel` and the
+ * `candidateInputs` memo to derive the canonical `ParkedProveInputs`
+ * shape from the current input-screen state. Kept at module scope so
+ * the `cancel` callback can call it without referencing the later memo
+ * (avoiding a TDZ on the `const candidateInputs`).
+ */
+function buildParkedProveInputsCandidate(args: {
+  flowContact: SelectedContact | null
+  usdcAsset: any
+  enteredAmount: string
+}): ParkedProveInputs | null {
+  const { flowContact, usdcAsset, enteredAmount } = args
+  if (!flowContact || !usdcAsset) return null
+  const recipient = flowContact.address
+  if (!recipient) return null
+  const numericAmount = Number(enteredAmount)
+  if (!Number.isFinite(numericAmount) || numericAmount <= 0) return null
+  // Caller constructs `ParkedProveInputs` with already-resolved `AztecAddress`
+  // values; here we have the SDK-friendly string form. We type-assert via
+  // `as unknown as ParkedProveInputs['recipient']` because the wallet only
+  // calls `.toString()` on the address — it never inspects the runtime
+  // class. Tests use the same shape.
+  const decimals = usdcAsset?.decimals ?? 6
+  const amountUnits = BigInt(Math.round(numericAmount * 10 ** decimals))
+  return {
+    recipient: recipient as unknown as ParkedProveInputs["recipient"],
+    amount: amountUnits,
+    assetAddress: usdcAsset.address as unknown as ParkedProveInputs["assetAddress"],
+    feeMethodKind: "zkapp-attest",
+  }
 }
 
 // Loose-typed inputs that come from front-core hooks. We do not retype the
@@ -261,18 +294,34 @@ export function usePaymentFlow({
       return
     }
 
-    // Build the input fingerprint inputs from the current React state. If we
-    // can't (e.g. missing recipient address), suspend with a placeholder —
-    // the wallet's `inputFingerprint` is a free-form string from this
-    // surface's perspective; the hook's `matchesParkedProve` pre-check uses
-    // a SEPARATE recompute path so a placeholder here never causes a false
-    // match later.
+    // H2 (cancel-tx review): compute the suspend-stored fingerprint via the
+    // wallet's canonical encoding (`ObsidionWallet.computeInputFingerprint`)
+    // so a later `matchesParkedProve` pre-check can actually find a match
+    // when the user re-confirms with the same inputs. Prior code used a
+    // free-form `usePaymentFlow:${tag}:${amount}` string here while the
+    // matcher hashed structured `ParkedProveInputs` — guaranteed mismatch.
+    //
+    // The candidate inputs are derived inline here (rather than depending
+    // on the `candidateInputs` memo declared later in the function body)
+    // so the closure has no TDZ reference. If the structured inputs aren't
+    // computable (e.g. missing recipient), fall back to the legacy free-form
+    // fingerprint — `matchesParkedProve` returns `false` for that case
+    // anyway because the equivalent memo also returns null.
+    const candidate = buildParkedProveInputsCandidate({
+      flowContact,
+      usdcAsset,
+      enteredAmount,
+    })
+    const inputFingerprint =
+      candidate !== null
+        ? ObsidionWallet.computeInputFingerprint(candidate)
+        : `usePaymentFlow:${flowContact?.tag ?? ""}:${enteredAmount}`
     const result = wallet.suspendCurrentProve({
       // U8 owns only the regular send path (amount step). Paylink + withdraw
       // wiring lands in follow-ups; their `originatingStep` values are
       // already enumerated above so call sites can extend without changing
       // the hook surface.
-      inputFingerprint: `usePaymentFlow:${flowContact?.tag ?? ""}:${enteredAmount}`,
+      inputFingerprint,
     })
 
     if (result.phase === "parked") {
@@ -292,7 +341,7 @@ export function usePaymentFlow({
       setFlowContact(null)
     }
     // 'no-active-prove' → defensive no-op.
-  }, [wallet, flowContact, enteredAmount, originatingStep])
+  }, [wallet, flowContact, enteredAmount, originatingStep, usdcAsset])
 
   // ─── Internal handlers wired into amountFlowProps ────────────────────────
 
@@ -499,26 +548,13 @@ export function usePaymentFlow({
   // `ParkedProveInputs` (e.g. recipient unresolved), `isParkedMatch` is
   // false — the wallet's parked-fast-path uses its own canonical key at
   // submission time so a UI false-negative here is harmless.
+  //
+  // The actual derivation is hoisted into `buildParkedProveInputsCandidate`
+  // (module-level pure helper) so `cancel` (declared earlier) can reuse the
+  // same logic without TDZ-referencing this memo.
   const candidateInputs = useMemo<ParkedProveInputs | null>(() => {
     if (!wallet) return null
-    if (!flowContact || !usdcAsset) return null
-    const recipient = (flowContact as SelectedContact).address
-    if (!recipient) return null
-    const numericAmount = Number(enteredAmount)
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0) return null
-    // Caller constructs `ParkedProveInputs` with already-resolved `AztecAddress`
-    // values; here we have the SDK-friendly string form. We type-assert via
-    // `as unknown as ParkedProveInputs['recipient']` because the wallet only
-    // calls `.toString()` on the address — it never inspects the runtime
-    // class. Tests use the same shape.
-    const decimals = usdcAsset?.decimals ?? 6
-    const amountUnits = BigInt(Math.round(numericAmount * 10 ** decimals))
-    return {
-      recipient: recipient as unknown as ParkedProveInputs["recipient"],
-      amount: amountUnits,
-      assetAddress: usdcAsset.address as unknown as ParkedProveInputs["assetAddress"],
-      feeMethodKind: "zkapp-attest",
-    }
+    return buildParkedProveInputsCandidate({ flowContact, usdcAsset, enteredAmount })
   }, [wallet, flowContact, usdcAsset, enteredAmount])
 
   const isParkedMatch = useMemo<boolean>(() => {

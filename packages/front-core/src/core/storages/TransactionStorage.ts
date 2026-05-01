@@ -152,6 +152,70 @@ export class TransactionStorage {
   }
 
   /**
+   * Map a terminal `QueueStatus` to its legacy tri-state `TransactionStatus`
+   * counterpart. CANCELLED maps to "failed" (no on-chain effect for the
+   * original tx); REPLACED maps to "success" (a successor tx took its place).
+   * SUCCESS maps to "success", FAILED to "failed".
+   */
+  private static legacyStatusFor(status: QueueStatus): TransactionStatus {
+    return status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED
+      ? "success"
+      : "failed"
+  }
+
+  /**
+   * Update a transaction by its `txHash` to a terminal state. Single-writer
+   * fan-in for `TxLifecycleService` (C4 — cancel-tx review): with the lazy
+   * `getTransactions` poller removed in U10, the only remaining writer of
+   * terminal status is the unified 1Hz lifecycle loop. This method preserves
+   * the same monotonicity guard as `updateTransactionCompletion`: once a row
+   * has reached `CANCELLED`/`REPLACED`, a subsequent `SUCCESS`/`FAILED`
+   * write is a no-op (the eager hook write of CANCELLED is treated as the
+   * source of truth).
+   *
+   * Returns `true` if a row was matched and persisted; `false` otherwise.
+   * `txHash` matching is case-insensitive.
+   */
+  public async updateByTxHash(
+    txHash: string,
+    status:
+      | QueueStatus.SUCCESS
+      | QueueStatus.FAILED
+      | QueueStatus.CANCELLED
+      | QueueStatus.REPLACED,
+    completionTime: number = Date.now(),
+  ): Promise<boolean> {
+    const target = txHash.toLowerCase()
+    const transactions = await this.loadTransactions()
+    const idx = transactions.findIndex(
+      (tx) => (tx.txHash ?? "").toLowerCase() === target,
+    )
+    if (idx < 0) return false
+
+    const existing = transactions[idx]
+    const existingDetailed = existing.detailedStatus as QueueStatus | undefined
+    if (
+      (existingDetailed === QueueStatus.CANCELLED ||
+        existingDetailed === QueueStatus.REPLACED) &&
+      (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED)
+    ) {
+      return true
+    }
+
+    transactions[idx] = {
+      ...existing,
+      timestamp: completionTime,
+      endTime: completionTime,
+      status: TransactionStorage.legacyStatusFor(status),
+      detailedStatus: status,
+      progress: TRANSACTION_PROGRESS.COMPLETE,
+      queueId: undefined,
+    }
+    await this.saveTransactions(transactions)
+    return true
+  }
+
+  /**
    * Update all transactions tagged with an active queueId so their persisted
    * state reflects the latest tracker queue snapshot.
    */

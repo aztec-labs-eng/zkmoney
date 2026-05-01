@@ -698,17 +698,17 @@ export class ObsidionWallet extends BaseWallet {
 
       provingProgress.emitStageStart(ProvingStage.Mining)
       this.log.debug(`Sending transaction ${txHash}`)
-      this._submitStarted = true
-      try {
-        await this.aztecNode.sendTx(tx).catch((err) => {
-          throw this.contextualizeError(err, inspect(tx))
-        })
-      } finally {
-        // Re-arm for the next sendTx call. (The wallet is single-flight;
-        // a successful submit clears this immediately so a follow-up tx
-        // is not falsely "too-late".)
-        this._submitStarted = false
-      }
+      // Normal-path submit: the proving scope's finally has already cleared
+      // the operation context by the time we reach this point (scope state
+      // was 'active' on return, not 'suspended'), so a concurrent
+      // `suspendCurrentProve` already short-circuits at the
+      // `getCurrentOperationContext() === undefined` check — no
+      // `submitStarted` flag is needed here. The H4 scope-scoped flag still
+      // matters for the parked-fast-path, where the context survives across
+      // submit + persist (see tryParkedFastPath below).
+      await this.aztecNode.sendTx(tx).catch((err) => {
+        throw this.contextualizeError(err, inspect(tx))
+      })
       this.log.info(`Sent transaction ${txHash}`)
 
       // R18 (submit-then-write): persist the record adjacent to a successful
@@ -724,6 +724,7 @@ export class ObsidionWallet extends BaseWallet {
         executionPayload,
         feeOptions,
         kind: "send",
+        kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
       })
 
       if (proveTxPerfLogs && buckets) {
@@ -786,6 +787,7 @@ export class ObsidionWallet extends BaseWallet {
       operationId: _nextOperationId(kind),
       kind,
       state: "active",
+      submitStarted: false,
     }
     provingProgress.registerOperationContext(ctx)
     try {
@@ -865,12 +867,18 @@ export class ObsidionWallet extends BaseWallet {
     // ceiling-rounds internally so we don't have to.
     const CANCEL_FEE_MULTIPLIER = 2.5
     const originalFee = record.feeOptions
+    // Mempool replace-by-fee gates on `priorityFee = min(maxFee, maxPriority)`
+    // (see @aztec p2p/tx_pool/priority.ts). If the original tx had empty
+    // priority fees, simply scaling them keeps the bumped tx's priority at 0
+    // and the replacement is rejected with "Minimum required fee: 1, got: 0".
+    // Pin the bumped priority to the bumped max so the cancel actually wins.
+    const bumpedMaxFees = originalFee.gasSettings.maxFeesPerGas.mul(CANCEL_FEE_MULTIPLIER)
     const bumpedGasSettings = GasSettings.from({
       gasLimits: originalFee.gasSettings.gasLimits,
       teardownGasLimits: originalFee.gasSettings.teardownGasLimits,
-      maxFeesPerGas: originalFee.gasSettings.maxFeesPerGas.mul(CANCEL_FEE_MULTIPLIER),
+      maxFeesPerGas: bumpedMaxFees,
       maxPriorityFeesPerGas: originalFee.gasSettings.maxPriorityFeesPerGas.isEmpty()
-        ? originalFee.gasSettings.maxPriorityFeesPerGas
+        ? bumpedMaxFees
         : originalFee.gasSettings.maxPriorityFeesPerGas.mul(CANCEL_FEE_MULTIPLIER),
     })
     const bumpedFee: FeeOptions = {
@@ -987,12 +995,17 @@ export class ObsidionWallet extends BaseWallet {
     // ceiling-rounded `GasFees.mul` semantics — fee must be monotonically
     // larger to win the mempool race.
     const originalFee = record.feeOptions
+    // See proveCancel above: empty priority on the bumped settings means the
+    // mempool sees priority=0 and rejects the replacement with "Minimum
+    // required fee: 1, got: 0". Pin priority to the bumped max when original
+    // priority is empty.
+    const bumpedMaxFees = originalFee.gasSettings.maxFeesPerGas.mul(multiplier)
     const bumpedGasSettings = GasSettings.from({
       gasLimits: originalFee.gasSettings.gasLimits,
       teardownGasLimits: originalFee.gasSettings.teardownGasLimits,
-      maxFeesPerGas: originalFee.gasSettings.maxFeesPerGas.mul(multiplier),
+      maxFeesPerGas: bumpedMaxFees,
       maxPriorityFeesPerGas: originalFee.gasSettings.maxPriorityFeesPerGas.isEmpty()
-        ? originalFee.gasSettings.maxPriorityFeesPerGas
+        ? bumpedMaxFees
         : originalFee.gasSettings.maxPriorityFeesPerGas.mul(multiplier),
     })
     const bumpedFee: FeeOptions = {
@@ -1135,8 +1148,9 @@ export class ObsidionWallet extends BaseWallet {
     // Implementation: we read back the current scope's invariants from the
     // pending-marker slot the scope body wrote BEFORE calling `proveTx`.
     // See `prepareParkedSlot` below.
-    if (this._submitStarted) {
-      // Past `node.sendTx` already — too late to suspend.
+    if (ctx.submitStarted) {
+      // Past `node.sendTx` already — too late to suspend. The flag is on
+      // the operation context (H4) so a stale prior scope cannot stomp it.
       return { phase: "too-late" }
     }
 
@@ -1284,16 +1298,12 @@ export class ObsidionWallet extends BaseWallet {
    * created from this marker by `suspendCurrentProve`.
    */
   /**
-   * Set to true once the wallet has called `node.sendTx` for the current
-   * scope's prove and has not yet returned. `suspendCurrentProve` consults
-   * this to decide between `'too-late'` (submit started) and `'no-active-prove'`
-   * (scope ended without ever submitting).
-   *
-   * Future contributor: this is intentionally a wallet-instance flag rather
-   * than a scope-local closure variable, because `suspendCurrentProve` is a
-   * public method called from outside the scope's closure.
+   * (H4 cancel-tx review): the prior `_submitStarted` instance flag was
+   * promoted onto `ProvingOperationContext.submitStarted` so it is
+   * scope-scoped rather than wallet-instance-scoped. A stale prior scope
+   * finishing concurrently with a fresh scope can no longer stomp the
+   * flag, and `suspendCurrentProve` reads `ctx.submitStarted` directly.
    */
-  private _submitStarted = false
 
   private _pendingSuspendMarker:
     | {
@@ -1356,6 +1366,12 @@ export class ObsidionWallet extends BaseWallet {
     // pendingTxStore.create failure, node.sendTx failure).
     const parked = this.parkedProve
     provingProgress.setOperationContextState("active")
+    // The original suspended scope's context is still registered; promote it
+    // back to active and reuse its `submitStarted` flag (H4: scope-scoped,
+    // not wallet-instance-scoped). If the context is missing for any reason
+    // (defensive — should not happen because suspend leaves it registered),
+    // we still proceed without the suspend-veto guard.
+    const submitCtx = provingProgress.getCurrentOperationContext()
     try {
       const provenTx = await parked.promise
       const offchainOutput = extractOffchainOutput(
@@ -1366,24 +1382,31 @@ export class ObsidionWallet extends BaseWallet {
       const txHash = tx.getTxHash()
 
       provingProgress.emitStageStart(ProvingStage.Mining)
-      this._submitStarted = true
+      if (submitCtx) submitCtx.submitStarted = true
       try {
-        await this.aztecNode.sendTx(tx).catch((err) => {
-          throw this.contextualizeError(err, inspect(tx))
+        try {
+          await this.aztecNode.sendTx(tx).catch((err) => {
+            throw this.contextualizeError(err, inspect(tx))
+          })
+        } catch (sendErr) {
+          if (submitCtx) submitCtx.submitStarted = false
+          throw sendErr
+        }
+
+        // R18: persist after successful submit. C6: keep submitStarted true
+        // across persist so the suspend-veto window stays closed.
+        await this.persistPendingRecord({
+          txHash: txHash.toString(),
+          txNonce: parked.txNonce,
+          from: opts.from === NO_FROM ? AztecAddress.ZERO : opts.from,
+          executionPayload: parked.payload,
+          feeOptions: parked.feeOptions,
+          kind: "send",
+          kernelExpirationTimestamp: provenTx.publicInputs.expirationTimestamp,
         })
       } finally {
-        this._submitStarted = false
+        if (submitCtx) submitCtx.submitStarted = false
       }
-
-      // R18: persist after successful submit.
-      await this.persistPendingRecord({
-        txHash: txHash.toString(),
-        txNonce: parked.txNonce,
-        from: opts.from === NO_FROM ? AztecAddress.ZERO : opts.from,
-        executionPayload: parked.payload,
-        feeOptions: parked.feeOptions,
-        kind: "send",
-      })
 
       if (opts.wait === NO_WAIT) {
         return { txHash, ...offchainOutput } as SendReturn<W>
@@ -1480,11 +1503,15 @@ export class ObsidionWallet extends BaseWallet {
   }
 
   /**
-   * R18 + per-tx expiry. `expiresAtMs` is bounded by a 24h ceiling; the
-   * actual kernel `expirationTimestamp` is configured via the txRequest's
-   * `txContext` upstream and is not surfaced to the wallet from
-   * `createTxExecutionRequest`. Use the ceiling here as the passive-eviction
-   * hard stop — `TxLifecycleService` (U7) can refresh on terminal evidence.
+   * R18 + per-tx expiry. `expiresAtMs` is anchored to the proven kernel
+   * `expirationTimestamp` (UInt64 seconds) and capped at the 24h
+   * `MAX_TX_LIFETIME_MS` ceiling. The kernel value mirrors what the Aztec
+   * sequencer enforces — once it lapses the tx is dead on chain, so the
+   * pending record (and its Cancel/Speed-Up affordance) must hide too.
+   *
+   * If the caller cannot supply a kernel expiration (zero / undefined /
+   * absurdly large), fall back to the ceiling so the record still gets
+   * passively evicted.
    */
   private async persistPendingRecord(params: {
     txHash: string
@@ -1493,16 +1520,31 @@ export class ObsidionWallet extends BaseWallet {
     executionPayload: ExecutionPayload
     feeOptions: FeeOptions
     kind: TxKind
+    /** Kernel `expirationTimestamp`, UInt64 seconds since epoch (bigint). */
+    kernelExpirationTimestamp?: bigint
   }): Promise<void> {
     const submittedAt = Date.now()
     const MAX_TX_LIFETIME_MS = 24 * 60 * 60 * 1000
+    const ceilingMs = submittedAt + MAX_TX_LIFETIME_MS
+
+    let expiresAtMs = ceilingMs
+    const kernelSeconds = params.kernelExpirationTimestamp
+    if (kernelSeconds !== undefined && kernelSeconds > 0n) {
+      // Convert UInt64 seconds → ms. Guard against a pathologically large
+      // kernel value by capping at the lifetime ceiling.
+      const kernelMs = Number(kernelSeconds) * 1000
+      if (Number.isFinite(kernelMs) && kernelMs > 0) {
+        expiresAtMs = Math.min(kernelMs, ceilingMs)
+      }
+    }
+
     const record: PendingTxRecord = {
       txHash: params.txHash,
       txNonce: params.txNonce,
       from: params.from,
       executionPayload: params.executionPayload,
       feeOptions: params.feeOptions,
-      expiresAtMs: submittedAt + MAX_TX_LIFETIME_MS,
+      expiresAtMs,
       submittedAt,
       kind: params.kind,
     }

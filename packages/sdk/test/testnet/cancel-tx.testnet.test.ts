@@ -26,6 +26,8 @@ import { setupTestnet, skipUnlessTestnet } from "./setupTestnet.js"
 import type { TestnetSetupResult } from "./setupTestnet.js"
 import { InMemoryPendingTxStore } from "../../src/obsidion/pending/InMemoryPendingTxStore.js"
 import type { PendingTxRecord } from "../../src/obsidion/pending/types.js"
+import { ProvenTx } from "../../src/obsidion/ProvenTx.js"
+import { proveTxWithProgress } from "../../src/obsidion/proving-progress-helpers.js"
 
 // Generous timeout — testnet blocks are 30-60s.
 const FIVE_MINUTES = 5 * 60_000

@@ -12,7 +12,11 @@ import {
   FaucetTransaction,
   CANCEL_VISIBLE_THRESHOLD_MS,
   SPEEDUP_VISIBLE_THRESHOLD_MS,
+  TxLifecycleService,
 } from "@obsidion/front-core"
+import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
+import { useAztecContext } from "@obsidion/front-core"
+import { useActivityRowRemediation } from "../../src/hooks/useActivityRowRemediation"
 import {
   NativeActivityView,
   NativeWalletHistoryView,
@@ -93,8 +97,17 @@ function computeRowVisibilityFlags(args: {
 
 export function transformTransactions(
   transactions: Transaction[],
-  opts: { pendingTxHashes: ReadonlySet<string>; now: number } = {
+  opts: {
+    pendingTxHashes: ReadonlySet<string>
+    /** H1 (cancel-tx review): per-hash pending record map so threshold math
+     *  uses `pendingRecord.submittedAt` (node-submit time) instead of
+     *  `tx.startTime` (user-tap time). Falls back to `tx.startTime` only
+     *  when no pending record exists. */
+    pendingRecordsByHash?: ReadonlyMap<string, PendingTxRecord>
+    now: number
+  } = {
     pendingTxHashes: new Set(),
+    pendingRecordsByHash: new Map(),
     now: Date.now(),
   },
 ): NativeHomeTransactionDTO[] {
@@ -114,8 +127,15 @@ export function transformTransactions(
         : resolveLabel(fromAddress, "Unknown")
 
     const pending = tx.status === "pending"
-    const submittedAtMs = tx.startTime ?? tx.timestamp
     const txHashKey = (tx.txHash ?? "").toLowerCase()
+    const pendingRecord = opts.pendingRecordsByHash?.get(txHashKey)
+    // H1: prefer the pending record's `submittedAt` (set immediately after
+    // node.sendTx returns) over the row's `startTime` (set when the user
+    // first taps Confirm). On long-prove paths the gap between the two
+    // can exceed 30s, which would otherwise allow Speed Up to appear
+    // immediately on submit.
+    const submittedAtMs =
+      pendingRecord?.submittedAt ?? tx.startTime ?? tx.timestamp
     const hasPendingRecord =
       txHashKey.length > 0 && opts.pendingTxHashes.has(txHashKey)
     const flags = computeRowVisibilityFlags({
@@ -175,7 +195,10 @@ export function transformWithdrawals(
   })
 }
 
-function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
+function buildTxDetailDTO(
+  tx: NativeHomeTransactionDTO,
+  remediation?: NativeTxDetailDTO["remediation"],
+): NativeTxDetailDTO {
   const kindMap: Record<HomeTransactionKind, NativeTxDetailDTO["kind"]> = {
     deposit: "deposit",
     withdraw: "withdrawal",
@@ -195,6 +218,14 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
       : { kind: "completed" },
     steps: [],
+    // C3 (cancel-tx review): preserve the row's per-tx visibility flags +
+    // leg classification on the detail DTO so the SwiftUI sheet's Cancel /
+    // Speed Up affordances render. `remediation` mirrors the
+    // `useActivityRowRemediation` hook output.
+    leg: tx.legKind,
+    canShowCancel: tx.canShowCancel,
+    canShowSpeedUp: tx.canShowSpeedUp,
+    remediation,
   }
 }
 
@@ -216,9 +247,117 @@ function getPendingTxStoreSingletonOrUndefined() {
   }
 }
 
+/**
+ * C3 (cancel-tx review): inner overlay component that drives the
+ * `NativeTxDetailView` with remediation state for a token transfer row.
+ *
+ * Why a dedicated component: `useActivityRowRemediation` is a real React
+ * hook that subscribes to the lifecycle service + pending store + proving
+ * progress emitter. Calling it inline from `ActivityTab` would force the
+ * hook to also fire for non-transfer rows (deposits/withdrawals) and would
+ * break the rules-of-hooks invariant if the selection cleared. Mounting it
+ * inside this component is the bounded, leak-free path.
+ */
+function TxDetailWithRemediation(props: {
+  baseDetail: NativeTxDetailDTO
+  originalTxHash: string
+  wallet: ObsidionWallet
+  txLifecycleService: TxLifecycleService
+  onClose: () => void
+}) {
+  const { baseDetail, originalTxHash, wallet, txLifecycleService, onClose } = props
+  const remediation = useActivityRowRemediation(originalTxHash, {
+    wallet,
+    txLifecycleService,
+    row: {
+      canShowCancel: baseDetail.canShowCancel === true,
+      canShowSpeedUp: baseDetail.canShowSpeedUp === true,
+      // `submittedAt` is informational only on the hook side — the U10
+      // visibility flags above are the load-bearing inputs.
+      submittedAt: 0,
+    },
+  })
+
+  // Mirror the hook output onto the wire DTO. The native side renders
+  // `remediation.inFlight` / `remediation.terminal` directly off this.
+  const detailWithRemediation = useMemo<NativeTxDetailDTO>(
+    () => ({
+      ...baseDetail,
+      remediation: {
+        inFlight:
+          remediation.inFlight === null
+            ? null
+            : (remediation.inFlight as "cancel" | "speedup"),
+        terminal: remediation.terminalState
+          ? {
+              state: mapTerminalForNative(remediation.terminalState),
+            }
+          : null,
+        transitionalCopy: remediation.transitionalSignal ?? null,
+        originalStillPending: remediation.isStillPending,
+      },
+    }),
+    [baseDetail, remediation],
+  )
+
+  const detailJson = useMemo(
+    () => JSON.stringify(detailWithRemediation),
+    [detailWithRemediation],
+  )
+
+  const onRequestRowCancel = useCallback(() => {
+    void remediation.requestCancel()
+  }, [remediation])
+
+  const onRequestRowSpeedUp = useCallback(
+    (event: { nativeEvent: { multiplier: number } }) => {
+      const m = event.nativeEvent.multiplier
+      if (m === 1.5 || m === 2 || m === 3) {
+        void remediation.requestSpeedUp(m)
+      }
+    },
+    [remediation],
+  )
+
+  return (
+    <NativeTxDetailView
+      style={StyleSheet.absoluteFill}
+      pointerEvents="auto"
+      detail={detailJson}
+      onClose={onClose}
+      onRequestRowCancel={onRequestRowCancel}
+      onRequestRowSpeedUp={onRequestRowSpeedUp}
+    />
+  )
+}
+
+/**
+ * Map the SDK's kebab-case terminal state names onto the native side's
+ * camelCase enum values (mirrors `NativeRowTerminalDTO['state']`).
+ */
+function mapTerminalForNative(
+  terminal: import("@obsidion/proving-progress").TxRaceTerminalState,
+): "cancelledLocal" | "minedAsReplacement" | "minedAsOriginal" | "alreadyMinedSkip" | "bothFailed" | "submitError" {
+  switch (terminal) {
+    case "cancelled-local":
+      return "cancelledLocal"
+    case "mined-as-replacement":
+      return "minedAsReplacement"
+    case "mined-as-original":
+      return "minedAsOriginal"
+    case "already-mined-skip":
+      return "alreadyMinedSkip"
+    case "both-failed":
+      return "bothFailed"
+    case "submit-error":
+      return "submitError"
+  }
+}
+
 export default function ActivityTab() {
   const { obsidionAccount } = useAccountContext()
   const { transactions } = useTransactions(obsidionAccount)
+  const { obsidionWallet } = useAztecContext()
   const navigation = useNavigation()
   const walletConnect = useWalletConnect()
   const {
@@ -243,6 +382,15 @@ export default function ActivityTab() {
   const pendingRecords = usePendingTxList(pendingTxStore)
   const pendingTxHashes = useMemo<ReadonlySet<string>>(
     () => new Set(pendingRecords.map((r) => r.txHash.toLowerCase())),
+    [pendingRecords],
+  )
+  // H1: per-hash record map so threshold math uses node-submit time.
+  const pendingRecordsByHash = useMemo<ReadonlyMap<string, PendingTxRecord>>(
+    () => {
+      const m = new Map<string, PendingTxRecord>()
+      for (const r of pendingRecords) m.set(r.txHash.toLowerCase(), r)
+      return m
+    },
     [pendingRecords],
   )
 
@@ -309,12 +457,13 @@ export default function ActivityTab() {
       // eligible. No dedicated stuck-tx interval is needed.
       ...transformTransactions(transactions, {
         pendingTxHashes,
+        pendingRecordsByHash,
         now: Date.now(),
       }),
       ...transformDeposits(visibleDeposits),
       ...transformWithdrawals(withdrawals),
     ],
-    [transactions, visibleDeposits, withdrawals, pendingTxHashes],
+    [transactions, visibleDeposits, withdrawals, pendingTxHashes, pendingRecordsByHash],
   )
 
   const nativeTransactions = useMemo(
@@ -547,6 +696,30 @@ export default function ActivityTab() {
   const showWalletHistory = viewingWalletAddress !== null && walletHistoryProps !== null
   const showTxDetail = selectedTx !== null
 
+  // C3: try to acquire the live `TxLifecycleService` so the remediation
+  // hook can call `startRace`. The service is set up in `_layout.tsx`
+  // boot — if we mount before that completes (hot reload / cold launch
+  // race), we render the plain detail view without remediation controls.
+  const txLifecycleService = useMemo<TxLifecycleService | null>(() => {
+    try {
+      return TxLifecycleService.getInstance()
+    } catch {
+      return null
+    }
+  }, [])
+
+  // Remediation should attach only when the selected row is a pending
+  // token transfer with a live pending record (otherwise Cancel/Speed Up
+  // are not meaningful). The selected DTO's `id` is the original txHash
+  // for transfer rows (line in `transformTransactions`).
+  const remediationOriginalTxHash =
+    selectedTx !== null &&
+    (selectedTx.kind === "transferSent" || selectedTx.kind === "transferReceived") &&
+    selectedTx.state.kind === "pending" &&
+    pendingTxHashes.has((selectedTx.id ?? "").toLowerCase())
+      ? selectedTx.id
+      : null
+
   return (
     <View style={{ flex: 1 }}>
       <NativeActivityView
@@ -586,12 +759,26 @@ export default function ActivityTab() {
         onBack={handleManualBack}
       />
 
-      <NativeTxDetailView
-        style={StyleSheet.absoluteFill}
-        pointerEvents={showTxDetail ? "auto" : "none"}
-        detail={selectedTxJson}
-        onClose={handleTxDetailClose}
-      />
+      {/* C3: when we have an active token transfer + lifecycle + wallet,
+          mount the remediation-aware sheet so Cancel / Speed Up land on the
+          hook. Otherwise (deposits/withdrawals/closed) fall back to the
+          plain non-remediation sheet. */}
+      {showTxDetail && remediationOriginalTxHash && obsidionWallet && txLifecycleService ? (
+        <TxDetailWithRemediation
+          baseDetail={selectedTx as NativeTxDetailDTO}
+          originalTxHash={remediationOriginalTxHash}
+          wallet={obsidionWallet as ObsidionWallet}
+          txLifecycleService={txLifecycleService}
+          onClose={handleTxDetailClose}
+        />
+      ) : (
+        <NativeTxDetailView
+          style={StyleSheet.absoluteFill}
+          pointerEvents={showTxDetail ? "auto" : "none"}
+          detail={selectedTxJson}
+          onClose={handleTxDetailClose}
+        />
+      )}
     </View>
   )
 }

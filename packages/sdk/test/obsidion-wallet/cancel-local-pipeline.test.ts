@@ -246,7 +246,7 @@ describe("ObsidionWallet — local-pipeline cancel (U3)", () => {
     stubNode.sendTx = vi.fn(async () => {
       // Cancel arrives mid-submit — `requestLocalCancel` must NOT abort here.
       // Either `'too-late'` if we tightened the timing, or whatever the
-      // wallet returns once `_submitStarted` is true. We assert the
+      // wallet returns once `ctx.submitStarted` is true. We assert the
       // important invariant: it does NOT return 'aborted-local'.
       cancelObservedPhase = wallet.requestLocalCancel().phase
       await sendTxBlocker
