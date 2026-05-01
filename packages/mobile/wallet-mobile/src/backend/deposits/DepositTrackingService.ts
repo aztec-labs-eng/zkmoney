@@ -431,6 +431,17 @@ export class DepositTrackingService {
         patch.fundingFromAddress = status.fundingFromAddress
         // Authoritative on-chain sender — overwrite the local walletAddress so
         // the UI shows the real funder, not whatever we cached at deeplink time.
+        //
+        // SECURITY (deferred — out of scope for this PR, see review R1):
+        // We trust the gateway here. The address flows into AddressBook with
+        // `provenance: "deposit-attested"` (l1WalletContacts.ts), and from
+        // there into the withdraw form pre-fill via
+        // `walletThreadIdentity.walletAddressFull` -> `openForLinkedWallet`.
+        // A compromised gateway can therefore inject an attacker-controlled
+        // recipient into a withdraw the user is about to confirm. Future work:
+        // (a) EIP-55 normalize via getAddress(); (b) verify against the L1
+        // receipt by reading transaction.from for `status.fundingTxHash`
+        // before accepting it.
         patch.walletAddress = status.fundingFromAddress
       }
       if (status.fundingAmount) {
