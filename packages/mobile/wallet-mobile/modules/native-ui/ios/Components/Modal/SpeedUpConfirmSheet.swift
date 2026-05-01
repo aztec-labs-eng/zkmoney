@@ -84,7 +84,7 @@ struct SpeedUpConfirmSheet: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
                     .stroke(
-                        isSelected ? AppTheme.purpleAccent : Color.white.opacity(0.08),
+                        isSelected ? AppTheme.purpleAccent : AppTheme.divider,
                         lineWidth: 1
                     )
             )

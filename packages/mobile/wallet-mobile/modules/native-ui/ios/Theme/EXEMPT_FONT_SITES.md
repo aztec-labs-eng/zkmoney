@@ -94,3 +94,5 @@ See the typography refactor plan (Unit 5) for the long-tail policy.
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Effects/StatusIcons.swift:13 — computed size
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Effects/StatusIcons.swift:17 — computed size
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Effects/StatusIcons.swift:36 — computed size
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Modal/SpeedUpConfirmSheet.swift:68 — single-use one-off (SF Symbol radio glyph)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TxRaceTerminalPill.swift:169 — single-use one-off (SF Symbol pill icon)

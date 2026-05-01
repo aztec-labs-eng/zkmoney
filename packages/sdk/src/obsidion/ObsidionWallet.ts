@@ -571,6 +571,15 @@ export class ObsidionWallet extends BaseWallet {
     executionPayload: ExecutionPayload,
     opts: SendOptions<W>,
   ): Promise<SendReturn<W>> {
+    // Signerless deploys (e.g. `DeployAccountMethod.send` from
+    // `ObsidionWalletBackend.createAdminAccount`) call `sendTx` with
+    // `from === NO_FROM`. They route through upstream's `DefaultEntrypoint`
+    // and have nothing to do with the parked-prove / cancellation machinery,
+    // so delegate to `BaseWallet.sendTx` directly.
+    if (opts.from === NO_FROM) {
+      return super.sendTx(executionPayload, opts)
+    }
+
     const proveTxPerfLogs = readPerfLogFlag()
     provingProgress.emitReset()
 
@@ -717,10 +726,12 @@ export class ObsidionWallet extends BaseWallet {
       // tracking; a storage failure here is a storage bug, not a tx bug, so
       // we surface it to the caller via the same catch path as any other
       // throw inside `sendTx`.
+      // `opts.from` is narrowed to `AztecAddress` here by the NO_FROM
+      // early-return at the top of `sendTx`.
       await this.persistPendingRecord({
         txHash: txHash.toString(),
         txNonce,
-        from: opts.from === NO_FROM ? AztecAddress.ZERO : opts.from,
+        from: opts.from,
         executionPayload,
         feeOptions,
         kind: "send",
