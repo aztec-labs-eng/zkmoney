@@ -274,7 +274,8 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       //
       // Once an operator wires the full flow (deploy account via setup
       // tx, wait for mine, then proveCancel), the same path resolves to
-      // { provenCancelTx, cancelTxHash } per the it.todo below.
+      // { provenCancelTx, cancelTxHash } — see the "tightened race"
+      // test below for the full path.
       if (rejection) {
         expect(rejection.message).toMatch(
           /Cannot find the leaf for nullifier|nullifier.*not.*found/i,

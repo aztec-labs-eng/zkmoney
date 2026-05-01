@@ -54,7 +54,7 @@ function matchTestnet(err: unknown): boolean {
   return TESTNET_DUPLICATE_NULLIFIER_REGEX.test(msg)
 }
 
-const TWENTY_MINUTES = 20 * 60_000
+const FIVE_MINUTES = 5 * 60_000
 const THIRTY_MINUTES = 30 * 60_000
 
 // Default-skipped opt-in. The capture run submits two real testnet txs
@@ -99,7 +99,7 @@ describe.skipIf(skipUnlessTestnet())(
 
     beforeAll(async () => {
       setup = await setupTestnet()
-    }, 5 * 60_000)
+    }, FIVE_MINUTES)
 
     afterAll(async () => {
       await setup?.teardown()
@@ -276,17 +276,15 @@ describe.skipIf(skipUnlessTestnet())(
     /**
      * If TESTNET_DUPLICATE_NULLIFIER_MATCHER returns false on the
      * captured err, the operator must update error-shapes.ts BEFORE
-     * merging. The default regex is permissive but not exhaustive —
-     * observed-but-unmatched shapes from prior runs include:
-     *   - "Invalid tx: Existing nullifier"  (mempool eviction)
-     *   - "Nullifier conflict with existing tx 0x..."  (replace-by-fee)
+     * merging. The default regex is permissive but not exhaustive.
      */
   },
 )
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function serializeCause(cause: any, depth: number): unknown {
-  if (cause == null || depth <= 0) return cause === undefined ? undefined : null
+  if (cause === undefined) return undefined
+  if (cause === null || depth <= 0) return null
   if (cause instanceof Error) {
     return {
       name: cause.name,
@@ -294,6 +292,17 @@ function serializeCause(cause: any, depth: number): unknown {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       code: (cause as any).code,
       cause: serializeCause(cause.cause, depth - 1),
+    }
+  }
+  if (typeof cause === "object") {
+    // Plain objects (e.g. structured RPC error payloads) — preserve
+    // their fields in the JSON output instead of collapsing to
+    // "[object Object]" via String(). Best-effort: drop the entry if
+    // it can't be serialized (cycles, non-JSON values).
+    try {
+      return JSON.parse(JSON.stringify(cause))
+    } catch {
+      return String(cause)
     }
   }
   return String(cause)
