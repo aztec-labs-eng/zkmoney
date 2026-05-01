@@ -88,6 +88,19 @@ export class DepositTrackingService {
     return DepositTrackingService.instance
   }
 
+  /**
+   * Reset the singleton so the next `get()` rebinds with the current gateway
+   * URL. Called from the network-switch / account-rotation handler. Stops all
+   * outstanding polls first so no tick runs against the old gateway. Mirrors
+   * `WithdrawalTrackingService.reset()`.
+   */
+  static reset(): void {
+    if (DepositTrackingService.instance) {
+      DepositTrackingService.instance.stopAll()
+      DepositTrackingService.instance = null
+    }
+  }
+
   // ============================================================================
   // Tracking
   // ============================================================================
