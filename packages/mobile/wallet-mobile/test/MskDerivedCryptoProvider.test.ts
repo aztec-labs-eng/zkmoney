@@ -1,13 +1,15 @@
 import { describe, expect, it, vi } from "vitest"
 
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
-import type { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
+import type { AlphaAuthService } from "@obsidion/sdk"
 
 /**
- * Lightweight stub of `MobileAlphaAuthService` exposing only `getDerivedKey`.
- * The provider must NOT touch any other surface of the service.
+ * Lightweight stub of the auth-service surface the provider depends on
+ * (now widened to `Pick<AlphaAuthService, "getDerivedKey">` so both
+ * `MobileAlphaAuthService` and `TestAlphaAuthService` satisfy it). The
+ * provider must NOT touch any other surface of the service.
  */
-function stubAuthService(key: Uint8Array): MobileAlphaAuthService {
+function stubAuthService(key: Uint8Array): Pick<AlphaAuthService, "getDerivedKey"> {
   return {
     getDerivedKey: vi.fn(async (domain: string) => {
       if (domain !== "pending-store") {
@@ -15,7 +17,7 @@ function stubAuthService(key: Uint8Array): MobileAlphaAuthService {
       }
       return key
     }),
-  } as unknown as MobileAlphaAuthService
+  }
 }
 
 function key(seed: number): Uint8Array {

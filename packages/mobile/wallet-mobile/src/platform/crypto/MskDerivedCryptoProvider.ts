@@ -1,7 +1,7 @@
 /**
  * MskDerivedCryptoProvider — concrete `CryptoProvider` impl for mobile.
  *
- * Reads `MobileAlphaAuthService.getDerivedKey('pending-store')` to fetch a
+ * Reads `AlphaAuthService.getDerivedKey('pending-store')` to fetch a
  * 32-byte key derived from the unlocked MSK via `poseidon2HashWithSeparator`.
  * The MSK itself NEVER crosses through this module — only the derived key.
  *
@@ -12,9 +12,13 @@
  * `node:crypto` module.
  *
  * Layering note: this file lives in `packages/mobile/wallet-mobile/src/platform/`
- * because it's mobile-only (depends on `MobileAlphaAuthService`). The
- * interface (`CryptoProvider`) lives in `front-core` so other consumers can
- * inject their own implementations without taking an RN dependency.
+ * because it's mobile-only (depends on Node's `crypto` shim). The interface
+ * (`CryptoProvider`) lives in `front-core` so other consumers can inject
+ * their own implementations without taking an RN dependency.
+ *
+ * Constructor takes `Pick<AlphaAuthService, "getDerivedKey">` rather than
+ * a concrete impl so both `MobileAlphaAuthService` and
+ * `TestAlphaAuthService` (test mode, simulator-only) satisfy the dependency.
  *
  * Wire format: `<iv-hex>:<ciphertext-hex>:<auth-tag-hex>`. All three pieces
  * are hex-encoded to keep the envelope a printable string suitable for
@@ -22,18 +26,22 @@
  */
 
 import { createCipheriv, createDecipheriv, randomBytes } from "crypto"
-import type { CryptoProvider } from "@obsidion/front-core"
-import type { MobileAlphaAuthService } from "../passkey/MobileAlphaAuthService"
+import type { CryptoProvider, KnownDerivedKeyDomain } from "@obsidion/front-core"
+import type { AlphaAuthService } from "@obsidion/sdk"
 
 const ALGO = "aes-256-gcm"
 const IV_BYTES = 12 // GCM standard nonce length
 const TAG_BYTES = 16
 
+// Hardcoded derive-domain typed against the front-core union so adding a
+// new domain forces a deliberate type-system update at this call site.
+const PENDING_STORE_DOMAIN: KnownDerivedKeyDomain = "pending-store"
+
 export class MskDerivedCryptoProvider implements CryptoProvider {
-  private readonly authService: MobileAlphaAuthService
+  private readonly authService: Pick<AlphaAuthService, "getDerivedKey">
   private readonly listeners = new Set<() => void>()
 
-  constructor(authService: MobileAlphaAuthService) {
+  constructor(authService: Pick<AlphaAuthService, "getDerivedKey">) {
     this.authService = authService
   }
 
@@ -71,7 +79,7 @@ export class MskDerivedCryptoProvider implements CryptoProvider {
   }
 
   async encrypt(plaintext: string): Promise<string> {
-    const key = await this.authService.getDerivedKey("pending-store")
+    const key = await this.authService.getDerivedKey(PENDING_STORE_DOMAIN)
     if (key.length !== 32) {
       throw new Error(
         `MskDerivedCryptoProvider.encrypt: expected 32-byte key, got ${key.length}`,
@@ -104,7 +112,7 @@ export class MskDerivedCryptoProvider implements CryptoProvider {
       )
     }
 
-    const key = await this.authService.getDerivedKey("pending-store")
+    const key = await this.authService.getDerivedKey(PENDING_STORE_DOMAIN)
     if (key.length !== 32) {
       throw new Error(
         `MskDerivedCryptoProvider.decrypt: expected 32-byte key, got ${key.length}`,
