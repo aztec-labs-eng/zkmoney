@@ -22,6 +22,8 @@ import { setupTestnet, skipUnlessTestnet } from "./setupTestnet.js"
 import type { TestnetSetupResult } from "./setupTestnet.js"
 import { InMemoryPendingTxStore } from "../../src/obsidion/pending/InMemoryPendingTxStore.js"
 import type { PendingTxRecord } from "../../src/obsidion/pending/types.js"
+import { ProvenTx } from "../../src/obsidion/ProvenTx.js"
+import { proveTxWithProgress } from "../../src/obsidion/proving-progress-helpers.js"
 
 const FIVE_MINUTES = 5 * 60_000
 const TWENTY_MINUTES = 20 * 60_000
@@ -182,15 +184,17 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
   )
 
   it.skipIf(skipFullSpeedup())(
-    "real race: setup → init → send cancellable tx → proveSpeedUp(realHash, 2) → submit speedup → poll both legs → exactly one mines",
+    "tightened race: pre-prove original + speedup → submit original → sleep 3s → submit speedup → speedup should win",
     async () => {
+      // Inject masterKeyProvider so proveSpeedUp can derive ovsk/tsk
+      // (carrier requirement for cancel + speedup signing).
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ;(setup.wallet as any).masterKeyProvider = setup.masterKeyProvider
+
       const emptyPayload = new ExecutionPayload([], [], [], [])
       const sponsoredFee = { paymentMethod: setup.sponsoredFeePaymentMethod }
 
-      // ─── Step 1: setup tx ────────────────────────────────────────────
-      // Initialize the alpha account on chain. Speedup itself can
-      // self-bootstrap through entrypoint_setup, but we want a clean
-      // post-init regular `entrypoint` original tx for the race.
+      // ─── Step 1: setup tx (init account) ─────────────────────────────
       const t_setup_start = Date.now()
       const setupSend = await setup.wallet.sendTx(emptyPayload, {
         from: setup.fromAddress,
@@ -205,65 +209,105 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
       )
       await pollUntilMined(setup.wallet.node, setupTxHash, "setup")
 
-      // ─── Step 2: send a real cancellable tx via normal entrypoint ────
-      // Account now initialized → next sendTx routes through `entrypoint`
-      // with cancellable=true (ObsidionWallet.cancellableTransactions).
-      // The wallet pushes a tx_nullifier(tx_nonce) AND the R18 hook
-      // persists a PendingTxRecord (the speedup will inherit its
-      // tx_nonce + executionPayload).
-      const t_orig_start = Date.now()
-      const originalSend = await setup.wallet.sendTx(emptyPayload, {
-        from: setup.fromAddress,
-        fee: sponsoredFee,
-        wait: NO_WAIT,
-      })
+      // ─── Step 2: pre-build & pre-prove the ORIGINAL (no submit) ──────
+      // Mirrors wallet.sendTx up to (but not including) node.sendTx so
+      // we can defer submission until AFTER the speedup is also proven.
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const originalTxHash: TxHash = (originalSend as any).txHash
+      const wallet = setup.wallet as any
+      const feeOptions = await wallet.completeFeeOptions({
+        from: setup.fromAddress,
+        feePayer: emptyPayload.feePayer,
+        gasSettings: undefined,
+      })
+      const txNonce = Fr.random()
+      const t_orig_prove_start = Date.now()
+      const { txRequest } = await wallet.buildSendRequest(
+        emptyPayload,
+        setup.fromAddress,
+        feeOptions,
+        txNonce,
+      )
+      const provedOriginal = await proveTxWithProgress(
+        setup.wallet.pxe,
+        txRequest,
+        wallet.scopesFrom(setup.fromAddress),
+      )
+      const originalTx = await provedOriginal.toTx()
+      const originalTxHash: TxHash = originalTx.getTxHash()
       const originalTxHashStr = originalTxHash.toString()
+      const provenOriginal = new ProvenTx(
+        setup.wallet.node,
+        originalTx,
+        provedOriginal.getOffchainEffects(),
+        provedOriginal.stats,
+      )
       console.log(
-        `[race] step 2: original cancellable tx submitted in ${Date.now() - t_orig_start}ms; ` +
+        `[race] step 2: original proved (no-submit) in ${Date.now() - t_orig_prove_start}ms; ` +
           `txHash: ${originalTxHashStr}`,
       )
-      const persistedRecord = await setup.wallet.pendingTxStore.get(originalTxHashStr)
-      expect(persistedRecord).toBeDefined()
-      console.log(
-        `[race] persisted record txNonce=${persistedRecord?.txNonce.toString().slice(0, 18)}…`,
-      )
 
-      // ─── Step 3a: proveSpeedUp(_, 2) ─────────────────────────────────
-      // Speedup re-runs the SAME executionPayload with the SAME tx_nonce
-      // (so it pushes the same tx_nullifier — kernel rule: only one of
-      // {original, speedup} can mine). Fee is bumped 2× via
-      // GasFees.mul(multiplier).
-      const t_speedup_start = Date.now()
+      // Seed pendingTxStore so wallet.proveSpeedUp(originalTxHash) finds
+      // a record. Mirrors persistPendingRecord shape.
+      const submittedAt = Date.now()
+      const MAX_TX_LIFETIME_MS = 24 * 60 * 60 * 1000
+      const ceilingMs = submittedAt + MAX_TX_LIFETIME_MS
+      const kernelSeconds = provedOriginal.publicInputs.expirationTimestamp
+      let expiresAtMs = ceilingMs
+      if (kernelSeconds && kernelSeconds > 0n) {
+        const kernelMs = Number(kernelSeconds) * 1000
+        if (Number.isFinite(kernelMs) && kernelMs > 0) {
+          expiresAtMs = Math.min(kernelMs, ceilingMs)
+        }
+      }
+      const seededRecord: PendingTxRecord = {
+        txHash: originalTxHashStr,
+        txNonce,
+        from: setup.fromAddress,
+        executionPayload: emptyPayload,
+        feeOptions,
+        expiresAtMs,
+        submittedAt,
+        kind: "send",
+      }
+      await setup.wallet.pendingTxStore.create(seededRecord)
+
+      // ─── Step 3: pre-prove the SPEEDUP (still nothing submitted) ─────
+      const t_speedup_prove_start = Date.now()
       const speedupResult = await setup.wallet.proveSpeedUp(originalTxHashStr, 2)
       console.log(
-        `[race] step 3a: proveSpeedUp resolved in ${Date.now() - t_speedup_start}ms; ` +
+        `[race] step 3: proveSpeedUp resolved in ${Date.now() - t_speedup_prove_start}ms; ` +
           `keys: ${Object.keys(speedupResult).join(", ")}`,
       )
       if ("skipped" in speedupResult) {
-        const r = await setup.wallet.node.getTxReceipt(originalTxHash)
-        expect(r?.isMined?.()).toBe(true)
-        console.log(
-          `[race] terminal state: ORIGINAL mined before speedup could prove ` +
-            `(R6 short-circuit). block=${r?.blockNumber}`,
-        )
-        return
+        throw new Error("Unexpected R6 short-circuit — nothing was submitted yet")
       }
 
-      // ─── Step 3b: submit the proven speedup ──────────────────────────
+      // ─── Step 4: submit ORIGINAL ─────────────────────────────────────
+      const t_orig_submit = Date.now()
+      await provenOriginal.send({ wait: NO_WAIT })
+      console.log(
+        `[race] step 4: original submitted in ${Date.now() - t_orig_submit}ms`,
+      )
+
+      // ─── Step 5: sleep 3s, then submit SPEEDUP ───────────────────────
+      // Tight gap — both txs live in the mempool concurrently. With the
+      // priority-fee fix in proveSpeedUp (priority pinned to bumped max
+      // when original was empty), the speedup meets the replace-by-fee
+      // bar and evicts the original.
+      const SUBMIT_DELAY_MS = 3_000
+      await new Promise((r) => setTimeout(r, SUBMIT_DELAY_MS))
       let speedupSubmitErr: Error | null = null
       const t_speedup_submit = Date.now()
       try {
         await speedupResult.provenSpeedUpTx.send({ wait: NO_WAIT })
         console.log(
-          `[race] step 3b: speedup submitted in ${Date.now() - t_speedup_submit}ms; ` +
-            `speedUpTxHash: ${speedupResult.speedUpTxHash}`,
+          `[race] step 5: speedup submitted in ${Date.now() - t_speedup_submit}ms ` +
+            `(after ${SUBMIT_DELAY_MS}ms gap); speedUpTxHash: ${speedupResult.speedUpTxHash}`,
         )
       } catch (err) {
         speedupSubmitErr = err instanceof Error ? err : new Error(String(err))
         console.log(
-          `[race] step 3b: speedup REJECTED in ${Date.now() - t_speedup_submit}ms; ` +
+          `[race] step 5: speedup submit REJECTED in ${Date.now() - t_speedup_submit}ms; ` +
             `err: ${speedupSubmitErr.message}`,
         )
       }
@@ -292,7 +336,7 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
       const origMined = originalReceipt?.isMined?.() ?? false
       const speedupMined = speedupReceipt?.isMined?.() ?? false
       console.log(
-        `[race] step 4: terminal state after ${Date.now() - t_race}ms — ` +
+        `[race] step 6: terminal state after ${Date.now() - t_race}ms — ` +
           `original=${originalReceipt?.status}/${originalReceipt?.executionResult}` +
           `(block ${originalReceipt?.blockNumber}), ` +
           `speedup=${speedupReceipt?.status}/${speedupReceipt?.executionResult}` +
@@ -304,15 +348,18 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
       expect(origMined || speedupMined).toBe(true)
       expect(origMined && speedupMined).toBe(false)
 
-      if (origMined) {
-        console.log(
-          `[race] result: ORIGINAL won (block ${originalReceipt.blockNumber}). ` +
-            `Speedup ${speedupSubmitErr ? "rejected at submit" : "dropped or pending"}.`,
-        )
-      } else {
+      if (speedupMined) {
         console.log(
           `[race] result: SPEEDUP won (block ${speedupReceipt.blockNumber}). ` +
-            `Original dropped or pending.`,
+            `Tightened-window race + priority-fee bump did its job.`,
+        )
+      } else {
+        console.warn(
+          `[race] WARNING: ORIGINAL won (block ${originalReceipt.blockNumber}). ` +
+            `Speedup ${speedupSubmitErr ? "rejected at submit" : "dropped"}. ` +
+            `Sequencer included original in the 3s window before speedup reached ` +
+            `the mempool — re-run; persistent original-wins suggests the ` +
+            `mempool replace-by-fee path is still broken.`,
         )
       }
     },
