@@ -163,7 +163,10 @@ export class WithdrawalTrackingService {
     })
 
     if (!jobId) {
-      // postWithRetry exhausted attempts — record is already in `failed`.
+      // postWithRetry returned null: either it exhausted attempts (record
+      // already in `failed`) or the stopping signal fired (record left in
+      // its current phase for resumeAll() to pick up later). Either way,
+      // there's nothing more to do here.
       return
     }
 
@@ -482,7 +485,8 @@ export class WithdrawalTrackingService {
   /**
    * POST /withdraw with exponential backoff. Returns the relayer-assigned
    * jobId, or null if all attempts failed (in which case the record has
-   * been transitioned to `failed`).
+   * been transitioned to `failed`) **or** the stopping signal fired
+   * (record left in its current phase).
    */
   private async postWithRetry(body: {
     blockNumber: number
@@ -490,9 +494,15 @@ export class WithdrawalTrackingService {
     recipient: Address
     l2TxHash: Hash
   }): Promise<string | null> {
+    const key = body.l2TxHash.toLowerCase()
     let delay = POST_BACKOFF_INITIAL_MS
 
     for (let attempt = 1; attempt <= POST_BACKOFF_MAX_ATTEMPTS; attempt++) {
+      // Honour stop()/stopAll()/reset() that may have fired since the last
+      // iteration. We bail without failRecord — leaving the record in its
+      // current phase so resumeAll() (or a future retry) can pick it up.
+      if (this.stopping.has(key)) return null
+
       try {
         const res = await fetchWithTimeout(
           `${this.relayerUrl}/withdraw`,
@@ -527,7 +537,8 @@ export class WithdrawalTrackingService {
         )
       }
 
-      await sleep(delay)
+      await this.cancellableSleep(delay, key)
+      if (this.stopping.has(key)) return null
       delay = Math.min(delay * 2, POST_BACKOFF_MAX_MS)
     }
 
@@ -536,6 +547,21 @@ export class WithdrawalTrackingService {
       `Relayer unreachable after ${POST_BACKOFF_MAX_ATTEMPTS} attempts`,
     )
     return null
+  }
+
+  /**
+   * Sleep for `ms` while polling the `stopping` set. Returns early if the
+   * stopping flag is set for `key`, without rejecting. Worst-case wake
+   * latency is `STOPPING_POLL_MS`.
+   */
+  private async cancellableSleep(ms: number, key: string): Promise<void> {
+    const STOPPING_POLL_MS = 250
+    const deadline = Date.now() + ms
+    while (Date.now() < deadline) {
+      if (this.stopping.has(key)) return
+      const remaining = deadline - Date.now()
+      await sleep(Math.min(STOPPING_POLL_MS, remaining))
+    }
   }
 
   private async failRecord(l2TxHash: string, message: string): Promise<void> {
