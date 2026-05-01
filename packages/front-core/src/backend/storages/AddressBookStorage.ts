@@ -56,6 +56,7 @@ export class AddressBookStorage {
   private storage: IStorageAdapter
   private networkEntriesMap: Record<string, AddressEntry[]> = {}
   private networkAddressMap: Record<string, Record<string, AddressEntry[]>> = {}
+  private loadPromise: Promise<void> | null = null
 
   private constructor(storage: IStorageAdapter) {
     this.storage = storage
@@ -77,7 +78,13 @@ export class AddressBookStorage {
   }
 
   public async initialize(): Promise<void> {
-    await this.loadFromStorage()
+    // Idempotent: callers (e.g. DepositTrackingService.tick) hit this on every
+    // poll, so cache the load and re-await the in-flight promise on concurrent
+    // initial calls.
+    if (!this.loadPromise) {
+      this.loadPromise = this.loadFromStorage()
+    }
+    await this.loadPromise
   }
 
   private async loadFromStorage(): Promise<void> {
