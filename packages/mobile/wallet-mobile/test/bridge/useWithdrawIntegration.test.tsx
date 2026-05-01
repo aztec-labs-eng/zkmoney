@@ -86,7 +86,7 @@ const setFlowStep = (next: FlowStep) => {
 
 // ---- Subject under test ---------------------------------------------------
 
-import { useWithdrawIntegration } from "../../../src/components/WithdrawFlow/useWithdrawIntegration"
+import { useWithdrawIntegration } from "../../src/components/WithdrawFlow/useWithdrawIntegration"
 
 const VALID_L1 = "0x1111111111111111111111111111111111111111"
 // EIP-55 checksum of 0xabcdef0123456789abcdef0123456789abcdef01 per viem.
@@ -118,10 +118,7 @@ describe("openForLinkedWallet", () => {
 
     act(() => result.current.openForLinkedWallet({ address: INVALID_ADDRESS }))
 
-    expect(alertMock).toHaveBeenCalledWith(
-      "Invalid recipient",
-      expect.stringContaining("L1"),
-    )
+    expect(alertMock).toHaveBeenCalledWith("Invalid recipient", expect.stringContaining("L1"))
     expect(result.current.onchainWithdrawVisible).toBe(false)
     expect(result.current.prefillAddress).toBe("")
     expect(flowMethods.reset).not.toHaveBeenCalled()
@@ -175,10 +172,7 @@ describe("retry", () => {
       await result.current.retry("abc")
     })
 
-    expect(alertMock).toHaveBeenCalledWith(
-      "Can't retry yet",
-      expect.stringContaining("mined"),
-    )
+    expect(alertMock).toHaveBeenCalledWith("Can't retry yet", expect.stringContaining("mined"))
     expect(trackerRetry).not.toHaveBeenCalled()
   })
 
@@ -235,10 +229,7 @@ describe("address-entry sheet", () => {
       }),
     )
 
-    expect(alertMock).toHaveBeenCalledWith(
-      "Invalid address",
-      expect.stringContaining("valid L1"),
-    )
+    expect(alertMock).toHaveBeenCalledWith("Invalid address", expect.stringContaining("valid L1"))
     expect(flowMethods.initiate).not.toHaveBeenCalled()
   })
 
@@ -303,10 +294,7 @@ describe("handleOnchainWithdrawSubmit", () => {
 
   it("alerts on invalid address", () => {
     submit({ address: INVALID_ADDRESS })
-    expect(alertMock).toHaveBeenCalledWith(
-      "Invalid address",
-      expect.stringContaining("valid L1"),
-    )
+    expect(alertMock).toHaveBeenCalledWith("Invalid address", expect.stringContaining("valid L1"))
     expect(flowMethods.initiate).not.toHaveBeenCalled()
   })
 
@@ -314,20 +302,14 @@ describe("handleOnchainWithdrawSubmit", () => {
     "alerts on non-positive / non-numeric amount %s",
     (amount) => {
       submit({ amount })
-      expect(alertMock).toHaveBeenCalledWith(
-        "Invalid amount",
-        expect.stringContaining("balance"),
-      )
+      expect(alertMock).toHaveBeenCalledWith("Invalid amount", expect.stringContaining("balance"))
       expect(flowMethods.initiate).not.toHaveBeenCalled()
     },
   )
 
   it("alerts when amount exceeds the available balance", () => {
     submit({ amount: "150" }, /* balance */ 100)
-    expect(alertMock).toHaveBeenCalledWith(
-      "Invalid amount",
-      expect.stringContaining("balance"),
-    )
+    expect(alertMock).toHaveBeenCalledWith("Invalid amount", expect.stringContaining("balance"))
     expect(flowMethods.initiate).not.toHaveBeenCalled()
   })
 
@@ -398,9 +380,7 @@ describe("withdraw-funds handlers", () => {
   it("handleWithdrawAmountEntered forwards to goToConfirm", () => {
     const { result } = render()
 
-    act(() =>
-      result.current.handleWithdrawAmountEntered({ nativeEvent: { amount: "12.34" } }),
-    )
+    act(() => result.current.handleWithdrawAmountEntered({ nativeEvent: { amount: "12.34" } }))
 
     expect(flowMethods.goToConfirm).toHaveBeenCalledWith("12.34")
   })
