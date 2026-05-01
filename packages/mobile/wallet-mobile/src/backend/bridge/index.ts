@@ -4,13 +4,14 @@ export { WITHDRAWAL_TERMINAL_PHASES } from "./types"
 export type { WithdrawalPhase, WithdrawalProvenance, WithdrawalRecord } from "./types"
 
 export {
+  ActivityFeed,
   BridgeActivityFeed,
   itemStartTime,
   itemEndTime,
   itemWalletAddress,
   itemWalletProvider,
 } from "./BridgeActivityFeed"
-export type { BridgeItem } from "./BridgeActivityFeed"
+export type { ActivityItem, BridgeActivityItem, BridgeItem } from "./BridgeActivityFeed"
 
 export { groupBridgeHistory, bridgeGroupKey } from "./groupBridgeHistory"
 export type { BridgeGroup, GroupProvenance } from "./groupBridgeHistory"

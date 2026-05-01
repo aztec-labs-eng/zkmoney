@@ -21,6 +21,7 @@ import { formatUnits, type Address, type Hash } from "viem"
 import { ENS_GATEWAY_URL } from "../../config"
 import { TOKEN_DECIMALS } from "../../wallet/config"
 import { upsertDepositL1WalletContact } from "../bridge/l1WalletContacts"
+import { fetchWithTimeout } from "../fetchWithTimeout"
 import { DepositStore, type DepositPhase, type DepositRecord } from "./DepositStore"
 
 const DEFAULT_POLL_INTERVAL_MS = 4000
@@ -34,6 +35,10 @@ const DEFAULT_POLL_INTERVAL_MS = 4000
  * Revival (funds that land late) is handled by reviveExpired() on app start.
  */
 const DEPOSIT_TTL_MS = 30 * 60 * 1000
+
+const POLL_FETCH_TIMEOUT_MS = 8_000
+const POLL_BACKOFF_INITIAL_MS = 8_000
+const POLL_BACKOFF_MAX_MS = 60_000
 
 interface GatewayDepositStatus {
   depositAddress: Address
@@ -65,6 +70,8 @@ export class DepositTrackingService {
   private store: DepositStore
   private gatewayUrl: string
   private polls = new Map<string, ReturnType<typeof setInterval>>()
+  private ticking = new Set<string>()
+  private pollFailures = new Map<string, { count: number; nextAttemptMs: number }>()
 
   private constructor(store: DepositStore, gatewayUrl: string) {
     this.store = store
@@ -218,7 +225,7 @@ export class DepositTrackingService {
     for (const record of expired) {
       try {
         const url = `${this.gatewayUrl}/deposit-status/${record.depositAddress}`
-        const res = await fetch(url)
+        const res = await fetchWithTimeout(url, POLL_FETCH_TIMEOUT_MS)
         if (!res.ok) continue
 
         const status = (await res.json()) as GatewayDepositStatus
@@ -306,6 +313,8 @@ export class DepositTrackingService {
       clearInterval(handle)
       this.polls.delete(key)
     }
+    this.ticking.delete(key)
+    this.pollFailures.delete(key)
   }
 
   /** Stop all active polls. Used for tests / teardown. */
@@ -314,6 +323,8 @@ export class DepositTrackingService {
       clearInterval(handle)
     }
     this.polls.clear()
+    this.ticking.clear()
+    this.pollFailures.clear()
   }
 
   // ============================================================================
@@ -321,6 +332,8 @@ export class DepositTrackingService {
   // ============================================================================
 
   private async tick(depositAddress: Address): Promise<void> {
+    const key = depositAddress.toLowerCase()
+
     // TTL gate: if the record has been sitting in a non-funded state for
     // longer than DEPOSIT_TTL_MS, stop polling and mark it expired. This
     // catches both fresh-expiry (the common path) and any record that
@@ -337,123 +350,141 @@ export class DepositTrackingService {
       return
     }
 
-    let status: GatewayDepositStatus
+    if (this.ticking.has(key)) return
+
+    const failure = this.pollFailures.get(key)
+    if (failure && Date.now() < failure.nextAttemptMs) return
+
+    this.ticking.add(key)
     try {
-      const url = `${this.gatewayUrl}/deposit-status/${depositAddress}`
-      const res = await fetch(url)
-      if (!res.ok) {
-        // 404 means the gateway hasn't seen this address yet — keep waiting.
-        // SweepPoller stores addresses synchronously when generated, so 404
-        // should be transient at worst.
-        if (res.status === 404) return
-        // The gateway proxies the relayer's job and translates errors into
-        // in-band phase: "stalled" responses, so a 5xx here means the
-        // gateway itself is unreachable. Mark the record stalled so the UI
-        // reflects the issue, but keep polling — recovery is handled by
-        // the gateway's reconcile loop once it comes back.
-        console.warn(`[DepositTracking] ${depositAddress} → gateway HTTP ${res.status}`)
-        await this.markStalled(depositAddress, `Gateway HTTP ${res.status}`)
+      let status: GatewayDepositStatus
+      try {
+        const url = `${this.gatewayUrl}/deposit-status/${depositAddress}`
+        const res = await fetchWithTimeout(url, POLL_FETCH_TIMEOUT_MS)
+        if (!res.ok) {
+          // 404 means the gateway hasn't seen this address yet — keep waiting.
+          // SweepPoller stores addresses synchronously when generated, so 404
+          // should be transient at worst.
+          if (res.status === 404) {
+            this.resetPollFailure(key)
+            return
+          }
+          // The gateway proxies the relayer's job and translates errors into
+          // in-band phase: "stalled" responses, so a 5xx here means the
+          // gateway itself is unreachable. Mark the record stalled so the UI
+          // reflects the issue, but keep polling with backoff — recovery is
+          // handled by the gateway's reconcile loop once it comes back.
+          console.warn(`[DepositTracking] ${depositAddress} → gateway HTTP ${res.status}`)
+          await this.recordPollFailure(depositAddress, key, `Gateway HTTP ${res.status}`)
+          return
+        }
+        status = (await res.json()) as GatewayDepositStatus
+        this.resetPollFailure(key)
+      } catch (err) {
+        // Network error reaching the gateway entirely. Same handling as above.
+        console.warn(`[DepositTracking] poll failed for ${depositAddress}:`, err)
+        await this.recordPollFailure(
+          depositAddress,
+          key,
+          err instanceof Error ? err.message : String(err),
+        )
         return
       }
-      status = (await res.json()) as GatewayDepositStatus
-    } catch (err) {
-      // Network error reaching the gateway entirely. Same handling as above.
-      console.warn(`[DepositTracking] poll failed for ${depositAddress}:`, err)
-      await this.markStalled(depositAddress, err instanceof Error ? err.message : String(err))
-      return
-    }
 
-    // Look up the current local phase to decide whether to promote the
-    // record out of `awaiting_funds`. We only advance once the gateway has
-    // captured `fundingTxHash` (which proves on-chain confirmation), since
-    // the gateway returns `phase: "detecting"` ambiguously for both
-    // "waiting for the L1 receipt" and "waiting for the SweepPoller".
-    const existing = this.store.get(depositAddress)
-    const isAwaitingFunds = existing?.phase === "awaiting_funds"
-    const fundsObserved = !!status.fundingTxHash
+      // Look up the current local phase to decide whether to promote the
+      // record out of `awaiting_funds`. We only advance once the gateway has
+      // captured `fundingTxHash` (which proves on-chain confirmation), since
+      // the gateway returns `phase: "detecting"` ambiguously for both
+      // "waiting for the L1 receipt" and "waiting for the SweepPoller".
+      const existing = this.store.get(depositAddress)
+      const isAwaitingFunds = existing?.phase === "awaiting_funds"
+      const fundsObserved = !!status.fundingTxHash
 
-    let nextPhase: DepositPhase
-    if (isAwaitingFunds && !fundsObserved) {
-      // No on-chain funds yet — keep the record hidden in awaiting_funds.
-      nextPhase = "awaiting_funds"
-    } else {
-      // Either funds have been observed, or the record was already past
-      // awaiting_funds (WC path or earlier promotion). Trust the gateway.
-      nextPhase = status.phase as DepositPhase
-    }
+      let nextPhase: DepositPhase
+      if (isAwaitingFunds && !fundsObserved) {
+        // No on-chain funds yet — keep the record hidden in awaiting_funds.
+        nextPhase = "awaiting_funds"
+      } else {
+        // Either funds have been observed, or the record was already past
+        // awaiting_funds (WC path or earlier promotion). Trust the gateway.
+        nextPhase = status.phase as DepositPhase
+      }
 
-    const patch: Partial<DepositRecord> & Pick<DepositRecord, "phase"> = {
-      phase: nextPhase,
-    }
-    if (status.jobId) patch.jobId = status.jobId
-    if (status.sweepTxHash) patch.sweepTxHash = status.sweepTxHash
-    if (status.claimTxHash) patch.claimTxHash = status.claimTxHash
-    if (status.error) patch.error = status.error
-    // Funding details from the gateway's on-chain Transfer scan. Authoritative
-    // for the EIP-681 / manual / third-party paths where we never knew the
-    // funding tx locally. For the WC path these will match what we already
-    // have, so the overwrite is idempotent.
-    if (status.fundingTxHash) {
-      patch.fundingTxHash = status.fundingTxHash
-      // Mirror to l1TxHash so existing UI code that reads l1TxHash gets the
-      // real value (the EIP-681 path wrote a placeholder zero hash).
-      patch.l1TxHash = status.fundingTxHash
-    }
-    if (status.fundingFromAddress) {
-      patch.fundingFromAddress = status.fundingFromAddress
-      // Authoritative on-chain sender — overwrite the local walletAddress so
-      // the UI shows the real funder, not whatever we cached at deeplink time.
-      patch.walletAddress = status.fundingFromAddress
-    }
-    if (status.fundingAmount) {
-      patch.fundingAmount = status.fundingAmount
-      // Overwrite the user-facing amount with the actual on-chain transfer
-      // amount (formatted to whole token units). For the EIP-681 path the
-      // user's typed amount is just a hint — Coinbase Wallet lets them
-      // change it before signing.
+      const patch: Partial<DepositRecord> & Pick<DepositRecord, "phase"> = {
+        phase: nextPhase,
+      }
+      if (status.jobId) patch.jobId = status.jobId
+      if (status.sweepTxHash) patch.sweepTxHash = status.sweepTxHash
+      if (status.claimTxHash) patch.claimTxHash = status.claimTxHash
+      if (status.error) patch.error = status.error
+      // Funding details from the gateway's on-chain Transfer scan. Authoritative
+      // for the EIP-681 / manual / third-party paths where we never knew the
+      // funding tx locally. For the WC path these will match what we already
+      // have, so the overwrite is idempotent.
+      if (status.fundingTxHash) {
+        patch.fundingTxHash = status.fundingTxHash
+        // Mirror to l1TxHash so existing UI code that reads l1TxHash gets the
+        // real value (the EIP-681 path wrote a placeholder zero hash).
+        patch.l1TxHash = status.fundingTxHash
+      }
+      if (status.fundingFromAddress) {
+        patch.fundingFromAddress = status.fundingFromAddress
+        // Authoritative on-chain sender — overwrite the local walletAddress so
+        // the UI shows the real funder, not whatever we cached at deeplink time.
+        patch.walletAddress = status.fundingFromAddress
+      }
+      if (status.fundingAmount) {
+        patch.fundingAmount = status.fundingAmount
+        // Overwrite the user-facing amount with the actual on-chain transfer
+        // amount (formatted to whole token units). For the EIP-681 path the
+        // user's typed amount is just a hint — Coinbase Wallet lets them
+        // change it before signing.
+        try {
+          patch.amount = formatUnits(BigInt(status.fundingAmount), TOKEN_DECIMALS)
+        } catch (err) {
+          console.warn(
+            `[DepositTracking] formatUnits failed for fundingAmount=${status.fundingAmount}:`,
+            err,
+          )
+        }
+      } else if (status.amount) {
+        // Fall back to the relayer-reported amount (post-sweep) if the gateway
+        // hasn't captured the funding amount yet.
+        patch.amount = status.amount
+      }
+
       try {
-        patch.amount = formatUnits(BigInt(status.fundingAmount), TOKEN_DECIMALS)
-      } catch (err) {
-        console.warn(
-          `[DepositTracking] formatUnits failed for fundingAmount=${status.fundingAmount}:`,
-          err,
+        const updated = await this.store.upsert(depositAddress, patch)
+        if (
+          updated.fundingFromAddress &&
+          updated.phase !== "failed" &&
+          updated.phase !== "expired"
+        ) {
+          await upsertDepositL1WalletContact({
+            address: updated.fundingFromAddress,
+            walletName: updated.walletName,
+            walletImageUrl: updated.walletImageUrl,
+            walletProvider: updated.walletProvider,
+            lastUsedAt: updated.endTime ?? updated.startTime,
+          })
+        }
+        console.log(
+          `[DepositTracking] ${depositAddress} → ${updated.phase}`,
+          updated.jobId ? `(jobId=${updated.jobId})` : "",
         )
+      } catch (err) {
+        console.warn(`[DepositTracking] upsert failed for ${depositAddress}:`, err)
+        return
       }
-    } else if (status.amount) {
-      // Fall back to the relayer-reported amount (post-sweep) if the gateway
-      // hasn't captured the funding amount yet.
-      patch.amount = status.amount
-    }
 
-    try {
-      const updated = await this.store.upsert(depositAddress, patch)
-      if (
-        updated.fundingFromAddress &&
-        updated.phase !== "failed" &&
-        updated.phase !== "expired"
-      ) {
-        await upsertDepositL1WalletContact({
-          address: updated.fundingFromAddress,
-          walletName: updated.walletName,
-          walletImageUrl: updated.walletImageUrl,
-          walletProvider: updated.walletProvider,
-          lastUsedAt: updated.endTime ?? updated.startTime,
-        })
+      if (isTerminalPhase(status.phase)) {
+        console.log(
+          `[DepositTracking] reached terminal phase ${status.phase}, stopping poll for ${depositAddress}`,
+        )
+        this.stop(depositAddress)
       }
-      console.log(
-        `[DepositTracking] ${depositAddress} → ${updated.phase}`,
-        updated.jobId ? `(jobId=${updated.jobId})` : "",
-      )
-    } catch (err) {
-      console.warn(`[DepositTracking] upsert failed for ${depositAddress}:`, err)
-      return
-    }
-
-    if (isTerminalPhase(status.phase)) {
-      console.log(
-        `[DepositTracking] reached terminal phase ${status.phase}, stopping poll for ${depositAddress}`,
-      )
-      this.stop(depositAddress)
+    } finally {
+      this.ticking.delete(key)
     }
   }
 
@@ -469,6 +500,27 @@ export class DepositTrackingService {
     } catch (err) {
       console.warn(`[DepositTracking] markStalled upsert failed for ${depositAddress}:`, err)
     }
+  }
+
+  private async recordPollFailure(
+    depositAddress: Address,
+    key: string,
+    error: string,
+  ): Promise<void> {
+    const nextCount = (this.pollFailures.get(key)?.count ?? 0) + 1
+    const delayMs = Math.min(
+      POLL_BACKOFF_INITIAL_MS * 2 ** (nextCount - 1),
+      POLL_BACKOFF_MAX_MS,
+    )
+    this.pollFailures.set(key, {
+      count: nextCount,
+      nextAttemptMs: Date.now() + delayMs,
+    })
+    await this.markStalled(depositAddress, error)
+  }
+
+  private resetPollFailure(key: string): void {
+    this.pollFailures.delete(key)
   }
 }
 

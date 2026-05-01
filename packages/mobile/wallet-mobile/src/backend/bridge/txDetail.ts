@@ -142,6 +142,8 @@ function withdrawalActiveIndex(phase: WithdrawalRecord["phase"]): number {
       return 5
     case "failed":
       return 2
+    default:
+      return 0
   }
 }
 

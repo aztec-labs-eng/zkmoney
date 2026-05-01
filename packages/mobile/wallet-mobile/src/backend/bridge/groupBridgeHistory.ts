@@ -17,7 +17,7 @@
  *   3. Truncated hex fallback (0xABCD…WXYZ).
  */
 
-import type { BridgeItem } from "./BridgeActivityFeed"
+import type { ActivityItem, BridgeActivityItem } from "./BridgeActivityFeed"
 import { itemWalletAddress, itemWalletProvider } from "./BridgeActivityFeed"
 
 export type GroupProvenance = "deposit-attested" | "saved-recipient"
@@ -36,7 +36,7 @@ export interface BridgeGroup {
   /** Strongest provenance present in the group. */
   provenance: GroupProvenance
   /** Members, newest-first by startTime. */
-  items: BridgeItem[]
+  items: BridgeActivityItem[]
   /** startTime of the newest member — use to sort groups against each other. */
   startTime: number
 }
@@ -50,10 +50,10 @@ export function bridgeGroupKey(provider: string, address: string): string {
   return `${provider || "unknown"}:${address.toLowerCase() || UNKNOWN_ADDRESS_KEY}`
 }
 
-export function groupBridgeHistory(items: BridgeItem[]): BridgeGroup[] {
+export function groupBridgeHistory(items: ActivityItem[]): BridgeGroup[] {
   const groups = new Map<string, BridgeGroup>()
 
-  for (const item of items) {
+  for (const item of items.filter(isBridgeActivityItem)) {
     const provider = itemWalletProvider(item)
     const address = itemWalletAddress(item) || UNKNOWN_ADDRESS_KEY
     const key = bridgeGroupKey(provider, address)
@@ -85,7 +85,7 @@ export function groupBridgeHistory(items: BridgeItem[]): BridgeGroup[] {
 function applyLabelPrecedence(group: BridgeGroup): void {
   // Pass 1: any deposit with a walletName → deposit-attested, take the newest.
   for (const item of group.items) {
-    if (item.kind === "deposit" && item.record.walletName) {
+    if (item.kind === "bridge.deposit" && item.record.walletName) {
       group.provenance = "deposit-attested"
       group.label = item.record.walletName
       group.walletAddress = item.record.walletAddress || group.walletAddress
@@ -94,14 +94,14 @@ function applyLabelPrecedence(group: BridgeGroup): void {
     }
     // Even a deposit without a walletName promotes provenance — the user did
     // prove control by depositing from this address.
-    if (item.kind === "deposit") {
+    if (item.kind === "bridge.deposit") {
       group.provenance = "deposit-attested"
     }
   }
 
   // Pass 2: fall through to a user alias from the newest withdrawal that has one.
   for (const item of group.items) {
-    if (item.kind === "withdrawal" && item.record.recipientAlias) {
+    if (item.kind === "bridge.withdrawal" && item.record.recipientAlias) {
       group.label = item.record.recipientAlias
       // Provenance stays whatever Pass 1 set (may still be deposit-attested
       // if there's a deposit without a walletName; otherwise saved-recipient).
@@ -112,8 +112,12 @@ function applyLabelPrecedence(group: BridgeGroup): void {
   // Pass 3: truncated hex fallback is already the default group.label, nothing to do.
 }
 
-function primaryAddress(item: BridgeItem): string {
-  return item.kind === "deposit" ? item.record.walletAddress : item.record.recipient
+function isBridgeActivityItem(item: ActivityItem): item is BridgeActivityItem {
+  return item.kind === "bridge.deposit" || item.kind === "bridge.withdrawal"
+}
+
+function primaryAddress(item: BridgeActivityItem): string {
+  return item.kind === "bridge.deposit" ? item.record.walletAddress : item.record.recipient
 }
 
 function truncate(addr: string): string {

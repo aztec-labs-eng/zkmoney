@@ -36,6 +36,11 @@ export interface BridgeMigrationV1Result {
   withdrawalsMutated: number
 }
 
+interface MigrationPassResult {
+  ok: boolean
+  mutated: number
+}
+
 export async function runBridgeMigrationV1(
   storage: IStorageAdapter,
 ): Promise<BridgeMigrationV1Result> {
@@ -45,55 +50,96 @@ export async function runBridgeMigrationV1(
   }
 
   const start = Date.now()
-  let depositsMutated = 0
-  let withdrawalsMutated = 0
+  const deposits = await migrateDeposits(storage)
+  const withdrawals = await migrateWithdrawals(storage)
 
-  // ---- Deposits ----
-  try {
-    const raw = await storage.getItem(KEY_DEPOSITS)
-    if (raw) {
-      const parsed = JSON.parse(raw) as Record<string, DepositRecord>
-      for (const key of Object.keys(parsed)) {
-        const record = parsed[key]
-        if (!record.walletProvider) {
-          record.walletProvider = walletProviderSlugByName(record.walletName)
-          depositsMutated++
-        }
-      }
-      if (depositsMutated > 0) {
-        await storage.setItem(KEY_DEPOSITS, JSON.stringify(parsed))
-      }
+  if (!deposits.ok || !withdrawals.ok) {
+    const elapsed = Date.now() - start
+    console.warn(
+      `[bridge.migration.v1] incomplete: deposits=${deposits.mutated} withdrawals=${withdrawals.mutated} elapsed=${elapsed}ms`,
+    )
+    return {
+      ranThisLaunch: true,
+      depositsMutated: deposits.mutated,
+      withdrawalsMutated: withdrawals.mutated,
     }
-  } catch (err) {
-    console.warn("[bridge.migration.v1] deposit migration failed:", err)
-  }
-
-  // ---- Withdrawals ----
-  try {
-    const raw = await storage.getItem(KEY_WITHDRAWALS)
-    if (raw) {
-      const parsed = JSON.parse(raw) as Record<string, WithdrawalRecord>
-      for (const key of Object.keys(parsed)) {
-        const record = parsed[key]
-        if (!record.walletProvider) {
-          record.walletProvider = UNKNOWN_PROVIDER_SLUG
-          withdrawalsMutated++
-        }
-      }
-      if (withdrawalsMutated > 0) {
-        await storage.setItem(KEY_WITHDRAWALS, JSON.stringify(parsed))
-      }
-    }
-  } catch (err) {
-    console.warn("[bridge.migration.v1] withdrawal migration failed:", err)
   }
 
   await storage.setItem(BRIDGE_MIGRATION_V1_FLAG_KEY, "true")
 
   const elapsed = Date.now() - start
   console.log(
-    `[bridge.migration.v1] complete: deposits=${depositsMutated} withdrawals=${withdrawalsMutated} elapsed=${elapsed}ms`,
+    `[bridge.migration.v1] complete: deposits=${deposits.mutated} withdrawals=${withdrawals.mutated} elapsed=${elapsed}ms`,
   )
 
-  return { ranThisLaunch: true, depositsMutated, withdrawalsMutated }
+  return {
+    ranThisLaunch: true,
+    depositsMutated: deposits.mutated,
+    withdrawalsMutated: withdrawals.mutated,
+  }
+}
+
+async function migrateDeposits(storage: IStorageAdapter): Promise<MigrationPassResult> {
+  try {
+    const parsed = await readRecordBlob<DepositRecord>(storage, KEY_DEPOSITS)
+    if (!parsed) return { ok: true, mutated: 0 }
+
+    let mutated = 0
+    for (const record of Object.values(parsed)) {
+      if (!record.walletProvider) {
+        record.walletProvider = walletProviderSlugByName(record.walletName)
+        mutated++
+      }
+    }
+    if (mutated > 0) {
+      await storage.setItem(KEY_DEPOSITS, JSON.stringify(parsed))
+    }
+    return { ok: true, mutated }
+  } catch (err) {
+    console.warn("[bridge.migration.v1] deposit migration failed:", err)
+    return { ok: false, mutated: 0 }
+  }
+}
+
+async function migrateWithdrawals(storage: IStorageAdapter): Promise<MigrationPassResult> {
+  try {
+    const parsed = await readRecordBlob<WithdrawalRecord>(storage, KEY_WITHDRAWALS)
+    if (!parsed) return { ok: true, mutated: 0 }
+
+    let mutated = 0
+    for (const record of Object.values(parsed)) {
+      if (!record.walletProvider) {
+        record.walletProvider = UNKNOWN_PROVIDER_SLUG
+        mutated++
+      }
+    }
+    if (mutated > 0) {
+      await storage.setItem(KEY_WITHDRAWALS, JSON.stringify(parsed))
+    }
+    return { ok: true, mutated }
+  } catch (err) {
+    console.warn("[bridge.migration.v1] withdrawal migration failed:", err)
+    return { ok: false, mutated: 0 }
+  }
+}
+
+async function readRecordBlob<TRecord extends object>(
+  storage: IStorageAdapter,
+  storageKey: string,
+): Promise<Record<string, TRecord> | null> {
+  const raw = await storage.getItem(storageKey)
+  if (!raw) return null
+
+  const parsed = JSON.parse(raw) as unknown
+  if (!isRecordBlob(parsed)) {
+    throw new Error(`${storageKey} must be a JSON object`)
+  }
+  return parsed as Record<string, TRecord>
+}
+
+function isRecordBlob(value: unknown): value is Record<string, Record<string, unknown>> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false
+  return Object.values(value).every(
+    (record) => !!record && typeof record === "object" && !Array.isArray(record),
+  )
 }

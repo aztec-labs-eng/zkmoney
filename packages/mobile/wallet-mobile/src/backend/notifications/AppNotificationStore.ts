@@ -59,10 +59,11 @@ export interface NativeNotificationProjection {
 }
 
 function normalizeEntry(input: CreateAppNotificationInput): AppNotificationEntry {
+  const read = input.read ?? false
   return {
     ...input,
-    read: input.read ?? false,
-    readAt: input.read ? input.readAt : input.readAt,
+    read,
+    readAt: read ? input.readAt : undefined,
   }
 }
 
