@@ -25,14 +25,16 @@ const addressKindOf = (entry: AddressEntry): "aztec-l2" | "ethereum-l1" =>
   entry.addressKind ?? "aztec-l2"
 const normalizeAddress = (address: string): string => address.toLowerCase()
 
-const sameAddressIdentity = (a: AddressEntry, b: AddressEntry): boolean =>
-  addressKindOf(a) === "ethereum-l1" &&
-  addressKindOf(b) === "ethereum-l1" &&
-  a.l1Wallet?.provider &&
-  b.l1Wallet?.provider
-    ? sameL1WalletIdentity(a, b)
-    : addressKindOf(a) === addressKindOf(b) &&
-      normalizeAddress(a.address) === normalizeAddress(b.address)
+const sameAddressIdentity = (a: AddressEntry, b: AddressEntry): boolean => {
+  const kindA = addressKindOf(a)
+  const kindB = addressKindOf(b)
+  if (kindA !== kindB) return false
+  // For L1 wallet pairs identity is (provider, address). sameL1WalletIdentity
+  // returns false when either side is missing l1Wallet.provider, so we never
+  // collapse two L1 entries on address alone.
+  if (kindA === "ethereum-l1") return sameL1WalletIdentity(a, b)
+  return normalizeAddress(a.address) === normalizeAddress(b.address)
+}
 
 const sameL1WalletIdentity = (a: AddressEntry, b: AddressEntry): boolean => {
   if (addressKindOf(a) !== "ethereum-l1" || addressKindOf(b) !== "ethereum-l1") return false
