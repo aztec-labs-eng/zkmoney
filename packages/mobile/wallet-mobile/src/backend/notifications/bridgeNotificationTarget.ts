@@ -3,6 +3,11 @@ import { buildBridgeTxDetailDTO } from "../bridge/txDetail"
 import type { DepositRecord } from "../deposits/DepositStore"
 import type { WithdrawalRecord } from "../bridge/types"
 import type { AppNotificationEntry, BridgeNotificationTarget } from "./AppNotificationStore"
+import {
+  notificationTargetRegistry,
+  type NotificationTargetRegistry,
+  type ResolvedNotificationTarget,
+} from "./notificationTargetRegistry"
 
 function isBridgeTarget(target: AppNotificationEntry["target"]): target is BridgeNotificationTarget {
   return target.type === "bridge.txDetail"
@@ -36,4 +41,25 @@ export function resolveBridgeNotificationTxDetail(
   }
 
   return null
+}
+
+export function resolveBridgeNotificationTarget(
+  notification: AppNotificationEntry,
+  deposits: DepositRecord[],
+  withdrawals: WithdrawalRecord[],
+): ResolvedNotificationTarget | null {
+  const detail = resolveBridgeNotificationTxDetail(notification, deposits, withdrawals)
+  return detail ? { type: "txDetail", detail } : null
+}
+
+export function registerBridgeNotificationTargets(
+  registry: NotificationTargetRegistry = notificationTargetRegistry,
+): void {
+  registry.register("bridge.txDetail", (notification, context) =>
+    resolveBridgeNotificationTarget(
+      notification,
+      context.deposits ?? [],
+      context.withdrawals ?? [],
+    ),
+  )
 }

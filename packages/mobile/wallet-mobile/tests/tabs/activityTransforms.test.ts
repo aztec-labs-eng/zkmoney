@@ -49,7 +49,7 @@ vi.mock("../../src/backend", () => ({
 }))
 
 vi.mock("../../src/backend/bridge", () => ({
-  BridgeActivityFeed: {
+  ActivityFeed: {
     get: () => ({
       list: () => [],
       onChanged: vi.fn(() => vi.fn()),

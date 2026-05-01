@@ -41,8 +41,8 @@ import {
   registerAwaitingFundsDeposit,
 } from "../backend"
 import {
-  BridgeActivityFeed,
-  type BridgeItem,
+  ActivityFeed,
+  type ActivityItem,
   groupBridgeHistory,
   bridgeGroupKey,
   WithdrawalStore,
@@ -110,8 +110,8 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
 
   /** Snapshot of the merged deposits+withdrawals feed. Drives WalletHistory
    *  rendering — grouped by L1 address via `groupBridgeHistory`. */
-  const [feedItems, setFeedItems] = useState<BridgeItem[]>(() => {
-    const feed = BridgeActivityFeed.get(
+  const [feedItems, setFeedItems] = useState<ActivityItem[]>(() => {
+    const feed = ActivityFeed.get(
       DepositStore.get(asyncStorageAdapter),
       WithdrawalStore.get(asyncStorageAdapter),
     )
@@ -138,7 +138,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
   }, [])
 
   useEffect(() => {
-    const feed = BridgeActivityFeed.get(
+    const feed = ActivityFeed.get(
       DepositStore.get(asyncStorageAdapter),
       WithdrawalStore.get(asyncStorageAdapter),
     )

@@ -3,7 +3,7 @@
  * and WithdrawalRecord rows.
  *
  * Runs once at startup, before WithdrawalTrackingService.resumeAll() and
- * before BridgeActivityFeed reads any records. Operates on the raw JSON
+ * before ActivityFeed reads any records. Operates on the raw JSON
  * blobs in storage rather than going through the in-memory stores so we
  * don't re-load + re-persist via the listChanged loop on every record.
  *

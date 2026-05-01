@@ -176,10 +176,10 @@ function bridgeWithdrawalStatus(record: WithdrawalRecord): ChatTransferStatus {
 }
 
 function transactionStatus(tx: Transaction): ChatTransferStatus {
-  if (tx.status === QueueStatus.FAILED || tx.detailedStatus === QueueStatus.FAILED) {
+  if (tx.status === "failed" || tx.detailedStatus === QueueStatus.FAILED) {
     return "failed"
   }
-  if (tx.status === QueueStatus.PENDING || tx.detailedStatus === QueueStatus.PENDING) {
+  if (tx.status === "pending" || tx.detailedStatus === QueueStatus.PENDING) {
     return "pending"
   }
   return "confirmed"

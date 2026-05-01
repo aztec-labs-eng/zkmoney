@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { BridgeItem } from "../../../src/backend/bridge"
+import type { ActivityItem, BridgeActivityItem } from "../../../src/backend/bridge"
 import {
   AppNotificationStore,
   BridgeNotificationProducer,
+  NotificationProducerRegistry,
 } from "../../../src/backend/notifications"
 import type { DepositRecord } from "../../../src/backend/deposits"
 import type { WithdrawalRecord } from "../../../src/backend/bridge"
@@ -14,21 +15,21 @@ const WITHDRAWAL_RECIPIENT = "0x0000000000000000000000000000000000000003"
 const L2_HASH = "0x0000000000000000000000000000000000000000000000000000000000000004"
 
 class FakeBridgeFeed {
-  private listeners = new Set<(items: BridgeItem[]) => void>()
-  private items: BridgeItem[] = []
+  private listeners = new Set<(items: ActivityItem[]) => void>()
+  private items: ActivityItem[] = []
 
-  list(): BridgeItem[] {
+  list(): ActivityItem[] {
     return this.items
   }
 
-  onChanged(listener: (items: BridgeItem[]) => void): () => void {
+  onChanged(listener: (items: ActivityItem[]) => void): () => void {
     this.listeners.add(listener)
     return () => {
       this.listeners.delete(listener)
     }
   }
 
-  emit(items: BridgeItem[]): void {
+  emit(items: ActivityItem[]): void {
     this.items = items
     for (const listener of this.listeners) listener(items)
   }
@@ -38,9 +39,9 @@ class FakeBridgeFeed {
   }
 }
 
-function deposit(overrides: Partial<DepositRecord> = {}): BridgeItem {
+function deposit(overrides: Partial<DepositRecord> = {}): BridgeActivityItem {
   return {
-    kind: "deposit",
+    kind: "bridge.deposit",
     record: {
       depositAddress: DEPOSIT_ADDRESS,
       l1TxHash: L2_HASH,
@@ -56,9 +57,9 @@ function deposit(overrides: Partial<DepositRecord> = {}): BridgeItem {
   }
 }
 
-function withdrawal(overrides: Partial<WithdrawalRecord> = {}): BridgeItem {
+function withdrawal(overrides: Partial<WithdrawalRecord> = {}): BridgeActivityItem {
   return {
-    kind: "withdrawal",
+    kind: "bridge.withdrawal",
     record: {
       localId: "withdraw-local-id",
       l2TxHash: L2_HASH,
@@ -162,7 +163,7 @@ describe("BridgeNotificationProducer", () => {
     expect(notifications.list()).toEqual([])
     expect(warn).toHaveBeenCalledWith(
       "[BridgeNotificationProducer] terminal bridge record missing endTime:",
-      expect.objectContaining({ kind: "deposit", phase: "done" }),
+      expect.objectContaining({ kind: "bridge.deposit", phase: "done" }),
     )
   })
 
@@ -218,5 +219,36 @@ describe("BridgeNotificationProducer", () => {
     await producer.flush()
 
     expect(notifications.list()).toHaveLength(1)
+  })
+
+  it("can stop and restart without leaking feed listeners", async () => {
+    producer.start()
+    producer.stop()
+    producer.start()
+
+    expect(feed.listenerCount()).toBe(1)
+
+    feed.emit([deposit({ phase: "done" })])
+    await producer.flush()
+
+    expect(notifications.list()).toHaveLength(1)
+  })
+
+  it("runs through the producer registry", async () => {
+    const registry = new NotificationProducerRegistry()
+    registry.register(producer)
+    registry.start()
+
+    feed.emit([withdrawal({ phase: "done" })])
+    await registry.flush()
+
+    expect(notifications.list()[0]).toEqual(
+      expect.objectContaining({
+        id: "bridge:withdrawal:withdraw-local-id:done",
+      }),
+    )
+
+    registry.stop()
+    expect(feed.listenerCount()).toBe(0)
   })
 })

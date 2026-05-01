@@ -15,3 +15,18 @@ export type {
 } from "./AppNotificationStore"
 export { BridgeNotificationProducer } from "./BridgeNotificationProducer"
 export type { BridgeNotificationFeed } from "./BridgeNotificationProducer"
+export {
+  NotificationProducerRegistry,
+  SnapshotNotificationProducer,
+} from "./NotificationProducer"
+export type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
+export {
+  NotificationTargetRegistry,
+  notificationTargetRegistry,
+  resolveNotificationTarget,
+} from "./notificationTargetRegistry"
+export type {
+  NotificationTargetResolveContext,
+  NotificationTargetResolver,
+  ResolvedNotificationTarget,
+} from "./notificationTargetRegistry"

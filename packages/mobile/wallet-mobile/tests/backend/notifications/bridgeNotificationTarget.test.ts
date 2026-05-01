@@ -8,7 +8,11 @@ vi.mock("../../../src/utils/explorer", () => ({
   l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",
 }))
 
-import { resolveBridgeNotificationTxDetail } from "../../../src/backend/notifications/bridgeNotificationTarget"
+import { NotificationTargetRegistry } from "../../../src/backend/notifications"
+import {
+  registerBridgeNotificationTargets,
+  resolveBridgeNotificationTxDetail,
+} from "../../../src/backend/notifications/bridgeNotificationTarget"
 
 const DEPOSIT_ADDRESS = "0x0000000000000000000000000000000000000001"
 const WALLET_ADDRESS = "0x0000000000000000000000000000000000000002"
@@ -115,5 +119,41 @@ describe("resolveBridgeNotificationTxDetail", () => {
     )
 
     expect(detail).toBeNull()
+  })
+})
+
+describe("NotificationTargetRegistry", () => {
+  it("dispatches bridge targets through the registry", () => {
+    const registry = new NotificationTargetRegistry()
+    registerBridgeNotificationTargets(registry)
+
+    const resolved = registry.resolve(
+      notification({
+        type: "bridge.txDetail",
+        bridgeKind: "deposit",
+        sourceId: DEPOSIT_ADDRESS.toLowerCase(),
+      }),
+      { deposits: [deposit()], withdrawals: [] },
+    )
+
+    expect(resolved).toEqual({
+      type: "txDetail",
+      detail: expect.objectContaining({ id: DEPOSIT_ADDRESS, kind: "deposit" }),
+    })
+  })
+
+  it("dispatches synthetic non-bridge targets without changing tap handlers", () => {
+    const registry = new NotificationTargetRegistry()
+    registry.register("paylink.detail", (entry) => ({
+      type: "paylink.detail",
+      sourceId: entry.target.sourceId,
+    }))
+
+    const resolved = registry.resolve(
+      notification({ type: "paylink.detail", sourceId: "paylink-1" }),
+      {},
+    )
+
+    expect(resolved).toEqual({ type: "paylink.detail", sourceId: "paylink-1" })
   })
 })

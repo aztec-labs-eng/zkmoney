@@ -1,17 +1,19 @@
-import type { BridgeItem } from "../bridge/BridgeActivityFeed"
+import type { ActivityItem, BridgeActivityItem } from "../bridge/BridgeActivityFeed"
+import { isBridgeActivityItem } from "../bridge/BridgeActivityFeed"
 import type { DepositRecord } from "../deposits/DepositStore"
 import type { WithdrawalRecord } from "../bridge/types"
 import {
   AppNotificationStore,
-  type AppNotificationSeverity,
-  type BridgeNotificationTarget,
-  type CreateAppNotificationInput,
 } from "./AppNotificationStore"
+import type {
+  AppNotificationSeverity,
+  BridgeNotificationTarget,
+  CreateAppNotificationInput,
+} from "./AppNotificationStore"
+import { SnapshotNotificationProducer } from "./NotificationProducer"
+import type { NotificationFeed, NotificationProducer } from "./NotificationProducer"
 
-export interface BridgeNotificationFeed {
-  list(): BridgeItem[]
-  onChanged(listener: (items: BridgeItem[]) => void): () => void
-}
+export type BridgeNotificationFeed = NotificationFeed<ActivityItem>
 
 type TerminalBridgePhase = "done" | "failed"
 
@@ -21,14 +23,17 @@ function isTerminalBridgePhase(
   return phase === "done" || phase === "failed"
 }
 
-function bridgeNotificationSourceId(item: BridgeItem, phase: TerminalBridgePhase): string {
-  if (item.kind === "deposit") {
+function bridgeNotificationSourceId(
+  item: BridgeActivityItem,
+  phase: TerminalBridgePhase,
+): string {
+  if (item.kind === "bridge.deposit") {
     return `bridge:deposit:${item.record.depositAddress.toLowerCase()}:${phase}`
   }
   return `bridge:withdrawal:${item.record.localId.toLowerCase()}:${phase}`
 }
 
-function notificationTimestamp(item: BridgeItem): number | undefined {
+function notificationTimestamp(item: BridgeActivityItem): number | undefined {
   return item.record.endTime
 }
 
@@ -36,8 +41,8 @@ function amountLabel(record: DepositRecord | WithdrawalRecord): string {
   return `${record.amount} ${record.tokenSymbol}`
 }
 
-function targetForItem(item: BridgeItem): BridgeNotificationTarget {
-  if (item.kind === "deposit") {
+function targetForItem(item: BridgeActivityItem): BridgeNotificationTarget {
+  if (item.kind === "bridge.deposit") {
     return {
       type: "bridge.txDetail",
       bridgeKind: "deposit",
@@ -52,16 +57,16 @@ function targetForItem(item: BridgeItem): BridgeNotificationTarget {
   }
 }
 
-function titleForItem(item: BridgeItem, phase: TerminalBridgePhase): string {
-  if (item.kind === "deposit") {
+function titleForItem(item: BridgeActivityItem, phase: TerminalBridgePhase): string {
+  if (item.kind === "bridge.deposit") {
     return phase === "done" ? "Deposit complete" : "Deposit failed"
   }
   return phase === "done" ? "Withdrawal complete" : "Withdrawal failed"
 }
 
-function descriptionForItem(item: BridgeItem, phase: TerminalBridgePhase): string {
+function descriptionForItem(item: BridgeActivityItem, phase: TerminalBridgePhase): string {
   if (phase === "done") {
-    return item.kind === "deposit"
+    return item.kind === "bridge.deposit"
       ? `${amountLabel(item.record)} arrived`
       : `${amountLabel(item.record)} sent to L1`
   }
@@ -76,7 +81,10 @@ function severityForPhase(phase: TerminalBridgePhase): AppNotificationSeverity {
   return phase === "done" ? "success" : "error"
 }
 
-function inputForItem(item: BridgeItem, phase: TerminalBridgePhase): CreateAppNotificationInput {
+function inputForItem(
+  item: BridgeActivityItem,
+  phase: TerminalBridgePhase,
+): CreateAppNotificationInput {
   const id = bridgeNotificationSourceId(item, phase)
   return {
     id,
@@ -92,17 +100,20 @@ function inputForItem(item: BridgeItem, phase: TerminalBridgePhase): CreateAppNo
   }
 }
 
-export class BridgeNotificationProducer {
+export class BridgeNotificationProducer implements NotificationProducer {
   private static instance: BridgeNotificationProducer | null = null
-  private feed: BridgeNotificationFeed
   private notifications: AppNotificationStore
-  private unsubscribe: (() => void) | null = null
-  private baselineMs: number | null = null
-  private processChain: Promise<void> = Promise.resolve()
+  private runner: SnapshotNotificationProducer<ActivityItem>
+  readonly id = "bridge"
 
   constructor(feed: BridgeNotificationFeed, notifications: AppNotificationStore) {
-    this.feed = feed
     this.notifications = notifications
+    this.runner = new SnapshotNotificationProducer<ActivityItem>({
+      id: this.id,
+      feed,
+      label: "BridgeNotificationProducer",
+      process: (items, baselineMs) => this.process(items, baselineMs),
+    })
   }
 
   static get(
@@ -120,35 +131,25 @@ export class BridgeNotificationProducer {
     return BridgeNotificationProducer.instance
   }
 
+  static resetForTests(): void {
+    BridgeNotificationProducer.instance?.stop()
+    BridgeNotificationProducer.instance = null
+  }
+
   start(): void {
-    if (this.unsubscribe) return
-    this.baselineMs = Date.now()
-    this.unsubscribe = this.feed.onChanged((items) => {
-      this.enqueue(items)
-    })
-    this.enqueue(this.feed.list())
+    this.runner.start()
   }
 
   stop(): void {
-    this.unsubscribe?.()
-    this.unsubscribe = null
+    this.runner.stop()
   }
 
   async flush(): Promise<void> {
-    await this.processChain
+    await this.runner.flush()
   }
 
-  private enqueue(items: BridgeItem[]): void {
-    this.processChain = this.processChain
-      .catch(() => undefined)
-      .then(() => this.process(items))
-  }
-
-  private async process(items: BridgeItem[]): Promise<void> {
-    const baseline = this.baselineMs
-    if (baseline == null) return
-
-    for (const item of items) {
+  private async process(items: ActivityItem[], baseline: number): Promise<void> {
+    for (const item of items.filter(isBridgeActivityItem)) {
       const phase = item.record.phase
       if (!isTerminalBridgePhase(phase)) continue
 
@@ -160,7 +161,7 @@ export class BridgeNotificationProducer {
             kind: item.kind,
             phase,
             id:
-              item.kind === "deposit"
+              item.kind === "bridge.deposit"
                 ? item.record.depositAddress
                 : item.record.localId,
           },

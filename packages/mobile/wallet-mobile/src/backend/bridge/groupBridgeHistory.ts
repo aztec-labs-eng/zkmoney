@@ -18,7 +18,11 @@
  */
 
 import type { ActivityItem, BridgeActivityItem } from "./BridgeActivityFeed"
-import { itemWalletAddress, itemWalletProvider } from "./BridgeActivityFeed"
+import {
+  isBridgeActivityItem,
+  itemWalletAddress,
+  itemWalletProvider,
+} from "./BridgeActivityFeed"
 
 export type GroupProvenance = "deposit-attested" | "saved-recipient"
 
@@ -110,10 +114,6 @@ function applyLabelPrecedence(group: BridgeGroup): void {
   }
 
   // Pass 3: truncated hex fallback is already the default group.label, nothing to do.
-}
-
-function isBridgeActivityItem(item: ActivityItem): item is BridgeActivityItem {
-  return item.kind === "bridge.deposit" || item.kind === "bridge.withdrawal"
 }
 
 function primaryAddress(item: BridgeActivityItem): string {

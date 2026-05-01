@@ -20,7 +20,14 @@ export type BridgeActivityItem =
   | { kind: "bridge.deposit"; record: DepositRecord }
   | { kind: "bridge.withdrawal"; record: WithdrawalRecord }
 
-export type ActivityItem = BridgeActivityItem
+export type TransferActivityItem = {
+  kind: "p2p" | "paylink" | "request"
+  startTime: number
+  endTime?: number
+  sourceId: string
+}
+
+export type ActivityItem = BridgeActivityItem | TransferActivityItem
 
 export type BridgeItem = BridgeActivityItem
 
@@ -107,17 +114,30 @@ export class ActivityFeed {
 export const BridgeActivityFeed = ActivityFeed
 
 export function itemStartTime(item: ActivityItem): number {
-  return item.record.startTime
+  if ("record" in item) return item.record.startTime
+  return item.startTime
 }
 
 export function itemEndTime(item: ActivityItem): number | undefined {
+  if ("record" in item) return item.record.endTime
+  return item.endTime
+}
+
+export function isBridgeActivityItem(item: ActivityItem): item is BridgeActivityItem {
+  return item.kind === "bridge.deposit" || item.kind === "bridge.withdrawal"
+}
+
+export function bridgeItemStartTime(item: BridgeActivityItem): number {
+  return item.record.startTime
+}
+
+export function bridgeItemEndTime(item: BridgeActivityItem): number | undefined {
   return item.record.endTime
 }
 
 /** Normalize the L1 address component of either record kind. */
 export function itemWalletAddress(item: BridgeActivityItem): string {
-  const raw =
-    item.kind === "bridge.deposit" ? item.record.walletAddress : item.record.recipient
+  const raw = item.kind === "bridge.deposit" ? item.record.walletAddress : item.record.recipient
   return raw?.toLowerCase() ?? ""
 }
 

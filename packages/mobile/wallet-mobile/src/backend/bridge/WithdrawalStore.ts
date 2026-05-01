@@ -12,7 +12,7 @@
  * This store does NOT extend DepositStore or share its DepositRecord shape
  * (see mobile-bridge-local-storage-architecture-requirements.md R1–R3). The
  * activity tab / linked-wallet detail merge both shapes via
- * BridgeActivityFeed.
+ * ActivityFeed.
  */
 
 import type { IStorageAdapter } from "@obsidion/front-core"
