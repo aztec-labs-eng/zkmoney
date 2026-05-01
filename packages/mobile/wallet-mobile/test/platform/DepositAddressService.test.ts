@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { DepositAddressService } from "../../src/backend/DepositAddressService"
+import { DepositAddressService } from "../../src/platform/DepositAddressService"
 
 const DEPOSIT_ADDRESS = "0xDe00000000000000000000000000000000000001"
 

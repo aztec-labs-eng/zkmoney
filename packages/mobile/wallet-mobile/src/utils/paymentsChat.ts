@@ -1,8 +1,7 @@
 import type { Transaction } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/sdk"
 import type { NativeContactChatMessageDTO, NativeContactPayload } from "../../modules/native-ui"
-import type { DepositRecord } from "../backend"
-import type { WithdrawalRecord } from "../backend/bridge"
+import type { DepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 import type { PaymentRequest } from "./requestStorage"
 
 export interface SelectedContact {

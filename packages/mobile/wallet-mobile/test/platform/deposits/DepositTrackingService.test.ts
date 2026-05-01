@@ -1,22 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Address, Hash } from "viem"
 
-import type { DepositRecord } from "../../../src/backend/deposits/DepositStore"
+import {
+  DepositTrackingService,
+  type DepositRecord,
+} from "@obsidion/front-core"
 
 const { mockUpsertDepositL1WalletContact } = vi.hoisted(() => ({
   mockUpsertDepositL1WalletContact: vi.fn(),
-}))
-
-vi.mock("../../../src/backend/bridge/l1WalletContacts", () => ({
-  upsertDepositL1WalletContact: mockUpsertDepositL1WalletContact,
-}))
-
-vi.mock("../../../src/config", () => ({
-  ENS_GATEWAY_URL: "https://gateway.example",
-}))
-
-vi.mock("../../../src/wallet/config", () => ({
-  TOKEN_DECIMALS: 6,
 }))
 
 vi.mock("viem", () => ({
@@ -73,24 +64,24 @@ function mockAbortableFetch(error = new Error("aborted")) {
   }) as typeof fetch)
 }
 
-async function loadTracker() {
-  const { DepositTrackingService } = await import(
-    "../../../src/backend/deposits/DepositTrackingService"
-  )
-  return DepositTrackingService
+function trackerOptions(store: ReturnType<typeof makeStore>) {
+  return {
+    store: store as never,
+    gatewayUrl: "https://gateway.example",
+    tokenDecimals: 6,
+    onFundingWalletDetected: mockUpsertDepositL1WalletContact,
+  }
 }
 
 async function makeTickHarness(initialRecord: DepositRecord = makeRecord()) {
-  const DepositTrackingService = await loadTracker()
   const store = makeStore(initialRecord)
-  const tracker = DepositTrackingService.get(store as never, "https://gateway.example") as unknown as {
+  const tracker = DepositTrackingService.get(trackerOptions(store)) as unknown as {
     tick(depositAddress: Address): Promise<void>
   }
   return { store, tracker }
 }
 
 async function tickWithStatus(initialRecord: DepositRecord, status: Record<string, unknown>) {
-  const DepositTrackingService = await loadTracker()
   const store = makeStore(initialRecord)
   vi.mocked(fetch).mockResolvedValue({
     ok: true,
@@ -100,7 +91,7 @@ async function tickWithStatus(initialRecord: DepositRecord, status: Record<strin
     }),
   } as Response)
 
-  const tracker = DepositTrackingService.get(store as never, "https://gateway.example") as unknown as {
+  const tracker = DepositTrackingService.get(trackerOptions(store)) as unknown as {
     tick(depositAddress: Address): Promise<void>
   }
 
@@ -111,13 +102,14 @@ async function tickWithStatus(initialRecord: DepositRecord, status: Record<strin
 
 describe("DepositTrackingService contact upsert", () => {
   beforeEach(() => {
-    vi.resetModules()
+    DepositTrackingService.reset()
     vi.clearAllMocks()
     vi.useRealTimers()
     vi.stubGlobal("fetch", vi.fn())
   })
 
   afterEach(() => {
+    DepositTrackingService.reset()
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })

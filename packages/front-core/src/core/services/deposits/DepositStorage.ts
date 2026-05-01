@@ -18,7 +18,7 @@
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import type { Address, Hash } from "viem"
-import { RecordStore } from "../storage"
+import { RecordStorage } from "../bridge/RecordStorage"
 
 export type DepositPhase =
   | "awaiting_funds" // EIP-681 deeplink fired, gateway hasn't seen funds yet. Hidden from UI.

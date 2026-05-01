@@ -45,7 +45,7 @@ vi.mock("../../../src/contexts/BottomSheetContext", () => ({
   useBottomSheet: () => ({ setTabBarHidden: mocks.setTabBarHidden }),
 }))
 
-vi.mock("../../../src/backend/adapters", () => ({
+vi.mock("../../../src/platform/adapters", () => ({
   asyncStorageAdapter: { kind: "async-storage" },
 }))
 
@@ -53,8 +53,12 @@ vi.mock("../../../src/utils/explorer", () => ({
   l1ExplorerTxUrl: (hash: string) => `https://example.test/tx/${hash}`,
 }))
 
-vi.mock("../../../src/backend/bridge", () => ({
-  WithdrawalStore: { get: vi.fn(() => ({ get: mocks.storeGet })) },
+vi.mock("../../../src/config", () => ({
+  RELAYER_URL: "https://relayer.example",
+}))
+
+vi.mock("@obsidion/front-core", () => ({
+  WithdrawalStorage: { get: vi.fn(() => ({ get: mocks.storeGet })) },
   WithdrawalTrackingService: { get: vi.fn(() => ({ retry: mocks.trackerRetry })) },
 }))
 

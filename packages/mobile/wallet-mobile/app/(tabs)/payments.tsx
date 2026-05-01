@@ -25,7 +25,7 @@ import {
   type NativeContactTapPayload,
   type NativeTxDetailDTO,
 } from "../../modules/native-ui"
-import { buildBridgeTxDetailDTO } from "../../src/backend/bridge/txDetail"
+import { buildBridgeTxDetailDTO } from "../../src/platform/bridge"
 import { SendFundsLinkNative } from "../../src/components/SendFundsLinkNative"
 import { ClaimPaylinkNative } from "../../src/components/ClaimPaylinkNative"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
@@ -41,11 +41,16 @@ import { useContactsDirectory } from "../../src/hooks/useContactsDirectory"
 import { useAddContactSheet } from "../../src/hooks/useAddContactSheet"
 import { usePaymentRequests } from "../../src/hooks/usePaymentRequests"
 import { usePaymentFlow } from "../../src/hooks/usePaymentFlow"
-import { asyncStorageAdapter, DepositStore, type DepositRecord } from "../../src/backend"
-import { WithdrawalStore, type WithdrawalRecord } from "../../src/backend/bridge"
+import { asyncStorageAdapter } from "../../src/platform"
+import {
+  DepositStorage,
+  type DepositRecord,
+  WithdrawalStorage,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 
-const paymentsDepositStore = DepositStore.get(asyncStorageAdapter)
-const paymentsWithdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
+const paymentsDepositStore = DepositStorage.get(asyncStorageAdapter)
+const paymentsWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
 
 export default function PaymentsTab() {
   const { obsidionAccount } = useAccountContext()
@@ -60,7 +65,6 @@ export default function PaymentsTab() {
     onWithdrawFlowStartForLinkedWallet,
     setTabBarHidden,
   } = useBottomSheet()
-  const { addContact: addAddressBookContact, getContacts } = useAddressBook()
   const router = useRouter()
   const contactsDirectory = useContactsDirectory()
   const { contactsJson } = contactsDirectory

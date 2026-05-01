@@ -19,8 +19,9 @@ import {
   ObsidionAppProvider,
   useAztecContext,
   useStorageContext,
-  BridgeActivityFeed,
   DepositStorage,
+  DepositTrackingService,
+  ActivityFeed,
   WithdrawalStorage,
   WithdrawalTrackingService,
 } from "@obsidion/front-core"
@@ -37,11 +38,9 @@ import {
   AppAttestStorage,
   BridgeNotificationProducer,
   NotificationProducerRegistry,
-  DepositTrackingService,
   MobileContractServiceStorage,
-} from "../src/backend"
-import { DepositStore } from "../src/backend/deposits"
-import { ActivityFeed, WithdrawalStore, WithdrawalTrackingService } from "../src/backend/bridge"
+} from "../src/platform"
+import { upsertDepositL1WalletContact } from "../src/platform/bridge"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -62,7 +61,7 @@ import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
 import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
 import { AppKitProvider, AppKitModal, appKit } from "../src/wallet/appkit"
 import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
-import { setL1Addresses } from "../src/wallet/config"
+import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
@@ -105,8 +104,8 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // call is lazy + idempotent so an earlier-mount screen that already
           // initialized the singletons is unaffected.
           try {
-            const depositStore = DepositStore.get(asyncStorageAdapter)
-            const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
+            const depositStore = DepositStorage.get(asyncStorageAdapter)
+            const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
             const activityFeed = ActivityFeed.get(depositStore, withdrawalStore)
             const notificationStore = AppNotificationStore.get(asyncStorageAdapter)
             const notificationProducers = NotificationProducerRegistry.get()
@@ -115,11 +114,19 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             )
             notificationProducers.start()
 
-            const depositTracker = DepositTrackingService.get(depositStore, ENS_GATEWAY_URL)
+            const depositTracker = DepositTrackingService.get({
+              store: depositStore,
+              gatewayUrl: ENS_GATEWAY_URL,
+              tokenDecimals: TOKEN_DECIMALS,
+              onFundingWalletDetected: upsertDepositL1WalletContact,
+            })
             await depositTracker.resumeAll()
             await depositTracker.reviveExpired()
 
-            const withdrawalTracker = WithdrawalTrackingService.get(withdrawalStore)
+            const withdrawalTracker = WithdrawalTrackingService.get({
+              store: withdrawalStore,
+              relayerUrl: RELAYER_URL,
+            })
             await withdrawalTracker.resumeAll()
           } catch (err) {
             console.warn("[_layout.tsx] bridge resume failed:", err)

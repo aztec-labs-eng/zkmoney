@@ -1,7 +1,6 @@
 import type { NativeTxDetailDTO } from "../../../modules/native-ui"
 import { buildBridgeTxDetailDTO } from "../bridge/txDetail"
-import type { DepositRecord } from "../deposits/DepositStore"
-import type { WithdrawalRecord } from "../bridge/types"
+import type { DepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 import type { AppNotificationEntry, BridgeNotificationTarget } from "./AppNotificationStore"
 import {
   notificationTargetRegistry,

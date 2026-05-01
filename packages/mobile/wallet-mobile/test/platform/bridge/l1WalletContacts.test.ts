@@ -16,11 +16,11 @@ vi.mock("viem", () => ({
   isAddress: (address: string) => /^0x[a-fA-F0-9]{40}$/.test(address),
 }))
 
-vi.mock("../../../src/backend/adapters", () => ({
+vi.mock("../../../src/platform/adapters", () => ({
   asyncStorageAdapter: {},
 }))
 
-import { upsertDepositL1WalletContact } from "../../../src/backend/bridge/l1WalletContacts"
+import { upsertDepositL1WalletContact } from "../../../src/platform/bridge/l1WalletContacts"
 
 describe("upsertDepositL1WalletContact", () => {
   beforeEach(() => {

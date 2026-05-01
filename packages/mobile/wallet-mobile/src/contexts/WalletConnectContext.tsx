@@ -36,13 +36,14 @@ import {
   useProvider,
 } from "../wallet/appkit"
 import { getL1TokenAddress, L1_RPC_URL, TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
-import { DepositAddressService } from "../backend/DepositAddressService"
-import { asyncStorageAdapter, DepositStore, DepositTrackingService } from "../backend"
-import { upsertDepositL1WalletContact } from "../backend/bridge"
+import { DepositAddressService } from "../platform/DepositAddressService"
+import { asyncStorageAdapter } from "../platform"
+import { DepositStorage, DepositTrackingService } from "@obsidion/front-core"
+import { upsertDepositL1WalletContact } from "../platform/bridge"
 import {
   stallL1PendingDepositAfterReceiptFailure,
   waitForDepositL1Receipt,
-} from "../backend/deposits/l1ReceiptWatcher"
+} from "@obsidion/front-core"
 import { ENS_GATEWAY_URL, NETWORK } from "../config"
 import { WALLETS, walletProviderSlug } from "../wallet/wallets"
 import { Network } from "@obsidion/sdk"
@@ -50,8 +51,13 @@ import { Network } from "@obsidion/sdk"
 // Lazily-instantiated singletons used by live WalletConnect deposit flows.
 // Cold-start resume/revival is owned by the root bridge bootstrap so app
 // notifications are observing before terminal writes can happen.
-const depositStore = DepositStore.get(asyncStorageAdapter)
-const depositTracker = DepositTrackingService.get(depositStore, ENS_GATEWAY_URL)
+const depositStore = DepositStorage.get(asyncStorageAdapter)
+const depositTracker = DepositTrackingService.get({
+  store: depositStore,
+  gatewayUrl: ENS_GATEWAY_URL,
+  tokenDecimals: TOKEN_DECIMALS,
+  onFundingWalletDetected: upsertDepositL1WalletContact,
+})
 
 // ---------------------------------------------------------------------------
 // State

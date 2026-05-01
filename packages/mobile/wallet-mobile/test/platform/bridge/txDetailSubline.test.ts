@@ -5,7 +5,7 @@ vi.mock("../../../src/utils/explorer", () => ({
   l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",
 }))
 
-import { bridgePhaseSubline } from "../../../src/backend/bridge/txDetail"
+import { bridgePhaseSubline } from "../../../src/platform/bridge/txDetail"
 
 describe("bridgePhaseSubline", () => {
   it.each([

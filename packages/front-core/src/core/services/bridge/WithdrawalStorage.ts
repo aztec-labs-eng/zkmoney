@@ -18,8 +18,8 @@
 
 import type { IStorageAdapter } from "../../storages/adapter"
 import { isHash } from "viem"
-import { RecordStore } from "../storage"
 import { WITHDRAWAL_TERMINAL_PHASES, type WithdrawalPhase, type WithdrawalRecord } from "./types"
+import { RecordStorage } from "./RecordStorage"
 
 const KEY_WITHDRAWALS = "@obsidion/withdrawals/records"
 
@@ -68,9 +68,9 @@ function mergeWithdrawalRecords(
   }
 }
 
-export class WithdrawalStore {
-  private static instance: WithdrawalStore | null = null
-  private store: RecordStore<WithdrawalRecord>
+export class WithdrawalStorage {
+  private static instance: WithdrawalStorage | null = null
+  private store: RecordStorage<WithdrawalRecord>
   /** Secondary index: lowercased l2TxHash → record localId. */
   private l2TxHashIndex = new Map<string, string>()
 

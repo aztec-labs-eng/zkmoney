@@ -6,7 +6,7 @@ import {
   AppNotificationStore,
   toNativeNotificationDTO,
   type CreateAppNotificationInput,
-} from "../../../src/backend/notifications"
+} from "../../../src/platform/notifications"
 
 const BASE_NOTIFICATION: CreateAppNotificationInput = {
   id: "bridge:deposit:0xabc:done",

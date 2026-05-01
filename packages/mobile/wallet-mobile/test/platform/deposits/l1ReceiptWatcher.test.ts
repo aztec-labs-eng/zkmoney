@@ -1,25 +1,15 @@
 import { describe, expect, it, vi } from "vitest"
 import type { Address, Hash } from "viem"
 
-import type { DepositRecord } from "../../../src/backend/deposits/DepositStore"
-
-const { TEST_TX_CONFIRMATIONS, TEST_TX_POLL_INTERVAL_MS, TEST_TX_RECEIPT_TIMEOUT_MS } =
-  vi.hoisted(() => ({
-    TEST_TX_CONFIRMATIONS: 1,
-    TEST_TX_POLL_INTERVAL_MS: 4000,
-    TEST_TX_RECEIPT_TIMEOUT_MS: 180_000,
-  }))
-
-vi.mock("../../../src/wallet/config", () => ({
-  TX_CONFIRMATIONS: TEST_TX_CONFIRMATIONS,
-  TX_POLL_INTERVAL_MS: TEST_TX_POLL_INTERVAL_MS,
-  TX_RECEIPT_TIMEOUT_MS: TEST_TX_RECEIPT_TIMEOUT_MS,
-}))
-
 import {
+  type DepositRecord,
   stallL1PendingDepositAfterReceiptFailure,
   waitForDepositL1Receipt,
-} from "../../../src/backend/deposits/l1ReceiptWatcher"
+} from "@obsidion/front-core"
+
+const TEST_TX_CONFIRMATIONS = 1
+const TEST_TX_POLL_INTERVAL_MS = 4000
+const TEST_TX_RECEIPT_TIMEOUT_MS = 180_000
 
 const DEPOSIT_ADDRESS = "0xDe00000000000000000000000000000000000001" as Address
 const FUNDER_ADDRESS = "0xF000000000000000000000000000000000000001" as Address
@@ -47,7 +37,13 @@ describe("l1ReceiptWatcher", () => {
       waitForTransactionReceipt: vi.fn(async () => receipt),
     }
 
-    await expect(waitForDepositL1Receipt(publicClient, L1_TX_HASH)).resolves.toBe(receipt)
+    await expect(
+      waitForDepositL1Receipt(publicClient, L1_TX_HASH, {
+        confirmations: TEST_TX_CONFIRMATIONS,
+        pollingInterval: TEST_TX_POLL_INTERVAL_MS,
+        timeout: TEST_TX_RECEIPT_TIMEOUT_MS,
+      }),
+    ).resolves.toBe(receipt)
 
     expect(publicClient.waitForTransactionReceipt).toHaveBeenCalledWith({
       hash: L1_TX_HASH,

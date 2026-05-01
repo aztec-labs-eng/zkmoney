@@ -1,11 +1,10 @@
 import type { Hash } from "viem"
 
-import {
-  TX_CONFIRMATIONS,
-  TX_POLL_INTERVAL_MS,
-  TX_RECEIPT_TIMEOUT_MS,
-} from "../../wallet/config"
-import type { DepositRecord } from "./DepositStore"
+import type { DepositRecord } from "./DepositStorage"
+
+const DEFAULT_TX_CONFIRMATIONS = 1
+const DEFAULT_TX_POLL_INTERVAL_MS = 4000
+const DEFAULT_TX_RECEIPT_TIMEOUT_MS = 180_000
 
 type L1Receipt = {
   status: string
@@ -18,6 +17,12 @@ export interface L1ReceiptPublicClient<TReceipt extends L1Receipt = L1Receipt> {
     pollingInterval: number
     timeout: number
   }): Promise<TReceipt>
+}
+
+export interface L1ReceiptWatcherConfig {
+  confirmations?: number
+  pollingInterval?: number
+  timeout?: number
 }
 
 interface L1ReceiptDepositStore {
@@ -44,12 +49,13 @@ interface L1ReceiptDepositTracker {
 export async function waitForDepositL1Receipt<TReceipt extends L1Receipt>(
   publicClient: L1ReceiptPublicClient<TReceipt>,
   hash: Hash,
+  config: L1ReceiptWatcherConfig = {},
 ): Promise<TReceipt> {
   return publicClient.waitForTransactionReceipt({
     hash,
-    confirmations: TX_CONFIRMATIONS,
-    pollingInterval: TX_POLL_INTERVAL_MS,
-    timeout: TX_RECEIPT_TIMEOUT_MS,
+    confirmations: config.confirmations ?? DEFAULT_TX_CONFIRMATIONS,
+    pollingInterval: config.pollingInterval ?? DEFAULT_TX_POLL_INTERVAL_MS,
+    timeout: config.timeout ?? DEFAULT_TX_RECEIPT_TIMEOUT_MS,
   })
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
-import type { Transaction } from "@obsidion/front-core"
+import type { DepositRecord, Transaction, WithdrawalRecord } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/core/constants"
 import {
   buildChatMessages,
@@ -8,8 +8,6 @@ import {
   formatTimeLabel,
   type SelectedContact,
 } from "../../src/utils/paymentsChat"
-import type { DepositRecord } from "../../src/backend"
-import type { WithdrawalRecord } from "../../src/backend/bridge"
 import type { PaymentRequest } from "../../src/utils/requestStorage"
 
 const MARIA_ADDRESS = "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138"

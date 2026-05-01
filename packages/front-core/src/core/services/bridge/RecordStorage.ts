@@ -101,9 +101,7 @@ export class RecordStorage<TRecord> {
    * on AsyncStorage).
    */
   private persist(): Promise<void> {
-    const next = this.persistChain
-      .catch(() => {})
-      .then(() => this.doPersist())
+    const next = this.persistChain.catch(() => {}).then(() => this.doPersist())
     this.persistChain = next
     return next
   }
@@ -158,13 +156,7 @@ export class RecordStorage<TRecord> {
   /**
    * Move a record from `oldKey` to `newKey` and replace its contents with
    * `record`. Used when the canonical key of a record changes over its
-<<<<<<<< HEAD:packages/mobile/wallet-mobile/src/platform/storage/RecordStore.ts
    * lifecycle. If `oldKey === newKey` this behaves like `setRecord`.
-========
-   * lifecycle (e.g. WithdrawalStorage transitions from a pre-mine `localId`
-   * to the `l2TxHash` once the L2 tx is mined). If `oldKey === newKey` this
-   * behaves like `setRecord`.
->>>>>>>> alpha:packages/front-core/src/core/services/bridge/RecordStorage.ts
    */
   async rekey(oldKey: string, newKey: string, record: TRecord): Promise<TRecord> {
     await this.load()
@@ -223,10 +215,7 @@ export class RecordStorage<TRecord> {
       const existing = nextRecords.get(derivedKey)
       if (existing) {
         changed = true
-        nextRecords.set(
-          derivedKey,
-          mergeRecords ? mergeRecords(existing, record) : record,
-        )
+        nextRecords.set(derivedKey, mergeRecords ? mergeRecords(existing, record) : record)
       } else {
         nextRecords.set(derivedKey, record)
       }

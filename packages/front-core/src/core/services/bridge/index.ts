@@ -1,4 +1,7 @@
-export { WithdrawalStore } from "./WithdrawalStore"
+export { RecordStorage } from "./RecordStorage"
+export type { RecordStorageOptions } from "./RecordStorage"
+
+export { WithdrawalStorage } from "./WithdrawalStorage"
 
 export { WITHDRAWAL_TERMINAL_PHASES } from "./types"
 export type { WithdrawalPhase, WithdrawalProvenance, WithdrawalRecord } from "./types"
@@ -24,8 +27,4 @@ export type {
 export { groupBridgeHistory, bridgeGroupKey } from "./groupBridgeHistory"
 export type { BridgeGroup, GroupProvenance } from "./groupBridgeHistory"
 
-export { buildBridgeTxDetailDTO } from "./txDetail"
-
 export { WithdrawalTrackingService } from "./WithdrawalTrackingService"
-
-export { upsertDepositL1WalletContact } from "./l1WalletContacts"

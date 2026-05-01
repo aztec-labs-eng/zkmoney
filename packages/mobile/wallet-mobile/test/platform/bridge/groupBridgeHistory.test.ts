@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest"
 import {
   bridgeGroupKey,
   groupBridgeHistory,
-} from "../../../src/backend/bridge/groupBridgeHistory"
-import type { ActivityItem, BridgeActivityItem } from "../../../src/backend/bridge/BridgeActivityFeed"
-import type { DepositRecord } from "../../../src/backend/deposits/DepositStore"
-import type { WithdrawalRecord } from "../../../src/backend/bridge/types"
+} from "@obsidion/front-core"
+import type { ActivityItem, BridgeActivityItem } from "@obsidion/front-core"
+import type { DepositRecord } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core"
 
 const ADDR_A = "0xAaAa0000000000000000000000000000000000aa"
 const ADDR_B = "0xBbBb0000000000000000000000000000000000bb"

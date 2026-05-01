@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from "vitest"
 import type { Address, Hash } from "viem"
-import { WithdrawalStore } from "../../../src/backend/bridge/WithdrawalStore"
-import type { WithdrawalRecord } from "../../../src/backend/bridge/types"
+import { WithdrawalStorage } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core"
 import { InMemoryStorage } from "../../helpers/InMemoryStorage"
 
 const STORAGE_KEY = "@obsidion/withdrawals/records"
@@ -9,8 +9,8 @@ const RECIPIENT = "0x1234567890abcdef1234567890abcdef12345678" as Address
 const L2_TX_MIXED = ("0xAAbbCCdd" + "11".repeat(28)) as Hash
 const L2_TX = L2_TX_MIXED.toLowerCase() as Hash
 
-function resetWithdrawalStore(): void {
-  ;(WithdrawalStore as unknown as { instance: WithdrawalStore | null }).instance = null
+function resetWithdrawalStorage(): void {
+  ;(WithdrawalStorage as unknown as { instance: WithdrawalStorage | null }).instance = null
 }
 
 function withdrawal(overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord {
@@ -28,17 +28,17 @@ function withdrawal(overrides: Partial<WithdrawalRecord> = {}): WithdrawalRecord
 
 async function freshStore(storage = new InMemoryStorage()): Promise<{
   storage: InMemoryStorage
-  store: WithdrawalStore
+  store: WithdrawalStorage
 }> {
-  resetWithdrawalStore()
-  const store = WithdrawalStore.get(storage)
+  resetWithdrawalStorage()
+  const store = WithdrawalStorage.get(storage)
   await store.load()
   return { storage, store }
 }
 
-describe("WithdrawalStore stable localId keying", () => {
+describe("WithdrawalStorage stable localId keying", () => {
   beforeEach(() => {
-    resetWithdrawalStore()
+    resetWithdrawalStorage()
   })
 
   it("creates withdrawals under localId and marks mined without changing identity", async () => {

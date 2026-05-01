@@ -145,10 +145,7 @@ export class ContactStorage {
     }
   }
 
-  public async modifyEntryFromRegistry(
-    entry: Contact,
-    originalAddress: string,
-  ): Promise<void> {
+  public async modifyEntryFromRegistry(entry: Contact, originalAddress: string): Promise<void> {
     await this.ensureLoaded()
 
     const entryIndex = this.entries.findIndex((e) => e.address === originalAddress)

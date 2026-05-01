@@ -1,8 +1,8 @@
 /**
- * RecordStorage — Generic persistence + subscription kernel for domain stores.
+ * RecordStore — Generic persistence + subscription kernel for mobile platform stores.
  *
- * Extracted from DepositStorage so DepositStorage and WithdrawalStorage
- * share one implementation of:
+ * Mirrors front-core's RecordStorage for mobile-only platform domains that
+ * cannot live in @obsidion/front-core because they depend on app/runtime glue.
  *   - lazy load-from-storage with shared promise to prevent double-load
  *   - single-key persistence as a JSON object keyed by the record's
  *     caller-chosen string key
@@ -11,29 +11,27 @@
  *   - atomic rekey for domains whose canonical key changes over a record's
  *     lifecycle
  *
- * Domain-specific concerns (terminal-phase `endTime` stamping, merge-with-fallback
- * semantics, key normalization like `toLowerCase()`, TTL/revival logic) stay on
- * the domain store; this kernel knows nothing about phases or records beyond
- * the `keyOf` function caller supplies.
+ * Domain-specific concerns stay on the domain store; this kernel knows
+ * nothing about phases or records beyond the `keyOf` function caller supplies.
  */
 
-import type { IStorageAdapter } from "../../storages/adapter"
+import type { IStorageAdapter } from "@obsidion/front-core"
 
-export interface RecordStorageOptions<TRecord> {
+export interface RecordStoreOptions<TRecord> {
   storage: IStorageAdapter
   storageKey: string
   /** Derive the persistence key from a record. Caller normalizes (e.g. lowercase). */
   keyOf: (record: TRecord) => string
   /** Optional: compute a sort value (higher first) for `list()`. Default: insertion order. */
   sortBy?: (record: TRecord) => number
-  /** Label used in console warnings. Defaults to "RecordStorage". */
+  /** Label used in console warnings. Defaults to "RecordStore". */
   label?: string
 }
 
 type UpdatedListener<TRecord> = (record: TRecord) => void
 type ListChangedListener<TRecord> = (records: TRecord[]) => void
 
-export class RecordStorage<TRecord> {
+export class RecordStore<TRecord> {
   private storage: IStorageAdapter
   private storageKey: string
   private keyOf: (record: TRecord) => string
@@ -56,12 +54,12 @@ export class RecordStorage<TRecord> {
   private updatedListeners = new Set<UpdatedListener<TRecord>>()
   private listChangedListeners = new Set<ListChangedListener<TRecord>>()
 
-  constructor(options: RecordStorageOptions<TRecord>) {
+  constructor(options: RecordStoreOptions<TRecord>) {
     this.storage = options.storage
     this.storageKey = options.storageKey
     this.keyOf = options.keyOf
     this.sortBy = options.sortBy
-    this.label = options.label ?? "RecordStorage"
+    this.label = options.label ?? "RecordStore"
   }
 
   // ============================================================================
@@ -101,9 +99,7 @@ export class RecordStorage<TRecord> {
    * on AsyncStorage).
    */
   private persist(): Promise<void> {
-    const next = this.persistChain
-      .catch(() => {})
-      .then(() => this.doPersist())
+    const next = this.persistChain.catch(() => {}).then(() => this.doPersist())
     this.persistChain = next
     return next
   }
@@ -158,13 +154,7 @@ export class RecordStorage<TRecord> {
   /**
    * Move a record from `oldKey` to `newKey` and replace its contents with
    * `record`. Used when the canonical key of a record changes over its
-<<<<<<<< HEAD:packages/mobile/wallet-mobile/src/platform/storage/RecordStore.ts
    * lifecycle. If `oldKey === newKey` this behaves like `setRecord`.
-========
-   * lifecycle (e.g. WithdrawalStorage transitions from a pre-mine `localId`
-   * to the `l2TxHash` once the L2 tx is mined). If `oldKey === newKey` this
-   * behaves like `setRecord`.
->>>>>>>> alpha:packages/front-core/src/core/services/bridge/RecordStorage.ts
    */
   async rekey(oldKey: string, newKey: string, record: TRecord): Promise<TRecord> {
     await this.load()
@@ -223,10 +213,7 @@ export class RecordStorage<TRecord> {
       const existing = nextRecords.get(derivedKey)
       if (existing) {
         changed = true
-        nextRecords.set(
-          derivedKey,
-          mergeRecords ? mergeRecords(existing, record) : record,
-        )
+        nextRecords.set(derivedKey, mergeRecords ? mergeRecords(existing, record) : record)
       } else {
         nextRecords.set(derivedKey, record)
       }

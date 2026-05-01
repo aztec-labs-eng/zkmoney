@@ -1,18 +1,18 @@
 import { describe, expect, it, vi } from "vitest"
-import type { AppNotificationEntry } from "../../../src/backend/notifications"
-import type { DepositRecord } from "../../../src/backend/deposits"
-import type { WithdrawalRecord } from "../../../src/backend/bridge"
+import type { AppNotificationEntry } from "../../../src/platform/notifications"
+import type { DepositRecord } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core"
 
 vi.mock("../../../src/utils/explorer", () => ({
   l1ExplorerTxUrl: (hash: string) => `https://l1.example/tx/${hash}`,
   l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",
 }))
 
-import { NotificationTargetRegistry } from "../../../src/backend/notifications"
+import { NotificationTargetRegistry } from "../../../src/platform/notifications"
 import {
   registerBridgeNotificationTargets,
   resolveBridgeNotificationTxDetail,
-} from "../../../src/backend/notifications/bridgeNotificationTarget"
+} from "../../../src/platform/notifications/bridgeNotificationTarget"
 
 const DEPOSIT_ADDRESS = "0x0000000000000000000000000000000000000001"
 const WALLET_ADDRESS = "0x0000000000000000000000000000000000000002"

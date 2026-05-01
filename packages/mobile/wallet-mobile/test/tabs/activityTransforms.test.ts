@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { DepositRecord } from "../../src/backend/deposits/DepositStore"
-import type { WithdrawalRecord } from "../../src/backend/bridge/types"
+import type { DepositRecord } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core"
 
 vi.mock("react-native", () => ({
   Alert: { alert: vi.fn() },
@@ -26,6 +26,30 @@ vi.mock("@obsidion/front-core", () => ({
       getEntries: vi.fn(async () => []),
     }),
   },
+  ActivityFeed: {
+    get: () => ({
+      list: () => [],
+      onChanged: vi.fn(() => vi.fn()),
+    }),
+  },
+  DepositStorage: {
+    get: () => ({
+      list: () => [],
+      load: vi.fn(async () => undefined),
+      onListChanged: vi.fn(() => vi.fn()),
+    }),
+  },
+  DepositTrackingService: {
+    get: vi.fn(() => ({})),
+  },
+  WithdrawalStorage: {
+    get: () => ({
+      list: () => [],
+      load: vi.fn(async () => undefined),
+      onListChanged: vi.fn(() => vi.fn()),
+    }),
+  },
+  registerAwaitingFundsDeposit: vi.fn(),
   useAccountContext: () => ({ obsidionAccount: null }),
   useTransactions: () => ({ transactions: [] }),
 }))
@@ -36,33 +60,26 @@ vi.mock("../../modules/native-ui", () => ({
   NativeTxDetailView: "NativeTxDetailView",
 }))
 
-vi.mock("../../src/backend", () => ({
+vi.mock("../../src/platform", () => ({
   asyncStorageAdapter: {},
-  DepositStore: {
-    get: () => ({
-      list: () => [],
-      load: vi.fn(async () => undefined),
-      onListChanged: vi.fn(() => vi.fn()),
-    }),
-  },
-  registerAwaitingFundsDeposit: vi.fn(),
 }))
 
-vi.mock("../../src/backend/bridge", () => ({
-  ActivityFeed: {
-    get: () => ({
-      list: () => [],
-      onChanged: vi.fn(() => vi.fn()),
-    }),
-  },
+vi.mock("../../src/platform/bridge", () => ({
+  bridgePhaseSubline: (phase: string) =>
+    ({
+      l1_pending: "Waiting for L1 confirmation...",
+      detecting: "Detecting funds...",
+      sweeping: "Sweeping into Aztec...",
+      claiming: "Claiming on Aztec...",
+      stalled: "Bridge stalled, retrying...",
+      submitting: "Submitting to Aztec...",
+      l2_mined: "Awaiting proof...",
+      awaiting_proven: "Awaiting proof...",
+      finalizing_l1: "Finalizing on L1...",
+      done: "Complete",
+      failed: "Failed",
+    })[phase] ?? "Bridge in progress...",
   buildBridgeTxDetailDTO: vi.fn(),
-  WithdrawalStore: {
-    get: () => ({
-      list: () => [],
-      load: vi.fn(async () => undefined),
-      onListChanged: vi.fn(() => vi.fn()),
-    }),
-  },
 }))
 
 vi.mock("../../src/contexts/WalletConnectContext", () => ({

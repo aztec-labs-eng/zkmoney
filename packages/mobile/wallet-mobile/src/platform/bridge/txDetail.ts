@@ -1,6 +1,5 @@
 import type { NativeTxDetailDTO, NativeTxDetailStepDTO } from "../../../modules/native-ui"
-import type { DepositRecord } from "../deposits/DepositStore"
-import type { WithdrawalRecord } from "./types"
+import type { DepositRecord, WithdrawalRecord } from "@obsidion/front-core"
 import { l1ExplorerTxUrl, l2ExplorerTxEffectsBase } from "../../utils/explorer"
 
 type BridgeDetailSource =
@@ -71,6 +70,8 @@ export function bridgePhaseSubline(
       return "Awaiting funds..."
     case "expired":
       return "Expired"
+    default:
+      return "Bridge in progress..."
   }
 }
 
@@ -123,6 +124,9 @@ function depositActiveIndex(phase: DepositRecord["phase"]): number {
     case "failed":
     case "stalled":
       return 1
+    case "awaiting_funds":
+    case "expired":
+      return 0
     default:
       return 0
   }
@@ -195,6 +199,8 @@ function depositStatusDetailLabel(record: DepositRecord): string {
       return "Completed"
     case "failed":
       return record.error ?? "Failed"
+    default:
+      return "Bridge in progress"
   }
 }
 

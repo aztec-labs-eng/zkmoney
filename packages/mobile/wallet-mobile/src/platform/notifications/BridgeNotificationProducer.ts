@@ -1,7 +1,10 @@
-import type { ActivityItem, BridgeActivityItem } from "../bridge/BridgeActivityFeed"
-import { isBridgeActivityItem } from "../bridge/BridgeActivityFeed"
-import type { DepositRecord } from "../deposits/DepositStore"
-import type { WithdrawalRecord } from "../bridge/types"
+import {
+  isBridgeActivityItem,
+  type ActivityItem,
+  type BridgeActivityItem,
+  type DepositRecord,
+  type WithdrawalRecord,
+} from "@obsidion/front-core"
 import {
   AppNotificationStore,
 } from "./AppNotificationStore"

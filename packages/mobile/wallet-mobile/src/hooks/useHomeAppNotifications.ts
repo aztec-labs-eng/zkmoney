@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 
 import type { NativeTxDetailDTO } from "../../modules/native-ui"
-import { asyncStorageAdapter, type DepositRecord } from "../backend"
-import type { WithdrawalRecord } from "../backend/bridge"
+import type { DepositRecord, WithdrawalRecord } from "@obsidion/front-core"
+import { asyncStorageAdapter } from "../platform"
 import {
   AppNotificationStore,
   resolveNotificationTarget,
   toNativeNotificationDTO,
   type AppNotificationEntry,
   type ResolvedNotificationTarget,
-} from "../backend/notifications"
+} from "../platform/notifications"
 
 function isResolvedTxDetail(
   target: ResolvedNotificationTarget,

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { ContactStorage } from "@obsidion/front-core"
+import { AddressEntry, ContactStorage } from "@obsidion/front-core"
 import { useFocusEffect } from "expo-router"
 
 export interface ContactRow {
@@ -36,11 +36,6 @@ export function isPaymentContactEntry(entry: AddressEntry): boolean {
   return addressKind === "ethereum-l1" || !!entry.tag
 }
 
-function truncateAddress(address: string): string {
-  if (address.length <= 12) return address
-  return `${address.slice(0, 6)}...${address.slice(-4)}`
-}
-
 export function contactRowFromEntry(entry: AddressEntry): ContactRow {
   const addressKind = entry.addressKind ?? "aztec-l2"
   const tag = addressKind === "ethereum-l1" ? truncateAddress(entry.address) : entry.tag!
@@ -73,35 +68,6 @@ export function contactsToNativeJson(contacts: ContactRow[]): string {
 function truncateAddress(address: string): string {
   if (address.length <= 12) return address
   return `${address.slice(0, 6)}...${address.slice(-4)}`
-}
-
-export function contactRowFromEntry(entry: AddressEntry): ContactRow {
-  const addressKind = entry.addressKind ?? "aztec-l2"
-  const tag = addressKind === "ethereum-l1" ? truncateAddress(entry.address) : entry.tag!
-
-  return {
-    id: addressKind === "ethereum-l1" ? `l1:${entry.address.toLowerCase()}` : entry.tag!,
-    name: entry.name,
-    tag,
-    address: entry.address,
-    addressKind,
-    provider: entry.l1Wallet?.provider,
-    provenance: entry.l1Wallet?.provenance,
-  }
-}
-
-export function contactsToNativeJson(contacts: ContactRow[]): string {
-  return JSON.stringify(
-    contacts.map((c) => ({
-      id: c.id,
-      name: c.name,
-      tag: c.addressKind === "ethereum-l1" ? c.tag : `@${c.tag}.zk.money`,
-      address: c.address,
-      addressKind: c.addressKind,
-      provider: c.provider,
-      provenance: c.provenance,
-    })),
-  )
 }
 
 /**

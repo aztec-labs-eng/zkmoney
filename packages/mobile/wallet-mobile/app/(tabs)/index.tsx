@@ -8,6 +8,10 @@ import {
   useTransactions,
   useAssetContext,
   AddressBookStorage,
+  DepositStorage,
+  type DepositRecord,
+  WithdrawalStorage,
+  type WithdrawalRecord,
   type AddressEntry,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
@@ -45,13 +49,9 @@ import {
   transformWithdrawals,
   useBridgeTerminalFlashTick,
 } from "./activity"
-import { asyncStorageAdapter, DepositStore, type DepositRecord } from "../../src/backend"
-import { registerBridgeNotificationTargets } from "../../src/backend/notifications/bridgeNotificationTarget"
-import {
-  buildBridgeTxDetailDTO,
-  WithdrawalStore,
-  type WithdrawalRecord,
-} from "../../src/backend/bridge"
+import { asyncStorageAdapter } from "../../src/platform"
+import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
+import { buildBridgeTxDetailDTO } from "../../src/platform/bridge"
 
 registerBridgeNotificationTargets()
 

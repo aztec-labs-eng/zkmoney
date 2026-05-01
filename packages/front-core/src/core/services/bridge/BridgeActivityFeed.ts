@@ -36,8 +36,8 @@ type ChangedListener = (items: ActivityItem[]) => void
 
 export class ActivityFeed {
   private static instance: ActivityFeed | null = null
-  private deposits: DepositStore
-  private withdrawals: WithdrawalStore
+  private deposits: DepositStorage
+  private withdrawals: WithdrawalStorage
   private changedListeners = new Set<ChangedListener>()
   private unsubDeposits: (() => void) | null = null
   private unsubWithdrawals: (() => void) | null = null
@@ -51,11 +51,11 @@ export class ActivityFeed {
    * Singleton accessor. First call must supply both stores; subsequent calls
    * return the same instance regardless of arguments.
    */
-  static get(deposits?: DepositStore, withdrawals?: WithdrawalStore): ActivityFeed {
+  static get(deposits?: DepositStorage, withdrawals?: WithdrawalStorage): ActivityFeed {
     if (!ActivityFeed.instance) {
       if (!deposits || !withdrawals) {
         throw new Error(
-          "First call to ActivityFeed.get() requires both DepositStore and WithdrawalStore",
+          "First call to ActivityFeed.get() requires both DepositStorage and WithdrawalStorage",
         )
       }
       ActivityFeed.instance = new ActivityFeed(deposits, withdrawals)

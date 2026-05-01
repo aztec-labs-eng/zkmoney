@@ -9,7 +9,7 @@ import {
   walletProviderSlugByName,
 } from "../../wallet/wallets"
 
-interface UpsertDepositL1WalletContactParams {
+export interface UpsertDepositL1WalletContactParams {
   address: string
   walletId?: string | null
   walletName?: string | null

@@ -6,7 +6,7 @@
  * Lifecycle mirror of DepositTrackingService, with two differences:
  *   1. We write pre-POST: `useWithdrawFlow` calls `WithdrawalStorage.create` at
  *      phase "submitting" BEFORE the L2 tx is even signed. Once the L2 tx is
- *      mined, the hook calls `WithdrawalStore.markMined` to persist the
+ *      mined, the hook calls `WithdrawalStorage.markMined` to persist the
  *      `l2TxHash` on the localId-keyed record, then `tracker.submit(record)`
  *      to start the relayer dance. A crash anywhere between "submitting" and
  *      the first successful POST is recoverable on the next app launch via

@@ -3,7 +3,7 @@
  * Manages:
  *
  *   - Visibility / step state for the deposit Native*View screens
- *   - DepositStore subscription so the wallet-mode contact thread stays in sync
+ *   - DepositStorage subscription so the wallet-mode contact thread stays in sync
  *   - Cross-tab handler registration via BottomSheetContext (the Activity
  *     tab calls `onDepositFlowStart` to re-open the deposit flow)
  *   - Auto-navigation from "connect" → "detail" on WalletConnect handshake
@@ -29,19 +29,18 @@ import { WALLETS, walletProviderSlug, type ListedWallet } from "../wallet/wallet
 import { getL1TokenAddress, TARGET_CHAIN } from "../wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { NETWORK } from "../config"
-import {
-  asyncStorageAdapter,
-  DepositStore,
-  type DepositRecord,
-  registerAwaitingFundsDeposit,
-} from "../backend"
+import { asyncStorageAdapter } from "../platform"
 import {
   ActivityFeed,
-  type ActivityItem,
-  groupBridgeHistory,
   bridgeGroupKey,
-  WithdrawalStore,
-} from "../backend/bridge"
+  DepositStorage,
+  DepositTrackingService,
+  groupBridgeHistory,
+  type DepositRecord,
+  registerAwaitingFundsDeposit,
+  type ActivityItem,
+  WithdrawalStorage,
+} from "@obsidion/front-core"
 import type { WalletItemData } from "../../modules/native-ui"
 
 import { COINBASE_WALLET_ID, truncateAddress } from "../utils/deposit/depositFlowHelpers"
@@ -100,8 +99,8 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
    *  rendering — grouped by L1 address via `groupBridgeHistory`. */
   const [feedItems, setFeedItems] = useState<ActivityItem[]>(() => {
     const feed = ActivityFeed.get(
-      DepositStore.get(asyncStorageAdapter),
-      WithdrawalStore.get(asyncStorageAdapter),
+      DepositStorage.get(asyncStorageAdapter),
+      WithdrawalStorage.get(asyncStorageAdapter),
     )
     return feed.list()
   })
@@ -127,8 +126,8 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
 
   useEffect(() => {
     const feed = ActivityFeed.get(
-      DepositStore.get(asyncStorageAdapter),
-      WithdrawalStore.get(asyncStorageAdapter),
+      DepositStorage.get(asyncStorageAdapter),
+      WithdrawalStorage.get(asyncStorageAdapter),
     )
     setFeedItems(feed.list())
     const unsubscribe = feed.onChanged((items) => setFeedItems(items))

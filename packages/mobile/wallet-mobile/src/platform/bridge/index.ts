@@ -1,1 +1,2 @@
-export * from "./walletHistoryProps"
+export * from "./l1WalletContacts"
+export * from "./txDetail"

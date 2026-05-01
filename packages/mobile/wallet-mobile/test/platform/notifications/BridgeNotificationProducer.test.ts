@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { ActivityItem, BridgeActivityItem } from "../../../src/backend/bridge"
+import type { ActivityItem, BridgeActivityItem } from "@obsidion/front-core"
 import {
   AppNotificationStore,
   BridgeNotificationProducer,
   NotificationProducerRegistry,
-} from "../../../src/backend/notifications"
-import type { DepositRecord } from "../../../src/backend/deposits"
-import type { WithdrawalRecord } from "../../../src/backend/bridge"
+} from "../../../src/platform/notifications"
+import type { DepositRecord } from "@obsidion/front-core"
+import type { WithdrawalRecord } from "@obsidion/front-core"
 import { InMemoryStorage } from "../../helpers/InMemoryStorage"
 
 const DEPOSIT_ADDRESS = "0x0000000000000000000000000000000000000001"

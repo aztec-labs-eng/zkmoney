@@ -1,3 +1,6 @@
+export const ADDRESS_BOOK_STORAGE_KEY = "obsidion_addressbook"
+export const GLOBAL_ADDRESS_BOOK_STORAGE_KEY = "obsidion_global_addressbook"
 export const ACCOUNT_STORAGE_KEY = "obsidion_accounts"
 export const BALANCE_STORAGE_KEY = "obsidion_balances"
+export const LINKED_WALLETS_STORAGE_KEY = "obsidion_linked_wallets"
 export const TOKEN_PRICE_STORAGE_KEY = "obsidion_token_prices"

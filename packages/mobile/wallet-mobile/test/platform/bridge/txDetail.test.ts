@@ -1,13 +1,13 @@
 import { describe, expect, it, vi } from "vitest"
-import type { WithdrawalRecord } from "../../../src/backend/bridge/types"
-import type { DepositRecord } from "../../../src/backend/deposits/DepositStore"
+import type { WithdrawalRecord } from "@obsidion/front-core"
+import type { DepositRecord } from "@obsidion/front-core"
 
 vi.mock("../../../src/utils/explorer", () => ({
   l1ExplorerTxUrl: (hash: string) => `https://l1.example/tx/${hash}`,
   l2ExplorerTxEffectsBase: () => "https://l2.example/tx/",
 }))
 
-import { buildBridgeTxDetailDTO } from "../../../src/backend/bridge/txDetail"
+import { buildBridgeTxDetailDTO } from "../../../src/platform/bridge/txDetail"
 
 const baseDeposit: DepositRecord = {
   depositAddress: "0x0000000000000000000000000000000000000001",

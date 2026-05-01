@@ -18,11 +18,7 @@
 
 import { formatUnits, type Address, type Hash } from "viem"
 
-import { ENS_GATEWAY_URL } from "../../config"
-import { TOKEN_DECIMALS } from "../../wallet/config"
-import { upsertDepositL1WalletContact } from "../bridge/l1WalletContacts"
-import { fetchWithTimeout } from "../fetchWithTimeout"
-import { DepositStore, type DepositPhase, type DepositRecord } from "./DepositStore"
+import { DepositStorage, type DepositPhase, type DepositRecord } from "./DepositStorage"
 
 const DEFAULT_POLL_INTERVAL_MS = 4000
 
@@ -75,6 +71,20 @@ export interface DepositTrackingServiceOptions {
   gatewayUrl: string
   /** Token decimal count, used to format raw on-chain funding amounts for the UI. */
   tokenDecimals: number
+  /**
+   * Optional app-level hook for when the gateway proves which L1 wallet funded
+   * a deposit. Mobile uses this to save deposit-attested contacts; front-core
+   * stays platform-neutral.
+   */
+  onFundingWalletDetected?: (params: DepositFundingWalletContact) => Promise<void>
+}
+
+export interface DepositFundingWalletContact {
+  address: Address
+  walletName?: string
+  walletImageUrl?: string
+  walletProvider?: string
+  lastUsedAt?: number
 }
 
 export class DepositTrackingService {
@@ -82,14 +92,21 @@ export class DepositTrackingService {
   private store: DepositStorage
   private gatewayUrl: string
   private tokenDecimals: number
+  private onFundingWalletDetected?: (params: DepositFundingWalletContact) => Promise<void>
   private polls = new Map<string, ReturnType<typeof setInterval>>()
   private ticking = new Set<string>()
   private pollFailures = new Map<string, { count: number; nextAttemptMs: number }>()
 
-  private constructor(store: DepositStorage, gatewayUrl: string, tokenDecimals: number) {
+  private constructor(
+    store: DepositStorage,
+    gatewayUrl: string,
+    tokenDecimals: number,
+    onFundingWalletDetected?: (params: DepositFundingWalletContact) => Promise<void>,
+  ) {
     this.store = store
     this.gatewayUrl = gatewayUrl
     this.tokenDecimals = tokenDecimals
+    this.onFundingWalletDetected = onFundingWalletDetected
   }
 
   /**
@@ -136,6 +153,7 @@ export class DepositTrackingService {
         options.store!,
         options.gatewayUrl,
         options.tokenDecimals,
+        options.onFundingWalletDetected,
       )
     } else if (options) {
       // Singleton already seeded — refuse to silently ignore a different
@@ -159,21 +177,11 @@ export class DepositTrackingService {
           )}). Call reset() first before re-seeding.`,
         )
       }
+      if (options.onFundingWalletDetected) {
+        inst.onFundingWalletDetected = options.onFundingWalletDetected
+      }
     }
     return DepositTrackingService.instance
-  }
-
-  /**
-   * Reset the singleton so the next `get()` rebinds with the current gateway
-   * URL. Called from the network-switch / account-rotation handler. Stops all
-   * outstanding polls first so no tick runs against the old gateway. Mirrors
-   * `WithdrawalTrackingService.reset()`.
-   */
-  static reset(): void {
-    if (DepositTrackingService.instance) {
-      DepositTrackingService.instance.stopAll()
-      DepositTrackingService.instance = null
-    }
   }
 
   // ============================================================================
@@ -559,7 +567,7 @@ export class DepositTrackingService {
         // user's typed amount is just a hint — Coinbase Wallet lets them
         // change it before signing.
         try {
-          patch.amount = formatUnits(BigInt(status.fundingAmount), TOKEN_DECIMALS)
+          patch.amount = formatUnits(BigInt(status.fundingAmount), this.tokenDecimals)
         } catch (err) {
           console.warn(
             `[DepositTracking] formatUnits failed for fundingAmount=${status.fundingAmount}:`,
@@ -579,7 +587,7 @@ export class DepositTrackingService {
           updated.phase !== "failed" &&
           updated.phase !== "expired"
         ) {
-          await upsertDepositL1WalletContact({
+          await this.onFundingWalletDetected?.({
             address: updated.fundingFromAddress,
             walletName: updated.walletName,
             walletImageUrl: updated.walletImageUrl,
@@ -642,4 +650,14 @@ export class DepositTrackingService {
 
 function isTerminalPhase(phase: DepositPhase): boolean {
   return phase === "done" || phase === "failed"
+}
+
+async function fetchWithTimeout(url: string, timeoutMs: number): Promise<Response> {
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), timeoutMs)
+  try {
+    return await fetch(url, { signal: controller.signal })
+  } finally {
+    clearTimeout(timeout)
+  }
 }

@@ -21,12 +21,15 @@ import {
 } from "../../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
 import { asyncStorageAdapter } from "../../src/platform"
-import { bridgePhaseSubline } from "../../src/backend/bridge/txDetail"
+import { bridgePhaseSubline, buildBridgeTxDetailDTO } from "../../src/platform/bridge"
 import {
   ActivityFeed,
-  buildBridgeTxDetailDTO,
+  DepositStorage,
+  DepositTrackingService,
+  type DepositRecord,
   type ActivityItem,
-  WithdrawalStore,
+  registerAwaitingFundsDeposit,
+  WithdrawalStorage,
   type WithdrawalRecord,
 } from "@obsidion/front-core"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
@@ -291,8 +294,8 @@ function buildTxDetailDTO(tx: NativeHomeTransactionDTO): NativeTxDetailDTO {
   }
 }
 
-const depositStore = DepositStore.get(asyncStorageAdapter)
-const withdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
+const depositStore = DepositStorage.get(asyncStorageAdapter)
+const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
 const activityFeed = ActivityFeed.get(depositStore, withdrawalStore)
 
 export default function ActivityTab() {
