@@ -33,10 +33,41 @@ const TWENTY_MINUTES = 20 * 60_000
 const THIRTY_MINUTES = 30 * 60_000
 
 // Skip the long setup-then-cancel test by default. Set
-// TESTNET_FULL_CANCEL=1 to opt in (≈5-10 min: one setup tx mine + cancel
-// proving). The harness + build-path tests run unconditionally.
+// TESTNET_FULL_CANCEL=1 to opt in (≈5-10 min: setup tx mine + original
+// cancellable tx + cancel proving + race poll). The harness + build-path
+// tests run unconditionally.
 const skipFullCancel = (): boolean =>
   skipUnlessTestnet() || process.env.TESTNET_FULL_CANCEL !== "1"
+
+/** Poll node.getTxReceipt at 5s intervals until isMined() is true. */
+async function pollUntilMined(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  node: any,
+  txHash: TxHash,
+  label: string,
+  timeoutMs: number = 10 * 60_000,
+  intervalMs: number = 5_000,
+): Promise<void> {
+  const t_start = Date.now()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let lastReceipt: any = undefined
+  while (Date.now() - t_start < timeoutMs) {
+    lastReceipt = await node.getTxReceipt(txHash)
+    if (lastReceipt?.isMined?.()) {
+      console.log(
+        `[race] ${label} mined in ${Date.now() - t_start}ms; ` +
+          `block=${lastReceipt.blockNumber} status=${lastReceipt.status}`,
+      )
+      return
+    }
+    await new Promise((r) => setTimeout(r, intervalMs))
+  }
+  throw new Error(
+    `${label} not mined within ${timeoutMs}ms; ` +
+      `last receipt: status=${lastReceipt?.status} ` +
+      `executionResult=${lastReceipt?.executionResult}`,
+  )
+}
 
 describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
   let setup: TestnetSetupResult
@@ -258,131 +289,171 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
   )
 
   it.skipIf(skipFullCancel())(
-    "full path: setup tx mines → account initialized → proveCancel for a separate fake hash resolves to provenCancelTx",
+    "real race: setup → init → send cancellable tx → proveCancel(realHash) → submit cancel → poll both legs → exactly one mines",
     async () => {
-      // PRE-REQ: the testnet `sponsorFPC` at the address resolved from
-      // the registry must hold enough fee juice to pay for the setup tx
-      // submission. If it doesn't, expect:
-      //   `Invalid tx: Insufficient fee payer balance, Invalid proof`
-      // Operator step: bridge fee juice to the sponsorFPC's L1 portal
-      // and wait for the message to mine. See `bridgeTokensPublic` in
-      // packages/l1-bridge for the canonical flow (mint=false on
-      // testnet — the L1 fee-juice tokens must already exist).
-      //
-      // Step 1: send a setup tx. Wallet auto-routes the first tx of an
-      // alpha account through `entrypoint_setup`, which calls
-      // `mark_as_initialized_from_private_initializer` and writes the
-      // init-nullifier on chain. Empty payload is fine — `entrypoint_setup`
-      // doesn't require any inner calls.
-      const emptyPayload = new ExecutionPayload([], [], [], [])
-      const t_setup_start = Date.now()
-      const sendResult = await setup.wallet.sendTx(emptyPayload, {
-        from: setup.fromAddress,
-        fee: { paymentMethod: setup.sponsoredFeePaymentMethod },
-        wait: NO_WAIT,
-      })
-      // sendTx({ wait: NO_WAIT }) returns { txHash, ...offchainOutput }
-      // (or the parked-prove sentinel — we never park in this flow).
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const setupTxHash: TxHash = (sendResult as any).txHash
-      console.log(
-        `[smoke] setup tx submitted in ${Date.now() - t_setup_start}ms; ` +
-          `txHash: ${setupTxHash.toString()}`,
-      )
-
-      // Step 2: poll node.getTxReceipt at 5s intervals until the setup
-      // tx mines. Testnet block time is 30-60s; allow up to 10 minutes.
-      // Use TxReceipt.isMined() — it accepts PROPOSED / CHECKPOINTED /
-      // PROVEN / FINALIZED. The bare `status === 'success'` check is
-      // wrong: status is a TxStatus enum (`pending|proposed|checkpointed|...`),
-      // and `executionResult: 'success'` is the field that says the
-      // tx didn't revert.
-      const POLL_INTERVAL_MS = 5_000
-      const POLL_TIMEOUT_MS = 10 * 60_000
-      const t_poll_start = Date.now()
-      let mined = false
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let lastReceipt: any = undefined
-      while (Date.now() - t_poll_start < POLL_TIMEOUT_MS) {
-        const receipt = await setup.wallet.node.getTxReceipt(setupTxHash)
-        lastReceipt = receipt
-        if (receipt?.isMined?.()) {
-          mined = true
-          break
-        }
-        await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
-      }
-      console.log(
-        `[smoke] setup tx final receipt: ` +
-          `status=${lastReceipt?.status} executionResult=${lastReceipt?.executionResult} ` +
-          `block=${lastReceipt?.blockNumber}`,
-      )
-      expect(mined).toBe(true)
-      console.log(
-        `[smoke] setup tx mined in ${Date.now() - t_poll_start}ms; ` +
-          `block ${await setup.wallet.node.getBlockNumber()}`,
-      )
-
-      // Step 3: now that the account is initialized, proveCancel for a
-      // SEPARATE fake hash (not the setup tx — its R6 probe would short-
-      // circuit). The fake hash has no on-chain receipt → R6 returns
-      // undefined → cancel build path runs end-to-end.
-      const store = new InMemoryPendingTxStore()
-      const fakeOriginalHash = "0x" + "cd".repeat(32)
-      // proveCancel reads `record.feeOptions.walletFeePaymentMethod`
-      // (NOT `paymentMethod`) — that's the field name from the
-      // wallet-sdk `FeeOptions` type the wallet's completeFeeOptions
-      // returns. Use realistic gas settings (matching the live FPC fee
-      // path) so the encoded fee_call args hash decodes correctly inside
-      // entrypoint_cancel.
-      const minFeesNow = await setup.wallet.node.getCurrentMinFees()
-      const realisticGas = GasSettings.fallback({ maxFeesPerGas: minFeesNow.mul(2n) })
-      const record: PendingTxRecord = {
-        txHash: fakeOriginalHash,
-        txNonce: Fr.random(),
-        from: setup.fromAddress,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        executionPayload: { calls: [], authWitnesses: [], capsules: [], extraHashedArgs: [] } as any,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        feeOptions: {
-          walletFeePaymentMethod: setup.sponsoredFeePaymentMethod,
-          gasSettings: realisticGas,
-          // accountFeePaymentMethodOptions=0 (EXTERNAL): the alpha account
-          // entrypoint_cancel will let the FPC's fee_entrypoint_private
-          // mark itself as fee payer.
-          accountFeePaymentMethodOptions: 0,
-        } as any,
-        expiresAtMs: Date.now() + 60 * 60 * 1000,
-        submittedAt: Date.now(),
-        kind: "send",
-      }
-      await store.create(record)
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ;(setup.wallet as any).pendingTxStore = store
+      // Inject masterKeyProvider so proveCancel can derive ovsk/tsk.
+      // (The wallet was constructed without one — we attach it after
+      // setupTestnet returns.)
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       ;(setup.wallet as any).masterKeyProvider = setup.masterKeyProvider
 
-      const t_cancel_start = Date.now()
-      const cancelResult = await setup.wallet.proveCancel(fakeOriginalHash)
-      const cancelElapsedMs = Date.now() - t_cancel_start
+      const emptyPayload = new ExecutionPayload([], [], [], [])
+      const sponsoredFee = { paymentMethod: setup.sponsoredFeePaymentMethod }
+
+      // ─── Step 1: setup tx ────────────────────────────────────────────
+      // Wallet auto-routes the first tx of a fresh alpha account through
+      // `entrypoint_setup`, which writes the init-nullifier. Wait for it
+      // to mine before sending the cancellable tx (entrypoint_cancel
+      // calls assert_is_initialized_private and there is no
+      // entrypoint_cancel_setup variant).
+      const t_setup_start = Date.now()
+      const setupSend = await setup.wallet.sendTx(emptyPayload, {
+        from: setup.fromAddress,
+        fee: sponsoredFee,
+        wait: NO_WAIT,
+      })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const setupTxHash: TxHash = (setupSend as any).txHash
       console.log(
-        `[smoke] proveCancel resolved in ${cancelElapsedMs}ms; keys: ` +
-          Object.keys((cancelResult ?? {}) as Record<string, unknown>).join(", "),
+        `[race] step 1: setup tx submitted in ${Date.now() - t_setup_start}ms; ` +
+          `txHash: ${setupTxHash.toString()}`,
+      )
+      await pollUntilMined(setup.wallet.node, setupTxHash, "setup")
+
+      // ─── Step 2: send a real cancellable tx via normal entrypoint ────
+      // Account is now initialized → next sendTx routes through
+      // `entrypoint` (not `entrypoint_setup`). Because
+      // `ObsidionWallet.cancellableTransactions = true`, the entrypoint
+      // pushes a tx_nullifier(tx_nonce). The wallet's R18 hook persists
+      // a PendingTxRecord adjacent to the successful node.sendTx —
+      // proveCancel reads from that same in-memory store on step 3.
+      // Submit NO_WAIT so the tx sits in mempool while we race against it.
+      const t_orig_start = Date.now()
+      const originalSend = await setup.wallet.sendTx(emptyPayload, {
+        from: setup.fromAddress,
+        fee: sponsoredFee,
+        wait: NO_WAIT,
+      })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const originalTxHash: TxHash = (originalSend as any).txHash
+      const originalTxHashStr = originalTxHash.toString()
+      console.log(
+        `[race] step 2: original cancellable tx submitted in ${Date.now() - t_orig_start}ms; ` +
+          `txHash: ${originalTxHashStr}`,
+      )
+      // Verify the wallet wrote a record we can cancel.
+      const persistedRecord = await setup.wallet.pendingTxStore.get(originalTxHashStr)
+      expect(persistedRecord).toBeDefined()
+      console.log(
+        `[race] persisted record txNonce=${persistedRecord?.txNonce.toString().slice(0, 18)}…`,
       )
 
-      // The fake hash isn't on chain → R6 short-circuit doesn't fire →
-      // we get the canonical { provenCancelTx, cancelTxHash } shape.
-      // This validates the entire cancel build path end-to-end:
-      //   1. R6 probe runs (returns undefined for the fake hash).
-      //   2. Master keys derive in-process from secretKey.
-      //   3. entrypoint_cancel ABI encoding succeeds.
-      //   4. PXE simulation passes assert_is_initialized_private (since
-      //      the setup tx mined the init-nullifier).
-      //   5. push_tx_nullifier_if_cancellable produces the correct
-      //      tx_nonce nullifier.
-      //   6. Full ProvenTx is returned with a cancelTxHash.
-      expect(cancelResult).toHaveProperty("provenCancelTx")
-      expect(cancelResult).toHaveProperty("cancelTxHash")
+      // ─── Step 3a: proveCancel against the REAL pending tx ────────────
+      // Cancel inherits the original's tx_nonce from the persisted
+      // record and bumps the fee 2.5×. R6 probe calls
+      // node.getTxReceipt(originalTxHash) — could already be mined
+      // (the R6 short-circuit is itself a valid race terminal state).
+      const t_cancel_start = Date.now()
+      const cancelResult = await setup.wallet.proveCancel(originalTxHashStr)
+      console.log(
+        `[race] step 3a: proveCancel resolved in ${Date.now() - t_cancel_start}ms; ` +
+          `keys: ${Object.keys(cancelResult).join(", ")}`,
+      )
+
+      if ("skipped" in cancelResult) {
+        // Original mined before cancel could even prove. R6 short-circuit
+        // fired with `skipped: 'already-mined'`. Verify the receipt
+        // shows MINED — that's a valid terminal "original wins" state.
+        const receipt = await setup.wallet.node.getTxReceipt(originalTxHash)
+        expect(receipt?.isMined?.()).toBe(true)
+        console.log(
+          `[race] terminal state: ORIGINAL mined before cancel could prove ` +
+            `(R6 short-circuit). block=${receipt?.blockNumber}`,
+        )
+        return
+      }
+
+      // ─── Step 3b: submit the proven cancel ───────────────────────────
+      // If the original mined between R6 and submit, the node will
+      // reject the cancel with an "Existing nullifier" / duplicate
+      // shape. Catch and treat as a valid race outcome — original wins.
+      let cancelSubmitErr: Error | null = null
+      const t_cancel_submit_start = Date.now()
+      try {
+        await cancelResult.provenCancelTx.send({ wait: NO_WAIT })
+        console.log(
+          `[race] step 3b: cancel submitted in ${Date.now() - t_cancel_submit_start}ms; ` +
+            `cancelTxHash: ${cancelResult.cancelTxHash}`,
+        )
+      } catch (err) {
+        cancelSubmitErr = err instanceof Error ? err : new Error(String(err))
+        console.log(
+          `[race] step 3b: cancel submit REJECTED in ` +
+            `${Date.now() - t_cancel_submit_start}ms; ` +
+            `err: ${cancelSubmitErr.message}`,
+        )
+      }
+
+      // ─── Step 4: poll both legs at 1Hz until one terminal state ──────
+      // Race window: testnet block time is 30-60s. Allow up to 5min.
+      // Accept any valid race terminal state per
+      // `expect.toBeOneOf([...])` from the plan:
+      //   - original MINED + cancel either rejected at submit OR DROPPED
+      //   - cancel MINED + original DROPPED (or rejected later)
+      // Reject as fail: BOTH mined (kernel-level invariant violation) or
+      // NEITHER mined within the timeout (testnet stalled).
+      const POLL_INTERVAL_MS = 1_000
+      const RACE_TIMEOUT_MS = 5 * 60_000
+      const t_race = Date.now()
+      const cancelTxHashStr = cancelResult.cancelTxHash
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let originalReceipt: any = undefined
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let cancelReceipt: any = undefined
+      while (Date.now() - t_race < RACE_TIMEOUT_MS) {
+        const [origR, canR] = await Promise.all([
+          setup.wallet.node.getTxReceipt(originalTxHash),
+          // proveCancel returned a string; node.getTxReceipt accepts it.
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          setup.wallet.node.getTxReceipt(cancelTxHashStr as any),
+        ])
+        originalReceipt = origR
+        cancelReceipt = canR
+        const origMined = origR?.isMined?.() ?? false
+        const cancelMined = canR?.isMined?.() ?? false
+        if (origMined || cancelMined) break
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
+      }
+
+      const origMined = originalReceipt?.isMined?.() ?? false
+      const cancelMined = cancelReceipt?.isMined?.() ?? false
+      console.log(
+        `[race] step 4: terminal state after ${Date.now() - t_race}ms — ` +
+          `original=${originalReceipt?.status}/${originalReceipt?.executionResult}` +
+          `(block ${originalReceipt?.blockNumber}), ` +
+          `cancel=${cancelReceipt?.status}/${cancelReceipt?.executionResult}` +
+          `(block ${cancelReceipt?.blockNumber}), ` +
+          `cancelSubmitErr=${cancelSubmitErr?.message ?? "none"}`,
+      )
+
+      // ─── Assertions ──────────────────────────────────────────────────
+      // Exactly one of {original, cancel} must be mined.
+      expect(origMined || cancelMined).toBe(true)
+      expect(origMined && cancelMined).toBe(false)
+
+      if (origMined) {
+        console.log(
+          `[race] result: ORIGINAL won (block ${originalReceipt.blockNumber}). ` +
+            `Cancel ${
+              cancelSubmitErr ? "rejected at submit" : "dropped or pending"
+            }.`,
+        )
+      } else {
+        console.log(
+          `[race] result: CANCEL won (block ${cancelReceipt.blockNumber}). ` +
+            `Original dropped or pending.`,
+        )
+      }
     },
     THIRTY_MINUTES,
   )
@@ -393,19 +464,11 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
   )
 
   /**
-   * Sketch (deferred — full race requires a deployed token to transfer):
-   *
-   *   const transferTx = await tokenContract.methods
-   *     .transfer_in_private(setup.fromAddress, recipient, amount, nonce)
-   *     .send({ wait: NO_WAIT, fee: { paymentMethod: setup.sponsoredFeePaymentMethod } })
-   *
-   *   const originalTxHash = transferTx.txHash.toString()
-   *
-   *   const cancelResult = await setup.wallet.proveCancel(originalTxHash)
-   *   if ("skipped" in cancelResult) return
-   *   const cancelSubmit = await cancelResult.provenCancelTx.send({ wait: NO_WAIT })
-   *
-   *   // Poll both legs at 1Hz, accept whichever terminal state actually
-   *   // occurred. Use expect.toBeOneOf([...]) per the plan.
+   * Note: the real race uses an empty-payload tx via `entrypoint`
+   * (cancellable=true) for the original. That's the minimal cancellable
+   * tx — it pushes the tx_nullifier without needing any deployed
+   * contract to call. Once a token is wired into the harness, swap the
+   * empty payload for a `transfer_in_private` call so the test also
+   * covers payload-replay correctness on a winning original (R24).
    */
 })
