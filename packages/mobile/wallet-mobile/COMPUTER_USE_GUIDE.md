@@ -299,13 +299,13 @@ biometric prompts.
 
 ## Test Account Mode vs Normal Mode
 
-| Component        | Normal mode                         | Test mode (simulator)               |
+| Component        | Normal mode                         | Test mode                           |
 | ---------------- | ----------------------------------- | ----------------------------------- |
 | Wallet class     | `ObsidionWallet`                    | `ObsidionAlphaTestWallet`           |
 | Auth service     | `MobileAlphaAuthService` (WebAuthn) | `TestAlphaAuthService` (ECDSA K256) |
 | Contract         | `obsidionAccountAlpha`              | `obsidionAccountAlphaTest`          |
-| Key storage      | iOS Keychain (SecureKeys JSI)       | AsyncStorage (plain)                |
-| Biometric prompt | Yes (blocks automation)             | No                                  |
+| Key storage      | iOS Keychain (SecureKeys JSI)       | iOS Keychain (SecureKeys via `SecureKeysMasterKeyVault`); K256 signing key still in AsyncStorage |
+| Biometric prompt | Yes (blocks automation)             | Simulator: no (Maestro-friendly via `#if targetEnvironment(simulator)`). Device: yes — each MSK read prompts. |
 
 ## Recommended Test Sequence
 
