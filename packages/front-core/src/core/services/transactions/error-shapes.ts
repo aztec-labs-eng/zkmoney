@@ -18,17 +18,30 @@
 export type DuplicateNullifierMatcher = (err: unknown) => boolean
 
 /**
- * Default matcher: regex over the error message. Catches both
- * sandbox + testnet shapes observed today (variants like
- * "Existing nullifier ... duplicates" and "duplicate nullifier" both
- * match). U17/U18 may capture a structured error shape (code/class)
- * that this regex would also accept, but extending to a code-based
- * match here is preferred over a wider regex.
+ * Default matcher: regex over the error message.
+ *
+ * Captured wire shapes (testnet, U18, 2026-05-01) — all three must match:
+ *   1. "Invalid tx: Existing nullifier"
+ *      (post-mine replay — original's tx_nullifier is on-chain when the
+ *       replay is submitted; node rejects via the existing-nullifier check)
+ *   2. "Nullifier conflict with existing tx 0x... Minimum required fee: N, got: M"
+ *      (mempool replace-by-fee — replay arrives while original is still in
+ *       the mempool; replace gate rejects when bumped priority < required)
+ *   3. "duplicate nullifier" / "nullifier duplicate"
+ *      (legacy / sandbox phrasing kept for back-compat across upstream
+ *       versions and any future rewording)
  *
  * If a future Aztec release exposes a structured error type, prefer
  * matching on `(err as { code?: string }).code === "DUPLICATE_NULLIFIER"`
  * before falling back to the string regex.
  */
+const DUPLICATE_NULLIFIER_MESSAGE_PATTERNS = [
+  /duplicate.*nullifier/i,
+  /nullifier.*duplicate/i,
+  /existing\s+nullifier/i,
+  /nullifier\s+conflict/i,
+]
+
 export const DEFAULT_DUPLICATE_NULLIFIER_MATCHER: DuplicateNullifierMatcher = (
   err,
 ) => {
@@ -38,7 +51,7 @@ export const DEFAULT_DUPLICATE_NULLIFIER_MATCHER: DuplicateNullifierMatcher = (
       : typeof err === "string"
         ? err
         : ""
-  return /duplicate.*nullifier|nullifier.*duplicate/i.test(msg)
+  return DUPLICATE_NULLIFIER_MESSAGE_PATTERNS.some((p) => p.test(msg))
 }
 
 /**
