@@ -27,10 +27,41 @@ const FIVE_MINUTES = 5 * 60_000
 const TWENTY_MINUTES = 20 * 60_000
 const THIRTY_MINUTES = 30 * 60_000
 
-// Default-skipped opt-in for the long setup-then-speedup test (~5-10 min:
-// one setup-tx mine + one speedup proving). Build-path test runs without env.
+// Default-skipped opt-in for the long setup → original → speedup race
+// (~5-10 min: setup mine + original tx + speedup proving + race poll).
+// Build-path test runs without env.
 const skipFullSpeedup = (): boolean =>
   skipUnlessTestnet() || process.env.TESTNET_FULL_SPEEDUP !== "1"
+
+/** Poll node.getTxReceipt at 5s intervals until isMined() is true. */
+async function pollUntilMined(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  node: any,
+  txHash: TxHash,
+  label: string,
+  timeoutMs: number = 10 * 60_000,
+  intervalMs: number = 5_000,
+): Promise<void> {
+  const t_start = Date.now()
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  let lastReceipt: any = undefined
+  while (Date.now() - t_start < timeoutMs) {
+    lastReceipt = await node.getTxReceipt(txHash)
+    if (lastReceipt?.isMined?.()) {
+      console.log(
+        `[race] ${label} mined in ${Date.now() - t_start}ms; ` +
+          `block=${lastReceipt.blockNumber} status=${lastReceipt.status}`,
+      )
+      return
+    }
+    await new Promise((r) => setTimeout(r, intervalMs))
+  }
+  throw new Error(
+    `${label} not mined within ${timeoutMs}ms; ` +
+      `last receipt: status=${lastReceipt?.status} ` +
+      `executionResult=${lastReceipt?.executionResult}`,
+  )
+}
 
 describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
   let setup: TestnetSetupResult
@@ -151,102 +182,272 @@ describe.skipIf(skipUnlessTestnet())("Speed Up — testnet smoke", () => {
   )
 
   it.skipIf(skipFullSpeedup())(
-    "full path: setup tx mines → account initialized → proveSpeedUp(_, 2) for a separate fake hash resolves to provenSpeedUpTx",
+    "real race: setup → init → send cancellable tx → proveSpeedUp(realHash, 2) → submit speedup → poll both legs → exactly one mines",
     async () => {
-      // Step 1: send a setup tx (empty payload routes through
-      // entrypoint_setup for the first tx of an alpha account).
       const emptyPayload = new ExecutionPayload([], [], [], [])
+      const sponsoredFee = { paymentMethod: setup.sponsoredFeePaymentMethod }
+
+      // ─── Step 1: setup tx ────────────────────────────────────────────
+      // Initialize the alpha account on chain. Speedup itself can
+      // self-bootstrap through entrypoint_setup, but we want a clean
+      // post-init regular `entrypoint` original tx for the race.
       const t_setup_start = Date.now()
-      const sendResult = await setup.wallet.sendTx(emptyPayload, {
+      const setupSend = await setup.wallet.sendTx(emptyPayload, {
         from: setup.fromAddress,
-        fee: { paymentMethod: setup.sponsoredFeePaymentMethod },
+        fee: sponsoredFee,
         wait: NO_WAIT,
       })
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const setupTxHash: TxHash = (sendResult as any).txHash
+      const setupTxHash: TxHash = (setupSend as any).txHash
       console.log(
-        `[smoke] setup tx submitted in ${Date.now() - t_setup_start}ms; ` +
+        `[race] step 1: setup tx submitted in ${Date.now() - t_setup_start}ms; ` +
           `txHash: ${setupTxHash.toString()}`,
       )
+      await pollUntilMined(setup.wallet.node, setupTxHash, "setup")
 
-      // Step 2: poll until mined via TxReceipt.isMined() (covers
-      // PROPOSED → FINALIZED). Bare `status === 'success'` is wrong —
-      // status is a TxStatus enum, executionResult is the success field.
-      const POLL_INTERVAL_MS = 5_000
-      const POLL_TIMEOUT_MS = 10 * 60_000
-      const t_poll_start = Date.now()
-      let mined = false
+      // ─── Step 2: send a real cancellable tx via normal entrypoint ────
+      // Account now initialized → next sendTx routes through `entrypoint`
+      // with cancellable=true (ObsidionWallet.cancellableTransactions).
+      // The wallet pushes a tx_nullifier(tx_nonce) AND the R18 hook
+      // persists a PendingTxRecord (the speedup will inherit its
+      // tx_nonce + executionPayload).
+      const t_orig_start = Date.now()
+      const originalSend = await setup.wallet.sendTx(emptyPayload, {
+        from: setup.fromAddress,
+        fee: sponsoredFee,
+        wait: NO_WAIT,
+      })
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      let lastReceipt: any = undefined
-      while (Date.now() - t_poll_start < POLL_TIMEOUT_MS) {
-        const receipt = await setup.wallet.node.getTxReceipt(setupTxHash)
-        lastReceipt = receipt
-        if (receipt?.isMined?.()) {
-          mined = true
-          break
-        }
+      const originalTxHash: TxHash = (originalSend as any).txHash
+      const originalTxHashStr = originalTxHash.toString()
+      console.log(
+        `[race] step 2: original cancellable tx submitted in ${Date.now() - t_orig_start}ms; ` +
+          `txHash: ${originalTxHashStr}`,
+      )
+      const persistedRecord = await setup.wallet.pendingTxStore.get(originalTxHashStr)
+      expect(persistedRecord).toBeDefined()
+      console.log(
+        `[race] persisted record txNonce=${persistedRecord?.txNonce.toString().slice(0, 18)}…`,
+      )
+
+      // ─── Step 3a: proveSpeedUp(_, 2) ─────────────────────────────────
+      // Speedup re-runs the SAME executionPayload with the SAME tx_nonce
+      // (so it pushes the same tx_nullifier — kernel rule: only one of
+      // {original, speedup} can mine). Fee is bumped 2× via
+      // GasFees.mul(multiplier).
+      const t_speedup_start = Date.now()
+      const speedupResult = await setup.wallet.proveSpeedUp(originalTxHashStr, 2)
+      console.log(
+        `[race] step 3a: proveSpeedUp resolved in ${Date.now() - t_speedup_start}ms; ` +
+          `keys: ${Object.keys(speedupResult).join(", ")}`,
+      )
+      if ("skipped" in speedupResult) {
+        const r = await setup.wallet.node.getTxReceipt(originalTxHash)
+        expect(r?.isMined?.()).toBe(true)
+        console.log(
+          `[race] terminal state: ORIGINAL mined before speedup could prove ` +
+            `(R6 short-circuit). block=${r?.blockNumber}`,
+        )
+        return
+      }
+
+      // ─── Step 3b: submit the proven speedup ──────────────────────────
+      let speedupSubmitErr: Error | null = null
+      const t_speedup_submit = Date.now()
+      try {
+        await speedupResult.provenSpeedUpTx.send({ wait: NO_WAIT })
+        console.log(
+          `[race] step 3b: speedup submitted in ${Date.now() - t_speedup_submit}ms; ` +
+            `speedUpTxHash: ${speedupResult.speedUpTxHash}`,
+        )
+      } catch (err) {
+        speedupSubmitErr = err instanceof Error ? err : new Error(String(err))
+        console.log(
+          `[race] step 3b: speedup REJECTED in ${Date.now() - t_speedup_submit}ms; ` +
+            `err: ${speedupSubmitErr.message}`,
+        )
+      }
+
+      // ─── Step 4: poll both legs at 1Hz ───────────────────────────────
+      const POLL_INTERVAL_MS = 1_000
+      const RACE_TIMEOUT_MS = 5 * 60_000
+      const t_race = Date.now()
+      const speedupTxHashStr = speedupResult.speedUpTxHash
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let originalReceipt: any = undefined
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let speedupReceipt: any = undefined
+      while (Date.now() - t_race < RACE_TIMEOUT_MS) {
+        const [origR, spR] = await Promise.all([
+          setup.wallet.node.getTxReceipt(originalTxHash),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          setup.wallet.node.getTxReceipt(speedupTxHashStr as any),
+        ])
+        originalReceipt = origR
+        speedupReceipt = spR
+        if (origR?.isMined?.() || spR?.isMined?.()) break
         await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
       }
+
+      const origMined = originalReceipt?.isMined?.() ?? false
+      const speedupMined = speedupReceipt?.isMined?.() ?? false
       console.log(
-        `[smoke] setup tx final receipt: ` +
-          `status=${lastReceipt?.status} executionResult=${lastReceipt?.executionResult} ` +
-          `block=${lastReceipt?.blockNumber}`,
-      )
-      expect(mined).toBe(true)
-      console.log(
-        `[smoke] setup tx mined in ${Date.now() - t_poll_start}ms; ` +
-          `block ${await setup.wallet.node.getBlockNumber()}`,
+        `[race] step 4: terminal state after ${Date.now() - t_race}ms — ` +
+          `original=${originalReceipt?.status}/${originalReceipt?.executionResult}` +
+          `(block ${originalReceipt?.blockNumber}), ` +
+          `speedup=${speedupReceipt?.status}/${speedupReceipt?.executionResult}` +
+          `(block ${speedupReceipt?.blockNumber}), ` +
+          `speedupSubmitErr=${speedupSubmitErr?.message ?? "none"}`,
       )
 
-      // Step 3: seed a SEPARATE fake record + run proveSpeedUp for it.
-      // The fake hash isn't on chain → R6 probe undefined → full prove
-      // path runs end-to-end. With the account initialized,
-      // assert_is_initialized_private passes inside the alpha entrypoint.
-      const store = new InMemoryPendingTxStore()
-      const fakeOriginalHash = "0x" + "22".repeat(32)
-      const minFeesNow = await setup.wallet.node.getCurrentMinFees()
-      const realisticGas = GasSettings.fallback({ maxFeesPerGas: minFeesNow.mul(2n) })
-      const record: PendingTxRecord = {
-        txHash: fakeOriginalHash,
-        txNonce: Fr.random(),
-        from: setup.fromAddress,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        executionPayload: { calls: [], authWitnesses: [], capsules: [], extraHashedArgs: [] } as any,
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        feeOptions: {
-          walletFeePaymentMethod: setup.sponsoredFeePaymentMethod,
-          gasSettings: realisticGas,
-          accountFeePaymentMethodOptions: 0 /* EXTERNAL */,
-        } as any,
-        expiresAtMs: Date.now() + 60 * 60 * 1000,
-        submittedAt: Date.now(),
-        kind: "send",
+      // Kernel invariant: exactly one of {original, speedup} mines.
+      expect(origMined || speedupMined).toBe(true)
+      expect(origMined && speedupMined).toBe(false)
+
+      if (origMined) {
+        console.log(
+          `[race] result: ORIGINAL won (block ${originalReceipt.blockNumber}). ` +
+            `Speedup ${speedupSubmitErr ? "rejected at submit" : "dropped or pending"}.`,
+        )
+      } else {
+        console.log(
+          `[race] result: SPEEDUP won (block ${speedupReceipt.blockNumber}). ` +
+            `Original dropped or pending.`,
+        )
       }
-      await store.create(record)
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      ;(setup.wallet as any).pendingTxStore = store
+    },
+    THIRTY_MINUTES,
+  )
 
-      const t_speedup_start = Date.now()
-      const speedupResult = await setup.wallet.proveSpeedUp(fakeOriginalHash, 2)
-      const speedupElapsedMs = Date.now() - t_speedup_start
+  it.skipIf(skipFullSpeedup())(
+    "biased race (speedup-wins): original at min fee × 1, speedup at min × 3 → speedup beats original most runs",
+    async () => {
+      // Same shape as the fair race, but pin original's maxFeesPerGas
+      // to current minFees (no padding, no FEE_MULTIPLIER × 2). Speedup
+      // applies multiplier=3 → sits 3× above current min fees → strong
+      // mempool priority. If minFees drifts up between submit and
+      // block-build, the original is also skipped by the gas validator
+      // for that block (gas_validator.ts:#shouldSkip).
+      const emptyPayload = new ExecutionPayload([], [], [], [])
+      const sponsoredFee = { paymentMethod: setup.sponsoredFeePaymentMethod }
+
+      // ─── Step 1: setup ───────────────────────────────────────────────
+      const t_setup_start = Date.now()
+      const setupSend = await setup.wallet.sendTx(emptyPayload, {
+        from: setup.fromAddress,
+        fee: sponsoredFee,
+        wait: NO_WAIT,
+      })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const setupTxHash: TxHash = (setupSend as any).txHash
       console.log(
-        `[smoke] proveSpeedUp resolved in ${speedupElapsedMs}ms; keys: ` +
-          Object.keys((speedupResult ?? {}) as Record<string, unknown>).join(", "),
+        `[bias] step 1: setup tx submitted in ${Date.now() - t_setup_start}ms; ` +
+          `txHash: ${setupTxHash.toString()}`,
+      )
+      await pollUntilMined(setup.wallet.node, setupTxHash, "setup")
+
+      // ─── Step 2: original at MIN fee (no padding) ────────────────────
+      const minFeesAtSubmit = await setup.wallet.node.getCurrentMinFees()
+      console.log(
+        `[bias] minFees at original submit: l2=${minFeesAtSubmit.feePerL2Gas} ` +
+          `da=${minFeesAtSubmit.feePerDaGas}`,
+      )
+      const t_orig_start = Date.now()
+      const originalSend = await setup.wallet.sendTx(emptyPayload, {
+        from: setup.fromAddress,
+        fee: {
+          paymentMethod: setup.sponsoredFeePaymentMethod,
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          gasSettings: { maxFeesPerGas: minFeesAtSubmit } as any,
+        },
+        wait: NO_WAIT,
+      })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const originalTxHash: TxHash = (originalSend as any).txHash
+      const originalTxHashStr = originalTxHash.toString()
+      console.log(
+        `[bias] step 2: original (min-fee) submitted in ${Date.now() - t_orig_start}ms; ` +
+          `txHash: ${originalTxHashStr}`,
       )
 
-      // Validates the entire speed-up build path end-to-end:
-      //   1. R6 probe runs (returns undefined for the fake hash).
-      //   2. Fee bumped 2x via GasFees.mul.
-      //   3. Original payload re-runs through alpha `entrypoint`
-      //      (cancellable=true → tx_nullifier pushed for the original
-      //      tx_nonce — this is the on-chain race lever).
-      //   4. PXE simulation passes assert_is_initialized_private (since
-      //      the setup tx mined the init-nullifier).
-      //   5. Real BB circuit prover generates valid kernel proof for
-      //      the speed-up tx.
-      //   6. Returns ProvenTx ready for submission.
-      expect(speedupResult).toHaveProperty("provenSpeedUpTx")
-      expect(speedupResult).toHaveProperty("speedUpTxHash")
+      const persistedRecord = await setup.wallet.pendingTxStore.get(originalTxHashStr)
+      expect(persistedRecord).toBeDefined()
+      console.log(
+        `[bias] persisted gas: maxFeesPerGas.l2=` +
+          `${persistedRecord?.feeOptions.gasSettings.maxFeesPerGas.feePerL2Gas} ` +
+          `(should match minFees ${minFeesAtSubmit.feePerL2Gas})`,
+      )
+
+      // ─── Step 3: proveSpeedUp(_, 3) → submit ─────────────────────────
+      const t_speedup_start = Date.now()
+      const speedupResult = await setup.wallet.proveSpeedUp(originalTxHashStr, 3)
+      console.log(
+        `[bias] step 3a: proveSpeedUp(3×) resolved in ${Date.now() - t_speedup_start}ms`,
+      )
+      if ("skipped" in speedupResult) {
+        const r = await setup.wallet.node.getTxReceipt(originalTxHash)
+        expect(r?.isMined?.()).toBe(true)
+        console.log(`[bias] R6 short-circuit — original already mined block ${r?.blockNumber}`)
+        return
+      }
+      let speedupSubmitErr: Error | null = null
+      const t_speedup_submit = Date.now()
+      try {
+        await speedupResult.provenSpeedUpTx.send({ wait: NO_WAIT })
+        console.log(
+          `[bias] step 3b: speedup submitted in ${Date.now() - t_speedup_submit}ms; ` +
+            `speedUpTxHash: ${speedupResult.speedUpTxHash}`,
+        )
+      } catch (err) {
+        speedupSubmitErr = err instanceof Error ? err : new Error(String(err))
+        console.log(`[bias] step 3b: speedup REJECTED — ${speedupSubmitErr.message}`)
+      }
+
+      // ─── Step 4: poll both legs ──────────────────────────────────────
+      const POLL_INTERVAL_MS = 1_000
+      const RACE_TIMEOUT_MS = 5 * 60_000
+      const t_race = Date.now()
+      const speedupTxHashStr = speedupResult.speedUpTxHash
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let originalReceipt: any = undefined
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let speedupReceipt: any = undefined
+      while (Date.now() - t_race < RACE_TIMEOUT_MS) {
+        const [origR, spR] = await Promise.all([
+          setup.wallet.node.getTxReceipt(originalTxHash),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          setup.wallet.node.getTxReceipt(speedupTxHashStr as any),
+        ])
+        originalReceipt = origR
+        speedupReceipt = spR
+        if (origR?.isMined?.() || spR?.isMined?.()) break
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
+      }
+
+      const origMined = originalReceipt?.isMined?.() ?? false
+      const speedupMined = speedupReceipt?.isMined?.() ?? false
+      console.log(
+        `[bias] step 4: terminal after ${Date.now() - t_race}ms — ` +
+          `original=${originalReceipt?.status}/${originalReceipt?.executionResult}` +
+          `(block ${originalReceipt?.blockNumber}), ` +
+          `speedup=${speedupReceipt?.status}/${speedupReceipt?.executionResult}` +
+          `(block ${speedupReceipt?.blockNumber})`,
+      )
+
+      expect(origMined || speedupMined).toBe(true)
+      expect(origMined && speedupMined).toBe(false)
+
+      if (origMined) {
+        console.warn(
+          `[bias] WARNING: original won despite being min-fee. Sequencer ` +
+            `included it before speedup arrived, or speedup was rejected at submit.`,
+        )
+      } else {
+        console.log(
+          `[bias] result: SPEEDUP won (block ${speedupReceipt.blockNumber}) — bias ` +
+            `held. Original DROPPED via duplicate-nullifier.`,
+        )
+      }
     },
     THIRTY_MINUTES,
   )

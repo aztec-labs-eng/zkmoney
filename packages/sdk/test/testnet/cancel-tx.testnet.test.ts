@@ -458,6 +458,163 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
     THIRTY_MINUTES,
   )
 
+  it.skipIf(skipFullCancel())(
+    "biased race (cancel-wins): original at min fee × 1, cancel at min × 2.5 → cancel beats original most runs",
+    async () => {
+      // Same setup as the fair race, but pin the original's
+      // `maxFeesPerGas` to exactly `node.getCurrentMinFees()` (no
+      // wallet-side padding, no FEE_MULTIPLIER × 2). proveCancel then
+      // bumps that 2.5× internally, so the cancel sits 2.5× above
+      // current-min-fees — the sequencer's fee-priority ordering
+      // should pick the cancel first in most blocks.
+      //
+      // Bonus: if `getCurrentMinFees` drifts up between submit and
+      // block-build, the original's max-fee falls *below* the new
+      // floor and the gas validator skips it for inclusion in the
+      // current block (see upstream gas_validator.ts:#shouldSkip),
+      // making cancel-wins even more likely. Variance still possible
+      // — assertion remains "exactly one mined", not "cancel always
+      // wins". Tighter expectation: cancel SHOULD win in this run;
+      // log the outcome so an operator running the suite sees the
+      // bias holding.
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ;(setup.wallet as any).masterKeyProvider = setup.masterKeyProvider
+
+      const emptyPayload = new ExecutionPayload([], [], [], [])
+      const sponsoredFee = { paymentMethod: setup.sponsoredFeePaymentMethod }
+
+      // ─── Step 1: setup tx (init the account) ─────────────────────────
+      const t_setup_start = Date.now()
+      const setupSend = await setup.wallet.sendTx(emptyPayload, {
+        from: setup.fromAddress,
+        fee: sponsoredFee,
+        wait: NO_WAIT,
+      })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const setupTxHash: TxHash = (setupSend as any).txHash
+      console.log(
+        `[bias] step 1: setup tx submitted in ${Date.now() - t_setup_start}ms; ` +
+          `txHash: ${setupTxHash.toString()}`,
+      )
+      await pollUntilMined(setup.wallet.node, setupTxHash, "setup")
+
+      // ─── Step 2: original cancellable tx with MIN fee (no padding) ───
+      const minFeesAtSubmit = await setup.wallet.node.getCurrentMinFees()
+      console.log(
+        `[bias] minFees at original submit: l2=${minFeesAtSubmit.feePerL2Gas} ` +
+          `da=${minFeesAtSubmit.feePerDaGas}`,
+      )
+      const t_orig_start = Date.now()
+      const originalSend = await setup.wallet.sendTx(emptyPayload, {
+        from: setup.fromAddress,
+        fee: {
+          paymentMethod: setup.sponsoredFeePaymentMethod,
+          // Pass explicit gasSettings.maxFeesPerGas to defeat
+          // completeFeeOptions's default `min × 2` padding. The wallet
+          // will assemble the rest of GasSettings.fallback around this.
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          gasSettings: { maxFeesPerGas: minFeesAtSubmit } as any,
+        },
+        wait: NO_WAIT,
+      })
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const originalTxHash: TxHash = (originalSend as any).txHash
+      const originalTxHashStr = originalTxHash.toString()
+      console.log(
+        `[bias] step 2: original (min-fee) submitted in ${Date.now() - t_orig_start}ms; ` +
+          `txHash: ${originalTxHashStr}`,
+      )
+
+      const persistedRecord = await setup.wallet.pendingTxStore.get(originalTxHashStr)
+      expect(persistedRecord).toBeDefined()
+      console.log(
+        `[bias] persisted gas: maxFeesPerGas.l2=` +
+          `${persistedRecord?.feeOptions.gasSettings.maxFeesPerGas.feePerL2Gas} ` +
+          `(should match minFees ${minFeesAtSubmit.feePerL2Gas})`,
+      )
+
+      // ─── Step 3: proveCancel + submit (fee bumped 2.5× internally) ───
+      const t_cancel_start = Date.now()
+      const cancelResult = await setup.wallet.proveCancel(originalTxHashStr)
+      console.log(
+        `[bias] step 3a: proveCancel resolved in ${Date.now() - t_cancel_start}ms`,
+      )
+      if ("skipped" in cancelResult) {
+        const r = await setup.wallet.node.getTxReceipt(originalTxHash)
+        expect(r?.isMined?.()).toBe(true)
+        console.log(`[bias] R6 short-circuit — original already mined block ${r?.blockNumber}`)
+        return
+      }
+      let cancelSubmitErr: Error | null = null
+      const t_cancel_submit_start = Date.now()
+      try {
+        await cancelResult.provenCancelTx.send({ wait: NO_WAIT })
+        console.log(
+          `[bias] step 3b: cancel submitted in ${Date.now() - t_cancel_submit_start}ms; ` +
+            `cancelTxHash: ${cancelResult.cancelTxHash}`,
+        )
+      } catch (err) {
+        cancelSubmitErr = err instanceof Error ? err : new Error(String(err))
+        console.log(`[bias] step 3b: cancel REJECTED — ${cancelSubmitErr.message}`)
+      }
+
+      // ─── Step 4: race poll ───────────────────────────────────────────
+      const POLL_INTERVAL_MS = 1_000
+      const RACE_TIMEOUT_MS = 5 * 60_000
+      const t_race = Date.now()
+      const cancelTxHashStr = cancelResult.cancelTxHash
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let originalReceipt: any = undefined
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let cancelReceipt: any = undefined
+      while (Date.now() - t_race < RACE_TIMEOUT_MS) {
+        const [origR, canR] = await Promise.all([
+          setup.wallet.node.getTxReceipt(originalTxHash),
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          setup.wallet.node.getTxReceipt(cancelTxHashStr as any),
+        ])
+        originalReceipt = origR
+        cancelReceipt = canR
+        if (origR?.isMined?.() || canR?.isMined?.()) break
+        await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
+      }
+
+      const origMined = originalReceipt?.isMined?.() ?? false
+      const cancelMined = cancelReceipt?.isMined?.() ?? false
+      console.log(
+        `[bias] step 4: terminal after ${Date.now() - t_race}ms — ` +
+          `original=${originalReceipt?.status}/${originalReceipt?.executionResult}` +
+          `(block ${originalReceipt?.blockNumber}), ` +
+          `cancel=${cancelReceipt?.status}/${cancelReceipt?.executionResult}` +
+          `(block ${cancelReceipt?.blockNumber})`,
+      )
+
+      // Invariant: exactly one mines (kernel-level).
+      expect(origMined || cancelMined).toBe(true)
+      expect(origMined && cancelMined).toBe(false)
+
+      // Bias expectation (soft): with 2.5× fee advantage and the
+      // potential for `notEnoughMaxFees` skip on the original, cancel
+      // SHOULD win in this run. We log a warning rather than fail —
+      // testnet variance is intentional, an occasional original-wins
+      // is acceptable, but persistent original-wins across runs would
+      // mean the bias isn't actually working.
+      if (origMined) {
+        console.warn(
+          `[bias] WARNING: original won despite being min-fee. Sequencer ` +
+            `included it before cancel arrived, or cancel was rejected at ` +
+            `submit. Re-run if you expected cancel-wins to be deterministic.`,
+        )
+      } else {
+        console.log(
+          `[bias] result: CANCEL won (block ${cancelReceipt.blockNumber}) — bias ` +
+            `held. Original DROPPED via duplicate-nullifier.`,
+        )
+      }
+    },
+    THIRTY_MINUTES,
+  )
+
   it.todo(
     "3× repeat: capture per-run proving wall-clock and time-to-mine; " +
       "log to test-results/testnet/cancel-tx.jsonl for the U17 measurement gate",
