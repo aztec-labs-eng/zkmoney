@@ -409,7 +409,7 @@ struct ActivityTransactionDetailSheet: View {
                     },
                     onClose: { showCancelSheet = false }
                 )
-                .modifier(RemediationSheetPresentationModifier(detents: [.height(420)]))
+                .modifier(RemediationSheetPresentationModifier(height: 420))
             }
             .sheet(isPresented: $showSpeedUpSheet) {
                 SpeedUpConfirmSheet(
@@ -420,7 +420,7 @@ struct ActivityTransactionDetailSheet: View {
                     },
                     onClose: { showSpeedUpSheet = false }
                 )
-                .modifier(RemediationSheetPresentationModifier(detents: [.height(540)]))
+                .modifier(RemediationSheetPresentationModifier(height: 540))
             }
         }
     }
@@ -531,18 +531,18 @@ struct ActivityTransactionDetailSheet: View {
 /// `SpeedUpConfirmSheet`. Mirrors the `ConfirmSheetPresentationModifier`
 /// pattern from the send-screen ContactAmountFlow.
 private struct RemediationSheetPresentationModifier: ViewModifier {
-    let detents: [PresentationDetent]
+    let height: CGFloat
 
     func body(content: Content) -> some View {
         if #available(iOS 16.4, *) {
             content
-                .presentationDetents(Set(detents))
+                .presentationDetents([.height(height)])
                 .presentationDragIndicator(.visible)
                 .presentationCornerRadius(24)
                 .presentationBackground(AppTheme.background)
         } else if #available(iOS 16.0, *) {
             content
-                .presentationDetents(Set(detents))
+                .presentationDetents([.height(height)])
                 .presentationDragIndicator(.visible)
         } else {
             content

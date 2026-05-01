@@ -6,6 +6,7 @@ import {
   ContactStorage,
   NetworkStorage,
   TokenStorage,
+  TransactionStorage,
   type IStorageAdapter,
   type NetworkStorageConfig,
 } from "src/core"
@@ -27,6 +28,7 @@ export const useStorage = (
       TokenStorage.get(_storageAdapter)
       ContactStorage.get(_storageAdapter)
       TokenPriceStorage.get(_storageAdapter)
+      TransactionStorage.get(_storageAdapter)
       setStorageAdapter(_storageAdapter)
     }
     initStorage()
