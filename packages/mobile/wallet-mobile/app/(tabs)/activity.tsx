@@ -303,7 +303,12 @@ function TxDetailWithRemediation(props: {
         terminal: remediation.terminalState
           ? {
               state: mapTerminalForNative(remediation.terminalState),
-              leg: remediation.inFlight ?? baseDetail.leg,
+              // FIX-MED2 (cancel-tx review round-2): use the persisted race
+              // kind so terminal copy renders the replacement leg even after
+              // `inFlight` goes null. `inFlight` is the in-flight indicator
+              // and is correctly null once the race is terminal — using it
+              // would make every terminal row look like a regular send.
+              leg: remediation.terminalLeg ?? baseDetail.leg,
               reason: remediation.errorReason,
             }
           : null,

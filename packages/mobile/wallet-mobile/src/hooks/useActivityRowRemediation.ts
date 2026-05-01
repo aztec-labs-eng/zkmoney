@@ -77,6 +77,14 @@ export interface ActivityRowRemediation {
   terminalState: TxRaceTerminalState | undefined
   /** Submit-error reason on the underlying race record (FIX-MED1). */
   errorReason: TxRaceErrorReason | undefined
+  /**
+   * Persisted race kind — the leg that actually ran. Survives terminalization
+   * (inFlight goes back to null once terminal). FIX-MED2 (cancel-tx review
+   * round-2): the terminal DTO needs this to render replacement-vs-original
+   * copy correctly; without it, falling back to the row's base leg (`send`)
+   * loses context.
+   */
+  terminalLeg: "cancel" | "speedup" | undefined
   transitionalSignal: TxRaceTransitionalSignal | undefined
   isStillPending: boolean
   error: RemediationError | null
@@ -320,6 +328,9 @@ export function useActivityRowRemediation(
     inFlight,
     terminalState,
     errorReason,
+    // FIX-MED2: surface the persisted race kind so terminal UI keeps context
+    // even after `inFlight` flips to null at terminalization.
+    terminalLeg: record?.kind,
     transitionalSignal,
     isStillPending,
     error,
