@@ -37,11 +37,16 @@ import { FPCDeployer } from "../src/FPCDeployer.js"
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { deployTestToken } from "../../../sdk/test/utils/helper.js"
 import { sendEmptyTxs } from "@obsidion/sdk"
+import {
+  ANVIL_TEST_MNEMONIC,
+  AZTEC_NODE_URL,
+  L1_RPC_URL as CORE_L1_RPC_URL,
+} from "@obsidion/core/constants"
 
-const SANDBOX_URL = "http://localhost:8080"
+const SANDBOX_URL = AZTEC_NODE_URL
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e18 - sandbox has limited fee juice
-const MNEMONIC = "test test test test test test test test test test test junk"
-const L1_RPC_URL = "http://localhost:8545"
+const MNEMONIC = ANVIL_TEST_MNEMONIC
+const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 const INITIAL_BALANCE = 11000000000000000000000000n
 const TRANSFER_AMOUNT = 100000000000000000000n
 

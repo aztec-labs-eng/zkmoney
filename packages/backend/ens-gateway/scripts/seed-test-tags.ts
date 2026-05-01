@@ -17,10 +17,11 @@ import { sha512ToGrumpkinScalar } from "@aztec/foundation/crypto/sha512"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { Grumpkin } from "@aztec/foundation/crypto/grumpkin"
 import { computeRegisterMessage } from "../src/utils/schnorrAuth.js"
+import { SERVICE_PORTS } from "@obsidion/core/constants"
 
 // ── Config ──────────────────────────────────────────────────────────────────
 
-const SERVER_URL = process.env.SERVER_URL ?? "http://localhost:5030"
+const SERVER_URL = process.env.SERVER_URL ?? `http://localhost:${SERVICE_PORTS.ensGateway}`
 const ROLLUP_ID =
   process.env.ROLLUP_ID ?? "0xf6d0d42ace06829becb78c74f49879528fc632c1"
 // Default: the current mobile account from the app logs. Override via env for

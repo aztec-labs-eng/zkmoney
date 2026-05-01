@@ -43,10 +43,10 @@ struct AddContactSheetView: View {
     @ObservedObject var viewModel: AddContactSheetViewModel
 
     var onDismiss: (() -> Void)?
-    /// User tapped a contact already in their address book.
+    /// User tapped a contact already in their contacts.
     var onContactTap: ((_ id: String, _ name: String, _ tag: String) -> Void)?
     /// User tapped a directory entry (not yet saved). Carries enough payload
-    /// for the TS side to add it to AddressBookStorage directly without a
+    /// for the TS side to add it to ContactStorage directly without a
     /// resolveL2 round-trip — directory entries ship with addresses.
     var onDirectoryTap: ((_ id: String, _ name: String, _ tag: String) -> Void)?
     /// User tapped the scan button.

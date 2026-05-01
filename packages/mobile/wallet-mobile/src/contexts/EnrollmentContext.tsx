@@ -16,11 +16,11 @@ import React, {
   useCallback,
 } from "react"
 import { useAccountContext } from "@obsidion/front-core"
-import { SponsorZkService, type SponsorZkState, type EnrollmentProgress } from "../backend"
+import { SponsorZkService, type SponsorZkState, type EnrollmentProgress } from "../platform"
 import {
   getAppAttestCircuitManifest,
   getAppAttestVkBase64,
-} from "../backend/appAttest/appAttestCircuit"
+} from "../platform/appAttest/appAttestCircuit"
 import type { PackagedCircuit } from "../../modules/noir-prover"
 import { IS_SIMULATOR } from "../config"
 import { decideAutoEnrollAction } from "./autoEnroll"

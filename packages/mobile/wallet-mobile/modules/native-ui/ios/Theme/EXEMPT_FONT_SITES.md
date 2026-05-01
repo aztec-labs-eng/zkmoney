@@ -66,7 +66,6 @@ See the typography refactor plan (Unit 5) for the long-tail policy.
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:495 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Wallets/WalletDetail/WalletDetailContentView.swift:156 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Wallets/WalletDetail/WalletDetailContentView.swift:253 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Onboarding/EmailAuthSheet/EmailAuthSheetContentView.swift:74 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Onboarding/AccountCreation/AccountCreationContentView.swift:26 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Onboarding/AccountCreation/AccountCreationContentView.swift:37 — rounded design
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Onboarding/Onboarding/OnboardingContentView.swift:60 — single-use one-off

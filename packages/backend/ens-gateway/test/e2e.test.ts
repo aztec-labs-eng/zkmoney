@@ -22,6 +22,7 @@ import type { GatewayConfig } from "../src/utils/config.js"
 import { PgStealthAddressStore } from "../src/stores/PgStealthAddressStore.js"
 import { deriveStealthKeys, deriveRefundBaseKeys, extractViewingKeyNode } from "@obsidion/l1-bridge"
 import { setupTestDb, truncateAll, teardownTestDb, getPool } from "./unit/pgTestHelper.js"
+import { L1_CHAIN_ID, L1_RPC_URL, SERVICE_PORTS } from "@obsidion/core/constants"
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -45,7 +46,7 @@ const DUMMY_FACTORY = "0x2222222222222222222222222222222222222222" as `0x${strin
 const DUMMY_PORTAL = "0x3333333333333333333333333333333333333333" as `0x${string}`
 const DUMMY_TOKEN = "0x4444444444444444444444444444444444444444" as `0x${string}`
 const DUMMY_TPK = "0x" + "00".repeat(32)
-const ROLLUP_ID = "31337"
+const ROLLUP_ID = String(L1_CHAIN_ID.LOCAL)
 
 const HAS_ANVIL = process.env.ANVIL === "true"
 
@@ -54,13 +55,13 @@ const HAS_ANVIL = process.env.ANVIL === "true"
 function mockConfig(): GatewayConfig {
   return {
     signerPrivateKey: SIGNER_PRIVATE_KEY,
-    l1RpcUrl: "http://localhost:8545",
-    l1ChainId: 31337n,
+    l1RpcUrl: L1_RPC_URL.LOCAL,
+    l1ChainId: BigInt(L1_CHAIN_ID.LOCAL),
     rollupId: ROLLUP_ID,
     factoryAddress: DUMMY_FACTORY,
     portalAddress: DUMMY_PORTAL,
     tokenAddress: DUMMY_TOKEN,
-    relayerUrl: "http://localhost:3457",
+    relayerUrl: `http://localhost:${SERVICE_PORTS.bridgeRelayer}`,
     port: 0,
     responseTtl: 300,
     sweepPollInterval: 999_999_999,

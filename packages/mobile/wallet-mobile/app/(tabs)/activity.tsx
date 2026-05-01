@@ -20,20 +20,15 @@ import {
   type NativeTxDetailDTO,
 } from "../../modules/native-ui"
 import { truncateMiddle } from "@/utils/helpers"
-import {
-  asyncStorageAdapter,
-  DepositStore,
-  type DepositRecord,
-  registerAwaitingFundsDeposit,
-} from "../../src/backend"
+import { asyncStorageAdapter } from "../../src/platform"
+import { bridgePhaseSubline } from "../../src/backend/bridge/txDetail"
 import {
   ActivityFeed,
   buildBridgeTxDetailDTO,
   type ActivityItem,
   WithdrawalStore,
   type WithdrawalRecord,
-} from "../../src/backend/bridge"
-import { bridgePhaseSubline } from "../../src/backend/bridge/txDetail"
+} from "@obsidion/front-core"
 import { useWalletConnect } from "../../src/contexts/WalletConnectContext"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
@@ -84,7 +79,7 @@ function isTerminalBridgePhase(phase: BridgeRecord["phase"]): phase is "done" | 
 }
 
 function bridgeRecordId(record: BridgeRecord): string {
-  return "depositAddress" in record ? record.depositAddress : (record.l2TxHash ?? record.localId)
+  return "depositAddress" in record ? record.depositAddress : record.l2TxHash ?? record.localId
 }
 
 function terminalPhaseLabel(phase: "done" | "failed"): string {
@@ -110,7 +105,9 @@ function isInFlightBridgeRecord(
 
 function terminalFlashKey(record: BridgeRecord): string | null {
   if (!isTerminalBridgePhase(record.phase) || record.endTime == null) return null
-  return `${"depositAddress" in record ? "deposit" : "withdrawal"}:${bridgeRecordId(record)}:${record.phase}:${record.endTime}`
+  return `${"depositAddress" in record ? "deposit" : "withdrawal"}:${bridgeRecordId(record)}:${
+    record.phase
+  }:${record.endTime}`
 }
 
 export function useBridgeTerminalFlashTick(
@@ -164,15 +161,17 @@ export function transformTransactions(transactions: Transaction[]): NativeHomeTr
   return transactions.filter(isTokenOrFaucetTx).map((tx) => {
     const isSend = tx.action === "send"
     const isFaucet = tx.action === "faucet"
-    const toAddress = isSend && "to" in tx && tx.to ? tx.to : undefined
-    const fromAddress = !isSend && "from" in tx && tx.from ? tx.from : undefined
+    const toAddress: string | undefined =
+      isSend && "to" in tx && typeof tx.to === "string" ? tx.to : undefined
+    const fromAddress: string | undefined =
+      !isSend && "from" in tx && typeof tx.from === "string" ? tx.from : undefined
 
     const kind: HomeTransactionKind = isSend ? "sent" : "received"
     const counterparty = isFaucet
       ? "Faucet drip"
       : isSend
-        ? resolveLabel(toAddress, "Unknown")
-        : resolveLabel(fromAddress, "Unknown")
+      ? resolveLabel(toAddress, "Unknown")
+      : resolveLabel(fromAddress, "Unknown")
 
     return {
       id: tx.txHash || tx.queueId || String(tx.timestamp),
@@ -251,9 +250,7 @@ export function transformInFlightWithdrawals(
     .sort((a, b) => b.timestampMs - a.timestampMs)
 }
 
-export function transformWithdrawals(
-  withdrawals: WithdrawalRecord[],
-): NativeHomeTransactionDTO[] {
+export function transformWithdrawals(withdrawals: WithdrawalRecord[]): NativeHomeTransactionDTO[] {
   return withdrawals.map((w) => {
     const isPending = w.phase !== "done" && w.phase !== "failed"
     const amountNumber = Number(w.amount)
@@ -306,9 +303,7 @@ export default function ActivityTab() {
   useBottomSheet()
 
   const [deposits, setDeposits] = useState<DepositRecord[]>(() => depositStore.list())
-  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
-    withdrawalStore.list(),
-  )
+  const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() => withdrawalStore.list())
   const [feedItems, setFeedItems] = useState<ActivityItem[]>(() => activityFeed.list())
   const [activeFilter, setActiveFilter] = useState<ActivityFilter | null>(null)
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
@@ -367,29 +362,20 @@ export default function ActivityTab() {
   )
   const terminalFlashTick = useBridgeTerminalFlashTick(visibleDeposits, withdrawals)
 
-  const mergedTransactions = useMemo(
-    () => {
-      const now = Date.now()
-      const inFlightDeposits = transformInFlightDeposits(visibleDeposits, now)
-      const inFlightWithdrawals = transformInFlightWithdrawals(withdrawals, now)
-      return [
-        ...transformTransactions(transactions),
-        ...applyBridgeInFlightState(transformDeposits(visibleDeposits), inFlightDeposits),
-        ...applyBridgeInFlightState(transformWithdrawals(withdrawals), inFlightWithdrawals),
-      ]
-    },
-    [transactions, visibleDeposits, withdrawals, terminalFlashTick],
-  )
+  const mergedTransactions = useMemo(() => {
+    const now = Date.now()
+    const inFlightDeposits = transformInFlightDeposits(visibleDeposits, now)
+    const inFlightWithdrawals = transformInFlightWithdrawals(withdrawals, now)
+    return [
+      ...transformTransactions(transactions),
+      ...applyBridgeInFlightState(transformDeposits(visibleDeposits), inFlightDeposits),
+      ...applyBridgeInFlightState(transformWithdrawals(withdrawals), inFlightWithdrawals),
+    ]
+  }, [transactions, visibleDeposits, withdrawals, terminalFlashTick])
 
-  const nativeTransactions = useMemo(
-    () => JSON.stringify(mergedTransactions),
-    [mergedTransactions],
-  )
+  const nativeTransactions = useMemo(() => JSON.stringify(mergedTransactions), [mergedTransactions])
 
-  const selectedTxJson = useMemo(
-    () => (selectedTx ? JSON.stringify(selectedTx) : ""),
-    [selectedTx],
-  )
+  const selectedTxJson = useMemo(() => (selectedTx ? JSON.stringify(selectedTx) : ""), [selectedTx])
 
   // ── Manual transfer overlay ───────────────────────────────────────────
 
@@ -416,9 +402,7 @@ export default function ActivityTab() {
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
 
-      const deposit = deposits.find(
-        (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
-      )
+      const deposit = deposits.find((d) => d.depositAddress.toLowerCase() === id.toLowerCase())
       if (deposit) {
         setSelectedTx(buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }))
         return
@@ -491,7 +475,12 @@ export default function ActivityTab() {
     try {
       const deposit = await walletConnect.generateDepositAddress(userTag)
       try {
-        await registerAwaitingFundsDeposit(deposit.address)
+        await registerAwaitingFundsDeposit({
+          stealthAddress: deposit.address,
+          l1ChainId: TARGET_CHAIN.id,
+          storage: DepositStorage.get(asyncStorageAdapter),
+          tracker: DepositTrackingService.get(),
+        })
       } catch (err) {
         console.warn("[Activity] registerAwaitingFundsDeposit failed:", err)
       }

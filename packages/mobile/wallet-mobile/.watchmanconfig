@@ -1,0 +1,11 @@
+{
+  "ignore_dirs": [
+    "ios/Pods",
+    "ios/build",
+    "ios/DerivedData",
+    "android/build",
+    "android/.gradle",
+    ".expo",
+    "node_modules/.cache"
+  ]
+}

@@ -35,12 +35,7 @@ import {
   useAppKit,
   useProvider,
 } from "../wallet/appkit"
-import {
-  getL1TokenAddress,
-  L1_RPC_URL,
-  TARGET_CHAIN,
-  TOKEN_DECIMALS,
-} from "../wallet/config"
+import { getL1TokenAddress, L1_RPC_URL, TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
 import { DepositAddressService } from "../backend/DepositAddressService"
 import { asyncStorageAdapter, DepositStore, DepositTrackingService } from "../backend"
 import { upsertDepositL1WalletContact } from "../backend/bridge"

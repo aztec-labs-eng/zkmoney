@@ -32,13 +32,14 @@ import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { ObsidionFPCContract } from "@obsidion/contracts"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
 import { L1_CHAIN_ID } from "../../src/utils/constants.js"
+import { ANVIL_TEST_MNEMONIC, L1_RPC_URL as CORE_L1_RPC_URL } from "@obsidion/core/constants"
 import { ZKAppAttestFeePaymentMethod } from "../../src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
 
 // ── Constants (internal) ──
 
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
-const MNEMONIC = "test test test test test test test test test test test junk"
-const L1_RPC_URL = "http://localhost:8545"
+const MNEMONIC = ANVIL_TEST_MNEMONIC
+const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
 const SPONSOR_ZK_SELECTOR = 0x3c8872e1
 
 const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([

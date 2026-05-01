@@ -21,6 +21,7 @@ import type { IUserStore, TagResolution } from "../../../src/stores/IUserStore.j
 import type { StealthAddressService } from "../../../src/services/StealthAddressService.js"
 import type { SigningService } from "../../../src/services/SigningService.js"
 import type { GatewayConfig } from "../../../src/utils/config.js"
+import { L1_RPC_URL } from "@obsidion/core/constants"
 
 // ── Mock viem's createPublicClient ──────────────────────────────────────────
 
@@ -50,7 +51,7 @@ const DUMMY_KEY =
 
 const CONFIG: GatewayConfig = {
   signerPrivateKey: DUMMY_KEY,
-  l1RpcUrl: "http://localhost:8545",
+  l1RpcUrl: L1_RPC_URL.LOCAL,
   l1ChainId: 0n,
   rollupId: TEST_ROLLUP,
   factoryAddress: DUMMY_HEX,

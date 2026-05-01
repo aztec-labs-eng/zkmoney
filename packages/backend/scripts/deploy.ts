@@ -24,13 +24,15 @@
  *   --registryPath        Path to deployed-contracts.json
  *   --sponsoredFpcAddress Override sponsored FPC address
  *   --recompilePaylinks   Recompile paylink contracts offline (no on-chain txs)
+ *   --allowStalePaylinkClassIds  Skip the post-deploy auto-refresh when USDC/emailRegistry redeploy
  *   -h, --help            Show help
  *
  * Environment Variables:
- *   ADMIN_SECRET_KEY      Secret key for admin account (will generate new if not set)
- *   GOOGLE_CLIENT_ID      Google OAuth client ID for email registry
- *   BACKEND_URL           Backend URL for email registry
- *   L1_MNEMONIC           L1 wallet mnemonic for fee bridging
+ *   ADMIN_SECRET_KEY        Secret key for admin account (will generate new if not set)
+ *   GOOGLE_CLIENT_ID        Google OAuth client ID for email registry
+ *   BACKEND_URL             Backend URL for email registry
+ *   L1_MNEMONIC             L1 wallet mnemonic for fee bridging
+ *   ALCHEMY_SEPOLIA_RPC_URL Override testnet L1 RPC (falls back to public BlastAPI)
  *
  * Examples:
  *   # Full sandbox deployment
@@ -74,6 +76,7 @@ const { values } = parseArgs({
     portalAddress: { type: "string" },
     depositorAddress: { type: "string" },
     recompilePaylinks: { type: "boolean", default: false },
+    allowStalePaylinkClassIds: { type: "boolean", default: false },
     help: { type: "boolean", short: "h", default: false },
   },
   strict: false,
@@ -105,6 +108,9 @@ Options:
   --portalAddress <hex>       L1 ObsidionTokenPortal address for bridge (default: EthAddress.ZERO)
   --registryPath <path>       Path to deployed-contracts.json
   --recompilePaylinks         Recompile paylink contracts offline (no wallet/PXE/on-chain txs)
+  --allowStalePaylinkClassIds Skip the post-deploy auto-refresh of paylink class ids that
+                              normally fires when USDC or emailRegistry is redeployed.
+                              Operator override only — leaves @obsidion/core/constants stale.
   -h, --help                  Show this help message
 
 Available Contracts:
@@ -112,9 +118,10 @@ Available Contracts:
   obsidionAccount, USDC, DAI, WETH, paylinkEmail, paylinkDirect
 
 Environment Variables:
-  ADMIN_SECRET_KEY      Secret key for admin account
-  GOOGLE_CLIENT_ID      Google OAuth client ID
-  BACKEND_URL           Backend URL for email registry
+  ADMIN_SECRET_KEY        Secret key for admin account
+  GOOGLE_CLIENT_ID        Google OAuth client ID
+  BACKEND_URL             Backend URL for email registry
+  ALCHEMY_SEPOLIA_RPC_URL Override testnet L1 RPC (falls back to public BlastAPI)
 
 Examples:
   # Full sandbox deployment
@@ -186,6 +193,7 @@ async function main() {
       portalAddress: values.portalAddress ? String(values.portalAddress) : undefined,
       depositorAddress: values.depositorAddress ? String(values.depositorAddress) : undefined,
       recompilePaylinks: Boolean(values.recompilePaylinks),
+      allowStalePaylinkClassIds: Boolean(values.allowStalePaylinkClassIds),
     })
 
     // Exit with error code if there were errors

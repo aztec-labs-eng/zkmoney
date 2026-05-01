@@ -130,12 +130,11 @@ New Payment
   +-- Search bar + QR scanner
   +-- Recent contacts (e.g. Maria Teixeira, Theo)
   +-- "Go to contacts" link
-  +-- New Contact (add by @tag, email)
+  +-- New Contact (add by @tag)
   |
   +-- Other payment methods:
         - Create payment link  --> Send Funds Via Link screen
         - Claim payment link   --> Claim Payment Link screen (URL paste)
-        - Pay to email         --> Email paylink flow
         - Pay to X handle      --> Twitter paylink flow
 ```
 
@@ -271,7 +270,7 @@ xcrun simctl openurl booted "https://zk.money/paylink?nonce=...&amount=..."
 | Service           | Port | Purpose                       | Required for           |
 | ----------------- | ---- | ----------------------------- | ---------------------- |
 | Paylink storage   | 5020 | Stores/retrieves paylink data | Create + claim paylink |
-| Email registry    | 5010 | Email verification            | Pay to email           |
+| Email registry    | 5010 | JWK / aud allowlist + email-hash lookup | Paylink-by-email claim |
 | ENS gateway       | 5030 | Tag resolution                | @tag lookups           |
 | Address registry  | 8082 | Contract registry             | Account deployment     |
 | Aztec sandbox     | 8080 | L2 network                    | All on-chain operations|

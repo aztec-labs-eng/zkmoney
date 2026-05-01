@@ -78,11 +78,12 @@ export class FeeJuiceBridgeHandler {
    * @returns Extended L1 client
    *
    * @example
+   * import { ANVIL_TEST_MNEMONIC, L1_CHAIN_ID, L1_RPC_URL } from "@obsidion/core/constants"
    * const l1Client = FeeJuiceBridgingService.createL1ClientFromMnemonic(
-   *   "test test test test test test test test test test test junk",
+   *   ANVIL_TEST_MNEMONIC,
    *   0,
-   *   "http://localhost:8545",
-   *   31337
+   *   L1_RPC_URL.LOCAL,
+   *   L1_CHAIN_ID.LOCAL,
    * )
    */
   public static createL1ClientFromMnemonic(

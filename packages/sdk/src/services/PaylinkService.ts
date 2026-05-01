@@ -8,6 +8,7 @@ import { TokenService } from "./TokenService.js"
 import { ContractArtifact, FieldLike } from "@aztec/aztec.js/abi"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/contracts"
+import { EXPECTED_PAYLINK_CLASS_IDS } from "@obsidion/core/constants"
 import {
   computeContractAddressFromInstance,
   ContractInstance,
@@ -22,6 +23,7 @@ import { AuthWitness } from "@aztec/aztec.js/authorization"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { AccountFeePaymentMethodOptions } from "@aztec/entrypoints/account"
 import { ProvenTx } from "../obsidion/ProvenTx.js"
+import { proveTxWithProgress } from "../obsidion/proving-progress-helpers.js"
 import { PRIVATE_LOG_CIPHERTEXT_LEN } from "@aztec/constants"
 import { TxEffect, TxHash, mergeExecutionPayloads } from "@aztec/stdlib/tx"
 import assert from "assert"
@@ -57,20 +59,6 @@ function fromBase64Url(b64url: string): string {
   let s = b64url.replace(/-/g, "+").replace(/_/g, "/")
   while (s.length % 4) s += "="
   return s
-}
-
-/**
- * Expected contract class IDs for each paylink flavor.
- * Computed from the hardcoded artifacts — any mismatch means an unsupported
- * or tampered contract is being instantiated.
- *
- * These must be updated whenever the paylink contracts are recompiled.
- */
-export const EXPECTED_PAYLINK_CLASS_IDS: Partial<Record<ContractName, string>> = {
-  paylinkEmail: "0x1ed9a979ea28e6df183ca82f25cab02e80320ac01ef75939db4ac60cf6fe61ec",
-  paylinkTwitter: "0x0835741939465cfe0661a310032dedfb2dc07b3ad567fb4f3f40ffd6cbffd4eb",
-  paylinkZKPName: "0x215b101231c306505eeadb07304f4622e49a35060a9fbeec71648c8a2a751931",
-  paylinkDirect: "0x086331cd25c9378060b288277d1e718b24dc176ff6557ce0623b7166550de49b",
 }
 
 export type PaylinkInitParams = {
@@ -620,10 +608,11 @@ export class PaylinkService extends ServiceBase {
       },
     )
 
-    const txProvingResult = await this.wallet.pxe.proveTx(txRequest, [
-      this.sender.getAddress(),
-      contractAddress!,
-    ])
+    const txProvingResult = await proveTxWithProgress(
+      this.wallet.pxe,
+      txRequest,
+      [this.sender.getAddress(), contractAddress!],
+    )
     const provenTx = new ProvenTx(
       this.wallet.node,
       await txProvingResult.toTx(),

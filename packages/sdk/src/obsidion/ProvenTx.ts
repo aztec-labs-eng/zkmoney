@@ -2,6 +2,7 @@ import { OffchainEffect, ProvingStats, Tx, TxHash, TxReceipt } from "@aztec/stdl
 import { AztecNode, waitForTx } from "@aztec/aztec.js/node"
 import { NO_WAIT, NoWait, WaitOpts } from "@aztec/aztec.js/contracts"
 import { SimulationError } from "@aztec/stdlib/errors"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 import { inspect } from "util"
 
 export type ProvenTxSendOpts = {
@@ -37,16 +38,24 @@ export class ProvenTx extends Tx {
   ): Promise<ProvenTxSendReturn<W>>
   async send(options?: ProvenTxSendOpts): Promise<TxHash | TxReceipt> {
     const txHash = this.getTxHash()
-    await this.node.sendTx(this).catch((err) => {
-      throw this.contextualizeError(err, inspect(this))
-    })
+    provingProgress.emitStageStart(ProvingStage.Mining)
+    try {
+      await this.node.sendTx(this).catch((err) => {
+        throw this.contextualizeError(err, inspect(this))
+      })
 
-    if (options?.wait === NO_WAIT) {
-      return txHash
+      if (options?.wait === NO_WAIT) {
+        return txHash
+      }
+
+      const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
+      const receipt = await waitForTx(this.node, txHash, waitOpts)
+      provingProgress.emitStageComplete(ProvingStage.Mining)
+      return receipt
+    } catch (err) {
+      provingProgress.emitReset()
+      throw err
     }
-
-    const waitOpts = typeof options?.wait === "object" ? options.wait : undefined
-    return await waitForTx(this.node, txHash, waitOpts)
   }
 
   private contextualizeError(err: Error, ...context: string[]): Error {

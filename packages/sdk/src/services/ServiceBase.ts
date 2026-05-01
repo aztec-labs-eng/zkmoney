@@ -23,9 +23,11 @@ import {
 import { waitForTx } from "@aztec/aztec.js/node"
 import { FieldsOf } from "@aztec/foundation/types"
 import { TESTNET_TIMEOUT } from "../utils/constants.js"
-import { QueueStatus, TransactionProgress } from "../utils/enums.js"
+import { QueueStatus, TransactionProgress } from "@obsidion/core/constants"
 import { createAsyncTransaction } from "../utils/helper.js"
 import { Fr } from "@aztec/aztec.js/fields"
+import { proveTxWithProgress } from "../obsidion/proving-progress-helpers.js"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 
 /**
  * Base options for all service methods that interact with contracts
@@ -245,6 +247,7 @@ export class ServiceBase extends EventEmitter {
 
           return { ...init, txHash: txHash.toString() }
         } catch (error) {
+          provingProgress.emitReset()
           this.emitFailed(undefined)
           throw error
         }
@@ -256,6 +259,7 @@ export class ServiceBase extends EventEmitter {
           const receipt = await waitForTx(this.wallet.node, TxHash.fromString(init.txHash), {
             timeout: TESTNET_TIMEOUT,
           })
+          provingProgress.emitStageComplete(ProvingStage.Mining)
           this.emitSuccess(init.txHash)
           const { interaction, ...rest } = init
           return await buildResult({ ...rest, receipt } as Omit<TInit, "interaction"> & {
@@ -263,6 +267,7 @@ export class ServiceBase extends EventEmitter {
             receipt: TxReceipt
           })
         } catch (error) {
+          provingProgress.emitReset()
           this.emitFailed(init.txHash)
           throw error
         }
@@ -438,16 +443,20 @@ export class ServiceBase extends EventEmitter {
             )
           }
 
-          // Prove the transaction
-          const provenTx = await this.wallet.pxe.proveTx(init.txRequest, [init.txRequest.origin])
+          // Prove the transaction (instrumented with simulating-stage emit)
+          const provenTx = await proveTxWithProgress(this.wallet.pxe, init.txRequest, [
+            init.txRequest.origin,
+          ])
           const tx = provenTx.toTx()
 
-          // Send the transaction
+          // Send the transaction (mining-stage emit lands here, before node.sendTx)
+          provingProgress.emitStageStart(ProvingStage.Mining)
           await this.wallet.node.sendTx(await tx)
           const txHash = (await tx).getTxHash().toString()
 
           return { ...init, txHash }
         } catch (error) {
+          provingProgress.emitReset()
           this.emitFailed(undefined)
           throw error
         }
@@ -459,6 +468,7 @@ export class ServiceBase extends EventEmitter {
           const receipt = await waitForTx(this.wallet.node, TxHash.fromString(init.txHash), {
             timeout: TESTNET_TIMEOUT,
           })
+          provingProgress.emitStageComplete(ProvingStage.Mining)
           this.emitSuccess(init.txHash)
           const { txRequest, ...rest } = init
           return await buildResult({ ...rest, receipt } as Omit<TInit, "txRequest"> & {
@@ -466,6 +476,7 @@ export class ServiceBase extends EventEmitter {
             receipt: TxReceipt
           })
         } catch (error) {
+          provingProgress.emitReset()
           this.emitFailed(init.txHash)
           throw error
         }

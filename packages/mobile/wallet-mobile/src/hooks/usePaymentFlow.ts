@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert } from "react-native"
 import {
-  TagService,
   TransactionService,
   getEstTime,
   ASSET_CONSTANTS,
-  Token as TokenSDK,
+  type TagService,
+  type Token as TokenSDK,
 } from "@obsidion/front-core"
 import { QueueStatus, ContractService } from "@obsidion/sdk"
-import { provingProgress } from "@aztec/pxe/proving-progress"
+import { ProvingStage, provingProgress } from "@obsidion/proving-progress"
 
 import { SENDER_DISCOVERY_URL } from "../config"
 import { announceTransfer } from "../utils/senderDiscovery"
@@ -96,7 +96,7 @@ export function usePaymentFlow({
     }
 
     const handleStageComplete = ({ stage }: { stage: string }) => {
-      if (stage === "mining") {
+      if (stage === ProvingStage.Mining) {
         setProvingStage("")
         if (provingTimerRef.current) clearInterval(provingTimerRef.current)
       }
@@ -236,7 +236,6 @@ export function usePaymentFlow({
         }
 
         await result.txPromise
-        provingProgress.emitStageComplete("mining")
 
         if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {
           const myAddress = obsidionAccount.getAddress()!.toString()

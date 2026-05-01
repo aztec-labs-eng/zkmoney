@@ -9,7 +9,7 @@
  * routes through the same NETWORK-aware resolver.
  */
 
-import { Network } from "@obsidion/sdk"
+import { AZTEC_NODE_URL, L1_RPC_URL, Network } from "@obsidion/sdk"
 import { NETWORK } from "../config"
 
 type NetworkKind = Network | string
@@ -27,7 +27,7 @@ export function l1ExplorerTxBase(network: NetworkKind = NETWORK): string {
       // No public explorer for local anvil; callers should gate display on
       // isSandbox(). Returning an obviously-fake prefix keeps the call
       // site simple and makes broken links loud.
-      return "http://localhost:8545/tx/"
+      return `${L1_RPC_URL.LOCAL}/tx/`
     case Network.TESTNET:
     default:
       return "https://sepolia.etherscan.io/tx/"
@@ -45,7 +45,7 @@ export function l2ExplorerTxEffectsBase(network: NetworkKind = NETWORK): string 
     case Network.MAINNET:
       return "https://aztecscan.xyz/tx-effects/"
     case Network.SANDBOX:
-      return "http://localhost:8080/tx-effects/"
+      return `${AZTEC_NODE_URL}/tx-effects/`
     case Network.TESTNET:
     default:
       return "https://testnet.aztecscan.xyz/tx-effects/"

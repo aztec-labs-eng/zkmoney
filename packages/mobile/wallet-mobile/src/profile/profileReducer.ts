@@ -3,14 +3,13 @@
 // Router module graph along.
 
 export type ProfileRoute = "root" | "account" | "security"
-export type ProfileActiveSheet = "none" | "editTag" | "emailAuth"
+export type ProfileActiveSheet = "none" | "editTag"
 export type ProfileSubmitState = { isSubmitting: boolean; errorMessage?: string }
 
 export interface ProfileState {
   route: ProfileRoute
   activeSheet: ProfileActiveSheet
   editTagState: ProfileSubmitState
-  emailAuthState: ProfileSubmitState
   recoveringSigningKey: boolean
   recoveryStatus: string
 }
@@ -22,9 +21,6 @@ export type ProfileAction =
   | { type: "TAG_SUBMIT_START" }
   | { type: "TAG_SUBMIT_ERROR"; message: string }
   | { type: "TAG_SUBMIT_SUCCESS" }
-  | { type: "EMAIL_SUBMIT_START" }
-  | { type: "EMAIL_SUBMIT_ERROR"; message: string }
-  | { type: "EMAIL_SUBMIT_SUCCESS" }
   | { type: "RECOVER_KEY_START" }
   | { type: "RECOVER_KEY_STATUS"; message: string }
   | { type: "RECOVER_KEY_DONE"; success: boolean }
@@ -34,7 +30,6 @@ export const INITIAL_PROFILE_STATE: ProfileState = {
   route: "root",
   activeSheet: "none",
   editTagState: { isSubmitting: false, errorMessage: undefined },
-  emailAuthState: { isSubmitting: false, errorMessage: undefined },
   recoveringSigningKey: false,
   recoveryStatus: "",
 }
@@ -56,16 +51,6 @@ export function profileReducer(state: ProfileState, action: ProfileAction): Prof
         ...state,
         activeSheet: "none",
         editTagState: { isSubmitting: false, errorMessage: undefined },
-      }
-    case "EMAIL_SUBMIT_START":
-      return { ...state, emailAuthState: { isSubmitting: true, errorMessage: undefined } }
-    case "EMAIL_SUBMIT_ERROR":
-      return { ...state, emailAuthState: { isSubmitting: false, errorMessage: action.message } }
-    case "EMAIL_SUBMIT_SUCCESS":
-      return {
-        ...state,
-        activeSheet: "none",
-        emailAuthState: { isSubmitting: false, errorMessage: undefined },
       }
     case "RECOVER_KEY_START":
       if (state.recoveringSigningKey) return state

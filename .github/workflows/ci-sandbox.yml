@@ -56,8 +56,61 @@ jobs:
 
       - name: Build contracts
         if: steps.cache-contracts.outputs.cache-hit != 'true'
-        # account_modules + account are legacy (replaced by alpha/alpha_account). See bump-4.3.0.md.
-        run: bash scripts/build_contracts.sh -e account_modules account
+        run: bash scripts/build_contracts.sh
+
+  contracts-unit:
+    name: Contracts Unit Tests
+    needs: [build-contracts]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Restore contract artifacts
+        # utils.ts top-level imports contract JSONs from src/artifacts/target/*;
+        # without these on disk, loading ContractService throws at module init.
+        uses: actions/cache/restore@v4
+        with:
+          path: packages/contracts/src/artifacts/target
+          key:
+            contract-artifacts-${{ env.AZTEC_VERSION }}-${{
+            hashFiles('packages/contracts/contracts/**/src/**/*.nr',
+            'packages/contracts/contracts/**/Nargo.toml') }}
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Get pnpm store directory
+        shell: bash
+        run: echo "STORE_PATH=$(pnpm store path --silent)" >> $GITHUB_ENV
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.STORE_PATH }}
+          key: pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: pnpm-store-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build @obsidion/core
+        # vitest in contracts/ resolves `@obsidion/core/constants` (re-exported
+        # by services/index.ts) via the package.json exports map, which points
+        # at packages/core/dist/. Without core built, vitest fails to load.
+        # Other ci-sandbox jobs build core transitively via
+        # `cd packages/contracts && pnpm build` (contracts' build script
+        # chains @obsidion/core build first), but contracts-unit runs vitest
+        # directly without that prefix.
+        run: pnpm --filter @obsidion/core build
+
+      - name: Run ContractService unit tests
+        run: cd packages/contracts && pnpm test
 
   sdk-tests:
     name: SDK Integration Tests
@@ -143,9 +196,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build PXE
-        run: cd packages/pxe && pnpm build
-
       - name: Build SDK
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
 
@@ -163,7 +213,7 @@ jobs:
           sleep 5
 
       - name: Run Alpha Account Tests
-        run: cd packages/sdk && pnpm test -- /alpha_account/
+        run: cd packages/sdk && pnpm test -- alpha_account/
 
       - name: Run Email Registry Tests
         run: cd packages/sdk && pnpm test -- --allowOnly emailRegistry.test.ts
@@ -174,28 +224,22 @@ jobs:
       # - name: Run Identity Registry Tests
       #   run: cd packages/sdk && pnpm test -- identityRegistry.test.ts
 
-      - name: Run Obsidion Test
-        run: cd packages/sdk && pnpm test -- /alpha_account/alpha_account.test.ts
-
-      # - name: Run Webauthn Module Tests
-      #   run: cd packages/sdk && pnpm test -- webauthn.test.ts
-
       - name: Run Token Service Tests
         run: cd packages/sdk && pnpm test -- token/
 
       - name: Run Paylink Email Tests
         run: cd packages/sdk && pnpm test -- paylink/email
 
-      # paylink_zkpName stays disabled — zkPassport claim flow has independent v4.3.0 drift
-      # unrelated to the process_message fix (refund flows pass). Revisit separately.
-      # - name: Run Paylink ZKP Name Tests
-      #   run: cd packages/sdk && pnpm test -- paylink/zkpName
-
       - name: Run Paylink Direct Tests
         run: cd packages/sdk && pnpm test -- paylink/direct
 
       - name: Run Paylink Service Tests
         run: cd packages/sdk && pnpm test -- paylinkService.test.ts
+
+      # paylink_zkpName stays disabled — zkPassport claim flow has independent v4.3.0 drift
+      # unrelated to the process_message fix (refund flows pass). Revisit separately.
+      # - name: Run Paylink ZKP Name Tests
+      #   run: cd packages/sdk && pnpm test -- paylink/zkpName
 
       # - name: Run Paylink Twitter Tests
       #   run: cd packages/sdk && pnpm test -- paylink/twitter
@@ -276,9 +320,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Build PXE
-        run: cd packages/pxe && pnpm build
 
       - name: Build SDK
         run: cd packages/contracts && pnpm build && cd ../sdk && pnpm build
@@ -364,9 +405,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build PXE
-        run: cd packages/pxe && pnpm build
-
       - name: Init l1-bridge submodules
         run:
           git submodule update --init packages/l1-bridge/lib/forge-std
@@ -441,9 +479,6 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-
-      - name: Build PXE
-        run: cd packages/pxe && pnpm build
 
       - name: Run front-core tests
         run: cd packages/front-core && pnpm test

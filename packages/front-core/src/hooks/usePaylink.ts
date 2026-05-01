@@ -12,8 +12,13 @@ import {
   AccountStorage,
   TransactionService,
   globalEventEmitter,
-} from "src/backend"
-import { useAccountContext, useAssetContext, useAztecContext, useEmailContext } from "src/contexts"
+} from "src/core"
+import {
+  useAccountContext,
+  useAssetContext,
+  useAztecContext,
+  usePaylinkRegistryContext,
+} from "src/contexts"
 import { Asset, EmailPaymentTransaction } from "src/types"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Fr } from "@aztec/aztec.js/fields"
@@ -49,7 +54,7 @@ export const usePaylink = () => {
   const { obsidionWallet } = useAztecContext()
   const { obsidionAccount } = useAccountContext()
   const { tokenService } = useAssetContext()
-  const emailContext = useEmailContext()
+  const paylinkRegistry = usePaylinkRegistryContext()
   const [paylinkService, setPaylinkService] = useState<PaylinkService | null>(null)
   const [isProcessing, setIsProcessing] = useState(false)
   const [currentQueueId, setCurrentQueueId] = useState<string | null>(null)
@@ -66,8 +71,8 @@ export const usePaylink = () => {
           obsidionAccount,
           tokenService,
           ContractService.getInstance(),
-          emailContext?.emailRegistryAddress ?? undefined,
-          emailContext?.paylinkStorageUrl,
+          paylinkRegistry.emailRegistryAddress ?? undefined,
+          paylinkRegistry.paylinkStorageUrl,
         )
 
         await new Promise((resolve) => setTimeout(resolve, 100))
@@ -78,12 +83,12 @@ export const usePaylink = () => {
     }
 
     initService()
-  }, [obsidionWallet, tokenService, obsidionAccount, emailContext?.emailRegistryAddress])
+  }, [obsidionWallet, tokenService, obsidionAccount, paylinkRegistry.emailRegistryAddress])
 
   const markTransactionAsClaimed = useCallback(
     async (payToEmailSecret: string, obsidionAccountAddress: string): Promise<boolean> => {
       try {
-        const currentAccount = await AccountStorage.get().getCurrentAccount()
+        const currentAccount = await AccountStorage.get().getAccount()
         if (!currentAccount) return false
 
         const originalTxIndex = currentAccount.transactions.findIndex(
@@ -100,7 +105,7 @@ export const usePaylink = () => {
           const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction
           emailTx.isClaimed = true
           emailTx.paylink = undefined
-          await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
+          await AccountStorage.get().updateAccount(currentAccount)
           globalEventEmitter.emitAccountUpdated()
           return true
         }
@@ -116,7 +121,7 @@ export const usePaylink = () => {
   const markTransactionAsRefunded = useCallback(
     async (payToEmailSecret: string, obsidionAccountAddress: string): Promise<boolean> => {
       try {
-        const currentAccount = await AccountStorage.get().getCurrentAccount()
+        const currentAccount = await AccountStorage.get().getAccount()
         if (!currentAccount) return false
 
         const originalTxIndex = currentAccount.transactions.findIndex(
@@ -133,7 +138,7 @@ export const usePaylink = () => {
           const emailTx = currentAccount.transactions[originalTxIndex] as EmailPaymentTransaction
           emailTx.isRefunded = true
           emailTx.paylink = undefined
-          await AccountStorage.get().updateAccount(currentAccount.completeAddress, currentAccount)
+          await AccountStorage.get().updateAccount(currentAccount)
           return true
         }
         return false

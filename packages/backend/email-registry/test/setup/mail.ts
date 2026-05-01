@@ -1,4 +1,5 @@
 import { vi } from "vitest"
+import { AZTEC_NODE_URL } from "@obsidion/core/constants"
 
 // Mock @aztec/aztec.js subpath exports
 vi.mock("@aztec/aztec.js/keys", async () => {
@@ -43,7 +44,7 @@ vi.mock("@aztec/aztec.js/addresses", async () => {
 
 // Mock environment variables
 process.env.MAILGUN_API_KEY = "test-api-key"
-process.env.AZTEC_NODE_URL = "http://localhost:8080"
+process.env.AZTEC_NODE_URL = AZTEC_NODE_URL
 
 // Mock Aztec Node client
 vi.mock("@aztec/aztec-node", () => {

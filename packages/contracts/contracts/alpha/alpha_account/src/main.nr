@@ -135,27 +135,8 @@ pub contract ObsidionAccountAlpha {
         intent_hashes: [Field; INTENT_HASHES_LEN],
     ) {
         push_tx_nullifier_if_cancellable(context, cancellable, app_payload.tx_nonce);
-        let after_setup = set_as_fee_payer(context, fee_method);
+        set_as_fee_payer(context, fee_method);
 
-        if after_setup {
-            // Store intent hash note BEFORE the FPC setup call.
-            // The FPC's token transfer triggers verify_private_authwit,
-            // which needs the intent hash note to already exist.
-            execute_after_setup(storage, with_authwit, intent_hashes);
-            app_payload.execute_setup_call(context);
-            app_payload.execute_calls_app_phase(context);
-        } else {
-            execute_after_setup(storage, with_authwit, intent_hashes);
-            app_payload.execute_calls(context);
-        }
-    }
-
-    #[contract_library_method]
-    fn execute_after_setup(
-        storage: Storage<&mut PrivateContext>,
-        with_authwit: bool,
-        intent_hashes: [Field; INTENT_HASHES_LEN],
-    ) {
         if with_authwit {
             let intents_hash = compute_intents_hash(intent_hashes);
             let bool_note = BoolNote { boolean: true };
@@ -163,6 +144,8 @@ pub contract ObsidionAccountAlpha {
                 MessageDelivery.ONCHAIN_UNCONSTRAINED,
             );
         }
+
+        app_payload.execute_calls(context);
     }
 
     ////////////////////////////////////////////////////////////////

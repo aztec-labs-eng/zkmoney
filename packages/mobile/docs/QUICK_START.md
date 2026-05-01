@@ -51,7 +51,7 @@ pnpm --version  # Should be 9.14.4
 cd ~/codes  # or your preferred directory
 git clone https://github.com/obsidionlabs/obsidion-wallet.git
 cd obsidion-wallet
-git checkout pr/mobile
+git checkout main
 ```
 
 ---
@@ -88,8 +88,9 @@ pnpm setup
 
 ### Step 3: Install Dependencies (Root + Mobile Workspace)
 
-The mobile wallet depends on shared packages (`front-core` and `aztec-contracts`) from the root
-workspace. Install dependencies for both workspaces:
+The mobile wallet depends on shared packages (`@obsidion/core`, `@obsidion/contracts`,
+`@obsidion/sdk`, `@obsidion/front-core`, `@obsidion/l1-bridge`) from the root workspace. Install
+dependencies for both workspaces:
 
 ```bash
 # From root of obsidion-wallet/
@@ -169,14 +170,17 @@ pnpm build:all
 cd ../..
 ```
 
-**What this does:**
+**What this does** (in order):
 
-- Builds root workspace packages (`@obsidion/sdk` and `@obsidion/front-core`)
-- Builds `@aztec/foundation` (crypto utilities)
-- Builds `@aztec/simulator` (circuit execution)
-- Builds `@aztec/kv-store` (SQLite storage)
-- Builds `@aztec/bb-prover` (native prover)
-- Builds `@aztec/pxe` (Private Execution Environment)
+- Builds `@obsidion/proving-progress` (event-emitter package consumed by SDK + UI)
+- Builds `bb-rn.js` JS facade (Barretenberg JSI bindings)
+- Builds `@aztec/foundation` (mobile fork of crypto utilities)
+- Builds the React-Native stack (`noirc_abi_rn`, `acvm_rn_js`, simulator, sqlite-store, prover)
+- Builds root workspace `@obsidion/sdk` (chains transitively: `@obsidion/core` →
+  `@obsidion/contracts` → `@obsidion/l1-bridge` → `@obsidion/sdk`)
+- Builds `@obsidion/front-core` (the front-core script in `wallet-mobile/package.json` is named
+  `build:core` — note this is NOT the leaf `@obsidion/core` package)
+- Builds `@obsidion/react-native-keys` (secure master-key storage)
 
 **⏱️ Expected time:** 3-5 minutes
 
@@ -368,7 +372,7 @@ After initial setup, your daily workflow is:
 
 ```bash
 # 1. Pull latest changes
-git pull origin pr/mobile
+git pull origin main
 
 # 2. Rebuild TypeScript if dependencies changed
 cd packages/mobile/wallet-mobile

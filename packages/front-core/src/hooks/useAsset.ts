@@ -1,13 +1,12 @@
-import { useEffect, useState, useCallback } from "react"
+import { useEffect, useState } from "react"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   AccountStorage,
   BalanceStorage,
+  TokenPriceStorage,
   TokenStorage,
   NetworkStorage,
-  SelectedAssetStorage,
-  TokenPriceStorage,
-} from "src/backend"
+} from "src/core"
 import {
   TokenService,
   TokenBridgeService,
@@ -47,18 +46,7 @@ export const useAsset = (options?: UseAssetOptions) => {
   const [globalTokens, setGlobalTokens] = useState<Token[]>([])
 
   const [assets, setAssets] = useState<Asset[] | null>(null)
-  const [selectedAsset, setSelectedAsset] = useState<Asset | undefined>(undefined)
   const [assetsLoading, setAssetsLoading] = useState(false)
-
-  useEffect(() => {
-    const initializeSelectedAsset = async () => {
-      const storedAsset = await SelectedAssetStorage.get().getSelectedAsset()
-      if (storedAsset) {
-        setSelectedAsset(storedAsset)
-      }
-    }
-    initializeSelectedAsset()
-  }, [])
 
   // Initialize services and load global tokens
   useEffect(() => {
@@ -196,7 +184,7 @@ export const useAsset = (options?: UseAssetOptions) => {
     if (_tokenService) {
       accountCompAddress = _tokenService.account.getCompleteAddress().toString()
     } else if (!_tokenService && onlyLocal) {
-      const accountFromStorage = await AccountStorage.get().getCurrentAccount()
+      const accountFromStorage = await AccountStorage.get().getAccount()
       if (!accountFromStorage) {
         setAssetsLoading(false)
         return
@@ -260,7 +248,7 @@ export const useAsset = (options?: UseAssetOptions) => {
       let balances: { [key: string]: bigint } | undefined = {}
       if (isLocal) {
         tokens.forEach(async (token) => {
-          const balance = await BalanceStorage.get().getBalance(accountCompAddress, token.address)
+          const balance = await BalanceStorage.get().getBalance(token.address)
           if (balances && balance !== undefined) {
             balances[token.address] = balance
           }
@@ -295,7 +283,7 @@ export const useAsset = (options?: UseAssetOptions) => {
           return
 
         for (const [token, balance] of Object.entries(balances)) {
-          await BalanceStorage.get().updateBalance(accountCompAddress, token, balance as bigint)
+          await BalanceStorage.get().updateBalance(token, balance as bigint)
         }
       }
 
@@ -323,17 +311,6 @@ export const useAsset = (options?: UseAssetOptions) => {
 
       // 4. Set assets
       setAssets(assetsWithBalances)
-
-      const storedAsset = await SelectedAssetStorage.get().getSelectedAsset()
-      if (storedAsset) {
-        const _selectedAsset = assetsWithBalances.find(
-          (asset: Asset) => asset.address === storedAsset.address,
-        )
-
-        if (_selectedAsset) {
-          await saveSelectedAsset(_selectedAsset)
-        }
-      }
     } catch (error: any) {
       console.error("Error loading assets:", error)
       setAssets([])
@@ -405,7 +382,7 @@ export const useAsset = (options?: UseAssetOptions) => {
 
   const checkIsSameAccount = async (accountAddressFromState: AztecAddress) => {
     if (!accountAddressFromState) return false
-    const currentAccount = await AccountStorage.get().getCurrentAccount()
+    const currentAccount = await AccountStorage.get().getAccount()
     if (!currentAccount) {
       console.log("No current account found in checkIsSameAccount: ", currentAccount)
       return false
@@ -424,16 +401,6 @@ export const useAsset = (options?: UseAssetOptions) => {
     }
     return isSameAccount
   }
-
-  const saveSelectedAsset = useCallback(async (asset: Asset | undefined) => {
-    if (asset) {
-      setSelectedAsset(asset)
-      await SelectedAssetStorage.get().setSelectedAsset(asset)
-    } else {
-      setSelectedAsset(undefined)
-      await SelectedAssetStorage.get().setSelectedAsset(undefined)
-    }
-  }, [])
 
   const addFaucetAssetsOnTestnet = async (
     allTokens: Token[],
@@ -486,8 +453,6 @@ export const useAsset = (options?: UseAssetOptions) => {
     // assets
     assets,
     setAssets,
-    selectedAsset,
-    saveSelectedAsset,
     loadAssets,
     assetsLoading,
     globalTokens,

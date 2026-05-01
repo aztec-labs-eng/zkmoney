@@ -15,7 +15,7 @@ vi.mock("../../src/services/paylink/PaylinkStorageClient.js", () => ({
     storePaylink: vi.fn().mockResolvedValue(undefined),
     fetchPaylink: vi.fn().mockResolvedValue(""),
     setBaseUrl: vi.fn(),
-    getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"),
+    getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"), // mock fixture, not a config read
   })),
 }))
 
@@ -105,7 +105,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
         storePaylink: vi.fn().mockResolvedValue(undefined),
         fetchPaylink: vi.fn().mockResolvedValue(""),
         setBaseUrl: vi.fn(),
-        getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"),
+        getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"), // mock fixture, not a config read
         ...overrides,
       }
       MockedClient.mockImplementationOnce(() => mockImpl as any)
@@ -269,7 +269,7 @@ describe("PaylinkService Encryption and URL Tests", () => {
           return Promise.resolve(capturedEncryptedData)
         }),
         setBaseUrl: vi.fn(),
-        getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"),
+        getBaseUrl: vi.fn().mockReturnValue("http://localhost:5020"), // mock fixture, not a config read
       }
       // Override mock to capture stored data for round-trip
       MockedClient.mockImplementationOnce(() => mockImpl as any)
@@ -609,12 +609,6 @@ describe("PaylinkService Encryption and URL Tests", () => {
     it("should throw error for unsupported paylink type", () => {
       expect(() => service.getContractNameForType("unsupported" as any)).toThrow(
         "Unsupported paylink type: unsupported",
-      )
-    })
-
-    it("should throw error for unsupported paylink type", () => {
-      expect(() => service.getContractNameForType(DEFAULT_CONTRACTS.autoShielder)).toThrow(
-        "Unsupported paylink type: autoShielder",
       )
     })
   })

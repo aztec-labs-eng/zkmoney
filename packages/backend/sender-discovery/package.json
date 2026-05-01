@@ -26,7 +26,7 @@
   },
   "dependencies": {
     "@noble/curves": "^1.8.2",
-    "@obsidion/contracts": "workspace:*",
+    "@obsidion/core": "workspace:*",
     "@noble/hashes": "^1.7.2",
     "cbor-x": "^1.6.0",
     "cors": "^2.8.5",

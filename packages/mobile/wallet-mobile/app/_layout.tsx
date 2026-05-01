@@ -19,6 +19,10 @@ import {
   ObsidionAppProvider,
   useAztecContext,
   useStorageContext,
+  BridgeActivityFeed,
+  DepositStorage,
+  WithdrawalStorage,
+  WithdrawalTrackingService,
 } from "@obsidion/front-core"
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
@@ -37,11 +41,7 @@ import {
   MobileContractServiceStorage,
 } from "../src/backend"
 import { DepositStore } from "../src/backend/deposits"
-import {
-  ActivityFeed,
-  WithdrawalStore,
-  WithdrawalTrackingService,
-} from "../src/backend/bridge"
+import { ActivityFeed, WithdrawalStore, WithdrawalTrackingService } from "../src/backend/bridge"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -67,9 +67,6 @@ import { setL1Addresses } from "../src/wallet/config"
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
 const contractServiceStorage = new MobileContractServiceStorage(NETWORK as Network)
-
-const useWindowDimensions = () => ({ width: 375, height: 812 })
-const useThemeSystem = () => ({ theme: "light", setTheme: () => {} })
 
 const contractServiceOptions = {
   useHardcodedArtifact: USE_HARDCODED_ARTIFACT,
@@ -235,8 +232,6 @@ export default function RootLayout() {
         storageAdapter={asyncStorageAdapter}
         contractServiceStorage={contractServiceStorage}
         contractServiceOptions={contractServiceOptions}
-        useWindowDimensions={useWindowDimensions}
-        useThemeSystem={useThemeSystem}
         isTestAccount={IS_TEST_ACCOUNT}
       >
         <PXEInitializer>

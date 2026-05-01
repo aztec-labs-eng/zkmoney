@@ -20,7 +20,6 @@
       "NativeSecurityPrivacyModule",
       "NativeAccountPrivacyModule",
       "NativeEditTagSheetModule",
-      "NativeEmailAuthSheetModule",
       "NativeSendFundsLinkModule",
       "NativeClaimPaylinkModule",
       "NativeConnectWalletModule",

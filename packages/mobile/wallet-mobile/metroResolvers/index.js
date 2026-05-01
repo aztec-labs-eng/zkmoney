@@ -10,7 +10,6 @@
  *     "pnpm": {
  *       "overrides": {
  *         "@aztec/foundation": "workspace:*",
- *         "@aztec/pxe": "workspace:*",
  *         "@aztec/noir-acvm_js": "workspace:*",
  *         "@aztec/noir-noirc_abi": "workspace:*",
  *         "@aztec/bb.js": "workspace:*",
@@ -152,6 +151,11 @@ const createCustomResolver = (defaultResolver) => {
       "@obsidion/front-core-impl": "../../../front-core/src/index.ts",
       "@obsidion/sdk-impl": "../../../sdk/src/index.ts",
       "@obsidion/l1-bridge-impl": "../../../l1-bridge/src/index.ts",
+      // @obsidion/core subpath exports — leaf workspace package with no
+      // mobile-specific override needed. Map both subpaths to source so
+      // Metro doesn't fall through to the package.json exports map (dist/).
+      "@obsidion/core/types": "../../../core/src/types/index.ts",
+      "@obsidion/core/constants": "../../../core/src/constants/index.ts",
     }
     if (obsidionPackages[moduleName]) {
       const resolved = path.resolve(__dirname, obsidionPackages[moduleName])
@@ -201,6 +205,56 @@ const createCustomResolver = (defaultResolver) => {
       return { type: "sourceFile", filePath: mockPath }
     }
 
+    // Strict-exports bypass: some upstream packages publish an `exports` map
+    // that omits subpaths their own compiled CJS still requires (e.g. noble/hashes
+    // self-importing "@noble/hashes/crypto", multiformats internals reaching
+    // into "multiformats/cjs/src/basics"). Metro's strict exports check rejects
+    // these requests and falls back to file resolution while emitting a noisy
+    // WARN. Resolve the file directly here so the exports lookup is skipped.
+    const strictExportsBypass = {
+      "@noble/hashes/crypto": { pkg: "@noble/hashes", file: "crypto.js" },
+      "@noble/hashes/crypto.js": { pkg: "@noble/hashes", file: "crypto.js" },
+      // multiformats: uint8arrays does `require("multiformats/basics")`. Metro
+      // resolves it via the exports map, then runs a post-resolution check
+      // that flags the resolved file path because `./cjs/src/basics.js` isn't
+      // itself a key in the exports map. Resolve to the file directly so the
+      // post-resolution check never runs.
+      "multiformats/basics": { pkg: "multiformats", file: "cjs/src/basics.js" },
+      "multiformats/cjs/src/basics": { pkg: "multiformats", file: "cjs/src/basics.js" },
+      "multiformats/cjs/src/basics.js": { pkg: "multiformats", file: "cjs/src/basics.js" },
+    }
+    const bypass = strictExportsBypass[moduleName]
+    if (bypass) {
+      const fs = require("fs")
+      const searchPaths = [
+        path.resolve(__dirname, "../node_modules"),
+        path.resolve(__dirname, "../../node_modules"),
+      ]
+      const pnpmDirs = [
+        path.resolve(__dirname, "../../node_modules/.pnpm"),
+        path.resolve(__dirname, "../../../../node_modules/.pnpm"),
+      ]
+      for (const pnpmDir of pnpmDirs) {
+        if (fs.existsSync(pnpmDir)) {
+          try {
+            const pattern = bypass.pkg.replace("/", "+") + "@"
+            for (const dir of fs.readdirSync(pnpmDir)) {
+              if (dir.startsWith(pattern)) {
+                searchPaths.push(path.join(pnpmDir, dir, "node_modules"))
+              }
+            }
+          } catch {}
+        }
+      }
+      for (const sp of searchPaths) {
+        const candidate = path.join(sp, bypass.pkg, bypass.file)
+        if (fs.existsSync(candidate)) {
+          if (DEBUG) console.log(`[resolver:strict-exports-bypass] ${moduleName} -> ${candidate}`)
+          return { type: "sourceFile", filePath: candidate }
+        }
+      }
+    }
+
     // Handle mobile workspace @aztec packages with subpaths (dynamic resolution)
     // These are our forked packages in packages/mobile/aztec/*
     // Example: @aztec/foundation/fields -> ../aztec/foundation/dest/fields/index.js
@@ -209,7 +263,7 @@ const createCustomResolver = (defaultResolver) => {
       "@aztec/simulator",
       // NOTE: @aztec/kv-store and @aztec/bb-prover are NOT forked.
       // We use @obsidion/aztec-sqlite-store and @obsidion/aztec-react-native-prover instead.
-      // NOTE: @aztec/pxe is handled separately below (consolidated into packages/pxe/)
+      // NOTE: @aztec/pxe is no longer forked — resolves directly via npm pin.
     ]
     for (const pkg of workspacePackages) {
       if (moduleName.startsWith(pkg + "/")) {
@@ -256,21 +310,6 @@ const createCustomResolver = (defaultResolver) => {
               }
             }
           }
-        }
-      }
-    }
-
-    // Dedicated handler for @aztec/pxe subpaths -> main workspace packages/pxe/dest/
-    if (moduleName.startsWith("@aztec/pxe/")) {
-      const fs = require("fs")
-      const subpath = moduleName.slice("@aztec/pxe/".length)
-      const basePath = path.resolve(__dirname, `../../../pxe/dest/${subpath}`)
-
-      const candidates = [basePath + ".js", basePath + "/index.js"]
-      for (const candidate of candidates) {
-        if (fs.existsSync(candidate)) {
-          if (DEBUG) console.log(`[resolver:pxe-subpath] ${moduleName} -> ${candidate}`)
-          return { type: "sourceFile", filePath: candidate }
         }
       }
     }

@@ -11,6 +11,7 @@ import {
   type AddressEntry,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
+import { ContactStorage } from "@obsidion/front-core"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
 import { registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
 import { seedTestTags } from "../../src/utils/seedTestTags"
@@ -97,9 +98,9 @@ const initialTopOverlay: TopOverlayState = {
 }
 
 // Singletons — shared with the Activity tab; safe to re-fetch here because
-// `DepositStore.get()` / `WithdrawalStore.get()` return the same instances.
-const homeDepositStore = DepositStore.get(asyncStorageAdapter)
-const homeWithdrawalStore = WithdrawalStore.get(asyncStorageAdapter)
+// `DepositStorage.get()` / `WithdrawalStorage.get()` return the same instances.
+const homeDepositStore = DepositStorage.get(asyncStorageAdapter)
+const homeWithdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
 
 function HomeWithAccount() {
   const { obsidionAccount } = useAccountContext()
@@ -114,14 +115,14 @@ function HomeWithAccount() {
   } = useBottomSheet()
   const router = useRouter()
 
-  // Seed the address book at root-tab mount. The Payments tab also reads
-  // AddressBookStorage and benefits from this seed; keeping it on Home means
+  // Seed the contacts at root-tab mount. The Payments tab also reads
+  // ContactStorage and benefits from this seed; keeping it on Home means
   // it runs on cold start regardless of which tab is opened first since Home
   // is the default route.
   useEffect(() => {
-    const seedAddressBook = async () => {
-      const addressBook = AddressBookStorage.get()
-      await addressBook.initialize()
+    const seedContacts = async () => {
+      const contactStorage = ContactStorage.get()
+      await contactStorage.initialize()
 
       const testContacts = [
         {
@@ -141,15 +142,15 @@ function HomeWithAccount() {
         },
       ]
       for (const contact of testContacts) {
-        const existing = await addressBook.findByTag(contact.tag)
+        const existing = await contactStorage.findByTag(contact.tag)
         if (!existing) {
           try {
-            await addressBook.addEntry(contact)
+            await contactStorage.addEntry(contact)
           } catch {}
         }
       }
     }
-    seedAddressBook().catch(console.warn)
+    seedContacts().catch(console.warn)
   }, [])
 
   useEffect(() => {
@@ -401,8 +402,7 @@ function HomeWithAccount() {
   } = useHomeAppNotifications({
     visibleDeposits,
     withdrawals,
-    openNotificationsOverlay: () =>
-      dispatchTopOverlay({ type: "SHOW", overlay: "notifications" }),
+    openNotificationsOverlay: () => dispatchTopOverlay({ type: "SHOW", overlay: "notifications" }),
     openTxDetail: (detail) => dispatchTopOverlay({ type: "TX_DETAIL_SELECT", tx: detail }),
   })
 

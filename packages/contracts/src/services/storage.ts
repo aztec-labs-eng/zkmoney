@@ -1,6 +1,7 @@
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact } from "@aztec/stdlib/abi"
-import { ContractName, IContractServiceStorage, Network } from "./types.js"
+import { Network } from "@obsidion/core/constants"
+import type { ContractName, IContractServiceStorage } from "@obsidion/core/types"
 
 // NodeContractServiceStorage.ts
 export class NodeContractServiceStorage implements IContractServiceStorage {
@@ -10,10 +11,6 @@ export class NodeContractServiceStorage implements IContractServiceStorage {
   private artifactCache = new Map<Network, Map<ContractName, Promise<ContractArtifact>>>()
 
   constructor(private version: string, private network: Network = Network.TESTNET) {}
-
-  public switchNetwork(network: Network) {
-    this.network = network
-  }
 
   async getLocalVersion(): Promise<string> {
     return this.version

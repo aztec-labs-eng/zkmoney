@@ -78,7 +78,7 @@ echo ""
 
 echo "Updating package.json files..."
 
-for json_file in $(find . -type f -name 'package.json' -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/packages/mobile/*' -not -path '*/packages/pxe/*'); do
+for json_file in $(find . -type f -name 'package.json' -not -path '*/node_modules/*' -not -path '*/.git/*' -not -path '*/packages/mobile/*'); do
   echo " -> Updating $json_file"
 
   # Use double quotes to allow variable expansion and properly escape the pattern

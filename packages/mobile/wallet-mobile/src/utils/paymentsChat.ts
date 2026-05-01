@@ -198,7 +198,10 @@ function transferTimeLabel(status: ChatTransferStatus, timestamp: number): strin
   return formatTimeLabel(timestamp)
 }
 
-function paylinkMatchesContact(paylink: PaylinkChatItem, selectedContact: SelectedContact): boolean {
+function paylinkMatchesContact(
+  paylink: PaylinkChatItem,
+  selectedContact: SelectedContact,
+): boolean {
   if (paylink.contactTag?.toLowerCase() === selectedContact.tag.toLowerCase()) return true
   if (!paylink.counterpartyAddress || !selectedContact.address) return false
   return paylink.counterpartyAddress.toLowerCase() === selectedContact.address.toLowerCase()

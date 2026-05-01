@@ -2,6 +2,7 @@ import express from "express"
 import cors from "cors"
 import { readFileSync } from "fs"
 import type { ContractInfoByVersion } from "../src/deploy.types.js"
+import { SERVICE_PORTS } from "@obsidion/core/constants"
 
 // node --loader ts-node/esm --experimental-specifier-resolution=node --no-warnings ./serve.ts
 // rsync -av -e "ssh -i ~/.ssh/aws_pixie" ./address-registry/ ubuntu@18.143.122.241:/home/ubuntu/address-registry/
@@ -23,7 +24,7 @@ function serve() {
     res.json(deployedContracts)
   })
 
-  const PORT = process.env.PORT ? parseInt(process.env.PORT) : 8081
+  const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.addressRegistry
   app.listen(PORT, () => {
     console.log(`Server running at http://localhost:${PORT}`)
   })

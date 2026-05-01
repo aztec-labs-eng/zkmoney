@@ -11,8 +11,9 @@ import { useCallback, useEffect, useState } from "react"
 import { Alert, Linking } from "react-native"
 import { isAddress, getAddress } from "viem"
 
-import { asyncStorageAdapter } from "../../backend/adapters"
-import { WithdrawalStore, WithdrawalTrackingService } from "../../backend/bridge"
+import { asyncStorageAdapter } from "../../platform/adapters"
+import { WithdrawalStorage, WithdrawalTrackingService } from "@obsidion/front-core"
+import { RELAYER_URL } from "../../config"
 import { useBottomSheet } from "../../contexts/BottomSheetContext"
 import { useWithdrawFlow, type UseWithdrawFlowResult } from "../../hooks/useWithdrawFlow"
 import { l1ExplorerTxUrl } from "../../utils/explorer"
@@ -156,8 +157,8 @@ export function useWithdrawIntegration(
 
   const retry = useCallback(async (handle: string) => {
     try {
-      const store = WithdrawalStore.get(asyncStorageAdapter)
-      const tracker = WithdrawalTrackingService.get(store)
+      const store = WithdrawalStorage.get(asyncStorageAdapter)
+      const tracker = WithdrawalTrackingService.get({ store, relayerUrl: RELAYER_URL })
       const record = store.get(handle)
       if (!record?.l2TxHash) {
         Alert.alert("Can't retry yet", "This withdrawal hasn't been mined on L2 yet.")

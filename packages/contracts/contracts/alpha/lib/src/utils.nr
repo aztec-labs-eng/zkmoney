@@ -36,11 +36,9 @@ pub fn set_sender(account: AztecAddress) {
     unsafe { set_sender_for_tags(account) };
 }
 
-pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) -> bool {
-    let mut is_first_call_setup = true;
+pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) {
 
     if fee_payment_method == AccountFeePaymentMethodOptions.PREEXISTING_FEE_JUICE {
-        is_first_call_setup = false;
         context.set_as_fee_payer();
         context.end_setup();
     }
@@ -48,8 +46,6 @@ pub fn set_as_fee_payer(context: &mut PrivateContext, fee_payment_method: u8) ->
     if fee_payment_method == AccountFeePaymentMethodOptions.FEE_JUICE_WITH_CLAIM {
         context.set_as_fee_payer();
     }
-
-    is_first_call_setup
 }
 
 pub fn push_tx_nullifier_if_cancellable(context: &mut PrivateContext, cancellable: bool, tx_nonce: Field) {
@@ -75,26 +71,17 @@ pub fn compute_combined_payloads_and_intents_hash(
 }
 
 pub fn compute_intents_hash(intent_hashes: [Field; INTENT_HASHES_LEN]) -> Field {
-    debug_log_format("[COMPUTE_INTENTS_HASH] intent_hashes[0]={0}", [intent_hashes[0]]);
-    debug_log_format("[COMPUTE_INTENTS_HASH] intent_hashes[1]={0}", [intent_hashes[1]]);
-    debug_log_format("[COMPUTE_INTENTS_HASH] intent_hashes[2]={0}", [intent_hashes[2]]);
-    debug_log_format("[COMPUTE_INTENTS_HASH] intent_hashes[3]={0}", [intent_hashes[3]]);
     let result = poseidon2_hash_with_separator(intent_hashes, DOM_SEP__INTENTS_HASH);
-    debug_log_format("[COMPUTE_INTENTS_HASH] result={0}", [result]);
     result
 }
 
 pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_hash: Field) -> Field {
-    debug_log_format("[INTENTS_FROM_INNER] inner_hash={0}", [inner_hash]);
-    debug_log_format("[INTENTS_FROM_INNER] msg_sender={0}", [context.maybe_msg_sender().unwrap().to_field()]);
-    debug_log_format("[INTENTS_FROM_INNER] chain_id={0} version={1}", [context.chain_id(), context.version()]);
     let intent_hash = compute_authwit_message_hash(
         context.maybe_msg_sender().unwrap(),
         context.chain_id(),
         context.version(),
         inner_hash,
     );
-    debug_log_format("[INTENTS_FROM_INNER] computed intent_hash={0}", [intent_hash]);
 
     let capsule: [Field; COMBINED_PAYLOADS_AND_INTENTS_HASH_INPUT_LEN] = unsafe {
         // Capsules from TS-side `new Capsule(addr, slot, data)` default to scope=ZERO
@@ -102,9 +89,6 @@ pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_
         capsules::load(context.this_address(), CAPSULE_SLOT, AztecAddress::zero()).unwrap()
     };
     let capsuled_intent_hashes: [Field; INTENT_HASHES_LEN] = [capsule[1], capsule[2], capsule[3], capsule[4]];
-    debug_log_format("[INTENTS_FROM_INNER] capsule[0]={0}", [capsule[0]]);
-    debug_log_format("[INTENTS_FROM_INNER] capsuled[0]={0} capsuled[1]={1}", [capsuled_intent_hashes[0], capsuled_intent_hashes[1]]);
-    debug_log_format("[INTENTS_FROM_INNER] capsuled[2]={0} capsuled[3]={1}", [capsuled_intent_hashes[2], capsuled_intent_hashes[3]]);
 
     let mut intent_hash_exists = false;
     for i in 0..INTENT_HASHES_LEN {
@@ -112,7 +96,6 @@ pub fn compute_intents_hash_from_inner_hash(context: &mut PrivateContext, inner_
             intent_hash_exists = true;
         }
     }
-    debug_log_format("[INTENTS_FROM_INNER] intent_hash_exists={0}", [intent_hash_exists as Field]);
     assert(intent_hash_exists, "requested intent_hash not found in capsule");
 
     compute_intents_hash(capsuled_intent_hashes)
@@ -126,10 +109,8 @@ pub fn handle_recovery_fee(
     fee_call: FunctionCall,
 ) {
     set_sender(address);
-    let after_setup = set_as_fee_payer(context, fee_method);
-    if after_setup {
-        AppPayload::execute_call(context, fee_call);
-    }
+    set_as_fee_payer(context, fee_method);
+    AppPayload::execute_call(context, fee_call);
 }
 
 /// Verify master secret key ownership by deriving ovpk_m and tpk_m in-circuit,

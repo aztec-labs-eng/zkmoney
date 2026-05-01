@@ -1,5 +1,5 @@
+import { z } from "zod"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import z from "zod"
 
 const ETHEREUM_ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/
 
