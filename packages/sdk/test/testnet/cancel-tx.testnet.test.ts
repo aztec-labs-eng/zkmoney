@@ -329,6 +329,14 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       // undefined → cancel build path runs end-to-end.
       const store = new InMemoryPendingTxStore()
       const fakeOriginalHash = "0x" + "cd".repeat(32)
+      // proveCancel reads `record.feeOptions.walletFeePaymentMethod`
+      // (NOT `paymentMethod`) — that's the field name from the
+      // wallet-sdk `FeeOptions` type the wallet's completeFeeOptions
+      // returns. Use realistic gas settings (matching the live FPC fee
+      // path) so the encoded fee_call args hash decodes correctly inside
+      // entrypoint_cancel.
+      const minFeesNow = await setup.wallet.node.getCurrentMinFees()
+      const realisticGas = GasSettings.fallback({ maxFeesPerGas: minFeesNow.mul(2n) })
       const record: PendingTxRecord = {
         txHash: fakeOriginalHash,
         txNonce: Fr.random(),
@@ -337,13 +345,12 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
         executionPayload: { calls: [], authWitnesses: [], capsules: [], extraHashedArgs: [] } as any,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         feeOptions: {
-          paymentMethod: setup.sponsoredFeePaymentMethod,
-          gasSettings: new GasSettings(
-            Gas.empty(),
-            Gas.empty(),
-            new GasFees(new Fr(1n), new Fr(1n)),
-            GasFees.empty(),
-          ),
+          walletFeePaymentMethod: setup.sponsoredFeePaymentMethod,
+          gasSettings: realisticGas,
+          // accountFeePaymentMethodOptions=0 (EXTERNAL): the alpha account
+          // entrypoint_cancel will let the FPC's fee_entrypoint_private
+          // mark itself as fee payer.
+          accountFeePaymentMethodOptions: 0,
         } as any,
         expiresAtMs: Date.now() + 60 * 60 * 1000,
         submittedAt: Date.now(),
