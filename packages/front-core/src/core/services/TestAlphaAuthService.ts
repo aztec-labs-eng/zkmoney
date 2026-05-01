@@ -14,11 +14,31 @@ const TEST_MSK_KEY = "test_master_secret_key"
  * No biometric prompts — keys are stored in plain AsyncStorage.
  *
  * Use with EXPO_PUBLIC_TEST_ACCOUNT=true for E2E testing with Maestro.
+ *
+ * Singleton accessor (FIX-CRIT1 cancel-tx review round-2): boot ordering
+ * was previously circular — `PXEInitializer` waited for the auth service,
+ * but `useAuthenticator` only constructs it once `obsidionWallet` exists,
+ * and `obsidionWallet` is only set after `initializePXE` resolves. The
+ * `get(storage)` accessor lets both call sites share the same instance
+ * without coupling their construction order.
  */
 export class TestAlphaAuthService implements AlphaAuthService {
+  private static instance: TestAlphaAuthService | undefined
   private cachedProvider: AlphaAuthProvider | undefined
 
   constructor(private storage: IStorageAdapter) {}
+
+  /**
+   * Acquire the process-wide singleton. The first call binds the storage
+   * adapter; subsequent calls ignore the argument and return the same
+   * instance (matches the `*Storage.get` pattern across this repo).
+   */
+  static get(storage: IStorageAdapter): TestAlphaAuthService {
+    if (!TestAlphaAuthService.instance) {
+      TestAlphaAuthService.instance = new TestAlphaAuthService(storage)
+    }
+    return TestAlphaAuthService.instance
+  }
 
   async getAuthProvider(): Promise<AlphaAuthProvider | undefined> {
     if (this.cachedProvider) return this.cachedProvider

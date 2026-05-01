@@ -257,15 +257,21 @@ function getPendingTxStoreSingletonOrUndefined() {
  * hook to also fire for non-transfer rows (deposits/withdrawals) and would
  * break the rules-of-hooks invariant if the selection cleared. Mounting it
  * inside this component is the bounded, leak-free path.
+ *
+ * The lifecycle service is acquired here via `getInstance()` (lazy-creating
+ * + non-throwing). The singleton reference is stable across the
+ * `TxLifecycleBoot` attach, so even if this component mounts before
+ * boot has wired persistent stores onto the service, the same reference
+ * later receives the attach mutation and listeners fire correctly.
  */
 function TxDetailWithRemediation(props: {
   baseDetail: NativeTxDetailDTO
   originalTxHash: string
   wallet: ObsidionWallet
-  txLifecycleService: TxLifecycleService
   onClose: () => void
 }) {
-  const { baseDetail, originalTxHash, wallet, txLifecycleService, onClose } = props
+  const { baseDetail, originalTxHash, wallet, onClose } = props
+  const txLifecycleService = TxLifecycleService.getInstance()
   const remediation = useActivityRowRemediation(originalTxHash, {
     wallet,
     txLifecycleService,
@@ -280,6 +286,12 @@ function TxDetailWithRemediation(props: {
 
   // Mirror the hook output onto the wire DTO. The native side renders
   // `remediation.inFlight` / `remediation.terminal` directly off this.
+  // FIX-MED1 (cancel-tx review round-2): carry `leg` and `reason`
+  // through to the native terminal DTO. SwiftUI uses `leg` to pick the
+  // replacement-vs-original copy and `reason` for submit-error
+  // detail. Defaults: leg falls back to baseDetail.leg (the row's own
+  // kind from `transformTransactions`); reason is undefined for non
+  // submit-error terminals.
   const detailWithRemediation = useMemo<NativeTxDetailDTO>(
     () => ({
       ...baseDetail,
@@ -291,6 +303,8 @@ function TxDetailWithRemediation(props: {
         terminal: remediation.terminalState
           ? {
               state: mapTerminalForNative(remediation.terminalState),
+              leg: remediation.inFlight ?? baseDetail.leg,
+              reason: remediation.errorReason,
             }
           : null,
         transitionalCopy: remediation.transitionalSignal ?? null,
@@ -696,18 +710,14 @@ export default function ActivityTab() {
   const showWalletHistory = viewingWalletAddress !== null && walletHistoryProps !== null
   const showTxDetail = selectedTx !== null
 
-  // C3: try to acquire the live `TxLifecycleService` so the remediation
-  // hook can call `startRace`. The service is set up in `_layout.tsx`
-  // boot — if we mount before that completes (hot reload / cold launch
-  // race), we render the plain detail view without remediation controls.
-  const txLifecycleService = useMemo<TxLifecycleService | null>(() => {
-    try {
-      return TxLifecycleService.getInstance()
-    } catch {
-      return null
-    }
-  }, [])
-
+  // FIX-CRIT2 (cancel-tx review round-2): drop the empty-deps useMemo
+  // capture of `TxLifecycleService.getInstance()`. The singleton's
+  // accessor is lazy-creating + non-throwing, and `attach(opts)` later
+  // mutates the same reference — there's no React-state we need to
+  // mirror here. The lifecycle service is acquired inline in render so
+  // a re-render after `TxLifecycleBoot` attaches sees the freshly
+  // wired instance.
+  //
   // Remediation should attach only when the selected row is a pending
   // token transfer with a live pending record (otherwise Cancel/Speed Up
   // are not meaningful). The selected DTO's `id` is the original txHash
@@ -759,16 +769,17 @@ export default function ActivityTab() {
         onBack={handleManualBack}
       />
 
-      {/* C3: when we have an active token transfer + lifecycle + wallet,
-          mount the remediation-aware sheet so Cancel / Speed Up land on the
-          hook. Otherwise (deposits/withdrawals/closed) fall back to the
-          plain non-remediation sheet. */}
-      {showTxDetail && remediationOriginalTxHash && obsidionWallet && txLifecycleService ? (
+      {/* C3: when we have an active token transfer + wallet, mount the
+          remediation-aware sheet so Cancel / Speed Up land on the hook.
+          Otherwise (deposits/withdrawals/closed) fall back to the plain
+          non-remediation sheet. The lifecycle service singleton is
+          acquired by the inner component so a post-boot attach is
+          observed without a re-mount dance here. */}
+      {showTxDetail && remediationOriginalTxHash && obsidionWallet ? (
         <TxDetailWithRemediation
           baseDetail={selectedTx as NativeTxDetailDTO}
           originalTxHash={remediationOriginalTxHash}
           wallet={obsidionWallet as ObsidionWallet}
-          txLifecycleService={txLifecycleService}
           onClose={handleTxDetailClose}
         />
       ) : (

@@ -39,7 +39,7 @@ import { Network } from "@obsidion/sdk"
 
 import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/platform"
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
-import type { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
+import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
 import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
 import { useAuthenticator } from "../src/hooks"
 import {
@@ -76,20 +76,20 @@ const contractServiceOptions = {
 function PXEInitializer({ children }: { children: React.ReactNode }) {
   const { storageAdapter } = useStorageContext()
   const { currentNetwork, initializePXE } = useAztecContext()
-  const { authService } = useAuthenticator()
   const [pxeReady, setPxeReady] = useState(false)
   const [pxeError, setPxeError] = useState<string | null>(null)
   const pxeInitRef = useRef(false)
 
   useEffect(() => {
     const initPXE = async () => {
-      // C1 + C2 (cancel-tx review): wait for both `currentNetwork` AND a
-      // mobile `authService` so we can construct the encrypted
-      // `PendingTxStore` and the `MasterKeyProvider` adapter BEFORE
-      // `initializePXE`. The wallet's `pendingTxStore` and `masterKeyProvider`
-      // are passed in at construction time — wiring them post-construction
-      // would require re-creating the wallet.
-      if (currentNetwork !== null && authService !== undefined && !pxeInitRef.current) {
+      // FIX-CRIT1 (cancel-tx review round-2): do NOT gate boot on the
+      // React-tree `useAuthenticator` hook — that creates a circular
+      // dependency (auth waits on wallet, wallet waits on PXE init,
+      // PXE init waits on auth) and bricks cold launch. The mobile
+      // auth service is a process-wide singleton (`MobileAlphaAuthService.get()`)
+      // that pure-constructs without touching the keychain, so it is
+      // safe to acquire eagerly here.
+      if (currentNetwork !== null && !pxeInitRef.current) {
         pxeInitRef.current = true
         setPxeError(null)
         try {
@@ -106,16 +106,15 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           // C1 (cancel-tx review): construct the encrypted PendingTxStore +
           // TxRaceStorage singletons BEFORE wallet construction so the
           // wallet's `pendingTxStore` write path lands on the same instance
-          // the lifecycle service later observes. Test-account paths and
-          // pre-MSK boots get an undefined store and the wallet falls back
-          // to its `InMemoryPendingTxStore` default.
-          const maybeMobileAuth = authService as unknown as Partial<MobileAlphaAuthService>
+          // the lifecycle service later observes. The test-account path
+          // skips this and the wallet falls back to its
+          // `InMemoryPendingTxStore` default — `getDerivedKey` is the
+          // capability switch.
           let pendingTxStore: PendingTxStore | undefined
           let masterKeyProvider: MobileMasterKeyProvider | undefined
-          if (typeof maybeMobileAuth.getDerivedKey === "function") {
-            const cryptoProvider = new MskDerivedCryptoProvider(
-              authService as unknown as MobileAlphaAuthService,
-            )
+          if (!IS_TEST_ACCOUNT) {
+            const mobileAuth = MobileAlphaAuthService.get()
+            const cryptoProvider = new MskDerivedCryptoProvider(mobileAuth)
             const encryptedAdapter = new EncryptedStorageAdapter(asyncStorageAdapter, cryptoProvider)
             pendingTxStore = PendingTxStore.get(encryptedAdapter)
             // Side effect: also construct the TxRaceStorage singleton so
@@ -124,9 +123,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             // C2: build a MasterKeyProvider that derives ovsk + tsk from the
             // session-cached MSK via the same recovery helpers used by
             // `recover_account`.
-            masterKeyProvider = new MobileMasterKeyProvider(
-              authService as unknown as MobileAlphaAuthService,
-            )
+            masterKeyProvider = new MobileMasterKeyProvider(mobileAuth)
           }
           await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
           console.log("[_layout.tsx] PXE initialized")
@@ -158,7 +155,7 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
       }
     }
     initPXE()
-  }, [currentNetwork, authService])
+  }, [currentNetwork])
 
   const handleResetFromInit = () => {
     Alert.alert("Reset App", "Clear all data and restart? This will delete your account.", [
@@ -272,20 +269,18 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
  */
 function TxLifecycleBoot() {
   const { obsidionWallet } = useAztecContext()
-  const { authService } = useAuthenticator()
   const wiredRef = useRef(false)
   const lifecycleRef = useRef<TxLifecycleService | null>(null)
 
   useEffect(() => {
     if (wiredRef.current) return
-    if (!obsidionWallet || !authService) return
+    if (!obsidionWallet) return
 
-    // Only the mobile (non-test) auth service implements `getDerivedKey`
-    // for the `pending-store` domain. Skip wiring on the test path —
-    // tests don't require resumeAll, and the test harness has no MSK.
-    const maybeMobileAuth = authService as unknown as Partial<MobileAlphaAuthService>
-    if (typeof maybeMobileAuth.getDerivedKey !== "function") return
-
+    // FIX-CRIT1 (cancel-tx review round-2): no longer reads the React
+    // `authService` (the boot deadlock fix removed that dependency).
+    // The PXEInitializer either constructed the encrypted singletons
+    // (mobile non-test) or skipped them (test path). The
+    // `PendingTxStore.get()` try/catch below is the capability switch.
     let cancelled = false
     ;(async () => {
       try {
@@ -341,7 +336,7 @@ function TxLifecycleBoot() {
     return () => {
       cancelled = true
     }
-  }, [obsidionWallet, authService])
+  }, [obsidionWallet])
 
   // 5. Foreground re-invocation: every `AppState.change → 'active'` triggers
   // another `resumeAll()` to pick up any record that arrived while the app

@@ -42,8 +42,30 @@ const DOMAIN_SEPARATORS: Readonly<Record<string, number>> = {
  * - Passkey operations via react-native-passkey (PasskeyAPIMobile)
  * - MSK stored in iOS Keychain via SecureKeys
  * - Credential metadata (credentialId, pubkey) in AccountStorage
+ *
+ * Singleton (FIX-CRIT1 from cancel-tx review round-2): boot ordering
+ * was previously circular — `PXEInitializer` waited for the auth
+ * service from `useAuthenticator`, but `useAuthenticator` only
+ * constructs it once `obsidionWallet` exists, and `obsidionWallet`
+ * is only set after `initializePXE` resolves. Exposing a single
+ * `MobileAlphaAuthService.get()` accessor lets both call sites
+ * share the same instance (and the same MSK cache) without
+ * coupling their construction order.
  */
 export class MobileAlphaAuthService implements AlphaAuthService {
+  private static instance: MobileAlphaAuthService | undefined
+
+  /**
+   * Acquire the process-wide singleton. Pure construction — does NOT
+   * touch the keychain. Safe to call eagerly during boot.
+   */
+  static get(): MobileAlphaAuthService {
+    if (!MobileAlphaAuthService.instance) {
+      MobileAlphaAuthService.instance = new MobileAlphaAuthService()
+    }
+    return MobileAlphaAuthService.instance
+  }
+
   private cachedProvider: AlphaAuthProvider | undefined
   private passkeyAPI = new PasskeyAPIMobile()
 

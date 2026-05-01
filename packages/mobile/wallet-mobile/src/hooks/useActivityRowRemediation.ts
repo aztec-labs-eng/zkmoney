@@ -37,6 +37,7 @@ import type { ObsidionWallet } from "@obsidion/sdk"
 import {
   provingProgress,
   type ProvingOperationContext,
+  type TxRaceErrorReason,
   type TxRaceTerminalState,
   type TxRaceTransitionalSignal,
 } from "@obsidion/proving-progress"
@@ -74,6 +75,8 @@ export interface ActivityRowRemediation {
   requestSpeedUp: (multiplier: 1.5 | 2 | 3) => Promise<void>
   inFlight: "cancel" | "speedup" | null
   terminalState: TxRaceTerminalState | undefined
+  /** Submit-error reason on the underlying race record (FIX-MED1). */
+  errorReason: TxRaceErrorReason | undefined
   transitionalSignal: TxRaceTransitionalSignal | undefined
   isStillPending: boolean
   error: RemediationError | null
@@ -88,8 +91,13 @@ export function useActivityRowRemediation(
   const { wallet, txLifecycleService, row } = deps
 
   // ─── Race subscription (U7) ─────────────────────────────────────────────
-  const { record, terminalState, transitionalSignal, isStillPending } =
-    useTxRace(originalTxHash)
+  const {
+    record,
+    terminalState,
+    errorReason,
+    transitionalSignal,
+    isStillPending,
+  } = useTxRace(originalTxHash)
 
   // ─── Pending-tx subscription (TTL eviction) ─────────────────────────────
   const pendingRecord = usePendingTx(wallet.pendingTxStore, originalTxHash)
@@ -311,6 +319,7 @@ export function useActivityRowRemediation(
     requestSpeedUp,
     inFlight,
     terminalState,
+    errorReason,
     transitionalSignal,
     isStillPending,
     error,
