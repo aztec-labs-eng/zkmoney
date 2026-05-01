@@ -1,5 +1,6 @@
 export * from "./transactions"
 export * from "./GlobalEventEmitter"
+export * from "./MasterKeyVault"
 export * from "./TestAlphaAuthService"
 export * from "./TagService"
 export * from "./zkJwt"

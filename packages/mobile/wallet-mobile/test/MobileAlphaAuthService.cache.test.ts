@@ -44,6 +44,13 @@ vi.mock("@obsidion/sdk", () => ({
 
 vi.mock("@obsidion/front-core", () => ({
   AccountStorage: { get: () => ({ getWebAuthnDataForCurrentAccount: async () => undefined }) },
+  // After the F2 fix, MobileAlphaAuthService imports DOMAIN_SEPARATORS from
+  // @obsidion/front-core instead of owning the table locally. Stub the
+  // table here with the same selector value so the cache tests still
+  // exercise the production "pending-store" wiring.
+  DOMAIN_SEPARATORS: {
+    "pending-store": 0x70535443,
+  },
 }))
 
 const loadMasterSecretMock = vi.fn(async (): Promise<string | null> => null)

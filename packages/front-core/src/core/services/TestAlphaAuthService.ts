@@ -1,41 +1,50 @@
 import { Fr } from "@aztec/aztec.js/fields"
+import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import {
   AlphaAuthProvider,
   AlphaAuthService,
   EcdsaK256AlphaAuthProvider,
 } from "@obsidion/sdk"
 import type { IStorageAdapter } from "../storages/adapter"
+import { DOMAIN_SEPARATORS } from "../storages/derived-key-domains"
+import type { MasterKeyVault } from "./MasterKeyVault"
 
 const TEST_K256_KEY = "test_k256_private_key"
-const TEST_MSK_KEY = "test_master_secret_key"
 
 /**
  * Test-only auth service that uses ECDSA K256 signing instead of WebAuthn/passkeys.
- * No biometric prompts — keys are stored in plain AsyncStorage.
+ * No biometric prompts on simulator — K256 signing key stays in plain
+ * AsyncStorage; the MSK lives behind the injected `MasterKeyVault` (on
+ * mobile, the vault wraps `SecureKeys` / iOS Keychain so the test path
+ * matches production for everything except the auth provider).
  *
- * Use with EXPO_PUBLIC_TEST_ACCOUNT=true for E2E testing with Maestro.
+ * Use with EXPO_PUBLIC_IS_TEST_ACCOUNT=true for E2E testing with Maestro.
  *
- * Singleton accessor (FIX-CRIT1 cancel-tx review round-2): boot ordering
- * was previously circular — `PXEInitializer` waited for the auth service,
- * but `useAuthenticator` only constructs it once `obsidionWallet` exists,
- * and `obsidionWallet` is only set after `initializePXE` resolves. The
- * `get(storage)` accessor lets both call sites share the same instance
- * without coupling their construction order.
+ * Singleton accessor: boot ordering was previously circular —
+ * `PXEInitializer` waited for the auth service, but `useAuthenticator`
+ * only constructs it once `obsidionWallet` exists, and `obsidionWallet`
+ * is only set after `initializePXE` resolves. The `get(storage, vault)`
+ * accessor lets both call sites share the same instance without
+ * coupling their construction order.
  */
 export class TestAlphaAuthService implements AlphaAuthService {
   private static instance: TestAlphaAuthService | undefined
   private cachedProvider: AlphaAuthProvider | undefined
 
-  constructor(private storage: IStorageAdapter) {}
+  constructor(
+    private storage: IStorageAdapter,
+    private vault: MasterKeyVault,
+  ) {}
 
   /**
    * Acquire the process-wide singleton. The first call binds the storage
-   * adapter; subsequent calls ignore the argument and return the same
-   * instance (matches the `*Storage.get` pattern across this repo).
+   * adapter and the master-key vault; subsequent calls ignore both args
+   * and return the same instance (matches the `MobileAlphaAuthService.get`
+   * pattern).
    */
-  static get(storage: IStorageAdapter): TestAlphaAuthService {
+  static get(storage: IStorageAdapter, vault: MasterKeyVault): TestAlphaAuthService {
     if (!TestAlphaAuthService.instance) {
-      TestAlphaAuthService.instance = new TestAlphaAuthService(storage)
+      TestAlphaAuthService.instance = new TestAlphaAuthService(storage, vault)
     }
     return TestAlphaAuthService.instance
   }
@@ -49,9 +58,31 @@ export class TestAlphaAuthService implements AlphaAuthService {
   }
 
   async getSecretKey(): Promise<Fr | undefined> {
-    const mskHex = await this.storage.getItem(TEST_MSK_KEY)
+    const mskHex = await this.vault.load()
     if (!mskHex) return undefined
     return Fr.fromHexString(mskHex)
+  }
+
+  /**
+   * Derive a 32-byte symmetric key bound to the MSK and a domain string.
+   * Mirrors `MobileAlphaAuthService.getDerivedKey` but without the
+   * 5-min TTL / AppState invalidation cache. On simulator (the primary
+   * test target) vault reads are sub-millisecond and biometric-free; on
+   * device test mode also runs and each call hits the Keychain (and
+   * potentially a biometric prompt). If device test mode grows beyond
+   * one-off use, port the MobileAlphaAuthService cache here.
+   */
+  async getDerivedKey(domain: string): Promise<Uint8Array> {
+    const separator = DOMAIN_SEPARATORS[domain]
+    if (separator === undefined) {
+      throw new Error(`Unknown derived-key domain: ${domain}`)
+    }
+    const fr = await this.getSecretKey()
+    if (!fr) {
+      throw new Error("Master secret not available; cannot derive key")
+    }
+    const derivedFr = await poseidon2HashWithSeparator([fr], separator)
+    return new Uint8Array(derivedFr.toBuffer())
   }
 
   async createPasskey(
@@ -70,9 +101,9 @@ export class TestAlphaAuthService implements AlphaAuthService {
     globalThis.crypto.getRandomValues(k256Bytes)
     const k256Key = Buffer.from(k256Bytes)
 
-    // Store keys in plain storage
+    // K256 stays in plain AsyncStorage; MSK goes through the injected vault.
     await this.storage.setItem(TEST_K256_KEY, k256Key.toString("hex"))
-    await this.storage.setItem(TEST_MSK_KEY, secretKey)
+    await this.vault.store(secretKey)
 
     const authProvider = new EcdsaK256AlphaAuthProvider(k256Key)
     const [pubX, pubY] = await authProvider.getPubkeys()
@@ -88,11 +119,40 @@ export class TestAlphaAuthService implements AlphaAuthService {
     credentialId: string
     pubkey: string
   }> {
-    const authProvider = await this.getAuthProvider()
-    const secretKey = await this.getSecretKey()
-    if (!authProvider || !secretKey) {
+    // F1 (Codex Stage 4 MUST-FIX): validate raw storage + vault presence
+    // BEFORE constructing any AlphaAuthProvider. Calling getAuthProvider()
+    // first would cache an EcdsaK256AlphaAuthProvider on `this`; if R10's
+    // partial-state mismatch then fires, the service is left with a
+    // working signer for an account in invalid state — a later
+    // getAuthProvider() call would observe partial auth without re-reading
+    // storage. Reading raw values here keeps cachedProvider untouched
+    // until both sides are confirmed present.
+    const k256KeyHex = await this.storage.getItem(TEST_K256_KEY)
+    const mskHex = await this.vault.load()
+
+    if (!k256KeyHex && !mskHex) {
       throw new Error("No test account found in storage")
     }
+    // R10 partial-state recovery: K256 in storage but vault MSK missing
+    // happens when a tester upgrades from a pre-vault build without
+    // wiping AsyncStorage. Surface a deterministic re-onboard error so
+    // the UI can route to Reset App rather than silently misbehaving.
+    if (k256KeyHex && !mskHex) {
+      throw new Error(
+        "TestAccountStateMismatch: K256 present but MSK missing — Reset App and re-onboard",
+      )
+    }
+    if (!k256KeyHex || !mskHex) {
+      // Inverse partial state (MSK in vault but K256 missing from storage)
+      // is degenerate — onboarding writes both atomically — but cover it
+      // by falling through to the original generic error.
+      throw new Error("No test account found in storage")
+    }
+
+    // Both sides present — safe to build + cache the provider now.
+    const authProvider = new EcdsaK256AlphaAuthProvider(Buffer.from(k256KeyHex, "hex"))
+    this.cachedProvider = authProvider
+    const secretKey = Fr.fromHexString(mskHex)
     const [pubX, pubY] = await authProvider.getPubkeys()
     const pubkey = Buffer.concat([pubX, pubY]).toString("hex")
     return { authProvider, secretKey, credentialId: "test-ecdsa-k256", pubkey }

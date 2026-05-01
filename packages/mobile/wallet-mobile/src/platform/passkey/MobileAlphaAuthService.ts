@@ -6,7 +6,7 @@ import {
   WebAuthnAlphaAuthProvider,
   WebAuthnSignResult,
 } from "@obsidion/sdk"
-import { AccountStorage } from "@obsidion/front-core"
+import { AccountStorage, DOMAIN_SEPARATORS } from "@obsidion/front-core"
 import { SecureKeys } from "@obsidion/react-native-keys"
 import { AppState, NativeEventSubscription } from "react-native"
 import { PasskeyAPIMobile } from "./PasskeyAPIMobile"
@@ -19,22 +19,6 @@ import { PasskeyAPIMobile } from "./PasskeyAPIMobile"
  * during which the unlocked key sits in JS memory.
  */
 const CACHE_TTL_MS = 5 * 60 * 1000
-
-/**
- * Domain → poseidon2 separator mapping.
- *
- * Each entry is a 32-bit selector used as the domain-separator argument to
- * `poseidon2HashWithSeparator([msk], separator)`. Add a new entry here when a
- * new derived-key domain is introduced (e.g. U6 wires `'pending-store'`).
- *
- * The numbers are derived once and frozen — changing one rotates every
- * derived key bound to that domain.
- */
-const DOMAIN_SEPARATORS: Readonly<Record<string, number>> = {
-  // 4-byte selector for pending-tx-store encryption key derivation (U6).
-  // Stable, cryptographically-irrelevant value; only needs to be unique.
-  "pending-store": 0x70535443, // ASCII "pSTC"
-}
 
 /**
  * Mobile (iOS) implementation of AlphaAuthService.
