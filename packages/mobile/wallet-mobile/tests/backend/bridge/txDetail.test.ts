@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
+import type { WithdrawalRecord } from "../../../src/backend/bridge/types"
 import type { DepositRecord } from "../../../src/backend/deposits/DepositStore"
 
 vi.mock("../../../src/utils/explorer", () => ({
@@ -19,6 +20,21 @@ const baseDeposit: DepositRecord = {
   walletProvider: "rainbow",
   phase: "sweeping",
   startTime: Date.UTC(2026, 1, 15, 11, 15),
+}
+
+const baseWithdrawal: WithdrawalRecord = {
+  localId: "withdrawal-1",
+  l2TxHash: "0x4444444444444444444444444444444444444444444444444444444444444444",
+  blockNumber: 123,
+  recipient: "0x0000000000000000000000000000000000000003",
+  recipientAlias: "Rainbow",
+  recipientProvenance: "deposit-attested",
+  amount: "125.00",
+  rawAmount: "125000000",
+  tokenSymbol: "USDC",
+  phase: "awaiting_proven",
+  startTime: Date.UTC(2026, 1, 15, 11, 15),
+  walletProvider: "rainbow",
 }
 
 describe("buildBridgeTxDetailDTO", () => {
@@ -58,5 +74,27 @@ describe("buildBridgeTxDetailDTO", () => {
     )
     expect(detail.steps?.every((step) => step.status === "done")).toBe(true)
     expect(detail.bottomAction).toBe("viewOnEtherscan")
+  })
+
+  it("falls back to zero progress for unknown withdrawal phases", () => {
+    const detail = buildBridgeTxDetailDTO({
+      kind: "withdrawal",
+      record: {
+        ...baseWithdrawal,
+        phase: "legacy_phase" as WithdrawalRecord["phase"],
+      },
+    })
+
+    expect(detail.state.kind).toBe("pending")
+    if (detail.state.kind !== "pending") {
+      throw new Error("expected pending withdrawal detail")
+    }
+    expect(Number.isFinite(detail.state.progress)).toBe(true)
+    expect(detail.state.progress).toBe(0)
+    expect(detail.steps).toEqual(
+      expect.arrayContaining([
+        { label: "L2 submitted", status: "active", trailing: undefined },
+      ]),
+    )
   })
 })

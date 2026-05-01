@@ -60,11 +60,33 @@ function makeStore(initialRecord: DepositRecord) {
   }
 }
 
+function mockAbortableFetch(error = new Error("aborted")) {
+  vi.mocked(fetch).mockImplementation(((_url: string, init?: RequestInit) => {
+    return new Promise<Response>((_resolve, reject) => {
+      const signal = init?.signal
+      if (signal?.aborted) {
+        reject(error)
+        return
+      }
+      signal?.addEventListener("abort", () => reject(error), { once: true })
+    })
+  }) as typeof fetch)
+}
+
 async function loadTracker() {
   const { DepositTrackingService } = await import(
     "../../../src/backend/deposits/DepositTrackingService"
   )
   return DepositTrackingService
+}
+
+async function makeTickHarness(initialRecord: DepositRecord = makeRecord()) {
+  const DepositTrackingService = await loadTracker()
+  const store = makeStore(initialRecord)
+  const tracker = DepositTrackingService.get(store as never, "https://gateway.example") as unknown as {
+    tick(depositAddress: Address): Promise<void>
+  }
+  return { store, tracker }
 }
 
 async function tickWithStatus(initialRecord: DepositRecord, status: Record<string, unknown>) {
@@ -91,10 +113,12 @@ describe("DepositTrackingService contact upsert", () => {
   beforeEach(() => {
     vi.resetModules()
     vi.clearAllMocks()
+    vi.useRealTimers()
     vi.stubGlobal("fetch", vi.fn())
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllGlobals()
   })
 
@@ -153,5 +177,63 @@ describe("DepositTrackingService contact upsert", () => {
     })
 
     expect(mockUpsertDepositL1WalletContact).not.toHaveBeenCalled()
+  })
+
+  it("marks a deposit stalled when a gateway poll times out", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"))
+    mockAbortableFetch()
+    const { store, tracker } = await makeTickHarness(makeRecord({ startTime: Date.now() }))
+
+    const tick = tracker.tick(DEPOSIT_ADDRESS)
+    await vi.advanceTimersByTimeAsync(8_000)
+    await tick
+
+    expect(store.upsert).toHaveBeenCalledWith(DEPOSIT_ADDRESS, {
+      phase: "stalled",
+      error: "aborted",
+    })
+  })
+
+  it("skips overlapping deposit polls while a fetch is still in flight", async () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date("2026-01-01T00:00:00.000Z"))
+    mockAbortableFetch()
+    const { tracker } = await makeTickHarness(makeRecord({ startTime: Date.now() }))
+
+    const firstTick = tracker.tick(DEPOSIT_ADDRESS)
+    await tracker.tick(DEPOSIT_ADDRESS)
+
+    expect(fetch).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(8_000)
+    await firstTick
+  })
+
+  it("backs off repeated transient gateway failures and resets after a 404", async () => {
+    vi.useFakeTimers()
+    const start = new Date("2026-01-01T00:00:00.000Z").getTime()
+    vi.setSystemTime(start)
+    const { store, tracker } = await makeTickHarness(makeRecord({ startTime: Date.now() }))
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({ ok: false, status: 500 } as Response)
+      .mockResolvedValueOnce({ ok: false, status: 404 } as Response)
+      .mockResolvedValueOnce({ ok: false, status: 500 } as Response)
+
+    await tracker.tick(DEPOSIT_ADDRESS)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(store.upsert).toHaveBeenCalledTimes(1)
+
+    await tracker.tick(DEPOSIT_ADDRESS)
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(store.upsert).toHaveBeenCalledTimes(1)
+
+    vi.setSystemTime(start + 8_000)
+    await tracker.tick(DEPOSIT_ADDRESS)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(store.upsert).toHaveBeenCalledTimes(1)
+
+    await tracker.tick(DEPOSIT_ADDRESS)
+    expect(fetch).toHaveBeenCalledTimes(3)
+    expect(store.upsert).toHaveBeenCalledTimes(2)
   })
 })

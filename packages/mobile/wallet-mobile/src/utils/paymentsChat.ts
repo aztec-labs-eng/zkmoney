@@ -14,6 +14,28 @@ export interface SelectedContact {
   provenance?: "deposit-attested" | "saved-recipient"
 }
 
+type ChatTransferStatus = "pending" | "confirmed" | "failed"
+
+export interface PaylinkChatItem {
+  id: string
+  contactTag?: string
+  counterpartyAddress?: string
+  amount: number | string
+  direction: "outgoing" | "incoming"
+  status: ChatTransferStatus
+  createdAt: number
+}
+
+export interface BuildChatMessageSources {
+  transactions?: Transaction[]
+  requests?: PaymentRequest[]
+  bridge?: {
+    deposits?: DepositRecord[]
+    withdrawals?: WithdrawalRecord[]
+  }
+  paylinks?: PaylinkChatItem[]
+}
+
 export function buildNativeContactPayload(
   selectedContact: SelectedContact | null,
   avatarColorsForKey: (key: string) => [string, string],
@@ -34,16 +56,15 @@ export function buildNativeContactPayload(
 
 export function buildChatMessages(
   selectedContact: SelectedContact | null,
-  transactions: Transaction[],
-  requests: PaymentRequest[],
-  bridgeHistory: {
-    deposits?: DepositRecord[]
-    withdrawals?: WithdrawalRecord[]
-  } = {},
+  sources: BuildChatMessageSources = {},
 ): NativeContactChatMessageDTO[] {
   if (!selectedContact) return []
 
   const contactAddress = selectedContact.address
+  const transactions = sources.transactions ?? []
+  const requests = sources.requests ?? []
+  const bridgeHistory = sources.bridge ?? {}
+  const paylinks = sources.paylinks ?? []
   const messages: Array<NativeContactChatMessageDTO & { _ts: number }> = []
 
   if (selectedContact.addressKind === "ethereum-l1") {
@@ -57,26 +78,26 @@ export function buildChatMessages(
       // expired: user abandoned past the tracker TTL; revived only on next launch.
       // Both are intentionally hidden in the wallet-history surface.
       if (deposit.phase === "awaiting_funds" || deposit.phase === "expired") continue
-      const status = isDepositPending(deposit) ? "pending" : "confirmed"
+      const status = bridgeDepositStatus(deposit)
       messages.push({
         id: deposit.depositAddress,
         dateLabel: formatDateLabel(deposit.startTime),
-        timeLabel: status === "pending" ? "Pending" : formatTimeLabel(deposit.startTime),
+        timeLabel: transferTimeLabel(status, deposit.startTime),
         amount: `+$${formatAmount(deposit.amount)}`,
-        role: status === "pending" ? "received-pending" : "received-confirmed",
+        role: transferRole("received", status),
         _ts: deposit.startTime,
       })
     }
 
     for (const withdrawal of bridgeHistory.withdrawals ?? []) {
       if (withdrawal.recipient?.toLowerCase() !== contactAddressLower) continue
-      const status = isWithdrawalPending(withdrawal) ? "pending" : "confirmed"
+      const status = bridgeWithdrawalStatus(withdrawal)
       messages.push({
         id: withdrawal.l2TxHash ?? withdrawal.localId,
         dateLabel: formatDateLabel(withdrawal.startTime),
-        timeLabel: status === "pending" ? "Pending" : formatTimeLabel(withdrawal.startTime),
+        timeLabel: transferTimeLabel(status, withdrawal.startTime),
         amount: `-$${formatAmount(withdrawal.amount)}`,
-        role: status === "pending" ? "sent-pending" : "sent-confirmed",
+        role: transferRole("sent", status),
         _ts: withdrawal.startTime,
       })
     }
@@ -96,25 +117,32 @@ export function buildChatMessages(
 
     for (const tx of filtered) {
       const isSend = tx.action === "send"
-      const status = tx.status === QueueStatus.PENDING ? "pending" : "confirmed"
-      const role: NativeContactChatMessageDTO["role"] = isSend
-        ? status === "pending"
-          ? "sent-pending"
-          : "sent-confirmed"
-        : status === "pending"
-          ? "received-pending"
-          : "received-confirmed"
-      const fiat = (tx as any).token?.amount ?? 0
+      const status = transactionStatus(tx)
+      const role = transferRole(isSend ? "sent" : "received", status)
+      const fiat = "token" in tx ? tx.token?.amount ?? 0 : 0
       const sign = isSend ? "-" : "+"
       messages.push({
-        id: (tx as any).txHash || (tx as any).queueId || String(tx.timestamp),
+        id: tx.txHash || tx.queueId || String(tx.timestamp),
         dateLabel: formatDateLabel(tx.timestamp),
-        timeLabel: status === "pending" ? "Pending" : formatTimeLabel(tx.timestamp),
+        timeLabel: transferTimeLabel(status, tx.timestamp),
         amount: `${sign}$${fiat.toFixed(2)}`,
         role,
         _ts: tx.timestamp,
       })
     }
+  }
+
+  for (const paylink of paylinks) {
+    if (!paylinkMatchesContact(paylink, selectedContact)) continue
+    const isOutgoing = paylink.direction === "outgoing"
+    messages.push({
+      id: paylink.id,
+      dateLabel: formatDateLabel(paylink.createdAt),
+      timeLabel: transferTimeLabel(paylink.status, paylink.createdAt),
+      amount: `${isOutgoing ? "-" : "+"}$${formatPaylinkAmount(paylink.amount)}`,
+      role: transferRole(isOutgoing ? "sent" : "received", paylink.status),
+      _ts: paylink.createdAt,
+    })
   }
 
   const tag = selectedContact.tag.toLowerCase()
@@ -137,17 +165,53 @@ export function buildChatMessages(
   return messages.map(({ _ts: _, ...rest }) => rest)
 }
 
-function isDepositPending(record: DepositRecord): boolean {
-  return record.phase !== "done" && record.phase !== "failed" && record.phase !== "expired"
+function bridgeDepositStatus(record: DepositRecord): ChatTransferStatus {
+  if (record.phase === "failed") return "failed"
+  return record.phase === "done" ? "confirmed" : "pending"
 }
 
-function isWithdrawalPending(record: WithdrawalRecord): boolean {
-  return record.phase !== "done" && record.phase !== "failed"
+function bridgeWithdrawalStatus(record: WithdrawalRecord): ChatTransferStatus {
+  if (record.phase === "failed") return "failed"
+  return record.phase === "done" ? "confirmed" : "pending"
+}
+
+function transactionStatus(tx: Transaction): ChatTransferStatus {
+  if (tx.status === QueueStatus.FAILED || tx.detailedStatus === QueueStatus.FAILED) {
+    return "failed"
+  }
+  if (tx.status === QueueStatus.PENDING || tx.detailedStatus === QueueStatus.PENDING) {
+    return "pending"
+  }
+  return "confirmed"
+}
+
+function transferRole(
+  direction: "sent" | "received",
+  status: ChatTransferStatus,
+): NativeContactChatMessageDTO["role"] {
+  return `${direction}-${status}` as NativeContactChatMessageDTO["role"]
+}
+
+function transferTimeLabel(status: ChatTransferStatus, timestamp: number): string {
+  if (status === "pending") return "Pending"
+  if (status === "failed") return "Failed"
+  return formatTimeLabel(timestamp)
+}
+
+function paylinkMatchesContact(paylink: PaylinkChatItem, selectedContact: SelectedContact): boolean {
+  if (paylink.contactTag?.toLowerCase() === selectedContact.tag.toLowerCase()) return true
+  if (!paylink.counterpartyAddress || !selectedContact.address) return false
+  return paylink.counterpartyAddress.toLowerCase() === selectedContact.address.toLowerCase()
 }
 
 function formatAmount(value: string): string {
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed.toFixed(2) : "0.00"
+}
+
+function formatPaylinkAmount(value: number | string): string {
+  if (typeof value === "number") return Number.isFinite(value) ? value.toFixed(2) : "0.00"
+  return formatAmount(value)
 }
 
 export function formatDateLabel(timestamp: number): string {

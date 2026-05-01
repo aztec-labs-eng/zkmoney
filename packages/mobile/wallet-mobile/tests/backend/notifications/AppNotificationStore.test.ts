@@ -67,6 +67,20 @@ describe("AppNotificationStore", () => {
     expect(changed.mock.calls[0][0][0]).toMatchObject({ id: "read-me", read: true })
   })
 
+  it("discards readAt for unread notifications and preserves it for read ones", async () => {
+    const unread = await store.createIfAbsent(
+      notification({ id: "unread-with-read-at", read: false, readAt: 123 }),
+    )
+    const read = await store.createIfAbsent(
+      notification({ id: "read-with-read-at", read: true, readAt: 456 }),
+    )
+
+    expect(unread.entry.read).toBe(false)
+    expect(unread.entry.readAt).toBeUndefined()
+    expect(read.entry.read).toBe(true)
+    expect(read.entry.readAt).toBe(456)
+  })
+
   it("marks all notifications read without deleting entries", async () => {
     await store.createIfAbsent(notification({ id: "one", timestampMs: 100 }))
     await store.createIfAbsent(notification({ id: "two", timestampMs: 200 }))

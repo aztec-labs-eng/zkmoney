@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { InMemoryStorage } from "../../helpers/InMemoryStorage"
 import {
   BRIDGE_MIGRATION_V1_FLAG_KEY,
@@ -204,13 +204,61 @@ describe("bridge.migration.v1 — idempotency", () => {
 })
 
 describe("bridge.migration.v1 — robustness", () => {
-  it("does not throw on corrupt JSON; sets flag", async () => {
+  it("does not throw on corrupt or malformed JSON; leaves flag unset", async () => {
     await storage.setItem(KEY_DEPOSITS, "{not valid json")
     await storage.setItem(KEY_WITHDRAWALS, "[]") // wrong shape
-    // Should not throw
+
     const result = await runBridgeMigrationV1(storage)
+
     expect(result.ranThisLaunch).toBe(true)
-    // Flag still set so we don't re-run forever
+    expect(result.depositsMutated).toBe(0)
+    expect(result.withdrawalsMutated).toBe(0)
+    expect(await storage.getItem(BRIDGE_MIGRATION_V1_FLAG_KEY)).toBeNull()
+  })
+
+  it("leaves the flag unset after a partial write failure and retries cleanly", async () => {
+    await storage.setItem(
+      KEY_DEPOSITS,
+      makeDepositJson({
+        a: { depositAddress: ADDR_A, walletName: "Rainbow" },
+      }),
+    )
+    await storage.setItem(
+      KEY_WITHDRAWALS,
+      makeWithdrawalJson({
+        w1: { localId: "w1", recipient: ADDR_A },
+      }),
+    )
+
+    const originalSetItem = storage.setItem.bind(storage)
+    let failWithdrawalWrite = true
+    vi.spyOn(storage, "setItem").mockImplementation(async (key, value) => {
+      if (key === KEY_WITHDRAWALS && failWithdrawalWrite) {
+        failWithdrawalWrite = false
+        throw new Error("simulated withdrawal write failure")
+      }
+      await originalSetItem(key, value)
+    })
+
+    const first = await runBridgeMigrationV1(storage)
+
+    expect(first.ranThisLaunch).toBe(true)
+    expect(first.depositsMutated).toBe(1)
+    expect(first.withdrawalsMutated).toBe(0)
+    expect(await storage.getItem(BRIDGE_MIGRATION_V1_FLAG_KEY)).toBeNull()
+    expect(JSON.parse((await storage.getItem(KEY_DEPOSITS))!).a.walletProvider).toBe(
+      "rainbow",
+    )
+    expect(JSON.parse((await storage.getItem(KEY_WITHDRAWALS))!).w1.walletProvider).toBeUndefined()
+
+    const second = await runBridgeMigrationV1(storage)
+
+    expect(second.ranThisLaunch).toBe(true)
+    expect(second.depositsMutated).toBe(0)
+    expect(second.withdrawalsMutated).toBe(1)
     expect(await storage.getItem(BRIDGE_MIGRATION_V1_FLAG_KEY)).toBe("true")
+    expect(JSON.parse((await storage.getItem(KEY_WITHDRAWALS))!).w1.walletProvider).toBe(
+      "unknown",
+    )
   })
 })
