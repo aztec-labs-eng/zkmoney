@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { IStorageAdapter } from "../../src/backend/storages/adapter"
+import type { IStorageAdapter } from "../../src/core/storages/adapter"
 
 // Mock NetworkStorage to return a stable network name. The storage's
 // per-network partitioning is exercised via the second describe block by
@@ -14,9 +14,9 @@ vi.mock("../../src/backend/storages/NetworkStorage", () => ({
 }))
 
 // Import after mocking so the real LinkedWalletStorage picks up the mock.
-import { LinkedWalletStorage } from "../../src/backend/storages/LinkedWalletStorage"
-import type { LinkedWalletRecord } from "../../src/backend/storages/LinkedWalletStorage"
-import { LINKED_WALLETS_STORAGE_KEY } from "../../src/backend/storages/constants"
+import { LinkedWalletStorage } from "../../src/core/storages/LinkedWalletStorage"
+import type { LinkedWalletRecord } from "../../src/core/storages/LinkedWalletStorage"
+import { LINKED_WALLETS_STORAGE_KEY } from "../../src/core/storages/constants"
 
 class InMemoryStorage implements IStorageAdapter {
   private store = new Map<string, string>()
@@ -267,7 +267,7 @@ describe("LinkedWalletStorage hydration", () => {
     expect(list).toHaveLength(0)
     // Subsequent writes should still work
     await storage.upsert({ provider: "rainbow", address: ADDR })
-    expect((await storage.list())).toHaveLength(1)
+    expect(await storage.list()).toHaveLength(1)
   })
 })
 
@@ -279,13 +279,13 @@ describe("LinkedWalletStorage per-network partitioning", () => {
 
     mockNetworkName = "testnet"
     await storage.upsert({ provider: "rainbow", address: ADDR })
-    expect((await storage.list())).toHaveLength(1)
+    expect(await storage.list()).toHaveLength(1)
 
     mockNetworkName = "sandbox"
-    expect((await storage.list())).toHaveLength(0)
+    expect(await storage.list()).toHaveLength(0)
 
     await storage.upsert({ provider: "metamask", address: ADDR })
-    expect((await storage.list())).toHaveLength(1)
+    expect(await storage.list()).toHaveLength(1)
 
     mockNetworkName = "testnet"
     const back = await storage.list()

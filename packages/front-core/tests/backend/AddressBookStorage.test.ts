@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { IStorageAdapter } from "../../src/backend/storages/adapter"
+import type { IStorageAdapter } from "../../src/core/storages/adapter"
 
 let mockNetworkName = "testnet"
-vi.mock("../../src/backend/storages/NetworkStorage", () => ({
+vi.mock("../../src/core/storages/NetworkStorage", () => ({
   NetworkStorage: {
     get: vi.fn(() => ({
       getNetwork: vi.fn(async () => ({ name: mockNetworkName })),
@@ -10,7 +10,7 @@ vi.mock("../../src/backend/storages/NetworkStorage", () => ({
   },
 }))
 
-import { AddressBookStorage } from "../../src/backend/storages/AddressBookStorage"
+import { AddressBookStorage } from "../../src/core/storages/AddressBookStorage"
 
 class InMemoryStorage implements IStorageAdapter {
   private store = new Map<string, string>()
