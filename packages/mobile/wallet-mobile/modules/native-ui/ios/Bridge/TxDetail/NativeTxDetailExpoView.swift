@@ -41,6 +41,18 @@ struct NativeTxDetailDTO: Decodable {
     /// U12: remediation state. Drives the Cancel/Speed Up buttons +
     /// disclosure sheets + terminal pill rendering.
     var remediation: NativeRowRemediationDTO? = nil
+    /// U1+U5: synth-row identifying fields. `queueId` is stable across the
+    /// synth → real-hash patch transition; the Swift side uses it for
+    /// telemetry / debug only — the React layer owns the cancel router and
+    /// the queueId-based reads.
+    var queueId: String? = nil
+    /// U1: wallet operation id; informational on the Swift side (the
+    /// stage-feed wiring lives entirely in React).
+    var operationId: String? = nil
+    /// U3: high-level pill — `"pending" | "successful" | "failed" |
+    /// "cancelled" | "replaced"`. Optional for back-compat with non
+    /// async-send rows.
+    var highLevelStatus: String? = nil
 }
 
 /// U12 wire shape for `RowRemediationState`. Mirrors the
@@ -210,7 +222,8 @@ public final class NativeTxDetailExpoView: ExpoView {
             canShowCancel: dto.canShowCancel ?? false,
             canShowSpeedUp: dto.canShowSpeedUp ?? false,
             legs: legs,
-            remediation: dto.remediation.flatMap(toRemediationState)
+            remediation: dto.remediation.flatMap(toRemediationState),
+            highLevelStatus: dto.highLevelStatus.flatMap(ActivityTxHighLevelStatus.init(rawValue:))
         )
     }
 

@@ -171,7 +171,15 @@ export class TokenService extends ServiceContractBase {
 
     const rawAmount = useRawAmount ? BigInt(amount) : await this.parseAmount(amount)
 
-    const sendOptions = await this.getSendOptions(userAccount.getAddress(), options)
+    // Merge the caller-supplied `operationId` (U1: async-send plan) onto the
+    // send options so it lands on `wallet.sendTx`'s opts via `interaction.send`.
+    // `ServiceBase.sendAndWait` spreads `options.sendOptions` into the wallet
+    // call; the op id has to live on the same object that gets spread.
+    const sendOptionsBase = await this.getSendOptions(userAccount.getAddress(), options)
+    const sendOptions =
+      options?.operationId !== undefined
+        ? { ...sendOptionsBase, operationId: options.operationId }
+        : sendOptionsBase
 
     const humanReadableAmount = await this.formatAmount(rawAmount)
 

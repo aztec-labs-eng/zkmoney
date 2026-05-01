@@ -41,6 +41,7 @@ export const useTokenAction = (tokenService: TokenService | null) => {
     token: Token,
     to: string,
     amount: string,
+    opts?: { operationId?: string },
   ): Promise<TokenTransactionResult | undefined> => {
     if (!tokenService) return
 
@@ -59,7 +60,14 @@ export const useTokenAction = (tokenService: TokenService | null) => {
       setSendTxHash(undefined)
       setIsLoading(true)
 
-      const sentTx = await tokenService.sendToken(AztecAddress.fromString(to), amount)
+      // U1 (async-send): forward the caller-supplied `operationId` so
+      // `proving-progress` stage events fire under the right scope and the
+      // synth-row bridge in `TxLifecycleService` can correlate them.
+      const sentTx = await tokenService.sendToken(
+        AztecAddress.fromString(to),
+        amount,
+        opts?.operationId !== undefined ? { operationId: opts.operationId } : undefined,
+      )
 
       // console.log("sentTx: ", sentTx)
 

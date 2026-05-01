@@ -53,7 +53,12 @@ export async function proveTxWithProgress(
   scopes: AztecAddress[],
   _opts?: { perfLog?: boolean; logger?: Logger },
 ): Promise<TxProvingResult> {
-  provingProgress.emitStageStart(ProvingStage.Simulating)
+  // Pass the registered op id so consumers (the synth-row stage-feed bridge,
+  // the per-op stage snapshot) can correlate this stage event to a specific
+  // in-flight tx. Falls back to undefined when called outside a scope (which
+  // doesn't happen on the wallet's main path, but stays defensive).
+  const opId = provingProgress.getCurrentOperationContext()?.operationId
+  provingProgress.emitStageStart(ProvingStage.Simulating, opId)
   try {
     // Pre-prove abort seam (R8). Must run AFTER the stage emit so a UI that
     // briefly shows "Simulating…" before cancel detection still clears via

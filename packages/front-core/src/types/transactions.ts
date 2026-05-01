@@ -22,6 +22,11 @@ export type BaseTransaction = {
   txHash: string
   // Real-time tracking fields
   queueId?: string
+  // U1 (async-send synth-row): caller-supplied opId threaded from React → wallet.sendTx so
+  // proving-progress stage events can be correlated to this row before/after submit. Required
+  // for the in-memory queue→storage write-through bridge in TxLifecycleService; absence means
+  // the row pre-dates async-send and the bridge skips it.
+  operationId?: string
   detailedStatus?: QueueStatus
   progress?: number
   error?: string

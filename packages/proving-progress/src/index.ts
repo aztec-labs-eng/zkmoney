@@ -7,6 +7,7 @@ import type {
 } from "./race.js"
 
 export {
+  type CancelledLocalPhase,
   type TerminalStateEvent,
   type TxKind,
   type TxRaceErrorReason,
@@ -73,22 +74,110 @@ export interface ParkedProveStatusEvent {
   status: ParkedProveStatus
 }
 
+/**
+ * Per-op stage snapshot. The detail-sheet stage feed reads this on mount so
+ * it can render the live timeline even after dismiss/re-mount during prove,
+ * because `EventEmitter.on('stage-start' | 'stage-complete')` only delivers
+ * NEW events — listeners that mounted late would otherwise miss the history.
+ */
+export interface StageSnapshot {
+  /** Last `stage-start` event seen for this op id, if any. */
+  stage: ProvingStage | null
+  /** Stages that have fired `stage-complete` for this op id. */
+  completed: Record<ProvingStage, boolean>
+}
+
+const emptyCompletedStages = (): Record<ProvingStage, boolean> => ({
+  [ProvingStage.Simulating]: false,
+  [ProvingStage.Witgen]: false,
+  [ProvingStage.Proving]: false,
+  [ProvingStage.Mining]: false,
+})
+
+const STAGE_SNAPSHOT_TERMINAL_TTL_MS = 5 * 60 * 1000
+
 class ProvingProgressEmitter extends EventEmitter {
-  // ─── Stage events (existing, unchanged) ─────────────────────────────────────
+  // ─── Per-op stage snapshot map (U2) ─────────────────────────────────────────
+  //
+  // Tracks the last-known stage + completed-stages set for each op id so the
+  // detail sheet's stage-feed hook can rebuild identical UI on re-mount.
+  // Lifecycle:
+  //   - `emitStageStart(stage, opId)`     → updates snapshot[opId].stage
+  //   - `emitStageComplete(stage, opId)`  → updates snapshot[opId].completed
+  //   - `registerOperationContext({...})` → resets snapshot for that op id
+  //   - `emitTerminalState({operationId})`→ marks the snapshot for TTL eviction
+  //   - `emitReset()`                     → clears all snapshots
+  //   - `clearOperationContext()`         → does NOT clear the snapshot. The
+  //     normal-path `withProvingScope.finally` clears the registry context
+  //     before the wallet's submit/mining work completes; clearing snapshots
+  //     here would lose the user-visible stage history while the wallet is
+  //     still progressing.
+  //
+  // Eviction policy: pin snapshots whose op id has no terminal-state emit yet
+  // (active prove); apply 5-min TTL only to terminal snapshots. Memory is
+  // bounded by the wallet's single-flight invariant.
+  private stageSnapshots: Map<string, StageSnapshot> = new Map()
+  private terminalSnapshotEvictAt: Map<string, number> = new Map()
+
+  private getOrCreateSnapshot(operationId: string): StageSnapshot {
+    let snap = this.stageSnapshots.get(operationId)
+    if (snap === undefined) {
+      snap = { stage: null, completed: emptyCompletedStages() }
+      this.stageSnapshots.set(operationId, snap)
+    }
+    return snap
+  }
+
+  private gcExpiredSnapshots(now: number): void {
+    if (this.terminalSnapshotEvictAt.size === 0) return
+    for (const [opId, evictAt] of this.terminalSnapshotEvictAt.entries()) {
+      if (evictAt <= now) {
+        this.stageSnapshots.delete(opId)
+        this.terminalSnapshotEvictAt.delete(opId)
+        this.terminalEmissions.delete(opId)
+      }
+    }
+  }
+
+  /**
+   * Read a per-op-id stage snapshot for hook re-mount continuity. Returns
+   * `null` if no snapshot exists for this op id (no stage events have fired
+   * yet, or the snapshot was evicted post-terminal). Callers should fall back
+   * to reading the synth row's persisted `detailedStatus` in that case.
+   */
+  getCurrentStageSnapshot(operationId: string): StageSnapshot | null {
+    this.gcExpiredSnapshots(Date.now())
+    const snap = this.stageSnapshots.get(operationId)
+    if (snap === undefined) return null
+    return { stage: snap.stage, completed: { ...snap.completed } }
+  }
+
+  // ─── Stage events ──────────────────────────────────────────────────────────
 
   emitStageStart(stage: ProvingStage, operationId?: string) {
     const ev: ProvingProgressEvent = { stage, startTime: Date.now() }
-    if (operationId !== undefined) ev.operationId = operationId
+    if (operationId !== undefined) {
+      ev.operationId = operationId
+      const snap = this.getOrCreateSnapshot(operationId)
+      snap.stage = stage
+    }
     this.emit("stage-start", ev)
   }
 
   emitStageComplete(stage: ProvingStage, operationId?: string) {
     const payload: { stage: ProvingStage; operationId?: string } = { stage }
-    if (operationId !== undefined) payload.operationId = operationId
+    if (operationId !== undefined) {
+      payload.operationId = operationId
+      const snap = this.getOrCreateSnapshot(operationId)
+      snap.completed[stage] = true
+    }
     this.emit("stage-complete", payload)
   }
 
   emitReset() {
+    this.stageSnapshots.clear()
+    this.terminalSnapshotEvictAt.clear()
+    this.terminalEmissions.clear()
     this.emit("reset")
   }
 
@@ -99,17 +188,60 @@ class ProvingProgressEmitter extends EventEmitter {
   }
 
   /**
+   * Per-op-id terminal emission tracker for `cancelled-local` dedupe (U4).
+   * The activity-row pre-submit cancel-router emits `cancelled-local` first
+   * (with `phase: 'pre-submit'`); the wallet's `sendTx` AbortError catch then
+   * emits a second `cancelled-local` (without `phase`) for the same op id.
+   * Without dedupe, subscribers that pick up the second event lose the
+   * `phase` discriminator. We dedupe `cancelled-local` only — other terminal
+   * states have a single emit site each and don't need this protection.
+   */
+  private terminalEmissions: Set<string> = new Set()
+
+  /**
    * Emit a terminal-state event. Validated at runtime against the union shape
    * to defend against any caller that bypassed TS narrowing.
+   *
+   * Dedupes `cancelled-local` by `(state, kind, operationId)` — the first
+   * emission for a given op id wins. Subsequent identical emissions are
+   * dropped. Other terminal states pass through unconditionally.
+   *
+   * On any terminal-state for `operationId`, the per-op stage snapshot is
+   * marked for TTL eviction (5 minutes); it stays readable so detail sheets
+   * opened immediately after terminal still show the full timeline.
    */
   emitTerminalState(event: TerminalStateEvent) {
     // Defense-in-depth runtime guard. TS narrows this branch to `never` after
     // the && check, so we read kind via an unknown cast to perform the runtime
     // check without UB.
-    const erased = event as { state: string; kind: string }
-    if (erased.state === "cancelled-local" && erased.kind !== "send") {
-      throw new Error(
-        `terminal-state guard: cancelled-local is only valid for kind 'send', got '${erased.kind}'`,
+    const erased = event as { state: string; kind: string; operationId?: string }
+    if (erased.state === "cancelled-local") {
+      if (erased.kind !== "send") {
+        throw new Error(
+          `terminal-state guard: cancelled-local is only valid for kind 'send', got '${erased.kind}'`,
+        )
+      }
+      if (erased.operationId === undefined) {
+        throw new Error(
+          "terminal-state guard: cancelled-local requires operationId",
+        )
+      }
+      const dedupeKey = `cancelled-local:send:${erased.operationId}`
+      if (this.terminalEmissions.has(dedupeKey)) {
+        // Already emitted for this op id — drop the duplicate so a later
+        // wallet-catch emission can't erase the activity-row router's
+        // `phase: 'pre-submit'` discriminator (round-2 SHOULD-FIX).
+        return
+      }
+      this.terminalEmissions.add(dedupeKey)
+    }
+
+    // Mark snapshot for eviction post-terminal. The snapshot itself stays
+    // readable — only the TTL is set.
+    if (erased.operationId !== undefined) {
+      this.terminalSnapshotEvictAt.set(
+        erased.operationId,
+        Date.now() + STAGE_SNAPSHOT_TERMINAL_TTL_MS,
       )
     }
     this.emit("terminal-state", event)
@@ -143,6 +275,12 @@ class ProvingProgressEmitter extends EventEmitter {
       throw err
     }
     this.operationContext = ctx
+    // Reset the snapshot for this op id so a re-confirm with the same op id
+    // starts fresh. Normal usage mints a new id every send, but a caller
+    // could in theory reuse one across retries.
+    this.stageSnapshots.delete(ctx.operationId)
+    this.terminalSnapshotEvictAt.delete(ctx.operationId)
+    this.terminalEmissions.delete(`cancelled-local:send:${ctx.operationId}`)
     this.emit("operation-context-change", { context: ctx })
   }
 

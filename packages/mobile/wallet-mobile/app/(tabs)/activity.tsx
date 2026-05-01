@@ -15,6 +15,9 @@ import {
   TxLifecycleService,
 } from "@obsidion/front-core"
 import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
+import { QueueStatus } from "@obsidion/sdk"
+import { useTxStageFeed } from "../../src/hooks/useTxStageFeed"
+import { ProvingStage } from "@obsidion/proving-progress"
 import { useAztecContext } from "@obsidion/front-core"
 import { useActivityRowRemediation } from "../../src/hooks/useActivityRowRemediation"
 import {
@@ -155,8 +158,55 @@ export function transformTransactions(
       legKind: tx.kind ?? "send",
       canShowCancel: flags.canShowCancel,
       canShowSpeedUp: flags.canShowSpeedUp,
+      // U1+U5: synth-row identifying fields. `queueId` survives the synth →
+      // real-hash patch transition; the mount gate uses it as a stable key
+      // for the detail sheet.
+      queueId: tx.queueId,
+      operationId: tx.operationId,
+      detailedStatus: tx.detailedStatus,
+      // U3: pre-derived high-level pill, forwarded onto the detail DTO.
+      // Race-terminal state is layered in by the remediation hook.
+      highLevelStatus: deriveHighLevelStatus({
+        detailedStatus: tx.detailedStatus,
+        legacyStatus: tx.status,
+      }),
     }
   })
+}
+
+/**
+ * U3 (async-send pill): map the row's `detailedStatus` (and the optional race
+ * terminal state from the remediation hook) to the high-level pill string the
+ * detail sheet renders. Pure projection — derived once and forwarded; the
+ * sheet does not own derivation. See plan lines 169-182.
+ */
+function deriveHighLevelStatus(args: {
+  detailedStatus: string | undefined
+  legacyStatus: "pending" | "success" | "failed"
+}): "pending" | "successful" | "failed" | "cancelled" | "replaced" {
+  switch (args.detailedStatus) {
+    case QueueStatus.SUCCESS:
+      return "successful"
+    case QueueStatus.FAILED:
+      return "failed"
+    case QueueStatus.CANCELLED:
+      return "cancelled"
+    case QueueStatus.REPLACED:
+      return "replaced"
+    case QueueStatus.PENDING:
+    case QueueStatus.INITIALIZING:
+    case QueueStatus.SIGNING:
+    case QueueStatus.SIMULATING:
+    case QueueStatus.PROVING:
+    case QueueStatus.MINING:
+    case QueueStatus.SENDING:
+      return "pending"
+    default:
+      // Fallback for legacy rows with no `detailedStatus`.
+      if (args.legacyStatus === "success") return "successful"
+      if (args.legacyStatus === "failed") return "failed"
+      return "pending"
+  }
 }
 
 export function transformDeposits(deposits: DepositRecord[]): NativeHomeTransactionDTO[] {
@@ -226,6 +276,14 @@ function buildTxDetailDTO(
     canShowCancel: tx.canShowCancel,
     canShowSpeedUp: tx.canShowSpeedUp,
     remediation,
+    // U1+U5: forward synth-row identifying fields so the detail sheet mount
+    // gate keeps the sheet open for pre-submit rows (txHash === "").
+    queueId: tx.queueId,
+    operationId: tx.operationId,
+    // U3: high-level pill string. Race-terminal state (`mined-as-replacement`
+    // / `cancelled-local`) is layered onto this in `TxDetailWithRemediation`
+    // because that information lives in the remediation hook.
+    highLevelStatus: tx.highLevelStatus,
   }
 }
 
@@ -245,6 +303,39 @@ function getPendingTxStoreSingletonOrUndefined() {
   } catch {
     return undefined
   }
+}
+
+/**
+ * U2 (stage feed): build the four-row stage timeline for the detail sheet.
+ *
+ * Each stage row carries `"upcoming" | "active" | "done"` per the existing
+ * `NativeTxDetailStepDTO` schema. Plan rules (lines 240-243):
+ *  - For pre-submit cancelled rows: stages reached are `done`; the in-progress
+ *    stage at cancel is also `done` (the prove kept running, the result was
+ *    discarded). The pill says "Cancelled" — that's the source of truth.
+ *  - For mined-as-replacement (Speed-Up): all four `done`; pill = "Replaced".
+ *  - For failed: stages reached are `done`; the failing stage's status is
+ *    `done` too; pill = "Failed".
+ *  - For successful: all four `done`; pill = "Successful".
+ */
+function buildStageSteps(args: {
+  snapshot: { stage: ProvingStage | null; completed: Record<ProvingStage, boolean> }
+  highLevel?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
+}): Array<{ label: string; status: "done" | "active" | "upcoming" }> {
+  const STAGES: ReadonlyArray<{ stage: ProvingStage; label: string }> = [
+    { stage: ProvingStage.Simulating, label: "Simulating" },
+    { stage: ProvingStage.Witgen, label: "Generating witness" },
+    { stage: ProvingStage.Proving, label: "Proving" },
+    { stage: ProvingStage.Mining, label: "Mining" },
+  ]
+  const allDone =
+    args.highLevel === "successful" || args.highLevel === "replaced"
+  return STAGES.map(({ stage, label }) => {
+    if (allDone) return { label, status: "done" as const }
+    if (args.snapshot.completed[stage]) return { label, status: "done" as const }
+    if (args.snapshot.stage === stage) return { label, status: "active" as const }
+    return { label, status: "upcoming" as const }
+  })
 }
 
 /**
@@ -269,8 +360,16 @@ function TxDetailWithRemediation(props: {
   originalTxHash: string
   wallet: ObsidionWallet
   onClose: () => void
+  /**
+   * U4: live `detailedStatus` for the row, sourced from `mergedTransactions`.
+   * Re-rendered on every queue/storage tick so the cancel router sees the
+   * up-to-date pre/post-submit state. Distinct from `baseDetail` (the
+   * snapshot taken at sheet-open) — the snapshot can become stale across
+   * stage transitions.
+   */
+  liveDetailedStatus: string | undefined
 }) {
-  const { baseDetail, originalTxHash, wallet, onClose } = props
+  const { baseDetail, originalTxHash, wallet, onClose, liveDetailedStatus } = props
   const txLifecycleService = TxLifecycleService.getInstance()
   const remediation = useActivityRowRemediation(originalTxHash, {
     wallet,
@@ -281,8 +380,24 @@ function TxDetailWithRemediation(props: {
       // `submittedAt` is informational only on the hook side — the U10
       // visibility flags above are the load-bearing inputs.
       submittedAt: 0,
+      // U4: thread the synth-row identifying fields so the hook can detect
+      // pre-submit eligibility and route the cancel router off-chain. The
+      // `detailedStatus` here comes from `liveDetailedStatus` so cancel-router
+      // reads see the up-to-date stage, not the stale sheet-open snapshot.
+      synthRow:
+        baseDetail.queueId !== undefined
+          ? {
+              queueId: baseDetail.queueId,
+              operationId: baseDetail.operationId,
+              detailedStatus: liveDetailedStatus,
+            }
+          : undefined,
     },
   })
+
+  // U2: live four-row stage feed (sim → witgen → prove → mine). Reads the
+  // proving-progress snapshot on mount + subscribes to events for this op id.
+  const stageSnapshot = useTxStageFeed(baseDetail.operationId)
 
   // Mirror the hook output onto the wire DTO. The native side renders
   // `remediation.inFlight` / `remediation.terminal` directly off this.
@@ -292,9 +407,28 @@ function TxDetailWithRemediation(props: {
   // detail. Defaults: leg falls back to baseDetail.leg (the row's own
   // kind from `transformTransactions`); reason is undefined for non
   // submit-error terminals.
+  // U3: layer race-terminal state onto the high-level pill so a Speed-Up that
+  // succeeds reads "Replaced" and a post-submit on-chain cancel reads
+  // "Cancelled". The `detailedStatus`-derived pill from `buildTxDetailDTO`
+  // covers the steady-state cases; this overrides only when the remediation
+  // hook sees a race terminal.
+  const layeredHighLevelStatus = useMemo<NativeTxDetailDTO["highLevelStatus"]>(() => {
+    const t = remediation.terminalState
+    if (t === "mined-as-replacement") return "replaced"
+    if (t === "cancelled-local") return "cancelled"
+    return baseDetail.highLevelStatus
+  }, [baseDetail.highLevelStatus, remediation.terminalState])
+
   const detailWithRemediation = useMemo<NativeTxDetailDTO>(
     () => ({
       ...baseDetail,
+      // U2: replace the empty `steps: []` placeholder with the live four-row
+      // stage feed.
+      steps: buildStageSteps({
+        snapshot: stageSnapshot,
+        highLevel: layeredHighLevelStatus,
+      }),
+      highLevelStatus: layeredHighLevelStatus,
       remediation: {
         inFlight:
           remediation.inFlight === null
@@ -316,7 +450,7 @@ function TxDetailWithRemediation(props: {
         originalStillPending: remediation.isStillPending,
       },
     }),
-    [baseDetail, remediation],
+    [baseDetail, remediation, stageSnapshot, layeredHighLevelStatus],
   )
 
   const detailJson = useMemo(
@@ -723,15 +857,44 @@ export default function ActivityTab() {
   // a re-render after `TxLifecycleBoot` attaches sees the freshly
   // wired instance.
   //
-  // Remediation should attach only when the selected row is a pending
-  // token transfer with a live pending record (otherwise Cancel/Speed Up
-  // are not meaningful). The selected DTO's `id` is the original txHash
-  // for transfer rows (line in `transformTransactions`).
+  // Remediation should attach when the selected row is a non-terminal
+  // token transfer — either with a live pending record (post-submit) OR
+  // with an active synth-row queueId (pre-submit). For pre-submit synth
+  // rows, `txHash === ""` so `pendingTxHashes` cannot match; we gate on
+  // `queueId` instead. The set excludes terminal rows so finished sheets
+  // close via the existing path.
+  const activeQueueIds = useMemo<ReadonlySet<string>>(() => {
+    const s = new Set<string>()
+    for (const tx of mergedTransactions) {
+      if (!tx.queueId) continue
+      const ds = tx.detailedStatus
+      if (
+        ds === QueueStatus.SUCCESS ||
+        ds === QueueStatus.FAILED ||
+        ds === QueueStatus.CANCELLED ||
+        ds === QueueStatus.REPLACED
+      ) {
+        continue
+      }
+      s.add(tx.queueId)
+    }
+    return s
+  }, [mergedTransactions])
+
+  const isTransferKind =
+    selectedTx !== null &&
+    (selectedTx.kind === "transferSent" || selectedTx.kind === "transferReceived")
+  const hasLivePendingRecord =
+    isTransferKind && pendingTxHashes.has((selectedTx?.id ?? "").toLowerCase())
+  const hasActiveSynthRow =
+    isTransferKind &&
+    typeof selectedTx?.queueId === "string" &&
+    activeQueueIds.has(selectedTx.queueId)
   const remediationOriginalTxHash =
     selectedTx !== null &&
-    (selectedTx.kind === "transferSent" || selectedTx.kind === "transferReceived") &&
+    isTransferKind &&
     selectedTx.state.kind === "pending" &&
-    pendingTxHashes.has((selectedTx.id ?? "").toLowerCase())
+    (hasLivePendingRecord || hasActiveSynthRow)
       ? selectedTx.id
       : null
 
@@ -786,6 +949,15 @@ export default function ActivityTab() {
           originalTxHash={remediationOriginalTxHash}
           wallet={obsidionWallet as ObsidionWallet}
           onClose={handleTxDetailClose}
+          // U4: read the live detailedStatus from the most recent merge so
+          // the pre-submit cancel router sees the up-to-date stage.
+          liveDetailedStatus={
+            (selectedTx as NativeTxDetailDTO).queueId !== undefined
+              ? mergedTransactions.find(
+                  (t) => t.queueId === (selectedTx as NativeTxDetailDTO).queueId,
+                )?.detailedStatus
+              : undefined
+          }
         />
       ) : (
         <NativeTxDetailView

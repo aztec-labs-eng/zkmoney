@@ -12,6 +12,7 @@ import {
   QueueStatus,
   ContractService,
   ObsidionWallet,
+  nextOperationId,
   type ParkedProveInputs,
 } from "@obsidion/sdk"
 import {
@@ -25,7 +26,13 @@ import { announceTransfer } from "../utils/senderDiscovery"
 import type { SelectedContact } from "../utils/paymentsChat"
 import type { PaymentRequest } from "../utils/requestStorage"
 
-export type FlowStep = "amount" | "confirm" | "sending" | "success" | "failed"
+// "handed-off" (U1 async-send): tap-Confirm has done the synchronous setup
+// (synth row written, sendToken dispatched without await) and the loading
+// overlay should dismiss right now. The SwiftUI confirm screen treats this
+// identically to "success" for dismissal purposes — no confetti, just close —
+// because the row is now visible in the activity tab and the user navigates
+// there to watch the live stage feed.
+export type FlowStep = "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed"
 export type FlowMode = "send" | "request"
 
 /**
@@ -102,6 +109,7 @@ interface UsePaymentFlowArgs {
     token: TokenSDK,
     recipient: string,
     amount: string,
+    opts?: { operationId?: string },
   ) => Promise<{ txHash: Promise<string>; txPromise: Promise<unknown> } | null | undefined>
   rollupAddress: string | null | undefined
   tagService: TagService
@@ -359,7 +367,14 @@ export function usePaymentFlow({
     setFlowError("")
   }, [])
 
-  // ─── Send pipeline (verbatim port of handleConfirmSend) ──────────────────
+  // ─── Send pipeline (U1 async-send) ──────────────────────────────────────
+  //
+  // Synchronous-ish setup at Confirm tap: mint op id, write a synth Pending
+  // row to TransactionStorage, dispatch sendToken WITHOUT await, hand off the
+  // UI by transitioning to "handed-off" so SwiftUI dismisses the confirm
+  // screen immediately. The .then/.catch chain runs in the background and
+  // patches the row through its terminal state — the user watches the live
+  // stage feed in the activity-tab detail sheet.
 
   const handleConfirmSend = useCallback(async () => {
     if (!usdcAsset || !obsidionAccount || !tokenService || !flowContact) {
@@ -370,6 +385,9 @@ export function usePaymentFlow({
     setFlowStep("sending")
     setFlowError("")
 
+    // Mint op id BEFORE startTrackingTx + tag resolution so a double-tap path
+    // can reason about identity by op id alone (round-3 NICE-TO-HAVE 1).
+    const operationId = nextOperationId("send")
     const transactionService = TransactionService.getInstance()
     let queueId: string | undefined
 
@@ -380,13 +398,6 @@ export function usePaymentFlow({
         tokenService,
       )
 
-      const token: TokenSDK = {
-        address: usdcAsset.address,
-        name: usdcAsset.name,
-        symbol: usdcAsset.symbol,
-        decimals: usdcAsset.decimals,
-      }
-
       const resolveResult = await tagService.resolveL2(flowContact.tag, rollupAddress ?? "")
       if ("retired" in resolveResult) {
         Alert.alert(
@@ -395,60 +406,117 @@ export function usePaymentFlow({
         )
         setFlowStep("failed")
         setFlowError("Recipient tag is no longer active")
+        if (queueId) {
+          transactionService.completeTransaction(
+            queueId,
+            QueueStatus.FAILED,
+            "Recipient tag is no longer active",
+          )
+        }
         return
       }
       const recipientAddress = resolveResult.l2Address
 
-      const result = await sendToken(token, recipientAddress, enteredAmount)
-
-      if (result) {
-        const txHash = await result.txHash
-
-        if (txHash && queueId) {
-          transactionService.recordTransaction(queueId, txHash, "send", {
-            token: {
-              address: usdcAsset.address,
-              name: usdcAsset.name,
-              symbol: usdcAsset.symbol,
-              decimals: usdcAsset.decimals,
-              logo: usdcAsset.logo,
-              amount: parseFloat(enteredAmount),
-              price: usdcAsset.price,
-            },
-            recipient: recipientAddress,
-          })
-        }
-
-        await result.txPromise
-
-        if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {
-          const myAddress = obsidionAccount.getAddress()!.toString()
-          announceTransfer(
-            myAddress,
-            recipientAddress,
-            resolveResult.taggingPublicKey,
-            SENDER_DISCOVERY_URL,
-          ).catch((err) => console.warn("[SenderDiscovery] Announcement failed:", err))
-        }
-
-        if (queueId) {
-          transactionService.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
-        }
-
-        setFlowStep("success")
-      } else {
-        provingProgress.emitReset()
-        if (queueId) {
-          transactionService.completeTransaction(queueId, QueueStatus.FAILED, "Send returned null")
-        }
-        setFlowError("Transaction returned no result")
-        setFlowStep("failed")
+      const tokenInTx = {
+        address: usdcAsset.address,
+        name: usdcAsset.name,
+        symbol: usdcAsset.symbol,
+        decimals: usdcAsset.decimals,
+        logo: usdcAsset.logo,
+        amount: parseFloat(enteredAmount),
+        price: usdcAsset.price,
       }
+
+      // Synth row MUST exist before sendToken dispatches so the bridge in
+      // TxLifecycleService can route the wallet's synchronous stage events
+      // (Simulating → … → Mining) back to this queueId. The bridge silently
+      // drops events for unknown op ids, so a wrong order = lost stage feed.
+      await transactionService.recordPreSubmitSendRow(queueId, operationId, {
+        token: tokenInTx,
+        recipient: recipientAddress,
+      })
+
+      // Hand off — SwiftUI dismisses the confirm screen.
+      setFlowStep("handed-off")
+      onSendComplete()
+
+      const tokenSDK: TokenSDK = {
+        address: usdcAsset.address,
+        name: usdcAsset.name,
+        symbol: usdcAsset.symbol,
+        decimals: usdcAsset.decimals,
+      }
+
+      // Detached pipeline. Note: NO `await` on the outer sendToken call. The
+      // returned promise is consumed by `.then`/`.catch`; React unmount of
+      // this hook does not cancel the in-flight wallet work.
+      void sendToken(tokenSDK, recipientAddress, enteredAmount, { operationId })
+        .then(async (result) => {
+          if (!result) {
+            // sendToken returned null — front-core swallowed the error already.
+            // The wallet's outer catch will have emitted `cancelled-local` (if
+            // AbortError) or the row stays Pending until the lifecycle loop
+            // sees a terminal status. Defensively mark FAILED here so a row
+            // with no stage progress doesn't linger forever.
+            if (queueId) {
+              transactionService.completeTransaction(
+                queueId,
+                QueueStatus.FAILED,
+                "Send returned no result",
+              )
+            }
+            return
+          }
+
+          const txHash = await result.txHash
+          if (txHash && queueId) {
+            await transactionService.patchTxHashForQueue(queueId, txHash)
+          }
+
+          await result.txPromise
+
+          if (SENDER_DISCOVERY_URL && resolveResult.taggingPublicKey) {
+            const myAddress = obsidionAccount.getAddress()!.toString()
+            announceTransfer(
+              myAddress,
+              recipientAddress,
+              resolveResult.taggingPublicKey,
+              SENDER_DISCOVERY_URL,
+            ).catch((err) => console.warn("[SenderDiscovery] Announcement failed:", err))
+          }
+
+          if (queueId) {
+            transactionService.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
+          }
+          // Background refresh — balance / transaction list pick up the new state.
+          refreshTransactions()
+        })
+        .catch((error: unknown) => {
+          console.error(
+            "Async send pipeline error:",
+            error instanceof Error ? error.message : error,
+            error instanceof Error ? error.stack : "",
+          )
+          // The wallet's outer catch already emits `cancelled-local` for
+          // AbortError + `emitReset` for other errors and the cancel router
+          // owns the CANCELLED writeback for pre-submit cancels. For any
+          // remaining error path, fall through to FAILED — the monotonicity
+          // guard in TransactionStorage prevents this from clobbering an
+          // explicit CANCELLED that landed first.
+          if (queueId) {
+            transactionService.completeTransaction(
+              queueId,
+              QueueStatus.FAILED,
+              error instanceof Error ? error.message : "Unknown error",
+            )
+          }
+        })
     } catch (error) {
+      // Pre-handoff failure (startTrackingTx, tag resolve, recordPreSubmitSendRow).
+      // Confirm screen is still mounted, so failed-state UI applies.
       console.error(
-        "Send transaction error:",
+        "Send transaction setup error:",
         error instanceof Error ? error.message : error,
-        error instanceof Error ? error.stack : "",
       )
       provingProgress.emitReset()
       if (queueId) {
@@ -470,6 +538,8 @@ export function usePaymentFlow({
     rollupAddress,
     sendToken,
     tagService,
+    onSendComplete,
+    refreshTransactions,
   ])
 
   const handleConfirmRequest = useCallback(async () => {

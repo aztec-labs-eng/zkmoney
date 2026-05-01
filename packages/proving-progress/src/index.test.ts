@@ -11,6 +11,10 @@ import {
 afterEach(() => {
   provingProgress.removeAllListeners()
   provingProgress.clearOperationContext()
+  // Snapshot map and dedupe table are reset by emitReset (also clears all
+  // listeners for stage events; we ran removeAllListeners above to flush
+  // test-installed listeners regardless).
+  provingProgress.emitReset()
 })
 
 describe("provingProgress singleton", () => {
@@ -126,11 +130,50 @@ describe("provingProgress operation-context registry (U2)", () => {
 })
 
 describe("provingProgress terminal-state event (U2)", () => {
-  it("accepts cancelled-local with kind 'send'", () => {
+  it("accepts cancelled-local with kind 'send' and required operationId", () => {
     const events: TerminalStateEvent[] = []
     provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
-    provingProgress.emitTerminalState({ state: "cancelled-local", kind: "send" })
-    expect(events).toEqual([{ state: "cancelled-local", kind: "send" }])
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "send",
+      operationId: "send_1_1000",
+    })
+    expect(events).toEqual([
+      { state: "cancelled-local", kind: "send", operationId: "send_1_1000" },
+    ])
+  })
+
+  it("rejects cancelled-local missing operationId (round-4 dedupe requirement)", () => {
+    expect(() =>
+      provingProgress.emitTerminalState({
+        state: "cancelled-local",
+        kind: "send",
+      } as unknown as TerminalStateEvent),
+    ).toThrow(/operationId/)
+  })
+
+  it("dedupes cancelled-local emissions with the same operationId (round-4 MUST-FIX 6)", () => {
+    const events: TerminalStateEvent[] = []
+    provingProgress.on("terminal-state", (e: TerminalStateEvent) => events.push(e))
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "send",
+      operationId: "send_dedupe_1",
+      phase: "pre-submit",
+    })
+    // Second emission for the same op id (e.g. wallet catch firing later)
+    // is dropped — first emission with phase: "pre-submit" wins.
+    provingProgress.emitTerminalState({
+      state: "cancelled-local",
+      kind: "send",
+      operationId: "send_dedupe_1",
+    })
+    expect(events).toHaveLength(1)
+    expect(events[0]).toMatchObject({
+      state: "cancelled-local",
+      operationId: "send_dedupe_1",
+      phase: "pre-submit",
+    })
   })
 
   it("accepts non-cancelled-local terminal states across all kinds", () => {
@@ -172,5 +215,68 @@ describe("provingProgress hot-reload-safe singleton", () => {
     const globalKey = "__obsidionProvingProgress"
     const fromGlobal = (globalThis as unknown as Record<string, unknown>)[globalKey]
     expect(fromGlobal).toBe(provingProgress)
+  })
+})
+
+describe("provingProgress getCurrentStageSnapshot (U2)", () => {
+  it("returns null for an op id that has never seen events", () => {
+    expect(provingProgress.getCurrentStageSnapshot("unknown_op")).toBeNull()
+  })
+
+  it("captures last-seen stage + completed set per op id", () => {
+    provingProgress.emitStageStart(ProvingStage.Simulating, "snap_op_1")
+    provingProgress.emitStageComplete(ProvingStage.Simulating, "snap_op_1")
+    provingProgress.emitStageStart(ProvingStage.Witgen, "snap_op_1")
+    const snap = provingProgress.getCurrentStageSnapshot("snap_op_1")
+    expect(snap).not.toBeNull()
+    expect(snap?.stage).toBe(ProvingStage.Witgen)
+    expect(snap?.completed[ProvingStage.Simulating]).toBe(true)
+    expect(snap?.completed[ProvingStage.Witgen]).toBe(false)
+  })
+
+  it("snapshot survives clearOperationContext (round-2 MUST-FIX 3)", () => {
+    const ctx: ProvingOperationContext = {
+      abortController: new AbortController(),
+      operationId: "snap_op_clear",
+      kind: "send",
+      state: "active",
+      submitStarted: false,
+    }
+    provingProgress.registerOperationContext(ctx)
+    provingProgress.emitStageStart(ProvingStage.Proving, "snap_op_clear")
+    provingProgress.clearOperationContext()
+    // Normal-path withProvingScope clears the registry context BEFORE submit
+    // completes. The snapshot must NOT be cleared with it — the user-visible
+    // stage history is still in flight.
+    const snap = provingProgress.getCurrentStageSnapshot("snap_op_clear")
+    expect(snap?.stage).toBe(ProvingStage.Proving)
+  })
+
+  it("registerOperationContext resets the snapshot for that op id", () => {
+    provingProgress.emitStageStart(ProvingStage.Simulating, "snap_op_reuse")
+    expect(provingProgress.getCurrentStageSnapshot("snap_op_reuse")?.stage).toBe(
+      ProvingStage.Simulating,
+    )
+    const ctx: ProvingOperationContext = {
+      abortController: new AbortController(),
+      operationId: "snap_op_reuse",
+      kind: "send",
+      state: "active",
+      submitStarted: false,
+    }
+    provingProgress.registerOperationContext(ctx)
+    // Reset deletes the entry — fresh state means no snapshot yet.
+    expect(provingProgress.getCurrentStageSnapshot("snap_op_reuse")).toBeNull()
+  })
+
+  it("does not cross-contaminate snapshots across op ids", () => {
+    provingProgress.emitStageStart(ProvingStage.Simulating, "snap_op_a")
+    provingProgress.emitStageStart(ProvingStage.Mining, "snap_op_b")
+    expect(provingProgress.getCurrentStageSnapshot("snap_op_a")?.stage).toBe(
+      ProvingStage.Simulating,
+    )
+    expect(provingProgress.getCurrentStageSnapshot("snap_op_b")?.stage).toBe(
+      ProvingStage.Mining,
+    )
   })
 })

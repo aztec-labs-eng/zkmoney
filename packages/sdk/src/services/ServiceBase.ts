@@ -37,6 +37,15 @@ export interface BaseServiceMethodOptions {
   sendOptions?: SendInteractionOptions
   /** If true, profile the transaction before sending (logs gate counts) */
   profile?: boolean
+  /**
+   * Caller-supplied operation id (U1: async send + dual-cancel plan). When
+   * the React-side `usePaymentFlow` mints a fresh op id at Confirm tap, it
+   * threads the id through here so `wallet.sendTx` sees it on the merged
+   * send options. The wallet's `withProvingScope` then registers the
+   * provided id instead of generating one — keeping the synth row's op id
+   * in sync with proving-progress events.
+   */
+  operationId?: string
 }
 
 /**

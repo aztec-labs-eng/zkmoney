@@ -81,6 +81,16 @@ function checkAbort(): void {
 }
 
 /**
+ * Snapshot the current op id from the registered context so stage emits can
+ * correlate to the in-flight tx. Returns `undefined` if no context is
+ * registered (defensive — the wallet always registers before invoking the
+ * prover, but a stray test or hot-reload edge could leave us empty).
+ */
+function currentOpId(): string | undefined {
+  return provingProgress.getCurrentOperationContext()?.operationId;
+}
+
+/**
  * React Native Private Kernel Prover
  *
  * Implements PrivateKernelProver directly using native Barretenberg bindings
@@ -106,8 +116,9 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
     inputs: PrivateKernelInitCircuitPrivateInputs,
   ): Promise<PrivateKernelSimulateOutput<PrivateKernelCircuitPublicInputs>> {
     checkAbort();
-    provingProgress.emitStageComplete(ProvingStage.Simulating);
-    provingProgress.emitStageStart(ProvingStage.Witgen);
+    const opId = currentOpId();
+    provingProgress.emitStageComplete(ProvingStage.Simulating, opId);
+    provingProgress.emitStageStart(ProvingStage.Witgen, opId);
     return await this.generateCircuitOutput(
       inputs,
       'PrivateKernelInitArtifact',
@@ -383,8 +394,9 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
 
   public async createChonkProof(executionSteps: PrivateExecutionStep[]): Promise<ChonkProofWithPublicInputs> {
     checkAbort();
-    provingProgress.emitStageComplete(ProvingStage.Witgen);
-    provingProgress.emitStageStart(ProvingStage.Proving);
+    const opId = currentOpId();
+    provingProgress.emitStageComplete(ProvingStage.Witgen, opId);
+    provingProgress.emitStageStart(ProvingStage.Proving, opId);
 
     const t0 = Date.now();
 
@@ -419,7 +431,7 @@ export class BBRNPrivateKernelProver implements PrivateKernelProver {
       `[Perf][Proof] createChonkProof: total=${tParse - t0}ms (crs=${tCrs - t0}, prep=${tPrepare - tCrs}, prove=${tProve - tPrepare}, parse=${tParse - tProve})`,
     );
 
-    provingProgress.emitStageComplete(ProvingStage.Proving);
+    provingProgress.emitStageComplete(ProvingStage.Proving, opId);
 
     return ChonkProofWithPublicInputs.fromBufferArray(fields);
   }

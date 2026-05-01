@@ -132,6 +132,21 @@ struct ActivityTxDetail: Identifiable {
     /// committed, etc.). Populated by the React-side
     /// `useActivityRowRemediation` hook and threaded through the bridge.
     var remediation: RowRemediationState? = nil
+    /// U3 (async-send pill): high-level pill rendered at the top of the
+    /// detail sheet. Pre-derived in `transformTransactions` from
+    /// `detailedStatus`, then overridden by the remediation hook when a race
+    /// terminal lands. Nil for rows without async-send wiring (deposits,
+    /// withdrawals, legacy persisted transfers); the pill falls back to the
+    /// existing `state`-based mapping.
+    var highLevelStatus: ActivityTxHighLevelStatus? = nil
+}
+
+enum ActivityTxHighLevelStatus: String {
+    case pending
+    case successful
+    case failed
+    case cancelled
+    case replaced
 }
 
 /// U12 remediation state. Mirrors the `useActivityRowRemediation` hook

@@ -54,6 +54,32 @@ export interface NativeHomeTransactionDTO {
    * within the typical L2 inclusion window.
    */
   canShowSpeedUp?: boolean
+  /**
+   * U1+U5 (async-send): the row's `queueId` (synth row at Confirm tap, lives
+   * until terminal). Used by the activity-tab mount gate to keep the detail
+   * sheet open for pre-submit synth rows whose `txHash` is still empty —
+   * `pendingTxHashes` cannot match `""`, so we gate on `queueId` instead.
+   * Stable across the synth → real-hash patch transition.
+   */
+  queueId?: string
+  /**
+   * U1 (async-send): the wallet operation id minted at Confirm tap. The
+   * detail sheet's `useTxStageFeed` hook reads this to subscribe to live
+   * stage events for the right in-flight prove.
+   */
+  operationId?: string
+  /**
+   * U3 (async-send pill): row's most recent `detailedStatus`. Drives the
+   * high-level pill on the detail sheet; also drives whether the row is
+   * eligible for pre-submit Cancel routing.
+   */
+  detailedStatus?: string
+  /**
+   * U3 (async-send pill): pre-derived high-level pill. Forwarded onto the
+   * detail DTO as-is; layered with race-terminal state in
+   * `TxDetailWithRemediation`.
+   */
+  highLevelStatus?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
 }
 
 export type ActivityFilter = "pending" | "received" | "sent" | "deposit" | "withdrawal"
@@ -280,8 +306,13 @@ export interface NativeContactAmountFlowViewProps extends ViewProps {
   visible: boolean
   /** "send" | "request" — drives the chip labels, CTA copy, and confirmation sheet variant. */
   mode: "send" | "request"
-  /** "amount" | "confirm" | "sending" | "success" | "failed". React-driven. */
-  step: "amount" | "confirm" | "sending" | "success" | "failed"
+  /**
+   * "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed".
+   * React-driven. "handed-off" (U1 async-send) is treated identically to
+   * "success" by the SwiftUI confirm screen for dismissal — no confetti, just
+   * close — because the row is now visible in the activity tab.
+   */
+  step: "amount" | "confirm" | "sending" | "handed-off" | "success" | "failed"
   /** JSON-encoded `NativeContactPayload`. */
   contact: string
   currentUserName: string
@@ -669,6 +700,23 @@ export interface NativeTxDetailDTO {
    * mutual exclusion, in-flight copy, and terminal pill rendering.
    */
   remediation?: NativeRowRemediationDTO
+  /**
+   * U1+U5 (async-send): forwarded from the home-row DTO so the detail sheet
+   * mount gate and the cancel router can identify the synth row by queueId
+   * even when `txHash === ""` (pre-submit).
+   */
+  queueId?: string
+  /**
+   * U1 (async-send): wallet operation id; drives `useTxStageFeed`.
+   */
+  operationId?: string
+  /**
+   * U3 (async-send pill): high-level pill — `"pending" | "successful" |
+   * "failed" | "cancelled" | "replaced"`. Optional for back-compat with
+   * older rows that don't have one (the SwiftUI side falls back to its
+   * existing `state.kind` mapping).
+   */
+  highLevelStatus?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
 }
 
 /**

@@ -40,8 +40,12 @@ struct ContactAmountFlowContentView: View {
 
     var body: some View {
         ZStack {
+            // "handed-off" (U1 async-send): the React layer has dispatched the
+            // wallet send and is about to flip `visible` to false so the user
+            // lands on the activity tab. Hide mainContent like "success" so we
+            // don't flash back to the amount-entry view between transitions.
             mainContent
-                .opacity(viewModel.step == "success" ? 0 : 1)
+                .opacity((viewModel.step == "success" || viewModel.step == "handed-off") ? 0 : 1)
 
             if viewModel.step == "sending" {
                 provingOverlay
@@ -397,7 +401,7 @@ struct ParkedSendButtonState: Equatable {
 class ContactAmountFlowViewModel: ObservableObject {
     @Published var visible: Bool = false
     @Published var modeKey: String = "send"  // "send" | "request"
-    @Published var step: String = "amount"   // amount | confirm | sending | success | failed
+    @Published var step: String = "amount"   // amount | confirm | sending | handed-off | success | failed
     @Published var contact: PaymentContact = PaymentContact(
         id: "",
         name: "",

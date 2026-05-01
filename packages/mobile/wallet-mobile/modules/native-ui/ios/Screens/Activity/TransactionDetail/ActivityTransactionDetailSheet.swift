@@ -199,34 +199,57 @@ struct ActivityTransactionDetailSheet: View {
 
     @ViewBuilder
     private var heroPill: some View {
-        switch (detail.kind, detail.state) {
-        case (.incomingRequest, _):
-            StatusPill(
-                label: "You owe",
-                icon: "clock.fill",
-                labelColor: AppTheme.accentGold,
-                iconColor: AppTheme.accentGold
-            )
-        case (_, .pending(let progress, let timeRemaining)):
-            ActivityTxLoadingBar(progress: progress, timeRemaining: timeRemaining)
-        case (_, .completed):
-            StatusPill(
-                label: "Successful",
-                icon: "checkmark.seal.fill",
-                labelColor: AppTheme.accentGreen,
-                iconColor: AppTheme.accentGreen
-            )
-        case (_, .awaitingClaim):
-            StatusPill(
-                label: "Awaiting claim",
-                icon: "clock.fill",
-                labelColor: AppTheme.accentGold,
-                iconColor: AppTheme.accentGold
-            )
-        case (_, .cancelled):
-            ActivityCancelledStatusPill()
-        case (_, .replaced):
-            ActivityReplacedStatusPill()
+        // U3 (async-send pill): prefer the explicit `highLevelStatus` derived
+        // React-side from `detailedStatus` + race terminal state. The
+        // `state`-based fallback below stays for legacy rows (deposits,
+        // withdrawals, persisted transfers from before async-send).
+        if let status = detail.highLevelStatus {
+            switch status {
+            case .pending:
+                if case let .pending(progress, timeRemaining) = detail.state {
+                    ActivityTxLoadingBar(progress: progress, timeRemaining: timeRemaining)
+                } else {
+                    ActivityPendingStatusPill()
+                }
+            case .successful:
+                ActivitySuccessfulStatusPill()
+            case .failed:
+                ActivityFailedStatusPill()
+            case .cancelled:
+                ActivityCancelledStatusPill()
+            case .replaced:
+                ActivityReplacedStatusPill()
+            }
+        } else {
+            switch (detail.kind, detail.state) {
+            case (.incomingRequest, _):
+                StatusPill(
+                    label: "You owe",
+                    icon: "clock.fill",
+                    labelColor: AppTheme.accentGold,
+                    iconColor: AppTheme.accentGold
+                )
+            case (_, .pending(let progress, let timeRemaining)):
+                ActivityTxLoadingBar(progress: progress, timeRemaining: timeRemaining)
+            case (_, .completed):
+                StatusPill(
+                    label: "Successful",
+                    icon: "checkmark.seal.fill",
+                    labelColor: AppTheme.accentGreen,
+                    iconColor: AppTheme.accentGreen
+                )
+            case (_, .awaitingClaim):
+                StatusPill(
+                    label: "Awaiting claim",
+                    icon: "clock.fill",
+                    labelColor: AppTheme.accentGold,
+                    iconColor: AppTheme.accentGold
+                )
+            case (_, .cancelled):
+                ActivityCancelledStatusPill()
+            case (_, .replaced):
+                ActivityReplacedStatusPill()
+            }
         }
     }
 

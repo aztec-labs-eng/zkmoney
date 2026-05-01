@@ -299,6 +299,22 @@ function TxLifecycleBoot() {
             "[_layout.tsx] TxLifecycleBoot: encrypted store singletons not ready, skipping:",
             err,
           )
+          // U1 (round-4 MUST-FIX 3, round-5 MUST-FIX 2): test-account boot
+          // skips encrypted-store attach but still needs the proving-progress
+          // bridge live so async-send's synth-row pipeline works.
+          // `subscribeToProvingProgress` is independent of the pending/race
+          // stores; `.get()` with no opts is safe (constructor is empty,
+          // `attach()` only runs when options are passed). Do NOT assign to
+          // `lifecycleRef` — the foreground `resumeAll` loop depends on the
+          // attached state.
+          try {
+            TxLifecycleService.get().subscribeToProvingProgress()
+          } catch (bridgeErr) {
+            console.warn(
+              "[_layout.tsx] subscribeToProvingProgress failed in test-account boot:",
+              bridgeErr,
+            )
+          }
           return
         }
 

@@ -184,6 +184,16 @@ let _operationCounter = 0
 const _nextOperationId = (kind: TxKind) => `${kind}_${++_operationCounter}_${Date.now()}`
 
 /**
+ * Public minter for `operationId`s. Exposed so the React-side `usePaymentFlow`
+ * can pre-mint an op id at Confirm tap and pass it through `wallet.sendTx`'s
+ * opts — the synth row carries the same id, allowing per-row stage-feed
+ * correlation against `provingProgress` events. See plan U1.
+ */
+export function nextOperationId(kind: TxKind): string {
+  return _nextOperationId(kind)
+}
+
+/**
  * ObsidionWallet for the alpha (non-modular) account system.
  * No authenticator/recovery service registries -- auth is handled by AlphaAuthProvider.
  */
@@ -569,7 +579,7 @@ export class ObsidionWallet extends BaseWallet {
    */
   override async sendTx<W extends InteractionWaitOptions = undefined>(
     executionPayload: ExecutionPayload,
-    opts: SendOptions<W>,
+    opts: SendOptions<W> & { operationId?: string },
   ): Promise<SendReturn<W>> {
     // Signerless deploys (e.g. `DeployAccountMethod.send` from
     // `ObsidionWalletBackend.createAdminAccount`) call `sendTx` with
@@ -586,6 +596,17 @@ export class ObsidionWallet extends BaseWallet {
     const buckets = proveTxPerfLogs ? new PerfBucketAccumulator() : null
     buckets?.subscribe()
     const t_total_start = Date.now()
+
+    // Round-7: resolve the op id at the top of sendTx (outside withProvingScope)
+    // so the AbortError catch below has it even after withProvingScope's
+    // finally has cleared the registry context. The caller-supplied id (from
+    // the React layer's `nextOperationId('send')` mint) takes precedence so
+    // the synth row's op id matches the wallet's emissions.
+    const opId: string = opts.operationId ?? _nextOperationId("send")
+    // Round-7: prelude AbortErrors (before withProvingScope is entered) must
+    // NOT emit a terminal-state — there's nothing to cancel. The flag is
+    // flipped inside withProvingScope immediately after registerOperationContext.
+    let provingScopeEntered = false
 
     try {
       // Always compute fee options first — both the parked-fast-path and the
@@ -683,7 +704,12 @@ export class ObsidionWallet extends BaseWallet {
             this._pendingSuspendMarker = undefined
           }
         }
-      }, "send")
+      }, "send", {
+        operationId: opId,
+        onScopeEntered: () => {
+          provingScopeEntered = true
+        },
+      })
 
       // If the scope returned a park sentinel, return the parked branch.
       if (scopeResult instanceof ParkSentinel) {
@@ -705,7 +731,12 @@ export class ObsidionWallet extends BaseWallet {
       // 'too-late' — we are committed to submitting.
       throwIfCancelled()
 
-      provingProgress.emitStageStart(ProvingStage.Mining)
+      // U1 (round-3 MUST-FIX 1): pass op id so the new
+      // `TxLifecycleService.subscribeToProvingProgress` bridge can map this
+      // event to the synth row's queueId and flip `detailedStatus = MINING`
+      // synchronously, BEFORE `aztecNode.sendTx` runs. That gives the cancel
+      // router a clean pre-/post-submit boundary on the in-memory tracker.
+      provingProgress.emitStageStart(ProvingStage.Mining, opId)
       this.log.debug(`Sending transaction ${txHash}`)
       // Normal-path submit: the proving scope's finally has already cleared
       // the operation context by the time we reach this point (scope state
@@ -752,7 +783,7 @@ export class ObsidionWallet extends BaseWallet {
 
       const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
       const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
-      provingProgress.emitStageComplete(ProvingStage.Mining)
+      provingProgress.emitStageComplete(ProvingStage.Mining, opId)
 
       if (receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
@@ -760,10 +791,18 @@ export class ObsidionWallet extends BaseWallet {
 
       return { receipt, ...offchainOutput } as SendReturn<W>
     } catch (err) {
-      // AbortError → emit `terminal-state: cancelled-local` for kind 'send'.
-      // Generic errors → emit reset and bubble.
+      // Round-7: gate the `cancelled-local` emit on `provingScopeEntered`. An
+      // AbortError thrown from the prelude (before `withProvingScope` registered
+      // a context) has nothing to terminalize — emit nothing, just rethrow.
+      // Generic errors always reset.
       if ((err as Error)?.name === "AbortError") {
-        provingProgress.emitTerminalState({ state: "cancelled-local", kind: "send" })
+        if (provingScopeEntered) {
+          provingProgress.emitTerminalState({
+            state: "cancelled-local",
+            kind: "send",
+            operationId: opId,
+          })
+        }
       } else {
         provingProgress.emitReset()
       }
@@ -792,15 +831,29 @@ export class ObsidionWallet extends BaseWallet {
   public async withProvingScope<T>(
     fn: (ctx: ProvingOperationContext) => Promise<T>,
     kind: TxKind,
+    opts?: { operationId?: string; onScopeEntered?: () => void },
   ): Promise<T> {
     const ctx: ProvingOperationContext = {
       abortController: new AbortController(),
-      operationId: _nextOperationId(kind),
+      // Caller-supplied op id (U1 synth-row correlation) takes precedence so
+      // the React layer's pre-minted id matches what `provingProgress` sees
+      // throughout the lifecycle. Without this, the React side would have
+      // had to capture the id post-hoc — but `withProvingScope` is invoked
+      // INSIDE `sendTx`, after the React caller has already returned.
+      operationId: opts?.operationId ?? _nextOperationId(kind),
       kind,
       state: "active",
       submitStarted: false,
     }
     provingProgress.registerOperationContext(ctx)
+    // Round-6 ordering (cancel-tx round-7): set the scope-entered marker
+    // immediately after the registry write and before invoking `fn(ctx)`.
+    // This way the outer `sendTx` catch's `provingScopeEntered` flag is true
+    // for ANY AbortError that fires from inside the body OR from the
+    // registered-context-but-not-yet-running window — both are legitimately
+    // scope-entered. Prelude AbortErrors (before this point) do not emit a
+    // terminal-state.
+    opts?.onScopeEntered?.()
     try {
       return await fn(ctx)
     } finally {
@@ -1392,7 +1445,10 @@ export class ObsidionWallet extends BaseWallet {
       const tx = await provenTx.toTx()
       const txHash = tx.getTxHash()
 
-      provingProgress.emitStageStart(ProvingStage.Mining)
+      // Parked-prove resume: carry the original scope's op id forward so the
+      // synth row's bridge keeps tracking the same lifecycle through the
+      // park → resume → submit transition.
+      provingProgress.emitStageStart(ProvingStage.Mining, submitCtx?.operationId)
       if (submitCtx) submitCtx.submitStarted = true
       try {
         try {
@@ -1425,7 +1481,7 @@ export class ObsidionWallet extends BaseWallet {
 
       const waitOpts = typeof opts.wait === "object" ? opts.wait : undefined
       const receipt = await waitForTx(this.aztecNode, txHash, waitOpts)
-      provingProgress.emitStageComplete(ProvingStage.Mining)
+      provingProgress.emitStageComplete(ProvingStage.Mining, submitCtx?.operationId)
       if (receipt.debugLogs?.length) {
         await displayDebugLogs(receipt.debugLogs, this.getContractName.bind(this))
       }

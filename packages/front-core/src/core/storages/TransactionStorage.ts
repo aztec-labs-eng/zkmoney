@@ -185,6 +185,11 @@ export class TransactionStorage {
       | QueueStatus.REPLACED,
     completionTime: number = Date.now(),
   ): Promise<boolean> {
+    // U1 (async-send synth-row): pre-submit rows persist with `txHash: ""` until the real
+    // hash returns from `wallet.sendTx`. An empty target would lower-case-match every
+    // synth row in the table — including unrelated in-flight ops — and rewrite their
+    // detailedStatus to a terminal value. Bail before that happens.
+    if (txHash === "") return false
     const target = txHash.toLowerCase()
     const transactions = await this.loadTransactions()
     const idx = transactions.findIndex(
@@ -321,6 +326,79 @@ export class TransactionStorage {
       endTime: queueItem?.endTime,
       estimatedDuration: queueItem?.estimatedDuration,
     })
+  }
+
+  /**
+   * Append a synthetic pre-submit row for a send tx. Created at Confirm tap so
+   * the activity feed shows a Pending row before `wallet.sendTx` returns. The
+   * row holds the user-visible recipient and amount but no `txHash` yet —
+   * `patchTxHashForQueue` writes that once submit returns. The persisted
+   * `operationId` lets the in-memory queue→storage write-through bridge in
+   * `TxLifecycleService` correlate live `proving-progress` stage events back
+   * to this row.
+   *
+   * Persists immediately and emits `transactionsUpdated` via `saveTransactions`,
+   * so the activity feed re-renders synchronously at Confirm tap.
+   */
+  public async addPreSubmitTokenTransaction(
+    queueId: string,
+    operationId: string,
+    token: TokenInTxService,
+    recipient: string,
+  ): Promise<void> {
+    const now = Date.now()
+    await this._addTransaction({
+      action: TokenActionEnum.SEND as TokenAction,
+      token,
+      timestamp: now,
+      status: TRANSACTION_STATUS.PENDING as TransactionStatus,
+      txHash: "",
+      to: recipient,
+      queueId,
+      operationId,
+      detailedStatus: QueueStatus.PENDING,
+      progress: 0,
+      startTime: now,
+      kind: "send",
+    })
+  }
+
+  /**
+   * Patch the persisted `txHash` for a synth-row keyed by `queueId`. Called
+   * from `TxLifecycleService` immediately after `wallet.sendTx` returns the
+   * real hash. Idempotent — re-issuing the same patch is a no-op.
+   */
+  public async patchTxHashForQueue(queueId: string, txHash: string): Promise<boolean> {
+    return this.updateTransaction(
+      (tx) => tx.queueId === queueId && (!tx.txHash || tx.txHash === ""),
+      (tx) => {
+        tx.txHash = txHash
+      },
+    )
+  }
+
+  /**
+   * Patch the persisted `detailedStatus` (and the legacy tri-state `status`
+   * mirror, when crossing into terminal territory) for a synth-row keyed by
+   * `queueId`. The in-memory bridge in `TxLifecycleService` calls this when
+   * `provingProgress` emits a stage transition so the activity feed picks up
+   * `simulating → witgen → proving → mining` without a polling-loop tick.
+   *
+   * Pre-terminal stages (`SIMULATING`/`PROVING`/`MINING`) are not mirrored to
+   * `status` because the legacy tri-state has no slot for them — the row
+   * stays `"pending"` until a terminal queue status arrives via
+   * `updateTransactionCompletion` or `updateByTxHash`.
+   */
+  public async patchDetailedStatusForQueue(
+    queueId: string,
+    status: QueueStatus,
+  ): Promise<boolean> {
+    return this.updateTransaction(
+      (tx) => tx.queueId === queueId,
+      (tx) => {
+        tx.detailedStatus = status
+      },
+    )
   }
 
   public async addFaucetTransaction(

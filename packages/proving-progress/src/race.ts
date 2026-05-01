@@ -39,19 +39,38 @@ export type TxRaceErrorReason =
   | "original-tx-expired"
 
 /**
+ * Pre-submit (off-chain abort, prove kept running but discarded) vs
+ * post-submit (AbortError fired from inside the wallet's sendTx scope).
+ * Only meaningful for `cancelled-local`.
+ */
+export type CancelledLocalPhase = "pre-submit" | "post-submit"
+
+/**
  * Discriminated union for proving-progress's `terminal-state` event payload.
  *
  * `cancelled-local` is only valid for `kind: 'send'` — the local-prove cancel
  * path doesn't apply to cancel-leg or speedup-leg execution. The Exclude
  * narrowing prevents `{ state: 'cancelled-local', kind: 'speedup' }` at compile
  * time; the runtime guard at the emit boundary catches any caller bypassing TS.
+ *
+ * `operationId` is REQUIRED for `cancelled-local` so the dedupe inside
+ * `provingProgress.emitTerminalState` can correctly suppress the wallet's
+ * late catch emission once the activity-row router's earlier `phase: 'pre-submit'`
+ * emission has landed. Other terminal states have a single emit site each
+ * and don't need dedupe; their `operationId` stays optional for back-compat.
  */
 export type TerminalStateEvent =
-  | { state: "cancelled-local"; kind: "send" }
+  | {
+      state: "cancelled-local"
+      kind: "send"
+      operationId: string
+      phase?: CancelledLocalPhase
+    }
   | {
       state: Exclude<TxRaceTerminalState, "cancelled-local">
       kind: TxKind
       reason?: TxRaceErrorReason
+      operationId?: string
     }
 
 /**

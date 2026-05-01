@@ -11,7 +11,7 @@ import {
   type TxRaceTerminalState,
   type TxRaceTransitionalSignal,
 } from "@obsidion/sdk"
-import { provingProgress } from "@obsidion/proving-progress"
+import { provingProgress, ProvingStage } from "@obsidion/proving-progress"
 import { EventEmitter } from "eventemitter3"
 import {
   type TokenInTxService,
@@ -21,7 +21,7 @@ import {
   type TransactionStatus,
   FaucetActionEnum,
 } from "../../../types"
-import { TransactionTracker } from "./index"
+import { TransactionTracker, QUEUE_UPDATE_EVENT, type TransactionQueueItem } from "./index"
 import { TransactionStorage } from "../../storages/TransactionStorage"
 import { TxRaceStorage, type TxRaceRecord } from "./TxRaceStorage"
 import {
@@ -243,6 +243,20 @@ export class TxLifecycleService {
   /** Ticking guard so overlapping ticks don't compound. */
   private tickInFlight = false
 
+  // ── U1 (async-send synth-row + bridge) ───────────────────────────────────
+  // Operation-id ↔ queue-id correlation. `subscribeToProvingProgress` reads
+  // these maps from inside the `provingProgress.on('stage-start')` handler to
+  // route a stage event to the matching synth row. Single-flight on send
+  // bounds the maps to ~1 entry at a time; entries are removed in
+  // `cancelPreSubmitByQueueId` and `completeTransaction`.
+  private operationToQueueId = new Map<string, string>()
+  private queueIdToOperationId = new Map<string, string>()
+
+  /** Idempotency guard so the bridge listener wires exactly once. */
+  private provingProgressBridgeWired = false
+  /** Teardown handles for the bridge listeners (test-only `stop()`). */
+  private bridgeTeardowns: Array<() => void> = []
+
   private constructor() {}
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -320,6 +334,10 @@ export class TxLifecycleService {
 
     this.ensurePollingStarted()
     this.ensureExpirySweepStarted()
+    // U1 (round-4 MUST-FIX 3): wire the proving-progress bridge in full-account
+    // mode. Test-account boot calls `subscribeToProvingProgress()` directly
+    // because it skips `attach()` (no encrypted-store). The method is idempotent.
+    this.subscribeToProvingProgress()
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -540,6 +558,10 @@ export class TxLifecycleService {
       subscription.service.off("status", subscription.handler)
       this.serviceSubscriptions.delete(queueId)
     }
+
+    // U1: drop the op-id ↔ queue-id mapping so the bridge stops routing late
+    // stage events to a now-terminal row.
+    this.clearOperationMapping(queueId)
   }
 
   updateTransactionProgress(
@@ -616,6 +638,131 @@ export class TxLifecycleService {
         err,
       )
     }
+  }
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // U1 — Async-send synth-row + proving-progress bridge
+  // ─────────────────────────────────────────────────────────────────────────
+
+  /**
+   * U1: persist a synthetic Pending row at Confirm tap so the activity feed
+   * shows the send before `wallet.sendTx` returns. The row holds the visible
+   * recipient + token amount but no `txHash` yet — `patchTxHashForQueue`
+   * writes that once submit returns.
+   *
+   * Also registers the `operationId → queueId` correlation that
+   * `subscribeToProvingProgress` reads to route stage events. The mapping
+   * MUST be in place before the wallet's first `emitStageStart` fires; the
+   * caller (`usePaymentFlow.handleConfirmSend`) achieves this by awaiting
+   * `recordPreSubmitSendRow` before dispatching `sendToken({ operationId })`.
+   *
+   * Idempotent on the map (a re-call with the same op id overwrites). The
+   * storage row is appended once per call; callers should guard against
+   * double-submit via the queue-id stability check in `handleConfirmSend`.
+   */
+  async recordPreSubmitSendRow(
+    queueId: string,
+    operationId: string,
+    params: { token: TokenInTxService; recipient: string },
+  ): Promise<void> {
+    this.operationToQueueId.set(operationId, queueId)
+    this.queueIdToOperationId.set(queueId, operationId)
+    await TransactionStorage.get().addPreSubmitTokenTransaction(
+      queueId,
+      operationId,
+      params.token,
+      params.recipient,
+    )
+  }
+
+  /**
+   * U1: write the real `txHash` onto a synth-row keyed by `queueId` after
+   * `wallet.sendTx` resolves. Informational only — the cancel router's
+   * submit-boundary discriminator is `detailedStatus`, not `txHash`. The hash
+   * lights up race tracking and "view tx" deep links.
+   */
+  async patchTxHashForQueue(queueId: string, txHash: string): Promise<void> {
+    await TransactionStorage.get().patchTxHashForQueue(queueId, txHash)
+  }
+
+  /**
+   * U1: pre-submit Cancel landing point. Called by the cancel router after the
+   * wallet's `requestLocalCancel` triggers an AbortError out of the prove path.
+   * Writes `QueueStatus.CANCELLED` via the existing `updateTransactionCompletion`
+   * (which carries the monotonicity guard, so a later in-flight FAILED from the
+   * wallet catch path won't clobber). Also clears the op-id ↔ queue-id maps.
+   */
+  async cancelPreSubmitByQueueId(queueId: string): Promise<void> {
+    await TransactionStorage.get().updateTransactionCompletion(
+      queueId,
+      QueueStatus.CANCELLED,
+    )
+    this.clearOperationMapping(queueId)
+  }
+
+  /**
+   * U1 (round-4 MUST-FIX 3, round-5 MUST-FIX 2): wire the bridge listeners
+   * independently of the race-tracking attach path. Idempotent — safe to call
+   * from both `attach()` (full-account boot) and the test-account boot in
+   * `_layout.tsx`. Pre/race stores are NOT required.
+   *
+   * Wires two listeners:
+   *
+   * 1. `provingProgress.on('stage-start')` — synchronous in-memory bridge that
+   *    flips `TransactionTracker.updateStatus(queueId, mappedStatus)` for the
+   *    queue id matching the event's `operationId`. The wallet emits
+   *    `Mining` synchronously **before** `aztecNode.sendTx` runs, so the
+   *    detail sheet pill / cancel-router `getQueueItem(queueId).status` reads
+   *    `MINING` atomically with submit.
+   *
+   * 2. `TransactionTracker.QUEUE_UPDATE_EVENT` — async write-through so the
+   *    persisted `TransactionStorage` row's `detailedStatus` catches up. The
+   *    activity feed re-renders on the `transactionsUpdated` event from the
+   *    storage save. Eventually-consistent vs the in-memory tracker; the
+   *    cancel router does NOT read from this path.
+   *
+   * Stage → QueueStatus mapping (per plan U1):
+   *   Simulating → SIMULATING
+   *   Witgen     → PROVING   (witgen is part of the prove pipeline UX-wise)
+   *   Proving    → PROVING
+   *   Mining     → MINING
+   *
+   * Stage events whose `operationId` doesn't match any known queue id (e.g.
+   * the wallet emitted before `recordPreSubmitSendRow` ran, or the row was
+   * already terminalized) are dropped silently — the bridge degrades
+   * gracefully rather than throwing.
+   */
+  subscribeToProvingProgress(): void {
+    if (this.provingProgressBridgeWired) return
+    this.provingProgressBridgeWired = true
+
+    const onStageStart = (e: { stage: ProvingStage; operationId?: string }) => {
+      if (e.operationId === undefined) return
+      const queueId = this.operationToQueueId.get(e.operationId)
+      if (queueId === undefined) return
+      const mapped = mapProvingStageToQueueStatus(e.stage)
+      if (mapped === undefined) return
+      TransactionTracker.getInstance().updateStatus(queueId, mapped)
+    }
+    provingProgress.on("stage-start", onStageStart)
+    this.bridgeTeardowns.push(() => provingProgress.off("stage-start", onStageStart))
+
+    const onQueueUpdate = (queue: TransactionQueueItem[]) => {
+      for (const item of queue) {
+        if (!this.queueIdToOperationId.has(item.id)) continue
+        void TransactionStorage.get().patchDetailedStatusForQueue(item.id, item.status)
+      }
+    }
+    const tracker = TransactionTracker.getInstance()
+    tracker.on(QUEUE_UPDATE_EVENT, onQueueUpdate)
+    this.bridgeTeardowns.push(() => tracker.off(QUEUE_UPDATE_EVENT, onQueueUpdate))
+  }
+
+  /** Internal: drop both directions of the op-id ↔ queue-id mapping. */
+  private clearOperationMapping(queueId: string): void {
+    const opId = this.queueIdToOperationId.get(queueId)
+    if (opId !== undefined) this.operationToQueueId.delete(opId)
+    this.queueIdToOperationId.delete(queueId)
   }
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -796,6 +943,19 @@ export class TxLifecycleService {
     this.slowedToFiveSec.clear()
     this.slowedToThirtySec.clear()
     this.rpcErrorSince.clear()
+    // U1 bridge teardown — fires `provingProgress.off` and tracker.off so the
+    // singleton-style global emitter is left clean for the next `get(...)`.
+    for (const teardown of this.bridgeTeardowns) {
+      try {
+        teardown()
+      } catch (err) {
+        console.warn("[TxLifecycleService] bridge teardown threw:", err)
+      }
+    }
+    this.bridgeTeardowns = []
+    this.provingProgressBridgeWired = false
+    this.operationToQueueId.clear()
+    this.queueIdToOperationId.clear()
     this.pendingTxStore = null
     this.raceStorage = null
     this.node = null
@@ -1342,6 +1502,30 @@ function mapTerminalToQueueStatus(
       return QueueStatus.FAILED
     case "submit-error":
     case "cancelled-local":
+      return undefined
+  }
+}
+
+/**
+ * U1: map a `ProvingStage` (the wallet's local-prove pipeline event) to its
+ * `QueueStatus` UI counterpart. Witgen and Proving both surface as `PROVING`
+ * because the activity-feed pill / detail-sheet stage feed treats witness
+ * generation as part of the prove step from the user's perspective. `Mining`
+ * is the post-submit stage — emitted by `wallet.sendTx` synchronously before
+ * `aztecNode.sendTx` runs — so the cancel router's pre/post-submit
+ * discriminator flips on the same tick.
+ */
+function mapProvingStageToQueueStatus(stage: ProvingStage): QueueStatus | undefined {
+  switch (stage) {
+    case ProvingStage.Simulating:
+      return QueueStatus.SIMULATING
+    case ProvingStage.Witgen:
+      return QueueStatus.PROVING
+    case ProvingStage.Proving:
+      return QueueStatus.PROVING
+    case ProvingStage.Mining:
+      return QueueStatus.MINING
+    default:
       return undefined
   }
 }
