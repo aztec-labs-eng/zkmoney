@@ -28,12 +28,7 @@ import { useWalletConnect } from "../contexts/WalletConnectContext"
 import { WALLETS, walletProviderSlug, type ListedWallet } from "../wallet/wallets"
 import { getL1TokenAddress, TARGET_CHAIN } from "../wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
-import {
-  DEPOSIT_FLOW_MOCK_ADDRESS,
-  DEPOSIT_FLOW_MOCK_BALANCE,
-  DEPOSIT_FLOW_MOCK_ENABLED,
-  NETWORK,
-} from "../config"
+import { NETWORK } from "../config"
 import {
   asyncStorageAdapter,
   DepositStore,
@@ -55,9 +50,6 @@ import { Network } from "@obsidion/sdk"
 
 export type DepositStep = "connect" | "detail" | "history" | "manual"
 
-const MOCK_DEPOSIT_TX_HASH =
-  "0x000000000000000000000000000000000000000000000000000000000000dE90"
-
 interface UseDepositFlowArgs {
   /** The user's ENS tag (e.g. "alice"), used to derive the stealth deposit
    *  address via the ENS gateway. Owned by `HomeWithAccount` because it
@@ -76,11 +68,8 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
 
   const walletConnect = useWalletConnect()
   const sendDepositViaEip681 = useDepositViaEip681()
-  const {
-    setTabBarHidden,
-    setDepositFlowStartHandler,
-    setDepositFlowStartWithWalletHandler,
-  } = useBottomSheet()
+  const { setTabBarHidden, setDepositFlowStartHandler, setDepositFlowStartWithWalletHandler } =
+    useBottomSheet()
 
   // ────────────────────────────────────────────────────────────────────────
   // State
@@ -100,7 +89,6 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
    *  Drives the deposit-detail screen identity (name, image) and routes the
    *  Add-Funds button through the EIP-681 deeplink path instead of `sendDeposit`. */
   const [selectedExternalWallet, setSelectedExternalWallet] = useState<ListedWallet | null>(null)
-  const [mockConnectedWallet, setMockConnectedWallet] = useState<ListedWallet | null>(null)
   /** Snapshot of all DepositStore records, kept in sync via subscription so
    *  the deposit-specific logic (active-record resolution, onDepositComplete
    *  bookkeeping) keeps working independently of the merged feed. */
@@ -166,7 +154,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
    *  and surface it in WalletHistory once funds arrive. The record is
    *  hidden from the UI until then.
    *
-   *  Defined before openDepositFlow so the sandbox branch can reference it.
+   *  Defined before openDepositFlow so openDepositFlow can stay ordered below.
    */
   const handleTransferManually = useCallback(async () => {
     const tag = userTagRef.current
@@ -229,7 +217,6 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     setDepositTimestamp(null)
     setViewingDepositAddress(null)
     setSelectedExternalWallet(null)
-    setMockConnectedWallet(null)
     walletConnect.resetTransaction()
 
     setDepositStep("connect")
@@ -250,7 +237,6 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
         await walletConnect.disconnect()
       } catch {}
       setSelectedExternalWallet(null)
-      setMockConnectedWallet(null)
       walletConnect.resetTransaction()
       setDepositStep("connect")
       walletConnect.connect(wallet)
@@ -278,11 +264,6 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
    *      `sendDeposit` throws "No deposit address generated".
    */
   const enterDepositDetail = useCallback(async () => {
-    if (DEPOSIT_FLOW_MOCK_ENABLED) {
-      setDepositStep("detail")
-      return
-    }
-
     try {
       await walletConnect.generateDepositAddress(userTagRef.current)
       setDepositStep("detail")
@@ -430,25 +411,17 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
         name: w.name,
         imageUrl: w.image_url,
         isConnected:
-          (DEPOSIT_FLOW_MOCK_ENABLED && mockConnectedWallet?.id === w.id) ||
-          (walletConnect.connectionStatus === "connected" && walletConnect.connectedWalletId === w.id),
+          walletConnect.connectionStatus === "connected" &&
+          walletConnect.connectedWalletId === w.id,
         isRecent: false,
       })),
-    [mockConnectedWallet, walletConnect.connectionStatus, walletConnect.connectedWalletId],
+    [walletConnect.connectionStatus, walletConnect.connectedWalletId],
   )
 
   const handleWalletTap = useCallback(
     async (event: { nativeEvent: { id: string } }) => {
       const wallet = WALLETS.find((w) => w.id === event.nativeEvent.id)
       if (!wallet) return
-
-      if (DEPOSIT_FLOW_MOCK_ENABLED) {
-        setSelectedExternalWallet(null)
-        setMockConnectedWallet(wallet)
-        walletConnect.resetTransaction()
-        setDepositStep("detail")
-        return
-      }
 
       // Coinbase Wallet doesn't speak WalletConnect v2 — its MWP requires a
       // Universal Link callback we don't have set up. Skip the WC handshake
@@ -498,15 +471,6 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
       // the await would throw "this synthetic event has been nullified".
       const amount = event.nativeEvent.amount
       try {
-        if (DEPOSIT_FLOW_MOCK_ENABLED) {
-          setDepositAmount(amount)
-          setDepositTxHash(MOCK_DEPOSIT_TX_HASH)
-          setDepositTimestamp(Date.now())
-          setViewingDepositAddress(null)
-          setDepositStep("history")
-          return
-        }
-
         if (selectedExternalWallet) {
           // EIP-681 deeplink path (Coinbase, etc.). No tx hash comes back —
           // the deposit tracker polls /deposit-status by stealth address.
@@ -550,7 +514,6 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     setDepositStep("connect")
     setViewingDepositAddress(null)
     setSelectedExternalWallet(null)
-    setMockConnectedWallet(null)
   }, [setDepositFlowVisible])
 
   // ────────────────────────────────────────────────────────────────────────
@@ -597,19 +560,12 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
       }
     }
 
-    const mockAddress = DEPOSIT_FLOW_MOCK_ENABLED ? DEPOSIT_FLOW_MOCK_ADDRESS : ""
-    const mockWallet = DEPOSIT_FLOW_MOCK_ENABLED ? mockConnectedWallet : null
-
     return {
-      walletName: mockWallet?.name ?? walletConnect.connectedWalletName ?? "Wallet",
-      walletAddress: truncateAddress(mockAddress || (walletConnect.connectedAddress ?? "")),
-      walletAddressFull: mockAddress || (walletConnect.connectedAddress ?? ""),
-      walletProvider:
-        (mockWallet?.id ? walletProviderSlug(mockWallet.id) : null) ??
-        walletProviderSlug(walletConnect.connectedWalletId) ??
-        "unknown",
+      walletName: walletConnect.connectedWalletName ?? "Wallet",
+      walletAddress: truncateAddress(walletConnect.connectedAddress ?? ""),
+      walletAddressFull: walletConnect.connectedAddress ?? "",
+      walletProvider: walletProviderSlug(walletConnect.connectedWalletId) ?? "unknown",
       walletImageUrl:
-        mockWallet?.image_url ??
         walletConnect.connectedWalletIcon ??
         WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
     }
@@ -622,7 +578,6 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     walletConnect.connectedAddress,
     walletConnect.connectedWalletId,
     walletConnect.connectedWalletIcon,
-    mockConnectedWallet,
   ])
 
   // ────────────────────────────────────────────────────────────────────────
@@ -641,32 +596,23 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
 
   const walletDetailProps = {
     walletName:
-      mockConnectedWallet?.name ??
       selectedExternalWallet?.name ??
       walletConnect.connectedWalletName ??
       "Wallet",
-    walletAddress: mockConnectedWallet
-      ? truncateAddress(DEPOSIT_FLOW_MOCK_ADDRESS)
-      : selectedExternalWallet
+    walletAddress: selectedExternalWallet
       ? "" // EIP-681 path: we don't know the user's address until they sign
       : truncateAddress(walletConnect.connectedAddress ?? ""),
     walletImageUrl:
-      mockConnectedWallet?.image_url ??
       selectedExternalWallet?.image_url ??
       walletConnect.connectedWalletIcon ??
       WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
     recipientName: userTag ? userTag : "You",
     recipientHandle: userTag ? `@${userTag}.zk.money` : "",
     balance:
-      DEPOSIT_FLOW_MOCK_ENABLED && mockConnectedWallet
-        ? `$${parseFloat(DEPOSIT_FLOW_MOCK_BALANCE).toFixed(4)}`
-        : walletConnect.balance !== null
-          ? `$${parseFloat(walletConnect.balance).toFixed(4)}`
-          : "—",
-    balanceLoading:
-      DEPOSIT_FLOW_MOCK_ENABLED && mockConnectedWallet
-        ? false
-        : walletConnect.balanceStatus === "loading",
+      walletConnect.balance !== null
+        ? `$${parseFloat(walletConnect.balance).toFixed(4)}`
+        : "—",
+    balanceLoading: walletConnect.balanceStatus === "loading",
     currency: "USDC",
     txStatus: walletConnect.txStatus,
     onAddFundsTap: handleDepositAddFunds,
