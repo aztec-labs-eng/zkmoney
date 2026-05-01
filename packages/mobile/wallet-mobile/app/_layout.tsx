@@ -29,6 +29,7 @@ import {
   TxRaceStorage,
   EncryptedStorageAdapter,
   PendingTxStore,
+  TestAlphaAuthService,
 } from "@obsidion/front-core"
 
 import { BBRNPrivateKernelProver } from "@obsidion/aztec-react-native-prover"
@@ -41,6 +42,7 @@ import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } f
 import { MskDerivedCryptoProvider } from "../src/platform/crypto/MskDerivedCryptoProvider"
 import { MobileAlphaAuthService } from "../src/platform/passkey/MobileAlphaAuthService"
 import { MobileMasterKeyProvider } from "../src/platform/passkey/MobileMasterKeyProvider"
+import { SecureKeysMasterKeyVault } from "../src/platform/passkey/SecureKeysMasterKeyVault"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -103,28 +105,32 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
             storeLogger,
           )
 
-          // C1 (cancel-tx review): construct the encrypted PendingTxStore +
-          // TxRaceStorage singletons BEFORE wallet construction so the
-          // wallet's `pendingTxStore` write path lands on the same instance
-          // the lifecycle service later observes. The test-account path
-          // skips this and the wallet falls back to its
-          // `InMemoryPendingTxStore` default — `getDerivedKey` is the
-          // capability switch.
-          let pendingTxStore: PendingTxStore | undefined
-          let masterKeyProvider: MobileMasterKeyProvider | undefined
-          if (!IS_TEST_ACCOUNT) {
-            const mobileAuth = MobileAlphaAuthService.get()
-            const cryptoProvider = new MskDerivedCryptoProvider(mobileAuth)
-            const encryptedAdapter = new EncryptedStorageAdapter(asyncStorageAdapter, cryptoProvider)
-            pendingTxStore = PendingTxStore.get(encryptedAdapter)
-            // Side effect: also construct the TxRaceStorage singleton so
-            // TxLifecycleBoot picks up the same instance.
-            TxRaceStorage.get(encryptedAdapter)
-            // C2: build a MasterKeyProvider that derives ovsk + tsk from the
-            // session-cached MSK via the same recovery helpers used by
-            // `recover_account`.
-            masterKeyProvider = new MobileMasterKeyProvider(mobileAuth)
-          }
+          // Construct the encrypted PendingTxStore + TxRaceStorage
+          // singletons BEFORE wallet construction so the wallet's
+          // `pendingTxStore` write path lands on the same instance the
+          // lifecycle service later observes. Both modes go through the
+          // same path now — TestAlphaAuthService implements
+          // `getDerivedKey` via the SecureKeys-backed vault, so the
+          // encrypted-store wiring works in test mode too.
+          //
+          // Test mode is allowed on physical devices as well as the
+          // simulator: SecureKeys uses iOS Keychain in both cases. On
+          // device this DOES surface biometric prompts on first MSK
+          // read (kSecAccessControl with .biometryAny); Maestro flows
+          // run on simulator where biometric flags are skipped.
+          const authService = IS_TEST_ACCOUNT
+            ? TestAlphaAuthService.get(asyncStorageAdapter, new SecureKeysMasterKeyVault())
+            : MobileAlphaAuthService.get()
+          const cryptoProvider = new MskDerivedCryptoProvider(authService)
+          const encryptedAdapter = new EncryptedStorageAdapter(asyncStorageAdapter, cryptoProvider)
+          const pendingTxStore = PendingTxStore.get(encryptedAdapter)
+          // Side effect: also construct the TxRaceStorage singleton so
+          // TxLifecycleBoot picks up the same instance.
+          TxRaceStorage.get(encryptedAdapter)
+          // Build a MasterKeyProvider that derives ovsk + tsk from the
+          // unlocked MSK via the same recovery helpers used by
+          // `recover_account`.
+          const masterKeyProvider = new MobileMasterKeyProvider(authService)
           await initializePXE({ prover, store, simulator, pendingTxStore, masterKeyProvider })
           console.log("[_layout.tsx] PXE initialized")
 
@@ -245,19 +251,23 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * Wires the U7 `TxLifecycleService` once the wallet and the unlocked
- * `MobileAlphaAuthService` are both available.
+ * Wires the `TxLifecycleService` once the wallet is available.
  *
- * After C1 (cancel-tx review), the encrypted `PendingTxStore` and
- * `TxRaceStorage` singletons are constructed during PXE init in
- * `PXEInitializer` so the wallet is built with the same `pendingTxStore`
- * instance this lifecycle service later observes. By the time
- * `TxLifecycleBoot` runs, both singletons already exist — we just
- * re-acquire them via the no-arg getter.
+ * The encrypted `PendingTxStore` and `TxRaceStorage` singletons are
+ * constructed during PXE init in `PXEInitializer` so the wallet is built
+ * with the same `pendingTxStore` instance this lifecycle service later
+ * observes. By the time `TxLifecycleBoot` runs, both singletons already
+ * exist — we just re-acquire them via the no-arg getter.
  *
- * Boot ordering (R26/R27 / U8):
- *   1. Wait for `obsidionWallet` (PXE init done) AND a
- *      `MobileAlphaAuthService` authService.
+ * After U7 unification, BOTH modes (test + production) construct the
+ * encrypted singletons; the test path uses `TestAlphaAuthService` with a
+ * SecureKeys-backed vault, the production path uses
+ * `MobileAlphaAuthService` directly. Both satisfy the
+ * `Pick<AlphaAuthService, "getDerivedKey" | "getSecretKey">` shapes the
+ * crypto + master-key providers expect.
+ *
+ * Boot ordering:
+ *   1. Wait for `obsidionWallet` (PXE init done).
  *   2. Acquire the already-constructed encrypted `PendingTxStore` +
  *      `TxRaceStorage` singletons.
  *   3. Construct `TxLifecycleService.get({ pendingTxStore, raceStorage, node })`
@@ -276,47 +286,19 @@ function TxLifecycleBoot() {
     if (wiredRef.current) return
     if (!obsidionWallet) return
 
-    // FIX-CRIT1 (cancel-tx review round-2): no longer reads the React
-    // `authService` (the boot deadlock fix removed that dependency).
-    // The PXEInitializer either constructed the encrypted singletons
-    // (mobile non-test) or skipped them (test path). The
-    // `PendingTxStore.get()` try/catch below is the capability switch.
+    // After U7 unification: PXEInitializer constructs the encrypted
+    // PendingTxStore + TxRaceStorage singletons in BOTH modes (test and
+    // production), so the no-singleton branch is no longer reachable.
+    // Children of PXEInitializer only mount after `pxeReady`, which
+    // means PendingTxStore.get() / TxRaceStorage.get() are guaranteed
+    // to resolve to the singletons constructed above. The
+    // proving-progress bridge wires inside TxLifecycleService.attach()
+    // (driven by the get(opts) call below) for both modes.
     let cancelled = false
     ;(async () => {
       try {
-        // 1+2. Re-acquire the singletons constructed during PXE init.
-        // `get()` with no arg throws if the singleton isn't initialized;
-        // that should never happen here because PXEInitializer always runs
-        // ahead of TxLifecycleBoot (children of PXEInitializer can only
-        // mount after `pxeReady`).
-        let pendingTxStore: PendingTxStore
-        let raceStorage: TxRaceStorage
-        try {
-          pendingTxStore = PendingTxStore.get()
-          raceStorage = TxRaceStorage.get()
-        } catch (err) {
-          console.warn(
-            "[_layout.tsx] TxLifecycleBoot: encrypted store singletons not ready, skipping:",
-            err,
-          )
-          // U1 (round-4 MUST-FIX 3, round-5 MUST-FIX 2): test-account boot
-          // skips encrypted-store attach but still needs the proving-progress
-          // bridge live so async-send's synth-row pipeline works.
-          // `subscribeToProvingProgress` is independent of the pending/race
-          // stores; `.get()` with no opts is safe (constructor is empty,
-          // `attach()` only runs when options are passed). Do NOT assign to
-          // `lifecycleRef` — the foreground `resumeAll` loop depends on the
-          // attached state.
-          try {
-            TxLifecycleService.get().subscribeToProvingProgress()
-          } catch (bridgeErr) {
-            console.warn(
-              "[_layout.tsx] subscribeToProvingProgress failed in test-account boot:",
-              bridgeErr,
-            )
-          }
-          return
-        }
+        const pendingTxStore = PendingTxStore.get()
+        const raceStorage = TxRaceStorage.get()
 
         // 3. Construct the lifecycle service. `get(...)` attaches
         //    `pendingTxStore.onUpdated` BEFORE returning — any subsequent

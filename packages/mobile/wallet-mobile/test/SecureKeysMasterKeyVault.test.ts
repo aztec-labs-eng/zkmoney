@@ -9,9 +9,9 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
-const loadMasterSecretMock = vi.fn<[], Promise<string>>()
-const storeMasterSecretMock = vi.fn<[string], Promise<void>>()
-const masterSecretExistsMock = vi.fn<[], Promise<boolean>>()
+const loadMasterSecretMock: ReturnType<typeof vi.fn> = vi.fn()
+const storeMasterSecretMock: ReturnType<typeof vi.fn> = vi.fn()
+const masterSecretExistsMock: ReturnType<typeof vi.fn> = vi.fn()
 
 vi.mock("@obsidion/react-native-keys", () => ({
   SecureKeys: {
