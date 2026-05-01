@@ -73,27 +73,57 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
       expect(tsk.lo).toBeInstanceOf(Fr)
       console.log("[smoke] master-key derivation succeeded")
 
-      // 4. Probe sponsorFPC's L2 fee juice balance + the max fee our
-      // gasSettings would request — together they show whether the FPC
-      // can actually cover a single sponsored tx.
+      // 4. Probe BOTH FPCs' L2 fee juice balances:
+      //    - Obsidion's sponsorFPC (from address-registry, 0x0813...)
+      //    - Aztec's canonical SponsoredFPC (sponsored.aztec, 0x02a4...)
+      // ObsidionWalletTest.completeFeeOptions defaults to Aztec's
+      // SponsoredFPC when the executionPayload doesn't embed a feePayer,
+      // so on testnet *that* FPC is the actual fee payer for the setup
+      // tx — not Obsidion's. Surface both balances so an operator can
+      // see which one needs funding for the opt-in full-cancel test.
       try {
         const protocolAddrs = await setup.wallet.node.getProtocolContractAddresses()
         const feeJuiceContract = await FeeJuiceContract.at(
           protocolAddrs.feeJuice,
           setup.wallet,
         )
-        const { result } = await feeJuiceContract.methods
-          .balance_of_public(setup.sponsorFpcAddress)
-          .simulate({ from: setup.fromAddress })
-        const balance = BigInt(result.toString())
-        const balanceFj = balance / 10n ** 18n
-        console.log(
-          `[smoke] sponsorFPC L2 fee juice balance: ${balance.toString()} ` +
-            `(~${balanceFj.toString()} fee juice)`,
-        )
+
+        // Obsidion sponsorFPC
+        {
+          const { result } = await feeJuiceContract.methods
+            .balance_of_public(setup.sponsorFpcAddress)
+            .simulate({ from: setup.fromAddress })
+          const balance = BigInt(result.toString())
+          console.log(
+            `[smoke] Obsidion sponsorFPC (0x${setup.sponsorFpcAddress
+              .toString()
+              .slice(2, 10)}…) L2 fee juice: ${balance.toString()} ` +
+              `(~${(balance / 10n ** 18n).toString()} fee juice)`,
+          )
+        }
+
+        // Aztec canonical SponsoredFPC (the one ObsidionWalletTest
+        // injects through completeFeeOptions when the payload doesn't
+        // embed a feePayer).
+        {
+          const { getSponsoredFPCAddress } = await import(
+            "../../src/feePaymentMethod/sponsored_fpc.js"
+          )
+          const aztecFpc = await getSponsoredFPCAddress()
+          const { result } = await feeJuiceContract.methods
+            .balance_of_public(aztecFpc)
+            .simulate({ from: setup.fromAddress })
+          const balance = BigInt(result.toString())
+          console.log(
+            `[smoke] Aztec SponsoredFPC (0x${aztecFpc
+              .toString()
+              .slice(2, 10)}…) L2 fee juice: ${balance.toString()} ` +
+              `(~${(balance / 10n ** 18n).toString()} fee juice)`,
+          )
+        }
       } catch (err) {
         console.log(
-          `[smoke] sponsorFPC balance probe failed (non-fatal): ` +
+          `[smoke] FPC balance probe failed (non-fatal): ` +
             (err instanceof Error ? err.message : String(err)),
         )
       }
@@ -260,20 +290,33 @@ describe.skipIf(skipUnlessTestnet())("Cancel — testnet smoke", () => {
           `txHash: ${setupTxHash.toString()}`,
       )
 
-      // Step 2: poll node.getTxReceipt at 5Hz until the setup tx mines.
-      // Testnet block time is 30-60s; allow up to 10 minutes total.
+      // Step 2: poll node.getTxReceipt at 5s intervals until the setup
+      // tx mines. Testnet block time is 30-60s; allow up to 10 minutes.
+      // Use TxReceipt.isMined() — it accepts PROPOSED / CHECKPOINTED /
+      // PROVEN / FINALIZED. The bare `status === 'success'` check is
+      // wrong: status is a TxStatus enum (`pending|proposed|checkpointed|...`),
+      // and `executionResult: 'success'` is the field that says the
+      // tx didn't revert.
       const POLL_INTERVAL_MS = 5_000
       const POLL_TIMEOUT_MS = 10 * 60_000
       const t_poll_start = Date.now()
       let mined = false
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      let lastReceipt: any = undefined
       while (Date.now() - t_poll_start < POLL_TIMEOUT_MS) {
         const receipt = await setup.wallet.node.getTxReceipt(setupTxHash)
-        if (receipt && receipt.status === "success") {
+        lastReceipt = receipt
+        if (receipt?.isMined?.()) {
           mined = true
           break
         }
         await new Promise((r) => setTimeout(r, POLL_INTERVAL_MS))
       }
+      console.log(
+        `[smoke] setup tx final receipt: ` +
+          `status=${lastReceipt?.status} executionResult=${lastReceipt?.executionResult} ` +
+          `block=${lastReceipt?.blockNumber}`,
+      )
       expect(mined).toBe(true)
       console.log(
         `[smoke] setup tx mined in ${Date.now() - t_poll_start}ms; ` +

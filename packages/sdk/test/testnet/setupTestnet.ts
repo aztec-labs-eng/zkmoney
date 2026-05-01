@@ -91,7 +91,23 @@ export async function setupTestnet(): Promise<TestnetSetupResult> {
   console.log(`[setupTestnet] address registry: ${addressRegistryURL}`)
 
   const node = createAztecNodeClient(nodeUrl)
-  const wallet = await ObsidionWalletTest.create(node)
+  // PXE MUST run with `proverEnabled: true` for testnet — the node's
+  // `TxProofValidator` uses a real BB circuit verifier that rejects the
+  // test prover's fake proofs with `Invalid proof`. Mirrors
+  // `packages/backend/scripts/bridgeFeeJuice.ts` which sets
+  // `proverEnabled = !isSandbox`. (Server-side PXE proving for testnet
+  // is several seconds per circuit — no native JSI, just WASM via bb.js.)
+  const wallet = await ObsidionWalletTest.create(node, { proverEnabled: true })
+
+  // CRITICAL: ObsidionWalletTest.completeFeeOptions defaults the fee
+  // payer to upstream Aztec's SponsoredFPC (sponsored.aztec) when the
+  // executionPayload doesn't embed a feePayer. On testnet that FPC has
+  // ZERO fee juice (the canonical sponsored.aztec deployment is
+  // sandbox-only). Patch completeFeeOptions to route through Obsidion's
+  // own sponsorFPC (resolved below) — same architectural pattern as
+  // Aztec's, but funded.
+  // We do this by attaching the override AFTER the sponsorFPC address
+  // is resolved (further down in this function).
 
   // ContractService must be initialized BEFORE createObsidionAccount.
   // Point the registry URL at the local address-registry server so we
@@ -143,6 +159,57 @@ export async function setupTestnet(): Promise<TestnetSetupResult> {
     sponsorFpcAddress,
     gasSettings,
   )
+
+  // Patch ObsidionWalletTest.completeFeeOptions to default to Obsidion's
+  // sponsorFPC instead of Aztec's. Without this, sendTx for an alpha
+  // account routes through Aztec's SponsoredFPC (zero balance on
+  // testnet), giving a misleading `Insufficient fee payer balance`
+  // error.
+  // Architecture: alpha account contract maps `fee_method = EXTERNAL`
+  // to a no-op (only PREEXISTING_FEE_JUICE / FEE_JUICE_WITH_CLAIM
+  // trigger `set_as_fee_payer`). EXTERNAL relies on the
+  // `walletFeePaymentMethod`'s embedded call (`fee_entrypoint_private`
+  // for our SponsorFPC) to mark the FPC as fee payer.
+  // We override the FULL completeFeeOptions because the test wallet's
+  // current override hardcodes Aztec's SponsoredFPC.
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  ;(wallet as any).completeFeeOptions = async function (config: any): Promise<any> {
+    const { gasSettings: configGas, feePayer } = config
+    const maxFeesPerGas =
+      configGas?.maxFeesPerGas ?? (await this.aztecNode.getCurrentMinFees()).mul(2n)
+    const fullGasSettings =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      // Mirror BaseWallet's GasSettings.fallback / GasSettings.forEstimation.
+      // We import at top of this file already.
+      GasSettings.fallback({ maxFeesPerGas })
+
+    if (!feePayer) {
+      // Default path: route through Obsidion's sponsorFPC.
+      const obsidionFpcMethod = new ObsidionFeeJuicePaymentMethod(
+        sponsorFpcAddress,
+        fullGasSettings,
+      )
+      return {
+        gasSettings: fullGasSettings,
+        walletFeePaymentMethod: obsidionFpcMethod,
+        // EXTERNAL=0: alpha entrypoint won't call `set_as_fee_payer`
+        // itself; the FPC's `fee_entrypoint_private` does it via the
+        // fee call merged into the payload.
+        // (Enum: EXTERNAL=0, PREEXISTING_FEE_JUICE=1, FEE_JUICE_WITH_CLAIM=2.)
+        accountFeePaymentMethodOptions: 0 /* EXTERNAL */,
+      }
+    }
+
+    // Embedded feePayer path: defer to base behavior (no walletFeePaymentMethod).
+    const accountFeePaymentMethodOptions = config.from?.equals?.(feePayer)
+      ? 2 /* FEE_JUICE_WITH_CLAIM */
+      : 0 /* EXTERNAL */
+    return {
+      gasSettings: fullGasSettings,
+      walletFeePaymentMethod: undefined,
+      accountFeePaymentMethodOptions,
+    }
+  }
 
   // Fresh K256 signing key + Aztec secret key. No env, no pre-funding.
   const signingKey = new Fr(Fr.random().toBigInt() % Fr.MODULUS).toBuffer()
