@@ -76,6 +76,8 @@ function mergeWithdrawalRecords(
 export class WithdrawalStore {
   private static instance: WithdrawalStore | null = null
   private store: RecordStore<WithdrawalRecord>
+  /** Secondary index: lowercased l2TxHash → record localId. */
+  private l2TxHashIndex = new Map<string, string>()
 
   private constructor(storage: IStorageAdapter) {
     this.store = new RecordStore<WithdrawalRecord>({
@@ -100,6 +102,7 @@ export class WithdrawalStore {
   async load(): Promise<void> {
     await this.store.load()
     await this.store.normalizeKeys(mergeWithdrawalRecords)
+    this.rebuildL2TxHashIndex()
   }
 
   // ============================================================================
@@ -131,7 +134,10 @@ export class WithdrawalStore {
    */
   async create(record: WithdrawalRecord): Promise<WithdrawalRecord> {
     await this.load()
-    return this.store.setRecord(keyForRecord(record), this.stampTerminal(record))
+    const stamped = this.stampTerminal(record)
+    const stored = await this.store.setRecord(keyForRecord(stamped), stamped)
+    this.indexAddIfPresent(stored)
+    return stored
   }
 
   /**
@@ -148,7 +154,10 @@ export class WithdrawalStore {
       throw new Error(`WithdrawalStore.patch: no record for key ${currentKey}`)
     }
     const next: WithdrawalRecord = { ...existing, ...patch, localId: existing.localId }
-    return this.store.setRecord(keyForRecord(next), this.stampTerminal(next))
+    const stamped = this.stampTerminal(next)
+    const stored = await this.store.setRecord(keyForRecord(stamped), stamped)
+    this.indexReplace(existing.l2TxHash, stored)
+    return stored
   }
 
   /**
@@ -180,16 +189,20 @@ export class WithdrawalStore {
       rawAmount,
       phase: "l2_mined",
     }
-    return this.store.setRecord(keyForRecord(next), next)
+    const stored = await this.store.setRecord(keyForRecord(next), next)
+    this.indexReplace(existing.l2TxHash, stored)
+    return stored
   }
 
   async remove(currentKey: string): Promise<void> {
     await this.load()
     const existing = this.get(currentKey)
+    if (existing) this.indexRemove(existing.l2TxHash)
     await this.store.removeByKey(existing ? keyForRecord(existing) : currentKey.toLowerCase())
   }
 
   async clearAll(): Promise<void> {
+    this.l2TxHashIndex.clear()
     await this.store.clearAll()
   }
 
@@ -221,11 +234,43 @@ export class WithdrawalStore {
   }
 
   private findByL2TxHash(l2TxHash: string): WithdrawalRecord | null {
-    const normalized = l2TxHash.toLowerCase()
-    return (
-      this.store
-        .list()
-        .find((record) => record.l2TxHash?.toLowerCase() === normalized) ?? null
-    )
+    const localId = this.l2TxHashIndex.get(l2TxHash.toLowerCase())
+    if (!localId) return null
+    return this.store.getByKey(localId) ?? null
+  }
+
+  // ---- Secondary-index maintenance --------------------------------------
+
+  private rebuildL2TxHashIndex(): void {
+    this.l2TxHashIndex.clear()
+    for (const record of this.store.list()) {
+      this.indexAddIfPresent(record)
+    }
+  }
+
+  private indexAddIfPresent(record: WithdrawalRecord): void {
+    if (record.l2TxHash) {
+      this.l2TxHashIndex.set(record.l2TxHash.toLowerCase(), keyForRecord(record))
+    }
+  }
+
+  private indexRemove(l2TxHash: string | undefined): void {
+    if (l2TxHash) {
+      this.l2TxHashIndex.delete(l2TxHash.toLowerCase())
+    }
+  }
+
+  /**
+   * Adjust the index when a record's l2TxHash may have changed (patch /
+   * markMined). Removes the prior mapping if the hash changed, then adds the
+   * new one if present.
+   */
+  private indexReplace(previousHash: string | undefined, next: WithdrawalRecord): void {
+    const nextHash = next.l2TxHash?.toLowerCase()
+    const prevHash = previousHash?.toLowerCase()
+    if (prevHash && prevHash !== nextHash) {
+      this.l2TxHashIndex.delete(prevHash)
+    }
+    this.indexAddIfPresent(next)
   }
 }
