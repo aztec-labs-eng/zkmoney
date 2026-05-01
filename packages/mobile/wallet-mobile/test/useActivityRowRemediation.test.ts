@@ -65,6 +65,22 @@ vi.mock("@obsidion/front-core", () => ({
   usePendingTx: () => usePendingTxReturn,
 }))
 
+// `@obsidion/sdk` resolves through `pnpm.overrides` → `sdk-mobile` →
+// `@obsidion/sdk-impl`, whose `dist/` is not built in the mobile-only CI job
+// (`ci-mobile.yml`). The hook only reads the `QueueStatus` enum's pre-submit
+// + CANCELLED string values; mock them here so vitest never has to resolve
+// the real package entry.
+vi.mock("@obsidion/sdk", () => ({
+  QueueStatus: {
+    PENDING: "pending",
+    INITIALIZING: "initializing",
+    SIGNING: "signing",
+    SIMULATING: "simulating",
+    PROVING: "proving",
+    CANCELLED: "cancelled",
+  },
+}))
+
 // Now (and only now) import the hook under test.
 import {
   useActivityRowRemediation,
