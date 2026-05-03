@@ -92,7 +92,10 @@ import {
 interface FakeWallet {
   proveCancel: ReturnType<typeof vi.fn>
   proveSpeedUp: ReturnType<typeof vi.fn>
-  pendingTxStore: object
+  pendingTxStore: {
+    get: ReturnType<typeof vi.fn>
+    onUpdated: ReturnType<typeof vi.fn>
+  }
 }
 
 interface FakeTxLifecycleService {
@@ -100,10 +103,18 @@ interface FakeTxLifecycleService {
 }
 
 function makeWallet(): FakeWallet {
+  // The hook's post-submit branch waits for the persisted PendingTxRecord
+  // to land before calling `proveCancel` — it calls `pendingTxStore.get`
+  // and subscribes to `pendingTxStore.onUpdated`. The real store surface
+  // isn't exercised here; return a sentinel record from `get` so the
+  // wait resolves on the initial-get path, and a no-op unsubscribe.
   return {
     proveCancel: vi.fn(),
     proveSpeedUp: vi.fn(),
-    pendingTxStore: {},
+    pendingTxStore: {
+      get: vi.fn(async () => ({ txHash: "0xOriginal" })),
+      onUpdated: vi.fn(() => () => {}),
+    },
   }
 }
 

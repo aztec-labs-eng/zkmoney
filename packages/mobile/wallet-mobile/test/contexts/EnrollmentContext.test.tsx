@@ -69,7 +69,7 @@ vi.mock("@obsidion/front-core", () => ({
   useAccountContext: () => ({ accountExists: accountState.accountExists }),
 }))
 
-vi.mock("../../src/config", () => ({ IS_SIMULATOR: false }))
+vi.mock("../../src/config", () => ({ IS_SIMULATOR: false, USE_SPONSOR_FPC: false }))
 
 vi.mock("../../src/platform/appAttest/appAttestCircuit", () => ({
   getAppAttestCircuitManifest: () => ({ bytecode: "b", abi: {} }),
