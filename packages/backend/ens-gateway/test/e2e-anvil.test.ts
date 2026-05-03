@@ -246,6 +246,7 @@ beforeAll(async () => {
     APP_ATTEST_ENABLED: false,
     IS_TEST_MODE: true,
     TAG_RESOLVER_ONLY: false,
+    SWEEP_POLLER_ENABLED: false,
   }
 
   const result = createApp(config)

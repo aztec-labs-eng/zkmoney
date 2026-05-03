@@ -7,7 +7,7 @@ import emailRegistryRouter from "./src/routes/emailRegistry.js"
 import priceRouter from "./src/routes/priceRouter.js"
 import mailgunRouter from "./src/routes/mailgun.js"
 import { fetchPrices } from "./src/services/priceService.js"
-import { Network, SERVICE_PORTS } from "@obsidion/core/constants"
+import { SERVICE_PORTS } from "@obsidion/core/constants"
 import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
 import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
@@ -52,110 +52,15 @@ fetchPrices().catch((err) => {
   logger.error("Error during initial price fetch:", err)
 })
 
-// ─── JWK Sync Cron (testnet/mainnet only) ───────────────────────────────────
-// Google rotates JWK keys roughly every 6 hours.
-// We sync every 4 hours to stay ahead.
-
-async function startJwkSyncCron() {
-  if (NETWORK === Network.SANDBOX) {
-    logger.log("Skipping JWK sync cron in sandbox mode")
-    return
-  }
-
-  try {
-    const { createAztecNodeClient } = await import("@aztec/aztec.js/node")
-    const { ObsidionWalletBackend } = await import("@obsidion/sdk/backend")
-    const { EmailRegistryServer } = await import("./src/services/EmailRegistryServer.js")
-    const { JWKSyncService } = await import("./src/services/JWKSyncService.js")
-    const { ContractService, NodeContractServiceStorage, CONTRACT_SERVICE_VERSION } = await import("@obsidion/sdk")
-    const { Fr } = await import("@aztec/aztec.js/fields")
-    const { BlockNumber } = await import("@aztec/foundation/branded-types")
-
-    const node = createAztecNodeClient(AZTEC_NODE_URL)
-    const proverEnabled = NETWORK !== Network.SANDBOX
-    const wallet = await ObsidionWalletBackend.create(node, { proverEnabled })
-
-    const adminSecretKey = process.env.ADMIN_SECRET_KEY
-    if (!adminSecretKey) {
-      logger.error("ADMIN_SECRET_KEY not set — JWK sync cron disabled")
-      return
-    }
-
-    const adminAccount = await wallet.getAdminAccount(Fr.fromString(adminSecretKey), Fr.ONE)
-
-    const blockHash = await (await wallet.node.getBlock(BlockNumber(1)))?.hash()
-    const networkId = blockHash ? BigInt(blockHash.toString()).toString() : ""
-
-    const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK as Network)
-    const contractService = ContractService.getInstance(
-      storage,
-      wallet.node,
-      wallet.pxe,
-      NETWORK as Network,
-      {
-        useHardcodedArtifact: true,
-        useLocalArtifactForToken: true,
-      },
-    )
-
-    // Register our SponsorFPC so the wallet can pay fees for JWK sync txs
-    await contractService.fetchAddressesForRegistry()
-    const sponsorFpcAddr = await contractService.getContractAddress("sponsorFPC")
-    if (sponsorFpcAddr) {
-      wallet.setOwnSponsorFPCAddress(sponsorFpcAddr)
-      logger.log(`  SponsorFPC: ${sponsorFpcAddr.toString()}`)
-    } else {
-      logger.error("sponsorFPC address not found — JWK sync will fail")
-    }
-
-    const emailRegistryServer = new EmailRegistryServer(
-      wallet,
-      adminAccount,
-      networkId,
-      contractService,
-    )
-
-    const jwkSyncService = new JWKSyncService(emailRegistryServer)
-
-    // Initial sync
-    logger.log("Running initial JWK sync...")
-    try {
-      const result = await jwkSyncService.syncJwkKeys()
-      logger.log("Initial JWK sync complete:", {
-        added: result.added.length,
-        removed: result.removed.length,
-      })
-    } catch (err) {
-      logger.error("Initial JWK sync failed:", err)
-    }
-
-    // Schedule every hour
-    cron.schedule("0 * * * *", async () => {
-      logger.log("Running scheduled JWK sync...")
-      try {
-        const result = await jwkSyncService.syncJwkKeys()
-        logger.log("Scheduled JWK sync complete:", {
-          added: result.added.length,
-          removed: result.removed.length,
-        })
-      } catch (err) {
-        logger.error("Scheduled JWK sync failed:", err)
-      }
-    })
-
-    logger.log("JWK sync cron scheduled (every hour)")
-  } catch (err) {
-    logger.error("Failed to initialize JWK sync cron:", err)
-  }
-}
+// JWK sync cron used to live here. Per dossier B.4 it has been split into a
+// separate process (jwk-cron.ts) so the public-traffic HTTP service no longer
+// holds ADMIN_SECRET_KEY. In staging/prod the two are deployed as sibling
+// ECS tasks sharing the same image but with different CMDs.
 
 app.listen(PORT, () => {
   logger.log(`Server is running on port ${PORT}`)
   logger.log(`Network: ${NETWORK}`)
   logger.log(`AZTEC_NODE_URL: ${AZTEC_NODE_URL}`)
-
-  // Start JWK sync after server is listening
-  startJwkSyncCron()
 })
 
 export default app

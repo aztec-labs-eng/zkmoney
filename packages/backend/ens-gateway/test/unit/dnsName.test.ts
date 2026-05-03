@@ -274,6 +274,7 @@ describe("SigningService", () => {
     APP_ATTEST_ENABLED: false,
     IS_TEST_MODE: true,
     TAG_RESOLVER_ONLY: false,
+    SWEEP_POLLER_ENABLED: false,
   }
 
   const signingService = new SigningService(mockGatewayConfig)

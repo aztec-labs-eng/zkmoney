@@ -53,6 +53,12 @@ export interface GatewayConfig {
   IS_TEST_MODE: boolean
   /** When true, only mount L2 tag routes — skip all L1 stealth/CCIP infrastructure */
   TAG_RESOLVER_ONLY: boolean
+  /**
+   * Whether the embedded SweepPoller runs inside the HTTP process. Default true
+   * preserves the historical single-process shape. Set false on the HTTP service
+   * when the poller runs as its own ECS worker (see iac/modules/ecs-worker).
+   */
+  SWEEP_POLLER_ENABLED: boolean
   /** Override the Apple App Attest Root CA PEM (for testing with mock CA) */
   APP_ATTEST_ROOT_CA_PEM?: string
   /** Override the App ID used for rpIdHash verification (for testing) */
@@ -85,6 +91,7 @@ export async function loadConfig(): Promise<GatewayConfig> {
       APP_ATTEST_ENABLED: process.env.APP_ATTEST_ENABLED === "true",
       IS_TEST_MODE: process.env.IS_TEST_MODE === "true",
       TAG_RESOLVER_ONLY: true,
+      SWEEP_POLLER_ENABLED: false,
     }
   }
 
@@ -162,5 +169,6 @@ export async function loadConfig(): Promise<GatewayConfig> {
     APP_ATTEST_ENABLED: process.env.APP_ATTEST_ENABLED === "true",
     IS_TEST_MODE: process.env.IS_TEST_MODE === "true",
     TAG_RESOLVER_ONLY: false,
+    SWEEP_POLLER_ENABLED: process.env.SWEEP_POLLER_ENABLED !== "false",
   }
 }
