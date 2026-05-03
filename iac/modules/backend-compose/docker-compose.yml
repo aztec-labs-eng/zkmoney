@@ -113,6 +113,10 @@ services:
   # over HTTPS, reconciles against the email-registry contract, submits Aztec
   # txs. No Postgres dependency. NETWORK=sandbox exits at boot; on testnet/
   # mainnet it runs an initial sync then re-syncs hourly.
+  #
+  # ADMIN_SECRET_KEY is loaded from zk_money/<tier>/email-registry-jwk/runtime
+  # via loadSecretsIntoEnv() at startup when ZK_MONEY_TIER is set. Local dev
+  # (no tier set) falls through to dotenv reads.
   email-registry-jwk-cron:
     <<: *common
     build:
@@ -124,11 +128,8 @@ services:
     environment:
       NETWORK: ${NETWORK:-testnet}
       ZK_MONEY_SECRETS_SOURCE: ${ZK_MONEY_SECRETS_SOURCE:-env}
-      AWS_REGION: ${AWS_REGION:-us-east-1}
-      # Empty default lets sandbox stacks come up without a real key (the cron
-      # exits on NETWORK=sandbox before reading it). On testnet/mainnet,
-      # jwk-cron.ts logs an error and exits if ADMIN_SECRET_KEY is unset.
-      ADMIN_SECRET_KEY: ${ADMIN_SECRET_KEY:-}
+      ZK_MONEY_TIER: ${ZK_MONEY_TIER:-}
+      AWS_REGION: ${AWS_REGION:-eu-west-2}
       ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-http://address-registry:8082/}
     depends_on:
       address-registry: { condition: service_healthy }
@@ -147,6 +148,9 @@ services:
     volumes:
       - paylink-data:/repo/packages/backend/paylinkStorage/data
 
+  # GATEWAY_SIGNER_PRIVATE_KEY, DEPLOYER_PRIVATE_KEY, L1_RPC_URL are loaded from
+  # zk_money/<tier>/ens-gateway/runtime via loadSecretsIntoEnv() at startup
+  # when ZK_MONEY_TIER is set.
   ens-gateway:
     <<: *common
     build:
@@ -159,7 +163,8 @@ services:
       PORT: 5030
       DATABASE_URL: postgresql://ens_gateway:${ENS_GATEWAY_DB_PASSWORD:?required}@postgres:5432/ens_gateway
       ZK_MONEY_SECRETS_SOURCE: ${ZK_MONEY_SECRETS_SOURCE:-env}
-      AWS_REGION: ${AWS_REGION:-us-east-1}
+      ZK_MONEY_TIER: ${ZK_MONEY_TIER:-}
+      AWS_REGION: ${AWS_REGION:-eu-west-2}
     ports: ["5030:5030"]
     depends_on:
       postgres: { condition: service_healthy }

@@ -3,10 +3,10 @@
  *
  * Naming convention: `zk_money/<environment>/<service>/<key>`
  *   environment ∈ {dev, staging, prod}  (deployment tier; orthogonal to L2 network)
- *   service ∈ {deploy, bridge-relayer, fees, email-registry, ens-gateway, sender-discovery}
+ *   service ∈ {deploy, bridge-relayer, fees, email-registry-jwk, ens-gateway, sender-discovery}
  *
  * Secret payload format: a JSON object whose keys map 1:1 to env var names. Example for
- * `zk_money/staging/bridge-relayer/runtime`:
+ * `zk_money/dev/bridge-relayer/runtime`:
  *
  *   {
  *     "RELAYER_PRIVATE_KEY": "0x...",
@@ -26,7 +26,7 @@ import {
   GetSecretValueCommand,
 } from "@aws-sdk/client-secrets-manager"
 
-export type SecretsEnvironment = "staging" | "testnet" | "mainnet"
+export type SecretsEnvironment = "dev" | "staging" | "prod"
 
 export interface LoadSecretsOptions {
   environment: SecretsEnvironment
