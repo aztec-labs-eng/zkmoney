@@ -76,6 +76,10 @@ const DEFAULT_REGISTRY_PATH = "./address-registry/deployed-contracts.json"
 
 /**
  * Network-specific default configurations
+ *
+ * RPC URLs that carry private API keys (Alchemy, Infura, etc.) MUST be supplied via env at
+ * runtime. The defaults here are limited to public/local endpoints. For testnet/mainnet provide
+ * `L1_RPC_URL` (and optionally `AZTEC_NODE_URL`) — see packages/backend/.env.example.
  */
 const NETWORK_DEFAULTS = {
   sandbox: {
@@ -1047,6 +1051,13 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   const nodeUrl = options.nodeUrl ?? networkDefaults.nodeUrl
   const l1RpcUrl = options.l1RpcUrl ?? networkDefaults.l1RpcUrl
   const l1ChainId = options.l1ChainId ?? networkDefaults.l1ChainId
+
+  if (!l1RpcUrl) {
+    throw new Error(
+      `L1 RPC URL is not configured for network=${network}. Set L1_RPC_URL in env (or pass ` +
+        `--l1RpcUrl). Alchemy/Infura URLs carry private API keys and must not be hardcoded.`,
+    )
+  }
   const registryPath = options.registryPath ?? DEFAULT_REGISTRY_PATH
   const timeout = options.timeout ?? (network === Network.SANDBOX ? undefined : TESTNET_TIMEOUT)
 
@@ -1134,8 +1145,21 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         l1ChainId,
       )
     } else {
+      // A.1: ANVIL_TEST_MNEMONIC is sandbox-only. The earlier guard at the top of Step B already
+      // throws on missing L1 config for non-sandbox, so reaching the fallback here for
+      // testnet/mainnet would only happen if a future refactor weakens that guard. Explicit
+      // check makes intent unambiguous.
+      const mnemonic =
+        options.l1Mnemonic ||
+        (network === Network.SANDBOX ? ANVIL_TEST_MNEMONIC : undefined)
+      if (!mnemonic) {
+        throw new Error(
+          `L1 signer not configured for network=${network}. Provide L1_PRIVATE_KEY or ` +
+            `--l1Mnemonic. The Anvil test mnemonic is only valid for sandbox.`,
+        )
+      }
       l1Client = FeeJuiceBridgeHandler.createL1ClientFromMnemonic(
-        options.l1Mnemonic || ANVIL_TEST_MNEMONIC,
+        mnemonic,
         options.l1HdIndex || 0,
         l1RpcUrl,
         l1ChainId,
@@ -1151,14 +1175,20 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
   console.log("\n👤 Step C: Setting up admin account...")
 
   const adminSalt = options.adminSalt ?? Fr.ONE
-  const adminSecretKey =
-    options.adminSecretKey ??
-    (process.env.ADMIN_SECRET_KEY ? Fr.fromString(process.env.ADMIN_SECRET_KEY) : Fr.random())
 
+  // A.2: refuse to start when no key is supplied. The previous path generated a fresh key
+  // with Fr.random() and printed it to stdout — leaks the secret to CI logs and shell history.
   if (!options.adminSecretKey && !process.env.ADMIN_SECRET_KEY) {
-    console.log(`   ⚠️  New admin secret key generated: ${adminSecretKey.toString()}`)
-    console.log(`   ⚠️  Save this key to ADMIN_SECRET_KEY env var for future deployments!`)
+    throw new Error(
+      "ADMIN_SECRET_KEY is required. Generate one out-of-band (e.g. `openssl rand -hex 32`) " +
+        "and provide it via env or the configured secret manager. The deployer will not " +
+        "auto-generate keys — that path used to print the secret to stdout, which leaks it " +
+        "to CI logs and shells.",
+    )
   }
+
+  const adminSecretKey =
+    options.adminSecretKey ?? Fr.fromString(process.env.ADMIN_SECRET_KEY!)
 
   const { adminAccount, adminAddress } = await bootstrapAdminAccount(
     wallet,
