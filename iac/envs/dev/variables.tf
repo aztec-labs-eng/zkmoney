@@ -28,11 +28,6 @@ variable "dev_host_root_volume_size" {
 }
 
 variable "dev_zone" {
-  description = "Apex of the dev DNS zone (locked to `dev.zk.money`). The hosted zone itself is created out-of-band with NS delegation from the parent account; see iac/envs/dev/README.md → Phase 0."
-  type        = string
-}
-
-variable "dev_zone_route53_zone_id" {
-  description = "Route 53 zone ID for var.dev_zone. Captured by the operator after creating the zone in the dev account."
+  description = "Apex of the dev DNS zone (locked to `dev.zk.money`). The hosted zone is created out-of-band with NS delegation from the parent account (see README → Phase 0); Terraform discovers its zone ID via a data source, so no zone-ID input is required."
   type        = string
 }

@@ -125,11 +125,18 @@ output "secret_arns" {
 # double its API surface for a one-off. Doc:
 # backend-dossier-alpha/17-dev-path-validation.md §1.
 
+# Look up the dev hosted zone by name. The zone is created out-of-band
+# (Phase 0 in the README) but its ID isn't passed in — we discover it at
+# plan time so the operator only ever supplies the domain.
+data "aws_route53_zone" "dev" {
+  name = var.dev_zone
+}
+
 # Stable DNS handle on the EIP. CloudFront origins must resolve via DNS
 # (an IP literal isn't accepted as origin domain), and a Terraform-managed
 # A record keeps the origin domain stable across instance recreation.
 resource "aws_route53_record" "dev_host" {
-  zone_id = var.dev_zone_route53_zone_id
+  zone_id = data.aws_route53_zone.dev.zone_id
   name    = "host.${var.dev_zone}"
   type    = "A"
   ttl     = 300
@@ -158,7 +165,7 @@ resource "aws_route53_record" "edge_validation" {
     }
   }
 
-  zone_id         = var.dev_zone_route53_zone_id
+  zone_id         = data.aws_route53_zone.dev.zone_id
   name            = each.value.name
   type            = each.value.type
   records         = [each.value.record]
@@ -264,7 +271,7 @@ resource "aws_cloudfront_distribution" "edge" {
 resource "aws_route53_record" "edge_aliases" {
   for_each = local.cf_routes
 
-  zone_id = var.dev_zone_route53_zone_id
+  zone_id = data.aws_route53_zone.dev.zone_id
   name    = "${each.key}.${var.dev_zone}"
   type    = "A"
 

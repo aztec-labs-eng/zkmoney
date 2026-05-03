@@ -59,19 +59,19 @@ account.
    ```
 
    The dev account's NS records should appear.
-4. Capture the dev hosted zone ID and paste it into
-   `terraform.tfvars` as `dev_zone_route53_zone_id`.
 
 The Terraform here expects the hosted zone to exist; it does NOT create it
 (creating + delegating in the same apply is awkward because the parent
-account is separate).
+account is separate). The zone ID is discovered at plan time via a
+`data "aws_route53_zone"` lookup keyed on `var.dev_zone`, so the operator
+doesn't need to capture or paste it.
 
 ## Apply
 
 ```sh
 cd iac/envs/dev
 cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars (aws_region, github_repo, dev_zone, dev_zone_route53_zone_id)
+# Edit terraform.tfvars (aws_region, github_repo, dev_zone)
 
 terraform init
 terraform apply -target=module.secrets    # create empty secret bundles
