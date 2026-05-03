@@ -32,6 +32,7 @@
     "typescript": "5.7.3"
   },
   "dependencies": {
+    "@aws-sdk/client-kms": "^3.658.0",
     "@aztec/foundation": "v4.3.0-nightly.20260421",
     "@aztec/stdlib": "v4.3.0-nightly.20260421",
     "@ensdomains/ens-contracts": "^1.7.0",
