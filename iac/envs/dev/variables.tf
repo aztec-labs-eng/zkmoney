@@ -28,7 +28,7 @@ variable "dev_host_root_volume_size" {
 }
 
 variable "dev_zone" {
-  description = "Apex of the dev DNS zone, e.g. `dev.obsidion.xyz`. The hosted zone itself is created out-of-band with NS delegation from the parent account; see iac/envs/dev/README.md → Phase 0."
+  description = "Apex of the dev DNS zone (locked to `dev.zk.money`). The hosted zone itself is created out-of-band with NS delegation from the parent account; see iac/envs/dev/README.md → Phase 0."
   type        = string
 }
 

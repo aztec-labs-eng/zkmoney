@@ -36,30 +36,30 @@ regardless of the primary region).
 
 ## Phase 0 — DNS delegation (one-time, before any apply)
 
-The parent zone (`obsidion.xyz` or `zk.money`) lives in a separate AWS
-account; the dev tier needs a delegated subzone in the dev account.
+The dev zone is `dev.zk.money`. The parent zone (`zk.money`) lives in a
+separate AWS account; the dev tier needs a delegated subzone in the dev
+account.
 
-1. Decide `dev.obsidion.xyz` vs `dev.zk.money`.
-2. In the **dev account** (eu-west-2 region context — Route 53 is global,
-   but pick the right account), create the hosted zone:
+1. In the **dev account** (Route 53 is global, but pick the right
+   account), create the hosted zone:
 
    ```sh
    aws route53 create-hosted-zone \
-     --name dev.obsidion.xyz \
+     --name dev.zk.money \
      --caller-reference "$(date +%s)"
    ```
 
    Note the four NS records the new zone publishes.
-3. In the **parent account**, add an `NS` record for `dev.obsidion.xyz`
-   pointing at those four NS values.
-4. Wait for propagation, confirm:
+2. In the **parent account** (where `zk.money` is hosted), add an `NS`
+   record for `dev.zk.money` pointing at those four NS values.
+3. Wait for propagation, confirm:
 
    ```sh
-   dig NS dev.obsidion.xyz +short
+   dig NS dev.zk.money +short
    ```
 
    The dev account's NS records should appear.
-5. Capture the dev hosted zone ID and paste it into
+4. Capture the dev hosted zone ID and paste it into
    `terraform.tfvars` as `dev_zone_route53_zone_id`.
 
 The Terraform here expects the hosted zone to exist; it does NOT create it
@@ -117,7 +117,7 @@ with credentials.
 After `deploy-backend-dev.yml` runs successfully:
 
 ```sh
-ZONE=dev.obsidion.xyz   # or whichever you picked
+ZONE=dev.zk.money
 
 curl https://addresses.$ZONE/                # JSON of deployed contracts
 curl https://email.$ZONE/health              # email-registry HTTP
