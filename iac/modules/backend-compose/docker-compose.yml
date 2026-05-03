@@ -175,6 +175,9 @@ services:
       timeout: 5s
       retries: 3
 
+  # OBSIDION_FPC_OPERATOR_KEY, APP_ATTEST_SIGNING_KEY, L1_RPC_URL are loaded
+  # from zk_money/<tier>/fees/runtime via loadSecretsIntoEnv() at startup
+  # when ZK_MONEY_TIER is set.
   fees:
     <<: *common
     build:
@@ -186,7 +189,8 @@ services:
       NETWORK: ${NETWORK:-testnet}
       PORT: 5040
       ZK_MONEY_SECRETS_SOURCE: ${ZK_MONEY_SECRETS_SOURCE:-env}
-      AWS_REGION: ${AWS_REGION:-us-east-1}
+      ZK_MONEY_TIER: ${ZK_MONEY_TIER:-}
+      AWS_REGION: ${AWS_REGION:-eu-west-2}
       ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-http://address-registry:8082/}
     ports: ["5040:5040"]
     depends_on:

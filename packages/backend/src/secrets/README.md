@@ -9,7 +9,7 @@ convention.
 | -------------------------------------------------- | ------------------------- | ------------------------------------------------------------------ |
 | `zk_money/<env>/deploy/runtime`                    | `scripts/deploy.ts` (CI)  | `ADMIN_SECRET_KEY`, `L1_PRIVATE_KEY`, `L1_RPC_URL`                 |
 | `zk_money/<env>/bridge-relayer/runtime`            | `bridge-relayer/app.ts`   | `RELAYER_PRIVATE_KEY`, `L1_RPC_URL`, `AZTEC_NODE_URL`              |
-| `zk_money/<env>/fees/runtime`                      | `fees/app.ts`             | `SERVICE_AZTEC_PRIVATE_KEY`, `APP_ATTEST_SIGNING_KEY`, `L1_RPC_URL`|
+| `zk_money/<env>/fees/runtime`                      | `fees/app.ts`             | `OBSIDION_FPC_OPERATOR_KEY`, `APP_ATTEST_SIGNING_KEY`, `L1_RPC_URL`|
 | `zk_money/<env>/email-registry-jwk/runtime`        | `email-registry-jwk-cron` | `ADMIN_SECRET_KEY`                                                 |
 | `zk_money/<env>/ens-gateway/runtime`               | `ens-gateway/app.ts`      | `GATEWAY_SIGNER_PRIVATE_KEY`, `DEPLOYER_PRIVATE_KEY`, `L1_RPC_URL` |
 | `zk_money/<env>/sender-discovery/runtime`          | `sender-discovery/app.ts` | (TBD; currently no operator key)                                   |

@@ -11,7 +11,7 @@ locals {
     compose_env            = { service = "compose", purpose = "env", desc = "compose-time interpolation bundle (DB passwords, NETWORK, ZK_MONEY_TIER, ZK_MONEY_SECRETS_SOURCE, AWS_REGION)" }
     deploy_runtime         = { service = "deploy", purpose = "runtime", desc = "ADMIN_SECRET_KEY, L1_PRIVATE_KEY, L1_RPC_URL — read locally by `pnpm run:deploy:testnet`, not by services" }
     bridge_relayer_runtime = { service = "bridge-relayer", purpose = "runtime", desc = "RELAYER_PRIVATE_KEY, L1_RPC_URL, AZTEC_NODE_URL, ADMIN_SECRET_KEY — consumed via loadSecretsIntoEnv() in bridge-relayer/app.ts when ZK_MONEY_TIER is set" }
-    fees_runtime           = { service = "fees", purpose = "runtime", desc = "OBSIDION_FPC_OPERATOR_KEY, APP_ATTEST_SIGNING_KEY, L1_RPC_URL — consumed via loadSecretsIntoEnv() once fees adopts the loader (Phase 3)" }
+    fees_runtime           = { service = "fees", purpose = "runtime", desc = "OBSIDION_FPC_OPERATOR_KEY, APP_ATTEST_SIGNING_KEY, L1_RPC_URL — consumed via loadSecretsIntoEnv() in fees/app.ts when ZK_MONEY_TIER is set" }
     email_jwk_runtime      = { service = "email-registry-jwk", purpose = "runtime", desc = "ADMIN_SECRET_KEY — consumed via loadSecretsIntoEnv() in jwk-cron.ts when ZK_MONEY_TIER is set" }
     ens_gateway_runtime    = { service = "ens-gateway", purpose = "runtime", desc = "GATEWAY_SIGNER_PRIVATE_KEY, DEPLOYER_PRIVATE_KEY, L1_RPC_URL — consumed via loadSecretsIntoEnv() in ens-gateway/app.ts when ZK_MONEY_TIER is set" }
     # No `email_registry_runtime` on dev: the email-registry HTTP service
