@@ -32,6 +32,17 @@ module "secrets" {
   description = each.value.desc
 }
 
+# The compose-on-VM host. Provisioned in-tree so a fresh `terraform apply`
+# brings up the full dev tier without an externally-provisioned EC2.
+module "dev_host" {
+  source = "../../modules/dev-host"
+
+  name_prefix      = "obsidion-dev"
+  aws_region       = var.aws_region
+  instance_type    = var.dev_host_instance_type
+  root_volume_size = var.dev_host_root_volume_size
+}
+
 # Inline policy: the OIDC role for dev needs SSM SendCommand on the
 # compose host plus read on the dev secret prefix.
 data "aws_iam_policy_document" "dev_deploy" {
@@ -42,7 +53,7 @@ data "aws_iam_policy_document" "dev_deploy" {
       "ssm:ListCommandInvocations",
     ]
     resources = [
-      "arn:aws:ec2:${var.aws_region}:*:instance/${var.dev_instance_id}",
+      "arn:aws:ec2:${var.aws_region}:*:instance/${module.dev_host.instance_id}",
       "arn:aws:ssm:${var.aws_region}::document/AWS-RunShellScript",
       "arn:aws:ssm:${var.aws_region}:*:*",
     ]
@@ -68,6 +79,16 @@ module "oidc" {
 output "oidc_role_arn" {
   description = "Paste this into GitHub Actions secret AWS_DEPLOY_ROLE_DEV."
   value       = module.oidc.role_arn
+}
+
+output "dev_instance_id" {
+  description = "Paste this into the GitHub Actions variable DEV_INSTANCE_ID."
+  value       = module.dev_host.instance_id
+}
+
+output "dev_public_ip" {
+  description = "EIP attached to the dev host. Use as the CloudFront origin domain (PR 10)."
+  value       = module.dev_host.public_ip
 }
 
 output "secret_arns" {

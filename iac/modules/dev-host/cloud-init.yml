@@ -1,0 +1,40 @@
+#cloud-config
+# Bootstrap a fresh Ubuntu 22.04 host into Docker + tooling.
+#
+# What this does NOT do: clone the repo. obsidion-wallet is a private repo,
+# and the org-specific auth shape (PAT, deploy key, fine-grained token)
+# doesn't belong in cloud-init. After first boot, an operator opens an SSM
+# Session Manager session and runs:
+#
+#   sudo -u ubuntu git clone https://<token>@github.com/obsidionlabs/obsidion-wallet.git \
+#     /home/ubuntu/obsidion-wallet
+#   cd /home/ubuntu/obsidion-wallet && sudo -u ubuntu git checkout alpha
+#
+# After that, the deploy-backend-dev workflow's `git fetch && git checkout`
+# steps work. See iac/envs/dev/README.md → "First-boot clone".
+#
+# SSM agent: preinstalled via snap on Canonical Ubuntu 22.04 AMIs (no action
+# needed here).
+
+package_update: true
+package_upgrade: false
+
+apt:
+  sources:
+    docker:
+      source: "deb [arch=amd64 signed-by=$KEY_FILE] https://download.docker.com/linux/ubuntu jammy stable"
+      keyid: 9DC858229FC7DD38854AE2D88D81803C0EBFCD88
+
+packages:
+  - docker-ce
+  - docker-ce-cli
+  - containerd.io
+  - docker-buildx-plugin
+  - docker-compose-plugin
+  - git
+  - jq
+  - awscli
+
+runcmd:
+  - systemctl enable --now docker
+  - usermod -aG docker ubuntu

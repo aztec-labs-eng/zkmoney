@@ -79,7 +79,7 @@ jobs:
       REPO_PATH: ${{ vars.DEV_REPO_PATH || '/home/ubuntu/obsidion-wallet' }}
       DEPLOY_REF: ${{ inputs.ref }}
       SERVICES: ${{ inputs.services }}
-      AWS_REGION: us-east-1
+      AWS_REGION: eu-west-2
 
     steps:
       - name: Validate inputs
@@ -124,7 +124,7 @@ jobs:
             # Materialize the compose env-file from Secrets Manager. Host instance profile must
             # have secretsmanager:GetSecretValue on this ARN.
             payload=$(aws secretsmanager get-secret-value \
-              --region us-east-1 \
+              --region eu-west-2 \
               --secret-id zk_money/dev/compose/env \
               --query SecretString --output text)
             umask 077
