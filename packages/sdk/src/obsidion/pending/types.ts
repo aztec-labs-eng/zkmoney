@@ -13,6 +13,7 @@
 
 import type { Fr } from "@aztec/foundation/curves/bn254"
 import type { AztecAddress } from "@aztec/stdlib/aztec-address"
+import type { FunctionCall } from "@aztec/stdlib/abi"
 import type { ExecutionPayload } from "@aztec/stdlib/tx"
 import type { FeeOptions } from "@aztec/wallet-sdk/base-wallet"
 
@@ -47,6 +48,21 @@ export interface PendingTxRecord {
 
   /** Discriminator: 'send' | 'cancel' | 'speedup'. */
   readonly kind: TxKind
+
+  /**
+   * Snapshot of the FPC fee setup `FunctionCall` produced by
+   * `feeOptions.walletFeePaymentMethod.getExecutionPayload()` at submit
+   * time. Captured here because the runtime `walletFeePaymentMethod`
+   * instance is dropped on encode (see `encoding.ts`'s
+   * `encodeFeeOptions`), and `proveCancel` / `proveSpeedUp` need to
+   * rebuild the on-chain `entrypoint_cancel(fee_call, ...)` arg AFTER
+   * the record has round-tripped through encrypted storage.
+   *
+   * Undefined when the original tx had no FPC fee call (e.g. a tx that
+   * bypassed `walletFeePaymentMethod` entirely). In that case the cancel
+   * builder falls back to the empty fee-call sentinel.
+   */
+  readonly feeSetupCall?: FunctionCall
 
   /** Phase N+1 only: paylink ciphertext for re-rendering recipient URLs. */
   readonly paylinkCiphertext?: string

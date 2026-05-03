@@ -736,7 +736,19 @@ export class ObsidionWallet extends BaseWallet {
       // event to the synth row's queueId and flip `detailedStatus = MINING`
       // synchronously, BEFORE `aztecNode.sendTx` runs. That gives the cancel
       // router a clean pre-/post-submit boundary on the in-memory tracker.
-      provingProgress.emitStageStart(ProvingStage.Mining, opId)
+      //
+      // Also pass the real `txHash` (computed client-side from the proven
+      // tx, available here BEFORE submit). The bridge writes it onto the
+      // synth row so the post-submit cancel router can use the real hash
+      // immediately — without waiting for `usePaymentFlow.then` to call
+      // `patchTxHashForQueue` after `sendToken` returns (which only fires
+      // post-mining via ServiceBase.sendAndWait, by which point on-chain
+      // RBF is already too late).
+      provingProgress.emitStageStart(
+        ProvingStage.Mining,
+        opId,
+        txHash.toString(),
+      )
       this.log.debug(`Sending transaction ${txHash}`)
       // Normal-path submit: the proving scope's finally has already cleared
       // the operation context by the time we reach this point (scope state
@@ -902,18 +914,27 @@ export class ObsidionWallet extends BaseWallet {
     | { skipped: "already-mined" }
     | { provenCancelTx: ProvenTx; cancelTxHash: string }
   > {
+    console.log("[Cancel/wallet] proveCancel ENTER", { originalTxHash })
     // (1) Read the persisted record. The store's `get` returns `undefined`
     // for both "never stored" and "TTL-expired" — both are user-visible as
     // "too old to cancel".
     const record = await this.pendingTxStore.get(originalTxHash)
     if (!record) {
+      console.error("[Cancel/wallet] proveCancel: NoPendingTxRecord", {
+        originalTxHash,
+      })
       throw new Error("NoPendingTxRecord")
     }
+    console.log("[Cancel/wallet] proveCancel: record found", {
+      txNonce: record.txNonce,
+      submittedAt: record.submittedAt,
+    })
 
     // (2) R6 pre-mine probe — skip-only-on-positive-mined.
     try {
       const receipt = await this.aztecNode.getTxReceipt(originalTxHash as any)
       if (receipt?.isMined?.() === true) {
+        console.log("[Cancel/wallet] proveCancel: already mined, skipping prove")
         return { skipped: "already-mined" }
       }
       // Any other shape (undefined, DROPPED, PENDING, etc.) → fall through
@@ -959,12 +980,16 @@ export class ObsidionWallet extends BaseWallet {
     const ovsk = await this.masterKeyProvider.getOvsk()
     const tsk = await this.masterKeyProvider.getTsk()
 
-    // (5) Build the `entrypoint_cancel` request.
+    // (5) Build the `entrypoint_cancel` request. Pass the persisted
+    // `feeSetupCall` so the cancel circuit gets the same FPC fee call the
+    // original tx used — `bumpedFee.walletFeePaymentMethod` is undefined
+    // here because the runtime instance was dropped at encode time.
     const chainInfo = await this.getChainInfo()
     const txRequest = await buildCancelTxRequest({
       from: record.from,
       txNonce: record.txNonce,
       fee: bumpedFee,
+      feeSetupCall: record.feeSetupCall,
       masterKey: { ovsk, tsk },
       chainInfo,
     })
@@ -1078,12 +1103,16 @@ export class ObsidionWallet extends BaseWallet {
     }
 
     // (4) Build the speed-up request — same entrypoint, same payload,
-    // original tx_nonce.
+    // original tx_nonce. Pass the persisted `feeSetupCall` so the FPC
+    // fee call is reconstituted after the runtime `walletFeePaymentMethod`
+    // is dropped on encrypted-store decode (sibling of the cancel
+    // unsatisfied-constraint fix).
     const txRequest = await this.buildSpeedUpTxRequest(
       record.from,
       record.txNonce,
       record.executionPayload,
       bumpedFee,
+      record.feeSetupCall,
     )
 
     // (5) Prove inside a fresh kind:'speedup' scope. `LocalProvingInFlight`
@@ -1127,9 +1156,26 @@ export class ObsidionWallet extends BaseWallet {
     originalExecutionPayload: ExecutionPayload,
     bumpedFeeOptions: FeeOptions,
     /* multiplier captured by caller; not used here — fee is already bumped */
+    persistedFeeSetupCall?: FunctionCall,
   ): Promise<TxExecutionRequest> {
-    const feeExecutionPayload =
+    // Prefer the live runtime path (legacy callers/tests pass a fresh
+    // FeeOptions with `walletFeePaymentMethod` attached). Fall back to a
+    // synthetic ExecutionPayload built from `persistedFeeSetupCall` when
+    // the record came from encrypted storage (where the runtime instance
+    // was dropped on encode). This mirrors the equivalent fall-through in
+    // `buildCancelTxRequest` so cancel and speed-up share the same
+    // FPC-fee-call recovery contract.
+    let feeExecutionPayload: ExecutionPayload | undefined =
       await bumpedFeeOptions.walletFeePaymentMethod?.getExecutionPayload()
+    if (!feeExecutionPayload && persistedFeeSetupCall) {
+      feeExecutionPayload = new ExecutionPayload(
+        [persistedFeeSetupCall],
+        [],
+        [],
+        [],
+        from,
+      )
+    }
     const finalExecutionPayload = feeExecutionPayload
       ? mergeExecutionPayloads([feeExecutionPayload, originalExecutionPayload])
       : originalExecutionPayload
@@ -1447,8 +1493,17 @@ export class ObsidionWallet extends BaseWallet {
 
       // Parked-prove resume: carry the original scope's op id forward so the
       // synth row's bridge keeps tracking the same lifecycle through the
-      // park → resume → submit transition.
-      provingProgress.emitStageStart(ProvingStage.Mining, submitCtx?.operationId)
+      // park → resume → submit transition. Also pass the real `txHash`
+      // (computed from the parked proven tx) so the bridge patches the
+      // synth row's hash atomically with the MINING write — same reason
+      // as the normal-path emit at line ~739: the post-submit cancel
+      // router needs the real hash before `usePaymentFlow.then`'s late
+      // `patchTxHashForQueue` can land.
+      provingProgress.emitStageStart(
+        ProvingStage.Mining,
+        submitCtx?.operationId,
+        txHash.toString(),
+      )
       if (submitCtx) submitCtx.submitStarted = true
       try {
         try {
@@ -1605,6 +1660,30 @@ export class ObsidionWallet extends BaseWallet {
       }
     }
 
+    // Snapshot the FPC fee setup `FunctionCall` from the executionPayload.
+    // Upstream contract `.send(opts)` (see aztec.js
+    // `contract_function_interaction.ts:101`) calls
+    // `opts.fee.paymentMethod.getExecutionPayload()` and merges that into
+    // `executionPayload` BEFORE handing it to `wallet.sendTx`, so the FPC
+    // fee call is always `executionPayload.calls[0]` whenever a fee
+    // payment method was used. Meanwhile `feeOptions.walletFeePaymentMethod`
+    // is `undefined` (upstream `BaseWallet.completeFeeOptions` always
+    // returns `undefined` there) — that's why our prior snapshot path
+    // never captured anything in production / test mode.
+    //
+    // Heuristic for distinguishing the fee call from a normal app call:
+    // the fee call's target is the FPC contract (whose address equals
+    // `executionPayload.feePayer` for FPC-paid txs). When `feePayer` is
+    // unset OR doesn't match call[0].to, we leave `feeSetupCall` as
+    // undefined (legacy / no-FPC tx; cancel falls into the EMPTY
+    // sentinel exactly like before).
+    let feeSetupCall: FunctionCall | undefined
+    const firstCall = params.executionPayload.calls?.[0]
+    const feePayer = params.executionPayload.feePayer
+    if (firstCall && feePayer && firstCall.to.equals(feePayer)) {
+      feeSetupCall = firstCall
+    }
+
     const record: PendingTxRecord = {
       txHash: params.txHash,
       txNonce: params.txNonce,
@@ -1614,8 +1693,17 @@ export class ObsidionWallet extends BaseWallet {
       expiresAtMs,
       submittedAt,
       kind: params.kind,
+      feeSetupCall,
     }
+    console.log("[Cancel/wallet] persistPendingRecord", {
+      txHash: params.txHash,
+      kind: params.kind,
+      hasFeeSetupCall: feeSetupCall !== undefined,
+    })
     await this.pendingTxStore.create(record)
+    console.log("[Cancel/wallet] persistPendingRecord DONE", {
+      txHash: params.txHash,
+    })
   }
 
   private static readonly NODE_INFO_CACHE_TTL_MS = 30_000

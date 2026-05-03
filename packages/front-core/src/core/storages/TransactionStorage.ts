@@ -53,9 +53,61 @@ export class TransactionStorage {
   private static instance: TransactionStorage | null = null
   private storage: IStorageAdapter
   private legacyMigrationAttempted = false
+  private legacyMigrationPromise: Promise<Transaction[]> | null = null
 
   private constructor(storage: IStorageAdapter) {
     this.storage = storage
+  }
+
+  /**
+   * Run the legacy `AccountState.transactions` migration exactly once,
+   * persisting the result through `setItem` directly because we are already
+   * holding the load slot for whichever caller raced in first. Subsequent
+   * concurrent callers `await` the same promise and see the migrated array
+   * without redoing the work or racing a duplicate save.
+   *
+   * Codex round-5 SHOULD-FIX: on rejection (transient storage failure or
+   * `consumeLegacyTransactions` throw) we MUST clear the cached promise
+   * AND the `legacyMigrationAttempted` gate so the next caller can retry.
+   * Otherwise one transient failure poisons every future empty-key load
+   * for the lifetime of the singleton.
+   *
+   * Codex round-6 MUST-FIX: order the writes so the legacy rows survive
+   * a transient `setItem` failure. We FIRST read legacy rows non-
+   * destructively, THEN write them to the new transaction key, THEN
+   * strip them from the account blob. A failure between step 1 and 2
+   * leaves the legacy rows still readable from the account blob and the
+   * gate clears so the next load retries. A failure between step 2 and
+   * 3 leaves both copies — that's safe because subsequent
+   * `loadTransactions` calls short-circuit on `raw !== null` (the new
+   * key is now populated) and never re-enter the migration path. The
+   * stale account field is harmless residue, not retried. The unsafe
+   * order (consume-then-write) lost the legacy rows entirely if the
+   * new-key write rejected.
+   */
+  private async runLegacyMigration(): Promise<Transaction[]> {
+    try {
+      const accountStorage = AccountStorage.get()
+      const legacy = await accountStorage.consumeLegacyTransactions()
+      if (!legacy || legacy.length === 0) return []
+      await this.storage.setItem(TRANSACTIONS_STORAGE_KEY, JSON.stringify(legacy))
+      // New-key write succeeded; strip is safe to attempt. A failure here
+      // is non-blocking — `loadTransactions` will read from the new key on
+      // the next call and ignore the stale field on the account blob.
+      try {
+        await accountStorage.stripLegacyTransactions()
+      } catch (stripErr) {
+        console.warn(
+          `${LOG_PREFIX} Legacy transactions migrated to new key but strip failed:`,
+          stripErr,
+        )
+      }
+      return legacy
+    } catch (err) {
+      this.legacyMigrationAttempted = false
+      this.legacyMigrationPromise = null
+      throw err
+    }
   }
 
   static get(storage?: IStorageAdapter): TransactionStorage {
@@ -71,13 +123,23 @@ export class TransactionStorage {
   private async loadTransactions(): Promise<Transaction[]> {
     const raw = await this.storage.getItem(TRANSACTIONS_STORAGE_KEY)
     if (raw === null) {
+      // Codex round-4 SHOULD-FIX 1: legacy migration's save was bypassing
+      // the mutex chain. `loadTransactions` is called from inside
+      // `withSerializedTransactions` (so writer-path migration is already
+      // serialized) AND from the public `getTransactions` read path (which
+      // is NOT serialized). On a fresh install where storage is empty, a
+      // concurrent `getTransactions()` racing against a writer could let
+      // the read see legacy rows while the writer's load still saw `null`,
+      // dropping legacy data. Gate the migration on a once-per-instance
+      // promise so concurrent callers share the same in-flight migration
+      // and the save happens exactly once.
       if (!this.legacyMigrationAttempted) {
         this.legacyMigrationAttempted = true
-        const legacy = await AccountStorage.get().consumeLegacyTransactions()
-        if (legacy && legacy.length > 0) {
-          await this.saveTransactions(legacy, { emit: false })
-          return legacy
-        }
+        this.legacyMigrationPromise = this.runLegacyMigration()
+      }
+      if (this.legacyMigrationPromise) {
+        const legacy = await this.legacyMigrationPromise
+        if (legacy.length > 0) return legacy
       }
       return []
     }
@@ -131,24 +193,86 @@ export class TransactionStorage {
   }
 
   public async clearTransactions(): Promise<void> {
-    await this.saveTransactions([])
+    await this.withSerializedTransactions(
+      (transactions) => {
+        transactions.length = 0
+        return true
+      },
+      () => true,
+    )
+  }
+
+  /**
+   * Mutex chain serializing every load → mutate → save writer. Without it,
+   * writer A loads the array, writer B loads the same pre-A array, writer A
+   * saves, writer B saves its stale-but-mutated copy → writer A's mutations
+   * disappear.
+   *
+   * Codex round-N MUST-FIX: this manifested at MINING where the bridge
+   * fires both `patchSynthRowAtMining(detailedStatus + txHash)` AND
+   * `patchDetailedStatusForQueue(detailedStatus only)` synchronously.
+   * Without the chain, the second write could clobber `txHash` back to
+   * empty.
+   *
+   * Codex round-3 MUST-FIX 1: every writer that does load → mutate → save
+   * (including `updateByTxHash`, `updateActiveTransactionsFromQueue`,
+   * `updateTransactionCompletion`, `_addTransaction`, `clearTransactions`)
+   * must run through `withSerializedTransactions`. Bypassing it lets a
+   * direct writer's `CANCELLED` save race with a serialized writer's
+   * `MINING` save and lose the terminal flip.
+   */
+  private updateChain: Promise<unknown> = Promise.resolve()
+
+  /**
+   * Run `fn` against the current persisted transaction list inside the
+   * mutex chain. `fn` mutates the array in place and returns a value `R`;
+   * `shouldSave(R)` decides whether the mutation should be persisted.
+   * Use the returned value to communicate matched/changed/no-op outcomes
+   * back to the caller without leaking the array.
+   *
+   * Save+emit happens inside the critical section, so subsequent writers
+   * see the persisted state. Rejections are swallowed on `updateChain` so
+   * one failing writer doesn't poison the chain — but the returned promise
+   * still rejects to its caller.
+   */
+  private withSerializedTransactions<R>(
+    fn: (transactions: Transaction[]) => R | Promise<R>,
+    shouldSave: (result: R) => boolean,
+  ): Promise<R> {
+    const next = this.updateChain.then(async () => {
+      const transactions = await this.loadTransactions()
+      const result = await fn(transactions)
+      if (shouldSave(result)) {
+        await this.saveTransactions(transactions)
+      }
+      return result
+    })
+    this.updateChain = next.catch(() => undefined)
+    return next
   }
 
   /**
    * Find a single transaction by predicate and apply an in-place update. Returns
    * `true` if a match was found and persisted; `false` otherwise. The updater
    * mutates the matched record directly — callers do not return a new object.
+   *
+   * Serialized via `updateChain` so concurrent callers run sequentially —
+   * each load sees the latest persisted state including prior writers'
+   * mutations.
    */
   public async updateTransaction(
     predicate: (tx: Transaction) => boolean,
     updater: (tx: Transaction) => void,
   ): Promise<boolean> {
-    const transactions = await this.loadTransactions()
-    const idx = transactions.findIndex(predicate)
-    if (idx < 0) return false
-    updater(transactions[idx])
-    await this.saveTransactions(transactions)
-    return true
+    return this.withSerializedTransactions(
+      (transactions) => {
+        const idx = transactions.findIndex(predicate)
+        if (idx < 0) return false
+        updater(transactions[idx])
+        return true
+      },
+      (changed) => changed,
+    )
   }
 
   /**
@@ -191,33 +315,37 @@ export class TransactionStorage {
     // detailedStatus to a terminal value. Bail before that happens.
     if (txHash === "") return false
     const target = txHash.toLowerCase()
-    const transactions = await this.loadTransactions()
-    const idx = transactions.findIndex(
-      (tx) => (tx.txHash ?? "").toLowerCase() === target,
+    const result = await this.withSerializedTransactions(
+      (transactions) => {
+        const idx = transactions.findIndex(
+          (tx) => (tx.txHash ?? "").toLowerCase() === target,
+        )
+        if (idx < 0) return { matched: false, save: false }
+
+        const existing = transactions[idx]
+        const existingDetailed = existing.detailedStatus as QueueStatus | undefined
+        if (
+          (existingDetailed === QueueStatus.CANCELLED ||
+            existingDetailed === QueueStatus.REPLACED) &&
+          (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED)
+        ) {
+          return { matched: true, save: false }
+        }
+
+        transactions[idx] = {
+          ...existing,
+          timestamp: completionTime,
+          endTime: completionTime,
+          status: TransactionStorage.legacyStatusFor(status),
+          detailedStatus: status,
+          progress: TRANSACTION_PROGRESS.COMPLETE,
+          queueId: undefined,
+        }
+        return { matched: true, save: true }
+      },
+      (r) => r.save,
     )
-    if (idx < 0) return false
-
-    const existing = transactions[idx]
-    const existingDetailed = existing.detailedStatus as QueueStatus | undefined
-    if (
-      (existingDetailed === QueueStatus.CANCELLED ||
-        existingDetailed === QueueStatus.REPLACED) &&
-      (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED)
-    ) {
-      return true
-    }
-
-    transactions[idx] = {
-      ...existing,
-      timestamp: completionTime,
-      endTime: completionTime,
-      status: TransactionStorage.legacyStatusFor(status),
-      detailedStatus: status,
-      progress: TRANSACTION_PROGRESS.COMPLETE,
-      queueId: undefined,
-    }
-    await this.saveTransactions(transactions)
-    return true
+    return result.matched
   }
 
   /**
@@ -227,60 +355,62 @@ export class TransactionStorage {
   public async updateActiveTransactionsFromQueue(queue: TransactionQueueItem[]): Promise<void> {
     if (queue.length === 0) return
 
-    const transactions = await this.loadTransactions()
-    const activeTxIds = transactions
-      .filter((tx) => tx.queueId)
-      .map((tx) => tx.queueId as string)
-    if (activeTxIds.length === 0) return
+    await this.withSerializedTransactions(
+      (transactions) => {
+        const activeTxIds = transactions
+          .filter((tx) => tx.queueId)
+          .map((tx) => tx.queueId as string)
+        if (activeTxIds.length === 0) return false
 
-    let hasUpdates = false
+        let hasUpdates = false
 
-    transactions.forEach((tx, index) => {
-      if (!tx.queueId) return
-      const queueItem = queue.find((item) => item.id === tx.queueId)
-      if (!queueItem) return
+        transactions.forEach((tx, index) => {
+          if (!tx.queueId) return
+          const queueItem = queue.find((item) => item.id === tx.queueId)
+          if (!queueItem) return
 
-      const mappedStatus: TransactionStatus =
-        queueItem.status === QUEUE_STATUS.SUCCESS
-          ? TRANSACTION_STATUS.SUCCESS
-          : queueItem.status === QUEUE_STATUS.FAILED
-          ? TRANSACTION_STATUS.FAILED
-          : TRANSACTION_STATUS.PENDING
+          const mappedStatus: TransactionStatus =
+            queueItem.status === QUEUE_STATUS.SUCCESS
+              ? TRANSACTION_STATUS.SUCCESS
+              : queueItem.status === QUEUE_STATUS.FAILED
+              ? TRANSACTION_STATUS.FAILED
+              : TRANSACTION_STATUS.PENDING
 
-      const needsUpdate =
-        tx.status !== mappedStatus ||
-        tx.detailedStatus !== queueItem.status ||
-        tx.progress !== queueItem.progress ||
-        (tx.error !== queueItem.error &&
-          !(tx.error === null && queueItem.error === undefined) &&
-          !(tx.error === undefined && queueItem.error === null)) ||
-        (queueItem.txHash && tx.txHash !== queueItem.txHash)
+          const needsUpdate =
+            tx.status !== mappedStatus ||
+            tx.detailedStatus !== queueItem.status ||
+            tx.progress !== queueItem.progress ||
+            (tx.error !== queueItem.error &&
+              !(tx.error === null && queueItem.error === undefined) &&
+              !(tx.error === undefined && queueItem.error === null)) ||
+            (queueItem.txHash && tx.txHash !== queueItem.txHash)
 
-      if (!needsUpdate) return
+          if (!needsUpdate) return
 
-      console.log(
-        `${LOG_PREFIX} Updating active transaction:`,
-        tx.queueId,
-        "status:",
-        queueItem.status,
-      )
+          console.log(
+            `${LOG_PREFIX} Updating active transaction:`,
+            tx.queueId,
+            "status:",
+            queueItem.status,
+          )
 
-      transactions[index] = {
-        ...tx,
-        status: mappedStatus,
-        detailedStatus: queueItem.status as QueueStatus,
-        progress: queueItem.progress,
-        error: queueItem.error,
-        txHash: queueItem.txHash || tx.txHash,
-        endTime: queueItem.endTime,
-      }
+          transactions[index] = {
+            ...tx,
+            status: mappedStatus,
+            detailedStatus: queueItem.status as QueueStatus,
+            progress: queueItem.progress,
+            error: queueItem.error,
+            txHash: queueItem.txHash || tx.txHash,
+            endTime: queueItem.endTime,
+          }
 
-      hasUpdates = true
-    })
+          hasUpdates = true
+        })
 
-    if (hasUpdates) {
-      await this.saveTransactions(transactions)
-    }
+        return hasUpdates
+      },
+      (changed) => changed,
+    )
   }
 
   public async addTokenTransaction(
@@ -378,27 +508,112 @@ export class TransactionStorage {
   }
 
   /**
+   * Atomic write of `{ detailedStatus, txHash }` for a synth-row keyed by
+   * `queueId`. Used by the `TxLifecycleService.subscribeToProvingProgress`
+   * bridge at MINING start, where two separate writes (one for status, one
+   * for hash) would race on the load → mutate → save cycle and one could
+   * clobber the other (Codex round-N MUST-FIX 1). One updateTransaction
+   * call mutates both fields against the same loaded snapshot, so neither
+   * field can be lost.
+   *
+   * `txHash` write follows the same idempotency as `patchTxHashForQueue`:
+   * only writes if the row's existing hash is empty, so a later patch
+   * from `usePaymentFlow.then`'s belt-and-suspenders call is a no-op.
+   */
+  public async patchSynthRowAtMining(
+    queueId: string,
+    detailedStatus: QueueStatus,
+    txHash: string,
+  ): Promise<boolean> {
+    return this.updateTransaction(
+      (tx) => tx.queueId === queueId,
+      (tx) => {
+        // Terminal-state guard: a stale/replayed bridge event must not
+        // move CANCELLED/REPLACED/SUCCESS/FAILED back to MINING. The
+        // only legitimate writer for these states is the cancel router
+        // (`updateTransactionCompletion`) and the lifecycle poll
+        // (`updateByTxHash`), and once a row is terminal the synth-row
+        // mount gate hides Cancel anyway.
+        const existing = tx.detailedStatus as QueueStatus | undefined
+        if (
+          existing === QueueStatus.SUCCESS ||
+          existing === QueueStatus.FAILED ||
+          existing === QueueStatus.CANCELLED ||
+          existing === QueueStatus.REPLACED
+        ) {
+          return
+        }
+        tx.detailedStatus = detailedStatus
+        if (!tx.txHash || tx.txHash === "") {
+          tx.txHash = txHash
+        }
+      },
+    )
+  }
+
+  /**
    * Patch the persisted `detailedStatus` (and the legacy tri-state `status`
    * mirror, when crossing into terminal territory) for a synth-row keyed by
    * `queueId`. The in-memory bridge in `TxLifecycleService` calls this when
    * `provingProgress` emits a stage transition so the activity feed picks up
    * `simulating → witgen → proving → mining` without a polling-loop tick.
    *
-   * Pre-terminal stages (`SIMULATING`/`PROVING`/`MINING`) are not mirrored to
-   * `status` because the legacy tri-state has no slot for them — the row
-   * stays `"pending"` until a terminal queue status arrives via
-   * `updateTransactionCompletion` or `updateByTxHash`.
+   * Pre-terminal stages (`SIMULATING`/`PROVING`/`MINING`) only update
+   * `detailedStatus` — the row stays `"pending"` because the legacy
+   * tri-state has no slot for them. Terminal stages
+   * (`SUCCESS`/`FAILED`/`CANCELLED`/`REPLACED`) ALSO flip `tx.status`,
+   * `progress`, and `endTime` so the hero pill switches off "Sending…"
+   * the moment ServiceBase emits success — without waiting for the
+   * lifecycle poll's `updateByTxHash` retry to catch up.
+   *
+   * Mirrors `updateByTxHash`'s monotonicity: if the row already reached
+   * `CANCELLED`/`REPLACED`, a later `SUCCESS`/`FAILED` write is a no-op
+   * (the eager hook write of CANCELLED is the source of truth).
    */
   public async patchDetailedStatusForQueue(
     queueId: string,
     status: QueueStatus,
   ): Promise<boolean> {
-    return this.updateTransaction(
-      (tx) => tx.queueId === queueId,
-      (tx) => {
+    const isTerminal =
+      status === QueueStatus.SUCCESS ||
+      status === QueueStatus.FAILED ||
+      status === QueueStatus.CANCELLED ||
+      status === QueueStatus.REPLACED
+
+    // Codex round-3 MUST-FIX 2: monotonicity guard runs inside the mutex
+    // critical section. A pre-check outside the mutex can stale before
+    // the queued write fires — e.g., the cancel router writes CANCELLED
+    // between this read and the queued write, then the queued SUCCESS
+    // clobbers it. With the check inside, the loaded snapshot is the
+    // same one the save will persist, so the guard is sound.
+    const result = await this.withSerializedTransactions(
+      (transactions) => {
+        const idx = transactions.findIndex((tx) => tx.queueId === queueId)
+        if (idx < 0) return { matched: false, save: false }
+
+        const tx = transactions[idx]
+        const existingDetailed = tx.detailedStatus as QueueStatus | undefined
+        if (
+          (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED) &&
+          (existingDetailed === QueueStatus.CANCELLED ||
+            existingDetailed === QueueStatus.REPLACED)
+        ) {
+          return { matched: true, save: false }
+        }
+
         tx.detailedStatus = status
+        if (isTerminal) {
+          const now = Date.now()
+          tx.status = TransactionStorage.legacyStatusFor(status)
+          tx.progress = TRANSACTION_PROGRESS.COMPLETE
+          tx.endTime = now
+          tx.timestamp = now
+        }
+        return { matched: true, save: true }
       },
+      (r) => r.save,
     )
+    return result.matched
   }
 
   public async addFaucetTransaction(
@@ -496,40 +711,44 @@ export class TransactionStorage {
       | QueueStatus.REPLACED = QueueStatus.SUCCESS,
     completionTime: number = Date.now(),
   ): Promise<void> {
-    const transactions = await this.loadTransactions()
-    const txIndex = transactions.findIndex((tx) => tx.queueId === queueId)
-    if (txIndex < 0) return
+    await this.withSerializedTransactions(
+      (transactions) => {
+        const txIndex = transactions.findIndex((tx) => tx.queueId === queueId)
+        if (txIndex < 0) return false
 
-    // Monotonicity: once CANCELLED/REPLACED is written, ignore subsequent
-    // SUCCESS/FAILED writes. The cancel/speed-up race terminal classification
-    // takes precedence over a stale polling-loop SUCCESS observation racing
-    // against it.
-    const existing = transactions[txIndex]
-    const existingDetailed = existing.detailedStatus as QueueStatus | undefined
-    if (
-      (existingDetailed === QueueStatus.CANCELLED ||
-        existingDetailed === QueueStatus.REPLACED) &&
-      (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED)
-    ) {
-      return
-    }
+        // Monotonicity: once CANCELLED/REPLACED is written, ignore subsequent
+        // SUCCESS/FAILED writes. The cancel/speed-up race terminal classification
+        // takes precedence over a stale polling-loop SUCCESS observation racing
+        // against it.
+        const existing = transactions[txIndex]
+        const existingDetailed = existing.detailedStatus as QueueStatus | undefined
+        if (
+          (existingDetailed === QueueStatus.CANCELLED ||
+            existingDetailed === QueueStatus.REPLACED) &&
+          (status === QueueStatus.SUCCESS || status === QueueStatus.FAILED)
+        ) {
+          return false
+        }
 
-    // Legacy `TransactionStatus` is the narrow `"pending" | "success" | "failed"`
-    // tri-state used by older UI rows. CANCELLED maps to "failed" (no-op
-    // outcome from the user's perspective); REPLACED maps to "success" (a
-    // successor tx took its place). The richer `detailedStatus` field carries
-    // the precise QueueStatus for screens that wire R6/R7 rendering (U10).
-    const legacyStatus: TransactionStatus =
-      status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED
-        ? "success"
-        : "failed"
+        // Legacy `TransactionStatus` is the narrow `"pending" | "success" | "failed"`
+        // tri-state used by older UI rows. CANCELLED maps to "failed" (no-op
+        // outcome from the user's perspective); REPLACED maps to "success" (a
+        // successor tx took its place). The richer `detailedStatus` field carries
+        // the precise QueueStatus for screens that wire R6/R7 rendering (U10).
+        const legacyStatus: TransactionStatus =
+          status === QueueStatus.SUCCESS || status === QueueStatus.REPLACED
+            ? "success"
+            : "failed"
 
-    transactions[txIndex].timestamp = completionTime
-    transactions[txIndex].endTime = completionTime
-    transactions[txIndex].status = legacyStatus
-    transactions[txIndex].detailedStatus = status
-    transactions[txIndex].queueId = undefined
-    await this.saveTransactions(transactions)
+        transactions[txIndex].timestamp = completionTime
+        transactions[txIndex].endTime = completionTime
+        transactions[txIndex].status = legacyStatus
+        transactions[txIndex].detailedStatus = status
+        transactions[txIndex].queueId = undefined
+        return true
+      },
+      (changed) => changed,
+    )
   }
 
   /**
@@ -679,9 +898,13 @@ export class TransactionStorage {
       const transaction = createTransactionObject(params)
       if (!transaction) return
 
-      const transactions = await this.loadTransactions()
-      transactions.push(transaction)
-      await this.saveTransactions(transactions)
+      await this.withSerializedTransactions(
+        (transactions) => {
+          transactions.push(transaction)
+          return true
+        },
+        () => true,
+      )
     } catch (error) {
       console.error(`${LOG_PREFIX} Failed to create transaction:`, error)
       throw error

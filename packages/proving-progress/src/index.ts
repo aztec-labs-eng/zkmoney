@@ -31,6 +31,17 @@ export interface ProvingProgressEvent {
   startTime: number
   /** Optional correlator added in U2 for the cancel/speed-up plan. */
   operationId?: string
+  /**
+   * Optional real on-chain `txHash`, populated only when the wallet emits
+   * `Mining` (it computes the hash from the proven tx BEFORE
+   * `aztecNode.sendTx` runs). The `TxLifecycleService` bridge picks this
+   * up and calls `patchTxHashForQueue` synchronously so the synth row
+   * acquires its real hash the moment the cancel-eligible mempool window
+   * opens — without waiting for `usePaymentFlow.then` (which only fires
+   * after the entire `sendToken` pipeline including `waitForTx`, by
+   * which point on-chain RBF is already too late).
+   */
+  txHash?: string
 }
 
 // ─── Operation context (U2) ──────────────────────────────────────────────────
@@ -154,13 +165,14 @@ class ProvingProgressEmitter extends EventEmitter {
 
   // ─── Stage events ──────────────────────────────────────────────────────────
 
-  emitStageStart(stage: ProvingStage, operationId?: string) {
+  emitStageStart(stage: ProvingStage, operationId?: string, txHash?: string) {
     const ev: ProvingProgressEvent = { stage, startTime: Date.now() }
     if (operationId !== undefined) {
       ev.operationId = operationId
       const snap = this.getOrCreateSnapshot(operationId)
       snap.stage = stage
     }
+    if (txHash !== undefined) ev.txHash = txHash
     this.emit("stage-start", ev)
   }
 

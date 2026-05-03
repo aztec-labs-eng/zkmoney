@@ -237,3 +237,79 @@ const silenceCircularWarnings = () => {
 
 // Apply the silencing immediately
 silenceCircularWarnings()
+
+// ─── AbortError suppression ──────────────────────────────────────────────
+//
+// The wallet's `requestLocalCancel` (cancel router) aborts the in-flight
+// prove via the bb-react-native-prover's `checkAbort()` throwing
+// `AbortError`. The cancel itself is handled correctly downstream (synth
+// row marked CANCELLED, UI flips to Cancelled), but two upstream layers
+// don't know the abort was intentional and report it as an error:
+//
+//   1. PXE's pino logger catches the prover's AbortError and writes it
+//      via `console.error` (foundation/log/pino-logger.js).
+//   2. React Native's unhandled-promise-rejection tracker sees an
+//      uncaught rejection somewhere inside the PXE prove pipeline and
+//      writes `[Error: Uncaught (in promise, id: N) AbortError: ...]`
+//      via `console.error`.
+//
+// Both surface as red noise during a normal user-initiated cancel. This
+// shim drops any `console.error` argument list that contains the literal
+// substring "AbortError". Trade-off: a future non-user abort (e.g. a
+// watchdog timeout or a second caller of `requestLocalCancel`) would
+// also be silenced — accept this knowingly per the cancel-tx ship
+// decision; the only current caller is the cancel router and AbortError
+// is reserved for this single intentional flow.
+const silenceAbortErrors = () => {
+  const containsAbortError = (args: unknown[]): boolean => {
+    for (const arg of args) {
+      if (typeof arg === "string" && arg.includes("AbortError")) return true
+      if (arg instanceof Error && arg.name === "AbortError") return true
+      if (
+        typeof arg === "object" &&
+        arg !== null &&
+        "message" in arg &&
+        typeof (arg as { message: unknown }).message === "string" &&
+        ((arg as { message: string }).message.includes("AbortError") ||
+          (arg as { message: string }).message === "AbortError")
+      ) {
+        return true
+      }
+    }
+    return false
+  }
+
+  const wrapErrorChannel = (target: Console) => {
+    const originalError = target.error.bind(target)
+    target.error = (...args: unknown[]) => {
+      if (containsAbortError(args)) return
+      originalError(...args)
+    }
+  }
+
+  wrapErrorChannel(console)
+  if (typeof global.console !== "undefined" && global.console !== console) {
+    wrapErrorChannel(global.console)
+  }
+
+  // LogBox (RN's dev-only redbox/yellowbox toast) subscribes to the
+  // ExceptionsManager / unhandled-rejection tracker independently of
+  // console.error — patching console.error doesn't reach it. Use the
+  // public ignore-list to drop AbortError-bearing rejections, including
+  // the "Oracle aztec_prv_callPrivateFunction failed ... AbortError"
+  // shape that the ACVMRNSimulator surfaces when checkAbort fires
+  // mid-oracle.
+  try {
+    const { LogBox } = require("react-native") as typeof import("react-native")
+    LogBox.ignoreLogs([
+      /AbortError/,
+      /Uncaught \(in promise.*AbortError/,
+      /Oracle .* failed in entrypoint.*AbortError/,
+    ])
+  } catch {
+    // LogBox is dev-only; in release builds the require may resolve to a
+    // no-op shim. Swallowing here is safe.
+  }
+}
+
+silenceAbortErrors()

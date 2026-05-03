@@ -15,6 +15,7 @@
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { NO_WAIT } from "@aztec/aztec.js/contracts"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { ExecutionPayload } from "@aztec/stdlib/tx"
 import { GasFees, GasSettings } from "@aztec/stdlib/gas"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -192,6 +193,7 @@ async function seedRecord(
     expiresAtMs: overrides.expiresAtMs ?? Date.now() + 60_000,
     submittedAt: overrides.submittedAt ?? Date.now(),
     kind: overrides.kind ?? "send",
+    feeSetupCall: overrides.feeSetupCall,
   }
   await store.create(record)
   return record
@@ -352,5 +354,80 @@ describe("ObsidionWallet.proveCancel — fee bump", () => {
     // 100 * 2.5 = 250, 200 * 2.5 = 500 — `GasFees.mul` ceiling-rounds.
     expect(bumped.feePerDaGas).toBe(250n)
     expect(bumped.feePerL2Gas).toBe(500n)
+  })
+})
+
+describe("ObsidionWallet.proveCancel — feeSetupCall plumbing (cancel-during-MINING regression)", () => {
+  // Regression for the cancel-during-MINING bug: when the record is
+  // decoded from encrypted storage, `feeOptions.walletFeePaymentMethod`
+  // is undefined. Without `record.feeSetupCall`, `buildCancelTxRequest`
+  // falls into `EMPTY_ENCODED_CALL` and the cancel circuit's
+  // `handle_recovery_fee` → `AppPayload::execute_call` path asserts.
+  // With it, the request must carry a non-empty fee-call HashedValues
+  // entry (the args of the FPC fee setup call).
+  it("uses persisted feeSetupCall to populate non-empty fee-call args when walletFeePaymentMethod is absent", async () => {
+    const build = buildStubWallet({ getTxReceipt: async () => undefined })
+    const fpcAddress = AztecAddress.fromBigInt(0xfeec0den)
+    const persistedFeeCall = FunctionCall.from({
+      name: "fee_entrypoint_private",
+      to: fpcAddress,
+      selector: FunctionSelector.fromField(new Fr(0xabcdn)),
+      type: FunctionType.PRIVATE,
+      hideMsgSender: false,
+      isStatic: false,
+      args: [new Fr(0xfee1_1234n), new Fr(0x9876n)],
+      returnTypes: [],
+    })
+    const record = await seedRecord(build.store, {
+      feeOptions: {
+        gasSettings: GasSettings.fallback({
+          maxFeesPerGas: new GasFees(100n, 200n),
+        }),
+        walletFeePaymentMethod: undefined,
+        accountFeePaymentMethodOptions: 0,
+      } as any,
+      feeSetupCall: persistedFeeCall,
+    })
+
+    const p = build.wallet.proveCancel(record.txHash)
+    await settleUntil(() => build.proveTxDeferreds.length === 1)
+    build.proveTxDeferreds[0]!.resolve(undefined)
+    await p
+
+    const req = build.capturedRequests[0]
+    expect(req).toBeDefined()
+    // `argsOfCalls` lists `[feeCallHashedArgs, entrypointHashedArgs]`
+    // when a fee call is present; otherwise just `[entrypointHashedArgs]`.
+    // The snapshot path MUST produce the 2-entry shape with non-zero
+    // fee-call args hash.
+    expect(req.argsOfCalls.length).toBe(2)
+    const feeCallHashed = req.argsOfCalls[0]
+    expect(feeCallHashed).toBeDefined()
+    expect(feeCallHashed.values.length).toBeGreaterThan(0)
+    expect(feeCallHashed.hash.toString()).not.toBe(Fr.ZERO.toString())
+  })
+
+  it("falls back to EMPTY_ENCODED_CALL when both walletFeePaymentMethod and feeSetupCall are absent", async () => {
+    const build = buildStubWallet({ getTxReceipt: async () => undefined })
+    const record = await seedRecord(build.store, {
+      feeOptions: {
+        gasSettings: GasSettings.fallback({
+          maxFeesPerGas: new GasFees(100n, 200n),
+        }),
+        walletFeePaymentMethod: undefined,
+        accountFeePaymentMethodOptions: 0,
+      } as any,
+      // feeSetupCall intentionally undefined (legacy/stub records).
+    })
+
+    const p = build.wallet.proveCancel(record.txHash)
+    await settleUntil(() => build.proveTxDeferreds.length === 1)
+    build.proveTxDeferreds[0]!.resolve(undefined)
+    await p
+
+    const req = build.capturedRequests[0]
+    expect(req).toBeDefined()
+    // No extra fee-call HashedValues — only the entrypoint args.
+    expect(req.argsOfCalls.length).toBe(1)
   })
 })

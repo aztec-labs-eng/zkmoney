@@ -34,7 +34,7 @@ import {
   type TxLifecycleService,
 } from "@obsidion/front-core"
 import { QueueStatus } from "@obsidion/sdk"
-import type { ObsidionWallet } from "@obsidion/sdk"
+import type { ObsidionWallet, PendingTxRecord } from "@obsidion/sdk"
 import {
   provingProgress,
   type ProvingOperationContext,
@@ -98,6 +98,16 @@ export interface ActivityRowRemediationDeps {
       queueId: string
       operationId?: string
       detailedStatus?: string
+      /**
+       * Live `txHash` for the row, sourced from the most recent storage
+       * snapshot. Empty string until `patchTxHashForQueue` runs (which
+       * fires AFTER `wallet.sendTx` returns inside usePaymentFlow's
+       * `.then`). Required for the post-submit `wallet.proveCancel`
+       * call — passing the row's `id` directly would use the queueId
+       * during the MINING-pre-patch window, which `pendingTxStore.get`
+       * would not match → `NoPendingTxRecord` thrown silently.
+       */
+      txHash?: string
     }
   }
 }
@@ -256,50 +266,104 @@ export function useActivityRowRemediation(
   // terminal `cancelled-local` event; the wallet's prove may continue running
   // but its result is dropped on return.
   const requestCancel = useCallback(async (): Promise<void> => {
+    const tStart = Date.now()
+    const synth = row.synthRow
+    const ctxAtEntry = provingProgress.getCurrentOperationContext()
+    console.log("[Cancel] requestCancel ENTER", {
+      originalTxHash,
+      localInFlight,
+      synth: synth
+        ? {
+            queueId: synth.queueId,
+            operationId: synth.operationId,
+            detailedStatus: synth.detailedStatus,
+            txHash: synth.txHash,
+          }
+        : undefined,
+      opContext: ctxAtEntry
+        ? {
+            operationId: ctxAtEntry.operationId,
+            state: ctxAtEntry.state,
+            submitStarted: ctxAtEntry.submitStarted,
+          }
+        : undefined,
+      pendingRecordIsSet: pendingRecord !== undefined,
+      record: record !== null,
+      preSubmitEligible,
+      postSubmitEligible,
+      rowCanShowCancel: row.canShowCancel,
+    })
+
     if (localInFlight !== null) {
       // Mutual-exclusion / mid-flight defensive guard. UI should already
       // disable the button, but a race could still slip through.
+      console.warn("[Cancel] BAIL: localInFlight is set", { localInFlight })
       return
     }
 
     // ─── Pre-submit branch (U4) ───────────────────────────────────────────
-    const synth = row.synthRow
     if (
       synth !== undefined &&
       synth.operationId !== undefined &&
       synth.detailedStatus &&
       PRE_SUBMIT_STATUSES.has(synth.detailedStatus)
     ) {
+      console.log("[Cancel] entering PRE-SUBMIT branch", {
+        detailedStatus: synth.detailedStatus,
+      })
+
       // Stale-callback guard: a prior tap already terminalized this row.
-      if (synth.detailedStatus === QueueStatus.CANCELLED) return
+      if (synth.detailedStatus === QueueStatus.CANCELLED) {
+        console.warn("[Cancel] BAIL: row already CANCELLED")
+        return
+      }
+
+      // Defense-in-depth: the visibility gate (`preSubmitEligible`) already
+      // checks `opContext.operationId === synth.operationId`, so the button
+      // shouldn't be tappable for a non-active row. But `requestCancel` is
+      // an exposed callback — if it's invoked anyway (stale callback,
+      // programmatic call, future caller), refuse to terminalize a synth
+      // row whose op id doesn't match the active prove. Otherwise we'd
+      // mark THIS row CANCELLED while the user's actual in-flight prove
+      // (a different op id) keeps running uninterrupted.
+      const ctx = provingProgress.getCurrentOperationContext()
+      if (ctx?.operationId !== synth.operationId) {
+        console.warn("[Cancel] BAIL: opContext mismatch in pre-submit branch", {
+          ctxOpId: ctx?.operationId,
+          synthOpId: synth.operationId,
+          ctxState: ctx?.state,
+        })
+        return
+      }
 
       setError(null)
       // The row's own context is the in-flight prove. Off-chain cancel:
       //  - suspended → discard the parked prove (Back button stashed it)
       //  - active    → fire the abort signal (`requestLocalCancel`)
-      //  - cleared / different op → nothing to suspend; the synth-row write
-      //    below is enough to terminalize.
-      const ctx = provingProgress.getCurrentOperationContext()
-      if (ctx?.operationId === synth.operationId) {
-        try {
-          if (ctx.state === "suspended") {
-            wallet.discardParkedProve()
-          } else {
-            wallet.requestLocalCancel()
-          }
-        } catch (err) {
-          // Defensive — neither call is documented to throw, but if they do
-          // we still want the synth-row write to land below.
-          console.warn(
-            "[useActivityRowRemediation] pre-submit cancel call threw:",
-            err,
-          )
+      try {
+        if (ctx.state === "suspended") {
+          console.log("[Cancel] pre-submit: calling wallet.discardParkedProve")
+          wallet.discardParkedProve()
+        } else {
+          console.log("[Cancel] pre-submit: calling wallet.requestLocalCancel")
+          wallet.requestLocalCancel()
         }
+      } catch (err) {
+        // Defensive — neither call is documented to throw, but if they do
+        // we still want the synth-row write to land below.
+        console.warn(
+          "[Cancel] pre-submit cancel call threw (continuing to terminalize row):",
+          err,
+        )
       }
 
       try {
+        console.log("[Cancel] pre-submit: cancelPreSubmitByQueueId", {
+          queueId: synth.queueId,
+        })
         await txLifecycleService.cancelPreSubmitByQueueId(synth.queueId)
       } catch (err) {
+        console.error("[Cancel] pre-submit: cancelPreSubmitByQueueId THREW", err)
         setError({
           reason: "submit-failed",
           message: err instanceof Error ? err.message : String(err),
@@ -317,20 +381,156 @@ export function useActivityRowRemediation(
         operationId: synth.operationId,
         phase: "pre-submit",
       })
+      console.log("[Cancel] pre-submit: DONE", {
+        elapsedMs: Date.now() - tStart,
+      })
       return
     }
 
     // ─── Post-submit branch (existing) ────────────────────────────────────
+    console.log("[Cancel] entering POST-SUBMIT branch", {
+      synthDetailedStatus: synth?.detailedStatus,
+      reason: !synth
+        ? "no synth row"
+        : synth.detailedStatus &&
+            !PRE_SUBMIT_STATUSES.has(synth.detailedStatus)
+          ? "detailedStatus past pre-submit"
+          : "synth.operationId missing",
+    })
     setError(null)
     setLocalInFlight("cancel")
+
+    // Resolve the real txHash to cancel against. The activity-row DTO
+    // overloads `id` as `txHash || queueId || timestamp`. The bridge
+    // (`subscribeToProvingProgress`) patches `row.synthRow.txHash`
+    // synchronously when MINING fires — BEFORE `aztecNode.sendTx`. So
+    // `liveTxHash` should be set as soon as the user can see MINING.
+    const liveTxHash = row.synthRow?.txHash ?? originalTxHash
+    console.log("[Cancel] resolved liveTxHash", {
+      synthTxHash: row.synthRow?.txHash,
+      originalTxHash,
+      liveTxHash,
+      queueId: row.synthRow?.queueId,
+    })
+    if (!liveTxHash || liveTxHash === row.synthRow?.queueId) {
+      console.error("[Cancel] BAIL: liveTxHash is empty or equals queueId", {
+        liveTxHash,
+        queueId: row.synthRow?.queueId,
+      })
+      setError({
+        reason: "no-pending-record",
+        message: "tx not yet on-chain — try again in a moment",
+      })
+      setLocalInFlight(null)
+      return
+    }
+
+    // MINING window race (Codex round-N MUST-FIX 2): the wallet emits
+    // `Mining` with `txHash` BEFORE `aztecNode.sendTx` runs and BEFORE
+    // `persistPendingRecord` writes to `pendingTxStore`. So even with
+    // the bridge-patched `liveTxHash`, the pending record may not exist
+    // yet when the user taps Cancel during the early MINING window.
+    // `wallet.proveCancel(liveTxHash)` would throw `NoPendingTxRecord`
+    // silently. Wait for the record to materialize before proceeding.
+    //
+    // The wait is bounded — the gap between `aztecNode.sendTx` and
+    // `persistPendingRecord` resolving is the duration of network submit
+    // + one storage write (~hundreds of ms on testnet). 5s is a generous
+    // ceiling; past that either the submit failed or the encrypted store
+    // is genuinely stuck, and we'd rather surface a clear error.
+    // Subscribe FIRST, then check. If the record landed between an initial
+    // get() and a later subscribe(), we'd hang for the full timeout. By
+    // subscribing before the recheck, any landing that happens during the
+    // recheck still triggers `onUpdated` and resolves immediately.
+    const target = liveTxHash.toLowerCase()
+    const tWaitStart = Date.now()
+    console.log("[Cancel] checking pendingTxStore + subscribing", { target })
+    let recordExists = await new Promise<PendingTxRecord | undefined>((resolve) => {
+      let resolved = false
+      const safeResolve = (rec: PendingTxRecord | undefined, via: string) => {
+        if (resolved) return
+        resolved = true
+        console.log("[Cancel] pending wait resolved", {
+          via,
+          elapsedMs: Date.now() - tWaitStart,
+          recordPresent: rec !== undefined,
+        })
+        resolve(rec)
+      }
+      const safeGet = (via: string) =>
+        wallet.pendingTxStore.get(liveTxHash).then(
+          (rec) => safeResolve(rec, via),
+          (err) => {
+            console.warn("[Cancel] pendingTxStore.get rejected", { via, err })
+            safeResolve(undefined, `${via}-rejected`)
+          },
+        )
+      const unsubscribe = wallet.pendingTxStore.onUpdated((changedHash) => {
+        if (changedHash.toLowerCase() === target) {
+          clearTimeout(timer)
+          unsubscribe()
+          void safeGet("onUpdated")
+        }
+      })
+      const timer = setTimeout(() => {
+        unsubscribe()
+        void safeGet("timeout-recheck")
+      }, 5_000)
+      // Initial check (after subscription is wired). If already present,
+      // resolve immediately and tear down the subscription. If get() rejects,
+      // safeGet falls through to safeResolve(undefined) so the outer promise
+      // can't hang on an unhandled rejection.
+      void wallet.pendingTxStore.get(liveTxHash).then(
+        (rec) => {
+          if (rec !== undefined) {
+            clearTimeout(timer)
+            unsubscribe()
+            safeResolve(rec, "initial-get")
+          } else {
+            console.log("[Cancel] initial get returned undefined; awaiting onUpdated or 5s timeout")
+          }
+        },
+        (err) => {
+          console.warn("[Cancel] initial pendingTxStore.get rejected", { err })
+          // Stay subscribed — onUpdated may still land. Timer also still armed.
+        },
+      )
+    })
+    if (recordExists === undefined) {
+      console.error(
+        "[Cancel] BAIL: pending record not landed within 5s",
+        { liveTxHash, elapsedMs: Date.now() - tStart },
+      )
+      setError({
+        reason: "no-pending-record",
+        message: "tx submit not yet confirmed — try again in a moment",
+      })
+      setLocalInFlight(null)
+      return
+    }
+
+    console.log("[Cancel] calling wallet.proveCancel", {
+      liveTxHash,
+      elapsedMs: Date.now() - tStart,
+    })
     let proveResult:
       | { skipped: "already-mined" }
       | { provenCancelTx: unknown; cancelTxHash: string }
     try {
-      proveResult = (await wallet.proveCancel(originalTxHash)) as
+      proveResult = (await wallet.proveCancel(liveTxHash)) as
         | { skipped: "already-mined" }
         | { provenCancelTx: unknown; cancelTxHash: string }
+      console.log("[Cancel] proveCancel SUCCESS", {
+        result: "skipped" in proveResult ? "already-mined" : "proven",
+        cancelTxHash: "skipped" in proveResult ? undefined : proveResult.cancelTxHash,
+        elapsedMs: Date.now() - tStart,
+      })
     } catch (err) {
+      console.error("[Cancel] proveCancel THREW", {
+        message: err instanceof Error ? err.message : String(err),
+        name: err instanceof Error ? err.name : undefined,
+        elapsedMs: Date.now() - tStart,
+      })
       const isMissing =
         err instanceof Error && err.message === "NoPendingTxRecord"
       setError({
@@ -346,9 +546,13 @@ export function useActivityRowRemediation(
     }
 
     try {
+      console.log("[Cancel] starting race via TxLifecycleService.startRace", {
+        liveTxHash,
+        skipped: "skipped" in proveResult,
+      })
       if ("skipped" in proveResult) {
         await txLifecycleService.startRace(
-          originalTxHash,
+          liveTxHash,
           "cancel",
           undefined,
           CANCEL_FEE_MULTIPLIER,
@@ -359,7 +563,7 @@ export function useActivityRowRemediation(
         // dep on the `ProvenReplacementTx` alias here — at runtime it's the
         // same `ProvenTx` instance the wallet just produced.
         await txLifecycleService.startRace(
-          originalTxHash,
+          liveTxHash,
           "cancel",
           proveResult.provenCancelTx as unknown as Parameters<
             TxLifecycleService["startRace"]
@@ -367,15 +571,36 @@ export function useActivityRowRemediation(
           CANCEL_FEE_MULTIPLIER,
         )
       }
+      console.log("[Cancel] startRace SUCCESS", {
+        elapsedMs: Date.now() - tStart,
+      })
     } catch (err) {
+      console.error("[Cancel] startRace THREW", {
+        message: err instanceof Error ? err.message : String(err),
+        elapsedMs: Date.now() - tStart,
+      })
       setError({
         reason: "submit-failed",
         message: err instanceof Error ? err.message : String(err),
       })
     } finally {
       setLocalInFlight(null)
+      console.log("[Cancel] requestCancel EXIT", {
+        totalElapsedMs: Date.now() - tStart,
+      })
     }
-  }, [localInFlight, wallet, txLifecycleService, originalTxHash, row.synthRow])
+  }, [
+    localInFlight,
+    wallet,
+    txLifecycleService,
+    originalTxHash,
+    row.synthRow,
+    pendingRecord,
+    record,
+    preSubmitEligible,
+    postSubmitEligible,
+    row.canShowCancel,
+  ])
 
   // ─── Action: requestSpeedUp ─────────────────────────────────────────────
   const requestSpeedUp = useCallback(

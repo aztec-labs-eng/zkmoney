@@ -338,9 +338,32 @@ function HomeWithAccount() {
     dispatchTopOverlay({ type: "STORY_COMPLETE" })
   }, [])
 
+  // Re-derive the open detail-sheet DTO from `mergedTransactions` on every
+  // render so status writebacks (Pending → Successful, etc.) flip the sheet
+  // live without the user having to close and reopen it. Match keys, in
+  // order of stability: operationId (set once at recordPreSubmitSendRow,
+  // survives both the txHash patch and the completeTransaction queueId
+  // clear), then queueId (cleared by completeTransaction), then id
+  // (txHash-derived for completed rows, queueId-derived for pre-hash
+  // synth rows — flips mid-flight when patchTxHashForQueue runs). If the
+  // row has dropped out of `mergedTransactions` entirely (terminal +
+  // evicted), keep the frozen snapshot so the sheet doesn't go blank.
+  const liveSelectedTx = useMemo(() => {
+    const sel = topOverlay.selectedTx
+    if (!sel) return null
+    const live = mergedTransactions.find((t) => {
+      if (sel.operationId && t.operationId === sel.operationId) return true
+      if (sel.queueId && t.queueId === sel.queueId) return true
+      if (sel.id && t.id === sel.id) return true
+      return false
+    })
+    if (!live) return sel
+    return buildTxDetailDTO(live)
+  }, [topOverlay.selectedTx, mergedTransactions])
+
   const selectedTxJson = useMemo(
-    () => (topOverlay.selectedTx ? JSON.stringify(topOverlay.selectedTx) : ""),
-    [topOverlay.selectedTx],
+    () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
+    [liveSelectedTx],
   )
 
   // ─── Tap handlers ────────────────────────────────────────────────────────

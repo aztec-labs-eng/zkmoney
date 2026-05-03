@@ -432,6 +432,100 @@ describe("TransactionStorage", () => {
       // on read, so the read-back shape is a superset of the seeded one.
       expect(txs).toEqual(newTx.map((tx) => ({ ...tx, kind: "send" })))
     })
+
+    // Codex round-6 MUST-FIX regression: if the new-key write rejects after
+    // the legacy rows have been read, those rows must NOT be lost. The fix
+    // splits the migration into read → new-key write → strip, so a failed
+    // new-key write leaves the account blob untouched. A retry on the next
+    // load reads the legacy rows again and replays the migration.
+    it("preserves legacy rows when the new-key write fails, and retries on next load", async () => {
+      resetSingletons()
+      const adapter = new InMemoryStorageAdapter()
+      const legacyTxs = [
+        { action: "send", status: "success", txHash: "0xfirst" } as any,
+      ]
+      await adapter.setItem(
+        ACCOUNT_STORAGE_KEY,
+        JSON.stringify({ ...seedAccount, transactions: legacyTxs }),
+      )
+
+      // Spy on adapter.setItem and reject only the FIRST write to the new
+      // transaction key. All other setItem calls (including the strip
+      // restore on retry) pass through to the real adapter.
+      const realSetItem = adapter.setItem.bind(adapter)
+      let rejectionsRemaining = 1
+      const setItemSpy = vi.spyOn(adapter, "setItem").mockImplementation(
+        async (key: string, value: string) => {
+          if (key === TRANSACTIONS_STORAGE_KEY && rejectionsRemaining > 0) {
+            rejectionsRemaining -= 1
+            throw new Error("simulated transient storage failure")
+          }
+          await realSetItem(key, value)
+        },
+      )
+
+      AccountStorage.get(adapter)
+      const transactions = TransactionStorage.get(adapter)
+
+      // First load: new-key write rejects → rejection bubbles up.
+      await expect(transactions.getTransactions()).rejects.toThrow(
+        "simulated transient storage failure",
+      )
+
+      // Account blob still holds legacy rows because consume is read-only
+      // and strip never ran.
+      const accountAfterFail = JSON.parse((await adapter.getItem(ACCOUNT_STORAGE_KEY))!)
+      expect(accountAfterFail.transactions).toEqual(legacyTxs)
+      // New key was never written.
+      expect(await adapter.getItem(TRANSACTIONS_STORAGE_KEY)).toBeNull()
+
+      // Second load: setItem now succeeds. Migration replays from the
+      // still-readable account blob. Legacy rows surface in the new key
+      // and the account blob is stripped.
+      const txs = await transactions.getTransactions()
+      expect(txs).toEqual(legacyTxs)
+      const accountAfterRetry = JSON.parse((await adapter.getItem(ACCOUNT_STORAGE_KEY))!)
+      expect(accountAfterRetry.transactions).toBeUndefined()
+      setItemSpy.mockRestore()
+    })
+
+    it("succeeds and survives a strip failure (new-key write already happened)", async () => {
+      resetSingletons()
+      const adapter = new InMemoryStorageAdapter()
+      const legacyTxs = [
+        { action: "send", status: "success", txHash: "0xfirst" } as any,
+      ]
+      await adapter.setItem(
+        ACCOUNT_STORAGE_KEY,
+        JSON.stringify({ ...seedAccount, transactions: legacyTxs }),
+      )
+
+      const realSetItem = adapter.setItem.bind(adapter)
+      const setItemSpy = vi.spyOn(adapter, "setItem").mockImplementation(
+        async (key: string, value: string) => {
+          // Fail the strip write specifically: after the new-key write,
+          // the next ACCOUNT_STORAGE_KEY write is the strip.
+          if (key === ACCOUNT_STORAGE_KEY) {
+            throw new Error("simulated strip failure")
+          }
+          await realSetItem(key, value)
+        },
+      )
+
+      AccountStorage.get(adapter)
+      const transactions = TransactionStorage.get(adapter)
+      // Migration must succeed (strip failure is non-blocking).
+      const txs = await transactions.getTransactions()
+      expect(txs).toEqual(legacyTxs)
+      // New key has the data.
+      const persisted = await adapter.getItem(TRANSACTIONS_STORAGE_KEY)
+      expect(persisted).not.toBeNull()
+      // Account blob still has the field — that's fine; next load reads
+      // from the now-non-null new key and short-circuits the migration.
+      const accountBlob = JSON.parse((await adapter.getItem(ACCOUNT_STORAGE_KEY))!)
+      expect(accountBlob.transactions).toEqual(legacyTxs)
+      setItemSpy.mockRestore()
+    })
   })
 
   describe("corrupt data handling", () => {

@@ -383,6 +383,33 @@ export class TxLifecycleService {
   private autoSubscribeToService(service: EventEmitter, queueId: string) {
     const queueManager = TransactionTracker.getInstance()
     const statusHandler = (stage: string, progress: number, txHash?: string) => {
+      // Race-aware FAILED suppression: when the wallet's send pipeline rejects
+      // because the cancel/speedup leg won and the original got dropped from
+      // the mempool, `ServiceBase.emitFailed(init.txHash)` fires FAILED with
+      // the original tx hash. Writing FAILED to the synth row here would
+      // immediately flicker the activity row to "failed" before
+      // `handleRace`'s next tick lands the proper CANCELLED / REPLACED /
+      // SUCCESS terminal. Defer the write while a race is still in flight —
+      // the lifecycle's terminal write will land within one poll tick.
+      if (
+        stage === QueueStatus.FAILED &&
+        txHash &&
+        this.raceStorage
+      ) {
+        const race = this.raceStorage.get(txHash)
+        if (race && !race.terminalState) {
+          console.log(
+            "[TxLifecycleService] suppressing FAILED status — active race in progress",
+            { queueId, txHash, kind: race.kind, raceStatus: race.status },
+          )
+          return
+        }
+      }
+      console.log("[TxLifecycleService] statusHandler", {
+        queueId,
+        stage,
+        hasTxHash: txHash !== undefined,
+      })
       queueManager.updateStatus(queueId, stage as QueueStatus, progress, undefined, txHash)
     }
     service.on("status", statusHandler)
@@ -609,9 +636,27 @@ export class TxLifecycleService {
     kind: TxKind
   }): Promise<void> {
     const status = mapTerminalToQueueStatus(args.terminalState, args.kind)
-    if (status === undefined) return
+    if (status === undefined) {
+      console.log("[TxLifecycleService] writeTerminalToTransactionStorage: no status mapping", {
+        txHash: args.txHash,
+        terminalState: args.terminalState,
+        kind: args.kind,
+      })
+      return
+    }
+    console.log("[TxLifecycleService] writeTerminalToTransactionStorage", {
+      txHash: args.txHash,
+      terminalState: args.terminalState,
+      kind: args.kind,
+      mappedStatus: status,
+    })
     try {
-      await TransactionStorage.get().updateByTxHash(args.txHash, status)
+      const ok = await TransactionStorage.get().updateByTxHash(args.txHash, status)
+      console.log("[TxLifecycleService] writeTerminalToTransactionStorage DONE", {
+        txHash: args.txHash,
+        mappedStatus: status,
+        rowFound: ok,
+      })
     } catch (err) {
       console.warn(
         `[TxLifecycleService] writeTerminalToTransactionStorage failed for ${args.txHash}:`,
@@ -736,13 +781,58 @@ export class TxLifecycleService {
     if (this.provingProgressBridgeWired) return
     this.provingProgressBridgeWired = true
 
-    const onStageStart = (e: { stage: ProvingStage; operationId?: string }) => {
+    const onStageStart = (e: {
+      stage: ProvingStage
+      operationId?: string
+      txHash?: string
+    }) => {
+      console.log("[Bridge] onStageStart", {
+        stage: e.stage,
+        operationId: e.operationId,
+        hasTxHash: e.txHash !== undefined,
+      })
       if (e.operationId === undefined) return
       const queueId = this.operationToQueueId.get(e.operationId)
-      if (queueId === undefined) return
+      if (queueId === undefined) {
+        console.log("[Bridge] onStageStart: no queueId mapping for opId", {
+          operationId: e.operationId,
+        })
+        return
+      }
       const mapped = mapProvingStageToQueueStatus(e.stage)
       if (mapped === undefined) return
+
+      // Always update the in-memory tracker so the queue snapshot reflects
+      // the new stage (drives `QUEUE_UPDATE_EVENT` consumers + cancel
+      // router state checks).
       TransactionTracker.getInstance().updateStatus(queueId, mapped)
+
+      // For the MINING + real-txHash event (the wallet emits this BEFORE
+      // `aztecNode.sendTx` runs so the cancel-eligible mempool window
+      // opens with the real hash already on the synth row), use the
+      // ATOMIC writer. Two separate `void` writes would race on the
+      // load → mutate → save cycle — last writer wins, can lose either
+      // detailedStatus or txHash (Codex round-N MUST-FIX 1).
+      //
+      // For all other stages (or Mining without txHash, e.g. parked
+      // resume that didn't pass the hash), fall through to the queue-
+      // update bridge below which patches detailedStatus alone via
+      // `patchDetailedStatusForQueue`.
+      if (e.stage === ProvingStage.Mining && e.txHash !== undefined) {
+        console.log("[Bridge] patchSynthRowAtMining", {
+          queueId,
+          status: mapped,
+          txHash: e.txHash,
+        })
+        void TransactionStorage.get()
+          .patchSynthRowAtMining(queueId, mapped, e.txHash)
+          .then((ok) =>
+            console.log("[Bridge] patchSynthRowAtMining DONE", { ok }),
+          )
+          .catch((err) =>
+            console.error("[Bridge] patchSynthRowAtMining FAILED", err),
+          )
+      }
     }
     provingProgress.on("stage-start", onStageStart)
     this.bridgeTeardowns.push(() => provingProgress.off("stage-start", onStageStart))
@@ -750,7 +840,22 @@ export class TxLifecycleService {
     const onQueueUpdate = (queue: TransactionQueueItem[]) => {
       for (const item of queue) {
         if (!this.queueIdToOperationId.has(item.id)) continue
-        void TransactionStorage.get().patchDetailedStatusForQueue(item.id, item.status)
+        console.log("[Bridge] onQueueUpdate → patchDetailedStatusForQueue", {
+          queueId: item.id,
+          status: item.status,
+        })
+        void TransactionStorage.get()
+          .patchDetailedStatusForQueue(item.id, item.status)
+          .then((ok) =>
+            console.log("[Bridge] patchDetailedStatusForQueue DONE", {
+              queueId: item.id,
+              status: item.status,
+              ok,
+            }),
+          )
+          .catch((err) =>
+            console.error("[Bridge] patchDetailedStatusForQueue FAILED", err),
+          )
       }
     }
     const tracker = TransactionTracker.getInstance()
@@ -1058,6 +1163,14 @@ export class TxLifecycleService {
 
     const terminal = classifyRaceTerminal(oState, cState)
     if (terminal) {
+      console.log("[TxLifecycleService] handleRace: classified terminal", {
+        originalTxHash: race.originalTxHash,
+        replacementTxHash: replacementHash,
+        kind: race.kind,
+        oState,
+        cState,
+        terminal,
+      })
       // H5 (cancel-tx review): clear `errorReason` on a clean terminal so a
       // prior `submit-rejected-duplicate-nullifier-unknown` racing record
       // doesn't bleed through as the terminal record's reason. Submit-error

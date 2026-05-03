@@ -80,6 +80,15 @@ export interface NativeHomeTransactionDTO {
    * `TxDetailWithRemediation`.
    */
   highLevelStatus?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
+  /**
+   * Real on-chain `txHash` for the row, distinct from `id` (which is the
+   * overloaded display key `txHash || queueId || timestamp`). Used by
+   * `TxDetailWithRemediation` to thread the live real hash into the
+   * cancel router's post-submit branch — `id` would resolve to `queueId`
+   * during the brief MINING-pre-`patchTxHashForQueue` window, which the
+   * `pendingTxStore.get` lookup wouldn't match.
+   */
+  txHash?: string
 }
 
 export type ActivityFilter = "pending" | "received" | "sent" | "deposit" | "withdrawal"

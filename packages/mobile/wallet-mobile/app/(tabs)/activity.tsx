@@ -74,28 +74,48 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
 /**
  * Compute the per-row threshold flags from `submittedAt`.
  *
- * `canShowCancel = !terminal && pendingTxStoreHasRecord && (now - submittedAt) >= CANCEL_VISIBLE_THRESHOLD_MS`
- * `canShowSpeedUp = !terminal && pendingTxStoreHasRecord && (now - submittedAt) >= SPEEDUP_VISIBLE_THRESHOLD_MS`
+ * Two paths:
  *
- * The `pendingTxStoreHasRecord` check naturally handles the TTL-eviction
- * carve-out (plan line 1310) — once the encrypted pending record is gone,
- * the row's construction inputs are unrecoverable so both Cancel and Speed
- * Up must hide regardless of what `TransactionStorage` still shows.
+ * - Pre-submit synth row (`queueId` set, `txHash === ""`): wallet's
+ *   `requestLocalCancel` aborts the in-flight prove off-chain and
+ *   `cancelPreSubmitByQueueId` writes the synth-row terminal — no
+ *   PendingTxRecord required. Cancel is visible immediately. Speed Up
+ *   is suppressed because RBF needs a real txHash to race.
+ *
+ * - Post-submit row (`txHash` populated): the original gate applies.
+ *   `canShowCancel = !terminal && pendingTxStoreHasRecord && (now - submittedAt) >= CANCEL_VISIBLE_THRESHOLD_MS`
+ *   `canShowSpeedUp = !terminal && pendingTxStoreHasRecord && (now - submittedAt) >= SPEEDUP_VISIBLE_THRESHOLD_MS`
+ *
+ *   The `pendingTxStoreHasRecord` check naturally handles the TTL-eviction
+ *   carve-out (plan line 1310) — once the encrypted pending record is
+ *   gone, the row's construction inputs are unrecoverable so both Cancel
+ *   and Speed Up must hide regardless of what `TransactionStorage` still
+ *   shows.
  */
 function computeRowVisibilityFlags(args: {
   pending: boolean
   submittedAtMs: number
   hasPendingRecord: boolean
+  isPreSubmitSynth: boolean
   now: number
 }): { canShowCancel: boolean; canShowSpeedUp: boolean } {
-  if (!args.pending || !args.hasPendingRecord) {
+  if (!args.pending) {
     return { canShowCancel: false, canShowSpeedUp: false }
   }
-  const elapsed = args.now - args.submittedAtMs
-  return {
-    canShowCancel: elapsed >= CANCEL_VISIBLE_THRESHOLD_MS,
-    canShowSpeedUp: elapsed >= SPEEDUP_VISIBLE_THRESHOLD_MS,
-  }
+  // Cancel visibility: monotonically true for any pending send synth row
+  // (regardless of pendingRecord landing). The hook routes off-chain vs
+  // on-chain based on detailedStatus + pendingRecord.
+  const canShowCancel =
+    args.isPreSubmitSynth ||
+    (args.hasPendingRecord && args.now - args.submittedAtMs >= CANCEL_VISIBLE_THRESHOLD_MS)
+  // Speed Up visibility: requires a real PendingTxRecord (RBF needs the
+  // tx in mempool with a real txHash) AND the threshold elapsed since
+  // node submit. Pre-submit synth rows do NOT show Speed Up — there's
+  // no in-flight tx to race against until the wallet's `aztecNode.sendTx`
+  // returns and `persistPendingRecord` writes the record.
+  const canShowSpeedUp =
+    args.hasPendingRecord && args.now - args.submittedAtMs >= SPEEDUP_VISIBLE_THRESHOLD_MS
+  return { canShowCancel, canShowSpeedUp }
 }
 
 export function transformTransactions(
@@ -141,10 +161,31 @@ export function transformTransactions(
       pendingRecord?.submittedAt ?? tx.startTime ?? tx.timestamp
     const hasPendingRecord =
       txHashKey.length > 0 && opts.pendingTxHashes.has(txHashKey)
+    // Send synth row: any pending send row that still carries a `queueId`
+    // (cleared only at terminal by `updateTransactionCompletion` /
+    // `updateByTxHash`). This is the COARSE VISIBILITY flag — Cancel
+    // stays visible across the entire pending lifetime regardless of
+    // whether the txHash has been patched yet or whether the React
+    // `pendingTxHashes` Set has caught up via the PendingTxStore
+    // subscription. `useActivityRowRemediation`'s `preSubmitEligible` /
+    // `postSubmitEligible` perform the precise routing based on
+    // `detailedStatus` + opContext + pendingRecord. Faucet rows are
+    // excluded — they have no Cancel surface.
+    //
+    // Why not also gate on empty txHash: between
+    // `provingProgress.emitStageStart(Mining)` and the React-side
+    // `pendingTxHashes` Set updating from `pendingTxStore.onUpdated`,
+    // the row briefly has `detailedStatus = MINING` + a real `txHash`
+    // but `pendingTxHashes` is still stale. If we required empty
+    // txHash, Cancel would flicker false during this window. The
+    // queueId-only check is monotonic — true from row creation to
+    // terminal write — so visibility is continuous.
+    const isSendSynthRow = isSend && tx.queueId !== undefined
     const flags = computeRowVisibilityFlags({
       pending,
       submittedAtMs,
       hasPendingRecord,
+      isPreSubmitSynth: isSendSynthRow,
       now: opts.now,
     })
 
@@ -160,9 +201,12 @@ export function transformTransactions(
       canShowSpeedUp: flags.canShowSpeedUp,
       // U1+U5: synth-row identifying fields. `queueId` survives the synth →
       // real-hash patch transition; the mount gate uses it as a stable key
-      // for the detail sheet.
+      // for the detail sheet. `txHash` is the real on-chain hash (empty
+      // until `patchTxHashForQueue` runs) — distinct from the overloaded
+      // `id` so the cancel router can use it directly without parsing.
       queueId: tx.queueId,
       operationId: tx.operationId,
+      txHash: tx.txHash || undefined,
       detailedStatus: tx.detailedStatus,
       // U3: pre-derived high-level pill, forwarded onto the detail DTO.
       // Race-terminal state is layered in by the remediation hook.
@@ -257,16 +301,32 @@ function buildTxDetailDTO(
     received: "transferReceived",
     incomingRequest: "transferReceived",
   }
+  // Derive sheet state from `highLevelStatus` (source: detailedStatus) so the
+  // hero pill flips the moment the bridge writeback patches detailedStatus to
+  // SUCCESS — without waiting for the legacy `tx.status` mirror to catch up.
+  // Legacy rows without highLevelStatus fall back to the tri-state `pending`.
+  const isTerminal =
+    tx.highLevelStatus === "successful" ||
+    tx.highLevelStatus === "failed" ||
+    tx.highLevelStatus === "cancelled" ||
+    tx.highLevelStatus === "replaced"
+  const showAsPending = tx.highLevelStatus
+    ? tx.highLevelStatus === "pending"
+    : tx.pending
   return {
     id: tx.id,
     kind: kindMap[tx.kind],
     counterparty: tx.counterparty,
     amountFormatted: tx.amountFormatted,
     createdOn: new Date(tx.timestampMs).toLocaleString(),
-    transactionId: tx.pending ? "Pending" : truncateMiddle(tx.id, 12),
-    state: tx.pending
+    transactionId: showAsPending ? "Pending" : truncateMiddle(tx.id, 12),
+    state: showAsPending
       ? { kind: "pending", progress: 0.3, timeRemaining: "3 minutes remaining..." }
-      : { kind: "completed" },
+      : isTerminal && tx.highLevelStatus === "cancelled"
+        ? { kind: "cancelled" }
+        : isTerminal && tx.highLevelStatus === "replaced"
+          ? { kind: "replaced" }
+          : { kind: "completed" },
     steps: [],
     // C3 (cancel-tx review): preserve the row's per-tx visibility flags +
     // leg classification on the detail DTO so the SwiftUI sheet's Cancel /
@@ -368,8 +428,25 @@ function TxDetailWithRemediation(props: {
    * stage transitions.
    */
   liveDetailedStatus: string | undefined
+  /**
+   * Live real `txHash` for the row, sourced from `mergedTransactions`.
+   * Empty string until `patchTxHashForQueue` runs (after wallet.sendTx
+   * returns). The hook uses this — NOT `originalTxHash`/`baseDetail.id`
+   * — for the post-submit `proveCancel` call, because `id` is overloaded
+   * as `txHash || queueId || timestamp` and during the MINING-pre-patch
+   * window resolves to `queueId`, which `pendingTxStore.get` doesn't
+   * match → silent `NoPendingTxRecord`.
+   */
+  liveTxHash: string | undefined
 }) {
-  const { baseDetail, originalTxHash, wallet, onClose, liveDetailedStatus } = props
+  const {
+    baseDetail,
+    originalTxHash,
+    wallet,
+    onClose,
+    liveDetailedStatus,
+    liveTxHash,
+  } = props
   const txLifecycleService = TxLifecycleService.getInstance()
   const remediation = useActivityRowRemediation(originalTxHash, {
     wallet,
@@ -384,12 +461,15 @@ function TxDetailWithRemediation(props: {
       // pre-submit eligibility and route the cancel router off-chain. The
       // `detailedStatus` here comes from `liveDetailedStatus` so cancel-router
       // reads see the up-to-date stage, not the stale sheet-open snapshot.
+      // `txHash` is also live so post-submit cancel uses the real hash
+      // patched by `patchTxHashForQueue`, not the queueId from `id`.
       synthRow:
         baseDetail.queueId !== undefined
           ? {
               queueId: baseDetail.queueId,
               operationId: baseDetail.operationId,
               detailedStatus: liveDetailedStatus,
+              txHash: liveTxHash,
             }
           : undefined,
     },
@@ -428,6 +508,31 @@ function TxDetailWithRemediation(props: {
         snapshot: stageSnapshot,
         highLevel: layeredHighLevelStatus,
       }),
+      // VISIBILITY vs ACTION-ELIGIBILITY split:
+      //
+      // The transform-layer `canShowCancel`/`canShowSpeedUp` (from
+      // `computeRowVisibilityFlags`) are coarse VISIBILITY flags — true
+      // for any in-flight pending send synth row, regardless of which
+      // exact phase (pre-submit prove, post-submit MINING, etc.). This
+      // keeps the Cancel button visible across the entire pending
+      // lifetime so the user has a continuous affordance.
+      //
+      // The hook's `remediation.canCancel`/`canSpeedUp` are precise
+      // ACTION-ELIGIBILITY signals — they gate the actual `requestCancel`
+      // / `requestSpeedUp` callbacks. The SwiftUI sheet doesn't read
+      // these directly; instead, the hook's `requestCancel` is wired to
+      // the button via `onRequestRowCancel` and bails internally when
+      // neither pre-submit nor post-submit eligibility passes (see
+      // `useActivityRowRemediation` for the op-id and PendingTxRecord
+      // checks).
+      //
+      // Trade-off: in the brief MINING-with-empty-txHash transient
+      // (between `provingProgress.emitStageStart(Mining)` and
+      // `patchTxHashForQueue` writing the real hash, ~hundreds of ms),
+      // the button is visible but the action is inert — neither branch
+      // can route safely (off-chain prove is past the cancel boundary,
+      // on-chain RBF needs the real txHash). Acceptable per the user's
+      // "Cancel button should stay; functionality should shift" spec.
       highLevelStatus: layeredHighLevelStatus,
       remediation: {
         inFlight:
@@ -459,8 +564,26 @@ function TxDetailWithRemediation(props: {
   )
 
   const onRequestRowCancel = useCallback(() => {
-    void remediation.requestCancel()
-  }, [remediation])
+    console.log("[Cancel] SwiftUI Confirm tap → onRequestRowCancel", {
+      operationId: baseDetail.operationId,
+      queueId: baseDetail.queueId,
+      liveDetailedStatus,
+      liveTxHash,
+      remediationCanCancel: remediation.canCancel,
+      remediationInFlight: remediation.inFlight,
+    })
+    remediation
+      .requestCancel()
+      .catch((err) =>
+        console.error("[Cancel] requestCancel rejected (unhandled)", err),
+      )
+  }, [
+    remediation,
+    baseDetail.operationId,
+    baseDetail.queueId,
+    liveDetailedStatus,
+    liveTxHash,
+  ])
 
   const onRequestRowSpeedUp = useCallback(
     (event: { nativeEvent: { multiplier: number } }) => {
@@ -529,9 +652,14 @@ export default function ActivityTab() {
 
   // U10: subscribe to the wallet's persistent pending-tx store so threshold
   // flags (`canShowCancel` / `canShowSpeedUp`) hide the moment a record is
-  // TTL-evicted or terminal-removed. The store is constructed in
-  // `app/_layout.tsx` — if it isn't ready yet, fall back to an empty list.
-  const pendingTxStore = useMemo(() => getPendingTxStoreSingletonOrUndefined(), [])
+  // TTL-evicted or terminal-removed. Prefer the wallet's injected store
+  // (re-evaluates when the wallet appears post-boot) over the singleton
+  // accessor — the empty-deps `useMemo` capture used to be sticky:
+  // if the singleton wasn't ready at first render, `usePendingTxList`
+  // would never resubscribe and `pendingTxHashes` stayed empty forever.
+  const pendingTxStore =
+    (obsidionWallet as ObsidionWallet | null)?.pendingTxStore ??
+    getPendingTxStoreSingletonOrUndefined()
   const pendingRecords = usePendingTxList(pendingTxStore)
   const pendingTxHashes = useMemo<ReadonlySet<string>>(
     () => new Set(pendingRecords.map((r) => r.txHash.toLowerCase())),
@@ -624,9 +752,32 @@ export default function ActivityTab() {
     [mergedTransactions],
   )
 
+  // Re-derive the open detail-sheet DTO from `mergedTransactions` on every
+  // render so status writebacks (Pending → Successful, etc.) flip the sheet
+  // live without the user having to close and reopen it. Match keys, in
+  // order of stability: operationId (set once at recordPreSubmitSendRow,
+  // survives both the txHash patch and the completeTransaction queueId
+  // clear), then queueId (cleared by completeTransaction), then id
+  // (txHash-derived for completed rows, queueId-derived for pre-hash
+  // synth rows — flips mid-flight when patchTxHashForQueue runs). If the
+  // row has dropped out of `mergedTransactions` entirely (terminal +
+  // evicted), keep the frozen snapshot so the sheet doesn't go blank.
+  const liveSelectedTx = useMemo(() => {
+    if (!selectedTx) return null
+    const live = mergedTransactions.find((t) => {
+      if (selectedTx.operationId && t.operationId === selectedTx.operationId)
+        return true
+      if (selectedTx.queueId && t.queueId === selectedTx.queueId) return true
+      if (selectedTx.id && t.id === selectedTx.id) return true
+      return false
+    })
+    if (!live) return selectedTx
+    return buildTxDetailDTO(live, selectedTx.remediation)
+  }, [selectedTx, mergedTransactions])
+
   const selectedTxJson = useMemo(
-    () => (selectedTx ? JSON.stringify(selectedTx) : ""),
-    [selectedTx],
+    () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
+    [liveSelectedTx],
   )
 
   // ── WalletHistory overlay (unchanged from pre-V2 routing) ─────────────
@@ -882,20 +1033,20 @@ export default function ActivityTab() {
   }, [mergedTransactions])
 
   const isTransferKind =
-    selectedTx !== null &&
-    (selectedTx.kind === "transferSent" || selectedTx.kind === "transferReceived")
+    liveSelectedTx !== null &&
+    (liveSelectedTx.kind === "transferSent" || liveSelectedTx.kind === "transferReceived")
   const hasLivePendingRecord =
-    isTransferKind && pendingTxHashes.has((selectedTx?.id ?? "").toLowerCase())
+    isTransferKind && pendingTxHashes.has((liveSelectedTx?.id ?? "").toLowerCase())
   const hasActiveSynthRow =
     isTransferKind &&
-    typeof selectedTx?.queueId === "string" &&
-    activeQueueIds.has(selectedTx.queueId)
+    typeof liveSelectedTx?.queueId === "string" &&
+    activeQueueIds.has(liveSelectedTx.queueId)
   const remediationOriginalTxHash =
-    selectedTx !== null &&
+    liveSelectedTx !== null &&
     isTransferKind &&
-    selectedTx.state.kind === "pending" &&
+    liveSelectedTx.state.kind === "pending" &&
     (hasLivePendingRecord || hasActiveSynthRow)
-      ? selectedTx.id
+      ? liveSelectedTx.id
       : null
 
   return (
@@ -945,17 +1096,27 @@ export default function ActivityTab() {
           observed without a re-mount dance here. */}
       {showTxDetail && remediationOriginalTxHash && obsidionWallet ? (
         <TxDetailWithRemediation
-          baseDetail={selectedTx as NativeTxDetailDTO}
+          baseDetail={liveSelectedTx as NativeTxDetailDTO}
           originalTxHash={remediationOriginalTxHash}
           wallet={obsidionWallet as ObsidionWallet}
           onClose={handleTxDetailClose}
-          // U4: read the live detailedStatus from the most recent merge so
-          // the pre-submit cancel router sees the up-to-date stage.
+          // U4: read the live detailedStatus + real txHash from the most
+          // recent merge so the cancel router sees the up-to-date stage
+          // AND uses the real txHash patched by `patchTxHashForQueue` (not
+          // the queueId masquerading as `id` during the MINING-pre-patch
+          // window).
           liveDetailedStatus={
-            (selectedTx as NativeTxDetailDTO).queueId !== undefined
+            (liveSelectedTx as NativeTxDetailDTO).queueId !== undefined
               ? mergedTransactions.find(
-                  (t) => t.queueId === (selectedTx as NativeTxDetailDTO).queueId,
+                  (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
                 )?.detailedStatus
+              : undefined
+          }
+          liveTxHash={
+            (liveSelectedTx as NativeTxDetailDTO).queueId !== undefined
+              ? mergedTransactions.find(
+                  (t) => t.queueId === (liveSelectedTx as NativeTxDetailDTO).queueId,
+                )?.txHash
               : undefined
           }
         />

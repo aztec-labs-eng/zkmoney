@@ -1,8 +1,14 @@
 /**
  * FeeServiceContext — Wires the FeeService into ObsidionWallet.
  *
- * On real device:  SponsorZk (app attest) → Quote (USDC) fallback
- * On simulator:    Simple SponsorFPC (fee_entrypoint_private) — no attestation needed
+ * Two flows:
+ *   - SponsorZk (app attest) → Quote (USDC) fallback     [default on device]
+ *   - Simple sponsorFPC (`fee_entrypoint_private`)        [USE_SPONSOR_FPC]
+ *
+ * `USE_SPONSOR_FPC` is true on the simulator OR when
+ * `EXPO_PUBLIC_USE_SPONSOR_FPC=true`. In that mode we skip App Attest
+ * enrollment entirely (see EnrollmentContext) and route fee payment
+ * through Obsidion's simple sponsorFPC.
  */
 
 import React, { useEffect } from "react"
@@ -11,7 +17,7 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ClientFeeService, ContractService, DEFAULT_CONTRACTS } from "@obsidion/sdk"
 import { SponsorZkFeeProvider, QuoteFeeProvider, SimulatorFeeProvider } from "../platform"
 import { useEnrollment } from "./EnrollmentContext"
-import { IS_SIMULATOR, QUOTE_BACKEND_URL, ADDRESS_REGISTRY_URL, NETWORK } from "../config"
+import { USE_SPONSOR_FPC, QUOTE_BACKEND_URL, ADDRESS_REGISTRY_URL, NETWORK } from "../config"
 
 // The fee-service operator address that receives token payments in the quote flow.
 // Currently the same key as adminAccount; should be separated for mainnet.
@@ -29,14 +35,19 @@ export function FeeServiceProvider({ children }: { children: React.ReactNode }) 
     const setup = async () => {
       const feeService = new ClientFeeService()
 
-      if (IS_SIMULATOR) {
-        // Simulator: use simple SponsorFPC (fee_entrypoint_private) — no app attest
+      if (USE_SPONSOR_FPC) {
+        // Use the simple sponsorFPC (fee_entrypoint_private) — skips
+        // App Attest entirely. Auto-enabled on simulator; opt-in on
+        // device via EXPO_PUBLIC_USE_SPONSOR_FPC=true.
         const fpcAddress = await ContractService.getInstance().getContractAddress(
           DEFAULT_CONTRACTS.sponsorFPC,
         )
         if (fpcAddress) {
           feeService.setSponsorZkProvider(new SimulatorFeeProvider(fpcAddress))
-          console.log("[FeeService] Simulator mode — using SponsorFPC at", fpcAddress.toString())
+          console.log(
+            "[FeeService] USE_SPONSOR_FPC mode — using sponsorFPC at",
+            fpcAddress.toString(),
+          )
         }
       } else {
         // Real device: SponsorZk (app attest) + Quote fallback

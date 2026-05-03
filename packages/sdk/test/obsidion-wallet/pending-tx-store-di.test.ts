@@ -14,6 +14,7 @@ import {
   type PendingTxRecord,
 } from "../../src/obsidion/pending/index.js"
 import { ObsidionWallet } from "../../src/obsidion/ObsidionWallet.js"
+import { ObsidionAlphaTestWallet } from "../../src/obsidion/ObsidionAlphaTestWallet.js"
 import { provingProgress } from "@obsidion/proving-progress"
 
 // ─── Test doubles ──────────────────────────────────────────────────────────
@@ -149,6 +150,32 @@ describe("ObsidionWallet — pendingTxStore DI (U3, R18)", () => {
     const stubNode: any = {}
     const wallet = new ObsidionWallet(stubPxe, stubNode, { pendingTxStore: injected })
     expect(wallet.pendingTxStore).toBe(injected)
+  })
+
+  // Regression for the test-account cancel-during-MINING bug:
+  // `ObsidionAlphaTestWallet`'s factory overrides used to drop `walletOpts`,
+  // so test-mode wallets shipped with `masterKeyProvider === undefined` and a
+  // local in-memory pending store. Live `proveCancel` threw
+  // `MasterKeyProviderRequired` and the cancel router's pending-record wait
+  // saw a different store than the one TxLifecycleService observed.
+  //
+  // The test must hit the FACTORY path (not the constructor) — the factory
+  // is what dropped opts, so a constructor-only test would have passed
+  // against the buggy code.
+  it("ObsidionAlphaTestWallet.createWithPXE forwards walletOpts (pendingTxStore + masterKeyProvider)", async () => {
+    const injected = new RecordingPendingTxStore()
+    const masterKeyProvider = {
+      getOvsk: async () => new Fr(0),
+      getTsk: async () => new Fr(0),
+    }
+    const stubPxe: any = {}
+    const stubNode: any = {}
+    const wallet = await ObsidionAlphaTestWallet.createWithPXE(stubPxe, stubNode, {
+      pendingTxStore: injected,
+      masterKeyProvider: masterKeyProvider as any,
+    })
+    expect(wallet.pendingTxStore).toBe(injected)
+    expect(wallet.masterKeyProvider).toBe(masterKeyProvider)
   })
 
   it("persists a record adjacent to node.sendTx (submit-then-write ordering)", async () => {

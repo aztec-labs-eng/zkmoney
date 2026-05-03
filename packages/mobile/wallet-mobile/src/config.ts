@@ -12,6 +12,19 @@ export const IS_TEST_ACCOUNT = process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true
 
 export const IS_SIMULATOR = !Device.isDevice
 
+/**
+ * When true, the wallet skips the App Attest / ZK Sponsor enrollment flow
+ * and uses Obsidion's simple sponsorFPC (`fee_entrypoint_private`) as the
+ * default fee payer — same path the simulator takes. Useful for testing
+ * the send pipeline on a physical device without grinding through the
+ * App Attest circuit at boot or hitting the daily SponsorZk rate limit.
+ *
+ * Implicitly true on the simulator (App Attest doesn't work there at all).
+ * Set `EXPO_PUBLIC_USE_SPONSOR_FPC=true` in `.env` to enable on device.
+ */
+export const USE_SPONSOR_FPC =
+  IS_SIMULATOR || process.env.EXPO_PUBLIC_USE_SPONSOR_FPC === "true"
+
 export const NETWORK = process.env.EXPO_PUBLIC_NETWORK ?? Network.TESTNET
 
 export const USE_HARDCODED_ARTIFACT = process.env.EXPO_PUBLIC_USE_HARDCODED_ARTIFACT !== "false"

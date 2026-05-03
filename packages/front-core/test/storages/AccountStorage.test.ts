@@ -228,8 +228,8 @@ describe("AccountStorage (single-account flat shape)", () => {
     })
   })
 
-  describe("consumeLegacyTransactions migration", () => {
-    it("returns and strips a legacy transactions array", async () => {
+  describe("legacy transactions migration", () => {
+    it("reads the legacy array non-destructively (consume) and strips it on demand", async () => {
       const { accounts, adapter } = setup()
       const legacy = [{ action: "send", status: "success" } as any]
       adapter.seed(
@@ -237,8 +237,16 @@ describe("AccountStorage (single-account flat shape)", () => {
         JSON.stringify({ ...validAccount, transactions: legacy }),
       )
 
+      // Codex round-6 MUST-FIX: consume no longer strips. Caller writes the
+      // legacy rows to the new transaction key first, THEN calls strip. A
+      // failure between those two steps must leave the legacy field readable.
       const consumed = await accounts.consumeLegacyTransactions()
       expect(consumed).toEqual(legacy)
+
+      const stillThere = JSON.parse(adapter.raw(ACCOUNT_STORAGE_KEY)!)
+      expect(stillThere.transactions).toEqual(legacy)
+
+      await accounts.stripLegacyTransactions()
 
       const persisted = JSON.parse(adapter.raw(ACCOUNT_STORAGE_KEY)!)
       expect(persisted.transactions).toBeUndefined()
@@ -256,14 +264,25 @@ describe("AccountStorage (single-account flat shape)", () => {
       expect(await accounts.consumeLegacyTransactions()).toBeUndefined()
     })
 
-    it("is idempotent on a second call", async () => {
+    it("returns the same rows on repeated reads until strip runs", async () => {
       const { accounts, adapter } = setup()
       adapter.seed(
         ACCOUNT_STORAGE_KEY,
         JSON.stringify({ ...validAccount, transactions: [{ x: 1 } as any] }),
       )
       expect(await accounts.consumeLegacyTransactions()).toEqual([{ x: 1 }])
+      // Without an intervening strip, the legacy field is still readable.
+      expect(await accounts.consumeLegacyTransactions()).toEqual([{ x: 1 }])
+      await accounts.stripLegacyTransactions()
       expect(await accounts.consumeLegacyTransactions()).toBeUndefined()
+    })
+
+    it("strip is a no-op when no legacy field exists", async () => {
+      const { accounts, adapter } = setup()
+      adapter.seed(ACCOUNT_STORAGE_KEY, JSON.stringify(validAccount))
+      await accounts.stripLegacyTransactions()
+      const persisted = JSON.parse(adapter.raw(ACCOUNT_STORAGE_KEY)!)
+      expect(persisted.completeAddress).toBe(validAccount.completeAddress)
     })
   })
 })

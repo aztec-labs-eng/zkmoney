@@ -12,6 +12,14 @@ import type { MasterKeyVault } from "./MasterKeyVault"
 const TEST_K256_KEY = "test_k256_private_key"
 
 /**
+ * Same TTL window used by `MobileAlphaAuthService` — strikes a balance
+ * between not re-prompting biometrics on every storage write and
+ * re-authenticating after a meaningful idle gap. On simulator
+ * `loadMasterSecret` is sub-millisecond and biometric-free anyway.
+ */
+const CACHE_TTL_MS = 5 * 60 * 1000
+
+/**
  * Test-only auth service that uses ECDSA K256 signing instead of WebAuthn/passkeys.
  * No biometric prompts on simulator — K256 signing key stays in plain
  * AsyncStorage; the MSK lives behind the injected `MasterKeyVault` (on
@@ -30,6 +38,14 @@ const TEST_K256_KEY = "test_k256_private_key"
 export class TestAlphaAuthService implements AlphaAuthService {
   private static instance: TestAlphaAuthService | undefined
   private cachedProvider: AlphaAuthProvider | undefined
+
+  // Session-scoped cache for the MSK + per-domain derived keys. Without
+  // this every encrypted-storage write (and every cancel/speedup-prove
+  // call) round-trips to `vault.load()` → SecureKeys → SecItemCopyMatching,
+  // which on a physical device shows a FaceID prompt on each call. Mirrors
+  // the cache shape `MobileAlphaAuthService` already uses for production.
+  private cachedMSK: { value: Fr; loadedAt: number } | undefined
+  private cachedDerivedKeys: Map<string, Uint8Array> = new Map()
 
   constructor(
     private storage: IStorageAdapter,
@@ -58,31 +74,60 @@ export class TestAlphaAuthService implements AlphaAuthService {
   }
 
   async getSecretKey(): Promise<Fr | undefined> {
+    const cached = this.readCachedMSK()
+    if (cached) return cached
+
     const mskHex = await this.vault.load()
     if (!mskHex) return undefined
-    return Fr.fromHexString(mskHex)
+    const fr = Fr.fromHexString(mskHex)
+    this.storeCachedMSK(fr)
+    return fr
   }
 
   /**
    * Derive a 32-byte symmetric key bound to the MSK and a domain string.
-   * Mirrors `MobileAlphaAuthService.getDerivedKey` but without the
-   * 5-min TTL / AppState invalidation cache. On simulator (the primary
-   * test target) vault reads are sub-millisecond and biometric-free; on
-   * device test mode also runs and each call hits the Keychain (and
-   * potentially a biometric prompt). If device test mode grows beyond
-   * one-off use, port the MobileAlphaAuthService cache here.
+   * Mirrors `MobileAlphaAuthService.getDerivedKey` — the result is cached
+   * for `CACHE_TTL_MS` and cleared together with the MSK so we never
+   * serve a derivation rooted in a stale key.
    */
   async getDerivedKey(domain: string): Promise<Uint8Array> {
     const separator = DOMAIN_SEPARATORS[domain]
     if (separator === undefined) {
       throw new Error(`Unknown derived-key domain: ${domain}`)
     }
+    // Touch the MSK first so a TTL expiry evicts stale derivations before
+    // we serve them.
     const fr = await this.getSecretKey()
     if (!fr) {
       throw new Error("Master secret not available; cannot derive key")
     }
+    const hit = this.cachedDerivedKeys.get(domain)
+    if (hit) return hit
     const derivedFr = await poseidon2HashWithSeparator([fr], separator)
-    return new Uint8Array(derivedFr.toBuffer())
+    const derived = new Uint8Array(derivedFr.toBuffer())
+    this.cachedDerivedKeys.set(domain, derived)
+    return derived
+  }
+
+  private readCachedMSK(): Fr | undefined {
+    if (!this.cachedMSK) return undefined
+    if (Date.now() - this.cachedMSK.loadedAt < CACHE_TTL_MS) {
+      return this.cachedMSK.value
+    }
+    this.invalidateKeyCaches()
+    return undefined
+  }
+
+  private storeCachedMSK(value: Fr): void {
+    // Drop stale derivations before installing the new MSK so we never
+    // serve a derivation rooted in a previous key.
+    this.cachedDerivedKeys.clear()
+    this.cachedMSK = { value, loadedAt: Date.now() }
+  }
+
+  private invalidateKeyCaches(): void {
+    this.cachedMSK = undefined
+    this.cachedDerivedKeys.clear()
   }
 
   async createPasskey(
@@ -160,5 +205,6 @@ export class TestAlphaAuthService implements AlphaAuthService {
 
   clear(): void {
     this.cachedProvider = undefined
+    this.invalidateKeyCaches()
   }
 }

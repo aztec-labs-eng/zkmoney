@@ -44,6 +44,11 @@ export interface SerializedPendingTxRecord {
   readonly expiresAtMs: number
   readonly submittedAt: number
   readonly kind: PendingTxRecord["kind"]
+  /**
+   * Snapshot of the FPC fee setup `FunctionCall` (cancel/speed-up rebuild
+   * input). Optional — undefined when the original tx had no FPC fee.
+   */
+  readonly feeSetupCall?: unknown
   readonly paylinkCiphertext?: string
 }
 
@@ -83,27 +88,34 @@ export function encodeRecord(record: PendingTxRecord): SerializedPendingTxRecord
     expiresAtMs: record.expiresAtMs,
     submittedAt: record.submittedAt,
     kind: record.kind,
+    // FunctionCall has no instance `toJSON` — round-trip via jsonStringify
+    // for the same reason `encodeExecutionPayload` does.
+    feeSetupCall:
+      record.feeSetupCall === undefined
+        ? undefined
+        : JSON.parse(jsonStringify(record.feeSetupCall)),
     paylinkCiphertext: record.paylinkCiphertext,
   }
 }
 
 function encodeExecutionPayload(payload: ExecutionPayload): SerializedExecutionPayload {
-  // Each member type has a `toJSON()` (per upstream Zod schema convention).
-  // `JSON.stringify` would call them automatically, but we emit the structure
-  // directly so the wire shape is type-checked at this boundary instead of
-  // hidden behind a string round-trip.
+  // Round-trip via `jsonStringify` so each entry's encoding follows upstream
+  // conventions (bigints → strings, Buffers → base64, plus any class-level
+  // `toJSON()`). `FunctionCall` and `HashedValues` define a parsing schema
+  // but no instance `toJSON()`, so calling `.toJSON()` directly threw "is
+  // not a function" at runtime (encountered as soon as the encrypted
+  // PendingTxStore was wired up in test mode). `AuthWitness`, `Capsule`,
+  // and `AztecAddress` DO define `toJSON()` — `JSON.stringify` will use it
+  // when present, so their wire shape is preserved. The decode side's
+  // `*.schema.parse(...)` rebuilds the runtime instances regardless of
+  // which encoding path was taken.
+  const through = <T>(value: T): unknown => JSON.parse(jsonStringify(value))
   return {
-    calls: payload.calls.map((c) => (c as unknown as { toJSON(): unknown }).toJSON()),
-    authWitnesses: payload.authWitnesses.map(
-      (w) => (w as unknown as { toJSON(): unknown }).toJSON(),
-    ),
-    capsules: payload.capsules.map((c) => (c as unknown as { toJSON(): unknown }).toJSON()),
-    extraHashedArgs: payload.extraHashedArgs.map(
-      (h) => (h as unknown as { toJSON(): unknown }).toJSON(),
-    ),
-    feePayer: payload.feePayer
-      ? (payload.feePayer as unknown as { toJSON(): unknown }).toJSON()
-      : undefined,
+    calls: payload.calls.map(through),
+    authWitnesses: payload.authWitnesses.map(through),
+    capsules: payload.capsules.map(through),
+    extraHashedArgs: payload.extraHashedArgs.map(through),
+    feePayer: payload.feePayer ? through(payload.feePayer) : undefined,
   }
 }
 
@@ -152,6 +164,10 @@ export function decodeRecord(wire: SerializedPendingTxRecord): PendingTxRecord {
     expiresAtMs: wire.expiresAtMs,
     submittedAt: wire.submittedAt,
     kind: wire.kind,
+    feeSetupCall:
+      wire.feeSetupCall === undefined
+        ? undefined
+        : FunctionCall.schema.parse(wire.feeSetupCall),
     paylinkCiphertext: wire.paylinkCiphertext,
   }
 }

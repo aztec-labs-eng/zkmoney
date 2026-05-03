@@ -28,7 +28,12 @@
 
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { type FunctionAbi, FunctionSelector, encodeArguments } from "@aztec/stdlib/abi"
+import {
+  type FunctionAbi,
+  type FunctionCall,
+  FunctionSelector,
+  encodeArguments,
+} from "@aztec/stdlib/abi"
 import { HashedValues, TxContext, TxExecutionRequest } from "@aztec/stdlib/tx"
 import type { ChainInfo } from "@aztec/entrypoints/interfaces"
 import type { FeeOptions } from "@aztec/wallet-sdk/base-wallet"
@@ -72,6 +77,14 @@ export interface BuildCancelTxRequestParams {
   readonly txNonce: Fr
   /** Already bumped (e.g. 2.5x) by the caller. We only encode here. */
   readonly fee: FeeOptions
+  /**
+   * Pre-resolved FPC fee setup `FunctionCall`. Pass this when the record
+   * came from persistent storage (where `walletFeePaymentMethod` is
+   * dropped on encode). When undefined, falls back to
+   * `fee.walletFeePaymentMethod?.getExecutionPayload()` for the legacy
+   * test path that hands a live runtime `FeeOptions` directly.
+   */
+  readonly feeSetupCall?: FunctionCall
   /** Master-key components — caller resolves them before calling us. */
   readonly masterKey: MasterKeyScalars
   /** Chain info used to populate `TxContext` (chainId, version). */
@@ -108,8 +121,12 @@ export async function buildCancelTxRequest(
   let encodedFeeCall: EncodedFeeCall
   const extraHashedArgs: HashedValues[] = []
 
-  const feeExecutionPayload = await fee.walletFeePaymentMethod?.getExecutionPayload()
-  const feeSetupCall = feeExecutionPayload?.calls?.[0]
+  // Prefer the pre-resolved snapshot from `PendingTxRecord.feeSetupCall`;
+  // fall back to the live runtime path for legacy callers/tests that pass
+  // a live `FeeOptions` with `walletFeePaymentMethod` still attached.
+  const feeSetupCall =
+    params.feeSetupCall ??
+    (await fee.walletFeePaymentMethod?.getExecutionPayload())?.calls?.[0]
   if (feeSetupCall) {
     const feeCallArgsHashed = await HashedValues.fromArgs(feeSetupCall.args)
     extraHashedArgs.push(feeCallArgsHashed)

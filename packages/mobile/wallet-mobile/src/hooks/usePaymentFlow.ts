@@ -3,6 +3,7 @@ import { Alert, AppState, type AppStateStatus } from "react-native"
 import { useFocusEffect } from "expo-router"
 import {
   TransactionService,
+  TxRaceStorage,
   getEstTime,
   ASSET_CONSTANTS,
   type TagService,
@@ -94,6 +95,17 @@ function buildParkedProveInputsCandidate(args: {
     amount: amountUnits,
     assetAddress: usdcAsset.address as unknown as ParkedProveInputs["assetAddress"],
     feeMethodKind: "zkapp-attest",
+  }
+}
+
+// Defensive read of the TxRaceStorage singleton — `.get()` throws if the
+// store hasn't been bootstrapped yet, and any read-time error must not turn
+// into a duplicate LogBox toast on top of the original send failure.
+function safeGetRaceRecord(txHash: string) {
+  try {
+    return TxRaceStorage.get().get(txHash)
+  } catch {
+    return null
   }
 }
 
@@ -450,6 +462,11 @@ export function usePaymentFlow({
       // Detached pipeline. Note: NO `await` on the outer sendToken call. The
       // returned promise is consumed by `.then`/`.catch`; React unmount of
       // this hook does not cancel the in-flight wallet work.
+      // `submittedTxHash` is captured in the .then closure so the .catch can
+      // consult TxRaceStorage when txPromise rejects with a dropped-original
+      // — that drop is the EXPECTED outcome of a successful cancel/speedup
+      // race and must not surface as a LogBox error or FAILED writeback.
+      let submittedTxHash: string | undefined
       void sendToken(tokenSDK, recipientAddress, enteredAmount, { operationId })
         .then(async (result) => {
           if (!result) {
@@ -469,6 +486,7 @@ export function usePaymentFlow({
           }
 
           const txHash = await result.txHash
+          submittedTxHash = txHash
           if (txHash && queueId) {
             await transactionService.patchTxHashForQueue(queueId, txHash)
           }
@@ -492,6 +510,37 @@ export function usePaymentFlow({
           refreshTransactions()
         })
         .catch((error: unknown) => {
+          // AbortError is the expected outcome of `wallet.requestLocalCancel()`
+          // — the user tapped Cancel and the prover's `checkAbort` rejected
+          // the prove. The cancel router already wrote CANCELLED to the
+          // synth row via `cancelPreSubmitByQueueId`, so there's nothing
+          // for this catch to do. Log at debug level so the console isn't
+          // polluted with a fake "error" on every cancel.
+          const isAbort =
+            error instanceof Error &&
+            (error.name === "AbortError" || error.message === "AbortError")
+          if (isAbort) {
+            console.log("[usePaymentFlow] Send aborted by user cancel")
+            return
+          }
+          // Race-driven drop: when the user fired a cancel/speedup, the
+          // cancel/speedup leg can win, the original gets dropped from the
+          // mempool, and `result.txPromise` rejects. TxLifecycleService owns
+          // the terminal write for that race (mined-as-replacement or
+          // cancelled-local) and the row will flip to "Cancelled" / "Replaced"
+          // through the normal lifecycle. From the user's perspective this is
+          // a successful outcome — log at debug level and skip the FAILED
+          // writeback so we don't race the lifecycle terminal.
+          const raceRecord = submittedTxHash
+            ? safeGetRaceRecord(submittedTxHash)
+            : null
+          if (raceRecord) {
+            console.log(
+              "[usePaymentFlow] Send pipeline rejected for tx with active race — leaving terminal write to TxLifecycleService",
+              { txHash: submittedTxHash, kind: raceRecord.kind },
+            )
+            return
+          }
           console.error(
             "Async send pipeline error:",
             error instanceof Error ? error.message : error,

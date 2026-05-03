@@ -13,7 +13,7 @@ import {
   TxReceipt,
 } from "@aztec/stdlib/tx"
 // import { NoteDao, NotesFilter } from "@aztec/stdlib/note"
-import { FeePaymentOptions, ObsidionWallet } from "./ObsidionWallet.js"
+import { FeePaymentOptions, ObsidionWallet, type ObsidionWalletOptions } from "./ObsidionWallet.js"
 import { AztecNode, waitForTx } from "@aztec/aztec.js/node"
 import { NO_WAIT, NoWait, SendInteractionOptions, WaitOpts } from "@aztec/aztec.js/contracts"
 import { createPXE, getPXEConfig, PXE, PXEConfig, PXECreationOptions } from "@aztec/pxe/server"
@@ -44,8 +44,8 @@ import { ContractService, DEFAULT_CONTRACTS, ContractName } from "@obsidion/cont
 export class ObsidionWalletTest extends ObsidionWallet {
   private simulatedSimulations = false
 
-  constructor(pxe: PXE, node: AztecNode) {
-    super(pxe, node)
+  constructor(pxe: PXE, node: AztecNode, walletOpts?: ObsidionWalletOptions) {
+    super(pxe, node, walletOpts)
   }
 
   protected override async getAccountArtifact(): Promise<ContractArtifact> {
@@ -67,6 +67,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
     node: AztecNode,
     overridePXEConfig?: Partial<PXEConfig>,
     options: PXECreationOptions = { loggers: {} },
+    walletOpts?: ObsidionWalletOptions,
   ): Promise<ObsidionWalletTest> {
     const pxeConfig = Object.assign(getPXEConfig(), {
       proverEnabled: overridePXEConfig?.proverEnabled ?? false,
@@ -78,7 +79,7 @@ export class ObsidionWalletTest extends ObsidionWallet {
     pxeConfig.dataDirectory = pxeConfig.dataDirectory ?? `pxe-${rollupAddress}`
 
     const pxe = await (await import("@aztec/pxe/server")).createPXE(node, pxeConfig, options)
-    return new ObsidionWalletTest(pxe, node)
+    return new ObsidionWalletTest(pxe, node, walletOpts)
   }
 
   // -- Account Creation (TEST ONLY) --

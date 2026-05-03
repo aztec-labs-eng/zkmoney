@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
+import { AuthWitness } from "@aztec/stdlib/auth-witness"
+import { FunctionCall, FunctionSelector, FunctionType } from "@aztec/stdlib/abi"
 import { Gas, GasFees, GasSettings } from "@aztec/stdlib/gas"
-import { ExecutionPayload } from "@aztec/stdlib/tx"
+import { Capsule, ExecutionPayload, HashedValues } from "@aztec/stdlib/tx"
 import type { PendingTxRecord } from "@obsidion/sdk"
 
 import { InMemoryStorageAdapter } from "../__test-helpers__/InMemoryStorageAdapter"
@@ -263,6 +265,98 @@ describe("PendingTxStore — happy path round-trip", () => {
     expect(got!.executionPayload.feePayer!.toString()).toBe(feePayer.toString())
   })
 
+  // Regression for the test-mode async-send pipeline error
+  // `c.toJSON is not a function`. `FunctionCall` and `HashedValues` define
+  // a parsing schema but no instance `toJSON()`. The encoder used to call
+  // `.toJSON()` directly on every entry, which threw the moment a real
+  // payload reached the encrypted PendingTxStore (it was previously masked
+  // by the in-memory store in test mode). Build a payload with REAL
+  // upstream instances of every populated field and verify the full encode
+  // → decrypt → decode round-trip rebuilds the runtime classes.
+  it("round-trips an ExecutionPayload built from real upstream classes", async () => {
+    const { store } = await newStore()
+    const recipient = makeAddress("11223344")
+    const call = FunctionCall.from({
+      name: "transfer",
+      to: recipient,
+      selector: FunctionSelector.fromField(new Fr(0xdeadbeefn)),
+      type: FunctionType.PRIVATE,
+      hideMsgSender: true,
+      isStatic: true,
+      args: [new Fr(0x1n), new Fr(0x2n)],
+      returnTypes: [{ kind: "field" }],
+    })
+    const witness = new AuthWitness(new Fr(0xaaaaaaaan), [new Fr(0x11n), new Fr(0x22n)])
+    const capsuleContract = makeAddress("22334455")
+    const capsuleScope = makeAddress("88990077")
+    const capsule = new Capsule(
+      capsuleContract,
+      new Fr(0xc0ffeen),
+      [new Fr(0x33n), new Fr(0x77n)],
+      capsuleScope,
+    )
+    // Construct directly (don't call `fromArgs` — it invokes poseidon2 which
+    // is unreliable under jsdom without bb.js wasm initialized).
+    const hashed = new HashedValues([new Fr(0x44n), new Fr(0x55n)], new Fr(0x66n))
+    const feePayer = makeAddress("ffeeddccbbaa")
+    const payload = new ExecutionPayload(
+      [call],
+      [witness],
+      [capsule],
+      [hashed],
+      feePayer,
+    )
+    const record = await makeRecord({ executionPayload: payload })
+
+    await store.create(record)
+    const got = await store.get(record.txHash)
+    expect(got).toBeDefined()
+
+    // FunctionCall — every constructor field must round-trip.
+    expect(got!.executionPayload.calls.length).toBe(1)
+    const gotCall = got!.executionPayload.calls[0]!
+    expect(gotCall.name).toBe("transfer")
+    expect(gotCall.to.toString()).toBe(recipient.toString())
+    expect(gotCall.selector.toString()).toBe(call.selector.toString())
+    expect(gotCall.type).toBe(FunctionType.PRIVATE)
+    expect(gotCall.hideMsgSender).toBe(true)
+    expect(gotCall.isStatic).toBe(true)
+    expect(gotCall.args.map((a) => a.toString())).toEqual(
+      call.args.map((a) => a.toString()),
+    )
+    expect(gotCall.returnTypes).toEqual(call.returnTypes)
+
+    // AuthWitness — both requestHash and witness vector must round-trip.
+    expect(got!.executionPayload.authWitnesses.length).toBe(1)
+    const gotWitness = got!.executionPayload.authWitnesses[0]!
+    expect(gotWitness.requestHash.toString()).toBe(witness.requestHash.toString())
+    expect(gotWitness.witness.map((f) => f.toString())).toEqual(
+      witness.witness.map((f) => f.toString()),
+    )
+
+    // Capsule — every constructor field must round-trip, including the
+    // optional `scope`.
+    expect(got!.executionPayload.capsules.length).toBe(1)
+    const gotCapsule = got!.executionPayload.capsules[0]!
+    expect(gotCapsule.contractAddress.toString()).toBe(capsuleContract.toString())
+    expect(gotCapsule.storageSlot.toString()).toBe(capsule.storageSlot.toString())
+    expect(gotCapsule.data.map((f) => f.toString())).toEqual(
+      capsule.data.map((f) => f.toString()),
+    )
+    expect(gotCapsule.scope?.toString()).toBe(capsuleScope.toString())
+
+    // HashedValues — both `values` and `hash` must round-trip.
+    expect(got!.executionPayload.extraHashedArgs.length).toBe(1)
+    const gotHashed = got!.executionPayload.extraHashedArgs[0]!
+    expect(gotHashed.hash.toString()).toBe(hashed.hash.toString())
+    expect(gotHashed.values.map((f) => f.toString())).toEqual(
+      hashed.values.map((f) => f.toString()),
+    )
+
+    // feePayer.
+    expect(got!.executionPayload.feePayer!.toString()).toBe(feePayer.toString())
+  })
+
   it("preserves accountFeePaymentMethodOptions across round-trip; drops walletFeePaymentMethod", async () => {
     const { store } = await newStore()
     const accountOpts = { kind: "sponsored", contractAddress: "0xdeadbeef" }
@@ -280,6 +374,48 @@ describe("PendingTxStore — happy path round-trip", () => {
     const got = await store.get(record.txHash)
     expect(got!.feeOptions.accountFeePaymentMethodOptions).toEqual(accountOpts)
     expect(got!.feeOptions.walletFeePaymentMethod).toBeUndefined()
+  })
+
+  // Regression for the test-mode cancel-during-MINING bug: the runtime
+  // `walletFeePaymentMethod` is dropped on encode, so cancel/speed-up
+  // recovers the fee call from the persisted `feeSetupCall` snapshot
+  // instead. The snapshot is a `FunctionCall` and must round-trip
+  // through the encrypted store as a runtime `FunctionCall` instance.
+  it("preserves feeSetupCall across round-trip as a runtime FunctionCall", async () => {
+    const { store } = await newStore()
+    const target = makeAddress("aabbccdd")
+    const fpcCall = FunctionCall.from({
+      name: "fee_entrypoint_private",
+      to: target,
+      selector: FunctionSelector.fromField(new Fr(0xfeec0deen)),
+      type: FunctionType.PRIVATE,
+      hideMsgSender: false,
+      isStatic: false,
+      args: [new Fr(0x1234n), new Fr(0x5678n)],
+      returnTypes: [],
+    })
+    const record = await makeRecord({ feeSetupCall: fpcCall })
+
+    await store.create(record)
+    const got = await store.get(record.txHash)
+    expect(got).toBeDefined()
+    expect(got!.feeSetupCall).toBeDefined()
+    const gotCall = got!.feeSetupCall!
+    expect(gotCall.name).toBe("fee_entrypoint_private")
+    expect(gotCall.to.toString()).toBe(target.toString())
+    expect(gotCall.selector.toString()).toBe(fpcCall.selector.toString())
+    expect(gotCall.type).toBe(FunctionType.PRIVATE)
+    expect(gotCall.args.map((a) => a.toString())).toEqual(
+      fpcCall.args.map((a) => a.toString()),
+    )
+  })
+
+  it("round-trips feeSetupCall: undefined as undefined (backward-compat)", async () => {
+    const { store } = await newStore()
+    const record = await makeRecord({ feeSetupCall: undefined })
+    await store.create(record)
+    const got = await store.get(record.txHash)
+    expect(got!.feeSetupCall).toBeUndefined()
   })
 })
 

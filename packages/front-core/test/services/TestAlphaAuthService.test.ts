@@ -212,6 +212,81 @@ describe("TestAlphaAuthService.getDerivedKey (R1, R8)", () => {
   })
 })
 
+describe("TestAlphaAuthService — MSK + derived-key cache (FaceID prompt suppression)", () => {
+  beforeEach(() => {
+    resetSingleton(
+      TestAlphaAuthService as unknown as { instance: TestAlphaAuthService | null },
+    )
+    vi.mocked(poseidon2HashWithSeparator).mockClear()
+  })
+
+  // Regression for the device test-mode FaceID-on-every-call bug:
+  // every persistPendingRecord / encrypted-storage write triggered a
+  // SecItemCopyMatching round-trip because TestAlphaAuthService had no
+  // session cache. MobileAlphaAuthService caches the MSK + per-domain
+  // derived keys for CACHE_TTL_MS; this service must too.
+  it("getSecretKey hits the vault once across many calls within the cache TTL", async () => {
+    const { service, vault } = freshService()
+    await vault.store(MSK_HEX)
+    const loadSpy = vi.spyOn(vault, "load")
+
+    const first = await service.getSecretKey()
+    const second = await service.getSecretKey()
+    const third = await service.getSecretKey()
+
+    expect(first!.toString()).toBe(MSK_HEX)
+    expect(second!.toString()).toBe(MSK_HEX)
+    expect(third!.toString()).toBe(MSK_HEX)
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it("getDerivedKey hits the vault once and poseidon once per domain across many calls", async () => {
+    const { service, vault } = freshService()
+    await vault.store(MSK_HEX)
+    const loadSpy = vi.spyOn(vault, "load")
+
+    const a = await service.getDerivedKey("pending-store")
+    const b = await service.getDerivedKey("pending-store")
+    const c = await service.getDerivedKey("pending-store")
+
+    expect(Buffer.from(a).equals(Buffer.from(b))).toBe(true)
+    expect(Buffer.from(a).equals(Buffer.from(c))).toBe(true)
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+    expect(poseidon2HashWithSeparator).toHaveBeenCalledTimes(1)
+  })
+
+  it("getSecretKey + getDerivedKey share the cache: only one vault load total", async () => {
+    const { service, vault } = freshService()
+    await vault.store(MSK_HEX)
+    const loadSpy = vi.spyOn(vault, "load")
+
+    await service.getSecretKey()
+    await service.getDerivedKey("pending-store")
+    await service.getSecretKey()
+    await service.getDerivedKey("pending-store")
+
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+    expect(poseidon2HashWithSeparator).toHaveBeenCalledTimes(1)
+  })
+
+  it("clear() flushes the MSK + derived-key caches so the next call reloads from the vault", async () => {
+    const { service, vault } = freshService()
+    await vault.store(MSK_HEX)
+    const loadSpy = vi.spyOn(vault, "load")
+
+    await service.getSecretKey()
+    await service.getDerivedKey("pending-store")
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+
+    service.clear()
+
+    await service.getSecretKey()
+    await service.getDerivedKey("pending-store")
+    expect(loadSpy).toHaveBeenCalledTimes(2)
+    expect(poseidon2HashWithSeparator).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe("TestAlphaAuthService.recoverPasskey — R10 partial-state recovery", () => {
   beforeEach(() => {
     resetSingleton(
