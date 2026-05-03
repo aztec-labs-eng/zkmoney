@@ -83,6 +83,7 @@ beforeAll(async () => {
     APP_ATTEST_ENABLED: true,
     IS_TEST_MODE: false,
     TAG_RESOLVER_ONLY: true,
+    SWEEP_POLLER_ENABLED: false,
     APP_ATTEST_ROOT_CA_PEM: await getTestRootCaPem(),
     APP_ATTEST_APP_ID: TEST_APP_ID,
   }

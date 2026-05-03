@@ -107,7 +107,6 @@ export function createApp(config: GatewayConfig): {
   if (!config.TAG_RESOLVER_ONLY) {
     stealthService = new StealthAddressService(config, stealthStore)
     signingService = new SigningService(config)
-    sweepPoller = new SweepPoller(config, stealthStore)
 
     // CCIP-Read resolution endpoint
     app.use("/ccip", createResolveRouter(stealthService, signingService, config, userStore))
@@ -120,7 +119,13 @@ export function createApp(config: GatewayConfig): {
 
     app.use("/deposit-status", createDepositStatusRouter(config, stealthStore))
 
-    sweepPoller.start()
+    // SweepPoller is split out to its own ECS worker in non-dev tiers (see
+    // iac/modules/ecs-worker + poller.ts). Set SWEEP_POLLER_ENABLED=false in
+    // the HTTP service's env to skip construction here when the worker is live.
+    if (config.SWEEP_POLLER_ENABLED) {
+      sweepPoller = new SweepPoller(config, stealthStore)
+      sweepPoller.start()
+    }
   }
 
   // Health check
