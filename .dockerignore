@@ -1,0 +1,38 @@
+# Keep the docker build context small. Patterns mirror .gitignore plus build artifacts.
+**/node_modules
+**/dist
+**/.tsbuildinfo
+**/.next
+**/.expo
+**/build
+**/.turbo
+
+# Mobile is its own deploy target — never ship it inside backend images.
+packages/mobile
+
+# Web is archived.
+packages/wallet-web
+packages/example-app
+
+# Tests + fixtures
+**/test
+**/tests
+**/__tests__
+**/coverage
+
+# Local state
+**/.env
+**/.env.local
+**/*.log
+**/pxe-*
+**/data
+
+# Git + editor
+.git
+.github
+.vscode
+.idea
+
+# CRS / large binaries — these only matter for mobile
+**/bn254.local
+**/grumpkin.local

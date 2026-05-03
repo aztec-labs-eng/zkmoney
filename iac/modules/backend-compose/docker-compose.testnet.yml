@@ -1,0 +1,76 @@
+# Testnet override.
+#
+# Splits bridge-relayer onto its own Postgres so a DB outage in the metadata services
+# (email-registry, ens-gateway, sender-discovery) can't take it down, and so backups for the
+# bridge-relayer DB can run on a tighter cadence than the shared instance. The L1 EOA's job
+# state is the only DB whose corruption costs real money — that's the carve-out.
+#
+# Note: this override is keyed on the *network* the dev tier points at, not on the deployment
+# tier. The dev tier on the Aztec testnet network applies this override; the dev tier on
+# sandbox does not. Tier-axis separation lives under iac/envs/ (dev / staging / prod). Staging
+# and prod tiers don't use compose at all; see iac/envs/staging/main.tf TODO.
+#
+# Usage (run from repo root):
+#   docker compose -f iac/modules/backend-compose/docker-compose.yml \
+#                  -f iac/modules/backend-compose/docker-compose.testnet.yml \
+#                  --env-file iac/modules/backend-compose/.env.dev up -d
+#
+# Compose merge semantics: object keys merge, scalars override. The `depends_on` map under
+# `bridge-relayer` is REPLACED (not merged), so we re-list both healthchecks below.
+
+services:
+  # Drop bridge_relayer from the shared Postgres provisioning so the sidecar doesn't create an
+  # unused role + DB on testnet (bridge_relayer lives on the dedicated `postgres-bridge` below).
+  # The dev tier (base compose only, no override) keeps bridge_relayer on the shared Postgres
+  # because there's no separate bridge instance on the dev VM.
+  postgres-multidb-init:
+    environment:
+      POSTGRES_MULTIPLE_DATABASES: email_registry,ens_gateway,sender_discovery
+
+  postgres-bridge:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    networks: [backend]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_BRIDGE_PASSWORD:?POSTGRES_BRIDGE_PASSWORD is required}
+    volumes:
+      - pgdata-bridge:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Sidecar for postgres-bridge: same idempotent script, separate target host.
+  postgres-bridge-multidb-init:
+    image: postgres:16-alpine
+    networks: [backend]
+    depends_on:
+      postgres-bridge: { condition: service_healthy }
+    environment:
+      POSTGRES_HOST: postgres-bridge
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_BRIDGE_PASSWORD:?POSTGRES_BRIDGE_PASSWORD is required}
+      POSTGRES_MULTIPLE_DATABASES: bridge_relayer
+      BRIDGE_RELAYER_DB_PASSWORD: ${BRIDGE_RELAYER_DB_PASSWORD:?required}
+    volumes:
+      - ./postgres-init.sh:/init/postgres-init.sh:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["sh /init/postgres-init.sh"]
+    restart: "no"
+
+  bridge-relayer:
+    environment:
+      DATABASE_URL: postgresql://bridge_relayer:${BRIDGE_RELAYER_DB_PASSWORD:?required}@postgres-bridge:5432/bridge_relayer
+    depends_on:
+      # Re-listed because compose REPLACES depends_on under the same service. Wait for the
+      # multidb sidecar so the role + DB exist before connecting.
+      postgres-bridge: { condition: service_healthy }
+      postgres-bridge-multidb-init: { condition: service_completed_successfully }
+
+volumes:
+  pgdata-bridge:

@@ -1,0 +1,65 @@
+# Generic backend-service Dockerfile.
+#
+# Build with the repo root as context. Two args select which service to build and where its
+# entry point lives:
+#
+#   docker build -f iac/modules/backend-compose/Dockerfile.service \
+#     --build-arg SERVICE_DIR=packages/backend/bridge-relayer \
+#     --build-arg ENTRY=app.ts \
+#     -t obsidion/bridge-relayer:latest .
+#
+# The image is multi-stage: `deps` resolves the full pnpm workspace once, `runtime` is the slim
+# image that runs `tsx <ENTRY>`. We do not transpile to JS — services already run via tsx in
+# production, so Docker matches that. (Switching to a tsc build is a separate cleanup.)
+
+# ── Stage 1: deps ────────────────────────────────────────────────────────────────────────────
+FROM node:20-alpine AS deps
+
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
+
+WORKDIR /repo
+
+# Copy workspace manifest + every package.json (preserves directory structure for pnpm).
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+COPY packages packages
+# Discard everything except package.jsons to maximize cache reuse — actual source comes in stage 2.
+RUN find packages -type f ! -name 'package.json' ! -name 'pnpm-lock.yaml' -delete \
+ && find packages -type d -empty -delete || true
+
+RUN pnpm install --frozen-lockfile --ignore-scripts
+
+# ── Stage 2: runtime ─────────────────────────────────────────────────────────────────────────
+FROM node:20-alpine AS runtime
+
+ARG SERVICE_DIR
+ARG ENTRY=app.ts
+ENV SERVICE_DIR=${SERVICE_DIR}
+ENV ENTRY=${ENTRY}
+
+ENV PNPM_HOME=/pnpm
+ENV PATH=$PNPM_HOME:$PATH
+RUN corepack enable && corepack prepare pnpm@9.14.4 --activate
+
+WORKDIR /repo
+
+# Bring in resolved node_modules + workspace links from the deps stage.
+COPY --from=deps /repo/node_modules ./node_modules
+COPY --from=deps /repo/packages ./packages
+COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
+
+# Now copy the actual source (overwriting the empty package dirs from deps stage).
+COPY packages packages
+
+# Re-run install in offline mode to fix up workspace symlinks against real sources.
+RUN pnpm install --frozen-lockfile --offline --ignore-scripts
+
+# Drop privileges.
+RUN addgroup -S app && adduser -S app -G app && chown -R app:app /repo
+USER app
+
+WORKDIR /repo/${SERVICE_DIR}
+
+
+CMD ["sh", "-c", "node --import tsx ${ENTRY}"]

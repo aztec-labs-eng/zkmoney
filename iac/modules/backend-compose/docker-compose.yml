@@ -1,0 +1,211 @@
+# Backend stack — base compose (used directly for staging).
+#
+# Replaces the tmux-on-a-VM deploy described in packages/backend/README.md. Every service has
+# `restart: unless-stopped`, healthchecks where the service exposes /health, and named volumes
+# for any on-disk state. Logs go through the default `json-file` driver — point a Loki/CloudWatch
+# agent at /var/lib/docker/containers if you want shipping.
+#
+# Usage (run from repo root):
+#   # Staging (single shared Postgres, simpler):
+#   docker compose -f iac/modules/backend-compose/docker-compose.yml \
+#                  --env-file iac/modules/backend-compose/.env.staging up -d
+#
+#   # Testnet (bridge-relayer on its own Postgres — see docker-compose.testnet.yml):
+#   docker compose -f iac/modules/backend-compose/docker-compose.yml \
+#                  -f iac/modules/backend-compose/docker-compose.testnet.yml \
+#                  --env-file iac/modules/backend-compose/.env.testnet up -d
+#
+# Env vars consumed (see packages/backend/.env.example for the full contract):
+#   NETWORK, ADMIN_SECRET_KEY, L1_RPC_URL, L1_PRIVATE_KEY, RELAYER_PRIVATE_KEY, etc.
+#
+# Long-lived services use the AWS Secrets Manager loader at packages/backend/src/secrets/. Set
+# ZK_MONEY_SECRETS_SOURCE=aws and AWS_REGION on the host (or via task IAM role) to enable.
+
+x-common: &common
+  restart: unless-stopped
+  networks: [backend]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  postgres:
+    <<: *common
+    image: postgres:16-alpine
+    environment:
+      # Superuser only. In staging/prod, POSTGRES_PASSWORD comes from AWS Secrets Manager.
+      # Per-service roles + DBs are provisioned by the postgres-multidb-init sidecar below.
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  # Idempotent multi-DB provisioning. Runs on every `compose up` after postgres is healthy,
+  # so adding a service to POSTGRES_MULTIPLE_DATABASES + restarting the stack is enough — no
+  # manual psql. Replaces the /docker-entrypoint-initdb.d/ mount, which only fires on first
+  # init of the data volume.
+  postgres-multidb-init:
+    image: postgres:16-alpine
+    networks: [backend]
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+      POSTGRES_MULTIPLE_DATABASES: email_registry,ens_gateway,sender_discovery,bridge_relayer
+      EMAIL_REGISTRY_DB_PASSWORD: ${EMAIL_REGISTRY_DB_PASSWORD:?required}
+      ENS_GATEWAY_DB_PASSWORD: ${ENS_GATEWAY_DB_PASSWORD:?required}
+      SENDER_DISCOVERY_DB_PASSWORD: ${SENDER_DISCOVERY_DB_PASSWORD:?required}
+      BRIDGE_RELAYER_DB_PASSWORD: ${BRIDGE_RELAYER_DB_PASSWORD:?required}
+    volumes:
+      - ./postgres-init.sh:/init/postgres-init.sh:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command: ["sh /init/postgres-init.sh"]
+    restart: "no"
+
+  email-registry:
+    <<: *common
+    build:
+      context: ../../..
+      dockerfile: iac/modules/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/email-registry
+    environment:
+      NETWORK: ${NETWORK:-testnet}
+      PORT: 5010
+      DATABASE_URL: postgresql://email_registry:${EMAIL_REGISTRY_DB_PASSWORD:?required}@postgres:5432/email_registry
+      ZK_MONEY_SECRETS_SOURCE: ${ZK_MONEY_SECRETS_SOURCE:-env}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+    ports: ["5010:5010"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      postgres-multidb-init: { condition: service_completed_successfully }
+
+  paylink-storage:
+    <<: *common
+    build:
+      context: ../../..
+      dockerfile: iac/modules/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/paylinkStorage
+    environment:
+      NETWORK: ${NETWORK:-testnet}
+      PORT: 5020
+    ports: ["5020:5020"]
+    volumes:
+      - paylink-data:/repo/packages/backend/paylinkStorage/data
+
+  ens-gateway:
+    <<: *common
+    build:
+      context: ../../..
+      dockerfile: iac/modules/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/ens-gateway
+    environment:
+      NETWORK: ${NETWORK:-testnet}
+      PORT: 5030
+      DATABASE_URL: postgresql://ens_gateway:${ENS_GATEWAY_DB_PASSWORD:?required}@postgres:5432/ens_gateway
+      ZK_MONEY_SECRETS_SOURCE: ${ZK_MONEY_SECRETS_SOURCE:-env}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+    ports: ["5030:5030"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      postgres-multidb-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5030/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  fees:
+    <<: *common
+    build:
+      context: ../../..
+      dockerfile: iac/modules/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/fees
+    environment:
+      NETWORK: ${NETWORK:-testnet}
+      PORT: 5040
+      ZK_MONEY_SECRETS_SOURCE: ${ZK_MONEY_SECRETS_SOURCE:-env}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+    ports: ["5040:5040"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5040/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  sender-discovery:
+    <<: *common
+    build:
+      context: ../../..
+      dockerfile: iac/modules/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/sender-discovery
+    environment:
+      NETWORK: ${NETWORK:-testnet}
+      PORT: 5050
+      DATABASE_URL: postgresql://sender_discovery:${SENDER_DISCOVERY_DB_PASSWORD:?required}@postgres:5432/sender_discovery
+      ZK_MONEY_SECRETS_SOURCE: ${ZK_MONEY_SECRETS_SOURCE:-env}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+    ports: ["5050:5050"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      postgres-multidb-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5050/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  bridge-relayer:
+    <<: *common
+    build:
+      context: ../../..
+      dockerfile: iac/modules/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/bridge-relayer
+    environment:
+      NETWORK: ${NETWORK:-testnet}
+      PORT: 3457
+      DATABASE_URL: postgresql://bridge_relayer:${BRIDGE_RELAYER_DB_PASSWORD:?required}@postgres:5432/bridge_relayer
+      ZK_MONEY_SECRETS_SOURCE: ${ZK_MONEY_SECRETS_SOURCE:-env}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+    ports: ["3457:3457"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      postgres-multidb-init: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3457/health || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # address-registry is dropped after A.4 lands (S3+CloudFront serves the JSON directly).
+  # Until then, leave it commented for reference:
+  # address-registry:
+  #   <<: *common
+  #   build:
+  #     context: ..
+  #     dockerfile: iac/modules/backend-compose/Dockerfile.service
+  #     args:
+  #       SERVICE_DIR: packages/backend/address-registry
+  #       ENTRY: serve.ts
+  #   environment:
+  #     PORT: 8081
+  #   ports: ["8081:8081"]
+
+volumes:
+  pgdata:
+  paylink-data:
+
+networks:
+  backend: {}
