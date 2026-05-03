@@ -108,6 +108,31 @@ services:
       postgres: { condition: service_healthy }
       postgres-multidb-init: { condition: service_completed_successfully }
 
+  # JWK sync cron, extracted from email-registry/app.ts. Holds ADMIN_SECRET_KEY
+  # (the HTTP service does not). Pure on-chain worker — fetches Google's JWKs
+  # over HTTPS, reconciles against the email-registry contract, submits Aztec
+  # txs. No Postgres dependency. NETWORK=sandbox exits at boot; on testnet/
+  # mainnet it runs an initial sync then re-syncs hourly.
+  email-registry-jwk-cron:
+    <<: *common
+    build:
+      context: ../../..
+      dockerfile: iac/modules/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/email-registry
+        ENTRY: jwk-cron.ts
+    environment:
+      NETWORK: ${NETWORK:-testnet}
+      ZK_MONEY_SECRETS_SOURCE: ${ZK_MONEY_SECRETS_SOURCE:-env}
+      AWS_REGION: ${AWS_REGION:-us-east-1}
+      # Empty default lets sandbox stacks come up without a real key (the cron
+      # exits on NETWORK=sandbox before reading it). On testnet/mainnet,
+      # jwk-cron.ts logs an error and exits if ADMIN_SECRET_KEY is unset.
+      ADMIN_SECRET_KEY: ${ADMIN_SECRET_KEY:-}
+      ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-http://address-registry:8082/}
+    depends_on:
+      address-registry: { condition: service_healthy }
+
   paylink-storage:
     <<: *common
     build:
