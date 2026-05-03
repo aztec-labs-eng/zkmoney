@@ -13,6 +13,7 @@
 
 import cron from "node-cron"
 import { Network } from "@obsidion/core/constants"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import { AZTEC_NODE_URL, NETWORK } from "./src/utils/constants.js"
 import { logger } from "./src/utils/logger.js"
 import dotenv from "dotenv"
@@ -41,6 +42,15 @@ async function main() {
   if (NETWORK === Network.SANDBOX) {
     logger.log("NETWORK=sandbox — JWK sync has no work. Exiting.")
     process.exit(0)
+  }
+
+  // Pull ADMIN_SECRET_KEY from AWS Secrets Manager when running as a deployed
+  // worker. No-op when ZK_MONEY_SECRETS_SOURCE is unset / "env" (local dev).
+  if (process.env.ZK_MONEY_TIER) {
+    await loadSecretsIntoEnv({
+      environment: process.env.ZK_MONEY_TIER as SecretsEnvironment,
+      service: "email-registry-jwk",
+    })
   }
 
   const adminSecretKey = process.env.ADMIN_SECRET_KEY
