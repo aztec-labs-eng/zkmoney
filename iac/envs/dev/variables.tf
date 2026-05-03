@@ -26,3 +26,13 @@ variable "dev_host_root_volume_size" {
   type        = number
   default     = 50
 }
+
+variable "dev_zone" {
+  description = "Apex of the dev DNS zone, e.g. `dev.obsidion.xyz`. The hosted zone itself is created out-of-band with NS delegation from the parent account; see iac/envs/dev/README.md → Phase 0."
+  type        = string
+}
+
+variable "dev_zone_route53_zone_id" {
+  description = "Route 53 zone ID for var.dev_zone. Captured by the operator after creating the zone in the dev account."
+  type        = string
+}
