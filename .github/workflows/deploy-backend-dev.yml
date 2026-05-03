@@ -1,0 +1,237 @@
+# Deploy backend services (dev) — via AWS SSM
+#
+# Pushes the `iac/modules/backend-compose/docker-compose.yml` stack onto the single-VM dev
+# host. Manual-only
+# (`workflow_dispatch`) so deploys are deliberate.
+#
+# Approach: build-on-host, no image registry. The workflow uses AWS Systems Manager
+# `SendCommand` to drive the host — no SSH key, no port 22, no known_hosts. The host's
+# instance profile is the source of truth for secrets access; the workflow's OIDC role only
+# needs SSM permissions.
+#
+# Prerequisites (operator-managed, not in code):
+#
+# 1. GitHub Actions secrets:
+#    - AWS_DEPLOY_ROLE_DEV            (OIDC role with ssm:SendCommand + ssm:GetCommandInvocation
+#                                      on the dev instance, plus the existing contract-deploy
+#                                      perms if you want to share the role)
+#
+# 2. GitHub Actions variables:
+#    - DEV_INSTANCE_ID            (EC2 instance ID, e.g. i-0abc123...)
+#    - DEV_REPO_PATH              (defaults to /home/ubuntu/obsidion-wallet if unset)
+#
+# 3. AWS Secrets Manager entries (read by the host's instance profile, NOT by the workflow):
+#    - zk_money/dev/compose/env   (JSON object whose keys map 1:1 to .env file lines.
+#                                      Required: POSTGRES_PASSWORD, EMAIL_REGISTRY_DB_PASSWORD,
+#                                      ENS_GATEWAY_DB_PASSWORD, SENDER_DISCOVERY_DB_PASSWORD,
+#                                      BRIDGE_RELAYER_DB_PASSWORD, plus any compose-time
+#                                      interpolation vars.)
+#    - zk_money/dev/<service>/runtime  (read at container startup by the loader at
+#                                      packages/backend/src/secrets/, when
+#                                      ZK_MONEY_SECRETS_SOURCE=aws.)
+#
+# 4. Host bootstrap (one-time, manual):
+#    - Docker + docker compose v2 installed.
+#    - Repo cloned to DEV_REPO_PATH; ssm-user (or whatever user SSM runs commands as) has
+#      rw access to the repo. Easiest: clone as ubuntu, add ssm-user to the docker group, and
+#      have the workflow run commands as `runuser -u ubuntu -- ...` (or set SSM run-as).
+#    - SSM agent installed and reporting (default on Ubuntu 20.04+ AMIs).
+#    - Instance profile attached granting:
+#        secretsmanager:GetSecretValue on arn:aws:secretsmanager:*:*:secret:zk_money/dev/*
+#        ssmmessages:* (for the agent)
+#
+# Why no image registry:
+#   For one dev host with infrequent deploys, building on the host is simpler than
+#   maintaining ECR + tag conventions + retention. The staging/prod tiers move to ECS
+#   with a real registry; see iac/envs/staging/main.tf TODO block.
+
+name: Deploy backend (dev)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch/tag/SHA to deploy"
+        required: false
+        type: string
+        default: alpha
+      services:
+        description: "Comma-separated services to recreate (empty = all). Useful for hotfixes."
+        required: false
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-backend-dev
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Roll dev stack via SSM
+    runs-on: ubuntu-latest
+    environment: dev
+    timeout-minutes: 30
+    env:
+      INSTANCE_ID: ${{ vars.DEV_INSTANCE_ID }}
+      REPO_PATH: ${{ vars.DEV_REPO_PATH || '/home/ubuntu/obsidion-wallet' }}
+      DEPLOY_REF: ${{ inputs.ref }}
+      SERVICES: ${{ inputs.services }}
+      AWS_REGION: us-east-1
+
+    steps:
+      - name: Validate inputs
+        run: |
+          set -euo pipefail
+          if [ -z "${INSTANCE_ID:-}" ]; then
+            echo "::error::DEV_INSTANCE_ID GH variable is not set"
+            exit 1
+          fi
+
+      - name: Configure AWS credentials (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_DEV }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Run deploy on host (SSM SendCommand)
+        id: ssm
+        env:
+          # The remote script runs verbatim on the host. It pulls compose-time secrets from
+          # Secrets Manager via the instance profile, writes .env.dev, then rolls the
+          # stack. Substitution of $DEPLOY_REF / $SERVICES / $REPO_PATH happens at YAML render
+          # time on the runner; the rest of the bash is single-quoted via the heredoc to keep
+          # \$variables host-side.
+          SCRIPT: |
+            set -euo pipefail
+
+            REPO_PATH='${{ env.REPO_PATH }}'
+            DEPLOY_REF='${{ env.DEPLOY_REF }}'
+            SERVICES='${{ env.SERVICES }}'
+
+            # Run as the repo owner so docker / git operate with the right perms.
+            cd "$REPO_PATH"
+            sudo -u ubuntu git fetch --all --prune --tags
+            sudo -u ubuntu git checkout "$DEPLOY_REF"
+            sudo -u ubuntu sh -c '
+              if git symbolic-ref -q HEAD >/dev/null; then
+                git pull --ff-only
+              fi
+            '
+
+            # Materialize the compose env-file from Secrets Manager. Host instance profile must
+            # have secretsmanager:GetSecretValue on this ARN.
+            payload=$(aws secretsmanager get-secret-value \
+              --region us-east-1 \
+              --secret-id zk_money/dev/compose/env \
+              --query SecretString --output text)
+            umask 077
+            echo "$payload" | jq -r "to_entries[] | \"\\(.key)=\\(.value)\"" \
+              > "$REPO_PATH/iac/modules/backend-compose/.env.dev"
+            chown ubuntu:ubuntu "$REPO_PATH/iac/modules/backend-compose/.env.dev"
+            chmod 600 "$REPO_PATH/iac/modules/backend-compose/.env.dev"
+
+            # Dev intentionally uses ONLY the base docker-compose.yml — NOT the testnet override.
+            # Dev = single-VM, single shared Postgres for all services including bridge_relayer.
+            # The testnet override (docker-compose.testnet.yml) splits bridge_relayer onto a
+            # dedicated `postgres-bridge` instance, which the dev VM does not run. If the dev
+            # topology ever grows a dedicated bridge Postgres, add `-f docker-compose.testnet.yml`
+            # (or accept an override path as workflow input) here.
+            compose() {
+              sudo -u ubuntu docker compose \
+                -f "$REPO_PATH/iac/modules/backend-compose/docker-compose.yml" \
+                --env-file "$REPO_PATH/iac/modules/backend-compose/.env.dev" "$@"
+            }
+
+            if [ -n "$SERVICES" ]; then
+              targets=$(echo "$SERVICES" | tr "," " ")
+              compose build $targets
+              compose up -d --no-deps $targets
+            else
+              compose build
+              compose up -d --remove-orphans
+            fi
+
+            sudo -u ubuntu docker system prune -f --filter "until=24h" >/dev/null
+            echo "deploy-ok"
+        run: |
+          set -euo pipefail
+          # Submit the command. SSM caps the inline script at ~4KB; if it grows past that,
+          # check it into the repo as scripts/deploy-host.sh and have SSM invoke it instead.
+          cmd_id=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --comment "deploy-backend-dev ref=$DEPLOY_REF" \
+            --parameters "commands=[\"$(printf '%s' "$SCRIPT" | jq -Rs .)\"]" \
+            --output-s3-region "$AWS_REGION" \
+            --query "Command.CommandId" \
+            --output text)
+          echo "command_id=$cmd_id" >> "$GITHUB_OUTPUT"
+          echo "Submitted SSM command $cmd_id; waiting…"
+
+          # Wait up to ~25 min (25 * 60s polls). SSM `wait command-executed` itself polls every
+          # 5s under the hood and times out at 100 attempts; we wrap in our own loop so the
+          # workflow timeout is the authority.
+          for i in $(seq 1 300); do
+            status=$(aws ssm get-command-invocation \
+              --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
+              --query "Status" --output text 2>/dev/null || echo "Pending")
+            case "$status" in
+              Success) echo "Command succeeded"; break ;;
+              Cancelled|TimedOut|Failed) echo "::error::SSM command ended with status=$status"; break ;;
+              *) sleep 5 ;;
+            esac
+          done
+
+          # Pull the final invocation for logs + exit handling.
+          invocation=$(aws ssm get-command-invocation \
+            --command-id "$cmd_id" --instance-id "$INSTANCE_ID" --output json)
+          echo "$invocation" | jq -r ".StandardOutputContent" || true
+          stderr=$(echo "$invocation" | jq -r ".StandardErrorContent")
+          if [ -n "$stderr" ] && [ "$stderr" != "null" ]; then
+            echo "::group::stderr"
+            echo "$stderr"
+            echo "::endgroup::"
+          fi
+          final_status=$(echo "$invocation" | jq -r ".Status")
+          if [ "$final_status" != "Success" ]; then
+            echo "::error::SSM invocation final status=$final_status"
+            exit 1
+          fi
+
+      - name: Smoke-check via SSM
+        env:
+          SCRIPT: |
+            set -e
+            curl -fsS --max-time 5 http://localhost:5030/health
+        run: |
+          set -euo pipefail
+          cmd_id=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name "AWS-RunShellScript" \
+            --parameters "commands=[\"$(printf '%s' "$SCRIPT" | jq -Rs .)\"]" \
+            --query "Command.CommandId" --output text)
+          for i in $(seq 1 30); do
+            status=$(aws ssm get-command-invocation \
+              --command-id "$cmd_id" --instance-id "$INSTANCE_ID" \
+              --query "Status" --output text 2>/dev/null || echo "Pending")
+            case "$status" in
+              Success) echo "ens-gateway /health OK"; exit 0 ;;
+              Cancelled|TimedOut|Failed) echo "::error::ens-gateway /health failed"; exit 1 ;;
+              *) sleep 5 ;;
+            esac
+          done
+          echo "::error::Smoke check timed out"
+          exit 1
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## Deploy backend (dev)"
+            echo "- ref: \`$DEPLOY_REF\`"
+            echo "- services: \`${SERVICES:-all}\`"
+            echo "- instance: \`$INSTANCE_ID\`"
+          } >> "$GITHUB_STEP_SUMMARY"
