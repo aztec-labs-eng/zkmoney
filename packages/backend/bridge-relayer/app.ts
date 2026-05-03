@@ -19,6 +19,11 @@
  *   L1_CHAIN_ID         - L1 chain ID as bigint string (default: 31337)
  *   PORT                - Server port (default: 3457)
  *   IS_SANDBOX          - "true" for sandbox mode, "false" for testnet (default: true)
+ *
+ * When ZK_MONEY_TIER is set (dev/staging/prod) the runtime keys above are
+ * pulled from `zk_money/<tier>/bridge-relayer/runtime` via
+ * `loadSecretsIntoEnv()` before any process.env reads happen. Local dev
+ * keeps working with dotenv-only paths when ZK_MONEY_TIER is unset.
  */
 
 import express from "express"
@@ -41,6 +46,7 @@ import { createHealthRouter } from "./src/routes/health.js"
 import { createSweepRouter } from "./src/routes/sweep.js"
 import { createWithdrawRouter } from "./src/routes/withdraw.js"
 import { recoverIncompleteJobs } from "./src/recoverIncompleteJobs.js"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 import {
   ContractService,
   NodeContractServiceStorage,
@@ -58,29 +64,54 @@ dotenv.config({ path: [".env", "../.env"] })
 
 // ── Configuration ─────────────────────────────────────────────────────────────
 
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.bridgeRelayer
-const NETWORK = (process.env.NETWORK ?? Network.SANDBOX) as Network
-const IS_SANDBOX = NETWORK === Network.SANDBOX
-const RELAYER_PRIVATE_KEY = (process.env.RELAYER_PRIVATE_KEY ??
-  (IS_SANDBOX
-    ? process.env.RELAYER_PRIVATE_KEY_SANDBOX
-    : process.env.RELAYER_PRIVATE_KEY_TESTNET)) as Hex | undefined
-const L1_RPC_URL =
-  process.env.L1_RPC_URL ??
-  (IS_SANDBOX ? process.env.L1_RPC_URL_SANDBOX : process.env.L1_RPC_URL_TESTNET) ??
-  CORE_L1_RPC_URL.LOCAL
-const AZTEC_NODE_URL = process.env.AZTEC_NODE_URL ?? CORE_AZTEC_NODE_URL
-const L1_CHAIN_ID = process.env.L1_CHAIN_ID
-  ? BigInt(process.env.L1_CHAIN_ID)
-  : BigInt(CORE_L1_CHAIN_ID.LOCAL)
-const ADMIN_SECRET_KEY = process.env.ADMIN_SECRET_KEY as string
-const RELAYER_SECRET_KEY = process.env.RELAYER_SECRET_KEY as string | undefined
-const LOG_SCAN_CHUNK_BLOCKS = process.env.LOG_SCAN_CHUNK_BLOCKS
-  ? parseInt(process.env.LOG_SCAN_CHUNK_BLOCKS, 10)
-  : undefined
-const LOG_SCAN_LOOKBACK_BLOCKS = process.env.LOG_SCAN_LOOKBACK_BLOCKS
-  ? parseInt(process.env.LOG_SCAN_LOOKBACK_BLOCKS, 10)
-  : undefined
+interface RelayerConfig {
+  port: number
+  network: Network
+  isSandbox: boolean
+  relayerPrivateKey: Hex | undefined
+  l1RpcUrl: string
+  aztecNodeUrl: string
+  l1ChainId: bigint
+  adminSecretKey: string
+  relayerSecretKey: string | undefined
+  logScanChunkBlocks: number | undefined
+  logScanLookbackBlocks: number | undefined
+  addressRegistryUrl: string | undefined
+}
+
+// Reads happen here, not at module load, so callers can run the
+// Secrets Manager loader first (when ZK_MONEY_TIER is set) and have the
+// keys present before they're read.
+function loadConfig(): RelayerConfig {
+  const network = (process.env.NETWORK ?? Network.SANDBOX) as Network
+  const isSandbox = network === Network.SANDBOX
+  return {
+    port: process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.bridgeRelayer,
+    network,
+    isSandbox,
+    relayerPrivateKey: (process.env.RELAYER_PRIVATE_KEY ??
+      (isSandbox
+        ? process.env.RELAYER_PRIVATE_KEY_SANDBOX
+        : process.env.RELAYER_PRIVATE_KEY_TESTNET)) as Hex | undefined,
+    l1RpcUrl:
+      process.env.L1_RPC_URL ??
+      (isSandbox ? process.env.L1_RPC_URL_SANDBOX : process.env.L1_RPC_URL_TESTNET) ??
+      CORE_L1_RPC_URL.LOCAL,
+    aztecNodeUrl: process.env.AZTEC_NODE_URL ?? CORE_AZTEC_NODE_URL,
+    l1ChainId: process.env.L1_CHAIN_ID
+      ? BigInt(process.env.L1_CHAIN_ID)
+      : BigInt(CORE_L1_CHAIN_ID.LOCAL),
+    adminSecretKey: process.env.ADMIN_SECRET_KEY as string,
+    relayerSecretKey: process.env.RELAYER_SECRET_KEY,
+    logScanChunkBlocks: process.env.LOG_SCAN_CHUNK_BLOCKS
+      ? parseInt(process.env.LOG_SCAN_CHUNK_BLOCKS, 10)
+      : undefined,
+    logScanLookbackBlocks: process.env.LOG_SCAN_LOOKBACK_BLOCKS
+      ? parseInt(process.env.LOG_SCAN_LOOKBACK_BLOCKS, 10)
+      : undefined,
+    addressRegistryUrl: process.env.ADDRESS_REGISTRY_URL,
+  }
+}
 
 // ── App factory ───────────────────────────────────────────────────────────────
 
@@ -135,22 +166,33 @@ async function main() {
   logger.info("Bridge Relayer Server")
   logger.info("=".repeat(60))
 
-  if (!ADMIN_SECRET_KEY) throw new Error("ADMIN_SECRET_KEY env var is required")
+  // Pull RELAYER_PRIVATE_KEY / L1_RPC_URL / AZTEC_NODE_URL etc. from AWS
+  // Secrets Manager into process.env before loadConfig() reads them. No-op
+  // when ZK_MONEY_TIER is unset (local dev path).
+  if (process.env.ZK_MONEY_TIER) {
+    await loadSecretsIntoEnv({
+      environment: process.env.ZK_MONEY_TIER as SecretsEnvironment,
+      service: "bridge-relayer",
+    })
+  }
+
+  const config = loadConfig()
+
+  if (!config.adminSecretKey) throw new Error("ADMIN_SECRET_KEY env var is required")
 
   // ── L1/L2 addresses from ContractService (address registry) ───────────────
 
-  const registryUrl = process.env.ADDRESS_REGISTRY_URL
-  const csStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK)
+  const csStorage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, config.network)
   const cs = ContractService.getInstance(
     csStorage,
     undefined,
     undefined,
-    NETWORK,
+    config.network,
     undefined,
-    registryUrl,
+    config.addressRegistryUrl,
   )
   const l1 = await cs.getL1Addresses()
-  logger.info(`L1 addresses loaded from ContractService (${NETWORK})`)
+  logger.info(`L1 addresses loaded from ContractService (${config.network})`)
 
   const PORTAL_ADDRESS = l1.portal as Address
   const L1_TOKEN_ADDRESS = l1.token as Address
@@ -182,23 +224,23 @@ async function main() {
 
   const { bridgeService, sponsoredFeePaymentMethod } = await createRelayerBackend(
     {
-      aztecNodeUrl: AZTEC_NODE_URL,
-      relayerPrivateKey: RELAYER_PRIVATE_KEY,
-      l1RpcUrl: L1_RPC_URL,
-      l1ChainId: L1_CHAIN_ID,
-      l1Chain: L1_CHAIN_ID === BigInt(CORE_L1_CHAIN_ID.SEPOLIA) ? sepolia : foundry,
+      aztecNodeUrl: config.aztecNodeUrl,
+      relayerPrivateKey: config.relayerPrivateKey,
+      l1RpcUrl: config.l1RpcUrl,
+      l1ChainId: config.l1ChainId,
+      l1Chain: config.l1ChainId === BigInt(CORE_L1_CHAIN_ID.SEPOLIA) ? sepolia : foundry,
       portalAddress: PORTAL_ADDRESS,
       tokenAddress: L1_TOKEN_ADDRESS,
       l2BridgeAddress: L2_BRIDGE_ADDRESS,
       l2TokenAddress: L2_TOKEN_ADDRESS,
       l2TimeoutSeconds: 2400,
-      network: NETWORK,
+      network: config.network,
       factoryAddress: FACTORY_ADDRESS,
-      adminSecretKey: ADMIN_SECRET_KEY,
-      relayerSecretKey: RELAYER_SECRET_KEY,
+      adminSecretKey: config.adminSecretKey,
+      relayerSecretKey: config.relayerSecretKey,
       sponsoredFpcAddress: sponsoredFpcAddr?.toString(),
-      logScanChunkBlocks: LOG_SCAN_CHUNK_BLOCKS,
-      logScanLookbackBlocks: LOG_SCAN_LOOKBACK_BLOCKS,
+      logScanChunkBlocks: config.logScanChunkBlocks,
+      logScanLookbackBlocks: config.logScanLookbackBlocks,
     },
     store,
   )
@@ -207,9 +249,9 @@ async function main() {
   logger.info("BridgeService initialized", {
     portalAddress: PORTAL_ADDRESS,
     tokenAddress: L1_TOKEN_ADDRESS,
-    network: NETWORK,
+    network: config.network,
     relayer: relayerAddress,
-    registry: registryUrl ?? "(default)",
+    registry: config.addressRegistryUrl ?? "(default)",
   })
 
   // ── Queue setup ────────────────────────────────────────────────────────────
@@ -231,8 +273,8 @@ async function main() {
 
   const app = createApp(bridgeService, store, sweepQueue, withdrawQueue, sponsoredFeePaymentMethod)
 
-  const server = app.listen(PORT, () => {
-    logger.info(`Server listening on http://localhost:${PORT}`)
+  const server = app.listen(config.port, () => {
+    logger.info(`Server listening on http://localhost:${config.port}`)
     logger.info("Endpoints:")
     logger.info("  GET  /health               - Health check")
     logger.info("  GET  /balance/:eoaAddress  - Check balance")
