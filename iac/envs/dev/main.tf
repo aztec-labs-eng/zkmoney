@@ -8,17 +8,15 @@ locals {
   # compose stack reads at `docker compose up` time (see
   # iac/modules/backend-compose/.env.example).
   secrets = {
-    compose_env            = { service = "compose", purpose = "env", desc = "compose-time interpolation bundle (DB passwords, etc.)" }
-    deploy_runtime         = { service = "deploy", purpose = "runtime", desc = "ADMIN_SECRET_KEY, L1_PRIVATE_KEY, L1_RPC_URL for contracts deploy" }
-    bridge_relayer_runtime = { service = "bridge-relayer", purpose = "runtime", desc = "RELAYER_PRIVATE_KEY, L1_RPC_URL, AZTEC_NODE_URL" }
-    fees_runtime           = { service = "fees", purpose = "runtime", desc = "SERVICE_AZTEC_PRIVATE_KEY, APP_ATTEST_SIGNING_KEY, L1_RPC_URL" }
-    email_jwk_runtime      = { service = "email-registry-jwk", purpose = "runtime", desc = "ADMIN_SECRET_KEY for the JWK cron (post B.4 split)" }
-    # No `email_registry_runtime` on dev: the only runtime secret it holds on
-    # staging is DATABASE_URL, and the dev compose stack constructs that inline
-    # from EMAIL_REGISTRY_DB_PASSWORD (which lives in compose_env). Re-add this
-    # entry if/when email-registry HTTP starts calling loadSecretsIntoEnv() on
-    # dev — it would 404 on zk_money/dev/email-registry/runtime today.
-    ens_gateway_runtime = { service = "ens-gateway", purpose = "runtime", desc = "GATEWAY_SIGNER_PRIVATE_KEY, DEPLOYER_PRIVATE_KEY, L1_RPC_URL" }
+    compose_env            = { service = "compose", purpose = "env", desc = "compose-time interpolation bundle (DB passwords, NETWORK, ZK_MONEY_TIER, ZK_MONEY_SECRETS_SOURCE, AWS_REGION)" }
+    deploy_runtime         = { service = "deploy", purpose = "runtime", desc = "ADMIN_SECRET_KEY, L1_PRIVATE_KEY, L1_RPC_URL — read locally by `pnpm run:deploy:testnet`, not by services" }
+    bridge_relayer_runtime = { service = "bridge-relayer", purpose = "runtime", desc = "RELAYER_PRIVATE_KEY, L1_RPC_URL, AZTEC_NODE_URL — consumed via loadSecretsIntoEnv() once bridge-relayer adopts the loader (Phase 2)" }
+    fees_runtime           = { service = "fees", purpose = "runtime", desc = "OBSIDION_FPC_OPERATOR_KEY, APP_ATTEST_SIGNING_KEY, L1_RPC_URL — consumed via loadSecretsIntoEnv() once fees adopts the loader (Phase 3)" }
+    email_jwk_runtime      = { service = "email-registry-jwk", purpose = "runtime", desc = "ADMIN_SECRET_KEY — consumed via loadSecretsIntoEnv() in jwk-cron.ts when ZK_MONEY_TIER is set" }
+    ens_gateway_runtime    = { service = "ens-gateway", purpose = "runtime", desc = "GATEWAY_SIGNER_PRIVATE_KEY, DEPLOYER_PRIVATE_KEY, L1_RPC_URL — consumed via loadSecretsIntoEnv() in ens-gateway/app.ts when ZK_MONEY_TIER is set" }
+    # No `email_registry_runtime` on dev: the email-registry HTTP service
+    # doesn't currently call the loader. DATABASE_URL is built from
+    # EMAIL_REGISTRY_DB_PASSWORD (in compose_env) at compose-time interpolation.
   }
 
   # Maps subdomain → { origin_id, port } for the six public services. The
