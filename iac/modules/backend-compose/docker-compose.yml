@@ -69,6 +69,27 @@ services:
     command: ["sh /init/postgres-init.sh"]
     restart: "no"
 
+  # Serves deployed-contracts.json bundled into the image. The cloud tier replaces this
+  # with an S3+CloudFront distribution; on dev VMs we run serve.ts in-cluster so consumer
+  # services can resolve ADDRESS_REGISTRY_URL=http://address-registry:8082 over the
+  # internal network. Updates to deployed-contracts.json arrive via a rebuild.
+  address-registry:
+    <<: *common
+    build:
+      context: ../../..
+      dockerfile: iac/modules/backend-compose/Dockerfile.service
+      args:
+        SERVICE_DIR: packages/backend/address-registry
+        ENTRY: serve.ts
+    environment:
+      PORT: 8082
+    ports: ["8082:8082"]
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8082/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
   email-registry:
     <<: *common
     build:
@@ -136,7 +157,10 @@ services:
       PORT: 5040
       ZK_MONEY_SECRETS_SOURCE: ${ZK_MONEY_SECRETS_SOURCE:-env}
       AWS_REGION: ${AWS_REGION:-us-east-1}
+      ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-http://address-registry:8082/}
     ports: ["5040:5040"]
+    depends_on:
+      address-registry: { condition: service_healthy }
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:5040/health || exit 1"]
       interval: 30s
@@ -179,10 +203,12 @@ services:
       DATABASE_URL: postgresql://bridge_relayer:${BRIDGE_RELAYER_DB_PASSWORD:?required}@postgres:5432/bridge_relayer
       ZK_MONEY_SECRETS_SOURCE: ${ZK_MONEY_SECRETS_SOURCE:-env}
       AWS_REGION: ${AWS_REGION:-us-east-1}
+      ADDRESS_REGISTRY_URL: ${ADDRESS_REGISTRY_URL:-http://address-registry:8082/}
     ports: ["3457:3457"]
     depends_on:
       postgres: { condition: service_healthy }
       postgres-multidb-init: { condition: service_completed_successfully }
+      address-registry: { condition: service_healthy }
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3457/health || exit 1"]
       interval: 30s
