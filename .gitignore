@@ -60,3 +60,7 @@ CLAUDE.md
 /docs/brainstorms/
 /docs/plans/
 /docs/reviews/
+
+# local-only dossiers (deployability triage, exploratory notes)
+/backend-dossier/
+/backend-dossier-alpha/
