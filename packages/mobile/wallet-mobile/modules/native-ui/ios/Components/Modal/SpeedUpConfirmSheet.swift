@@ -71,9 +71,16 @@ struct SpeedUpConfirmSheet: View {
                     .font(.appBodyMedium)
                     .foregroundColor(AppTheme.primaryText)
                 Spacer()
+                // cancel-ui round-1 SHOULD-FIX 4: constrain the fee string
+                // so a long React-side payload (e.g. "Free (sponsored, fall-
+                // back)") can't push the radio circle off the row or wrap
+                // onto a second line. Single-line + middle truncation.
                 Text(fee)
                     .font(.appBody)
                     .foregroundColor(AppTheme.secondaryText)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(0)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)

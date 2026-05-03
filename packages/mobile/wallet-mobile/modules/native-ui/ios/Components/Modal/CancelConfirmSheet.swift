@@ -20,9 +20,16 @@ struct CancelConfirmSheet: View {
                 .font(.appSectionHead)
                 .foregroundColor(AppTheme.primaryText)
 
+            // cancel-ui round-1 SHOULD-FIX 4: constrain the fee string so a
+            // long React-side payload doesn't wrap awkwardly or push the
+            // explainer copy below. Two-line cap with tail truncation
+            // preserves the prefix "Cancelling costs ~" while limiting any
+            // pathological fee string.
             Text("Cancelling costs ~\(estimatedFee) in fees.")
                 .font(.appBody)
                 .foregroundColor(AppTheme.secondaryText)
+                .lineLimit(2)
+                .truncationMode(.tail)
 
             Text("Your payment may still go through. Cancellation needs a few seconds to prove first.")
                 .font(.appBody)

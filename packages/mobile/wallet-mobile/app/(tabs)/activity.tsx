@@ -49,7 +49,7 @@ import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WALLETS } from "../../src/wallet/wallets"
 import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
-import { ENS_GATEWAY_URL } from "../../src/config"
+import { ENS_GATEWAY_URL, USE_SPONSOR_FPC } from "../../src/config"
 
 const ADDRESS_TO_NAME: Record<string, string> = {
   "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138": "Maria Teixeira",
@@ -492,12 +492,21 @@ function TxDetailWithRemediation(props: {
   // "Cancelled". The `detailedStatus`-derived pill from `buildTxDetailDTO`
   // covers the steady-state cases; this overrides only when the remediation
   // hook sees a race terminal.
+  //
+  // cancel-ui round-2 user-test fix: the `mined-as-replacement` terminal
+  // applies to BOTH cancel and speedup — discriminate on `terminalLeg` so a
+  // cancel-wins race reads "Cancelled" and a speedup-wins race reads
+  // "Replaced". Without this branch the smaller pill above the info table
+  // misreports a successful cancel as "Replaced", contradicting the hero
+  // subtitle ("Cancelled") and the bottom terminal pill ("Payment cancelled").
   const layeredHighLevelStatus = useMemo<NativeTxDetailDTO["highLevelStatus"]>(() => {
     const t = remediation.terminalState
-    if (t === "mined-as-replacement") return "replaced"
+    if (t === "mined-as-replacement") {
+      return remediation.terminalLeg === "speedup" ? "replaced" : "cancelled"
+    }
     if (t === "cancelled-local") return "cancelled"
     return baseDetail.highLevelStatus
-  }, [baseDetail.highLevelStatus, remediation.terminalState])
+  }, [baseDetail.highLevelStatus, remediation.terminalState, remediation.terminalLeg])
 
   const detailWithRemediation = useMemo<NativeTxDetailDTO>(
     () => ({
@@ -539,6 +548,11 @@ function TxDetailWithRemediation(props: {
           remediation.inFlight === null
             ? null
             : (remediation.inFlight as "cancel" | "speedup"),
+        // U12-followup #1: drives the SwiftUI button↔spinner toggle. Without
+        // this the activity-row Cancel button stayed tappable mid-prove and
+        // the user could double-tap. With it, `inFlightStatusView` renders
+        // ("Preparing cancellation…" / "Cancelling…") and the buttons hide.
+        provingPhase: remediation.provingPhase ?? null,
         terminal: remediation.terminalState
           ? {
               state: mapTerminalForNative(remediation.terminalState),
@@ -551,8 +565,28 @@ function TxDetailWithRemediation(props: {
               reason: remediation.errorReason,
             }
           : null,
-        transitionalCopy: remediation.transitionalSignal ?? null,
+        transitionalCopy: friendlyTransitionalCopy(remediation.transitionalSignal),
         originalStillPending: remediation.isStillPending,
+        // U12-followup #2/#7: surface the cancel/speedup tx hash so the
+        // SwiftUI detail sheet can render a "Cancelled by Tx ID" /
+        // "Replaced by Tx ID" info row. Only non-empty for terminal races
+        // that actually submitted a replacement leg.
+        replacementTxHash: remediation.replacementTxHash,
+        // U12-followup #8 + cancel-ui round-1 MUST-FIX 2: gate the
+        // confirmation-sheet fee copy on the actual fee path. Under
+        // `USE_SPONSOR_FPC` the sponsor pays the prove fee → $0 to user.
+        // Off sponsor-FPC (SponsorZk + Quote fallback) the user pays a
+        // real fee — until we wire a real estimate, fall through to "—"
+        // so the copy doesn't lie.
+        cancelFeeEstimate: cancelFeeCopy(),
+        speedUpFeeEstimates: speedUpFeeCopy(),
+        // cancel-ui round-1 SHOULD-FIX 3: precise eligibility flags so the
+        // SwiftUI microcopy ("You can cancel until your payment mines.")
+        // gates on actual eligibility instead of the coarse visibility
+        // flag. Buttons stay on the visibility flag for continuous
+        // affordance per the activity-row visibility-vs-action split.
+        canCancel: remediation.canCancel,
+        canSpeedUp: remediation.canSpeedUp,
       },
     }),
     [baseDetail, remediation, stageSnapshot, layeredHighLevelStatus],
@@ -605,6 +639,62 @@ function TxDetailWithRemediation(props: {
       onRequestRowSpeedUp={onRequestRowSpeedUp}
     />
   )
+}
+
+/**
+ * Map a `TxRaceTransitionalSignal` to user-facing copy for the SwiftUI
+ * `inFlightStatusView`. The polling loop emits these on per-tick observations
+ * that aren't yet terminal. Earlier we returned `null` for the
+ * `replacement-tx-*` signals on the assumption they resolve in one tick —
+ * Codex (cancel-ui review round-1 MUST-FIX) flagged that these signals can
+ * persist (the original may stay pending and the replacement leg may be
+ * genuinely dead). Suppressing then leaves the sheet stuck on the generic
+ * "Cancelling…" copy with no indication that the cancellation died.
+ *
+ * Resolution: return honest copy for every signal. The brief-flicker case
+ * shows a non-alarming line for one tick before terminal classification
+ * lands; the persistent case stays visible so the user can see something
+ * is happening / went wrong.
+ */
+/**
+ * Confirmation-sheet fee copy for the Cancel modal. Gated on the active fee
+ * path: under USE_SPONSOR_FPC the sponsor pays the prove fee so the user-
+ * facing cost is $0. Off sponsor-FPC we don't yet compute a quoted estimate
+ * client-side, so return the "—" placeholder rather than lie about being
+ * free.
+ */
+function cancelFeeCopy(): string {
+  return USE_SPONSOR_FPC ? "Free (sponsored)" : "—"
+}
+
+function speedUpFeeCopy(): Record<string, string> {
+  const value = USE_SPONSOR_FPC ? "Free (sponsored)" : "—"
+  return { "1.5": value, "2": value, "3": value }
+}
+
+function friendlyTransitionalCopy(
+  signal: import("@obsidion/proving-progress").TxRaceTransitionalSignal | undefined,
+): string | null {
+  switch (signal) {
+    case "original-reverted":
+      return "Payment reverted on chain — verifying cancellation outcome…"
+    // cancel-ui round-2 user-test feedback: the `replacement-tx-*` signals
+    // are noisy and often misleading. They fire when the cancel-tx is
+    // briefly observed as dropped/reverted in the mempool — which can
+    // happen *because* the cancel got included in a block (some nodes
+    // mark mined txs as "no longer in mempool" → reads as dropped).
+    // Earlier we wrote alarming copy ("Cancellation didn't reach the
+    // network") that contradicted the often-successful outcome. Use
+    // neutral verification copy that's honest for both the cancel-wins
+    // and cancel-genuinely-failed cases.
+    case "replacement-tx-reverted":
+    case "replacement-tx-dropped":
+      return "Verifying cancellation outcome…"
+    case "rpc-issue":
+      return "Network issue — retrying…"
+    case undefined:
+      return null
+  }
 }
 
 /**
@@ -1041,11 +1131,25 @@ export default function ActivityTab() {
     isTransferKind &&
     typeof liveSelectedTx?.queueId === "string" &&
     activeQueueIds.has(liveSelectedTx.queueId)
+  // Keep the remediation-aware sheet mounted past the terminal flip to
+  // `cancelled` / `replaced` so the live `TxRaceStorage` record (with
+  // `replacementTxHash`, `terminalKind`, etc.) reaches SwiftUI's
+  // `defaultInfoRows()` and `TxRaceTerminalPill`. Without this, the sheet
+  // unmounts the moment `state.kind` leaves `"pending"`, the fallback
+  // `<NativeTxDetailView>` mounts with the FROZEN `selectedTx.remediation`
+  // snapshot from the tap-time, and the post-terminal "Cancelled by Tx ID"
+  // row never appears even though the pill correctly flips to "Cancelled".
+  const isTerminalRaceState =
+    liveSelectedTx?.state.kind === "cancelled" ||
+    liveSelectedTx?.state.kind === "replaced"
   const remediationOriginalTxHash =
     liveSelectedTx !== null &&
     isTransferKind &&
-    liveSelectedTx.state.kind === "pending" &&
-    (hasLivePendingRecord || hasActiveSynthRow)
+    (
+      (liveSelectedTx.state.kind === "pending" &&
+        (hasLivePendingRecord || hasActiveSynthRow)) ||
+      isTerminalRaceState
+    )
       ? liveSelectedTx.id
       : null
 

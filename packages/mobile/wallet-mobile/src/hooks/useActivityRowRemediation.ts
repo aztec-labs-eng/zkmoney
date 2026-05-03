@@ -119,6 +119,21 @@ export interface ActivityRowRemediation {
   requestCancel: () => Promise<void>
   requestSpeedUp: (multiplier: 1.5 | 2 | 3) => Promise<void>
   inFlight: "cancel" | "speedup" | null
+  /**
+   * Phase of the in-flight remediation. `'preparing'` while the local prover
+   * runs (no on-chain state yet); `'submitting'` after `node.sendTx` is
+   * dispatched; `'racing'` once the polling loop is watching both legs.
+   * Falls to `undefined` once the race terminates (`inFlight` flips to null).
+   * Drives the SwiftUI button↔spinner toggle in the activity-row remediation
+   * section so the Cancel/Speed Up buttons don't stay tappable mid-prove.
+   */
+  provingPhase: "preparing" | "submitting" | "racing" | undefined
+  /**
+   * Replacement-leg tx hash from the persisted race record. Surfaced so the
+   * activity-row detail sheet can render a "Cancelled by" / "Replaced by"
+   * row pointing at the cancel/speedup tx that actually mined.
+   */
+  replacementTxHash: string | undefined
   terminalState: TxRaceTerminalState | undefined
   /** Submit-error reason on the underlying race record (FIX-MED1). */
   errorReason: TxRaceErrorReason | undefined
@@ -681,6 +696,21 @@ export function useActivityRowRemediation(
     [localInFlight, row.canShowSpeedUp, wallet, txLifecycleService, originalTxHash],
   )
 
+  // Derive proving phase. `preparing` covers the local prove window (the
+  // hook flipped `localInFlight` but the race record either hasn't landed
+  // or is still in `'submitting'`); `submitting` mirrors the persisted race
+  // record while node.sendTx is in flight; `racing` covers the post-submit
+  // polling window. Falls to undefined once the race terminates so the
+  // activity sheet can swap back to the terminal pill.
+  const provingPhase: "preparing" | "submitting" | "racing" | undefined =
+    useMemo(() => {
+      if (record?.terminalState !== undefined) return undefined
+      if (record?.status === "racing") return "racing"
+      if (record?.status === "submitting") return "submitting"
+      if (localInFlight !== null) return "preparing"
+      return undefined
+    }, [localInFlight, record])
+
   return {
     canCancel,
     canSpeedUp,
@@ -688,6 +718,8 @@ export function useActivityRowRemediation(
     requestCancel,
     requestSpeedUp,
     inFlight,
+    provingPhase,
+    replacementTxHash: record?.replacementTxHash,
     terminalState,
     errorReason,
     // FIX-MED2: surface the persisted race kind so terminal UI keeps context

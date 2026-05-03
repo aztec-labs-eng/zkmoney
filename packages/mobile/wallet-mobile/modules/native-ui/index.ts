@@ -744,6 +744,23 @@ export interface NativeRowRemediationDTO {
    */
   speedUpFeeEstimates?: Record<string, string>
   originalStillPending?: boolean
+  /**
+   * Replacement-leg tx hash from the persisted race record. When present
+   * along with `terminal.state === 'minedAsReplacement'`, the activity-row
+   * detail sheet renders an extra "Cancelled by Tx ID" / "Replaced by Tx
+   * ID" row referring to the cancel/speedup tx that won the race.
+   */
+  replacementTxHash?: string
+  /**
+   * Precise eligibility flags from `useActivityRowRemediation`. Distinct
+   * from the coarse `canShowCancel` / `canShowSpeedUp` on the row level
+   * (which gate VISIBILITY for continuous affordance). The eligibility
+   * microcopy under the buttons gates on these so it doesn't promise an
+   * action that's transiently unavailable (e.g. early MINING window
+   * before `patchTxHashForQueue`, another prove in flight).
+   */
+  canCancel?: boolean
+  canSpeedUp?: boolean
 }
 
 export interface NativeRowTerminalDTO {

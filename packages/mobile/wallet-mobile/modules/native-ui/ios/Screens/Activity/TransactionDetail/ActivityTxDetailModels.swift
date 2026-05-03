@@ -174,6 +174,18 @@ struct RowRemediationState {
     /// Whether the original tx is still pending — gates the Retry button on
     /// `submit-rejected-other` per plan line 1398.
     var originalStillPending: Bool = false
+    /// Replacement-leg tx hash. When this row's race terminalized as
+    /// `mined-as-replacement`, the cancel/speedup tx that won the race —
+    /// shown in the activity-row detail sheet's info table as a
+    /// "Cancelled by Tx ID" / "Replaced by Tx ID" row.
+    var replacementTxHash: String? = nil
+    /// Precise eligibility flags from `useActivityRowRemediation` (post
+    /// pending-record + op-id checks). Buttons stay on the coarse
+    /// `canShowCancel/canShowSpeedUp` for continuous affordance, but the
+    /// eligibility microcopy under them gates on these so the copy
+    /// doesn't promise an action that's transiently unavailable.
+    var canCancel: Bool = false
+    var canSpeedUp: Bool = false
 }
 
 enum ProvingPhase: String, Equatable {

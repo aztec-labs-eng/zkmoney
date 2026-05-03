@@ -68,6 +68,17 @@ struct NativeRowRemediationDTO: Decodable {
     /// objects can't have non-string keys; we coerce on decode.
     var speedUpFeeEstimates: [String: String]? = nil
     var originalStillPending: Bool? = nil
+    /// U12-followup: replacement-leg tx hash. When the race terminalized as
+    /// `mined-as-replacement` this is the cancel/speedup tx that won —
+    /// surfaced as a "Cancelled by Tx ID" / "Replaced by Tx ID" row in
+    /// the activity-row detail sheet's info table.
+    var replacementTxHash: String? = nil
+    /// cancel-ui round-1 SHOULD-FIX 3: precise eligibility flags from the
+    /// `useActivityRowRemediation` hook. Distinct from the row-level
+    /// `canShowCancel` / `canShowSpeedUp` (coarse visibility); these gate
+    /// the eligibility microcopy under the buttons.
+    var canCancel: Bool? = nil
+    var canSpeedUp: Bool? = nil
 }
 
 /// Wire form for `TxRaceTerminalKind`. Decoded into the SwiftUI enum
@@ -247,7 +258,10 @@ public final class NativeTxDetailExpoView: ExpoView {
             transitionalCopy: dto.transitionalCopy,
             cancelFeeEstimate: dto.cancelFeeEstimate ?? "—",
             speedUpFeeEstimates: speedUpEstimates,
-            originalStillPending: dto.originalStillPending ?? false
+            originalStillPending: dto.originalStillPending ?? false,
+            replacementTxHash: dto.replacementTxHash,
+            canCancel: dto.canCancel ?? false,
+            canSpeedUp: dto.canSpeedUp ?? false
         )
     }
 

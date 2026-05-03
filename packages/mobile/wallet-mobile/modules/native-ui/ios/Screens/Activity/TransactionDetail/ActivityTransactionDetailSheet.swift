@@ -78,7 +78,13 @@ struct ActivityTransactionDetailSheet: View {
 
                         bottomActionView
                     }
-                    .padding(.bottom, 32)
+                    // cancel-ui round-1 NICE-TO-HAVE 5: 140pt clears the
+                    // floating tab bar when the sheet has bottom-area
+                    // content (remediation buttons, delete button, accept/
+                    // decline pair, etc.); 32pt is enough for the bare
+                    // `none` case so short receive sheets don't gain
+                    // 100+pt of dead scroll space.
+                    .padding(.bottom, hasBottomAreaContent ? 140 : 32)
                 }
             }
             .padding(.horizontal, 24)
@@ -301,11 +307,44 @@ struct ActivityTransactionDetailSheet: View {
         } else if let paylink = detail.paylink {
             ActivityTxInfoTable(rows: paylinkInfoRows(paylink))
         } else {
-            ActivityTxInfoTable(
-                createdOn: detail.createdOn,
-                transactionId: detail.transactionId
-            )
+            ActivityTxInfoTable(rows: defaultInfoRows())
         }
+    }
+
+    /// Default "Created on / Transaction ID" rows, optionally extended with a
+    /// "Cancelled by Tx ID" / "Replaced by Tx ID" row when the row's race
+    /// terminalized as `mined-as-replacement`. The replacement-leg hash is
+    /// already on the wire DTO via `RowRemediationState.replacementTxHash`;
+    /// we only render the row when the terminal classification matches so
+    /// the `mined-as-original` path (where the cancel/speedup *failed*)
+    /// doesn't mislabel the failed replacement as "Cancelled by".
+    private func defaultInfoRows() -> [ActivityTxInfoRow] {
+        var rows: [ActivityTxInfoRow] = [
+            ActivityTxInfoRow(label: "Created on", value: detail.createdOn),
+            ActivityTxInfoRow(label: "Transaction ID", value: detail.transactionId),
+        ]
+        if let r = detail.remediation,
+           let terminal = r.terminalKind,
+           let hash = r.replacementTxHash, !hash.isEmpty
+        {
+            switch terminal {
+            case .minedAsReplacement(let leg):
+                let label = leg == .speedup ? "Replaced by Tx ID" : "Cancelled by Tx ID"
+                rows.append(
+                    ActivityTxInfoRow(label: label, value: shortenedTxId(hash))
+                )
+            default:
+                break
+            }
+        }
+        return rows
+    }
+
+    private func shortenedTxId(_ hash: String) -> String {
+        guard hash.count > 12 else { return hash }
+        let prefix = hash.prefix(6)
+        let suffix = hash.suffix(4)
+        return "\(prefix)…\(suffix)"
     }
 
     private func paylinkInfoRows(_ paylink: ActivityTxPaylinkInfo) -> [ActivityTxInfoRow] {
@@ -405,6 +444,17 @@ struct ActivityTransactionDetailSheet: View {
         }
     }
 
+    /// True when the sheet renders any bottom-area content that needs
+    /// clearance from the floating tab bar — bottom action button,
+    /// remediation buttons / spinner / terminal pill. Used to gate the
+    /// ScrollView's bottom inset.
+    private var hasBottomAreaContent: Bool {
+        if case .none = resolvedBottomAction {
+            return detail.remediation != nil
+        }
+        return true
+    }
+
     // MARK: - U12 Remediation (Cancel + Speed Up)
 
     @ViewBuilder
@@ -449,23 +499,56 @@ struct ActivityTransactionDetailSheet: View {
     }
 
     private func remediationButtons(state r: RowRemediationState) -> some View {
-        HStack(spacing: 12) {
-            if detail.canShowCancel {
-                PrimaryGradientButton(
-                    title: "Cancel",
-                    style: .dark,
-                    action: { showCancelSheet = true }
-                )
-                .accessibilityIdentifier("activity-row-cancel")
+        VStack(alignment: .center, spacing: 8) {
+            HStack(spacing: 12) {
+                if detail.canShowCancel {
+                    PrimaryGradientButton(
+                        title: "Cancel",
+                        style: .dark,
+                        action: { showCancelSheet = true }
+                    )
+                    .accessibilityIdentifier("activity-row-cancel")
+                }
+                if detail.canShowSpeedUp {
+                    PrimaryGradientButton(
+                        title: "Speed up",
+                        action: { showSpeedUpSheet = true }
+                    )
+                    .accessibilityIdentifier("activity-row-speedup")
+                }
             }
-            if detail.canShowSpeedUp {
-                PrimaryGradientButton(
-                    title: "Speed up",
-                    action: { showSpeedUpSheet = true }
-                )
-                .accessibilityIdentifier("activity-row-speedup")
+            // cancel-ui round-1 SHOULD-FIX 3: gate the eligibility microcopy
+            // on the PRECISE eligibility (`r.canCancel/canSpeedUp` from the
+            // hook), not the coarse visibility flag (`detail.canShow*`). The
+            // buttons stay on the coarse flag per the activity-row
+            // visibility-vs-action split (continuous affordance), but the
+            // microcopy must reflect actual actionability so the user isn't
+            // promised an action that's transiently unavailable (e.g. early
+            // MINING window before patchTxHashForQueue, another prove in
+            // flight, TTL-evicted PendingTxRecord).
+            if let copy = eligibilityMicrocopy(state: r) {
+                Text(copy)
+                    .font(.appCaption)
+                    .foregroundColor(AppTheme.secondaryText)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, alignment: .center)
             }
         }
+    }
+
+    private func eligibilityMicrocopy(state r: RowRemediationState) -> String? {
+        let cancel = detail.canShowCancel && r.canCancel
+        let speedUp = detail.canShowSpeedUp && r.canSpeedUp
+        if cancel && speedUp {
+            return "You can cancel or speed up until your payment mines."
+        }
+        if cancel {
+            return "You can cancel until your payment mines."
+        }
+        if speedUp {
+            return "You can speed up until your payment mines."
+        }
+        return nil
     }
 
     private func inFlightStatusView(
