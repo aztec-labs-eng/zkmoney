@@ -1934,7 +1934,61 @@ export async function deployContracts(options: DeployOptions): Promise<Deploymen
         })
 
         if (isInitialized) {
-          console.log(`\n📦 Step F2: L1 portal already initialized, skipping`)
+          // Portal is initialized — but the stored l2Bridge can drift from the
+          // registry whenever the L2 bridge is redeployed (artifact hash change
+          // → new contract address). If we don't migrate the portal, every
+          // deposit ends up addressed to the OLD bridge and L2 claims never
+          // resolve (the L1-emitted message hash uses the portal's stored
+          // bridge as recipient, which won't match what the relayer or PXE
+          // derive from the registry). See project_bridge_l2bridge_drift_*.md.
+          const desiredBridge = AztecAddress.fromString(l2BridgeAddress).toString().toLowerCase()
+          const portalBridge = (
+            (await l1Public.readContract({
+              address: l1PortalAddress as `0x${string}`,
+              abi: [
+                {
+                  name: "l2Bridge",
+                  type: "function",
+                  inputs: [],
+                  outputs: [{ type: "bytes32" }],
+                  stateMutability: "view",
+                },
+              ],
+              functionName: "l2Bridge",
+            })) as `0x${string}`
+          ).toLowerCase()
+
+          if (portalBridge === desiredBridge) {
+            console.log(
+              `\n📦 Step F2: L1 portal already linked to current L2 bridge (${desiredBridge.slice(0, 10)}...), skipping`,
+            )
+          } else {
+            console.log(
+              `\n📦 Step F2: L1 portal linked to STALE L2 bridge\n` +
+                `   stored:  ${portalBridge}\n` +
+                `   desired: ${desiredBridge}\n` +
+                `   → calling unpauseAndConfigureNewRollupAddresses(${desiredBridge.slice(0, 10)}...) to migrate`,
+            )
+            const migrateAbi = [
+              {
+                name: "unpauseAndConfigureNewRollupAddresses",
+                type: "function",
+                inputs: [{ name: "_newL2Bridge", type: "bytes32" }],
+                outputs: [],
+                stateMutability: "nonpayable",
+              },
+            ] as const
+            const migrateHash = await l1Wallet.writeContract({
+              address: l1PortalAddress as `0x${string}`,
+              abi: migrateAbi,
+              functionName: "unpauseAndConfigureNewRollupAddresses",
+              args: [desiredBridge as `0x${string}`],
+              account: relayerAccount,
+              chain: l1Chain,
+            })
+            await l1Public.waitForTransactionReceipt({ hash: migrateHash })
+            console.log(`   ✅ Portal migrated to new L2 bridge (tx ${migrateHash})`)
+          }
         } else {
           console.log(`\n📦 Step F2: Initializing L1 portal → L2 bridge link...`)
           const nodeInfo = await node.getNodeInfo()
