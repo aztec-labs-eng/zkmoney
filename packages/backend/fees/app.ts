@@ -22,13 +22,11 @@ import {
   Network,
 } from "@obsidion/sdk"
 import { SERVICE_PORTS } from "@obsidion/core/constants"
+import { loadSecretsIntoEnv, type SecretsEnvironment } from "../src/secrets/index.js"
 
 dotenv.config({ path: [".env", "../.env"] })
 
 const app: Express = express()
-const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.fees
-const NETWORK = (process.env.NETWORK ?? Network.SANDBOX) as Network
-const OPERATOR_KEY = process.env.OBSIDION_FPC_OPERATOR_KEY as string | undefined
 
 app.use(
   cors({
@@ -49,23 +47,21 @@ app.use((req, res, next) => {
 
 app.use(express.json())
 
-// Routes
-
 // Health check
 app.get("/fees/api/health", (req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString() })
 })
 
 // ── Async initialization (ContractService + conditional routes) ──────────────
-async function initRoutes() {
+async function initRoutes(network: Network, operatorKey: string | undefined) {
   // Fetch obsidionFPC address from ContractService
   const registryUrl = process.env.ADDRESS_REGISTRY_URL
-  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, NETWORK)
+  const storage = new NodeContractServiceStorage(CONTRACT_SERVICE_VERSION, network)
   const cs = ContractService.getInstance(
     storage,
     undefined,
     undefined,
-    NETWORK,
+    network,
     undefined,
     registryUrl,
   )
@@ -90,8 +86,8 @@ async function initRoutes() {
   }
 
   // Quote service routes (operator key + FPC address required)
-  if (OPERATOR_KEY && fpcAddress) {
-    const keyHex = OPERATOR_KEY.startsWith("0x") ? OPERATOR_KEY.slice(2) : OPERATOR_KEY
+  if (operatorKey && fpcAddress) {
+    const keyHex = operatorKey.startsWith("0x") ? operatorKey.slice(2) : operatorKey
     const quoteSigner = new QuoteSigner(Buffer.from(keyHex, "hex"))
     const rateNum = BigInt(process.env.QUOTE_RATE_NUM || "1")
     const rateDen = BigInt(process.env.QUOTE_RATE_DEN || "1")
@@ -117,8 +113,8 @@ async function initRoutes() {
   }
 
   // ObsidionFPC routes (unified sponsor + quote)
-  if (OPERATOR_KEY && fpcAddress) {
-    const keyHex = OPERATOR_KEY.startsWith("0x") ? OPERATOR_KEY.slice(2) : OPERATOR_KEY
+  if (operatorKey && fpcAddress) {
+    const keyHex = operatorKey.startsWith("0x") ? operatorKey.slice(2) : operatorKey
     const fpcSigner = new ObsidionSigner(Buffer.from(keyHex, "hex"))
     const fpcFeeBips = Number(process.env.FPC_FEE_BIPS || "20")
     const fpcValiditySeconds = Number(process.env.FPC_VALIDITY_SECONDS || "300")
@@ -147,11 +143,34 @@ async function initRoutes() {
   }
 }
 
-app.listen(PORT, async () => {
-  logger.log(`Fees service running on port ${PORT} (${NETWORK})`)
-  await initRoutes().catch((err) => {
-    logger.error("Failed to initialize fee routes:", err)
+// ── Startup ───────────────────────────────────────────────────────────────────
+//
+// Reads happen here, not at module load, so loadSecretsIntoEnv() can populate
+// process.env from zk_money/<tier>/fees/runtime first when ZK_MONEY_TIER is
+// set. Local dev (no tier) falls through to dotenv reads.
+async function main() {
+  if (process.env.ZK_MONEY_TIER) {
+    await loadSecretsIntoEnv({
+      environment: process.env.ZK_MONEY_TIER as SecretsEnvironment,
+      service: "fees",
+    })
+  }
+
+  const port = process.env.PORT ? parseInt(process.env.PORT, 10) : SERVICE_PORTS.fees
+  const network = (process.env.NETWORK ?? Network.SANDBOX) as Network
+  const operatorKey = process.env.OBSIDION_FPC_OPERATOR_KEY as string | undefined
+
+  app.listen(port, async () => {
+    logger.log(`Fees service running on port ${port} (${network})`)
+    await initRoutes(network, operatorKey).catch((err) => {
+      logger.error("Failed to initialize fee routes:", err)
+    })
   })
+}
+
+main().catch((err) => {
+  logger.error("Failed to start fees service:", err)
+  process.exit(1)
 })
 
 export default app
