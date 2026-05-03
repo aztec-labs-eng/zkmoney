@@ -9,8 +9,10 @@ Network: typically points at the Aztec testnet, but the deployment shape is
 the dev shape regardless of network. Don't conflate the two.
 
 Region: `eu-west-2` (London). Locked in — providers.tf, the deploy
-workflow's Secrets Manager fetch, and any future CloudFront/ACM wiring all
-assume it.
+workflow's Secrets Manager fetch, and the dev-host module's instance-profile
+ARN scope all assume it. The aliased `aws.us_east_1` provider exists for
+the CloudFront ACM cert only (CloudFront mandates us-east-1 certs
+regardless of the primary region).
 
 ## What this manages
 
@@ -22,28 +24,66 @@ assume it.
 - GitHub Actions OIDC role (`github-actions-dev`) trusted to assume from
   `alpha` and `main`; scoped to `ssm:SendCommand` on the dev instance and
   read on `zk_money/dev/*` secrets.
+- One CloudFront distribution fronting all six public services, an ACM cert
+  in us-east-1 covering `*.<dev_zone>`, and Route 53 alias records for
+  `email`, `paylink`, `ens`, `fees`, `sender-discovery`, and `addresses`.
 
 ## What this does not manage
 
+- The dev DNS hosted zone itself. Created out-of-band — see Phase 0.
 - The address-registry S3 bucket (dossier A.4). Lives in `envs/staging/` —
-  the public registry is a production-shape concern, not a dev-tier concern.
-- TLS at the edge (CloudFront + ACM + Route 53). Lands in PR 10 alongside
-  the `aws.us_east_1` provider alias for the cert.
+  the public registry is a production-shape concern.
+
+## Phase 0 — DNS delegation (one-time, before any apply)
+
+The dev zone is `dev.zk.money`. The parent zone (`zk.money`) lives in a
+separate AWS account; the dev tier needs a delegated subzone in the dev
+account.
+
+1. In the **dev account** (Route 53 is global, but pick the right
+   account), create the hosted zone:
+
+   ```sh
+   aws route53 create-hosted-zone \
+     --name dev.zk.money \
+     --caller-reference "$(date +%s)"
+   ```
+
+   Note the four NS records the new zone publishes.
+2. In the **parent account** (where `zk.money` is hosted), add an `NS`
+   record for `dev.zk.money` pointing at those four NS values.
+3. Wait for propagation, confirm:
+
+   ```sh
+   dig NS dev.zk.money +short
+   ```
+
+   The dev account's NS records should appear.
+
+The Terraform here expects the hosted zone to exist; it does NOT create it
+(creating + delegating in the same apply is awkward because the parent
+account is separate). The zone ID is discovered at plan time via a
+`data "aws_route53_zone"` lookup keyed on `var.dev_zone`, so the operator
+doesn't need to capture or paste it.
 
 ## Apply
 
 ```sh
 cd iac/envs/dev
 cp terraform.tfvars.example terraform.tfvars
-# Edit terraform.tfvars (aws_region, github_repo)
+# Edit terraform.tfvars (aws_region, github_repo, dev_zone)
 
 terraform init
 terraform apply -target=module.secrets    # create empty secret bundles
 # → Populate Secrets Manager values via the AWS console / CLI (--region eu-west-2).
 #   See backend-dossier-alpha/17-dev-path-validation.md §3 for required keys per bundle.
 
-terraform apply                            # create OIDC role + dev host
+terraform apply                            # OIDC role + dev host + ACM + CloudFront + Route 53
 ```
+
+ACM DNS validation is fully automated — Terraform creates the validation
+records in the same apply that creates the cert. The CloudFront distribution
+deployment can take 5-10 minutes; `terraform apply` blocks on it.
 
 After apply:
 
@@ -71,3 +111,18 @@ sudo -u ubuntu git checkout alpha
 Subsequent deploys go through the `deploy-backend-dev.yml` workflow's
 `git fetch && git checkout` path, which assumes the repo is already cloned
 with credentials.
+
+## Smoke test
+
+After `deploy-backend-dev.yml` runs successfully:
+
+```sh
+ZONE=dev.zk.money
+
+curl https://addresses.$ZONE/                # JSON of deployed contracts
+curl https://email.$ZONE/health              # email-registry HTTP
+curl https://paylink.$ZONE/                  # paylink-storage
+curl https://ens.$ZONE/health                # ens-gateway
+curl https://fees.$ZONE/health               # fees
+curl https://sender-discovery.$ZONE/health   # sender-discovery
+```

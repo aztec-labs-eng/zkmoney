@@ -26,3 +26,8 @@ variable "dev_host_root_volume_size" {
   type        = number
   default     = 50
 }
+
+variable "dev_zone" {
+  description = "Apex of the dev DNS zone (locked to `dev.zk.money`). The hosted zone is created out-of-band with NS delegation from the parent account (see README → Phase 0); Terraform discovers its zone ID via a data source, so no zone-ID input is required."
+  type        = string
+}
