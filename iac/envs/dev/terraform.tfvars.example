@@ -1,0 +1,6 @@
+aws_region          = "us-east-1"
+github_repo         = "obsidion-labs/obsidion-wallet"
+dev_instance_id     = "i-0abc123def456789"
+
+# Leave null to have Terraform create the OIDC provider, or paste an existing ARN:
+# oidc_provider_arn = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
