@@ -49,7 +49,7 @@ import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { WALLETS } from "../../src/wallet/wallets"
 import { getL1TokenAddress, TARGET_CHAIN } from "../../src/wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../../src/wallet/eip681"
-import { ENS_GATEWAY_URL, USE_SPONSOR_FPC } from "../../src/config"
+import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, USE_SPONSOR_FPC } from "../../src/config"
 
 const ADDRESS_TO_NAME: Record<string, string> = {
   "0x15b7a9a3d3685e053bffec6bd35dfeb4beb2616831a8e93b65c0493bcb5b4138": "Maria Teixeira",
@@ -113,8 +113,23 @@ function computeRowVisibilityFlags(args: {
   // node submit. Pre-submit synth rows do NOT show Speed Up — there's
   // no in-flight tx to race against until the wallet's `aztecNode.sendTx`
   // returns and `persistPendingRecord` writes the record.
+  //
+  // Test-mode acceleration: in IS_TEST_ACCOUNT builds the threshold drops
+  // to 1s so smoke testing is feasible. Production (`IS_TEST_ACCOUNT=false`)
+  // keeps the 20s floor that suppresses the "stuck" affordance for
+  // healthy txs still inside the typical L2 inclusion window.
+  //
+  // Production safety: this gate inherits the existing IS_TEST_ACCOUNT
+  // risk envelope. The flag is sourced from
+  // `process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"` (`src/config.ts`),
+  // defaults to `false` when unset, and is ALREADY the gate for the test
+  // K256 auth path that replaces WebAuthn in dev. If a release build
+  // accidentally shipped with this true, the threshold drift would be the
+  // least of the wallet's problems. EAS / Xcode release configs must keep
+  // `EXPO_PUBLIC_IS_TEST_ACCOUNT` unset (or false).
+  const speedupThresholdMs = IS_TEST_ACCOUNT ? 1_000 : SPEEDUP_VISIBLE_THRESHOLD_MS
   const canShowSpeedUp =
-    args.hasPendingRecord && args.now - args.submittedAtMs >= SPEEDUP_VISIBLE_THRESHOLD_MS
+    args.hasPendingRecord && args.now - args.submittedAtMs >= speedupThresholdMs
   return { canShowCancel, canShowSpeedUp }
 }
 
@@ -382,14 +397,21 @@ function buildStageSteps(args: {
   snapshot: { stage: ProvingStage | null; completed: Record<ProvingStage, boolean> }
   highLevel?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
 }): Array<{ label: string; status: "done" | "active" | "upcoming" }> {
+  // Once the row reaches a race-terminal state (cancel won → "cancelled",
+  // speed-up won → "replaced"), the original tx's stage feed is no longer
+  // meaningful — the user just wants the terminal pill + the "Cancelled by
+  // / Replaced by Tx ID" info row. Return [] so the SwiftUI gate
+  // (`if !detail.steps.isEmpty`) hides the entire payment-tracking widget.
+  if (args.highLevel === "cancelled" || args.highLevel === "replaced") {
+    return []
+  }
   const STAGES: ReadonlyArray<{ stage: ProvingStage; label: string }> = [
     { stage: ProvingStage.Simulating, label: "Simulating" },
     { stage: ProvingStage.Witgen, label: "Generating witness" },
     { stage: ProvingStage.Proving, label: "Proving" },
     { stage: ProvingStage.Mining, label: "Mining" },
   ]
-  const allDone =
-    args.highLevel === "successful" || args.highLevel === "replaced"
+  const allDone = args.highLevel === "successful"
   return STAGES.map(({ stage, label }) => {
     if (allDone) return { label, status: "done" as const }
     if (args.snapshot.completed[stage]) return { label, status: "done" as const }
@@ -565,7 +587,10 @@ function TxDetailWithRemediation(props: {
               reason: remediation.errorReason,
             }
           : null,
-        transitionalCopy: friendlyTransitionalCopy(remediation.transitionalSignal),
+        transitionalCopy: friendlyTransitionalCopy(
+          remediation.transitionalSignal,
+          remediation.inFlight ?? remediation.terminalLeg,
+        ),
         originalStillPending: remediation.isStillPending,
         // U12-followup #2/#7: surface the cancel/speedup tx hash so the
         // SwiftUI detail sheet can render a "Cancelled by Tx ID" /
@@ -674,22 +699,32 @@ function speedUpFeeCopy(): Record<string, string> {
 
 function friendlyTransitionalCopy(
   signal: import("@obsidion/proving-progress").TxRaceTransitionalSignal | undefined,
+  // speedup-smoke round-3 SHOULD-FIX 1: leg-aware copy. The
+  // `replacement-tx-*` signals fire on BOTH cancel and speed-up races, so
+  // hard-coded "cancellation" copy was misleading for speed-up users. Pass
+  // the active leg (`inFlight`) or the persisted leg (`terminalLeg`)
+  // through so the line reads correctly for whichever path the user took.
+  leg?: "cancel" | "speedup",
 ): string | null {
   switch (signal) {
     case "original-reverted":
-      return "Payment reverted on chain — verifying cancellation outcome…"
+      return leg === "speedup"
+        ? "Payment reverted on chain — checking speed-up outcome…"
+        : "Payment reverted on chain — checking cancellation outcome…"
     // cancel-ui round-2 user-test feedback: the `replacement-tx-*` signals
-    // are noisy and often misleading. They fire when the cancel-tx is
+    // are noisy and often misleading. They fire when the replacement tx is
     // briefly observed as dropped/reverted in the mempool — which can
-    // happen *because* the cancel got included in a block (some nodes
-    // mark mined txs as "no longer in mempool" → reads as dropped).
-    // Earlier we wrote alarming copy ("Cancellation didn't reach the
-    // network") that contradicted the often-successful outcome. Use
-    // neutral verification copy that's honest for both the cancel-wins
-    // and cancel-genuinely-failed cases.
+    // happen *because* the replacement got included in a block (some nodes
+    // mark mined txs as "no longer in mempool" → reads as dropped). Use
+    // neutral verification copy honest for both the wins and genuinely-
+    // failed cases.
     case "replacement-tx-reverted":
     case "replacement-tx-dropped":
-      return "Verifying cancellation outcome…"
+      if (leg === "speedup") return "Checking speed-up outcome…"
+      if (leg === "cancel") return "Checking cancellation outcome…"
+      // Defensive fallback — race ended between check and render, or
+      // `useTxRace` cleared the signal alongside leg state.
+      return "Checking outcome…"
     case "rpc-issue":
       return "Network issue — retrying…"
     case undefined:

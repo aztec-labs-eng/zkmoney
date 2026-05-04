@@ -1159,21 +1159,59 @@ export class ObsidionWallet extends BaseWallet {
     persistedFeeSetupCall?: FunctionCall,
   ): Promise<TxExecutionRequest> {
     // Prefer the live runtime path (legacy callers/tests pass a fresh
-    // FeeOptions with `walletFeePaymentMethod` attached). Fall back to a
-    // synthetic ExecutionPayload built from `persistedFeeSetupCall` when
-    // the record came from encrypted storage (where the runtime instance
-    // was dropped on encode). This mirrors the equivalent fall-through in
-    // `buildCancelTxRequest` so cancel and speed-up share the same
-    // FPC-fee-call recovery contract.
+    // FeeOptions with `walletFeePaymentMethod` attached). On the mobile /
+    // encrypted-store path `walletFeePaymentMethod` is dropped on encode
+    // and we read the persisted payload directly.
+    //
+    // Speed-up is structurally different from cancel here: the cancel
+    // circuit takes `feeSetupCall` as a separate arg and reconstructs the
+    // entrypoint internally (no merge). Speed-up reuses the ORIGINAL
+    // entrypoint, so it has to feed `createTxExecutionRequest` an
+    // ExecutionPayload that already carries the FPC fee call.
+    //
+    // `persistPendingRecord` (this file, ~line 1681) stores the
+    // POST-MERGE payload — i.e. `record.executionPayload.calls[0]` is
+    // already the fee call and `record.executionPayload.feePayer` is the
+    // FPC address. So when we have no live `walletFeePaymentMethod`, the
+    // RIGHT thing to do is reuse `originalExecutionPayload` AS-IS — the
+    // bumped gas settings flow through the second arg of
+    // `createTxExecutionRequest` independently of the payload calls.
+    //
+    // The previous fall-back built a synthetic `ExecutionPayload` from
+    // `persistedFeeSetupCall` and set `feePayer = from` (the user's
+    // account), then merged. That broke twice: (a) duplicated the fee
+    // call already present in `originalExecutionPayload`, and (b) gave
+    // the merge two distinct fee payers (user vs FPC) which throws
+    // "Cannot merge execution payloads with different fee payers".
+    //
+    // Detect the persisted-already-has-fee-call shape via the same
+    // heuristic `persistPendingRecord` uses: `feePayer` is set AND
+    // `calls[0].to` equals it. When true, skip the synthetic merge.
+    const originalFirstCall = originalExecutionPayload.calls?.[0]
+    const originalFeePayer = originalExecutionPayload.feePayer
+    const persistedAlreadyHasFeeCall =
+      originalFeePayer !== undefined &&
+      originalFirstCall !== undefined &&
+      originalFirstCall.to.equals(originalFeePayer)
+
     let feeExecutionPayload: ExecutionPayload | undefined =
       await bumpedFeeOptions.walletFeePaymentMethod?.getExecutionPayload()
-    if (!feeExecutionPayload && persistedFeeSetupCall) {
+    if (
+      !feeExecutionPayload &&
+      persistedFeeSetupCall &&
+      !persistedAlreadyHasFeeCall
+    ) {
+      // Legacy path: persisted payload is user-only (no fee call merged
+      // in). Reconstruct a synthetic fee payload, inheriting the FPC
+      // address from the original payload's feePayer when present so the
+      // merge sees a single consistent fee payer. Falls back to `from`
+      // only when the original had no feePayer at all.
       feeExecutionPayload = new ExecutionPayload(
         [persistedFeeSetupCall],
         [],
         [],
         [],
-        from,
+        originalFeePayer ?? from,
       )
     }
     const finalExecutionPayload = feeExecutionPayload

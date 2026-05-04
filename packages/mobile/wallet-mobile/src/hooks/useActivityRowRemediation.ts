@@ -618,9 +618,44 @@ export function useActivityRowRemediation(
   ])
 
   // ─── Action: requestSpeedUp ─────────────────────────────────────────────
+  //
+  // Speed-up parity with requestCancel (round-2 cancel-tx review): mirrors
+  // the liveTxHash resolution from synthRow + 5s pending-record wait so the
+  // 1s test-mode threshold doesn't trip the MINING-pre-patch race that
+  // cancel learned about in earlier rounds. Also adds the symmetric
+  // [SpeedUp] log floor so smoke-test traces diff cleanly against [Cancel].
   const requestSpeedUp = useCallback(
     async (multiplier: 1.5 | 2 | 3): Promise<void> => {
+      const tStart = Date.now()
+      const synth = row.synthRow
+      const ctxAtEntry = provingProgress.getCurrentOperationContext()
+      console.log("[SpeedUp] requestSpeedUp ENTER", {
+        originalTxHash,
+        multiplier,
+        localInFlight,
+        synth: synth
+          ? {
+              queueId: synth.queueId,
+              operationId: synth.operationId,
+              detailedStatus: synth.detailedStatus,
+              txHash: synth.txHash,
+            }
+          : undefined,
+        opContext: ctxAtEntry
+          ? {
+              operationId: ctxAtEntry.operationId,
+              state: ctxAtEntry.state,
+              submitStarted: ctxAtEntry.submitStarted,
+            }
+          : undefined,
+        pendingRecordIsSet: pendingRecord !== undefined,
+        record: record !== null,
+        postSubmitEligible,
+        rowCanShowSpeedUp: row.canShowSpeedUp,
+      })
+
       if (localInFlight !== null) {
+        console.warn("[SpeedUp] BAIL: localInFlight is set", { localInFlight })
         return
       }
       // Defensive UI-level guard — U12 hides the button when
@@ -628,6 +663,7 @@ export function useActivityRowRemediation(
       // land here. Surface a friendly error rather than throwing into the
       // wallet's prove path.
       if (row.canShowSpeedUp !== true) {
+        console.warn("[SpeedUp] BAIL: row.canShowSpeedUp is false")
         setError({
           reason: "prove-failed",
           message: "wait a few seconds before speeding up",
@@ -635,6 +671,7 @@ export function useActivityRowRemediation(
         return
       }
       if (multiplier !== 1.5 && multiplier !== 2 && multiplier !== 3) {
+        console.warn("[SpeedUp] BAIL: invalid multiplier", { multiplier })
         setError({
           reason: "prove-failed",
           message: `invalid multiplier: ${String(multiplier)}`,
@@ -642,22 +679,134 @@ export function useActivityRowRemediation(
         return
       }
 
+      // Resolve the real txHash to race against. Mirror cancel's resolution
+      // so async-send synth rows whose `id` is still the queueId during the
+      // MINING-pre-patch window get the patched real hash. At the 1s test
+      // threshold this race is dramatically more likely than at 20s.
+      const liveTxHash = row.synthRow?.txHash ?? originalTxHash
+      console.log("[SpeedUp] resolved liveTxHash", {
+        synthTxHash: row.synthRow?.txHash,
+        originalTxHash,
+        liveTxHash,
+        queueId: row.synthRow?.queueId,
+      })
+      if (!liveTxHash || liveTxHash === row.synthRow?.queueId) {
+        console.error("[SpeedUp] BAIL: liveTxHash is empty or equals queueId", {
+          liveTxHash,
+          queueId: row.synthRow?.queueId,
+        })
+        setError({
+          reason: "no-pending-record",
+          message: "tx not yet on-chain — try again in a moment",
+        })
+        return
+      }
+
       setError(null)
       setLocalInFlight("speedup")
+
+      // 5s MINING-window pending-record wait, mirrored from cancel
+      // (useActivityRowRemediation.ts requestCancel). Subscribe FIRST then
+      // get(): if the record landed between an initial get() and a later
+      // subscribe(), we'd hang for the full timeout. By subscribing first,
+      // any landing during the recheck still triggers `onUpdated` and
+      // resolves immediately.
+      const target = liveTxHash.toLowerCase()
+      const tWaitStart = Date.now()
+      console.log("[SpeedUp] checking pendingTxStore + subscribing", { target })
+      const recordExists = await new Promise<PendingTxRecord | undefined>(
+        (resolve) => {
+          let resolved = false
+          const safeResolve = (rec: PendingTxRecord | undefined, via: string) => {
+            if (resolved) return
+            resolved = true
+            console.log("[SpeedUp] pending wait resolved", {
+              via,
+              elapsedMs: Date.now() - tWaitStart,
+              recordPresent: rec !== undefined,
+            })
+            resolve(rec)
+          }
+          const safeGet = (via: string) =>
+            wallet.pendingTxStore.get(liveTxHash).then(
+              (rec) => safeResolve(rec, via),
+              (err) => {
+                console.warn("[SpeedUp] pendingTxStore.get rejected", { via, err })
+                safeResolve(undefined, `${via}-rejected`)
+              },
+            )
+          const unsubscribe = wallet.pendingTxStore.onUpdated((changedHash) => {
+            if (changedHash.toLowerCase() === target) {
+              clearTimeout(timer)
+              unsubscribe()
+              void safeGet("onUpdated")
+            }
+          })
+          const timer = setTimeout(() => {
+            unsubscribe()
+            void safeGet("timeout-recheck")
+          }, 5_000)
+          void wallet.pendingTxStore.get(liveTxHash).then(
+            (rec) => {
+              if (rec !== undefined) {
+                clearTimeout(timer)
+                unsubscribe()
+                safeResolve(rec, "initial-get")
+              } else {
+                console.log(
+                  "[SpeedUp] initial get returned undefined; awaiting onUpdated or 5s timeout",
+                )
+              }
+            },
+            (err) => {
+              console.warn("[SpeedUp] initial pendingTxStore.get rejected", { err })
+            },
+          )
+        },
+      )
+      if (recordExists === undefined) {
+        console.error(
+          "[SpeedUp] BAIL: pending record not landed within 5s",
+          { liveTxHash, elapsedMs: Date.now() - tStart },
+        )
+        setError({
+          reason: "no-pending-record",
+          message: "tx submit not yet confirmed — try again in a moment",
+        })
+        setLocalInFlight(null)
+        return
+      }
+
+      console.log("[SpeedUp] calling wallet.proveSpeedUp", {
+        liveTxHash,
+        multiplier,
+        elapsedMs: Date.now() - tStart,
+      })
       let proveResult:
         | { skipped: "already-mined" }
         | { provenSpeedUpTx: unknown; speedUpTxHash: string }
       try {
-        proveResult = (await wallet.proveSpeedUp(originalTxHash, multiplier)) as
+        proveResult = (await wallet.proveSpeedUp(liveTxHash, multiplier)) as
           | { skipped: "already-mined" }
           | { provenSpeedUpTx: unknown; speedUpTxHash: string }
+        console.log("[SpeedUp] proveSpeedUp SUCCESS", {
+          result: "skipped" in proveResult ? "already-mined" : "proven",
+          speedUpTxHash:
+            "skipped" in proveResult ? undefined : proveResult.speedUpTxHash,
+          elapsedMs: Date.now() - tStart,
+        })
       } catch (err) {
+        console.error("[SpeedUp] proveSpeedUp THREW", {
+          message: err instanceof Error ? err.message : String(err),
+          name: err instanceof Error ? err.name : undefined,
+          elapsedMs: Date.now() - tStart,
+        })
         const isMissing =
           err instanceof Error && err.message === "NoPendingTxRecord"
         setError({
           reason: isMissing ? "no-pending-record" : "prove-failed",
           message: isMissing
-            ? "this payment is too old to cancel"
+            ? "this payment is too old to speed up"
             : err instanceof Error
               ? err.message
               : String(err),
@@ -667,16 +816,21 @@ export function useActivityRowRemediation(
       }
 
       try {
+        console.log("[SpeedUp] starting race via TxLifecycleService.startRace", {
+          liveTxHash,
+          skipped: "skipped" in proveResult,
+          multiplier,
+        })
         if ("skipped" in proveResult) {
           await txLifecycleService.startRace(
-            originalTxHash,
+            liveTxHash,
             "speedup",
             undefined,
             multiplier,
           )
         } else {
           await txLifecycleService.startRace(
-            originalTxHash,
+            liveTxHash,
             "speedup",
             proveResult.provenSpeedUpTx as unknown as Parameters<
               TxLifecycleService["startRace"]
@@ -684,16 +838,36 @@ export function useActivityRowRemediation(
             multiplier,
           )
         }
+        console.log("[SpeedUp] startRace SUCCESS", {
+          elapsedMs: Date.now() - tStart,
+        })
       } catch (err) {
+        console.error("[SpeedUp] startRace THREW", {
+          message: err instanceof Error ? err.message : String(err),
+          elapsedMs: Date.now() - tStart,
+        })
         setError({
           reason: "submit-failed",
           message: err instanceof Error ? err.message : String(err),
         })
       } finally {
         setLocalInFlight(null)
+        console.log("[SpeedUp] requestSpeedUp EXIT", {
+          totalElapsedMs: Date.now() - tStart,
+        })
       }
     },
-    [localInFlight, row.canShowSpeedUp, wallet, txLifecycleService, originalTxHash],
+    [
+      localInFlight,
+      row.canShowSpeedUp,
+      row.synthRow,
+      wallet,
+      txLifecycleService,
+      originalTxHash,
+      pendingRecord,
+      record,
+      postSubmitEligible,
+    ],
   )
 
   // Derive proving phase. `preparing` covers the local prove window (the
