@@ -236,6 +236,31 @@ export class TxLifecycleService {
   /** activeProbes dedupe for resumeAll. */
   private activeProbes = new Set<string>()
 
+  /**
+   * In-memory "race in preparation" claim set.
+   *
+   * Closes the ~12-15s window between the user tapping Cancel/Speed-Up and
+   * `startRace` actually persisting the `TxRaceRecord`. During the prove
+   * window the persistent race record does NOT exist yet, so both the
+   * pending-only polling branch (`handlePendingOnly`) and the activity
+   * row's `.then` SUCCESS write (`usePaymentFlow`) would happily land a
+   * SUCCESS pill if the original tx happens to mine first. The race
+   * classifier later overrides via `writeTerminalToTransactionStorage`,
+   * but the user has already seen a flicker.
+   *
+   * Mechanism: `useActivityRowRemediation.requestCancel/requestSpeedUp`
+   * calls `claimRaceInPrep(originalTxHash)` BEFORE the prove starts and
+   * `releaseRaceInPrep(originalTxHash)` on early-bail paths. The two
+   * SUCCESS writers consult `isRaceInPrep(...)` alongside their existing
+   * `raceStorage.get(...)` check. Once `startRace` creates the persisted
+   * record, the existing check supersedes — the in-memory claim becomes
+   * redundant but is left in place until the hook's release call (or the
+   * service is restarted, which clears it anyway).
+   *
+   * Lowercased to match the rest of the lifecycle's hash normalization.
+   */
+  private racesInPrep = new Set<string>()
+
   /** A monotonically-increasing tick counter (used for cadence backoff). */
   private tickCount = 0
   private lastSlowWarnAt = 0
@@ -892,6 +917,42 @@ export class TxLifecycleService {
    * Non-duplicate-nullifier rejections terminalize as `submit-error:
    * submit-rejected-other`.
    */
+  /**
+   * Mark `originalTxHash` as having a Cancel/Speed-Up prove in progress.
+   *
+   * Hook entry point for `useActivityRowRemediation.requestCancel/requestSpeedUp`
+   * before they enter the ~12-15s prove. Closes the SUCCESS-flicker window
+   * documented on the `racesInPrep` field above. Idempotent — repeated
+   * claims for the same hash are harmless.
+   */
+  claimRaceInPrep(originalTxHash: string): void {
+    this.racesInPrep.add(originalTxHash.toLowerCase())
+  }
+
+  /**
+   * Release a `claimRaceInPrep` claim. Called by the hook on early-bail
+   * paths (no-pending-record, prove-failed) AND after `startRace`
+   * completes — once `startRace` writes the persisted race record, the
+   * existing `raceStorage.get()` check in the SUCCESS writers
+   * supersedes the in-memory claim, and leaving the claim around
+   * indefinitely would block recovery if the user later sends an
+   * unrelated tx that happens to reuse a hash (impossible in practice
+   * but cheap to keep tidy).
+   */
+  releaseRaceInPrep(originalTxHash: string): void {
+    this.racesInPrep.delete(originalTxHash.toLowerCase())
+  }
+
+  /**
+   * True if a Cancel/Speed-Up prove for `originalTxHash` is in progress.
+   * Consulted by `handlePendingOnly` (this file) and the activity row's
+   * `usePaymentFlow.ts` `.then` SUCCESS write to skip a premature
+   * terminal write that the race classifier would override seconds later.
+   */
+  isRaceInPrep(originalTxHash: string): boolean {
+    return this.racesInPrep.has(originalTxHash.toLowerCase())
+  }
+
   async startRace(
     originalTxHash: string,
     kind: "cancel" | "speedup",
@@ -1248,6 +1309,14 @@ export class TxLifecycleService {
     // will route this hash to `handleRace`.
     const raceNow = this.raceStorage!.get(pending.txHash)
     if (raceNow !== null) return
+
+    // RACE-IN-PREP GUARD: if the user is currently proving a Cancel/Speed-Up
+    // for this tx (the prove takes ~12-15s before `startRace` persists the
+    // race record), skip the SUCCESS write so the race classifier owns the
+    // terminal. Without this guard, an original that mines mid-prove would
+    // write SUCCESS, then `writeTerminalToTransactionStorage` would override
+    // a few seconds later — visible as a SUCCESS-then-CANCELLED flicker.
+    if (this.isRaceInPrep(pending.txHash)) return
 
     if (oReceipt.isMined()) {
       const outcome: "success" | "reverted" = oReceipt.hasExecutionSucceeded()

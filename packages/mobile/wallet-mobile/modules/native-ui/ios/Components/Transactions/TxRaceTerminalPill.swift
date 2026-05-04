@@ -112,10 +112,21 @@ struct TxRaceTerminalPill: View {
                     trailing: { viewTxLinkButton(url: viewTxLink) }
                 )
             case .speedup:
+                // Parity with cancel-side copy clarity. The bare
+                // "Original mined first" was correct but minimalist;
+                // users couldn't tell whether their speed-up had been
+                // a no-op or a bug. Spell out the outcome.
+                //
+                // No trailing viewTxLink here — the React DTO doesn't
+                // currently set `viewTxLink` for speed-up rows
+                // (activity.tsx:578-588 only sets it for cancel),
+                // so wiring the trailing button would render an
+                // inert affordance. Cancel side keeps the trailing
+                // link.
                 pillRow(
                     icon: "info.circle.fill",
                     tint: AppTheme.accentBlueGrey,
-                    text: "Original mined first"
+                    text: "Original confirmed first — speed-up didn't make it in time"
                 )
             }
 

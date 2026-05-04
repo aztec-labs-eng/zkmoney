@@ -4,6 +4,7 @@ import { useFocusEffect } from "expo-router"
 import {
   TransactionService,
   TxRaceStorage,
+  TxLifecycleService,
   getEstTime,
   ASSET_CONSTANTS,
   type TagService,
@@ -106,6 +107,20 @@ function safeGetRaceRecord(txHash: string) {
     return TxRaceStorage.get().get(txHash)
   } catch {
     return null
+  }
+}
+
+// Defensive read of the TxLifecycleService race-in-prep claim. Returns
+// `false` when the singleton hasn't been bootstrapped yet (boot races,
+// tests). Used by the `.then` SUCCESS write to skip the eager terminal
+// when a Cancel/Speed-Up prove is in flight for this hash but hasn't yet
+// persisted a TxRaceRecord — closes the SUCCESS-flicker window
+// described on `TxLifecycleService.racesInPrep`.
+function safeIsRaceInPrep(txHash: string): boolean {
+  try {
+    return TxLifecycleService.getInstance().isRaceInPrep(txHash)
+  } catch {
+    return false
   }
 }
 
@@ -503,6 +518,27 @@ export function usePaymentFlow({
             ).catch((err) => console.warn("[SenderDiscovery] Announcement failed:", err))
           }
 
+          // Race-aware SUCCESS gate: if the user triggered Cancel/Speed-Up
+          // while this send was in flight, skip the eager terminal write
+          // and let TxLifecycleService own the final classification.
+          // Without this gate the row briefly flips to "successful" before
+          // the race classifier writes "cancelled" / "replaced" — visible
+          // as a misleading SUCCESS flash. Mirror the `.catch` race-aware
+          // suppression but cover BOTH the persisted-race and the
+          // in-prep claim (the prove takes ~12-15s before `startRace`
+          // persists the TxRaceRecord; the claim covers that gap).
+          const raceRecord = txHash ? safeGetRaceRecord(txHash) : null
+          const raceInPrep = txHash ? safeIsRaceInPrep(txHash) : false
+          if (raceRecord || raceInPrep) {
+            console.log(
+              "[usePaymentFlow] Send pipeline resolved while race active — skipping eager SUCCESS write, leaving terminal to TxLifecycleService",
+              { txHash, kind: raceRecord?.kind, raceInPrep },
+            )
+            // Still refresh background state — balance / transaction list
+            // should reflect whatever the race classifier eventually writes.
+            refreshTransactions()
+            return
+          }
           if (queueId) {
             transactionService.completeTransaction(queueId, QueueStatus.SUCCESS, txHash)
           }

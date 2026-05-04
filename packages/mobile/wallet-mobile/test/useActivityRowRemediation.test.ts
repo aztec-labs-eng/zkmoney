@@ -100,6 +100,8 @@ interface FakeWallet {
 
 interface FakeTxLifecycleService {
   startRace: ReturnType<typeof vi.fn>
+  claimRaceInPrep: ReturnType<typeof vi.fn>
+  releaseRaceInPrep: ReturnType<typeof vi.fn>
 }
 
 function makeWallet(): FakeWallet {
@@ -121,6 +123,8 @@ function makeWallet(): FakeWallet {
 function makeService(): FakeTxLifecycleService {
   return {
     startRace: vi.fn(async () => {}),
+    claimRaceInPrep: vi.fn(),
+    releaseRaceInPrep: vi.fn(),
   }
 }
 
@@ -643,6 +647,124 @@ describe("useActivityRowRemediation (U11)", () => {
         3,
       )
       expect(result.current.error).toBe(null)
+    })
+  })
+
+  // ─── Race-in-prep claim/release contract (round-impl-review SHOULD-FIX 3) ──
+  //
+  // The SUCCESS-flicker fix relies on requestCancel / requestSpeedUp claiming
+  // the race-in-prep slot BEFORE the prove starts and releasing it on every
+  // exit path (success via finally, prove-throw, post-claim no-pending bail).
+  // These tests pin the claim/release contract directly.
+  describe("race-in-prep claim/release contract", () => {
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it("requestCancel: claims before prove and releases on success", async () => {
+      const { wallet, setPendingRecord } = makeWalletWithPendingStore()
+      setPendingRecord("0xOriginal", { txHash: "0xOriginal" })
+      wallet.proveCancel.mockResolvedValue({
+        provenCancelTx: { tag: "proven-cancel" },
+        cancelTxHash: "0xCancel",
+      })
+      const service = makeService()
+      const row = makeRow({ canShowCancel: true, synthRow: { queueId: "q-1", txHash: "0xOriginal" } })
+
+      const { result } = renderHook(() =>
+        useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
+      )
+
+      await act(async () => {
+        await result.current.requestCancel()
+      })
+
+      // claim once before prove, release once in finally — the persisted
+      // race record then takes over for any subsequent SUCCESS writers.
+      expect(service.claimRaceInPrep).toHaveBeenCalledTimes(1)
+      expect(service.claimRaceInPrep).toHaveBeenCalledWith("0xOriginal")
+      expect(service.releaseRaceInPrep).toHaveBeenCalledTimes(1)
+      expect(service.releaseRaceInPrep).toHaveBeenCalledWith("0xOriginal")
+    })
+
+    it("requestSpeedUp: releases on prove throw (no leaked claim)", async () => {
+      const { wallet, setPendingRecord } = makeWalletWithPendingStore()
+      setPendingRecord("0xOriginal", { txHash: "0xOriginal" })
+      wallet.proveSpeedUp.mockRejectedValue(new Error("boom"))
+      const service = makeService()
+      const row = makeRow({
+        canShowCancel: true,
+        canShowSpeedUp: true,
+        synthRow: { queueId: "q-1", txHash: "0xOriginal" },
+      })
+
+      const { result } = renderHook(() =>
+        useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
+      )
+
+      await act(async () => {
+        await result.current.requestSpeedUp(2)
+      })
+
+      expect(service.claimRaceInPrep).toHaveBeenCalledTimes(1)
+      expect(service.releaseRaceInPrep).toHaveBeenCalledTimes(1)
+      expect(service.startRace).not.toHaveBeenCalled()
+    })
+
+    it("requestSpeedUp: releases on 5s pending-record timeout (no leaked claim)", async () => {
+      const { wallet } = makeWalletWithPendingStore()
+      // Never land a record — only the 5s timer can resolve the wait.
+      const service = makeService()
+      const row = makeRow({
+        canShowCancel: true,
+        canShowSpeedUp: true,
+        synthRow: { queueId: "q-1", txHash: "0xOriginal" },
+      })
+
+      const { result } = renderHook(() =>
+        useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
+      )
+
+      let p!: Promise<void>
+      act(() => {
+        p = result.current.requestSpeedUp(2)
+      })
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000)
+        await p
+      })
+
+      expect(service.claimRaceInPrep).toHaveBeenCalledTimes(1)
+      expect(service.releaseRaceInPrep).toHaveBeenCalledTimes(1)
+      expect(wallet.proveSpeedUp).not.toHaveBeenCalled()
+    })
+
+    it("requestCancel: queueId-only liveTxHash bails BEFORE claiming (no leaked claim under queueId key)", async () => {
+      // Round-impl-review SHOULD-FIX 1: claim is below the
+      // `liveTxHash === queueId` bail so a queue-id-only key never gets
+      // stranded in the in-prep set.
+      const { wallet } = makeWalletWithPendingStore()
+      const service = makeService()
+      const row = makeRow({
+        canShowCancel: true,
+        synthRow: { queueId: "q-1", txHash: "q-1" },
+      })
+
+      const { result } = renderHook(() =>
+        useActivityRowRemediation("0xOriginal", asDeps(wallet, service, row)),
+      )
+
+      await act(async () => {
+        await result.current.requestCancel()
+      })
+
+      expect(service.claimRaceInPrep).not.toHaveBeenCalled()
+      expect(service.releaseRaceInPrep).not.toHaveBeenCalled()
+      expect(wallet.proveCancel).not.toHaveBeenCalled()
     })
   })
 })

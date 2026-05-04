@@ -13,6 +13,7 @@ import {
   CANCEL_VISIBLE_THRESHOLD_MS,
   SPEEDUP_VISIBLE_THRESHOLD_MS,
   TxLifecycleService,
+  TxRaceStorage,
 } from "@obsidion/front-core"
 import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
 import { QueueStatus } from "@obsidion/sdk"
@@ -397,12 +398,15 @@ function buildStageSteps(args: {
   snapshot: { stage: ProvingStage | null; completed: Record<ProvingStage, boolean> }
   highLevel?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
 }): Array<{ label: string; status: "done" | "active" | "upcoming" }> {
-  // Once the row reaches a race-terminal state (cancel won → "cancelled",
-  // speed-up won → "replaced"), the original tx's stage feed is no longer
-  // meaningful — the user just wants the terminal pill + the "Cancelled by
-  // / Replaced by Tx ID" info row. Return [] so the SwiftUI gate
-  // (`if !detail.steps.isEmpty`) hides the entire payment-tracking widget.
-  if (args.highLevel === "cancelled" || args.highLevel === "replaced") {
+  // Hide the four-stage payment-tracking widget for ANY terminal state.
+  // Once the row resolves — successful, failed, cancelled, or replaced —
+  // the live stage feed is no longer meaningful: the user just wants the
+  // terminal pill + any explanatory row ("Cancelled by Tx ID", "Replaced
+  // by Tx ID", "Original confirmed first…"). Return [] so the SwiftUI
+  // gate (`if !detail.steps.isEmpty`) hides the widget. Only the
+  // `pending` (or undefined) high-level status keeps the live stages
+  // showing.
+  if (args.highLevel && args.highLevel !== "pending") {
     return []
   }
   const STAGES: ReadonlyArray<{ stage: ProvingStage; label: string }> = [
@@ -411,9 +415,7 @@ function buildStageSteps(args: {
     { stage: ProvingStage.Proving, label: "Proving" },
     { stage: ProvingStage.Mining, label: "Mining" },
   ]
-  const allDone = args.highLevel === "successful"
   return STAGES.map(({ stage, label }) => {
-    if (allDone) return { label, status: "done" as const }
     if (args.snapshot.completed[stage]) return { label, status: "done" as const }
     if (args.snapshot.stage === stage) return { label, status: "active" as const }
     return { label, status: "upcoming" as const }
@@ -575,6 +577,19 @@ function TxDetailWithRemediation(props: {
         // the user could double-tap. With it, `inFlightStatusView` renders
         // ("Preparing cancellation…" / "Cancelling…") and the buttons hide.
         provingPhase: remediation.provingPhase ?? null,
+        // Optimistic mined-as-original: the moment the row terminalizes
+        // SUCCESS AND a race was attempted (persisted record exists →
+        // `terminalLeg` set), we already know the race definitively lost.
+        // Once the original mines on chain, the replacement nullifier is
+        // spent — the replacement tx WILL drop. The race classifier
+        // (handleRace) will eventually write `terminalState =
+        // "mined-as-original"`, but there's a small render-cycle gap
+        // where SUCCESS shows but the explanatory pill ("Original
+        // confirmed first — speed-up didn't make it in time" /
+        // "Payment went through. Cancellation didn't make it in time.")
+        // hasn't appeared yet. Show it optimistically — when the
+        // classifier later writes the same value, the existing branch
+        // takes over with the same shape, no flicker.
         terminal: remediation.terminalState
           ? {
               state: mapTerminalForNative(remediation.terminalState),
@@ -586,7 +601,14 @@ function TxDetailWithRemediation(props: {
               leg: remediation.terminalLeg ?? baseDetail.leg,
               reason: remediation.errorReason,
             }
-          : null,
+          : remediation.terminalLeg !== undefined &&
+              baseDetail.highLevelStatus === "successful"
+            ? {
+                state: "minedAsOriginal" as const,
+                leg: remediation.terminalLeg,
+                reason: undefined,
+              }
+            : null,
         transitionalCopy: friendlyTransitionalCopy(
           remediation.transitionalSignal,
           remediation.inFlight ?? remediation.terminalLeg,
@@ -1174,9 +1196,33 @@ export default function ActivityTab() {
   // `<NativeTxDetailView>` mounts with the FROZEN `selectedTx.remediation`
   // snapshot from the tap-time, and the post-terminal "Cancelled by Tx ID"
   // row never appears even though the pill correctly flips to "Cancelled".
+  //
+  // EXTENDED for the `mined-as-original` case (race-lost): when the
+  // original wins the race, `writeTerminalToTransactionStorage` writes
+  // status `success` which the activity-tab transform maps to
+  // `state.kind === "completed"` (around line 345). Without the
+  // race-record check below, the remediation-aware sheet unmounts and
+  // the user never sees the "Original confirmed first — speed-up didn't
+  // make it in time" / "Payment went through. Cancellation didn't make
+  // it in time." pill that explains the race outcome. Reading
+  // TxRaceStorage synchronously catches this — the activity feed
+  // re-renders after the terminal write, so the gate evaluates with the
+  // race record present.
+  const hasTxRaceRecord = (() => {
+    if (!liveSelectedTx?.id) return false
+    try {
+      return TxRaceStorage.get().get(liveSelectedTx.id) !== null
+    } catch {
+      // TxRaceStorage singleton not bootstrapped yet (boot races) —
+      // treat as no record. Mount-gate falls through to the existing
+      // pending / cancelled / replaced branches.
+      return false
+    }
+  })()
   const isTerminalRaceState =
     liveSelectedTx?.state.kind === "cancelled" ||
-    liveSelectedTx?.state.kind === "replaced"
+    liveSelectedTx?.state.kind === "replaced" ||
+    (liveSelectedTx?.state.kind === "completed" && hasTxRaceRecord)
   const remediationOriginalTxHash =
     liveSelectedTx !== null &&
     isTransferKind &&

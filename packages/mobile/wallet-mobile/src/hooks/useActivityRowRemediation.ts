@@ -81,7 +81,10 @@ export interface ActivityRowRemediationDeps {
   >
   txLifecycleService: Pick<
     TxLifecycleService,
-    "startRace" | "cancelPreSubmitByQueueId"
+    | "startRace"
+    | "cancelPreSubmitByQueueId"
+    | "claimRaceInPrep"
+    | "releaseRaceInPrep"
   >
   row: {
     canShowCancel: boolean
@@ -440,6 +443,16 @@ export function useActivityRowRemediation(
       return
     }
 
+    // Race-in-prep claim: tell TxLifecycleService a race is being
+    // prepared for this hash so the polling loop's `handlePendingOnly`
+    // and `usePaymentFlow`'s `.then` SUCCESS write both bail during the
+    // ~12-15s prove window. Placed AFTER the liveTxHash/queueId bail
+    // (round-impl-review SHOULD-FIX 1) so a queue-id-only key never
+    // gets stranded in the in-prep set. Cleared in the `finally` below;
+    // also cleared explicitly on the post-claim early-bail paths
+    // (no-pending-record after 5s wait, prove-failed) before they return.
+    txLifecycleService.claimRaceInPrep(liveTxHash)
+
     // MINING window race (Codex round-N MUST-FIX 2): the wallet emits
     // `Mining` with `txHash` BEFORE `aztecNode.sendTx` runs and BEFORE
     // `persistPendingRecord` writes to `pendingTxStore`. So even with
@@ -521,6 +534,7 @@ export function useActivityRowRemediation(
         message: "tx submit not yet confirmed — try again in a moment",
       })
       setLocalInFlight(null)
+      txLifecycleService.releaseRaceInPrep(liveTxHash)
       return
     }
 
@@ -557,6 +571,7 @@ export function useActivityRowRemediation(
             : String(err),
       })
       setLocalInFlight(null)
+      txLifecycleService.releaseRaceInPrep(liveTxHash)
       return
     }
 
@@ -600,6 +615,10 @@ export function useActivityRowRemediation(
       })
     } finally {
       setLocalInFlight(null)
+      // Release the race-in-prep claim. Whether startRace succeeded (and
+      // wrote the persisted race record that the SUCCESS writers also
+      // consult) or failed, the in-memory claim is no longer needed.
+      txLifecycleService.releaseRaceInPrep(liveTxHash)
       console.log("[Cancel] requestCancel EXIT", {
         totalElapsedMs: Date.now() - tStart,
       })
@@ -705,6 +724,11 @@ export function useActivityRowRemediation(
       setError(null)
       setLocalInFlight("speedup")
 
+      // Race-in-prep claim — see requestCancel for full rationale. Closes
+      // the SUCCESS-flicker window during the ~12-15s prove that runs
+      // before `startRace` persists a TxRaceRecord.
+      txLifecycleService.claimRaceInPrep(liveTxHash)
+
       // 5s MINING-window pending-record wait, mirrored from cancel
       // (useActivityRowRemediation.ts requestCancel). Subscribe FIRST then
       // get(): if the record landed between an initial get() and a later
@@ -774,6 +798,7 @@ export function useActivityRowRemediation(
           message: "tx submit not yet confirmed — try again in a moment",
         })
         setLocalInFlight(null)
+        txLifecycleService.releaseRaceInPrep(liveTxHash)
         return
       }
 
@@ -812,6 +837,7 @@ export function useActivityRowRemediation(
               : String(err),
         })
         setLocalInFlight(null)
+        txLifecycleService.releaseRaceInPrep(liveTxHash)
         return
       }
 
@@ -852,6 +878,10 @@ export function useActivityRowRemediation(
         })
       } finally {
         setLocalInFlight(null)
+        // Release the race-in-prep claim. Same pattern as cancel — once
+        // startRace has either succeeded (persisted record takes over)
+        // or failed, the in-memory claim is no longer load-bearing.
+        txLifecycleService.releaseRaceInPrep(liveTxHash)
         console.log("[SpeedUp] requestSpeedUp EXIT", {
           totalElapsedMs: Date.now() - tStart,
         })
