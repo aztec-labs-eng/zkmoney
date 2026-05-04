@@ -556,7 +556,6 @@ export function usePaymentFlow({
             error instanceof Error &&
             (error.name === "AbortError" || error.message === "AbortError")
           if (isAbort) {
-            console.log("[usePaymentFlow] Send aborted by user cancel")
             return
           }
           // Race-driven drop: when the user fired a cancel/speedup, the

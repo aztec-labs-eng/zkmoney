@@ -914,27 +914,18 @@ export class ObsidionWallet extends BaseWallet {
     | { skipped: "already-mined" }
     | { provenCancelTx: ProvenTx; cancelTxHash: string }
   > {
-    console.log("[Cancel/wallet] proveCancel ENTER", { originalTxHash })
     // (1) Read the persisted record. The store's `get` returns `undefined`
     // for both "never stored" and "TTL-expired" — both are user-visible as
     // "too old to cancel".
     const record = await this.pendingTxStore.get(originalTxHash)
     if (!record) {
-      console.error("[Cancel/wallet] proveCancel: NoPendingTxRecord", {
-        originalTxHash,
-      })
       throw new Error("NoPendingTxRecord")
     }
-    console.log("[Cancel/wallet] proveCancel: record found", {
-      txNonce: record.txNonce,
-      submittedAt: record.submittedAt,
-    })
 
     // (2) R6 pre-mine probe — skip-only-on-positive-mined.
     try {
       const receipt = await this.aztecNode.getTxReceipt(originalTxHash as any)
       if (receipt?.isMined?.() === true) {
-        console.log("[Cancel/wallet] proveCancel: already mined, skipping prove")
         return { skipped: "already-mined" }
       }
       // Any other shape (undefined, DROPPED, PENDING, etc.) → fall through
@@ -1733,15 +1724,7 @@ export class ObsidionWallet extends BaseWallet {
       kind: params.kind,
       feeSetupCall,
     }
-    console.log("[Cancel/wallet] persistPendingRecord", {
-      txHash: params.txHash,
-      kind: params.kind,
-      hasFeeSetupCall: feeSetupCall !== undefined,
-    })
     await this.pendingTxStore.create(record)
-    console.log("[Cancel/wallet] persistPendingRecord DONE", {
-      txHash: params.txHash,
-    })
   }
 
   private static readonly NODE_INFO_CACHE_TTL_MS = 30_000

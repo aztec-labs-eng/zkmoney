@@ -284,33 +284,7 @@ export function useActivityRowRemediation(
   // terminal `cancelled-local` event; the wallet's prove may continue running
   // but its result is dropped on return.
   const requestCancel = useCallback(async (): Promise<void> => {
-    const tStart = Date.now()
     const synth = row.synthRow
-    const ctxAtEntry = provingProgress.getCurrentOperationContext()
-    console.log("[Cancel] requestCancel ENTER", {
-      originalTxHash,
-      localInFlight,
-      synth: synth
-        ? {
-            queueId: synth.queueId,
-            operationId: synth.operationId,
-            detailedStatus: synth.detailedStatus,
-            txHash: synth.txHash,
-          }
-        : undefined,
-      opContext: ctxAtEntry
-        ? {
-            operationId: ctxAtEntry.operationId,
-            state: ctxAtEntry.state,
-            submitStarted: ctxAtEntry.submitStarted,
-          }
-        : undefined,
-      pendingRecordIsSet: pendingRecord !== undefined,
-      record: record !== null,
-      preSubmitEligible,
-      postSubmitEligible,
-      rowCanShowCancel: row.canShowCancel,
-    })
 
     if (localInFlight !== null) {
       // Mutual-exclusion / mid-flight defensive guard. UI should already
@@ -326,10 +300,6 @@ export function useActivityRowRemediation(
       synth.detailedStatus &&
       PRE_SUBMIT_STATUSES.has(synth.detailedStatus)
     ) {
-      console.log("[Cancel] entering PRE-SUBMIT branch", {
-        detailedStatus: synth.detailedStatus,
-      })
-
       // Stale-callback guard: a prior tap already terminalized this row.
       if (synth.detailedStatus === QueueStatus.CANCELLED) {
         console.warn("[Cancel] BAIL: row already CANCELLED")
@@ -360,10 +330,8 @@ export function useActivityRowRemediation(
       //  - active    → fire the abort signal (`requestLocalCancel`)
       try {
         if (ctx.state === "suspended") {
-          console.log("[Cancel] pre-submit: calling wallet.discardParkedProve")
           wallet.discardParkedProve()
         } else {
-          console.log("[Cancel] pre-submit: calling wallet.requestLocalCancel")
           wallet.requestLocalCancel()
         }
       } catch (err) {
@@ -376,9 +344,6 @@ export function useActivityRowRemediation(
       }
 
       try {
-        console.log("[Cancel] pre-submit: cancelPreSubmitByQueueId", {
-          queueId: synth.queueId,
-        })
         await txLifecycleService.cancelPreSubmitByQueueId(synth.queueId)
       } catch (err) {
         console.error("[Cancel] pre-submit: cancelPreSubmitByQueueId THREW", err)
@@ -399,22 +364,10 @@ export function useActivityRowRemediation(
         operationId: synth.operationId,
         phase: "pre-submit",
       })
-      console.log("[Cancel] pre-submit: DONE", {
-        elapsedMs: Date.now() - tStart,
-      })
       return
     }
 
     // ─── Post-submit branch (existing) ────────────────────────────────────
-    console.log("[Cancel] entering POST-SUBMIT branch", {
-      synthDetailedStatus: synth?.detailedStatus,
-      reason: !synth
-        ? "no synth row"
-        : synth.detailedStatus &&
-            !PRE_SUBMIT_STATUSES.has(synth.detailedStatus)
-          ? "detailedStatus past pre-submit"
-          : "synth.operationId missing",
-    })
     setError(null)
     setLocalInFlight("cancel")
 
@@ -424,12 +377,6 @@ export function useActivityRowRemediation(
     // synchronously when MINING fires — BEFORE `aztecNode.sendTx`. So
     // `liveTxHash` should be set as soon as the user can see MINING.
     const liveTxHash = row.synthRow?.txHash ?? originalTxHash
-    console.log("[Cancel] resolved liveTxHash", {
-      synthTxHash: row.synthRow?.txHash,
-      originalTxHash,
-      liveTxHash,
-      queueId: row.synthRow?.queueId,
-    })
     if (!liveTxHash || liveTxHash === row.synthRow?.queueId) {
       console.error("[Cancel] BAIL: liveTxHash is empty or equals queueId", {
         liveTxHash,
@@ -471,38 +418,28 @@ export function useActivityRowRemediation(
     // subscribing before the recheck, any landing that happens during the
     // recheck still triggers `onUpdated` and resolves immediately.
     const target = liveTxHash.toLowerCase()
-    const tWaitStart = Date.now()
-    console.log("[Cancel] checking pendingTxStore + subscribing", { target })
     let recordExists = await new Promise<PendingTxRecord | undefined>((resolve) => {
       let resolved = false
-      const safeResolve = (rec: PendingTxRecord | undefined, via: string) => {
+      const safeResolve = (rec: PendingTxRecord | undefined) => {
         if (resolved) return
         resolved = true
-        console.log("[Cancel] pending wait resolved", {
-          via,
-          elapsedMs: Date.now() - tWaitStart,
-          recordPresent: rec !== undefined,
-        })
         resolve(rec)
       }
-      const safeGet = (via: string) =>
+      const safeGet = () =>
         wallet.pendingTxStore.get(liveTxHash).then(
-          (rec) => safeResolve(rec, via),
-          (err) => {
-            console.warn("[Cancel] pendingTxStore.get rejected", { via, err })
-            safeResolve(undefined, `${via}-rejected`)
-          },
+          (rec) => safeResolve(rec),
+          () => safeResolve(undefined),
         )
       const unsubscribe = wallet.pendingTxStore.onUpdated((changedHash) => {
         if (changedHash.toLowerCase() === target) {
           clearTimeout(timer)
           unsubscribe()
-          void safeGet("onUpdated")
+          void safeGet()
         }
       })
       const timer = setTimeout(() => {
         unsubscribe()
-        void safeGet("timeout-recheck")
+        void safeGet()
       }, 5_000)
       // Initial check (after subscription is wired). If already present,
       // resolve immediately and tear down the subscription. If get() rejects,
@@ -513,22 +450,17 @@ export function useActivityRowRemediation(
           if (rec !== undefined) {
             clearTimeout(timer)
             unsubscribe()
-            safeResolve(rec, "initial-get")
-          } else {
-            console.log("[Cancel] initial get returned undefined; awaiting onUpdated or 5s timeout")
+            safeResolve(rec)
           }
+          // Stay subscribed — onUpdated may still land. Timer also still armed.
         },
-        (err) => {
-          console.warn("[Cancel] initial pendingTxStore.get rejected", { err })
+        () => {
           // Stay subscribed — onUpdated may still land. Timer also still armed.
         },
       )
     })
     if (recordExists === undefined) {
-      console.error(
-        "[Cancel] BAIL: pending record not landed within 5s",
-        { liveTxHash, elapsedMs: Date.now() - tStart },
-      )
+      console.error("[Cancel] BAIL: pending record not landed within 5s", { liveTxHash })
       setError({
         reason: "no-pending-record",
         message: "tx submit not yet confirmed — try again in a moment",
@@ -538,10 +470,6 @@ export function useActivityRowRemediation(
       return
     }
 
-    console.log("[Cancel] calling wallet.proveCancel", {
-      liveTxHash,
-      elapsedMs: Date.now() - tStart,
-    })
     let proveResult:
       | { skipped: "already-mined" }
       | { provenCancelTx: unknown; cancelTxHash: string }
@@ -549,16 +477,10 @@ export function useActivityRowRemediation(
       proveResult = (await wallet.proveCancel(liveTxHash)) as
         | { skipped: "already-mined" }
         | { provenCancelTx: unknown; cancelTxHash: string }
-      console.log("[Cancel] proveCancel SUCCESS", {
-        result: "skipped" in proveResult ? "already-mined" : "proven",
-        cancelTxHash: "skipped" in proveResult ? undefined : proveResult.cancelTxHash,
-        elapsedMs: Date.now() - tStart,
-      })
     } catch (err) {
       console.error("[Cancel] proveCancel THREW", {
         message: err instanceof Error ? err.message : String(err),
         name: err instanceof Error ? err.name : undefined,
-        elapsedMs: Date.now() - tStart,
       })
       const isMissing =
         err instanceof Error && err.message === "NoPendingTxRecord"
@@ -576,10 +498,6 @@ export function useActivityRowRemediation(
     }
 
     try {
-      console.log("[Cancel] starting race via TxLifecycleService.startRace", {
-        liveTxHash,
-        skipped: "skipped" in proveResult,
-      })
       if ("skipped" in proveResult) {
         await txLifecycleService.startRace(
           liveTxHash,
@@ -601,13 +519,9 @@ export function useActivityRowRemediation(
           CANCEL_FEE_MULTIPLIER,
         )
       }
-      console.log("[Cancel] startRace SUCCESS", {
-        elapsedMs: Date.now() - tStart,
-      })
     } catch (err) {
       console.error("[Cancel] startRace THREW", {
         message: err instanceof Error ? err.message : String(err),
-        elapsedMs: Date.now() - tStart,
       })
       setError({
         reason: "submit-failed",
@@ -619,9 +533,6 @@ export function useActivityRowRemediation(
       // wrote the persisted race record that the SUCCESS writers also
       // consult) or failed, the in-memory claim is no longer needed.
       txLifecycleService.releaseRaceInPrep(liveTxHash)
-      console.log("[Cancel] requestCancel EXIT", {
-        totalElapsedMs: Date.now() - tStart,
-      })
     }
   }, [
     localInFlight,
@@ -645,34 +556,6 @@ export function useActivityRowRemediation(
   // [SpeedUp] log floor so smoke-test traces diff cleanly against [Cancel].
   const requestSpeedUp = useCallback(
     async (multiplier: 1.5 | 2 | 3): Promise<void> => {
-      const tStart = Date.now()
-      const synth = row.synthRow
-      const ctxAtEntry = provingProgress.getCurrentOperationContext()
-      console.log("[SpeedUp] requestSpeedUp ENTER", {
-        originalTxHash,
-        multiplier,
-        localInFlight,
-        synth: synth
-          ? {
-              queueId: synth.queueId,
-              operationId: synth.operationId,
-              detailedStatus: synth.detailedStatus,
-              txHash: synth.txHash,
-            }
-          : undefined,
-        opContext: ctxAtEntry
-          ? {
-              operationId: ctxAtEntry.operationId,
-              state: ctxAtEntry.state,
-              submitStarted: ctxAtEntry.submitStarted,
-            }
-          : undefined,
-        pendingRecordIsSet: pendingRecord !== undefined,
-        record: record !== null,
-        postSubmitEligible,
-        rowCanShowSpeedUp: row.canShowSpeedUp,
-      })
-
       if (localInFlight !== null) {
         console.warn("[SpeedUp] BAIL: localInFlight is set", { localInFlight })
         return
@@ -703,12 +586,6 @@ export function useActivityRowRemediation(
       // MINING-pre-patch window get the patched real hash. At the 1s test
       // threshold this race is dramatically more likely than at 20s.
       const liveTxHash = row.synthRow?.txHash ?? originalTxHash
-      console.log("[SpeedUp] resolved liveTxHash", {
-        synthTxHash: row.synthRow?.txHash,
-        originalTxHash,
-        liveTxHash,
-        queueId: row.synthRow?.queueId,
-      })
       if (!liveTxHash || liveTxHash === row.synthRow?.queueId) {
         console.error("[SpeedUp] BAIL: liveTxHash is empty or equals queueId", {
           liveTxHash,
@@ -736,63 +613,44 @@ export function useActivityRowRemediation(
       // any landing during the recheck still triggers `onUpdated` and
       // resolves immediately.
       const target = liveTxHash.toLowerCase()
-      const tWaitStart = Date.now()
-      console.log("[SpeedUp] checking pendingTxStore + subscribing", { target })
       const recordExists = await new Promise<PendingTxRecord | undefined>(
         (resolve) => {
           let resolved = false
-          const safeResolve = (rec: PendingTxRecord | undefined, via: string) => {
+          const safeResolve = (rec: PendingTxRecord | undefined) => {
             if (resolved) return
             resolved = true
-            console.log("[SpeedUp] pending wait resolved", {
-              via,
-              elapsedMs: Date.now() - tWaitStart,
-              recordPresent: rec !== undefined,
-            })
             resolve(rec)
           }
-          const safeGet = (via: string) =>
+          const safeGet = () =>
             wallet.pendingTxStore.get(liveTxHash).then(
-              (rec) => safeResolve(rec, via),
-              (err) => {
-                console.warn("[SpeedUp] pendingTxStore.get rejected", { via, err })
-                safeResolve(undefined, `${via}-rejected`)
-              },
+              (rec) => safeResolve(rec),
+              () => safeResolve(undefined),
             )
           const unsubscribe = wallet.pendingTxStore.onUpdated((changedHash) => {
             if (changedHash.toLowerCase() === target) {
               clearTimeout(timer)
               unsubscribe()
-              void safeGet("onUpdated")
+              void safeGet()
             }
           })
           const timer = setTimeout(() => {
             unsubscribe()
-            void safeGet("timeout-recheck")
+            void safeGet()
           }, 5_000)
           void wallet.pendingTxStore.get(liveTxHash).then(
             (rec) => {
               if (rec !== undefined) {
                 clearTimeout(timer)
                 unsubscribe()
-                safeResolve(rec, "initial-get")
-              } else {
-                console.log(
-                  "[SpeedUp] initial get returned undefined; awaiting onUpdated or 5s timeout",
-                )
+                safeResolve(rec)
               }
             },
-            (err) => {
-              console.warn("[SpeedUp] initial pendingTxStore.get rejected", { err })
-            },
+            () => {},
           )
         },
       )
       if (recordExists === undefined) {
-        console.error(
-          "[SpeedUp] BAIL: pending record not landed within 5s",
-          { liveTxHash, elapsedMs: Date.now() - tStart },
-        )
+        console.error("[SpeedUp] BAIL: pending record not landed within 5s", { liveTxHash })
         setError({
           reason: "no-pending-record",
           message: "tx submit not yet confirmed — try again in a moment",
@@ -802,11 +660,6 @@ export function useActivityRowRemediation(
         return
       }
 
-      console.log("[SpeedUp] calling wallet.proveSpeedUp", {
-        liveTxHash,
-        multiplier,
-        elapsedMs: Date.now() - tStart,
-      })
       let proveResult:
         | { skipped: "already-mined" }
         | { provenSpeedUpTx: unknown; speedUpTxHash: string }
@@ -814,17 +667,10 @@ export function useActivityRowRemediation(
         proveResult = (await wallet.proveSpeedUp(liveTxHash, multiplier)) as
           | { skipped: "already-mined" }
           | { provenSpeedUpTx: unknown; speedUpTxHash: string }
-        console.log("[SpeedUp] proveSpeedUp SUCCESS", {
-          result: "skipped" in proveResult ? "already-mined" : "proven",
-          speedUpTxHash:
-            "skipped" in proveResult ? undefined : proveResult.speedUpTxHash,
-          elapsedMs: Date.now() - tStart,
-        })
       } catch (err) {
         console.error("[SpeedUp] proveSpeedUp THREW", {
           message: err instanceof Error ? err.message : String(err),
           name: err instanceof Error ? err.name : undefined,
-          elapsedMs: Date.now() - tStart,
         })
         const isMissing =
           err instanceof Error && err.message === "NoPendingTxRecord"
@@ -842,11 +688,6 @@ export function useActivityRowRemediation(
       }
 
       try {
-        console.log("[SpeedUp] starting race via TxLifecycleService.startRace", {
-          liveTxHash,
-          skipped: "skipped" in proveResult,
-          multiplier,
-        })
         if ("skipped" in proveResult) {
           await txLifecycleService.startRace(
             liveTxHash,
@@ -864,13 +705,9 @@ export function useActivityRowRemediation(
             multiplier,
           )
         }
-        console.log("[SpeedUp] startRace SUCCESS", {
-          elapsedMs: Date.now() - tStart,
-        })
       } catch (err) {
         console.error("[SpeedUp] startRace THREW", {
           message: err instanceof Error ? err.message : String(err),
-          elapsedMs: Date.now() - tStart,
         })
         setError({
           reason: "submit-failed",
@@ -882,9 +719,6 @@ export function useActivityRowRemediation(
         // startRace has either succeeded (persisted record takes over)
         // or failed, the in-memory claim is no longer load-bearing.
         txLifecycleService.releaseRaceInPrep(liveTxHash)
-        console.log("[SpeedUp] requestSpeedUp EXIT", {
-          totalElapsedMs: Date.now() - tStart,
-        })
       }
     },
     [

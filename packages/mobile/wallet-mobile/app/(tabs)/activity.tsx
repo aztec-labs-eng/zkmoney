@@ -645,14 +645,6 @@ function TxDetailWithRemediation(props: {
   )
 
   const onRequestRowCancel = useCallback(() => {
-    console.log("[Cancel] SwiftUI Confirm tap → onRequestRowCancel", {
-      operationId: baseDetail.operationId,
-      queueId: baseDetail.queueId,
-      liveDetailedStatus,
-      liveTxHash,
-      remediationCanCancel: remediation.canCancel,
-      remediationInFlight: remediation.inFlight,
-    })
     remediation
       .requestCancel()
       .catch((err) =>

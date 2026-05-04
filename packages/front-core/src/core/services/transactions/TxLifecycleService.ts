@@ -430,11 +430,6 @@ export class TxLifecycleService {
           return
         }
       }
-      console.log("[TxLifecycleService] statusHandler", {
-        queueId,
-        stage,
-        hasTxHash: txHash !== undefined,
-      })
       queueManager.updateStatus(queueId, stage as QueueStatus, progress, undefined, txHash)
     }
     service.on("status", statusHandler)
@@ -661,27 +656,9 @@ export class TxLifecycleService {
     kind: TxKind
   }): Promise<void> {
     const status = mapTerminalToQueueStatus(args.terminalState, args.kind)
-    if (status === undefined) {
-      console.log("[TxLifecycleService] writeTerminalToTransactionStorage: no status mapping", {
-        txHash: args.txHash,
-        terminalState: args.terminalState,
-        kind: args.kind,
-      })
-      return
-    }
-    console.log("[TxLifecycleService] writeTerminalToTransactionStorage", {
-      txHash: args.txHash,
-      terminalState: args.terminalState,
-      kind: args.kind,
-      mappedStatus: status,
-    })
+    if (status === undefined) return
     try {
-      const ok = await TransactionStorage.get().updateByTxHash(args.txHash, status)
-      console.log("[TxLifecycleService] writeTerminalToTransactionStorage DONE", {
-        txHash: args.txHash,
-        mappedStatus: status,
-        rowFound: ok,
-      })
+      await TransactionStorage.get().updateByTxHash(args.txHash, status)
     } catch (err) {
       console.warn(
         `[TxLifecycleService] writeTerminalToTransactionStorage failed for ${args.txHash}:`,
@@ -811,19 +788,9 @@ export class TxLifecycleService {
       operationId?: string
       txHash?: string
     }) => {
-      console.log("[Bridge] onStageStart", {
-        stage: e.stage,
-        operationId: e.operationId,
-        hasTxHash: e.txHash !== undefined,
-      })
       if (e.operationId === undefined) return
       const queueId = this.operationToQueueId.get(e.operationId)
-      if (queueId === undefined) {
-        console.log("[Bridge] onStageStart: no queueId mapping for opId", {
-          operationId: e.operationId,
-        })
-        return
-      }
+      if (queueId === undefined) return
       const mapped = mapProvingStageToQueueStatus(e.stage)
       if (mapped === undefined) return
 
@@ -844,16 +811,8 @@ export class TxLifecycleService {
       // update bridge below which patches detailedStatus alone via
       // `patchDetailedStatusForQueue`.
       if (e.stage === ProvingStage.Mining && e.txHash !== undefined) {
-        console.log("[Bridge] patchSynthRowAtMining", {
-          queueId,
-          status: mapped,
-          txHash: e.txHash,
-        })
         void TransactionStorage.get()
           .patchSynthRowAtMining(queueId, mapped, e.txHash)
-          .then((ok) =>
-            console.log("[Bridge] patchSynthRowAtMining DONE", { ok }),
-          )
           .catch((err) =>
             console.error("[Bridge] patchSynthRowAtMining FAILED", err),
           )
@@ -865,19 +824,8 @@ export class TxLifecycleService {
     const onQueueUpdate = (queue: TransactionQueueItem[]) => {
       for (const item of queue) {
         if (!this.queueIdToOperationId.has(item.id)) continue
-        console.log("[Bridge] onQueueUpdate → patchDetailedStatusForQueue", {
-          queueId: item.id,
-          status: item.status,
-        })
         void TransactionStorage.get()
           .patchDetailedStatusForQueue(item.id, item.status)
-          .then((ok) =>
-            console.log("[Bridge] patchDetailedStatusForQueue DONE", {
-              queueId: item.id,
-              status: item.status,
-              ok,
-            }),
-          )
           .catch((err) =>
             console.error("[Bridge] patchDetailedStatusForQueue FAILED", err),
           )
