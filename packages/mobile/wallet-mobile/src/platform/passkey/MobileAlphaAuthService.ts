@@ -162,7 +162,17 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     this.appStateSubscription = AppState.addEventListener("change", (next) => {
       // Match the expected behaviour of biometric-gated keys: backgrounding
       // forces a re-auth on return.
-      if (next === "background" || next === "inactive") {
+      //
+      // Only invalidate on `'background'` — NOT `'inactive'`. iOS fires
+      // `'inactive'` for almost any transient overlay (notification banner,
+      // control center swipe, app switcher peek, the Face ID prompt itself).
+      // Treating those as "background" causes a Face ID prompt on the next
+      // encrypted-store op, which on the speed-up flow surfaces as a
+      // post-race biometric prompt despite the user never leaving the app.
+      // `'background'` only fires when the user actually leaves (App Switcher
+      // commit, swipe up to home, lock screen) — that's the right re-auth
+      // boundary.
+      if (next === "background") {
         this.invalidateKeyCaches()
       }
     })
