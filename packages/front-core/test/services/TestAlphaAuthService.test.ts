@@ -287,6 +287,194 @@ describe("TestAlphaAuthService — MSK + derived-key cache (FaceID prompt suppre
   })
 })
 
+describe("TestAlphaAuthService — in-flight de-duplication (FaceID prompt collapse)", () => {
+  beforeEach(() => {
+    resetSingleton(
+      TestAlphaAuthService as unknown as { instance: TestAlphaAuthService | null },
+    )
+    vi.mocked(poseidon2HashWithSeparator).mockClear()
+  })
+
+  it("two parallel getSecretKey calls share one vault.load round-trip", async () => {
+    // Deferred resolution: the in-flight promise must be installed before
+    // the second caller arrives, otherwise both would issue independent
+    // vault.load() reads — and on device, two FaceID prompts.
+    const { service, vault } = freshService()
+    let resolveLoad: (v: string) => void
+    const loadSpy = vi
+      .spyOn(vault, "load")
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveLoad = resolve
+          }),
+      )
+
+    const p1 = service.getSecretKey()
+    const p2 = service.getSecretKey()
+    const p3 = service.getSecretKey()
+
+    // The in-flight body is deferred to a microtask (Promise.resolve().then)
+    // so synchronous throws can't escape the slot install. Flush microtasks
+    // to let the body reach its first await.
+    await Promise.resolve()
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+
+    resolveLoad!(MSK_HEX)
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3])
+    expect(r1!.toString()).toBe(MSK_HEX)
+    expect(r2!.toString()).toBe(MSK_HEX)
+    expect(r3!.toString()).toBe(MSK_HEX)
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it("two parallel getDerivedKey calls share one poseidon round-trip", async () => {
+    const { service, vault } = freshService()
+    await vault.store(MSK_HEX)
+
+    let resolveDerive: (v: { toBuffer: () => Buffer }) => void
+    vi.mocked(poseidon2HashWithSeparator).mockImplementationOnce(
+      () =>
+        new Promise<{ toBuffer: () => Buffer }>((resolve) => {
+          resolveDerive = resolve
+        }),
+    )
+
+    // Warm the MSK cache first so dedup is asserted at the derived-key
+    // layer specifically.
+    await service.getSecretKey()
+
+    const p1 = service.getDerivedKey("pending-store")
+    const p2 = service.getDerivedKey("pending-store")
+    const p3 = service.getDerivedKey("pending-store")
+
+    await new Promise((r) => setTimeout(r, 0))
+    expect(poseidon2HashWithSeparator).toHaveBeenCalledTimes(1)
+
+    const out = new Uint8Array(32)
+    out[0] = DOMAIN_SEPARATORS["pending-store"]! & 0xff
+    resolveDerive!({ toBuffer: () => Buffer.from(out) })
+
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3])
+    expect(r1).toBe(r2)
+    expect(r1).toBe(r3)
+    expect(poseidon2HashWithSeparator).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("TestAlphaAuthService — clear() during in-flight work", () => {
+  beforeEach(() => {
+    resetSingleton(
+      TestAlphaAuthService as unknown as { instance: TestAlphaAuthService | null },
+    )
+    vi.mocked(poseidon2HashWithSeparator).mockClear()
+  })
+
+  it("clear() racing an in-flight MSK load does NOT resurrect cachedMSK", async () => {
+    // Codex MUST-FIX regression: previously the IIFE wrote cachedMSK
+    // unconditionally after the await, so a clear() between in-flight
+    // install and load resolution was undone by the post-await write.
+    const { service, vault } = freshService()
+    let resolveLoad: (v: string) => void
+    const loadSpy = vi.spyOn(vault, "load").mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveLoad = resolve
+        }),
+    )
+
+    const inFlight = service.getSecretKey()
+    await Promise.resolve()
+    service.clear()
+    resolveLoad!(MSK_HEX)
+    const fr = await inFlight
+    expect(fr).toBeDefined()
+
+    // Cache must be empty — next call issues another vault.load.
+    loadSpy.mockResolvedValueOnce(MSK_HEX)
+    await service.getSecretKey()
+    expect(loadSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it("clear() racing an in-flight derivation does NOT resurrect cachedDerivedKeys", async () => {
+    const { service, vault } = freshService()
+    await vault.store(MSK_HEX)
+    const loadSpy = vi.spyOn(vault, "load")
+
+    let resolveDerive: (v: { toBuffer: () => Buffer }) => void
+    vi.mocked(poseidon2HashWithSeparator).mockImplementationOnce(
+      () =>
+        new Promise<{ toBuffer: () => Buffer }>((resolve) => {
+          resolveDerive = resolve
+        }) as unknown as ReturnType<typeof poseidon2HashWithSeparator>,
+    )
+
+    await service.getSecretKey()
+    const inFlight = service.getDerivedKey("pending-store")
+    await new Promise((r) => setTimeout(r, 0))
+    service.clear()
+    const out = new Uint8Array(32)
+    out[0] = DOMAIN_SEPARATORS["pending-store"]! & 0xff
+    resolveDerive!({ toBuffer: () => Buffer.from(out) })
+    await inFlight
+
+    await service.getDerivedKey("pending-store")
+    expect(loadSpy).toHaveBeenCalledTimes(2)
+    expect(poseidon2HashWithSeparator).toHaveBeenCalledTimes(2)
+  })
+
+  it("getSecretKey returns a fresh Fr on each call (defensive copy)", async () => {
+    // Codex SHOULD-FIX regression: previously cached Fr directly. Upstream
+    // Fr.value is publicly mutable and toBuffer() returns the backing array;
+    // mutating one caller's Fr could poison every future cache hit.
+    const { service, vault } = freshService()
+    await vault.store(MSK_HEX)
+
+    const a = await service.getSecretKey()
+    const b = await service.getSecretKey()
+    expect(a).not.toBe(b)
+    expect(a!.toString()).toBe(b!.toString())
+  })
+})
+
+describe("TestAlphaAuthService — pre-slot clear() race (Codex R2 MUST-FIX)", () => {
+  beforeEach(() => {
+    resetSingleton(
+      TestAlphaAuthService as unknown as { instance: TestAlphaAuthService | null },
+    )
+    vi.mocked(poseidon2HashWithSeparator).mockClear()
+  })
+
+  it("clear() racing getDerivedKey BEFORE the body installs its slot does NOT resurrect cache", async () => {
+    // Codex R3 finding: even after slot-install-sync, the deferred body
+    // calling `await this.getSecretKey()` post-clear would install a
+    // fresh MSK slot, load from the vault, and re-cache cachedMSK
+    // (resurrecting MSK state after logout even though the derived
+    // cache itself bailed). Fix: identity-check the slot BEFORE calling
+    // getSecretKey so a stale body bails before triggering the inner
+    // load.
+    const { service, vault } = freshService()
+    await vault.store(MSK_HEX)
+    const loadSpy = vi.spyOn(vault, "load")
+    await service.getSecretKey()
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+
+    const inFlight = service.getDerivedKey("pending-store")
+    service.clear()
+    await inFlight.catch(() => undefined)
+
+    // Without the early identity-check, the stale body would call into
+    // getSecretKey post-clear and trigger another vault.load. With the
+    // fix the body bails before that.
+    expect(loadSpy).toHaveBeenCalledTimes(1)
+    expect(poseidon2HashWithSeparator).toHaveBeenCalledTimes(0)
+
+    // Direct call after clear must re-load — cache really is empty.
+    await service.getSecretKey()
+    expect(loadSpy).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe("TestAlphaAuthService.recoverPasskey — R10 partial-state recovery", () => {
   beforeEach(() => {
     resetSingleton(

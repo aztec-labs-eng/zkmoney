@@ -8,17 +8,7 @@ import {
 } from "@obsidion/sdk"
 import { AccountStorage, DOMAIN_SEPARATORS } from "@obsidion/front-core"
 import { SecureKeys } from "@obsidion/react-native-keys"
-import { AppState, NativeEventSubscription } from "react-native"
 import { PasskeyAPIMobile } from "./PasskeyAPIMobile"
-
-/**
- * Session-cache TTL for the unlocked MSK and any keys derived from it.
- *
- * 5 minutes is long enough to bridge a Cancel-then-SpeedUp-on-different-row
- * sequence in a single user-visible burst, short enough to limit the window
- * during which the unlocked key sits in JS memory.
- */
-const CACHE_TTL_MS = 5 * 60 * 1000
 
 /**
  * Mobile (iOS) implementation of AlphaAuthService.
@@ -27,14 +17,24 @@ const CACHE_TTL_MS = 5 * 60 * 1000
  * - MSK stored in iOS Keychain via SecureKeys
  * - Credential metadata (credentialId, pubkey) in AccountStorage
  *
- * Singleton (FIX-CRIT1 from cancel-tx review round-2): boot ordering
- * was previously circular — `PXEInitializer` waited for the auth
- * service from `useAuthenticator`, but `useAuthenticator` only
- * constructs it once `obsidionWallet` exists, and `obsidionWallet`
- * is only set after `initializePXE` resolves. Exposing a single
- * `MobileAlphaAuthService.get()` accessor lets both call sites
- * share the same instance (and the same MSK cache) without
+ * Singleton: boot ordering was previously circular — `PXEInitializer`
+ * waited for the auth service from `useAuthenticator`, but
+ * `useAuthenticator` only constructs it once `obsidionWallet` exists,
+ * and `obsidionWallet` is only set after `initializePXE` resolves.
+ * Exposing a single `MobileAlphaAuthService.get()` accessor lets both
+ * call sites share the same instance (and the same MSK cache) without
  * coupling their construction order.
+ *
+ * MSK cache lifetime: process-lifetime, dropped only on explicit
+ * `clear()` (logout / sign-out) or process death. We deliberately do
+ * NOT invalidate on AppState transitions — iOS fires `'background'`
+ * for routine events (Control Center, multitask peek, push banners,
+ * the system pause during long native ops) and each invalidation
+ * forces the next consumer through a Keychain biometric prompt on
+ * device. Production wallets (Rainbow, Coinbase, Argent) hold the
+ * unlocked key for the full process lifetime; iOS data-protection
+ * encryption already handles the at-rest concern when the device
+ * is locked.
  */
 export class MobileAlphaAuthService implements AlphaAuthService {
   private static instance: MobileAlphaAuthService | undefined
@@ -53,19 +53,18 @@ export class MobileAlphaAuthService implements AlphaAuthService {
   private cachedProvider: AlphaAuthProvider | undefined
   private passkeyAPI = new PasskeyAPIMobile()
 
-  // Session-scoped MSK cache. Single owner of the unlocked MSK on mobile.
-  // In-memory only — never persisted, never crosses the SDK boundary.
-  // Cleared on TTL expiry and on AppState 'background' / 'inactive'.
-  private cachedMSK: { value: Uint8Array; loadedAt: number } | undefined
-
-  // Session-scoped derived-key cache, keyed by domain string. Cleared whenever
-  // cachedMSK is cleared so we never serve a derivation rooted in a stale key.
+  // Process-lifetime MSK + derived-key cache. See class doc.
+  private cachedMSK: Uint8Array | undefined
   private cachedDerivedKeys: Map<string, Uint8Array> = new Map()
 
-  // AppState subscription. Lazily registered the first time a key is cached
-  // so that consumers who never call `getSecretKey` / `getDerivedKey` (e.g.
-  // pre-onboarding screens) don't pay the listener cost.
-  private appStateSubscription: NativeEventSubscription | undefined
+  // In-flight de-duplication. Two parallel consumers racing the cold
+  // cache would otherwise issue two `loadMasterSecret()` calls — and
+  // on a real device that's two biometric prompts. Sharing the
+  // in-flight promise collapses them to one round-trip + one prompt.
+  // Same shape for derived keys: parallel `getDerivedKey('foo')` calls
+  // collapse to one poseidon hash per domain.
+  private inFlightMSK: Promise<Fr | undefined> | undefined
+  private inFlightDerivedKeys: Map<string, Promise<Uint8Array>> = new Map()
 
   async getAuthProvider(): Promise<AlphaAuthProvider | undefined> {
     if (this.cachedProvider) return this.cachedProvider
@@ -84,18 +83,40 @@ export class MobileAlphaAuthService implements AlphaAuthService {
   }
 
   async getSecretKey(): Promise<Fr | undefined> {
-    const cached = this.readCachedMSK()
-    if (cached) return Fr.fromBuffer(Buffer.from(cached))
+    if (this.cachedMSK) return Fr.fromBuffer(Buffer.from(this.cachedMSK))
+    if (this.inFlightMSK) return this.inFlightMSK
 
-    try {
-      const hex = await SecureKeys.loadMasterSecret()
-      if (!hex) return undefined
-      const fr = Fr.fromString(hex)
-      this.storeCachedMSK(new Uint8Array(fr.toBuffer()))
-      return fr
-    } catch {
-      return undefined
-    }
+    // Promise.resolve().then(...) defers the body to a microtask. That
+    // matters in two ways:
+    //   - The outer `this.inFlightMSK = promise` assignment runs first,
+    //     so a synchronous throw inside the body can't `finally` ahead
+    //     of the assignment and leave a stale resolved promise stuck
+    //     in the slot.
+    //   - The cache install + slot cleanup can identity-guard against
+    //     `clear()` racing us. If `clear()` runs after we install the
+    //     in-flight slot but before the load resolves, it nulls
+    //     `inFlightMSK`. We then refuse to write `cachedMSK` (so logout
+    //     stays effective) and leave the slot alone (clear already
+    //     cleared it).
+    const promise = Promise.resolve().then(async (): Promise<Fr | undefined> => {
+      try {
+        const hex = await SecureKeys.loadMasterSecret()
+        if (!hex) return undefined
+        const fr = Fr.fromString(hex)
+        if (this.inFlightMSK !== promise) return fr
+        // Drop stale derivations before installing the new MSK so we never
+        // serve a derivation rooted in a previous key.
+        this.cachedDerivedKeys.clear()
+        this.cachedMSK = new Uint8Array(fr.toBuffer())
+        return fr
+      } catch {
+        return undefined
+      } finally {
+        if (this.inFlightMSK === promise) this.inFlightMSK = undefined
+      }
+    })
+    this.inFlightMSK = promise
+    return promise
   }
 
   /**
@@ -105,7 +126,7 @@ export class MobileAlphaAuthService implements AlphaAuthService {
    * (matches the same `poseidon2_hash_with_separator` shape used elsewhere in
    * the wallet — e.g. `push_tx_nullifier_if_cancellable`).
    *
-   * The result is cached for the same TTL as the MSK and cleared together.
+   * Cached for the process lifetime alongside the MSK.
    */
   async getDerivedKey(domain: string): Promise<Uint8Array> {
     const separator = DOMAIN_SEPARATORS[domain]
@@ -113,69 +134,41 @@ export class MobileAlphaAuthService implements AlphaAuthService {
       throw new Error(`Unknown derived-key domain: ${domain}`)
     }
 
-    // Always touch the MSK first so TTL expiry / background invalidation
-    // gets a chance to evict any stale derivation before we serve it.
-    const fr = await this.getSecretKey()
-    if (!fr) {
-      throw new Error("Master secret not available; cannot derive key")
-    }
-
     const hit = this.cachedDerivedKeys.get(domain)
     if (hit) return hit
 
-    const derivedFr = await poseidon2HashWithSeparator([fr], separator)
-    const derived = new Uint8Array(derivedFr.toBuffer())
-    this.cachedDerivedKeys.set(domain, derived)
-    return derived
-  }
+    const inFlight = this.inFlightDerivedKeys.get(domain)
+    if (inFlight) return inFlight
 
-  /**
-   * @returns the cached MSK if and only if it is within TTL; undefined otherwise.
-   * On TTL expiry this method also evicts the entry (and any derived keys) so
-   * the caller's subsequent `loadMasterSecret` round-trip starts from a clean
-   * slate.
-   */
-  private readCachedMSK(): Uint8Array | undefined {
-    if (!this.cachedMSK) return undefined
-    if (Date.now() - this.cachedMSK.loadedAt < CACHE_TTL_MS) {
-      return this.cachedMSK.value
-    }
-    this.invalidateKeyCaches()
-    return undefined
-  }
-
-  private storeCachedMSK(value: Uint8Array): void {
-    // Drop stale derivations before installing the new MSK so we never serve
-    // a derivation rooted in a previous key.
-    this.cachedDerivedKeys.clear()
-    this.cachedMSK = { value, loadedAt: Date.now() }
-    this.ensureAppStateListener()
-  }
-
-  private invalidateKeyCaches(): void {
-    this.cachedMSK = undefined
-    this.cachedDerivedKeys.clear()
-  }
-
-  private ensureAppStateListener(): void {
-    if (this.appStateSubscription) return
-    this.appStateSubscription = AppState.addEventListener("change", (next) => {
-      // Match the expected behaviour of biometric-gated keys: backgrounding
-      // forces a re-auth on return.
-      //
-      // Only invalidate on `'background'` — NOT `'inactive'`. iOS fires
-      // `'inactive'` for almost any transient overlay (notification banner,
-      // control center swipe, app switcher peek, the Face ID prompt itself).
-      // Treating those as "background" causes a Face ID prompt on the next
-      // encrypted-store op, which on the speed-up flow surfaces as a
-      // post-race biometric prompt despite the user never leaving the app.
-      // `'background'` only fires when the user actually leaves (App Switcher
-      // commit, swipe up to home, lock screen) — that's the right re-auth
-      // boundary.
-      if (next === "background") {
-        this.invalidateKeyCaches()
+    // The in-flight slot must be installed SYNCHRONOUSLY (before any await)
+    // so a racing `clear()` can fence this call. The body also has to
+    // identity-check the slot BEFORE awaiting `getSecretKey()` — otherwise
+    // a stale derived body that started post-clear would call into
+    // `getSecretKey`, which would install a fresh MSK slot, load from
+    // Keychain, and re-cache `cachedMSK` (resurrecting MSK state after
+    // logout even though the derived cache itself bails later).
+    const promise = Promise.resolve().then(async () => {
+      try {
+        if (this.inFlightDerivedKeys.get(domain) !== promise) {
+          throw new Error("Master secret not available; cannot derive key")
+        }
+        const fr = await this.getSecretKey()
+        if (!fr) {
+          throw new Error("Master secret not available; cannot derive key")
+        }
+        const derivedFr = await poseidon2HashWithSeparator([fr], separator)
+        const derived = new Uint8Array(derivedFr.toBuffer())
+        if (this.inFlightDerivedKeys.get(domain) !== promise) return derived
+        this.cachedDerivedKeys.set(domain, derived)
+        return derived
+      } finally {
+        if (this.inFlightDerivedKeys.get(domain) === promise) {
+          this.inFlightDerivedKeys.delete(domain)
+        }
       }
     })
+    this.inFlightDerivedKeys.set(domain, promise)
+    return promise
   }
 
   async createPasskey(
@@ -243,11 +236,18 @@ export class MobileAlphaAuthService implements AlphaAuthService {
     }
   }
 
+  /**
+   * Explicit cache flush. Call from logout / sign-out flows. Drops the
+   * cached MSK, derived keys, in-flight promises, and the cached
+   * AlphaAuthProvider — the next consumer pays a fresh Keychain read
+   * (and on device, a biometric prompt).
+   */
   clear(): void {
     this.cachedProvider = undefined
-    this.invalidateKeyCaches()
-    this.appStateSubscription?.remove()
-    this.appStateSubscription = undefined
+    this.cachedMSK = undefined
+    this.cachedDerivedKeys.clear()
+    this.inFlightMSK = undefined
+    this.inFlightDerivedKeys.clear()
   }
 
   /**

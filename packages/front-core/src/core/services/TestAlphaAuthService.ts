@@ -12,14 +12,6 @@ import type { MasterKeyVault } from "./MasterKeyVault"
 const TEST_K256_KEY = "test_k256_private_key"
 
 /**
- * Same TTL window used by `MobileAlphaAuthService` — strikes a balance
- * between not re-prompting biometrics on every storage write and
- * re-authenticating after a meaningful idle gap. On simulator
- * `loadMasterSecret` is sub-millisecond and biometric-free anyway.
- */
-const CACHE_TTL_MS = 5 * 60 * 1000
-
-/**
  * Test-only auth service that uses ECDSA K256 signing instead of WebAuthn/passkeys.
  * No biometric prompts on simulator — K256 signing key stays in plain
  * AsyncStorage; the MSK lives behind the injected `MasterKeyVault` (on
@@ -34,18 +26,38 @@ const CACHE_TTL_MS = 5 * 60 * 1000
  * is only set after `initializePXE` resolves. The `get(storage, vault)`
  * accessor lets both call sites share the same instance without
  * coupling their construction order.
+ *
+ * MSK cache lifetime: process-lifetime, dropped only on explicit
+ * `clear()` or process death. See `MobileAlphaAuthService` for the
+ * rationale (avoiding biometric re-prompts on AppState transitions).
+ * On simulator there are no biometric prompts in the first place; on
+ * physical-device test runs the same cache discipline applies and
+ * matches production behavior.
  */
 export class TestAlphaAuthService implements AlphaAuthService {
   private static instance: TestAlphaAuthService | undefined
   private cachedProvider: AlphaAuthProvider | undefined
 
-  // Session-scoped cache for the MSK + per-domain derived keys. Without
-  // this every encrypted-storage write (and every cancel/speedup-prove
-  // call) round-trips to `vault.load()` → SecureKeys → SecItemCopyMatching,
-  // which on a physical device shows a FaceID prompt on each call. Mirrors
-  // the cache shape `MobileAlphaAuthService` already uses for production.
-  private cachedMSK: { value: Fr; loadedAt: number } | undefined
+  // Process-lifetime MSK + derived-key cache. Without this, every
+  // encrypted-storage write (and every cancel/speedup-prove call)
+  // round-trips to `vault.load()` → SecureKeys → SecItemCopyMatching,
+  // which on a physical device shows a FaceID prompt on each call.
+  //
+  // Stored as bytes (not Fr) so we can defensively copy on read.
+  // Upstream `Fr.value` is publicly mutable and `Fr.toBuffer()` returns
+  // the backing array — handing the cached Fr to callers would let a
+  // mistaken mutation poison every future cache hit.
+  private cachedMSK: Uint8Array | undefined
   private cachedDerivedKeys: Map<string, Uint8Array> = new Map()
+
+  // In-flight de-duplication. Two parallel consumers racing the cold
+  // cache would otherwise issue two `vault.load()` calls — and on a
+  // real device that's two biometric prompts. Sharing the in-flight
+  // promise collapses them to one round-trip + one prompt. Same for
+  // derived keys: parallel `getDerivedKey('foo')` calls collapse to
+  // one poseidon hash per domain.
+  private inFlightMSK: Promise<Fr | undefined> | undefined
+  private inFlightDerivedKeys: Map<string, Promise<Uint8Array>> = new Map()
 
   constructor(
     private storage: IStorageAdapter,
@@ -74,60 +86,82 @@ export class TestAlphaAuthService implements AlphaAuthService {
   }
 
   async getSecretKey(): Promise<Fr | undefined> {
-    const cached = this.readCachedMSK()
-    if (cached) return cached
+    if (this.cachedMSK) return Fr.fromBuffer(Buffer.from(this.cachedMSK))
+    if (this.inFlightMSK) return this.inFlightMSK
 
-    const mskHex = await this.vault.load()
-    if (!mskHex) return undefined
-    const fr = Fr.fromHexString(mskHex)
-    this.storeCachedMSK(fr)
-    return fr
+    // Promise.resolve().then(...) defers the body to a microtask so
+    // (a) a synchronous throw inside the body can't `finally` ahead of
+    // the outer slot assignment and leave a stale resolved promise
+    // stuck in `inFlightMSK`, and (b) the cache install + slot cleanup
+    // can identity-guard against `clear()` racing us. If `clear()`
+    // runs after we install the slot but before the load resolves, it
+    // nulls `inFlightMSK`; we then refuse to write `cachedMSK` (so the
+    // explicit logout stays effective) and leave the slot alone.
+    const promise = Promise.resolve().then(async (): Promise<Fr | undefined> => {
+      try {
+        const mskHex = await this.vault.load()
+        if (!mskHex) return undefined
+        const fr = Fr.fromHexString(mskHex)
+        if (this.inFlightMSK !== promise) return fr
+        // Drop stale derivations before installing the new MSK so we never
+        // serve a derivation rooted in a previous key.
+        this.cachedDerivedKeys.clear()
+        this.cachedMSK = new Uint8Array(fr.toBuffer())
+        return fr
+      } finally {
+        if (this.inFlightMSK === promise) this.inFlightMSK = undefined
+      }
+    })
+    this.inFlightMSK = promise
+    return promise
   }
 
   /**
    * Derive a 32-byte symmetric key bound to the MSK and a domain string.
    * Mirrors `MobileAlphaAuthService.getDerivedKey` — the result is cached
-   * for `CACHE_TTL_MS` and cleared together with the MSK so we never
-   * serve a derivation rooted in a stale key.
+   * for the process lifetime alongside the MSK and cleared together.
    */
   async getDerivedKey(domain: string): Promise<Uint8Array> {
     const separator = DOMAIN_SEPARATORS[domain]
     if (separator === undefined) {
       throw new Error(`Unknown derived-key domain: ${domain}`)
     }
-    // Touch the MSK first so a TTL expiry evicts stale derivations before
-    // we serve them.
-    const fr = await this.getSecretKey()
-    if (!fr) {
-      throw new Error("Master secret not available; cannot derive key")
-    }
+
     const hit = this.cachedDerivedKeys.get(domain)
     if (hit) return hit
-    const derivedFr = await poseidon2HashWithSeparator([fr], separator)
-    const derived = new Uint8Array(derivedFr.toBuffer())
-    this.cachedDerivedKeys.set(domain, derived)
-    return derived
-  }
 
-  private readCachedMSK(): Fr | undefined {
-    if (!this.cachedMSK) return undefined
-    if (Date.now() - this.cachedMSK.loadedAt < CACHE_TTL_MS) {
-      return this.cachedMSK.value
-    }
-    this.invalidateKeyCaches()
-    return undefined
-  }
+    const inFlight = this.inFlightDerivedKeys.get(domain)
+    if (inFlight) return inFlight
 
-  private storeCachedMSK(value: Fr): void {
-    // Drop stale derivations before installing the new MSK so we never
-    // serve a derivation rooted in a previous key.
-    this.cachedDerivedKeys.clear()
-    this.cachedMSK = { value, loadedAt: Date.now() }
-  }
-
-  private invalidateKeyCaches(): void {
-    this.cachedMSK = undefined
-    this.cachedDerivedKeys.clear()
+    // The in-flight slot must be installed SYNCHRONOUSLY (before any await)
+    // so a racing `clear()` can fence this call. The body also has to
+    // identity-check the slot BEFORE awaiting `getSecretKey()` — otherwise
+    // a stale derived body that started post-clear would call into
+    // `getSecretKey`, which would install a fresh MSK slot, load from the
+    // vault, and re-cache `cachedMSK` (resurrecting MSK state after logout
+    // even though the derived cache itself bails later).
+    const promise = Promise.resolve().then(async () => {
+      try {
+        if (this.inFlightDerivedKeys.get(domain) !== promise) {
+          throw new Error("Master secret not available; cannot derive key")
+        }
+        const fr = await this.getSecretKey()
+        if (!fr) {
+          throw new Error("Master secret not available; cannot derive key")
+        }
+        const derivedFr = await poseidon2HashWithSeparator([fr], separator)
+        const derived = new Uint8Array(derivedFr.toBuffer())
+        if (this.inFlightDerivedKeys.get(domain) !== promise) return derived
+        this.cachedDerivedKeys.set(domain, derived)
+        return derived
+      } finally {
+        if (this.inFlightDerivedKeys.get(domain) === promise) {
+          this.inFlightDerivedKeys.delete(domain)
+        }
+      }
+    })
+    this.inFlightDerivedKeys.set(domain, promise)
+    return promise
   }
 
   async createPasskey(
@@ -203,8 +237,16 @@ export class TestAlphaAuthService implements AlphaAuthService {
     return { authProvider, secretKey, credentialId: "test-ecdsa-k256", pubkey }
   }
 
+  /**
+   * Explicit cache flush. Call from logout / sign-out flows. Drops the
+   * cached MSK, derived keys, in-flight promises, and the cached
+   * AlphaAuthProvider — the next consumer pays a fresh vault load.
+   */
   clear(): void {
     this.cachedProvider = undefined
-    this.invalidateKeyCaches()
+    this.cachedMSK = undefined
+    this.cachedDerivedKeys.clear()
+    this.inFlightMSK = undefined
+    this.inFlightDerivedKeys.clear()
   }
 }

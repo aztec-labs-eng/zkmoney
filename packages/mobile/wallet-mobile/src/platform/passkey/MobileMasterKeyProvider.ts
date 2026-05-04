@@ -19,10 +19,12 @@ import type { AlphaAuthService, MasterKeyProvider } from "@obsidion/sdk"
  *
  * Constructor takes `Pick<AlphaAuthService, "getSecretKey">` rather than
  * a concrete `MobileAlphaAuthService` so both `MobileAlphaAuthService`
- * (production) and `TestAlphaAuthService` (test mode, simulator-only)
- * satisfy the dependency. Production wraps an iOS-Keychain–backed MSK
- * with a 5-min TTL + AppState-background invalidation cache; the test
- * vault has no cache because simulator vault reads are sub-millisecond.
+ * (production) and `TestAlphaAuthService` (test mode) satisfy the
+ * dependency. Both services hold the unlocked MSK in a process-lifetime
+ * in-memory cache (cleared only on explicit `clear()` or process death)
+ * and de-duplicate parallel cold-cache reads via an in-flight promise,
+ * so a sustained burst of consumers only triggers one Keychain
+ * round-trip (and on device, one Face ID prompt) per process.
  */
 export class MobileMasterKeyProvider implements MasterKeyProvider {
   constructor(private readonly authService: Pick<AlphaAuthService, "getSecretKey">) {}
