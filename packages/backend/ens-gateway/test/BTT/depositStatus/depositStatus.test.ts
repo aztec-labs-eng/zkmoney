@@ -29,6 +29,10 @@ const mockStealthStore = { getAddress: mockGetAddress } as unknown as IStealthAd
 const VALID_ADDRESS = "0x" + "aa".repeat(20)
 const TEST_RELAYER_URL = "http://localhost:9999"
 const TEST_JOB_ID = "job-123"
+const FUNDING_TX_HASH = "0x" + "ff".repeat(32)
+const FUNDING_FROM_ADDRESS = "0x" + "ee".repeat(20)
+const SWEEP_TX_HASH = "0x" + "11".repeat(32)
+const CLAIM_TX_HASH = "0x" + "22".repeat(32)
 
 const DUMMY_HEX = "0x0000000000000000000000000000000000000000" as `0x${string}`
 const DUMMY_KEY =
@@ -361,6 +365,98 @@ describe("createDepositStatusRouter GET /:depositAddress", () => {
           expect(body.phase).toBe("sweeping")
         })
       })
+    })
+  })
+
+  describe("mobile polling contract", () => {
+    it("returns funding fields and sequential sweep phases for the mobile deposit poller", async () => {
+      mockGetAddress.mockResolvedValue({
+        ...BASE_RECORD,
+        status: "sweeping",
+        sweepJobId: TEST_JOB_ID,
+        fundingTxHash: FUNDING_TX_HASH as `0x${string}`,
+        fundingFromAddress: FUNDING_FROM_ADDRESS as `0x${string}`,
+        fundingAmount: "25000000",
+      })
+
+      const relayerBodies = [
+        { status: "running", phase: "sweeping" },
+        {
+          status: "running",
+          phase: "claiming",
+          result: { sweepTxHash: SWEEP_TX_HASH },
+        },
+        {
+          status: "done",
+          result: {
+            sweepTxHash: SWEEP_TX_HASH,
+            claimTxHash: CLAIM_TX_HASH,
+            amount: "25000000",
+          },
+        },
+      ]
+      let relayerCall = 0
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+        const url =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.toString()
+              : (input as Request).url
+        if (url.startsWith(TEST_RELAYER_URL)) {
+          const body = relayerBodies[relayerCall++]
+          return new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          })
+        }
+        return originalFetch(input, init)
+      })
+
+      const sweepingRes = await get(VALID_ADDRESS)
+      expect(sweepingRes.status).toBe(200)
+      const sweeping = await sweepingRes.json()
+      expect(sweeping).toEqual(
+        expect.objectContaining({
+          depositAddress: VALID_ADDRESS,
+          jobId: TEST_JOB_ID,
+          phase: "sweeping",
+          fundingTxHash: FUNDING_TX_HASH,
+          fundingFromAddress: FUNDING_FROM_ADDRESS,
+          fundingAmount: "25000000",
+        }),
+      )
+
+      const claimingRes = await get(VALID_ADDRESS)
+      expect(claimingRes.status).toBe(200)
+      const claiming = await claimingRes.json()
+      expect(claiming).toEqual(
+        expect.objectContaining({
+          jobId: TEST_JOB_ID,
+          phase: "claiming",
+          sweepTxHash: SWEEP_TX_HASH,
+          fundingTxHash: FUNDING_TX_HASH,
+          fundingFromAddress: FUNDING_FROM_ADDRESS,
+          fundingAmount: "25000000",
+        }),
+      )
+
+      const doneRes = await get(VALID_ADDRESS)
+      expect(doneRes.status).toBe(200)
+      const done = await doneRes.json()
+      expect(done).toEqual(
+        expect.objectContaining({
+          jobId: TEST_JOB_ID,
+          phase: "done",
+          sweepTxHash: SWEEP_TX_HASH,
+          claimTxHash: CLAIM_TX_HASH,
+          amount: "25000000",
+          fundingTxHash: FUNDING_TX_HASH,
+          fundingFromAddress: FUNDING_FROM_ADDRESS,
+          fundingAmount: "25000000",
+        }),
+      )
+      expect(relayerCall).toBe(3)
     })
   })
 
