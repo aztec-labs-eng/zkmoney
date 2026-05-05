@@ -5,7 +5,7 @@ import type { IStorageAdapter } from "../../src/core/storages/adapter"
 // per-network partitioning is exercised via the second describe block by
 // flipping the mock return value mid-test.
 let mockNetworkName = "testnet"
-vi.mock("../../src/backend/storages/NetworkStorage", () => ({
+vi.mock("../../src/core/storages/NetworkStorage", () => ({
   NetworkStorage: {
     get: vi.fn(() => ({
       getNetwork: vi.fn(async () => ({ name: mockNetworkName })),
