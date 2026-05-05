@@ -7,8 +7,7 @@
  */
 
 import React from "react"
-import { Alert, Linking } from "react-native"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { act, renderHook } from "@testing-library/react"
 
 // ---- Mocks ----------------------------------------------------------------
@@ -20,6 +19,8 @@ import { act, renderHook } from "@testing-library/react"
 type FlowStep = "idle" | "amount" | "confirm" | "sending" | "success" | "failed"
 
 const mocks = vi.hoisted(() => {
+  const alert = vi.fn()
+  const openURL = vi.fn(() => Promise.resolve())
   const setTabBarHidden = vi.fn()
   const storeGet = vi.fn()
   const trackerRetry = vi.fn(() => Promise.resolve())
@@ -33,27 +34,27 @@ const mocks = vi.hoisted(() => {
     cancelBeforeSign: vi.fn(() => Promise.resolve()),
   }
   const flowState = { step: "idle" as FlowStep }
-  return { setTabBarHidden, storeGet, trackerRetry, flowMethods, flowState }
+  return { alert, openURL, setTabBarHidden, storeGet, trackerRetry, flowMethods, flowState }
 })
 
 vi.mock("react-native", () => ({
-  Alert: { alert: vi.fn() },
-  Linking: { openURL: vi.fn(() => Promise.resolve()) },
+  Alert: { alert: mocks.alert },
+  Linking: { openURL: mocks.openURL },
 }))
 
-vi.mock("../../../src/contexts/BottomSheetContext", () => ({
+vi.mock("../../src/contexts/BottomSheetContext", () => ({
   useBottomSheet: () => ({ setTabBarHidden: mocks.setTabBarHidden }),
 }))
 
-vi.mock("../../../src/platform/adapters", () => ({
+vi.mock("../../src/platform/adapters", () => ({
   asyncStorageAdapter: { kind: "async-storage" },
 }))
 
-vi.mock("../../../src/utils/explorer", () => ({
+vi.mock("../../src/utils/explorer", () => ({
   l1ExplorerTxUrl: (hash: string) => `https://example.test/tx/${hash}`,
 }))
 
-vi.mock("../../../src/config", () => ({
+vi.mock("../../src/config", () => ({
   RELAYER_URL: "https://relayer.example",
 }))
 
@@ -62,7 +63,7 @@ vi.mock("@obsidion/front-core", () => ({
   WithdrawalTrackingService: { get: vi.fn(() => ({ retry: mocks.trackerRetry })) },
 }))
 
-vi.mock("../../../src/hooks/useWithdrawFlow", () => ({
+vi.mock("../../src/hooks/useWithdrawFlow", () => ({
   useWithdrawFlow: () => ({
     ...mocks.flowMethods,
     step: mocks.flowState.step,
@@ -79,14 +80,20 @@ vi.mock("../../../src/hooks/useWithdrawFlow", () => ({
   }),
 }))
 
-const { setTabBarHidden, storeGet, trackerRetry, flowMethods, flowState } = mocks
+const { alert, openURL, setTabBarHidden, storeGet, trackerRetry, flowMethods, flowState } = mocks
 const setFlowStep = (next: FlowStep) => {
   flowState.step = next
 }
 
 // ---- Subject under test ---------------------------------------------------
 
-import { useWithdrawIntegration } from "../../src/components/WithdrawFlow/useWithdrawIntegration"
+let useWithdrawIntegration: any
+
+beforeAll(async () => {
+  ;({ useWithdrawIntegration } = await import(
+    "../../src/components/WithdrawFlow/useWithdrawIntegration"
+  ))
+})
 
 const VALID_L1 = "0x1111111111111111111111111111111111111111"
 // EIP-55 checksum of 0xabcdef0123456789abcdef0123456789abcdef01 per viem.
@@ -94,8 +101,8 @@ const VALID_L1_CHECKSUMMED = "0xabCDeF0123456789AbcdEf0123456789aBCDEF01"
 const VALID_HASH = "0x" + "ab".repeat(32)
 const INVALID_ADDRESS = "not-an-address"
 
-const alertMock = vi.mocked(Alert.alert)
-const linkingMock = vi.mocked(Linking.openURL)
+const alertMock = vi.mocked(alert)
+const linkingMock = vi.mocked(openURL)
 
 beforeEach(() => {
   setFlowStep("idle")
