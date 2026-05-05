@@ -150,7 +150,7 @@ private struct OnchainTransferSheetContentView: View {
             .padding(.bottom, safeAreaBottom + 24)
         }
         .frame(maxWidth: .infinity)
-        .background(Color(hex: "#181818"))
+        .background(AppTheme.background)
         .clipShape(TopRoundedRectangle(radius: 24))
         .shadow(color: .black.opacity(0.5), radius: 26, x: 0, y: 0)
     }

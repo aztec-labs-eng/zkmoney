@@ -229,7 +229,7 @@ struct WithdrawFundsContentView: View {
                         GlassCircleButton(action: {}, accessibilityLabel: "Help") {
                             Image(systemName: "questionmark.circle")
                                 .font(.system(size: 17, weight: .semibold))
-                                .foregroundColor(Color(hex: "#0099FF"))
+                                .foregroundColor(AppTheme.cyanAccent)
                         }
                     }
                 )
@@ -371,7 +371,7 @@ struct WithdrawFundsContentView: View {
         .padding(.top, 48)
         .padding(.bottom, 48)
         .frame(maxWidth: .infinity)
-        .background(Color(hex: "#181818"))
+        .background(AppTheme.background)
         .clipShape(TopRoundedRectangle(radius: 24))
         .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: -8)
     }
@@ -635,7 +635,7 @@ private extension View {
             .padding(.horizontal, 12)
             .padding(.vertical, 16)
             .frame(maxWidth: .infinity)
-            .background(Color(hex: "#FDFDFD").opacity(0.05))
+            .background(AppTheme.primaryText.opacity(0.05))
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(

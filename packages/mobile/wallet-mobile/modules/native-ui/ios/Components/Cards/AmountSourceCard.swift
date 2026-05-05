@@ -119,14 +119,14 @@ struct TransferAmountCard<Amount: View>: View {
 
                 VStack(alignment: .trailing, spacing: 0) {
                     amount()
-                        .font(.system(size: 32, weight: .semibold))
+                        .font(.appDisplay)
                         .foregroundColor(amountColor)
                         .lineLimit(1)
                         .minimumScaleFactor(0.55)
 
                     if let amountCaption {
                         Text(amountCaption)
-                            .font(.system(size: 11, weight: .regular))
+                            .font(.appMicro)
                             .tracking(-0.121)
                             .foregroundColor(amountColor)
                             .lineLimit(1)

@@ -109,7 +109,7 @@ struct OnchainWithdrawContentView: View {
         Button(action: {}) {
             Image(systemName: "questionmark.circle")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundColor(Color(hex: "#0099FF"))
+                .foregroundColor(AppTheme.cyanAccent)
                 .frame(width: 40, height: 40)
                 .background(
                     Circle().fill(
@@ -123,7 +123,7 @@ struct OnchainWithdrawContentView: View {
                         )
                     )
                 )
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                .overlay(Circle().strokeBorder(AppTheme.divider, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Onchain withdrawal help")
@@ -499,7 +499,7 @@ private extension View {
             .padding(.horizontal, 12)
             .padding(.vertical, 16)
             .frame(maxWidth: .infinity)
-            .background(Color(hex: "#FDFDFD").opacity(0.05))
+            .background(AppTheme.primaryText.opacity(0.05))
             .overlay(
                 RoundedRectangle(cornerRadius: 12)
                     .strokeBorder(

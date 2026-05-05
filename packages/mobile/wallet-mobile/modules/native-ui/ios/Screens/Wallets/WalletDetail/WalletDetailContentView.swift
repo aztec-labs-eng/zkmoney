@@ -183,13 +183,13 @@ struct WalletDetailContentView: View {
     private var insufficientBalanceCard: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 14, weight: .semibold))
+                .font(.appBodySemibold)
                 .foregroundColor(AppTheme.accentPink)
                 .padding(.top, 2)
 
             VStack(alignment: .leading, spacing: 8) {
                 Text("You don't have enough balance. Go back and select another wallet, or add funds to your \(fromPerson.name) wallet first to continue.")
-                    .font(.system(size: 14, weight: .medium))
+                    .font(.appBodyMedium)
                     .foregroundColor(AppTheme.accentPink)
                     .lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
