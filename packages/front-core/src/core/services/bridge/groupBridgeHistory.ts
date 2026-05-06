@@ -1,12 +1,13 @@
 /**
- * groupBridgeHistory — Address-keyed grouping for the merged deposit +
- * withdrawal feed.
+ * groupBridgeHistory — `(provider, address)`-keyed grouping for the merged
+ * deposit + withdrawal feed.
  *
- * Keys strictly by lowercased L1 address (no provider discriminator). A
- * deposit from Rainbow to 0xABC and a withdrawal to 0xABC collapse into one
- * group — which is the shape the Figma's per-linked-wallet detail screen
- * expects. Contrast with `groupDeposits.ts` which keys on
- * `(walletName, walletAddress)` and is kept for legacy deposit-only callers.
+ * Keys by `${provider}:${addressLower}` so that the same L1 address linked
+ * from two providers (e.g. Rainbow and MetaMask) produces two distinct
+ * threads, matching the wallet-counterparty identity model. Records whose
+ * `walletProvider` is missing (pre-bridge.migration.v1) or `"unknown"`
+ * group together under the `unknown:<addressLower>` key, which the
+ * thread-upgrade rule on WC handshake later promotes to the real provider.
  *
  * Group label / provenance precedence (strongest wins):
  *   1. Deposit-attested walletName — the user proved control of this L1 address
@@ -16,14 +17,20 @@
  *   3. Truncated hex fallback (0xABCD…WXYZ).
  */
 
-import type { BridgeItem } from "./BridgeActivityFeed"
-import { itemWalletAddress } from "./BridgeActivityFeed"
+import type { ActivityItem, BridgeActivityItem } from "./BridgeActivityFeed"
+import {
+  isBridgeActivityItem,
+  itemWalletAddress,
+  itemWalletProvider,
+} from "./BridgeActivityFeed"
 
 export type GroupProvenance = "deposit-attested" | "saved-recipient"
 
 export interface BridgeGroup {
-  /** Stable key: lowercased L1 address. */
+  /** Stable key: `${provider}:${addressLower}`. */
   key: string
+  /** Provider slug (e.g. "rainbow", "metamask", "unknown"). */
+  provider: string
   /** Checksum-preserved address as present on the strongest-provenance record. */
   walletAddress: string
   /** Preferred display label (deposit walletName → alias → truncated hex). */
@@ -33,22 +40,32 @@ export interface BridgeGroup {
   /** Strongest provenance present in the group. */
   provenance: GroupProvenance
   /** Members, newest-first by startTime. */
-  items: BridgeItem[]
+  items: BridgeActivityItem[]
   /** startTime of the newest member — use to sort groups against each other. */
   startTime: number
 }
 
-const UNKNOWN_KEY = "unknown"
+const UNKNOWN_ADDRESS_KEY = "unknown"
 
-export function groupBridgeHistory(items: BridgeItem[]): BridgeGroup[] {
+/** Build the composite group key the way `groupBridgeHistory` does, so callers
+ *  doing `groups.find((g) => g.key === bridgeGroupKey(provider, address))`
+ *  share one normalisation. */
+export function bridgeGroupKey(provider: string, address: string): string {
+  return `${provider || "unknown"}:${address.toLowerCase() || UNKNOWN_ADDRESS_KEY}`
+}
+
+export function groupBridgeHistory(items: ActivityItem[]): BridgeGroup[] {
   const groups = new Map<string, BridgeGroup>()
 
-  for (const item of items) {
-    const key = itemWalletAddress(item) || UNKNOWN_KEY
+  for (const item of items.filter(isBridgeActivityItem)) {
+    const provider = itemWalletProvider(item)
+    const address = itemWalletAddress(item) || UNKNOWN_ADDRESS_KEY
+    const key = bridgeGroupKey(provider, address)
     let group = groups.get(key)
     if (!group) {
       group = {
         key,
+        provider,
         walletAddress: primaryAddress(item),
         label: truncate(primaryAddress(item)),
         provenance: "saved-recipient",
@@ -72,7 +89,7 @@ export function groupBridgeHistory(items: BridgeItem[]): BridgeGroup[] {
 function applyLabelPrecedence(group: BridgeGroup): void {
   // Pass 1: any deposit with a walletName → deposit-attested, take the newest.
   for (const item of group.items) {
-    if (item.kind === "deposit" && item.record.walletName) {
+    if (item.kind === "bridge.deposit" && item.record.walletName) {
       group.provenance = "deposit-attested"
       group.label = item.record.walletName
       group.walletAddress = item.record.walletAddress || group.walletAddress
@@ -81,14 +98,14 @@ function applyLabelPrecedence(group: BridgeGroup): void {
     }
     // Even a deposit without a walletName promotes provenance — the user did
     // prove control by depositing from this address.
-    if (item.kind === "deposit") {
+    if (item.kind === "bridge.deposit") {
       group.provenance = "deposit-attested"
     }
   }
 
   // Pass 2: fall through to a user alias from the newest withdrawal that has one.
   for (const item of group.items) {
-    if (item.kind === "withdrawal" && item.record.recipientAlias) {
+    if (item.kind === "bridge.withdrawal" && item.record.recipientAlias) {
       group.label = item.record.recipientAlias
       // Provenance stays whatever Pass 1 set (may still be deposit-attested
       // if there's a deposit without a walletName; otherwise saved-recipient).
@@ -99,8 +116,8 @@ function applyLabelPrecedence(group: BridgeGroup): void {
   // Pass 3: truncated hex fallback is already the default group.label, nothing to do.
 }
 
-function primaryAddress(item: BridgeItem): string {
-  return item.kind === "deposit" ? item.record.walletAddress : item.record.recipient
+function primaryAddress(item: BridgeActivityItem): string {
+  return item.kind === "bridge.deposit" ? item.record.walletAddress : item.record.recipient
 }
 
 function truncate(addr: string): string {

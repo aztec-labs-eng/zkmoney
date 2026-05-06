@@ -40,9 +40,7 @@ struct ActivityListRow: View {
                             .foregroundColor(Color(hex: "#72C3FF"))
                     }
                 }
-                Text(TimestampDisplay.rowLabel(for: transaction.timestamp))
-                    .font(.appCaption)
-                    .foregroundColor(AppTheme.secondaryText)
+                secondaryLine
             }
 
             Spacer(minLength: 12)
@@ -54,6 +52,45 @@ struct ActivityListRow: View {
 
                 TransactionKindChip(kind: transaction.kind)
             }
+        }
+    }
+
+    @ViewBuilder
+    private var secondaryLine: some View {
+        if let phaseLabel = transaction.phaseLabel {
+            HStack(spacing: 4) {
+                phaseIndicator(for: phaseLabel)
+                Text(phaseLabel)
+            }
+            .font(.appCaption)
+            .foregroundColor(phaseColor(for: phaseLabel))
+        } else {
+            Text(TimestampDisplay.rowLabel(for: transaction.timestamp))
+                .font(.appCaption)
+                .foregroundColor(AppTheme.secondaryText)
+        }
+    }
+
+    @ViewBuilder
+    private func phaseIndicator(for label: String) -> some View {
+        switch label {
+        case "Complete":
+            Image(systemName: "checkmark.circle.fill")
+        case "Failed":
+            Image(systemName: "xmark.circle.fill")
+        default:
+            ProgressView()
+                .scaleEffect(0.7)
+                .tint(AppTheme.secondaryText)
+                .frame(width: 12, height: 12)
+        }
+    }
+
+    private func phaseColor(for label: String) -> Color {
+        switch label {
+        case "Complete": return AppTheme.accentGreen
+        case "Failed": return AppTheme.accentPink
+        default: return AppTheme.secondaryText
         }
     }
 

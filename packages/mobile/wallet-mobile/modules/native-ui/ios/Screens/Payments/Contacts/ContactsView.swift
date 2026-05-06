@@ -7,7 +7,7 @@ struct ContactsView: View {
     @ObservedObject var viewModel: ContactsViewModel
 
     var onBack: (() -> Void)?
-    var onContactTap: ((String, String, String) -> Void)?
+    var onContactTap: ((ContactOption) -> Void)?
     var onAddContactTap: (() -> Void)?
 
     @State private var searchText: String = ""
@@ -19,8 +19,9 @@ struct ContactsView: View {
         return viewModel.contacts.filter {
             let name = $0.name.lowercased()
             let tag = $0.tag.lowercased()
+            let address = ($0.address ?? "").lowercased()
             let tagNoAt = tag.hasPrefix("@") ? String(tag.dropFirst()) : tag
-            return name.contains(q) || tag.contains(q) || tagNoAt.contains(q)
+            return name.contains(q) || tag.contains(q) || tagNoAt.contains(q) || address.contains(q)
         }
     }
 
@@ -147,7 +148,7 @@ struct ContactsView: View {
             ForEach(filteredContacts) { contact in
                 Button(action: {
                     isSearchFocused = false
-                    onContactTap?(contact.id, contact.name, contact.tag)
+                    onContactTap?(contact)
                 }) {
                     ContactRowView(name: contact.name, tag: contact.tag)
                 }

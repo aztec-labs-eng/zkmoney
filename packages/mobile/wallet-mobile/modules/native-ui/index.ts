@@ -33,6 +33,7 @@ export interface NativeHomeTransactionDTO {
   amountFormatted: string
   kind: HomeTransactionKind
   pending?: boolean
+  phaseLabel?: string
   counterpartyBadge?: string
   avatar?: NativeHomeTransactionAvatar
   /**
@@ -94,6 +95,7 @@ export interface NativeHomeViewProps extends ViewProps {
   balanceAmount: string
   userHasFunded: boolean
   hasUnviewedStory: boolean
+  hasUnreadNotifications?: boolean
   showInviteCard?: boolean
   balanceError?: string | null
   /** JSON-encoded `NativeHomeTransactionDTO[]`. */
@@ -132,6 +134,55 @@ export interface NativeAddFundsSheetViewProps extends ViewProps {
   onFaucetTap?: () => void
 }
 
+// ─── NativeOnchainTransferSheetView ───────────────────────────────────────────
+
+export interface NativeOnchainTransferSheetViewProps extends ViewProps {
+  visible: boolean
+  onDismiss?: () => void
+  onDepositTap?: () => void
+  onWithdrawTap?: () => void
+}
+
+// ─── NativeOnchainWithdrawView ────────────────────────────────────────────────
+
+export type NativeOnchainWithdrawProvenance = "deposit-attested" | "saved-recipient"
+
+export interface NativeOnchainWithdrawRecentWallet {
+  id: string
+  address: string
+  alias?: string
+  imageUrl?: string
+  provenance?: NativeOnchainWithdrawProvenance
+}
+
+export interface NativeOnchainWithdrawViewProps extends ViewProps {
+  visible: boolean
+  /** JSON-encoded `NativeOnchainWithdrawRecentWallet[]`. */
+  recentWallets: string
+  balance?: string
+  balanceRaw?: number
+  tokenSymbol?: string
+  etaText?: string
+  /**
+   * When non-empty, the screen lands directly in `.form` mode with the
+   * address pre-populated and the amount field focused — used for the
+   * chat-bubble Withdraw entry. Empty/undefined preserves the existing
+   * `.recent` landing for the `openSendToL1` entry path.
+   */
+  prefillAddress?: string
+  prefillAlias?: string
+  prefillProvenance?: NativeOnchainWithdrawProvenance
+  onBack?: () => void
+  onSubmit?: (event: {
+    nativeEvent: {
+      address: string
+      alias: string
+      amount: string
+      provenance: NativeOnchainWithdrawProvenance
+    }
+  }) => void
+}
+
 // ─── NativeWithdrawFundsView ─────────────────────────────────────────────────
 
 export interface NativeWithdrawFundsViewProps extends ViewProps {
@@ -152,6 +203,8 @@ export interface NativeWithdrawFundsViewProps extends ViewProps {
   provingStage?: string
   provingElapsed?: number
   l1TxHash?: string
+  currentUserName?: string
+  currentUserHandle?: string
   onBack?: () => void
   onAmountEntered?: (event: { nativeEvent: { amount: string } }) => void
   onConfirmTap?: () => void
@@ -167,7 +220,7 @@ export interface NativeAddressEntrySheetViewProps extends ViewProps {
   title?: string
   /** Optional subline under the title. */
   subtitle?: string
-  /** Pre-fill the address field (used by the WalletHistory override flow). */
+  /** Pre-fill the address field (used by the wallet-mode ContactDetail Withdraw CTA). */
   initialAddress?: string
   /** Pre-fill the alias field. */
   initialAlias?: string
@@ -190,7 +243,7 @@ export interface NativeNewPaymentViewProps extends ViewProps {
   showBack?: boolean
   contacts?: string
   onBack?: () => void
-  onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
   /** Carries the current search-bar text so the AddContactSheet can pre-fill
    *  `initialTag`. Empty string when the user tapped "+ New Contact" without
    *  typing. */
@@ -220,7 +273,7 @@ export interface NativeAddContactSheetViewProps extends ViewProps {
   onDismiss?: () => void
   /** User tapped a saved contact in the sheet. Same payload as
    *  `NativeNewPaymentView`'s `onContactTap` so the same handler wires. */
-  onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
   /** User tapped a directory entry. Carries `id` (= bare tag), `name`, and
    *  `tag` (`@x.zk.money`). The TS side adds it to ContactStorage
    *  directly using the address from its directory map — no resolveL2. */
@@ -243,16 +296,24 @@ export interface NativeContactsViewProps extends ViewProps {
   /** JSON-encoded `ContactOption[]` — same shape as NewPayment uses today. */
   contacts: string
   onBack?: () => void
-  onContactTap?: (event: { nativeEvent: { id: string; name: string; tag: string } }) => void
+  onContactTap?: (event: { nativeEvent: NativeContactTapPayload }) => void
   onAddContactTap?: () => void
+}
+
+export interface NativeContactTapPayload {
+  id: string
+  name: string
+  tag: string
+  address?: string
+  addressKind?: "aztec-l2" | "ethereum-l1"
 }
 
 // ─── NativeContactDetailView ────────────────────────────────────────────────
 
 /**
  * Wire shape for one contact-chat row. Roles encode both direction and status:
- *   - "received-confirmed" / "received-pending" — incoming transfer from contact
- *   - "sent-confirmed" / "sent-pending"          — outgoing transfer to contact
+ *   - "received-confirmed" / "received-pending" / "received-failed" — incoming transfer from contact
+ *   - "sent-confirmed" / "sent-pending" / "sent-failed"             — outgoing transfer to contact
  *   - "request-out"                              — outgoing request you created
  *   - "request-in"                               — incoming request from contact
  */
@@ -267,8 +328,10 @@ export interface NativeContactChatMessageDTO {
   role:
     | "received-confirmed"
     | "received-pending"
+    | "received-failed"
     | "sent-confirmed"
     | "sent-pending"
+    | "sent-failed"
     | "request-out"
     | "request-in"
 }
@@ -278,6 +341,9 @@ export interface NativeContactPayload {
   id: string
   name: string
   tag: string
+  address?: string
+  addressKind?: "aztec-l2" | "ethereum-l1"
+  provenance?: NativeOnchainWithdrawProvenance
   /** Two hex colours for the gradient avatar (top-leading → bottom-trailing). */
   avatarColorHex: [string, string]
 }
@@ -294,12 +360,18 @@ export interface NativeContactDetailViewProps extends ViewProps {
   onBack?: () => void
   onSend?: () => void
   onRequest?: () => void
+  onDeposit?: () => void
+  onWithdraw?: () => void
   /** Fires when user confirms cancellation of an outgoing request from the bubble detail sheet. */
   onCancelRequest?: (event: { nativeEvent: { id: string } }) => void
   /** Fires when user accepts an incoming request from the bubble detail sheet. */
   onAcceptRequest?: (event: { nativeEvent: { id: string } }) => void
   /** Fires when user declines an incoming request from the bubble detail sheet. */
   onDeclineRequest?: (event: { nativeEvent: { id: string } }) => void
+  /** Fires when the user taps a bridge bubble (deposit/withdrawal) in a wallet-mode
+   *  thread. Carries the underlying record id (depositAddress for deposits, l2TxHash
+   *  or localId for withdrawals). React resolves it and presents `NativeTxDetailView`. */
+  onBridgeTxTap?: (event: { nativeEvent: { id: string } }) => void
 }
 
 // ─── NativeContactAmountFlowView ────────────────────────────────────────────
@@ -435,12 +507,7 @@ export interface NativeAccountPrivacyViewProps extends ViewProps {
 // ─── NativeSecurityPrivacyView ──────────────────────────────────────────────
 
 export type SecurityLevelProp = "low" | "medium" | "high"
-export type SecurityItemKey =
-  | "passkey"
-  | "email"
-  | "biometrics"
-  | "secret-key"
-  | "signing-key"
+export type SecurityItemKey = "passkey" | "email" | "biometrics" | "secret-key" | "signing-key"
 
 export interface NativeSecurityPrivacyViewProps extends ViewProps {
   visible: boolean
@@ -485,9 +552,7 @@ export interface NativeProfileTabViewProps extends ViewProps {
   onAccountPrivacyTap?: () => void
   onSecurityPrivacyTap?: () => void
   onNotificationsToggle?: (event: { nativeEvent: { enabled: boolean } }) => void
-  onOpenExternalUrl?: (event: {
-    nativeEvent: { kind: ProfileOpenExternalUrlKind }
-  }) => void
+  onOpenExternalUrl?: (event: { nativeEvent: { kind: ProfileOpenExternalUrlKind } }) => void
 }
 
 // ─── NativeSendFundsLinkView ────────────────────────────────────────────────
@@ -605,7 +670,7 @@ export interface NativeNotificationsViewProps extends ViewProps {
   notifications: string
   onBack?: () => void
   onSettings?: () => void
-  onClearAll?: () => void
+  onMarkAsRead?: () => void
   onNotificationTap?: (event: { nativeEvent: { id: string } }) => void
 }
 
@@ -667,6 +732,12 @@ export interface NativeTxDetailLegDTO {
   state: NativeTxDetailStateDTO
 }
 
+export interface NativeTxDetailInfoRowDTO {
+  label: string
+  value: string
+  opensExplorer?: boolean
+}
+
 export interface NativeTxDetailDTO {
   id: string
   kind: "deposit" | "withdrawal" | "transferSent" | "transferReceived"
@@ -713,6 +784,9 @@ export interface NativeTxDetailDTO {
    * existing `state.kind` mapping).
    */
   highLevelStatus?: "pending" | "successful" | "failed" | "cancelled" | "replaced"
+  infoRows?: NativeTxDetailInfoRowDTO[]
+  bottomAction?: "delete" | "none" | "viewOnEtherscan"
+  explorerUrl?: string
 }
 
 /**
@@ -777,6 +851,7 @@ export interface NativeTxDetailViewProps extends ViewProps {
    * Forwarded to `useActivityRowRemediation.requestCancel`.
    */
   onRequestRowCancel?: () => void
+  onOpenExplorer?: (event: { nativeEvent: { url: string } }) => void
 }
 
 // ─── NativeConnectWalletView ────────────────────────────────────────────────
@@ -807,87 +882,14 @@ export interface NativeWalletDetailViewProps extends ViewProps {
   walletName: string
   walletAddress: string
   walletImageUrl?: string
+  recipientName?: string
+  recipientHandle?: string
   balance: string
   balanceLoading?: boolean
   currency: string
   txStatus: string
   onAddFundsTap?: (event: { nativeEvent: { amount: string } }) => void
   onAmountChipTap?: (event: { nativeEvent: { amount: string } }) => void
-  onBack?: () => void
-}
-
-// ─── NativeWalletHistoryView ────────────────────────────────────────────────
-
-export type ProgressStepKey = "l1" | "detect" | "sweep" | "claim" | "done"
-export type ProgressStepState = "done" | "current" | "pending" | "failed" | "stalled"
-
-export interface ProgressStep {
-  key: ProgressStepKey
-  /** Short label shown in the expanded timeline rows. */
-  label: string
-  state: ProgressStepState
-  /** When present, tapping the step row opens this URL in Safari (block explorer). */
-  explorerUrl?: string
-}
-
-export interface BridgeProgress {
-  /** Always 5 entries in fixed order: l1, detect, sweep, claim, done. */
-  steps: ProgressStep[]
-  /** Current short status, shown under the dot row when collapsed. */
-  currentLabel: string
-  /** False for terminal phases (done) — bubble should hide all progress UI. */
-  isExpandable: boolean
-}
-
-export interface WalletHistoryTransaction {
-  id: string
-  type: "deposit" | "withdrawal"
-  amount: string // formatted, e.g. "$25.23" or "-$37.25"
-  timeLabel: string // e.g. "16:42"
-  dateLabel: string // section header, e.g. "03 February"
-  status: string // "awaiting_signature" | "pending" | "confirmed" | "failed" | "idle"
-  errorMessage?: string
-  /**
-   * Flow phase. Empty for non-active transactions.
-   * Deposit phases: "" | "detecting" | "sweeping" | "claiming" | "stalled" | "done" | "failed"
-   * Withdrawal phases: "submitting" | "l2_mined" | "awaiting_proven"
-   *                  | "awaiting_proven_stalled" | "finalizing_l1" | "done" | "failed"
-   */
-  bridgePhase?: string
-  /**
-   * Per-step progress payload. Present for non-terminal deposits with phase
-   * info. Absent for `done` deposits and for all withdrawals.
-   */
-  progress?: BridgeProgress
-  /**
-   * Withdrawal-only. L1 finalization tx hash, set at `done` phase. When
-   * present, the bubble renders a "View on Etherscan" link.
-   */
-  l1TxHash?: string
-  /**
-   * Withdrawal-only. Authoritative key into WithdrawalStore (l2TxHash when
-   * mined, else localId). Passed back by `onRetryFinalizationTap` so the
-   * consumer can identify the record to re-submit.
-   */
-  retryHandle?: string
-}
-
-export interface NativeWalletHistoryViewProps extends ViewProps {
-  visible: boolean
-  walletName: string
-  walletAddress: string
-  walletImageUrl?: string
-  transactions: WalletHistoryTransaction[]
-  /** Gates the bottom Withdraw button. Defaults to true in Swift. */
-  withdrawEnabled?: boolean
-  onDepositAgainTap?: () => void
-  onWithdrawTap?: () => void
-  /** User tapped the "Withdraw to a different address" text link. */
-  onWithdrawToNewAddressTap?: () => void
-  /** User tapped Retry finalization on a failed withdrawal bubble. */
-  onRetryFinalizationTap?: (event: { nativeEvent: { handle: string } }) => void
-  /** User tapped "View on Etherscan" on a done withdrawal bubble. */
-  onOpenExplorer?: (event: { nativeEvent: { hash: string } }) => void
   onBack?: () => void
 }
 
@@ -955,6 +957,12 @@ function resolveViews() {
       addFundsSheet: requireNativeViewManager<NativeAddFundsSheetViewProps>(
         "NativeAddFundsSheet",
       ) as React.ComponentType<NativeAddFundsSheetViewProps>,
+      onchainTransferSheet: requireNativeViewManager<NativeOnchainTransferSheetViewProps>(
+        "NativeOnchainTransferSheet",
+      ) as React.ComponentType<NativeOnchainTransferSheetViewProps>,
+      onchainWithdraw: requireNativeViewManager<NativeOnchainWithdrawViewProps>(
+        "NativeOnchainWithdraw",
+      ) as React.ComponentType<NativeOnchainWithdrawViewProps>,
       addressEntrySheet: requireNativeViewManager<NativeAddressEntrySheetViewProps>(
         "NativeAddressEntrySheet",
       ) as React.ComponentType<NativeAddressEntrySheetViewProps>,
@@ -1012,9 +1020,6 @@ function resolveViews() {
       walletDetail: requireNativeViewManager<NativeWalletDetailViewProps>(
         "NativeWalletDetail",
       ) as React.ComponentType<NativeWalletDetailViewProps>,
-      walletHistory: requireNativeViewManager<NativeWalletHistoryViewProps>(
-        "NativeWalletHistory",
-      ) as React.ComponentType<NativeWalletHistoryViewProps>,
       manualTransfer: requireNativeViewManager<NativeManualTransferViewProps>(
         "NativeManualTransfer",
       ) as React.ComponentType<NativeManualTransferViewProps>,
@@ -1039,6 +1044,8 @@ function resolveViews() {
     home: Fallback as React.ComponentType<NativeHomeViewProps>,
     tabBar: Fallback as React.ComponentType<NativeTabBarViewProps>,
     addFundsSheet: Fallback as React.ComponentType<NativeAddFundsSheetViewProps>,
+    onchainTransferSheet: Fallback as React.ComponentType<NativeOnchainTransferSheetViewProps>,
+    onchainWithdraw: Fallback as React.ComponentType<NativeOnchainWithdrawViewProps>,
     addressEntrySheet: Fallback as React.ComponentType<NativeAddressEntrySheetViewProps>,
     withdrawFunds: Fallback as React.ComponentType<NativeWithdrawFundsViewProps>,
     newPayment: Fallback as React.ComponentType<NativeNewPaymentViewProps>,
@@ -1058,7 +1065,6 @@ function resolveViews() {
     claimPaylink: Fallback as React.ComponentType<NativeClaimPaylinkViewProps>,
     connectWallet: Fallback as React.ComponentType<NativeConnectWalletViewProps>,
     walletDetail: Fallback as React.ComponentType<NativeWalletDetailViewProps>,
-    walletHistory: Fallback as React.ComponentType<NativeWalletHistoryViewProps>,
     manualTransfer: Fallback as React.ComponentType<NativeManualTransferViewProps>,
     errorScreen: Fallback as React.ComponentType<NativeErrorScreenViewProps>,
     notifications: Fallback as React.ComponentType<NativeNotificationsViewProps>,
@@ -1073,6 +1079,8 @@ const views = resolveViews()
 export const NativeHomeView = views.home
 export const NativeTabBarView = views.tabBar
 export const NativeAddFundsSheetView = views.addFundsSheet
+export const NativeOnchainTransferSheetView = views.onchainTransferSheet
+export const NativeOnchainWithdrawView = views.onchainWithdraw
 export const NativeAddressEntrySheetView = views.addressEntrySheet
 export const NativeWithdrawFundsView = views.withdrawFunds
 export const NativeNewPaymentView = views.newPayment
@@ -1092,7 +1100,6 @@ export const NativeSendFundsLinkView = views.sendFundsLink
 export const NativeClaimPaylinkView = views.claimPaylink
 export const NativeConnectWalletView = views.connectWallet
 export const NativeWalletDetailView = views.walletDetail
-export const NativeWalletHistoryView = views.walletHistory
 export const NativeManualTransferView = views.manualTransfer
 export const NativeErrorScreenView = views.errorScreen
 export const NativeNotificationsView = views.notifications

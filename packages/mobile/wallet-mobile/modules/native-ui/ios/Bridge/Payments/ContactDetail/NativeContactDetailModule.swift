@@ -10,9 +10,12 @@ public class NativeContactDetailModule: Module {
                 "onBack",
                 "onSend",
                 "onRequest",
+                "onDeposit",
+                "onWithdraw",
                 "onCancelRequest",
                 "onAcceptRequest",
-                "onDeclineRequest"
+                "onDeclineRequest",
+                "onBridgeTxTap"
             )
 
             Prop("visible") { (view, visible: Bool?) in

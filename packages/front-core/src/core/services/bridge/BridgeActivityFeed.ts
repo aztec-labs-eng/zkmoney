@@ -1,12 +1,11 @@
 /**
- * BridgeActivityFeed — Unified subscribe-able stream of deposits + withdrawals.
+ * ActivityFeed — Unified subscribe-able stream of activity items.
  *
- * The Activity tab and the linked-wallet (WalletHistory) detail screen both
- * want a single chronological feed that interleaves both flows. Rather than
- * each consumer subscribing to DepositStorage and WithdrawalStorage directly and
- * merging ad-hoc in the view layer, this aggregator centralizes the merge
- * and exposes the store-shaped subscription API (onChanged returns an
- * unsubscribe function).
+ * The Activity tab and linked-wallet detail screen need one chronological feed
+ * across multiple domains. Bridge deposits/withdrawals are the first sources;
+ * paylink, P2P, and request sources can be added by widening ActivityItem
+ * instead of introducing parallel feeds that every consumer must subscribe to.
+
  *
  * Eventually-consistent by construction — both stores persist independently
  * via single-key IStorageAdapter writes; there is no cross-store atomic
@@ -18,14 +17,25 @@ import type { DepositRecord, DepositStorage } from "../deposits/DepositStorage"
 import type { WithdrawalRecord } from "./types"
 import type { WithdrawalStorage } from "./WithdrawalStorage"
 
-export type BridgeItem =
-  | { kind: "deposit"; record: DepositRecord }
-  | { kind: "withdrawal"; record: WithdrawalRecord }
+export type BridgeActivityItem =
+  | { kind: "bridge.deposit"; record: DepositRecord }
+  | { kind: "bridge.withdrawal"; record: WithdrawalRecord }
 
-type ChangedListener = (items: BridgeItem[]) => void
+export type TransferActivityItem = {
+  kind: "p2p" | "paylink" | "request"
+  startTime: number
+  endTime?: number
+  sourceId: string
+}
 
-export class BridgeActivityFeed {
-  private static instance: BridgeActivityFeed | null = null
+export type ActivityItem = BridgeActivityItem | TransferActivityItem
+
+export type BridgeItem = BridgeActivityItem
+
+type ChangedListener = (items: ActivityItem[]) => void
+
+export class ActivityFeed {
+  private static instance: ActivityFeed | null = null
   private deposits: DepositStorage
   private withdrawals: WithdrawalStorage
   private changedListeners = new Set<ChangedListener>()
@@ -41,26 +51,28 @@ export class BridgeActivityFeed {
    * Singleton accessor. First call must supply both stores; subsequent calls
    * return the same instance regardless of arguments.
    */
-  static get(deposits?: DepositStorage, withdrawals?: WithdrawalStorage): BridgeActivityFeed {
-    if (!BridgeActivityFeed.instance) {
+  static get(deposits?: DepositStorage, withdrawals?: WithdrawalStorage): ActivityFeed {
+    if (!ActivityFeed.instance) {
       if (!deposits || !withdrawals) {
         throw new Error(
-          "First call to BridgeActivityFeed.get() requires both DepositStorage and WithdrawalStorage",
+          "First call to ActivityFeed.get() requires both DepositStorage and WithdrawalStorage",
         )
       }
-      BridgeActivityFeed.instance = new BridgeActivityFeed(deposits, withdrawals)
+      ActivityFeed.instance = new ActivityFeed(deposits, withdrawals)
     }
-    return BridgeActivityFeed.instance
+    return ActivityFeed.instance
   }
 
   /**
    * Returns the merged list newest-first. Both stores are read at call time,
    * so this is always up to date with whatever each store has persisted.
    */
-  list(): BridgeItem[] {
-    const items: BridgeItem[] = [
-      ...this.deposits.list().map<BridgeItem>((record) => ({ kind: "deposit", record })),
-      ...this.withdrawals.list().map<BridgeItem>((record) => ({ kind: "withdrawal", record })),
+  list(): ActivityItem[] {
+    const items: ActivityItem[] = [
+      ...this.deposits.list().map<ActivityItem>((record) => ({ kind: "bridge.deposit", record })),
+      ...this.withdrawals
+        .list()
+        .map<ActivityItem>((record) => ({ kind: "bridge.withdrawal", record })),
     ]
     items.sort((a, b) => itemStartTime(b) - itemStartTime(a))
     return items
@@ -94,23 +106,48 @@ export class BridgeActivityFeed {
       try {
         listener(snapshot)
       } catch (err) {
-        console.warn("[BridgeActivityFeed] listener error:", err)
+        console.warn("[ActivityFeed] listener error:", err)
       }
     }
   }
 }
 
-export function itemStartTime(item: BridgeItem): number {
+export const BridgeActivityFeed = ActivityFeed
+
+export function itemStartTime(item: ActivityItem): number {
+  if ("record" in item) return item.record.startTime
+  return item.startTime
+}
+
+export function itemEndTime(item: ActivityItem): number | undefined {
+  if ("record" in item) return item.record.endTime
+  return item.endTime
+}
+
+export function isBridgeActivityItem(item: ActivityItem): item is BridgeActivityItem {
+  return item.kind === "bridge.deposit" || item.kind === "bridge.withdrawal"
+}
+
+export function bridgeItemStartTime(item: BridgeActivityItem): number {
   return item.record.startTime
 }
 
-export function itemEndTime(item: BridgeItem): number | undefined {
+export function bridgeItemEndTime(item: BridgeActivityItem): number | undefined {
   return item.record.endTime
 }
 
 /** Normalize the L1 address component of either record kind. */
-export function itemWalletAddress(item: BridgeItem): string {
-  const raw =
-    item.kind === "deposit" ? item.record.walletAddress : item.record.recipient
+export function itemWalletAddress(item: BridgeActivityItem): string {
+  const raw = item.kind === "bridge.deposit" ? item.record.walletAddress : item.record.recipient
   return raw?.toLowerCase() ?? ""
+}
+
+/**
+ * Provider slug for the bridge item. Reads `record.walletProvider` and
+ * defaults to `"unknown"` for legacy records that haven't been backfilled
+ * yet (the migration is best-effort and per-record skips already-set
+ * fields). Pair with `itemWalletAddress` to build the composite group key.
+ */
+export function itemWalletProvider(item: BridgeActivityItem): string {
+  return item.record.walletProvider ?? "unknown"
 }

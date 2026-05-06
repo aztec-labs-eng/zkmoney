@@ -11,9 +11,7 @@ const LABEL = "TestStorage"
 const keyOf = (r: TRec) => r.id.toLowerCase()
 const sortBy = (r: TRec) => r.value
 
-function makeStore(
-  adapter: InMemoryStorageAdapter | DeferredSetItemAdapter,
-): RecordStorage<TRec> {
+function makeStore(adapter: InMemoryStorageAdapter | DeferredSetItemAdapter): RecordStorage<TRec> {
   return new RecordStorage<TRec>({
     storage: adapter,
     storageKey: STORAGE_KEY,

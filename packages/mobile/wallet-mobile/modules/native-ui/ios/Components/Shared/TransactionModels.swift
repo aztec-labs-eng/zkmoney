@@ -35,6 +35,7 @@ struct HomeTransaction: Identifiable {
     let kind: HomeTransactionKind
     var avatar: HomeTransactionAvatar = .brandGradient
     var pending: Bool = false
+    var phaseLabel: String? = nil
     var actions: [TransactionRowAction] = []
     /// U10: race-leg classification of this row. `'send'` (default) or
     /// `'cancel'`. Drives detail-sheet pairing and lets the activity feed

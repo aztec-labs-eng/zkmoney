@@ -5,9 +5,18 @@ export default defineConfig({
   test: {
     globals: true,
     environment: "node",
-    environmentMatchGlobs: [["test/contexts/**", "jsdom"]],
+    environmentMatchGlobs: [
+      ["test/bridge/**", "jsdom"],
+      ["test/contexts/**", "jsdom"],
+      ["tests/components/**", "jsdom"],
+    ],
     setupFiles: ["./test/setup.ts"],
-    include: ["test/**/*.test.ts", "test/**/*.test.tsx"],
+    include: [
+      "test/**/*.test.ts",
+      "test/**/*.test.tsx",
+      "tests/**/*.test.ts",
+      "tests/**/*.test.tsx",
+    ],
   },
   resolve: {
     alias: {
@@ -29,6 +38,11 @@ export default defineConfig({
         __dirname,
         "../obsidion/react-native-keys/src/index.ts",
       ),
+      "@obsidion/front-core": path.resolve(__dirname, "./test/shims/frontCore.ts"),
+      "@obsidion/front-core-impl": path.resolve(__dirname, "./test/shims/frontCore.ts"),
+      "@obsidion/sdk": path.resolve(__dirname, "../../sdk/src/index.ts"),
+      "@obsidion/sdk-impl": path.resolve(__dirname, "../../sdk/src/index.ts"),
+      "react-native": path.resolve(__dirname, "./test/shims/reactNative.ts"),
     },
   },
 })

@@ -3,8 +3,8 @@ import SwiftUI
 struct HomeTopBar: View {
     let userName: String
     let userHandle: String
-    var hasNotification: Bool = true
     var hasUnviewedStory: Bool = true
+    var hasUnreadNotifications: Bool = false
     var onAvatarTap: () -> Void = {}
     var onScanTap: () -> Void
     var onNotificationTap: () -> Void
@@ -22,8 +22,7 @@ struct HomeTopBar: View {
                     StoryRingAvatar(
                         name: userName,
                         size: 48,
-                        hasUnviewedStory: hasUnviewedStory,
-                        showNotificationDot: hasNotification
+                        hasUnviewedStory: hasUnviewedStory
                     )
                 }
                 .buttonStyle(.plain)
@@ -54,6 +53,15 @@ struct HomeTopBar: View {
                     Image(systemName: "bell.fill")
                         .font(.appCardTitleMedium)
                         .foregroundColor(.white)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if hasUnreadNotifications {
+                        Circle()
+                            .fill(AppTheme.accentPink)
+                            .frame(width: 8, height: 8)
+                            .overlay(Circle().stroke(AppTheme.surfaceDark, lineWidth: 1.5))
+                            .offset(x: -2, y: 2)
+                    }
                 }
                 .accessibilityIdentifier("home-notifications")
             }

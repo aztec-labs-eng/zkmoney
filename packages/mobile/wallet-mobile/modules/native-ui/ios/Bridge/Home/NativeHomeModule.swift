@@ -41,6 +41,10 @@ public class NativeHomeModule: Module {
                 DispatchQueue.main.async { view.viewModel.hasUnviewedStory = value ?? false }
             }
 
+            Prop("hasUnreadNotifications") { (view, value: Bool?) in
+                DispatchQueue.main.async { view.viewModel.hasUnreadNotifications = value ?? false }
+            }
+
             Prop("showInviteCard") { (view, value: Bool?) in
                 DispatchQueue.main.async { view.viewModel.showInviteCard = value ?? true }
             }

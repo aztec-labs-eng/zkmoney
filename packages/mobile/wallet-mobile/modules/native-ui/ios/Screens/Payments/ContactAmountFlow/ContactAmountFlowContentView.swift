@@ -406,6 +406,9 @@ class ContactAmountFlowViewModel: ObservableObject {
         id: "",
         name: "",
         tag: "",
+        address: nil,
+        addressKind: "aztec-l2",
+        provenance: nil,
         avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
     )
     @Published var currentUserName: String = "You"

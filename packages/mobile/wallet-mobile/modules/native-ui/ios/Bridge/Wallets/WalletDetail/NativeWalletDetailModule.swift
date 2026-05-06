@@ -35,6 +35,18 @@ public class NativeWalletDetailModule: Module {
                 }
             }
 
+            Prop("recipientName") { (view, name: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.recipientName = name ?? "You"
+                }
+            }
+
+            Prop("recipientHandle") { (view, handle: String?) in
+                DispatchQueue.main.async {
+                    view.viewModel.recipientHandle = handle ?? ""
+                }
+            }
+
             Prop("balance") { (view, balance: String?) in
                 DispatchQueue.main.async {
                     view.viewModel.balance = balance ?? ""

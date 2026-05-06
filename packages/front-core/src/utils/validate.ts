@@ -1,6 +1,8 @@
 import { z } from "zod"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 
+const ETHEREUM_ADDRESS_REGEX = /^0x[a-fA-F0-9]{40}$/
+
 export const validateAddress = (address: string): boolean => {
   try {
     AztecAddress.fromString(address)
@@ -10,15 +12,67 @@ export const validateAddress = (address: string): boolean => {
   }
 }
 
+export const validateEthereumAddress = (address: string): boolean => {
+  return ETHEREUM_ADDRESS_REGEX.test(address)
+}
+
 export const validateAmount = (amount: string): boolean => {
   return !Number.isNaN(Number(amount)) && Number(amount) > 0
 }
 
 // Zod schema for validating addContact inputs
-export const addContactSchema = z.object({
-  name: z.string().min(1, "Name cannot be empty"),
-  address: z.string().refine((addr) => validateAddress(addr), { message: "Invalid Aztec Address" }),
-  email: z.string().email("Invalid email format").optional(),
-  verified: z.boolean().optional(),
-  tag: z.string().optional(),
-})
+export const addContactSchema = z
+  .object({
+    name: z.string().min(1, "Name cannot be empty"),
+    address: z.string(),
+    addressKind: z.enum(["aztec-l2", "ethereum-l1"]).optional(),
+    email: z.string().email("Invalid email format").optional(),
+    verified: z.boolean().optional(),
+    tag: z.string().optional(),
+    avatar: z
+      .object({
+        type: z.enum(["image", "gradient", "initials"]),
+        url: z.string().optional(),
+        colorHex: z.tuple([z.string(), z.string()]).optional(),
+      })
+      .optional(),
+    l1Wallet: z
+      .object({
+        provider: z.string().min(1),
+        walletId: z.string().optional(),
+        walletName: z.string().optional(),
+        imageUrl: z.string().optional(),
+        provenance: z.enum(["deposit-attested", "saved-recipient"]),
+        lastUsedAt: z.number().optional(),
+      })
+      .optional(),
+  })
+  .superRefine((data, ctx) => {
+    const addressKind = data.addressKind ?? "aztec-l2"
+
+    if (addressKind === "ethereum-l1") {
+      if (!validateEthereumAddress(data.address)) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["address"],
+          message: "Invalid Ethereum Address",
+        })
+      }
+      if (!data.l1Wallet) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["l1Wallet"],
+          message: "L1 wallet metadata is required",
+        })
+      }
+      return
+    }
+
+    if (!validateAddress(data.address)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["address"],
+        message: "Invalid Aztec Address",
+      })
+    }
+  })

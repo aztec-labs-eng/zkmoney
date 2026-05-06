@@ -17,22 +17,15 @@ export interface WithdrawFlowHandle {
   openForLinkedWallet(params: { address: string; alias?: string }): void
 
   /**
-   * Entry from WalletHistory's "Withdraw to a different address" secondary
-   * link. Opens the address-entry sheet so the user can override the recipient
-   * without leaving the linked-wallet context.
-   */
-  openToNewAddress(): void
-
-  /**
-   * Entry from NewPayment's "Send to L1 address" card. Opens the address-entry
-   * sheet with the top-level flow's title/subtitle copy.
+   * Entry from NewPayment's "Send to L1 address" card. Opens the L1 recipient
+   * withdraw screen.
    */
   openSendToL1(): void
 
   /**
    * Triggered by the Retry-finalization button on a failed withdrawal bubble.
-   * `handle` is the WalletHistory bubble's `retryHandle` — the authoritative
-   * key into WithdrawalStorage (l2TxHash when mined, else localId).
+   * `handle` is the WalletHistory bubble's `retryHandle`. WithdrawalStorage
+   * accepts stable localId and secondary l2TxHash handles.
    */
   retry(handle: string): void
 

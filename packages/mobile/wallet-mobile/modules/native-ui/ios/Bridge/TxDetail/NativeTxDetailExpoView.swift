@@ -20,6 +20,12 @@ struct NativeTxDetailLegDTO: Decodable {
     let state: NativeTxDetailStateDTO
 }
 
+struct NativeTxDetailInfoRowDTO: Decodable {
+    let label: String
+    let value: String
+    var opensExplorer: Bool? = nil
+}
+
 struct NativeTxDetailDTO: Decodable {
     let id: String
     let kind: String
@@ -51,6 +57,9 @@ struct NativeTxDetailDTO: Decodable {
     /// "cancelled" | "replaced"`. Optional for back-compat with non
     /// async-send rows.
     var highLevelStatus: String? = nil
+    var infoRows: [NativeTxDetailInfoRowDTO]? = nil
+    var bottomAction: String? = nil
+    var explorerUrl: String? = nil
 }
 
 /// U12 wire shape for `RowRemediationState`. Mirrors the
@@ -98,6 +107,7 @@ struct NativeTxDetailContentView: View {
     var onClose: () -> Void
     var onDelete: () -> Void
     var onRequestRowCancel: () -> Void = {}
+    var onOpenExplorer: (String) -> Void
 
     var body: some View {
         if let detail = viewModel.detail {
@@ -105,7 +115,8 @@ struct NativeTxDetailContentView: View {
                 detail: detail,
                 onClose: onClose,
                 onDelete: onDelete,
-                onRequestRowCancel: onRequestRowCancel
+                onRequestRowCancel: onRequestRowCancel,
+                onOpenExplorer: onOpenExplorer
             )
         } else {
             Color.clear
@@ -120,6 +131,7 @@ public final class NativeTxDetailExpoView: ExpoView {
     let onClose = EventDispatcher()
     let onDelete = EventDispatcher()
     let onRequestRowCancel = EventDispatcher()
+    let onOpenExplorer = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -128,7 +140,8 @@ public final class NativeTxDetailExpoView: ExpoView {
                 viewModel: viewModel,
                 onClose: { [weak self] in self?.onClose() },
                 onDelete: { [weak self] in self?.onDelete() },
-                onRequestRowCancel: { [weak self] in self?.onRequestRowCancel() }
+                onRequestRowCancel: { [weak self] in self?.onRequestRowCancel() },
+                onOpenExplorer: { [weak self] url in self?.onOpenExplorer(["url": url]) }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
@@ -206,6 +219,23 @@ public final class NativeTxDetailExpoView: ExpoView {
             )
         }
 
+        let infoRows = dto.infoRows?.map { rowDTO in
+            ActivityTxInfoRow(
+                label: rowDTO.label,
+                value: rowDTO.value,
+                opensExplorer: rowDTO.opensExplorer ?? false
+            )
+        }
+
+        let bottomAction: ActivityTxBottomAction? = {
+            switch dto.bottomAction {
+            case "delete": return .delete
+            case "none": return .none
+            case "viewOnEtherscan": return .viewOnEtherscan
+            default: return nil
+            }
+        }()
+
         return ActivityTxDetail(
             id: dto.id,
             kind: kind,
@@ -215,6 +245,9 @@ public final class NativeTxDetailExpoView: ExpoView {
             transactionId: dto.transactionId,
             state: state,
             steps: steps,
+            infoRowsOverride: infoRows,
+            bottomAction: bottomAction,
+            explorerUrl: dto.explorerUrl,
             leg: leg,
             canShowCancel: dto.canShowCancel ?? false,
             legs: legs,

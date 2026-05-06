@@ -65,6 +65,18 @@ export interface DepositRecord {
   walletImageUrl?: string
 
   /**
+   * Provider slug for the linked wallet (e.g. "rainbow", "metamask",
+   * "coinbase"). The provider scope on counterparty identity
+   * `wallet:<provider>:<addressLower>`. Optional at the type level so legacy
+   * records (pre-bridge.migration.v1) can be read without throwing; reads
+   * default to "unknown" via `walletProviderSlug(record.walletId)` /
+   * `walletProviderSlugByName(record.walletName)`. Backfilled by the
+   * migration on first launch after upgrade; populated on new writes by the
+   * deposit flow from `selectedExternalWallet.slug`.
+   */
+  walletProvider?: string
+
+  /**
    * L1 funding tx hash, sourced from the gateway's on-chain Transfer scan.
    * Authoritative for the EIP-681 path (where we never see the user's signed
    * tx). Mirrors the WC-path `l1TxHash` for the WC path. Both fields can
@@ -83,11 +95,7 @@ const KEY_DEPOSITS = "@obsidion/deposits/records"
 type UpdatedListener = (record: DepositRecord) => void
 type ListChangedListener = (records: DepositRecord[]) => void
 
-const TERMINAL_ENDTIME_PHASES: ReadonlySet<DepositPhase> = new Set([
-  "done",
-  "failed",
-  "expired",
-])
+const TERMINAL_ENDTIME_PHASES: ReadonlySet<DepositPhase> = new Set(["done", "failed", "expired"])
 
 export class DepositStorage {
   private static instance: DepositStorage | null = null

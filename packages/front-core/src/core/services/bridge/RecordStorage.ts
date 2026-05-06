@@ -8,9 +8,8 @@
  *     caller-chosen string key
  *   - per-record `onUpdated` listeners and full-list `onListChanged` listeners
  *     with error isolation so one bad listener can't kill the loop
- *   - atomic rekey (used when a record's canonical key changes over its
- *     lifecycle, e.g. a withdrawal's pre-mine `localId` becomes its `l2TxHash`
- *     after the tx is mined)
+ *   - atomic rekey for domains whose canonical key changes over a record's
+ *     lifecycle
  *
  * Domain-specific concerns (terminal-phase `endTime` stamping, merge-with-fallback
  * semantics, key normalization like `toLowerCase()`, TTL/revival logic) stay on
@@ -102,9 +101,7 @@ export class RecordStorage<TRecord> {
    * on AsyncStorage).
    */
   private persist(): Promise<void> {
-    const next = this.persistChain
-      .catch(() => {})
-      .then(() => this.doPersist())
+    const next = this.persistChain.catch(() => {}).then(() => this.doPersist())
     this.persistChain = next
     return next
   }
@@ -159,9 +156,7 @@ export class RecordStorage<TRecord> {
   /**
    * Move a record from `oldKey` to `newKey` and replace its contents with
    * `record`. Used when the canonical key of a record changes over its
-   * lifecycle (e.g. WithdrawalStorage transitions from a pre-mine `localId`
-   * to the `l2TxHash` once the L2 tx is mined). If `oldKey === newKey` this
-   * behaves like `setRecord`.
+   * lifecycle. If `oldKey === newKey` this behaves like `setRecord`.
    */
   async rekey(oldKey: string, newKey: string, record: TRecord): Promise<TRecord> {
     await this.load()
@@ -187,6 +182,53 @@ export class RecordStorage<TRecord> {
     this.records.clear()
     await this.storage.removeItem(this.storageKey)
     this.emitListChanged()
+  }
+
+  async replaceAll(records: TRecord[]): Promise<TRecord[]> {
+    await this.load()
+    this.records.clear()
+    for (const record of records) {
+      this.records.set(this.keyOf(record), record)
+    }
+    await this.persist()
+    for (const record of records) {
+      this.emitUpdated(record)
+    }
+    this.emitListChanged()
+    return records
+  }
+
+  async normalizeKeys(
+    mergeRecords?: (existing: TRecord, incoming: TRecord) => TRecord,
+  ): Promise<TRecord[]> {
+    await this.load()
+
+    let changed = false
+    const nextRecords = new Map<string, TRecord>()
+
+    for (const [currentKey, record] of this.records.entries()) {
+      const derivedKey = this.keyOf(record)
+      if (currentKey !== derivedKey) {
+        changed = true
+      }
+
+      const existing = nextRecords.get(derivedKey)
+      if (existing) {
+        changed = true
+        nextRecords.set(derivedKey, mergeRecords ? mergeRecords(existing, record) : record)
+      } else {
+        nextRecords.set(derivedKey, record)
+      }
+    }
+
+    if (!changed) {
+      return this.list()
+    }
+
+    this.records = nextRecords
+    await this.persist()
+    this.emitListChanged()
+    return this.list()
   }
 
   // ============================================================================

@@ -5,7 +5,7 @@ import SwiftUI
 struct NewPaymentContentView: View {
     @ObservedObject var viewModel: NewPaymentViewModel
     var onBack: (() -> Void)?
-    var onContactTap: ((String, String, String) -> Void)?
+    var onContactTap: ((ContactOption) -> Void)?
     /// Fires when the user taps "+ New Contact" or the "Add @&lt;tag&gt; as a new
     /// contact" CTA. Carries the current `searchText` so the sheet can pre-fill
     /// `initialTag`.
@@ -28,10 +28,12 @@ struct NewPaymentContentView: View {
         return contacts.filter {
             let name = $0.name.lowercased()
             let tag = $0.tag.lowercased()
+            let address = ($0.address ?? "").lowercased()
             let tagNoAt = tag.hasPrefix("@") ? String(tag.dropFirst()) : tag
             return name.contains(trimmedQuery)
                 || tag.contains(trimmedQuery)
                 || tagNoAt.contains(trimmedQuery)
+                || address.contains(trimmedQuery)
         }
     }
 
@@ -57,7 +59,7 @@ struct NewPaymentContentView: View {
                         searchBar
                         contactsSection
                         otherPaymentMethodsSection
-                        depositFundsSection
+                        comingSoonSection
                     }
                     .padding(.horizontal, 24)
                     .padding(.top, 24)
@@ -216,7 +218,7 @@ struct NewPaymentContentView: View {
             ForEach(list) { contact in
                 Button(action: {
                     isSearchFocused = false
-                    onContactTap?(contact.id, contact.name, contact.tag)
+                    onContactTap?(contact)
                 }) {
                     ContactRowView(name: contact.name, tag: contact.tag)
                 }
@@ -283,8 +285,21 @@ struct NewPaymentContentView: View {
             paymentMethodCard(
                 id: "payment-link",
                 systemIcon: "link",
-                title: "Create payment link",
+                title: "Payment link",
                 description: "Send or request a payment to anyone"
+            )
+
+            paymentMethodCard(
+                id: "onchain-transfer",
+                customIcon: {
+                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: 44, height: 44)
+                        .clipShape(Circle())
+                },
+                title: "Onchain transfer",
+                description: "Deposit or withdraw USDC to any wallet"
             )
 
             paymentMethodCard(
@@ -293,25 +308,54 @@ struct NewPaymentContentView: View {
                 title: "Claim payment link",
                 description: "Paste a link to claim funds"
             )
+        }
+    }
 
-            paymentMethodCard(
-                id: "pay-to-x",
-                customIcon: {
-                    Text("\u{1D54F}")
-                        .font(.appCardTitle)
-                        .foregroundColor(.white)
-                },
-                title: "Pay to X handle",
-                description: "Send or request link to someone's X"
+    // MARK: - Coming Soon
+
+    private var comingSoonSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Coming soon")
+                .font(.appCaptionMedium)
+                .foregroundColor(AppTheme.secondaryText)
+
+            comingSoonMethodCard(
+                systemIcon: "building.columns",
+                iconSize: 18,
+                title: "Bank Transfer",
+                description: "Buy assets directly from your bank"
             )
 
-            paymentMethodCard(
-                id: "send-to-l1",
-                systemIcon: "arrow.up.right",
-                title: "Send to L1 address",
-                description: "Withdraw to an Ethereum address"
+            comingSoonMethodCard(
+                systemIcon: "envelope",
+                iconSize: 20,
+                title: "Pay to email",
+                description: "Send or request link to someone's inbox"
             )
         }
+    }
+
+    private func comingSoonMethodCard(
+        systemIcon: String,
+        iconSize: CGFloat,
+        title: String,
+        description: String
+    ) -> some View {
+        PaymentCard {
+            ListRow(
+                title: title,
+                subtitle: description,
+                disabled: true,
+                leading: {
+                    DimMethodIcon(systemName: systemIcon, size: iconSize)
+                },
+                trailing: {
+                    ComingSoonPill()
+                }
+            )
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title), coming soon")
     }
 
     private func paymentMethodCard(
@@ -376,46 +420,4 @@ struct NewPaymentContentView: View {
         .buttonStyle(ScaleButtonStyle())
     }
 
-    // MARK: - Deposit Funds
-
-    private var depositFundsSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Deposit funds")
-                .font(.appCaptionMedium)
-                .foregroundColor(AppTheme.secondaryText)
-
-            Button(action: {
-                onDepositTap?()
-            }) {
-                HStack(spacing: 12) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 44, height: 44)
-                        .clipShape(Circle())
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        TitleGradientText(
-                            text: "Onchain deposit",
-                            font: .system(size: 16, weight: .medium)
-                        )
-
-                        Text("Transfer USDC from your wallet")
-                            .font(.appCaption)
-                            .foregroundColor(AppTheme.secondaryText)
-                    }
-
-                    Spacer()
-
-                    Image(systemName: "chevron.right")
-                        .font(.appCaptionMedium)
-                        .foregroundColor(Color.white.opacity(0.5))
-                }
-                .padding(.vertical, 4)
-                .padding(12)
-                .cardContainer()
-            }
-            .buttonStyle(ScaleButtonStyle())
-        }
-    }
 }

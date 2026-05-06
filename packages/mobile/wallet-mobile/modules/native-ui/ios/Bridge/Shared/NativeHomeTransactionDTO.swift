@@ -12,6 +12,7 @@ struct NativeHomeTransactionDTO: Decodable {
     let amountFormatted: String
     let kind: String
     var pending: Bool = false
+    var phaseLabel: String? = nil
     var counterpartyBadge: String? = nil
     var avatar: NativeAvatarDTO? = nil
     /// U10: race-leg classification (`'send'` / `'cancel'`).
@@ -32,6 +33,7 @@ enum NativeHomeTransactionMapper {
             kind: HomeTransactionKind(rawValue: dto.kind) ?? .received,
             avatar: avatar(from: dto.avatar),
             pending: dto.pending,
+            phaseLabel: dto.phaseLabel,
             legKind: dto.legKind ?? "send",
             canShowCancel: dto.canShowCancel ?? false
         )

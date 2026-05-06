@@ -13,6 +13,7 @@ struct ActivityTransactionDetailSheet: View {
     /// U12: user confirmed Cancel in the disclosure sheet. Forwarded to the
     /// React-side `useActivityRowRemediation.requestCancel`.
     var onRequestRowCancel: () -> Void = {}
+    var onOpenExplorer: (String) -> Void = { _ in }
 
     @State private var dragOffset: CGFloat = 0
     @State private var isDismissing: Bool = false
@@ -152,7 +153,7 @@ struct ActivityTransactionDetailSheet: View {
 
             Text(detail.amount)
                 .font(.appHero)
-                .foregroundColor(.white)
+                .foregroundColor(heroAmountColor)
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
 
@@ -263,6 +264,15 @@ struct ActivityTransactionDetailSheet: View {
         case .transferReceived: return "arrowshape.turn.up.left.fill"
         case .paylink: return "link"
         case .incomingRequest: return "clock.fill"
+        }
+    }
+
+    private var heroAmountColor: Color {
+        switch detail.kind {
+        case .deposit:
+            return AppTheme.accentGreen
+        default:
+            return .white
         }
     }
 
@@ -557,6 +567,13 @@ struct ActivityTransactionDetailSheet: View {
             HStack(spacing: 12) {
                 PrimaryGradientButton(title: "Decline", style: .dark, action: onDecline)
                 PrimaryGradientButton(title: "Accept", action: onAccept)
+            }
+        case .viewOnEtherscan:
+            if let url = detail.explorerUrl {
+                PrimaryGradientButton(title: "View on etherscan", style: .dark) {
+                    onOpenExplorer(url)
+                }
+                .accessibilityIdentifier("tx-detail-view-etherscan")
             }
         case .none:
             EmptyView()

@@ -68,19 +68,6 @@ describe("ContactStorage (flat single-network shape)", () => {
     expect(JSON.parse(persisted!)).toEqual([{ name: "Alice", address: ADDR_A }])
   })
 
-  it("does NOT read from the legacy \"obsidion_addressbook\" key (no migration)", async () => {
-    resetSingletons()
-    const adapter = new InMemoryStorage()
-    adapter.seed(
-      "obsidion_addressbook",
-      JSON.stringify([{ name: "Stale", address: ADDR_A }]),
-    )
-    const contactStorage = ContactStorage.get(adapter)
-    expect(await contactStorage.getEntries()).toEqual([])
-    // Old key remains untouched.
-    expect(adapter.raw("obsidion_addressbook")).toBeDefined()
-  })
-
   beforeEach(() => {
     resetSingletons()
   })
@@ -106,17 +93,17 @@ describe("ContactStorage (flat single-network shape)", () => {
     it("modifyEntry with a changed address updates the stored entry", async () => {
       const { contactStorage } = setup()
       await contactStorage.addEntry({ name: "Alice", address: ADDR_A })
-      await contactStorage.modifyEntry({ name: "Alice", address: ADDR_B }, ADDR_A)
+      await contactStorage.modifyEntry({ name: "Alice", address: ADDR_B }, { address: ADDR_A })
       const entries = await contactStorage.getEntries()
       expect(entries).toHaveLength(1)
       expect(entries[0]?.address).toBe(ADDR_B)
     })
 
-    it("removeEntry deletes the entry by address", async () => {
+    it("removeEntry deletes the L2 entry by address", async () => {
       const { contactStorage } = setup()
       await contactStorage.addEntry({ name: "Alice", address: ADDR_A })
       await contactStorage.addEntry({ name: "Bob", address: ADDR_B })
-      await contactStorage.removeEntry(ADDR_A)
+      await contactStorage.removeEntry({ address: ADDR_A })
       const entries = await contactStorage.getEntries()
       expect(entries).toHaveLength(1)
       expect(entries[0]?.address).toBe(ADDR_B)
@@ -234,6 +221,21 @@ describe("ContactStorage (flat single-network shape)", () => {
       expect(persisted).toHaveLength(2)
     })
 
+    it("filters entries with empty-string name (matches addContactSchema z.string().min(1))", async () => {
+      const { adapter, contactStorage } = setup()
+      adapter.seed(
+        CONTACT_STORAGE_KEY,
+        JSON.stringify([
+          { name: "", address: ADDR_A },
+          { name: "Alice", address: ADDR_B },
+        ]),
+      )
+      await contactStorage.initialize()
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.name).toBe("Alice")
+    })
+
     it("filters entries with non-string tag; persists cleaned array", async () => {
       const { adapter, contactStorage } = setup()
       adapter.seed(
@@ -322,6 +324,290 @@ describe("ContactStorage (flat single-network shape)", () => {
 
       expect(await contactStorage.getEntries()).toEqual([])
       expect(adapter.raw(CONTACT_STORAGE_KEY)).toBeUndefined()
+    })
+  })
+
+  describe("L1 wallet contacts (upsertL1WalletContact)", () => {
+    const ETH_A = "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01"
+    const ETH_B = "0x0123456789abCdEf0123456789aBcDeF01234567"
+
+    it("persists a new L1 row with addressKind=ethereum-l1", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.addressKind).toBe("ethereum-l1")
+      expect(entries[0]?.l1Wallet?.provider).toBe("rainbow")
+      expect(entries[0]?.l1Wallet?.provenance).toBe("deposit-attested")
+    })
+
+    it("L2 addEntry still produces a row with addressKind undefined (legacy default)", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addEntry({ name: "Alice", address: ADDR_A, tag: "alice" })
+      const entries = await contactStorage.getEntries()
+      expect(entries[0]?.addressKind).toBeUndefined()
+    })
+
+    it("upsert with the same (provider, address) merges into one row", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "saved-recipient",
+      })
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.l1Wallet?.provenance).toBe("deposit-attested")
+    })
+
+    it("same Ethereum address under two providers produces two distinct rows (R4)", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+      })
+      await contactStorage.upsertL1WalletContact({
+        name: "MetaMask",
+        address: ETH_A,
+        provider: "metamask",
+        provenance: "deposit-attested",
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(2)
+      const providers = entries.map((e) => e.l1Wallet?.provider).sort()
+      expect(providers).toEqual(["metamask", "rainbow"])
+    })
+
+    it("L1 row and L2 row sharing the same address string coexist", async () => {
+      const { contactStorage } = setup()
+      // Use a string that's a valid shape for both kinds — same string, different kinds.
+      await contactStorage.addEntry({ name: "Alice", address: ETH_A, tag: "alice" })
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(2)
+      const kinds = entries.map((e) => e.addressKind ?? "aztec-l2").sort()
+      expect(kinds).toEqual(["aztec-l2", "ethereum-l1"])
+    })
+
+    it("provenance does not downgrade — deposit-attested → saved-recipient stays deposit-attested", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+      })
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "saved-recipient",
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries[0]?.l1Wallet?.provenance).toBe("deposit-attested")
+    })
+
+    it("lastUsedAt always takes the max of existing vs incoming", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+        lastUsedAt: 5_000,
+      })
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+        lastUsedAt: 3_000,
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries[0]?.l1Wallet?.lastUsedAt).toBe(5_000)
+    })
+
+    it("upsertL1WalletContact does NOT run cross-kind name validation (R4a)", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addEntry({ name: "Rainbow", address: ADDR_A })
+      // L2 contact named "Rainbow" exists. upsert with same auto-derived name must succeed —
+      // the auto-attestation path bypasses name validation.
+      await expect(
+        contactStorage.upsertL1WalletContact({
+          name: "Rainbow",
+          address: ETH_A,
+          provider: "rainbow",
+          provenance: "deposit-attested",
+        }),
+      ).resolves.toBeDefined()
+      expect(await contactStorage.getEntries()).toHaveLength(2)
+    })
+
+    it("addEntry DOES run cross-kind name validation (R4a)", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addEntry({ name: "Rainbow", address: ADDR_A })
+      await expect(
+        contactStorage.addEntry({
+          name: "Rainbow",
+          address: ETH_A,
+          addressKind: "ethereum-l1",
+          l1Wallet: { provider: "rainbow", provenance: "saved-recipient" },
+        }),
+      ).rejects.toThrow("Duplicate entry - name")
+    })
+
+    it("modifyEntry runs cross-kind name validation against the rest of the list", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addEntry({ name: "Alice", address: ADDR_A })
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+      })
+      // Try to rename the L1 row to "Alice" (collides with L2 row).
+      await expect(
+        contactStorage.modifyEntry(
+          {
+            name: "Alice",
+            address: ETH_A,
+            addressKind: "ethereum-l1",
+            l1Wallet: { provider: "rainbow", provenance: "deposit-attested" },
+          },
+          { address: ETH_A, addressKind: "ethereum-l1", provider: "rainbow" },
+        ),
+      ).rejects.toThrow("Duplicate entry - name")
+    })
+
+    it("identity-aware removeEntry: scoping to L1 leaves L2 row intact", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addEntry({ name: "Alice", address: ETH_A })
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+      })
+      await contactStorage.removeEntry({
+        address: ETH_A,
+        addressKind: "ethereum-l1",
+        provider: "rainbow",
+      })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.addressKind).toBeUndefined() // L2 survives
+    })
+
+    it("identity-aware removeEntry: scoping to L2 leaves L1 rows intact", async () => {
+      const { contactStorage } = setup()
+      await contactStorage.addEntry({ name: "Alice", address: ETH_A })
+      await contactStorage.upsertL1WalletContact({
+        name: "Rainbow",
+        address: ETH_A,
+        provider: "rainbow",
+        provenance: "deposit-attested",
+      })
+      await contactStorage.removeEntry({ address: ETH_A })
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.addressKind).toBe("ethereum-l1")
+    })
+
+    it("doLoad drops a malformed L1 entry (missing l1Wallet) and persists cleaned array", async () => {
+      const { adapter, contactStorage } = setup()
+      adapter.seed(
+        CONTACT_STORAGE_KEY,
+        JSON.stringify([
+          { name: "Alice", address: ADDR_A },
+          // L1 marker without l1Wallet — must be dropped.
+          { name: "Broken", address: ETH_A, addressKind: "ethereum-l1" },
+          {
+            name: "Rainbow",
+            address: ETH_B,
+            addressKind: "ethereum-l1",
+            l1Wallet: { provider: "rainbow", provenance: "deposit-attested" },
+          },
+        ]),
+      )
+      await contactStorage.initialize()
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(2)
+      expect(entries.find((e) => e.name === "Broken")).toBeUndefined()
+      const persisted = JSON.parse(adapter.raw(CONTACT_STORAGE_KEY)!) as unknown[]
+      expect(persisted).toHaveLength(2)
+    })
+
+    it("doLoad drops an L1 entry with empty provider", async () => {
+      const { contactStorage, adapter } = setup()
+      adapter.seed(
+        CONTACT_STORAGE_KEY,
+        JSON.stringify([
+          {
+            name: "Bad",
+            address: ETH_A,
+            addressKind: "ethereum-l1",
+            l1Wallet: { provider: "", provenance: "deposit-attested" },
+          },
+        ]),
+      )
+      await contactStorage.initialize()
+      expect(await contactStorage.getEntries()).toEqual([])
+    })
+
+    it("doLoad drops an L1 entry with unknown provenance", async () => {
+      const { contactStorage, adapter } = setup()
+      adapter.seed(
+        CONTACT_STORAGE_KEY,
+        JSON.stringify([
+          {
+            name: "Bad",
+            address: ETH_A,
+            addressKind: "ethereum-l1",
+            l1Wallet: { provider: "rainbow", provenance: "made-up" },
+          },
+        ]),
+      )
+      await contactStorage.initialize()
+      expect(await contactStorage.getEntries()).toEqual([])
+    })
+
+    it("doLoad still validates l1Wallet shape on L2 rows when present (matches addContactSchema)", async () => {
+      const { contactStorage, adapter } = setup()
+      adapter.seed(
+        CONTACT_STORAGE_KEY,
+        JSON.stringify([
+          // L2 row with stray malformed l1Wallet must be dropped.
+          {
+            name: "Bad",
+            address: ADDR_A,
+            l1Wallet: { provider: "", provenance: "deposit-attested" },
+          },
+          { name: "Alice", address: ADDR_B },
+        ]),
+      )
+      await contactStorage.initialize()
+      const entries = await contactStorage.getEntries()
+      expect(entries).toHaveLength(1)
+      expect(entries[0]?.name).toBe("Alice")
     })
   })
 

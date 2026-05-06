@@ -7,323 +7,440 @@ struct WalletDetailContentView: View {
     var onBack: (() -> Void)?
 
     @State private var amountText: String = "0"
+    @State private var showDepositConfirmation: Bool = false
 
     private var amountIsValid: Bool {
         guard let value = Double(amountText.replacingOccurrences(of: ",", with: ".")) else { return false }
         return value > 0
     }
 
+    private var enteredAmount: Double? {
+        Double(amountText.replacingOccurrences(of: ",", with: "."))
+    }
+
+    private var walletBalanceAmount: Double? {
+        let allowedCharacters = CharacterSet(charactersIn: "0123456789.,")
+        let sanitized = viewModel.balance
+            .unicodeScalars
+            .filter { allowedCharacters.contains($0) }
+            .map(String.init)
+            .joined()
+            .replacingOccurrences(of: ",", with: ".")
+
+        guard !sanitized.isEmpty else { return nil }
+        return Double(sanitized)
+    }
+
+    private var hasInsufficientBalance: Bool {
+        guard amountIsValid,
+              !viewModel.balanceLoading,
+              let amount = enteredAmount,
+              let balance = walletBalanceAmount
+        else { return false }
+        return balance < amount
+    }
+
     private var isAwaiting: Bool {
         viewModel.txStatus == "awaiting_signature"
+    }
+
+    private var displayAmount: String {
+        formatDisplayAmount(amountText)
+    }
+
+    private var receiveDisplayAmount: String {
+        hasInsufficientBalance ? "0.00" : displayAmount
+    }
+
+    private var recipientAmountColor: Color {
+        amountIsValid && !hasInsufficientBalance ? AppTheme.accentGreen : AppTheme.primaryText
+    }
+
+    private var confirmationAmountText: String {
+        guard let value = enteredAmount else { return "$0.00" }
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .currency
+        formatter.currencySymbol = "$"
+        formatter.minimumFractionDigits = 2
+        formatter.maximumFractionDigits = 2
+        return formatter.string(from: NSNumber(value: value)) ?? "$0.00"
     }
 
     var body: some View {
         ModalContainerView(isVisible: $viewModel.visible) { animateOut in
             VStack(spacing: 0) {
-                // Nav header with wallet info
-                WalletNavBar(
-                    walletName: viewModel.walletName,
-                    walletAddress: viewModel.walletAddress,
-                    walletImageUrl: viewModel.walletImageUrl,
-                    onBack: {
-                        animateOut()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                            onBack?()
-                        }
+                ScreenNavBar(
+                    title: "Onchain Transfer",
+                    onLeading: dismissBack(animateOut: animateOut),
+                    trailing: {
+                        helpButton
                     }
                 )
                 .padding(.horizontal, 16)
 
-                // Content area
-                VStack(spacing: 0) {
-                    // Balance row
-                    balanceRow
-                        .padding(.horizontal, 24)
-                        .padding(.top, 12)
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 12) {
+                        amountCards
 
-                    Spacer()
-                        .frame(height: 12)
-
-                    // Deposit card
-                    depositCard
-                        .padding(.horizontal, 24)
-
-                    // zk.money watermark
-                    GradientText(
-                        text: "zk.money",
-                        font: .system(size: 10, weight: .medium)
-                    )
-                    .padding(.top, 4)
-
-                    Spacer()
-
-                    // Add funds button
-                    addFundsButton
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 12)
-
-                    // Amount chips
-                    amountChips
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 16)
-
-                    // Numpad
-                    numpadView
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 24)
-                }
-            }
-        }
-    }
-
-    // MARK: - Balance Row
-
-    private var balanceRow: some View {
-        HStack {
-            HStack(spacing: 1) {
-                Text("Balance:")
-                    .font(.appBodyMedium)
-                    .foregroundColor(AppTheme.primaryText)
-
-                if viewModel.balanceLoading {
-                    ProgressView()
-                        .tint(.white)
-                        .scaleEffect(0.6)
-                } else {
-                    Text(viewModel.balance)
-                        .font(.appBodyMedium)
-                        .foregroundColor(AppTheme.primaryText)
-                }
-            }
-
-            Spacer()
-
-            // USDC pill badge
-            HStack(spacing: 4) {
-                Image("usdc-logo", bundle: NativeUIBundle.bundle)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .frame(width: 16, height: 16)
-                    .clipShape(Circle())
-
-                Text(viewModel.currency)
-                    .font(.appMicro)
-                    .foregroundColor(.white)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .modifier(LiquidGlassCapsuleModifier(
-                fallbackColor: Color.white.opacity(0.03),
-                shadowColor: .black.opacity(0.1),
-                shadowRadius: 5.5
-            ))
-        }
-    }
-
-    // MARK: - Deposit Card
-
-    private var depositCard: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("You deposit")
-                .font(.appMicro)
-                .foregroundColor(.white)
-
-            HStack(alignment: .center) {
-                // USDC badge
-                HStack(spacing: 4) {
-                    Image("usdc-logo", bundle: NativeUIBundle.bundle)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: 20, height: 20)
-                        .clipShape(Circle())
-
-                    Text(viewModel.currency)
-                        .font(.appBodyMedium)
-                        .foregroundColor(.white)
-                }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .modifier(LiquidGlassCapsuleModifier(
-                    fallbackColor: Color.white.opacity(0.03),
-                    shadowColor: .black.opacity(0.1),
-                    shadowRadius: 5.5
-                ))
-
-                Spacer()
-
-                // Amount display
-                Text(formatDisplayAmount(amountText))
-                    .font(.system(size: 48, weight: .semibold))
-                    .foregroundColor(.white)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.4)
-            }
-        }
-        .padding(24)
-        .frame(height: 135)
-        .background(AppTheme.purpleCyanGradient)
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-    }
-
-    // MARK: - Add Funds Button
-
-    private var addFundsButton: some View {
-        Button(action: {
-            guard amountIsValid && !isAwaiting else { return }
-            let normalized = amountText.replacingOccurrences(of: ",", with: ".")
-            onAddFundsTap?(normalized)
-        }) {
-            HStack(spacing: 4) {
-                Text(isAwaiting ? "Awaiting signature..." : "Add funds")
-                    .font(.appSectionHead)
-                    .foregroundColor(.white)
-
-                if !isAwaiting {
-                    Image(systemName: "arrow.right")
-                        .font(.appCardTitle)
-                        .foregroundColor(.white)
-                }
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 16)
-            .background(AppTheme.purpleCyanGradient)
-            .clipShape(Capsule())
-        }
-        .opacity(amountIsValid && !isAwaiting ? 1.0 : 0.3)
-        .disabled(!amountIsValid || isAwaiting)
-        .buttonStyle(ScaleButtonStyle())
-    }
-
-    // MARK: - Amount Chips
-
-    private var amountChips: some View {
-        HStack(spacing: 8) {
-            ForEach(["10", "25", "50", "250"], id: \.self) { amount in
-                Button(action: {
-                    amountText = amount
-                    onAmountChipTap?(amount)
-                }) {
-                    Text("$\(amount)")
-                        .font(.appBodySemibold)
-                        .foregroundColor(Color(hex: "#E1E1E1"))
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 12)
-                        .background(Color.white.opacity(0.05))
-                        .clipShape(Capsule())
-                }
-                .buttonStyle(ScaleButtonStyle())
-            }
-        }
-    }
-
-    // MARK: - Numpad
-
-    private var numpadView: some View {
-        let buttons: [[NumpadKey]] = [
-            [.digit("1"), .digit("2"), .digit("3")],
-            [.digit("4"), .digit("5"), .digit("6")],
-            [.digit("7"), .digit("8"), .digit("9")],
-            [.decimal, .digit("0"), .backspace],
-        ]
-
-        return VStack(spacing: 8) {
-            ForEach(0..<buttons.count, id: \.self) { row in
-                HStack(spacing: 8) {
-                    ForEach(0..<buttons[row].count, id: \.self) { col in
-                        numpadButton(key: buttons[row][col])
-                    }
-                }
-            }
-        }
-    }
-
-    private func numpadButton(key: NumpadKey) -> some View {
-        Button(action: {
-            handleNumpadTap(key)
-        }) {
-            Group {
-                switch key {
-                case .digit(let d):
-                    VStack(spacing: 2) {
-                        Text(d)
-                            .font(.appTitleMedium)
-                            .foregroundColor(.white)
-                        if let sub = numpadSubtitle(d) {
-                            Text(sub)
-                                .font(.system(size: 9, weight: .medium))
-                                .foregroundColor(.white.opacity(0.4))
-                                .tracking(1.5)
+                        if hasInsufficientBalance {
+                            insufficientBalanceCard
                         }
                     }
-                case .decimal:
-                    Text(",")
-                        .font(.appTitleMedium)
-                        .foregroundColor(.white)
-                case .backspace:
-                    Image(systemName: "delete.left")
-                        .font(.appTitleSmall)
-                        .foregroundColor(.white)
+                        .padding(.horizontal, 24)
+                        .padding(.top, 8)
+                }
+
+                Spacer(minLength: 12)
+
+                bottomControls
+            }
+        }
+        .sheet(isPresented: $showDepositConfirmation) {
+            DepositConfirmationSheet(
+                fromPerson: fromPerson,
+                toPerson: toPerson,
+                amountText: confirmationAmountText,
+                currency: viewModel.currency,
+                onClose: { showDepositConfirmation = false },
+                onConfirm: submitDeposit
+            )
+            .modifier(DepositConfirmationSheetPresentationModifier())
+        }
+        .onChange(of: viewModel.visible) { isVisible in
+            if isVisible {
+                amountText = "0"
+            } else {
+                showDepositConfirmation = false
+            }
+        }
+    }
+
+    // MARK: - Navigation
+
+    private var helpButton: some View {
+        Button(action: {}) {
+            Image(systemName: "questionmark.circle")
+                .font(.appCardTitle)
+                .foregroundColor(.white)
+                .frame(width: 40, height: 40)
+                .background(
+                    LinearGradient(
+                        colors: [
+                            AppTheme.purpleAccent.opacity(0.15),
+                            AppTheme.cyanAccent.opacity(0.15),
+                        ],
+                        startPoint: .leading,
+                        endPoint: .trailing
+                    )
+                )
+                .clipShape(Circle())
+        }
+        .buttonStyle(ScaleButtonStyle())
+        .accessibilityLabel("Deposit help")
+    }
+
+    private func dismissBack(animateOut: @escaping () -> Void) -> () -> Void {
+        return {
+            showDepositConfirmation = false
+            animateOut()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                onBack?()
+            }
+        }
+    }
+
+    // MARK: - Amount Cards
+
+    private var amountCards: some View {
+        VStack(spacing: 4) {
+            TransferAmountCard(
+                roleLabel: "From:",
+                person: fromPerson,
+                balanceText: viewModel.balance,
+                balanceLoading: viewModel.balanceLoading,
+                showsBalanceTokenIcon: true,
+                amountColor: hasInsufficientBalance ? AppTheme.accentPink : AppTheme.primaryText,
+                amountCaption: hasInsufficientBalance ? "Not enough funds" : nil,
+                cornerStyle: .roundedTop,
+                amount: {
+                    Text("-\(displayAmount)")
+                }
+            )
+
+            TransferAmountCard(
+                roleLabel: "To:",
+                person: toPerson,
+                balanceText: "$0",
+                amountColor: recipientAmountColor,
+                cornerStyle: .roundedBottom,
+                amount: {
+                    Text("+\(receiveDisplayAmount)")
+                }
+            )
+        }
+    }
+
+    private var insufficientBalanceCard: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.appBodySemibold)
+                .foregroundColor(AppTheme.accentPink)
+                .padding(.top, 2)
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("You don't have enough balance. Go back and select another wallet, or add funds to your \(fromPerson.name) wallet first to continue.")
+                    .font(.appBodyMedium)
+                    .foregroundColor(AppTheme.accentPink)
+                    .lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    instructionRow(number: 1) {
+                        HStack(spacing: 0) {
+                            Text("Buy/Deposit ")
+                                .font(.appCaption)
+                            Text(viewModel.currency)
+                                .font(.appCaptionMedium)
+                        }
+                    }
+
+                    instructionRow(number: 2) {
+                        HStack(spacing: 0) {
+                            Text("Select ")
+                                .font(.appCaption)
+                            Text("Ethereum")
+                                .font(.appCaptionMedium)
+                            Text(" chain")
+                                .font(.appCaption)
+                        }
+                    }
+
+                    instructionRow(number: 3) {
+                        Text("Go back to zk.money and add funds")
+                            .font(.appCaption)
+                    }
+                }
+                .foregroundColor(AppTheme.accentPink)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.accentPink.opacity(0.1))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(AppTheme.accentPink.opacity(0.1), lineWidth: 1)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func instructionRow<Content: View>(
+        number: Int,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 4) {
+            Text("\(number).")
+                .font(.appCaption)
+            content()
+        }
+        .lineLimit(nil)
+    }
+
+    private var fromPerson: TransferAmountPerson {
+        TransferAmountPerson(
+            name: viewModel.walletName.isEmpty ? "Wallet" : viewModel.walletName,
+            handle: viewModel.walletAddress.isEmpty ? "Connected wallet" : viewModel.walletAddress,
+            imageUrl: viewModel.walletImageUrl,
+            avatarColors: [AppTheme.purpleAccent, AppTheme.cyanAccent]
+        )
+    }
+
+    private var toPerson: TransferAmountPerson {
+        TransferAmountPerson(
+            name: viewModel.recipientName.isEmpty ? "You" : viewModel.recipientName,
+            handle: viewModel.recipientHandle,
+            avatarColors: [AppTheme.cyanAccent, AppTheme.purpleAccent]
+        )
+    }
+
+    // MARK: - Bottom Controls
+
+    private var bottomControls: some View {
+        VStack(spacing: 12) {
+            PrimaryGradientButton(
+                title: isAwaiting ? "Awaiting signature..." : "Deposit funds",
+                isLoading: isAwaiting,
+                action: openDepositConfirmation
+            )
+            .opacity(amountIsValid && !isAwaiting && !hasInsufficientBalance ? 1.0 : 0.3)
+            .disabled(!amountIsValid || isAwaiting || hasInsufficientBalance)
+            .accessibilityIdentifier("deposit-funds-cta")
+
+            AmountChipRow(values: [10, 25, 50, 250]) { amount in
+                amountText = String(amount)
+                onAmountChipTap?(String(amount))
+            }
+
+            NumpadView(amountText: $amountText)
+                .padding(.top, 2)
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 24)
+        .padding(.bottom, 24)
+        .background(
+            UnevenTopRoundedRectangle(cornerRadius: 27)
+                .fill(AppTheme.surfaceDark.opacity(0.96))
+                .ignoresSafeArea(edges: .bottom)
+        )
+    }
+
+    private func openDepositConfirmation() {
+        guard amountIsValid && !isAwaiting && !hasInsufficientBalance else { return }
+        showDepositConfirmation = true
+    }
+
+    private func submitDeposit() {
+        guard amountIsValid && !isAwaiting && !hasInsufficientBalance else { return }
+        showDepositConfirmation = false
+        let normalized = amountText.replacingOccurrences(of: ",", with: ".")
+        onAddFundsTap?(normalized)
+    }
+}
+
+private struct DepositConfirmationSheet: View {
+    let fromPerson: TransferAmountPerson
+    let toPerson: TransferAmountPerson
+    let amountText: String
+    let currency: String
+    var onClose: () -> Void = {}
+    var onConfirm: () -> Void = {}
+
+    var body: some View {
+        VStack(spacing: 32) {
+            ConfirmationSheetHeader(title: "Deposit confirmation", onClose: onClose)
+
+            VStack(alignment: .leading, spacing: 24) {
+                fromToBlock
+                Divider().background(AppTheme.divider)
+                detailsBlock
+            }
+
+            PrimaryGradientButton(title: "Confirm deposit", action: onConfirm)
+                .accessibilityIdentifier("deposit-confirm-cta")
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 48)
+        .colorScheme(.dark)
+    }
+
+    private var fromToBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ConfirmationSheetSectionLabel("From")
+            ConfirmationSheetPartyCard(
+                name: fromPerson.name,
+                handle: fromPerson.handle,
+                trailingText: "-\(amountText)",
+                nameBadge: "Linked",
+                trailingSubtitle: currency,
+                showsTrailingTokenIcon: true
+            ) {
+                DepositWalletAvatar(person: fromPerson)
+            }
+
+            ConfirmationSheetSectionLabel("To")
+            ConfirmationSheetPartyCard(
+                name: toPerson.name,
+                handle: toPerson.handle,
+                trailingText: "+\(amountText)",
+                trailingColor: AppTheme.accentGreen
+            ) {
+                GradientInitialAvatar(
+                    name: toPerson.name,
+                    colors: toPerson.avatarColors,
+                    size: 44,
+                    ringed: true
+                )
+            }
+        }
+    }
+
+    private var detailsBlock: some View {
+        VStack(spacing: 8) {
+            ConfirmationSheetDetailRow(label: "Estimated time", value: "~5 minutes")
+            ConfirmationSheetDetailRow(label: "Fees", value: "0 \(currency)")
+        }
+        .frame(maxWidth: .infinity)
+    }
+}
+
+private struct DepositWalletAvatar: View {
+    let person: TransferAmountPerson
+
+    var body: some View {
+        if let url = person.imageUrl, let imageURL = URL(string: url) {
+            AsyncImage(url: imageURL) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                default:
+                    fallbackAvatar
                 }
             }
-            .frame(maxWidth: .infinity)
-            .frame(height: 52)
-            .background(Color.white.opacity(0.06))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
-        }
-        .buttonStyle(NumpadButtonStyle())
-    }
-
-    private func numpadSubtitle(_ digit: String) -> String? {
-        switch digit {
-        case "2": return "ABC"
-        case "3": return "DEF"
-        case "4": return "GHI"
-        case "5": return "JKL"
-        case "6": return "MNO"
-        case "7": return "PQRS"
-        case "8": return "TUV"
-        case "9": return "WXYZ"
-        default: return nil
+            .frame(width: 44, height: 44)
+            .clipShape(Circle())
+        } else {
+            fallbackAvatar
         }
     }
 
-    private func handleNumpadTap(_ key: NumpadKey) {
-        switch key {
-        case .digit(let d):
-            if amountText == "0" {
-                amountText = d
-            } else {
-                let parts = amountText.split(separator: ".", maxSplits: 1)
-                if parts.count > 1 && parts[1].count >= 2 { return }
-                if amountText.count >= 10 { return }
-                amountText += d
-            }
-        case .decimal:
-            if !amountText.contains(".") {
-                amountText += "."
-            }
-        case .backspace:
-            if amountText.count > 1 {
-                amountText.removeLast()
-            } else {
-                amountText = "0"
-            }
+    private var fallbackAvatar: some View {
+        GradientInitialAvatar(
+            name: person.name,
+            colors: person.avatarColors,
+            size: 44
+        )
+    }
+}
+
+private struct DepositConfirmationSheetPresentationModifier: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 16.4, *) {
+            content
+                .presentationDetents([.height(565)])
+                .presentationDragIndicator(.hidden)
+                .presentationCornerRadius(24)
+                .presentationBackground(AppTheme.background)
+        } else if #available(iOS 16.0, *) {
+            content
+                .presentationDetents([.height(565)])
+                .presentationDragIndicator(.hidden)
+        } else {
+            content
         }
     }
+}
 
-    private func formatDisplayAmount(_ text: String) -> String {
-        if text == "0" || text.isEmpty { return "0.00" }
-        let normalized = text.replacingOccurrences(of: ",", with: ".")
-        if let _ = Double(normalized) {
-            if text.contains(".") || text.contains(",") {
-                let parts = normalized.split(separator: ".", maxSplits: 1)
-                let decimals = parts.count > 1 ? String(parts[1]) : ""
-                let intPart = parts.count > 0 ? String(parts[0]) : "0"
-                if decimals.isEmpty { return "\(intPart)." }
-                return normalized
-            }
-            return text
-        }
-        return text
+private struct UnevenTopRoundedRectangle: Shape {
+    let cornerRadius: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let radius = min(cornerRadius, rect.width / 2, rect.height / 2)
+
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addLine(to: CGPoint(x: rect.minX, y: rect.minY + radius))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.minX + radius, y: rect.minY),
+            control: CGPoint(x: rect.minX, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX - radius, y: rect.minY))
+        path.addQuadCurve(
+            to: CGPoint(x: rect.maxX, y: rect.minY + radius),
+            control: CGPoint(x: rect.maxX, y: rect.minY)
+        )
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+        path.closeSubpath()
+        return path
     }
 }

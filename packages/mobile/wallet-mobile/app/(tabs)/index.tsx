@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react"
-import { View, StyleSheet, Share, TouchableOpacity, Text } from "react-native"
+import { View, StyleSheet, Share, TouchableOpacity, Text, Linking } from "react-native"
 import { useRouter } from "expo-router"
 import {
   useAccountContext,
@@ -7,9 +7,14 @@ import {
   useBalance,
   useTransactions,
   useAssetContext,
+  ContactStorage,
+  DepositStorage,
+  type DepositRecord,
+  WithdrawalStorage,
+  type WithdrawalRecord,
+  type Contact,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
-import { ContactStorage } from "@obsidion/front-core"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
 import { registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
 import { seedTestTags } from "../../src/utils/seedTestTags"
@@ -17,27 +22,37 @@ import {
   NativeHomeView,
   NativeConnectWalletView,
   NativeWalletDetailView,
-  NativeWalletHistoryView,
+  NativeContactDetailView,
   NativeManualTransferView,
   NativeNotificationsView,
   NativeQRView,
   NativeStoryView,
   NativeTxDetailView,
+  type NativeContactPayload,
   type NativeTxDetailDTO,
   type NativeHomeTransactionDTO,
+  type NativeOnchainWithdrawRecentWallet,
 } from "../../modules/native-ui"
+import { buildChatMessages, type SelectedContact } from "../../src/utils/paymentsChat"
+import { avatarColorsForTag } from "../../src/utils/avatarColors"
 import { WithdrawFlowNative, type WithdrawFlowHandle } from "../../src/components/WithdrawFlow"
 import { useBottomSheet } from "../../src/contexts/BottomSheetContext"
 import { useDepositFlow } from "../../src/hooks/useDepositFlow"
+import { useHomeAppNotifications } from "../../src/hooks/useHomeAppNotifications"
 import { resetApp } from "../../src/utils/resetApp"
-import { transformDeposits, transformTransactions, transformWithdrawals } from "./activity"
-import { asyncStorageAdapter } from "../../src/platform"
 import {
-  DepositStorage,
-  type DepositRecord,
-  WithdrawalStorage,
-  type WithdrawalRecord,
-} from "@obsidion/front-core"
+  transformDeposits,
+  transformInFlightDeposits,
+  transformInFlightWithdrawals,
+  transformTransactions,
+  transformWithdrawals,
+  useBridgeTerminalFlashTick,
+} from "./activity"
+import { asyncStorageAdapter } from "../../src/platform"
+import { registerBridgeNotificationTargets } from "../../src/platform/notifications/bridgeNotificationTarget"
+import { buildBridgeTxDetailDTO } from "../../src/platform/bridge"
+
+registerBridgeNotificationTargets()
 
 // ─── Top-overlay coordinator ─────────────────────────────────────────────────
 //
@@ -92,7 +107,11 @@ function HomeWithAccount() {
   const { totalBalanceUsd } = useBalance()
   const { loadAssets } = useAssetContext()
   const { transactions } = useTransactions(obsidionAccount)
-  const { setSheetVisible, setWithdrawFlowStartForLinkedWalletHandler } = useBottomSheet()
+  const {
+    setSheetVisible,
+    setWithdrawFlowStartForLinkedWalletHandler,
+    setWithdrawFlowStartHandler,
+  } = useBottomSheet()
   const router = useRouter()
 
   // Seed the contacts at root-tab mount. The Payments tab also reads
@@ -199,6 +218,8 @@ function HomeWithAccount() {
   }, [loadAssets])
 
   const depositFlow = useDepositFlow({ userTag, onDepositComplete: handleDepositComplete })
+  const connectWalletVisible =
+    depositFlow.depositFlowVisible && depositFlow.depositStep === "connect"
 
   const withdrawRef = useRef<WithdrawFlowHandle>(null)
 
@@ -211,6 +232,15 @@ function HomeWithAccount() {
     }
   }, [setWithdrawFlowStartForLinkedWalletHandler])
 
+  useEffect(() => {
+    setWithdrawFlowStartHandler(() => {
+      withdrawRef.current?.openSendToL1()
+    })
+    return () => {
+      setWithdrawFlowStartHandler(() => {})
+    }
+  }, [setWithdrawFlowStartHandler])
+
   const l2UsdcBalance = useMemo(() => {
     const parsed = parseFloat(totalBalanceUsd)
     return Number.isFinite(parsed) ? parsed : 0
@@ -222,6 +252,16 @@ function HomeWithAccount() {
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
     homeWithdrawalStore.list(),
   )
+  const [l1WalletContacts, setL1WalletContacts] = useState<Contact[]>([])
+
+  const refreshL1WalletContacts = useCallback(async () => {
+    const contactStorage = ContactStorage.get()
+    await contactStorage.initialize()
+    const entries = await contactStorage.getEntries()
+    setL1WalletContacts(
+      entries.filter((entry) => (entry.addressKind ?? "aztec-l2") === "ethereum-l1"),
+    )
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -236,6 +276,10 @@ function HomeWithAccount() {
       unsubscribe()
     }
   }, [])
+
+  useEffect(() => {
+    refreshL1WalletContacts().catch(console.warn)
+  }, [deposits, refreshL1WalletContacts])
 
   useEffect(() => {
     let cancelled = false
@@ -255,6 +299,51 @@ function HomeWithAccount() {
     () => deposits.filter((d) => d.phase !== "awaiting_funds" && d.phase !== "expired"),
     [deposits],
   )
+  const terminalFlashTick = useBridgeTerminalFlashTick(visibleDeposits, withdrawals)
+
+  const recentWithdrawWallets = useMemo<NativeOnchainWithdrawRecentWallet[]>(() => {
+    const byAddress = new Map<string, NativeOnchainWithdrawRecentWallet & { startTime: number }>()
+
+    for (const contact of l1WalletContacts) {
+      if (!contact.address) continue
+      const provider = contact.l1Wallet?.provider ?? "unknown"
+      const key = `${provider}:${contact.address.toLowerCase()}`
+      byAddress.set(key, {
+        id: key,
+        address: contact.address,
+        alias: contact.name || contact.l1Wallet?.walletName || "",
+        imageUrl: contact.avatar?.url ?? contact.l1Wallet?.imageUrl,
+        provenance: contact.l1Wallet?.provenance ?? "saved-recipient",
+        startTime: contact.l1Wallet?.lastUsedAt ?? 0,
+      })
+    }
+
+    for (const deposit of visibleDeposits) {
+      if (!deposit.walletAddress) continue
+      const provider = deposit.walletProvider ?? "unknown"
+      const key = `${provider}:${deposit.walletAddress.toLowerCase()}`
+      const existing = byAddress.get(key)
+      if (existing && existing.startTime >= deposit.startTime) continue
+      byAddress.set(key, {
+        id: key,
+        address: deposit.walletAddress,
+        alias: deposit.walletName || "",
+        imageUrl: deposit.walletImageUrl,
+        provenance: "deposit-attested",
+        startTime: deposit.startTime,
+      })
+    }
+    return Array.from(byAddress.values())
+      .sort((a, b) => b.startTime - a.startTime)
+      .slice(0, 5)
+      .map((wallet) => ({
+        id: wallet.id,
+        address: wallet.address,
+        alias: wallet.alias,
+        imageUrl: wallet.imageUrl,
+        provenance: wallet.provenance,
+      }))
+  }, [l1WalletContacts, visibleDeposits])
 
   const mergedTransactions = useMemo<NativeHomeTransactionDTO[]>(
     () => [
@@ -272,6 +361,15 @@ function HomeWithAccount() {
       ),
     [mergedTransactions],
   )
+
+  const pendingTransactionsJson = useMemo(() => {
+    const now = Date.now()
+    const pendingTransactions = [
+      ...transformInFlightDeposits(visibleDeposits, now),
+      ...transformInFlightWithdrawals(withdrawals, now),
+    ].sort((a, b) => b.timestampMs - a.timestampMs)
+    return JSON.stringify(pendingTransactions)
+  }, [visibleDeposits, withdrawals, terminalFlashTick])
 
   const userHandle = useMemo(() => (userTag ? `@${userTag}.zk.money` : "@"), [userTag])
   const userName = useMemo(() => (userTag ? userTag : "you"), [userTag])
@@ -294,13 +392,22 @@ function HomeWithAccount() {
   const [topOverlay, dispatchTopOverlay] = useReducer(topOverlayReducer, initialTopOverlay)
   const [showInviteCard, setShowInviteCard] = useState(true)
 
+  const {
+    notificationsJson,
+    hasUnreadNotifications,
+    handleNotificationTap,
+    handleNotificationRowTap,
+    handleMarkAsRead,
+  } = useHomeAppNotifications({
+    visibleDeposits,
+    withdrawals,
+    openNotificationsOverlay: () => dispatchTopOverlay({ type: "SHOW", overlay: "notifications" }),
+    openTxDetail: (detail) => dispatchTopOverlay({ type: "TX_DETAIL_SELECT", tx: detail }),
+  })
+
   const handleScanTap = useCallback(() => {
     console.log("[Home] onScanTap fired -> opening QR overlay")
     dispatchTopOverlay({ type: "SHOW", overlay: "qr" })
-  }, [])
-
-  const handleNotificationTap = useCallback(() => {
-    dispatchTopOverlay({ type: "SHOW", overlay: "notifications" })
   }, [])
 
   const handleAvatarTap = useCallback(() => {
@@ -319,11 +426,53 @@ function HomeWithAccount() {
   const handleHomeTransactionTap = useCallback(
     (event: { nativeEvent: { id: string } }) => {
       const id = event.nativeEvent.id
+      const deposit = visibleDeposits.find(
+        (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
+      )
+      if (deposit) {
+        dispatchTopOverlay({
+          type: "TX_DETAIL_SELECT",
+          tx: buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }),
+        })
+        return
+      }
+      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
+      if (withdrawal) {
+        dispatchTopOverlay({
+          type: "TX_DETAIL_SELECT",
+          tx: buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }),
+        })
+        return
+      }
       const tx = mergedTransactions.find((t) => t.id === id)
       if (!tx) return
       dispatchTopOverlay({ type: "TX_DETAIL_SELECT", tx: buildTxDetailDTO(tx) })
     },
-    [mergedTransactions],
+    [mergedTransactions, visibleDeposits, withdrawals],
+  )
+
+  const handleBridgeBubbleTap = useCallback(
+    (event: { nativeEvent: { id: string } }) => {
+      const id = event.nativeEvent.id
+      const deposit = visibleDeposits.find(
+        (d) => d.depositAddress.toLowerCase() === id.toLowerCase(),
+      )
+      if (deposit) {
+        dispatchTopOverlay({
+          type: "TX_DETAIL_SELECT",
+          tx: buildBridgeTxDetailDTO({ kind: "deposit", record: deposit }),
+        })
+        return
+      }
+      const withdrawal = withdrawals.find((w) => (w.l2TxHash ?? w.localId) === id)
+      if (withdrawal) {
+        dispatchTopOverlay({
+          type: "TX_DETAIL_SELECT",
+          tx: buildBridgeTxDetailDTO({ kind: "withdrawal", record: withdrawal }),
+        })
+      }
+    },
+    [visibleDeposits, withdrawals],
   )
 
   const handleSeeAllTap = useCallback(() => {
@@ -332,6 +481,12 @@ function HomeWithAccount() {
 
   const handleTopOverlayClose = useCallback(() => {
     dispatchTopOverlay({ type: "HIDE" })
+  }, [])
+
+  const handleOpenExplorer = useCallback((event: { nativeEvent: { url: string } }) => {
+    void Linking.openURL(event.nativeEvent.url).catch((err) => {
+      console.warn("[Home] open explorer failed:", err)
+    })
   }, [])
 
   const handleStoryComplete = useCallback(() => {
@@ -364,6 +519,49 @@ function HomeWithAccount() {
   const selectedTxJson = useMemo(
     () => (liveSelectedTx ? JSON.stringify(liveSelectedTx) : ""),
     [liveSelectedTx],
+  )
+
+  // ─── Wallet-mode contact thread (post-deposit landing) ───────────────────
+  //
+  // Builds a SelectedContact for the (provider, address) pair the deposit flow
+  // is currently focused on, then renders the same NativeContactDetailView the
+  // Payments tab uses for an L2 contact thread.
+  const walletThreadContact = useMemo<SelectedContact | null>(() => {
+    const { walletAddressFull, walletProvider, walletName } = depositFlow.walletThreadIdentity
+    if (!walletAddressFull) return null
+    return {
+      id: `l1:${walletProvider ?? "unknown"}:${walletAddressFull.toLowerCase()}`,
+      name: walletName,
+      tag: walletAddressFull,
+      address: walletAddressFull,
+      addressKind: "ethereum-l1",
+      provenance: "deposit-attested",
+    } satisfies SelectedContact
+  }, [depositFlow.walletThreadIdentity])
+
+  const walletThreadContactPayloadJson = useMemo(() => {
+    if (!walletThreadContact) return ""
+    const payload: NativeContactPayload = {
+      id: walletThreadContact.id,
+      name: walletThreadContact.name,
+      tag: walletThreadContact.address ?? walletThreadContact.tag,
+      address: walletThreadContact.address,
+      addressKind: walletThreadContact.addressKind,
+      provenance: walletThreadContact.provenance,
+      avatarColorHex: avatarColorsForTag(walletThreadContact.id),
+    }
+    return JSON.stringify(payload)
+  }, [walletThreadContact])
+
+  const walletThreadMessagesJson = useMemo(
+    () =>
+      JSON.stringify(
+        buildChatMessages(walletThreadContact, {
+          bridge: { deposits, withdrawals },
+          paylinks: [],
+        }),
+      ),
+    [walletThreadContact, deposits, withdrawals],
   )
 
   // ─── Tap handlers ────────────────────────────────────────────────────────
@@ -400,9 +598,10 @@ function HomeWithAccount() {
         balanceAmount={balanceAmount}
         userHasFunded={userHasFunded}
         hasUnviewedStory={topOverlay.hasUnviewedStory}
+        hasUnreadNotifications={hasUnreadNotifications}
         showInviteCard={showInviteCard}
         transactions={homeTransactionsJson}
-        pendingTransactions="[]"
+        pendingTransactions={pendingTransactionsJson}
         onScanTap={handleScanTap}
         onNotificationTap={handleNotificationTap}
         onAvatarTap={handleAvatarTap}
@@ -420,10 +619,8 @@ function HomeWithAccount() {
 
       <NativeConnectWalletView
         style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
-        pointerEvents={
-          depositFlow.depositFlowVisible && depositFlow.depositStep === "connect" ? "auto" : "none"
-        }
-        visible={depositFlow.depositFlowVisible}
+        pointerEvents={connectWalletVisible ? "auto" : "none"}
+        visible={connectWalletVisible}
         {...depositFlow.connectWalletProps}
       />
 
@@ -436,23 +633,29 @@ function HomeWithAccount() {
         {...depositFlow.walletDetailProps}
       />
 
-      <NativeWalletHistoryView
+      <NativeContactDetailView
         style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
         pointerEvents={
           depositFlow.depositFlowVisible && depositFlow.depositStep === "history" ? "auto" : "none"
         }
         visible={depositFlow.depositFlowVisible && depositFlow.depositStep === "history"}
-        {...depositFlow.walletHistoryViewProps}
-        onWithdrawTap={() =>
+        contact={walletThreadContactPayloadJson}
+        messages={walletThreadMessagesJson}
+        currentUserName={userName}
+        currentUserHandle={userHandle}
+        onBack={depositFlow.handleDepositBack}
+        onDeposit={() => {
+          void depositFlow.handleDepositAgain()
+        }}
+        onWithdraw={() => {
+          const { walletAddressFull, walletName } = depositFlow.walletThreadIdentity
+          if (!walletAddressFull) return
           withdrawRef.current?.openForLinkedWallet({
-            address: depositFlow.walletHistoryAddressFull,
-            alias: depositFlow.walletHistoryViewProps.walletName,
+            address: walletAddressFull,
+            alias: walletName,
           })
-        }
-        onWithdrawToNewAddressTap={() => withdrawRef.current?.openToNewAddress()}
-        onRetryFinalizationTap={(e) => withdrawRef.current?.retry(e.nativeEvent.handle)}
-        onOpenExplorer={(e) => withdrawRef.current?.openExplorer(e.nativeEvent.hash)}
-        withdrawEnabled={l2UsdcBalance > 0}
+        }}
+        onBridgeTxTap={handleBridgeBubbleTap}
       />
 
       <NativeManualTransferView
@@ -464,28 +667,34 @@ function HomeWithAccount() {
         {...depositFlow.manualTransferProps}
       />
 
-      <WithdrawFlowNative ref={withdrawRef} balance={l2UsdcBalance} />
+      <WithdrawFlowNative
+        ref={withdrawRef}
+        balance={l2UsdcBalance}
+        recentWallets={recentWithdrawWallets}
+        currentUserName={userName}
+        currentUserHandle={userHandle}
+      />
 
       {!depositFlow.depositFlowVisible && topOverlay.active === null && (
-          <TouchableOpacity
-            style={styles.resetButton}
-            onPress={handleResetApp}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            <Text style={styles.resetText}>Reset</Text>
-          </TouchableOpacity>
-        )}
+        <TouchableOpacity
+          style={styles.resetButton}
+          onPress={handleResetApp}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+        >
+          <Text style={styles.resetText}>Reset</Text>
+        </TouchableOpacity>
+      )}
 
       {/* V2 top-overlays */}
       {topOverlay.active === "notifications" && (
         <NativeNotificationsView
           style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
           visible
-          notifications="[]"
+          notifications={notificationsJson}
           onBack={handleTopOverlayClose}
           onSettings={() => handleStubbedTap("notification-settings")}
-          onClearAll={() => handleStubbedTap("clear-all notifications")}
-          onNotificationTap={(e) => handleStubbedTap(`notification-tap ${e.nativeEvent.id}`)}
+          onMarkAsRead={handleMarkAsRead}
+          onNotificationTap={handleNotificationRowTap}
         />
       )}
 
@@ -522,6 +731,7 @@ function HomeWithAccount() {
           style={[StyleSheet.absoluteFill, { zIndex: 99 }]}
           detail={selectedTxJson}
           onClose={handleTopOverlayClose}
+          onOpenExplorer={handleOpenExplorer}
         />
       )}
     </View>

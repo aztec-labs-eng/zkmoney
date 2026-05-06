@@ -20,12 +20,13 @@ struct ContactChatMessage: Identifiable, Hashable {
     enum Status: Hashable {
         case confirmed
         case pending
+        case failed
     }
 }
 
 /// Wire shape for chat messages crossing the bridge. Roles are encoded as
 /// short strings: `received-confirmed`, `received-pending`, `sent-confirmed`,
-/// `sent-pending`, `request-out`, `request-in`.
+/// `received-failed`, `sent-pending`, `sent-failed`, `request-out`, `request-in`.
 struct ContactChatMessageDTO: Codable {
     let id: String
     let dateLabel: String
@@ -38,8 +39,10 @@ struct ContactChatMessageDTO: Codable {
         switch self.role {
         case "received-confirmed": role = .incomingReceive(status: .confirmed)
         case "received-pending":   role = .incomingReceive(status: .pending)
+        case "received-failed":    role = .incomingReceive(status: .failed)
         case "sent-confirmed":     role = .outgoingSend(status: .confirmed)
         case "sent-pending":       role = .outgoingSend(status: .pending)
+        case "sent-failed":        role = .outgoingSend(status: .failed)
         case "request-out":        role = .outgoingRequest
         case "request-in":         role = .incomingRequest
         default: return nil
