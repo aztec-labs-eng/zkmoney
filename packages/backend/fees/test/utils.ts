@@ -6,6 +6,14 @@ import {
 import { Fr } from "@aztec/aztec.js/fields"
 import { TxHash } from "@aztec/stdlib/tx"
 
+/**
+ * Returns the current UTC date as a packed YYYYMMDD integer (e.g., 20260318).
+ */
+export function getUtcDateInt(): number {
+  const now = new Date()
+  return now.getUTCFullYear() * 10000 + (now.getUTCMonth() + 1) * 100 + now.getUTCDate()
+}
+
 export async function profileInteraction(
   interaction: ContractFunctionInteraction | DeployMethod,
   options: SimulateInteractionOptions,

@@ -473,7 +473,6 @@ describe("SponsorZkService", () => {
         grumpkinPrivKey: "00",
         grumpkinPkX: "0x01",
         grumpkinPkY: "0x02",
-        userIdHash: "0x03",
       })
 
       const loaded = await svc.loadCachedProof()
@@ -538,7 +537,6 @@ describe("SponsorZkService", () => {
         grumpkinPrivKey: "00",
         grumpkinPkX: "0x01",
         grumpkinPkY: "0x02",
-        userIdHash: "0x03",
       })
 
       const svc = new SponsorZkService()

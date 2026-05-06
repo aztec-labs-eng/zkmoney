@@ -24,7 +24,6 @@ export interface AppAttestEnrollment {
   grumpkinPrivKey: string // hex
   grumpkinPkX: string // hex Fr
   grumpkinPkY: string // hex Fr
-  userIdHash: string // hex Fr
 }
 
 /**

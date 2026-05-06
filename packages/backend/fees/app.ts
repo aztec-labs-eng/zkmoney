@@ -2,18 +2,9 @@ import express from "express"
 import type { Express } from "express"
 import cors from "cors"
 import dotenv from "dotenv"
-import { createAppAttestRouter } from "./src/routes/appAttest.js"
-import { createQuoteRouter } from "./src/routes/quote.js"
 import { createObsidionFPCRouter } from "./src/routes/obsidionFPC.js"
-import { AppAttestFPCService, ApprovalSigner } from "./src/appAttest/index.js"
-import {
-  QuoteSigner,
-  QuoteService,
-  StaticPriceProvider,
-  CoinGeckoPriceProvider,
-} from "./src/quoteService/index.js"
+import { StaticPriceProvider, CoinGeckoPriceProvider } from "./src/quoteService/index.js"
 import { ObsidionSigner, ObsidionFPCService } from "./src/ObsidionFPC/index.js"
-import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   logger,
   ContractService,
@@ -79,44 +70,7 @@ async function initRoutes() {
     logger.log("  ObsidionFPC address not found in registry — FPC routes disabled")
   }
 
-  // App Attest routes (only if signing key is configured)
-  if (process.env.APP_ATTEST_SIGNING_KEY) {
-    const signingKeyBytes = Buffer.from(process.env.APP_ATTEST_SIGNING_KEY, "hex")
-    const signer = new ApprovalSigner(signingKeyBytes)
-
-    const appAttestService = new AppAttestFPCService(signer)
-    app.use("/fees/api/app-attest", createAppAttestRouter(appAttestService))
-    logger.log("App Attest routes enabled")
-  }
-
-  // Quote service routes (operator key + FPC address required)
-  if (OPERATOR_KEY && fpcAddress) {
-    const keyHex = OPERATOR_KEY.startsWith("0x") ? OPERATOR_KEY.slice(2) : OPERATOR_KEY
-    const quoteSigner = new QuoteSigner(Buffer.from(keyHex, "hex"))
-    const rateNum = BigInt(process.env.QUOTE_RATE_NUM || "1")
-    const rateDen = BigInt(process.env.QUOTE_RATE_DEN || "1")
-    const feeBips = Number(process.env.QUOTE_FEE_BIPS || "20")
-    const validitySeconds = Number(process.env.QUOTE_VALIDITY_SECONDS || "300")
-
-    const staticProvider = new StaticPriceProvider(rateNum, rateDen)
-    const useLivePrice = process.env.USE_LIVE_PRICE === "true"
-    const priceProvider =
-      useLivePrice && process.env.COIN_GECKO_API_KEY
-        ? new CoinGeckoPriceProvider(process.env.COIN_GECKO_API_KEY, staticProvider)
-        : staticProvider
-
-    const quoteService = new QuoteService(
-      quoteSigner,
-      fpcAddress,
-      priceProvider,
-      feeBips,
-      validitySeconds,
-    )
-    app.use("/fees/api/quote", createQuoteRouter(quoteService))
-    logger.log("Quote service routes enabled")
-  }
-
-  // ObsidionFPC routes (unified sponsor + quote)
+  // ObsidionFPC quote route
   if (OPERATOR_KEY && fpcAddress) {
     const keyHex = OPERATOR_KEY.startsWith("0x") ? OPERATOR_KEY.slice(2) : OPERATOR_KEY
     const fpcSigner = new ObsidionSigner(Buffer.from(keyHex, "hex"))
@@ -140,10 +94,9 @@ async function initRoutes() {
       fpcFeeBips,
       fpcValiditySeconds,
       fpcGasBufferPercent,
-      fpcAddress,
     )
     app.use("/fees/api/fpc", createObsidionFPCRouter(fpcService))
-    logger.log("ObsidionFPC routes enabled")
+    logger.log("ObsidionFPC quote route enabled")
   }
 }
 

@@ -10,19 +10,6 @@ const TEST_PRIVATE_KEY_BYTES = Buffer.from([
   0xda, 0x31, 0x29, 0x1a, 0x5e, 0x96, 0xbb, 0x7a, 0x56, 0x63, 0x9e, 0x17, 0x7d, 0x30, 0x1b, 0xeb,
 ])
 
-// Mock enrollment client
-const mockEnrollmentClient = {
-  getEnrollment: async (_userIdHash: string) => ({
-    active: true,
-    p256PubkeyX: "0x" + "aa".repeat(32),
-    p256PubkeyY: "0x" + "bb".repeat(32),
-    tpkMHash: "0x" + "cc".repeat(32),
-    enrolledAt: BigInt(Date.now()),
-    expiresAt: BigInt(Date.now() + 86400000),
-  }),
-  isEnrolled: async () => true,
-} as any
-
 describe("ObsidionFPCService — quote flow", () => {
   let signer: ObsidionSigner
   const fpcAddress = AztecAddress.fromBigInt(100n)
@@ -44,7 +31,6 @@ describe("ObsidionFPCService — quote flow", () => {
       new StaticPriceProvider(1n, 1n),
       0,
       300,
-      mockEnrollmentClient,
     )
 
     const quote = await service.getQuote(userAddress, usdcAddress, 1000n * SCALE)
@@ -61,7 +47,6 @@ describe("ObsidionFPCService — quote flow", () => {
       new StaticPriceProvider(1n, 1n),
       100,
       300,
-      mockEnrollmentClient,
     )
 
     const quote = await service.getQuote(userAddress, usdcAddress, 10000n * SCALE)
@@ -78,7 +63,6 @@ describe("ObsidionFPCService — quote flow", () => {
       new StaticPriceProvider(2n, 1n),
       0,
       300,
-      mockEnrollmentClient,
     )
 
     const quote = await service.getQuote(userAddress, usdcAddress, 1000n * SCALE)
@@ -94,7 +78,6 @@ describe("ObsidionFPCService — quote flow", () => {
       new StaticPriceProvider(1n, 3n),
       0,
       300,
-      mockEnrollmentClient,
     )
 
     const quote = await service.getQuote(userAddress, usdcAddress, 10n * SCALE)
@@ -109,7 +92,6 @@ describe("ObsidionFPCService — quote flow", () => {
       new StaticPriceProvider(1n, 1n),
       0,
       300,
-      mockEnrollmentClient,
     )
 
     const now = Math.floor(Date.now() / 1000)
@@ -126,7 +108,6 @@ describe("ObsidionFPCService — quote flow", () => {
       new StaticPriceProvider(1n, 1n),
       0,
       300,
-      mockEnrollmentClient,
     )
 
     const quote = await service.getQuote(userAddress, usdcAddress, 1000n)
@@ -143,7 +124,6 @@ describe("ObsidionFPCService — quote flow", () => {
       new StaticPriceProvider(1n, 1n),
       0,
       300,
-      mockEnrollmentClient,
     )
 
     const quote = await service.getQuote(userAddress, usdcAddress, 1000n)
@@ -158,7 +138,6 @@ describe("ObsidionFPCService — quote flow", () => {
       new StaticPriceProvider(1n, 1n),
       0,
       600,
-      mockEnrollmentClient,
     )
 
     const now = Math.floor(Date.now() / 1000)

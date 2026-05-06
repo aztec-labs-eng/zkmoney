@@ -15,7 +15,7 @@ import { GasSettings } from "@aztec/stdlib/gas"
  * Layer 1 (cached): Recursive proof of Apple App Attest certificate chain,
  *   with public outputs [grumpkin_pk_x, grumpkin_pk_y].
  * Layer 2 (per-tx): Schnorr signature over poseidon2(date, tx_index,
- *   user_id_hash, tpk_m_hash) using the derived Grumpkin key.
+ *   tpk_m_hash) using the derived Grumpkin key.
  */
 export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
   constructor(
@@ -37,8 +37,6 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
     private date: number,
     /** 0-based transaction index within the daily window. */
     private txIndex: number,
-    /** User ID hash as a Field value. */
-    private userIdHash: Fr,
     /** Optional max fee override. If not provided, uses gas settings fee limit. */
     private maxFee?: bigint,
   ) {}
@@ -55,7 +53,7 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
     const nonce = Fr.random()
 
     const selector = await FunctionSelector.fromSignature(
-      "fee_entrypoint_sponsor_zk(u128,Field,[Field;115],[Field;500],Field,Field,[u8;64],u64,u16,Field)",
+      "fee_entrypoint_sponsor_zk(u128,Field,[Field;115],[Field;500],Field,Field,[u8;64],u64,u16)",
     )
 
     return new ExecutionPayload(
@@ -77,7 +75,6 @@ export class ZKAppAttestFeePaymentMethod implements FeePaymentMethod {
             ...this.signature.map((byte) => new Fr(BigInt(byte))),
             new Fr(BigInt(this.date)),
             new Fr(BigInt(this.txIndex)),
-            this.userIdHash,
           ],
           returnTypes: [],
         }),

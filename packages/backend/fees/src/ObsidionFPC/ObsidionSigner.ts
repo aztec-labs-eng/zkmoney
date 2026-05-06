@@ -3,13 +3,11 @@ import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { Fr } from "@aztec/aztec.js/fields"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import type { FieldLike } from "@aztec/aztec.js/abi"
 
 /**
- * Function selectors used as Poseidon2 domain separators.
- * Must match the globals in obsidion_fpc/main.nr.
+ * Function selector used as the Poseidon2 domain separator.
+ * Must match the global in obsidion_fpc/main.nr.
  */
-export const SPONSOR_SELECTOR = 0xa5ab8191
 export const QUOTE_SELECTOR = 0xa2a04078
 
 export interface QuoteParams {
@@ -22,8 +20,7 @@ export interface QuoteParams {
 }
 
 /**
- * Unified signer for ObsidionFPC — handles both sponsor and quote flows
- * using Poseidon2 with the function selector as domain separator.
+ * Operator signer for ObsidionFPC quote flow.
  */
 export class ObsidionSigner {
   private privateKey: GrumpkinScalar
@@ -55,40 +52,6 @@ export class ObsidionSigner {
       x: Fr.fromBuffer(pk.x),
       y: Fr.fromBuffer(pk.y),
     }
-  }
-
-  /**
-   * Compute the Poseidon2 hash for a sponsor approval.
-   * Must match lib.nr's verify_app_attest_approval with SPONSOR_SELECTOR.
-   */
-  static async computeSponsorHash(
-    date: number,
-    txIndex: number,
-    userIdHash: FieldLike,
-    tpkMHash: FieldLike,
-  ): Promise<Buffer> {
-    const hashFr = await poseidon2HashWithSeparator(
-      [BigInt(date), BigInt(txIndex), userIdHash, tpkMHash],
-      SPONSOR_SELECTOR,
-    )
-
-    return hashFr.toBuffer()
-  }
-
-  /**
-   * Sign a sponsor approval.
-   *
-   * @returns 64-byte Schnorr signature
-   */
-  async signSponsorApproval(
-    date: number,
-    txIndex: number,
-    userIdHash: FieldLike,
-    tpkMHash: FieldLike,
-  ): Promise<Buffer> {
-    const hash = await ObsidionSigner.computeSponsorHash(date, txIndex, userIdHash, tpkMHash)
-    const signature = await this.schnorr.constructSignature(hash, this.privateKey)
-    return Buffer.from(signature.toBuffer())
   }
 
   /**

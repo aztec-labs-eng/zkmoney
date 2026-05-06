@@ -30,4 +30,4 @@ export const CLIENT_DATA_METADATA_OFFSET = 64
 export const CLIENT_DATA_VERSION = 1
 
 /** Domain separator for the sponsor_zk Schnorr signature */
-export const SPONSOR_ZK_SELECTOR = 0x3c8872e1
+export const SPONSOR_ZK_SELECTOR = 0x5435f662

@@ -2,15 +2,12 @@ import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { ContractArtifact, loadContractArtifact } from "@aztec/stdlib/abi"
 import { ContractInstanceWithAddress } from "@aztec/stdlib/contract"
 import {
-  FPCContract,
   FPCPaymentType,
   DEFAULT_CONTRACTS,
   SponsorFPCContract,
   getSponsoredFPCInstance,
-  getSponsoredFeePaymentMethod,
   getFPCContractName,
   ObsidionFPCContract,
-  ObsidionWallet,
   ContractService,
   fetchAcceptedAsset,
   ObsidionFeeJuicePaymentMethod,
@@ -64,68 +61,6 @@ export class FPCDeployer {
   private sponsoredFPCAddress: AztecAddress | null = null
 
   constructor(private wallet: ObsidionWalletBackend, private contractService?: ContractService) {}
-
-  /**
-   * Deploy a new FPC contract
-   *
-   * @param assetAddress - The asset (token) this FPC accepts for fee payments
-   * @param deployerAddress - The owner/deployer of the FPC contract
-   * @param paymentType - Payment type identifier (e.g., USDC, EURC), used for easy classification
-   * @param deployOptions - Optional deployment options
-   * @returns Deployed FPC contract details
-   */
-  async deployFPC(
-    assetAddress: AztecAddress,
-    deployerAddress: AztecAddress,
-    paymentType: FPCPaymentType,
-    deployOptions?: SendInteractionOptions,
-  ): Promise<RegisteredFPC> {
-    // Get the FPC artifact from contract service
-    assert(this.contractService, "Contract service is required")
-    const artifact = await this.contractService.getArtifactForContract("fpcContract")
-    console.log("artifact:")
-
-    // Deploy the FPC contract
-    const deployment = await FPCContract.deploy(
-      this.wallet,
-      artifact,
-      assetAddress,
-      deployerAddress,
-    ).send(deployOptions || { from: deployerAddress })
-
-    console.log("deployment:")
-
-    const fpcAddress = deployment.contract.address
-
-    console.log(
-      `FPC deployed for ${paymentType}: ${fpcAddress.toString()} (asset: ${assetAddress.toString()})`,
-    )
-
-    // Get the contract instance
-    const instance = await this.wallet.node.getContract(fpcAddress)
-    if (!instance) {
-      throw new Error(`Failed to get contract instance for FPC at ${fpcAddress.toString()}`)
-    }
-
-    // Register with PXE
-    await this.wallet.pxe.registerContract({
-      instance,
-      artifact,
-    })
-    await this.wallet.pxe.registerContractClass(artifact)
-
-    // Register with contract service for persistent storage
-    const fpcContractName = getFPCContractName(paymentType)
-    await this.contractService.setContractAddress(fpcContractName, fpcAddress)
-    // Return the FPC details (no need to store in-memory, ContractService handles persistence)
-    return {
-      address: fpcAddress,
-      assetAddress,
-      paymentType,
-      instance,
-      artifact,
-    }
-  }
 
   /**
    * Get full FPC details by payment type

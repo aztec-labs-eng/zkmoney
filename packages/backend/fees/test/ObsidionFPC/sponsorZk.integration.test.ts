@@ -33,15 +33,12 @@ import { join, dirname } from "path"
 import { fileURLToPath } from "url"
 import { GasSettings } from "@aztec/stdlib/gas"
 import { deriveKeys } from "@aztec/stdlib/keys"
-import { createHash } from "crypto"
-
 import { ObsidionWalletTest } from "@obsidion/sdk/test"
 import { ObsidionFPCContract } from "../../../../contracts/src/artifacts/ObsidionFPC.js"
 import { ZKAppAttestFeePaymentMethod } from "../../../../sdk/src/feePaymentMethod/zk_app_attest_fee_payment_method.js"
 import { sendEmptyTxs, ObsidionWallet } from "@obsidion/sdk"
 import { deployTestToken } from "../../../../sdk/test/utils/helper.js"
-import { getUtcDateInt } from "../../src/ObsidionFPC/ObsidionFPCService.js"
-import { profileInteraction } from "../utils.js"
+import { getUtcDateInt, profileInteraction } from "../utils.js"
 import {
   ANVIL_TEST_MNEMONIC,
   AZTEC_NODE_URL,
@@ -54,7 +51,7 @@ const SANDBOX_URL = AZTEC_NODE_URL
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 const MNEMONIC = ANVIL_TEST_MNEMONIC
 const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
-const SPONSOR_ZK_SELECTOR = 0x3c8872e1
+const SPONSOR_ZK_SELECTOR = 0x5435f662
 
 // Paths to proof/vk from `node scripts/generate-cert-chain-proof.mjs full --prove` (bb output)
 const PROOF_DIR = join(
@@ -146,7 +143,6 @@ describe("ZK Sponsor Flow Integration", () => {
   let grumpkinPkY: Fr
   let grumpkinPrivKey: GrumpkinScalar
   let schnorr: Schnorr
-  let userIdHashFr: Fr
   let tpkMHash: Fr
 
   beforeAll(async () => {
@@ -169,11 +165,6 @@ describe("ZK Sponsor Flow Integration", () => {
     expect(grumpkinPkX.toString()).toBe(publicInputs.public_inputs[0])
     expect(grumpkinPkY.toString()).toBe(publicInputs.public_inputs[1])
     console.log("Grumpkin key loaded and verified against proof outputs")
-
-    // Compute userIdHash from Grumpkin pubkey (since P-256 credential key is no longer in fixture)
-    const grumpkinPubUncompressed = Buffer.concat([grumpkinPkX.toBuffer(), grumpkinPkY.toBuffer()])
-    const userIdDigest = createHash("sha256").update(grumpkinPubUncompressed).digest()
-    userIdHashFr = Fr.fromBufferReduce(userIdDigest)
 
     // --- Setup Aztec sandbox ---
     const node = createAztecNodeClient(SANDBOX_URL)
@@ -312,7 +303,7 @@ describe("ZK Sponsor Flow Integration", () => {
   async function buildZkPaymentMethod(date: number, txIndex: number) {
     // Sign the approval hash with the derived Grumpkin key
     const approvalHash = await poseidon2HashWithSeparator(
-      [BigInt(date), BigInt(txIndex), userIdHashFr, tpkMHash],
+      [BigInt(date), BigInt(txIndex), tpkMHash],
       SPONSOR_ZK_SELECTOR,
     )
 
@@ -349,7 +340,6 @@ describe("ZK Sponsor Flow Integration", () => {
       sigBytes,
       date,
       txIndex,
-      userIdHashFr,
       maxFee,
     )
 

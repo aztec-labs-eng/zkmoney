@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeAll } from "vitest"
-import { QuoteSigner } from "../../src/quoteService/quoteSigner.js"
-import { QuoteService } from "../../src/quoteService/quoteService.js"
+import { ObsidionSigner } from "../../src/ObsidionFPC/ObsidionSigner.js"
+import { ObsidionFPCService } from "../../src/ObsidionFPC/ObsidionFPCService.js"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import { Schnorr, SchnorrSignature } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
@@ -11,7 +11,7 @@ import { StaticPriceProvider } from "../../src/quoteService/priceProvider.js"
  *
  * Tests the full quote lifecycle:
  * 1. Create signer with a known key
- * 2. Generate a quote via QuoteService
+ * 2. Generate a quote via ObsidionFPCService
  * 3. Verify the signature matches the computed hash
  *
  * Note: Full on-chain integration (deploy FPC, fund, send tx) requires
@@ -24,22 +24,29 @@ const TEST_PRIVATE_KEY_BYTES = Buffer.from([
   0xda, 0x31, 0x29, 0x1a, 0x5e, 0x96, 0xbb, 0x7a, 0x56, 0x63, 0x9e, 0x17, 0x7d, 0x30, 0x1b, 0xeb,
 ])
 
-describe("FPCMultiAsset Integration", () => {
-  let signer: QuoteSigner
-  let service: QuoteService
+describe("ObsidionFPC quote integration", () => {
+  let signer: ObsidionSigner
+  let service: ObsidionFPCService
   let schnorr: Schnorr
   const fpcAddress = AztecAddress.fromBigInt(100n)
   const usdcAddress = AztecAddress.fromBigInt(200n)
   const userAddress = AztecAddress.fromBigInt(300n)
+  const SCALE = 10n ** 12n
 
   beforeAll(() => {
-    signer = new QuoteSigner(TEST_PRIVATE_KEY_BYTES)
-    service = new QuoteService(signer, fpcAddress, new StaticPriceProvider(1n, 1n), 100, 300)
+    signer = new ObsidionSigner(TEST_PRIVATE_KEY_BYTES)
+    service = new ObsidionFPCService(
+      signer,
+      fpcAddress,
+      new StaticPriceProvider(1n, 1n),
+      100,
+      300,
+    )
     schnorr = new Schnorr()
   })
 
   it("should generate a quote and verify the signature end-to-end", async () => {
-    const fjAmount = 10000n
+    const fjAmount = 10000n * SCALE
 
     // Generate quote
     const quote = await service.getQuote(userAddress, usdcAddress, fjAmount)
@@ -51,7 +58,7 @@ describe("FPCMultiAsset Integration", () => {
     expect(quote.acceptedAsset).toBe(usdcAddress.toString())
 
     // Reconstruct hash from quote params
-    const quoteHash = await QuoteSigner.computeQuoteHash({
+    const quoteHash = await ObsidionSigner.computeQuoteHash({
       fpcAddress,
       acceptedAsset: usdcAddress,
       fjFeeAmount: BigInt(quote.fjAmount),
@@ -74,8 +81,8 @@ describe("FPCMultiAsset Integration", () => {
     const user1 = AztecAddress.fromBigInt(300n)
     const user2 = AztecAddress.fromBigInt(400n)
 
-    const quote1 = await service.getQuote(user1, usdcAddress, 10000n)
-    const quote2 = await service.getQuote(user2, usdcAddress, 10000n)
+    const quote1 = await service.getQuote(user1, usdcAddress, 10000n * SCALE)
+    const quote2 = await service.getQuote(user2, usdcAddress, 10000n * SCALE)
 
     expect(quote1.signature).not.toBe(quote2.signature)
   })
@@ -84,8 +91,8 @@ describe("FPCMultiAsset Integration", () => {
     const asset1 = AztecAddress.fromBigInt(200n)
     const asset2 = AztecAddress.fromBigInt(201n)
 
-    const quote1 = await service.getQuote(userAddress, asset1, 10000n)
-    const quote2 = await service.getQuote(userAddress, asset2, 10000n)
+    const quote1 = await service.getQuote(userAddress, asset1, 10000n * SCALE)
+    const quote2 = await service.getQuote(userAddress, asset2, 10000n * SCALE)
 
     expect(quote1.signature).not.toBe(quote2.signature)
   })

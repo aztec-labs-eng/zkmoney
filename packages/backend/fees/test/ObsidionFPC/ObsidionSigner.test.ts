@@ -1,14 +1,9 @@
 import { describe, it, expect, beforeAll } from "vitest"
-import {
-  ObsidionSigner,
-  SPONSOR_SELECTOR,
-  QUOTE_SELECTOR,
-} from "../../src/ObsidionFPC/ObsidionSigner.js"
+import { ObsidionSigner, QUOTE_SELECTOR } from "../../src/ObsidionFPC/ObsidionSigner.js"
 import { Schnorr, SchnorrSignature } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import { Fr } from "@aztec/foundation/curves/bn254"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
-import { createHash } from "crypto"
 
 // Test private key (32 bytes) — same as other test suites
 const TEST_PRIVATE_KEY_BYTES = Buffer.from([
@@ -23,67 +18,6 @@ describe("ObsidionSigner", () => {
   beforeAll(() => {
     signer = new ObsidionSigner(TEST_PRIVATE_KEY_BYTES)
     schnorr = new Schnorr()
-  })
-
-  describe("sponsor flow", () => {
-    it("should produce a 64-byte signature", async () => {
-      const userIdHash = createHash("sha256").update("test-device-001").digest()
-      const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
-
-      const reducedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHash))
-      const reducedTpkMHash = Fr.fromBufferReduce(Buffer.from(tpkMHash))
-      const sig = await signer.signSponsorApproval(20260308, 0, reducedUserIdHash, reducedTpkMHash)
-      expect(sig.length).toBe(64)
-    })
-
-    it("should produce verifiable signatures", async () => {
-      const userIdHash = createHash("sha256").update("test-device-001").digest()
-      const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
-      const reducedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHash))
-      const reducedTpkMHash = Fr.fromBufferReduce(Buffer.from(tpkMHash))
-      const date = 20260308
-      const txIndex = 0
-
-      const sig = await signer.signSponsorApproval(
-        date,
-        txIndex,
-        reducedUserIdHash,
-        reducedTpkMHash,
-      )
-      const hash = await ObsidionSigner.computeSponsorHash(
-        date,
-        txIndex,
-        reducedUserIdHash,
-        reducedTpkMHash,
-      )
-
-      const privKey = GrumpkinScalar.fromBuffer(TEST_PRIVATE_KEY_BYTES)
-      const computedPubKey = await schnorr.computePublicKey(privKey)
-      const schnorrSig = SchnorrSignature.fromBuffer(sig)
-
-      const verified = await schnorr.verifySignature(hash, computedPubKey, schnorrSig)
-      expect(verified).toBe(true)
-    })
-
-    it("should produce different signatures for different date values", async () => {
-      const userIdHash = createHash("sha256").update("test-device-001").digest()
-      const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
-      const reducedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHash))
-      const reducedTpkMHash = Fr.fromBufferReduce(Buffer.from(tpkMHash))
-      const sig1 = await signer.signSponsorApproval(20260308, 0, reducedUserIdHash, reducedTpkMHash)
-      const sig2 = await signer.signSponsorApproval(20260309, 0, reducedUserIdHash, reducedTpkMHash)
-      expect(sig1.equals(sig2)).toBe(false)
-    })
-
-    it("should produce different signatures for different tx indices", async () => {
-      const userIdHash = createHash("sha256").update("test-device-001").digest()
-      const tpkMHash = createHash("sha256").update("test-tpk-m-hash").digest()
-      const reducedUserIdHash = Fr.fromBufferReduce(Buffer.from(userIdHash))
-      const reducedTpkMHash = Fr.fromBufferReduce(Buffer.from(tpkMHash))
-      const sig1 = await signer.signSponsorApproval(20260308, 0, reducedUserIdHash, reducedTpkMHash)
-      const sig2 = await signer.signSponsorApproval(20260308, 1, reducedUserIdHash, reducedTpkMHash)
-      expect(sig1.equals(sig2)).toBe(false)
-    })
   })
 
   describe("quote flow", () => {
@@ -175,30 +109,7 @@ describe("ObsidionSigner", () => {
 
   describe("domain separation", () => {
     it("should use correct selector constants", () => {
-      expect(SPONSOR_SELECTOR).toBe(0xa5ab8191)
       expect(QUOTE_SELECTOR).toBe(0xa2a04078)
-    })
-
-    it("sponsor and quote hashes should differ even with overlapping field values", async () => {
-      // Use fields that partially overlap to verify domain separation works
-      const sponsorHash = await ObsidionSigner.computeSponsorHash(
-        20260308,
-        0,
-        Fr.fromBufferReduce(Buffer.from("100", "hex")),
-        Fr.fromBufferReduce(Buffer.from("200", "hex")),
-      )
-
-      const quoteHash = await ObsidionSigner.computeQuoteHash({
-        fpcAddress: AztecAddress.fromBigInt(20260308n),
-        acceptedAsset: AztecAddress.fromBigInt(0n),
-        fjFeeAmount: 100n,
-        aaPaymentAmount: 200n,
-        validUntil: 0n,
-        userAddress: AztecAddress.fromBigInt(0n),
-      })
-
-      // Different domain separators should produce different hashes
-      expect(sponsorHash.equals(quoteHash.toBuffer())).toBe(false)
     })
   })
 

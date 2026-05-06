@@ -25,7 +25,6 @@ import { Schnorr } from "@aztec/foundation/crypto/schnorr"
 import { GrumpkinScalar } from "@aztec/foundation/curves/grumpkin"
 import { poseidon2HashWithSeparator } from "@aztec/foundation/crypto/poseidon"
 import { poseidon2HashPacked } from "./appAttestCrypto"
-import { sha256 } from "@noble/hashes/sha2"
 
 import {
   setupCircuit,
@@ -46,7 +45,6 @@ import {
   parseAppleKeyAttestation,
   buildClientData,
   buildCircuitInputs,
-  getPublicKeyCoordinates,
 } from "./appAttestUtils"
 export class AppAttestService {
   private schnorr = new Schnorr()
@@ -110,22 +108,11 @@ export class AppAttestService {
       const grumpkinPkXFr = Fr.fromBuffer(Buffer.from(grumpkinPkX))
       const grumpkinPkYFr = Fr.fromBuffer(Buffer.from(grumpkinPkY))
 
-      // 11. Compute userIdHash = SHA256(P256 uncompressed pubkey from credential cert)
-      const credentialDer = attestation.attStmt.x5c[0]!
-      const [credPkX, credPkY] = getPublicKeyCoordinates(credentialDer)
-      const p256Uncompressed = new Uint8Array(1 + 32 + 32)
-      p256Uncompressed[0] = 0x04
-      p256Uncompressed.set(credPkX.slice(0, 32), 1)
-      p256Uncompressed.set(credPkY.slice(0, 32), 33)
-      const userIdDigest = sha256(p256Uncompressed)
-      const userIdHash = Fr.fromBufferReduce(Buffer.from(userIdDigest))
-
       const data: AppAttestEnrollment = {
         attestKeyId: keyId,
         grumpkinPrivKey: grumpkinPrivKey.toBuffer().toString("hex"),
         grumpkinPkX: grumpkinPkXFr.toString(),
         grumpkinPkY: grumpkinPkYFr.toString(),
-        userIdHash: userIdHash.toString(),
       }
 
       await AppAttestStorage.get().saveEnrollment(data)
@@ -168,19 +155,13 @@ export class AppAttestService {
   }): Promise<ZKAppAttestFeePaymentMethod> {
     const data = await this.loadEnrollmentData()
 
-    const userIdHash = Fr.fromHexString(data.userIdHash)
     const grumpkinPkX = Fr.fromHexString(data.grumpkinPkX)
     const grumpkinPkY = Fr.fromHexString(data.grumpkinPkY)
     const grumpkinPrivKey = GrumpkinScalar.fromBuffer(Buffer.from(data.grumpkinPrivKey, "hex"))
 
     // Sign the approval hash with the Grumpkin key
     const approvalHash = await poseidon2HashWithSeparator(
-      [
-        BigInt(params.date),
-        BigInt(params.txIndex),
-        userIdHash.toBigInt(),
-        params.tpkMHash.toBigInt(),
-      ],
+      [BigInt(params.date), BigInt(params.txIndex), params.tpkMHash.toBigInt()],
       SPONSOR_ZK_SELECTOR,
     )
 
@@ -200,7 +181,6 @@ export class AppAttestService {
       sigBytes,
       params.date,
       params.txIndex,
-      userIdHash,
       params.maxFee,
     )
   }

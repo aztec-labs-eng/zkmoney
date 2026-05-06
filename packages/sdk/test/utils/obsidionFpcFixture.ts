@@ -26,8 +26,6 @@ import { BaseAccount } from "@aztec/aztec.js/account"
 import { mnemonicToAccount } from "viem/accounts"
 import { readFileSync } from "fs"
 import { resolve, join } from "path"
-import { createHash } from "crypto"
-
 import { ObsidionWalletTest } from "../../src/obsidion/ObsidionWalletTest"
 import { ObsidionFPCContract } from "@obsidion/contracts"
 import { sendEmptyTxs } from "../../src/utils/helper.js"
@@ -40,7 +38,7 @@ import { ZKAppAttestFeePaymentMethod } from "../../src/feePaymentMethod/zk_app_a
 const FEE_JUICE_AMOUNT = 1000000000000000000000n // 1e21
 const MNEMONIC = ANVIL_TEST_MNEMONIC
 const L1_RPC_URL = CORE_L1_RPC_URL.LOCAL
-const SPONSOR_ZK_SELECTOR = 0x3c8872e1
+const SPONSOR_ZK_SELECTOR = 0x5435f662
 
 const BACKEND_PRIVATE_KEY_BYTES = Buffer.from([
   0x0b, 0x9b, 0x3a, 0xde, 0xe6, 0xb3, 0xd8, 0x1b, 0x28, 0xa0, 0x88, 0x6b, 0x2a, 0x84, 0x15, 0xc7,
@@ -118,7 +116,6 @@ export interface ObsidionFPCFixture {
   grumpkinPkY: Fr
   grumpkinPrivKey: GrumpkinScalar
   schnorrInstance: Schnorr
-  zkUserIdHashFr: Fr
   vkeyHash: Fr
 }
 
@@ -154,15 +151,7 @@ export async function setupObsidionFPC(
     throw new Error("Grumpkin pk_y does not match proof public inputs; regenerate proof/vk")
   }
 
-  // 3. ZK userIdHash from Grumpkin pubkey (same as sponsor_zk integration test)
-  const grumpkinPubUncompressed = Buffer.concat([
-    derived.publicKeyX.toBuffer(),
-    derived.publicKeyY.toBuffer(),
-  ])
-  const zkUserIdDigest = createHash("sha256").update(grumpkinPubUncompressed).digest()
-  const zkUserIdHashFr = Fr.fromBufferReduce(zkUserIdDigest)
-
-  // 4. Deploy ObsidionFPC
+  // 3. Deploy ObsidionFPC
   const vkeyHash = await computeVkeyHash(certChainVkey)
   const fpcArtifact = await getObsidionFPCArtifact()
 
@@ -243,7 +232,6 @@ export async function setupObsidionFPC(
     grumpkinPkY: derived.publicKeyY,
     grumpkinPrivKey: derived.privateKey,
     schnorrInstance: derived.schnorr,
-    zkUserIdHashFr,
     vkeyHash,
   }
 }
@@ -284,7 +272,7 @@ export async function buildZkPaymentMethod(
   const txIndex = txIndexCounter.value++
 
   const approvalHash = await poseidon2HashWithSeparator(
-    [BigInt(date), BigInt(txIndex), fixture.zkUserIdHashFr, tpkMHash],
+    [BigInt(date), BigInt(txIndex), tpkMHash],
     SPONSOR_ZK_SELECTOR,
   )
 
@@ -307,7 +295,6 @@ export async function buildZkPaymentMethod(
     sigBytes,
     date,
     txIndex,
-    fixture.zkUserIdHashFr,
     maxFee,
   )
 }

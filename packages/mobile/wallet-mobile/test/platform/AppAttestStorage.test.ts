@@ -26,7 +26,6 @@ const sampleEnrollment: AppAttestEnrollment = {
   grumpkinPrivKey: "deadbeef",
   grumpkinPkX: "0x01",
   grumpkinPkY: "0x02",
-  userIdHash: "0x03",
 }
 
 const sampleProof = {
