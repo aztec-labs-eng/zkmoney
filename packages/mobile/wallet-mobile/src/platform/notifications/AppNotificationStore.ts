@@ -1,0 +1,185 @@
+import type { IStorageAdapter } from "@obsidion/front-core"
+import { RecordStore } from "../storage"
+
+export const APP_NOTIFICATION_STORAGE_KEY = "@obsidion/app-notifications/records"
+export const APP_NOTIFICATION_LIMIT = 50
+
+export type AppNotificationSeverity = "info" | "success" | "error"
+
+export type BridgeNotificationTarget =
+  | {
+      type: "bridge.txDetail"
+      bridgeKind: "deposit"
+      sourceId: string
+    }
+  | {
+      type: "bridge.txDetail"
+      bridgeKind: "withdrawal"
+      sourceId: string
+      l2TxHash?: string
+    }
+
+export type AppNotificationTarget =
+  | BridgeNotificationTarget
+  | {
+      type: string
+      [key: string]: unknown
+    }
+
+export interface AppNotificationEntry {
+  id: string
+  producer: string
+  domain: string
+  sourceId: string
+  title: string
+  description: string
+  timestampMs: number
+  systemIcon: string
+  severity: AppNotificationSeverity
+  read: boolean
+  readAt?: number
+  target: AppNotificationTarget
+}
+
+export type CreateAppNotificationInput = Omit<AppNotificationEntry, "read" | "readAt"> &
+  Partial<Pick<AppNotificationEntry, "read" | "readAt">>
+
+export interface CreateAppNotificationResult {
+  entry: AppNotificationEntry
+  created: boolean
+}
+
+export interface NativeNotificationProjection {
+  id: string
+  title: string
+  description: string
+  timestampMs: number
+  systemIcon: string
+  isUnread?: boolean
+}
+
+function normalizeEntry(input: CreateAppNotificationInput): AppNotificationEntry {
+  const read = input.read ?? false
+  return {
+    ...input,
+    read,
+    readAt: read ? input.readAt : undefined,
+  }
+}
+
+export function toNativeNotificationDTO(
+  entry: AppNotificationEntry,
+): NativeNotificationProjection {
+  return {
+    id: entry.id,
+    title: entry.title,
+    description: entry.description,
+    timestampMs: entry.timestampMs,
+    systemIcon: entry.systemIcon,
+    isUnread: !entry.read,
+  }
+}
+
+export class AppNotificationStore {
+  private static instance: AppNotificationStore | null = null
+  private store: RecordStore<AppNotificationEntry>
+
+  constructor(storage: IStorageAdapter) {
+    this.store = new RecordStore<AppNotificationEntry>({
+      storage,
+      storageKey: APP_NOTIFICATION_STORAGE_KEY,
+      keyOf: (entry) => entry.id,
+      sortBy: (entry) => entry.timestampMs,
+      label: "AppNotificationStore",
+    })
+  }
+
+  static get(storage?: IStorageAdapter): AppNotificationStore {
+    if (!AppNotificationStore.instance) {
+      if (!storage) {
+        throw new Error("First call to AppNotificationStore.get() requires a storage adapter")
+      }
+      AppNotificationStore.instance = new AppNotificationStore(storage)
+    }
+    return AppNotificationStore.instance
+  }
+
+  async load(): Promise<void> {
+    await this.store.load()
+    await this.enforceLimit()
+  }
+
+  get(id: string): AppNotificationEntry | null {
+    return this.store.getByKey(id)
+  }
+
+  list(): AppNotificationEntry[] {
+    return this.store.list()
+  }
+
+  unreadCount(): number {
+    return this.store.list().filter((entry) => !entry.read).length
+  }
+
+  hasUnread(): boolean {
+    return this.unreadCount() > 0
+  }
+
+  async createIfAbsent(
+    input: CreateAppNotificationInput,
+  ): Promise<CreateAppNotificationResult> {
+    await this.load()
+    const existing = this.store.getByKey(input.id)
+    if (existing) {
+      return { entry: existing, created: false }
+    }
+
+    const entry = normalizeEntry(input)
+    await this.store.setRecord(entry.id, entry)
+    await this.enforceLimit()
+    return { entry, created: true }
+  }
+
+  async markRead(id: string, readAt: number = Date.now()): Promise<AppNotificationEntry | null> {
+    await this.load()
+    const existing = this.store.getByKey(id)
+    if (!existing) return null
+    if (existing.read) return existing
+
+    const next: AppNotificationEntry = {
+      ...existing,
+      read: true,
+      readAt,
+    }
+    await this.store.setRecord(id, next)
+    return next
+  }
+
+  async markAllRead(readAt: number = Date.now()): Promise<AppNotificationEntry[]> {
+    await this.load()
+    const entries = this.store.list()
+    if (entries.every((entry) => entry.read)) return entries
+
+    const next = entries.map((entry) =>
+      entry.read
+        ? entry
+        : {
+            ...entry,
+            read: true,
+            readAt,
+          },
+    )
+    await this.store.replaceAll(next)
+    return this.store.list()
+  }
+
+  onListChanged(listener: (entries: AppNotificationEntry[]) => void): () => void {
+    return this.store.onListChanged(listener)
+  }
+
+  private async enforceLimit(): Promise<void> {
+    const entries = this.store.list()
+    if (entries.length <= APP_NOTIFICATION_LIMIT) return
+    await this.store.replaceAll(entries.slice(0, APP_NOTIFICATION_LIMIT))
+  }
+}

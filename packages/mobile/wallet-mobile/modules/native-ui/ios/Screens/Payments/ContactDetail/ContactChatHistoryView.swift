@@ -80,12 +80,14 @@ struct ContactChatHistoryView: View {
         }
     }
 
-    /// Pending receives aren't tappable — only confirmed sends/receives and
-    /// requests open the detail sheet.
+    /// Pending P2P receives aren't tappable — there's no useful detail to show
+    /// before the L2 tx lands. Pending L1 deposits *are* tappable so the user
+    /// can watch the bridge timeline; both pending and confirmed L1 withdrawals
+    /// are already tappable through the default branch.
     private func shouldAllowTap(_ message: ContactChatMessage) -> Bool {
         guard onMessageTap != nil else { return false }
         switch message.role {
-        case .incomingReceive(.pending): return false
+        case .incomingReceive(.pending): return contact.isL1Address
         default: return true
         }
     }

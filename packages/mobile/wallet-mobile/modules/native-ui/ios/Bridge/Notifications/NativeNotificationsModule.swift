@@ -8,7 +8,7 @@ public class NativeNotificationsModule: Module {
             Events(
                 "onBack",
                 "onSettings",
-                "onClearAll",
+                "onMarkAsRead",
                 "onNotificationTap"
             )
 

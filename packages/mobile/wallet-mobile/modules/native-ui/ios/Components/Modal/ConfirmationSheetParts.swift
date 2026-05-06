@@ -63,7 +63,10 @@ struct ConfirmationSheetPartyCard<Avatar: View>: View {
     let name: String
     let handle: String
     let trailingText: String
+    var nameBadge: String? = nil
     var trailingColor: Color = AppTheme.primaryText
+    var trailingSubtitle: String? = nil
+    var showsTrailingTokenIcon: Bool = false
     @ViewBuilder let avatar: () -> Avatar
 
     var body: some View {
@@ -71,10 +74,18 @@ struct ConfirmationSheetPartyCard<Avatar: View>: View {
             avatar()
 
             VStack(alignment: .leading, spacing: 0) {
-                Text(name)
-                    .font(.appCardTitle)
-                    .tracking(0.3)
-                    .foregroundStyle(AppTheme.titleTextGradient)
+                HStack(spacing: 8) {
+                    Text(name)
+                        .font(.appCardTitle)
+                        .tracking(0.3)
+                        .foregroundStyle(AppTheme.titleTextGradient)
+
+                    if let nameBadge {
+                        Text(nameBadge)
+                            .font(.appCaptionMedium)
+                            .foregroundColor(Color(hex: "#72C3FF"))
+                    }
+                }
                 Text(handle)
                     .font(.appCaptionMedium)
                     .foregroundColor(AppTheme.secondaryText)
@@ -82,9 +93,27 @@ struct ConfirmationSheetPartyCard<Avatar: View>: View {
 
             Spacer(minLength: 8)
 
-            Text(trailingText)
-                .font(.appSectionHeadMedium)
-                .foregroundColor(trailingColor)
+            VStack(alignment: .trailing, spacing: 0) {
+                Text(trailingText)
+                    .font(.appSectionHeadMedium)
+                    .foregroundColor(trailingColor)
+
+                if let trailingSubtitle {
+                    HStack(spacing: 2) {
+                        Text(trailingSubtitle)
+                            .font(.appCaptionMedium)
+                            .foregroundColor(AppTheme.secondaryText)
+
+                        if showsTrailingTokenIcon {
+                            Image("usdc-logo", bundle: NativeUIBundle.bundle)
+                                .resizable()
+                                .aspectRatio(contentMode: .fit)
+                                .frame(width: 9.6, height: 9.6)
+                                .clipShape(Circle())
+                        }
+                    }
+                }
+            }
         }
         .padding(12)
         .frame(maxWidth: .infinity)

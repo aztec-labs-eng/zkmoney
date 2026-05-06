@@ -8,6 +8,7 @@ struct HomeGetStartedView: View {
     var pendingTransactions: [HomeTransaction] = []
     var userHasFunded: Bool = false
     var hasUnviewedStory: Bool = true
+    var hasUnreadNotifications: Bool = false
     var balanceError: String? = nil
     var showInviteCard: Bool = true
 
@@ -98,6 +99,7 @@ struct HomeGetStartedView: View {
                 userName: userName,
                 userHandle: userHandle,
                 hasUnviewedStory: hasUnviewedStory,
+                hasUnreadNotifications: hasUnreadNotifications,
                 onAvatarTap: { onAvatarTap?() },
                 onScanTap: { onScanTap?() },
                 onNotificationTap: { onNotificationTap?() }

@@ -21,7 +21,9 @@ import { StyleSheet } from "react-native"
 
 import {
   NativeAddressEntrySheetView,
+  NativeOnchainWithdrawView,
   NativeWithdrawFundsView,
+  type NativeOnchainWithdrawRecentWallet,
 } from "../../../modules/native-ui"
 import { useWithdrawIntegration } from "./useWithdrawIntegration"
 import type { WithdrawFlowHandle } from "./types"
@@ -41,22 +43,33 @@ export interface WithdrawFlowNativeProps {
    */
   balanceDisplay?: string
   /**
-   * ETA copy rendered on the confirm screen's "Estimated time" row and the
-   * success screen's reassurance subline. Will be replaced by a network-
-   * conditional string once the NETWORK enum is wired through.
+   * ETA copy rendered on the confirm screen's "Estimated time" row. Will be
+   * replaced by a network-conditional string once the NETWORK enum is wired through.
    */
   etaText?: string
+  recentWallets?: NativeOnchainWithdrawRecentWallet[]
+  currentUserName?: string
+  currentUserHandle?: string
 }
 
 export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNativeProps>(
-  ({ balance, balanceDisplay, etaText = "up to a few hours on mainnet" }, ref) => {
+  (
+    {
+      balance,
+      balanceDisplay,
+      etaText = "~15 minutes",
+      recentWallets = [],
+      currentUserName = "You",
+      currentUserHandle = "@",
+    },
+    ref,
+  ) => {
     const integration = useWithdrawIntegration({ balance })
 
     useImperativeHandle(
       ref,
       () => ({
         openForLinkedWallet: integration.openForLinkedWallet,
-        openToNewAddress: integration.openToNewAddress,
         openSendToL1: integration.openSendToL1,
         retry: integration.retry,
         openExplorer: integration.openExplorer,
@@ -67,10 +80,16 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
     const {
       withdrawFlow,
       addressSheetVisible,
+      onchainWithdrawVisible,
       addressSheetTitle,
       addressSheetSubtitle,
       handleAddressSheetDismiss,
       handleAddressSheetSubmit,
+      handleOnchainWithdrawBack,
+      handleOnchainWithdrawSubmit,
+      prefillAddress,
+      prefillAlias,
+      prefillProvenance,
       withdrawFundsVisible,
       handleWithdrawBack,
       handleWithdrawAmountEntered,
@@ -80,9 +99,26 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
     } = integration
 
     const resolvedBalanceDisplay = balanceDisplay ?? `${balance.toFixed(2)} USDC`
+    const recentWalletsJson = JSON.stringify(recentWallets)
 
     return (
       <>
+        <NativeOnchainWithdrawView
+          style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
+          pointerEvents={onchainWithdrawVisible ? "auto" : "none"}
+          visible={onchainWithdrawVisible}
+          recentWallets={recentWalletsJson}
+          balance={resolvedBalanceDisplay}
+          balanceRaw={balance}
+          tokenSymbol="USDC"
+          etaText={etaText}
+          prefillAddress={prefillAddress}
+          prefillAlias={prefillAlias}
+          prefillProvenance={prefillProvenance}
+          onBack={handleOnchainWithdrawBack}
+          onSubmit={handleOnchainWithdrawSubmit}
+        />
+
         <NativeAddressEntrySheetView
           style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
           pointerEvents={addressSheetVisible ? "auto" : "none"}
@@ -95,8 +131,10 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
 
         <NativeWithdrawFundsView
           style={[StyleSheet.absoluteFill, { zIndex: 1 }]}
-          pointerEvents={withdrawFundsVisible ? "auto" : "none"}
-          visible={withdrawFundsVisible}
+          pointerEvents={
+            withdrawFundsVisible && withdrawFlow.step !== "success" ? "auto" : "none"
+          }
+          visible={withdrawFundsVisible && withdrawFlow.step !== "success"}
           recipientAddress={withdrawFlow.recipient ?? ""}
           recipientAlias={withdrawFlow.recipientAlias}
           recipientProvenance={withdrawFlow.recipientProvenance}
@@ -110,6 +148,8 @@ export const WithdrawFlowNative = forwardRef<WithdrawFlowHandle, WithdrawFlowNat
           provingStage={withdrawFlow.provingStage}
           provingElapsed={withdrawFlow.provingElapsed}
           l1TxHash={withdrawFlow.l1TxHash}
+          currentUserName={currentUserName}
+          currentUserHandle={currentUserHandle}
           onBack={handleWithdrawBack}
           onAmountEntered={handleWithdrawAmountEntered}
           onConfirmTap={handleWithdrawConfirm}

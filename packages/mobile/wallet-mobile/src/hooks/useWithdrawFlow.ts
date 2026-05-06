@@ -10,11 +10,9 @@
  *   - Pre-POST persistence: the record is written to WithdrawalStorage at phase
  *     "submitting" BEFORE `exitToL1Private` is awaited. This covers an app
  *     kill between signing and the first relayer POST (resumeAll picks it up).
- *   - Split persist-then-rekey: once exitToL1Private resolves we FIRST patch
- *     the record (still keyed by localId) with l2TxHash/blockNumber/rawAmount
- *     and phase='l2_mined', THEN rekey to l2TxHash. If the rekey write fails
- *     the record is still recoverable — resumeAll detects records with
- *     l2TxHash set but stale localId key and rekeys them.
+ *   - Mined persistence: once exitToL1Private resolves, the localId-keyed
+ *     record is patched with l2TxHash/blockNumber/rawAmount and
+ *     phase='l2_mined'. l2TxHash is a secondary lookup, not the store key.
  *   - Double-tap guard: `inFlightRef` blocks a re-entrant submit() if the OS
  *     or a human double-tap beats the SwiftUI prop-disable window.
  *   - Abort cleanup: errors from exitToL1Private are classified by
@@ -383,27 +381,7 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
         return
       }
 
-      // 3. Persist the L2 outcome BEFORE attempting the rekey. If rekey throws
-      //    (disk pressure, transient iOS error), the record still carries
-      //    l2TxHash/blockNumber/rawAmount at phase='l2_mined' under the localId
-      //    key — resumeAll detects and heals this on next launch.
-      try {
-        await store.patch(draft.localId, {
-          phase: "l2_mined",
-          l2TxHash: txResult.txHash as `0x${string}`,
-          blockNumber: txResult.blockNumber,
-          rawAmount: txResult.rawAmount.toString(),
-        })
-      } catch (err) {
-        console.warn("[useWithdrawFlow] persist-mined patch failed:", err)
-        setErrorMessage("Couldn't record the mined transaction — it will resume on next launch.")
-        setStep("failed")
-        pendingDraftRef.current = null
-        return
-      }
-
-      // 4. Rekey from localId to l2TxHash. Separate from the data patch above
-      //    so a rekey-only failure is recoverable by resumeAll.
+      // 3. Persist the L2 outcome while keeping localId as the stable key.
       let minedRecord: WithdrawalRecord
       try {
         minedRecord = await store.markMined(
@@ -412,20 +390,17 @@ export function useWithdrawFlow(): UseWithdrawFlowResult {
           txResult.blockNumber,
           txResult.rawAmount.toString(),
         )
-        setActiveKey(txResult.txHash.toLowerCase())
-      } catch (err) {
-        console.warn("[useWithdrawFlow] markMined rekey failed:", err)
-        // Data is persisted (step 3). resumeAll will rekey + submit on next
-        // launch. Keep the record and surface the state so the user sees the
-        // in-flight bubble and can trigger Retry finalization.
         setActiveKey(draft.localId)
-        setErrorMessage("Couldn't finalize tracking — it will resume on next launch.")
+      } catch (err) {
+        console.warn("[useWithdrawFlow] markMined failed:", err)
+        setActiveKey(draft.localId)
+        setErrorMessage("Couldn't record the mined transaction — try again.")
         setStep("failed")
         pendingDraftRef.current = null
         return
       }
 
-      // 5. Hand off to tracker — it POSTs /withdraw with exponential backoff
+      // 4. Hand off to tracker — it POSTs /withdraw with exponential backoff
       //    and starts polling /withdraw/:jobId. Failures here don't block the
       //    success state; the bubble will carry the in-flight status.
       try {

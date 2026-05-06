@@ -7,7 +7,18 @@ struct PaymentContact: Hashable {
     let id: String
     let name: String
     let tag: String
+    let address: String?
+    let addressKind: String
+    let provenance: String?
     let avatarColors: [Color]
+
+    var isL1Address: Bool {
+        addressKind == "ethereum-l1"
+    }
+
+    var displayHandle: String {
+        isL1Address ? (address ?? tag) : tag
+    }
 }
 
 /// JSON shape used to bridge contact identity from TS into Swift. Hex strings
@@ -17,6 +28,9 @@ struct ContactPayloadDTO: Codable {
     let id: String
     let name: String
     let tag: String
+    let address: String?
+    let addressKind: String?
+    let provenance: String?
     let avatarColorHex: [String]
 
     var resolved: PaymentContact {
@@ -24,6 +38,9 @@ struct ContactPayloadDTO: Codable {
             id: id,
             name: name,
             tag: tag,
+            address: address,
+            addressKind: addressKind ?? "aztec-l2",
+            provenance: provenance,
             avatarColors: avatarColorHex.map { Color(hex: $0) }
         )
     }

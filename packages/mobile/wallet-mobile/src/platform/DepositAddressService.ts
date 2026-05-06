@@ -6,15 +6,21 @@
  */
 
 import type { Address } from "viem"
+import { fetchWithTimeout } from "./fetchWithTimeout"
+
+const DEPOSIT_ADDRESS_FETCH_TIMEOUT_MS = 15_000
 
 export class DepositAddressService {
-  constructor(private gatewayUrl: string) {}
+  constructor(
+    private gatewayUrl: string,
+    private timeoutMs: number = DEPOSIT_ADDRESS_FETCH_TIMEOUT_MS,
+  ) {}
 
   async getDepositAddress(tag: string): Promise<Address> {
     const url = `${this.gatewayUrl}/deposit-address/${encodeURIComponent(tag)}`
     console.log("[DepositAddress] Fetching deposit address for tag:", tag, "url:", url)
 
-    const res = await fetch(url)
+    const res = await fetchWithTimeout(url, this.timeoutMs)
     console.log("[DepositAddress] Response status:", res.status)
 
     if (!res.ok) {

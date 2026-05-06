@@ -41,7 +41,7 @@ struct ContactChatBubble: View {
         HStack(alignment: .bottom, spacing: 4) {
             avatar(party: .contact)
             VStack(alignment: .leading, spacing: 8) {
-                pill(label: "You receive", direction: .left, color: .white)
+                pill(label: "You receive", direction: .left, color: transferPillColor(status))
                 Text(message.amount)
                     .font(.appTitleMedium)
                     .foregroundColor(AppTheme.primaryText)
@@ -50,10 +50,7 @@ struct ContactChatBubble: View {
             }
             .padding(12)
             .background(
-                bubbleBackground(
-                    corners: .incomingShape,
-                    fill: AppTheme.primaryText.opacity(0.1)
-                )
+                incomingTransferBackground(status: status)
             )
             .frame(minWidth: 150, maxWidth: 240, alignment: .leading)
             Spacer(minLength: 0)
@@ -66,7 +63,7 @@ struct ContactChatBubble: View {
         HStack(alignment: .bottom, spacing: 4) {
             Spacer(minLength: 0)
             VStack(alignment: .trailing, spacing: 8) {
-                pill(label: "You sent", direction: .right, color: .white)
+                pill(label: "You sent", direction: .right, color: transferPillColor(status))
                 Text(message.amount)
                     .font(.appTitleMedium)
                     .foregroundColor(AppTheme.primaryText)
@@ -75,10 +72,7 @@ struct ContactChatBubble: View {
             }
             .padding(12)
             .background(
-                bubbleBackground(
-                    corners: .outgoingShape,
-                    fill: AppTheme.purpleCyanGradient
-                )
+                outgoingTransferBackground(status: status)
             )
             .frame(minWidth: 150, maxWidth: 240, alignment: .trailing)
             avatar(party: .currentUser)
@@ -207,6 +201,14 @@ struct ContactChatBubble: View {
                     .foregroundColor(AppTheme.secondaryText)
                 RotatingSpinnerIcon()
                     .frame(width: 11, height: 11)
+            case .failed:
+                Text("Failed")
+                    .font(.appMicro)
+                    .tracking(-0.121)
+                    .foregroundColor(AppTheme.accentPink)
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(AppTheme.accentPink)
             }
         }
         .padding(.horizontal, 4)
@@ -246,6 +248,40 @@ struct ContactChatBubble: View {
     private enum BubbleCornerStyle {
         case incomingShape
         case outgoingShape
+    }
+
+    private func transferPillColor(_ status: ContactChatMessage.Status) -> Color {
+        status == .failed ? AppTheme.accentPink : .white
+    }
+
+    @ViewBuilder
+    private func incomingTransferBackground(status: ContactChatMessage.Status) -> some View {
+        if status == .failed {
+            bubbleBackground(
+                corners: .incomingShape,
+                fill: AppTheme.accentPink.opacity(0.12)
+            )
+        } else {
+            bubbleBackground(
+                corners: .incomingShape,
+                fill: AppTheme.primaryText.opacity(0.1)
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func outgoingTransferBackground(status: ContactChatMessage.Status) -> some View {
+        if status == .failed {
+            bubbleBackground(
+                corners: .outgoingShape,
+                fill: AppTheme.accentPink.opacity(0.12)
+            )
+        } else {
+            bubbleBackground(
+                corners: .outgoingShape,
+                fill: AppTheme.purpleCyanGradient
+            )
+        }
     }
 
     @ViewBuilder

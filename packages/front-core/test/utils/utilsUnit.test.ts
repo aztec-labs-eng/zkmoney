@@ -6,8 +6,10 @@ import {
   shortenAddress,
   shortenAddressSm,
   shortenTxHash,
+  addContactSchema,
   validateAddress,
   validateAmount,
+  validateEthereumAddress,
 } from "../../src/utils"
 
 const VALID_ADDRESS = "0x2b9d7dc8dea863ae525610940367c386cdbad3e4c693802e0d9cb5c0509e5380"
@@ -39,6 +41,39 @@ describe("utilsUnitTests", () => {
 
     it("should NOT validate non-numeric amount", () => {
       expect(validateAmount("not-a-number")).toBe(false)
+    })
+  })
+
+  describe("addContactSchema", () => {
+    it("validates legacy contacts as Aztec L2 addresses", () => {
+      expect(addContactSchema.parse({ name: "Alice", address: VALID_ADDRESS }).addressKind).toBe(
+        undefined,
+      )
+    })
+
+    it("validates Ethereum L1 contacts with wallet metadata", () => {
+      const parsed = addContactSchema.parse({
+        name: "Rainbow",
+        address: "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01",
+        addressKind: "ethereum-l1",
+        l1Wallet: {
+          provider: "rainbow",
+          provenance: "deposit-attested",
+        },
+      })
+
+      expect(parsed.addressKind).toBe("ethereum-l1")
+      expect(validateEthereumAddress(parsed.address)).toBe(true)
+    })
+
+    it("rejects L1 contacts without wallet metadata", () => {
+      expect(() =>
+        addContactSchema.parse({
+          name: "Rainbow",
+          address: "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01",
+          addressKind: "ethereum-l1",
+        }),
+      ).toThrow(/L1 wallet metadata is required/)
     })
   })
 

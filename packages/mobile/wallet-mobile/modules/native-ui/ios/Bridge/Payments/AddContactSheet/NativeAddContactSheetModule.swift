@@ -59,9 +59,19 @@ private func decodeContactList(_ json: String?) -> [ContactOption] {
         let id: String
         let name: String
         let tag: String
+        let address: String?
+        let addressKind: String?
     }
     guard let items = try? JSONDecoder().decode([ContactJSON].self, from: data) else {
         return []
     }
-    return items.map { ContactOption(id: $0.id, name: $0.name, tag: $0.tag) }
+    return items.map {
+        ContactOption(
+            id: $0.id,
+            name: $0.name,
+            tag: $0.tag,
+            address: $0.address,
+            addressKind: $0.addressKind
+        )
+    }
 }

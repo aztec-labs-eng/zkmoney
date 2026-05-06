@@ -30,6 +30,7 @@ import type { IRelayerStore } from "../../src/db/IRelayerStore.js"
 
 const VALID_RECIPIENT = "0xAbCdEf1234567890AbCdEf1234567890AbCdEf12" as Address
 const VALID_L2_TX_HASH = "0xdeadbeefcafebabe" as Hex
+const VALID_L1_TX_HASH = ("0x" + "55".repeat(32)) as Hex
 
 const validWithdraw = {
   blockNumber: 100,
@@ -306,6 +307,61 @@ describe("POST /withdraw — concurrent insert race", () => {
 // ── GET /:jobId ──────────────────────────────────────────────────────────────
 
 describe("GET /withdraw/:jobId", () => {
+  it("supports the mobile polling contract from POST through pending, running, and done", async () => {
+    const { app, store, queue } = buildHarness()
+
+    const postRes = await request(app).post("/withdraw").send(validWithdraw)
+    expect(postRes.status).toBe(200)
+    expect(postRes.body).toEqual({
+      jobId: expect.stringMatching(/^[0-9a-f-]{36}$/i),
+      status: "pending",
+    })
+
+    const duplicatePostRes = await request(app).post("/withdraw").send(validWithdraw)
+    expect(duplicatePostRes.status).toBe(200)
+    expect(duplicatePostRes.body).toEqual({
+      jobId: postRes.body.jobId,
+      status: "pending",
+    })
+    expect(queue.enqueue).toHaveBeenCalledTimes(1)
+
+    const pendingRes = await request(app).get(`/withdraw/${postRes.body.jobId}`)
+    expect(pendingRes.status).toBe(200)
+    expect(pendingRes.body).toEqual({
+      jobId: postRes.body.jobId,
+      status: "pending",
+    })
+
+    await store.updateJob(postRes.body.jobId, { status: "running" })
+    const runningRes = await request(app).get(`/withdraw/${postRes.body.jobId}`)
+    expect(runningRes.status).toBe(200)
+    expect(runningRes.body).toEqual({
+      jobId: postRes.body.jobId,
+      status: "running",
+    })
+
+    await store.updateJob(postRes.body.jobId, {
+      status: "done",
+      result: {
+        recipient: VALID_RECIPIENT,
+        amount: validWithdraw.amount,
+        txHash: VALID_L1_TX_HASH,
+      },
+    })
+    const doneRes = await request(app).get(`/withdraw/${postRes.body.jobId}`)
+    expect(doneRes.status).toBe(200)
+    expect(doneRes.body).toEqual({
+      jobId: postRes.body.jobId,
+      status: "done",
+      result: {
+        recipient: VALID_RECIPIENT,
+        amount: validWithdraw.amount,
+        txHash: VALID_L1_TX_HASH,
+      },
+    })
+    expect(doneRes.body.result.txHash).toMatch(/^0x[0-9a-fA-F]{64}$/)
+  })
+
   it("returns the full jobResponse shape when the job exists", async () => {
     const store = new RelayerState()
     const job = makeWithdrawJob({

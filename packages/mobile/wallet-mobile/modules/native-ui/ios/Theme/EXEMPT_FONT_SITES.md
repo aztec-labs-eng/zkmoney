@@ -25,13 +25,14 @@ See the typography refactor plan (Unit 5) for the long-tail policy.
 
 ## Exemptions
 
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Settings/EditTagSheet/EditTagSheetContentView.swift:80 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Settings/EditTagSheet/EditTagSheetContentView.swift:78 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/StoryOnboarding/StoryReelView.swift:121 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Home/HomeTransactionsCard.swift:103 — ternary weight
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Home/HomeTransactionsCard.swift:145 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Home/HomeTransactionsCard.swift:117 — ternary weight
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Home/HomeTransactionsCard.swift:159 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactDetail/ContactChatDetailSheet.swift:95 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ClaimPaylink/ClaimPaylinkContentView.swift:290 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ClaimPaylink/ClaimPaylinkContentView.swift:331 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ClaimPaylink/ClaimPaylinkContentView.swift:288 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ClaimPaylink/ClaimPaylinkContentView.swift:329 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactDetail/ContactChatBubble.swift:210 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/ContactAmountFlow/SendSuccessView.swift:52 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/AddressEntrySheet/AddressEntrySheetContentView.swift:210 — monospaced digits
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/AddressEntrySheet/AddressEntrySheetContentView.swift:231 — single-use one-off
@@ -41,6 +42,7 @@ See the typography refactor plan (Unit 5) for the long-tail policy.
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Payments/SendFundsLink/SendFundsLinkContentView.swift:383 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/ActivityView.swift:126 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/TransactionDetail/ActivityTransactionDetailSheet.swift:164 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Activity/TransactionDetail/ActivityTxInfoTable.swift:43 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/OnboardingV2/OnboardingV2VerifyPasskeyView.swift:33 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/OnboardingV2/StoryOnboard.swift:113 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/OnboardingV2/OnboardingV2WelcomeView.swift:29 — single-use one-off
@@ -56,14 +58,19 @@ See the typography refactor plan (Unit 5) for the long-tail policy.
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Deposits/ManualTransfer/ManualTransferContentView.swift:112 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Deposits/ManualTransfer/ManualTransferContentView.swift:142 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Profile/ReferralCardView.swift:16 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:119 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:125 — monospaced digits
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:135 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:217 — monospaced digits
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:388 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:432 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:492 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:495 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:111 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:460 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:475 — monospaced digits
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:478 — monospaced digits
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:481 — monospaced digits
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/OnchainWithdrawContentView.swift:486 — monospaced digits
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:120 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:126 — monospaced digits
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:136 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:231 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:539 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:599 — single-use one-off
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Withdrawals/WithdrawFundsContentView.swift:602 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Wallets/WalletDetail/WalletDetailContentView.swift:156 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Wallets/WalletDetail/WalletDetailContentView.swift:253 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Onboarding/AccountCreation/AccountCreationContentView.swift:26 — single-use one-off
@@ -71,7 +78,7 @@ See the typography refactor plan (Unit 5) for the long-tail policy.
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Onboarding/Onboarding/OnboardingContentView.swift:60 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Screens/Onboarding/Onboarding/OnboardingContentView.swift:205 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Buttons/HomeQuickActions.swift:71 — single-use one-off
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Cards/AmountSourceCard.swift:90 — computed size
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Cards/AmountSourceCard.swift:264 — computed size
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Numpad/NumpadView.swift:62 — single-use one-off
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Shared/StoryRingAvatar.swift:35 — computed size
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Shared/LiquidGlassPill.swift:46 — computed size

@@ -7,4 +7,6 @@ struct ContactOption: Identifiable, Hashable {
     let id: String
     let name: String
     let tag: String
+    let address: String?
+    let addressKind: String?
 }

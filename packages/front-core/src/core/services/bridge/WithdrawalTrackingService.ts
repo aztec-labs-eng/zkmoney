@@ -6,10 +6,12 @@
  * Lifecycle mirror of DepositTrackingService, with two differences:
  *   1. We write pre-POST: `useWithdrawFlow` calls `WithdrawalStorage.create` at
  *      phase "submitting" BEFORE the L2 tx is even signed. Once the L2 tx is
- *      mined, the hook calls `WithdrawalStorage.markMined` (which rekeys
- *      localId → l2TxHash) and then `tracker.submit(record)` to start the
- *      relayer dance. A crash anywhere between "submitting" and the first
- *      successful POST is recoverable on the next app launch via `resumeAll`.
+ *      mined, the hook calls `WithdrawalStorage.markMined` to persist the
+ *      `l2TxHash` on the localId-keyed record, then `tracker.submit(record)`
+ *      to start the relayer dance. A crash anywhere between "submitting" and
+ *      the first successful POST is recoverable on the next app launch via
+ *      `resumeAll`.
+
  *   2. Polling is idempotent on `l2TxHash` — before POSTing we check the
  *      store; if a non-terminal record for this l2TxHash already has a
  *      `jobId`, we resume polling that job rather than spawning a new one.
@@ -211,7 +213,10 @@ export class WithdrawalTrackingService {
     })
 
     if (!jobId) {
-      // postWithRetry exhausted attempts — record is already in `failed`.
+      // postWithRetry returned null: either it exhausted attempts (record
+      // already in `failed`) or the stopping signal fired (record left in
+      // its current phase for resumeAll() to pick up later). Either way,
+      // there's nothing more to do here.
       return
     }
 
@@ -281,8 +286,6 @@ export class WithdrawalTrackingService {
    *   got a chance to call `exitToL1Private`. The hook's own resume logic
    *   (if any) would handle that; otherwise the record stays parked so the
    *   user sees it in the UI and can manually retry or cancel.
-   * - Records in `l2_mined` but still keyed by `localId` (persist succeeded,
-   *   rekey failed): heal by rekeying to `l2TxHash`, then submit.
    * - Records in `l2_mined` with no `jobId`: the L2 tx mined but the first
    *   POST never landed. Submit now.
    * - Records in `awaiting_proven` / `finalizing_l1` with a `jobId`: resume
@@ -295,8 +298,6 @@ export class WithdrawalTrackingService {
 
     let resumed = 0
     let resubmitted = 0
-    let healed = 0
-
     for (const record of records) {
       if (isTerminalPhase(record.phase)) continue
 
@@ -304,40 +305,13 @@ export class WithdrawalTrackingService {
       // Nothing the tracker can do; leave it for the user or hook.
       if (!record.l2TxHash) continue
 
-      // Self-healing for split-persist fallout: data was patched at phase
-      // 'l2_mined' with l2TxHash set, but the subsequent rekey failed, so the
-      // record is still stored under `localId`. Detect by looking up the
-      // record via its known l2TxHash — if the lookup misses, the store key
-      // is still the localId, and we rekey before submitting.
-      const canonical = this.store.getByL2TxHash(record.l2TxHash)
-      if (!canonical) {
-        try {
-          await this.store.markMined(
-            record.localId,
-            record.l2TxHash,
-            record.blockNumber ?? 0,
-            record.rawAmount ?? "0",
-          )
-          healed++
-        } catch (err) {
-          console.warn(
-            `[WithdrawalTracking] heal rekey failed for ${record.l2TxHash}:`,
-            err,
-          )
-          continue
-        }
-      }
-
       // Strict: only resubmit when phase is `l2_mined` AND no jobId. The
       // previous broader `!jobId && blockNumber !== undefined` branch fired
       // on transiently-missing jobId for awaiting_proven/finalizing_l1
       // records, causing duplicate POSTs.
       if (record.phase === "l2_mined" && !record.jobId) {
         void this.submit(record).catch((err) => {
-          console.warn(
-            `[WithdrawalTracking] resume-submit failed for ${record.l2TxHash}:`,
-            err,
-          )
+          console.warn(`[WithdrawalTracking] resume-submit failed for ${record.l2TxHash}:`, err)
         })
         resubmitted++
         continue
@@ -349,9 +323,6 @@ export class WithdrawalTrackingService {
       }
     }
 
-    if (healed > 0) {
-      console.log(`[WithdrawalTracking] healed ${healed} stranded withdrawal(s) by rekeying`)
-    }
     if (resumed > 0) {
       console.log(`[WithdrawalTracking] resumed polling for ${resumed} withdrawal(s)`)
     }
@@ -561,7 +532,8 @@ export class WithdrawalTrackingService {
   /**
    * POST /withdraw with exponential backoff. Returns the relayer-assigned
    * jobId, or null if all attempts failed (in which case the record has
-   * been transitioned to `failed`).
+   * been transitioned to `failed`) **or** the stopping signal fired
+   * (record left in its current phase).
    */
   private async postWithRetry(body: {
     blockNumber: number
@@ -569,19 +541,21 @@ export class WithdrawalTrackingService {
     recipient: Address
     l2TxHash: Hash
   }): Promise<string | null> {
+    const key = body.l2TxHash.toLowerCase()
     let delay = POST_BACKOFF_INITIAL_MS
 
     for (let attempt = 1; attempt <= POST_BACKOFF_MAX_ATTEMPTS; attempt++) {
+      // Honour stop()/stopAll()/reset() that may have fired since the last
+      // iteration. We bail without failRecord — leaving the record in its
+      // current phase so resumeAll() (or a future retry) can pick it up.
+      if (this.stopping.has(key)) return null
+
       try {
-        const res = await fetchWithTimeout(
-          `${this.relayerUrl}/withdraw`,
-          POST_FETCH_TIMEOUT_MS,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-          },
-        )
+        const res = await fetchWithTimeout(`${this.relayerUrl}/withdraw`, POST_FETCH_TIMEOUT_MS, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        })
 
         if (res.ok) {
           const parsed = (await res.json()) as WithdrawSubmitResponse
@@ -600,13 +574,11 @@ export class WithdrawalTrackingService {
           `[WithdrawalTracking] POST /withdraw attempt ${attempt} got HTTP ${res.status}`,
         )
       } catch (err) {
-        console.warn(
-          `[WithdrawalTracking] POST /withdraw attempt ${attempt} network error:`,
-          err,
-        )
+        console.warn(`[WithdrawalTracking] POST /withdraw attempt ${attempt} network error:`, err)
       }
 
-      await sleep(delay)
+      await this.cancellableSleep(delay, key)
+      if (this.stopping.has(key)) return null
       delay = Math.min(delay * 2, POST_BACKOFF_MAX_MS)
     }
 
@@ -615,6 +587,21 @@ export class WithdrawalTrackingService {
       `Relayer unreachable after ${POST_BACKOFF_MAX_ATTEMPTS} attempts`,
     )
     return null
+  }
+
+  /**
+   * Sleep for `ms` while polling the `stopping` set. Returns early if the
+   * stopping flag is set for `key`, without rejecting. Worst-case wake
+   * latency is `STOPPING_POLL_MS`.
+   */
+  private async cancellableSleep(ms: number, key: string): Promise<void> {
+    const STOPPING_POLL_MS = 250
+    const deadline = Date.now() + ms
+    while (Date.now() < deadline) {
+      if (this.stopping.has(key)) return
+      const remaining = deadline - Date.now()
+      await sleep(Math.min(STOPPING_POLL_MS, remaining))
+    }
   }
 
   private async failRecord(l2TxHash: string, message: string): Promise<void> {

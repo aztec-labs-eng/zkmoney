@@ -1,24 +1,21 @@
 /**
- * useDepositFlow — owns the entire deposit flow previously inlined in
- * `app/(tabs)/index.tsx`. Manages:
+ * useDepositFlow — owns the deposit flow inlined in `app/(tabs)/index.tsx`.
+ * Manages:
  *
- *   - Visibility / step state for the four Native*View deposit screens
- *   - DepositStorage subscription so the WalletHistory screen stays in sync
+ *   - Visibility / step state for the deposit Native*View screens
+ *   - DepositStorage subscription so the wallet-mode contact thread stays in sync
  *   - Cross-tab handler registration via BottomSheetContext (the Activity
- *     tab calls `onDepositFlowStart` / `onWalletHistoryOpen` to re-open
- *     the flow for a specific historical deposit)
+ *     tab calls `onDepositFlowStart` to re-open the deposit flow)
  *   - Auto-navigation from "connect" → "detail" on WalletConnect handshake
- *   - The 12 callbacks driving the deposit screens (wallet tap, transfer
+ *   - The callbacks driving the deposit screens (wallet tap, transfer
  *     manually, copy/share address, add funds, deposit again, back, etc.)
- *   - The 3 memos: `walletsForUI`, `manualTransferQrPayload`, and the
- *     large `walletHistoryProps` (historical + active + synthetic paths)
+ *   - `walletsForUI`, `manualTransferQrPayload`, and `walletThreadIdentity`
+ *     (the active wallet identity used by the home tab to render
+ *     NativeContactDetailView in wallet mode for `depositStep === "history"`)
  *
  * Consumes `useWalletConnect()` for the underlying deposit/send actions and
  * `useBottomSheet()` for cross-tab wiring. Does NOT talk to the WalletConnect
  * session directly — that's still the context's job.
- *
- * Returns props grouped by target Native*View so the JSX call-site can
- * spread them with `{...depositFlow.walletDetailProps}`.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
@@ -28,29 +25,25 @@ import type { Address } from "viem"
 
 import { useBottomSheet } from "../contexts/BottomSheetContext"
 import { useWalletConnect } from "../contexts/WalletConnectContext"
-import { WALLETS, type ListedWallet } from "../wallet/wallets"
+import { WALLETS, walletProviderSlug, type ListedWallet } from "../wallet/wallets"
 import { getL1TokenAddress, TARGET_CHAIN } from "../wallet/config"
 import { buildErc20TransferUriWithoutAmount } from "../wallet/eip681"
 import { NETWORK } from "../config"
 import { asyncStorageAdapter } from "../platform"
 import {
-  BridgeActivityFeed,
-  type BridgeItem,
+  ActivityFeed,
+  bridgeGroupKey,
   DepositStorage,
-  type DepositRecord,
   DepositTrackingService,
   groupBridgeHistory,
+  type DepositRecord,
   registerAwaitingFundsDeposit,
+  type ActivityItem,
   WithdrawalStorage,
 } from "@obsidion/front-core"
-import type { WalletItemData, WalletHistoryTransaction } from "../../modules/native-ui"
+import type { WalletItemData } from "../../modules/native-ui"
 
-import {
-  COINBASE_WALLET_ID,
-  depositRecordToTransaction,
-  truncateAddress,
-  withdrawalRecordToTransaction,
-} from "../utils/deposit/depositFlowHelpers"
+import { COINBASE_WALLET_ID, truncateAddress } from "../utils/deposit/depositFlowHelpers"
 import { useDepositViaEip681 } from "./useDepositViaEip681"
 import { Network } from "@obsidion/sdk"
 
@@ -74,12 +67,8 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
 
   const walletConnect = useWalletConnect()
   const sendDepositViaEip681 = useDepositViaEip681()
-  const {
-    setTabBarHidden,
-    setDepositFlowStartHandler,
-    setWalletHistoryOpenHandler,
-    setDepositFlowStartWithWalletHandler,
-  } = useBottomSheet()
+  const { setTabBarHidden, setDepositFlowStartHandler, setDepositFlowStartWithWalletHandler } =
+    useBottomSheet()
 
   // ────────────────────────────────────────────────────────────────────────
   // State
@@ -108,8 +97,8 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
 
   /** Snapshot of the merged deposits+withdrawals feed. Drives WalletHistory
    *  rendering — grouped by L1 address via `groupBridgeHistory`. */
-  const [feedItems, setFeedItems] = useState<BridgeItem[]>(() => {
-    const feed = BridgeActivityFeed.get(
+  const [feedItems, setFeedItems] = useState<ActivityItem[]>(() => {
+    const feed = ActivityFeed.get(
       DepositStorage.get(asyncStorageAdapter),
       WithdrawalStorage.get(asyncStorageAdapter),
     )
@@ -136,7 +125,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
   }, [])
 
   useEffect(() => {
-    const feed = BridgeActivityFeed.get(
+    const feed = ActivityFeed.get(
       DepositStorage.get(asyncStorageAdapter),
       WithdrawalStorage.get(asyncStorageAdapter),
     )
@@ -164,7 +153,7 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
    *  and surface it in WalletHistory once funds arrive. The record is
    *  hidden from the UI until then.
    *
-   *  Defined before openDepositFlow so the sandbox branch can reference it.
+   *  Defined before openDepositFlow so openDepositFlow can stay ordered below.
    */
   const handleTransferManually = useCallback(async () => {
     const tag = userTagRef.current
@@ -234,31 +223,15 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     setSelectedExternalWallet(null)
     walletConnect.resetTransaction()
 
-    if (NETWORK === Network.SANDBOX) {
-      setDepositStep("manual")
-      setDepositFlowVisible(true)
-      void handleTransferManually()
-    } else {
-      setDepositStep("connect")
-      setDepositFlowVisible(true)
-    }
-  }, [walletConnect, setDepositFlowVisible, handleTransferManually])
+    setDepositStep("connect")
+    setDepositFlowVisible(true)
+  }, [walletConnect, setDepositFlowVisible])
 
   // Register the deposit flow start handler for the BottomSheet context
   // so the Activity tab can re-open the flow.
   useEffect(() => {
     setDepositFlowStartHandler(openDepositFlow)
   }, [setDepositFlowStartHandler, openDepositFlow])
-
-  // Register the WalletHistory open handler so other tabs (Activity) can ask
-  // us to re-open the lifecycle screen for a specific historical deposit.
-  useEffect(() => {
-    setWalletHistoryOpenHandler((depositAddress) => {
-      setViewingDepositAddress(depositAddress)
-      setDepositStep("history")
-      setDepositFlowVisible(true)
-    })
-  }, [setWalletHistoryOpenHandler, setDepositFlowVisible])
 
   // Register the deposit-with-wallet handler so the Activity tab can open
   // the deposit flow pre-connected to a specific WC wallet (skip picker).
@@ -369,12 +342,8 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
   }, [manualTransferQrPayload])
 
   const handleManualBack = useCallback(() => {
-    if (NETWORK === Network.SANDBOX) {
-      setDepositFlowVisible(false)
-    } else {
-      setDepositStep("connect")
-    }
-  }, [setDepositFlowVisible])
+    setDepositStep("connect")
+  }, [])
 
   // Auto-navigate from manual transfer → wallet history when deposit is detected.
   // The DepositTrackingService transitions the record from `awaiting_funds` to
@@ -557,34 +526,18 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
   }, [setDepositFlowVisible])
 
   // ────────────────────────────────────────────────────────────────────────
-  // walletHistoryProps — the big one
+  // walletThreadIdentity — fields the home tab needs to render the wallet-mode
+  // ContactDetail thread for the active deposit. Builds from storeRecords when
+  // a record exists, falls back to the connected wallet identity in the brief
+  // pre-store window.
   // ────────────────────────────────────────────────────────────────────────
 
-  /**
-   * Props for `<NativeWalletHistoryView>`. Single source of truth: always
-   * read from `storeRecords` (kept fresh by `depositStore.onListChanged`)
-   * when a record exists. The lookup key is either the user-selected
-   * historical deposit (Activity tab tap) or the active deposit address.
-   *
-   * Falls back to a synthetic transaction built from `walletConnect.txStatus`
-   * for the brief pre-store window (idle / awaiting_signature / pending
-   * before `DepositTrackingService.track()` writes the first record).
-   */
-  const walletHistoryProps = useMemo(() => {
+  const walletThreadIdentity = useMemo(() => {
     const lookupKey =
       viewingDepositAddress?.toLowerCase() ??
       walletConnect.depositAddress?.address?.toLowerCase() ??
       null
 
-    // Hide `awaiting_funds` and `expired` records from the WalletHistory screen.
-    // `awaiting_funds` is for EIP-681 deposits whose funds have not yet been
-    // observed on-chain — they become visible (phase: detecting) once the
-    // gateway captures the funding Transfer event. `expired` is for intents
-    // the user abandoned past the DepositTrackingService TTL — they stay in
-    // the store for potential revival on next app start but are hidden until
-    // reviveExpired() promotes them back into a live phase.
-    // Until then, both fall through to the synthetic in-flight bubble (which
-    // shows "Sending…" / "Awaiting signature…" via txStatus).
     const record = lookupKey
       ? storeRecords.find(
           (r) =>
@@ -595,21 +548,10 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
       : null
 
     if (record) {
-      // Merged grouping keyed by L1 address — a deposit-attested wallet and
-      // any withdrawal to the same address collapse into one chat thread.
-      // `groupBridgeHistory` already excludes nothing — it's the caller's job
-      // to pre-filter. We don't filter here because both stores already
-      // exclude their hidden phases at write time.
       const walletAddrLower = record.walletAddress?.toLowerCase() ?? ""
+      const provider = record.walletProvider ?? "unknown"
       const groups = groupBridgeHistory(feedItems)
-      const group = groups.find((g) => g.key === walletAddrLower)
-      // Render oldest-first so the most recent item sits at the bottom of the
-      // chat-style list. `groupBridgeHistory` returns newest-first; reverse
-      // for display without mutating.
-      const members = group
-        ? [...group.items].reverse()
-        : [{ kind: "deposit" as const, record }]
-
+      const group = groups.find((g) => g.key === bridgeGroupKey(provider, walletAddrLower))
       const walletAddressFull =
         group?.walletAddress ?? record.walletAddress ?? walletConnect.connectedAddress ?? ""
 
@@ -618,56 +560,23 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
           group?.label ?? record.walletName ?? walletConnect.connectedWalletName ?? "Wallet",
         walletAddress: walletAddressFull ? truncateAddress(walletAddressFull) : "",
         walletAddressFull,
+        walletProvider: provider,
         walletImageUrl:
           group?.walletImageUrl ??
           record.walletImageUrl ??
           walletConnect.connectedWalletIcon ??
           WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
-        transactions: members.map((item) =>
-          item.kind === "deposit"
-            ? depositRecordToTransaction(item.record)
-            : withdrawalRecordToTransaction(item.record),
-        ),
       }
     }
-
-    // Pre-store window: no DepositRecord yet but the user is mid-flow.
-    // Build a synthetic tx from the active wallet-connect state so the UI
-    // can show "Sending" / awaiting signature before the tracker takes over.
-    const transactions: WalletHistoryTransaction[] =
-      depositAmount && depositTimestamp !== null
-        ? (() => {
-            const date = new Date(depositTimestamp)
-            return [
-              {
-                id: depositTxHash ?? `pending-${depositTimestamp}`,
-                type: "deposit" as const,
-                amount: `$${depositAmount}`,
-                timeLabel: date.toLocaleTimeString(undefined, {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                  hour12: false,
-                }),
-                dateLabel: date.toLocaleDateString(undefined, {
-                  day: "2-digit",
-                  month: "long",
-                }),
-                status: walletConnect.txStatus,
-                errorMessage: walletConnect.txError ?? undefined,
-                bridgePhase: "",
-              },
-            ]
-          })()
-        : []
 
     return {
       walletName: walletConnect.connectedWalletName ?? "Wallet",
       walletAddress: truncateAddress(walletConnect.connectedAddress ?? ""),
       walletAddressFull: walletConnect.connectedAddress ?? "",
+      walletProvider: walletProviderSlug(walletConnect.connectedWalletId) ?? "unknown",
       walletImageUrl:
         walletConnect.connectedWalletIcon ??
         WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
-      transactions,
     }
   }, [
     viewingDepositAddress,
@@ -678,11 +587,6 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     walletConnect.connectedAddress,
     walletConnect.connectedWalletId,
     walletConnect.connectedWalletIcon,
-    walletConnect.txStatus,
-    walletConnect.txError,
-    depositAmount,
-    depositTimestamp,
-    depositTxHash,
   ])
 
   // ────────────────────────────────────────────────────────────────────────
@@ -708,6 +612,8 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
       selectedExternalWallet?.image_url ??
       walletConnect.connectedWalletIcon ??
       WALLETS.find((w) => w.id === walletConnect.connectedWalletId)?.image_url,
+    recipientName: userTag ? userTag : "You",
+    recipientHandle: userTag ? `@${userTag}.zk.money` : "",
     balance:
       walletConnect.balance !== null ? `$${parseFloat(walletConnect.balance).toFixed(4)}` : "—",
     balanceLoading: walletConnect.balanceStatus === "loading",
@@ -716,16 +622,6 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     onAddFundsTap: handleDepositAddFunds,
     onAmountChipTap: () => {},
     onBack: () => setDepositStep("connect"),
-  }
-
-  const walletHistoryViewProps = {
-    walletName: walletHistoryProps.walletName,
-    walletAddress: walletHistoryProps.walletAddress,
-    walletImageUrl: walletHistoryProps.walletImageUrl,
-    transactions: walletHistoryProps.transactions,
-    onDepositAgainTap: handleDepositAgain,
-    onWithdrawTap: () => {},
-    onBack: handleDepositBack,
   }
 
   const manualTransferProps = {
@@ -747,11 +643,16 @@ export function useDepositFlow({ userTag, onDepositComplete }: UseDepositFlowArg
     openDepositFlow,
     connectWalletProps,
     walletDetailProps,
-    walletHistoryViewProps,
-    /** Full (un-truncated) address of the wallet currently shown in history.
-     *  Used by the withdraw flow — `walletHistoryViewProps.walletAddress` is
-     *  truncated for display and isn't a valid address. */
-    walletHistoryAddressFull: walletHistoryProps.walletAddressFull,
+    /** Identity fields for the active wallet thread — name, full address,
+     *  truncated address, provider slug, image url. Consumed by the home tab
+     *  to render NativeContactDetailView in wallet mode for the
+     *  `depositStep === "history"` step. */
+    walletThreadIdentity,
     manualTransferProps,
+    /** Re-enter the active deposit detail step from a wallet-mode thread's
+     *  Deposit CTA. */
+    handleDepositAgain,
+    /** Close the deposit flow entirely (back from the wallet-mode thread). */
+    handleDepositBack,
   }
 }

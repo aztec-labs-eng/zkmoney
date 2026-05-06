@@ -16,6 +16,8 @@ class WithdrawFundsViewModel: ObservableObject {
     @Published var provingStage: String = ""
     @Published var provingElapsed: Int = 0
     @Published var l1TxHash: String = ""
+    @Published var currentUserName: String = "You"
+    @Published var currentUserHandle: String = "@"
 }
 
 public final class NativeWithdrawFundsExpoView: ExpoView {

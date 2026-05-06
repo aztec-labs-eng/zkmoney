@@ -7,6 +7,7 @@ final class HomeViewModel: ObservableObject {
     @Published var balanceAmount: String = "$0.00"
     @Published var userHasFunded: Bool = false
     @Published var hasUnviewedStory: Bool = false
+    @Published var hasUnreadNotifications: Bool = false
     @Published var showInviteCard: Bool = true
     @Published var balanceError: String? = nil
     @Published var transactions: [HomeTransaction] = []
@@ -38,6 +39,7 @@ struct NativeHomeContentView: View {
             pendingTransactions: viewModel.pendingTransactions,
             userHasFunded: viewModel.userHasFunded,
             hasUnviewedStory: viewModel.hasUnviewedStory,
+            hasUnreadNotifications: viewModel.hasUnreadNotifications,
             balanceError: viewModel.balanceError,
             showInviteCard: viewModel.showInviteCard,
             onScanTap: onScanTap,

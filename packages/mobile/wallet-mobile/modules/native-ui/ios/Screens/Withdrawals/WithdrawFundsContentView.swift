@@ -2,8 +2,10 @@ import SwiftUI
 
 // MARK: - Withdraw Funds Content View
 //
-// Five-step screen that mirrors SendFundsContact's state machine but for the
-// L2→L1 withdraw flow. Steps: amount → confirm → sending → success | failed.
+// Screen that mirrors SendFundsContact's state machine but for the
+// L2→L1 withdraw flow. Steps: amount → confirm → sending → failed.
+// The React layer treats success as a transient cleanup state and returns to
+// the chat-style transaction history once the withdrawal record is persisted.
 // The confirm screen shows a destination row with alias + always-visible hex
 // + provenance badge, an amount row, a sponsored-fee line, an ETA, and an
 // irreversibility callout. The proving pill reuses the same copy shape as
@@ -58,8 +60,7 @@ struct WithdrawFundsContentView: View {
                                 removal: .move(edge: .leading).combined(with: .opacity)
                             ))
                     case "success":
-                        successView
-                            .transition(.opacity)
+                        EmptyView()
                     case "failed":
                         failedView
                             .transition(.opacity)
@@ -200,67 +201,217 @@ struct WithdrawFundsContentView: View {
     // MARK: - Confirm
 
     private func confirmView(animateOut: @escaping () -> Void) -> some View {
-        VStack(spacing: 0) {
-            ScreenNavBar(title: "Confirm withdrawal", onLeading: dismissBack(animateOut: animateOut))
+        ZStack {
+            completedFormBackground(animateOut: animateOut)
+                .opacity(0.28)
+
+            Color.black
+                .opacity(0.72)
+                .ignoresSafeArea()
+
+            VStack {
+                Spacer()
+                withdrawConfirmationSheet(animateOut: animateOut)
+            }
+            .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    private func completedFormBackground(animateOut: @escaping () -> Void) -> some View {
+        ZStack {
+            AuroraBackground()
+
+            VStack(spacing: 0) {
+                ScreenNavBar(
+                    title: "Onchain Withdraw",
+                    onLeading: dismissBack(animateOut: animateOut),
+                    trailing: {
+                        GlassCircleButton(action: {}, accessibilityLabel: "Help") {
+                            Image(systemName: "questionmark.circle")
+                                .font(.system(size: 17, weight: .semibold))
+                                .foregroundColor(AppTheme.cyanAccent)
+                        }
+                    }
+                )
                 .padding(.horizontal, 16)
 
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
-                    confirmDetailCard(label: "To") {
-                        HStack(spacing: 10) {
-                            provenanceBadge
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(displayLabel)
-                                    .font(.appCardTitle)
-                                    .foregroundColor(.white)
-                                Text(displayRecipient)
-                                    .font(.system(size: 12, weight: .regular, design: .monospaced))
-                                    .foregroundColor(AppTheme.secondaryText)
-                            }
-                            Spacer()
-                        }
-                    }
+                VStack(spacing: 24) {
+                    readonlyField(label: "Network", value: "Ethereum(ERC20)", trailingSystemName: "lock.fill")
+                    readonlyAddressField
+                    readonlyAmountField
+                }
+                .padding(.horizontal, 24)
+                .padding(.top, 44)
 
-                    confirmDetailCard(label: "Amount") {
-                        Text("\(viewModel.amount) \(viewModel.tokenSymbol)")
-                            .font(.appTitleSmall)
-                            .foregroundColor(.white)
-                    }
+                Spacer()
 
-                    confirmDetailCard(label: "Network fee") {
-                        HStack(spacing: 6) {
-                            Image(systemName: "sparkles")
-                                .font(.appMicro)
-                                .foregroundColor(Color(hex: "#22C55E"))
-                            Text("No fee (sponsored)")
-                                .font(.appBodyMedium)
-                                .foregroundColor(.white)
-                        }
-                    }
-
-                    if !viewModel.etaText.isEmpty {
-                        confirmDetailCard(label: "Estimated time") {
-                            Text(viewModel.etaText)
-                                .font(.appBody)
-                                .foregroundColor(.white)
-                        }
-                    }
-
-                    irreversibilityCallout
-
-                    if viewModel.step == "sending" && !viewModel.provingStage.isEmpty {
-                        provingProgressView
-                            .padding(.top, 4)
+                VStack(spacing: 24) {
+                    Divider().background(Color.white.opacity(0.14))
+                    VStack(spacing: 8) {
+                        confirmationDetailRow(label: "Estimated time", value: etaDisplay)
+                        confirmationDetailRow(label: "Fees", value: "0 \(viewModel.tokenSymbol)")
                     }
                 }
                 .padding(.horizontal, 24)
-                .padding(.vertical, 16)
+                .padding(.bottom, 104)
+            }
+        }
+    }
+
+    private var readonlyAddressField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Address")
+                .font(.appBody)
+                .foregroundColor(AppTheme.secondaryText)
+
+            HStack {
+                highlightedAddress(viewModel.recipientAddress, size: 14)
+                Spacer()
+                ScanIconShape()
+                    .fill(AppTheme.primaryText)
+                    .frame(width: 18, height: 18)
+            }
+            .withdrawReadonlyChrome()
+        }
+    }
+
+    private var readonlyAmountField: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Amount")
+                    .font(.appBody)
+                    .foregroundColor(AppTheme.secondaryText)
+                Spacer()
+                Text("Balance: \(viewModel.balanceDisplay)")
+                    .font(.appBody)
+                    .foregroundColor(AppTheme.secondaryText)
             }
 
-            confirmButton
-                .padding(.horizontal, 24)
-                .padding(.bottom, 40)
+            HStack {
+                Text(viewModel.amount)
+                    .font(.appCardTitleMedium)
+                    .foregroundColor(AppTheme.primaryText)
+                Spacer()
+                Text("Max")
+                    .font(.appCardTitleMedium)
+                    .foregroundColor(AppTheme.primaryText)
+            }
+            .withdrawReadonlyChrome(isFocused: true)
         }
+    }
+
+    private func readonlyField(
+        label: String,
+        value: String,
+        trailingSystemName: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(label)
+                .font(.appBody)
+                .foregroundColor(AppTheme.secondaryText)
+            HStack {
+                Text(value)
+                    .font(.appCardTitleMedium)
+                    .foregroundColor(AppTheme.primaryText)
+                Spacer()
+                Image(systemName: trailingSystemName)
+                    .font(.appBody)
+                    .foregroundColor(AppTheme.secondaryText)
+            }
+            .withdrawReadonlyChrome()
+        }
+    }
+
+    private func withdrawConfirmationSheet(animateOut: @escaping () -> Void) -> some View {
+        VStack(spacing: 32) {
+            ConfirmationSheetHeader(title: "Withdraw confirmation") {
+                guard viewModel.step != "sending" else { return }
+                dismissBack(animateOut: animateOut)()
+            }
+
+            VStack(spacing: 24) {
+                VStack(alignment: .leading, spacing: 8) {
+                    ConfirmationSheetSectionLabel("From")
+                    ConfirmationSheetPartyCard(
+                        name: viewModel.currentUserName,
+                        handle: viewModel.currentUserHandle,
+                        trailingText: "-\(currencyAmount)"
+                    ) {
+                        currentUserAvatar
+                    }
+
+                    ConfirmationSheetSectionLabel("To")
+                    ConfirmationSheetPartyCard(
+                        name: displayLabel.isEmpty ? "External Wallet" : displayLabel,
+                        handle: compactAddress(viewModel.recipientAddress),
+                        trailingText: "+\(currencyAmount)",
+                        trailingSubtitle: viewModel.tokenSymbol,
+                        showsTrailingTokenIcon: true
+                    ) {
+                        WalletFallbackIcon()
+                            .frame(width: 44, height: 44)
+                    }
+                }
+
+                Divider().background(Color.white.opacity(0.14))
+
+                VStack(spacing: 8) {
+                    ConfirmationSheetDetailRow(label: "Estimated time", value: etaDisplay)
+                    ConfirmationSheetDetailRow(label: "Fees", value: "0 \(viewModel.tokenSymbol)")
+                }
+
+                if viewModel.step == "sending" && !viewModel.provingStage.isEmpty {
+                    provingProgressView
+                }
+
+                confirmButton
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 48)
+        .padding(.bottom, 48)
+        .frame(maxWidth: .infinity)
+        .background(AppTheme.background)
+        .clipShape(TopRoundedRectangle(radius: 24))
+        .shadow(color: .black.opacity(0.3), radius: 20, x: 0, y: -8)
+    }
+
+    private var currentUserAvatar: some View {
+        ZStack {
+            Circle()
+                .strokeBorder(Color.white, lineWidth: 1.7)
+                .frame(width: 44, height: 44)
+            Circle()
+                .fill(AppTheme.purpleCyanGradient)
+                .frame(width: 40, height: 40)
+            Text(String(viewModel.currentUserName.prefix(1)).uppercased())
+                .font(.appCardTitle)
+                .foregroundColor(.white)
+        }
+    }
+
+    private var currencyAmount: String {
+        guard let value = Double(viewModel.amount), value.isFinite else {
+            return "$\(viewModel.amount)"
+        }
+        return "$\(value.formatted(.number.precision(.fractionLength(2))))"
+    }
+
+    private var etaDisplay: String {
+        viewModel.etaText.isEmpty ? "~15 minutes" : viewModel.etaText
+    }
+
+    private func confirmationDetailRow(label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .font(.appBody)
+                .foregroundColor(AppTheme.secondaryText)
+            Spacer()
+            Text(value)
+                .font(.appBodyMedium)
+                .foregroundColor(.white)
+        }
+        .padding(.vertical, 4)
     }
 
     private var irreversibilityCallout: some View {
@@ -375,50 +526,6 @@ struct WithdrawFundsContentView: View {
         }
     }
 
-    // MARK: - Success
-
-    private var successView: some View {
-        VStack(spacing: 24) {
-            Spacer()
-            ZStack {
-                Circle()
-                    .fill(AppTheme.purpleCyanGradient)
-                    .frame(width: 80, height: 80)
-                Image(systemName: "checkmark")
-                    .font(.system(size: 36, weight: .bold))
-                    .foregroundColor(.white)
-            }
-
-            VStack(spacing: 8) {
-                Text("Withdrawal submitted")
-                    .font(.appTitleMedium)
-                    .foregroundColor(.white)
-
-                Text("Your L2 tokens have been burned. Finalization on L1 will take \(viewModel.etaText.isEmpty ? "a while" : viewModel.etaText). You can close this screen — we'll keep tracking it in Activity.")
-                    .font(.appBody)
-                    .foregroundColor(AppTheme.secondaryText)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.horizontal, 24)
-            }
-
-            Spacer()
-
-            Button(action: { onDone?() }) {
-                Text("Done")
-                    .font(.appSectionHead)
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 16)
-                    .background(AppTheme.purpleCyanGradient)
-                    .clipShape(Capsule())
-            }
-            .buttonStyle(ScaleButtonStyle())
-            .padding(.horizontal, 24)
-            .padding(.bottom, 40)
-        }
-    }
-
     // MARK: - Failed
 
     private var failedView: some View {
@@ -519,5 +626,23 @@ struct WithdrawFundsContentView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
         .cardContainer()
+    }
+}
+
+private extension View {
+    func withdrawReadonlyChrome(isFocused: Bool = false) -> some View {
+        self
+            .padding(.horizontal, 12)
+            .padding(.vertical, 16)
+            .frame(maxWidth: .infinity)
+            .background(AppTheme.primaryText.opacity(0.05))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(
+                        isFocused ? AppTheme.secondaryText : AppTheme.secondaryText.opacity(0.15),
+                        lineWidth: 1
+                    )
+            )
+            .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }

@@ -10,6 +10,7 @@ struct ActivityTransactionDetailSheet: View {
     var onCancelRequest: () -> Void = {}
     var onAccept: () -> Void = {}
     var onDecline: () -> Void = {}
+    var onOpenExplorer: (String) -> Void = { _ in }
 
     @State private var dragOffset: CGFloat = 0
     @State private var isDismissing: Bool = false
@@ -136,7 +137,7 @@ struct ActivityTransactionDetailSheet: View {
 
             Text(detail.amount)
                 .font(.appHero)
-                .foregroundColor(.white)
+                .foregroundColor(heroAmountColor)
                 .minimumScaleFactor(0.6)
                 .lineLimit(1)
 
@@ -223,6 +224,15 @@ struct ActivityTransactionDetailSheet: View {
         }
     }
 
+    private var heroAmountColor: Color {
+        switch detail.kind {
+        case .deposit:
+            return AppTheme.accentGreen
+        default:
+            return .white
+        }
+    }
+
     private var heroStatusLabel: String {
         if let override = detail.heroSubtitleOverride { return override }
         switch detail.kind {
@@ -300,6 +310,13 @@ struct ActivityTransactionDetailSheet: View {
             HStack(spacing: 12) {
                 PrimaryGradientButton(title: "Decline", style: .dark, action: onDecline)
                 PrimaryGradientButton(title: "Accept", action: onAccept)
+            }
+        case .viewOnEtherscan:
+            if let url = detail.explorerUrl {
+                PrimaryGradientButton(title: "View on etherscan", style: .dark) {
+                    onOpenExplorer(url)
+                }
+                .accessibilityIdentifier("tx-detail-view-etherscan")
             }
         case .none:
             EmptyView()

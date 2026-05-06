@@ -35,45 +35,29 @@ import {
   useAppKit,
   useProvider,
 } from "../wallet/appkit"
-import {
-  getL1TokenAddress,
-  L1_RPC_URL,
-  TARGET_CHAIN,
-  TOKEN_DECIMALS,
-  TX_CONFIRMATIONS,
-  TX_POLL_INTERVAL_MS,
-} from "../wallet/config"
+import { getL1TokenAddress, L1_RPC_URL, TARGET_CHAIN, TOKEN_DECIMALS } from "../wallet/config"
 import { DepositAddressService } from "../platform/DepositAddressService"
 import { asyncStorageAdapter } from "../platform"
 import { DepositStorage, DepositTrackingService } from "@obsidion/front-core"
+import { upsertDepositL1WalletContact } from "../platform/bridge"
+import {
+  stallL1PendingDepositAfterReceiptFailure,
+  waitForDepositL1Receipt,
+} from "@obsidion/front-core"
 import { ENS_GATEWAY_URL, NETWORK } from "../config"
-import { WALLETS } from "../wallet/wallets"
+import { WALLETS, walletProviderSlug } from "../wallet/wallets"
 import { Network } from "@obsidion/sdk"
 
-// Lazily-instantiated singletons. We initialize them at import time so the
-// store/tracker exist before WalletConnectProvider mounts — that way the
-// activity tab can read existing deposits even if the user hasn't opened
-// the deposit flow yet this session.
+// Lazily-instantiated singletons used by live WalletConnect deposit flows.
+// Cold-start resume/revival is owned by the root bridge bootstrap so app
+// notifications are observing before terminal writes can happen.
 const depositStore = DepositStorage.get(asyncStorageAdapter)
 const depositTracker = DepositTrackingService.get({
   store: depositStore,
   gatewayUrl: ENS_GATEWAY_URL,
   tokenDecimals: TOKEN_DECIMALS,
+  onFundingWalletDetected: upsertDepositL1WalletContact,
 })
-// Resume polling for any non-terminal deposits left over from a previous
-// app session (e.g. user killed the app while a sweep was in flight), then
-// run the one-shot revival check for any records marked `expired` — either
-// by a previous session's TTL gate or by resumeAll() just now. Revival
-// must run AFTER resumeAll() so the freshly-expired records are in the
-// expired set when the check iterates them.
-void (async () => {
-  try {
-    await depositTracker.resumeAll()
-    await depositTracker.reviveExpired()
-  } catch (err) {
-    console.warn("[WalletConnect] deposit startup sequence failed:", err)
-  }
-})()
 
 // ---------------------------------------------------------------------------
 // State
@@ -237,14 +221,11 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
   const [state, dispatch] = useReducer(reducer, initialState)
   const publicClient = usePublicClient()
 
-  // useAppKit/useProvider require AppKitProvider ancestor — skip on sandbox
-  const { open: openModal } = NETWORK !== Network.SANDBOX ? useAppKit() : { open: () => {} }
-  const { provider: walletProvider } =
-    NETWORK !== Network.SANDBOX ? useProvider() : { provider: null }
+  const { open: openModal } = useAppKit()
+  const { provider: walletProvider } = useProvider()
 
   // Read AppKit connection state reactively via valtio snapshot
   // (matches reference app pattern — bypasses broken useAccount hook)
-  // On sandbox, ConnectionsController.state is a valtio proxy stub.
   const {
     isConnected: appKitConnected,
     activeNamespace,
@@ -539,6 +520,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
             const walletImageUrl = state.connectedWalletId
               ? WALLETS.find((w) => w.id === state.connectedWalletId)?.image_url
               : undefined
+            const walletProviderValue = walletProviderSlug(state.connectedWalletId)
             await depositStore.upsert(
               state.depositAddress.address,
               { phase: "l1_pending" },
@@ -554,8 +536,19 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
                 // required string and groupDeposits keys on it).
                 walletAddress: state.connectedAddress ?? "unknown",
                 walletImageUrl,
+                walletProvider: walletProviderValue,
               },
             )
+            if (state.connectedAddress) {
+              await upsertDepositL1WalletContact({
+                address: state.connectedAddress,
+                walletId: state.connectedWalletId,
+                walletName: state.connectedWalletName,
+                walletImageUrl,
+                walletProvider: walletProviderValue,
+                lastUsedAt: Date.now(),
+              })
+            }
           } catch (err) {
             console.warn("[WalletConnect] Failed to persist l1_pending record:", err)
           }
@@ -568,7 +561,13 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         throw err
       }
     },
-    [walletProvider, state.depositAddress],
+    [
+      walletProvider,
+      state.connectedAddress,
+      state.connectedWalletId,
+      state.connectedWalletName,
+      state.depositAddress,
+    ],
   )
 
   // ---------------------------------------------------------------------------
@@ -598,11 +597,7 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
       console.log("[WalletConnect] watchTransaction starting for", hash)
       ;(async () => {
         try {
-          const receipt = await publicClient.waitForTransactionReceipt({
-            hash,
-            confirmations: TX_CONFIRMATIONS,
-            pollingInterval: TX_POLL_INTERVAL_MS,
-          })
+          const receipt = await waitForDepositL1Receipt(publicClient, hash)
 
           if (cancelled) return
 
@@ -644,6 +639,25 @@ export function WalletConnectProvider({ children }: { children: React.ReactNode 
         } catch (err: any) {
           if (!cancelled) {
             console.warn("[WalletConnect] Receipt polling failed:", err)
+            try {
+              const stalled = await stallL1PendingDepositAfterReceiptFailure({
+                hash,
+                error: err,
+                depositStore,
+                depositTracker,
+              })
+              if (stalled) {
+                console.log(
+                  "[WalletConnect] Deposit stalled after receipt polling failure:",
+                  stalled.depositAddress,
+                )
+              }
+            } catch (recoveryErr) {
+              console.warn(
+                "[WalletConnect] Failed to recover l1_pending deposit after receipt polling failure:",
+                recoveryErr,
+              )
+            }
             dispatch({ type: "SET_TX_FAILED", error: err?.message ?? "Polling failed" })
             fetchBalance()
           }

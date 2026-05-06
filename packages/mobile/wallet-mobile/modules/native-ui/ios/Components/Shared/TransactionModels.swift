@@ -35,5 +35,6 @@ struct HomeTransaction: Identifiable {
     let kind: HomeTransactionKind
     var avatar: HomeTransactionAvatar = .brandGradient
     var pending: Bool = false
+    var phaseLabel: String? = nil
     var actions: [TransactionRowAction] = []
 }

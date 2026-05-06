@@ -19,8 +19,9 @@ import {
   ObsidionAppProvider,
   useAztecContext,
   useStorageContext,
-  BridgeActivityFeed,
   DepositStorage,
+  DepositTrackingService,
+  ActivityFeed,
   WithdrawalStorage,
   WithdrawalTrackingService,
 } from "@obsidion/front-core"
@@ -31,7 +32,15 @@ import { createStore } from "@obsidion/aztec-sqlite-store"
 import { createLogger } from "@aztec/foundation/log"
 import { Network } from "@obsidion/sdk"
 
-import { AsyncStorageAdapter, AppAttestStorage, MobileContractServiceStorage } from "../src/platform"
+import {
+  AppNotificationStore,
+  AsyncStorageAdapter,
+  AppAttestStorage,
+  BridgeNotificationProducer,
+  NotificationProducerRegistry,
+  MobileContractServiceStorage,
+} from "../src/platform"
+import { upsertDepositL1WalletContact } from "../src/platform/bridge"
 import { useAuthenticator } from "../src/hooks"
 import {
   IS_TEST_ACCOUNT,
@@ -39,6 +48,7 @@ import {
   USE_HARDCODED_ARTIFACT,
   USE_LOCAL_ARTIFACT_FOR_TOKEN,
   EMAIL_REGISTRY_URL,
+  ENS_GATEWAY_URL,
   PAYLINK_STORAGE_URL,
   ADDRESS_REGISTRY_URL,
   NODE_URL,
@@ -51,7 +61,7 @@ import { EnrollmentProvider } from "../src/contexts/EnrollmentContext"
 import { FeeServiceProvider } from "../src/contexts/FeeServiceContext"
 import { AppKitProvider, AppKitModal, appKit } from "../src/wallet/appkit"
 import { WalletConnectProvider } from "../src/contexts/WalletConnectContext"
-import { setL1Addresses } from "../src/wallet/config"
+import { setL1Addresses, TOKEN_DECIMALS } from "../src/wallet/config"
 
 const asyncStorageAdapter = new AsyncStorageAdapter()
 AppAttestStorage.get(asyncStorageAdapter) // Initialize singleton before EnrollmentProvider
@@ -89,20 +99,35 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
           await initializePXE(prover, store, simulator)
           console.log("[_layout.tsx] PXE initialized")
 
-          // Bridge bootstrap: initialize singletons + resume in-flight
-          // withdrawals here (not in useWithdrawIntegration) so cold-launching
-          // straight to the Activity tab still picks up stalled work. Each
+          // Activity/bridge bootstrap: initialize singletons + start notification
+          // observation before any resume path can emit terminal writes. Each
           // call is lazy + idempotent so an earlier-mount screen that already
           // initialized the singletons is unaffected.
           try {
             const depositStore = DepositStorage.get(asyncStorageAdapter)
             const withdrawalStore = WithdrawalStorage.get(asyncStorageAdapter)
-            BridgeActivityFeed.get(depositStore, withdrawalStore)
-            const tracker = WithdrawalTrackingService.get({
+            const activityFeed = ActivityFeed.get(depositStore, withdrawalStore)
+            const notificationStore = AppNotificationStore.get(asyncStorageAdapter)
+            const notificationProducers = NotificationProducerRegistry.get()
+            notificationProducers.register(
+              BridgeNotificationProducer.get(activityFeed, notificationStore),
+            )
+            notificationProducers.start()
+
+            const depositTracker = DepositTrackingService.get({
+              store: depositStore,
+              gatewayUrl: ENS_GATEWAY_URL,
+              tokenDecimals: TOKEN_DECIMALS,
+              onFundingWalletDetected: upsertDepositL1WalletContact,
+            })
+            await depositTracker.resumeAll()
+            await depositTracker.reviveExpired()
+
+            const withdrawalTracker = WithdrawalTrackingService.get({
               store: withdrawalStore,
               relayerUrl: RELAYER_URL,
             })
-            await tracker.resumeAll()
+            await withdrawalTracker.resumeAll()
           } catch (err) {
             console.warn("[_layout.tsx] bridge resume failed:", err)
           }
@@ -188,16 +213,12 @@ function PXEInitializer({ children }: { children: React.ReactNode }) {
     >
       <EnrollmentProvider>
         <FeeServiceProvider>
-          {NETWORK !== Network.SANDBOX && appKit ? (
-            <AppKitProvider instance={appKit}>
-              <WalletConnectProvider>
-                {children}
-                <AppKitModal />
-              </WalletConnectProvider>
-            </AppKitProvider>
-          ) : (
-            <WalletConnectProvider>{children}</WalletConnectProvider>
-          )}
+          <AppKitProvider instance={appKit}>
+            <WalletConnectProvider>
+              {children}
+              <AppKitModal />
+            </WalletConnectProvider>
+          </AppKitProvider>
         </FeeServiceProvider>
       </EnrollmentProvider>
     </ObsidionAppProvider>
