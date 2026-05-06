@@ -14,8 +14,22 @@ import {
   GRUMPKIN_G1_GENERATOR,
   SECP256K1_G1_GENERATOR,
 } from "@aztec/bb.js"
-import { writeFileSync, mkdirSync } from "fs"
+import { writeFileSync, mkdirSync, readFileSync } from "fs"
 import { join } from "path"
+
+// Read the pinned @aztec/bb.js version from this script's own package.json
+// at generation time. The bare version string is what each fixture records,
+// which is what the CI workflow's `Verify fixture version coherence` step
+// compares against (string equality, no parsing on either side).
+const SCRIPTS_PKG = JSON.parse(
+  readFileSync(new URL("./package.json", import.meta.url), "utf8"),
+) as { dependencies?: Record<string, string> }
+const BB_JS_VERSION = SCRIPTS_PKG.dependencies?.["@aztec/bb.js"]
+if (!BB_JS_VERSION) {
+  throw new Error(
+    "Could not read dependencies['@aztec/bb.js'] from scripts/package.json",
+  )
+}
 
 // ============================================================================
 // Helpers
@@ -64,7 +78,7 @@ interface TestVector {
 function makeFixture(category: string, tests: TestVector[]): FixtureFile {
   return {
     category,
-    version: "@aztec/bb.js@4.1.0-rc.4",
+    version: BB_JS_VERSION,
     generatedAt: new Date().toISOString(),
     tests,
   }

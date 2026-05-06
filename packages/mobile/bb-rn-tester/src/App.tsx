@@ -18,6 +18,9 @@ export default function App() {
   const [results, setResults] = useState<TestResult[]>([])
 
   const handleRun = useCallback(async () => {
+    // Early heartbeat for the CI marker scrape: SRS init takes minutes,
+    // so the workflow's smoke gate needs something to see right away.
+    console.log("[BBRN_TESTER] START")
     setState("running")
     setResults([])
     let last: TestResult[] = []
