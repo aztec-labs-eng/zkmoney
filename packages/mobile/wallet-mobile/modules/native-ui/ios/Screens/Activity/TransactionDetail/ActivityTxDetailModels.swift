@@ -11,14 +11,13 @@ enum ActivityTxKind {
 
 /// Race-leg classification for an activity row (U10).
 ///
-/// `'send'` is the original tx the user submitted; `'cancel'` and `'speedup'`
-/// are the race-leg rows the cancel / speed-up flows persist alongside the
-/// original. The detail sheet renders the legs paired under the original with
-/// a smaller, indented header (see `ActivityTransactionDetailSheet`).
+/// `'send'` is the original tx the user submitted; `'cancel'` is the
+/// race-leg row the cancel flow persists alongside the original. The
+/// detail sheet renders the legs paired under the original with a smaller,
+/// indented header (see `ActivityTransactionDetailSheet`).
 enum ActivityTxLegKind: String {
     case send
     case cancel
-    case speedup
 }
 
 enum ActivityTxStepStatus {
@@ -78,8 +77,8 @@ struct ActivityTxPaylinkInfo {
     let expirationStatus: String // e.g. "Expires in 3 days · 16 Feb, 16:42"
 }
 
-/// Compact row model for a cancel-leg or speedup-leg sibling under the
-/// original tx. Rendered smaller and indented in the detail sheet.
+/// Compact row model for a cancel-leg sibling under the original tx.
+/// Rendered smaller and indented in the detail sheet.
 struct ActivityTxLegRow: Identifiable {
     let id: String
     let leg: ActivityTxLegKind
@@ -110,7 +109,7 @@ struct ActivityTxDetail: Identifiable {
     /// transfers, `cancelReclaim` for paylinks awaiting claim, `none` otherwise.
     var bottomAction: ActivityTxBottomAction? = nil
     /// Race-leg classification for this row (U10). `'send'` for the original
-    /// tx, `'cancel'`/`'speedup'` for race legs persisted alongside it.
+    /// tx, `'cancel'` for the cancel race leg persisted alongside it.
     /// Defaults to `'send'` so existing callers compile unchanged.
     var leg: ActivityTxLegKind = .send
     /// Whether the row should expose the Cancel affordance. Computed React-side
@@ -118,13 +117,8 @@ struct ActivityTxDetail: Identifiable {
     /// status, and the wallet's `IPendingTxStore` (TTL-evicted records hide
     /// the affordance).
     var canShowCancel: Bool = false
-    /// Whether the row should expose the Speed Up affordance. Same inputs as
-    /// `canShowCancel` but with the `SPEEDUP_VISIBLE_THRESHOLD_MS` floor
-    /// (default 20s) — suppresses the "stuck" affordance for healthy txs
-    /// still mining within the typical L2 inclusion window.
-    var canShowSpeedUp: Bool = false
-    /// Sibling cancel/speedup-leg rows to render under the original tx. Empty
-    /// for a row that itself is a leg (no nested legs supported).
+    /// Sibling cancel-leg rows to render under the original tx. Empty for
+    /// a row that itself is a leg (no nested legs supported).
     var legs: [ActivityTxLegRow] = []
     /// U12 remediation state: drives the activity-row Cancel/Speed Up
     /// buttons + disclosure sheets + terminal pill. Nil for rows without
@@ -152,15 +146,15 @@ enum ActivityTxHighLevelStatus: String {
 /// U12 remediation state. Mirrors the `useActivityRowRemediation` hook
 /// surface so SwiftUI binds directly without re-deriving state.
 struct RowRemediationState {
-    /// 'cancel' | 'speedup' | nil. Drives mutual-exclusion UI.
+    /// 'cancel' | nil. Drives the in-flight spinner UI.
     var inFlight: ActivityTxLegKind? = nil
-    /// Pre-submit interim state (R13). 'preparing' while the cancel/speedup
-    /// tx is locally proven; 'submitting' while node.sendTx is in flight;
+    /// Pre-submit interim state (R13). 'preparing' while the cancel tx is
+    /// locally proven; 'submitting' while node.sendTx is in flight;
     /// 'racing' once on-chain; nil otherwise. Distinguishes the
     /// "Preparing cancellation…" copy from "Cancelling…".
     var provingPhase: ProvingPhase? = nil
-    /// Terminal classification once the race resolves. nil → buttons + pill
-    /// hidden; non-nil → pill rendered, buttons hidden.
+    /// Terminal classification once the race resolves. nil → button + pill
+    /// hidden; non-nil → pill rendered, button hidden.
     var terminalKind: TxRaceTerminalKind? = nil
     /// Transitional copy override during racing. Maps from
     /// TxRaceTransitionalSignal.
@@ -168,24 +162,20 @@ struct RowRemediationState {
     /// "$0.04" estimated fiat fee for the Cancel action (passed into
     /// CancelConfirmSheet). Empty string falls back to "—" rendering.
     var cancelFeeEstimate: String = "—"
-    /// Multiplier → fiat fee. Populated for {1.5, 2.0, 3.0}; missing keys
-    /// render an empty fee string in SpeedUpConfirmSheet.
-    var speedUpFeeEstimates: [Double: String] = [:]
     /// Whether the original tx is still pending — gates the Retry button on
     /// `submit-rejected-other` per plan line 1398.
     var originalStillPending: Bool = false
-    /// Replacement-leg tx hash. When this row's race terminalized as
-    /// `mined-as-replacement`, the cancel/speedup tx that won the race —
+    /// Replacement-leg tx hash. When this row's cancel race terminalized
+    /// as `mined-as-replacement`, the cancel tx that won the race —
     /// shown in the activity-row detail sheet's info table as a
-    /// "Cancelled by Tx ID" / "Replaced by Tx ID" row.
+    /// "Cancelled by Tx ID" row.
     var replacementTxHash: String? = nil
-    /// Precise eligibility flags from `useActivityRowRemediation` (post
-    /// pending-record + op-id checks). Buttons stay on the coarse
-    /// `canShowCancel/canShowSpeedUp` for continuous affordance, but the
-    /// eligibility microcopy under them gates on these so the copy
-    /// doesn't promise an action that's transiently unavailable.
+    /// Precise eligibility flag from `useActivityRowRemediation` (post
+    /// pending-record + op-id checks). The Cancel button stays on the
+    /// coarse `canShowCancel` for continuous affordance, but the
+    /// eligibility microcopy under it gates on this so the copy doesn't
+    /// promise an action that's transiently unavailable.
     var canCancel: Bool = false
-    var canSpeedUp: Bool = false
 }
 
 enum ProvingPhase: String, Equatable {

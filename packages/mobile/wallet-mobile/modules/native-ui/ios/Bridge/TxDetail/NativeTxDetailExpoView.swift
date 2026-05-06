@@ -29,17 +29,15 @@ struct NativeTxDetailDTO: Decodable {
     let transactionId: String
     let state: NativeTxDetailStateDTO
     var steps: [NativeTxDetailStepDTO] = []
-    /// U10: race-leg classification of this row. `'send'` (default), `'cancel'`,
-    /// `'speedup'`. Optional for back-compat — older JSON omits the field.
+    /// U10: race-leg classification of this row. `'send'` (default) or
+    /// `'cancel'`. Optional for back-compat — older JSON omits the field.
     var leg: String? = nil
     /// U10: whether to expose the Cancel affordance for this row.
     var canShowCancel: Bool? = nil
-    /// U10: whether to expose the Speed Up affordance for this row.
-    var canShowSpeedUp: Bool? = nil
-    /// U10: cancel/speedup-leg rows to render under the original.
+    /// U10: cancel-leg rows to render under the original.
     var legs: [NativeTxDetailLegDTO]? = nil
-    /// U12: remediation state. Drives the Cancel/Speed Up buttons +
-    /// disclosure sheets + terminal pill rendering.
+    /// U12: remediation state. Drives the Cancel button + disclosure
+    /// sheet + terminal pill rendering.
     var remediation: NativeRowRemediationDTO? = nil
     /// U1+U5: synth-row identifying fields. `queueId` is stable across the
     /// synth → real-hash patch transition; the Swift side uses it for
@@ -59,33 +57,29 @@ struct NativeTxDetailDTO: Decodable {
 /// `useActivityRowRemediation` hook output exactly. All fields optional
 /// for back-compat / partial states.
 struct NativeRowRemediationDTO: Decodable {
-    var inFlight: String? = nil  // 'cancel' | 'speedup' | nil
+    var inFlight: String? = nil  // 'cancel' | nil
     var provingPhase: String? = nil  // 'preparing' | 'submitting' | 'racing' | nil
     var terminal: NativeRowTerminalDTO? = nil
     var transitionalCopy: String? = nil
     var cancelFeeEstimate: String? = nil
-    /// Stringified Double keys ("1.5", "2", "3") → fee strings. JSON
-    /// objects can't have non-string keys; we coerce on decode.
-    var speedUpFeeEstimates: [String: String]? = nil
     var originalStillPending: Bool? = nil
-    /// U12-followup: replacement-leg tx hash. When the race terminalized as
-    /// `mined-as-replacement` this is the cancel/speedup tx that won —
-    /// surfaced as a "Cancelled by Tx ID" / "Replaced by Tx ID" row in
-    /// the activity-row detail sheet's info table.
+    /// U12-followup: replacement-leg tx hash. When the cancel race
+    /// terminalized as `mined-as-replacement` this is the cancel tx that
+    /// won — surfaced as a "Cancelled by Tx ID" row in the activity-row
+    /// detail sheet's info table.
     var replacementTxHash: String? = nil
-    /// cancel-ui round-1 SHOULD-FIX 3: precise eligibility flags from the
+    /// cancel-ui round-1 SHOULD-FIX 3: precise eligibility flag from the
     /// `useActivityRowRemediation` hook. Distinct from the row-level
-    /// `canShowCancel` / `canShowSpeedUp` (coarse visibility); these gate
-    /// the eligibility microcopy under the buttons.
+    /// `canShowCancel` (coarse visibility); this gates the eligibility
+    /// microcopy under the button.
     var canCancel: Bool? = nil
-    var canSpeedUp: Bool? = nil
 }
 
 /// Wire form for `TxRaceTerminalKind`. Decoded into the SwiftUI enum
 /// in `toActivityTxDetail`.
 struct NativeRowTerminalDTO: Decodable {
     let state: String
-    /// 'send' | 'cancel' | 'speedup' for state ∈ {minedAsReplacement,
+    /// 'send' | 'cancel' for state ∈ {minedAsReplacement,
     /// minedAsOriginal, alreadyMinedSkip}. Ignored otherwise.
     var leg: String? = nil
     /// `submit-rejected-other` | `submit-rejected-duplicate-nullifier-unknown`
@@ -104,7 +98,6 @@ struct NativeTxDetailContentView: View {
     var onClose: () -> Void
     var onDelete: () -> Void
     var onRequestRowCancel: () -> Void = {}
-    var onRequestRowSpeedUp: (Double) -> Void = { _ in }
 
     var body: some View {
         if let detail = viewModel.detail {
@@ -112,8 +105,7 @@ struct NativeTxDetailContentView: View {
                 detail: detail,
                 onClose: onClose,
                 onDelete: onDelete,
-                onRequestRowCancel: onRequestRowCancel,
-                onRequestRowSpeedUp: onRequestRowSpeedUp
+                onRequestRowCancel: onRequestRowCancel
             )
         } else {
             Color.clear
@@ -128,7 +120,6 @@ public final class NativeTxDetailExpoView: ExpoView {
     let onClose = EventDispatcher()
     let onDelete = EventDispatcher()
     let onRequestRowCancel = EventDispatcher()
-    let onRequestRowSpeedUp = EventDispatcher()
 
     public override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -137,10 +128,7 @@ public final class NativeTxDetailExpoView: ExpoView {
                 viewModel: viewModel,
                 onClose: { [weak self] in self?.onClose() },
                 onDelete: { [weak self] in self?.onDelete() },
-                onRequestRowCancel: { [weak self] in self?.onRequestRowCancel() },
-                onRequestRowSpeedUp: { [weak self] multiplier in
-                    self?.onRequestRowSpeedUp(["multiplier": multiplier])
-                }
+                onRequestRowCancel: { [weak self] in self?.onRequestRowCancel() }
             )
             let hc = UIHostingController(rootView: contentView)
             hc.view.backgroundColor = .clear
@@ -200,7 +188,6 @@ public final class NativeTxDetailExpoView: ExpoView {
         let leg: ActivityTxLegKind = {
             switch dto.leg {
             case "cancel": return .cancel
-            case "speedup": return .speedup
             default: return .send
             }
         }()
@@ -209,7 +196,6 @@ public final class NativeTxDetailExpoView: ExpoView {
             let legKind: ActivityTxLegKind = {
                 switch legDTO.leg {
                 case "cancel": return .cancel
-                case "speedup": return .speedup
                 default: return .send
                 }
             }()
@@ -231,7 +217,6 @@ public final class NativeTxDetailExpoView: ExpoView {
             steps: steps,
             leg: leg,
             canShowCancel: dto.canShowCancel ?? false,
-            canShowSpeedUp: dto.canShowSpeedUp ?? false,
             legs: legs,
             remediation: dto.remediation.flatMap(toRemediationState),
             highLevelStatus: dto.highLevelStatus.flatMap(ActivityTxHighLevelStatus.init(rawValue:))
@@ -242,26 +227,19 @@ public final class NativeTxDetailExpoView: ExpoView {
         let inFlight: ActivityTxLegKind? = {
             switch dto.inFlight {
             case "cancel": return .cancel
-            case "speedup": return .speedup
             default: return nil
             }
         }()
         let phase: ProvingPhase? = dto.provingPhase.flatMap(ProvingPhase.init(rawValue:))
-        let speedUpEstimates: [Double: String] = (dto.speedUpFeeEstimates ?? [:])
-            .reduce(into: [:]) { acc, kv in
-                if let key = Double(kv.key) { acc[key] = kv.value }
-            }
         return RowRemediationState(
             inFlight: inFlight,
             provingPhase: phase,
             terminalKind: dto.terminal.flatMap(toTerminalKind),
             transitionalCopy: dto.transitionalCopy,
             cancelFeeEstimate: dto.cancelFeeEstimate ?? "—",
-            speedUpFeeEstimates: speedUpEstimates,
             originalStillPending: dto.originalStillPending ?? false,
             replacementTxHash: dto.replacementTxHash,
-            canCancel: dto.canCancel ?? false,
-            canSpeedUp: dto.canSpeedUp ?? false
+            canCancel: dto.canCancel ?? false
         )
     }
 
@@ -269,7 +247,6 @@ public final class NativeTxDetailExpoView: ExpoView {
         let leg: ActivityTxLegKind = {
             switch dto.leg {
             case "cancel": return .cancel
-            case "speedup": return .speedup
             default: return .send
             }
         }()

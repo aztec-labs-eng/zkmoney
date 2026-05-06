@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Terminal-state pill rendered for a Cancel / Speed Up race.
+/// Terminal-state pill rendered for a Cancel race.
 ///
 /// Two callsites:
 ///
@@ -21,19 +21,15 @@ enum TxRaceTerminalKind: Equatable {
 
     // ─── U12: activity-row terminal states ──────────────────────────────────
 
-    /// Replacement leg mined first. Cancel → "Payment cancelled" (green).
-    /// Speedup → "Payment confirmed (sped up)" (green).
+    /// Cancel replacement leg mined first. Renders "Payment cancelled".
     case minedAsReplacement(kind: ActivityTxLegKind)
 
-    /// Original mined first; replacement lost. Cancel → amber, "Payment went
+    /// Original mined first; cancel replacement lost. Amber, "Payment went
     /// through. Cancellation didn't make it in time." with optional `viewTxLink`.
-    /// Speedup → blue/grey, "Original mined first" (no harm; user paid the
-    /// original fee).
     case minedAsOriginal(kind: ActivityTxLegKind, viewTxLink: URL?)
 
-    /// R6 — original was already mined when proveCancel/proveSpeedUp ran;
-    /// no replacement was submitted, no fee charged. Cancel → amber "Payment
-    /// was already sent." Speedup → blue "Already confirmed".
+    /// R6 — original was already mined when proveCancel ran; no replacement
+    /// was submitted, no fee charged. Amber "Payment was already sent."
     case alreadyMinedSkip(kind: ActivityTxLegKind)
 
     /// Both legs reached non-success terminal state. Top-level state
@@ -95,56 +91,27 @@ struct TxRaceTerminalPill: View {
                 text: "Cancelling… your inputs are kept"
             )
 
-        case .minedAsReplacement(let leg):
+        case .minedAsReplacement:
             pillRow(
                 icon: "checkmark.seal.fill",
                 tint: AppTheme.accentGreen,
-                text: leg == .speedup ? "Payment confirmed (sped up)" : "Payment cancelled"
+                text: "Payment cancelled"
             )
 
-        case .minedAsOriginal(let leg, let viewTxLink):
-            switch leg {
-            case .cancel, .send:
-                pillRow(
-                    icon: "exclamationmark.circle.fill",
-                    tint: AppTheme.accentAmber,
-                    text: "Payment went through. Cancellation didn't make it in time.",
-                    trailing: { viewTxLinkButton(url: viewTxLink) }
-                )
-            case .speedup:
-                // Parity with cancel-side copy clarity. The bare
-                // "Original mined first" was correct but minimalist;
-                // users couldn't tell whether their speed-up had been
-                // a no-op or a bug. Spell out the outcome.
-                //
-                // No trailing viewTxLink here — the React DTO doesn't
-                // currently set `viewTxLink` for speed-up rows
-                // (activity.tsx:578-588 only sets it for cancel),
-                // so wiring the trailing button would render an
-                // inert affordance. Cancel side keeps the trailing
-                // link.
-                pillRow(
-                    icon: "info.circle.fill",
-                    tint: AppTheme.accentBlueGrey,
-                    text: "Original confirmed first — speed-up didn't make it in time"
-                )
-            }
+        case .minedAsOriginal(_, let viewTxLink):
+            pillRow(
+                icon: "exclamationmark.circle.fill",
+                tint: AppTheme.accentAmber,
+                text: "Payment went through. Cancellation didn't make it in time.",
+                trailing: { viewTxLinkButton(url: viewTxLink) }
+            )
 
-        case .alreadyMinedSkip(let leg):
-            switch leg {
-            case .cancel, .send:
-                pillRow(
-                    icon: "info.circle.fill",
-                    tint: AppTheme.accentAmber,
-                    text: "Payment was already sent."
-                )
-            case .speedup:
-                pillRow(
-                    icon: "info.circle.fill",
-                    tint: AppTheme.accentBlueGrey,
-                    text: "Already confirmed"
-                )
-            }
+        case .alreadyMinedSkip:
+            pillRow(
+                icon: "info.circle.fill",
+                tint: AppTheme.accentAmber,
+                text: "Payment was already sent."
+            )
 
         case .bothFailed:
             pillRow(

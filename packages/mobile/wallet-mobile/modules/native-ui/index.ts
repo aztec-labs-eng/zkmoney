@@ -37,9 +37,9 @@ export interface NativeHomeTransactionDTO {
   avatar?: NativeHomeTransactionAvatar
   /**
    * U10: race-leg classification of this row. `'send'` (default) for the
-   * original tx, `'cancel'`/`'speedup'` for race legs persisted alongside it.
+   * original tx, `'cancel'` for the cancel race leg persisted alongside it.
    */
-  legKind?: "send" | "cancel" | "speedup"
+  legKind?: "send" | "cancel"
   /**
    * U10: whether the row should expose the Cancel affordance. Computed in the
    * activity feed React component from `submittedAt + CANCEL_VISIBLE_THRESHOLD_MS`,
@@ -47,13 +47,6 @@ export interface NativeHomeTransactionDTO {
    * records hide the affordance).
    */
   canShowCancel?: boolean
-  /**
-   * U10: whether the row should expose the Speed Up affordance. Same inputs as
-   * `canShowCancel`, but with the `SPEEDUP_VISIBLE_THRESHOLD_MS` floor (default
-   * 20s) — suppresses the "stuck" affordance for healthy txs still mining
-   * within the typical L2 inclusion window.
-   */
-  canShowSpeedUp?: boolean
   /**
    * U1+U5 (async-send): the row's `queueId` (synth row at Confirm tap, lives
    * until terminal). Used by the activity-tab mount gate to keep the detail
@@ -660,9 +653,9 @@ export interface NativeTxDetailStepDTO {
 
 /**
  * U10: race-leg classification for an activity row. `'send'` is the original
- * tx; `'cancel'` and `'speedup'` are race-leg rows persisted alongside it.
+ * tx; `'cancel'` is the cancel race leg persisted alongside it.
  */
-export type NativeTxDetailLegKind = "send" | "cancel" | "speedup"
+export type NativeTxDetailLegKind = "send" | "cancel"
 
 /**
  * U10: cancel/speedup-leg sibling row attached to an `ActivityTxDetail`.
@@ -695,18 +688,12 @@ export interface NativeTxDetailDTO {
    */
   canShowCancel?: boolean
   /**
-   * U10: whether to expose the Speed Up affordance. Same inputs as
-   * `canShowCancel` but with the `SPEEDUP_VISIBLE_THRESHOLD_MS` floor
-   * (default 20s).
-   */
-  canShowSpeedUp?: boolean
-  /**
-   * U10: cancel/speedup-leg sibling rows to render under the original.
+   * U10: cancel-leg sibling rows to render under the original.
    */
   legs?: NativeTxDetailLegDTO[]
   /**
-   * U12: remediation state. Drives Cancel/Speed Up button visibility,
-   * mutual exclusion, in-flight copy, and terminal pill rendering.
+   * U12: remediation state. Drives Cancel button visibility, in-flight
+   * copy, and terminal pill rendering.
    */
   remediation?: NativeRowRemediationDTO
   /**
@@ -733,34 +720,33 @@ export interface NativeTxDetailDTO {
  * All fields optional for partial states.
  */
 export interface NativeRowRemediationDTO {
-  inFlight?: NativeTxDetailLegKind | null
+  /**
+   * Replacement-leg in flight. Only `'cancel'` is meaningful — the wire
+   * field never carries the original `'send'` leg, since `inFlight`
+   * describes which replacement is racing the original.
+   */
+  inFlight?: "cancel" | null
   provingPhase?: "preparing" | "submitting" | "racing" | null
   terminal?: NativeRowTerminalDTO | null
   transitionalCopy?: string | null
   cancelFeeEstimate?: string
-  /**
-   * Multiplier-key → fee string. JSON object keys must be strings, so
-   * use "1.5" / "2" / "3". The native side parses back to Double.
-   */
-  speedUpFeeEstimates?: Record<string, string>
   originalStillPending?: boolean
   /**
-   * Replacement-leg tx hash from the persisted race record. When present
-   * along with `terminal.state === 'minedAsReplacement'`, the activity-row
-   * detail sheet renders an extra "Cancelled by Tx ID" / "Replaced by Tx
-   * ID" row referring to the cancel/speedup tx that won the race.
+   * Replacement-leg tx hash from the persisted cancel race record. When
+   * present along with `terminal.state === 'minedAsReplacement'`, the
+   * activity-row detail sheet renders an extra "Cancelled by Tx ID" row
+   * referring to the cancel tx that won the race.
    */
   replacementTxHash?: string
   /**
-   * Precise eligibility flags from `useActivityRowRemediation`. Distinct
-   * from the coarse `canShowCancel` / `canShowSpeedUp` on the row level
-   * (which gate VISIBILITY for continuous affordance). The eligibility
-   * microcopy under the buttons gates on these so it doesn't promise an
-   * action that's transiently unavailable (e.g. early MINING window
-   * before `patchTxHashForQueue`, another prove in flight).
+   * Precise eligibility flag from `useActivityRowRemediation`. Distinct
+   * from the coarse `canShowCancel` on the row level (which gates
+   * VISIBILITY for continuous affordance). The eligibility microcopy
+   * under the button gates on this so it doesn't promise an action
+   * that's transiently unavailable (e.g. early MINING window before
+   * `patchTxHashForQueue`, another prove in flight).
    */
   canCancel?: boolean
-  canSpeedUp?: boolean
 }
 
 export interface NativeRowTerminalDTO {
@@ -791,11 +777,6 @@ export interface NativeTxDetailViewProps extends ViewProps {
    * Forwarded to `useActivityRowRemediation.requestCancel`.
    */
   onRequestRowCancel?: () => void
-  /**
-   * U12: user confirmed a Speed Up multiplier.
-   * Forwarded to `useActivityRowRemediation.requestSpeedUp(multiplier)`.
-   */
-  onRequestRowSpeedUp?: (event: { nativeEvent: { multiplier: number } }) => void
 }
 
 // ─── NativeConnectWalletView ────────────────────────────────────────────────

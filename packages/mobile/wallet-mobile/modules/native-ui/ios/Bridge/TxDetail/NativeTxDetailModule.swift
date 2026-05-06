@@ -8,8 +8,7 @@ public class NativeTxDetailModule: Module {
             Events(
                 "onClose",
                 "onDelete",
-                "onRequestRowCancel",
-                "onRequestRowSpeedUp"
+                "onRequestRowCancel"
             )
 
             Prop("detail") { (view, json: String?) in

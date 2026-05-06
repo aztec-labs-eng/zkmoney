@@ -14,13 +14,11 @@ struct NativeHomeTransactionDTO: Decodable {
     var pending: Bool = false
     var counterpartyBadge: String? = nil
     var avatar: NativeAvatarDTO? = nil
-    /// U10: race-leg classification (`'send'` / `'cancel'` / `'speedup'`).
+    /// U10: race-leg classification (`'send'` / `'cancel'`).
     /// Optional for back-compat — older payloads omit the field.
     var legKind: String? = nil
     /// U10: whether to expose the Cancel affordance for this row.
     var canShowCancel: Bool? = nil
-    /// U10: whether to expose the Speed Up affordance for this row.
-    var canShowSpeedUp: Bool? = nil
 }
 
 enum NativeHomeTransactionMapper {
@@ -35,8 +33,7 @@ enum NativeHomeTransactionMapper {
             avatar: avatar(from: dto.avatar),
             pending: dto.pending,
             legKind: dto.legKind ?? "send",
-            canShowCancel: dto.canShowCancel ?? false,
-            canShowSpeedUp: dto.canShowSpeedUp ?? false
+            canShowCancel: dto.canShowCancel ?? false
         )
     }
 

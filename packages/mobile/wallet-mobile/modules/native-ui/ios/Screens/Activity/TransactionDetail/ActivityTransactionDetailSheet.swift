@@ -13,9 +13,6 @@ struct ActivityTransactionDetailSheet: View {
     /// U12: user confirmed Cancel in the disclosure sheet. Forwarded to the
     /// React-side `useActivityRowRemediation.requestCancel`.
     var onRequestRowCancel: () -> Void = {}
-    /// U12: user confirmed a Speed Up multiplier. Forwarded to
-    /// `useActivityRowRemediation.requestSpeedUp(multiplier)`.
-    var onRequestRowSpeedUp: (Double) -> Void = { _ in }
 
     @State private var dragOffset: CGFloat = 0
     @State private var isDismissing: Bool = false
@@ -311,12 +308,12 @@ struct ActivityTransactionDetailSheet: View {
     }
 
     /// Default "Created on / Transaction ID" rows, optionally extended with a
-    /// "Cancelled by Tx ID" / "Replaced by Tx ID" row when the row's race
-    /// terminalized as `mined-as-replacement`. The replacement-leg hash is
-    /// already on the wire DTO via `RowRemediationState.replacementTxHash`;
-    /// we only render the row when the terminal classification matches so
-    /// the `mined-as-original` path (where the cancel/speedup *failed*)
-    /// doesn't mislabel the failed replacement as "Cancelled by".
+    /// "Cancelled by Tx ID" row when the row's cancel race terminalized as
+    /// `mined-as-replacement`. The replacement-leg hash is already on the
+    /// wire DTO via `RowRemediationState.replacementTxHash`; we only
+    /// render the row when the terminal classification matches so the
+    /// `mined-as-original` path (where the cancel *failed*) doesn't
+    /// mislabel the failed replacement as "Cancelled by".
     private func defaultInfoRows() -> [ActivityTxInfoRow] {
         var rows: [ActivityTxInfoRow] = [
             ActivityTxInfoRow(label: "Created on", value: detail.createdOn),
@@ -327,10 +324,9 @@ struct ActivityTransactionDetailSheet: View {
            let hash = r.replacementTxHash, !hash.isEmpty
         {
             switch terminal {
-            case .minedAsReplacement(let leg):
-                let label = leg == .speedup ? "Replaced by Tx ID" : "Cancelled by Tx ID"
+            case .minedAsReplacement:
                 rows.append(
-                    ActivityTxInfoRow(label: label, value: shortenedTxId(hash))
+                    ActivityTxInfoRow(label: "Cancelled by Tx ID", value: shortenedTxId(hash))
                 )
             default:
                 break
@@ -357,11 +353,11 @@ struct ActivityTransactionDetailSheet: View {
         return rows
     }
 
-    // MARK: - Cancel/Speed-up legs (U10)
+    // MARK: - Cancel legs (U10)
     //
-    // Render race-leg sibling rows under the original tx, visually paired:
-    // smaller font, indented, header "Cancel attempt" or "Speed-up attempt".
-    // Mirrors the deposit/withdrawal pairing precedent from BridgeActivityFeed.
+    // Render cancel race-leg sibling rows under the original tx, visually
+    // paired: smaller font, indented, header "Cancel attempt". Mirrors the
+    // deposit/withdrawal pairing precedent from BridgeActivityFeed.
 
     private var legsSection: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -396,7 +392,6 @@ struct ActivityTransactionDetailSheet: View {
         switch leg {
         case .send: return "Original transaction"
         case .cancel: return "Cancel attempt"
-        case .speedup: return "Speed-up attempt"
         }
     }
 
@@ -454,7 +449,7 @@ struct ActivityTransactionDetailSheet: View {
         return true
     }
 
-    // MARK: - U12 Remediation (Cancel + Speed Up)
+    // MARK: - U12 Remediation (Cancel)
 
     @ViewBuilder
     private var remediationSection: some View {
@@ -465,8 +460,8 @@ struct ActivityTransactionDetailSheet: View {
                         kind: terminal,
                         originalStillPending: r.originalStillPending
                     )
-                } else if let phase = r.provingPhase, let leg = r.inFlight {
-                    inFlightStatusView(leg: leg, phase: phase, transitional: r.transitionalCopy)
+                } else if let phase = r.provingPhase, r.inFlight != nil {
+                    inFlightStatusView(phase: phase, transitional: r.transitionalCopy)
                 } else {
                     remediationButtons(state: r)
                 }
@@ -499,9 +494,9 @@ struct ActivityTransactionDetailSheet: View {
                 }
             }
             // cancel-ui round-1 SHOULD-FIX 3: gate the eligibility microcopy
-            // on the PRECISE eligibility (`r.canCancel/canSpeedUp` from the
-            // hook), not the coarse visibility flag (`detail.canShow*`). The
-            // buttons stay on the coarse flag per the activity-row
+            // on the PRECISE eligibility (`r.canCancel` from the hook), not
+            // the coarse visibility flag (`detail.canShowCancel`). The
+            // button stays on the coarse flag per the activity-row
             // visibility-vs-action split (continuous affordance), but the
             // microcopy must reflect actual actionability so the user isn't
             // promised an action that's transiently unavailable (e.g. early
@@ -518,32 +513,21 @@ struct ActivityTransactionDetailSheet: View {
     }
 
     private func eligibilityMicrocopy(state r: RowRemediationState) -> String? {
-        let cancel = detail.canShowCancel && r.canCancel
-        let speedUp = detail.canShowSpeedUp && r.canSpeedUp
-        if cancel && speedUp {
-            return "You can cancel or speed up until your payment mines."
-        }
-        if cancel {
+        if detail.canShowCancel && r.canCancel {
             return "You can cancel until your payment mines."
-        }
-        if speedUp {
-            return "You can speed up until your payment mines."
         }
         return nil
     }
 
     private func inFlightStatusView(
-        leg: ActivityTxLegKind,
         phase: ProvingPhase,
         transitional: String?
     ) -> some View {
         let copy: String
         if let transitional, !transitional.isEmpty {
             copy = transitional
-        } else if leg == .cancel {
-            copy = phase == .preparing ? "Preparing cancellation…" : "Cancelling…"
         } else {
-            copy = phase == .preparing ? "Preparing speed up…" : "Speeding up…"
+            copy = phase == .preparing ? "Preparing cancellation…" : "Cancelling…"
         }
         return HStack(spacing: 10) {
             RotatingSpinnerIcon(size: 16, color: AppTheme.primaryText)
