@@ -22,6 +22,13 @@ on:
       - "!**/*.md"
   workflow_dispatch:
 
+# Cancel an in-flight run when a new commit lands on the same ref. The
+# parity gate is the same answer regardless of intermediate commits, and
+# macos-15 minutes are scarce — better to spend them on the latest SHA.
+concurrency:
+  group: ci-bb-rn-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   bb-rn-parity:
     name: bb-rn.js parity tests (iOS simulator)
@@ -205,6 +212,11 @@ jobs:
 
       - name: Build BBRN.xcframework (iOS simulator slice only)
         working-directory: packages/mobile/aztec/bb-rn.js/native
+        # macos-15 default runners are 3-vCPU Apple Silicon. build.sh
+        # defaults CONSERVATIVE_JOBS=24 (great on a 10-core dev machine,
+        # thrashy here) — override down to 4 to avoid scheduler/IO churn.
+        env:
+          CONSERVATIVE_JOBS: 4
         run: ./Scripts/build.sh ios_sim
 
       - name: Cache CocoaPods
