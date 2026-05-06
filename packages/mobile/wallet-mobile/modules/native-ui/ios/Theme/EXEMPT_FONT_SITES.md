@@ -101,4 +101,4 @@ See the typography refactor plan (Unit 5) for the long-tail policy.
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Effects/StatusIcons.swift:13 — computed size
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Effects/StatusIcons.swift:17 — computed size
 - packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Effects/StatusIcons.swift:36 — computed size
-- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TxRaceTerminalPill.swift:180 — single-use one-off (SF Symbol pill icon)
+- packages/mobile/wallet-mobile/modules/native-ui/ios/Components/Transactions/TxRaceTerminalPill.swift:147 — single-use one-off (SF Symbol pill icon)
