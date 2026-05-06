@@ -15,7 +15,13 @@ import {
   TxRaceStorage,
 } from "@obsidion/front-core"
 import type { PendingTxRecord, ObsidionWallet } from "@obsidion/sdk"
-import { QueueStatus } from "@obsidion/sdk"
+// QueueStatus is the SDK enum (re-exported from `@obsidion/core/constants`).
+// Importing from core/constants directly here so the activity.tsx test path
+// doesn't drag the full SDK source through `@obsidion/contracts`'s
+// codegen-artifact imports — see ci-mobile.yml: CI only builds
+// `@obsidion/core`, and `@obsidion/contracts/dist` requires Noir codegen
+// that CI doesn't run.
+import { QueueStatus } from "@obsidion/core/constants"
 import { useTxStageFeed } from "../../src/hooks/useTxStageFeed"
 import { ProvingStage } from "@obsidion/proving-progress"
 import { useAztecContext } from "@obsidion/front-core"

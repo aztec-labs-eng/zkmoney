@@ -41,7 +41,11 @@ import {
   usePendingTx,
   type TxLifecycleService,
 } from "@obsidion/front-core"
-import { QueueStatus } from "@obsidion/sdk"
+// QueueStatus comes from `@obsidion/core/constants`; importing here directly
+// keeps the test bundle path off `@obsidion/contracts`'s codegen-artifact
+// imports — see app/(tabs)/activity.tsx for the same workaround and
+// ci-mobile.yml for context.
+import { QueueStatus } from "@obsidion/core/constants"
 import type { ObsidionWallet, PendingTxRecord } from "@obsidion/sdk"
 import {
   provingProgress,
