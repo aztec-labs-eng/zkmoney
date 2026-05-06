@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { AztecAddress } from "@aztec/stdlib/aztec-address"
 import {
   AccountStorage,
@@ -6,6 +6,8 @@ import {
   TokenPriceStorage,
   TokenStorage,
   NetworkStorage,
+  TransactionStorage,
+  globalEventEmitter,
 } from "src/core"
 import {
   TokenService,
@@ -15,7 +17,7 @@ import {
   ContractService,
   ContractName,
 } from "@obsidion/sdk"
-import { Asset } from "src/types"
+import { Asset, Transaction } from "src/types"
 import { useAccountContext, useAztecContext } from "src/contexts"
 import { compAddrToAztecAddr, ASSET_CONSTANTS, faucetAssets } from "src/utils"
 
@@ -155,6 +157,120 @@ export const useAsset = (options?: UseAssetOptions) => {
       setGlobalTokens(processedTokens)
     }
     loadGlobalTokens()
+  }, [tokenService])
+
+  // Auto-refresh balance after a tx terminalizes.
+  //
+  // Pre-async-send, the success-screen `onDone` (in usePaymentFlow)
+  // was the authoritative balance-refresh trigger: confirm → sending →
+  // success → user taps Done → loadAssets. Post-async-send the row is
+  // handed to the activity tab the moment proving starts, so the
+  // success screen never mounts on the happy path and `onDone` never
+  // fires — balance staled until the next manual refresh.
+  //
+  // Subscribe to TransactionStorage updates, diff the set of
+  // non-pending tx keys against the previous snapshot, and fire a
+  // scoped USDC `loadAssets` whenever a new tx terminalizes (success
+  // or failed). Covers both send-side and receive-side paths because
+  // either writes a terminal row to TransactionStorage. Debounced so
+  // race terminalizations (which write both the original and the
+  // replacement leg in quick succession) collapse into a single
+  // refresh.
+  const seenTerminalRef = useRef<Set<string> | null>(null)
+  const refreshDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    if (!tokenService) return
+
+    let cancelled = false
+
+    const buildKey = (tx: Transaction) =>
+      tx.txHash || tx.queueId || String(tx.timestamp)
+
+    const collectTerminal = (txs: Transaction[]): Set<string> => {
+      const out = new Set<string>()
+      for (const tx of txs) {
+        if (tx.status !== "pending") out.add(buildKey(tx))
+      }
+      return out
+    }
+
+    const initBaseline = async () => {
+      try {
+        const txs = await TransactionStorage.get().getTransactions()
+        if (cancelled) return
+        if (seenTerminalRef.current === null) {
+          seenTerminalRef.current = collectTerminal(txs)
+        }
+      } catch {
+        // Storage read failures are non-fatal — the next event will retry.
+      }
+    }
+
+    const onTransactionsUpdated = async () => {
+      let txs: Transaction[]
+      try {
+        txs = await TransactionStorage.get().getTransactions()
+      } catch {
+        return
+      }
+      if (cancelled) return
+
+      const current = collectTerminal(txs)
+
+      if (seenTerminalRef.current === null) {
+        seenTerminalRef.current = current
+        return
+      }
+
+      let newTerminalLanded = false
+      for (const key of current) {
+        if (!seenTerminalRef.current.has(key)) {
+          newTerminalLanded = true
+          break
+        }
+      }
+      seenTerminalRef.current = current
+      if (!newTerminalLanded) return
+
+      if (refreshDebounceRef.current) {
+        clearTimeout(refreshDebounceRef.current)
+      }
+      refreshDebounceRef.current = setTimeout(async () => {
+        if (cancelled) return
+        try {
+          const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+          if (!usdcAddr) return
+          const usdc = ASSET_CONSTANTS.USDC
+          await loadAssets({
+            bypassLoadingCheck: true,
+            tokensToUpdateBalance: [
+              {
+                address: usdcAddr.toString(),
+                symbol: usdc.symbol,
+                decimals: usdc.decimals,
+                name: usdc.name,
+              },
+            ],
+          })
+        } catch (err) {
+          console.warn("[useAsset] auto-refresh after tx terminal failed", err)
+        }
+      }, 500)
+    }
+
+    void initBaseline()
+    globalEventEmitter.onTransactionsUpdated(onTransactionsUpdated)
+
+    return () => {
+      cancelled = true
+      globalEventEmitter.offTransactionsUpdated(onTransactionsUpdated)
+      if (refreshDebounceRef.current) {
+        clearTimeout(refreshDebounceRef.current)
+        refreshDebounceRef.current = null
+      }
+      seenTerminalRef.current = null
+    }
   }, [tokenService])
 
   const loadAssets = async (options: LoadAssetsOptions = {}) => {
