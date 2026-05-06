@@ -7,15 +7,14 @@ import {
   useBalance,
   useTransactions,
   useAssetContext,
-  AddressBookStorage,
+  ContactStorage,
   DepositStorage,
   type DepositRecord,
   WithdrawalStorage,
   type WithdrawalRecord,
-  type AddressEntry,
+  type Contact,
 } from "@obsidion/front-core"
 import { ContractService } from "@obsidion/sdk"
-import { ContactStorage } from "@obsidion/front-core"
 import { ENS_GATEWAY_URL, IS_TEST_ACCOUNT, SENDER_DISCOVERY_URL } from "../../src/config"
 import { registerDevice, isDeviceRegistered } from "../../src/utils/senderDiscovery"
 import { seedTestTags } from "../../src/utils/seedTestTags"
@@ -253,12 +252,12 @@ function HomeWithAccount() {
   const [withdrawals, setWithdrawals] = useState<WithdrawalRecord[]>(() =>
     homeWithdrawalStore.list(),
   )
-  const [l1WalletContacts, setL1WalletContacts] = useState<AddressEntry[]>([])
+  const [l1WalletContacts, setL1WalletContacts] = useState<Contact[]>([])
 
   const refreshL1WalletContacts = useCallback(async () => {
-    const addressBook = AddressBookStorage.get()
-    await addressBook.initialize()
-    const entries = await addressBook.getEntries()
+    const contactStorage = ContactStorage.get()
+    await contactStorage.initialize()
+    const entries = await contactStorage.getEntries()
     setL1WalletContacts(
       entries.filter((entry) => (entry.addressKind ?? "aztec-l2") === "ethereum-l1"),
     )
@@ -508,7 +507,7 @@ function HomeWithAccount() {
     const { walletAddressFull, walletProvider, walletName } = depositFlow.walletThreadIdentity
     if (!walletAddressFull) return null
     return {
-      id: `l1:${walletAddressFull.toLowerCase()}`,
+      id: `l1:${walletProvider ?? "unknown"}:${walletAddressFull.toLowerCase()}`,
       name: walletName,
       tag: walletAddressFull,
       address: walletAddressFull,

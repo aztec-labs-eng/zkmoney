@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
-import { AddressEntry, ContactStorage } from "@obsidion/front-core"
+import { Contact, ContactStorage } from "@obsidion/front-core"
 import { useFocusEffect } from "expo-router"
 
 export interface ContactRow {
@@ -30,18 +30,22 @@ const SEED_CONTACTS = [
   },
 ] as const
 
-export function isPaymentContactEntry(entry: AddressEntry): boolean {
+export function isPaymentContactEntry(entry: Contact): boolean {
   const addressKind = entry.addressKind ?? "aztec-l2"
   if (!entry.address) return false
   return addressKind === "ethereum-l1" || !!entry.tag
 }
 
-export function contactRowFromEntry(entry: AddressEntry): ContactRow {
+export function contactRowFromEntry(entry: Contact): ContactRow {
   const addressKind = entry.addressKind ?? "aztec-l2"
   const tag = addressKind === "ethereum-l1" ? truncateAddress(entry.address) : entry.tag!
+  const provider = entry.l1Wallet?.provider ?? "unknown"
 
   return {
-    id: addressKind === "ethereum-l1" ? `l1:${entry.address.toLowerCase()}` : entry.tag!,
+    id:
+      addressKind === "ethereum-l1"
+        ? `l1:${provider}:${entry.address.toLowerCase()}`
+        : entry.tag!,
     name: entry.name,
     tag,
     address: entry.address,
@@ -71,9 +75,9 @@ function truncateAddress(address: string): string {
 }
 
 /**
- * Mobile-side contacts directory built on top of `useAddressBook` from
- * `@obsidion/front-core`. front-core exposes only async accessors; this hook
- * adds:
+ * Mobile-side contacts directory built on top of `ContactStorage` from
+ * `@obsidion/front-core`. ContactStorage exposes only async accessors; this
+ * hook adds:
  *
  *   - `useState<ContactRow[]>` cache so the UI re-renders on add/refresh
  *   - `contactsJson` derivation in the `@${tag}.zk.money` shape the SwiftUI

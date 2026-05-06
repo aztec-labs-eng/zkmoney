@@ -20,7 +20,7 @@ vi.mock("expo-clipboard", () => ({
 }))
 
 vi.mock("@obsidion/front-core", () => ({
-  AddressBookStorage: {
+  ContactStorage: {
     get: () => ({
       initialize: vi.fn(),
       getEntries: vi.fn(async () => []),
