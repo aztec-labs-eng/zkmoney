@@ -7,6 +7,8 @@ import {
   TokenStorage,
   NetworkStorage,
   TransactionStorage,
+  WithdrawalStorage,
+  type WithdrawalRecord,
   globalEventEmitter,
 } from "src/core"
 import {
@@ -270,6 +272,95 @@ export const useAsset = (options?: UseAssetOptions) => {
         refreshDebounceRef.current = null
       }
       seenTerminalRef.current = null
+    }
+  }, [tokenService])
+
+  // Auto-refresh balance after a withdrawal advances past `submitting`.
+  //
+  // Withdrawals are stored in `WithdrawalStorage`, NOT `TransactionStorage`,
+  // so the transactions-side subscription above never fires for them. The
+  // L2 burn confirms at phase `l2_mined`; everything after `submitting`
+  // means the balance-changing on-chain effect has landed (or will land
+  // imminently). Fire a scoped USDC `loadAssets` whenever a withdrawal
+  // record transitions out of `submitting` for the first time. Reuses the
+  // same `refreshDebounceRef` so a withdrawal terminal landing close to a
+  // token-tx terminal collapses into one refresh.
+  const seenAdvancedWithdrawalsRef = useRef<Set<string> | null>(null)
+
+  useEffect(() => {
+    if (!tokenService) return
+
+    let cancelled = false
+
+    const buildKey = (record: WithdrawalRecord) => record.l2TxHash || record.localId
+
+    const collectAdvanced = (records: readonly WithdrawalRecord[]): Set<string> => {
+      const out = new Set<string>()
+      for (const r of records) {
+        if (r.phase !== "submitting") out.add(buildKey(r))
+      }
+      return out
+    }
+
+    const onWithdrawalsUpdated = (records: readonly WithdrawalRecord[]) => {
+      if (cancelled) return
+
+      const current = collectAdvanced(records)
+
+      if (seenAdvancedWithdrawalsRef.current === null) {
+        seenAdvancedWithdrawalsRef.current = current
+        return
+      }
+
+      let newAdvancedLanded = false
+      for (const key of current) {
+        if (!seenAdvancedWithdrawalsRef.current.has(key)) {
+          newAdvancedLanded = true
+          break
+        }
+      }
+      seenAdvancedWithdrawalsRef.current = current
+      if (!newAdvancedLanded) return
+
+      if (refreshDebounceRef.current) {
+        clearTimeout(refreshDebounceRef.current)
+      }
+      refreshDebounceRef.current = setTimeout(async () => {
+        if (cancelled) return
+        try {
+          const usdcAddr = await ContractService.getInstance().getContractAddress("USDC")
+          if (!usdcAddr) return
+          const usdc = ASSET_CONSTANTS.USDC
+          await loadAssets({
+            bypassLoadingCheck: true,
+            tokensToUpdateBalance: [
+              {
+                address: usdcAddr.toString(),
+                symbol: usdc.symbol,
+                decimals: usdc.decimals,
+                name: usdc.name,
+              },
+            ],
+          })
+        } catch (err) {
+          console.warn("[useAsset] auto-refresh after withdrawal advanced failed", err)
+        }
+      }, 500)
+    }
+
+    // Initial baseline so existing advanced records don't trigger a spurious refresh.
+    try {
+      seenAdvancedWithdrawalsRef.current = collectAdvanced(WithdrawalStorage.get().list())
+    } catch {
+      // non-fatal; first event will set the baseline
+    }
+
+    const unsubscribe = WithdrawalStorage.get().onListChanged(onWithdrawalsUpdated)
+
+    return () => {
+      cancelled = true
+      unsubscribe()
+      seenAdvancedWithdrawalsRef.current = null
     }
   }, [tokenService])
 
