@@ -11,7 +11,6 @@ import {
   TokenTransaction,
   FaucetTransaction,
   CANCEL_VISIBLE_THRESHOLD_MS,
-  SPEEDUP_VISIBLE_THRESHOLD_MS,
   TxLifecycleService,
   TxRaceStorage,
 } from "@obsidion/front-core"
@@ -73,25 +72,37 @@ function formatFiat(amount: number, price: number, sign: "+" | "-"): string {
 }
 
 /**
- * Compute the per-row threshold flags from `submittedAt`.
- *
- * Two paths:
+ * Narrow the SDK's `TxKind` ("send" | "cancel" | "speedup") to the bridge
+ * DTO's `legKind` ("send" | "cancel"). Stale speed-up leg rows from
+ * pre-removal builds are mapped to "send" for display — the speed-up UI
+ * surface was removed (see plan 2026-05-06-002), but the SDK primitive
+ * remains exercised by tests for future in-app auto-retry. Anything the
+ * SDK adds in the future without a paired bridge update gets dev-warned.
+ */
+function toNativeLegKind(kind: Transaction["kind"]): "send" | "cancel" {
+  if (kind === "cancel") return "cancel"
+  if (kind === undefined || kind === "send" || kind === "speedup") return "send"
+  if (__DEV__) {
+    console.warn("[activity] unknown tx.kind, defaulting to 'send'", kind)
+  }
+  return "send"
+}
+
+/**
+ * Compute the per-row Cancel visibility flag from `submittedAt`.
  *
  * - Pre-submit synth row (`queueId` set, `txHash === ""`): wallet's
  *   `requestLocalCancel` aborts the in-flight prove off-chain and
  *   `cancelPreSubmitByQueueId` writes the synth-row terminal — no
- *   PendingTxRecord required. Cancel is visible immediately. Speed Up
- *   is suppressed because RBF needs a real txHash to race.
+ *   PendingTxRecord required. Cancel is visible immediately.
  *
  * - Post-submit row (`txHash` populated): the original gate applies.
  *   `canShowCancel = !terminal && pendingTxStoreHasRecord && (now - submittedAt) >= CANCEL_VISIBLE_THRESHOLD_MS`
- *   `canShowSpeedUp = !terminal && pendingTxStoreHasRecord && (now - submittedAt) >= SPEEDUP_VISIBLE_THRESHOLD_MS`
  *
  *   The `pendingTxStoreHasRecord` check naturally handles the TTL-eviction
- *   carve-out (plan line 1310) — once the encrypted pending record is
- *   gone, the row's construction inputs are unrecoverable so both Cancel
- *   and Speed Up must hide regardless of what `TransactionStorage` still
- *   shows.
+ *   carve-out — once the encrypted pending record is gone, the row's
+ *   construction inputs are unrecoverable so Cancel must hide regardless
+ *   of what `TransactionStorage` still shows.
  */
 function computeRowVisibilityFlags(args: {
   pending: boolean
@@ -99,9 +110,9 @@ function computeRowVisibilityFlags(args: {
   hasPendingRecord: boolean
   isPreSubmitSynth: boolean
   now: number
-}): { canShowCancel: boolean; canShowSpeedUp: boolean } {
+}): { canShowCancel: boolean } {
   if (!args.pending) {
-    return { canShowCancel: false, canShowSpeedUp: false }
+    return { canShowCancel: false }
   }
   // Cancel visibility: monotonically true for any pending send synth row
   // (regardless of pendingRecord landing). The hook routes off-chain vs
@@ -109,29 +120,7 @@ function computeRowVisibilityFlags(args: {
   const canShowCancel =
     args.isPreSubmitSynth ||
     (args.hasPendingRecord && args.now - args.submittedAtMs >= CANCEL_VISIBLE_THRESHOLD_MS)
-  // Speed Up visibility: requires a real PendingTxRecord (RBF needs the
-  // tx in mempool with a real txHash) AND the threshold elapsed since
-  // node submit. Pre-submit synth rows do NOT show Speed Up — there's
-  // no in-flight tx to race against until the wallet's `aztecNode.sendTx`
-  // returns and `persistPendingRecord` writes the record.
-  //
-  // Test-mode acceleration: in IS_TEST_ACCOUNT builds the threshold drops
-  // to 1s so smoke testing is feasible. Production (`IS_TEST_ACCOUNT=false`)
-  // keeps the 20s floor that suppresses the "stuck" affordance for
-  // healthy txs still inside the typical L2 inclusion window.
-  //
-  // Production safety: this gate inherits the existing IS_TEST_ACCOUNT
-  // risk envelope. The flag is sourced from
-  // `process.env.EXPO_PUBLIC_IS_TEST_ACCOUNT === "true"` (`src/config.ts`),
-  // defaults to `false` when unset, and is ALREADY the gate for the test
-  // K256 auth path that replaces WebAuthn in dev. If a release build
-  // accidentally shipped with this true, the threshold drift would be the
-  // least of the wallet's problems. EAS / Xcode release configs must keep
-  // `EXPO_PUBLIC_IS_TEST_ACCOUNT` unset (or false).
-  const speedupThresholdMs = IS_TEST_ACCOUNT ? 1_000 : SPEEDUP_VISIBLE_THRESHOLD_MS
-  const canShowSpeedUp =
-    args.hasPendingRecord && args.now - args.submittedAtMs >= speedupThresholdMs
-  return { canShowCancel, canShowSpeedUp }
+  return { canShowCancel }
 }
 
 export function transformTransactions(
@@ -171,8 +160,8 @@ export function transformTransactions(
     // H1: prefer the pending record's `submittedAt` (set immediately after
     // node.sendTx returns) over the row's `startTime` (set when the user
     // first taps Confirm). On long-prove paths the gap between the two
-    // can exceed 30s, which would otherwise allow Speed Up to appear
-    // immediately on submit.
+    // can exceed 30s; threshold-driven affordances should reference the
+    // submit time, not the user-tap time.
     const submittedAtMs =
       pendingRecord?.submittedAt ?? tx.startTime ?? tx.timestamp
     const hasPendingRecord =
@@ -212,9 +201,8 @@ export function transformTransactions(
       amountFormatted: formatFiat(tx.token.amount, tx.token.price, isSend ? "-" : "+"),
       kind,
       pending,
-      legKind: tx.kind ?? "send",
+      legKind: toNativeLegKind(tx.kind),
       canShowCancel: flags.canShowCancel,
-      canShowSpeedUp: flags.canShowSpeedUp,
       // U1+U5: synth-row identifying fields. `queueId` survives the synth →
       // real-hash patch transition; the mount gate uses it as a stable key
       // for the detail sheet. `txHash` is the real on-chain hash (empty
@@ -344,13 +332,12 @@ function buildTxDetailDTO(
           ? { kind: "replaced" }
           : { kind: "completed" },
     steps: [],
-    // C3 (cancel-tx review): preserve the row's per-tx visibility flags +
-    // leg classification on the detail DTO so the SwiftUI sheet's Cancel /
-    // Speed Up affordances render. `remediation` mirrors the
+    // C3 (cancel-tx review): preserve the row's per-tx visibility flag +
+    // leg classification on the detail DTO so the SwiftUI sheet's Cancel
+    // affordance renders. `remediation` mirrors the
     // `useActivityRowRemediation` hook output.
     leg: tx.legKind,
     canShowCancel: tx.canShowCancel,
-    canShowSpeedUp: tx.canShowSpeedUp,
     remediation,
     // U1+U5: forward synth-row identifying fields so the detail sheet mount
     // gate keeps the sheet open for pre-submit rows (txHash === "").
@@ -389,7 +376,6 @@ function getPendingTxStoreSingletonOrUndefined() {
  *  - For pre-submit cancelled rows: stages reached are `done`; the in-progress
  *    stage at cancel is also `done` (the prove kept running, the result was
  *    discarded). The pill says "Cancelled" — that's the source of truth.
- *  - For mined-as-replacement (Speed-Up): all four `done`; pill = "Replaced".
  *  - For failed: stages reached are `done`; the failing stage's status is
  *    `done` too; pill = "Failed".
  *  - For successful: all four `done`; pill = "Successful".
@@ -477,9 +463,12 @@ function TxDetailWithRemediation(props: {
     txLifecycleService,
     row: {
       canShowCancel: baseDetail.canShowCancel === true,
-      canShowSpeedUp: baseDetail.canShowSpeedUp === true,
+      // U2 transitional: speed-up affordance is removed from the UI
+      // (this PR) but U3 still owns the hook's Deps interface change.
+      // Forced to false until U3 drops `canShowSpeedUp` from the hook.
+      canShowSpeedUp: false,
       // `submittedAt` is informational only on the hook side — the U10
-      // visibility flags above are the load-bearing inputs.
+      // visibility flag above is the load-bearing input.
       submittedAt: 0,
       // U4: thread the synth-row identifying fields so the hook can detect
       // pre-submit eligibility and route the cancel router off-chain. The
@@ -511,26 +500,15 @@ function TxDetailWithRemediation(props: {
   // detail. Defaults: leg falls back to baseDetail.leg (the row's own
   // kind from `transformTransactions`); reason is undefined for non
   // submit-error terminals.
-  // U3: layer race-terminal state onto the high-level pill so a Speed-Up that
-  // succeeds reads "Replaced" and a post-submit on-chain cancel reads
-  // "Cancelled". The `detailedStatus`-derived pill from `buildTxDetailDTO`
-  // covers the steady-state cases; this overrides only when the remediation
-  // hook sees a race terminal.
-  //
-  // cancel-ui round-2 user-test fix: the `mined-as-replacement` terminal
-  // applies to BOTH cancel and speedup — discriminate on `terminalLeg` so a
-  // cancel-wins race reads "Cancelled" and a speedup-wins race reads
-  // "Replaced". Without this branch the smaller pill above the info table
-  // misreports a successful cancel as "Replaced", contradicting the hero
-  // subtitle ("Cancelled") and the bottom terminal pill ("Payment cancelled").
+  // U3: layer race-terminal state onto the high-level pill so a post-submit
+  // on-chain cancel reads "Cancelled". The `detailedStatus`-derived pill
+  // from `buildTxDetailDTO` covers the steady-state cases; this overrides
+  // only when the remediation hook sees a race terminal.
   const layeredHighLevelStatus = useMemo<NativeTxDetailDTO["highLevelStatus"]>(() => {
     const t = remediation.terminalState
-    if (t === "mined-as-replacement") {
-      return remediation.terminalLeg === "speedup" ? "replaced" : "cancelled"
-    }
-    if (t === "cancelled-local") return "cancelled"
+    if (t === "mined-as-replacement" || t === "cancelled-local") return "cancelled"
     return baseDetail.highLevelStatus
-  }, [baseDetail.highLevelStatus, remediation.terminalState, remediation.terminalLeg])
+  }, [baseDetail.highLevelStatus, remediation.terminalState])
 
   const detailWithRemediation = useMemo<NativeTxDetailDTO>(
     () => ({
@@ -543,19 +521,19 @@ function TxDetailWithRemediation(props: {
       }),
       // VISIBILITY vs ACTION-ELIGIBILITY split:
       //
-      // The transform-layer `canShowCancel`/`canShowSpeedUp` (from
-      // `computeRowVisibilityFlags`) are coarse VISIBILITY flags — true
+      // The transform-layer `canShowCancel` (from
+      // `computeRowVisibilityFlags`) is the coarse VISIBILITY flag — true
       // for any in-flight pending send synth row, regardless of which
       // exact phase (pre-submit prove, post-submit MINING, etc.). This
       // keeps the Cancel button visible across the entire pending
       // lifetime so the user has a continuous affordance.
       //
-      // The hook's `remediation.canCancel`/`canSpeedUp` are precise
-      // ACTION-ELIGIBILITY signals — they gate the actual `requestCancel`
-      // / `requestSpeedUp` callbacks. The SwiftUI sheet doesn't read
-      // these directly; instead, the hook's `requestCancel` is wired to
-      // the button via `onRequestRowCancel` and bails internally when
-      // neither pre-submit nor post-submit eligibility passes (see
+      // The hook's `remediation.canCancel` is the precise
+      // ACTION-ELIGIBILITY signal — it gates the actual `requestCancel`
+      // callback. The SwiftUI sheet doesn't read this directly; instead,
+      // the hook's `requestCancel` is wired to the button via
+      // `onRequestRowCancel` and bails internally when neither
+      // pre-submit nor post-submit eligibility passes (see
       // `useActivityRowRemediation` for the op-id and PendingTxRecord
       // checks).
       //
@@ -568,10 +546,7 @@ function TxDetailWithRemediation(props: {
       // "Cancel button should stay; functionality should shift" spec.
       highLevelStatus: layeredHighLevelStatus,
       remediation: {
-        inFlight:
-          remediation.inFlight === null
-            ? null
-            : (remediation.inFlight as "cancel" | "speedup"),
+        inFlight: remediation.inFlight === "cancel" ? "cancel" : null,
         // U12-followup #1: drives the SwiftUI button↔spinner toggle. Without
         // this the activity-row Cancel button stayed tappable mid-prove and
         // the user could double-tap. With it, `inFlightStatusView` renders
@@ -584,12 +559,11 @@ function TxDetailWithRemediation(props: {
         // spent — the replacement tx WILL drop. The race classifier
         // (handleRace) will eventually write `terminalState =
         // "mined-as-original"`, but there's a small render-cycle gap
-        // where SUCCESS shows but the explanatory pill ("Original
-        // confirmed first — speed-up didn't make it in time" /
-        // "Payment went through. Cancellation didn't make it in time.")
-        // hasn't appeared yet. Show it optimistically — when the
-        // classifier later writes the same value, the existing branch
-        // takes over with the same shape, no flicker.
+        // where SUCCESS shows but the explanatory pill ("Payment went
+        // through. Cancellation didn't make it in time.") hasn't
+        // appeared yet. Show it optimistically — when the classifier
+        // later writes the same value, the existing branch takes over
+        // with the same shape, no flicker.
         terminal: remediation.terminalState
           ? {
               state: mapTerminalForNative(remediation.terminalState),
@@ -611,13 +585,15 @@ function TxDetailWithRemediation(props: {
             : null,
         transitionalCopy: friendlyTransitionalCopy(
           remediation.transitionalSignal,
-          remediation.inFlight ?? remediation.terminalLeg,
+          (remediation.inFlight ?? remediation.terminalLeg) === "cancel"
+            ? "cancel"
+            : undefined,
         ),
         originalStillPending: remediation.isStillPending,
-        // U12-followup #2/#7: surface the cancel/speedup tx hash so the
-        // SwiftUI detail sheet can render a "Cancelled by Tx ID" /
-        // "Replaced by Tx ID" info row. Only non-empty for terminal races
-        // that actually submitted a replacement leg.
+        // U12-followup #2/#7: surface the cancel tx hash so the SwiftUI
+        // detail sheet can render a "Cancelled by Tx ID" info row. Only
+        // non-empty for terminal cancel races that actually submitted a
+        // replacement leg.
         replacementTxHash: remediation.replacementTxHash,
         // U12-followup #8 + cancel-ui round-1 MUST-FIX 2: gate the
         // confirmation-sheet fee copy on the actual fee path. Under
@@ -626,14 +602,12 @@ function TxDetailWithRemediation(props: {
         // real fee — until we wire a real estimate, fall through to "—"
         // so the copy doesn't lie.
         cancelFeeEstimate: cancelFeeCopy(),
-        speedUpFeeEstimates: speedUpFeeCopy(),
-        // cancel-ui round-1 SHOULD-FIX 3: precise eligibility flags so the
+        // cancel-ui round-1 SHOULD-FIX 3: precise eligibility flag so the
         // SwiftUI microcopy ("You can cancel until your payment mines.")
         // gates on actual eligibility instead of the coarse visibility
         // flag. Buttons stay on the visibility flag for continuous
         // affordance per the activity-row visibility-vs-action split.
         canCancel: remediation.canCancel,
-        canSpeedUp: remediation.canSpeedUp,
       },
     }),
     [baseDetail, remediation, stageSnapshot, layeredHighLevelStatus],
@@ -658,16 +632,6 @@ function TxDetailWithRemediation(props: {
     liveTxHash,
   ])
 
-  const onRequestRowSpeedUp = useCallback(
-    (event: { nativeEvent: { multiplier: number } }) => {
-      const m = event.nativeEvent.multiplier
-      if (m === 1.5 || m === 2 || m === 3) {
-        void remediation.requestSpeedUp(m)
-      }
-    },
-    [remediation],
-  )
-
   return (
     <NativeTxDetailView
       style={StyleSheet.absoluteFill}
@@ -675,7 +639,6 @@ function TxDetailWithRemediation(props: {
       detail={detailJson}
       onClose={onClose}
       onRequestRowCancel={onRequestRowCancel}
-      onRequestRowSpeedUp={onRequestRowSpeedUp}
     />
   )
 }
@@ -706,25 +669,13 @@ function cancelFeeCopy(): string {
   return USE_SPONSOR_FPC ? "Free (sponsored)" : "—"
 }
 
-function speedUpFeeCopy(): Record<string, string> {
-  const value = USE_SPONSOR_FPC ? "Free (sponsored)" : "—"
-  return { "1.5": value, "2": value, "3": value }
-}
-
 function friendlyTransitionalCopy(
   signal: import("@obsidion/proving-progress").TxRaceTransitionalSignal | undefined,
-  // speedup-smoke round-3 SHOULD-FIX 1: leg-aware copy. The
-  // `replacement-tx-*` signals fire on BOTH cancel and speed-up races, so
-  // hard-coded "cancellation" copy was misleading for speed-up users. Pass
-  // the active leg (`inFlight`) or the persisted leg (`terminalLeg`)
-  // through so the line reads correctly for whichever path the user took.
-  leg?: "cancel" | "speedup",
+  leg?: "cancel",
 ): string | null {
   switch (signal) {
     case "original-reverted":
-      return leg === "speedup"
-        ? "Payment reverted on chain — checking speed-up outcome…"
-        : "Payment reverted on chain — checking cancellation outcome…"
+      return "Payment reverted on chain — checking cancellation outcome…"
     // cancel-ui round-2 user-test feedback: the `replacement-tx-*` signals
     // are noisy and often misleading. They fire when the replacement tx is
     // briefly observed as dropped/reverted in the mempool — which can
@@ -734,7 +685,6 @@ function friendlyTransitionalCopy(
     // failed cases.
     case "replacement-tx-reverted":
     case "replacement-tx-dropped":
-      if (leg === "speedup") return "Checking speed-up outcome…"
       if (leg === "cancel") return "Checking cancellation outcome…"
       // Defensive fallback — race ended between check and render, or
       // `useTxRace` cleared the signal alongside leg state.
@@ -789,9 +739,9 @@ export default function ActivityTab() {
   const [activeFilter, setActiveFilter] = useState<ActivityFilter | null>(null)
   const [selectedTx, setSelectedTx] = useState<NativeTxDetailDTO | null>(null)
 
-  // U10: subscribe to the wallet's persistent pending-tx store so threshold
-  // flags (`canShowCancel` / `canShowSpeedUp`) hide the moment a record is
-  // TTL-evicted or terminal-removed. Prefer the wallet's injected store
+  // U10: subscribe to the wallet's persistent pending-tx store so the
+  // `canShowCancel` flag hides the moment a record is TTL-evicted or
+  // terminal-removed. Prefer the wallet's injected store
   // (re-evaluates when the wallet appears post-boot) over the singleton
   // accessor — the empty-deps `useMemo` capture used to be sticky:
   // if the singleton wasn't ready at first render, `usePendingTxList`
@@ -872,9 +822,9 @@ export default function ActivityTab() {
       // U10: `Date.now()` is evaluated on every memo recompute. The driving
       // tick comes from `useTransactions`' 3s refresh and the
       // `pendingTxStore.onUpdated` subscription via `usePendingTxList` —
-      // both fire while a row is in-flight, so SPEEDUP_VISIBLE_THRESHOLD_MS
-      // (default 20s) is crossed within one refresh window of becoming
-      // eligible. No dedicated stuck-tx interval is needed.
+      // both fire while a row is in-flight, so any time-based visibility
+      // threshold (e.g. CANCEL_VISIBLE_THRESHOLD_MS) is crossed within one
+      // refresh window of becoming eligible. No dedicated interval needed.
       ...transformTransactions(transactions, {
         pendingTxHashes,
         pendingRecordsByHash,
@@ -1194,9 +1144,8 @@ export default function ActivityTab() {
   // status `success` which the activity-tab transform maps to
   // `state.kind === "completed"` (around line 345). Without the
   // race-record check below, the remediation-aware sheet unmounts and
-  // the user never sees the "Original confirmed first — speed-up didn't
-  // make it in time" / "Payment went through. Cancellation didn't make
-  // it in time." pill that explains the race outcome. Reading
+  // the user never sees the "Payment went through. Cancellation didn't
+  // make it in time." pill that explains the race outcome. Reading
   // TxRaceStorage synchronously catches this — the activity feed
   // re-renders after the terminal write, so the gate evaluates with the
   // race record present.
@@ -1266,7 +1215,7 @@ export default function ActivityTab() {
       />
 
       {/* C3: when we have an active token transfer + wallet, mount the
-          remediation-aware sheet so Cancel / Speed Up land on the hook.
+          remediation-aware sheet so Cancel lands on the hook.
           Otherwise (deposits/withdrawals/closed) fall back to the plain
           non-remediation sheet. The lifecycle service singleton is
           acquired by the inner component so a post-boot attach is
