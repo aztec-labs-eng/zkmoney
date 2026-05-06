@@ -1,4 +1,4 @@
-import { AddressBookStorage } from "@obsidion/front-core"
+import { ContactStorage } from "@obsidion/front-core"
 import { isAddress, type Address } from "viem"
 
 import { asyncStorageAdapter } from "../adapters"
@@ -39,9 +39,9 @@ export async function upsertDepositL1WalletContact({
     (provider === UNKNOWN_PROVIDER_SLUG ? "External Wallet" : provider)
 
   try {
-    const addressBook = AddressBookStorage.get(asyncStorageAdapter)
-    await addressBook.initialize()
-    await addressBook.upsertL1WalletContact({
+    const contactStorage = ContactStorage.get(asyncStorageAdapter)
+    await contactStorage.initialize()
+    await contactStorage.upsertL1WalletContact({
       name: displayName,
       address: address as Address,
       provider,

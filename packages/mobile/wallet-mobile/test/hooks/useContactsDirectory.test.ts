@@ -51,7 +51,7 @@ describe("isPaymentContactEntry", () => {
     })
 
     expect(row).toEqual({
-      id: "l1:0xabcdef0123456789abcdef0123456789abcdef01",
+      id: "l1:rainbow:0xabcdef0123456789abcdef0123456789abcdef01",
       name: "Rainbow",
       tag: "0xAbCd...eF01",
       address: "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01",
@@ -62,7 +62,7 @@ describe("isPaymentContactEntry", () => {
 
     expect(JSON.parse(contactsToNativeJson([row]))).toEqual([
       {
-        id: "l1:0xabcdef0123456789abcdef0123456789abcdef01",
+        id: "l1:rainbow:0xabcdef0123456789abcdef0123456789abcdef01",
         name: "Rainbow",
         tag: "0xAbCd...eF01",
         address: "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01",
@@ -71,5 +71,34 @@ describe("isPaymentContactEntry", () => {
         provenance: "deposit-attested",
       },
     ])
+  })
+
+  it("same Ethereum address under two providers produces two distinct ContactRow IDs (R4)", () => {
+    const ethAddr = "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01"
+    const rainbowRow = contactRowFromEntry({
+      name: "Rainbow",
+      address: ethAddr,
+      addressKind: "ethereum-l1",
+      l1Wallet: { provider: "rainbow", provenance: "deposit-attested" },
+    })
+    const metamaskRow = contactRowFromEntry({
+      name: "MetaMask",
+      address: ethAddr,
+      addressKind: "ethereum-l1",
+      l1Wallet: { provider: "metamask", provenance: "deposit-attested" },
+    })
+
+    expect(rainbowRow.id).toBe("l1:rainbow:" + ethAddr.toLowerCase())
+    expect(metamaskRow.id).toBe("l1:metamask:" + ethAddr.toLowerCase())
+    expect(rainbowRow.id).not.toBe(metamaskRow.id)
+  })
+
+  it("L1 wallet contact missing provider falls back to 'unknown' in the ID", () => {
+    const row = contactRowFromEntry({
+      name: "Mystery",
+      address: "0xAbCdEf0123456789aBcDeF0123456789aBcDeF01",
+      addressKind: "ethereum-l1",
+    })
+    expect(row.id).toBe("l1:unknown:0xabcdef0123456789abcdef0123456789abcdef01")
   })
 })

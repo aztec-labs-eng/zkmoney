@@ -4,7 +4,7 @@ const mockUpsertL1WalletContact = vi.fn()
 const mockInitialize = vi.fn()
 
 vi.mock("@obsidion/front-core", () => ({
-  AddressBookStorage: {
+  ContactStorage: {
     get: vi.fn(() => ({
       initialize: mockInitialize,
       upsertL1WalletContact: mockUpsertL1WalletContact,

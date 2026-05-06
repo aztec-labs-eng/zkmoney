@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react"
 import {
   AccountStorage,
-  AddressBookStorage,
   BalanceStorage,
   TokenPriceStorage,
   ContactStorage,
-  LinkedWalletStorage,
   NetworkStorage,
   TokenStorage,
   type IStorageAdapter,
@@ -28,8 +26,6 @@ export const useStorage = (
       BalanceStorage.get(_storageAdapter)
       TokenStorage.get(_storageAdapter)
       ContactStorage.get(_storageAdapter)
-      AddressBookStorage.get(_storageAdapter)
-      LinkedWalletStorage.get(_storageAdapter)
       TokenPriceStorage.get(_storageAdapter)
       setStorageAdapter(_storageAdapter)
     }

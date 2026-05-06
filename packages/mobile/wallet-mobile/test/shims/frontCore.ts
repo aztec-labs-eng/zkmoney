@@ -8,7 +8,6 @@ function unsupportedFrontCoreExport(name: string): never {
 export type { IStorageAdapter } from "../../../../front-core/src/core/storages/adapter"
 
 export { ContactStorage } from "../../../../front-core/src/core/storages/ContactStorage"
-export type { Contact } from "../../../../front-core/src/core/storages/ContactStorage"
 
 export { TagService } from "../../../../front-core/src/core/services/TagService"
 export type {
@@ -126,14 +125,17 @@ export type {
 export type {
   Account,
   AccountState,
-  AddressEntry,
-  AddressEntryAvatar,
-  AddressEntryL1Wallet,
-  AddressKind,
-  L1WalletContactProvenance,
   SignKeyConfig,
   WebAuthnData,
 } from "../../../../front-core/src/types/account"
+export type {
+  AddressKind,
+  Contact,
+  ContactAvatar,
+  ContactIdentity,
+  ContactL1Wallet,
+  L1WalletContactProvenance,
+} from "../../../../front-core/src/core/storages/ContactStorage"
 export type { Token, Asset, TokenInTxService } from "../../../../front-core/src/types/tokens"
 export type { Transaction } from "../../../../front-core/src/types/transactions"
 
@@ -145,11 +147,6 @@ export class ZkJwtService {
 
 export const AccountStorage = {
   get: () => unsupportedFrontCoreExport("AccountStorage"),
-}
-
-export const AddressBookStorage = {
-  get: () => unsupportedFrontCoreExport("AddressBookStorage"),
-  resetForTests: () => undefined,
 }
 
 export class TestAlphaAuthService {
