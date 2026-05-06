@@ -1010,6 +1010,12 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
+  // Tested SDK primitive that may support a future in-app auto-retry feature.
+  // Not user-facing in alpha (no mobile-UI caller post-PR; the activity-row
+  // Speed Up affordance was removed). Exercised by
+  // packages/sdk/test/obsidion-wallet/speedup-tx-request.test.ts and
+  // packages/sdk/test/testnet/speedup-tx.testnet.test.ts.
+  // See docs/plans/2026-05-06-002-refactor-remove-speedup-ui-plan.md.
   /**
    * Build and prove a Speed Up transaction for an in-flight original tx (U5c).
    *
@@ -1130,6 +1136,8 @@ export class ObsidionWallet extends BaseWallet {
     }
   }
 
+  // Tested SDK primitive paired with proveSpeedUp; kept for the same
+  // future auto-retry use case. See note above proveSpeedUp.
   /**
    * Private helper that mirrors upstream's
    * `createTxExecutionRequestFromPayloadAndFee` internals but accepts an
